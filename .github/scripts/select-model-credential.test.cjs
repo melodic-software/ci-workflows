@@ -435,6 +435,20 @@ test("a next-leg call with an empty state passes and names no next leg, in every
   }
 });
 
+test("no action metadata description holds an expression, which Actions evaluates and refuses at job setup", () => {
+  const actions = path.join(__dirname, "..", "actions");
+  for (const dir of fs.readdirSync(actions)) {
+    const file = path.join(actions, dir, "action.yml");
+    if (!fs.existsSync(file)) continue;
+    const action = parseWorkflow(fs.readFileSync(file, "utf8"));
+    for (const kind of ["inputs", "outputs"]) {
+      for (const [name, spec] of Object.entries(action[kind] ?? {})) {
+        assert.doesNotMatch(String(spec?.description ?? ""), /\$\{\{/, `${dir} ${kind}.${name}`);
+      }
+    }
+  }
+});
+
 test("the action passes every input to the script and holds the job token back unless it reads", () => {
   const action = parseWorkflow(
     fs.readFileSync(
