@@ -21,7 +21,7 @@ if [[ -f .node-version ]]; then
     nvm_installer="$(mktemp)"
     curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-delay 3 \
       https://raw.githubusercontent.com/nvm-sh/nvm/977563e97ddc66facf3a8e31c6cff01d236f09bd/install.sh \
-      -o "$nvm_installer" # v0.40.3
+      -o "$nvm_installer"
     echo "2d8359a64a3cb07c02389ad88ceecd43f2fa469c06104f92f98df5b6f315275f  $nvm_installer" |
       sha256sum -c --strict -
     PROFILE=/dev/null bash "$nvm_installer"

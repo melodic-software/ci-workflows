@@ -823,9 +823,9 @@ jobs:
               && contains(format(',{0},', inputs.dispatcher-actor-ids),
                           format(',{0},', github.event.sender.id))))
     permissions:
-      actions: read # the settled-threads and prior-findings steps read lane runs' comment records
+      actions: read
       contents: read
-      issues: read # closingIssuesReferences in private repositories
+      issues: read
       pull-requests: read
     cache-mode: none
     outputs:
@@ -1839,9 +1839,9 @@ jobs:
               && contains(format(',{0},', inputs.dispatcher-actor-ids),
                           format(',{0},', github.event.sender.id))))
     permissions:
-      actions: read # the settled-threads and prior-findings steps read lane runs' comment records
+      actions: read
       contents: read
-      issues: read # closingIssuesReferences in private repositories
+      issues: read
       pull-requests: read
     cache-mode: none
     outputs:
@@ -2826,9 +2826,9 @@ jobs:
               && contains(format(',{0},', inputs.dispatcher-actor-ids),
                           format(',{0},', github.event.sender.id))))
     permissions:
-      actions: read # the settled-threads and prior-findings steps read lane runs' comment records
+      actions: read
       contents: read
-      issues: read # closingIssuesReferences in private repositories
+      issues: read
       pull-requests: read
     cache-mode: none
     outputs:
@@ -3774,10 +3774,10 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 33
     permissions:
-      actions: read # the hold step reads this workflow's earlier runs and their jobs for a cost decision's decided head
-      checks: read # and those status jobs' cost notices (check-run annotations)
+      actions: read
+      checks: read
       contents: read
-      pull-requests: write # the review, its inline comments, the lane's marker comment and the hold label
+      pull-requests: write
     outputs:
       hold: ${{ steps.hold.outputs.hold || 'false' }}
       hold-criteria: ${{ steps.hold.outputs.criteria }}
