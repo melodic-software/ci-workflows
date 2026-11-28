@@ -52,7 +52,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
-      issues: write # Read the issue's current labels and add the floor label.
+      issues: write
     steps:
       - name: Apply the floor label when no priority tier is present
         if: >-

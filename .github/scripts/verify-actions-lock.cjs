@@ -1,16 +1,5 @@
 "use strict";
 
-// Offline structural verifier for `.github/workflows/actions.lock` (v0.0.3).
-//
-// Shared by this repository's strict contract test (`.github/scripts/actions-lock.test.cjs`)
-// and the `.github/actions/verify-actions-lock` node24 action run inside
-// `.github/workflows/pr-audit-workflows.yml` for every consumer repository.
-//
-// Zero network access and zero third-party dependencies: parses YAML with the
-// fail-closed `./workflow-yaml.cjs` parser so every construct outside the
-// GitHub Actions YAML subset surfaces as an error rather than silently
-// skipping a step.
-
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -188,8 +177,7 @@ function collectExternalActions(
           message: `local action ref must use '$/...' instead of './...': ${uses}`,
         });
       }
-      // `gh actions-lock` ignores `./` local actions (emitting only a warning),
-      // and consumer workflows may reference runtime-staged `./` paths.
+      // gh actions-lock never follows or locks a ./ action: https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies
       continue;
     }
 
@@ -380,7 +368,6 @@ function verifyActionsLock({
     const visitedComposites = new Set();
     for (const job of Object.values(workflow?.jobs ?? {})) {
       if (!isPlainObject(job)) continue;
-      // Reusable workflow calls (`jobs.<id>.uses`) are not locked by actions.lock.
       if (typeof job.uses === "string") continue;
       collectExternalActions(job.steps, {
         repoRoot: resolvedRoot,
@@ -441,7 +428,6 @@ function verifyActionsLock({
     }
   }
 
-  // Follow transitive `uses:` declarations inside locked dependencies.
   const queue = [...reachableDeps];
   const validatedDeps = new Set();
   while (queue.length > 0) {

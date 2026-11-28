@@ -141,11 +141,11 @@ class Release:
 
 @dataclass(frozen=True)
 class Selection:
-    latest: Release | None  # newest release above the pin
-    chosen: Release | None  # newest release above the pin that is past its cooldown
-    oldest_newer: Release | None  # first release the pin fell behind
-    cooldown: int  # cooldown that applied to the latest release
-    beyond_line: Release | None = None  # newest release a line cap excludes
+    latest: Release | None
+    chosen: Release | None
+    oldest_newer: Release | None
+    cooldown: int
+    beyond_line: Release | None = None
 
 
 def select(
@@ -1809,7 +1809,7 @@ def update_ref(repo: str, branch: str, before: str, after: str) -> None:
 def close_stale(bump: dict[str, Any], repo: str, app_slug: str) -> None:
     """Close the bot's pull request for pins now current; its branch goes with it."""
     branch = bump["branch"]
-    branch_tip(repo, branch, f"{app_slug}[bot]")  # refuses a foreign commit
+    branch_tip(repo, branch, f"{app_slug}[bot]")
     if bump["stalePr"] not in {p["number"] for p in own_prs(branch, repo, app_slug)}:
         raise BumpError(f"#{bump['stalePr']} is not this bot's pull request")
     number = str(bump["stalePr"])
