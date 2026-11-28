@@ -1,13 +1,6 @@
 #!/usr/bin/env bash
-# The criteria step of pr-review-cli and pr-review: the review criteria in effect, per the
-# standards contract's "Review criteria: REVIEW.md" in claude-code-plugins
-# (docs/contracts/standards/README.md). The composition is that repository's
-# own org-standards.sh, run from a claude-code-plugins clone the calling job
-# makes. Runs in the head checkout. Any miss writes no line, and the review reads the
-# repository's REVIEW.md as before.
 set -euo pipefail
 
-# Inherited workflow and step environment variables.
 : "${GITHUB_OUTPUT:=}"
 : "${LANE_DIR:=}"
 : "${SOURCE:=}"
@@ -16,8 +9,6 @@ set -euo pipefail
 
 ORG_REPOSITORY=melodic-software/standards
 
-# The org layer is opt-in: the checkout's docs/conventions/source-control.yaml
-# names the standards repository (download-standards/named.sh).
 config=docs/conventions/source-control.yaml
 named_sh="$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/named.sh"
 source_control=""
@@ -42,10 +33,6 @@ if [[ -L REVIEW.md ]] || { [[ -e REVIEW.md ]] && [[ ! -f REVIEW.md ]]; }; then
   exit 0
 fi
 
-# Every write goes into a directory this step creates. The head may commit
-# anything under LANE_DIR, symlinks included, so nothing is written to a path
-# it could have placed: mktemp -d makes a new directory with an unpredictable
-# name and fails rather than reuse one.
 if [[ -L "$LANE_DIR" ]] || { [[ -e "$LANE_DIR" ]] && [[ ! -d "$LANE_DIR" ]]; }; then
   echo "::warning::$LANE_DIR is not a directory; the review reads the repository's REVIEW.md alone"
   exit 0
@@ -70,8 +57,6 @@ case $status in
     ;;
 esac
 
-# The org parts the criteria cite, as claude-code-plugins' pr-review-main
-# lane copies them: the review has no shell to read the checkout itself.
 mkdir "$org"
 for part in REVIEW.md .claude/standards.yaml docs/standards standards; do
   if [[ -e "$STANDARDS_DIR/$part" ]]; then
