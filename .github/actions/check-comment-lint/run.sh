@@ -91,7 +91,9 @@ fi
 entry="$lint/plugins/code-tidying/git-hooks/comment-lint-ci.sh"
 [[ -f $entry ]] || fail "the comment lint at $lint_sha has no plugins/code-tidying/git-hooks/comment-lint-ci.sh"
 
-level="$(bash "$entry" --level "$HEAD_SHA" "origin/$BASE_REF")"
+status=0
+level="$(bash "$entry" --level "$HEAD_SHA" "origin/$BASE_REF")" || status=$?
+((status == 0)) || fail "comment-lint-ci.sh --level at $lint_sha exited $status"
 echo "check-comment-lint: comment lint $lint_sha, level $level at the merge base with origin/$BASE_REF" >&2
 # shellcheck disable=SC2016 # The backticks are Markdown code spans.
 summary "$(printf 'Comment lint: `%s` at the merge base, run from melodic-software/claude-code-plugins at [`%s`](https://github.com/melodic-software/claude-code-plugins/tree/%s).' "$level" "$lint_sha" "$lint_sha")"

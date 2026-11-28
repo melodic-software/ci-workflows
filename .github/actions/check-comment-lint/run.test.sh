@@ -26,7 +26,7 @@ cat >"$lint/plugins/code-tidying/git-hooks/comment-lint-ci.sh" <<'EOF'
 if [[ $1 == --level ]]; then
   printf 'level %s %s\n' "$2" "$3" >>"$LOG"
   printf '%s\n' "$STUB_LEVEL"
-  exit 0
+  exit "${STUB_LEVEL_STATUS:-0}"
 fi
 printf 'lint %s %s python3=%s token=%s config=%s\n' "$1" "$2" "$(command -v python3)" "${GIT_TOKEN-unset}" "${GIT_CONFIG_COUNT-unset}" >>"$LOG"
 exit "$STUB_STATUS"
@@ -107,6 +107,11 @@ grep -q '^lint ' "$LOG" || fail "report: the lint did not run"
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=loud run
 [[ $rc -eq 1 ]] || fail "an unknown level: exit $rc, want 1"
 grep -qF "printed 'loud', not off, report or block" "$tmp/out" || fail "an unknown level: not named"
+
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=off STUB_LEVEL_STATUS=2 run
+[[ $rc -eq 1 ]] || fail "a failing level read: exit $rc, want 1"
+grep -qF "comment-lint-ci.sh --level at $lint_sha exited 2" "$tmp/out" || fail "a failing level read: not named ($(<"$tmp/out"))"
+grep -q '^lint ' "$LOG" && fail "a failing level read: the lint ran"
 
 HEAD_SHA=abc BASE_REF=main run
 [[ $rc -eq 1 ]] || fail "a short head SHA: exit $rc, want 1"
