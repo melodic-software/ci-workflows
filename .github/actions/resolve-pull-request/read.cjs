@@ -1,15 +1,3 @@
-// pr-review-cli's resolve-pull-request job, for a workflow_run or
-// workflow_dispatch caller. No model runs here. Neither event carries a
-// pull_request, so the caller names the
-// pull request and head; this step reads the pull request once and outputs
-// the facts the lane's gates check from that read, never from the caller.
-//
-// Env: PR_NUMBER, HEAD_SHA (required), BASE_SHA, EVENT_ACTION (optional).
-// A malformed value throws before any request. proceed is `true` only when
-// the pull request's head is HEAD_SHA; a moved head logs a notice and the
-// lane skips, since the new head's own run reviews it. A BASE_SHA that is
-// not the pull request's base only logs a notice: the read base picks the
-// trusted-actor list, and a base can move under an open pull request.
 "use strict";
 
 const NUMBER = /^[1-9][0-9]{0,9}$/u;

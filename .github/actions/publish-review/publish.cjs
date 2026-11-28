@@ -1,6 +1,3 @@
-// pr-review-cli's publish step: the one place a review lane's model output
-// reaches the pull request. No model runs here. Every value arrives through
-// env; the review is model text and is checked before anything is posted.
 "use strict";
 
 const crypto = require("node:crypto");
@@ -9,8 +6,6 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const SHA = /^[0-9a-f]{40}$/u;
-// The one findSecret label that warns instead of withholding: a review quotes
-// assignments from the diff it reviews.
 const WARN_ONLY = "password or secret assignment";
 const MAX_SUMMARY = 60000;
 const MAX_BODY = 8000;
@@ -35,17 +30,14 @@ const CLASSES = new Set([
   "other",
 ]);
 
-// The workflow compares publish with `!=`, which GitHub evaluates ignoring case.
+// The workflow compares publish with `!=`, which GitHub evaluates ignoring case:
+// https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#operators
 const isComments = (env) => (env.PUBLISH ?? "").toLowerCase() === "comments";
 
-// The completion notice's annotation title, which a merge gate filters on.
 const RECORD = { title: "claude-lane-review-complete" };
-// The severity and summary-count lines a merge gate reads, in its own shapes.
 const SEVERITY = /^\s*`?severity: (CRITICAL|IMPORTANT|SUGGESTION)`?\s*$/gmu;
 const CRITICAL_LINE = /^(\s*`?critical-findings: )(\d{1,6})(`?\s*)$/gmu;
 
-// The head-side (RIGHT) and base-side (LEFT) line numbers a review comment
-// can sit on in one file's unified-diff patch.
 function commentableLines(patch) {
   const lines = { RIGHT: new Set(), LEFT: new Set() };
   let inHunk = false;
@@ -58,7 +50,6 @@ function commentableLines(patch) {
       oldLine = Number(hunk[1]);
       newLine = Number(hunk[2]);
     } else if (!inHunk || text.startsWith("\\")) {
-      // Before the first hunk, or "\ No newline at end of file".
     } else if (text.startsWith("+")) {
       lines.RIGHT.add(newLine++);
     } else if (text.startsWith("-")) {
@@ -71,7 +62,6 @@ function commentableLines(patch) {
   return lines;
 }
 
-// Why a comment cannot be anchored to the pull request's diff, or "".
 function anchorProblem(comment, files) {
   const lines = files.get(comment.path);
   if (!lines) return `${comment.path} is not a changed file with a diff`;
@@ -85,8 +75,6 @@ function anchorProblem(comment, files) {
   return "";
 }
 
-// Model text with its HTML comments removed, so no hidden line can pose as a
-// marker, and any unclosed opener escaped.
 function stripHtml(text) {
   return String(text ?? "")
     .replace(/<!--[\s\S]*?-->/gu, "")
@@ -94,16 +82,10 @@ function stripHtml(text) {
     .trim();
 }
 
-// A comment body as posted: stripped, capped, then the binding line when
-// there is one, a blank line, and the lane's footer on its last line.
 function commentBody(body, lane, binding = "") {
   return `${stripHtml(body).slice(0, MAX_BODY)}${binding ? `\n${binding}` : ""}\n\nclaude-lane: ${lane}`;
 }
 
-// The line that binds a lane comment to the run that posted it and the head
-// that run reviewed, or "" when either is unreadable. A reader accepts a
-// github-actions[bot] comment as the lane's only when that run's comment
-// record (writeRecord) lists it (claude-code-plugins lib/lane-binding.mjs).
 function bindingLine(env) {
   return /^[1-9][0-9]{0,19}$/u.test(env.GITHUB_RUN_ID ?? "") &&
     SHA.test(env.HEAD_SHA ?? "")
@@ -113,23 +95,15 @@ function bindingLine(env) {
 
 const BINDING_LINE = /\n<!-- claude-lane-run id=([1-9][0-9]{0,19}) sha=[0-9a-f]{40} -->(?=\n\nclaude-lane: [\w-]+$)/u;
 
-// The run a posted body's binding names, or "".
 const boundRun = (body) => BINDING_LINE.exec(String(body ?? ""))?.[1] ?? "";
 
-// A posted body without its binding line.
 const unbound = (body) => String(body ?? "").replace(BINDING_LINE, "");
 
-// A posted body with its binding line and footer removed.
 const unfooted = (body, lane) =>
   String(body ?? "")
     .replace(BINDING_LINE, "")
     .replace(`\n\nclaude-lane: ${lane}`, "");
 
-// Appends what this run posted to the comment record at LANE_RECORD, one JSON
-// line per comment: its lane, pull request, head, kind (review_comment,
-// issue_comment or review), id and the sha256 of its body as GitHub stored
-// it. The status job uploads the file as this attempt's
-// claude-lane-comments-<lane>-<attempt> artifact. No LANE_RECORD, no record.
 function writeRecord(env, items) {
   if (!env.LANE_RECORD || items.length === 0) return;
   const lines = items.map(({ kind, id, body }) =>
@@ -149,8 +123,6 @@ function writeRecord(env, items) {
   fs.appendFileSync(env.LANE_RECORD, `${lines.join("\n")}\n`);
 }
 
-// The comments the extract step could not place (path, line or side
-// malformed), each with a readable location where it had one.
 function malformedComments(review) {
   return (review.malformed ?? [])
     .filter((c) => typeof c?.body === "string" && c.body.trim() !== "")
@@ -167,7 +139,6 @@ function malformedComments(review) {
     }));
 }
 
-// The review the model job extracted, or null when it is not one.
 function parseReview(text) {
   let review;
   try {
@@ -194,11 +165,6 @@ function parseReview(text) {
   return review;
 }
 
-// The extract step's coverage: files read of the changed files in scope, the
-// diff's size when it is over one review's read budget, its files that are
-// not copies when one review faced more than it reads whole, and the
-// generated data files left out of the scope, and the binary files in it. A
-// review without it is not one.
 const DATA_PATH = /^[A-Za-z0-9._/@+-]{1,500}$/u;
 function validCoverage(coverage) {
   const absentOrPositive = (n) =>
@@ -223,7 +189,6 @@ function validCoverage(coverage) {
   );
 }
 
-// The first DATA_NAMES paths by name, then how many more.
 const DATA_NAMES = 10;
 function named(paths) {
   const more =
@@ -234,7 +199,6 @@ function named(paths) {
     .join(", ")}${more}`;
 }
 
-// The files read, then the generated data files the review never read.
 function coverageText(coverage) {
   const data = coverage.data_files ?? [];
   const unchecked =
@@ -248,7 +212,6 @@ function coverageText(coverage) {
   }`;
 }
 
-// Whether the review read less than its whole scope.
 function isPartial(coverage) {
   return (
     coverage.read < coverage.changed ||
@@ -257,9 +220,6 @@ function isPartial(coverage) {
   );
 }
 
-// Why a review is partial: its diff is over one review's read budget or file
-// cap, the job found no Read of some listed files' whole change, or its scope
-// holds binary files no review reads as text.
 function partialReason(coverage) {
   const unread = coverage.unread_files ?? [];
   const evidence =
@@ -280,7 +240,6 @@ function partialReason(coverage) {
   return `${size}${files}${evidence}${binaries}`;
 }
 
-// The marker's status line, which states coverage before the finding count.
 function statusLine(lane, head, coverage, findings, inline) {
   const read = coverageText(coverage);
   if (!isPartial(coverage))
@@ -288,9 +247,6 @@ function statusLine(lane, head, coverage, findings, inline) {
   return `**${lane}** partial review of \`${head}\`: ${read}${partialReason(coverage)}. ${findings} finding(s) in what was read, ${inline} as inline comments. This head is not reviewed.${partialRemedy(coverage)}`;
 }
 
-// What makes the next review of a partial one complete, since a re-run of
-// the same diff stays partial: an empty string when only missing read
-// evidence made it partial.
 function partialRemedy(coverage) {
   if (coverage.over_budget === undefined && coverage.over_files === undefined) return "";
   const binary =
@@ -300,16 +256,12 @@ function partialRemedy(coverage) {
   return ` A re-run of this diff stays partial. Split the pull request into smaller ones.${binary}`;
 }
 
-// The leg whose outputs count: the subscription job's when it ran, else the
-// key job's. Each value is read from env by its leg prefix.
 function pickLeg(env) {
   const leg = env.SUB_RESULT && env.SUB_RESULT !== "skipped" ? "SUB" : "KEY";
   const value = (name) => env[`${leg}_${name}`] ?? "";
   return { leg, value };
 }
 
-// What the leg's outputs say happened: { ok: true, review } or
-// { ok: false, failureClass }.
 function judge(env) {
   const { leg, value } = pickLeg(env);
   const keyClass = env.KEY_LANE_CLASS ?? "";
@@ -321,10 +273,8 @@ function judge(env) {
   }
   const failed = value("FAILED");
   const failureClass = value("CLASS");
-  // A leg stopped before its outcome step (runner isolation) names its class.
   if (failed === "" && failureClass === "")
     return { ok: false, leg, failureClass: "no-outcome" };
-  // The extract step's verdict is a fixed-vocabulary reason, never model text.
   const verdict = value("VERDICT");
   const reason = verdict === "complete" ? "" : verdict;
   if (failed === "true" || failureClass !== "") {
@@ -342,8 +292,6 @@ function judge(env) {
   return { ok: true, leg, review };
 }
 
-// Splits the review's comments into those that can post inline and those
-// that go to the summary. One bad anchor sends the whole batch to the summary.
 function placeComments(review, files, lane, binding = "") {
   const prepared = review.comments.map((comment) => ({
     path: comment.path,
@@ -362,18 +310,11 @@ function placeComments(review, files, lane, binding = "") {
     : { inline: [], unanchored: prepared, problems };
 }
 
-// Whether a finding counts as CRITICAL the way a merge gate reads a thread:
-// anything but exactly one IMPORTANT or SUGGESTION severity line.
 function isCritical(body) {
   const severities = [...body.matchAll(SEVERITY)].map((m) => m[1]);
   return severities.length !== 1 || severities[0] === "CRITICAL";
 }
 
-// The model's summary, its one critical-findings line raised by the CRITICAL
-// findings moved out of the inline batch or malformed, which that line leaves
-// out. With no line, one is added that counts every summary finding as
-// CRITICAL; with more than one, a gate already counts them all, so the text
-// stays as written.
 function countedSummary(review, unanchored, malformed) {
   const text = stripHtml(review.summary);
   const moved = [...unanchored, ...malformed];
@@ -393,9 +334,6 @@ function countedSummary(review, unanchored, malformed) {
   return `${text}\n\ncritical-findings: ${rest + demoted}`;
 }
 
-// Sanitizes one uncovered rule string to match claude-code-plugins'
-// uncovered-rules.mjs reader: no HTML comments, no control/bidi/line-break
-// characters, at most 300 characters.
 function cleanUncoveredRule(text) {
   const cleaned = stripHtml(text)
     .replace(/[\r\n\p{Zl}\p{Zp}]+/gu, " ")
@@ -408,9 +346,6 @@ function cleanUncoveredRule(text) {
     : "";
 }
 
-// Rules already present inside a free-text Uncovered rules <details> block in
-// the summary, so structured uncovered_rules does not duplicate them while
-// callers transition off the free-text block.
 function rulesAlreadyInSummary(summary) {
   const found = new Set();
   let open = false;
@@ -430,8 +365,6 @@ function rulesAlreadyInSummary(summary) {
   return found;
 }
 
-// Formats structured uncovered_rules as the collapsed <details> block codify's
-// reader expects, omitting rules already published in a free-text block.
 function uncoveredRulesBlock(review, existingSummary = "") {
   if (!Array.isArray(review.uncovered_rules) || review.uncovered_rules.length === 0)
     return "";
@@ -457,9 +390,6 @@ function uncoveredRulesBlock(review, existingSummary = "") {
   ].join("\n");
 }
 
-// The summary as posted: the model's summary, then any finding that could not
-// sit on a line, with its location, then any structured uncovered_rules block
-// (dropped first if appending it would pass MAX_SUMMARY).
 function summaryText(review, unanchored, lane) {
   const malformed = malformedComments(review);
   const extra = unanchored.map(
@@ -496,8 +426,6 @@ function summaryText(review, unanchored, lane) {
   return base.slice(0, MAX_SUMMARY);
 }
 
-// The first credential-shaped text in what would be published, as
-// { withheld: label } for a blocking hit, else { warnings: [labels] }.
 function scan(findSecret, texts) {
   const warnings = [];
   for (const [name, text] of texts) {
@@ -509,14 +437,9 @@ function scan(findSecret, texts) {
   return { withheld: "", warnings };
 }
 
-// A comment's place and text; the binding line does not count, so a later
-// run on the same head reposts nothing an earlier run posted.
 const commentKey = (c) =>
   `${c.path}\n${c.line}\n${c.side}\n${unbound(c.body)}`;
 
-// The lines one patch's hunk ranges ("<old> <new>", each "<start>[,<count>]"
-// as in its @@ line) cover, the same sets commentableLines reads from the
-// patch; null for a malformed range.
 function hunkLines(hunks) {
   const lines = { RIGHT: new Set(), LEFT: new Set() };
   for (const hunk of hunks) {
@@ -534,9 +457,6 @@ function hunkLines(hunks) {
   return lines;
 }
 
-// The pull request's files as the scope step listed them at HEAD_SHA
-// (PR_FILES), as [{ n, p?, h? }] with the PR's changed-file count, or null
-// when that list is absent, malformed or for another head.
 function scopedFiles(env) {
   let data;
   try {
@@ -563,7 +483,6 @@ function scopedFiles(env) {
   return { changed: data.changed, files: data.files };
 }
 
-// The diff's commentable lines per file, from the scope step's list.
 function scopedLines(env) {
   const scoped = scopedFiles(env);
   if (!scoped) return null;
@@ -576,7 +495,6 @@ function scopedLines(env) {
   return files;
 }
 
-// The diff's commentable lines per file, from a fresh read at the head.
 async function diffLines(github, owner, repo, number) {
   const files = await github.paginate(github.rest.pulls.listFiles, {
     owner,
@@ -591,8 +509,6 @@ async function diffLines(github, owner, repo, number) {
   );
 }
 
-// A partial review records no reviewed head (sha=none), so the next run
-// reviews the whole pull request and no merge gate reads this one as done.
 async function writeMarker(
   github,
   owner,
@@ -603,7 +519,6 @@ async function writeMarker(
   sha = env.HEAD_SHA,
 ) {
   const mergeBase = SHA.test(env.MERGE_BASE ?? "") ? env.MERGE_BASE : "none";
-  // The scope step in pr-review-cli.yml reads only markers naming its own caller.
   const caller = (env.GITHUB_WORKFLOW_REF ?? "")
     .split("@")[0]
     .split("/")
@@ -656,7 +571,6 @@ const WHY = {
   "publish-failed": "posting the review failed",
 };
 
-// findSecret from the publish gate the job fetched, or null.
 async function loadGate(env) {
   try {
     const gate = await import(pathToFileURL(env.PUBLISH_GATE ?? "").href);
@@ -666,7 +580,6 @@ async function loadGate(env) {
   }
 }
 
-// Summary mode never fails the step, whatever goes wrong.
 async function run(args) {
   const env = args.env ?? process.env;
   try {
@@ -687,7 +600,6 @@ async function publish({ github, context, core, env }) {
   const head = env.HEAD_SHA;
   const number = Number(env.PR_NUMBER);
   const record = `claude-lane-review-complete lane=${lane} sha=${head}`;
-  // Comments mode goes red on a failure; summary mode never fails.
   const fail = (failureClass, detail = "") => {
     const line = `${lane}: failure-class=${failureClass}: ${WHY[failureClass] ?? "an unclassified failure"}${detail ? ` (${detail})` : ""}`;
     if (comments) core.setFailed(line);
@@ -701,7 +613,6 @@ async function publish({ github, context, core, env }) {
     );
   }
 
-  // A review not needed: comments mode carries the last summary forward.
   if (env.SCOPE_REVIEW === "false") {
     if (!comments) {
       await core.summary
@@ -758,13 +669,11 @@ async function publish({ github, context, core, env }) {
   try {
     live = (await github.rest.pulls.get({ owner, repo, pull_number: number }))
       .data.head.sha;
-    // The scope step's list holds while the head has not moved.
     files =
       live === head
         ? (scopedLines(env) ?? (await diffLines(github, owner, repo, number)))
         : new Map();
   } catch (error) {
-    // run() turns a summary-mode error into a notice.
     if (!comments) throw error;
     return fail("publish-failed", error.message);
   }
@@ -820,8 +729,6 @@ async function publish({ github, context, core, env }) {
 
   let inline = 0;
   try {
-    // A rerun posts only what this lane has not posted on this head. With
-    // nothing to post inline there is nothing to compare.
     const earlier =
       placed.inline.length === 0
         ? []
@@ -839,8 +746,6 @@ async function publish({ github, context, core, env }) {
     const earlierKey = (c) => commentKey({ ...c, side: c.side ?? "RIGHT" });
     const posted = new Set(earlier.map(earlierKey));
     const wanted = new Set(placed.inline.map(commentKey));
-    // An earlier attempt of this run already posted these: this attempt's
-    // record lists them too, so a lost first record is replaced by a re-run.
     writeRecord(
       env,
       earlier
@@ -893,7 +798,6 @@ async function publish({ github, context, core, env }) {
   } catch (error) {
     return fail("publish-failed", error.message);
   }
-  // No completion notice: a merge gate reads that notice as a reviewed head.
   if (partial) return fail("partial", coverage);
   const scope =
     env.SCOPE === "incremental"
@@ -907,8 +811,6 @@ async function publish({ github, context, core, env }) {
   return { findings, inline };
 }
 
-// Summary mode's whole output: a job summary and, when it scans clean, the
-// JSON file the artifact step uploads.
 async function shadowReport(core, env, report) {
   const lines = [
     `### ${report.lane} (shadow)`,
