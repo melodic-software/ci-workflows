@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Matches a PR's changed-file listing against named filter groups and emits a
-# `results` JSON object mapping each group name to "true" / "false" strings.
-# The matcher uses root-anchored gitignore matching via `git check-ignore` in
-# a scratch repository, rejects `!` / `?` / `+` before matching, and fails
-# every operational fault OPEN to "true", over many named groups with one
-# shared file listing.
-
-# Environment contract (see action.yml). `:?` doubles as the SC2154
-# unassigned-uppercase satisfaction and a loud failure on a miswired caller.
 filters_config="${FILTERS:?FILTERS is required}"
 event_name="${EVENT_NAME:?EVENT_NAME is required}"
 github_output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
@@ -17,14 +8,7 @@ files_list_path="${FILES_LIST_PATH:-}"
 files_list_failed="${FILES_LIST_FAILED:-}"
 
 scratch="$(mktemp -d)"
-# Persistent self-hosted runners accumulate /tmp; clean up on any exit.
-# Single quotes defer expansion to trap time (avoids SC2064).
 trap 'rm -rf "$scratch"' EXIT
-
-# --- Parse the filter configuration BEFORE any fallback branch: a broken
-# config is a hard error even on runs that would fall back to
-# run-everything, so a misconfigured filter can never ride the fallback
-# path to green unnoticed.
 
 names=()
 group_files=()
@@ -35,11 +19,6 @@ while IFS= read -r line; do
   trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
   [[ -n "$trimmed" && "$trimmed" != \#* ]] || continue
   if [[ "$trimmed" == *: ]]; then
-    # A header-shaped line that was INDENTED is ambiguous: headers are
-    # unindented and patterns are indented, so this is either a mistyped
-    # pattern or a misplaced header — and accepting it as a header would
-    # silently steal every following pattern from the intended group (the
-    # underfilter direction). Reject loudly instead of guessing.
     if [[ "$line" =~ ^[[:space:]] ]]; then
       echo "::error::Indented line '${trimmed}' ends in ':' — group headers must be unindented and patterns must not end in ':'."
       exit 1
@@ -73,13 +52,6 @@ if [[ "${#names[@]}" -eq 0 ]]; then
   exit 1
 fi
 
-# Reject the pattern characters this matcher cannot honor as GitHub Actions
-# defines them. `?` and `+` fail in the DANGEROUS direction — the pattern
-# silently matches fewer files than the caller wrote, so a lane that should
-# have run reads as out-of-scope — which is exactly the failure mode this
-# action exists to prevent. `!` is rejected because gitignore cannot
-# re-include below an excluded directory. Parsing already trimmed each line,
-# so the guards anchor on the pattern itself.
 for file in "${group_files[@]}"; do
   if grep -qE '^!' "$file"; then
     echo "::error::A filter pattern uses '!' negation. This matcher uses gitignore rules, where '!' does not re-include as GitHub Actions defines it. Narrow the positive patterns instead."
@@ -103,16 +75,9 @@ emit_results() {
 }
 
 emit_all_relevant() {
-  # One "true" per group, index-aligned with `names` the way `emit_results`
-  # reads the two arrays. The `*` pattern matches each whole name, so every
-  # element is rewritten to the constant.
   values=("${names[@]/*/true}")
   emit_results
 }
-
-# --- Fallback branches: outside a pull_request there is no PR listing to
-# scope by, and a failed or truncated listing must not be matched — both
-# fall OPEN to every group relevant.
 
 if [[ "$event_name" != pull_request ]]; then
   echo "Not a pull_request event; every filter group is relevant."
@@ -126,19 +91,12 @@ if [[ "$files_list_failed" == "true" || -z "$files_list_path" || ! -f "$files_li
   exit 0
 fi
 
-# --- Match each group in a throwaway repository — no checkout of the
-# caller's code. Actions `paths:` patterns are root-anchored; gitignore
-# patterns without a leading slash match at any depth, so anchor each
-# pattern with a leading '/'.
-
+# A gitignore pattern without a slash matches at any depth, so anchor each with a leading '/':
+# https://git-scm.com/docs/gitignore#_pattern_format
 matcher="$scratch/matcher"
 git init -q "$matcher"
 : >"$matcher/.gitignore"
 values=()
-# Groups are independent, so their read-only check-ignore runs execute
-# concurrently against one scratch repo via core.excludesFile, then fold in
-# `names` order. An empty pattern file is the vacuous-filter fail-OPEN;
-# check-ignore exit 0 = match, 1 = none, >1 = fatal (also fail OPEN).
 worker_indices=()
 for index in "${!names[@]}"; do
   ignore="$scratch/ignore-$index"
@@ -151,16 +109,8 @@ for index in "${!names[@]}"; do
   fi
   worker_indices+=("$index")
 done
-# Cap at 4, the hosted runner's vCPU count. Unbounded `& … wait`
-# oversubscribes a filters.yml that grows past a handful of groups.
 jobs=4
 if ((${#worker_indices[@]} > 0)); then
-  # Each xargs invocation appends ONE group index after `_`. The worker
-  # body is a single-quoted script on purpose: its expansions belong to
-  # the worker shell. Completion marker is the rc file: write matches
-  # first so a kill between the two writes cannot leave rc=0 (had
-  # matches) with an absent matches file, which the parent would read as
-  # "no match" and skip the lane.
   # shellcheck disable=SC2016
   printf '%s\0' "${worker_indices[@]}" | xargs -0 -n 1 -P "$jobs" -r env \
     MATCHER="$matcher" \
@@ -176,9 +126,6 @@ if ((${#worker_indices[@]} > 0)); then
 fi
 for index in "${!names[@]}"; do
   name="${names[$index]}"
-  # A worker that was killed, or never wrote a status, is an operational
-  # fault: fail OPEN the same way check-ignore exit >1 does, never as "no
-  # match", so a parallel-scheduler glitch cannot silently skip a lane.
   value=true
   if [[ ! -f "$scratch/rc-$index" ]]; then
     echo "::warning::check-ignore produced no status for group '${name}'; treating it as relevant."

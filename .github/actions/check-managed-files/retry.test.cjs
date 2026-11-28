@@ -12,7 +12,6 @@ function httpError(status, message, headers = {}) {
   });
 }
 
-// A read that throws each queued error in turn, then answers "ok".
 function flaky(...errors) {
   let calls = 0;
   const read = async () => {
@@ -85,9 +84,6 @@ test("a retrier's reads share a 120 s wait budget", async () => {
   assert.deepEqual(sleeps, [29000, 29000, 29000, 29000]);
 });
 
-// RFC 9110 section 10.2.3: Retry-After is an HTTP-date or a non-negative
-// decimal integer of seconds. A value that asks for no wait, or that is not
-// one of those forms, falls back to the 2 s backoff.
 for (const value of ["", " ", "0", "0x1E", "-5", "1.5"]) {
   test(`Retry-After ${JSON.stringify(value)} falls back to the 2 s backoff`, async () => {
     const { withRetry, sleeps } = setup();

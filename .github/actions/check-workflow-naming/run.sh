@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Run the standards naming-lint analyzer over ROOT and report its findings.
 set -uo pipefail
 
 : "${MODE:?MODE is required}"
@@ -26,15 +25,10 @@ if [[ ! -f "$lint" ]]; then
 fi
 
 args=(--root "$ROOT" --mode "$MODE" --format text)
-# An empty repository falls back to the analyzer's own $GITHUB_REPOSITORY.
 if [[ -n "${REPOSITORY:-}" ]]; then
   args+=(--repository "$REPOSITORY")
 fi
 
-# Findings go to the step summary and the log, not annotations: GitHub shows
-# only ten annotations per step, and a root other than the checkout would
-# place them on the wrong files. Exit 1 is a blocking finding in enforcing
-# mode; exit 2 is a bad argument or vocabulary. Both fail the step.
 report="$(mktemp)"
 trap 'rm -f "$report"' EXIT
 status=0
