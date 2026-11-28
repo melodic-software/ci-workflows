@@ -2396,7 +2396,7 @@ test("an opted-in head gets the composed criteria from claude-code-plugins' org-
   );
   assert.equal(
     outputs["org-note"],
-    `ORG STANDARDS: ${written}/org holds the organization's standards from melodic-software/standards@${"c".repeat(40)}. ${written}/org/standards-index.md says when each standard applies.`,
+    `ORG STANDARDS: ${written}/org holds the organization's standards from melodic-software/standards@${"c".repeat(40)}.`,
   );
   assert.equal(read(`${written}/org/REVIEW.md`), "org criteria\n");
   assert.equal(read(`${written}/org/standards/review/x.md`), "cited");
@@ -2407,7 +2407,7 @@ test("an opted-in head gets the composed criteria from claude-code-plugins' org-
     "the whole top-level folder of an indexed file",
   );
   assert.equal(
-    read(`${written}/org/standards-index.md`),
+    read(`${written}/org/docs/standards/README.md`),
     [
       "---",
       "standards-contract: 2.0.0",
@@ -2420,7 +2420,12 @@ test("an opted-in head gets the composed criteria from claude-code-plugins' org-
     ].join("\n"),
     "each row points at its copy; a row outside the checkout is dropped",
   );
-  assert.equal(read(`${written}/org/guidance-index.md`), null);
+  assert.equal(
+    read(`${written}/org/citations.tsv`),
+    `x.md\t${written}/org/standards/review/x.md#h\n`,
+    "the citations.tsv /review:code-review opens citations from, each pointing at its copy",
+  );
+  assert.equal(read(`${written}/org/docs/guidance/README.md`), null);
   assert.equal(read(`${written}/org/guidance/arch/t.md`), null);
   assert.equal(read(`${written}/org/.claude/standards.yaml`), null);
   assert.equal(read(`${written}/org/other/y.md`), null);
@@ -2433,7 +2438,7 @@ test("a reader with a guidance command adds the guidance index and its files, ma
   });
   assert.equal(read(`${written}/org/guidance/arch/t.md`), "advisory");
   assert.match(
-    read(`${written}/org/guidance-index.md`),
+    read(`${written}/org/docs/guidance/README.md`),
     new RegExp(
       `^\\| arch\\.t \\| always \\| ${written}/org/guidance/arch/t\\.md \\|$`,
       "mu",
@@ -2441,7 +2446,7 @@ test("a reader with a guidance command adds the guidance index and its files, ma
   );
   assert.ok(
     outputs["org-note"].endsWith(
-      ` ${written}/org/guidance-index.md lists the organization's advisory guidance: cite it only as an advisory finding, never a blocker, and below any standard it conflicts with.`,
+      ` ${written}/org/docs/guidance/README.md is the organization's advisory guidance index: cite it only as an advisory finding, never a blocker, and below any standard it conflicts with.`,
     ),
   );
 });

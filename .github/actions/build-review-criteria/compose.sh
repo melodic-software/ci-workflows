@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2310  # copy, copy_index and reader answer through their return code; callers branch on it
 # The criteria step of pr-review-cli and pr-review: the review criteria in effect, per the
 # standards contract's "Review criteria: REVIEW.md" in claude-code-plugins
 # (docs/contracts/standards/README.md). The composition is that repository's
@@ -111,23 +112,29 @@ copy_index() {
         fi
         ;;
     esac
-  done <"$index" >"$org/$2"
+  done <"$index" >"$out/index.tmp"
+  mv "$out/index.tmp" "$org/$2"
 }
+# The layout /review:code-review reads for a printed copy (its ORG STANDARDS
+# paragraph), as claude-code-plugins' pr-review-main writes it: citations.tsv
+# maps each citation to its copy, docs/standards/README.md is the printed
+# index, and docs/guidance/README.md the advisory one.
 copy "$STANDARDS_DIR/REVIEW.md" >/dev/null || true
-while IFS=$'\t' read -r _ target; do
-  [[ -z "$target" ]] || copy "${target%#*}" >/dev/null || true
-done < <(reader citations 2>/dev/null || true)
-standards_note=""
+while IFS=$'\t' read -r cite target; do
+  [[ -n "$target" ]] || continue
+  if dest=$(copy "${target%#*}"); then printf '%s\t%s#%s\n' "$cite" "$dest" "${target##*#}"; fi
+done < <(reader citations 2>/dev/null || true) >"$org/citations.tsv"
+mkdir -p "$org/docs/standards" "$org/docs/guidance"
+copy_index index docs/standards/README.md || rm -rf -- "$org/docs/standards"
 guidance_note=""
-if copy_index index standards-index.md; then
-  standards_note=" $org/standards-index.md says when each standard applies."
-fi
 # A reader before standards-contract 2.0.0 has no guidance command.
-if copy_index guidance guidance-index.md; then
-  guidance_note=" $org/guidance-index.md lists the organization's advisory guidance: cite it only as an advisory finding, never a blocker, and below any standard it conflicts with."
+if copy_index guidance docs/guidance/README.md; then
+  guidance_note=" $org/docs/guidance/README.md is the organization's advisory guidance index: cite it only as an advisory finding, never a blocker, and below any standard it conflicts with."
+else
+  rm -rf -- "$org/docs/guidance"
 fi
 
 if [[ "$status" -eq 0 ]]; then
   echo "note=REVIEW CRITERIA: $criteria holds the review criteria in effect: the organization's REVIEW.md with this repository's appended, or this repository's alone. Read it in place of REVIEW.md." >>"$GITHUB_OUTPUT"
 fi
-echo "org-note=ORG STANDARDS: $org holds the organization's standards from $ORG_REPOSITORY@${STANDARDS_SHA:-main}.$standards_note$guidance_note" >>"$GITHUB_OUTPUT"
+echo "org-note=ORG STANDARDS: $org holds the organization's standards from $ORG_REPOSITORY@${STANDARDS_SHA:-main}.$guidance_note" >>"$GITHUB_OUTPUT"
