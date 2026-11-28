@@ -3,7 +3,7 @@
 // Offline structural verifier for `.github/workflows/actions.lock` (v0.0.3).
 //
 // Shared by this repository's strict contract test (`.github/scripts/actions-lock.test.cjs`)
-// and the `.github/actions/verify-actions-lock` composite step run inside
+// and the `.github/actions/verify-actions-lock` node24 action run inside
 // `.github/workflows/pr-audit-workflows.yml` for every consumer repository.
 //
 // Zero network access and zero third-party dependencies: parses YAML with the
@@ -569,22 +569,32 @@ function parseBooleanSetting(raw, name, defaultValue) {
   throw new Error(`${name} must be 'true' or 'false' (got '${raw}')`);
 }
 
+function firstNonEmpty(primary, fallback) {
+  if (typeof primary === "string" && primary.trim() !== "") return primary;
+  return fallback;
+}
+
 function parseCliOptions(argv, env = process.env) {
   const options = {
-    repoRoot: env.VERIFY_ROOT || process.cwd(),
-    lockfilePath: env.LOCKFILE_PATH || DEFAULT_LOCKFILE_PATH,
+    repoRoot: firstNonEmpty(env.VERIFY_ROOT, env.INPUT_ROOT) || process.cwd(),
+    lockfilePath:
+      firstNonEmpty(env.LOCKFILE_PATH, env.INPUT_LOCKFILE) ||
+      DEFAULT_LOCKFILE_PATH,
     requireAllWorkflows: parseBooleanSetting(
-      env.REQUIRE_ALL_WORKFLOWS,
+      firstNonEmpty(
+        env.REQUIRE_ALL_WORKFLOWS,
+        env["INPUT_REQUIRE-ALL-WORKFLOWS"],
+      ),
       "REQUIRE_ALL_WORKFLOWS",
       false,
     ),
     allowLocalActions: parseBooleanSetting(
-      env.ALLOW_LOCAL_ACTIONS,
+      firstNonEmpty(env.ALLOW_LOCAL_ACTIONS, env["INPUT_ALLOW-LOCAL-ACTIONS"]),
       "ALLOW_LOCAL_ACTIONS",
       true,
     ),
     requireLockfile: parseBooleanSetting(
-      env.REQUIRE_LOCKFILE,
+      firstNonEmpty(env.REQUIRE_LOCKFILE, env["INPUT_REQUIRE-LOCKFILE"]),
       "REQUIRE_LOCKFILE",
       false,
     ),
