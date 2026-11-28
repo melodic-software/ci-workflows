@@ -1,0 +1,47 @@
+name: Verify Actions Lock
+description: >-
+  Verify offline freshness and structural integrity of `.github/workflows/actions.lock`
+  against onboarded workflows and `$/` composite actions. Skips cleanly when
+  no lockfile is present unless `require-lockfile` is enabled.
+
+inputs:
+  root:
+    description: Repository root directory to verify.
+    required: false
+    default: "."
+  lockfile:
+    description: Lockfile path relative to `root`.
+    required: false
+    default: ".github/workflows/actions.lock"
+  require-all-workflows:
+    description: >-
+      When `'true'`, require every workflow under `.github/workflows/` to be
+      onboarded in the lockfile. Default `'false'` verifies only workflows
+      onboarded in the lockfile.
+    required: false
+    default: "false"
+  allow-local-actions:
+    description: >-
+      When `'true'` (default), ignore `./` local action refs as `gh actions-lock`
+      does. Set `'false'` to require `$/` self-repo refs exclusively.
+    required: false
+    default: "true"
+  require-lockfile:
+    description: >-
+      When `'true'`, fail if the lockfile does not exist. Default `'false'`
+      skips verification cleanly when absent.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Verify actions.lock freshness
+      shell: bash
+      env:
+        VERIFY_ROOT: ${{ inputs.root }}
+        LOCKFILE_PATH: ${{ inputs.lockfile }}
+        REQUIRE_ALL_WORKFLOWS: ${{ inputs.require-all-workflows }}
+        ALLOW_LOCAL_ACTIONS: ${{ inputs.allow-local-actions }}
+        REQUIRE_LOCKFILE: ${{ inputs.require-lockfile }}
+      run: node "$GITHUB_ACTION_PATH/../../scripts/verify-actions-lock.cjs"
