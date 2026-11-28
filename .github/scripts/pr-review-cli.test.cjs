@@ -2289,7 +2289,7 @@ function composeCriteria({
     table([
       ["a", path.join(org, "standards/engineering/a.md")],
       ["outside", path.join(dir, "other.md")],
-    ]),
+    ]).replace("---\n\n", "---\n\nplanted prose\n| not | a | row | x |\n"),
   );
   writeAt(
     dir,

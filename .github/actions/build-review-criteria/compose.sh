@@ -86,14 +86,16 @@ copy() {
   printf '%s\n' "$org/${file#"$org_real"/}"
 }
 reader() { STANDARDS_DIR=$STANDARDS_DIR bash "$script" "$@" --root "$PWD"; }
-# A printed index, its File column rewritten to the copies; a row whose file
-# is not copied is dropped.
+# A printed index, its File column rewritten to the copies. Only the
+# frontmatter keys, the table header and rows whose file is copied are kept,
+# so no other text in the printed file reaches the review.
 copy_index() {
   local index line file dest top tops=" "
   index=$(reader "$1" 2>/dev/null) && [[ -f "$index" ]] || return 1
   while IFS= read -r line; do
     case $line in
-      '| Surface |'* | '|---'* | [!\|]* | '') printf '%s\n' "$line" ;;
+      '---' | 'standards-contract: '* | 'kind: '* | '| Surface | Applies when | File |' | '|---|---|---|' | '') printf '%s\n' "$line" ;;
+      [!\|]* | '|---'* | '| Surface |'*) ;;
       *)
         IFS='|' read -r _ _ _ file _ <<<"$line"
         file=${file# }
