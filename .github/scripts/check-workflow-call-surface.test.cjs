@@ -1,10 +1,5 @@
 "use strict";
 
-// Runs check-workflow-call-surface.cjs end to end in a scratch repository: a
-// base commit holds a contracted reusable, a head commit changes the reusable,
-// and the script compares the two against the contract in a local repository
-// standing in for melodic-software/standards.
-
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -75,9 +70,6 @@ function write(root, file, content) {
   fs.writeFileSync(path.join(root, file), content);
 }
 
-// A local repository standing in for melodic-software/standards, holding
-// `policyText` (or nothing) at components/runner-policy/policy.json, and the
-// env that points download-standards at it.
 function standards(policyText) {
   const root = makeTemporaryDirectory("surface-standards-");
   const upstream = path.join(root, "standards");

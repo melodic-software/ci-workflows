@@ -1,9 +1,5 @@
 "use strict";
 
-// drop-sudo-grants.sh runs as root inside install-subprocess-isolation's
-// remove-sudo step. Here it runs against a stand-in for /etc, so each case
-// shows which sudo rules it removes for one runner identity.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -19,8 +15,8 @@ const script = path.join(
   "drop-sudo-grants.sh",
 );
 
-// The runner user of the official actions-runner image: uid 1001, in its own
-// group, sudo (gid 27) and docker (gid 123).
+// The runner user (uid 1001, sudo, docker gid 123) and /etc/sudoers of the actions-runner image
+// (https://github.com/actions/runner/blob/main/images/Dockerfile).
 const RUNNER = [
   "ALL",
   "runner",
@@ -33,11 +29,9 @@ const RUNNER = [
   "%#123",
 ];
 
-// The /etc/sudoers that actions/runner's images/Dockerfile writes.
 const IMAGE_SUDOERS =
   '%sudo   ALL=(ALL:ALL) NOPASSWD:ALL\nDefaults env_keep += "DEBIAN_FRONTEND"\n';
 
-// Ubuntu's stock /etc/sudoers, which reads /etc/sudoers.d.
 const UBUNTU_SUDOERS = [
   "Defaults\tenv_reset",
   'Defaults\tsecure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"',

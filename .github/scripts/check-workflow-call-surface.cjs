@@ -1,20 +1,5 @@
 "use strict";
 
-// Fails a change to a reusable workflow's `on.workflow_call` surface that the
-// runner-policy contract has not caught up with. A caller may only pass
-// what the contract lists, and GitHub refuses a call that passes an input or
-// secret the reusable no longer declares, or omits one it requires. So the
-// surface changes expand/contract (Fowler, ParallelChange): the contract grows
-// before the reusable requires anything new, and shrinks before the reusable
-// drops anything. standards components/runner-policy/README.md, "Contract
-// revision lockstep", states the order.
-//
-// Usage: node check-workflow-call-surface.cjs <base-ref> [repository]
-// Run from the repository root; the head is the working tree's HEAD commit.
-// The contract is standards' own components/runner-policy/policy.json at the
-// commit the download-standards action resolves for STANDARDS_REF (default
-// main).
-
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const { basename, join } = require("node:path");

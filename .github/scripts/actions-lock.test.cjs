@@ -1,17 +1,5 @@
 "use strict";
 
-// Offline stale-lockfile contract for `.github/workflows/actions.lock`.
-// Verifies that every workflow under `.github/workflows/` is onboarded, every
-// direct external action ref (including refs nested inside `parallel:` blocks
-// and `$/.github/actions/*` composites) is locked with matching SHA, no stale
-// workflow or orphaned dependency entry remains, no `uses: ./` local ref
-// bypasses the lockfile, and actions/cache stays on v6.
-//
-// Maintenance: because every workflow is onboarded here, Dependabot
-// regenerates matching lockfile entries in the same PR on version bumps
-// without extra configuration; only newly added workflows need `gh actions-lock`
-// (https://docs.github.com/en/actions/how-tos/administer/enforce-workflow-lockfiles#2-keep-lockfiles-current).
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");

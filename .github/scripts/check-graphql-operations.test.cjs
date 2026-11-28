@@ -1,8 +1,5 @@
 "use strict";
 
-// The check-graphql-operations action: its extractor, its allowlist, and a
-// run over this repository's own .github/.
-
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -20,7 +17,6 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const ROOT = path.resolve(__dirname, "..", "..");
 const schema = loadSchema();
 
-// A git repository holding `files`, each tracked.
 function repository(files) {
   const root = makeTemporaryDirectory("check-graphql-operations-");
   for (const [file, text] of Object.entries(files)) {
@@ -89,7 +85,6 @@ test("workflow expressions and shell parameters are replaced", () => {
 });
 
 test("JS constants resolve and other interpolations take their position's placeholder", () => {
-  // `@{` stands for `${`, so no plain string here holds a template placeholder.
   const sample = [
     'const ACTOR = "{ ... on User { databaseId } ... on Bot { databaseId } }";',
     "const PAGE = 100;",

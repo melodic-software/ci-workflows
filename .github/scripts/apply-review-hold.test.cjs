@@ -1,9 +1,5 @@
 "use strict";
 
-// The apply-review-hold action: pr-review-cli's add-only hold step. A fake
-// GitHub records every call and throws on any label removal or replacement;
-// a stand-in publish gate flags an Anthropic-key shape.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -24,7 +20,6 @@ fs.writeFileSync(
       : null;
 `,
 );
-// Key-shaped, built at run time so no scanner reads a key in this file.
 const FAKE_KEY = ["sk", "ant", "api03", "x".repeat(26)].join("-");
 const HEAD = "a".repeat(40);
 const OPENED = "2026-10-23T10:00:00Z";
@@ -36,15 +31,6 @@ const TRUST_PATHS = [
   "**/.gitmodules",
 ].join("\n");
 
-// This lane's earlier runs, in the REST shapes the hold step reads
-// (docs.github.com/en/rest/actions/workflow-runs: workflow_runs[].id,
-// head_sha, created_at, head_repository.full_name, and a run's workflow_id,
-// path, event, head_branch; /rest/actions/workflow-jobs: jobs[].id, name,
-// completed_at; /rest/checks/runs#list-check-run-annotations:
-// annotation_level, message; /rest/repos/repos#list-repository-activities:
-// after, timestamp). The default is one run at HEAD whose status job
-// recorded a cost hold notice at 11:00, before the 12:00 decision, with HEAD
-// pushed at 10:45.
 const RUN_ID = 99;
 const RUN_PATH = ".github/workflows/pr-review-hosted.yml";
 const STATUS_JOB = "Publish Review";
@@ -103,17 +89,6 @@ const laneOf = ({
   link,
 });
 
-// `comments` are the pull request's (#7); `issueComments` maps another
-// issue number to its comments; `pull` is the GraphQL pull request;
-// `edited` holds the node ids of edited comments; `failEdited` those whose
-// edit read fails; `pullNumbers` the numbers
-// that are pull requests, not issues; `misnumbered` the numbers whose read
-// answers another number; `compares` maps a basehead to its compare
-// response data; `deletions` the created_at of each COMMENT_DELETED_EVENT
-// on the pull request, `deletedItems` a raw timelineItems answer in their
-// place, and `failDeleted` fails that read. `lane` holds this lane's
-// earlier runs (laneOf); `fail.run`, `fail.runs`, `fail.jobs`,
-// `fail.annotations` and `fail.activity` fail those reads.
 function fakeGithub({
   lane = laneOf(),
   files = [],
@@ -172,9 +147,6 @@ function fakeGithub({
       return { repository: { pullRequest: pull } };
     },
     paginate: async (method, params) => method(params),
-    // The activity a page at a time: per_page entries from the `after`
-    // cursor, and a Link header with rel="prev" and, while entries remain,
-    // rel="next" carrying the next cursor.
     request: async (route, params) => {
       calls.push(["activity", params]);
       if (route !== "GET /repos/{owner}/{repo}/activity")
@@ -192,7 +164,6 @@ function fakeGithub({
       const links = [`<${url(`before=c${start}`)}>; rel="prev"`];
       if (end < lane.activity.length)
         links.push(`<${url(`after=c${end}`)}>; rel="next"`);
-      // `lane.link`, when set, is the Link header verbatim ("" for none).
       return {
         data: lane.activity.slice(start, end),
         headers: { link: lane.link ?? links.join(", ") },
@@ -209,8 +180,6 @@ function fakeGithub({
           calls.push(["listWorkflowRuns", params]);
           if (fail.runs) throw new Error("HTTP 502");
           if (params.created === undefined) return lane.runs;
-          // A lane listing: the runs created in the range, both ends
-          // included, and with per_page 1 the response's total_count.
           const [from, to] = params.created.split("..").map(Date.parse);
           const inRange = lane.runs.filter((r) => {
             const at = Date.parse(r.created_at);
@@ -237,8 +206,6 @@ function fakeGithub({
         compareCommitsWithBasehead: async (params) => {
           calls.push(["compare", params]);
           if (fail.compare) throw new Error("HTTP 404");
-          // The default answer for HEAD vets the notice run's head: one
-          // file, no review-lane workflow.
           const answers = {
             [`main...${HEAD}`]: {
               status: "ahead",
@@ -271,7 +238,6 @@ function fakeGithub({
             data: { changed_files: changedFiles ?? files.length, ...lane.pr },
           };
         },
-        // A lane run's pull requests from the head branch (laneShape).
         list: (params) => {
           calls.push(["listPulls", params]);
           if (fail.pulls) throw new Error("HTTP 502");
@@ -353,7 +319,6 @@ const baseEnv = (extra = {}) => ({
   KEY_CLASS: "",
   KEY_VERDICT: "complete",
   KEY_REVIEW: review(),
-  // No executable or archive changed.
   OPAQUE: "none",
   ...extra,
 });
@@ -432,9 +397,6 @@ test("the review's hold adds the label and one marker comment with the reason", 
   assert.equal(writes.length, 2);
 });
 
-// Owner decision Q52: a trusted path is a reason for extra security
-// scrutiny, never a stop by itself. Only the security review's CRITICAL
-// finding (critical-security) or a real-charge cost hold stops a pull request.
 test("a changed file matching hold-paths holds nothing and reads no file list", async () => {
   for (const [file, failed] of [
     ["CODEOWNERS", false],
@@ -460,7 +422,6 @@ test("a changed file matching hold-paths holds nothing and reads no file list", 
 test("a leg's executables-and-archives count holds binary-artifact whatever the review returned", async () => {
   const SUM = "a".repeat(64);
   const files = `tools/run\t${SUM}\tELF\nodd\`name\t${SUM}\tzip`;
-  // No review at all: the leg failed, and the job's own count still holds.
   const failed = await apply(
     baseEnv({
       KEY_FAILED: "true",
@@ -482,7 +443,6 @@ test("a leg's executables-and-archives count holds binary-artifact whatever the 
     new RegExp(`^- \`tools/run\` \\(ELF, sha256 ${SUM}\\)$`, "mu"),
   );
   assert.match(body, /^- a file with an unusual path \(zip/mu);
-  // Submodule (unread) and appended-archive rows pass the format filter cleanly.
   const subHeld = await apply(
     baseEnv({
       KEY_FAILED: "true",
@@ -506,7 +466,6 @@ test("a leg's executables-and-archives count holds binary-artifact whatever the 
       "mu",
     ),
   );
-  // With a model cost hold: both, the job's reason first.
   const both = await apply(
     baseEnv({
       KEY_REVIEW: review({
@@ -523,8 +482,6 @@ test("a leg's executables-and-archives count holds binary-artifact whatever the 
     both.writes[1][1].body.indexOf("executables or archives") <
       both.writes[1][1].body.indexOf("Adds a runner."),
   );
-  // A docs-only skip still holds; an error, a count the list cannot back,
-  // or no count after a leg scoped the pull request holds naming no file.
   for (const [what, extra] of [
     [
       "a skip",
@@ -555,8 +512,6 @@ test("a leg's executables-and-archives count holds binary-artifact whatever the 
     if (what !== "a skip")
       assert.match(held.writes[1][1].body, /The job could not name/u, what);
   }
-  // A held leg's verdict is unknown: the model's cost hold is not read, the
-  // binary hold still applies.
   const held = await apply(
     baseEnv({
       KEY_REVIEW: review({ hold: { criteria: ["cost"], reason: "R" } }),
@@ -568,8 +523,6 @@ test("a leg's executables-and-archives count holds binary-artifact whatever the 
     { files: ["tools/run"] },
   );
   assert.equal(held.core.outputs.criteria, "binary-artifact");
-  // A held, failed or cancelled run with no count labels nothing; the next
-  // run checks again.
   for (const [what, extra] of [
     [
       "held error",
@@ -586,8 +539,6 @@ test("a leg's executables-and-archives count holds binary-artifact whatever the 
     );
     assert.deepEqual(quiet.writes, [], what);
   }
-  // None found, or no leg scoped the pull request: no binary hold; and a
-  // model that returns binary-artifact itself holds nothing.
   for (const [what, extra] of [
     ["none", { OPAQUE: "none", LEG_RESULTS: "success,skipped,skipped" }],
     [
@@ -760,9 +711,6 @@ test("a warn-only hit in the reason posts it with a warning", async () => {
   ]);
 });
 
-// A cost decision binds to the pull request and covers the net diff it was
-// made at: the head of this lane's newest cost hold marker before it. It
-// carries the owner's words quoted after `verbatim:`.
 const QUOTE = 'verbatim: "approve the larger runner"';
 const recorded = (text) => `**Decision recorded.** Cost: ${text}\n\n${QUOTE}`;
 const decision = ({
@@ -786,7 +734,6 @@ const costEnv = (criteria = ["cost"], extra = {}) =>
     KEY_REVIEW: review({ hold: { criteria, reason: "It adds a schedule." } }),
     ...extra,
   });
-// This lane's hold marker, posted by github-actions[bot] before the decision.
 const marker = ({
   id = 100,
   sha = HEAD,
@@ -814,11 +761,6 @@ test("a cost decision on the pull request keeps the cost hold from coming back",
   assert.equal(error, undefined);
   assert.equal(core.outputs.hold, "false");
   assert.deepEqual(writes, []);
-  // The lookup's reads, the pull request's comments and the decision's edit
-  // check, then this lane's earlier runs: the current run (for the
-  // workflow and branch), the runs, the vet compare of the run's head, its
-  // jobs, the status job's annotations and the branch's push history. The
-  // head is the decided head, so no second compare.
   assert.deepEqual(
     github.calls.map(([name]) => name),
     [
@@ -934,7 +876,6 @@ test("a cost decision by anyone but a trusted person still holds", async () => {
     const { core } = await apply(costEnv(), { comments: [comment] });
     assert.equal(core.outputs.hold, "true", JSON.stringify(comment.user));
   }
-  // With no trusted ids nobody's decision counts.
   const { core } = await apply(costEnv(["cost"], { TRUSTED_AUTHOR_IDS: "" }), {
     comments: [decision()],
   });
@@ -1075,7 +1016,6 @@ test("a hold with no cost criterion reads no cost decision", async () => {
   );
 });
 
-// The same cases merge-holds.mjs namesPull reads, so both halves agree.
 test("a decision names the pull request as #<number> the way merge-holds reads it", () => {
   for (const [text, named] of [
     ["approved for #7.", true],
@@ -1094,13 +1034,6 @@ test("a decision names the pull request as #<number> the way merge-holds reads i
     assert.equal(namesPull(text, 7), named, text);
 });
 
-// #9436, option d: the owner lifted the cost hold at head A (the decided
-// head, from this lane's cost marker before the decision); at head B the
-// review holds for cost again. The decision carries only when compare
-// main...A and main...B list the same files with the same status,
-// previous_filename and patch. The fixtures are hand-written compare
-// responses in GitHub's shape (docs.github.com/en/rest/commits/commits
-// #compare-two-commits: files[].filename, status, previous_filename, patch).
 const LATER = "b".repeat(40);
 const APP_PATCH =
   "@@ -10,3 +10,4 @@ function main() {\n   start();\n+  log();\n   stop();";
@@ -1139,8 +1072,6 @@ const compares = (github) =>
     .map(([, p]) => p.basehead);
 
 test("a base-only merge that leaves the pull request's patches alone carries the decision", async () => {
-  // The base changed src/app.js below the hunk, so the blob sha moved and
-  // the patch did not.
   const { core, writes, github } = await carryCase([
     prFile({ sha: "3".repeat(40) }),
     workflowFile(),
@@ -1165,7 +1096,6 @@ test("a rebase onto a newer base with the same patches carries the decision", as
     comments: [decision()],
     compares: {
       [`main...${HEAD}`]: { status: "ahead", files: [renamedThen, prFile()] },
-      // Listed in another order, with new blob shas: still the same diff.
       [`main...${LATER}`]: {
         status: "ahead",
         files: [
@@ -1237,8 +1167,6 @@ test("a file with no patch, or a list of 300 or more files, keeps the cost hold"
   };
   for (const [name, then, later] of [
     ["no patch at either head", [...atDecided, binary], [...atDecided, binary]],
-    // At the decided head the run's vet stops it first (the
-    // "lists 300 files" case below); here only the head lists 300.
     ["300 files at the head", atDecided, manyFiles],
   ]) {
     const { core } = await apply(costEnv(["cost"], { HEAD_SHA: LATER }), {
@@ -1267,10 +1195,6 @@ test("a failed compare keeps the cost hold", async () => {
   assert.match(core.infos.join("\n"), /a read failed/u);
 });
 
-// The decided head comes from this lane's own check-run notices, never a
-// comment. Any workflow on
-// GITHUB_TOKEN posts as github-actions[bot], so a marker comment by that
-// login, at any head and any time, decides nothing.
 test("a github-actions[bot] marker comment with no notice of this lane keeps the cost hold", async () => {
   const { core, github } = await apply(costEnv(), {
     comments: [marker(), decision()],
@@ -1286,8 +1210,6 @@ test("a github-actions[bot] marker comment with no notice of this lane keeps the
 });
 
 test("a newer github-actions[bot] marker naming the head does not replace the notice's decided head", async () => {
-  // The notice decided HEAD; the forged marker, newer and before the
-  // decision, names LATER, the head now. LATER's net diff differs.
   const { core, github } = await carryCase(
     [prFile({ status: "added" }), workflowFile()],
     {
@@ -1451,9 +1373,6 @@ test("two heads noticed at the newest time carry nothing", async () => {
   );
 });
 
-// claude-code-plugins#10437: deleting the newest head's run would make an
-// older notice the decided head, so every head pushed after the decided
-// head and before the decision needs a run of this lane.
 test("a head pushed after the decided head with no run of this lane carries nothing", async () => {
   const deleted = "c".repeat(40);
   const gap = await apply(costEnv(), {
@@ -1467,7 +1386,6 @@ test("a head pushed after the decided head with no run of this lane carries noth
     gap.core.infos.join("\n"),
     /c{40} was pushed after the decided head with no run of this lane before the decision/u,
   );
-  // With that head's run present (its notice-free status job), it carries.
   const ran = await apply(costEnv(), {
     comments: [decision()],
     compares: { [`main...${deleted}`]: { status: "ahead", files: [prFile()] } },
@@ -1486,9 +1404,6 @@ test("a head pushed after the decided head with no run of this lane carries noth
   assert.equal(ran.core.outputs.hold, "false");
 });
 
-// A branch name reused across deletions: `later` pushes after the 12:00
-// decision, HEAD's 10:45 push, then `older` entries from earlier lives of
-// the name (deletions and pushes of other commits, no run of this lane).
 const reused = (later, older = 0) => [
   ...Array.from({ length: later }, () =>
     push("e".repeat(40), "2026-10-23T12:30:00Z"),
@@ -1507,7 +1422,6 @@ test("a reused branch's push history is read past one page, by the Link cursor, 
     lane: laneOf({ activity: reused(120, 200) }),
   });
   assert.equal(core.outputs.hold, "false");
-  // Page 2 holds the decided push and older entries: page 3 is never read.
   assert.deepEqual(activityReads(github), [undefined, "c100"]);
 });
 
@@ -1629,7 +1543,6 @@ test("the decided head is the newest notice of this lane before the newest decis
       jobs: {
         10: [statusJob({ id: 110, completedAt: "2026-10-23T10:30:00Z" })],
         11: [statusJob()],
-        // Done after the newest decision: not read for a notice.
         13: [statusJob({ id: 113, completedAt: "2026-10-23T12:30:00Z" })],
       },
       annotations: {
@@ -1691,10 +1604,6 @@ test("an empty STATUS_JOB reads no run and keeps the cost hold", async () => {
   assert.ok(!github.calls.some(([name]) => name === "listWorkflowRuns"));
 });
 
-// A decision made against a run whose status job carries a former name
-// carries through STATUS_JOB_LEGACY, one against a run under the current
-// name through STATUS_JOB, and a job that only shares a word with either is
-// never read.
 test("the cost decision carries from the status job under its current or a former name", async () => {
   for (const [label, name, env, hold] of [
     ["a run after the rename", `PR Review / ${STATUS_JOB}`, {}, "false"],
@@ -1845,20 +1754,12 @@ test("a re-run records only a hold comment word for word its own, never a look-a
   assert.equal(fs.existsSync(record), false);
 });
 
-// claude-code-plugins#17537: the hosted review lanes run as workflow_run
-// runs of main's copy, whose jobs attach to main's tip. A lane run binds on
-// its own record: its lane file, event workflow_run, branch main and the
-// run-name `<name> #<pull request> <head sha>` main's copy computes
-// (claude-code-plugins .github/workflows/pr-review-hosted-lane.yml run-name).
 const LANE_PATH = ".github/workflows/pr-review-hosted-lane.yml";
 const LANE_NAME = "PR Review Hosted Lane";
 const SECURITY_PATH = ".github/workflows/pr-review-security-hosted-lane.yml";
 const SECURITY_NAME = "PR Review Security Hosted Lane";
 const MAIN_TIP = "d".repeat(40);
 const DECIDED_AT = "2026-10-23T12:00:00Z";
-// A pull request from a branch, in the REST shape the lane path reads
-// (docs.github.com/en/rest/pulls/pulls: number, created_at, head.ref,
-// head.repo.full_name).
 const branchPull = ({
   number = 7,
   ref = "feat/cost",
@@ -1869,11 +1770,6 @@ const branchPull = ({
   created_at: createdAt,
   head: { ref, repo: { full_name: repo } },
 });
-// `fixture` (laneOf, the pull_request shape) as the same lane's workflow_run
-// runs: each run becomes the lane run main's copy names for its pull request
-// (`prOf`, 7 by default) and head. A pull_request run from another
-// repository's same-named branch becomes a lane run naming pull request 99,
-// from another branch. The current run names #7 at `head`.
 const laneShape = (
   fixture = laneOf(),
   {
@@ -1915,8 +1811,6 @@ const holdOf = ({ core, error }) => ({
   hold: core.outputs.hold,
   why: core.infos.at(-1),
 });
-// One case in both run shapes: the pull_request run today, and the same
-// lane's workflow_run run.
 async function bothShapes(env, options = {}, shape = {}) {
   const pull = await apply(env, options);
   const lane = await apply(env, {
@@ -1958,7 +1852,6 @@ test("a bound lane run carries the recorded cost decision as a pull_request run 
     head: "o:feat/cost",
     per_page: 100,
   });
-  // The count of the range, then its runs.
   const listing = {
     owner: "o",
     repo: "r",
@@ -1985,7 +1878,6 @@ test("the security lane's file binds with its own run-name", async () => {
     { path: SECURITY_PATH, name: SECURITY_NAME },
   );
   assert.equal(lane.hold, "false");
-  // Its file with the other lane's name binds nothing.
   const crossed = await bothShapes(
     costEnv(),
     { comments: [decision()] },
@@ -2126,8 +2018,6 @@ test("every carry check gives the same hold and reason in both run shapes", asyn
 });
 
 test("a run of another pull request from the same head branch counts in both run shapes", async () => {
-  // Pull request 8 shares feat/cost; its run at `other` noticed a cost hold
-  // after HEAD's, so `other` is the decided head and the net diff differs.
   const other = "c".repeat(40);
   const options = {
     comments: [decision()],
@@ -2164,7 +2054,6 @@ test("a run of another pull request from the same head branch counts in both run
   assert.equal(pull.hold, "true");
   assert.match(pull.why, /differs from the decided head c{40}/u);
   assert.deepEqual(lane, pull);
-  // The listing starts at the older pull request's opening.
   const listed = run8.github.calls.find(([n]) => n === "listWorkflowRuns")[1];
   assert.equal(listed.created, `2026-10-22T09:00:00Z..${DECIDED_AT}`);
 });
@@ -2200,8 +2089,6 @@ test("a lane run naming one pull request or head carries no decision for another
     assert.equal(lane.hold, "true", name);
     assert.match(lane.why, why, name);
   }
-  // A run naming #7 at LATER whose status job noticed HEAD: the notice names
-  // another head than its run's, so it decides nothing.
   const { lane } = await bothShapes(costEnv(), {
     comments: [decision()],
     compares: { [`main...${LATER}`]: { status: "ahead", files: [prFile()] } },
@@ -2313,7 +2200,6 @@ test("a wrong path, event, branch, repository or run-name carries nothing", asyn
     assert.equal(error, undefined, name);
     assert.equal(core.outputs.hold, "true", name);
     assert.match(core.infos.at(-1), why, name);
-    // No run is listed: the run itself does not bind.
     assert.ok(!github.calls.some(([n]) => n === "listWorkflowRuns"), name);
   }
 });
@@ -2362,8 +2248,6 @@ test("a past lane run off the lane's record is not read; one with a run-name nam
   }
 });
 
-// `count` lane runs of other pull requests, the k-th created k * `step`
-// seconds after `start`, by default the pull request's opening.
 const otherRuns = (count, step = 1, start = OPENED) => {
   const lane = laneShape();
   return Array.from({ length: count }, (_, k) => ({
@@ -2395,7 +2279,6 @@ test("a lane run listing over 1,000 runs is split by time until each part lists 
   const pages = listings.filter((p) => p.per_page === 100);
   assert.ok(pages.length > 1);
   for (const p of pages) assert.ok(inRange(p).length < 1000, p.created);
-  // The listed ranges cover every run exactly once.
   const listed = pages.flatMap((p) => inRange(p).map((r) => r.id));
   assert.deepEqual(
     [...listed].sort((a, b) => a - b),
@@ -2404,8 +2287,6 @@ test("a lane run listing over 1,000 runs is split by time until each part lists 
 });
 
 test("a pull request open a week before the decision carries in both run shapes", async () => {
-  // About 600 lane runs a day across every pull request, as on
-  // claude-code-plugins.
   const opened = stamp(Date.parse(DECIDED_AT) - 7 * 86400000);
   const lane = laneShape(laneOf(), {
     pulls: [branchPull({ createdAt: opened })],
@@ -2435,8 +2316,6 @@ test("a lane run listing it cannot finish carries nothing", async () => {
     assert.equal(core.outputs.hold, "true", name);
     assert.match(core.infos.at(-1), why, name);
   }
-  // A branch name first used 40 days before the decision, at 600 lane runs
-  // a day: past the request budget.
   const reusedFrom = stamp(Date.parse(DECIDED_AT) - 40 * 86400000);
   const past = await apply(costEnv(), {
     comments: [decision()],
@@ -2451,7 +2330,6 @@ test("a lane run listing it cannot finish carries nothing", async () => {
     past.core.infos.at(-1),
     /this lane's runs take more than 200 requests to list/u,
   );
-  // 999 in one second list in one range and carry.
   const under = await apply(costEnv(), {
     comments: [decision()],
     lane: { ...lane, runs: [...lane.runs, ...otherRuns(998, 0)] },
