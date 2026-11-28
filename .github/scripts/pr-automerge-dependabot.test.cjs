@@ -13,7 +13,6 @@ const {
   resolvePolicyInputs,
   runEvent,
 } = require(path.join(actionDir, "gate.cjs"));
-// Where the standards sync used to place the policy; no reader takes it now.
 const SYNCED_COPY_PATH = ".github/standards/dependabot-policy/policy.json";
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
 const workflowPath = path.join(
@@ -30,7 +29,6 @@ const actionLines = fs
   .readFileSync(path.join(actionDir, "action.yml"), "utf8")
   .split(/\r?\n/u);
 
-// The value of the first `name:` line in `lines`.
 function keyValue(lines, name, missing) {
   const line = lines.find((candidate) =>
     candidate.trim().startsWith(`${name}:`),
@@ -42,7 +40,6 @@ function keyValue(lines, name, missing) {
     .trim();
 }
 
-// A `with:` value the reusable passes the gate composite.
 const stepInput = (name) =>
   keyValue(
     workflowLines.slice(gateStepIndex),
@@ -50,7 +47,6 @@ const stepInput = (name) =>
     `${name} must be passed to the gate step`,
   );
 
-// The env value the composite's script step reads.
 const actionEnv = (name) =>
   keyValue(actionLines, name, `${name} must be set on the composite's step`);
 
@@ -58,10 +54,6 @@ const DEPENDABOT_ID = 49699333;
 const HEAD = "a".repeat(40);
 const BASE = "b".repeat(40);
 
-// The shape of a real Dependabot commit, read live from
-// `gh api repos/melodic-software/medley/pulls/2094/commits` and
-// ci-workflows PRs #651, #655 and #674: author dependabot[bot] (49699333),
-// committer web-flow (19864447), verified with reason "valid".
 const WEB_FLOW_ID = 19864447;
 const dependabotCommit = (sha = HEAD) => ({
   sha,
@@ -86,7 +78,6 @@ const update = (
   ...versions,
 });
 
-// The body shape Dependabot writes for a grouped PR, as on ci-workflows #997.
 const updatesBody = (updates) =>
   updates
     .map(
@@ -109,17 +100,11 @@ async function runGate({
   packageAutoMerge = "true",
   reviewOnly = "[]",
   publisherAllowlist = defaultAllowlist(),
-  // The standards policy text.
   policy = policyText(),
-  // What the standards read returns: by default `policy`.
   standardsPolicy = { text: policy },
-  // The base's docs/conventions/source-control.yaml: absent (404) when null.
   baseSourceControl = NAMES_STANDARDS,
   baseSourceControlError = undefined,
-  // A leftover synced copy at the base, which no reader may take.
   baseSyncedCopy = undefined,
-  // download-standards' env (RUNNER_TEMP, STANDARDS_URL, STANDARDS_REF) for
-  // the real standards read in place of standardsPolicy.
   standardsEnv = undefined,
 } = {}) {
   const graphqlCalls = [];
@@ -189,7 +174,6 @@ async function runGate({
     context,
     core,
     env: { ...env, ...standardsEnv },
-    // With standardsEnv, the real download-standards read runs.
     readStandards: standardsEnv
       ? undefined
       : (readEnv) => {
@@ -272,9 +256,6 @@ for (const malformed of [
   });
 }
 
-// The publisher and fast-track shape of standards
-// components/dependabot-policy/policy.json schemaVersion 2 (standards#987),
-// plus one review-tier publisher the real file does not list.
 const policyText = ({ fastTrack, ecosystems, reviewOnly } = {}) =>
   JSON.stringify({
     schemaVersion: 2,
@@ -403,7 +384,6 @@ test("with the standards policy, a fast-tracked major still goes to a person", a
   );
 });
 
-// An own action below 1.0 whose every release is a minor bump.
 const PSSA = "melodic-software/ci-workflows/.github/actions/psscriptanalyzer";
 const ownMinor = (versions = {}) =>
   update(PSSA, "version-update:semver-minor", "github_actions", {
@@ -867,7 +847,6 @@ test("a head that moved after the event is skipped", async () => {
   );
 });
 
-// The publisher-allowlist input's default, its YAML quotes removed.
 const defaultAllowlist = () =>
   inputDefault("publisher-allowlist").replace(/^'(.*)'$/u, "$1");
 
@@ -1005,7 +984,6 @@ for (const ecosystem of ["docker", "dotnet_sdk"]) {
     assertSkipped(
       await runGate({
         updates: [update("thing", "version-update:semver-patch", ecosystem)],
-        // A policy that would arm the ecosystem leaves the gate's own check.
         standardsPolicy: {
           text: policyText({
             ecosystems: [
@@ -1054,8 +1032,6 @@ test("a skipped PR that was never armed makes no disarm call", async () => {
   assert.equal(result.disarmCalls.length, 0);
 });
 
-// Its GITHUB_TOKEN arm never enters main's merge queue; the scheduled
-// pr-automerge-dependabot-queue.yml arms this repository's bumps instead.
 test("no workflow here calls the reusable", () => {
   const workflowsDir = path.dirname(workflowPath);
   const callers = fs
@@ -1069,7 +1045,6 @@ test("no workflow here calls the reusable", () => {
   assert.deepEqual(callers, []);
 });
 
-// Title from ci-workflows #989; body lines from #997.
 const setupDotnet = update(
   "actions/setup-dotnet",
   "version-update:semver-minor",
@@ -1180,8 +1155,6 @@ test("metadata without versions skips", async () => {
   );
 });
 
-// GitHub refuses to arm a PR that is already mergeable; the wording below is
-// the error standards-sync-automerge-arm.test.cjs exercises for its arm.
 for (const status of ["clean", "unstable"]) {
   test(`an arm refused because the PR is in ${status} status only warns`, async () => {
     const { armCalls, warnings } = await runGate({
@@ -1249,9 +1222,7 @@ test("an unreadable standards repository fails the event path closed, a synced c
   try {
     fs.mkdirSync(path.join(root, "temp"));
     for (const standardsEnv of [
-      // No repository at the URL.
       { STANDARDS_URL: `file://${path.join(root, "absent")}` },
-      // A ref that is not a branch name.
       { STANDARDS_REF: "bad..ref" },
     ]) {
       const result = await runGate({

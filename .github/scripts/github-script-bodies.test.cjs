@@ -1,11 +1,5 @@
 "use strict";
 
-// actions/github-script compiles `with.script` as the body of an AsyncFunction
-// whose parameters are the names below, so a top-level `const context` in a body
-// is a SyntaxError at run time ("Identifier 'context' has already been
-// declared"). No other test compiles the bodies the way github-script does; this
-// one compiles every body in every workflow and local action.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -14,9 +8,6 @@ const test = require("node:test");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
-// The callAsyncFunction arguments in src/main.ts of the pinned
-// actions/github-script (3a2844b7e9c422d3c10d287c895573f7108da1b3, v9.0.0);
-// re-check them when the pin moves.
 const PARAMETERS = [
   "require",
   "__original_require__",
@@ -122,7 +113,6 @@ for (const entry of cases) {
       "string",
       "a github-script step needs a string with.script",
     );
-    // The runner substitutes ${{ }} before the body reaches github-script.
     const body = entry.body.replace(EXPRESSION, "");
     assert.doesNotThrow(() => new AsyncFunction(...PARAMETERS, body));
   });

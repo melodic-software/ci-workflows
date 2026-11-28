@@ -1,11 +1,5 @@
 "use strict";
 
-// The intake lane's author gate: a run starts only for an issue its sender
-// opened and wrote, when that sender's id is in allowed-author-ids (a person)
-// or allowed-bot-sender-ids (a bot). Everyone else's issue waits for a
-// person, so a stranger opening an issue spends nothing, and the report-skip job
-// reports why.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -21,7 +15,6 @@ const workflow = parseWorkflow(
   ),
 );
 const job = workflow.jobs.claude;
-// The gate is the first job's if; every later job needs that job.
 const gateJob = workflow.jobs["check-key-credit"];
 
 const gate = (github, ids = "", authorIds = "", issueNumber = "") =>
@@ -38,7 +31,6 @@ const gate = (github, ids = "", authorIds = "", issueNumber = "") =>
 const kyle = { id: 153232337, login: "kyle-sexton" };
 const stranger = { id: 9, login: "stranger" };
 
-// A workflow_dispatch run: the actor is whoever sent the dispatch.
 const dispatch = (actor, actorId) => ({
   actor,
   actor_id: actorId === undefined ? undefined : String(actorId),
@@ -47,8 +39,6 @@ const dispatch = (actor, actorId) => ({
 });
 const actionsBot = 41898282;
 
-// GitHub's author_association values, from the REST and webhook payloads.
-// By default the sender opened the issue, so the sender is its author.
 const issueEvent = (
   actor,
   authorAssociation,
@@ -82,7 +72,6 @@ test("the id-list and skipped-label inputs are optional strings defaulting to em
 });
 
 test("a listed author starts a run whatever author_association the payload reports", () => {
-  // A private org member reads CONTRIBUTOR in a webhook payload.
   for (const association of ["CONTRIBUTOR", "MEMBER", "OWNER", "NONE"]) {
     const event = issueEvent("kyle-sexton", association, kyle);
     for (const ids of ["153232337", "1,153232337", "153232337,2"]) {
@@ -106,7 +95,6 @@ test("an unlisted author waits for a person, OWNER and MEMBER included", () => {
     assert.equal(gate(event), false, association);
     assert.equal(gate(event, "9", "153232337"), false, association);
   }
-  // 15323233 is a prefix of a listed id; only whole ids match.
   const prefix = issueEvent("near", "NONE", { id: 15323233, login: "near" });
   assert.equal(gate(prefix, "", "153232337"), false);
 });
@@ -136,7 +124,6 @@ test("a bot starts a run only when its sender id is listed", () => {
   for (const ids of ["222", "111,222", "222,333"]) {
     assert.equal(gate(listed, ids), true, ids);
   }
-  // 22 and 2222 contain or are contained in 222 as text; only whole ids match.
   for (const id of [22, 2222]) {
     const unlisted = issueEvent("other[bot]", "NONE", {
       id,
@@ -215,7 +202,6 @@ test("a dispatch by an unlisted actor, or with no issue number, starts nothing",
     false,
   );
   assert.equal(gate(dispatch("stranger[bot]", 9), "41898282", "", "12"), false);
-  // A person's id in the bot list, or a bot's id in the person list, does not admit.
   assert.equal(
     gate(dispatch("kyle-sexton", kyle.id), "153232337", "", "12"),
     false,
@@ -261,7 +247,6 @@ test("a gated-out opened issue runs the report-skip job, which may apply a label
   assert.equal(skipped.name, "Report Skip");
   assert.equal(skipped.needs, "check-key-credit");
   assert.equal(gateJob.needs, undefined);
-  // Only the gate job's own if can skip it, so skipped means gated out.
   const runs = (result, github) =>
     Boolean(
       evaluate(skipped.if, {
@@ -274,8 +259,6 @@ test("a gated-out opened issue runs the report-skip job, which may apply a label
   for (const result of ["success", "failure"]) {
     assert.equal(runs(result, opened), false, result);
   }
-  // A key the key-credit gate held off is no gated-out issue: the gate job
-  // ran, so the report-skip job does not.
   assert.equal(
     Boolean(
       evaluate(skipped.if, {
