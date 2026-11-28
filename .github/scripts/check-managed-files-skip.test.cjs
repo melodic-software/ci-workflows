@@ -131,7 +131,6 @@ test("a merge_group run hands the group to the merge-group step", () => {
   }
 });
 
-// merge-group.cjs applies the mode step's rules to each queued pull request.
 test("merge-group.cjs selects the same mode as the mode step", () => {
   const {
     selectMode,
@@ -217,10 +216,6 @@ test("verification steps run only in sync mode and no step skips it", () => {
   }
 });
 
-// actions/checkout empties or cleans the directory it checks out into, so the
-// repository under check must land at the workspace root before the
-// merge-group step diffs there and before the standards tree is checked out
-// beneath it.
 test("the action checks out the repository under check, in full, before the merge-group diff and the standards source", () => {
   const { steps } = parseWorkflow(action).runs;
   const at = (name) => steps.findIndex((s) => s.name === name);
@@ -259,9 +254,6 @@ test("the action checks out the repository under check, in full, before the merg
   );
 });
 
-// A pull request run hands run.sh the API file list and clones nothing; with
-// no list (another event, caller-set refs, the API cap, a failed read) the
-// consumer checkout runs and run.sh diffs it.
 test("the hand-edit check reads the API file list when there is one and the clone otherwise", () => {
   const { steps } = parseWorkflow(action).runs;
   const at = (name) => steps.findIndex((s) => s.name === name);

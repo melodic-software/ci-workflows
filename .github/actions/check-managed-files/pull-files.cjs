@@ -1,19 +1,13 @@
 "use strict";
 
-// A pull request's changed paths, read through the pulls API. Merge-group
-// mode reads each queued pull request's list here; a pull request run reads
-// its own, so the hand-edit check needs no clone of the repository.
-
 const fs = require("node:fs");
 const path = require("node:path");
 const { createRetry, ReadError } = require("./retry.cjs");
 
-// pulls/{n}/files lists at most 3000 files, so a list that long may be cut.
+// pulls/{n}/files lists at most 3000 files, so a list that long may be cut:
+// https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files
 const FILE_LIST_CAP = 3000;
 
-// A retry restarts the listing from page 1, so no page is kept from a failed
-// pass. Returns the listed file count and the paths, both paths of a rename
-// included, as run.sh's --no-renames diff lists them.
 async function pullFiles({ github, owner, repo, withRetry }, number) {
   const files = await withRetry(
     () =>
@@ -35,9 +29,6 @@ async function pullFiles({ github, owner, repo, withRetry }, number) {
   };
 }
 
-// Writes the pull request's paths, NUL-separated, to a new file under dir for
-// run.sh and returns its path. Returns "" when the list may be incomplete (at
-// the API cap) or cannot be read, so the action diffs a clone instead.
 async function writePullPaths(input) {
   const { core, pullNumber, dir } = input;
   const withRetry = createRetry({

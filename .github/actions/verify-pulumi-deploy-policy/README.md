@@ -45,7 +45,9 @@ resources are the explicit first-apply path and must be created with their
 reviewed defaults. Stops apply: duplicate state, malformed responses, wildcard
 or extra policies, unknown contracts, API failures, auth failures. Action never
 prints tokens, never requests plaintext stack secrets. Temporary state export
-deleted on exit.
+deleted on exit. The stack export runs once and is never retried, unlike the
+API reads: a second export could observe a different deployment, and the proof
+rests on a single state.
 
 A valid export has a `deployment.resources` array. The only other accepted
 shapes are the two forms of a never-deployed stack's export, which count as

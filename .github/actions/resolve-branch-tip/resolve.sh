@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Reads TIP_BRANCH, TIP_REPOSITORY and TIP_TOKEN; writes sha and
-# unambiguous-sha to GITHUB_OUTPUT. The token reaches git only through
-# GIT_CONFIG_* variables, so it is never in an argument list or a file.
 set -euo pipefail
 
 branch="${TIP_BRANCH:-}" repository="${TIP_REPOSITORY:-}" token="${TIP_TOKEN:-}"
@@ -37,7 +34,8 @@ while :; do
   listing="$(timeout 60 git -C "${RUNNER_TEMP:-/tmp}" ls-remote "$url" "$TIP_HEAD" "$TIP_TAG" 2>"$err")" || status=$?
   sed 's/^/git: /' "$err" >&2
   if ((status == 0)); then
-    # ls-remote matches a pattern as a ref's tail, so only an exact name counts.
+    # ls-remote matches a pattern as a ref's tail, so only an exact name counts:
+    # https://git-scm.com/docs/git-ls-remote
     sha="$(awk '$2 == ENVIRON["TIP_HEAD"] { print $1 }' <<<"$listing")"
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || fail "$repository has no branch $branch"
     echo "sha=$sha" >>"$output"

@@ -4,8 +4,7 @@ description: >-
   melodic-software/standards as its org layer, writes the review criteria in
   effect (the organization's REVIEW.md with the repository's appended, or the
   repository's alone behind the replace marker) and a copy of the org
-  standards for the review to read. Every value arrives through env;
-  compose.sh documents what it reads.
+  standards for the review to read. Every value arrives through env.
 
 outputs:
   note:

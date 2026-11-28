@@ -1,10 +1,5 @@
 "use strict";
 
-// pr-review-cli's prior-findings step: the round cap is read from the default
-// branch only, an unread cap leaves CAP_CONFIG unset, and a failed script
-// leaves no file. The composite's own run script is exercised with a stub gh
-// and a stub prior-findings.mjs; every model leg runs it before compose.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -28,9 +23,6 @@ const action = parseWorkflow(
 );
 const step = action.runs.steps.find((s) => s.id === "prior");
 
-// Runs the step's script in a fresh directory. `gh` records its arguments and
-// prints the cap file or fails; the stub script records CAP_CONFIG and its
-// content, then writes the output file and note or fails after writing it.
 function runStep({
   ghFails = false,
   scriptFails = false,

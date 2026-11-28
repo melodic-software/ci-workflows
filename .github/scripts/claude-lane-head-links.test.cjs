@@ -1,11 +1,5 @@
 "use strict";
 
-// The review lanes write their files under .claude-lane in the head checkout,
-// from outside any sandbox. A head may commit .claude-lane, symlinks
-// included, so each lane removes the head's .claude-lane right after the
-// checkout, before any step writes there: a planted link is never written
-// through.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -25,7 +19,6 @@ const JOBS = [
   ["pr-review-cli review-fallback", cli.jobs["review-fallback"]],
 ];
 
-// Every path a step of the two lanes writes under .claude-lane.
 const WRITTEN = [
   "pr.diff",
   "files.txt",
@@ -65,7 +58,6 @@ test("every review job removes the head's .claude-lane right after the checkout,
         );
       }
     });
-    // build-review-criteria names the lane directory as a bare LANE_DIR value.
     const criteria = steps.findIndex((s) => s.id === "criteria");
     if (criteria >= 0) {
       assert.equal(steps[criteria].env.LANE_DIR, ".claude-lane", name);
@@ -77,7 +69,6 @@ test("every review job removes the head's .claude-lane right after the checkout,
   }
 });
 
-// GitHub runs a `run:` step as `bash --noprofile --norc -eo pipefail`.
 function run(script, cwd, env) {
   const output = path.join(cwd, "..", "output");
   fs.writeFileSync(output, "");
@@ -125,11 +116,6 @@ test("links the head commits under .claude-lane are removed, never written throu
     }),
   );
   for (const [name, job] of JOBS) {
-    // The job's steps in order up to its first write: the run steps among
-    // them (clear-lane on the fixed code), then the write. That is the
-    // PR-context step where the job has one; pr-review-security's first
-    // write, the full diff, is a script, so the test writes
-    // .claude-lane/pr.diff the way build-review-diff/diff.sh does.
     const steps = job.steps;
     const context = steps.findIndex((s) => s.id === "pr-context");
     const upTo =
@@ -169,7 +155,6 @@ test("links the head commits under .claude-lane are removed, never written throu
         `${name}: ${file}`,
       );
     }
-    // Plant again for the next job.
     fs.rmSync(lane, { recursive: true });
     fs.mkdirSync(lane);
     for (const file of WRITTEN) {

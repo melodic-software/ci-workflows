@@ -5,7 +5,6 @@ workflow="$(cd "$(dirname "${BASH_SOURCE[0]}")/../workflows" && pwd)/pr-scan-dep
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
 guard="$temporary_directory/guard.sh"
-# The guard's only copy is the `run:` block of the workflow's classify step.
 awk '
   /^      - name: Validate and classify OSV result$/ { step = 1; next }
   step && !body && /^      - name: / { step = 0 }

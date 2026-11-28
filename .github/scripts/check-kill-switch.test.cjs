@@ -1,9 +1,5 @@
 "use strict";
 
-// check-kill-switch lets a lane proceed only when the org and the repository
-// switch both read exactly `false`, and always exits 0 so the gated job's
-// `if:` decides.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -26,8 +22,6 @@ const SCRIPT = path.join(
 const PROCEED = { proceed: "true", reason: "ok", cause: "ok" };
 const STOP = { proceed: "false", reason: "kill-switch", cause: "switch" };
 
-// Parses a $GITHUB_OUTPUT file in the two forms the runner documents:
-// `name=value` and the multiline `name<<DELIMITER` ... `DELIMITER` block.
 function readOutputs(text) {
   const outputs = {};
   const lines = text.split("\n");

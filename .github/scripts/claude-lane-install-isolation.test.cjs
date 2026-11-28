@@ -1,10 +1,5 @@
 "use strict";
 
-// Every Claude lane installs bubblewrap and socat through one composite,
-// .github/actions/install-subprocess-isolation, so a fix lands in every lane
-// at once. The script's behaviour is run here against stand-ins for sudo and
-// apt-get, on a PATH that holds no real bwrap or socat.
-
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -33,9 +28,6 @@ const steps = (file) =>
 const isolationSteps = (file) =>
   steps(file).filter((step) => step.uses === COMPOSITE);
 
-// Each lane job that runs Claude under the scrub installs through the composite,
-// and removes sudo in the same step.
-// Per lane workflow: its isolation steps and their remove-sudo input.
 const LANES = {
   "intake-triage.yml": [3, "true"],
   "pr-review-cli.yml": [3, "true"],
@@ -74,8 +66,6 @@ test("no workflow installs bubblewrap or socat with its own apt-get line", () =>
   assert.deepEqual(inline, []);
 });
 
-// Repairs and backoffs share the budget, so only the last call's 2 s kill
-// grace runs past it; 10 s covers that and process start-up.
 test("every isolation step's limit holds the whole apt budget", () => {
   const action = fs.readFileSync(path.join(actionDir, "action.yml"), "utf8");
   const budget = Number(
@@ -95,9 +85,6 @@ test("every isolation step's limit holds the whole apt budget", () => {
 
 const sh = (body) => `#!/bin/bash\n${body}\n`;
 
-// apt-get stand-in. FAKE_APT: `down` fails every call; `lists` installs without
-// an index refresh; `stale` installs only after `update`. Installing writes bwrap
-// and socat into the PATH directory.
 const APT_GET = sh(`
 echo "apt-get $*" >>"$FAKE_LOG"
 args=" $* "

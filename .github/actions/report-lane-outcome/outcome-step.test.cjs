@@ -1,12 +1,5 @@
 "use strict";
 
-// The validation-skip detection lives in the composite's own step script, not
-// in classify.cjs, so these tests EXECUTE the shipped script text against a
-// mock core. A regex over action.yml could not tell a success
-// branch that requires execution evidence from one that does not, and the
-// evidence check is the entire fix: a green step with no execution file is
-// claude-code-action skipping itself, and it must never read as a review.
-
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -34,10 +27,6 @@ const actionSource = fs.readFileSync(
   "utf8",
 );
 
-// The shipped script IS the text under test. `script: |` is the final key in
-// the file, so everything after the marker is the block; the dedent asserts
-// every non-blank line carries the block indent rather than silently
-// truncating on a stray line.
 function stepScript() {
   const marker = "        script: |\n";
   const start = actionSource.indexOf(marker);
@@ -131,9 +120,8 @@ async function runOutcome({
       notice: (message) => notices.push(message),
       setFailed: (message) => failed.push(message),
     };
-    // Every name actions/github-script binds as a parameter (its
-    // src/main.ts), so a script that redeclares one throws here as on the
-    // runner.
+    // Every name actions/github-script binds as a parameter, so a redeclared one throws here as on the runner:
+    // https://github.com/actions/github-script/blob/main/src/main.ts
     const bindings = {
       require,
       __original_require__: require,
@@ -158,8 +146,6 @@ async function runOutcome({
   }
 }
 
-// The lane-outcome record (docs/lane-outcome.md). A reader finds the marker
-// anywhere in the message and reads exactly one JSON value after it.
 const MARKER = "lane-outcome ";
 
 function readRecord(message) {
@@ -182,8 +168,6 @@ function readRecord(message) {
   return null;
 }
 
-// No retired `key=value` token in an annotation's sentence (docs/lane-outcome.md,
-// Compatibility): the record carries these facts.
 const LEGACY_TOKEN =
   /(?<![\w-])(?:class|credential|fallback|turns|max-turns|models|resets|resets-window|error-type|error-code|request-id)=/u;
 
@@ -203,11 +187,6 @@ test("a success with execution evidence is a review that ran", async () => {
 });
 
 test("a success with no execution evidence is the validation-skip shape, not a review", async () => {
-  // claude-code-action's workflow-validation guard exits 0 before running
-  // anything, so the step concludes green while nothing was reviewed. The
-  // step must say so on the check run (a warning annotation, whose record
-  // has the class) without counting it as a failure — the skip is
-  // expected on exactly the PRs that edit the caller workflow.
   for (const executionFile of [
     "",
     path.join(temporaryDirectory, "never-written.json"),
@@ -275,9 +254,6 @@ test("a caller's known failure class wins over reclassifying the file", async ()
 });
 
 test("a review the sandbox probe kept from starting is a failure of its own class", async () => {
-  // The review lanes skip the model step when the bubblewrap probe fails and
-  // pass the probe's class here, so the step's outcome is "skipped" with no
-  // execution file. It must read as a failure, never as a review or a skip.
   const { outputs, errors, warnings } = await runOutcome({
     outcome: "skipped",
     executionFile: "",
@@ -340,9 +316,6 @@ test("a usage limit on a lane that is not a review names the lane", async () => 
 });
 
 test("a failure with no execution file keeps the fail-path class, not the skip class", async () => {
-  // The skip shape is specifically SUCCESS with no evidence. A failed step
-  // with no file is an infrastructure failure classify.cjs already owns —
-  // conflating the two would relabel real failures as benign skips.
   const { outputs } = await runOutcome({
     outcome: "failure",
     executionFile: "",
@@ -353,7 +326,6 @@ test("a failure with no execution file keeps the fail-path class, not the skip c
 });
 
 test("a failed step that ran its whole timeout-minutes is a timeout", async () => {
-  // 11 minutes is 660 s; the step started 700 s ago, so it ran past its budget.
   const startedAt = String(Math.floor(Date.now() / 1000) - 700);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
@@ -367,7 +339,6 @@ test("a failed step that ran its whole timeout-minutes is a timeout", async () =
 });
 
 test("a failed step that stopped inside its budget, or reported no start, is not a timeout", async () => {
-  // 600 s of an 11-minute (660 s) budget, then the two inputs left empty.
   for (const [startedAt, timeoutMinutes] of [
     [String(Math.floor(Date.now() / 1000) - 600), "11"],
     ["", ""],
@@ -386,7 +357,6 @@ test("a failed step that stopped inside its budget, or reported no start, is not
   }
 });
 
-// 1767225600 is 2026-01-01T00:00:00Z in epoch seconds.
 test("a limit stop puts resets, credential, turns, max-turns and models on the record", async () => {
   const file = writeExecutionFile([
     {
@@ -483,7 +453,6 @@ test("a success writes a notice with turn headroom and models, and no class", as
 });
 
 test("a run that finished past its turn cap reads as max-turns with its turns and cap", async () => {
-  // claude-code-plugins run 39038437240: 16 turns against a cap of 15.
   const file = writeExecutionFile([
     { type: "result", subtype: "success", is_error: false, num_turns: 16 },
   ]);
@@ -553,8 +522,6 @@ test("an infrastructure error no longer lists max-turns among its examples", asy
   assert.doesNotMatch(errors[0], /max-turns exhaustion/u);
 });
 
-// ci-workflows#806: the subscription job of the two-job pattern writes the
-// run's one lane record, so it names why it ran beside the credential.
 test("a fallback reason rides beside the credential on the notice's and the error's record", async () => {
   const succeeded = writeExecutionFile([
     { type: "result", subtype: "success", is_error: false, num_turns: 5 },
@@ -681,8 +648,6 @@ test("a 403 the launcher stopped is recorded with its error type, code and reque
   assert.equal(run.errors[0].includes("not permitted"), false);
 });
 
-// The contract's examples: every ```json block of docs/lane-outcome.md, a
-// block holding one object or one object per line.
 const contractExamples = [
   ...fs
     .readFileSync(path.join(__dirname, "..", "..", "..", "docs", "lane-outcome.md"), "utf8")
@@ -703,8 +668,6 @@ const schema = JSON.parse(
   ),
 );
 
-// A JSON Schema 2020-12 check for exactly the keywords the schema uses; any
-// other keyword throws, so the schema cannot outgrow it silently.
 const ANNOTATIONS = new Set(["$schema", "$id", "title", "description"]);
 function schemaErrors(node, value, at = "$") {
   const errors = [];
@@ -858,7 +821,6 @@ test("with a lane id and a credential, every message carries one record that val
     assert.equal(messages.length, 1, label);
     assert.equal(messages[0].split(MARKER).length, 2, label);
     const record = readRecord(messages[0]);
-    // The record output is the annotation's record, byte for byte.
     assert.equal(outputs.record, JSON.stringify(record), label);
     assert.equal(messages[0].includes(`${MARKER}${outputs.record}`), true, label);
     assert.deepEqual(schemaErrors(schema, record), [], label);
@@ -897,7 +859,6 @@ test("the record sits before the free text and survives a 5,000-character SDK re
   assert.equal(errors.length, 1);
   assert.ok(errors[0].length > 5000);
   assert.ok(errors[0].indexOf(MARKER) < errors[0].indexOf("Last SDK result:"));
-  // The runner keeps the first 4,096 characters of a message.
   const record = readRecord(errors[0].slice(0, 4096));
   assert.deepEqual(schemaErrors(schema, record), []);
   assert.deepEqual(record, {
@@ -932,7 +893,6 @@ test("the intake subscription leg after a credit stop writes the contract's succ
   assert.deepEqual(readRecord(notices[0]), subscriptionLegExample);
 });
 
-// 1792645200 is 2026-10-22T05:00:00Z in epoch seconds.
 test("a review lane's usage limit writes the contract's rate-limit example", async () => {
   const file = writeExecutionFile([
     {
@@ -949,7 +909,6 @@ test("a review lane's usage limit writes the contract's rate-limit example", asy
   });
   assert.equal(errors.length, 1);
   assert.deepEqual(readRecord(errors[0]), reviewLimitExample);
-  // The sentence carries no legacy token; the record holds every fact.
   assert.doesNotMatch(errors[0], LEGACY_TOKEN);
 });
 
@@ -977,7 +936,6 @@ test("a key leg that handed off on a credit stop writes the contract's key-leg e
     maxTurns: "30",
     handoff: "true",
   });
-  // The contract: a handoff record is a notice.
   assert.deepEqual(handedOff.errors, []);
   assert.equal(handedOff.notices.length, 1);
   assert.deepEqual(readRecord(handedOff.notices[0]), keyLegExample);
@@ -1017,9 +975,6 @@ test("the step outcome and class map to the record's outcome", async () => {
   }
 });
 
-// The #816 probe's shapes: a failed Bash call's tool_result carries
-// `is_error: true`, the run's own result stays a success. `ok` names the
-// calls that succeeded.
 const shellRun = (ids, ok = []) =>
   writeExecutionFile([
     ...ids.flatMap((id) => [
@@ -1098,8 +1053,6 @@ test("with detect-failed-shell, a run with one working Bash call is still a revi
   assert.equal(both.errors.length, 1);
 });
 
-// pr-pipeline-sandbox run 39703998175 attempt 2: a green session at 61 of
-// 75 turns that left its review unposted.
 const unpostedRun = () =>
   writeExecutionFile([
     { type: "result", subtype: "success", is_error: false, num_turns: 61 },
@@ -1230,10 +1183,6 @@ test("the schema states the emitter's own patterns, closed sets and limits", () 
   assert.equal(properties.maxTurns.maximum, COUNT_MAX);
 });
 
-// A pin, not a correctness check: with no lane-id, every annotation and
-// output is the sentence alone, with no record and no legacy `key=value`
-// token (docs/lane-outcome.md, Compatibility); a handoff input changes
-// nothing without a record.
 const MAIN_OUTPUT = {
   "success": {
     "outputs": {
@@ -1402,8 +1351,6 @@ test("past six digits of turns the record leaves the count out", async () => {
 });
 
 test("with 45 long model ids the record still ends inside the runner's 4,096-character cut", async () => {
-  // Every token at its pattern's longest: a 100-character credential and
-  // forty-five 100-character model ids on the rate-limit branch.
   const models = Object.fromEntries(
     Array.from({ length: 45 }, (_, i) => [`${"m".repeat(98)}${String(i).padStart(2, "0")}`, {}]),
   );
@@ -1478,7 +1425,6 @@ test("a handoff from a caller with lane-id is a notice even when no record can b
 
 test("with log-file the record carries the leg's token usage and windows from that log alone", async () => {
   const executionFile = writeExecutionFile([
-    // An execution-file window the record must not read.
     {
       type: "rate_limit_event",
       rate_limit_info: { status: "allowed", rateLimitType: "seven_day", utilization: 0.1, resetsAt: 1767225600 },
@@ -1562,7 +1508,6 @@ test("every class the classifier, run-claude-cli and the review lanes produce is
 test("the record carries run id, attempt, trace and span ids, duration and the job's GitHub calls", async () => {
   const budgetDir = path.join(temporaryDirectory, "api-budget");
   fs.mkdirSync(budgetDir, { recursive: true });
-  // api-budget.bash's reading lines: <status> <limit> <remaining> <used> <reset> <resource>.
   fs.writeFileSync(
     path.join(budgetDir, "github-token"),
     ["200 5000 4990 10 1792645200 core", "304 5000 4990 10 1792645200 core", "200 5000 4980 20 1792645200 graphql", ""].join("\n"),
@@ -1593,7 +1538,6 @@ test("the record carries run id, attempt, trace and span ids, duration and the j
     githubToken: { requests: 2, graphql: 1, notModified: 1 },
     lanesApp: { requests: 1, graphql: 0, notModified: 0 },
   });
-  // The legacy sentence is unchanged by the run context.
   assert.equal(notices[0].split(MARKER)[0].includes("18234567890"), false);
 });
 

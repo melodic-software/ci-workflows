@@ -1,11 +1,5 @@
 "use strict";
 
-// check-key-credit reads the key job's credit-stop marker and skips the key
-// job on a marker uploaded inside the window. Past the window, with that
-// marker still kept, it reads the probing marker too and skips while another
-// gate's probe is fresh. Every other answer, and every failure, runs the key.
-// Its calls: one, or two after a credit stop past the window.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -54,7 +48,6 @@ test("the marker is named for the key's secret, whichever workflow and job run i
     await main(env(dir, extra), fakeFetch([]).fetchImpl, now);
     return /^marker=(.*)$/mu.exec(output(dir))[1];
   };
-  // Two lanes on one key share one marker.
   assert.equal(
     await named({
       KEY_JOB: "security-review-key",
@@ -62,8 +55,6 @@ test("the marker is named for the key's secret, whichever workflow and job run i
     }),
     NAME,
   );
-  // Without a secret name, or with one that is not one, the marker keeps the
-  // caller's workflow and key job.
   for (const secret of ["", "reviews", "A B", "X".repeat(101)]) {
     assert.equal(
       await named({ KEY_SECRET: secret }),
@@ -89,9 +80,7 @@ test("a marker inside the window skips, citing its run; the newest wins in any o
 });
 
 test("a marker older than the window runs the key, so a topped-up key is tried on the first run after it", () => {
-  // The credit stop at 6h01m: the window has just ended.
   assert.equal(judgeMarkers([marker(10, 6.02)], NAME, SINCE).skip, false);
-  // At exactly the window's edge it still counts.
   assert.equal(judgeMarkers([marker(10, 6)], NAME, SINCE).skip, true);
 });
 
@@ -117,7 +106,6 @@ test("no marker, an expired one, another name or a malformed one runs the key", 
 
 test("only a marker from a run whose head is this repository counts, so a fork cannot forge one", () => {
   const run = (ids) => ({ workflow_run: { id: 10, ...ids } });
-  // A fork's pull_request run: its head repository is the fork.
   assert.equal(
     judgeMarkers(
       [marker(10, 1, run({ repository_id: 1, head_repository_id: 2 }))],
@@ -126,7 +114,6 @@ test("only a marker from a run whose head is this repository counts, so a fork c
     ).skip,
     false,
   );
-  // A same-repository run still skips.
   assert.deepEqual(
     judgeMarkers(
       [marker(10, 1, run({ repository_id: 1, head_repository_id: 1 }))],
@@ -135,7 +122,6 @@ test("only a marker from a run whose head is this repository counts, so a fork c
     ),
     { skip: true, origin: "10" },
   );
-  // Either id missing or malformed: ignored.
   for (const ids of [
     { repository_id: 1 },
     { head_repository_id: 1 },
@@ -149,7 +135,6 @@ test("only a marker from a run whose head is this repository counts, so a fork c
       JSON.stringify(ids),
     );
   }
-  // A fork marker newer than a same-repository one does not hide it.
   assert.deepEqual(
     judgeMarkers(
       [
@@ -166,8 +151,6 @@ test("only a marker from a run whose head is this repository counts, so a fork c
 });
 
 test("the decision reads no run history, so runs that carry no record cannot starve it", async () => {
-  // Before the marker, the gate scanned the newest three runs' jobs and ran
-  // the key when none of them carried a record. The marker is read alone.
   let reads = 0;
   const verdict = await decide({
     name: NAME,
@@ -260,15 +243,12 @@ test("main skips on a marker in the window with one call, reads no run or job li
     output(dir),
     `skip-key=true\norigin-run=98\nmarker=${NAME}\nprobing-marker=\n`,
   );
-  // The response's rate-limit reading, for report-api-budget.
   assert.equal(
     fs.readFileSync(path.join(dir, "api-budget", "github-token"), "utf8"),
     "200 1000 999 1 1 core repos/{repo}/actions/artifacts\n",
   );
 });
 
-// A credit stop past the window takes a second call, the probing markers:
-// see the probe tests below.
 test("main runs the key with one call when no credit-stop marker counts", async () => {
   const fork = marker(98, 1, {
     workflow_run: { id: 98, repository_id: 1, head_repository_id: 2 },
@@ -305,9 +285,6 @@ test("main runs the key on a refused read, an unreadable ref or a window of 0, s
     assert.equal(verdict.skip, false, JSON.stringify(extra));
     assert.equal(urls.length, calls, JSON.stringify(extra));
     assert.match(lines[0], /^check-key-credit: .* runs the key: /u);
-    // The marker name still goes out, so a key job can record a credit stop
-    // while the gate is off; an unreadable ref with no secret name leaves it
-    // empty.
     assert.equal(
       output(dir),
       `skip-key=false\norigin-run=\nmarker=${name}\nprobing-marker=\n`,
@@ -315,8 +292,6 @@ test("main runs the key on a refused read, an unreadable ref or a window of 0, s
   }
 });
 
-// The probing marker: the gate that passes the key after a credit stop's
-// window ends uploads it, and gates that read it while it is fresh skip.
 const PROBE = "key-credit-probing-REVIEWS_CLAUDE_API_KEY";
 const PROBES =
   /^https:\/\/api\.example\/repos\/o\/r\/actions\/artifacts\?name=key-credit-probing-REVIEWS_CLAUDE_API_KEY&per_page=100$/u;
@@ -355,7 +330,6 @@ test("a fresh probing marker after the credit stop skips the key, citing the pro
 });
 
 test("the first gate after the window ends passes the key and names the probing marker to upload", async () => {
-  // A probe from before the credit stop does not count: the stop is newer.
   for (const probes of [[], [probe(80, 7.5 * 60)]]) {
     const dir = makeTemporaryDirectory("check-key-credit-");
     const { urls, fetchImpl } = fakeFetch([
@@ -373,8 +347,6 @@ test("the first gate after the window ends passes the key and names the probing 
 });
 
 test("an expired probing marker after the credit stop runs the key and writes no new probe", async () => {
-  // 20 minutes ago, past the 15-minute probe window: that probe hit no credit
-  // stop, so the key works again.
   const dir = makeTemporaryDirectory("check-key-credit-");
   const { urls, fetchImpl } = fakeFetch([
     [ARTIFACTS, { artifacts: [marker(90, 7)] }],
@@ -474,7 +446,6 @@ test("the action passes the probe window to the gate and the probing marker out"
     action.runs.steps[0].env.PROBE_MINUTES,
     `\${{ inputs.probe-minutes }}`,
   );
-  // Empty is gate.cjs's default, so the default lives in one place.
   assert.equal(action.inputs["probe-minutes"].default, "");
   assert.equal(
     action.outputs["probing-marker"].value,
@@ -497,9 +468,6 @@ test("the action passes the caller's workflow ref and the window to the gate, an
   assert.match(run.run, /\|\| true$/u);
 });
 
-// A caller passes an unset vars.KEY_CREDIT_WINDOW_HOURS as it is, an empty
-// string the action's default never replaces: empty must mean 1 hour and
-// 15 probe minutes, never 0 (the gate off).
 test("an empty window or probe window is the 1-hour and 15-minute default; 0 stays off", async () => {
   assert.equal(DEFAULT_WINDOW_HOURS, 1);
   for (const [window, skip] of [
@@ -519,8 +487,6 @@ test("an empty window or probe window is the 1-hour and 15-minute default; 0 sta
     assert.equal(verdict.skip, skip, JSON.stringify(window));
     assert.equal(urls.length, skip ? 1 : 0, JSON.stringify(window));
   }
-  // Half an hour past a 1-hour window, a probe 10 minutes ago skips only
-  // with probing on: empty is 15 minutes, 0 is off.
   const PROBE = /actions\/artifacts\?name=key-credit-probing-/u;
   for (const [probe, skip] of [
     ["", true],
@@ -550,8 +516,6 @@ test("an empty window or probe window is the 1-hour and 15-minute default; 0 sta
   }
 });
 
-// The backoff: window-hours is the base step, each consecutive credit stop
-// doubles it up to 24 hours, and reset-at starts it over.
 const HOUR = 3600 * 1000;
 const PROBE_MS = 15 * 60 * 1000;
 const stopsAt = (...hours) =>
@@ -566,8 +530,6 @@ test("each consecutive credit stop doubles a 1-hour base: 1, 2, 4, 8, 16, then 2
       stops.push({ created, run });
       const { steps, windowMs } = backoff(stops, [], HOUR, PROBE_MS);
       seen.push([steps, windowMs / HOUR]);
-      // The next credit stop comes from the first run let through after the
-      // window, at once or after a quiet spell.
       created += windowMs + lagMs;
     }
     assert.deepEqual(
@@ -588,28 +550,23 @@ test("each consecutive credit stop doubles a 1-hour base: 1, 2, 4, 8, 16, then 2
 });
 
 test("credit stops from runs already in flight add no step", () => {
-  // Three runs hit the empty key within minutes: still the first step.
   assert.deepEqual(backoff(stopsAt(0, 0.03, 0.06), [], HOUR, PROBE_MS), {
     steps: 1,
     windowMs: HOUR,
   });
-  // The same after the first re-try: the second step, not the fourth.
   assert.equal(backoff(stopsAt(0, 1, 1.03, 1.06), [], HOUR, PROBE_MS).steps, 2);
 });
 
 test("a probe with no credit stop after it is a key run that worked, so the next stop starts at the base", () => {
   const probe = (hours) => ({ created: hours * HOUR, run: 50 });
-  // Stops at 0 and 1 h; the probe at 3 h worked; the key stops again at 10 h.
   assert.deepEqual(backoff(stopsAt(0, 1, 10), [probe(3)], HOUR, PROBE_MS), {
     steps: 1,
     windowMs: HOUR,
   });
-  // A probe its own credit stop followed inside the probe window did not work.
   assert.equal(
     backoff(stopsAt(0, 1, 3.05), [probe(3)], HOUR, PROBE_MS).steps,
     3,
   );
-  // A probe from before the stops does not reset them.
   assert.equal(backoff(stopsAt(5, 6), [probe(1)], HOUR, PROBE_MS).steps, 2);
 });
 
@@ -651,8 +608,6 @@ test("reset-at takes the rotation tool's ISO-8601 UTC time and nothing looser", 
 });
 
 const seconds = (hoursAgo) => at(hoursAgo).replace(/\.\d{3}Z$/u, "Z");
-// Credit stops 6, 5 and 3 hours ago from a 1-hour base: the third step, a
-// 4-hour window, so the newest still skips.
 const CHAIN = [marker(91, 6), marker(92, 5), marker(93, 3)];
 
 test("main skips inside the backed-off window, naming the step, with the two calls it already made", async () => {
@@ -702,15 +657,12 @@ test("main probes the key once the backed-off window ends", async () => {
 
 test("reset-at counts only the credit stops after it", async () => {
   for (const [resetAt, expected, calls] of [
-    // After the first stop: two steps left, a 2-hour window, past already.
     [seconds(5.5), { skip: false, probe: true }, 2],
-    // After every stop: a new key, tried at once with one call.
     [
       seconds(1),
       { skip: false, reason: "no credit-stop marker in the window" },
       1,
     ],
-    // No reset, or text that is not one: the full chain.
     ["", { skip: true, origin: "93", steps: 3, hours: 4 }, 2],
     ["2026", { skip: true, origin: "93", steps: 3, hours: 4 }, 2],
   ]) {
@@ -732,7 +684,6 @@ test("reset-at counts only the credit stops after it", async () => {
     if (expected.reason) assert.equal(verdict.reason, expected.reason);
     assert.equal(urls.length, calls, resetAt);
   }
-  // A stop inside the base window but before the reset no longer skips.
   const dir = makeTemporaryDirectory("check-key-credit-");
   const { urls, fetchImpl } = fakeFetch([
     [ARTIFACTS, { artifacts: [marker(98, 0.5)] }],

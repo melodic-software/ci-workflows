@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Contract tests for the check-workflow-naming runner.
-#
-# Always: run.sh against a stub analyzer, which pins argument mapping, mode
-# validation, exit-status propagation and the step summary.
-#
-# When REAL_STANDARDS_ROOT names a melodic-software/standards checkout whose
-# components/github-actions-conventions dependencies are installed: run.sh
-# against the real analyzer over fixtures/workflow-naming, so a good tree
-# passes enforcing, and a misnamed workflow fails enforcing but passes advisory.
 set -euo pipefail
 
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,7 +26,6 @@ fail() {
   failures=$((failures + 1))
 }
 
-# run_runner <expected status> <standards root> <mode> <root> <repository>
 run_runner() {
   local expected="$1" standards="$2" mode="$3" root="$4" repo="$5"
   local status=0
@@ -62,7 +52,6 @@ args_are() {
   [[ "$actual" == "$expected" ]] || fail "argv: expected [$expected], got [$actual]"
 }
 
-# Argument mapping: every input reaches the analyzer, text format is fixed.
 run_runner 0 "$stub_root" enforcing "$check_root" owner/name
 args_are --root "$check_root" --mode enforcing --format text --repository owner/name
 grep -qxF '### naming-lint (enforcing)' "$captures/summary" || fail "summary heading missing"
@@ -72,11 +61,9 @@ grep -qxF 'stub finding' "$captures/out" || fail "log does not carry the report"
 run_runner 0 "$stub_root" advisory "$check_root" owner/name
 args_are --root "$check_root" --mode advisory --format text --repository owner/name
 
-# An empty repository leaves the analyzer's $GITHUB_REPOSITORY default alone.
 run_runner 0 "$stub_root" enforcing "$check_root" ''
 args_are --root "$check_root" --mode enforcing --format text
 
-# A blocking finding (1) and an analyzer configuration error (2) both fail.
 STUB_STATUS=1 run_runner 1 "$stub_root" enforcing "$check_root" owner/name
 grep -qF '::error::naming-lint found blocking naming findings' "$captures/out" ||
   fail "exit 1 does not name the blocking findings"
@@ -84,7 +71,6 @@ STUB_STATUS=2 run_runner 2 "$stub_root" enforcing "$check_root" owner/name
 grep -qF '::error::naming-lint could not run (exit 2)' "$captures/out" ||
   fail "exit 2 does not say the analyzer could not run"
 
-# Fail closed before the analyzer runs.
 run_runner 1 "$stub_root" Enforcing "$check_root" owner/name
 [[ ! -e "$captures/args" ]] || fail "an unknown mode still ran the analyzer"
 run_runner 1 "$stub_root" '' "$check_root" owner/name

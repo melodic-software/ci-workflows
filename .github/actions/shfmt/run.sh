@@ -4,7 +4,6 @@ set -euo pipefail
 
 paths="${PATHS:-}"
 exclude="${EXCLUDE:-}"
-# action.yml pins these on the step; the env reads exist for run.test.sh.
 batch_size="${SHFMT_BATCH_SIZE:-40}"
 jobs="${SHFMT_JOBS:-4}"
 
@@ -14,19 +13,16 @@ if [[ ! "$batch_size" =~ ^[1-9][0-9]*$ || ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 discovered="$(mktemp)"
-# Discovery writes to a file so a failing git or find fails the step instead of
-# reading as an empty set.
 if [[ -z "${paths// /}" ]]; then
-  # Tracked files only, so ignored or generated scripts are never gated.
   git ls-files -z -- '*.sh' '*.bash' >"$discovered" || {
     rm -f -- "$discovered"
     echo '::error::shfmt: Git-tracked file discovery failed.'
     exit 2
   }
 else
-  # An array keeps each root one find operand, never pathname-expanded. read
-  # hits EOF without the '' delimiter, hence `|| true`.
   path_roots=()
+  # read hits EOF without the '' (NUL) delimiter and returns nonzero, hence `|| true`
+  # (https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html#index-read).
   read -r -d '' -a path_roots <<<"$paths" || true
   find "${path_roots[@]}" -type f \( -name '*.sh' -o -name '*.bash' \) -not -path '*/.git/*' -print0 | sort -z >"$discovered" || {
     rm -f -- "$discovered"
@@ -37,9 +33,10 @@ fi
 mapfile -d '' -t files <"$discovered"
 rm -f -- "$discovered"
 
-# Sparse checkouts can leave tracked, skip-worktree entries absent on disk.
 kept=()
 for file in "${files[@]}"; do
+  # A sparse checkout leaves skip-worktree entries absent on disk
+  # (https://git-scm.com/docs/git-sparse-checkout#_internals_sparse_checkout).
   [[ -f "$file" ]] || continue
   for substring in $exclude; do
     [[ "$file" == *"$substring"* ]] && continue 2
@@ -54,8 +51,8 @@ if [[ ${#files[@]} -eq 0 ]]; then
 fi
 printf 'Checking %d file(s):\n' "${#files[@]}"
 printf '  %s\n' "${files[@]}"
-# No -i/-ci/-bn: any formatting flag makes shfmt ignore the caller's
-# .editorconfig entirely.
+# No -i/-ci/-bn: any printer flag makes shfmt ignore the caller's .editorconfig
+# (https://github.com/mvdan/sh/blob/master/cmd/shfmt/shfmt.1.scd).
 if ((${#files[@]} <= batch_size)); then
   shfmt -d "${files[@]}"
   exit $?
@@ -69,8 +66,6 @@ run_shfmt() {
     index=$((index + batch_size))
     batch=$((batch + 1))
   done
-  # xargs appends one batch-list path as the worker's last positional; the body
-  # is single-quoted so it expands in the worker shell.
   # shellcheck disable=SC2016
   printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
     list="${!#}"
@@ -93,8 +88,6 @@ run_shfmt() {
   return "$status"
 }
 
-# The function records every batch status itself and never relies on errexit,
-# so capturing its return here is the intended path, not a suppressed exit.
 # shellcheck disable=SC2310
 run_shfmt "${files[@]}" || exit $?
 exit 0

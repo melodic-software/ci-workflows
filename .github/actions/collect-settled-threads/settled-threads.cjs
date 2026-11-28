@@ -1,17 +1,6 @@
-// pr-review-cli's settled-threads step. No model runs here. It writes the
-// pull request's settled review threads to a file the model reads, so the
-// review does not re-raise a point an earlier thread already settled.
-//
 // Env: PR_NUMBER, HEAD_SHA, BASE_SHA, HEAD_REF, SOURCE (the claude-code-plugins
 // default-branch clone the plugin step staged), GIT_TOKEN (the job token),
-// OUTPUT_FILE, STANDARDS_REF. Text comes only through claude-code-plugins'
-// select-trusted-text, run against standards' own trusted-actor list at one
-// resolved commit, read only when the base commit's source-control.yaml names
-// melodic-software/standards: a comment body is written only when that action kept it, or when it is
-// this review lane's own unedited finding (laneFinding). A thread is
-// settled when a listed account resolved it, or a listed human replied in it.
-// For each settled thread the step diffs its resolution head against the head
-// and records whether the lines under it changed; any failure answers yes.
+// OUTPUT_FILE, STANDARDS_REF.
 "use strict";
 
 const { execFileSync } = require("node:child_process");
@@ -20,10 +9,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const SHA = /^[0-9a-f]{40}$/u;
-// The trusted-actor list in melodic-software/standards. No reader takes a
-// repository's synced copy: standards no longer syncs it, so a copy goes stale.
 const STANDARDS_LIST_PATH = "components/trusted-actors/trusted-actors.json";
-// Where a repository names its standards repository (standards_repository).
 const SOURCE_CONTROL_PATH = "docs/conventions/source-control.yaml";
 const DOWNLOAD_STANDARDS = path.join(__dirname, "..", "download-standards");
 const MAX_THREADS = 50;
@@ -48,9 +34,6 @@ const THREADS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
-// Whether `git diff -U0` output changes any head line in [start, end]. A
-// pure deletion (`+c,0`) sits after head line c and touches the range when
-// it borders it.
 function touches(diff, start, end) {
   for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gmu)) {
     const from = Number(m[1]);
@@ -60,11 +43,6 @@ function touches(diff, start, end) {
   return false;
 }
 
-// The head the thread was settled at: the branch's newest push at or before
-// its last trusted comment, from one page of the activity API (newest first),
-// else the commit its first comment was made on. An older commit only widens
-// the diff, so a missing push history errs toward re-raising, and an
-// untrusted later comment cannot move it forward.
 function resolutionHead(thread, settledAt, activity) {
   const comments = thread.comments?.nodes ?? [];
   const last = Date.parse(settledAt ?? "");
@@ -78,13 +56,6 @@ function resolutionHead(thread, settledAt, activity) {
   return SHA.test(first) ? first : "";
 }
 
-// A review lane's own finding: posted by github-actions[bot] (the status job
-// posts with the job token), never edited, ending in the footer
-// publish-review's commentBody writes on its last line, and bound to the lane
-// run that posted it (`bound`, from boundLaneFindings). Its text is admitted
-// without adding that account to the trusted-actor list, which would trust
-// every workflow's comments. Returns { authorId, login, body } with the
-// binding line and footer removed, or null.
 const ACTIONS_BOT_ID = 41898282;
 const LANE_FOOTER = /\n\nclaude-lane: (?:claude-review|claude-security-review)$/u;
 const footedByActions = (c) =>
@@ -99,10 +70,6 @@ function laneFinding(c, bound = new Map()) {
   return { authorId: ACTIONS_BOT_ID, login: "github-actions[bot]", body: bound.get(c.databaseId).replace(LANE_FOOTER, "") };
 }
 
-// The footed github-actions[bot] comments the lane run their binding names
-// lists in its comment record, by id, each body without its binding line:
-// claude-code-plugins' lib/lane-binding.mjs, from the review plugin's copy in
-// the clone (`source`). Each cited run is read once; a comment whose check fails to read is left out.
 async function boundLaneFindings(threads, { github, owner, repo, number, source }) {
   const { laneChecker, withoutBinding } = await import(
     pathToFileURL(path.join(source, "plugins/review/lib/lane-binding.mjs")).href
@@ -119,27 +86,17 @@ async function boundLaneFindings(threads, { github, owner, repo, number, source 
   for (const thread of threads) {
     for (const c of thread?.comments?.nodes ?? []) {
       if (!footedByActions(c)) continue;
-      // A comment that cannot be checked (its run unread, or still running)
-      // is left out alone, so the rest of the settled threads still reach the
-      // review.
       try {
         if (await check({ kind: "review_comment", id: c.databaseId, body: c.body, createdAt: c.createdAt, lastEditedAt: c.lastEditedAt })) {
           bound.set(c.databaseId, withoutBinding(c.body));
         }
       } catch {
-        // Not bound.
       }
     }
   }
   return bound;
 }
 
-// The settled threads, each with only the comments select-trusted-text kept
-// (`kept`: review-comment id to { authorId, login, body }). `ids` holds every
-// listed id, whose resolution settles a thread; `humans` the listed human
-// ids, whose reply settles it only under a finding whose text is kept, so the
-// model can tell which point the reply decides. A resolution by anyone else
-// settles nothing.
 function settledThreads(threads, kept, ids, humans, bound = new Map()) {
   const out = [];
   for (const thread of threads) {
@@ -160,8 +117,6 @@ function settledThreads(threads, kept, ids, humans, bound = new Map()) {
   return out;
 }
 
-// One thread's lines and whether they changed between `from` and the head;
-// `diff(from, path)` returns `git diff -U0` text and throws on failure.
 function judge(thread, comments, from, head, diff) {
   const current = comments[0]?.commit?.oid === head && thread.isOutdated !== true && thread.diffSide === "RIGHT";
   const end = Number.isSafeInteger(thread.line) ? thread.line : null;
@@ -210,8 +165,6 @@ function render(entries, more) {
   return `${lines.join("\n")}\n`;
 }
 
-// Throws unless a repository's source-control.yaml text names the standards
-// repository download-standards reads (download-standards/named.sh).
 function requireStandardsNamed(sourceControl) {
   try {
     execFileSync("bash", [path.join(DOWNLOAD_STANDARDS, "named.sh")], {
@@ -224,8 +177,6 @@ function requireStandardsNamed(sourceControl) {
   }
 }
 
-// standards' trusted-actor list at the commit download-standards resolves
-// for env.STANDARDS_REF. Throws when it cannot be read.
 function readStandardsList(env) {
   try {
     const checkout = execFileSync("bash", [path.join(DOWNLOAD_STANDARDS, "checkout.sh")], {
@@ -244,10 +195,8 @@ async function run({ github, context, core, readStandards = readStandardsList })
   const { owner, repo } = context.repo;
   const head = env.HEAD_SHA;
   const number = Number(env.PR_NUMBER);
-  // A file the head ships at this path never reaches the model.
   fs.rmSync(env.OUTPUT_FILE, { force: true });
 
-  // Threads first: with none that could be settled, nothing else is read.
   const threads = (await github.graphql(THREADS_QUERY, { owner, name: repo, number })).repository.pullRequest
     .reviewThreads;
   const nodes = threads.nodes ?? [];
@@ -257,10 +206,6 @@ async function run({ github, context, core, readStandards = readStandardsList })
   }
   const temp = fs.mkdtempSync(path.join(env.RUNNER_TEMP, "settled-threads-"));
 
-  // The trusted-actor list is standards' own at the run's resolved commit,
-  // read only when the base commit's source-control.yaml (never the head's)
-  // names that standards repository; a synced copy is never read. Any failure
-  // fails the step, so nothing is written on a guess.
   let sourceControl = "";
   try {
     sourceControl = String(
@@ -287,7 +232,6 @@ async function run({ github, context, core, readStandards = readStandardsList })
   const ids = new Set(actors.map((a) => a.id));
   const humans = new Set(actors.filter((a) => a.kind === "human").map((a) => a.id));
 
-  // select-trusted-text exits 1 and writes nothing when it cannot read all of it.
   const selected = path.join(temp, "trusted.json");
   execFileSync("node", [path.join(env.SOURCE, ".github/actions/select-trusted-text/select-trusted-text.mjs")], {
     stdio: ["ignore", "inherit", "inherit"],
@@ -328,8 +272,6 @@ async function run({ github, context, core, readStandards = readStandardsList })
     core.info(`The branch's push history could not be read (${error.status ?? error.message}); each thread is judged from its first comment's commit.`);
   }
 
-  // The checkout persists no credential: each git call carries the job token
-  // in its environment, never in argv or .git/config.
   const basic = Buffer.from(`x-access-token:${env.GIT_TOKEN}`).toString("base64");
   core.setSecret(basic);
   const git = (args) =>

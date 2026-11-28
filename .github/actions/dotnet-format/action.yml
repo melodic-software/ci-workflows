@@ -31,8 +31,8 @@ runs:
         dotnet-version: ${{ inputs.dotnet-version }}
 
     - name: Require a .NET SDK version
-      # setup-dotnet installs nothing and exits 0 when given no version and no
-      # global.json; fail rather than format on whatever SDK the runner ships.
+      # With no version and no global.json, setup-dotnet uses the runner's latest SDK:
+      # https://github.com/actions/setup-dotnet#readme
       if: steps.setup-dotnet.outputs.dotnet-version == ''
       shell: bash
       run: |
@@ -53,8 +53,6 @@ runs:
       shell: bash
       env:
         PROJECT: ${{ inputs.project }}
-      # The OrganizeImports pass runs regardless of IDE0055's configured severity,
-      # so --diagnostics IDE0055 gates import ordering and nothing the build owns.
       run: |
         set -euo pipefail
         args=()

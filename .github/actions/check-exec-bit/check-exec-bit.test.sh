@@ -75,7 +75,6 @@ commit_all "$bad"
 run_case '100644 shebang fails' 1 "$bad"
 expect_contains 'exact error annotation' '::error file=tool.sh::tool.sh has a shebang but git index mode is 100644; run: git update-index --chmod=+x -- "tool.sh"'
 
-# 100644 file with #! only on a later line (markdown fence) is not byte 0.
 docs="$temporary_directory/docs"
 init_repo "$docs"
 cat >"$docs/readme.md" <<'MARKDOWN'

@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Every lane here (composite-run-shellcheck.sh, pr-require-checks.yml's schema step) globs
-# action.yml only, so a GitHub-legal action.yaml would be skipped silently.
 set -uo pipefail
 
-# :(glob) so `**/` also matches a repository-root action.yaml.
 candidates=$(mktemp)
 errfile=$(mktemp)
 trap 'rm -f "$candidates" "$errfile"' EXIT

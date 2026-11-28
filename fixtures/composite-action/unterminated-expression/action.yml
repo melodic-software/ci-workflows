@@ -1,9 +1,14 @@
 name: unterminated-expression-composite
 description: >-
   An unterminated `${{`, whose handling composite-run-shellcheck.sh chooses for
-  itself rather than following the runner — its header says why. Kept apart from
-  the expression-spans fixture because an intact opener is a ShellCheck parse
-  error by design, which that fixture asserts the absence of file-wide.
+  itself: the runner rejects the document as a parse error, so there is no
+  runner behavior to follow, and nothing else in the toolchain would catch a
+  wrong choice. A second unquoted `${{` is taken as proof the first never
+  closed, so the scan stops there instead of underscoring a later well-formed
+  expression, and the opener is left for ShellCheck to report (SC1073). Kept
+  apart from the expression-spans fixture because an intact opener is a
+  ShellCheck parse error by design, which that fixture asserts the absence of
+  file-wide.
   composite-run-shellcheck.test.sh points the check at this file and asserts
   that the opener neither swallows the well-formed expression after it nor is
   itself silently underscored.

@@ -3,8 +3,7 @@ description: >-
   intake-triage's compose step, with no model: validates claude-args and
   cli-version, resolves allowed and floor labels against the repository's live
   labels, reads enabled Issue Types, writes the triage prompt file, and emits
-  the resolved model, label and type outputs. Every value arrives through env;
-  compose.cjs documents what it reads.
+  the resolved model, label and type outputs. Every value arrives through env.
 
 outputs:
   floor:

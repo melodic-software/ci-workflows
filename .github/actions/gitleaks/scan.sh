@@ -18,7 +18,6 @@ workspace="$(realpath -e -- "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}")
   echo '::error::gitleaks: workspace cannot be resolved'
   exit 2
 }
-# require_within_workspace <resolved path> <label> <input path>
 require_within_workspace() {
   [[ "$1" == "$workspace" || "$1" == "$workspace/"* ]] && return 0
   echo "::error::gitleaks: $2 must resolve inside GITHUB_WORKSPACE: $3"
@@ -32,7 +31,6 @@ if [[ ! -f "$CONFIG" || -L "$CONFIG" ]]; then
   exit 2
 fi
 resolved_config="$(realpath -e -- "$CONFIG")"
-# The standards copy sits in this job's own checkout under RUNNER_TEMP.
 if [[ "$CONFIG" == "$given_config" ]]; then
   require_within_workspace "$resolved_config" config "$CONFIG"
 fi
@@ -110,7 +108,6 @@ fi
 
 args=("$SCAN_MODE" "$PATH_TO_SCAN")
 if [[ "$SCAN_MODE" == git ]]; then
-  # Always pass --log-opts: an empty value makes gitleaks fall back to --all.
   if [[ -z "${LOG_OPTS// /}" ]]; then
     case "$EVENT_NAME" in
       pull_request | pull_request_target | merge_group)
@@ -119,7 +116,8 @@ if [[ "$SCAN_MODE" == git ]]; then
           exit 2
         fi
         LOG_OPTS="$BASE_SHA..HEAD"
-        # pull_request_target checks out the base by default, leaving an empty range.
+        # pull_request_target checks out the base by default, leaving an empty range:
+        # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target
         if ! commit_count="$(git -C "$resolved_scan" rev-list --count "$LOG_OPTS")" || ((commit_count == 0)); then
           echo "::error::gitleaks: $LOG_OPTS selects no commits; check out the pull request head"
           exit 2
@@ -139,7 +137,6 @@ fi
 status=0
 gitleaks "${args[@]}" || status=$?
 
-# Gitleaks exits 0 clean and 1 on findings; anything else blocks in every mode.
 if ((status != 0 && status != 1)); then
   echo "::error::gitleaks failed before completing a trustworthy scan (exit $status)."
   exit "$status"

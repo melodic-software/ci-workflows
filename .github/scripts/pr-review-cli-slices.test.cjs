@@ -1,11 +1,5 @@
 "use strict";
 
-// pr-review-cli.yml's split step: a file whose diff section is larger than
-// one chunk's read budget is cut at its `@@` hunk boundaries into pieces of
-// at most that budget, each piece carrying the file's header, so every hunk
-// of every file reaches a review. A diff with no such file reaches the
-// splitter byte for byte as before.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -27,12 +21,6 @@ const LEGS = ["review-key", "review-subscription", "review-fallback"].map(
 );
 const LIMITS = ["MAX_CHUNK_FILES", "READ_BUDGET", "MAX_CHUNKS"];
 
-// A stand-in for claude-code-plugins' split-diff.py with its documented
-// contract (module docstring) and its line split (lines_of: on \n only):
-// greedy chunks of whole `diff --git` sections,
-// at most max-bytes and max-files each; a section over max-bytes, or more
-// than max-chunks chunks, exits 3 naming the reason. It copies the patch it
-// was given to $SPLIT_RECORD.
 const SPLITTER = [
   "import os, sys",
   "from pathlib import Path",
@@ -78,8 +66,6 @@ const SPLIT_SCRIPT = path.join(
 const COMPOSE_MODULE = require("../actions/build-review-prompt/compose.cjs");
 const EXTRACT_MODULE = require("../actions/collect-review-result/extract.cjs");
 
-// The split step of `job` over `diff` (a string or bytes) as the scope's
-// diff; `env` overrides the workflow's limits and the step's inputs.
 function split(job, diff, env = {}, prepare = () => {}) {
   const dir = makeTemporaryDirectory("pr-review-cli-slices-");
   const scripts = path.join(
@@ -148,19 +134,15 @@ const HEADER = (file) =>
     `+++ b/${file}`,
     "",
   ].join("\n");
-// Hunk n: a header naming its lines, one removed line and one added line of
-// `width` characters.
 const HUNK = (n, width) =>
   `@@ -${10 * n},1 +${10 * n},1 @@ context ${n}\n-old ${n}\n+${String(n % 10).repeat(width)}\n`;
 const BIG = ".github/workflows/big.yml";
 const SMALL = "src/small.js";
 const SMALL_DIFF = `${HEADER(SMALL)}@@ -1 +1 @@\n-a\n+b\n`;
 const HUNKS = [1, 2, 3].map((n) => HUNK(n, 300));
-// Under a 1000-byte budget the big file is cut after its second hunk.
 const CUT_DIFF = `${HEADER(BIG)}${HUNKS.join("")}${SMALL_DIFF}`;
 const RENAME_HEADER =
   "diff --git a/lib/longername.js b/lib/x.js\nsimilarity index 50%\nrename from lib/longername.js\nrename to lib/x.js\n--- a/lib/longername.js\n+++ b/lib/x.js\n";
-// `n` one-line added files f0 to f<n-1>.
 const smallFiles = (n) =>
   Array.from(
     { length: n },
@@ -168,15 +150,11 @@ const smallFiles = (n) =>
   ).join("");
 
 test("a file over one chunk's budget is cut at its hunks, each piece under its header, every hunk in order", () => {
-  // A 1000-byte budget: the header and hunks 1 and 2 fit one piece (about
-  // 820 bytes); hunk 3 starts the next, which the small file joins.
   for (const job of LEGS) {
     const cut = split(job, CUT_DIFF, { READ_BUDGET: "1000" });
     assert.equal(cut.outputs.chunks, "2", job.name);
     assert.equal(cut.chunk(1), `${HEADER(BIG)}${HUNKS[0]}${HUNKS[1]}`);
     assert.equal(cut.chunk(2), `${HEADER(BIG)}${HUNKS[2]}${SMALL_DIFF}`);
-    // The sliced file counts once, in the chunk holding its last piece, so
-    // the chunks' counts still add up to the files in scope.
     assert.equal(cut.outputs.files, "0,2", job.name);
     assert.equal(cut.outputs.sliced, "1", job.name);
     assert.match(
@@ -222,7 +200,6 @@ test("a path that could break an annotation is not printed", () => {
 
 test("slices past the chunk ceiling keep the review partial, the count and the ceiling named", () => {
   const ceiling = Number(workflow.env.MAX_CHUNKS);
-  // One hunk a piece: two hunks with the header are over the budget.
   const n = ceiling + 5;
   const diff =
     HEADER(BIG) +
@@ -246,8 +223,6 @@ test("slices past the chunk ceiling keep the review partial, the count and the c
 });
 
 test("a deleted file over the budget is not cut: the split refuses it as before", () => {
-  // git gives a deletion one hunk; two here show the file is left whole
-  // whatever its hunks.
   const header = `diff --git a/gone.txt b/gone.txt\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/gone.txt\n+++ /dev/null\n`;
   const hunks = [1, 2].map((n) => HUNK(n, 600));
   const diff = `${header}${hunks.join("")}${SMALL_DIFF}`;
@@ -290,7 +265,6 @@ test("a rename's piece note names its header's line, never half the header", asy
   }
 });
 
-// The chunks rejoined: a cut file's later pieces lose their repeated header.
 function rejoin(cut) {
   const cutHeaders = new Set(
     fs
@@ -327,12 +301,10 @@ test("a diff with no final newline rejoins byte for byte, cut in the middle or a
 
 test("with no file over the budget the splitter gets the step's input byte for byte, and the outputs are as before", () => {
   const many = smallFiles(81);
-  // Five files of about 400 bytes: over a 1000-byte budget together, each under it.
   const five = Array.from(
     { length: 5 },
     (_, i) => `${HEADER(`f${i}`)}${HUNK(1, 300)}`,
   ).join("");
-  // A file of exactly the budget, last, with no newline at the diff's end.
   const exact = `${HEADER("exact")}@@ -1 +1 @@\n-a\n+${"e".repeat(700)}\n\\ No newline at end of file`;
   const fixtures = [
     ["81 small files", many, {}],
@@ -348,7 +320,6 @@ test("with no file over the budget the splitter gets the step's input byte for b
       const cut = split(job, diff, env);
       assert.ok(cut.received, `${job.name}: ${name}: the splitter ran`);
       assert.ok(cut.received.equals(Buffer.from(diff)), `${job.name}: ${name}`);
-      // The chunk directory holds only what the split wrote before.
       for (const entry of fs.readdirSync(cut.chunkDir))
         assert.match(
           entry,
@@ -360,7 +331,6 @@ test("with no file over the budget the splitter gets the step's input byte for b
     }
   }
   for (const job of LEGS) {
-    // The 81-file split, as the existing chunk tests count it.
     const cut = split(job, many);
     assert.equal(cut.outputs.chunks, "3");
     assert.equal(cut.outputs.files, "40,40,1");
@@ -396,7 +366,6 @@ test("with verified renames left out, the splitter gets the distinct diff byte f
 const { isPartial } = require("../actions/publish-review/publish.cjs");
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
-// The composite action step `id` of `job`, run with `values` in its env.
 async function runStep(job, id, values, core) {
   const s = job.steps.find((candidate) => candidate.id === id);
   const saved = Object.fromEntries(
@@ -419,10 +388,6 @@ async function runStep(job, id, values, core) {
   }
 }
 
-// The extract step of `job` over the chunks `cut` wrote, with the counts
-// and piece names the compose step passes on (`composed`, its outputs; none
-// when omitted) and a read budget of `budget`, chunk k's review returning files_read `filesRead[k - 1]`.
-// Returns its outputs and the warnings it wrote.
 async function extract(
   job,
   cut,
@@ -505,9 +470,6 @@ async function extract(
 }
 
 test("a review of a cut file is complete only when every chunk holding a piece reports it read", async () => {
-  // Chunk 1: the first two hunks of the big file; chunk 2: its last hunk and
-  // the small file. Two files in scope; chunk 1 has one piece to read, chunk
-  // 2 one piece and one file.
   for (const job of LEGS) {
     const cut = split(job, CUT_DIFF, { READ_BUDGET: "1000" });
     assert.equal(cut.outputs.files, "0,2");
@@ -524,8 +486,6 @@ test("a review of a cut file is complete only when every chunk holding a piece r
     assert.equal(isPartial(whole.coverage), false);
     assert.doesNotMatch(whole.summary, /Cut files/u);
     assert.deepEqual(all.warnings, []);
-    // Chunk 1 did not read the first piece: the last piece's chunk reading
-    // everything cannot make the review complete.
     const first = await extract(job, cut, [0, 2], 2, composed);
     const firstReview = JSON.parse(first.review);
     assert.deepEqual(firstReview.coverage, { read: 1, changed: 2 });
@@ -536,7 +496,6 @@ test("a review of a cut file is complete only when every chunk holding a piece r
       firstReview.summary.endsWith(`\n\nCut files not read whole: ${named}.`),
       firstReview.summary,
     );
-    // Chunk 2 read one of its two: partial, naming the piece it holds.
     const second = await extract(job, cut, [1, 1], 2, composed);
     assert.deepEqual(JSON.parse(second.review).coverage, {
       read: 1,
@@ -581,7 +540,6 @@ test("a chunk claiming more than its units cannot make up another chunk's shortf
   for (const job of LEGS) {
     const cut = split(job, CUT_DIFF, { READ_BUDGET: "1000" });
     const composed = (await compose(job, cut, cut.chunkDir)).outputs;
-    // Units 1 and 2: chunk 1 claims 3, chunk 2 read 1 of its 2.
     const out = await extract(job, cut, [3, 1], 2, composed);
     const coverage = JSON.parse(out.review).coverage;
     assert.deepEqual(coverage, { read: 1, changed: 2 }, job.name);
@@ -619,8 +577,6 @@ test("with no cut file the extract step's result is as before, whatever the piec
   }
 });
 
-// A Read result of every line of `file` but the 1-based line `skip`,
-// numbered as the CLI prints them.
 function readAll(id, file, skip = 0) {
   const lines = fs.readFileSync(file, "utf8").replace(/\n$/u, "").split("\n");
   return [
@@ -650,10 +606,6 @@ function readAll(id, file, skip = 0) {
   ];
 }
 
-// The reads check in report mode over the cut-file fixture's two chunks:
-// chunk 1 the big file's first piece, chunk 2 its second piece and the small
-// file. `skip` drops one line of a chunk's Read; `tamper` edits the chunks
-// first. Returns the lines the check wrote.
 function checkCut({ job, skip = {}, tamper = () => {} }) {
   const cut = split(job, CUT_DIFF, { READ_BUDGET: "1000" });
   const work = cut.work;
@@ -698,7 +650,6 @@ function checkCut({ job, skip = {}, tamper = () => {} }) {
     },
     { write: (line) => lines.push(line) },
   );
-  // Report mode passes the extract step's verdict on unchanged.
   assert.match(fs.readFileSync(output, "utf8"), /^verdict=complete$/mu);
   return lines;
 }
@@ -713,18 +664,15 @@ test("the reads check counts a cut file read when every piece was fully Read in 
 
 test("a piece Read short lists the cut file unread and names the piece", () => {
   for (const job of LEGS) {
-    // Line 7 of chunk 1 is its first hunk's added line.
     assert.deepEqual(checkCut({ job, skip: { 1: 7 } }), [
       "::notice title=pr-review-cli reads::listed=2 unread=1 mode=report",
       `::warning title=pr-review-cli reads::no Read showed the whole change of 1 listed file(s): ${BIG}`,
       `::warning title=pr-review-cli reads::cut files not read whole: piece 1 of 2 of ${BIG} (chunk 1)`,
     ]);
-    // The last piece short: its own name.
     assert.deepEqual(checkCut({ job, skip: { 2: 6 } }).slice(1), [
       `::warning title=pr-review-cli reads::no Read showed the whole change of 1 listed file(s): ${BIG}`,
       `::warning title=pr-review-cli reads::cut files not read whole: piece 2 of 2 of ${BIG} (chunk 2)`,
     ]);
-    // The small file short is an uncut file's result, as before.
     assert.deepEqual(checkCut({ job, skip: { 2: 9 } }), [
       "::notice title=pr-review-cli reads::listed=2 unread=1 mode=report",
       `::warning title=pr-review-cli reads::no Read showed the whole change of 1 listed file(s): ${SMALL}`,
@@ -746,8 +694,6 @@ test("a piece no chunk holds lists the cut file unread, saying its pieces do not
   }
 });
 
-// The compose step of `job` over the split `cut` (its chunk directory
-// `chunkDir`); returns each chunk's prompt.
 async function compose(job, cut, chunkDir) {
   const values = {
     LANE: "code",
@@ -794,8 +740,6 @@ async function compose(job, cut, chunkDir) {
   return prompts;
 }
 
-// Chunk 1: the big file's hunks 1 and 2; chunk 2: its hunk 3 and the small
-// file; chunk 3: a file of about 600 bytes alone.
 const MEDIUM = "src/medium.js";
 const cutDiff = () => `${CUT_DIFF}${HEADER(MEDIUM)}${HUNK(1, 500)}`;
 
@@ -828,7 +772,6 @@ test("a chunk holding a piece of a cut file names the path, the piece and its hu
     );
     for (const prompt of prompts.slice(0, 2))
       assert.doesNotMatch(prompt, /each file whole, into/u);
-    // Each piece counts as one in its own chunk's files_read.
     for (const [k, units] of [
       [0, 1],
       [1, 2],
@@ -848,7 +791,6 @@ test("a chunk holding a piece of a cut file names the path, the piece and its hu
 test("a chunk with no piece keeps today's note, byte for byte", async () => {
   for (const job of LEGS) {
     const cut = split(job, cutDiff(), { READ_BUDGET: "1000" });
-    // The same chunk counts with no cut file: today's notes.
     const plain = await compose(
       job,
       cut,

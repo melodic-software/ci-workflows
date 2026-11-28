@@ -38,8 +38,6 @@ const IMPORTS = /\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimpor
 function fetchGate(temp) {
   const clone = fs.mkdtempSync(path.join(temp, "claude-code-plugins-"));
   const home = fs.mkdtempSync(path.join(temp, "scan-upload-home-"));
-  // /usr/bin/git with no system or global config and a minimal env, so no
-  // config, hook or credential helper a model step could have left applies.
   const env = {
     PATH: "/usr/bin:/bin",
     HOME: home,
@@ -135,7 +133,6 @@ function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } 
     if (entry.startsWith("!") || /[*?[\]{}]/u.test(entry)) {
       return { withheld: { label: "a glob or exclude pattern, which the scan cannot follow" }, warned, files };
     }
-    // A missing path uploads nothing; the upload's if-no-files-found decides it.
     if (!fs.existsSync(entry) && !lstatOrNull(entry)?.isSymbolicLink()) continue;
     const hit = walk(entry, lstatOrNull(entry)?.isDirectory() ? "" : path.basename(entry));
     if (hit) return { withheld: hit, warned, files };

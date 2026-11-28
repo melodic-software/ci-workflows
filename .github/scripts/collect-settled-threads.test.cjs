@@ -1,11 +1,5 @@
 "use strict";
 
-// pr-review-cli's settled-threads step: only text select-trusted-text keeps
-// reaches the file, a thread is settled by resolution or a listed human's
-// reply, and each thread's verdict comes from git diff <resolution head>..HEAD.
-// run() is exercised against a fake API, a stub select-trusted-text and two
-// real local git repositories.
-
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -26,7 +20,6 @@ const {
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-// Runs fn with process.env extended by values, restoring every key after.
 async function withEnv(values, fn) {
   const saved = Object.fromEntries(
     Object.keys(values).map((k) => [k, process.env[k]]),
@@ -73,7 +66,6 @@ test("touches: a hunk inside, beside or outside the thread's lines", () => {
   assert.equal(touches(hunk("-11 +11"), 10, 12), true);
   assert.equal(touches(hunk("-8,4 +8,3"), 10, 12), true);
   assert.equal(touches(hunk("-20,2 +20,2"), 10, 12), false);
-  // A pure deletion after head line 9 borders line 10; after 13 it does not.
   assert.equal(touches(hunk("-10 +9,0"), 10, 12), true);
   assert.equal(touches(hunk("-14 +13,0"), 10, 12), false);
   assert.equal(touches("", 10, 12), false);
@@ -97,8 +89,6 @@ test("settledThreads: a listed account's resolution or a listed human's reply se
   const byBot = { isResolved: true, resolvedBy: { databaseId: LANES_BOT } };
   const out = settledThreads(
     [
-      // Owner reply under a withheld finding: nothing says which point it
-      // decides, so not settled.
       thread({}, [comment(1, "t1"), comment(2, "t2")]),
       thread({}, [comment(3, "t1"), comment(4, "t2")]), // bot reply only: open
       thread(byBot, [comment(6, "t1")]), // resolved by a listed bot, no trusted text
@@ -106,8 +96,6 @@ test("settledThreads: a listed account's resolution or a listed human's reply se
         comment(5, "t1"),
       ]), // trusted root
       thread({}, [comment(5, "t1")]), // the owner's own finding is not a reply
-      // Resolved by an unlisted account (say the pull request's author), or
-      // by no readable account: not settled.
       thread({ isResolved: true, resolvedBy: { databaseId: 999 } }, [
         comment(7, "t1"),
       ]),
@@ -127,9 +115,6 @@ test("settledThreads: a listed account's resolution or a listed human's reply se
   );
 });
 
-// The lane's own finding: github-actions[bot] (Bot, id 41898282) AND the
-// publish-review footer on the last line AND never edited. Any one missing
-// keeps the text out.
 const ACTIONS = {
   __typename: "Bot",
   login: "github-actions",
@@ -144,8 +129,6 @@ const laneComment = (fields) => ({
   ...fields,
 });
 
-// The bound map boundLaneFindings returns: each id its run binds, with the
-// body as the lane posted it minus the binding line.
 const boundTo = (...comments) =>
   new Map(comments.map((c) => [c.databaseId, c.body]));
 const finding = (c) => laneFinding(c, boundTo(c));
@@ -205,8 +188,6 @@ test("settledThreads: a lane finding's text is admitted, but it never settles a 
       thread({ isResolved: true, resolvedBy: { databaseId: 999 } }, [
         laneComment({}),
       ]), // PR author resolved: open
-      // No footer: the finding is withheld, so the reply under it settles
-      // nothing.
       thread({}, [laneComment({ body: "STRANGER-TEXT" }), comment(2, "t2")]),
     ],
     kept,
@@ -273,8 +254,6 @@ test("judge: line-level on a current thread, file-level on an outdated one, yes 
   );
 });
 
-// Two local repositories: origin holds the commits, the work tree is a clone
-// at the head, so run()'s git fetch and diff run for real.
 function repositories() {
   const dir = makeTemporaryDirectory("settled-threads-");
   const origin = path.join(dir, "origin");
@@ -313,18 +292,12 @@ function repositories() {
 const SOURCE_CONTROL = "docs/conventions/source-control.yaml";
 const SYNCED_COPY = ".github/standards/trusted-actors/trusted-actors.json";
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
-// A leftover synced copy that trusts nobody: read, it would settle nothing.
 const EMPTY_COPY = JSON.stringify({ version: 1, actors: [] });
 
-// The list is standards' own at the run's commit, read once the base commit's
-// source-control.yaml names melodic-software/standards. A leftover synced copy
-// at the base, which trusts nobody, is never read: the file is the same.
 for (const leftover of [false, true]) {
   test(`run: writes only trusted text and a verdict per thread from a real git diff (${leftover ? "a leftover synced copy at the base is ignored in favor of standards" : "list from standards"})`, async () => {
     const { dir, work, resolved, head } = repositories();
     const source = path.join(dir, "source");
-    // claude-code-plugins' lane-binding library, which the review plugin's
-    // copy carries: this run has no footed comment for it to check.
     const binding = path.join(source, "plugins", "review", "lib");
     fs.mkdirSync(binding, { recursive: true });
     fs.writeFileSync(
@@ -335,8 +308,6 @@ export const withoutBinding = (body) => body;
     );
     const stub = path.join(source, ".github", "actions", "select-trusted-text");
     fs.mkdirSync(stub, { recursive: true });
-    // The stub keeps what the real action would: the owner's replies and
-    // findings, never the stranger's text.
     fs.writeFileSync(
       path.join(stub, "select-trusted-text.mjs"),
       `import { writeFileSync } from "node:fs";
@@ -350,12 +321,10 @@ writeFileSync(process.env.OUTPUT_PATH, JSON.stringify({ pr: {}, dropped: {}, ite
     );
     const at = "2026-10-02T00:00:00Z";
     const threads = [
-      // Owner reply; line 10 untouched since the resolved head: settled, no.
       thread({ path: "a.js" }, [
         { ...comment(1, "2026-10-01T00:00:00Z", head), body: "x" },
         comment(2, at, head),
       ]),
-      // Resolved; line 30 changed since the resolved head: yes.
       thread(
         {
           isResolved: true,
@@ -365,8 +334,6 @@ writeFileSync(process.env.OUTPUT_PATH, JSON.stringify({ pr: {}, dropped: {}, ite
         },
         [comment(3, at, head)],
       ),
-      // Outdated, resolved with no trusted text, so judged from its first
-      // comment's commit, in a file unchanged since: no.
       thread(
         {
           isResolved: true,
@@ -377,7 +344,6 @@ writeFileSync(process.env.OUTPUT_PATH, JSON.stringify({ pr: {}, dropped: {}, ite
         },
         [{ ...comment(4, at, resolved), originalCommit: { oid: resolved } }],
       ),
-      // Open, no owner reply: not settled.
       thread({}, [comment(5, at, head)]),
     ];
     const calls = [];
@@ -487,12 +453,6 @@ writeFileSync(process.env.OUTPUT_PATH, JSON.stringify({ pr: {}, dropped: {}, ite
   });
 }
 
-// The early exit and the closed failures: no thread that could be settled
-// (nothing else is read); a source-control.yaml read that fails other than
-// 404; a base naming no standards repository, or another one; and standards'
-// list unreadable. A valid synced copy sits at the base in each, and is never
-// read. Either way a file the head shipped at the output path is gone and no
-// note is set.
 const settled = [thread({ isResolved: true }, [comment(1, "t")])];
 const notFound = Object.assign(new Error("Not Found"), { status: 404 });
 const serverError = Object.assign(new Error("Server Error"), { status: 500 });
@@ -589,8 +549,6 @@ for (const [name, nodes, sourceControl, expectedCalls, rejects] of [
   });
 }
 
-// A local stand-in for melodic-software/standards holding the list, for the
-// real download-standards checkout.
 function standardsRepository(dir) {
   const standards = path.join(dir, "standards");
   const git = (...args) => execFileSync("git", ["-C", standards, ...args]);
@@ -624,8 +582,6 @@ test("readStandardsList checks out the resolved standards commit and fails close
     STANDARDS_URL: `file://${standards}`,
   };
   assert.equal(readStandardsList(env), VALID_COPY);
-  // A missing repository is the run test below: once main resolves, the job
-  // reuses that commit whatever the URL.
   for (const unreadable of [
     { STANDARDS_REF: "absent" },
     { STANDARDS_REF: "bad..ref" },
@@ -752,8 +708,6 @@ test("boundLaneFindings checks only footed github-actions[bot] comments, each th
   const dir = makeTemporaryDirectory("settled-threads-binding-");
   const lib = path.join(dir, "plugins", "review", "lib");
   fs.mkdirSync(lib, { recursive: true });
-  // A stand-in for claude-code-plugins' lib/lane-binding.mjs: it binds the
-  // comments whose body names run 4242, after reading that run once.
   fs.writeFileSync(
     path.join(lib, "lane-binding.mjs"),
     `export const laneChecker = ({ pr, getPull, getRun, listArtifacts, download }) => async (c) => {
@@ -810,6 +764,5 @@ export const withoutBinding = (body) => body.replace(" run 4242", "");
   );
   assert.deepEqual(laneFinding(genuine, bound).body, "Off by one.");
   assert.equal(laneFinding(forged, bound), null);
-  // Only the two footed comments were checked; the human's never was.
   assert.equal(calls.filter(([what]) => what === "run").length, 2);
 });

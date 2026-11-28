@@ -4,7 +4,7 @@ description: >-
   full diff and file list, excludes declared generated data files, shows
   checked media files by their headers only, and records copy groups,
   verified renames, binary files and the to-read list. Every value arrives
-  through env; diff.sh documents what it reads.
+  through env.
 
 outputs:
   written:

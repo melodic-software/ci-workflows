@@ -180,16 +180,8 @@ if ! cmp -s "$expected_policies" "$actual_policies"; then
 fi
 
 state="$temporary_directory/stack-state.json"
-# Stack export can be expensive but is not retried: a fresh second export could
-# observe a different deployment and invalidate the proof's single-state view.
 timeout --signal=TERM --kill-after=5s 300s \
   "$pulumi_bin" stack export --non-interactive --stack "$STACK_NAME" --file "$state"
-# A never-deployed stack exports a schema version and either no deployment or a
-# deployment whose manifest is present and whose resources key is omitted
-# (apitype.DeploymentV3 tags resources omitempty). Pulumi Cloud exports a
-# never-deployed stack as version 1 with a deployment holding only a manifest.
-# Only those shapes count as zero resources; any other export without a
-# resources array fails closed.
 jq -e '
   type == "object" and (
     (

@@ -1,16 +1,5 @@
 "use strict";
 
-// The `pr-run-checks.yml` outcome join decides the consolidated lane's verdict. It is
-// the one place where a bug is silently catastrophic rather than noisy: every
-// composite runs under `continue-on-error: true`, so a join that forgot a
-// composite reports success for a run in which that composite failed, and
-// ci-status aggregates the green.
-//
-// The join is expression-free shell (env carries every `${{ }}` value), so this
-// executes it against fixture outcomes rather than pattern-matching its text,
-// and separately proves that every `continue-on-error` step in the workflow is
-// wired into it.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -34,15 +23,11 @@ assert.ok(
   "pr-run-checks.yml has no `outcome` join step",
 );
 
-// Every step the join owns: the composites, plus the input-combination guard
-// that must go red rather than let an enabled toggle skip silently.
 const joined = steps.filter(
   (step) => String(step?.["continue-on-error"] ?? "") === "true",
 );
 const composites = joined.filter((step) => step.uses !== undefined);
 
-// Every joined step's outcome reaches the join under the env name the join
-// reads, and the join reports it under that step's own (kebab-case) name.
 const environment = Object.fromEntries([
   // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
   ["DETECT", "${{ steps.detect.outcome }}"],
@@ -111,16 +96,12 @@ test("the join reads every continue-on-error step", () => {
   for (const step of composites) {
     const name = step.id.replaceAll("_", "-");
     const uses = String(step.uses ?? "");
-    // `$/` resolves against the repository and commit that host the called
-    // workflow, so it works in every consumer.
     assert.equal(
       uses,
       `$/.github/actions/${renamed[name] ?? name}`,
       `step ${step.id} does not reference its composite through the called workflow's own commit`,
     );
   }
-  // The join reports nothing the steps do not produce: an env name left behind
-  // after a composite is removed would report a permanently empty outcome.
   assert.deepEqual(
     Object.keys(joinStep.env).sort(),
     Object.keys(environment).sort(),
@@ -128,13 +109,6 @@ test("the join reads every continue-on-error step", () => {
 });
 
 test("every downloading composite carries the step timeout", () => {
-  // A composite that downloads something — a `setup-*` action, or a pinned
-  // release tarball behind `actions/cache` — bounds ONE stalled download on its
-  // step, so a degraded network path cannot consume the caller's whole job
-  // budget and end the run `cancelled`, a verdict the join never reaches. These
-  // four are shell-only: they download nothing, so they carry no budget. A new
-  // download-heavy composite added without the key fails here rather than at
-  // the next stall.
   const shellOnly = new Set([
     "exec_bit",
     "machine_specific_paths",
@@ -170,8 +144,6 @@ test("every composite skipped passes: nothing ran, nothing failed", () => {
 test("one failure fails the job and names the composite", () => {
   const result = runJoin({ MARKDOWN: "failure" });
   assert.equal(result.status, 1, result.stdout);
-  // The verdict is written BEFORE the exit, so a caller reading the output on
-  // the failure path sees `failure` rather than nothing.
   assert.match(result.output, /^outcome=failure$/mu);
   assert.match(
     result.stdout,
@@ -188,8 +160,6 @@ test("two failures name the first in declaration order and count the rest", () =
     result.stdout,
     /^::error::checks failed: gitleaks \(and 1 more\)\.$/mu,
   );
-  // Fail at the end, not at the first failure: the later composite still ran
-  // and its failure is still annotated.
   assert.match(
     result.stdout,
     /^::error::lychee-offline failed \(outcome=failure\)\.$/mu,
@@ -197,9 +167,6 @@ test("two failures name the first in declaration order and count the rest", () =
 });
 
 test("an enabled toggle with no configuration fails, it does not skip quietly", () => {
-  // The guard step fires only when `check-jsonschema` is enabled with empty
-  // `check-jsonschema-files`; the join is what turns it into the job's verdict,
-  // so a silently skipped schema gate cannot report success.
   const guard = steps.find((step) => step?.id === "configuration");
   assert.ok(
     guard !== undefined,

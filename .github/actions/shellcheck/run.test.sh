@@ -99,7 +99,6 @@ load_args() {
   mapfile -d '' -t captured_args <"$captures/$invocation.args"
 }
 
-# append_file_args <array name>: appends the loaded arguments that are not flags.
 append_file_args() {
   local -n into="$1"
   local arg
@@ -235,8 +234,6 @@ grep -F '::notice::shellcheck: files listed 2 path(s); none of them is an existi
   <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: a list that keeps nothing prints a notice and exits 0\n'
 
-# The fixture has a real script.sh and a writable cwd, so a globbed `*.sh` or an
-# evaluated `$(touch PWNED)` would each leave evidence.
 # shellcheck disable=SC2016  # the unexpanded `$(touch PWNED)` literal is the fixture under test.
 run_action 0 FILES='*.sh $(touch PWNED).sh'
 [[ ! -e "$captures/1.args" ]]
@@ -254,8 +251,6 @@ load_args 1
 assert_contains 'a blank list falls back to the paths roots' raw/untracked.sh "${captured_args[@]}"
 assert_not_contains 'the paths walk is unchanged by the new input' script.sh "${captured_args[@]}"
 
-# The list is not filtered through Git: it is exactly what the caller named,
-# so an untracked path in it is checked the way an explicit root's walk would.
 run_action 0 FILES=raw/untracked.sh
 load_args 1
 assert_contains 'an explicit list checks an untracked file' raw/untracked.sh "${captured_args[@]}"
@@ -309,8 +304,6 @@ run_action 0 SHELLCHECK_JOBS='' SHELLCHECK_BATCH_SIZE='' SHELLCHECK_CPU_MAX_FILE
 grep -F "in batches of 40 across $unquoted_jobs process(es)" <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: an empty ambient fan-out value reads as unset and takes the default\n'
 
-# A cgroup v2 quota wins over nproc and rounds up; a missing cpu.max falls back
-# to nproc.
 for case in '200000 100000=2' '150000 100000=2' '100000 100000=1' '800000 100000=4'; do
   printf '%s\n' "${case%=*}" >"$cpu_max"
   expected="${case##*=}"
@@ -320,14 +313,11 @@ for case in '200000 100000=2' '150000 100000=2' '100000 100000=1' '800000 100000
 done
 run_action 0 SHELLCHECK_JOBS='' SHELLCHECK_CPU_MAX_FILE="$temporary_directory/missing"
 grep -F "across $unquoted_jobs process(es)" <<<"$ACTION_OUTPUT" >/dev/null
-# nproc reads OpenMP overrides; an inherited one must not steer the fan-out.
 run_action 0 SHELLCHECK_JOBS='' SHELLCHECK_CPU_MAX_FILE="$temporary_directory/missing" \
   OMP_NUM_THREADS=64 OMP_THREAD_LIMIT=1
 grep -F "across $unquoted_jobs process(es)" <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: unset jobs follow the cgroup CPU quota, capped at 4\n'
 
-# A batch size of 1 makes the batch count observable: two standard files are two
-# invocations, and the extra lane still runs after the whole standard lane.
 run_action 0 SHELLCHECK_BATCH_SIZE=1 SHELLCHECK_JOBS=2 EXTRA_GLOBS=dot_bashrc
 [[ -e "$captures/3.args" && ! -e "$captures/4.args" ]]
 batch_files=()
@@ -342,8 +332,6 @@ assert_contains 'single-file batches cover nested/tool.bash' nested/tool.bash "$
 load_args 3
 assert_contains 'extra lane starts only after the standard batches finish' dot_bashrc "${captured_args[@]}"
 
-# 85 more tracked scripts make 87 standard files: three batches at the default
-# size of 40, run four at a time, then the extra lane as a fourth invocation.
 mkdir -p -- "$repository/fanout"
 for i in $(seq -w 1 85); do
   printf '#!/usr/bin/env bash\ntrue\n' >"$repository/fanout/f$i.sh"
@@ -385,14 +373,11 @@ grep -F "EXTRA_EXCLUDE_CODES: \${{ inputs.extra-exclude-codes }}" "$action_direc
 grep -F "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" >/dev/null
 printf 'PASS: action metadata forwards the new inputs to the tested runner\n'
 
-# A failing root walk must fail the step, never read as an empty set.
 run_action 2 PATHS=does-not-exist
 grep -F 'path discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
 [[ ! -e "$captures/1.args" ]]
 printf 'PASS: failing path discovery exits non-zero\n'
 
-# Literals, not mere presence: a placeholder pointing at an input would let the
-# caller env steer the fan-out again.
 grep -F "SHELLCHECK_BATCH_SIZE: '40'" "$action_directory/action.yml" >/dev/null
 grep -F "SHELLCHECK_JOBS: ''" "$action_directory/action.yml" >/dev/null
 grep -F "SHELLCHECK_CPU_MAX_FILE: ''" "$action_directory/action.yml" >/dev/null

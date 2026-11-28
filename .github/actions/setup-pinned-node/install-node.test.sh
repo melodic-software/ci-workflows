@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Behavior test: install-node.sh beside this file puts the exact
-# version a .node-version file pins on PATH from the tool cache, or from a
-# nodejs.org-shaped dist whose signed SHASUMS256.txt matches the tarball, and
-# refuses a signature that does not verify, a checksum mismatch, a missing
-# checksum, a version that is not X.Y.Z and a runner that is not Linux X64. The
-# dist is a local file:// fixture holding a stub node that prints its version,
-# signed at run time by an ephemeral key whose keybox stands in for the release
-# keyring.
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-node.sh"
@@ -28,7 +20,6 @@ report() {
 T=$(mktemp -d)
 trap 'gpgconf --homedir "$T/signer" --kill gpg-agent; gpgconf --homedir "$T/outsider" --kill gpg-agent; rm -rf "$T"' EXIT
 
-# gpg_in <homedir> <args>: gpg against an ephemeral home, no passphrase, no prompt.
 gpg_in() {
   gpg --homedir "$1" --batch --quiet --pinentry-mode loopback --passphrase '' "${@:2}"
 }
@@ -38,8 +29,6 @@ for home in signer outsider; do
   gpg_in "$T/$home" --quick-generate-key "$home <$home@example.invalid>" ed25519 sign never
 done
 
-# A dist at $1 for v24.21.0 whose SHASUMS256.txt line is $2 (`good` for the real hash),
-# signed by the home $3 (default the one whose keybox is the keyring).
 make_dist() {
   local dist=$1 sums=$2 home=${3:-$T/signer} pkg=$T/pkg/node-v24.21.0-linux-x64
   mkdir -p "$pkg/bin" "$dist/v24.21.0"
@@ -54,10 +43,6 @@ make_dist() {
   gpg_in "$home" --detach-sign --output "$dist/v24.21.0/SHASUMS256.txt.sig" "$dist/v24.21.0/SHASUMS256.txt"
 }
 
-# run <case> <version-file-content> <dist> [os] : runs the script with a fresh PATH file
-# against the case's own tool cache; sets rc, out, and path_line. KEYRING replaces the
-# fixture keyring (empty runs the script's default), and ENTRY and ACTION_PATH run it the
-# way a sibling action does.
 run() {
   local c=$1 pin=$2 dist=$3 os=${4:-Linux}
   mkdir -p "$T/$c"
@@ -82,7 +67,6 @@ else
   bad "a miss installs the checksummed tarball" "rc=$rc path=$path_line out=$out"
 fi
 
-# The dist path does not exist, so any download would fail: success proves no fetch.
 CACHE=shared run hit 24.21.0 "$T/no-such-dist"
 if [[ $rc -eq 0 && $path_line == "$want_bin" && $out == *"Found in cache @ $T/cache-shared/node/24.21.0/x64"* ]]; then
   ok "a tool-cache hit downloads nothing"
@@ -97,7 +81,6 @@ else
   bad "a leading v in the pin is accepted" "rc=$rc out=$out"
 fi
 
-# refused <case>: the run failed at the signature, with nothing installed or on PATH.
 refused() {
   [[ $rc -ne 0 && -z $path_line && ! -e $T/cache-$1/node && $out == *"SHASUMS256.txt.sig does not verify against"* ]]
 }
@@ -126,10 +109,6 @@ else
   bad "a keyring that is not there is refused" "rc=$rc path=$path_line out=$out"
 fi
 
-# markdownlint's and check-managed-files' shape: a sibling action's
-# GITHUB_ACTION_PATH, a relative hop into this action, a working directory
-# elsewhere, and no keyring override. Only the script's own directory holds a
-# keyring here, so it must be found from there.
 mkdir -p "$T/actions/setup-pinned-node" "$T/actions/markdownlint"
 cp "$SCRIPT" "$T/actions/setup-pinned-node/install-node.sh"
 basenc --base16 -w 76 "$T/signer/pubring.kbx" >"$T/actions/setup-pinned-node/pubring.kbx.hex"
@@ -141,7 +120,6 @@ else
   bad "run from a sibling action, the script finds the keyring beside itself" "rc=$rc path=$path_line out=$out"
 fi
 
-# The committed keyring decodes to the bytes README.md records for release-keys.
 recorded=$(grep -o 'sha256 .[0-9a-f]\{64\}' "${SCRIPT%/*}/README.md" | grep -o '[0-9a-f]\{64\}')
 decoded=$(basenc --base16 -d "${SCRIPT%/*}/pubring.kbx.hex" | sha256sum | cut -d' ' -f1)
 if [[ -n $recorded && $decoded == "$recorded" ]]; then

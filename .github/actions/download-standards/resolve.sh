@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Prints the commit of melodic-software/standards that STANDARDS_REF (default
-# main) names. A full SHA is taken as given; a branch is resolved with one
-# anonymous git ls-remote the first time a job asks, and every later call in
-# the job reads that answer, so one job never sees two commits. The first time
-# a job uses a commit, a line in the step summary records it.
 set -euo pipefail
 # shellcheck source=lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
@@ -25,7 +20,8 @@ else
   else
     export WANT="refs/heads/$ref"
     listing="$(standards_retry "git ls-remote of standards $ref" git ls-remote "$url" "$WANT")"
-    # ls-remote matches a pattern as a ref's tail, so only an exact name counts.
+    # ls-remote matches a pattern as a ref's tail, so only an exact name counts:
+    # https://git-scm.com/docs/git-ls-remote
     sha="$(awk '$2 == ENVIRON["WANT"] { print $1 }' <<<"$listing")"
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || standards_fail "melodic-software/standards has no branch $ref"
     printf '%s\n' "$sha" >"$memo"

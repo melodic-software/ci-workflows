@@ -1,14 +1,5 @@
 "use strict";
 
-// A review level names a model, effort and turn budget. levels.json is the
-// built-in table; a caller's CLAUDE_REVIEW_LEVELS variable, a JSON object, is
-// merged over it: a known level takes the fields it names, a new level must
-// name all three. A variable that breaks those rules is reported and the run
-// uses the built-in table and level instead; a reported problem names fields
-// and fixed text only, never the variable's text, which reaches the log.
-// The caller workflow's review-level input fails the run when it names no
-// level.
-
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -22,8 +13,6 @@ const TURNS = /^[1-9][0-9]{0,5}$/u;
 const isObject = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-// The first reason a run's model, effort or turn budget is not one the
-// launcher accepts, or null.
 function runProblem(run) {
   if (typeof run.model !== "string" || !MODEL.test(run.model)) {
     return "The model must be a model alias or ID.";
@@ -43,9 +32,6 @@ function builtInLevels(file = path.join(__dirname, "levels.json")) {
 
 class OverrideError extends Error {}
 
-// The built-in table with the override merged over it. Throws an
-// OverrideError, whose message holds no override text, on any override that
-// is not a JSON object of known fields with accepted values.
 function levelTable(overrideText = "", table = builtInLevels()) {
   const merged = structuredClone(table);
   if (overrideText === "") return merged;
@@ -83,11 +69,6 @@ function levelTable(overrideText = "", table = builtInLevels()) {
   return merged;
 }
 
-// The run's model, effort and turn budget: each explicit value wins, and the
-// level fills the rest. model-args, applied after this, wins over both.
-// Returns { run, errors }: errors are the variable problems to report, each
-// already replaced by a default. Throws only for a levelInput that names no
-// level.
 function resolveRun(
   { levelInput = "", levelVariable = "", levels = "", model = "", effort = "", maxTurns = "" },
   table = builtInLevels(),

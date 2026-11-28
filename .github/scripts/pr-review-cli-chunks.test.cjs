@@ -1,9 +1,5 @@
 "use strict";
 
-// pr-review-cli.yml's chunked review: the three limits that size it (files
-// per chunk, bytes per chunk, the chunk ceiling) are defined once, in the
-// workflow env, and every leg reads them from there.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -47,7 +43,6 @@ test("each chunk limit is defined once, in the workflow env, and read from there
       assert.doesNotMatch(body, /\b300000\b/u, `${job.name} / ${s.name}`);
     }
   }
-  // The data floor is one file's even share of one review's read budget.
   assert.equal(
     Number(workflow.env.DATA_FLOOR_BYTES),
     Math.floor(
@@ -56,10 +51,6 @@ test("each chunk limit is defined once, in the workflow env, and read from there
   );
 });
 
-// A stand-in for claude-code-plugins' split-diff.py with its documented
-// contract (usage line and module docstring): greedy chunks of whole files,
-// at most max-bytes and max-files each, and exit 3 with
-// `split-diff: the diff needs <n> chunks, more than <max>` past max-chunks.
 const SPLITTER = [
   "import sys",
   "from pathlib import Path",
@@ -87,7 +78,6 @@ const SPLITTER = [
   "",
 ].join("\n");
 
-// The step's output file as the runner reads it: the last value of each key.
 const outputsOf = (file) =>
   Object.fromEntries(
     fs
@@ -117,8 +107,6 @@ const EXTRACT_FILE = path.join(
 );
 const EXTRACT_MODULE = require(EXTRACT_FILE);
 
-// The split step as shipped, over a diff of `files` added one-line files
-// and `renames` pure renames the full-diff step listed as verified.
 function split(job, files, env = {}, { renames = 0 } = {}) {
   const dir = makeTemporaryDirectory("pr-review-cli-chunks-split-");
   const source = path.join(dir, "source");
@@ -196,7 +184,6 @@ test("a diff over the chunk ceiling is reviewed unsplit, with the count and the 
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
-// A composite action's JS step, run with `values` in its env.
 async function runScript(s, values) {
   const outputs = {};
   const saved = Object.fromEntries(
@@ -232,7 +219,6 @@ async function runScript(s, values) {
   return outputs;
 }
 
-// The compose step over `n` one-file chunks.
 const runCompose = (compose, n, env) =>
   runScript(compose, {
     LANE: "code",
@@ -266,7 +252,6 @@ const LOG_RECORD = JSON.stringify({
   models_used: {},
 });
 
-// The extract step of `job` over one unsplit review of `files` files.
 async function extractOne(job, review, env = {}) {
   const dir = makeTemporaryDirectory("pr-review-cli-chunks-extract-");
   const write = (name, content) => {
@@ -317,7 +302,6 @@ test("the review summary of a diff over the ceiling names the count and the ceil
         "u",
       ),
     );
-    // publish-review calls a review with over_files partial, and fails it.
     assert.equal(
       review.coverage.over_files,
       files,
@@ -345,10 +329,6 @@ const { flushRunning, runChunks, spawnLeg } = require(
   path.join(ACTION_DIR, "chunks.cjs"),
 );
 
-// A stand-in for lane.cjs run: writes the leg's files to its results dir and
-// appends its outputs to its own GITHUB_OUTPUT the way writeOutputs does.
-// `legs` maps a chunk number to how its leg ends; `delay` (ms) to how long it
-// takes. `active` and `peak` count legs running at once.
 function fakeLegs(legs = {}) {
   const ran = [];
   const fake = { ran, active: 0, peak: 0, envs: [] };
@@ -476,7 +456,6 @@ test("the chunk loop runs every later chunk in order and keeps each one's files 
         `{"k":${k}}\n`,
       );
     }
-    // One transcript of every chunk's messages, in chunk order.
     const messages = JSON.parse(
       fs.readFileSync(run.outputs["transcript-file"], "utf8"),
     );
@@ -485,8 +464,6 @@ test("the chunk loop runs every later chunk in order and keeps each one's files 
       messages.filter((m) => m.type === "result").map((m) => m.k),
       run.ran,
     );
-    // The legs' own outputs were taken back out of the step's file, which
-    // holds what came before and one set of the loop's outputs.
     const lines = fs
       .readFileSync(run.output, "utf8")
       .split("\n")
@@ -598,8 +575,6 @@ test("the loop gives every leg run-claude-cli's launcher environment and preambl
   const run = launcher.runs.steps.find((s) => s.id === "run");
   const loopStep = chunks.runs.steps.find((s) => s.id === "loop");
   const expected = laneEnv(run);
-  // The prompt file is per chunk, and the loop runs no loopback key proxy, no
-  // telemetry receiver and no outside-read block.
   delete expected.LANE_PROMPT_FILE;
   expected.LANE_LOOPBACK_BASE_URL = "";
   expected.LANE_OTEL_RECEIVER = "";
@@ -635,7 +610,6 @@ test("the loop gives every leg run-claude-cli's launcher environment and preambl
 test("a 178-file diff left after verified renames are discounted is reviewed in 5 chunks", () => {
   for (const job of LEGS) {
     const cut = split(job, 178, {}, { renames: 42 });
-    // 178 files at 40 per chunk: 40, 40, 40, 40, 18.
     assert.equal(cut.outputs.chunks, "5", job.name);
     assert.equal(cut.outputs.files, "40,40,40,40,18", job.name);
     assert.equal(cut.outputs.excluded, "42", job.name);
@@ -650,11 +624,6 @@ const REVIEW = (files) => ({
   comments: [],
 });
 
-// The extract step over an N-chunk review: chunk 1 from the first review
-// step's files, chunks 2..N from the chunk loop's results directory,
-// `outcomes` the loop's chunk-outcomes.
-// `logs` maps a chunk number to its log record; `env` overrides the step's
-// environment.
 async function extractChunked(job, n, { outcomes, reviews, logs, env } = {}) {
   const dir = makeTemporaryDirectory("pr-review-cli-chunks-n-");
   const chunkDir = path.join(dir, "chunks");
@@ -705,7 +674,6 @@ test("reviews of 1, 4, 5, 12 and 20 chunks complete, every chunk read", async ()
         review.coverage,
         n === 1 ? { read: 1, changed: 1 } : { read: 2 * n, changed: 2 * n },
       );
-      // Each chunk's log counted: 3 turns a chunk.
       assert.equal(outputs.turns, String(3 * n));
     }
   }
@@ -722,7 +690,6 @@ test("a 6-chunk review with one failed chunk is partial: no verdict, no review",
       job.name,
     );
     assert.equal(outputs.review, undefined);
-    // A loop that did not finish leaves no outcomes: the same.
     const killed = await extractChunked(job, 6, { outcomes: "" });
     assert.equal(
       killed.verdict,
@@ -761,8 +728,6 @@ test("a 1-chunk review keeps today's step limits, and the loop's limit grows wit
       loopStep.with.parallelism,
       /^\$\{\{ env\.CHUNK_PARALLELISM \}\}$/u,
     );
-    // 3 minutes for the one install, then each round of parallel legs and
-    // a minute; with no parallelism, each later chunk's leg and a minute.
     for (const [n, leg, parallelism, expected] of [
       ["2", "11", "8", 15],
       ["5", "11", "8", 15],
@@ -831,14 +796,11 @@ const chunkReview = (comments, extra = {}) => ({
   comments,
   ...extra,
 });
-// Three chunk reviews: comments 0-11, 12-23 and the rest.
 const thirds = (comments) => ({
   1: chunkReview(comments.slice(0, 12)),
   2: chunkReview(comments.slice(12, 24)),
   3: chunkReview(comments.slice(24)),
 });
-// 20 chunk reviews each at its comment and summary caps, comment i of chunk k
-// on the file fileOf(k, i).
 const cappedReviews = (
   fileOf,
   n = 20,
@@ -866,8 +828,6 @@ const listedLines = (summary) =>
   summary
     .split("\n")
     .filter((line) => /^- (CRITICAL|IMPORTANT|SUGGESTION) `/u.test(line));
-// Listed findings, one a line at an excerpt tier, several a line when grouped
-// by path at the last tier.
 const listedCount = (summary) =>
   summary
     .split("\n")
@@ -917,13 +877,11 @@ test("two different findings on one line, and one text at two lines, all post in
     assert.deepEqual(review.comments, [first, sameText, sameLine]);
     assert.equal(review.findings, 3);
     assert.deepEqual(listedCount(review.summary), 0);
-    // The chunks' critical-findings lines merge into one.
     assert.deepEqual(criticalLines(review.summary), [0]);
   }
 });
 
 test("30 findings keep 25 inline, most severe first, and list the other 5 with their CRITICAL count", async () => {
-  // Two chunks of 12 and one of 6: 3 CRITICAL, 7 IMPORTANT, 20 SUGGESTION.
   const levels = [
     ...Array(20).fill("SUGGESTION"),
     ...Array(7).fill("IMPORTANT"),
@@ -938,7 +896,6 @@ test("30 findings keep 25 inline, most severe first, and list the other 5 with t
     const review = JSON.parse(outputs.review);
     assert.equal(review.comments.length, 25);
     assert.equal(review.findings, 30);
-    // Every CRITICAL and IMPORTANT finding is inline; 5 suggestions are listed.
     assert.deepEqual(
       review.comments.slice(0, 10).map((c) => c.path),
       [
@@ -958,9 +915,7 @@ test("30 findings keep 25 inline, most severe first, and list the other 5 with t
     assert.equal(listed.length, 5);
     for (const line of listed)
       assert.match(line, /^- SUGGESTION `f(1[5-9])\.js:[0-9]+` \(RIGHT\): /u);
-    // One line: the chunks' lines and the listed CRITICAL findings, none.
     assert.deepEqual(criticalLines(review.summary), [0]);
-    // A listed CRITICAL finding is counted where a merge gate reads it.
     const severe = Array.from({ length: 27 }, (_, i) =>
       finding(`c${i}.js`, 1, "CRITICAL", `Severe ${i}.`),
     );
@@ -992,8 +947,6 @@ test("summary-only findings with no critical-findings line stay counted as CRITI
     });
     const review = JSON.parse(outputs.review);
     assert.equal(listedLines(review.summary).length, 1);
-    // No chunk counted its summary findings, so the one summary finding
-    // counts as CRITICAL, as publish-review would count it.
     assert.deepEqual(criticalLines(review.summary), [1]);
   }
 });
@@ -1009,7 +962,6 @@ test("20 chunks every one at its caps merge into a review under 100 KB that list
     const review = JSON.parse(outputs.review);
     assert.ok(review.summary.length <= 50000, `${review.summary.length}`);
     assert.ok(review.comments.length <= 25);
-    // Every finding is inline or listed by its location.
     assert.equal(
       review.comments.length + listedCount(review.summary),
       20 * comments,
@@ -1060,7 +1012,6 @@ test("a chunked review's wall time runs to the latest chunk end, not the last ch
   const record = (end) =>
     JSON.stringify({ ...JSON.parse(LOG_RECORD), ended_at: end });
   for (const job of LEGS) {
-    // Chunk 1 starts at 00:00 (LOG_RECORD); chunk 2 ends last, at 00:05.
     const outputs = await extractChunked(job, 3, {
       logs: {
         2: record("2026-11-12T00:05:00.000Z"),
@@ -1096,7 +1047,6 @@ test("each chunk's prompt keeps the most severe findings and counts every CRITIC
 
 test("at the chunk ceiling every chunk at its shrunk caps still merges into a review that lists every finding", async () => {
   const n = Number(workflow.env.MAX_CHUNKS);
-  // 75 chunks: 30000 / 75 = 400 characters and 240 / 75 = 3 comments each.
   assert.equal(n, 75);
   for (const job of LEGS) {
     const compose = job.steps.find((s) => s.id === "compose");
@@ -1209,7 +1159,6 @@ test("the merge reads a comment's severity as publish-review does", () => {
       source(criticalRegex, script, "extract CRITICAL_LINE"),
       source(criticalRegex, publish, "publish CRITICAL_LINE"),
     );
-    // isCritical: anything but exactly one IMPORTANT or SUGGESTION line.
     assert.match(
       publish,
       /return severities\.length !== 1 \|\| severities\[0\] === "CRITICAL";/u,
@@ -1276,7 +1225,6 @@ test("each leg's stdout and stderr reach the step's stdout whole, only after the
 });
 
 test("the loop runs CHUNK_PARALLELISM legs at once, each with its own files, and reports in chunk order", async () => {
-  // Later chunks finish first, so finishing order differs from chunk order.
   const legs = Object.fromEntries(
     Array.from({ length: 11 }, (_, i) => [i + 2, { delay: 40 - 3 * i }]),
   );
@@ -1294,8 +1242,6 @@ test("the loop runs CHUNK_PARALLELISM legs at once, each with its own files, and
     Array(11).fill("success").join(","),
   );
   assert.equal(run.outputs["last-chunk"], "12");
-  // No two legs share a results directory or a file-command file, and every
-  // leg binds the step's own outputs read-only.
   for (const name of [
     "LANE_RESULTS_DIR",
     "GITHUB_OUTPUT",
@@ -1323,8 +1269,6 @@ test("the loop runs CHUNK_PARALLELISM legs at once, each with its own files, and
     messages.filter((m) => m.type === "result").map((m) => m.k),
     run.ran,
   );
-  // Each leg's summary reaches the step's summary; the step's outputs hold
-  // one set of keys after what came before.
   const summary = fs.readFileSync(run.summary, "utf8");
   for (let k = 2; k <= 12; k++)
     assert.match(summary, new RegExp(`^chunk ${k}$`, "mu"));
@@ -1368,7 +1312,6 @@ test("a leg that throws stops new chunks, and the trees unlock only after every 
     ),
     /disk full in chunk 2/u,
   );
-  // Chunks 3 and 4 were running; they end before the unlock, and nothing past them starts.
   assert.deepEqual(
     fake.ran.toSorted((a, b) => a - b),
     [3, 4],
@@ -1399,7 +1342,6 @@ test("a stopped step prints what each running leg wrote and finishes once", asyn
   assert.equal(written.join(""), "partial live log\n");
   flushRunning((d) => written.push(String(d)));
   assert.equal(written.length, 1);
-  // onStart hands out the finish the signal handler calls; it unlocks once.
   let unlocks = 0;
   let finish;
   fs.mkdirSync(path.join(dir, "results"));
@@ -1421,7 +1363,6 @@ test("a stopped step prints what each running leg wrote and finishes once", asyn
   );
   finish();
   assert.equal(unlocks, 1);
-  // The leg still ends normally and, already flushed, prints nothing again.
   await leg;
 });
 
@@ -1453,7 +1394,6 @@ test("the step's other file-command files are put back as they were once the leg
     },
     {
       runChunk: async (promptFile, legEnv) => {
-        // A leg that reached the step's own files despite the binds.
         fs.appendFileSync(real.GITHUB_ENV, "NODE_OPTIONS=--require=/x\n");
         fs.appendFileSync(real.GITHUB_PATH, "/evil\n");
         return fake.runChunk(promptFile, legEnv);
@@ -1544,8 +1484,6 @@ test("comment 26 keeps its full text in the list while the budget allows", async
   }
 });
 
-// The summary publish-review posts when one bad anchor moves every inline
-// comment to it; it slices at its MAX_SUMMARY, so a shorter text lost nothing.
 function demotedSummary(review) {
   const lane = "claude-review";
   const unanchored = review.comments.map((c) => ({
@@ -1572,8 +1510,6 @@ test("the merge's summary limit is publish-review's, read from its file", () => 
 });
 
 test("a merged review publish-review would demote whole still fits its summary limit, or is incomplete saying why", async () => {
-  // Two chunks of 12 comments of about 2900 characters: about 70000
-  // characters demoted, over the limit, so the least severe move to the list.
   const big = (k) =>
     Array.from({ length: 12 }, (_, i) =>
       finding(
@@ -1591,7 +1527,6 @@ test("a merged review publish-review would demote whole still fits its summary l
     assert.equal(outputs.verdict, "complete", job.name);
     const review = JSON.parse(outputs.review);
     assert.ok(demotedSummary(review).length < PUBLISH_MAX);
-    // Every CRITICAL finding stayed inline; every finding is inline or listed.
     assert.equal(
       review.comments.filter((c) => c.body.includes("CRITICAL")).length,
       4,
@@ -1608,7 +1543,6 @@ test("each chunk's summary cap is the larger of the fixed cap and its share of o
       [13, 1538],
       [14, 1500],
       [20, 1500],
-      // Past 20 chunks the caps share CHUNK_SUMMARY_TOTAL (30000).
       [21, 1428],
       [60, 500],
       [75, 400],
@@ -1643,7 +1577,6 @@ test("the chunks' critical-findings lines merge into one line a merge gate reads
       reviews: {
         1: chunkReview([], { summary: "One.\n\ncritical-findings: 1" }),
         2: chunkReview([], { summary: "Two.\n\ncritical-findings: 2" }),
-        // No line: its one summary-only finding counts as CRITICAL.
         3: chunkReview([], { summary: "Three.", findings: 1 }),
       },
     });
@@ -1662,7 +1595,6 @@ test("20 chunks at their caps with 120-character paths fit once the list groups 
   const run = (job, fileOf) =>
     extractChunked(job, 20, { reviews: cappedReviews(fileOf) });
   for (const job of LEGS) {
-    // Three files a chunk: the grouped list fits.
     const grouped = await run(job, (k, i) => long(k, i % 3));
     assert.equal(grouped.verdict, "complete", job.name);
     const review = JSON.parse(grouped.review);
@@ -1671,7 +1603,6 @@ test("20 chunks at their caps with 120-character paths fit once the list groups 
       20 * comments,
     );
     assert.ok(demotedSummary(review).length < PUBLISH_MAX);
-    // A file a comment: no grouping fits, so it is incomplete, saying so.
     const unique = await run(job, (k, i) => long(k, i));
     assert.match(
       unique.verdict,

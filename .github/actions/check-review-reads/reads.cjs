@@ -1,20 +1,9 @@
-// Which files of a review's to-read list the leg's own transcript shows as
-// read. The model's files_read is its word; this reads the CLI's stream-json
-// messages (run-claude-cli's execution file, one per chunk) for the Read
-// calls of the review and its subagents, and takes the line numbers each
-// Read result printed. A listed file is read only when, in the transcript of
-// the review that holds it, Read results printed every non-empty line of each
-// of its sections in a diff file the job wrote. Anything this cannot parse or
-// match counts as not read.
 "use strict";
 
 const fs = require("node:fs");
 const path = require("node:path");
 
-// A Read result's line: its number, then a tab (or, in older CLIs, an arrow).
 const NUMBERED = /^ *([1-9][0-9]{0,8})(?:\t|→)/u;
-// Paths printed in a log line or kept by name in the coverage: publish-review's
-// DATA_PATH. Any other path is counted only.
 const PLAIN_PATH = /^[A-Za-z0-9._/@+-]{1,500}$/u;
 const NAMED = 50;
 const MAX_REVIEW_BYTES = 100000;
@@ -22,7 +11,6 @@ const UNCHECKED = "the job could not check which files the review read";
 const UNLISTED = "the job could not list the files the review had to read";
 const FORMAT_UNKNOWN = "the CLI's Read output format was not recognized";
 
-// A text's lines, without the empty one after a final newline.
 function linesOf(text) {
   const lines = String(text).split("\n");
   if (lines.at(-1) === "") lines.pop();
@@ -68,8 +56,6 @@ function diffSections(text) {
   });
 }
 
-// One file name as the check compares it: resolved against the workspace,
-// symlinks followed when it exists.
 function fileKey(workspace, file) {
   const resolved = path.resolve(workspace, file);
   try {
@@ -92,9 +78,6 @@ const resultText = (content) =>
           .join("\n")
       : "";
 
-// The line range a Read result's structured record states, when its message
-// holds that one result for the same file: the CLI attaches it on the main
-// thread, not to a subagent's results.
 function structuredRange(message, file, workspace) {
   const record = message?.tool_use_result?.file;
   const results = message.message.content.filter(
@@ -117,11 +100,7 @@ function structuredRange(message, file, workspace) {
   );
 }
 
-// A tool notice line the CLI adds to a Read result: a system reminder (an
-// offset past the end, an empty file) or a bracketed note (NUL bytes).
 const NOTICE = /^\s*(?:<\/?system-reminder>|\[.*\]\s*$)/u;
-// How many unnumbered content lines a whole-file Read must return before its
-// result reads as content the parser failed on.
 const CONTENT_LINES = 5;
 
 /**
@@ -194,7 +173,6 @@ function readsOf(messages, workspace, lineCounts = new Map()) {
 
 const linesShown = (messages, workspace) => readsOf(messages, workspace).shown;
 
-// The text of a file the job wrote: a regular file, never a link; else null.
 function jobFile(workspace, file) {
   try {
     const full = path.resolve(workspace, file);
@@ -204,7 +182,6 @@ function jobFile(workspace, file) {
   }
 }
 
-// A diff file the job wrote.
 function diffFile(workspace, file) {
   const text = jobFile(workspace, file);
   if (text === null) return null;
@@ -215,10 +192,6 @@ function diffFile(workspace, file) {
   };
 }
 
-// Whether a section is a listed path's: git's rename or copy target names it,
-// or its header is exactly `diff --git a/<p> b/<p>` (git's quoted form when
-// the list quotes it). The scope step's API-format rename names only its new
-// path last, after `a/<old>`.
 function owns(section, listed) {
   if (section.renameTo !== undefined) return section.renameTo === listed;
   if (listed.startsWith('"')) {
@@ -233,17 +206,12 @@ function owns(section, listed) {
   );
 }
 
-// A section's lines before its first hunk, and its hunks' lines.
 function headAndHunks(section) {
   const lines = section.text.split("\n");
   const first = lines.findIndex((line) => line.startsWith("@@"));
   return first < 0 ? [lines, []] : [lines.slice(0, first), lines.slice(first)];
 }
 
-// The pieces the split step cut a section into, in chunk order: each chunk's
-// sections with its header. They stand for the section only when each
-// repeats its lines before the first hunk and their hunks, in order, are its
-// hunks; otherwise null.
 function piecesOf(section, chunkDiffs) {
   const pieces = [];
   chunkDiffs.forEach((file, chunk) => {
@@ -300,8 +268,6 @@ function checkReads({
   for (const sections of claims.values()) {
     for (const s of sections) claimed.set(s, (claimed.get(s) ?? 0) + 1);
   }
-  // A binary file's section holds raw bytes no review reads as text: its
-  // header lines, up to its first hunk, are what must be shown.
   const covered = (section, review, i, binaryFile) => {
     const files = [...shared, ...handed[i].filter(Boolean)];
     return files.some((file) => {
@@ -360,7 +326,6 @@ function checkReads({
   return { unread: toRead.filter((listed) => !read(listed)), pieces };
 }
 
-// A job-written list: a regular file of one path per line.
 function listOf(workspace, file) {
   const text = jobFile(workspace, file);
   return text === null ? null : linesOf(text);
@@ -379,8 +344,6 @@ function transcript(file) {
 const WHOLE = /^(?:0|[1-9][0-9]{0,5})$/u;
 const POSITIVE = /^[1-9][0-9]{0,5}$/u;
 
-// The mode the step runs in: `report` when unset, a value that is neither
-// enforces, and names itself only when plain.
 function modeOf(value, write) {
   if (value === "" || value === "report") return "report";
   if (value === "enforce") return "enforce";
@@ -393,7 +356,6 @@ function modeOf(value, write) {
   return "enforce";
 }
 
-// One line per output: a value that would break the line is no result.
 function output(file, values) {
   const lines = Object.values(values).some((value) => /[\r\n]/u.test(value))
     ? { verdict: UNCHECKED }
@@ -421,7 +383,6 @@ function main(
   try {
     result = check(env, write, mode);
   } catch (error) {
-    // A failed check must not change what report mode passes on.
     if (mode === "enforce") throw error;
     write(
       `::warning title=pr-review-cli reads::the check failed (${error.name}); the review goes on as the extract step gave it`,
@@ -461,8 +422,6 @@ function check(env, write, mode) {
   ) {
     return { verdict: UNCHECKED };
   }
-  // With copies or verified renames counted as read, the list the full-diff
-  // step wrote without them; it reports a count only for a list it wrote.
   const skipped = Number(env.SKIPPED);
   const toRead =
     skipped > 0
@@ -484,14 +443,11 @@ function check(env, write, mode) {
         ? path.join(env.RESULTS_DIR, `chunk-${k}`, "execution.json")
         : "",
     );
-  // distinct.diff is the split step's only when it left files out.
   const alternates = POSITIVE.test(env.EXCLUDED ?? "")
     ? [path.join(env.CHUNK_DIR, "distinct.diff")]
     : [];
   const chunkDiffs = (i) =>
     chunks > 1 ? [path.join(env.CHUNK_DIR, `chunk-${i + 1}.patch`)] : [];
-  // The job's diff files and their line counts, the lengths readsOf weighs
-  // an unrecognized result against.
   const lineCounts = new Map();
   for (const file of [
     env.SCOPE_DIFF,
@@ -505,9 +461,6 @@ function check(env, write, mode) {
     diffs: chunkDiffs(i),
     ...readsOf(transcript(file), workspace, lineCounts),
   }));
-  // Read results of the job's diff files that no line number could be read
-  // from, and none that could: the CLI's Read output changed shape, so the
-  // per-file check cannot run and the extract step's count stands.
   const any = (set) => [...set].some((file) => lineCounts.has(file));
   if (
     reviews.some((r) => any(r.unrecognized)) &&
@@ -529,7 +482,6 @@ function check(env, write, mode) {
       : [],
   );
   if (binary.size !== Number(env.BINARY || 0)) binary.clear();
-  // The headers of the files the split step cut at their hunks.
   const cut = new Set(
     chunks > 1
       ? (listOf(workspace, path.join(env.CHUNK_DIR, "sliced.txt")) ?? [])
@@ -576,7 +528,6 @@ function check(env, write, mode) {
       read,
       ...(named.length > 0 ? { unread_files: named } : {}),
     };
-    // The extract step's cap on what leaves the job; the names go first.
     if (Buffer.byteLength(JSON.stringify(review), "utf8") > MAX_REVIEW_BYTES)
       review.coverage = { ...coverage, read };
   }

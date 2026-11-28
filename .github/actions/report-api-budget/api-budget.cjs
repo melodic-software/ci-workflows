@@ -1,12 +1,5 @@
 "use strict";
 
-// Appends one rate-limit reading per GitHub API response, from its
-// x-ratelimit-* headers and its templated route, to
-// $RUNNER_TEMP/api-budget/<token> in api-budget.bash's line shape, for the
-// job-end notices this action writes. `token` names the bucket
-// (`github-token` for the job token). Never throws: a reading is never worth
-// failing the job.
-
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -18,18 +11,12 @@ const VALUE = {
   resource: /^[a-z_]+$/u,
 };
 
-// The GitHub REST path words a route may show; any other segment could be a
-// name, a path or planted text. claude-code-plugins'
-// .github/actions/log-api-budget/rate-guard.mjs holds the source of
-// REST_PATH_WORDS, routeOk and routeOf; keep these the same, and
-// api-budget.bash's API_BUDGET_ROUTE their twin (a test checks).
 const REST_PATH_WORDS = new Set(
   "api v3 repos orgs users user installation app graphql pulls issues comments reviews requested_reviewers git refs ref heads tags trees blobs commits compare merges merge check-runs check-suites statuses status labels assignees milestones events timeline actions runs jobs attempts artifacts logs rerun rerun-failed-jobs workflows dispatches variables secrets contents branches protection rules rulesets collaborators permission teams members hooks deployments environments releases search code reactions files rate_limit annotations repositories installations access_tokens pending_deployments cancel update-branch dismissals readme matching-refs languages notifications".split(
     " ",
   ),
 );
 const PLACEHOLDERS = new Set(["{n}", "{sha}", "{repo}", "{x}"]);
-// Whether a route has only path words and placeholders.
 const routeOk = (route) =>
   typeof route === "string" &&
   route.length <= 80 &&
@@ -39,14 +26,6 @@ const routeOk = (route) =>
       .split("/")
       .every((seg) => REST_PATH_WORDS.has(seg) || PLACEHOLDERS.has(seg)));
 
-// A request's URL as a route that holds no query, name or token. A URL on a
-// host other than api.github.com and uploads.github.com is other, unless its
-// path starts with /api/ (GHES); scheme, host, /api/v3, query and fragment
-// go; a GraphQL path is graphql; repos/<owner>/<repo> is repos/{repo}; a
-// number is {n}; hex of 7 or more characters {sha}; the segment after one
-// that names a thing (labels/<name>) and every segment after one that starts
-// a path or ref (contents/<path>) is {x} unless a number; a REST path word
-// stays; any other segment is {x}.
 const ROUTE_TAIL = /^(contents|ref|refs|matching-refs|readme|compare|trees)$/u;
 const ROUTE_NAME =
   /^(labels|branches|tags|users|orgs|teams|members|collaborators|assignees|environments|secrets|variables|workflows|commits|blobs|statuses|releases)$/u;
@@ -107,8 +86,6 @@ function routeOf(url) {
   return joined.length > 80 ? "other" : joined;
 }
 
-// Octokit's headers: a plain object with lower-case keys. The route comes
-// last, `other` when it is not in routeOf's shape.
 function readingLine(status, headers, route = "other") {
   const values = Object.entries(VALUE).map(([key, re]) => {
     const value = String(headers?.[`x-ratelimit-${key}`] ?? "");
@@ -132,12 +109,9 @@ function recordReading({
       readingLine(status, headers, route),
     );
   } catch {
-    // Nothing to do: the notice is only missing a reading.
   }
 }
 
-// Records every response and refusal of one Octokit client, each under the
-// route of the URL it was sent to; a refusal is rethrown unchanged.
 function watch(github, token) {
   github.hook.after("request", (response) =>
     recordReading({

@@ -1,10 +1,5 @@
 "use strict";
 
-// The hosted review's outage posture: its reads are sent at most 3
-// times, a resend only on a 5xx, no answer or a rate limit, and a read of the
-// pull request's base that still fails holds the run green with a `held: `
-// notice instead of publishing a red. Each leg's copy is run as shipped.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -37,8 +32,6 @@ const FULL_DIFF_SCRIPT = path.join(
   "diff.sh",
 );
 
-// The scope step's `resend` wrapper, cut out of the shipped script and run
-// with a recorded clock in place of setTimeout.
 function resendOf(job) {
   assert.equal(
     step(job, "scope").uses,
@@ -65,7 +58,6 @@ function makeResend(job) {
 }
 const failure = (status, headers = {}, message = "failed") =>
   Object.assign(new Error(message), { status, response: { headers } });
-// A request that answers each send from `answers` in turn: an Error throws.
 function requestFrom(answers) {
   const sent = [];
   const request = async (options) => {
@@ -156,8 +148,6 @@ for (const leg of LEGS) {
   });
 }
 
-// The full-diff step under a `gh` that answers from a list of HTTP statuses,
-// one per call, and a `git` that succeeds.
 function runFullDiff(leg, statuses) {
   const dir = makeTemporaryDirectory("pr-review-cli-outage-");
   const bin = path.join(dir, "bin");
@@ -259,7 +249,6 @@ for (const leg of LEGS) {
   });
 }
 
-// The status job, from the legs' `held` outputs.
 const status = workflow.jobs["publish-review"];
 const statusStep = (name) => status.steps.find((s) => s.name === name);
 const legsHeld = (held) => ({
@@ -292,8 +281,6 @@ test("a held leg notes the hold, and the status job publishes nothing and applie
     inputs: { "hold-label": "needs-human", publish: "comments" },
   };
   assert.equal(evaluate(statusStep("Publish the review").if, after), false);
-  // The hold step still runs, so a leg's executables-and-archives count
-  // holds; HELD keeps it from reading the review's own hold.
   const hold = statusStep("Apply the hold");
   assert.equal(evaluate(hold.if, after), true);
   assert.equal(evaluate(hold.env.HELD, after), "true");

@@ -34,8 +34,6 @@ inputs:
     default: 'true'
   version:
     description: Exact markdownlint-cli2 version to run.
-    # Authority: melodic-software/standards' markdownlint-cli2 pin. Absorb bumps
-    # to match that pin, never past it; npm latest can lead standards.
     default: 0.23.3
   node-version:
     description: Exact X.Y.Z Node.js version to set up (Linux X64 runners).
@@ -44,9 +42,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # Not actions/setup-node: on a tool-cache miss it reads the node-versions
-    # manifest through the GitHub API with the job token (see
-    # setup-pinned-node's README).
     - name: Set up Node
       shell: bash
       env:

@@ -1,10 +1,5 @@
 "use strict";
 
-// Every path a pr-review-cli.yml review leg reads from its claude-code-plugins
-// clone, in the workflow's own steps and in the local actions and scripts
-// those steps run, lies inside the clone's sparse checkout. A path outside it
-// is missing on the runner, and the step reading it fails on every run.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -24,10 +19,6 @@ const SPARSE_SET = /git -C "\$\{?(\w+)\}?" sparse-checkout set ([^\n]+)/u;
 
 const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
-// git's cone mode, the default for `sparse-checkout set`: everything under a
-// listed directory, plus the files directly inside the top level and inside
-// each listed directory's ancestors. A reference with no extension in its
-// last segment is taken as a directory, which must lie under a listed one.
 function inCone(reference, directories) {
   if (directories.some((d) => reference === d || reference.startsWith(`${d}/`)))
     return true;
@@ -36,9 +27,6 @@ function inCone(reference, directories) {
   return parent === "." || directories.some((d) => d.startsWith(`${parent}/`));
 }
 
-// The source-root paths a script names through one of the variables that
-// carry the clone: "$VAR/x", "${VAR}/x", path.join(env.VAR, "x"), and
-// path.join(alias, "x") where alias was bound from env.VAR.
 function referencedPaths(text, variables) {
   const found = new Set();
   for (const variable of variables) {
@@ -69,9 +57,6 @@ function referencedPaths(text, variables) {
 const stepText = (s) =>
   [s.run, s.with?.script].filter((t) => typeof t === "string").join("\n");
 
-// The names in an env or with: map that carry the clone, each with the
-// clone-relative prefix its value adds: "" for the clone itself, "x/" for a
-// value naming the subpath x.
 const carriers = (map, value) =>
   Object.entries(map ?? {}).flatMap(([k, v]) => {
     if (v === value) return [{ name: k, prefix: "" }];
@@ -80,8 +65,6 @@ const carriers = (map, value) =>
     return [];
   });
 
-// The clone named by its location, with no carrying variable:
-// "<clone>" and "$RUNNER_TEMP/<clone directory>".
 function literalForms(clone) {
   const tail = clone.replace(/^\$\{\{\s*runner\.temp\s*\}\}\//u, "");
   return `(?:${escapeRegExp(clone)}|\\$\\{?RUNNER_TEMP\\}?/${escapeRegExp(tail)})`;
@@ -97,15 +80,11 @@ const literalReads = (text, clone) =>
 const namesClone = (text, clone) =>
   new RegExp(literalForms(clone), "u").test(text);
 
-// The reads a text makes through the carrying names, each with its prefix.
 const carriedReads = (text, names) =>
   names.flatMap(({ name, prefix }) =>
     referencedPaths(text, [name]).map((p) => `${prefix}${p}`),
   );
 
-// The paths one local action reads from the clone, given the env names and
-// input names that carry it into the action. Every file under the action's
-// directory is scanned, so a script it runs is never skipped.
 function actionReads(uses, envNames, inputNames, clone) {
   const directory = path.join(
     repositoryRoot,

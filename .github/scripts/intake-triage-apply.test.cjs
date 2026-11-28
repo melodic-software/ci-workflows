@@ -1,14 +1,5 @@
 "use strict";
 
-// The intake lane's compose and extract steps and its apply job decide what
-// reaches the issue. These tests run their own scripts against a mock GitHub
-// client, the extract step's outputs feeding the apply job as the job outputs
-// would: an API error is an infrastructure failure the report-triage-status job reports,
-// so nothing is applied, while any other error subtype escalates to a
-// person. A run that was not escalated sets the Issue Type and, with exactly
-// one priority label, removes the triage floor label (ci-workflows#662). The
-// apply job trusts no job output (ci-workflows#804).
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -54,13 +45,11 @@ const FLOOR_LABEL = "needs-triage";
 const TYPES = { Bug: "IT_bug", Task: "IT_task" };
 const SUCCESS = { type: "result", subtype: "success", num_turns: 3 };
 const DEFAULT_ALLOWED = ["bug", "priority: high", "priority: low"];
-// A key leg that ran cleanly, as the apply job reads its outputs.
 const CLEAN_KEY = {
   KEY_SUBTYPE: "success",
   KEY_ERROR: "false",
   KEY_DENIALS: "0",
 };
-// A compose graphql answer with no repository, so no Issue Types.
 const NO_REPOSITORY = async () => ({ repository: null });
 const labeled = (name, actor) => ({ event: "labeled", label: { name }, actor });
 
@@ -90,7 +79,6 @@ async function runScript(script, env, github) {
       },
     };
     const context = { repo: { owner: "o", repo: "r" } };
-    // The api-budget recorder's hooks; report-api-budget.test.cjs tests them.
     const hook = { after: () => {}, error: () => {} };
     await new AsyncFunction(
       "github",
@@ -109,8 +97,6 @@ async function runScript(script, env, github) {
   }
 }
 
-// Runs the extract step on one result message and returns everything the
-// script reported.
 async function runExtract(
   resultMessage,
   { output, allowed, raw, verdict = "" } = {},
@@ -143,12 +129,9 @@ async function runExtract(
   }
 }
 
-// The extract step's outputs, the claude job's outputs as the apply job
-// reads them.
 const extract = async (resultMessage, options) =>
   (await runExtract(resultMessage, options)).outputs;
 
-// The leg's outputs as apply-job env, KEY_ or SUB_ prefixed.
 const legEnv = (prefix, outputs = {}) => ({
   [`${prefix}_SUBTYPE`]: outputs["result-subtype"] ?? "",
   [`${prefix}_ERROR`]: outputs["result-error"] ?? "",
@@ -156,8 +139,6 @@ const legEnv = (prefix, outputs = {}) => ({
   [`${prefix}_TRIAGE`]: outputs.triage ?? "",
 });
 
-// Runs the apply job's script against a mock repository whose labels are the
-// allowlist plus the escalation, floor and admission labels.
 async function runApply(
   env,
   {
@@ -327,8 +308,6 @@ async function runApply(
   };
 }
 
-// keptType is the type GitHub reports after the mutation; it defaults to the
-// requested one, and null models a change GitHub dropped.
 async function apply(resultMessage, options = {}) {
   const allowed = options.allowed ?? DEFAULT_ALLOWED;
   const outputs = await extract(resultMessage, {
@@ -364,7 +343,6 @@ test("an API error is an infrastructure failure, not an escalation", async () =>
 });
 
 test("an execution error or max turns escalates to a person", async () => {
-  // Issue text can force either, so neither may leave the issue unlabeled.
   for (const subtype of ["error_during_execution", "error_max_turns"]) {
     const { labels, comments, removed } = await apply({
       type: "result",
@@ -380,8 +358,6 @@ test("an execution error or max turns escalates to a person", async () => {
 });
 
 test("any non-success subtype escalates even with a valid triage", async () => {
-  // The workflow escalates every subtype other than success, including the
-  // `unknown` the extract step carries for an unrecognized one.
   for (const subtype of ["unknown", "error_during_execution"]) {
     const { labels, comments, removed, typeCalls, summary } = await apply(
       { type: "result", subtype, num_turns: 3 },
@@ -441,7 +417,6 @@ test("an existing type on an unusable run keeps the floor", async () => {
 });
 
 test("a usable escalated triage sets the type and removes the floor", async () => {
-  // apply-outcome.md: the human-gated role label replaces the raw marker.
   const { labels, typeCalls, removed, comments } = await apply(SUCCESS, {
     output: triaged({ needs_human: true }),
   });
@@ -481,7 +456,6 @@ test("model text never takes the line after the marker", async () => {
 });
 
 test("a run with no comment still writes the lane comment", async () => {
-  // A rerun must replace an earlier run's text, even when it says nothing.
   const { comments } = await apply(SUCCESS, {
     output: triaged({ comment: "" }),
   });
@@ -631,8 +605,6 @@ test("an errored run with structured output sets no type", async () => {
 });
 
 test("type none sets nothing and keeps the floor label", async () => {
-  // The floor labeler skips an issue that already has a priority, so when it
-  // lands after the lane the lane must have put the floor on itself.
   const { labels, typeCalls, removed } = await apply(SUCCESS, {
     output: triaged({ type: "none" }),
   });
@@ -642,8 +614,6 @@ test("type none sets nothing and keeps the floor label", async () => {
 });
 
 test("a failed type write still adds the floor and fails the job", async () => {
-  // Two priorities is not routed, so a late floor labeler would skip it.
-  // Neither pick is applied: priority is an exclusive group.
   const { labels, failed } = await apply(SUCCESS, {
     output: triaged({ labels: ["priority: high", "priority: low"] }),
     typeFails: true,
@@ -718,7 +688,6 @@ async function compose(graphql, env = {}) {
       rest: { issues: { listLabelsForRepo: () => {} } },
     },
   );
-  // The leg's next step builds the schema from the compose step's outputs.
   const schema = outputs["prompt-file"]
     ? JSON.parse(
         fs.readFileSync(
@@ -752,7 +721,6 @@ test("compose offers the enabled Issue Types plus none", async () => {
   assert.ok(schema.required.includes("type"));
   assert.deepEqual(JSON.parse(outputs.types), TYPES);
   assert.match(outputs["type-instruction"], /one of Bug, Task/u);
-  // The mock repository carries a work-class label; the model is offered none.
   assert.equal(schema.properties.proposed_class, undefined);
   assert.equal(outputs.classes, undefined);
   assert.doesNotMatch(outputs["type-instruction"], /proposed_class/u);
@@ -903,7 +871,6 @@ test("compose writes a prompt naming the issue, the fetched files, the allowed l
   );
   assert.match(prompt, /^- priority: high$/mu);
   assert.match(prompt, /Prefer the docs label for typos\./u);
-  // The model has no gh: the prompt never tells it to run one.
   assert.doesNotMatch(prompt, /\bgh\b/u);
   assert.equal(outputs["allowed-tools"], undefined);
 });
@@ -917,8 +884,6 @@ test("the fetch step writes the issue, its comments and bounded duplicate and me
         title: `issue ${start - i}`,
         ...((start - i) % 10 === 0 && { pull_request: {} }),
       }));
-    // 100 closed items: a quarter issues, a quarter unmerged pull requests,
-    // half merged pull requests, a higher number merged later.
     const mergedAt = (n) =>
       `2026-11-01T${String(Math.floor(n / 60) % 24).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}:00Z`;
     const closedPage = (start) =>
@@ -941,8 +906,6 @@ test("the fetch step writes the issue, its comments and bounded duplicate and me
         {
           iterator: async function* (_route, { state }) {
             if (state === "closed") {
-              // 50 merged per page, so the 100 cap ends the read after two
-              // pages. The older merges come first, as an update order can.
               yield { data: closedPage(900) };
               yield { data: closedPage(1000) };
               throw new Error("read past the merged bound");
@@ -1021,7 +984,6 @@ test("the fetch step writes the issue, its comments and bounded duplicate and me
     assert.equal(path.dirname(outputs["merged-pulls-file"]), dir);
     assert.equal(outputs["merged-limit"], "100");
     assert.equal(merged.length, 100);
-    // Pages 1000..901 and 900..801 merge 998, 997, 994, ... 802, 801.
     assert.deepEqual(merged[0], {
       number: 998,
       title: "closed 998",
@@ -1036,9 +998,6 @@ test("the fetch step writes the issue, its comments and bounded duplicate and me
   }
 });
 
-// Runs one model job's fetch step on the given comments and returns the
-// comment authors in the index and every file the step wrote, which is all
-// the model can read.
 async function fetchComments(job, comments, ids) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "intake-trust-"));
   try {
@@ -1088,7 +1047,6 @@ for (const job of ["claude", "triage-subscription"]) {
         { user: ALICE, body: "trusted user text" },
         { user: MALLORY, body: "untrusted user text" },
         { user: HELPER_BOT, body: "trusted bot text" },
-        // A listed id under the other type is not trusted.
         {
           user: { login: "imposter[bot]", type: "Bot", id: 101 },
           body: "cross-type text",
@@ -1165,7 +1123,6 @@ for (const job of ["claude", "triage-subscription"]) {
       job,
       [
         { user: null, body: "deleted author text" },
-        // REST's ghost account stands in for a deleted user.
         {
           user: { login: "ghost", type: "User", id: 10137 },
           body: "ghost text",
@@ -1199,7 +1156,6 @@ test("the fetch step filters on every run, from the trust inputs", () => {
 });
 
 test("the apply job applies no label outside the allowlist or the repository, no unknown type, and only the event's issue", async () => {
-  // A forged leg output: everything the extract step would have dropped.
   const triage = JSON.stringify({
     labels: ["priority: high", "wontfix", "ghost"],
     type: "Exploit",
@@ -1213,7 +1169,6 @@ test("the apply job applies no label outside the allowlist or the repository, no
       KEY_TRIAGE: triage,
     },
     {
-      // ghost is allowlisted by the caller but missing from the repository.
       allowed: ["priority: high", "ghost"],
       liveLabels: ["priority: high", "wontfix", ESCALATION_LABEL, FLOOR_LABEL],
     },
@@ -1242,8 +1197,8 @@ test("the apply job refuses a malformed issue number from the event or input", a
 });
 
 test("a missing, unparsable or masked triage output escalates; a forged denial count escalates", async () => {
-  // GitHub drops an output it takes for a secret, so an empty triage after a
-  // run that ran is unusable output, not a run that never happened.
+  // GitHub drops an output containing a secret, so an empty triage is unusable output:
+  // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs
   for (const [name, env] of [
     ["empty", { KEY_TRIAGE: "" }],
     ["not JSON", { KEY_TRIAGE: "{labels" }],
@@ -1334,8 +1289,6 @@ test("a credit stop applies the triage once, from the subscription leg", async (
     output: triaged({ comment: "From the subscription leg." }),
     allowed: ["priority: high"],
   });
-  // The key leg's extract step skips on a credit stop, so its outputs are
-  // empty; a forged key output is ignored once the subscription leg ran.
   for (const key of [
     {},
     {
@@ -1543,11 +1496,6 @@ test("triage-deferred reaches the caller from the apply step's deferred output",
   assert.equal(applyStep.id, "apply");
 });
 
-// `priority:` is an exclusive group: the issue ends with at most one priority
-// label. A priority a listed person (allowed-author-ids) set stands over the
-// model's pick; any other is replaced. Shaped on claude-code-plugins#9695:
-// `priority: high` set by a maintainer, then `priority: medium` added by the
-// lane beside it.
 const PRIORITIES = [
   "bug",
   "priority: high",
@@ -1574,15 +1522,12 @@ test("a priority a listed person set is kept and the model's pick is not added",
     },
   );
   assert.deepEqual(labels, []);
-  // The floor still goes: the model picked exactly one priority.
   assert.deepEqual(removed, [FLOOR_LABEL]);
   assert.deepEqual(failed, []);
   assert.match(summary, /Priority: kept priority: high/u);
 });
 
 test("a priority set by anyone else is replaced by the model's pick", async () => {
-  // Unlisted person, the lane's own bot (even when listed as a bot sender),
-  // and a label with no labeled event all count as not set by a listed person.
   for (const [what, events, authorIds] of [
     ["an unlisted person", [labeled("priority: high", OUTSIDER)], "1001"],
     ["a bot", [labeled("priority: high", LANE_BOT)], "1001,41898282"],
@@ -1673,7 +1618,6 @@ test("two priorities listed people set resolve to the latest one", async () => {
 });
 
 test("the last labeled event names who set a priority", async () => {
-  // A listed person set it once, then the lane labeled it again.
   const { labels, removed } = await priorityRun("priority: low", {
     issueLabels: ["priority: high"],
     events: [
@@ -1719,9 +1663,6 @@ test("two priority picks apply neither and keep the floor", async () => {
   assert.deepEqual(removed, []);
 });
 
-// verdict-schema: the leg's verdict step reads the added fields from the
-// execution file, the extract step carries them in the triage, and the apply
-// job hands them on only from a run it did not escalate.
 const VERDICT_SCHEMA = JSON.stringify({
   properties: {
     size: { type: "string", enum: ["S", "M", "L"] },
@@ -1763,7 +1704,6 @@ test("a verdict-schema verdict rides in the triage and leaves the apply job from
   const { outputs, labels } = await apply(SUCCESS, { output, verdict });
   assert.equal(outputs.verdict, '{"size":"M","complexity":2}');
   assert.deepEqual(labels, ["priority: high"]);
-  // The apply job's check step passes it on unchanged.
   assert.equal(
     verdictModule.main({
       INPUT_MODE: "check",

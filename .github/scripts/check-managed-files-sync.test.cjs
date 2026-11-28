@@ -10,7 +10,6 @@ const test = require("node:test");
 const actionDir = path.join(__dirname, "..", "actions", "check-managed-files");
 const verifySyncCommits = require(path.join(actionDir, "sync-commits.cjs"));
 
-// Identity fields of a real sync commit (ci-workflows#701).
 const BOT = "melodic-standards-sync[bot]";
 const BOT_EMAIL =
   "300666570+melodic-standards-sync[bot]@users.noreply.github.com";
@@ -119,8 +118,6 @@ test("the bot login with another author email fails", async () => {
   );
 });
 
-// A user who pushes their own signed commit under the bot's author fields
-// is the committer GitHub verified, so the committer must be web-flow.
 test("a verified commit with a committer other than web-flow fails", async () => {
   assertFailed(
     await runCommits(
@@ -185,10 +182,6 @@ test("an unreadable commit list fails", async () => {
 
 const TARGET = "melodic-software/target";
 
-// Stands in for standards' sync-manifest.sh: dest-paths lists the target's
-// destinations, retired-paths its rows whose source is `-`, and apply copies
-// each source with its Git index mode and deletes each retired path, which is
-// the engine contract verify-sync.sh relies on.
 const STUB_ENGINE = `#!/usr/bin/env bash
 set -euo pipefail
 command=$1
@@ -251,10 +244,6 @@ function write(root, file, content, mode = 0o644) {
   fs.chmodSync(full, mode);
 }
 
-// Standards main holds the managed sources for TARGET at its first commit;
-// `mutateStandards` runs in a second commit, so main HEAD moves past the
-// commit the head was synced from. The target's base has older copies, and
-// its head is the faithful sync unless `mutateHead` changes it.
 function fixture({
   mutateHead = () => {},
   mutateBase = () => {},
@@ -308,7 +297,6 @@ function fixture({
   };
 }
 
-// Runs one of the action's scripts in the fixture target, base to head.
 function spawnScript(fx, script, overrides = {}) {
   return spawnSync("bash", [path.join(actionDir, script)], {
     cwd: fx.target,
@@ -713,8 +701,6 @@ function groupGithub({ pulls, files = {}, commits = {}, getError } = {}) {
   };
 }
 
-// Runs the action's merge-group steps against the fixture: the group's base
-// is the fixture base and its head the fixture head.
 async function runGroup(fx, { number, ...fake }) {
   const pathsDir = path.join(fx.dir, "paths");
   fs.mkdirSync(pathsDir);
@@ -846,7 +832,6 @@ test("merge group: a sync PR whose commits are not the App's fails", async () =>
 
 test("merge group: a hand-edit PR touching a managed path fails", async () => {
   const fx = fixture();
-  // What the guard did before merge-group mode: head-ref only, an empty diff.
   const before = spawnScript(fx, "run.sh", { BASE_REF: fx.head });
   assert.equal(before.status, 0, before.stderr);
   const result = await runGroup(fx, {
@@ -889,8 +874,6 @@ test("merge group: a verified Dependabot PR is skipped", async () => {
   assert.equal(result.mode, "skip");
 });
 
-// A two-PR stack: #7 targets main, #8 targets #7's branch and is the entry the
-// head ref names.
 const stack = () => [
   pull(7, { ref: "feature/a" }),
   pull(8, { ref: "feature/b", base: "feature/a" }),

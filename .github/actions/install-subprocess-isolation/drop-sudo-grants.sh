@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Usage: drop-sudo-grants.sh ETC PRINCIPAL...
-#
-# Run as root. Deletes every ETC/sudoers.d file holding a rule for one of the
-# principals (a user name, #uid, %group, %#gid or ALL) and drops such rules
-# from ETC/sudoers. A rule's principals are its first field, comma-separated.
-# A grant through a User_Alias is not matched; the caller's `sudo -n true`
-# check fails the job on one.
 set -euo pipefail
 
 etc=$1

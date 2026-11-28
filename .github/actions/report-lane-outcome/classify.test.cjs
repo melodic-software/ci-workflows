@@ -1,5 +1,3 @@
-// The classifier's corpus. An unset GITHUB_OUTPUT has no case here: output
-// delivery is github-script's core.setOutput in action.yml, not this module.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -23,25 +21,18 @@ const {
   recordText,
 } = require("./classify.cjs");
 
-// The record laneReport writes for `run` under `inputs`, with a lane id set.
 function recordOf(run, inputs) {
   return laneReport(run, { laneId: "pr-review", outcome: "failure", ...inputs }).record;
 }
 
-// A distinctive string standing in for the model-authored `result` text and the
-// raw error stacks: it must never reach an output, because those two fields are
-// the ones this repo keeps off every public surface.
 const CANARY = "canary-never-publish-this";
 
-// The first element of a real error-variant `errors[]` is always a synthetic
-// diagnostic line; no allowlist token may collide with its vocabulary.
 const DIAGNOSTIC =
   "[ede_diagnostic] result_type=api_error last_content_type=text stop_reason=null"; // spellchecker:disable-line
 
 const temporaryDirectory = makeTemporaryDirectory("classify-");
 const executionFile = path.join(temporaryDirectory, "execution.json");
 
-// Writes `contents` as the execution file and returns its path.
 function writeExecution(contents) {
   fs.writeFileSync(executionFile, JSON.stringify(contents));
   return executionFile;
@@ -111,9 +102,6 @@ test("the structured Anthropic-API status decides the class", () => {
 });
 
 test("a status outside the mapped set is still a status decision", () => {
-  // 413 request_too_large is a genuine non-infra client error: it resolves to
-  // `other` rather than falling through to the substring pass, even with a
-  // rate-limit body in errors[].
   assertClass(
     "unmapped status",
     "other",
@@ -131,7 +119,6 @@ test("a status present but null is treated as absent, so the substring pass runs
   );
 });
 
-// The substring pass over an error-variant result carrying `errorType`'s body.
 function assertTypeClass(errorType, expectedClass) {
   assertClass(
     errorType,
@@ -160,7 +147,6 @@ test("the client-error types stay `other` on the substring path", () => {
 });
 
 test("the synthetic diagnostic line alone must not match any token", () => {
-  // It can carry the literal text `api_error` in its result_type field.
   assertClass("diagnostic only", "other", errorMessage([DIAGNOSTIC]));
 });
 
@@ -221,9 +207,6 @@ test("an error result past the caller's cap keeps its errors[] class", () => {
 });
 
 test("a success result past the caller's cap classifies as max-turns", () => {
-  // The shape of claude-code-plugins run 39038437240: the action failed with
-  // "Claude reported a successful result after 16 turns, exceeding the
-  // configured maximum of 15" over a result message that reads as a success.
   writeExecution([
     {
       type: "result",
@@ -236,11 +219,9 @@ test("a success result past the caller's cap classifies as max-turns", () => {
   const classify = (maxTurns) =>
     classifyExecutionFile(executionFile, { maxTurns }).failureClass;
   assert.equal(classify("15"), "max-turns");
-  // At the cap, or with no cap known, nothing shows the cap was crossed.
   assert.equal(classify("16"), "other");
   assert.equal(classify(""), "other");
   assert.equal(classify("fifteen"), "other");
-  // A timeout and an API status still decide first.
   assert.equal(
     classifyExecutionFile(executionFile, { maxTurns: "15", timedOut: true })
       .failureClass,
@@ -291,9 +272,6 @@ test("no execution file, no timeout and no install failure classifies as no-exec
   assert.equal(result.reviewDetail, "(no execution file was produced)");
 });
 
-// claude-code-plugins run 39101440826: the Bun release download answered
-// "Unexpected HTTP response: 429" and the action failed before Claude started,
-// leaving no execution file.
 test("a failed Bun install with no execution file classifies as install-failed", () => {
   fs.rmSync(executionFile, { force: true });
   const result = classifyExecutionFile(executionFile, { installFailed: true });
@@ -306,7 +284,6 @@ test("a failed Bun install with no execution file classifies as install-failed",
     "timeout",
   );
 
-  // An execution file means Claude ran: the run decides.
   assert.equal(
     classifyExecutionFile(writeExecution(resultMessage(429)), {
       installFailed: true,
@@ -334,10 +311,6 @@ test("error_type carries the matched allowlist token on the substring path only"
   assert.equal(unmatchedProjection.error_type, null);
 });
 
-// Run record. Message shapes follow the Agent SDK types: SDKRateLimitEvent
-// `{type: "rate_limit_event", rate_limit_info: {status, resetsAt?}}` and the
-// result message's `num_turns` and `modelUsage` map. 1767225600 is
-// 2026-01-01T00:00:00Z in epoch seconds.
 const NEW_YEAR = 1767225600;
 const rateLimitEvent = (status, resetsAt, rateLimitType = "five_hour") => ({
   type: "rate_limit_event",
@@ -388,8 +361,6 @@ test("a modelUsage key outside the model-id character set is dropped", () => {
 });
 
 test("resets and its window come from the newest rejected rate_limit_event, in seconds or milliseconds", () => {
-  // The seven-day window stopped the run; a later five-hour warning must not
-  // move the reset an hour forward.
   const stopped = record([
     rateLimitEvent("rejected", NEW_YEAR, "seven_day"),
     rateLimitEvent("allowed_warning", NEW_YEAR + 3600),
@@ -453,8 +424,6 @@ test("record facts: resets only on a limit stop, unknown and malformed values om
   const auth = recordOf(run, { failureClass: "auth", maxTurns: "15", credential });
   assert.equal("resets" in auth, false);
   assert.equal(auth.maxTurns, 15);
-  // A turn cap that is not a number never reaches the record, and a value
-  // that is not a secret name writes no record at all.
   const capless = recordOf({ turns: 0, models: [], resetsAt: null }, { maxTurns: "15; x", credential });
   assert.equal("maxTurns" in capless, false);
   assert.equal(capless.turns, 0);
@@ -468,15 +437,12 @@ test("record facts: resets only on a limit stop, unknown and malformed values om
   }
 });
 
-// A subscription job that ran because the key job credit-stopped, or had no
-// key, says so in the record.
 test("record facts: a fallback reason rides on the record only from its vocabulary", () => {
   const run = { turns: 4, models: [], resetsAt: null };
   const credential = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
   for (const reason of ["credit-stop", "no-key", "auth"]) {
     assert.deepEqual(recordOf(run, { credential, fallbackReason: reason }).fallback, { reason }, reason);
   }
-  // The fallback leg after a subscription limit stop.
   const fallback = recordOf(run, { credential: "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN", fallbackReason: "limit-stop" });
   assert.deepEqual(fallback.fallback, { reason: "limit-stop" });
   assert.equal(fallback.credential.role, "FALLBACK");
@@ -491,14 +457,6 @@ test("record facts: a fallback reason rides on the record only from its vocabula
   }
 });
 
-// credit-stop. The stop texts come from the published pages:
-// "Credit balance is too low" (code.claude.com/docs/en/errors), the self-set
-// spend limit "You have reached your specified API usage limits" (400) and the
-// tier spend cap body with `enforced_spend_limit_reached` (429)
-// (platform.claude.com/docs/en/api/rate-limits). The message shapes follow the
-// Agent SDK reference: `api_error_status` on the result, `error` on a
-// synthesized assistant message. Which of those fields a real credit stop
-// fills is not yet observed.
 const TIER_CAP_TEXT =
   'API Error: 429 {"type":"error","error":{"type":"rate_limit_error",' +
   '"message":"You have reached your API usage limits: your organization has ' +
@@ -544,10 +502,6 @@ test("credit-stop: an exhausted Console credit balance (400) with opt-in", () =>
   );
 });
 
-// Observed, not modeled: Claude Code 2.1.302's `claude -p --output-format
-// stream-json` at a workspace spend limit (pr-pipeline-sandbox run 39168823785),
-// trimmed to the fields the classifier reads. Unlike the modeled shape above it
-// reports `num_turns: 1`, `subtype: "success"` and the SDK error `unknown`.
 const OBSERVED_SPEND_LIMIT_TEXT =
   "API Error: 400 You have reached your specified workspace API usage limits. " +
   "You will regain access on 2026-11-01 at 00:00 UTC.";
@@ -585,9 +539,6 @@ test("credit-stop: the observed workspace spend-limit result (CLI 2.1.302)", () 
   );
 });
 
-// Observed: a disabled and a deleted Console key return the same result
-// (pr-pipeline-sandbox runs 39169782027 and 39170251719). It is auth, never a
-// credit stop, so the launcher does not fall back on it.
 test("auth: the observed rejected-key result (CLI 2.1.302) is never credit-stop", () => {
   const text = "Invalid API key · Fix external API key";
   const rejected = [
@@ -696,14 +647,11 @@ test("credit-stop: never on a throttle 429, an auth failure or exit 0", () => {
 
 test("credit-stop: never when the model could have written the text", () => {
   const options = { exitCode: 1 };
-  // A tool ran: head code could have printed the phrase.
   assert.equal(isCreditStop(stopMessages({ toolUse: true }), options), false);
-  // The model produced output tokens.
   assert.equal(
     isCreditStop(stopMessages({ outputTokens: 12 }), options),
     false,
   );
-  // A model-authored assistant message (no SDK `error`) sits beside the stop.
   assert.equal(
     isCreditStop(
       stopMessages({
@@ -720,10 +668,6 @@ test("credit-stop: never when the model could have written the text", () => {
   );
 });
 
-// A 403 in the published error shape (platform.claude.com/docs/en/api/errors:
-// error.type and request_id), with an error.details.error_code as the tier
-// spend-cap body above carries one; the code and the low-entropy request id
-// are made up, so the secret scan does not read them as a key.
 const PERMISSION_TEXT =
   'API Error: 403 {"type":"error","error":{"type":"permission_error",' +
   '"message":"not permitted","details":{"error_code":"workspace_access_denied"}},' +
@@ -750,9 +694,7 @@ test("api error facts: a 403's type, error_code and request_id from the CLI's ow
     requestId: "req_fake0000000000000000",
   });
   const none = { errorType: null, errorCode: null, requestId: null };
-  // Model output means the text may be the model's: nothing is read.
   assert.deepEqual(apiErrorFacts(permissionMessages({ outputTokens: 3 })), none);
-  // A value outside its closed pattern is dropped.
   assert.deepEqual(
     apiErrorFacts(
       permissionMessages({
@@ -808,7 +750,6 @@ test("api error facts: read from errors[] on the error_during_execution variant"
   });
 });
 
-// docs/lane-outcome.md, field table: kind and role from the secret's suffix.
 test("lane record: the credential's kind and role come from the secret name", () => {
   const run = { turns: null, models: [] };
   for (const [secret, expected] of [
@@ -873,8 +814,6 @@ test("lane record: error facts, resets and max turns on a failure; at most 8 mod
 });
 
 test("lane record: past 1,024 characters the models list is dropped", () => {
-  // Eight 100-character model ids are 824 characters of list alone, and a
-  // 100-character secret with its 76-character role brings the record past 1,024.
   const models = Array.from({ length: 8 }, (_, i) => `${"m".repeat(99)}${i}`);
   const credential = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
   assert.equal(credential.length, 100);
@@ -902,7 +841,6 @@ test("one report: the record carries the gated facts", () => {
     errorCode: null,
     requestId: null,
   };
-  // An auth failure: error facts yes, resets no (they belong to rate-limit).
   const auth = laneReport(run, {
     laneId: "pr-review",
     outcome: "failure",
@@ -922,12 +860,10 @@ test("one report: the record carries the gated facts", () => {
     turns: 2,
     models: ["claude-sonnet-5"],
   });
-  // A success: neither error facts nor resets.
   const ok = laneReport(run, { laneId: "pr-review", outcome: "success", credential: "CLAUDE_CODE_OAUTH_TOKEN" });
   assert.equal("error" in ok.record || "resets" in ok.record, false);
 });
 
-// docs/lane-outcome.md, field table: costUsd is the run's list-price estimate.
 test("lane record: costUsd rides on every outcome and is omitted when unknown", () => {
   const ok = laneReport(
     { turns: 3, costUsd: 0.5, models: [] },
@@ -946,10 +882,6 @@ test("lane record: costUsd rides on every outcome and is omitted when unknown", 
   assert.equal("costUsd" in unknown.record, false);
 });
 
-// Subscription headroom: the rate_limit_event fields the Agent SDK documents
-// (code.claude.com/docs/en/agent-sdk/typescript.md, SDKRateLimitEvent:
-// status, resetsAt, utilization; python.md, RateLimitInfo: the five
-// rate_limit_type windows and utilization as a 0.0-1.0 fraction).
 const windowEvent = (status, rateLimitType, utilization, resetsAt = NEW_YEAR) => ({
   type: "rate_limit_event",
   rate_limit_info: { status, resetsAt, rateLimitType, utilization },
@@ -960,9 +892,7 @@ test("rate-limit windows: the max utilization per window, its newest status and 
     rateLimitWindows([
       windowEvent("allowed", "five_hour", 0.41),
       windowEvent("allowed_warning", "five_hour", 0.8237),
-      // Newest five_hour event: its status and reset win, the max stays.
       windowEvent("allowed", "five_hour", 0.5, NEW_YEAR + 3600),
-      // No utilization on any seven_day event: none is reported, never 0.
       windowEvent("allowed", "seven_day", undefined, NEW_YEAR + 86400),
       { type: "result", num_turns: 1 },
     ]),
@@ -1083,7 +1013,6 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
       { utilization: 0.99, resetsAt: "2026-01-01T00:00:00Z", status: "allowed_warning" },
     ]),
   );
-  // A small record: dropping models alone makes it fit.
   const small = laneReport(
     { turns: 1, models, usage, windows },
     { laneId: "intake-triage", outcome: "success", credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN" },
@@ -1091,7 +1020,6 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
   assert.equal("models" in small, false);
   assert.deepEqual(small.usage, usage);
   assert.deepEqual(small.windows, windows);
-  // The largest record: every fact at its longest.
   const credential = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
   const large = laneReport(
     {
@@ -1118,13 +1046,10 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
   ).record;
   assert.ok(JSON.stringify(large).length <= 1024);
   assert.equal("models" in large, false);
-  // Windows outlast usage.
   assert.ok(!("usage" in large) || "windows" in large);
   assert.equal(large.credential.secret, credential);
 });
 
-// python.md documents RateLimitInfo in snake_case, the TypeScript reference in camelCase;
-// no real CI stream shows which the CLI emits, so both count, field by field.
 test("rate-limit windows read the snake_case form as well as the camelCase one", () => {
   const snake = (status, rate_limit_type, utilization, resets_at = NEW_YEAR) => ({
     type: "rate_limit_event",
@@ -1157,8 +1082,6 @@ test("resets and its window come from a rejected event in either field form", ()
   assert.equal(camelStop.resetsWindow, "five_hour");
 });
 
-// CLI 2.1.305 stream-json: a failed Bash call records tool_result `is_error: true`;
-// a denied one does too and its id is listed in the result's `permission_denials`.
 const shellUse = (id, name = "Bash") => ({
   type: "assistant",
   message: { content: [{ type: "tool_use", id, name, input: { command: "gh pr diff 7" } }] },
@@ -1176,7 +1099,6 @@ const runResult = (denied = []) => ({
   permission_denials: denied.map((id) => ({ tool_name: "Bash", tool_use_id: id, tool_input: {} })),
 });
 
-// One Bash call and its result per id, failed unless listed in `ok`.
 const calls = (ids, ok = []) =>
   ids.flatMap((id) => [shellUse(id), shellResult(id, !ok.includes(id))]);
 
@@ -1195,10 +1117,6 @@ test("the minimum is the caller's: two failed calls qualify at 2, one at 1", () 
   assert.equal(failedShellCalls([...calls(["a"]), runResult()], 1), 1);
 });
 
-// The tool_result texts CLI 2.1.303 (claude-code-action v1.0.253) wrote for
-// a denied Bash call in `claude -p --output-format stream-json`: no allow rule
-// matched, a --disallowedTools rule matched, and --permission-mode dontAsk.
-// The same runs listed every one of these ids in permission_denials.
 const DENIED_TEXTS = [
   "This command requires approval",
   "Permission to use Bash with command curl --version has been denied.",
@@ -1213,16 +1131,13 @@ test("a denied call left off permission_denials is still not counted, by its CLI
   for (const text of DENIED_TEXTS) {
     const denials = ["x", "y", "z"].flatMap((id) => [shellUse(id), textResult(id, text)]);
     assert.equal(failedShellCalls([...denials, runResult()]), 0, text);
-    // Beside three real failures, only the failures count.
     assert.equal(failedShellCalls([...denials, ...calls(["a", "b", "c"]), runResult()]), 3, text);
   }
-  // The text form an SDK content array takes is read the same way.
   const arrayed = ["x", "y", "z"].flatMap((id) => [
     shellUse(id),
     { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: DENIED_TEXTS[0] }], is_error: true }] } },
   ]);
   assert.equal(failedShellCalls([...arrayed, runResult()]), 0);
-  // A failure whose output only mentions a denial is still a failure.
   const quoted = ["x", "y", "z"].flatMap((id) => [shellUse(id), textResult(id, `Exit code 1\n${DENIED_TEXTS[1]}`)]);
   assert.equal(failedShellCalls([...quoted, runResult()]), 3);
 });
