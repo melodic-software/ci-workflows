@@ -1,0 +1,35 @@
+name: Check Comment Lint
+description: >-
+  Re-run the code-tidying comment lint over a pull request's diff, so a commit
+  that skipped the git hook is judged too. Resolves
+  melodic-software/claude-code-plugins `main` to one commit and sparse-checks
+  out `plugins/code-tidying` anonymously into $RUNNER_TEMP, the same code the
+  lefthook remote runs. The caller repository's own comment settings at the
+  merge base choose the level: `off` ends the step without installing
+  anything, `report` prints findings and passes, `block` fails on a finding.
+  Needs python3 with the venv module; installs the pinned pygments into a
+  virtual environment only when the level is `report` or `block`.
+
+inputs:
+  head-sha:
+    description: The pull request's head commit. Empty (any other event) skips the lint.
+    default: ${{ github.event.pull_request.head.sha }}
+  base-ref:
+    description: The branch the pull request merges into. Empty skips the lint.
+    default: ${{ github.base_ref }}
+  token:
+    description: >-
+      Token for fetching the change and its base from a private repository.
+      It reaches only those fetches, never the lint.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Lint the comments the change adds
+      shell: bash
+      env:
+        HEAD_SHA: ${{ inputs.head-sha }}
+        BASE_REF: ${{ inputs.base-ref }}
+        GIT_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

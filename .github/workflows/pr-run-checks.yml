@@ -78,6 +78,13 @@ on:
         description: Run the `comment-hygiene` marker scan composite.
         type: boolean
         default: true
+      comment-lint:
+        description: >-
+          Run the `comment-lint` composite: the code-tidying comment lint over
+          the pull request's diff, at the level the repository's own comment
+          settings give at the merge base. A repository at `off` spends seconds.
+        type: boolean
+        default: true
       lychee-offline:
         description: Run the `lychee-offline` link and anchor composite.
         type: boolean
@@ -252,6 +259,13 @@ jobs:
         with:
           exclude: ${{ inputs.comment-hygiene-exclude }}
 
+      - name: Lint the comments the change adds
+        id: comment_lint
+        if: ${{ inputs.comment-lint && fromJSON(steps.detect.outputs.results || '{}')['comment-lint'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-comment-lint
+
       - name: Check links and anchors (offline)
         id: lychee_offline
         if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
@@ -288,6 +302,7 @@ jobs:
           MACHINE_SPECIFIC_PATHS: ${{ steps.machine_specific_paths.outcome }}
           EOL_RENORMALIZE: ${{ steps.eol_renormalize.outcome }}
           COMMENT_HYGIENE: ${{ steps.comment_hygiene.outcome }}
+          COMMENT_LINT: ${{ steps.comment_lint.outcome }}
           LYCHEE_OFFLINE: ${{ steps.lychee_offline.outcome }}
           CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
         run: |
@@ -319,6 +334,7 @@ jobs:
           report machine-specific-paths "$MACHINE_SPECIFIC_PATHS"
           report eol-renormalize "$EOL_RENORMALIZE"
           report comment-hygiene "$COMMENT_HYGIENE"
+          report comment-lint "$COMMENT_LINT"
           report lychee-offline "$LYCHEE_OFFLINE"
           report check-jsonschema "$CHECK_JSONSCHEMA"
           if [[ "$failures" -eq 0 ]]; then

@@ -741,6 +741,19 @@ consumer to audit it.
   The bundled `comment-hygiene-patterns.sh` and `machine-path-patterns.sh` are
   synced from the standards `comment-hygiene` and `path-detection` components;
   change a pattern there, a driver here.
+- `.github/actions/check-comment-lint` — re-runs the code-tidying comment lint
+  over a pull request's diff, so a commit that skipped the git hook (a web
+  edit, a bot, a clone without lefthook) is judged too. It resolves
+  `melodic-software/claude-code-plugins` `main` to one commit per run and
+  sparse-checks out `plugins/code-tidying` anonymously, the code the lefthook
+  remote runs, then fetches the change, its base and enough history for their
+  merge base, with the `token` input reaching only those fetches.
+  `comment-lint-ci.sh --level` reads the repository's own `comment_lint` at the
+  merge base: `off` ends the step in seconds, and `report` or `block` installs
+  the hash-pinned pygments into a virtual environment and runs the lint.
+  `pr-run-checks.yml` and `pr-run-checks-go.yml` run it behind a `comment-lint`
+  input, default `true`; the repository's comment settings stay the switch.
+  Needs python3 with the venv module.
 - `.github/actions/check-line-endings` — detects index-level line-ending drift via
   git's clean filter, driven by the caller's `.gitattributes` (read-only).
 - `.github/actions/download-standards` — resolves a ref of
@@ -1305,9 +1318,10 @@ GitHub continues the normal weekly patching of each hosted image generation.
   composites are the unit of reuse. Required inputs: `runner` (no default; a
   hosted default would silently bill a private caller's pool) and `filters`
   (`change-detection` filter groups). `timeout-minutes` defaults to `15`.
-  Twelve boolean toggles — `typos`, `gitleaks`, `editorconfig`, `markdown`,
+  Thirteen boolean toggles — `typos`, `gitleaks`, `editorconfig`, `markdown`,
   `shellcheck`, `actionlint`, `exec-bit`, `machine-specific-paths`,
-  `eol-renormalize`, `comment-hygiene`, `lychee-offline`, `check-jsonschema` —
+  `eol-renormalize`, `comment-hygiene`, `comment-lint`, `lychee-offline`,
+  `check-jsonschema` —
   turn composites off; all default `true` except `check-jsonschema`, whose
   `files` input is required and has no universal default (pass
   `check-jsonschema-files` and `check-jsonschema-builtin-schema`; one call

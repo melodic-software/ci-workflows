@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG_COUNT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
+action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+
+failures=0
+fail() {
+  printf 'FAIL: %s\n' "$1"
+  failures=$((failures + 1))
+}
+
+commit_in() {
+  git -C "$1" add -A
+  git -C "$1" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$2"
+}
+
+lint="$tmp/lint"
+mkdir -p "$lint/plugins/code-tidying/git-hooks" "$lint/plugins/other"
+cat >"$lint/plugins/code-tidying/git-hooks/comment-lint-ci.sh" <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == --level ]]; then
+  printf 'level %s %s\n' "$2" "$3" >>"$LOG"
+  printf '%s\n' "$STUB_LEVEL"
+  exit 0
+fi
+printf 'lint %s %s python3=%s token=%s config=%s\n' "$1" "$2" "$(command -v python3)" "${GIT_TOKEN-unset}" "${GIT_CONFIG_COUNT-unset}" >>"$LOG"
+exit "$STUB_STATUS"
+EOF
+printf 'not needed\n' >"$lint/plugins/other/file.txt"
+git -c init.defaultBranch=main init -q "$lint"
+git -C "$lint" config uploadpack.allowAnySHA1InWant true
+git -C "$lint" config uploadpack.allowFilter true
+commit_in "$lint" 'the comment lint'
+lint_sha="$(git -C "$lint" rev-parse HEAD)"
+
+origin="$tmp/origin"
+git -c init.defaultBranch=main init -q "$origin"
+git -C "$origin" config uploadpack.allowAnySHA1InWant true
+commit_in "$origin" base
+git -C "$origin" checkout -q -b feature
+printf 'x = 1\n' >"$origin/app.py"
+commit_in "$origin" 'the change'
+head_sha="$(git -C "$origin" rev-parse HEAD)"
+git -C "$origin" checkout -q main
+for i in $(seq 1 120); do
+  commit_in "$origin" "main moves on $i"
+done
+
+mkdir "$tmp/bin"
+cat >"$tmp/bin/python3" <<'EOF'
+#!/usr/bin/env bash
+if [[ $1 == -m && $2 == venv ]]; then
+  mkdir -p "$3/bin"
+  printf '#!/usr/bin/env bash\nprintf "pip %%s\\n" "$*" >>"$LOG"\n' >"$3/bin/python3"
+  chmod +x "$3/bin/python3"
+  exit 0
+fi
+exit 99
+EOF
+chmod +x "$tmp/bin/python3"
+
+export COMMENT_LINT_URL="file://$lint" LOG="$tmp/log" PATH="$tmp/bin:$PATH" GITHUB_EVENT_NAME=pull_request
+job=0
+run() {
+  job=$((job + 1))
+  export RUNNER_TEMP="$tmp/job-$job" GITHUB_STEP_SUMMARY="$tmp/summary-$job"
+  mkdir -p "$RUNNER_TEMP"
+  rm -rf -- "$tmp/workspace"
+  git clone -q --depth 1 --branch main "file://$origin" "$tmp/workspace"
+  : >"$LOG"
+  rc=0
+  (cd "$tmp/workspace" && bash "$action_directory/run.sh") >"$tmp/out" 2>&1 || rc=$?
+}
+
+HEAD_SHA='' BASE_REF='' run
+[[ $rc -eq 0 ]] || fail "no pull request: exit $rc, want 0"
+grep -q '^::notice::check-comment-lint: no pull request head and base' "$tmp/out" || fail "no pull request: no notice"
+[[ ! -s $LOG ]] || fail "no pull request: the lint ran"
+
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=off GIT_TOKEN=secret run
+[[ $rc -eq 0 ]] || fail "off: exit $rc, want 0 ($(<"$tmp/out"))"
+[[ "$(<"$LOG")" == "level $head_sha origin/main" ]] || fail "off: the log is '$(<"$LOG")', want only the level read"
+[[ ! -e $RUNNER_TEMP/ci-workflows-comment-lint/venv ]] || fail "off: a virtual environment was made"
+grep -qF "\`off\`" "$GITHUB_STEP_SUMMARY" || fail "off: the summary does not record the level"
+grep -qF "\`$lint_sha\`" "$GITHUB_STEP_SUMMARY" || fail "off: the summary does not record the lint commit"
+[[ ! -e $RUNNER_TEMP/ci-workflows-comment-lint/$lint_sha/plugins/other/file.txt ]] || fail "off: files outside plugins/code-tidying were checked out"
+
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=1 GIT_TOKEN=secret run
+[[ $rc -eq 1 ]] || fail "block with a finding: exit $rc, want 1 ($(<"$tmp/out"))"
+venv="$RUNNER_TEMP/ci-workflows-comment-lint/venv"
+grep -qF "pip -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes --requirement $action_directory/requirements.txt" "$LOG" ||
+  fail "block: pygments was not installed from the hashed requirements ($(<"$LOG"))"
+grep -qxF "lint $head_sha origin/main python3=$venv/bin/python3 token=unset config=unset" "$LOG" ||
+  fail "block: the lint ran with the wrong arguments, python3 or credentials ($(<"$LOG"))"
+[[ "$(git -C "$tmp/workspace" merge-base origin/main "$head_sha")" == "$(git -C "$origin" merge-base main feature)" ]] ||
+  fail "block: the merge base 120 commits behind main was not fetched"
+
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=report STUB_STATUS=0 run
+[[ $rc -eq 0 ]] || fail "report: exit $rc, want 0 ($(<"$tmp/out"))"
+grep -q '^lint ' "$LOG" || fail "report: the lint did not run"
+
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=loud run
+[[ $rc -eq 1 ]] || fail "an unknown level: exit $rc, want 1"
+grep -qF "printed 'loud', not off, report or block" "$tmp/out" || fail "an unknown level: not named"
+
+HEAD_SHA=abc BASE_REF=main run
+[[ $rc -eq 1 ]] || fail "a short head SHA: exit $rc, want 1"
+
+if ((failures > 0)); then
+  printf '%d check(s) failed\n' "$failures"
+  exit 1
+fi
+echo "all checks passed"
