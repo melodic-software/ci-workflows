@@ -14,11 +14,8 @@ import {
 } from "./check-dependabot-policy.mjs";
 
 const POLICY_FIXTURE = new URL("./fixtures/policy.json", import.meta.url);
-// Where each test repository holds the standards policy the action would pass.
 const STANDARDS_POLICY = "standards-policy.json";
-// Where the standards sync used to place the policy; no reader takes it now.
 const SYNCED_POLICY = path.join(".github", "standards", "dependabot-policy", "policy.json");
-// The action passes the standards policy; so do the tests, unless they name their own.
 const auditRepository = (options) => audit({ policyPath: STANDARDS_POLICY, ...options });
 
 const temporaryRoots = [];
@@ -30,7 +27,6 @@ const NPM_COOLDOWN = `    cooldown:
         - "@anthropic-ai/claude-code"
 `;
 
-// A conformant npm entry up to its groups block.
 const NPM_HEAD = `  - package-ecosystem: npm
     directory: /
     open-pull-requests-limit: 5
@@ -923,7 +919,6 @@ test("with no policy path, a synced copy is never read and the check fails close
   );
 });
 
-// policy.sh, the action's policy step, against a local stand-in for standards.
 const POLICY_SH = new URL("./policy.sh", import.meta.url).pathname;
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
 

@@ -1,6 +1,3 @@
-// pr-review-cli's compose step: resolves review level and model settings,
-// writes the review prompt(s) and JSON schema, and records the chunk plan.
-// Every value arrives through env.
 "use strict";
 
 async function run({ github, context, core }) {
@@ -17,8 +14,6 @@ async function run({ github, context, core }) {
     return;
   }
   const levels = require(path.join(env.LEVELS_DIR, "levels.cjs"));
-  // resolve-config's claude-args shape (claude-code-plugins
-  // .github/actions/resolve-config/resolve-config.mjs MODEL_ARGS).
   const shape = env.MODEL_ARGS
     ? /^(--model ([a-z]+) )?--max-turns ([1-9][0-9]*)( --effort ([a-z]+))?$/u.exec(env.MODEL_ARGS)
     : null;
@@ -26,8 +21,6 @@ async function run({ github, context, core }) {
     core.setFailed("model-args must be [--model <alias>] --max-turns <n> [--effort <level>].");
     return;
   }
-  // model-args with all three flags leaves the level nothing to
-  // fill, so the level and its variables are not read.
   let run = {};
   if (!(shape?.[2] && shape[5])) {
     try {
@@ -61,9 +54,6 @@ async function run({ github, context, core }) {
     core.setFailed(`cli-version must be latest or an exact major.minor.patch, not '${cliVersion}'.`);
     return;
   }
-  // A diff the split step cut into chunks gets one review per chunk,
-  // each with its share of the summary and comment caps, so the
-  // combined review fits what one review may pass on.
   const chunkFiles = String(env.CHUNK_FILES ?? "").split(",");
   const chunks =
     /^[1-9][0-9]{0,5}$/u.test(env.CHUNKS ?? "") &&
@@ -73,24 +63,15 @@ async function run({ github, context, core }) {
     chunkFiles.every((n) => /^(?:0|[1-9][0-9]{0,5})$/u.test(n))
       ? Number(env.CHUNKS)
       : 1;
-  // A chunked review's caps come from four workflow values; one that is
-  // not a whole number would make every cap check pass, so it fails here.
   const CAP_VALUES = ["CHUNK_SUMMARY_CHARS", "CHUNK_COMMENTS", "CHUNK_SUMMARY_TOTAL", "CHUNK_COMMENTS_TOTAL"];
   if (chunks > 1 && !CAP_VALUES.every((name) => /^[1-9][0-9]{0,6}$/u.test(env[name] ?? ""))) {
     core.setFailed(`The chunk caps ${CAP_VALUES.join(", ")} must be whole numbers.`);
     return;
   }
-  // A chunk's summary keeps its share of one review's 20000 characters,
-  // at least CHUNK_SUMMARY_CHARS, until the chunks' totals pass
-  // CHUNK_SUMMARY_TOTAL and CHUNK_COMMENTS_TOTAL; then both caps shrink,
-  // never below 400 characters and 3 comments.
   const caps =
     chunks === 1
       ? { summary: 20000, comments: 25 }
       : {
-          // Past CHUNK_SUMMARY_TOTAL / CHUNK_SUMMARY_CHARS chunks, each
-          // chunk's caps shrink so all chunks together stay within the
-          // totals, never below 400 characters and 3 comments.
           summary: Math.max(
             400,
             Math.min(
@@ -100,15 +81,10 @@ async function run({ github, context, core }) {
           ),
           comments: Math.max(3, Math.min(Number(env.CHUNK_COMMENTS), Math.floor(Number(env.CHUNK_COMMENTS_TOTAL) / chunks))),
         };
-  // The identical-change copies and verified renames in scope the
-  // full-diff step listed, which the extract step counts as read
-  // under this same condition: in one review, or in chunks the split
-  // step left exactly them out of.
   const listed = (value) => (/^[1-9][0-9]{0,5}$/u.test(value ?? "") ? Number(value) : 0);
   const leftOut = chunks === 1 || env.EXCLUDED === String(listed(env.COPIES) + listed(env.RENAMES));
   const copies = leftOut ? listed(env.COPIES) : 0;
   const renames = leftOut ? listed(env.RENAMES) : 0;
-  // One review of the diff the split step wrote without them.
   const distinct = chunks === 1 && copies + renames > 0 && env.EXCLUDED === String(copies + renames);
   const comment = {
     type: "object",
@@ -152,8 +128,6 @@ async function run({ github, context, core }) {
     },
     required: ["findings", "files_read", "summary", "comments"],
   };
-  // Owner decisions Q52 and Q53 (2026-10-24): only a real security
-  // issue or a real charge stops a pull request for a person.
   const trusted = String(env.HOLD_PATHS ?? "")
     .split("\n")
     .map((line) => line.trim())
@@ -275,10 +249,6 @@ async function run({ github, context, core }) {
   ]
     .filter((line) => line !== undefined)
     .join("\n");
-  // The pieces of the files the split step cut at their hunks
-  // (sliced.txt lists their headers), per chunk, in order: each
-  // piece's number of its file's, where its header is, and its hunk
-  // headers' line ranges. A file it cannot read cuts nothing.
   const pieces = Array.from({ length: chunks }, () => []);
   const regular = (file) => {
     try {
@@ -309,7 +279,6 @@ async function run({ github, context, core }) {
     }
     for (const list of pieces) for (const p of list) p.of = seen.get(p.header);
   }
-  // A piece's file: its path when plain, else where its header is.
   const nameOf = (p, k) => {
     const rest = p.header.slice("diff --git ".length);
     const file = rest.slice(2, Math.floor((rest.length - 1) / 2));
@@ -317,9 +286,6 @@ async function run({ github, context, core }) {
       ? file
       : `the file whose diff --git line is line ${p.at} of chunk-${k}.patch`;
   };
-  // What a chunk's review reads and counts: each file it holds whole
-  // or the last piece of, and each earlier piece of a cut file,
-  // whose file the split step counts in a later chunk.
   const units = (k) => Number(chunkFiles[k - 1]) + pieces[k - 1].filter((p) => p.number < p.of).length;
   const pieceLines = (k) =>
     pieces[k - 1].flatMap((p) => {
@@ -370,8 +336,6 @@ async function run({ github, context, core }) {
   }
   core.setOutput("prompt-dir", directory);
   core.setOutput("chunks", String(chunks));
-  // The chunk loop's step limit: one CLI install, then each round of
-  // CHUNK_PARALLELISM later chunks' legs and a minute after it.
   if (chunks > 1) {
     if (!/^[1-9][0-9]?$/u.test(env.LEG_MINUTES ?? "")) {
       core.setFailed("The leg timeout must be a whole number of minutes.");
@@ -382,8 +346,6 @@ async function run({ github, context, core }) {
     core.setOutput("loop-minutes", String(3 + rounds * (Number(env.LEG_MINUTES) + 1)));
   }
   if (chunks > 1) core.setOutput("chunk-files", chunkFiles.join(","));
-  // The extract step's read count: each chunk's earlier pieces of
-  // cut files, and every piece it holds by name.
   if (pieces.some((list) => list.length > 0)) {
     core.setOutput("chunk-pieces", pieces.map((list) => list.filter((p) => p.number < p.of).length).join(","));
     core.setOutput(

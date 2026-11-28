@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Download a pinned release asset, verify its SHA-256, and install one binary
-# into a job-scoped directory. Shared by the checksum-pinned tool-install lanes.
-#
-# Platform contract: GitHub Actions Linux X64 runners with GNU userland.
-# Required env: URL, SHA256, BIN, RUNNER_TEMP, GITHUB_PATH, RUNNER_OS,
-# RUNNER_ARCH.
-# Optional env: ARCHIVE_MEMBER, STRIP_COMPONENTS (default 0), VERSION_CMD
-# (default --version), ASSET_CACHE_DIR (reuse/persist the verified download).
 set -euo pipefail
 
 : "${URL:?install-release: URL is required}"
@@ -80,8 +72,6 @@ if [[ -n "$cached_asset" && -f "$cached_asset" ]] &&
   printf '%s  %s\n' "$SHA256" "$cached_asset" | sha256sum -c - >/dev/null 2>&1; then
   cp -- "$cached_asset" "$asset"
 else
-  # Nine backed-off attempts span ~4-5 minutes to outlast an upstream outage; a
-  # mistyped pin's 404 burns that window too. The SHA-256 check stays the gate.
   curl -q --fail --silent --show-error --location \
     --proto '=https' --proto-redir '=https' \
     --connect-timeout 10 --max-time 120 \
@@ -92,7 +82,6 @@ else
     cp -- "$asset" "$cached_asset"
   fi
 fi
-# Re-check after copy so a corrupted cache cannot install.
 printf '%s  %s\n' "$SHA256" "$asset" | sha256sum -c -
 
 if [[ -z "$member" ]]; then
@@ -120,6 +109,4 @@ if [[ ":${PATH:-}:" != *":${bin_dir}:"* ]] &&
   printf '%s\n' "$bin_dir" >>"$GITHUB_PATH"
 fi
 
-# Use the exact verified destination; a preinstalled PATH binary must not
-# shadow the release that this step just installed.
 "$destination" "$version_cmd"

@@ -1,8 +1,3 @@
-// intake-triage's compose step: validates claude-args and cli-version,
-// resolves allowed/floor/escalation labels against the repository's live
-// labels, reads enabled Issue Types, writes the triage prompt file, and emits
-// the outputs downstream steps consume. Every value arrives through env;
-// action.yml hooks api-budget.cjs before calling run().
 "use strict";
 
 const fs = require("node:fs");
@@ -11,7 +6,6 @@ const path = require("node:path");
 const ISSUE_TYPES_QUERY =
   "query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { issueTypes(first: 25) { nodes { id name isEnabled } } } }";
 
-// Admission labels are a person's call, whatever the caller lists.
 function isAdmissionLabel(label) {
   return (
     label === "agent-ready" ||
@@ -20,8 +14,6 @@ function isAdmissionLabel(label) {
   );
 }
 
-// claude-args carries only the model, effort and turn cap; a flag it leaves
-// out takes the input default's value.
 function parseClaudeArgs(baseArgs) {
   const run = { model: "sonnet", effort: "medium", "max-turns": "30" };
   const tokens = (baseArgs ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/gu) ?? [];
@@ -110,8 +102,6 @@ function resolveLabels({
     (label) =>
       offered(label) && !label.includes("'") && !isAdmissionLabel(label),
   );
-  // addLabels would create a missing floor label, so a missing one turns
-  // floor handling off.
   let floor = floorLabel || "";
   if (floor && isAdmissionLabel(floor)) {
     return {
@@ -130,8 +120,6 @@ function resolveLabels({
 }
 
 function filterIssueTypes(nodes) {
-  // A type named like the `none` sentinel, in any case, is dropped: the model
-  // could not tell it from "no type".
   return (nodes ?? []).filter(
     (t) =>
       t.isEnabled &&
@@ -224,8 +212,6 @@ async function run({ github, context, core, env = process.env }) {
   const { allowed, floor } = labelResult;
   core.setOutput("floor", floor);
 
-  // The repository's enabled Issue Types. Unreadable or none leaves the type
-  // out of the schema, so the floor label stays.
   let types = [];
   try {
     const { repository } = await github.graphql(ISSUE_TYPES_QUERY, {
@@ -271,7 +257,6 @@ async function run({ github, context, core, env = process.env }) {
   core.setOutput("effort", runSettings.effort);
   core.setOutput("max-turns", runSettings["max-turns"]);
   core.setOutput("cli-version", cliVersion);
-  // Lets the outcome step tell a step timeout from other failures.
   core.setOutput("started-at", String(Math.floor(Date.now() / 1000)));
 }
 

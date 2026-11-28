@@ -23,11 +23,6 @@ inputs:
   color:
     description: Force colored output (true/false).
     default: 'true'
-  # The kjanat/actionlint fork (ci-workflows#788): it accepts `$/` refs and
-  # `concurrency.queue`, which rhysd/actionlint 1.7.12 rejects. Its version
-  # numbers overlap upstream's, so `sha256` is the trust anchor. Change
-  # `version`, `sha256` and the two `attestation-*` inputs together:
-  # pr-require-checks verifies the asset's SLSA provenance against them.
   version:
     description: Exact kjanat/actionlint release version to install.
     default: 1.17.0
@@ -60,8 +55,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # A warm pin never touches the network. install-release.sh re-verifies the
-    # pinned SHA-256 on every restore, so the cache key is never trusted by itself.
     - name: Restore actionlint release asset
       id: actionlint-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -79,10 +72,8 @@ runs:
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/actionlint
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
-    # Save from the default branch only, after a miss: every ref restores the
-    # default branch's entries, but an entry a PR ref saves serves that ref alone.
-    # A schedule run has no webhook payload, so github.event.repository is not
-    # guaranteed there, but its ref is always the default branch.
+    # Every ref restores the default branch's entries; one a PR ref saves serves that ref alone:
+    # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache
     - name: Save actionlint release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
@@ -92,8 +83,6 @@ runs:
         path: ${{ runner.temp }}/ci-workflows-release-cache/actionlint
         key: ${{ steps.actionlint-cache.outputs.cache-primary-key }}
 
-    # Same cache key shape as the shellcheck action so both lanes share the
-    # verified tarball when the fleet pin is unchanged (#156).
     - name: Restore ShellCheck release asset
       id: shellcheck-cache
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -111,10 +100,8 @@ runs:
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
-    # Save from the default branch only, after a miss: every ref restores the
-    # default branch's entries, but an entry a PR ref saves serves that ref alone.
-    # A schedule run has no webhook payload, so github.event.repository is not
-    # guaranteed there, but its ref is always the default branch.
+    # Every ref restores the default branch's entries; one a PR ref saves serves that ref alone:
+    # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache
     - name: Save ShellCheck release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))

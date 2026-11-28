@@ -1,14 +1,5 @@
 "use strict";
 
-// The scheduled path: queue each open Dependabot pull request that passes
-// gate.cjs's gate and whose head has a green CI Status. A GITHUB_TOKEN arm
-// never enters a merge queue, so the arm uses the melodic-release App token
-// (`app`); every read uses the job token (`github`), since the App holds no
-// checks permission. Out-of-tier pull requests are left alone and noted, and
-// disarmed if an earlier head was armed.
-// Nothing here throws: one pull request's failure is a warning and the next
-// one is still tried, so this job never blocks anything.
-
 const fs = require("node:fs");
 const path = require("node:path");
 const {
@@ -21,9 +12,6 @@ const {
   standardsNamed,
 } = require("./gate.cjs");
 
-// The policy: standards' own at the commit download-standards resolves
-// (readStandards), when the checked-out default branch's source-control.yaml
-// names that standards repository. { text } or { failure }.
 function readWorkspacePolicy(workspace, readStandards) {
   let sourceControl = "";
   try {
@@ -37,9 +25,6 @@ function readWorkspacePolicy(workspace, readStandards) {
   return named.failure ? named : readStandards();
 }
 
-// Every non-dev package an npm lockfile installs, nested and scoped ones
-// included: { names }, {} when no lockfile is named, or { failure } when the
-// named one cannot be read, so a missing runtime list never arms anything.
 function readLockedRuntime(workspace, lockfile) {
   if (!lockfile) return {};
   try {
@@ -57,7 +42,6 @@ const CI_STATUS = "CI Status";
 const MISSING_WORKFLOWS = /without `?workflows`? permission/iu;
 const ALREADY_MERGEABLE = /is in (clean|unstable) status/iu;
 
-// Without a merge method: the merge queue sets it.
 const ARM = `mutation($id: ID!, $head: GitObjectID!) {
   enablePullRequestAutoMerge(input: {pullRequestId: $id, expectedHeadOid: $head}) {
     clientMutationId
@@ -77,7 +61,6 @@ const QUEUE_STATE = `query($owner: String!, $repo: String!, $number: Int!) {
   }
 }`;
 
-// The App's bot login, as REST writes it (`<slug>[bot]`).
 const isApp = (login, appSlug) =>
   String(login ?? "").replace(/\[bot\]$/u, "") === appSlug;
 
@@ -102,7 +85,6 @@ function warnArmFailure(core, pr, error) {
   }
 }
 
-// Returns what happened to one pull request: queued, skipped or failed.
 async function queueOne({ github, app, repo, core, pr, inputs, policyFailure, appSlug }) {
   const disarm = () => app.graphql(DISARM, { id: pr.node_id });
   const commits = await github.paginate(github.rest.pulls.listCommits, {
@@ -120,9 +102,8 @@ async function queueOne({ github, app, repo, core, pr, inputs, policyFailure, ap
   }
   if (reason) {
     core.notice(`#${pr.number} left alone: ${reason}.`);
-    // GitHub keeps auto-merge on when a user with write access pushes to
-    // the branch, so an arm made on an earlier head that passed the gate
-    // would otherwise merge this one.
+    // Only a push by someone without write access turns auto-merge off, so an earlier arm stays:
+    // https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request#about-auto-merge
     if (pr.auto_merge) {
       try {
         await disarm();
@@ -151,8 +132,6 @@ async function queueOne({ github, app, repo, core, pr, inputs, policyFailure, ap
     return "skipped";
   }
   try {
-    // An arm by another actor (a GITHUB_TOKEN arm never enqueues) is
-    // replaced by the App's.
     if (pr.auto_merge) await disarm();
     const variables = { id: pr.node_id, head: pr.head.sha };
     try {
@@ -179,8 +158,6 @@ async function runQueue({
 }) {
   const repo = context.repo;
   const policy = readWorkspacePolicy(env.GITHUB_WORKSPACE, readStandards);
-  // REVIEW_ONLY_LOCKFILE, when set, holds that lockfile's whole runtime tree
-  // for review in place of REVIEW_ONLY_DEPENDENCIES.
   const locked = readLockedRuntime(env.GITHUB_WORKSPACE, env.REVIEW_ONLY_LOCKFILE);
   const callerInputs = {
     publisherAllowlist: env.PUBLISHER_ALLOWLIST,

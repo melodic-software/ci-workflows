@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Dispatches the composite's command to bump.py and reports how many bumps prepare left
-# for publish. Runs from the caller's repository root.
 set -euo pipefail
 
 : "${BUMP_COMMAND:?}"

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Installs the pinned yq, and on request osslsigncode, into a job-scoped directory. Linux X64
-# only. osslsigncode publishes no Linux binary, so the Ubuntu 24.04 package is unpacked rather
-# than installed: the job needs no root and the hash below still pins the exact file.
 set -euo pipefail
 
 : "${RUNNER_TEMP:?}"
