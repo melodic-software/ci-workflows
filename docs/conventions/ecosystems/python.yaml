@@ -1,11 +1,3 @@
-# Python in this repository. Contract and schema:
-# https://github.com/melodic-software/claude-code-plugins/tree/main/docs/contracts/ecosystem-commands
-# Lint is CI's Ruff and Pyright lanes, which check only the conforming fixture
-# with its own configs (.github/workflows/pr-require-checks.yml;
-# the commands are .github/actions/ruff/action.yml and
-# .github/actions/pyright/action.yml). There is no root ruff.toml.
-# The test is the version-bump engine's suite, as CI's test-contracts job runs
-# it (pr-require-checks.yml). Commands run from the repository root.
 enabled: true
 globs: ["*.py"]
 project-discovery: []

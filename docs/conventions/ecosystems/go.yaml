@@ -1,12 +1,3 @@
-# Go in this repository. Contract and schema:
-# https://github.com/melodic-software/claude-code-plugins/tree/main/docs/contracts/ecosystem-commands
-# The only Go is the fixtures/go/windows-race module, which CI checks through
-# the reusable Go workflow with config .golangci.yml in that directory
-# (.github/workflows/pr-require-checks.yml). Each command is a step of
-# .github/workflows/pr-run-checks-go.yml's Linux job: golangci-lint config verify
-# and run, gofmt over the tracked .go files, failing on a gofmt error, the race test;
-# the gates are go mod tidy -diff, go mod verify and
-# govulncheck. Commands run from each go.mod directory.
 enabled: true
 globs: ["*.go", "go.mod", "go.sum"]
 project-discovery: ["go.mod"]

@@ -1,27 +1,12 @@
-# Version-bump policy for the tools this repository's actions and reusable workflows pin outside
-# Dependabot: how each is resolved, verified and rewritten. Read by the bump-versions action, run
-# daily by .github/workflows/maintenance-bump-pinned-versions.yml. Field meanings: the
-# bump-versions entry in README.md.
-#
-# Cooldowns come from the standards dependabot-policy (cooldownDays per change class), read from
-# standards' own components/dependabot-policy/policy.json in the standards repository
-# docs/conventions/source-control.yaml names. This file sets none of its own.
-#
-# Every tool is capped at its current major (line: major, or minor for Python): a bump reaches
-# every caller of this repository's reusable workflows at @main as soon as it merges, so a major
-# is a person's change. Below 1.0 the line also keeps the minor number. The run reports the
-# newest release outside the line.
 
 # The npm registry's signing key, from https://registry.npmjs.org/-/npm/v1/keys (the key with no
 # expiry).
 npmRegistryKeys:
   "SHA256:DhQ8wR5APBvFHLF/+Tc+AYvPOdTpcIDqOhxsBHRwC7U": MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEY6Ya7W++7aUPzvMTrezH6Ycx3c+HOKYCcNGybJZSCJq/fd7Qa8uuAKtdIkUQtQiEKERhAmE5lMMJhP8OkDOa2g==
 
-# Bullets added to each bump pull request's Verification section.
 prNotes:
   - Merging reaches every caller of the reusable workflows at @main, and each caller of an action on its next pin move.
 
-# Pins the bot does not move, each with its reason. Reported in every run's measurement.
 exceptions:
   - tool: actionlint
     reason: The kjanat/actionlint fork's version numbers overlap upstream's, so its pins carry attestation-source-digest, the release tag's commit, which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256 and the attestation inputs move together by hand.
@@ -39,8 +24,6 @@ exceptions:
     reason: The bump-versions installer takes the Ubuntu 24.04 archive package, which changes only with the runner image's release; there is no upstream release to track.
 
 tools:
-  # Neighbouring pins in different files that pr-require-checks keeps equal
-  # (actionlint-shellcheck-pin.test.cjs), so one pull request.
   shellcheck:
     class: third-party
     group: shellcheck
@@ -91,8 +74,6 @@ tools:
       - path: .inputs.sha256.default
         digest: {asset: 'gitleaks_{version}_linux_x64.tar.gz'}
 
-  # The offline lane installs the binary; the online reusable passes the same release to
-  # lychee-action, so one pull request.
   lychee-offline:
     class: third-party
     group: lychee
@@ -141,7 +122,6 @@ tools:
       - path: .inputs.sha256.default
         digest: {assetFile: 'typos-v{version}-x86_64-unknown-linux-musl.tar.gz'}
 
-  # The Linux and Windows jobs install the same release, so one pull request.
   golangci-lint-linux:
     class: third-party
     group: golangci-lint
@@ -215,7 +195,6 @@ tools:
     version: .inputs["analyzer-version"].default
     source: {type: psgallery, package: PSScriptAnalyzer}
 
-  # Every action that sets up Python takes the same patch release, so one pull request.
   python-bump-versions:
     class: third-party
     group: python

@@ -1,41 +1,5 @@
 name: PR Run Checks
 
-# One job, one runner, every content-agnostic hygiene composite as a step:
-# `change-detection` runs once, then each composite behind its own toggle, and a
-# single outcome step decides the job.
-#
-# Composites are the unit of reuse. This workflow never calls a per-tool
-# reusable workflow: a called workflow is another job with another spin-up,
-# which is the cost this lane exists to remove.
-#
-# `zizmor` is deliberately absent — it has no composite, only the reusable
-# `.github/workflows/pr-audit-workflows.yml`, which needs `security-events: write` and an
-# optional SARIF upload. Callers that want it keep a separate job.
-#
-# Composites are referenced with `$/.github/actions/<x>`, never `./`: inside a
-# CALLED workflow `./` resolves against the CALLER's checkout, while `$/`
-# resolves against the repository and commit hosting this workflow. Every
-# composite therefore runs from the same release as the workflow that calls it.
-#
-# Skipping: every composite step is gated twice — by its boolean toggle, and by
-# the `change-detection` filter group NAMED AFTER that toggle. A group the
-# caller did not declare is not `'false'`, so an undeclared composite runs on
-# every event. Fail-open is the composite's own documented contract: a lane
-# wasted on an out-of-scope pull request beats a silently skipped check.
-#
-# Failure: every composite runs under `continue-on-error: true`, so one failing
-# tool does not hide the rest (run-everything-fail-at-end). The `outcome` step
-# joins them, names the first failure, and fails the job.
-#
-# Stalls: every composite that downloads something — a `setup-*` action, or a
-# pinned release tarball behind `actions/cache` — carries `timeout-minutes: 8`
-# on its STEP. On a degraded network path one download otherwise consumes the
-# whole job budget and the run ends `cancelled`, a verdict the join never
-# reaches and an aggregate cannot read. The runner marks a timed-out step
-# `failure`, not `cancelled`, so `continue-on-error` holds and the join names
-# the stalled tool. The key belongs here and not inside the composite:
-# composite `runs.steps[*]` accept no `timeout-minutes`. It bounds ONE stalled
-# step; a host whose whole network path collapses still exhausts the job.
 on:
   workflow_call:
     inputs:
@@ -189,16 +153,13 @@ jobs:
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
-      # change-detection reads the pull request's file listing from the API.
-      # A called workflow cannot elevate permissions, so the CALLER's job block
-      # must grant both of these too.
+      # A called workflow cannot elevate permissions, so the caller's job must grant these too:
+      # https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
       pull-requests: read
     outputs:
       results: ${{ steps.detect.outputs.results }}
       outcome: ${{ steps.outcome.outputs.outcome }}
     steps:
-      # Without this, a forgotten `check-jsonschema-files` skips the schema
-      # step and the join reports success for a gate the caller believes is on.
       - name: Check the input combination
         id: configuration
         if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files == '' }}
@@ -246,8 +207,6 @@ jobs:
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/markdownlint
-        # Passing `globs` replaces the composite default, so repeat that
-        # default before `markdown-extra-globs`.
         with:
           globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
 
@@ -304,8 +263,6 @@ jobs:
 
       - name: Validate against JSON schema
         id: check_jsonschema
-        # The empty-files skip is never silent: the `configuration` step fails
-        # the run for it.
         if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && fromJSON(steps.detect.outputs.results || '{}')['check-jsonschema'] != 'false' }}
         continue-on-error: true
         timeout-minutes: 8
@@ -314,8 +271,6 @@ jobs:
           files: ${{ inputs.check-jsonschema-files }}
           builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
 
-      # `outcome` is written BEFORE the exit, but a caller should read
-      # `needs.<job>.result`: outputs of a failed called job may not propagate.
       - name: Join composite outcomes
         id: outcome
         if: ${{ !cancelled() }}

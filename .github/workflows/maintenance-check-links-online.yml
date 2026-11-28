@@ -1,33 +1,8 @@
 name: Maintenance Check Links Online
 
-# Reusable workflow: runs lychee with the network on over the caller's
-# Markdown, with standards' canonical lychee.toml (via the download-standards
-# action) and, merged over it, the caller's lychee.toml when it has one at the
-# default path, as the offline lane does; a non-default `config` path runs
-# alone. lychee also picks up the .lycheeignore in the working directory. The report goes to the job summary and any broken link
-# fails the job red. Links the caller's lychee.toml accepts as transient (a
-# 429 or 5xx in `accept`, a timeout under `accept_timeouts`) do not fail it but
-# are listed in the summary, so a host that stays down is still noticed. It
-# never opens an issue or posts a comment.
-#
-# Every run that checked links also uploads its broken links, the ones that
-# fail the run, as a small JSON artifact kept for three days, and names it in
-# the `dead-links-artifact` output, so the caller can route them: a job in the
-# caller reads the output, and a separate workflow on `workflow_run` downloads
-# the artifact by that name. The artifact holds an array of
-# {url, status, detail, locations: [{path, line, column}]}, one entry per URL,
-# sorted by URL; an empty array means the run found none.
-#
 # GITHUB_TOKEN only: it lifts the github.com rate limit, and it cannot read
 # another private repository, so lychee never reports a link into one as OK.
 # A broader token would. This workflow declares no secrets.
-#
-# OPT-IN BY REPOSITORY PROPERTY. A `schedule` run reads the caller
-# repository's custom property named by `opt-in-property` and does nothing
-# unless its value is `true`; an unset property means off. Any other event,
-# `workflow_dispatch` included, always runs, so a repository proves a green
-# dispatched run before its property turns the schedule on. A property read
-# that errors fails the job red rather than skipping, so a broken gate shows.
 #
 # The caller owns the trigger: `schedule` with a cron minute and day no other
 # opted-in repository uses, plus `workflow_dispatch`. Informational: keep it
@@ -139,10 +114,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # The default path reads standards' lychee.toml first and merges the
-      # caller's own over it, as lychee-offline does; any other path runs
-      # alone, and a caller that names one and lacks it is left to lychee's
-      # own config error.
       - name: Find the lychee config
         id: config
         if: steps.gate.outputs.run == 'true'
@@ -167,16 +138,6 @@ jobs:
         if: steps.gate.outputs.run == 'true' && steps.config.outputs.standards == 'true'
         uses: $/.github/actions/download-standards
 
-      # Pacing: some hosts throttle lychee's default per-host burst from a
-      # runner IP, so each host gets fewer parallel requests, spaced out, with
-      # longer retries and timeout. Pacing did not stop every 429
-      # (standards#775, #776); a page proven alive that still blocks the
-      # checker gets an exact-URL .lycheeignore entry with a dated reason.
-      #
-      # JSON with -v, because only that output lists accepted responses
-      # (lychee 0.24.2 fills `success_map` at -v and above; the markdown report
-      # never lists them). The next step writes the summary and decides the
-      # job's result, so this step neither fails nor writes a summary.
       - name: Check links (online)
         id: lychee
         if: steps.gate.outputs.run == 'true'
@@ -202,14 +163,8 @@ jobs:
             ${{ inputs.extra-args }}
             ${{ inputs.globs }}
 
-      # Broken links fail the job; accepted 429 and 5xx responses are listed but
-      # do not. Timeouts are listed too, and fail the job only when the
-      # caller's config does not set accept_timeouts (lychee check.rs decides
-      # the exit code). lychee-action creates the report file before lychee
-      # runs, so a config error or a panic leaves it empty; that fails the job
-      # with a pointer to the lychee step's log. Each section is capped so the
-      # summary stays under the 1 MiB per-step limit
-      # (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#step-isolation-and-limits).
+      # Each section is capped so the summary stays under the 1 MiB per-step limit:
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#step-isolation-and-limits
       - name: Write the report
         if: steps.gate.outputs.run == 'true' && !cancelled()
         env:
@@ -268,9 +223,6 @@ jobs:
             exit 1
           fi
 
-      # The broken links for the caller to route, written after the report
-      # step so they upload on the red runs that matter. A missing or non-JSON
-      # report, which the report step already failed, uploads nothing.
       - name: Extract the dead links
         id: dead
         if: steps.gate.outputs.run == 'true' && !cancelled()
