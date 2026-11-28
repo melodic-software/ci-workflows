@@ -550,6 +550,158 @@ test("CLI emits ::error annotations and exits 1 on failure, and exits 2 on inval
   assert.match(badEnv.stdout, /::error::verify-actions-lock:/u);
 });
 
+test("blank uses: fails closed instead of being silently skipped", () => {
+  const root = makeFixture({
+    ".github/workflows/pr-check.yml": `name: PR Check
+on: [pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: ""
+      - uses: "   "
+      - uses: actions/checkout@${SHA_A}
+`,
+    ".github/workflows/actions.lock": lockYaml({
+      workflows: {
+        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
+      },
+      dependencies: {
+        [`actions/checkout@${SHA_A}`]: {
+          ref: "v7.0.1",
+          commit: `sha1-${SHA_A}`,
+          owner_id: 44036562,
+          repo_id: 197814629,
+        },
+      },
+    }),
+  });
+
+  const result = verifyActionsLock({ repoRoot: root });
+  assert.equal(result.status, "failed");
+  const blankFindings = result.findings.filter((f) =>
+    f.message.includes("blank or non-string 'uses:'"),
+  );
+  assert.equal(blankFindings.length, 2, JSON.stringify(result.findings));
+});
+
+test("strict mode rejects $/ composite action.yaml while consumer mode accepts it", () => {
+  const root = makeFixture({
+    ".github/actions/yaml-only/action.yaml": `name: Yaml Only
+description: Uses .yaml extension.
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@${SHA_A}
+`,
+    ".github/workflows/pr-check.yml": `name: PR Check
+on: [pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: $/.github/actions/yaml-only
+`,
+    ".github/workflows/actions.lock": lockYaml({
+      workflows: {
+        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
+      },
+      dependencies: {
+        [`actions/checkout@${SHA_A}`]: {
+          ref: "v7.0.1",
+          commit: `sha1-${SHA_A}`,
+          owner_id: 44036562,
+          repo_id: 197814629,
+        },
+      },
+    }),
+  });
+
+  const consumer = verifyActionsLock({ repoRoot: root });
+  assert.equal(consumer.status, "ok", JSON.stringify(consumer.findings));
+
+  const strict = verifyActionsLock({
+    repoRoot: root,
+    requireAllWorkflows: true,
+    allowLocalActions: false,
+    requireLockfile: true,
+  });
+  assert.equal(strict.status, "failed");
+  assert.ok(
+    strict.findings.some((f) =>
+      f.message.includes(
+        "self-repo action not found: $/.github/actions/yaml-only",
+      ),
+    ),
+    JSON.stringify(strict.findings),
+  );
+});
+
+test("single leading YAML document-start marker passes while multi-document --- still fails closed", () => {
+  const leadingMarkerRoot = makeFixture({
+    ".github/workflows/pr-check.yml": `# workflow header
+---
+name: PR Check
+on: [pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@${SHA_A}
+`,
+    ".github/workflows/actions.lock": lockYaml({
+      workflows: {
+        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
+      },
+      dependencies: {
+        [`actions/checkout@${SHA_A}`]: {
+          ref: "v7.0.1",
+          commit: `sha1-${SHA_A}`,
+          owner_id: 44036562,
+          repo_id: 197814629,
+        },
+      },
+    }),
+  });
+
+  const single = verifyActionsLock({ repoRoot: leadingMarkerRoot });
+  assert.equal(single.status, "ok", JSON.stringify(single.findings));
+
+  const multiDocRoot = makeFixture({
+    ".github/workflows/pr-check.yml": `---
+name: PR Check
+on: [pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@${SHA_A}
+---
+name: Second Document
+`,
+    ".github/workflows/actions.lock": lockYaml({
+      workflows: {
+        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
+      },
+      dependencies: {
+        [`actions/checkout@${SHA_A}`]: {
+          ref: "v7.0.1",
+          commit: `sha1-${SHA_A}`,
+          owner_id: 44036562,
+          repo_id: 197814629,
+        },
+      },
+    }),
+  });
+
+  const multi = verifyActionsLock({ repoRoot: multiDocRoot });
+  assert.equal(multi.status, "failed");
+  assert.ok(
+    multi.findings.some((f) => f.message.includes("document markers")),
+    JSON.stringify(multi.findings),
+  );
+});
+
 test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after checkout", () => {
   const workflow = parseWorkflow(fs.readFileSync(AUDIT_WORKFLOW_FILE, "utf8"));
   const steps = workflow.jobs.zizmor.steps;

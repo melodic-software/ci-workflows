@@ -26,6 +26,34 @@ function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/**
+ * Strip a single leading YAML document-start marker (`---`, with optional
+ * trailing comment/whitespace) before calling `parseWorkflow`, which rejects
+ * document markers by design. Any later `---` or `...` stays in place so
+ * multi-document files still fail closed, and blanking the line preserves line
+ * numbers for diagnostics.
+ */
+function stripLeadingDocumentStart(source) {
+  const normalized = source.replace(/^\uFEFF/u, "");
+  const lines = normalized.split(/\r?\n/u);
+  for (let index = 0; index < lines.length; index += 1) {
+    const trimmed = lines[index].trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    if (/^---(?:\s*(?:#.*)?)?$/u.test(lines[index])) {
+      lines[index] = "";
+      return lines.join("\n");
+    }
+    break;
+  }
+  return source;
+}
+
+function parseYamlFile(filePath) {
+  return parseWorkflow(
+    stripLeadingDocumentStart(fs.readFileSync(filePath, "utf8")),
+  );
+}
+
 /** Normalize `owner/repo/subpath@ref` to `owner/repo@ref` as `gh actions-lock` keys it. */
 function normalizeActionKey(uses) {
   const at = uses.lastIndexOf("@");
@@ -61,7 +89,11 @@ function flattenSteps(steps) {
 }
 
 /** Resolve a `$/...` composite action metadata file strictly inside `repoRoot`. */
-function resolveSelfActionFile(repoRoot, relativeDir) {
+function resolveSelfActionFile(
+  repoRoot,
+  relativeDir,
+  { allowActionYaml = true } = {},
+) {
   const resolvedRoot = path.resolve(repoRoot);
   const candidateDir = path.resolve(resolvedRoot, relativeDir);
   if (
@@ -72,7 +104,10 @@ function resolveSelfActionFile(repoRoot, relativeDir) {
       error: `self-repo action escapes repository root: $/${relativeDir}`,
     };
   }
-  for (const filename of ["action.yml", "action.yaml"]) {
+  const filenames = allowActionYaml
+    ? ["action.yml", "action.yaml"]
+    : ["action.yml"];
+  for (const filename of filenames) {
     const file = path.join(candidateDir, filename);
     if (fs.existsSync(file) && fs.statSync(file).isFile()) {
       return { file };
@@ -91,21 +126,30 @@ function collectExternalActions(
     repoRoot,
     sourceFile,
     allowLocalActions = true,
+    allowActionYaml = true,
     refs = new Set(),
     visitedComposites = new Set(),
     findings = [],
   },
 ) {
   for (const step of flattenSteps(steps)) {
-    if (typeof step.uses !== "string") continue;
+    if (!Object.hasOwn(step, "uses")) continue;
+    if (typeof step.uses !== "string" || step.uses.trim() === "") {
+      findings.push({
+        file: sourceFile,
+        message: "step has a blank or non-string 'uses:' value",
+      });
+      continue;
+    }
     const uses = step.uses.trim();
-    if (uses === "") continue;
 
     if (uses.startsWith("$/")) {
       const relative = uses.slice(2).replace(/\/+$/u, "");
       if (visitedComposites.has(relative)) continue;
       visitedComposites.add(relative);
-      const resolved = resolveSelfActionFile(repoRoot, relative);
+      const resolved = resolveSelfActionFile(repoRoot, relative, {
+        allowActionYaml,
+      });
       if (resolved.error) {
         findings.push({ file: sourceFile, message: resolved.error });
         continue;
@@ -115,7 +159,7 @@ function collectExternalActions(
         .replaceAll(path.sep, "/");
       let composite;
       try {
-        composite = parseWorkflow(fs.readFileSync(resolved.file, "utf8"));
+        composite = parseYamlFile(resolved.file);
       } catch (error) {
         findings.push({
           file: relativeActionFile,
@@ -127,6 +171,7 @@ function collectExternalActions(
         repoRoot,
         sourceFile: relativeActionFile,
         allowLocalActions,
+        allowActionYaml,
         refs,
         visitedComposites,
         findings,
@@ -219,7 +264,7 @@ function verifyActionsLock({
 
   let lockfile;
   try {
-    lockfile = parseWorkflow(fs.readFileSync(fullLockfilePath, "utf8"));
+    lockfile = parseYamlFile(fullLockfilePath);
   } catch (error) {
     findings.push({
       file: lockfilePath,
@@ -318,9 +363,7 @@ function verifyActionsLock({
 
     let workflow;
     try {
-      workflow = parseWorkflow(
-        fs.readFileSync(path.join(resolvedRoot, workflowPath), "utf8"),
-      );
+      workflow = parseYamlFile(path.join(resolvedRoot, workflowPath));
     } catch (error) {
       findings.push({
         file: workflowPath,
@@ -341,6 +384,7 @@ function verifyActionsLock({
         repoRoot: resolvedRoot,
         sourceFile: workflowPath,
         allowLocalActions,
+        allowActionYaml: !requireAllWorkflows,
         refs: expected,
         visitedComposites,
         findings,
