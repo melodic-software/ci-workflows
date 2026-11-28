@@ -1,9 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/melodic-software/claude-code-plugins/main/plugins/code-tidying/schemas/comment-policy.schema.json
-comment_posture: necessary
-comment_lint: block
 comment_lint_allow:
-  # generator: generate-model-legs.cjs rewrites each GENERATED region and finds the key leg's KEY-ONLY block by these lines: https://github.com/melodic-software/ci-workflows/blob/main/.github/scripts/generate-model-legs.cjs
-  - '^(#|//)[[:space:]]*(BEGIN|END) GENERATED:'
+  # generator: generate-model-legs.cjs finds the key leg's KEY-ONLY block by these lines: https://github.com/melodic-software/ci-workflows/blob/main/.github/scripts/generate-model-legs.cjs
   - '^#[[:space:]]*(BEGIN|END) KEY-ONLY$'
 comment_lint_exclude:
   # reader: fixture files are the whole input analyzers and suites read: https://github.com/melodic-software/ci-workflows/pull/1260
