@@ -1,13 +1,3 @@
-// Seal one lane leg's transcript, gzipped, to the transcript public key as one
-// record, written under RUNNER_TEMP for the upload step. The plaintext stays in
-// memory: only the sealed record reaches disk, and nothing here prints it.
-//
-// A record is version (1) | key id (8) | ephemeral public key (32) | nonce (12)
-// | ciphertext | tag (16). Each record gets its own ephemeral X25519 key and
-// random nonce; the key comes from HKDF-SHA256 over the shared secret, and
-// AES-256-GCM binds the header, the payload name, the run id and the job id.
-// The format is claude-code-plugins' seal-lane-output; its open-lane-output
-// opens these records, so a change here must keep them byte-compatible.
 "use strict";
 
 const crypto = require("node:crypto");
@@ -18,9 +8,6 @@ const zlib = require("node:zlib");
 const VERSION = 1;
 const PAYLOAD = "transcript.json.gz";
 const TELEMETRY_PAYLOAD = "otel.jsonl.gz";
-// The transcript puller skips a whole artifact over 64 MiB, transcript
-// included (claude-code-plugins scripts/lane-transcripts/pull.mjs MAX_SEALED);
-// 1 MiB stays free for the zip's own framing.
 const MAX_ARTIFACT_BYTES = 63 * 1024 * 1024;
 const JOB_ID = /^[A-Za-z_][A-Za-z0-9_-]{0,99}$/u;
 const RUN_ID = /^[1-9][0-9]{0,19}$/u;
@@ -148,14 +135,12 @@ function main(env = process.env) {
     );
     return;
   }
-  // The key first: a malformed key fails whether or not a leg ran.
   const recipient = parsePublicKey(env.PUBLIC_KEY);
   const jobId = env.JOB_ID ?? "";
   if (!JOB_ID.test(jobId)) {
     throw new SealError("the job-id input is not a job key");
   }
   const file = env.EXECUTION_FILE ?? "";
-  // No regular, non-empty file: no leg ran, so there is nothing to keep.
   if (!hasContent(file)) return;
   const record = sealRecord(
     recipient,
@@ -175,8 +160,6 @@ function main(env = process.env) {
 module.exports = { main, sealTelemetry };
 
 if (require.main === module && process.argv[2] === "telemetry") {
-  // Telemetry is optional: a failure here warns and leaves the transcript's
-  // upload to go ahead.
   try {
     sealTelemetry();
   } catch (error) {

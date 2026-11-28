@@ -63,8 +63,6 @@ JSON
   : >"$stderr"
 }
 
-# jq_edit <fixture> <filter> [jq-option ...]: write-then-move, so a jq failure
-# leaves the fixture intact instead of truncated.
 jq_edit() {
   local file="$1" filter="$2"
   shift 2
@@ -173,8 +171,6 @@ jq_edit "$policy" '.policies += [.policies[0]]'
 expect_failure 'extra personal-token allow policy fails closed'
 
 reset_valid_fixtures
-# Not via jq_edit: ShellCheck reads $urn as jq syntax only when the filter is a
-# direct jq argument; through a function it reports SC2016.
 jq --arg urn "$urn_one" '.deployment.resources += [{urn:$urn}]' "$state" >"$state.tmp"
 mv -- "$state.tmp" "$state"
 expect_failure 'duplicate operational URN in state fails closed'
@@ -233,7 +229,6 @@ reset_valid_fixtures
 TEST_STACK_NAME='other/project/production' expect_failure 'contract and stack organizations must match'
 grep -F 'policy contract organization does not match stack organization' "$stderr" >/dev/null
 
-# The contract holds both repositories' policies as one complete allow set.
 reset_valid_fixtures
 run_guard
 grep -Fx 'existing-count=1' "$output" >/dev/null
@@ -246,7 +241,6 @@ grep -F 'do not exactly match' "$stderr" >/dev/null
 
 azure_sub_prefix='repo:melodic-software@58273638/azure-iac@1404939524:environment:azure-iac-production:job_workflow_ref:'
 
-# expect_invalid_contract <description> <jq filter applied to the azure-iac policy>
 expect_invalid_contract() {
   jq "(.personalAllowPolicies[] | select(.rules.repository == \"melodic-software/azure-iac\")) |= ($2)" \
     "$contract" >"$invalid_action_path/contracts/pulumi-oidc-policies.json"
@@ -272,9 +266,6 @@ for bad_workflow in 'Release_Deploy' 'Release  Deploy' ' Release Deploy' 'Releas
 done
 expect_invalid_contract 'a workflow name ending in a newline fails' '.rules.workflow = "Release Deploy\n"'
 
-# The same two policies under other deploy workflow names: github-iac's named
-# release-deploy, azure-iac's named azure-iac-production-deploy-v1 in
-# azure-iac-production-deploy.yml. A contract of one set never matches the other.
 old_names_filter='.rules |= if .repository == "melodic-software/azure-iac" then
     .workflow = "azure-iac-production-deploy-v1" |
     .sub |= sub("/release-deploy[.]yml@"; "/azure-iac-production-deploy.yml@")
@@ -310,8 +301,6 @@ TEST_ACTION_PATH="$old_names_action_path" TEST_POLICY_CONTRACT='old-workflow-nam
   expect_failure 'old and new policies held together do not match old-workflow-names'
 grep -F 'do not exactly match' "$stderr" >/dev/null
 
-# Never-deployed stack: the shape `pulumi stack export` (v3.263.0) printed for a
-# freshly initialized stack, resources key omitted.
 never_deployed_export='{"version":3,"deployment":{"manifest":{"time":"0001-01-01T00:00:00Z","magic":"","version":""},"secrets_providers":{"type":"service"},"metadata":{}}}'
 
 reset_valid_fixtures
@@ -359,8 +348,6 @@ for bad_export in \
   grep -F 'invalid stack export' "$stderr" >/dev/null
 done
 
-# Pulumi Cloud's never-deployed export, observed for
-# kyle-sexton/melodic-software-azure-iac/production; magic and time are fake.
 reset_valid_fixtures
 printf '%s' '{"version":1,"deployment":{"manifest":{"magic":"00000000","time":"2026-01-01T00:00:00Z","version":""}}}' >"$state"
 run_guard

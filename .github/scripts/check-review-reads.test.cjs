@@ -1,13 +1,5 @@
 "use strict";
 
-// The check-review-reads action: which files of a review's to-read list the
-// leg's own transcript shows as read. The transcript shapes below are the
-// CLI's stream-json messages as `claude -p --output-format stream-json
-// --verbose` (2.1.322) wrote them in a local run: an assistant message holds
-// the Read tool_use with its file_path, a user message the tool_result whose
-// text numbers each line `N<TAB>`, and a subagent's messages carry
-// parent_tool_use_id. The diffs are `git diff --text --find-renames` output.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -39,9 +31,6 @@ const LEGS = ["review-key", "review-subscription", "review-fallback"].map(
 );
 const step = (job, id) => job.steps.find((s) => s.id === id);
 
-// Lines 1-7 src/a.js, 8-14 the space path (git leaves it unquoted in the
-// header and ends its ---/+++ lines with a tab), 15-21 the quoted path, 22-25
-// a pure rename, 26-31 a deleted file, 32-37 a binary file shown as text.
 const DIFF = [
   "diff --git a/src/a.js b/src/a.js",
   "index 1111111..2222222 100644",
@@ -89,7 +78,6 @@ const LIST = [
   "src/new-name.js",
 ];
 
-// One Read call and its result, as the CLI streams them.
 let ids = 0;
 function read(
   file,
@@ -138,7 +126,6 @@ function read(
   ];
 }
 
-// A workspace holding the job's files, and a transcript writer.
 function lane(files) {
   const workspace = makeTemporaryDirectory("check-review-reads-");
   for (const [name, content] of Object.entries(files)) {
@@ -186,7 +173,6 @@ test("diffSections finds each file's lines from its diff --git line, and a renam
   );
   assert.equal(sections[3].renameTo, "src/new-name.js");
   assert.equal(sections[0].renameTo, undefined);
-  // An empty line carries no change: an incremental diff's separator.
   assert.deepEqual(
     diffSections(
       "diff --git a/x b/x\nstatus: modified\n@@ -1 +1 @@\n-a\n+b\n\ndiff --git a/y b/y\n",
@@ -205,7 +191,6 @@ test("a single review that read every listed file's section has no unread path",
 test("a file read short of its last line is unread, and is named", () => {
   const { workspace } = lane({ ".claude-lane/pr.diff": DIFF });
   const diff = path.join(workspace, ".claude-lane/pr.diff");
-  // Lines 1-13 stop one line short of the space path's last hunk line (14).
   const messages = [...read(diff, DIFF, 1, 13), ...read(diff, DIFF, 15, 37)];
   assert.deepEqual(unreadOf(workspace, SCOPE, LIST, [messages]), [
     "docs/my file.md",
@@ -215,14 +200,12 @@ test("a file read short of its last line is unread, and is named", () => {
 test("a path with spaces or quotes matches git's header for it, and a deleted file is never required", () => {
   const { workspace } = lane({ ".claude-lane/pr.diff": DIFF });
   const diff = path.join(workspace, ".claude-lane/pr.diff");
-  // Only the space path's and the quoted path's sections are read.
   const messages = read(diff, DIFF, 8, 21);
   assert.deepEqual(unreadOf(workspace, SCOPE, LIST, [messages]), [
     "data.bin",
     "src/a.js",
     "src/new-name.js",
   ]);
-  // src/gone.js (26-31) is in no list; leaving it unread changes nothing.
   const all = [...read(diff, DIFF, 1, 25), ...read(diff, DIFF, 32, 37)];
   assert.deepEqual(unreadOf(workspace, SCOPE, LIST, [all]), []);
 });
@@ -235,7 +218,6 @@ test("an unverified pure rename is read once its header lines are shown; a liste
     unreadOf(workspace, SCOPE, ["src/new-name.js", "data.bin"], [rename]),
     ["data.bin"],
   );
-  // data.bin's header is lines 32-35; its hunk starts at 36.
   const header = read(diff, DIFF, 32, 35);
   const binary = new Set(["data.bin"]);
   assert.deepEqual(
@@ -252,11 +234,9 @@ test("an unverified pure rename is read once its header lines are shown; a liste
     ),
     ["data.bin"],
   );
-  // Off the binary list the same header alone is not enough.
   assert.deepEqual(unreadOf(workspace, SCOPE, ["data.bin"], [header]), [
     "data.bin",
   ]);
-  // A text file's header without its hunk lines is not read.
   assert.deepEqual(
     unreadOf(workspace, SCOPE, ["src/a.js"], [read(diff, DIFF, 1, 4)], binary),
     ["src/a.js"],
@@ -294,7 +274,6 @@ test("a subagent's Read counts; an errored Read, Grep, or a Read of another file
   assert.deepEqual(unreadOf(workspace, SCOPE, ["src/a.js"], [failed]), [
     "src/a.js",
   ]);
-  // The same bytes at a path the job did not write are no evidence.
   const elsewhere = read(path.join(workspace, "copy.diff"), DIFF, 1, 7);
   assert.deepEqual(unreadOf(workspace, SCOPE, ["src/a.js"], [elsewhere]), [
     "src/a.js",
@@ -325,7 +304,6 @@ test("a relative, ./-prefixed or absolute file_path names the same diff file, an
     .map((line, i) => `${String(i + 1).padStart(6)}→${line}`)
     .join("\n");
   assert.deepEqual(unreadOf(workspace, SCOPE, ["src/a.js"], [arrow]), []);
-  // A result given as text blocks reads the same.
   const blocks = read(".claude-lane/pr.diff", DIFF, 1, 7);
   const text = blocks[1].message.content[0].content;
   blocks[1].message.content[0].content = [{ type: "text", text }];
@@ -339,7 +317,6 @@ test("a listed path no section names is unread, and a header names a path only e
     unreadOf(workspace, SCOPE, ["src/a.js", "src/missing.js"], [all]),
     ["src/missing.js"],
   );
-  // `y b/x`'s header ends with ` b/x`, yet only `x`'s header is x's.
   const pair =
     "diff --git a/x b/x\n@@ -1 +1 @@\n-a\n+b\ndiff --git a/y b/x b/y b/x\n@@ -1 +1 @@\n-c\n+d";
   const { workspace: w2 } = lane({ "d.diff": pair });
@@ -352,7 +329,6 @@ test("a listed path no section names is unread, and a header names a path only e
     ),
     [],
   );
-  // Reading only `y b/x`'s section leaves x unread.
   assert.deepEqual(
     unreadOf(
       w2,
@@ -362,7 +338,6 @@ test("a listed path no section names is unread, and a header names a path only e
     ),
     ["x"],
   );
-  // The scope step's API-format rename names its new path after `a/<old>`.
   const moved =
     "diff --git a/old.js b/new.js\nstatus: renamed\n@@ -1 +1 @@\n-a\n+b\n";
   const { workspace: w3 } = lane({ "i.diff": moved });
@@ -428,14 +403,12 @@ test("in a chunked review each chunk's own transcript must read its chunk's file
   const chunk1 = read(".claude-lane/chunks/chunk-1.patch", one, 1, 14);
   const chunk2 = read(".claude-lane/chunks/chunk-2.patch", two, 1, 23);
   assert.deepEqual(unreadOf(workspace, diffs, LIST, [chunk1, chunk2]), []);
-  // Chunk 2's files read only by chunk 1's reviewer are not read.
   const both = [...chunk1, ...read(".claude-lane/pr.diff", DIFF, 15, 37)];
   assert.deepEqual(unreadOf(workspace, diffs, LIST, [both, []]), [
     "data.bin",
     '"docs/say \\"hi\\".md"',
     "src/new-name.js",
   ]);
-  // The owning chunk reading the same section in the scope diff counts.
   const scoped = read(".claude-lane/pr.diff", DIFF, 15, 37);
   assert.deepEqual(unreadOf(workspace, diffs, LIST, [chunk1, scoped]), []);
 });
@@ -462,7 +435,6 @@ test("a chunk patch whose section differs from the scope diff's is no evidence",
   );
 });
 
-// The runner, as the workflow step calls it.
 function run(files, env) {
   const { workspace, transcript } = lane(files.workspace ?? {});
   const output = path.join(
@@ -575,7 +547,6 @@ test("the runner lowers the read count to the files with evidence and names the 
     "::notice title=pr-review-cli reads::listed=5 unread=1 mode=enforce",
     "::warning title=pr-review-cli reads::no Read showed the whole change of 1 listed file(s): src/a.js",
   ]);
-  // A path outside the plain characters is counted, never printed.
   const quoted = run(
     {
       workspace: JOB_FILES,
@@ -589,7 +560,6 @@ test("the runner lowers the read count to the files with evidence and names the 
   ]);
   assert.equal(quoted.review.coverage.read, 2);
   assert.match(quoted.stdout[1], /: data\.bin, src\/new-name\.js and 1 more$/u);
-  // A model count already lower stays.
   const lower = run(
     {
       workspace: JOB_FILES,
@@ -618,7 +588,6 @@ test("with copies and verified renames counted as read, the job's to-read list i
     },
   );
   assert.deepEqual(review.coverage, { read: 2, changed: 2, renames: 1 });
-  // A to-read list the job did not report writing, or of the wrong length, cannot be checked.
   for (const env of [{ TO_READ: "" }, { TO_READ: "2" }]) {
     const { outputs } = run(
       {
@@ -665,7 +634,6 @@ test("a missing or unparsable transcript, or a missing diff, leaves every listed
     });
     assert.equal(outputs.verdict, "complete", label);
     assert.equal(review.coverage.read, 0, label);
-    // The space and quoted paths are counted, not named.
     assert.deepEqual(
       review.coverage.unread_files,
       ["data.bin", "src/a.js", "src/new-name.js"],
@@ -771,7 +739,6 @@ test("every leg checks the reads after the extract step and before the review le
       `\${{ steps.full-diff.outputs.to-read }}`,
     );
     assert.equal(reads.with.excluded, `\${{ steps.split.outputs.excluded }}`);
-    // The mode resolves as cli-version does: the input, the variable, then report.
     const mode = (inputs, vars) => evaluate(reads.with.mode, { inputs, vars });
     assert.equal(mode({}, {}), "report");
     assert.equal(mode({}, { REVIEW_READS_CHECK_MODE: "enforce" }), "enforce");
@@ -798,7 +765,6 @@ test("every leg checks the reads after the extract step and before the review le
       }),
       ".claude-lane/files.txt",
     );
-    // The review and the verdict leave the job only through the check.
     assert.equal(
       step(job, "handoff-file").env.REVIEW,
       `\${{ steps.reads.outputs.review }}`,
@@ -808,7 +774,6 @@ test("every leg checks the reads after the extract step and before the review le
       `\${{ steps.reads.outputs.verdict }}`,
     );
     assert.equal(job.outputs.verdict, `\${{ steps.reads.outputs.verdict }}`);
-    // Subagents report before the result, so their Reads are in the transcript.
     for (const id of ["claude", "chunks"]) {
       assert.equal(
         step(job, id).env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS,
@@ -836,8 +801,6 @@ test("every leg checks the reads after the extract step and before the review le
   }
   for (const job of rest)
     assert.deepEqual(step(job, "reads"), step(first, "reads"));
-  // A handoff, by the first chunk or a later one, skips the extract step and
-  // so the check: the next leg reviews every chunk again.
   const ran = (firstChunk, later) =>
     evaluate(step(first, "reads").if, {
       steps: {
@@ -871,7 +834,6 @@ test("the prompt tells the model the job checks its Read calls, in every leg", (
 });
 
 test("an incremental review is read in its own diff: the same file read in the whole pull request's diff is not", () => {
-  // The scope step's API-format diff beside the full-diff step's git diff.
   const incremental =
     "diff --git a/src/a.js b/src/a.js\nstatus: modified\n@@ -1,2 +1,2 @@\n const x = 1;\n-const y = 2;\n";
   const { workspace } = lane({
@@ -899,10 +861,6 @@ test("an incremental review is read in its own diff: the same file read in the w
   );
 });
 
-// fixtures/check-review-reads: a local `claude -p --output-format stream-json
-// --verbose` run (CLI 2.1.322) in which the main thread read lines 1-8 of the
-// diff and a general-purpose subagent lines 9-16, kept to its tool_use and
-// tool_result messages, with the run's directory replaced by /workspace.
 function recorded() {
   const dir = path.join(__dirname, "fixtures", "check-review-reads");
   const { workspace } = lane({
@@ -929,13 +887,10 @@ test("a recorded CLI run's Reads, main thread and subagent, read as the CLI wrot
   assert.deepEqual([...recognized], [key]);
   assert.deepEqual([...unrecognized], []);
   const scope = { scope: "lane/pr.diff" };
-  // The run read lines 1-16 of 17: src/a.js (1-9) whole, the second file
-  // short of its last line.
   assert.equal(shown.get(key).has(17), false);
   assert.deepEqual(unreadOf(workspace, scope, RECORDED_LIST, [messages]), [
     '"docs/my file.md"',
   ]);
-  // Without the subagent's Read, line 9 (src/a.js's last) is unread too.
   const mainOnly = messages.filter((m) => m.parent_tool_use_id === null);
   assert.deepEqual(
     unreadOf(workspace, scope, RECORDED_LIST, [mainOnly]),
@@ -974,7 +929,6 @@ test("a Read result's structured range is used first, and its printed numbers wh
   );
 });
 
-// Every Read result's text with its line numbers taken off.
 const unnumbered = (messages) => {
   for (const m of messages) {
     for (const block of m.message.content) {
@@ -1009,7 +963,6 @@ test("when no Read result of a job diff file gives a line number, the check does
     reads_checked: false,
   });
   assert.deepEqual(all.stdout, [FORMAT_WARNING]);
-  // One recognized Read of a job diff file: the unrecognized ones are no evidence.
   const mixed = run(
     {
       workspace,
@@ -1024,7 +977,6 @@ test("when no Read result of a job diff file gives a line number, the check does
   );
   assert.equal(mixed.outputs["reads-checked"], "true");
   assert.equal(mixed.review.coverage.read, 1);
-  // No Read at all, or an unrecognized Read of another file only, is no evidence either.
   for (const messages of [
     [],
     unnumbered(read(".claude-lane/files.txt", FILES, 1, 5)),
@@ -1198,7 +1150,6 @@ test("a mode that is neither report nor enforce enforces, and says so", () => {
 
 test("report mode passes on what the extract step gave where enforce would refuse or fail", () => {
   const extracted = REVIEW({ read: 2, changed: 2, renames: 1 });
-  // A to-read list the job cannot back: enforce makes the review incomplete.
   const unlisted = {
     workspace: {
       ".claude-lane/pr.diff": DIFF,
@@ -1215,7 +1166,6 @@ test("report mode passes on what the extract step gave where enforce would refus
     verdict: "complete",
     review: extracted,
   });
-  // A verdict that is not complete goes on as it came.
   assert.deepEqual(
     run(
       { workspace: {} },
@@ -1223,8 +1173,6 @@ test("report mode passes on what the extract step gave where enforce would refus
     ).outputs,
     { verdict: "the review returned no summary" },
   );
-  // A check that throws: report passes the review on, enforce fails.
-  // path.join throws on a CHUNK_DIR that is not a string.
   const whole = REVIEW({ read: 5, changed: 5 });
   const throwing = { REVIEW: whole, EXCLUDED: "1", CHUNK_DIR: null };
   const reported = run(SHORT, { ...throwing, MODE: "report" });
@@ -1258,17 +1206,12 @@ test("the format fallback is the same in both modes", () => {
   }
 });
 
-// fixtures/check-review-reads/notices.json: a local CLI 2.1.322 run's Reads
-// of a diff with offset 100 past its end, of an empty file, and of a file the
-// token cap cut (its numbered lines removed), kept to their tool messages,
-// the run's directory replaced by /workspace.
 const NOTICES = JSON.parse(
   fs.readFileSync(
     path.join(__dirname, "fixtures", "check-review-reads", "notices.json"),
     "utf8",
   ),
 );
-// The offset-past-end Read, retargeted at the job's diff.
 const pastEnd = (workspace, { structured = true } = {}) => {
   const [call, result] = structuredClone(NOTICES.slice(0, 2));
   const diff = path.join(workspace, ".claude-lane/pr.diff");
@@ -1319,7 +1262,6 @@ test("only a whole-file Read returning enough unnumbered content lines of a non-
     [emptyKey, 0],
   ]);
   const of = (messages) => readsOf(messages, workspace, lineCounts);
-  // A whole-file Read whose lines carry a prefix the parser does not know.
   const prefixed = unnumbered(read(key, DIFF, 1, 37, { whole: true }));
   for (const block of prefixed[1].message.content) {
     block.content = block.content
@@ -1328,7 +1270,6 @@ test("only a whole-file Read returning enough unnumbered content lines of a non-
       .join("\n");
   }
   assert.deepEqual([...of(prefixed).unrecognized], [key]);
-  // The same text from a Read with a limit, or with an offset past 1, is no evidence.
   const limited = structuredClone(prefixed);
   limited[0].message.content[0].input = { file_path: key, limit: 37 };
   assert.deepEqual([...of(limited).unrecognized], []);
@@ -1338,11 +1279,9 @@ test("only a whole-file Read returning enough unnumbered content lines of a non-
   const first = structuredClone(prefixed);
   first[0].message.content[0].input = { file_path: key, offset: 1 };
   assert.deepEqual([...of(first).unrecognized], [key]);
-  // Four content lines of a 37-line file are short of the five required.
   const short = structuredClone(prefixed);
   short[1].message.content[0].content = "a\nb\nc\nd";
   assert.deepEqual([...of(short).unrecognized], []);
-  // Five lines of tool notices are not content.
   const notices = structuredClone(prefixed);
   notices[1].message.content[0].content = [
     NOTICES[1].message.content[0].content,
@@ -1352,12 +1291,10 @@ test("only a whole-file Read returning enough unnumbered content lines of a non-
     "</system-reminder>",
   ].join("\n");
   assert.deepEqual([...of(notices).unrecognized], []);
-  // An empty job file never reads as an unknown format.
   const empty = unnumbered(
     read(emptyKey, "x\ny\nz\nu\nv", 1, 5, { whole: true }),
   );
   assert.deepEqual([...of(empty).unrecognized], []);
-  // A structured range of 0 lines is recognized: evidence of nothing.
   const range = pastEnd(workspace);
   range[0].message.content[0].input.file_path = key;
   range[1].tool_use_result.file.filePath = key;
