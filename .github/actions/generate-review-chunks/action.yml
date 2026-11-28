@@ -3,7 +3,7 @@ description: >-
   pr-review-cli's split step, with no model: slices oversized file sections at
   hunk boundaries and splits the scope diff into bounded review chunks when
   the diff exceeds one review's read budget or file cap. Every value arrives
-  through env; split.sh documents what it reads.
+  through env.
 
 outputs:
   chunks:
