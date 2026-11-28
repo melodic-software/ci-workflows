@@ -34,14 +34,5 @@ inputs:
     default: "false"
 
 runs:
-  using: composite
-  steps:
-    - name: Verify actions.lock freshness
-      shell: bash
-      env:
-        VERIFY_ROOT: ${{ inputs.root }}
-        LOCKFILE_PATH: ${{ inputs.lockfile }}
-        REQUIRE_ALL_WORKFLOWS: ${{ inputs.require-all-workflows }}
-        ALLOW_LOCAL_ACTIONS: ${{ inputs.allow-local-actions }}
-        REQUIRE_LOCKFILE: ${{ inputs.require-lockfile }}
-      run: node "$GITHUB_ACTION_PATH/../../scripts/verify-actions-lock.cjs"
+  using: node24
+  main: index.cjs

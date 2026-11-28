@@ -767,10 +767,40 @@ test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after chec
 
   const action = parseWorkflow(fs.readFileSync(ACTION_FILE, "utf8"));
   assert.equal(action.name, "Verify Actions Lock");
-  assert.equal(action.runs.using, "composite");
-  assert.equal(action.runs.steps.length, 1);
-  assert.equal(
-    action.runs.steps[0].run,
-    'node "$GITHUB_ACTION_PATH/../../scripts/verify-actions-lock.cjs"',
+  assert.equal(action.runs.using, "node24");
+  assert.equal(action.runs.main, "index.cjs");
+  assert.ok(
+    fs.existsSync(path.join(path.dirname(ACTION_FILE), "index.cjs")),
+    "verify-actions-lock entrypoint index.cjs must exist",
   );
+});
+
+test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", () => {
+  const root = makeTemporaryDirectory("verify-actions-lock-node24-");
+  const entry = path.join(path.dirname(ACTION_FILE), "index.cjs");
+  const skipped = spawnSync(process.execPath, [entry], {
+    encoding: "utf8",
+    env: {
+      PATH: "",
+      INPUT_ROOT: root,
+      INPUT_LOCKFILE: ".github/workflows/actions.lock",
+      "INPUT_REQUIRE-ALL-WORKFLOWS": "false",
+      "INPUT_ALLOW-LOCAL-ACTIONS": "true",
+      "INPUT_REQUIRE-LOCKFILE": "false",
+    },
+  });
+  assert.equal(skipped.status, 0, skipped.stdout + skipped.stderr);
+  assert.match(skipped.stdout, /verification skipped/u);
+
+  const required = spawnSync(process.execPath, [entry], {
+    encoding: "utf8",
+    env: {
+      PATH: "",
+      INPUT_ROOT: root,
+      REQUIRE_LOCKFILE: "false",
+      "INPUT_REQUIRE-LOCKFILE": "true",
+    },
+  });
+  assert.equal(required.status, 1, required.stdout + required.stderr);
+  assert.match(required.stdout, /actions\.lock is missing;/u);
 });
