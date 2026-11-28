@@ -10,7 +10,6 @@ failures=0
 output_file="$temporary_directory/github-output"
 log_file="$temporary_directory/log"
 
-# run_case <expected-status> <event-name> <files-list-failed> <files-list-path> <filters>
 run_case() {
   local expected_status="$1" event_name="$2" files_list_failed="$3" files_list_path="$4" filters="$5"
   local actual_status
@@ -28,9 +27,6 @@ run_case() {
   if [[ "$actual_status" -ne "$expected_status" ]]; then
     echo "FAIL: expected exit $expected_status, got $actual_status"
     cat "$log_file"
-    # Record and continue (return 0): the suite accumulates failures and
-    # reports them all; a nonzero return here would abort at the first
-    # mismatch under `set -e`.
     failures=$((failures + 1))
   fi
 }
@@ -149,9 +145,6 @@ run_case 1 pull_request false "$files_markdown" $'# only a comment\n'
 expect_log 'declared no groups'
 
 echo 'case: a listing carrying a rename previous path matches it'
-# Exercises only the matcher's handling of a listing that already contains
-# both rename sides; the `previous_filename` inclusion itself lives in
-# action.yml's github-script step, which this harness does not run.
 files_renamed="$temporary_directory/files-renamed.txt"
 printf '%s\n' 'scripts/tool.txt' 'scripts/tool.ps1' >"$files_renamed"
 run_case 0 pull_request false "$files_renamed" "$two_groups"

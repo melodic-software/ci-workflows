@@ -283,9 +283,6 @@ if CONFIG="$temporary_directory/config.toml" GITHUB_WORKSPACE="$temporary_direct
   exit 1
 fi
 
-# The default config path falls back to standards' copy when the caller has
-# none, and the caller's own file wins when it has one. A local repository
-# stands in for melodic-software/standards.
 standards="$temporary_directory/standards"
 git -c init.defaultBranch=main init -q "$standards"
 git -C "$standards" config uploadpack.allowAnySHA1InWant true
@@ -295,7 +292,6 @@ git -C "$standards" -c user.name='CI Test' -c user.email='ci-test@example.invali
 standards_sha="$(git -C "$standards" rev-parse HEAD)"
 fallback_workspace="$temporary_directory/fallback-workspace"
 mkdir -- "$fallback_workspace" "$temporary_directory/runner-temp"
-# scan_default_config: scans fallback_workspace with the default config path.
 scan_default_config() {
   (cd "$fallback_workspace" &&
     CAPTURED_ARGS="$temporary_directory/args" CONFIG=.gitleaks.toml FAKE_MODE=clean \
