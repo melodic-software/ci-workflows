@@ -1,11 +1,5 @@
 "use strict";
 
-// The review lanes reach the report-lane-outcome composite through `$/`, so a
-// lane runs the composite from its own commit, and a lane reading an output
-// the composite does not declare gets an empty value on every run. These
-// tests pin the rule that every consumed output of the composite is one its
-// source in the same tree declares.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -15,9 +9,6 @@ const repositoryRoot = path.join(__dirname, "..", "..");
 
 const COMPOSITE_PATH = ".github/actions/report-lane-outcome/action.yml";
 
-// Every lane workflow that invokes the outcome composite, discovered by
-// scanning the workflows directory for its `uses:` reference — a new consumer
-// is covered the moment it exists, rather than joining a hand-kept list.
 const workflowsDir = path.join(repositoryRoot, ".github", "workflows");
 const LANES = fs
   .readdirSync(workflowsDir)
@@ -41,14 +32,9 @@ test("lane discovery finds the outcome composite's consumers", () => {
   );
 });
 
-// Reads through `workflowsDir`, the same directory discovery scanned, so a
-// lane can never be discovered in one place and read from another.
 const laneSource = (lane) =>
   fs.readFileSync(path.join(workflowsDir, lane), "utf8");
 
-// Every output name the composite's action.yml declares. Indentation-anchored
-// to the `outputs:` block's two-space keys so step ids and input names never
-// leak into the set.
 function declaredOutputs(actionYaml) {
   const block = actionYaml.slice(
     actionYaml.indexOf("\noutputs:") + 1,

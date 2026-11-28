@@ -59,8 +59,6 @@ function writeExecutable(file, source) {
   fs.chmodSync(file, 0o755);
 }
 
-// Each fixture creates its own temp root and registers its removal, so every
-// test cleans up regardless of how it exits.
 function fixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "install-release-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -160,8 +158,8 @@ test("raw installs are bounded, exact-path verified, and idempotent", (t) => {
   assert.equal(firstRun.status, 0, firstRun.stderr);
   assert.match(firstRun.stdout, /raw --version/u);
 
-  // Each GitHub Actions step gets a fresh GITHUB_PATH file. Entries written by
-  // an earlier step instead appear in PATH, so model that on the second run.
+  // An earlier step's GITHUB_PATH entries reach later steps through PATH:
+  // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#adding-a-system-path
   const nextGithubPath = path.join(state.root, "next-github-path");
   fs.writeFileSync(nextGithubPath, "");
   const secondRun = run({
@@ -201,14 +199,14 @@ test("raw installs are bounded, exact-path verified, and idempotent", (t) => {
     "--connect-timeout",
     "--max-time",
     "--retry",
-    // The connection-died class (curl exit 56) is not in curl's default
-    // transient-only retry classification, so the sledgehammer flag is required.
+    // curl's --retry skips connection errors such as exit 56 without this flag:
+    // https://curl.se/docs/manpage.html#--retry-all-errors
     "--retry-all-errors",
     "--retry-max-time",
   ])
     assert.ok(first.includes(expected), `missing curl argument ${expected}`);
-  // A fixed delay would defeat curl's exponential backoff; the budget stays
-  // exponential and is bounded by --retry-max-time instead.
+  // --retry-delay disables curl's exponential backoff:
+  // https://curl.se/docs/manpage.html#--retry
   assert.ok(!first.includes("--retry-delay"));
 });
 

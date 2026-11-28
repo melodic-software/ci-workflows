@@ -1,11 +1,5 @@
 "use strict";
 
-// The code-review lane's PR-context file: a same-repository closing issue
-// keeps its title and body only when check-author-trust trusts its author; any
-// other gets a placeholder, and a cross-repository one is written as its
-// repository and number alone. The fetch, trust and render run blocks are
-// expression-free shell, so they are executed here against a stub gh.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -37,7 +31,8 @@ const KYLE = 153232337;
 const BOT = 41898282;
 const STRANGER = 999;
 
-// GitHub runs a `shell: bash` step as `bash --noprofile --norc -eo pipefail`.
+// GitHub runs a `shell: bash` step as `bash --noprofile --norc -eo pipefail`:
+// https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell
 function run(script, env, directory) {
   const output = path.join(directory, `output-${Math.random()}`);
   fs.writeFileSync(output, "");
@@ -81,8 +76,6 @@ function trust(actors, authorIds = "", botIds = "") {
   };
 }
 
-// Runs the render step in `directory`, over its pr-context.json, and returns
-// the file it writes; `label` prefixes the failure message.
 function render(directory, repository, trusted, label = "") {
   const { result } = run(
     step("pr-context").run,
@@ -119,7 +112,6 @@ const user = (id) => ({
 });
 const bot = (id) => ({ __typename: "Bot", login: `bot${id}`, databaseId: id });
 
-// Runs fetch, check-author-trust and render as the job does and returns the file.
 function context(
   issues,
   { authorIds = "", botIds = "", trustFails = false } = {},

@@ -43,9 +43,6 @@ test("native Linux and Windows analyzer lanes use immutable verified binaries", 
   assert.match(workflow, /^ {2}check-windows:[\s\S]*?runs-on: windows-2025/mu);
   assert.equal(occurrences(workflow, /timeout-minutes: 30/gu), 3);
 
-  // The exact SHA and version tag move with Dependabot bumps; the invariant
-  // under test is that all three job definitions pin the same SHA, so a
-  // partial bump that leaves one job definition behind is still caught.
   const setupGoShas = [
     ...workflow.matchAll(/actions\/setup-go@([0-9a-f]{40}) # v\d+\.\d+\.\d+/gu),
   ].map((match) => match[1]);
@@ -55,9 +52,6 @@ test("native Linux and Windows analyzer lanes use immutable verified binaries", 
     1,
     "all actions/setup-go pins must share the same SHA",
   );
-  // The version and digests move with the version-bump bot
-  // (.github/version-bump/policy.yaml); the invariant is that both jobs pin
-  // one exact release, each to its own platform asset's SHA-256.
   const golangciVersions = [
     ...workflow.matchAll(/^ {6}GOLANGCI_LINT_VERSION: (\S+)$/gmu),
   ].map((match) => match[1]);

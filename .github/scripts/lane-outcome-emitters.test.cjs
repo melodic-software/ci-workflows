@@ -1,9 +1,5 @@
 "use strict";
 
-// Every ci-workflows lane must emit the lane-outcome record (see
-// docs/lane-outcome.md): a job that runs Claude has, in the same job, a
-// report-lane-outcome step that sets both `credential` and `lane-id`.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -108,7 +104,6 @@ test("the check detects exactly the lanes in the real workflows", () => {
       ([job]) => `${name}:${job}`,
     ),
   );
-  // Source: the Claude-running jobs of intake-triage.yml and pr-review-cli.yml.
   assert.deepEqual(lanes.sort(), [
     "intake-triage.yml:claude",
     "intake-triage.yml:triage-fallback",
