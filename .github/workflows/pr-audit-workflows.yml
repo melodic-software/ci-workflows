@@ -1,27 +1,5 @@
 name: PR Audit Workflows
 
-# Reusable workflow — GitHub Actions security/static analysis with zizmor
-# (supply-chain risks, dangerous triggers, excessive permissions, template
-# injection). zizmor runs in its own native --format=github mode: it emits a
-# GitHub annotation for every finding directly (no SARIF intermediate for
-# gating, no hand-rolled parser) and reports its own graduated exit code
-# keyed to the highest severity found (11 informational, 12 low, 13 medium,
-# 14 high). ADVISORY by default (fail-on-severity: never): findings annotate
-# without blocking. Callers opt in to blocking by raising fail-on-severity to
-# low, medium, or high; the legacy fail-on-findings boolean stays a
-# back-compat alias for low (blocks on any finding, informational and up —
-# zizmor's own note-level docs: https://docs.zizmor.sh/usage/).
-# Opt-in upload-sarif (default false) also runs --format=sarif and uploads
-# via github/codeql-action/upload-sarif for durable code-scanning alerts.
-# SARIF mode always exits 0 for findings (see exit-codes docs cited below),
-# so it is visibility-only and composes with (does not replace)
-# fail-on-severity gating. The job requests security-events: write
-# unconditionally (job permissions cannot be expressions), so every caller
-# must grant it on the calling job whether or not it sets upload-sarif;
-# reusable workflows cannot elevate caller permissions. The upload step's
-# input gate keeps annotations-only callers off the code-scanning API. The ci-status
-# gateway stays consumer-local — this is a lane, not the gateway.
-#
 # Config, always passed with --config so zizmor discovers nothing itself: the
 # caller's own (.github/zizmor.yml or .yaml, or zizmor.yml or .yaml at the
 # root), read on a pull request from its base commit through the contents API,
@@ -31,6 +9,9 @@ name: PR Audit Workflows
 # download-standards action, which records it in the step summary) and passes
 # that commit's .github/zizmor.yml, so a repository with no copy of its own is
 # audited under the org policy, third-party refs hash-pinned included.
+#
+# zizmor gates by severity exit code; --format=sarif uses none, so SARIF upload never gates:
+# https://docs.zizmor.sh/usage/
 on:
   workflow_call:
     inputs:
@@ -52,8 +33,6 @@ on:
           is a compatibility alias for the workflow's reviewed default, never
           a mutable download.
         type: string
-        # Keep in step with the fleet pin in melodic-software/dotfiles
-        # (.chezmoidata/uv-tools.yaml), or local and lane findings diverge.
         default: v1.32.0
       sha256:
         description: >-
@@ -110,8 +89,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      # Always granted (expressions fail to parse here); the upload step's input
-      # gate keeps annotations-only callers off the code-scanning API.
       security-events: write
     steps:
       - name: Check out

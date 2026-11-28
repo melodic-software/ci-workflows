@@ -1,12 +1,3 @@
-# JavaScript in this repository. Contract and schema:
-# https://github.com/melodic-software/claude-code-plugins/tree/main/docs/contracts/ecosystem-commands
-# Lint is CI's two Biome steps over their fixed scopes: the TypeScript fixture
-# with its own config, and .github/scripts with the root biome.json
-# (.github/workflows/pr-require-checks.yml; the command is
-# .github/actions/biome/action.yml). The test is the node --test steps
-# of CI's test-contracts job (pr-require-checks.yml).
-# No tsconfig exists and CI builds nothing. Commands run from the repository
-# root.
 enabled: true
 globs: ["*.js", "*.cjs", "*.mjs", "*.jsx", "*.ts", "*.tsx"]
 project-discovery: []

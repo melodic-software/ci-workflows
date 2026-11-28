@@ -1,16 +1,5 @@
 name: PR Automerge Dependabot
 
-# Reusable workflow: arms GitHub auto-merge (squash) on a Dependabot pull
-# request whose every update is a patch or minor bump of an allowlisted GitHub
-# Actions publisher or of an npm, pip, uv or NuGet package. Arming never merges: GitHub merges once every required check,
-# `CI Status` included, passes. Nothing here calls a merge mutation, so this
-# workflow cannot bypass the required check. A repository without a required
-# check makes GitHub refuse the arm (the pull request is already mergeable),
-# and the job fails rather than merging. A GITHUB_TOKEN arm never enters a
-# merge queue; a repository whose default branch has one queues these pull
-# requests with an App token on a schedule instead, as this repository does in
-# pr-automerge-dependabot-queue.yml with the same gate.
-#
 # Canonical caller (the caller owns the trigger, concurrency and the
 # permission grant; a called workflow can only downgrade the caller's grant):
 #
@@ -26,56 +15,6 @@ name: PR Automerge Dependabot
 #           contents: write        # enablePullRequestAutoMerge
 #           pull-requests: write   # enable/disable auto-merge on the PR
 #         uses: melodic-software/ci-workflows/.github/workflows/pr-automerge-dependabot.yml@main
-#
-# A repository where a merge can lead to a deploy passes
-# `package-auto-merge: false`, which leaves only the GitHub Actions path.
-#
-# GATES (all must hold, or the pull request is left for a human):
-#   - the event is `pull_request` and the PR author's id is 49699333
-#     (dependabot[bot]); an id, not a login, so no look-alike account matches;
-#   - every update is `github_actions`, or, unless the caller passes
-#     `package-auto-merge: false`, `npm_and_yarn`, `pip`, `uv` or `nuget`; any
-#     other ecosystem (docker, dotnet_sdk and the rest) is left for a human;
-#   - every GitHub Actions dependency name matches a glob in the allowlist.
-#     The policy is standards' own `components/dependabot-policy/policy.json`
-#     at one resolved commit (the download-standards action), read only when
-#     the base commit's `docs/conventions/source-control.yaml` names
-#     `melodic-software/standards` as its `standards_repository`; a synced copy
-#     is never read, and naming none arms nothing. When the caller leaves
-#     `publisher-allowlist` at its default (which mirrors that policy's
-#     `autoMerge`), the allowlist is the policy's `tier: auto` publishers plus
-#     its `fastTrack` `github-actions` and `own` globs; a caller list other
-#     than the default is the allowlist. The policy also narrows, at any
-#     input: its `autoMerge.ecosystems` bound the ecosystems armed and its
-#     `autoMerge.reviewOnly` entries for this repository are never armed.
-#     A policy that cannot be read or
-#     parsed, or an input that is not a JSON array of non-empty strings, arms
-#     nothing;
-#   - no package dependency name is in the caller's `review-only-dependencies`
-#     (its entries in that policy's `autoMerge.reviewOnly`);
-#   - every update is a semver patch or minor, and a version below 1.0 keeps
-#     its minor component (the policy's non-major rule) unless its name
-#     matches the standards policy's `fastTrack` `own` globs, the organization's
-#     own releases; a grouped PR with one major bump, or an update type
-#     Dependabot could not compute, is skipped;
-#   - the updates in the metadata are exactly those the title or the body's
-#     `Updates` lines name, each with the same from and to version
-#     (standards dependabot-policy README, auto tier);
-#   - the event's sender (the pusher on opened/synchronize/reopened) is
-#     49699333, so a push or reopen by anyone else is skipped;
-#   - fetch-metadata succeeded; it fails when the first commit is not
-#     Dependabot's, and missing or invalid metadata is a skip;
-#   - every commit on the PR, the head included, has author 49699333,
-#     committer 19864447 (web-flow, GitHub's signing identity for Dependabot
-#     commits) and a signature verified with reason `valid`. "Verified" vouches
-#     for the committer only, so the author id alone is forgeable.
-#
-# A skipped PR that is already armed is disarmed: GitHub keeps auto-merge on
-# when a user with write access pushes to the branch, so the commit gate
-# would otherwise hold only until the first arm. The gate step runs even when
-# fetch-metadata fails, so that disarm still happens. The arm also passes the
-# verified head SHA as `expectedHeadOid`, so a push that lands between the
-# check and the arm makes the arm fail instead of covering the new commit.
 #
 # TRUST: every PR-derived value (dependency names, versions, the metadata
 # JSON) is untrusted. Values reach the script through `env:` only, never a
@@ -121,8 +60,6 @@ jobs:
     name: Enable Auto Merge
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 }}
     runs-on: ${{ inputs.runner }}
-    # One metadata fetch, one commit listing and one GraphQL mutation. Ten
-    # minutes bounds a hung API call without the six-hour default.
     timeout-minutes: 10
     permissions:
       contents: write # enablePullRequestAutoMerge requires it.
@@ -130,11 +67,6 @@ jobs:
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
-        # dependabot/* is GitHub's own verified organization, and this is the
-        # documented parser for Dependabot's update metadata. Its bumps stay
-        # manual. fetch-metadata fails when the PR's first commit is not
-        # Dependabot's (a force-push by another user). The gate must still
-        # run then, to disarm, so a failure here is a skip, not a stop.
         continue-on-error: true
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
 

@@ -1,24 +1,5 @@
 name: PR Automerge Dependabot Queue
 
-# Queues this repository's in-tier Dependabot pull requests. A GITHUB_TOKEN
-# arm never enters the merge queue main requires, and a Dependabot-triggered
-# run sees only Dependabot secrets, so this runs on main on a schedule and
-# arms with the melodic-release App token from the plugin-release
-# environment, which admits main only (as release-tag.yml mints it).
-#
-# Per open pull request authored by account 49699333 (dependabot[bot]): the
-# gate pr-automerge-dependabot.yml runs (automerge-dependabot/gate.cjs) over
-# the head commit's Dependabot metadata, then a `CI Status` check run that
-# succeeded on the head, then enablePullRequestAutoMerge at that head with no
-# merge method (the queue sets it), which enqueues it once it is mergeable.
-# An out-of-tier pull request is left alone with a notice, and disarmed if an
-# earlier head was armed, since a push keeps auto-merge on. Arming a pull
-# request that changes a workflow file needs the App's workflows: write; a
-# refusal for its lack is a warning naming it, and the run moves on. No step
-# fails the job over one pull request.
-#
-# Every 30 minutes, off the hour: a judgment of how long an in-tier bump may
-# wait after ci-status passes, at one listing and a few reads per run.
 on:
   schedule:
     - cron: "7,37 * * * *"
@@ -35,13 +16,11 @@ jobs:
     name: Automerge Dependabot Prs
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-slim
-    # One listing, then per pull request a commit listing, a check-run read,
-    # a merge-queue read and at most three mutations.
     timeout-minutes: 10
     environment:
       name: plugin-release
-      # Secrets only: a run every 30 minutes would otherwise write a
-      # deployment each time. plugin-release has no custom protection rule.
+      # Secrets only, else each run writes a deployment; incompatible with custom protection rules:
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
       deployment: false
     permissions:
       contents: read # Check out main for the gate scripts.
@@ -55,8 +34,6 @@ jobs:
 
       - name: Mint the release App token
         id: app-token
-        # A mint refused (a missing permission included) warns below instead
-        # of failing the run.
         continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -80,15 +57,8 @@ jobs:
         env:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-          # The reusable's input defaults. At them, the standards
-          # dependabot-policy sets the publishers instead: standards' own at
-          # the commit download-standards resolves, read only when the
-          # checkout's source-control.yaml names that standards repository.
           PUBLISHER_ALLOWLIST: '["actions/*","github/*","anthropics/*"]'
           PACKAGE_AUTO_MERGE: "true"
-          # Every package the check-dependabot-policy action's lockfile
-          # installs, transitive ones included: consumers run that checker in
-          # ci-status, so a bump to any of them waits for review.
           REVIEW_ONLY_LOCKFILE: .github/actions/check-dependabot-policy/package-lock.json
         with:
           script: |

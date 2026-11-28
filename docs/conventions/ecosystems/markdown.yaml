@@ -1,12 +1,3 @@
-# Markdown in this repository. Contract and schema:
-# https://github.com/melodic-software/claude-code-plugins/tree/main/docs/contracts/ecosystem-commands
-# markdownlint-cli2 with standards' config (STANDARDS_DIR names a standards
-# checkout, else the ghq root), as CI's markdown composite runs it
-# (.github/workflows/pr-run-checks.yml, called from
-# .github/workflows/pr-require-checks.yml; the command is
-# .github/actions/markdownlint/action.yml), then the heading-cite resolver
-# over the fixture corpus CI scopes it to (pr-require-checks.yml).
-# Commands run from the repository root.
 enabled: true
 globs: ["*.md"]
 project-discovery: []
