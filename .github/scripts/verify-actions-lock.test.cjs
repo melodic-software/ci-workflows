@@ -702,6 +702,48 @@ name: Second Document
   );
 });
 
+test("unsupported YAML anchors fail closed with the offline parser subset hint", () => {
+  const root = makeFixture({
+    ".github/workflows/pr-check.yml": `name: PR Check
+on: [pull_request]
+env: &shared
+  FOO: bar
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env: *shared
+    steps:
+      - uses: actions/checkout@${SHA_A}
+`,
+    ".github/workflows/actions.lock": lockYaml({
+      workflows: {
+        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
+      },
+      dependencies: {
+        [`actions/checkout@${SHA_A}`]: {
+          ref: "v7.0.1",
+          commit: `sha1-${SHA_A}`,
+          owner_id: 44036562,
+          repo_id: 197814629,
+        },
+      },
+    }),
+  });
+
+  const result = verifyActionsLock({ repoRoot: root });
+  assert.equal(result.status, "failed");
+  assert.ok(
+    result.findings.some(
+      (f) =>
+        f.file === ".github/workflows/pr-check.yml" &&
+        f.message.includes(
+          "rejects YAML anchors, aliases, merge keys, and explicit tags",
+        ),
+    ),
+    JSON.stringify(result.findings),
+  );
+});
+
 test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after checkout", () => {
   const workflow = parseWorkflow(fs.readFileSync(AUDIT_WORKFLOW_FILE, "utf8"));
   const steps = workflow.jobs.zizmor.steps;

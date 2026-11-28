@@ -285,9 +285,12 @@ consumer to audit it.
   step-level external `uses:` (including nested `parallel:` blocks and `$/`
   composites), records valid `sha1-<40>`, `owner_id`, and `repo_id` metadata
   matching any pinned SHA ref, and has no orphaned dependencies — without
-  failing on un-onboarded workflows or `./` local action refs. Strict inputs
-  (`require-all-workflows`, `allow-local-actions: 'false'`, `require-lockfile`)
-  enforce whole-repo coverage.
+  failing on un-onboarded workflows or `./` local action refs. It accepts a
+  single leading `---` document marker and fails closed on constructs outside
+  the `workflow-yaml.cjs` YAML subset (anchors, aliases, merge keys, explicit
+  tags, and multi-document markers). Strict inputs (`require-all-workflows`,
+  `allow-local-actions: 'false'`, `require-lockfile`) enforce whole-repo
+  coverage.
 - `.github/actions/pr-require-checks/aggregate-results` — aggregates a caller-built `needs.*.result` string
   into the single required gate check: `success` passes, anything else fails
   naming the offending result. `treat-skipped-as` is the caller's policy for
@@ -1634,7 +1637,9 @@ GitHub continues the normal weekly patching of each hosted image generation.
   also runs `$/.github/actions/verify-actions-lock` in auto-detecting mode and
   blocks on stale, mismatched, or orphaned lockfile entries regardless of
   `fail-on-severity`; repositories without `actions.lock` skip that step.
-  Inputs are documented inline.
+  Onboarded workflows and `$/` composites must stay within `workflow-yaml.cjs`'s
+  YAML subset (a single leading `---` is accepted; YAML anchors, aliases, merge
+  keys, and explicit tags fail closed). Inputs are documented inline.
 - `.github/workflows/pr-scan-dependencies.yml` — dependency vulnerability scan with
   Google's official native OSV-Scanner v2.5.1 Linux X64 binary. The exact binary,
   its provenance, and the SLSA verifier are checksum-pinned; the verifier then

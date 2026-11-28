@@ -21,6 +21,8 @@ const DEFAULT_LOCKFILE_PATH = ".github/workflows/actions.lock";
 const WORKFLOW_KEY_PATTERN = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const SHA_REF = /^[0-9a-f]{40}$/u;
 const SHA1_COMMIT = /^sha1-[0-9a-f]{40}$/u;
+const YAML_SUBSET_HINT =
+  "the offline parser accepts a single leading '---' but rejects YAML anchors, aliases, merge keys, and explicit tags";
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -163,7 +165,7 @@ function collectExternalActions(
       } catch (error) {
         findings.push({
           file: relativeActionFile,
-          message: `composite action referenced by ${sourceFile} could not be parsed: ${error.message}`,
+          message: `composite action referenced by ${sourceFile} could not be parsed: ${error.message} (${YAML_SUBSET_HINT})`,
         });
         continue;
       }
@@ -268,7 +270,7 @@ function verifyActionsLock({
   } catch (error) {
     findings.push({
       file: lockfilePath,
-      message: `actions.lock could not be parsed: ${error.message}`,
+      message: `actions.lock could not be parsed: ${error.message} (${YAML_SUBSET_HINT})`,
     });
     return {
       status: "failed",
@@ -367,7 +369,7 @@ function verifyActionsLock({
     } catch (error) {
       findings.push({
         file: workflowPath,
-        message: `onboarded workflow could not be parsed: ${error.message}`,
+        message: `onboarded workflow could not be parsed: ${error.message} (${YAML_SUBSET_HINT})`,
       });
       continue;
     }
