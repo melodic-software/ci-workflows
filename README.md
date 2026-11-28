@@ -276,6 +276,18 @@ consumer to audit it.
   `.github/scripts/check-graphql-operations.test.cjs`. Refresh the schema with
   `gzip -9 -n` over <https://docs.github.com/public/fpt/schema.docs.graphql>
   when an operation needs a newer field.
+- `.github/actions/verify-actions-lock` — offline structural verifier for
+  `.github/workflows/actions.lock` (`v0.0.3`), backed by
+  `.github/scripts/verify-actions-lock.cjs` and `.github/scripts/workflow-yaml.cjs`
+  with zero network access and zero npm installs. In default auto-detecting
+  mode it skips cleanly when `actions.lock` is absent; when present, it checks
+  that every workflow onboarded in `actions.lock` exists on disk, matches its
+  step-level external `uses:` (including nested `parallel:` blocks and `$/`
+  composites), records valid `sha1-<40>`, `owner_id`, and `repo_id` metadata
+  matching any pinned SHA ref, and has no orphaned dependencies — without
+  failing on un-onboarded workflows or `./` local action refs. Strict inputs
+  (`require-all-workflows`, `allow-local-actions: 'false'`, `require-lockfile`)
+  enforce whole-repo coverage.
 - `.github/actions/pr-require-checks/aggregate-results` — aggregates a caller-built `needs.*.result` string
   into the single required gate check: `success` passes, anything else fails
   naming the offending result. `treat-skipped-as` is the caller's policy for
@@ -1618,6 +1630,10 @@ GitHub continues the normal weekly patching of each hosted image generation.
   requires the calling job to grant `security-events: write`; reusable
   workflows cannot elevate caller permissions, so the called job's
   `security-events: write` only applies when the caller already granted it.
+  When the caller checkout contains `.github/workflows/actions.lock`, the lane
+  also runs `$/.github/actions/verify-actions-lock` in auto-detecting mode and
+  blocks on stale, mismatched, or orphaned lockfile entries regardless of
+  `fail-on-severity`; repositories without `actions.lock` skip that step.
   Inputs are documented inline.
 - `.github/workflows/pr-scan-dependencies.yml` — dependency vulnerability scan with
   Google's official native OSV-Scanner v2.5.1 Linux X64 binary. The exact binary,
