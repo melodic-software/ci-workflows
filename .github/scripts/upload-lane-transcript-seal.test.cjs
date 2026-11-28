@@ -1,6 +1,3 @@
-// upload-lane-transcript: the sealed record and the step's contract. The opener
-// here reads the record layout seal-transcript.cjs's header states, as
-// claude-code-plugins' open-lane-output does, with no code from the sealer.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -377,13 +374,9 @@ test("telemetry steps run only after the transcript sealed, and neither can fail
   assert.equal(ACTION.inputs["otel-file"].default, "");
 });
 
-// Built at run time: a GitHub token prefix and 36 letters spelling FAKE, never
-// a live token.
 const PLANTED = ["gh", "p_", "FAKE".repeat(9)].join("");
 const LEFT_OUT = "the telemetry is left out and the transcript still uploads";
 
-// Runs scan-upload over a file holding the planted credential, against a
-// stand-in gate with scanLeak's return shape, or `gate` when given.
 async function scanHit(extraEnv, gate) {
   const { main } = require("../actions/scan-upload/scan.cjs");
   const dir = makeTemporaryDirectory("scan-otel-");

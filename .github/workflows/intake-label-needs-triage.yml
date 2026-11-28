@@ -1,56 +1,11 @@
 name: Intake Label Needs Triage
 
-# Reusable workflow — applies a configured floor label (default bare
-# `needs-triage`) to an issue that carries no label matching a configured
-# prefix (default `priority:`) and has no value in the org Priority issue
-# field (`priority-field-id`), which is read first. The floor is not a priority
-# value. A real tier in that field or label already on the issue means urgency
-# was set, so the floor is skipped. NON-GATING: this never fails a PR or blocks a
-# merge; it is a best-effort intake guarantee so a forgotten priority label
-# does not silently drop an issue out of the triage queue. It reads the
-# issue's live labels, not the event payload, and also skips an issue that
-# carries `human-label` (default `needs-human`), so a run that lands after the
-# intake-triage lane does not re-add the floor the lane removed.
-#
 # The caller owns the trigger and MUST use `on: issues: types: [opened,
 # reopened]` — `reopened` re-acquires the floor if the tier was cleared while
 # the issue was closed. Explicit labels at creation win: the guard below is a
 # label-SET membership check (any label starting with `label-prefix`), not a
 # content/regex match, so `github/issue-labeler` and the regex-labeler family
 # are the wrong primitive here.
-#
-# FAIL-CLOSED ON A MISSING LABEL, VERIFIED EMPIRICALLY. The raw `POST
-# .../issues/{n}/labels` endpoint does NOT 404 on an unknown label name — it
-# silently auto-creates a bare label (default gray, no description) and
-# succeeds. Relying on that call to fail naturally would defeat the "never
-# creates a label" contract, so this workflow calls `GET
-# .../labels/{name}` first and hard-fails the job if that 404s, before ever
-# calling addLabels. Label taxonomy is github-iac-managed; this workflow only
-# APPLIES an existing label.
-#
-# LOOP SAFETY (no risk, two independent reasons): (1) adding a label emits
-# `issues.labeled`, never `issues.opened`/`reopened`, so this cannot
-# re-trigger itself; (2) a GITHUB_TOKEN-authored event starts no new workflow
-# run, except `workflow_dispatch`/`repository_dispatch` and the `pull_request`
-# runs of a pull request it opens or updates, which wait for approval
-# (https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow).
-#
-# IDEMPOTENT: `addLabels` is a no-op when the label is already present, and
-# the guard skips once any tier-prefixed label exists — including a tier a
-# human triager applies after this workflow ran, which the triager (not this
-# workflow) is responsible for reconciling with `label` (see README).
-#
-# RATE LIMITS: a 403 or 429 is a rate limit when it carries `retry-after`,
-# `x-ratelimit-remaining: 0`, or a message naming a rate limit, the test
-# pr-require-checks/gh-api.sh uses; any other 403 fails at once. A rate limit
-# waits, then retries once, in gh-api.sh's order: `retry-after` seconds, else
-# until `x-ratelimit-reset` when none remain, else 60 seconds. The step's
-# waits, summed, stay within RATE_LIMIT_WAIT_SECONDS (10 minutes, inside the
-# 15-minute job timeout), which covers the 5-7 minutes measured between a
-# refusal and the reset in ci-workflows#855. A wait that does not fit, or a
-# second rate limit, fails the job with the reset time, except on the label
-# list, which falls back to the event payload as below. The job ends with
-# the job token's api-calls and api-budget notices.
 on:
   workflow_call:
     inputs:
@@ -97,11 +52,9 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:
-      issues: write # Read the issue's current labels and add the floor label.
+      issues: write
     steps:
       - name: Apply the floor label when no priority tier is present
-        # Keeps the job a no-op if a caller broadens its trigger beyond
-        # `opened`/`reopened`.
         if: >-
           github.event_name == 'issues' &&
           (github.event.action == 'opened' || github.event.action == 'reopened')
@@ -314,8 +267,6 @@ jobs:
             }
             core.info(`Applied '${targetLabel}' to issue #${context.payload.issue.number}.`);
 
-      # The job token's api-calls and api-budget notices, from the readings
-      # the script's requests left. It spends no request.
       - name: Log the API budget
         if: always()
         continue-on-error: true

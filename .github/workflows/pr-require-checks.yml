@@ -4,47 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
-    # `edited`, `labeled` and `unlabeled` can change the pr-title /
-    # do-not-merge / issue-linkage answers without a new commit, so the required
-    # check has to re-evaluate. Such an event is CONTRACT-ONLY (lanes gated off,
-    # ci-status carrying the recorded `ci-lanes` verdict forward) by one
-    # predicate, repeated verbatim in `concurrency.group` and every job's `if:`.
-    # A base-branch `edited` changes the merge commit, so it runs in full. A
-    # fork pull request is never contract-only: its read-only token cannot
-    # record lane state.
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
-  # Only `intake-label-needs-triage` runs on an issue event; every other job,
-  # `ci-status` included, guards on `github.event_name != 'issues'`.
   issues:
     types: [opened, reopened]
-  # A merge queue tests each group commit through this event alone; a required
-  # check that never reports on it holds every queued pull request until the
-  # check timeout. The payload carries no `github.event.pull_request`, so the
-  # contract-only predicate is false and every lane runs in full; the
-  # concurrency group falls back to `github.run_id`; the lanes and `ci-status`
-  # run on `github.sha`, the group head (`merge_group.head_sha`); and
-  # `check-contract` re-checks the title and live `do-not-merge` label of the
-  # pull request the head ref names, the group's last entry, so the queue must
-  # use `grouping_strategy: ALLGREEN`.
-  # The Claude review lanes and the Dependabot arm run on `pull_request` only.
+  # A merge queue holds every entry until each required check reports on merge_group:
+  # https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
   merge_group:
     types: [checks_requested]
 
 permissions:
   contents: read
 
-# Contract-only runs get a group unique per run: GitHub evicts a PENDING run
-# in a shared group regardless of `cancel-in-progress`, which can leave the
-# head with no `ci-status` check run at all (dotfiles#647). They then race the
-# full run they carry forward; `yield-to-full-run` below closes that: while a
-# full run is in flight a contract-only run holds, in progress, and passes only
-# on the verdict that run records.
-#
-# Full runs key on the PR number (not head_ref, so same-named fork branches do
-# not cancel each other); pushes and merge groups key on `github.run_id`.
-#
-# Hazard: re-running a STALE run on a superseded head SHA lands in the current
-# head's group and cancels the run that is reporting. Re-run on the current head.
+# Contract-only runs get a group per run: GitHub cancels a pending run in a shared group:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
 concurrency:
   group: >-
     ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -54,20 +26,6 @@ concurrency:
     || format('{0}-{1}', github.workflow, github.event.pull_request.number || github.run_id) }}
   cancel-in-progress: true
 
-# Dogfood: this repo is the first consumer of its own composite actions. `$/`
-# refs resolve to this workflow's own commit, the one each job checks out.
-#
-# Only `intake-label-needs-triage` runs on `issues`, the one low-trust trigger
-# here, so it alone caps its callee's cache access. The other reusable calls
-# carry an actionlint `cache-call-unrestricted` exception: the rule does not
-# read `if:` guards, and a cap would also apply on the events they run on,
-# stopping the composites' push-to-main cache saves.
-#
-# File-type-scoped lanes gate on `changes` at JOB level, never workflow-level
-# `paths:`, which would wedge the required check Pending. Each gate reads
-# `!= 'false'`, never `== 'true'`: with `!cancelled()` a failed or unset
-# detection output runs the lane rather than skipping it, and `ci-status`
-# aggregates `changes` so a broken detection goes red.
 jobs:
   detect-changes:
     name: Detect Changes
@@ -88,9 +46,6 @@ jobs:
         id: detect
         uses: $/.github/actions/detect-changes
         with:
-          # Every lane group includes `.github/**`, so any workflow, action, or
-          # bundled script change re-runs every scoped lane. `actionlint-pin`
-          # gates one step, not a lane.
           filters: |
             powershell:
               .github/**
@@ -172,37 +127,25 @@ jobs:
               .github/**
               **/action.yml
 
-  # A local reusable-workflow reference executes pr-run-checks.yml from this exact
-  # commit, so the dogfood proves the contract a consumer reaches at `@main`
-  # (melodic-software callers) or at a SHA (outside callers).
   pr-run-checks:
     name: PR Run Checks
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
     permissions:
       contents: read
-      # change-detection lists the pull request's files. A called workflow
-      # cannot elevate, so the grant has to be here as well as in pr-run-checks.yml.
+      # A called workflow cannot elevate permissions, so pr-run-checks.yml's grant is repeated here:
+      # https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
       pull-requests: read
     # actionlint:ignore-next-line cache-call-unrestricted -- skipped on issues by this job's if
     uses: $/.github/workflows/pr-run-checks.yml
     with:
-      # This public repository's hosted lane is free; private consumers pass
-      # their hardcoded fleet label instead.
       runner: ubuntu-24.04
-      # actionlint and shellcheck keep their own jobs here: both carry extra
-      # dogfood steps that run against the pinned binary the composite installs.
       actionlint: false
       shellcheck: false
-      # One schema family per call. The remaining two (workflow and action
-      # metadata) stay in the `jsonschema` job.
       check-jsonschema: true
       check-jsonschema-files: .github/dependabot.yml
       check-jsonschema-builtin-schema: vendor.dependabot
-      # Each scan skips its own action's source, whose pattern script and
-      # marker policy contain the literal bodies it matches.
       machine-specific-paths-exclude: ':(exclude).github/actions/check-machine-paths/**'
       comment-hygiene-exclude: ':(exclude).github/actions/check-comment-markers/**'
-      # Composites without a group here run ungated.
       filters: |
         markdown:
           .github/**
@@ -226,8 +169,6 @@ jobs:
         uses: $/.github/actions/psscriptanalyzer
       - parallel:
           - name: Analyze composite action PowerShell
-            # pwsh embedded in composite metadata is invisible to the lane action
-            # and to actionlint; the lane action installed the pinned analyzer.
             run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.ps1
           - name: Prove a broken composite pwsh block fails
             run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.test.ps1
@@ -244,8 +185,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Resolve heading citations
-        # Scope to the fixture corpus: the repo's own docs use no `file.md`
-        # "Anchor" prose-cite convention, so the fixture is what exercises it.
         uses: $/.github/actions/check-markdown-references
         with:
           globs: fixtures/reference-integrity/*.md
@@ -295,14 +234,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Lint and format-check JS/TS fixture
-        # Biome has no CLI exclude, so scope at the conforming fixture.
         uses: $/.github/actions/biome
         with:
           paths: fixtures/typescript/good
           config: fixtures/typescript/good/biome.json
       - name: Lint and format-check repo scripts
-        # The repo-root biome.json scopes itself to .github/scripts, so authors
-        # reproduce this step with `npx @biomejs/biome ci .github/scripts`.
         uses: $/.github/actions/biome
         with:
           paths: .github/scripts
@@ -319,8 +255,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Build .NET contract fixture
-        # Scope at a self-contained fixture project; this lane verifies the
-        # action contract without mirroring the standards catalog.
         uses: $/.github/actions/dotnet-build
         with:
           project: fixtures/dotnet/good/good.csproj
@@ -355,7 +289,6 @@ jobs:
       - name: Lint workflows
         uses: $/.github/actions/actionlint
       - name: Verify the actionlint pin's build attestation
-        # Fails open like the lane gates, so a broken detection still verifies.
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint-pin'] != 'false' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -388,8 +321,6 @@ jobs:
               grep -F '[shellcheck]' "$output"
               grep -F 'SC2086' "$output"
           - name: Lint composite action shell
-            # actionlint cannot read composite metadata; the lane action already
-            # put the pinned ShellCheck on PATH.
             run: bash .github/scripts/composite-run-shellcheck.sh
           - name: Prove a broken composite shell block fails
             run: bash .github/scripts/composite-run-shellcheck.test.sh
@@ -405,13 +336,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # dependabot.yml is validated by the `checks` lane: one check-jsonschema
-      # call carries one schema family.
-      # SchemaStore's workflow schema at a pinned commit, not check-jsonschema
-      # 0.38.2's vendored copy, which predates the job-level `cache-mode` key
-      # intake-triage.yml sets. Return to builtin-schema
-      # vendor.github-workflows once a check-jsonschema release vendors a
-      # schema with `cache-mode`.
       - name: Validate workflows
         uses: $/.github/actions/check-jsonschema
         with:
@@ -436,8 +360,6 @@ jobs:
       - name: Reject action.yaml metadata (action.yml is enforced exclusively)
         uses: $/.github/actions/check-action-filename
 
-  # Enforcing on this repository's own workflows and actions, against the
-  # standards naming conventions at a pinned SHA (standards#672).
   check-workflow-naming:
     name: Check Workflow Naming
     needs: detect-changes
@@ -469,16 +391,10 @@ jobs:
             exit 1
           fi
       - name: Test the runner against the real analyzer
-        # The action above left the pinned standards checkout, its installed
-        # dependencies and Node in place; the runner test reuses them for the
-        # good-fixture and advisory cases.
         env:
           REAL_STANDARDS_ROOT: ${{ github.workspace }}/.check-workflow-naming-standards
         run: bash .github/actions/check-workflow-naming/run.test.sh
 
-  # Advisory (#208): reject hand-edits of sync-manifest-managed files. Not in
-  # ci-status yet: promote after a clean soak. A merge_group run re-checks each
-  # queued pull request's own diff.
   check-managed-files:
     name: Check Managed Files
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
@@ -535,8 +451,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Check shell formatting
-        # Includes the selector/OSV shell sources so their generated security
-        # boundary cannot bypass the required formatter.
         uses: $/.github/actions/shfmt
         with:
           paths: fixtures/shell/good .github/scripts .github/actions/verify-pulumi-deploy-policy .github/actions/detect-changes .github/actions/pr-require-checks/check-contract .github/actions/pr-require-checks/aggregate-results .github/actions/pr-require-checks/report-ci-status .github/actions/pr-require-checks/gh-api.sh .github/actions/check-exec-bit .github/actions/check-workflow-naming .github/actions/shfmt .github/actions/resolve-branch-tip .github/actions/build-review-diff .github/actions/generate-review-chunks
@@ -566,7 +480,6 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix .github/actions/check-dependabot-policy --ignore-scripts --no-audit --no-fund
       - name: Install the version-bump engine's pinned yq
-        # The engine's own-policy test reads .github/version-bump/policy.yaml with it.
         run: bash .github/actions/bump-versions/install-tools.sh
       - parallel:
           - name: Test selector and generated workflow contracts
@@ -588,12 +501,8 @@ jobs:
           - name: Test Gitleaks scan policy guard
             run: bash .github/actions/gitleaks/scan.test.sh
           - name: Verify the comment-hygiene prefilter is a superset of the policy library
-            # The git-grep prefilter must admit every line the policy flags, or the
-            # gate fails open. The checks reusable cannot run a repo-local script.
             run: bash .github/actions/check-comment-markers/superset-test.sh
           - name: Test machine-specific path span filtering
-            # Repo-local driver contract. The checks reusable cannot run this
-            # script, same as the comment-hygiene superset test above.
             run: bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh
           - name: Test comment-hygiene scan-tree collection contracts
             run: bash .github/actions/check-comment-markers/scan-tree.test.sh
@@ -616,9 +525,6 @@ jobs:
           - name: Test govulncheck SARIF classification
             run: bash .github/scripts/govulncheck-sarif-guard.test.sh
       - name: Check reusable workflow_call surfaces against the runner-policy contract
-        # Callers outside this repository may pass only what standards'
-        # contract lists, so a reusable's surface changes expand/contract.
-        # Last, so a red verdict here never skips the test steps above.
         if: ${{ contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-call-surface'] != 'false' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -631,13 +537,9 @@ jobs:
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor'] != 'false' }}
     permissions:
       contents: read
-      # pr-audit-workflows.yml always declares this and a called workflow cannot elevate,
-      # so grant it although the dogfood uploads no SARIF.
+      # A called workflow cannot elevate permissions, so pr-audit-workflows.yml's grant is repeated here:
+      # https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
       security-events: write
-    # Audit this repo's own workflows, composite actions and dependabot.yml
-    # (paths: .github). Not '.': fixtures/ holds deliberately invalid actions
-    # that --strict-collection would refuse to load. Gates: any finding fails
-    # the lane and so ci-status.
     # actionlint:ignore-next-line cache-call-unrestricted -- skipped on issues by this job's if
     uses: $/.github/workflows/pr-audit-workflows.yml
     with:
@@ -646,19 +548,13 @@ jobs:
 
   pr-scan-dependencies:
     name: PR Scan Dependencies
-    # Not change-gated: a filter enumerating every lockfile format OSV
-    # discovers would drift and skip an unlisted new one.
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
     permissions:
       contents: read
     # actionlint:ignore-next-line cache-call-unrestricted -- skipped on issues by this job's if
     uses: $/.github/workflows/pr-scan-dependencies.yml
     with:
-      # This public repository's hosted lane is free; private consumers must pass
-      # their strict selector output instead.
       runner: ubuntu-24.04
-      # This repo has no lockfiles; the dogfood proves the wrapper's wiring
-      # without inventing a fixture manifest.
       allow-no-lockfiles: true
 
   pr-run-checks-go:
@@ -667,8 +563,6 @@ jobs:
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['go'] != 'false' }}
     permissions:
       contents: read
-    # The fixture asserts on Windows that the test binary was built with the
-    # race detector: behavioral evidence, not a source-text contract alone.
     # actionlint:ignore-next-line cache-call-unrestricted -- skipped on issues by this job's if
     uses: $/.github/workflows/pr-run-checks-go.yml
     with:
@@ -676,16 +570,6 @@ jobs:
       working-directory: fixtures/go/windows-race
       go-version-file: fixtures/go/windows-race/go.mod
 
-  # Dogfood of the Claude lanes and the issue labeler, at `@main` rather than
-  # `./`. Trust boundary: the review lanes take the reviewer's code, plugin
-  # and prompt from main, never from the pull request's head, so a pull
-  # request cannot change the reviewer that grades it. A same-repository pull
-  # request can still edit these caller lines, so branch-push rights are the
-  # boundary. Advisory: none of the three is in `ci-status`.
-  #
-  # The review lanes grant the union of pr-review-cli.yml's job permissions
-  # (no id-token: the lane uses no OIDC) and pass the reviews role's key,
-  # then its subscription token, then the central fallback token, by name.
   pr-review:
     name: PR Review
     if: ${{ github.event_name != 'issues' && github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && (contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) || (github.event.action == 'edited' && github.event.changes.base)) }}
@@ -700,7 +584,6 @@ jobs:
     with:
       lane: code
       publish: comments
-      # The owner, whose closing issues the review reads in full.
       allowed-author-ids: '153232337'
       hold-label: needs-human
     secrets:
@@ -729,10 +612,6 @@ jobs:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.REVIEWS_CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
 
-  # Labels with the real `needs-triage` label (the reusable's default), so the
-  # label-set guard and the fail-closed existence check run end to end. Anyone
-  # can open an issue, so `cache-mode: none` stops a later callee from
-  # granting itself default-branch cache writes; the labeler uses no cache.
   intake-label-needs-triage:
     name: Intake Label Needs Triage
     if: ${{ github.event_name == 'issues' }}
@@ -741,65 +620,27 @@ jobs:
     cache-mode: none
     uses: melodic-software/ci-workflows/.github/workflows/intake-label-needs-triage.yml@main
 
-  # No pr-automerge-dependabot job: its GITHUB_TOKEN arm never enters main's
-  # merge queue, and a Dependabot-triggered run holds no App secret.
-  # pr-automerge-dependabot-queue.yml runs the same gate on main every 30
-  # minutes and queues in-tier bumps with the melodic-release App token; every
-  # other Dependabot pull request waits for a person.
-
   ci-status:
     name: CI Status
     if: ${{ github.event_name != 'issues' && always() }}
-    # `changes` is aggregated so a failed detection fails ci-status even though
-    # every gated lane fails open and runs.
     needs: [detect-changes, pr-run-checks, psscriptanalyzer, check-markdown-references, ruff, pyright, biome, dotnet-build, dotnet-format, shellcheck, shfmt, test-contracts, actionlint, jsonschema, check-action-filename, check-workflow-naming, pr-run-checks-go, pr-audit-workflows, pr-scan-dependencies]
     runs-on: ubuntu-slim
-    # Worst case, both kinds paying two rate-limit waits of 60s
-    # (`rate-limit-wait-seconds` on each step): a contract-only run adds the
-    # 120s own-gate lookup and the 420s `yield-wait-seconds` hold, about 11
-    # minutes; a full run adds 7s of status-write retries, under three. Without
-    # a rate limit a run finishes in seconds unless it is holding.
     timeout-minutes: 12
     permissions:
       contents: read
-      # check-contract upserts the linkage comment and label; ci-status records
-      # the `ci-lanes` status the next contract-only run reads back.
       pull-requests: write
       statuses: write
-      # `yield-to-full-run` lists this workflow's runs on the head SHA, and
-      # `rerun-contract-only-siblings` re-runs the red contract-only ones once
-      # the full run records `success`. Under an explicit permissions block every
-      # unlisted scope defaults to none; write covers the read.
       actions: write
     steps:
-      # The contract, the draft policy and the aggregation, from this commit, so
-      # a change to the composite is tested by the pull request that makes it.
-      # The step keeps the aggregation step's old name: a contract-only run
-      # finds the writer step of the full run it carries forward by this name,
-      # and an open pull request's full run may predate the composite.
       - name: Aggregate lane results
         id: report
         uses: $/.github/actions/pr-require-checks/report-ci-status
         with:
-          # Dependabot pull requests link no issue.
           exempt-authors: 'dependabot[bot]'
-          # Change-gated lanes skip on a full run when detection rules them out.
           treat-skipped-as: pass
-          # While a full run on the SHA is in flight a contract-only run holds,
-          # up to `yield-wait-seconds`, with its check run in progress, then
-          # passes only on a `success` recorded since it started. The ceiling is this
-          # repository's full-run p95 (372 s, max 614 s of 18 runs, 2026-10-31)
-          # plus a margin; past it the run fails with "superseded by full run
-          # <url>", and the full run re-runs it once it records `success`. The
-          # composite drops the hold when the contract failed.
           yield-wait-seconds: '420'
-          # This step's own name, so the own-step lookup never depends on
-          # how many steps of the job are in progress.
           step-name: Aggregate lane results
           results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.psscriptanalyzer.result }} ${{ needs.check-markdown-references.result }} ${{ needs.ruff.result }} ${{ needs.pyright.result }} ${{ needs.biome.result }} ${{ needs.dotnet-build.result }} ${{ needs.dotnet-format.result }} ${{ needs.shellcheck.result }} ${{ needs.shfmt.result }} ${{ needs.test-contracts.result }} ${{ needs.actionlint.result }} ${{ needs.jsonschema.result }} ${{ needs.check-action-filename.result }} ${{ needs.check-workflow-naming.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.pr-scan-dependencies.result }}
-      # The composite's step concludes on the lanes alone, so a contract-only
-      # run can carry its `ci-lanes` success forward; the contract and draft
-      # results fail the job here instead.
       - name: Fail on the contract or draft policy
         if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
         run: |

@@ -32,7 +32,6 @@ test("a step sequence is enumerated positionally, not by name", () => {
       - name: first
         run: echo b
 `);
-  // Two steps share a name. An enumerator that indexed by name would see one.
   assert.deepEqual(
     document.jobs.build.steps.map((step) => step.run),
     ["echo a", "echo b"],
@@ -136,9 +135,6 @@ test("a sequence may sit at its key's own column or be indented past it", () => 
 });
 
 test("every workflow in this repository parses to the same shape it is read as", () => {
-  // The gate audit is only as sound as this parser's reach, so the whole
-  // corpus is exercised: a file the subset cannot express must announce
-  // itself here rather than in the audit that depends on it.
   const files = fs
     .readdirSync(workflowsRoot)
     .filter((name) => /\.ya?ml$/u.test(name));
@@ -149,9 +145,6 @@ test("every workflow in this repository parses to the same shape it is read as",
     try {
       document = parseWorkflow(source);
     } catch (error) {
-      // Rejection is a supported outcome; a crash that is not a
-      // WorkflowYamlError is a parser bug that could equally have returned a
-      // wrong shape.
       assert.ok(error instanceof WorkflowYamlError, `${name}: ${error.stack}`);
       continue;
     }
@@ -193,11 +186,6 @@ test("a line the grammar cannot place is an error, never a silent skip", () => {
 });
 
 test("a mapping key is data, never a prototype assignment", () => {
-  // `mapping[key] = value` is not key-agnostic: for `__proto__` with an object
-  // value it reassigns the prototype, so the entry vanishes from `Object.keys`
-  // and `JSON.stringify` while its contents leak onto the parent. `__proto__`
-  // is a legal job id, so that is a projection silently omitting a node the
-  // runner enumerates — which a caller counting jobs would never see.
   const parsed = parseWorkflow(
     "jobs:\n  a: 1\n  __proto__:\n    permissions:\n      issues: write\n  b: 2\n",
   );
@@ -209,13 +197,11 @@ test("a mapping key is data, never a prototype assignment", () => {
     "nothing may leak onto the parent",
   );
 
-  // The flow form binds through a different branch.
   assert.deepEqual(
     Object.keys(parseWorkflow("jobs: {__proto__: {a: 1}, b: 2}\n").jobs),
     ["__proto__", "b"],
   );
 
-  // Own-property binding is also what lets the duplicate-key guard see it.
   rejects(
     "jobs:\n  __proto__: 1\n  __proto__: 2\n",
     /duplicate key '__proto__'/u,

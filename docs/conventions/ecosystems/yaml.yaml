@@ -1,21 +1,3 @@
-# GitHub Actions workflows, composite actions and Dependabot config in this
-# repository. Contract and schema:
-# https://github.com/melodic-software/claude-code-plugins/tree/main/docs/contracts/ecosystem-commands
-# Lint-only: /toolchain:lint runs it, /toolchain:check does not. Each check is
-# a CI step, run from the repository root; every check runs and any failure
-# fails the command, as CI's run-everything-fail-at-end join does
-# (pr-run-checks.yml):
-# - actionlint, auto-discovering the workflows, with standards' .github/actionlint.yaml
-#   (.github/workflows/pr-require-checks.yml; actionlint/action.yml)
-# - the shell and pwsh embedded in composite action.yml run blocks
-#   (pr-require-checks.yml)
-# - check-jsonschema, one call per schema family (pr-require-checks.yml,
-#   one of them through pr-run-checks.yml)
-# - zizmor over the tracked workflows, actions and Dependabot config under
-#   .github with the regular persona, blocking on any finding
-#   (pr-require-checks.yml; pr-audit-workflows.yml)
-# - the reusable workflow_call surface check against the merge base
-#   (pr-require-checks.yml)
 enabled: true
 globs: [".github/**/*.yml", ".github/**/*.yaml"]
 project-discovery: []

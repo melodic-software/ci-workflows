@@ -90,12 +90,12 @@ test("settledThreads: a listed account's resolution or a listed human's reply se
   const out = settledThreads(
     [
       thread({}, [comment(1, "t1"), comment(2, "t2")]),
-      thread({}, [comment(3, "t1"), comment(4, "t2")]), // bot reply only: open
-      thread(byBot, [comment(6, "t1")]), // resolved by a listed bot, no trusted text
+      thread({}, [comment(3, "t1"), comment(4, "t2")]),
+      thread(byBot, [comment(6, "t1")]),
       thread({ isResolved: true, resolvedBy: { databaseId: KYLE } }, [
         comment(5, "t1"),
-      ]), // trusted root
-      thread({}, [comment(5, "t1")]), // the owner's own finding is not a reply
+      ]),
+      thread({}, [comment(5, "t1")]),
       thread({ isResolved: true, resolvedBy: { databaseId: 999 } }, [
         comment(7, "t1"),
       ]),
@@ -183,11 +183,11 @@ test("settledThreads: a lane finding's text is admitted, but it never settles a 
   ]);
   const out = settledThreads(
     [
-      thread({}, [laneComment({}), comment(2, "t2")]), // lane finding, owner reply
-      thread({}, [comment(1, "t1"), laneComment({})]), // lane reply only: open
+      thread({}, [laneComment({}), comment(2, "t2")]),
+      thread({}, [comment(1, "t1"), laneComment({})]),
       thread({ isResolved: true, resolvedBy: { databaseId: 999 } }, [
         laneComment({}),
-      ]), // PR author resolved: open
+      ]),
       thread({}, [laneComment({ body: "STRANGER-TEXT" }), comment(2, "t2")]),
     ],
     kept,

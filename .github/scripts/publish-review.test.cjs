@@ -1,11 +1,5 @@
 "use strict";
 
-// The publish-review action: the one step that posts a pr-review-cli review.
-// A fake GitHub records every write; a stand-in publish gate flags an
-// Anthropic-key shape and warns on a password assignment, the two kinds of
-// label claude-code-plugins' lib/publish-gate.mjs has (blocking and the one
-// warn-only label).
-
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -35,7 +29,6 @@ fs.writeFileSync(
 `,
 );
 
-// Key-shaped, built at run time so no scanner reads a key in this file.
 const FAKE_KEY = ["sk", "ant", "api03", "x".repeat(26)].join("-");
 const HEAD = "a".repeat(40);
 const PATCH =
@@ -139,7 +132,6 @@ function fakeGithub({ head = HEAD, posted = [], throws = false } = {}) {
             id: 501,
             body: params.body,
           })),
-          // The review's comments as GitHub stores them, ids from 601.
           listCommentsForReview: async ({ review_id }) => ({
             data: (
               writes.find(([name]) => name === "createReview")?.[1].comments ??
@@ -235,11 +227,9 @@ async function publish(overrides, options) {
   return { writes, log };
 }
 
-// publish with `review` as the key leg's review.
 const publishReview = (review, overrides, options) =>
   publish({ KEY_REVIEW: JSON.stringify(review), ...overrides }, options);
 
-// The marker comment a run created.
 const createdMarker = (writes) =>
   writes.find(([name]) => name === "createComment");
 
@@ -427,7 +417,6 @@ test("a session that returned no review to post fails as review-unposted with th
     malformed.log.failed[0],
     /failure-class=incomplete: .* \(the review's hold is malformed\)$/u,
   );
-  // Other classes carry no verdict text.
   const turns = await publish({
     KEY_FAILED: "true",
     KEY_CLASS: "max-turns",
@@ -498,8 +487,6 @@ test("summary mode never fails or writes to the pull request, whatever happened"
   }
 });
 
-// claude-code-plugins' babysit_review_evidence.py recognises a rate-limited
-// publish by this pattern; only the named group's syntax differs from Python's.
 const MERGE_GATE_RATE_LIMITED =
   /(?<lane>[\w-]+): failure-class=publish-failed: [^(\n]*\((?:API rate limit exceeded|You have exceeded a secondary rate limit)\b/u;
 const PRIMARY_LIMIT = "API rate limit exceeded for installation ID 1234567.";
@@ -512,7 +499,6 @@ const NOT_NEEDED = {
   SINCE: "c".repeat(40),
   SKIP_REASON: "nothing changed",
 };
-// Each API call outside the posting try, with the env that reaches it.
 const GUARDED_CALLS = [
   ["pulls.get", {}],
   ["pulls.listFiles", {}],
@@ -520,7 +506,6 @@ const GUARDED_CALLS = [
   ["issues.createComment", NOT_NEEDED],
 ];
 
-// publish with one API call refused the way Octokit reports a refusal.
 async function publishRefused(call, message, overrides = {}) {
   const { github, writes } = fakeGithub();
   const [group, method] = call.split(".");
@@ -613,7 +598,6 @@ test("summary mode writes a scanned shadow report with the review and the leg's 
     { ...REVIEW, comments: [{ ...REVIEW.comments[0], body: FAKE_KEY }] },
     { PUBLISH: "summary", ARTIFACT_DIR: leakDir },
   );
-  // The withheld review leaves a report with its class and none of its text.
   const withheld = fs.readFileSync(
     path.join(leakDir, "claude-review.json"),
     "utf8",
@@ -647,8 +631,6 @@ test("every completion notice carries the title a merge gate filters on", async 
   }
 });
 
-// The marker body a demoted batch posts, for a review whose comments carry
-// the given bodies and whose summary is `summary`.
 async function demotedMarker(summary, bodies, findings = bodies.length) {
   const review = {
     findings,
@@ -706,8 +688,6 @@ test("an inline batch and a summary with two count lines keep the model's text",
   assert.deepEqual(criticalLines(twice), [0, 1]);
 });
 
-// A comment the extract step could not place (its path, line or side is
-// malformed) arrives in `malformed` and goes to the summary as a bullet.
 test("a malformed comment beside a valid one posts the valid one inline and the other in the summary", async () => {
   const review = {
     findings: 2,
@@ -740,11 +720,9 @@ test("a malformed CRITICAL comment raises the summary's critical-findings line",
   );
   const marker = createdMarker(raised.writes);
   assert.deepEqual(criticalLines(marker[1].body), [1]);
-  // With no line, one is added; the malformed finding counts once.
   const added = await publishReview(review("Summary."));
   const addedMarker = createdMarker(added.writes);
   assert.deepEqual(criticalLines(addedMarker[1].body), [1]);
-  // A malformed SUGGESTION leaves the line as written.
   const suggestion = await publishReview({
     ...review("Summary.\n\ncritical-findings: 0"),
     malformed: [{ body: "Naming.\n\nseverity: SUGGESTION" }],
@@ -753,9 +731,6 @@ test("a malformed CRITICAL comment raises the summary's critical-findings line",
   assert.deepEqual(criticalLines(kept[1].body), [0]);
 });
 
-// A review that read less than its scope, or whose diff is over one review's
-// read budget or file cap, is partial: its comment states coverage first, records no
-// reviewed head, and the check is not a success.
 const BINARIES = Array.from(
   { length: 11 },
   (_, i) => `plugins/p${i + 1}/evals/fixtures.tar.gz`,
@@ -780,7 +755,6 @@ test("a partial review states its coverage first, records no head and fails, wit
       /^read 170 of 170 changed file\(s\); one review faced 170 files that are not copies, more than it reads whole\. /u,
       SPLIT,
     ],
-    // Every unread file is binary: the reason names them, first 10 by name.
     [
       { read: 73, changed: 84, binary_files: BINARIES },
       new RegExp(
@@ -789,7 +763,6 @@ test("a partial review states its coverage first, records no head and fails, wit
       ),
       "",
     ],
-    // Mixed: the existing reason stays, then the binary count.
     [
       {
         read: 3,
@@ -809,7 +782,6 @@ test("a partial review states its coverage first, records no head and fails, wit
     });
     assert.equal(log.failed.length, 1);
     assert.match(log.failed[0], /^claude-review: failure-class=partial: /u);
-    // The failure names the coverage and the reason, as the status line does.
     const detail = /\((read .*)\)$/u.exec(log.failed[0])?.[1];
     assert.match(`${detail}. `, size, log.failed[0]);
     assert.deepEqual(log.notices, []);
@@ -848,9 +820,6 @@ test("a partial review still posts the findings it made inline", async () => {
   );
 });
 
-// A generated data file the job left out of the scope is named in the
-// coverage, so the complete review and the shadow report both say which file
-// no one reviewed; the completion notice, which merge gates parse, is unchanged.
 test("a complete review names each generated data file it left out", async () => {
   const data =
     "plugins/source-control/skills/babysit-prs/scripts/verify-legacy-fails.json";
@@ -911,8 +880,6 @@ test("a review with no coverage, or coverage past its scope, is incomplete", asy
     { read: 1, changed: 1, over_files: 0 },
     { read: 1, changed: 1, over_files: "41" },
     { read: "1", changed: 1 },
-    // A data file list that is empty, not a list, or names a path that
-    // could break out of its code span.
     { read: 1, changed: 1, data_files: [] },
     { read: 1, changed: 1, data_files: "a.json" },
     { read: 1, changed: 1, data_files: ["a`b.json"] },
@@ -942,7 +909,6 @@ test("summary mode reports a partial review in the shadow report and never fails
   );
 });
 
-// The comment record a run writes at LANE_RECORD: one JSON line per comment.
 function readRecord(file) {
   return fs.existsSync(file)
     ? fs
@@ -955,7 +921,6 @@ function readRecord(file) {
 
 const digest = (body) =>
   crypto.createHash("sha256").update(body, "utf8").digest("hex");
-// A fresh comment record path.
 const recordFile = () =>
   path.join(makeTemporaryDirectory("lane-record-"), "comments.jsonl");
 const BINDING = `<!-- claude-lane-run id=4242 sha=${HEAD} -->`;
@@ -1072,8 +1037,6 @@ test("publish-review publishes structured uncovered_rules in the summary and pre
     body,
     /<details>\n<summary>Uncovered rules \(2\)<\/summary>\n\n- Uncovered rule: Reject unpinned action tags in composite actions\n- Uncovered rule: Require timeout-minutes on every job\n\n<\/details>$/u,
   );
-  // A review whose summary already carries the same free-text block keeps it
-  // unchanged and does not append a duplicate <details> block.
   const freeText = {
     ...review,
     summary:
@@ -1081,7 +1044,6 @@ test("publish-review publishes structured uncovered_rules in the summary and pre
   };
   assert.equal(uncoveredRulesBlock(freeText, freeText.summary), "");
   assert.equal(summaryText(freeText, [], "claude-review"), freeText.summary);
-  // When appending the block would exceed MAX_SUMMARY, the block is dropped first.
   const huge = {
     ...review,
     summary: "x".repeat(59990),
@@ -1090,7 +1052,6 @@ test("publish-review publishes structured uncovered_rules in the summary and pre
   assert.equal(capped.length, 59990);
   assert.doesNotMatch(capped, /<summary>Uncovered rules/u);
 
-  // Secret scanning runs over the published summary including uncovered_rules.
   const leaked = await publishReview({
     ...review,
     uncovered_rules: [`Never commit ${FAKE_KEY}`],
@@ -1098,7 +1059,6 @@ test("publish-review publishes structured uncovered_rules in the summary and pre
   assert.match(leaked.log.failed[0] ?? "", /failure-class=withheld/u);
   assert.deepEqual(leaked.writes, []);
 
-  // Shadow mode carries structured uncovered_rules in the artifact JSON.
   const artifactDir = makeTemporaryDirectory("publish-uncovered-shadow-");
   await publishReview(review, {
     PUBLISH: "summary",

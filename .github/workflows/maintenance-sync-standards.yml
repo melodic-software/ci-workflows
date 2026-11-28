@@ -1,11 +1,5 @@
 name: Maintenance Sync Standards
 
-# Reusable workflow for exact-file standards distribution. The standards
-# checkout owns the schema-v2 manifest and its interpreter; this workflow owns
-# GitHub orchestration only: resolve one immutable source SHA, mint a narrowly
-# scoped App token, materialize each target, open a reviewed signed PR, and
-# (unless the manifest opts a target out via `automerge: false`) arm auto-merge
-# on a sync PR that was never armed or whose head this run just changed.
 on:
   workflow_call:
     inputs:
@@ -61,9 +55,6 @@ on:
 permissions:
   contents: read
 
-# One fixed PR branch is updated per target. Queue invocations so two source
-# revisions cannot race while refreshing those branches. Dry runs touch no
-# branch, so they queue separately and never hold up or wait on a real sync.
 concurrency:
   group: standards-sync-${{ inputs.dry-run && 'dry-run' || 'apply' }}
   cancel-in-progress: false
@@ -88,7 +79,6 @@ jobs:
           ref: ${{ inputs.standards-ref }}
           persist-credentials: false
 
-      # --ignore-scripts is a standing control: no npm lifecycle script may run in this workflow.
       - name: Detect the engine flavor
         id: engine
         run: |
@@ -207,7 +197,6 @@ jobs:
           EXPECTED_OWNER: melodic-software
           EXPECTED_REPOSITORIES: ${{ needs.build-sync-matrix.outputs.expected-repositories }}
           TRUST_ROOT_REPOSITORIES: melodic-software/azure-iac
-          # The calling repository, the sync source: the App opens its re-pin PR there.
           SOURCE_REPOSITORY: ${{ github.repository }}
           GITHUB_API_URL: ${{ github.api_url }}
           INSTALLATION_ID: ${{ steps.token.outputs.installation-id }}
@@ -419,7 +408,6 @@ jobs:
       name: ${{ inputs.environment }}
       deployment: false
     runs-on: ${{ inputs.runner }}
-    # Covers the merge-queue wait (MAX_POLLS x POLL_SECONDS = 30 minutes) plus the sync itself.
     timeout-minutes: 45
     permissions:
       contents: read
@@ -462,8 +450,6 @@ jobs:
           repositories: ${{ matrix.repo_name }}
           permission-contents: write
           permission-pull-requests: write
-          # The mint fails unless the melodic-standards-sync App holds Workflows
-          # read/write, approved on installation 144867070.
           permission-workflows: write
 
       - name: Check out exact standards source
@@ -474,8 +460,6 @@ jobs:
           path: .standards-src
           persist-credentials: false
 
-      # The install runs AFTER the App-token mint, so --ignore-scripts keeps
-      # dependency lifecycle scripts out of the credentialed job.
       - name: Detect the engine flavor
         id: engine
         run: |
@@ -500,9 +484,6 @@ jobs:
             --fetch-retries=8 --fetch-retry-mintimeout=1000 \
             --fetch-retry-maxtimeout=60000
 
-      # A merge queue refuses pushes to a queued PR's branch, so wait for the
-      # previous sync PR to merge or drop out before checking the target out:
-      # a merge lands first and this run then opens a fresh PR on top of it.
       - name: Wait for a queued sync PR to leave the merge queue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -656,9 +637,6 @@ jobs:
               "$STANDARDS_SHA" "$STANDARDS_SHA"
           } > "$PR_BODY"
 
-      # The tree the PR step will commit: the default branch plus the applied
-      # components, staged into a copy of the checkout's index: .target stays
-      # untouched, and unchanged files are not re-hashed, as in the PR step.
       - name: Compute the prepared sync tree
         id: prepared
         working-directory: .target
@@ -677,10 +655,6 @@ jobs:
             echo "tree=$tree"
           } >> "$GITHUB_OUTPUT"
 
-      # A target whose ruleset refuses this token any update of the sync branch
-      # gets a fresh branch instead: close its open sync PR, delete the branch,
-      # and let the PR step create both anew. It runs only when the PR step
-      # would otherwise write the existing ref, and never force-updates it.
       - name: Replace the sync branch when the target refuses its update
         id: replace
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -782,8 +756,6 @@ jobs:
         with:
           path: .target
           token: ${{ steps.token.outputs.token }}
-          # API-created commits are signed by GitHub as the installation bot,
-          # satisfying target signature rules without direct default-branch pushes.
           sign-commits: true
           branch: chore/standards-sync
           commit-message: "chore: sync standards components (${{ needs.build-sync-matrix.outputs.sha }})"
@@ -791,11 +763,6 @@ jobs:
           body-path: ${{ github.workspace }}/.standards-sync-pr-body.md
           labels: standards-sync
 
-      # Arm when the PR was never armed (a PR opened while opted out still gets armed
-      # later) or this run pushed a new head. On an unchanged head a reviewer's
-      # disarm holds. The arm targets the head GitHub reports for the PR, which can
-      # lag the commit this run just created or sit on a commit another actor
-      # added; the merge itself still waits on the target's required checks.
       - name: Arm auto-merge on the sync PR
         if: steps.cpr.outputs.pull-request-number != '' && matrix.automerge
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

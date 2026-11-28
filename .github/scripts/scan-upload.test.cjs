@@ -1,7 +1,3 @@
-// scan-upload: the caller's gate, the hit fingerprint in the job summary, the
-// trace-id reading for telemetry, and how the inputs reach scan.cjs. The gate
-// here is a stand-in with publish-gate.mjs's export shapes; the real rules are
-// claude-code-plugins' own tests.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -21,15 +17,10 @@ const readAction = (name) =>
       "utf8",
     ),
   );
-// Built at run time: a GitHub token prefix and 36 letters spelling FAKE, never
-// a live token.
 const PLANTED = ["gh", "p_", "FAKE".repeat(9)].join("");
 const HEX32 = "c".repeat(32);
 const HEX64 = "d".repeat(64);
 
-// scanLeak blocks the planted token and, like publish-gate's R2 key pair rule,
-// a 32-hex and a 64-hex word on one line; hitFingerprint gives the rule, path
-// and line, as publish-gate's does.
 const GATE = `
 const hex = (n) => new RegExp(\`(?<![0-9a-f])[0-9a-f]{\${n}}(?![0-9a-f])\`, "i");
 const r2 = (text) => text.split("\\n").some((line) => hex(32).test(line) && hex(64).test(line));

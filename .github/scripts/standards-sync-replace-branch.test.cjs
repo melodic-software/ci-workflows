@@ -23,7 +23,6 @@ function stepIndex(name) {
 const STEP = "Replace the sync branch when the target refuses its update";
 const replaceStepIndex = stepIndex(STEP);
 
-// Same inline-script extraction technique standards-sync-merge-queue-wait.test.cjs uses.
 function extractReplaceScript() {
   assert.notEqual(replaceStepIndex, -1, "replace step must exist");
   const scriptIndex = workflowLines.findIndex(
@@ -97,9 +96,6 @@ function extractRunScript(name) {
   return body.join("\n");
 }
 
-// A file committed with CRLF before a `text eol=lf` attribute keeps its blob
-// in the PR step's `git add -A`, because its index entry is stat-clean. A tree
-// computed by re-hashing every file would normalize it and never match.
 test("the prepared tree equals what the PR step's git add -A commits", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepared-tree-"));
   try {
