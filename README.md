@@ -1788,7 +1788,13 @@ GitHub continues the normal weekly patching of each hosted image generation.
   or a rejected key), or with no key, the token runs in the `Triage Subscription` job on
   `ubuntu-24.04` (the two-job pattern above);
   `Apply` writes whichever job triaged, and
-  `Report Triage Status` reports the one outcome. The workflow
+  `Report Triage Status` reports the one outcome; its check,
+  `<caller job name> / Report Triage Status`, is advisory: never make it
+  required. Rerunning only the `Triage Subscription` job triages again
+  without the key-credit job's author gate running again: it reuses that
+  run's gate result and outputs, accepted because a rerun needs write access
+  to the repository. A rerun of `Apply` alone reapplies the same triage,
+  editing the lane's earlier comment. The workflow
   header carries the canonical caller and the security model. Runs only for issues opened by
   their author when that author's user id is in `allowed-author-ids` (a
   person) or `allowed-bot-sender-ids` (a bot); other issues wait for a
