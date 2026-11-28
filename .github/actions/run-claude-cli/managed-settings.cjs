@@ -1,21 +1,9 @@
-// The managed settings rule run-claude-cli and apply-claude-managed-settings
-// share: what /etc/claude-code/managed-settings.json must set, and the one
-// base URL besides the public API it may pin.
-//
-// Run as a script (apply-claude-managed-settings), it checks SETTINGS against
-// LOOPBACK_BASE_URL and exits 1 with an error annotation on any problem.
 "use strict";
 
 const PINNED_BASE_URL = "https://api.anthropic.com";
-// URL hostnames as WHATWG URL gives them; an IPv6 hostname keeps its brackets.
+// A WHATWG URL hostname keeps an IPv6 address's brackets (https://url.spec.whatwg.org/#host-serializing).
 const LOOPBACK_HOSTS = ["127.0.0.1", "[::1]"];
 
-// The base URL the settings must pin: the public API when the
-// loopback-base-url opt-in is empty, else the opt-in itself, which must be
-// exactly `http://127.0.0.1:<port>` or `http://[::1]:<port>` (a key proxy on
-// the runner's loopback). Comparing with the URL's own serialization refuses
-// any path, query, fragment, userinfo, default or zero port, and any other
-// spelling of the host. Returns { baseUrl } or { problem }.
 function expectedBaseUrl(optIn) {
   const text = (optIn ?? "").trim();
   if (text === "") return { baseUrl: PINNED_BASE_URL };
@@ -23,7 +11,6 @@ function expectedBaseUrl(optIn) {
   try {
     url = new URL(text);
   } catch {
-    // Not a URL: refused below.
   }
   const loopback =
     url !== null &&
@@ -39,9 +26,6 @@ function expectedBaseUrl(optIn) {
       };
 }
 
-// What the parsed settings get wrong, or null: they must set apiKeyHelper,
-// env.ANTHROPIC_BASE_URL to baseUrl, permissions.disableBypassPermissionsMode
-// to "disable", and allowManagedHooksOnly or disableAllHooks to true.
 function settingsProblem(settings, baseUrl) {
   if (
     typeof settings !== "object" ||

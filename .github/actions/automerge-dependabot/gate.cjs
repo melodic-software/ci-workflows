@@ -1,22 +1,12 @@
 "use strict";
 
-// The Dependabot auto-merge gate, shared by the pull_request path
-// (action.yml, called from pr-automerge-dependabot.yml) and the scheduled
-// queue (queue.cjs, run by pr-automerge-dependabot-queue.yml). gateFailure
-// returns the first reason a pull request must be left for a person, or "".
-//
-// Every PR-derived value (title, body, branch, commit message, metadata) is
-// untrusted: it is only compared and logged, never executed.
-
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const DEPENDABOT_ID = 49699333;
-// web-flow: GitHub's signing identity for Dependabot commits.
 const WEB_FLOW_ID = 19864447;
 const ACTIONS_ECOSYSTEM = "github_actions";
-// fetch-metadata's ids for npm, pip, uv and NuGet (Dependabot branch names).
 const PACKAGE_ECOSYSTEMS = new Set(["npm_and_yarn", "pip", "uv", "nuget"]);
 const UPDATE_TYPES = new Set([
   "version-update:semver-patch",
@@ -34,8 +24,6 @@ const globToRegExp = (glob) =>
 
 const majorMinor = (version) =>
   /^v?(\d+)\.(\d+)/u.exec(String(version ?? ""));
-// Below 1.0 a minor change breaks, except for the organization's own
-// releases (`own`), which may change their minor component there.
 function breaksBelowOne(update, own) {
   const previous = majorMinor(update?.prevVersion);
   if (previous?.[1] !== "0") return false;
@@ -43,11 +31,6 @@ function breaksBelowOne(update, own) {
   return next === null || next[1] !== "0" || (!own && next[2] !== previous[2]);
 }
 
-// The metadata comes from the commit message, the title and body from the
-// PR; both are Dependabot's, so a disagreement means one was edited. A
-// grouped PR names its updates in a table and again in `Updates` lines;
-// GitHub cuts a long body off at 65,535 characters, which drops the last
-// `Updates` lines of a large group, so the table at the top counts too.
 function metadataMismatch(pr, updates) {
   const body = String(pr.body ?? "");
   const claims = [
@@ -86,17 +69,10 @@ function parseJson(text) {
   }
 }
 
-// The org dependabot-policy in the standards repository. No reader takes a
-// repository's synced copy: a copy standards no longer updates would go stale.
 const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
-// Where a repository names its standards repository (standards_repository).
 const SOURCE_CONTROL_PATH = "docs/conventions/source-control.yaml";
 const DOWNLOAD_STANDARDS = path.join(__dirname, "..", "download-standards");
 
-// {} when a repository's source-control.yaml text names the standards
-// repository download-standards reads (download-standards/named.sh), else
-// { failure }: with no standards repository named, no policy is read and
-// nothing arms.
 function standardsNamed(sourceControl) {
   try {
     execFileSync("bash", [path.join(DOWNLOAD_STANDARDS, "named.sh")], {
@@ -112,8 +88,6 @@ function standardsNamed(sourceControl) {
   }
 }
 
-// The standards policy at the commit download-standards resolves for
-// env.STANDARDS_REF: { text } or { failure }, never { text: undefined }.
 function readStandardsPolicy(env) {
   try {
     const checkout = execFileSync(
@@ -130,8 +104,6 @@ function readStandardsPolicy(env) {
     };
   }
 }
-// pr-automerge-dependabot.yml's publisher-allowlist default. A caller that
-// passes any other list keeps it whatever the policy says.
 const DEFAULT_PUBLISHER_ALLOWLIST = ["actions/*", "github/*", "anthropics/*"];
 
 const isObject = (value) =>
@@ -140,7 +112,6 @@ const isGlobList = (value) =>
   Array.isArray(value) &&
   value.every((entry) => typeof entry === "string" && entry.length > 0);
 
-// fetch-metadata's id for each Dependabot package-ecosystem name the policy uses.
 const METADATA_ECOSYSTEM = {
   "github-actions": ACTIONS_ECOSYSTEM,
   npm: "npm_and_yarn",
@@ -149,16 +120,6 @@ const METADATA_ECOSYSTEM = {
   nuget: "nuget",
 };
 
-// The gate's inputs once the standards policy (its text) is applied to the
-// caller's. Its autoMerge.reviewOnly entries for `repository` join the
-// caller's review-only names and its autoMerge.ecosystems bound the
-// ecosystems armed; both only narrow. When the caller leaves the
-// publisher-allowlist at its default, the list becomes the policy's
-// `tier: auto` publishers plus its GitHub Actions and own fast track, whose
-// patch and minor bumps arm like any other allowlisted publisher's. ownGlobs
-// is the policy's fastTrack.own, exempt from the below-1.0 minor rule; it
-// comes only from the policy, so any caller value is replaced.
-// Returns { inputs } or { failure }; a missing policy text is a failure.
 function resolvePolicyInputs(inputs, policyText, repository) {
   const policy = parseJson(policyText);
   const autoMerge = policy?.autoMerge;
@@ -212,13 +173,6 @@ function resolvePolicyInputs(inputs, policyText, repository) {
   return { inputs: resolved };
 }
 
-// `pr` is the REST pull request (user.id, title, body, head.sha). `updates`
-// is fetch-metadata's updated-dependencies shape. `listCommits` returns the
-// REST commit list, read only once every cheaper gate holds. `inputs` holds
-// the caller's raw strings: publisherAllowlist and reviewOnly (JSON arrays)
-// and packageAutoMerge ("true" or anything else), plus, from the standards policy,
-// ecosystems: the fetch-metadata ecosystem ids that may arm at all, and
-// ownGlobs: the names exempt from the below-1.0 minor rule.
 async function gateFailure({ pr, updates, listCommits, inputs }) {
   if (pr?.user?.id !== DEPENDABOT_ID) return "the PR author is not Dependabot";
   if (!Array.isArray(updates) || updates.length === 0)
@@ -276,7 +230,6 @@ async function gateFailure({ pr, updates, listCommits, inputs }) {
   return "";
 }
 
-// fetch-metadata's update-type rule for an entry whose metadata names none.
 function calculateUpdateType(previous, next) {
   if (!previous || !next || previous === next) return "";
   const from = previous.replace("v", "").split(".");
@@ -295,13 +248,6 @@ const METADATA_KEYS = new Set([
   "dependency-group",
 ]);
 
-// The updated-dependencies list of a Dependabot commit message, in
-// fetch-metadata's shape, for the scheduled path, which has no pull_request
-// event for fetch-metadata to read. It follows fetch-metadata's parse (the
-// `---`/`...` block, `Updates` lines for grouped versions, the `Bumps` line
-// for a single one, the ecosystem from the branch name) but reads only the
-// flat list Dependabot writes: any other line, or an entry without a name,
-// returns null, so the pull request is left for a person.
 function parseCommitMetadata(message, branch) {
   const text = String(message ?? "");
   const ref = String(branch ?? "");
@@ -366,11 +312,8 @@ const DISARM = `mutation($id: ID!) {
   disablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId }
 }`;
 
-// The pull_request path. Its event pre-checks stay here: the scheduled path
-// has no sender, and reads the metadata itself. A skipped PR that is already
-// armed is disarmed, since GitHub keeps auto-merge on when a user with write
-// access pushes to the branch. The arm passes the verified head as
-// `expectedHeadOid`, so a push between the check and the arm fails the arm.
+// An armed skip is disarmed: only a push by someone without write access turns auto-merge off:
+// https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request#about-auto-merge
 async function runEvent({
   github,
   context,
@@ -412,9 +355,6 @@ async function runEvent({
     });
   }
 
-  // The standards repository is the one the base commit's source-control.yaml
-  // names, and the policy is standards' own at one resolved commit; the pull
-  // request can change neither. Naming none reads no policy.
   async function readBasePolicy() {
     let sourceControl = "";
     try {
@@ -448,8 +388,6 @@ async function runEvent({
   try {
     await github.graphql(ARM, { id: pr.node_id, head: pr.head.sha });
   } catch (error) {
-    // An already-mergeable PR (mergeStateStatus CLEAN or UNSTABLE) makes
-    // the mutation error instead of no-op, as in the standards-sync arm.
     if (!/is in (clean|unstable) status/iu.test(error.message)) throw error;
     core.warning(`Could not arm auto-merge on #${pr.number}: ${error.message}`);
     return;

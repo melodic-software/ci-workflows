@@ -59,8 +59,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # The plaintext, before the seal: the sealed upload is ciphertext, which
-    # no scan can read. A hit fails here and nothing is sealed or uploaded.
     - name: Scan the transcript for credentials
       id: scan
       if: inputs.public-key != ''
@@ -80,8 +78,6 @@ runs:
         JOB_ID: ${{ inputs.job-id }}
       run: node "$GITHUB_ACTION_PATH/seal-transcript.cjs"
 
-    # Its own scan, after the transcript is sealed: a hit here drops only the
-    # telemetry.
     - name: Scan the telemetry for credentials
       id: scan-otel
       if: inputs.otel-file != '' && steps.seal.outputs.file != ''
@@ -110,14 +106,10 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: lane-transcript-${{ inputs.job-id }}-${{ github.run_attempt }}
-        # Both files share a directory, so each lands at the zip's root; the
-        # telemetry's line is blank when it was left out, and blank lines are
-        # skipped.
         path: |
           ${{ steps.seal.outputs.file }}
           ${{ steps.seal-otel.outputs.file }}
         retention-days: 7
-        # Ciphertext does not compress.
         compression-level: 0
         if-no-files-found: error
         overwrite: false

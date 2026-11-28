@@ -1,8 +1,5 @@
 "use strict";
 
-// Unit tests for the build-intake-triage-prompt module and its wiring in
-// intake-triage.yml's three model legs.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -106,7 +103,6 @@ test("resolveLabels filters missing, single-quoted and admission labels while ho
   assert.equal(res.warnings.length, 1);
   assert.match(res.warnings[0], /missing-label/u);
 
-  // Without priorityFieldId, a missing priority label is skipped and warned.
   const noField = resolveLabels({
     live,
     allowedLabels: "priority: high\n",
@@ -119,7 +115,6 @@ test("resolveLabels filters missing, single-quoted and admission labels while ho
   assert.equal(noField.floor, "");
   assert.equal(noField.warnings.length, 2);
 
-  // Missing or admission escalation label fails closed.
   assert.equal(
     resolveLabels({
       live,

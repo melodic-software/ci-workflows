@@ -12,7 +12,6 @@ const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
 const { SOURCE_CONTROL_PATH, parseCommitMetadata } = require(
   path.join(actionDir, "gate.cjs"),
 );
-// Where the standards sync used to place the policy; no reader takes it now.
 const SYNCED_COPY_PATH = ".github/standards/dependabot-policy/policy.json";
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
 const { runQueue } = require(path.join(actionDir, "queue.cjs"));
@@ -26,9 +25,6 @@ const DEPENDABOT_ID = 49699333;
 const WEB_FLOW_ID = 19864447;
 const HEAD = "a".repeat(40);
 
-// Commit messages, titles and branches of ci-workflows #989 (one update) and
-// #997 (a group), read with `gh api repos/melodic-software/ci-workflows/pulls/<n>`
-// and `.../pulls/<n>/commits`.
 const SINGLE_MESSAGE = `build: bump actions/setup-dotnet in /.github/actions/dotnet-format
 
 Bumps [actions/setup-dotnet](https://github.com/actions/setup-dotnet) from 6.0.0 to 6.1.0.
@@ -188,13 +184,11 @@ const dependabotPull = (number, overrides = {}) => ({
   ...overrides,
 });
 
-// A pull request the App already armed.
 const appArmedPull = (number) =>
   dependabotPull(number, {
     auto_merge: { enabled_by: { login: "melodic-release[bot]" } },
   });
 
-// A head commit Dependabot authored but did not commit.
 const forgedCommit = () => ({
   ...dependabotCommit(GROUP_MESSAGE),
   committer: { id: 12345 },
@@ -202,7 +196,6 @@ const forgedCommit = () => ({
 
 const success = { id: 2, status: "completed", conclusion: "success" };
 
-// The reusable's default tier, as standards' policy states it.
 const DEFAULT_TIER_POLICY = JSON.stringify({
   autoMerge: {
     publishers: {
@@ -222,17 +215,11 @@ async function runWithFakes({
   inQueue = {},
   appErrors = {},
   listError = null,
-  // The standards policy text; by default the reusable's default tier.
   policy = DEFAULT_TIER_POLICY,
-  // What the standards read returns: by default `policy`.
   standardsPolicy = { text: policy },
-  // The workspace's docs/conventions/source-control.yaml; absent when null.
   sourceControl = NAMES_STANDARDS,
-  // A directory at that path, so the read fails with something other than ENOENT.
   sourceControlIsDirectory = false,
-  // A leftover synced copy in the workspace, which no reader may take.
   syncedCopy = undefined,
-  // REVIEW_ONLY_LOCKFILE, and the text written there when given.
   reviewOnlyLockfile = undefined,
   lockfileText = undefined,
 } = {}) {
@@ -479,8 +466,6 @@ test("a single update whose title names its versions is queued", async () => {
   assert.equal(counts.queued, 1);
 });
 
-// An own action below 1.0
-// whose every release is a minor bump.
 const PSSA = "melodic-software/ci-workflows/.github/actions/psscriptanalyzer";
 const OWN_MESSAGE = `build: bump ${PSSA} from 0.39.8 to 0.74.0
 
@@ -810,7 +795,6 @@ test("the queue's tier inputs are the reusable's defaults", () => {
   );
 });
 
-// A Dependabot npm patch update to one package, as the scheduled path reads it.
 const npmPull = (name, number = 7) => {
   const title = `build: bump ${name} from 3.1.9 to 3.1.10 in /.github/actions/check-dependabot-policy`;
   const message = `${title}

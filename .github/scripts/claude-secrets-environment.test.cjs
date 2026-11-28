@@ -1,9 +1,5 @@
 "use strict";
 
-// A calling job cannot set `environment`, so each reusable names the caller's
-// environment on its own jobs that read a Claude secret:
-// https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");

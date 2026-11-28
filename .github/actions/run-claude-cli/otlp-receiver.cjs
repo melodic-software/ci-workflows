@@ -1,21 +1,11 @@
-// An OTLP/HTTP receiver for one leg's telemetry, inside the run-claude-cli
-// step's own process: no extra process to stop, and it ends with the step
-// however the step ends. It binds 127.0.0.1 on a free port, takes the JSON
-// encoding of traces and logs (https://opentelemetry.io/docs/specs/otlp/#otlphttp)
-// and keeps each accepted request as one line in memory. Nothing it holds
-// reaches a file or the log here: lane.cjs decides what to keep once the leg
-// has ended.
 "use strict";
 
 const http = require("node:http");
 const zlib = require("node:zlib");
 
 const HOST = "127.0.0.1";
-// Under the transcript artifact's 63 MiB limit (seal-transcript.cjs). Applies
-// to one decompressed request and to everything kept.
 const MAX_TELEMETRY_BYTES = 60 * 1024 * 1024;
 const CLOSE_GRACE_MS = 2000;
-// Request path to the top-level field of its Export*ServiceRequest.
 const SIGNALS = new Map([
   ["/v1/traces", "resourceSpans"],
   ["/v1/logs", "resourceLogs"],
@@ -47,9 +37,6 @@ function decompressed(body, encoding) {
   });
 }
 
-// The request as one JSONL line, or "" when it carries no telemetry. The text
-// is kept as sent, so every id and number survives exactly; a raw line break
-// can only be whitespace between JSON tokens.
 function lineOf(text, field) {
   let request;
   try {
@@ -87,7 +74,6 @@ function readBody(request) {
     let bytes = 0;
     request.on("data", (chunk) => {
       bytes += chunk.length;
-      // Past the limit the rest is read and dropped, so the client gets the 413.
       if (bytes <= MAX_TELEMETRY_BYTES) chunks.push(chunk);
       else chunks.length = 0;
     });
@@ -141,7 +127,6 @@ function startOtlpReceiver({
         () => reply(response, 200, {}),
         (error) => {
           if (error.status === 413) dropped += 1;
-          // A closed message only: a request's content never enters a reply.
           const refused = error instanceof Refused;
           reply(response, refused ? error.status : 500, {
             message: refused ? error.message : "request failed",
@@ -162,7 +147,6 @@ function startOtlpReceiver({
         reject(new Error("the receiver is not on the loopback address"));
         return;
       }
-      // Never the reason the step's process stays up.
       server.unref();
       let stopping = null;
       const stop = () => {
@@ -172,7 +156,6 @@ function startOtlpReceiver({
             clearTimeout(timer);
             done({ text: lines.join(""), dropped });
           };
-          // A process the leg left behind may hold a connection open.
           const timer = setTimeout(() => server.closeAllConnections(), graceMs);
           server.close(finish);
           server.closeIdleConnections();

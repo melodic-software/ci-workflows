@@ -1,12 +1,5 @@
 "use strict";
 
-// `pr-run-checks.yml` forwards markdownlint globs. Passing `globs` replaces the
-// composite default, so the workflow repeats that default and appends
-// `markdown-extra-globs`. The expression is the GitHub `case`/`format` pair
-// pinned below; the arguments markdownlint-cli2 actually receives are that
-// string after the composite runner's `read -a` word-split, which this file
-// executes.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -31,8 +24,6 @@ const markdownStep = checks.jobs.check.steps.find(
 );
 const extraGlobs = checks.on.workflow_call.inputs["markdown-extra-globs"];
 
-// Pinned in this file so neither side can change alone. The workflow literal
-// and the composite `globs` default are the same string.
 const BASE_GLOB = "**/*.md";
 const DOTFILES_EXTRA = [
   "dot_claude/CLAUDE.md.tmpl",
@@ -43,7 +34,6 @@ const DOTFILES_EXTRA = [
 assert.ok(markdownStep !== undefined, "pr-run-checks.yml has no markdown step");
 
 function forwardedGlobs(extra) {
-  // case(inputs.markdown-extra-globs == '', BASE, format('BASE {0}', extra))
   return extra === "" ? BASE_GLOB : `${BASE_GLOB} ${extra}`;
 }
 
@@ -72,8 +62,6 @@ test("markdown-extra-globs is an optional string and defaults empty", () => {
   assert.ok(extraGlobs, "pr-run-checks.yml has no markdown-extra-globs input");
   assert.equal(extraGlobs.type, "string");
   assert.equal(extraGlobs.default, "");
-  // Omitted `required` is optional. workflow_call inputs are required only
-  // when `required: true` (GitHub's reusable-workflow inputs).
   assert.notEqual(extraGlobs.required, true);
   assert.match(extraGlobs.description, /Space-separated/u);
   assert.match(extraGlobs.description, /read -a/u);

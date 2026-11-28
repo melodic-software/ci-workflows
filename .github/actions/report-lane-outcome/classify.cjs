@@ -1,61 +1,3 @@
-// Project the last claude-code-action SDK result message into safe, structured
-// metadata and classify a genuine infrastructure failure into exactly one coarse
-// class from FAILURE_CLASSES (docs/lane-outcome.md, "Failure classes");
-// credit-stop only for a caller that opts in (see isCreditStop). Reads
-// the action's execution_file output (which may be unset, missing, or
-// unparsable) and returns the review detail plus failure class.
-//
-// This runs on a PUBLIC repo. The result message's `result` field is
-// model-authored free text and its `errors[]` entries are raw error stacks; both
-// are read INSIDE this module only, and nothing but the class, the
-// structured projection below and apiErrorFacts' values ever leaves it.
-// apiErrorFacts reads the CLI's own error text from a run with no model
-// output and keeps only values that match a closed pattern. Never widen the
-// projection to either field, and never emit the result message wholesale.
-//
-// Classification order:
-//   0. `timedOut` — the caller saw the step run its whole timeout-minutes
-//      budget. A killed step leaves no result message, so wall time decides.
-//      Then `installFailed` with no execution file: the action's Bun install
-//      failed (seen as an HTTP 429 on the GitHub release download), so Claude
-//      never started. Any other missing execution file is `no-execution`: the
-//      step ended before writing one.
-//   1. `api_error_status` — the Anthropic-API HTTP status the SDK records when
-//      the last assistant turn was an API error: 401/402/403 auth, 429
-//      rate-limit, 5xx overloaded, every other status other.
-//   2. max-turns: subtype `error_max_turns` (the run used every turn
-//      --max-turns allows), or a success-subtype result with `num_turns` above
-//      the caller's `maxTurns`. The second is claude-code-action failing a run that finished past the cap
-//      ("Claude reported a successful result after N turns, exceeding the
-//      configured maximum of M"), whose result message reads as a success.
-//   3. an allowlisted substring over `errors[]`, matching the serialized
-//      Anthropic error body (`{"type":"error","error":{"type":"<type>",...}}`)
-//      that the API SDK folds into an APIError's message, and so into its stack.
-//   4. other.
-//
-// The allowlist mirrors the status mapping type-for-type, so a payload that
-// recovers no numeric status still lands in the same class the status would
-// have chosen. Against the published error table that is: `authentication_error`
-// (401), `billing_error` (402), `permission_error` (403) -> auth;
-// `rate_limit_error` (429) -> rate-limit; `api_error` (500), `timeout_error`
-// (504), `overloaded_error` (529) -> overloaded. The remaining published types
-// — `invalid_request_error` (400), `not_found_error` (404), `conflict_error`
-// (409), `request_too_large` (413) — are client errors, not infrastructure, and
-// are deliberately left to `other` on both paths. Adding a type to one path
-// without the other reopens the asymmetry this note exists to prevent.
-//
-// `auth` is the credential-unusable class, not the 401-only class: it covers
-// every status where the credential cannot be used until a human acts. Per the
-// published error table that is 401 `authentication_error`, 402 `billing_error`,
-// and 403 `permission_error`. 402 belongs here because a usage-dead
-// account credential is a billing/entitlement death, which the API reports as 402.
-//
-// The two sources are disjoint members of the SDK's result union:
-// `api_error_status` exists only on the success variant (the shape a dead
-// credential produces — subtype success, is_error true) and `errors[]` only on
-// the error subtypes. So the substring pass is the error-variant path, not a
-// second look at the same payload, and a present-but-unmapped status stays a
-// status decision rather than falling through to it.
 "use strict";
 
 const crypto = require("node:crypto");
@@ -69,8 +11,6 @@ function classFromStatus(status) {
   return "other";
 }
 
-// Closed published-type allowlist. Values projected as error_type come ONLY
-// from this list — never from raw model/SDK text — so public-log hygiene holds.
 const ERROR_TYPE_ALLOWLIST = [
   ["authentication_error", "auth"],
   ["billing_error", "auth"],
@@ -90,30 +30,23 @@ function matchErrorType(text) {
   return { errorType: null, failureClass: "other" };
 }
 
-// Mirrors jq's `tostring`, so an object error entry exposes its
-// `"type":"..."` body to the substring pass.
 function toStringLikeJq(value) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
-// The last result message, or undefined.
 const resultOf = (messages) =>
   messages.findLast((message) => message?.type === "result");
 
-// A Date as ISO-8601 to the second, or null when it is invalid.
 const isoSeconds = (date) =>
   Number.isNaN(date.getTime())
     ? null
     : date.toISOString().replace(/\.000Z$/u, "Z");
 
-// The entries whose value is not null as an object, or null when none is.
 function present(entries) {
   const kept = entries.filter(([, value]) => value !== null);
   return kept.length > 0 ? Object.fromEntries(kept) : null;
 }
 
-// The execution file's messages, or null when it is unset, missing or not a
-// JSON array.
 function readMessages(executionFilePath) {
   if (!executionFilePath || !fs.existsSync(executionFilePath)) return null;
   try {
@@ -124,19 +57,6 @@ function readMessages(executionFilePath) {
   }
 }
 
-// credit-stop: an API-key credential whose Console organization has no credit
-// left or has hit a spend limit, judged only where no model output exists, so
-// the error text read below is the CLI's own. Opt-in through
-// `detectCreditStop`; existing callers never see this class.
-//
-// Proof that the text is the CLI's: the run made no tool call and every
-// assistant message carries the SDK's `error` field (a synthesized API-error
-// message), and the result reports 0 output tokens. Then a credit-stop
-// status (400 spend limit, 402 billing, 429 tier spend cap) or SDK error
-// category must be present, the exit code non-zero, and the text must match
-// one documented credit-stop phrase. A real workspace spend-limit stop matches
-// (the observed test in classify.test.cjs); a zero-balance stop is not yet
-// observed. This function is the one place to change.
 const CREDIT_STOP_STATUSES = new Set([400, 402, 429]);
 const CREDIT_STOP_ERRORS = new Set([
   "billing_error",
@@ -152,8 +72,6 @@ const CREDIT_STOP_PHRASES = [
 const REGAIN_ACCESS =
   /regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/u;
 
-// The failed run's messages when no model output exists, so every text in
-// them is the CLI's own; else null.
 function cliOnlyRun(messages) {
   const result = resultOf(messages);
   if (result?.is_error !== true) return null;
@@ -168,8 +86,6 @@ function cliOnlyRun(messages) {
   return { result, assistants, content };
 }
 
-// The CLI's own error text in a cliOnlyRun: the result text, `errors[]` on
-// the error variant, and assistant text blocks.
 function cliOnlyText({ result, content }) {
   return [
     typeof result.result === "string" ? result.result : "",
@@ -185,8 +101,6 @@ function creditStopText(messages) {
   if (run === null) return null;
   const { result, assistants } = run;
   const status = result.api_error_status;
-  // A 403 is a permission stop whatever its text says, so it never becomes
-  // a credit stop, which hands off.
   if (status === 403 || assistants.some((m) => m.api_error_status === 403)) {
     return null;
   }
@@ -203,8 +117,6 @@ function isCreditStop(messages, { exitCode = null } = {}) {
   return creditStopText(messages) !== null;
 }
 
-// The time a tier spend cap lifts, from the documented "You will regain
-// access on YYYY-MM-DD at HH:MM UTC." sentence of a credit stop; else null.
 function creditStopResetsAt(messages) {
   const text = Array.isArray(messages) ? creditStopText(messages) : null;
   const match = text?.match(REGAIN_ACCESS);
@@ -213,12 +125,6 @@ function creditStopResetsAt(messages) {
     : null;
 }
 
-// The API error body's type, `error.details.error_code` and `request_id`
-// (the error shape at platform.claude.com/docs/en/api/errors), read from
-// the CLI's own error text only (cliOnlyRun): the result text, `errors[]`
-// on the error variant, and assistant text. Each is kept only when it
-// matches a closed pattern; null when absent. Diagnostics only: no class
-// or handoff depends on them.
 function apiErrorFacts(messages) {
   const run = Array.isArray(messages) ? cliOnlyRun(messages) : null;
   const none = { errorType: null, errorCode: null, requestId: null };
@@ -232,19 +138,6 @@ function apiErrorFacts(messages) {
   };
 }
 
-// shell-failed: a run that made at least `minCalls` Bash calls the permission
-// system allowed, and every one of them returned `is_error: true`, as a lost
-// sandbox (`bwrap:` on every call) leaves it. One or two failures are often a
-// normal non-zero exit (a grep with no match, a `test -f`), so they never
-// qualify on their own. A denied call also returns `is_error: true`, so it is
-// taken out first: by its id in the result message's `permission_denials`,
-// the Agent SDK's authoritative denial record, or, should a CLI leave it off
-// that list, by its result text matching a CLI permission-denied message. A
-// call with no result proves nothing either way and is not counted. Returns
-// the failed count, or 0 when the run is not shell-failed.
-//
-// The denial texts, as CLI 2.1.303 (claude-code-action v1.0.253) writes them
-// for a Bash call: no allow rule matched; a deny rule matched; dontAsk mode.
 const DENIAL_TEXTS = [
   /^This command requires approval$/u,
   /^Permission to use Bash (?:with command [\s\S]* )?has been denied\b/u,
@@ -317,8 +210,6 @@ function classifyExecutionFile(
 
   const status = last.api_error_status;
   let failureClass;
-  // error_type is set only on the substring path: numeric-status classification
-  // already has api_error_status as its discriminator.
   let errorType = null;
   if (timedOut) {
     failureClass = "timeout";
@@ -357,26 +248,14 @@ function classifyExecutionFile(
   return { reviewDetail: JSON.stringify(projection), failureClass };
 }
 
-// The run record: structured facts about a run, each a lane-outcome record
-// field (docs/lane-outcome.md) so a reader can see limit stops, the
-// credential behind them, turn headroom and the models used.
-// Values come from typed SDK fields and caller inputs, and the error facts
-// from the CLI's own error text (apiErrorFacts), each checked against a
-// closed pattern; nothing else is taken from free text.
 const CREDENTIAL_PATTERN = /^[A-Z][A-Z0-9_]{0,99}$/u;
 const MODEL_PATTERN = /^[\w.:@[\]-]{1,100}$/u;
 const COUNT_PATTERN = /^\d{1,6}$/u;
-// The largest count COUNT_PATTERN admits, and the record's bound on turns.
 const COUNT_MAX = 999999;
-// A failure class as a closed kebab token.
 const CLASS_PATTERN = /^[a-z][a-z-]{0,39}$/u;
 const WINDOW_PATTERN = /^[a-z0-9_]{1,40}$/u;
-// Why a later leg ran: the leg before it credit-stopped or had its
-// credential refused with API status 401 or 402, the key job had no key, or
-// (for the fallback leg) the subscription leg hit a usage limit.
 const FALLBACK_REASONS = ["credit-stop", "auth", "no-key", "limit-stop"];
 
-// SDK `resetsAt` is epoch time; a value past 1e12 can only be milliseconds.
 function isoFromEpoch(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     return null;
@@ -384,10 +263,8 @@ function isoFromEpoch(value) {
   return isoSeconds(new Date(value < 1e12 ? value * 1000 : value));
 }
 
-// A rate_limit_event's info with each field read in either form: camelCase
-// as the TypeScript reference (SDKRateLimitEvent) and the CLI's events seen
-// so far name them, snake_case as python.md (RateLimitInfo) does. Null for
-// any other message.
+// Each field read in either form: camelCase as in SDKRateLimitEvent, snake_case as in RateLimitInfo:
+// https://code.claude.com/docs/en/agent-sdk/python
 function limitInfo(message) {
   const info = message?.type === "rate_limit_event" && message.rate_limit_info;
   if (!info || typeof info !== "object") return null;
@@ -399,10 +276,6 @@ function limitInfo(message) {
   };
 }
 
-// The limit that stopped the run: the newest `rate_limit_event` whose status
-// is `rejected`. Only a rejected event names the window that stopped the run;
-// an allowed or warning event's reset is another window's and would bring the
-// restart too early, so with none the caller's fallback delay applies.
 function limitStopFrom(messages) {
   const info = messages
     .map(limitInfo)
@@ -419,9 +292,8 @@ function limitStopFrom(messages) {
   };
 }
 
-// The subscription windows and statuses `rate_limit_event` names, per the
-// Agent SDK reference (code.claude.com/docs/en/agent-sdk/python.md,
-// RateLimitInfo). Any other value is dropped.
+// The windows and statuses RateLimitInfo names; any other value is dropped:
+// https://code.claude.com/docs/en/agent-sdk/python
 const RATE_LIMIT_WINDOWS = [
   "five_hour",
   "seven_day",
@@ -432,15 +304,12 @@ const RATE_LIMIT_WINDOWS = [
 const RATE_LIMIT_STATUSES = ["allowed", "allowed_warning", "rejected"];
 const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u;
 
-// A 0-1 fraction rounded to 2 decimals, or null.
 function fraction(value) {
   return typeof value === "number" && value >= 0 && value <= 1
     ? Math.round(value * 100) / 100
     : null;
 }
 
-// Each window's highest utilization over the run, and its newest event's
-// status and reset. A window no event gave a utilization has none, never 0.
 function rateLimitWindows(messages) {
   const windows = {};
   for (const message of messages) {
@@ -463,9 +332,6 @@ function rateLimitWindows(messages) {
   return windows;
 }
 
-// The token usage and windows of the leg, from the last record of
-// run-claude-cli's credential-scanned JSONL log, each value checked again
-// (a process the leg left could have touched the file). Nulls when absent.
 function readLegLog(logFilePath) {
   const none = { usage: null, windows: null };
   if (!logFilePath || !fs.existsSync(logFilePath)) return none;
@@ -516,9 +382,7 @@ function readRunRecord(executionFilePath) {
   const duration = result?.duration_ms;
   return {
     turns: Number.isInteger(turns) && turns >= 0 ? turns : null,
-    // The CLI's own measure of the run's wall time.
     durationMs: Number.isSafeInteger(duration) && duration >= 0 ? duration : null,
-    // The CLI's own list-price estimate of the run, not what was billed.
     costUsd:
       typeof cost === "number" && Number.isFinite(cost) && cost >= 0
         ? cost
@@ -532,14 +396,8 @@ function readRunRecord(executionFilePath) {
   };
 }
 
-// At most this many models in the record (docs/lane-outcome.md).
 const MAX_MODELS = 8;
 
-// The run's facts for one annotation, each gate applied once: resets only on
-// a limit stop (rate-limit), the API error facts only on a failure, the
-// credential and fallback reason only from their closed sets, the max-turns
-// cap only as a count, the models only up to MAX_MODELS. The lane-outcome
-// record serializes this one object.
 function runFacts(
   {
     turns = null,
@@ -584,16 +442,10 @@ function runFacts(
   };
 }
 
-// The lane-outcome record v1 (docs/lane-outcome.md, schemas/
-// lane-outcome.v1.schema.json). Written only when the lane id and a
-// credential that maps to a kind are both present; `missing` names what is not.
 const RECORD_MARKER = "lane-outcome ";
 const LANE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/u;
-// Basis: docs/lane-outcome.md, "A record is at most 1,024 characters".
 const RECORD_MAX_LENGTH = 1024;
 
-// The record's closed failure classes (docs/lane-outcome.md, "Failure
-// classes"). A caller's class outside this list is `other` in the record.
 const FAILURE_CLASSES = [
   "auth",
   "credit-stop",
@@ -613,11 +465,8 @@ const FAILURE_CLASSES = [
   "no-outcome",
   "other",
 ];
-// A Claude credential's secret name, the only shape `credential.secret` may
-// take, so a value, token prefix or any other string never reaches a record.
 const SECRET_NAME_PATTERN =
   /^(?:(?:[A-Z][A-Z0-9_]{0,75}_)?CLAUDE_CODE_OAUTH_TOKEN|[A-Z][A-Z0-9_]{0,84}_CLAUDE_API_KEY)$/u;
-// The GitHub API counters the record reads, by api-budget token name.
 const GITHUB_CALL_COUNTERS = [
   ["github-token", "githubToken"],
   ["lanes-app", "lanesApp"],
@@ -626,10 +475,6 @@ const RUN_ID_PATTERN = /^[1-9]\d{0,15}$/u;
 const RUN_ATTEMPT_PATTERN = /^[1-9]\d{0,3}$/u;
 const JOB_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]{0,99}$/u;
 
-// One api-budget token file's counts, as api-budget.bash's
-// api_budget_emit_calls counts them: requests not answered 304, the 304
-// answers, and the GraphQL requests among the first. Null when the file is
-// absent or unreadable.
 function callCounts(file) {
   let text;
   try {
@@ -652,10 +497,6 @@ function hash(text) {
   return crypto.createHash("sha256").update(text).digest("hex");
 }
 
-// The run context of one record: the run id and attempt, a trace id every
-// record of the run attempt shares, a span id for this record, and the
-// GitHub API calls the job made before the report. Each is null when its
-// input is absent or out of shape; nothing is guessed.
 function runContext({
   runId = "",
   runAttempt = "",
@@ -692,7 +533,6 @@ function runContext({
   };
 }
 
-// The credential's kind and role from its secret name, or null.
 function credentialFacts(secret) {
   if (secret === null || !SECRET_NAME_PATTERN.test(secret)) return null;
   const key = /^([A-Z][A-Z0-9_]*)_CLAUDE_API_KEY$/u.exec(secret);
@@ -706,8 +546,6 @@ function credentialFacts(secret) {
     : { secret, kind: "oauth-token", role: token[1] };
 }
 
-// The step's `outcome` input and the reported class, as an OpenTelemetry
-// CICD task result.
 function recordOutcome(outcome, failureClass) {
   if (failureClass === "skipped-validation") return "skip";
   if (outcome === "success") return failureClass === "" ? "success" : "failure";
@@ -716,10 +554,6 @@ function recordOutcome(outcome, failureClass) {
   return failureClass === "timeout" ? "timeout" : "failure";
 }
 
-// `recordClass` overrides the class in the record alone, for a branch whose
-// step reports no failure class of its own (incomplete, skipped-validation).
-// `shellFailed` flags a success whose allowed Bash calls all failed without
-// failing it.
 function factRecord(
   facts,
   {
@@ -783,7 +617,6 @@ function factRecord(
     ["windows", facts.windows],
     ["models", facts.models.length > 0 ? facts.models : null],
   ]);
-  // Past the limit the least needed facts go first, the GitHub calls last.
   for (const field of ["models", "usage", "windows", "githubCalls"]) {
     if (JSON.stringify(record).length <= RECORD_MAX_LENGTH) break;
     delete record[field];
@@ -791,14 +624,10 @@ function factRecord(
   return { record, missing };
 }
 
-// One annotation's lane-outcome record (null with `missing` when it cannot be
-// written).
 function laneReport(run, inputs = {}) {
   return factRecord(runFacts(run, inputs), inputs);
 }
 
-// The record as it sits in an annotation message: the marker and the JSON,
-// or "" when there is no record.
 function recordText(record) {
   return record === null ? "" : `${RECORD_MARKER}${JSON.stringify(record)}`;
 }

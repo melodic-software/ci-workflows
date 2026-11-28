@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Config resolution of the markdownlint runner against a fake npx and a local
-# stand-in for melodic-software/standards, with no network.
 set -euo pipefail
 
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,8 +9,6 @@ caller="$temporary_directory/caller"
 fake_bin="$temporary_directory/bin"
 mkdir -p -- "$caller" "$fake_bin"
 
-# The fake records its arguments, one per line, and the directory it ran in,
-# where markdownlint-cli2 reads the caller's in-tree config; it exits FAKE_STATUS.
 cat >"$fake_bin/npx" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$CAPTURE"
@@ -22,7 +18,6 @@ FAKE
 chmod +x "$fake_bin/npx"
 capture="$temporary_directory/args"
 
-# A local repository stands in for melodic-software/standards.
 standards="$temporary_directory/standards"
 git -c init.defaultBranch=main init -q "$standards"
 git -C "$standards" config uploadpack.allowAnySHA1InWant true
@@ -40,7 +35,6 @@ fail() {
   failures=$((failures + 1))
 }
 
-# run <config>: runs in the caller tree; sets rc and out.
 run() {
   rc=0
   rm -f -- "$capture"
@@ -49,13 +43,10 @@ run() {
     bash "$action_directory/run.sh" 2>&1)" || rc=$?
 }
 
-# Every --config value, in order, space-separated.
 config_arguments() {
   grep -A1 -x -- '--config' "$capture" | grep -v -x -e '--config' -e '--' | paste -sd ' ' -
 }
 
-# Default: a caller with no config runs standards' copy alone; globs pass
-# through unexpanded.
 run .markdownlint-cli2.jsonc
 [[ "$rc" -eq 0 ]] || fail "default: exit $rc ($out)"
 used="$(config_arguments)"
@@ -64,9 +55,6 @@ used="$(config_arguments)"
 grep -qx -F -- 'markdownlint-cli2@0.0.0' "$capture" || fail "default: the pinned version was not run"
 grep -qx -F -- '!fixtures/**' "$capture" || fail "default: a glob was expanded or dropped"
 
-# Extension: with the caller's own config present, standards' copy is still
-# the only --config, and markdownlint-cli2 runs in the caller's root, where it
-# reads the caller's file over that base.
 printf '{ "config": { "MD013": true } }\n' >"$caller/.markdownlint-cli2.jsonc"
 run .markdownlint-cli2.jsonc
 [[ "$rc" -eq 0 ]] || fail "extension: exit $rc ($out)"
@@ -75,7 +63,6 @@ used="$(config_arguments)"
 [[ "$(cat -- "$capture.cwd")" == "$(cd "$caller" && pwd)" ]] || fail "extension: markdownlint-cli2 did not run in the caller's root"
 rm -- "$caller/.markdownlint-cli2.jsonc"
 
-# Complete override: a named non-default path is the only --config.
 mkdir -p -- "$caller/docs"
 printf '{}\n' >"$caller/docs/custom.markdownlint-cli2.jsonc"
 run docs/custom.markdownlint-cli2.jsonc
@@ -84,17 +71,14 @@ used="$(config_arguments)"
 [[ "$used" == docs/custom.markdownlint-cli2.jsonc ]] || fail "complete override: markdownlint-cli2 got --config $used"
 rm -r -- "$caller/docs"
 
-# Findings fail the step, and the matcher is removed either way.
 FAKE_STATUS=1 run .markdownlint-cli2.jsonc
 [[ "$rc" -eq 1 ]] || fail "findings: exit $rc, want 1"
 [[ "$out" == *"::remove-matcher owner=markdownlint-cli2::"* ]] || fail "findings: the matcher was left registered"
 
-# A non-default path that does not exist fails without running markdownlint-cli2.
 run docs/.markdownlint-cli2.jsonc
 [[ "$rc" -eq 2 ]] || fail "missing custom config: exit $rc, want 2"
 [[ ! -f "$capture" ]] || fail "missing custom config: markdownlint-cli2 ran"
 
-# A standards commit without the config fails loudly rather than running unconfigured.
 git -C "$standards" rm -q .markdownlint-cli2.jsonc
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm 'drop config'
 STANDARDS_REF="$(git -C "$standards" rev-parse HEAD)" run .markdownlint-cli2.jsonc

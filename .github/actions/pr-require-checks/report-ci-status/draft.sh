@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Draft policy for the report-ci-status composite. `refuse` fails a draft pull request;
-# `allow` passes it. A re-run keeps the payload of the event that started the
-# run, so a contract-only run from the draft era that a full run re-runs after
-# `ready_for_review` still carries `draft: true`: only a contract-only run,
-# which reads its lanes verdict from `ci-lanes`, may pass on the live state.
-#
-# Environment: DRAFT_POLICY (refuse|allow), EVENT_DRAFT (the payload's
-# pull_request.draft), CONTRACT_ONLY (true|false), PR_URL (the pull request's
-# API URL), GH_TOKEN.
 set -euo pipefail
 
 case "${DRAFT_POLICY:-}" in

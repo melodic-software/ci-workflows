@@ -1,11 +1,5 @@
 "use strict";
 
-// The intake-triage lane's output schema and the caller's verdict-schema
-// fields (.github/actions/check-intake-triage-verdict). An unset verdict-schema
-// must leave the schema the model is held to byte for byte as it was; a set
-// one may only add bounded fields, and the values the model returns are
-// checked against those bounds again.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -62,8 +56,6 @@ const schemaRun = (
   };
 };
 
-// The bytes the compose step wrote before verdict-schema existed, written
-// out by hand from its schema literal (intake-triage.yml at fac95e7).
 const PINNED_WITH_TYPES =
   '{"type":"object","additionalProperties":false,"properties":{"labels":{"type":"array","uniqueItems":true,"items":{"type":"string","enum":["priority: high","bug"]}},"comment":{"type":"string","maxLength":3000},"needs_human":{"type":"boolean"},"reason":{"type":"string","maxLength":500},"type":{"type":"string","enum":["Bug","Task","none"]}},"required":["labels","comment","needs_human","reason","type"]}';
 const PINNED_EMPTY =
@@ -82,9 +74,6 @@ test("an unset verdict-schema writes the schema the compose step wrote, byte for
   }
 });
 
-// What a later change may never do to a base field: drop it, stop requiring
-// it, widen its enum, raise or remove its maxLength or maxItems, change its
-// type, drop uniqueItems, or open the object.
 function loosenings(snapshot, current, where = "schema") {
   const found = [];
   if (snapshot.type !== current.type) found.push(`${where} type changed`);
@@ -135,7 +124,6 @@ test("the base schema only grows: no field dropped, enum widened, bound raised o
     ),
     [],
   );
-  // A verdict-schema adds fields without loosening any base one.
   const merged = mergeSchema(
     SNAPSHOT,
     parseExtension(JSON.stringify(SIZE_ONLY)),
@@ -459,7 +447,6 @@ test("a verdict-schema that breaks a rule fails closed, naming the rule", () => 
       name,
     );
   }
-  // At the caps themselves the schema passes.
   assert.ok(parseExtension(JSON.stringify(big(16))));
   assert.ok(parseExtension(JSON.stringify(nest(2))));
   assert.ok(
@@ -479,7 +466,6 @@ test("a verdict-schema that breaks a rule fails closed, naming the rule", () => 
 });
 
 test("a schema whose largest verdict would exceed 16384 bytes fails, counting 6 bytes a character", () => {
-  // Hand-counted: {"a":"<10 characters>"} is 2 + 3 + 1 + (2 + 6 * 10) = 68.
   assert.equal(
     worstBytes({
       type: "object",
@@ -487,9 +473,7 @@ test("a schema whose largest verdict would exceed 16384 bytes fails, counting 6 
     }),
     68,
   );
-  // The longest a finite number serializes to.
   assert.equal(JSON.stringify(-1.2345678901234567e-6).length, 25);
-  // {"b":false} is 11; {"n":[i,i,i]} is 2 + 3 + 1 + (2 + 3 * 25 + 2) = 85.
   assert.equal(
     worstBytes({ type: "object", properties: { b: { type: "boolean" } } }),
     11,
@@ -507,8 +491,6 @@ test("a schema whose largest verdict would exceed 16384 bytes fails, counting 6 
     }),
     85,
   );
-  // An array of 20 strings of maxLength m: 2 + 3 + 1 + 2 + 20 * (2 + 6m) + 19
-  // = 67 + 120m, so 135 gives 16267 and 136 gives 16387.
   const strings = (m) =>
     JSON.stringify({
       properties: {
@@ -524,7 +506,6 @@ test("a schema whose largest verdict would exceed 16384 bytes fails, counting 6 
     () => parseExtension(strings(136)),
     /up to 16387 bytes, over the 16384-byte cap/u,
   );
-  // Seven arrays of 20 strings of 1000 characters.
   const seven = Object.fromEntries(
     Array.from({ length: 7 }, (_, i) => [
       `f${i}`,
@@ -542,7 +523,6 @@ test("a schema whose largest verdict would exceed 16384 bytes fails, counting 6 
 });
 
 test("a verdict over 16384 bytes is not carried, and the warning names only its fields", () => {
-  // {"a":"<n x's>"} is n + 8 bytes.
   const fits = { a: "x".repeat(16376) };
   assert.deepEqual(carryVerdict(fits), {
     verdict: fits,
@@ -692,7 +672,6 @@ test("extract carries the added fields in schema order and leaves the base field
   assert.deepEqual(lines, [
     "check-intake-triage-verdict: verdict carries size, complexity, uncertainty, flags, blocked_by, summary, ready, owner",
   ]);
-  // An optional field the model left out is left out.
   assert.equal(
     extractRun({ size: "S", complexity: 1 }).outputs.verdict,
     '{"size":"S","complexity":1}',

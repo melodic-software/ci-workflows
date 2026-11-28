@@ -55,20 +55,14 @@ function Assert-Condition {
 }
 
 function Invoke-Check {
-    <#
-        The check exits rather than returning, so it runs as a child process:
-        dot-sourcing it would end this test at the first guard it trips.
-    #>
     [CmdletBinding()]
     [OutputType([hashtable])]
     param(
         [string[]]$Argument = @()
     )
 
-    # Most cases here expect the child to exit non-zero, which is the assertion
-    # rather than a fault. Pinned because the default has moved across pwsh
-    # releases, and under $ErrorActionPreference = 'Stop' the other setting turns
-    # an expected exit code into a terminating error before it can be read.
+    # When $true, a non-zero native exit is an error under 'Stop', so an expected exit code could not be read:
+    # https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_preference_variables
     $PSNativeCommandUseErrorActionPreference = $false
 
     $captured = & pwsh -NoProfile -File $check @Argument 2>&1
@@ -78,11 +72,6 @@ function Invoke-Check {
 }
 
 function Get-FixtureLine {
-    <#
-        Reads the expected line out of the fixture instead of hard-coding it, so
-        the assertion proves the reported line is that statement's own line
-        rather than a constant that happens to agree.
-    #>
     [CmdletBinding()]
     [OutputType([int])]
     param(
@@ -108,8 +97,6 @@ Assert-Condition -Condition ($broken.ExitCode -eq 1) `
     -Message 'The intentionally broken composite pwsh run: block unexpectedly passed.' `
     -Context $broken.Output
 
-# The finding must land on the fixture's own line, not on an offset into the
-# extracted script — the whole point of padding the extract to the block offset.
 $unusedLine = Get-FixtureLine -Path $badFixture -Pattern '^\s*\$neverRead ='
 Assert-Condition -Condition ($broken.Output -match "pwsh-bad\.step-0\.ps1:${unusedLine}:") `
     -Message "The unused-variable finding was not reported at $badFixture line $unusedLine." `
@@ -118,30 +105,19 @@ Assert-Condition -Condition ($broken.Output.Contains('[PSUseDeclaredVarsMoreThan
     -Message 'The planted PSScriptAnalyzer violation was not reported.' `
     -Context $broken.Output
 
-# Substituted, the inline expression collapses to underscores and leaves a
-# constant string; left raw it is a variable reference and the constant-string
-# rule stays silent. The finding's PRESENCE is therefore what proves the
-# substitution ran — an absent parse error would not, since PowerShell parses
-# `${{ ... }}` inside a double-quoted string as a braced variable name.
 $expressionLine = Get-FixtureLine -Path $badFixture -Pattern '^\s*Write-Output "\$\{\{'
 Assert-Condition -Condition ($broken.Output -match "pwsh-bad\.step-0\.ps1:${expressionLine}:.*\[PSAvoid") `
     -Message 'An inline GitHub expression reached PSScriptAnalyzer unsubstituted.' `
     -Context $broken.Output
 
-# A step PSScriptAnalyzer cannot analyze is announced, never silently dropped.
 Assert-Condition -Condition ($broken.Output.Contains('shell is bash, not pwsh/powershell')) `
     -Message 'A non-PowerShell step was dropped instead of being announced.' `
     -Context $broken.Output
 
-# A composite whose steps are all `uses:` emits no step line at all, so only the
-# visit line keeps it out of the coverage floor's false-negative bucket below.
 Assert-Condition -Condition ($broken.Output.Contains("visit $usesOnlyFixture")) `
     -Message "Discovery never announced $usesOnlyFixture." `
     -Context $broken.Output
 
-# `runs.steps` as a mapping makes the step key an author-supplied string that
-# would otherwise reach a write path and an interpolated yq expression. The
-# shape is refused, not extracted from.
 $mapping = Invoke-Check -Argument @($mappingFixture)
 Assert-Condition -Condition ($mapping.ExitCode -ne 0) `
     -Message 'A mapping-shaped runs.steps was unexpectedly accepted.' `
@@ -150,12 +126,6 @@ Assert-Condition -Condition ($mapping.Output.Contains('runs.steps is not a seque
     -Message 'The malformed runs.steps shape was not reported.' `
     -Context $mapping.Output
 
-# GitHub's custom-shell form (`command [...options] {0}`) is run with the
-# leading command word, so the dialect resolves by prefix; `powershell` is a
-# separate keyword GitHub also runs PowerShell with. Matching only `pwsh` would
-# leave either unanalyzed while the job stayed green. Asserted as `check` lines,
-# not merely as an exit code: the count guard only compares two selectors, so it
-# agrees when both are wrong.
 $custom = Invoke-Check -Argument @($customFixture)
 Assert-Condition -Condition ($custom.ExitCode -eq 0) `
     -Message 'The clean custom-shell fixture unexpectedly failed.' `
@@ -171,11 +141,6 @@ Assert-Condition -Condition ($customChecks.Count -eq 3) `
     -Message "Expected exactly three checked blocks in the custom-shell fixture, got $($customChecks.Count)." `
     -Context $custom.Output
 
-# A path is reused verbatim as the extracted script's location under the temp
-# workdir, so only a repo-relative one stays inside it: an absolute path writes
-# from the filesystem root and a `..` one resolves past the cleanup entirely. A
-# leading `-` would reach yq as a flag rather than a file. Purely syntactic, so
-# the paths below need not exist.
 foreach ($bad in @((Join-Path $PWD $badFixture), '../action.yml', '-action.yml')) {
     $outside = Invoke-Check -Argument @($bad)
     Assert-Condition -Condition ($outside.ExitCode -ne 0) `
@@ -186,17 +151,10 @@ foreach ($bad in @((Join-Path $PWD $badFixture), '../action.yml', '-action.yml')
         -Context $outside.Output
 }
 
-# Coverage floor. The check announces every file discovery reaches, so every
-# tracked composite must appear by name: discovery that quietly reaches one
-# action instead of all of them is otherwise a clean green. Keyed on the visit
-# line rather than a check line so an action carrying no PowerShell still counts
-# as reached.
 $covered = Invoke-Check
 Assert-Condition -Condition ($covered.ExitCode -eq 0) `
     -Message 'The default run over the tracked composites failed.' `
     -Context $covered.Output
-# Mirrors the check's own discovery, quoting included, so a path holding a
-# non-ASCII byte cannot make this floor disagree with what was actually visited.
 $raw = & git -c core.quotePath=false ls-files -z -- '.github/actions/*/action.yml'
 foreach ($action in @(($raw -join "`n") -split "`0" | Where-Object { $_ })) {
     Assert-Condition -Condition ($covered.Output.Contains("visit $action")) `
@@ -214,8 +172,6 @@ Assert-Condition -Condition ($coveredChecks.Count -eq $expectedBlocks) `
     -Message "Expected $expectedBlocks analyzed block(s) in $coveredAction, got $($coveredChecks.Count)." `
     -Context $covered.Output
 
-# A run: step with no shell: leaves the dialect unknowable, and GitHub rejects
-# the shape outright. Refused rather than guessed at.
 $noShell = Invoke-Check -Argument @($noShellFixture)
 Assert-Condition -Condition ($noShell.ExitCode -eq 1) `
     -Message 'A run: block with no shell: was unexpectedly accepted.' `
@@ -232,8 +188,6 @@ Assert-Condition -Condition ($empty.Output.Contains('no pwsh/powershell run: blo
     -Message 'The empty extraction was not reported.' `
     -Context $empty.Output
 
-# Invoke-Pssa.ps1 self-skips to exit 0 when the pinned analyzer is missing, so
-# without this guard an absent module would pass the gate on zero analysis.
 $missing = Invoke-Check -Argument @('-AnalyzerVersion', '0.0.1')
 Assert-Condition -Condition ($missing.ExitCode -eq 2) `
     -Message 'A missing analyzer did not fail the check.' `

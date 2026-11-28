@@ -1,11 +1,3 @@
-// run-claude-cli leg logic. A fake `claude` stands in for the CLI: it records
-// the credential variables it was started with and prints the stream-json
-// lines the test gives it. The canned messages follow the Agent SDK
-// reference's SDKResultMessage, SDKAssistantMessage and rate_limit_event
-// shapes (code.claude.com/docs/en/agent-sdk/typescript); the credit-stop
-// texts come from code.claude.com/docs/en/errors and
-// platform.claude.com/docs/en/api/rate-limits. Which fields a real credit
-// stop fills is not yet observed (see classify.cjs isCreditStop).
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -51,7 +43,6 @@ const TOKEN = "oauth-value-for-tests-5678";
 const KEY_NAME = "AUTOMATIONS_CLAUDE_API_KEY";
 const TOKEN_NAME = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
 const FALLBACK_TOKEN = "fallback-value-for-tests-9012";
-// The org secret the owner named for the central fallback subscription.
 const FALLBACK_NAME = "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
 
 const root = makeTemporaryDirectory("run-claude-cli-");
@@ -120,18 +111,12 @@ fs.chmodSync(fakeCli, 0o755);
 
 let caseNumber = 0;
 
-// Runs what follows `--` when the leg asks for bwrap, so cases with a tree to
-// protect test the mode lock on hosts without bubblewrap.
 function withoutBwrap(command, args, options) {
   if (command !== "bwrap") return spawnChild(command, args, options);
   const rest = args.slice(args.indexOf("--") + 1);
   return spawnChild(rest[0], rest.slice(1), options);
 }
 
-// A child process the test drives: `lines(messages)` writes stream-json lines
-// to its stdout, `exit(code)` closes it, and kill records the signal and
-// closes it as killed. With `stdout` given, it prints that and exits 0 on the
-// next tick.
 function fakeChild({ stdout = null } = {}) {
   const child = new EventEmitter();
   child.stdin = new PassThrough();
@@ -281,10 +266,6 @@ const SESSION_LIMIT = [
   }),
 ];
 
-// Runs the one leg against the fake CLI. Set exactly one of `key`, `sub` and
-// `fallback`, the message list that leg prints; `fallbackReady` is the
-// fallback-ready input a token leg reads, and `handoffOnly` its
-// `handoff-only` value.
 async function runCase({
   key = null,
   sub = null,
@@ -311,7 +292,6 @@ async function runCase({
   const baseEnv = {
     PATH: process.env.PATH,
     FAKE_CALLS: calls,
-    // Inherited credentials the leg must never see.
     ANTHROPIC_AUTH_TOKEN: "inherited-auth-token",
     CLAUDE_CODE_ENTRYPOINT: "inherited-entrypoint",
     LANE_API_KEY: KEY,
@@ -325,7 +305,6 @@ async function runCase({
   ]) {
     if (!messages) continue;
     const file = path.join(dir, `${leg}.jsonl`);
-    // Stream JSON ends every message with a newline.
     fs.writeFileSync(file, messages.map((m) => `${JSON.stringify(m)}\n`).join(""));
     baseEnv[`FAKE_${leg}`] = file;
     baseEnv[`FAKE_${leg}_EXIT`] = String(messages === SUCCESS ? 0 : exit);
@@ -424,10 +403,6 @@ test("a rejected key hands off to the subscription job and keeps class auth", as
   );
 });
 
-// An auth leg with the given numeric status, or none, errors[] entries and
-// the CLI's result text. The 402 and 403 bodies follow the published error
-// table (platform.claude.com/docs/en/api/errors): billing_error and
-// permission_error.
 function authLeg({ status, errors, text = "API Error", outputTokens = 0 }) {
   return [
     result({
@@ -441,10 +416,6 @@ function authLeg({ status, errors, text = "API Error", outputTokens = 0 }) {
   ];
 }
 
-// A 403 in the published error shape (platform.claude.com/docs/en/api/errors:
-// error.type and request_id), with an error.details.error_code as the tier
-// spend-cap body carries one. The code and the low-entropy request id are
-// made up, so the secret scan does not read them as a key.
 const REQUEST_ID = "req_fake0000000000000000";
 const PERMISSION_TEXT =
   'API Error: 403 {"type":"error","error":{"type":"permission_error",' +
@@ -579,7 +550,6 @@ test("a key leg's handoff names its reason: credit-stop or auth", async () => {
   assert.equal((await runCase({ key: SESSION_LIMIT })).outputs["handoff-reason"], "");
 });
 
-// A 429 with no rejected rate_limit_event: a throttle, not a usage limit.
 const THROTTLE = SESSION_LIMIT.filter((m) => m.type !== "rate_limit_event");
 const WARNED_THROTTLE = [
   {
@@ -723,13 +693,10 @@ test("a key-leg success writes the outputs from that leg", async () => {
 test("a subscription limit stop is rate-limit with the rejected window's reset", async () => {
   const { outputs } = await runCase({ sub: SESSION_LIMIT });
   assert.equal(outputs["lane-class"], "rate-limit");
-  // resetsAt 1767225600 is 2026-01-01T00:00:00Z.
   assert.equal(outputs["lane-resets"], "2026-01-01T00:00:00Z");
   assert.equal(outputs.credential, TOKEN_NAME);
 });
 
-// What a CLI waiting out a rejected window leaves when the leg timeout kills
-// it: the rejected rate_limit_event and no result.
 function rejectedThenHang(rateLimitType, resetsAt) {
   return [
     { type: "system", subtype: "init" },
@@ -850,9 +817,6 @@ test("a key leg that times out after a rejected window keeps class timeout", asy
   assert.equal(outputs.handoff, "false");
 });
 
-// A CLI that prints `messages` and then waits for a usage-limit reset: it
-// exits with `exitCode` after 200 ms unless the leg stops it first.
-// `onSpawn` runs as the leg starts, as a CLI writing a step file would.
 function waitingCli(messages, { exitCode = 1, onSpawn = () => {} } = {}) {
   const spawned = [];
   const spawn = () => {
@@ -866,8 +830,6 @@ function waitingCli(messages, { exitCode = 1, onSpawn = () => {} } = {}) {
   return { spawn, spawned };
 }
 
-// The CLI's retry line while it waits out a 429, as the limited leg of
-// claude-code-plugins run 42542709459 printed every 30 s.
 const RETRY_429 = {
   type: "system",
   subtype: "api_retry",
@@ -877,16 +839,12 @@ const RETRY_429 = {
   error: "rate_limit",
 };
 
-// A CLI waiting out a rejected window: the rejection, then a 429 retry.
 function waitingOn(rateLimitType, resetsAt) {
   return [...rejectedThenHang(rateLimitType, resetsAt), RETRY_429];
 }
 
-// 2030-01-01T00:00:00Z, the reset the far-reset cases wait for.
 const RESET_2030 = 1893456000;
 const RESET_2030_ISO = "2030-01-01T00:00:00Z";
-// With the default 1800000 ms (30 minute) wait cap: an hour before the reset
-// is past the cap, 20 minutes before is inside it, 30 minutes is the edge.
 const HOUR_BEFORE = () => new Date("2029-12-31T23:00:00Z");
 const TWENTY_MINUTES_BEFORE = () => new Date("2029-12-31T23:40:00Z");
 const CAP_BEFORE = () => new Date("2029-12-31T23:30:00Z");
@@ -940,7 +898,6 @@ test("a real CLI waiting on a reset past the wait cap ends well before its own w
     hang: true,
     now: HOUR_BEFORE,
   });
-  // The fake CLI waits 5 seconds after printing before it exits on its own.
   assert.ok(Date.now() - started < 4000, `ended after ${Date.now() - started} ms`);
   assert.equal(outputs["handoff-reason"], "limit-stop");
 });
@@ -975,7 +932,6 @@ test("a rejected usage limit that resets inside the wait cap, or at it, does not
     });
     assert.deepEqual(cli.spawned[0].signals, [], name);
     assert.equal(records[0].exit_code, 1, name);
-    // As before this change: an unnamed failure under a rejection in force.
     assert.equal(outputs["lane-class"], "rate-limit", name);
     assert.equal(outputs["handoff-reason"], "limit-stop", name);
   }
@@ -1107,12 +1063,7 @@ test("each leg gets the scrub, a bounded watchdog, the flags and the preamble", 
   ]) {
     assert.ok(call.args.includes(flag), flag);
   }
-  // --restricted already loads only managed settings and --settings
-  // (code.claude.com/docs/en/cli-reference); every source --setting-sources
-  // can name is a file head code can write.
   assert.equal(call.args.includes("--setting-sources"), false);
-  // Callers float on @main and rely on this: under `none` the default mode
-  // denies every call no rule allows, as dontAsk does.
   assert.equal(call.args[call.args.indexOf("--permission-prompts") + 1], "none");
   assert.equal(call.args[call.args.indexOf("--permission-mode") + 1], "auto");
   assert.equal(call.args[call.args.indexOf("--tools") + 1], "Read,Bash");
@@ -1288,7 +1239,6 @@ test("what a leg appends to GITHUB_OUTPUT, GITHUB_STEP_SUMMARY or GITHUB_STATE i
   assert.equal(fs.readFileSync(files.GITHUB_STATE, "utf8"), "");
 });
 
-// Write bits stop the runner user only when it is not root.
 const asNonRoot = { skip: process.getuid?.() === 0 && "runs as root" };
 
 function writableTree(dir) {
@@ -1442,7 +1392,6 @@ test("a CLI under bwrap does not outlive a timed-out leg", withBwrap, async () =
     spawn: spawnChild,
   });
   assert.equal(outputs["lane-class"], "timeout");
-  // The fake CLI sleeps 5 seconds before it writes the marker.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);
   assert.equal(fs.existsSync(survived), false);
 });
@@ -1480,7 +1429,6 @@ test("a failed mode restore still cuts off what a leg appended to the step files
           return { GITHUB_OUTPUT: output };
         },
         spawn: () => {
-          // A leg that got its write bit back before the restore failed.
           fs.chmodSync(output, 0o644);
           fs.appendFileSync(output, "PLANTED=1\n");
           fs.chmodSync = () => {
@@ -1533,7 +1481,6 @@ test("a process the leg leaves behind cannot add a lane-class after the launcher
   env.FAKE_STRAGGLE = env.GITHUB_OUTPUT;
   env.FAKE_STRAGGLE_DONE = path.join(dir, "straggler-done");
   await run(env);
-  // The straggler waits 1.5 seconds after the leg starts, then tries.
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
   assert.equal(fs.readFileSync(env.FAKE_STRAGGLE_DONE, "utf8"), "EROFS");
   const lines = fs.readFileSync(env.GITHUB_OUTPUT, "utf8").trim().split("\n");
@@ -1800,7 +1747,6 @@ test("a leg's files go to LANE_RESULTS_DIR, and LANE_READ_ONLY_PATHS are bound r
   for (const bad of [{ LANE_RESULTS_DIR: "relative" }, { LANE_READ_ONLY_PATHS: "relative" }]) {
     assert.throws(() => readConfig(configEnv(bad)), LaneError, JSON.stringify(bad));
   }
-  // lockTrees and restoreModes put every mode back, whatever was locked first.
   const modes = [];
   lockTrees([dir], modes);
   assert.equal(fs.statSync(extra).mode & 0o222, 0);
@@ -2438,7 +2384,6 @@ test("the summary shows a closed token per class and never a record's message", 
   );
   assert.match(table, /\| unknown \| .* \| see the step log \|/u);
   assert.match(table, /\| constructor \| .* \| see the step log \|/u);
-  // No note tells the owner to raise a spend limit: the owner runs none.
   assert.doesNotMatch(table, /spend limit/iu);
 });
 
@@ -2452,7 +2397,6 @@ test("a handoff to the fallback job says the fallback job runs instead, whatever
     resets: null,
     next,
   });
-  // A subscription credit stop keeps class other; only the reason names it.
   for (const [failureClass, reason, note] of [
     ["auth", "auth", "credential refused: the fallback job runs instead; the owner replaces the secret"],
     ["other", "credit-stop", "credits used up: the fallback job runs instead"],
@@ -2461,7 +2405,6 @@ test("a handoff to the fallback job says the fallback job runs instead, whatever
     const table = summaryTable([record(failureClass, "fallback")], reason);
     assert.match(table, new RegExp(`\\| fallback \\| ${note} \\|$`, "mu"), reason);
   }
-  // With no handoff to the fallback job the class note stands.
   assert.match(
     summaryTable([record("rate-limit", null)], ""),
     /\| rate-limit \| .* \| limit stop: rerun after the reset \|$/mu,
@@ -2596,7 +2539,6 @@ test("verifyManagedSettings needs a root-owned, pinned, non-writable file", asyn
   const file = path.join(root, "managed-settings.json");
   fs.writeFileSync(file, JSON.stringify(PINNED));
   const asRoot = (mode) => () => ({ uid: 0, mode });
-  // The test runs as a normal user, so the real file is not root's.
   assert.throws(() => verifyManagedSettings(file), /not owned by root/u);
   assert.doesNotThrow(() =>
     verifyManagedSettings(file, { stat: asRoot(0o100644) }),
@@ -2655,7 +2597,6 @@ function readAction(name) {
   );
 }
 
-// The apply action's own check: the shared module, run as the action runs it.
 function applyVerdict(settings, loopbackBaseUrl = "") {
   return spawnSync(
     process.execPath,
@@ -2677,8 +2618,6 @@ test("apply-claude-managed-settings writes settings verifyManagedSettings accept
   assert.doesNotThrow(() =>
     verifyManagedSettings(file, { stat: () => ({ uid: 0, mode: 0o100644 }) }),
   );
-  // The action's own check runs the same rule, from the same module, before
-  // it writes.
   assert.match(
     action.runs.steps[0].run,
     /^node "\$GITHUB_ACTION_PATH\/\.\.\/run-claude-cli\/managed-settings\.cjs"$/mu,
@@ -2693,8 +2632,6 @@ test("apply-claude-managed-settings writes settings verifyManagedSettings accept
 const LOOPBACK = "http://127.0.0.1:47100";
 const LOOPBACK_V6 = "http://[::1]:47100";
 const atLoopback = (url) => ({ ...PINNED, env: { ANTHROPIC_BASE_URL: url } });
-// Each is refused as the loopback-base-url opt-in, with the managed settings
-// set to the same value, so only the opt-in's own check can refuse it.
 const NOT_LOOPBACK = [
   "http://localhost:47100",
   "http://127.0.0.2:47100",
@@ -2720,18 +2657,14 @@ test("verifyManagedSettings keeps the public API pin unless loopback-base-url op
   const stat = () => ({ uid: 0, mode: 0o100644 });
   for (const url of [LOOPBACK, LOOPBACK_V6]) {
     fs.writeFileSync(file, JSON.stringify(atLoopback(url)));
-    // Default: the pin to the public API still holds.
     assert.throws(
       () => verifyManagedSettings(file, { stat }),
       /does not pin env\.ANTHROPIC_BASE_URL to https:\/\/api\.anthropic\.com$/u,
     );
-    // With the opt-in naming that exact URL, the file passes.
     assert.doesNotThrow(() =>
       verifyManagedSettings(file, { stat, loopbackBaseUrl: url }),
     );
   }
-  // With the opt-in, the file must pin that URL: the public API, or another
-  // port, is refused.
   fs.writeFileSync(file, JSON.stringify(PINNED));
   assert.throws(
     () => verifyManagedSettings(file, { stat, loopbackBaseUrl: LOOPBACK }),
@@ -2787,7 +2720,6 @@ test("readConfig takes loopback-base-url only on an api-key leg", async () => {
       url,
     );
   }
-  // Both OAuth legs, the subscription and the fallback, are refused.
   for (const overrides of [
     { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN },
     { LANE_API_KEY: "", LANE_FALLBACK_TOKEN: FALLBACK_TOKEN },
@@ -2976,7 +2908,6 @@ test("verifyIsolation fails closed on a missing socat unless the sandbox is off"
   const missing = Object.assign(new Error("spawnSync socat ENOENT"), {
     code: "ENOENT",
   });
-  // sudo fails and bubblewrap answers; socat answers as given.
   const answer = (socat) => (command) => {
     if (command === "sudo") return { status: 1 };
     if (command === "socat") return socat;
@@ -3021,7 +2952,6 @@ test("verifyIsolation fails closed on a missing socat unless the sandbox is off"
 test("verifyIsolation refuses a writable docker socket", async () => {
   const file = path.join(root, "isolation-settings.json");
   fs.writeFileSync(file, JSON.stringify(PINNED));
-  // sudo fails, bubblewrap answers.
   const spawn = (command) => ({ status: command === "sudo" ? 1 : 0 });
   const io = { stat: () => ({ uid: 0, mode: 0o100644 }), spawn, env: {} };
   const socket = path.join(root, "docker.sock");
@@ -3044,8 +2974,6 @@ test("verifyIsolation refuses a writable docker socket", async () => {
   );
 });
 
-// A stub npm, curl, gpg and CLI for install(). The npm install writes the
-// tree the real one leaves; each option breaks one piece of it.
 const NATIVE = "native claude binary\n";
 const sha256 = (text) =>
   require("node:crypto").createHash("sha256").update(text).digest("hex");
@@ -3224,8 +3152,6 @@ test("install with an exact cli-version installs that version and asks npm view 
   assert.match(fs.readFileSync(world.output, "utf8"), /^cli-version=2\.1\.305$/mu);
 });
 
-// Each case fails the install step, so no output is written and the run step,
-// which runs the leg, never starts.
 for (const [name, options, pattern] of [
   [
     "a tampered binary",
@@ -3328,8 +3254,6 @@ for (const [name, options, pattern] of [
   });
 }
 
-// Subscription headroom (code.claude.com/docs/en/agent-sdk/typescript.md,
-// SDKRateLimitEvent; python.md, RateLimitInfo).
 const { usageWarning } = require("./lane.cjs");
 
 const limitEvent = (status, rateLimitType, utilization, resetsAt = 1767225600) => ({
@@ -3394,8 +3318,6 @@ test("usageWarning names the secret and every window at a warning or at 0.70 or 
 async function captureStdout(action) {
   const written = [];
   const write = process.stdout.write;
-  // The test runner's own event stream (a Buffer) still reaches stdout while
-  // the action awaits the leg.
   process.stdout.write = (chunk, ...rest) => {
     if (typeof chunk !== "string") return write.call(process.stdout, chunk, ...rest);
     written.push(chunk);
@@ -3404,7 +3326,6 @@ async function captureStdout(action) {
   try {
     await action();
   } catch {
-    // A lane class throws; the lines before it are what is checked.
   } finally {
     process.stdout.write = write;
   }
@@ -3683,9 +3604,6 @@ test("the live-log input defaults to true and reaches the run step of both actio
   assert.equal(loop.env.LANE_LIVE_LOG, "${{ inputs.live-log }}");
 });
 
-// melodic-software/claude-code-plugins' plugin-eval legs load lane.cjs at a
-// pinned commit and judge each stream through these two exports
-// (.github/scripts/plugin-eval/eval-handoff.mjs judgeStream).
 test("lane.cjs exports judgeLeg and linesToMessages for the plugin-eval handoff", () => {
   const lane = require("./lane.cjs");
   assert.equal(typeof lane.judgeLeg, "function");

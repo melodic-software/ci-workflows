@@ -1,95 +1,3 @@
-// run-claude-cli: run one prompt with headless `claude -p` on exactly one
-// credential: the lane's API key, its subscription token, or the central
-// fallback subscription token.
-//
-// Subcommands (argv[2]):
-//   verify-isolation  fail closed unless managed settings are root-owned and
-//                     pinned, sudo and docker are gone, bubblewrap can create
-//                     a PID namespace, socat runs (unless the sandbox input
-//                     is false) and no loader, TLS or proxy variable is set
-//   install           resolve the CLI version, install it from the public
-//                     registry outside any checkout's .npmrc, and fail closed
-//                     unless npm verifies both packages' registry signatures
-//                     and the binary matches Anthropic's GPG-signed manifest
-//   run               run the one leg and write the action's outputs
-//
-// Security contract:
-//   - One leg per invocation: readConfig fails closed unless exactly one of
-//     the three credentials is set. A caller that falls back to the
-//     subscription after a key leg hands off (a credit stop, or class auth
-//     with api_error_status 401 or 402, NEXT_STEPS) runs a second job, on a
-//     fresh runner, gated on this one's handoff output being `true`. A 403
-//     stops the run with its error type, error_code and request_id.
-//   - A subscription leg hands off only when fallback-ready is `true`: on a
-//     limit stop (a rejected rate_limit_event with its reset; a CLI that
-//     starts waiting out a reset past the watchdog wait cap is stopped at
-//     once), a credit stop
-//     (classify.cjs isCreditStop) or a 401 or 402. The caller then runs the
-//     fallback leg, on FALLBACK_SECRET, as a third job; that leg is the last
-//     and never hands off. handoff-reason names the stop. fallback-ready
-//     `handoff-only` hands off on the same stops with no further leg: the
-//     caller ends on the handoff.
-//   - legEnv copies the step environment and removes every credential and
-//     file-command VARIABLE, then sets the leg's one credential. That is a
-//     denylist, not a sandbox: code the leg runs (a Bash tool call, a hook)
-//     runs as the runner user.
-//   - Unless the sandbox input is `false`, cliArgs passes SANDBOX_SETTINGS
-//     with --settings: Bash runs in Claude Code's sandbox with no unsandboxed
-//     retry and network only to github.com and api.github.com, and the CLI
-//     exits at startup when the sandbox cannot start (failIfUnavailable).
-//   - Every file-command file the step was given is bound read-only for the
-//     leg (and anything it leaves running), restored to its exact content
-//     once the leg ends, and only then does run write the action's own
-//     outputs, lane-class included, and summary.
-//   - The CLI install tree and _work/_actions have their write bits removed
-//     before the leg and restored after it.
-//   - Caller rule: a lane that gives the model unrestricted Bash, or any
-//     code-running tool beyond fixed read-only command rules, runs this
-//     action in a job that holds no other secret or write token, and does
-//     its reporting and uploads in a downstream job that validates its
-//     inputs. A lane whose Bash is limited to fixed read-only rules may stay
-//     in one job.
-//   - Input contract: no head code runs in the job before this action, and
-//     the step environment holds no NODE_OPTIONS, LD_PRELOAD,
-//     LD_LIBRARY_PATH, BASH_ENV, NODE_EXTRA_CA_CERTS,
-//     NODE_TLS_REJECT_UNAUTHORIZED or *_PROXY other than NO_PROXY
-//     (verifyEnvironment, checked before the install and again before the
-//     leg).
-//   - The CLI runs in --restricted mode: code-running tools only when the
-//     tools input names them, no user, project or local settings, file tools
-//     confined to the working directories, no bypassPermissions.
-//   - Only the key leg can end in `credit-stop` (classify.cjs isCreditStop),
-//     judged from structured fields; a subscription leg's credit stop keeps
-//     its class and shows only as handoff-reason.
-//   - The managed settings pin env.ANTHROPIC_BASE_URL to the public API. The
-//     loopback-base-url opt-in instead pins exactly http://127.0.0.1:<port>
-//     or http://[::1]:<port>, a key proxy the caller runs, and only on an
-//     api-key leg (managed-settings.cjs, readConfig).
-//   - Secret names are derived from the role, or are FALLBACK_SECRET, and
-//     never taken from input.
-//   - The CLI's stdout is captured in memory, read line by line for a
-//     rejected rate_limit_event and, unless the live-log input is `false`,
-//     for the live view, and written to files only after the leg exits. The
-//     live view prints only assistant text lines and tool calls (each
-//     argument value cut to LIVE_VALUE_CHARS, newlines collapsed), each
-//     prefixed with its turn; a line holding a credential prints as
-//     LIVE_WITHHELD. Never a tool result, thinking block, system or user
-//     message, the result text, or an assistant message the CLI wrote as an
-//     error. The CLI's stderr, the live view and closed-pattern tokens reach
-//     the job log, inside ::stop-commands::; the job summary shows only
-//     closed tokens.
-//   - The log file is written only after a scan finds no credential in it.
-//     It alone keeps a CLI-authored error line. A leg that ended clean whose
-//     log or structured output the scan withholds ends `credential-stop`. The execution file is
-//     scanned the same way and kept either way, since callers parse it;
-//     execution-file-clean reports the scan.
-//   - Telemetry is off unless the otel-receiver input is `true`. Then the leg
-//     exports traces and logs to a receiver inside this process, on 127.0.0.1
-//     only (otlp-receiver.cjs), and every inherited telemetry destination is
-//     removed from its environment. What arrives stays in memory until the leg
-//     ends, is written only after a scan finds no credential in it, and is
-//     never printed. A receiver failure warns and never changes the leg's
-//     outcome.
 "use strict";
 
 const crypto = require("node:crypto");
@@ -131,8 +39,6 @@ const PERMISSION_MODES = new Set([
   "auto",
   "dontAsk",
 ]);
-// Every variable that selects or carries a credential. legEnv removes all of
-// them, then sets the leg's one.
 const CREDENTIAL_VARIABLES = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
@@ -145,12 +51,8 @@ const CREDENTIAL_VARIABLES = [
   "LANE_SUBSCRIPTION_TOKEN",
   "LANE_FALLBACK_TOKEN",
 ];
-// The org secret holding the central fallback subscription's token, the same
-// for every role.
 const FALLBACK_SECRET = "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
 const KEY_SHAPE = /sk-ant-[A-Za-z0-9_-]{8,}/u;
-// Workflow file-command variables. legEnv removes them, so a leg cannot set
-// environment, path, outputs, state or summary for later steps.
 const FILE_COMMAND_VARIABLES = [
   "GITHUB_ENV",
   "GITHUB_PATH",
@@ -158,18 +60,12 @@ const FILE_COMMAND_VARIABLES = [
   "GITHUB_STATE",
   "GITHUB_STEP_SUMMARY",
 ];
-// The most CLI stdout the leg may produce; past it the leg is killed and ends
-// with class `other`.
 const MAX_LEG_STDOUT_BYTES = 256 * 1024 * 1024;
 const LIVE_VALUE_CHARS = 200;
 const LIVE_WITHHELD = "[line withheld: it matched the credential check]";
 const OTEL_FILE = "otel.jsonl";
-// Inherited settings that could send the leg's telemetry anywhere but the
-// receiver, or put prompt and tool content in it
-// (https://code.claude.com/docs/en/monitoring-usage).
 const OTEL_INHERITED =
   /^(?:OTEL_|CLAUDE_CODE_OTEL_|BETA_TRACING_ENDPOINT$|ENABLE_BETA_TRACING_DETAILED$)/u;
-// Closed texts for the step's one telemetry warning; none carries telemetry.
 const OTEL_WARNINGS = {
   start:
     "the telemetry receiver did not start, so this leg ran without telemetry",
@@ -180,19 +76,15 @@ const OTEL_WARNINGS = {
   failed: "the leg's telemetry could not be kept",
 };
 const NPM_REGISTRY = "https://registry.npmjs.org/";
-// Release manifest location and signing key, as
+// Signed manifests start at 2.1.89; manifest location and key as
 // https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing
-// gives them. Releases from 2.1.89 on carry a signed manifest.
 const RELEASES_URL = "https://downloads.claude.ai/claude-code-releases";
 const SIGNING_KEY_URL = "https://downloads.claude.ai/keys/claude-code.asc";
 const SIGNING_KEY_FINGERPRINT = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"; // gitleaks:allow (public key fingerprint)
 const DOCKER_SOCKET = "/var/run/docker.sock";
 const BWRAP_PROBE = ["--unshare-pid", "--dev-bind", "/", "/", "true"];
-// Claude Code's sandbox, passed with --settings unless the sandbox input is
-// `false`: Bash runs under bubblewrap, with no unsandboxed retry, the CLI exits
-// at startup rather than run Bash unsandboxed when the sandbox cannot start,
-// and its network reaches only GitHub through the sandbox's proxy, which needs
-// socat (https://code.claude.com/docs/en/sandboxing).
+// On Linux the sandbox needs bubblewrap, and socat for its network proxy
+// (https://code.claude.com/docs/en/sandboxing).
 const SANDBOX_SETTINGS = JSON.stringify({
   sandbox: {
     enabled: true,
@@ -201,12 +93,6 @@ const SANDBOX_SETTINGS = JSON.stringify({
     network: { allowedDomains: ["github.com", "api.github.com"] },
   },
 });
-// Variables that load code into node or bash, or redirect or weaken TLS, so
-// head code that set them could read a leg's credential. Any name ending in
-// _PROXY counts too, NO_PROXY excepted. The ubuntu-24.04 image sets none of
-// them (images/ubuntu in actions/runner-images at ee1ff45: its environment
-// tables and build scripts name no such variable), so any one set is the
-// caller's.
 const UNSAFE_VARIABLES = new Set([
   "NODE_OPTIONS",
   "LD_PRELOAD",
@@ -215,19 +101,11 @@ const UNSAFE_VARIABLES = new Set([
   "NODE_EXTRA_CA_CERTS",
   "NODE_TLS_REJECT_UNAUTHORIZED",
 ]);
-// What each class means for the run. `statuses`: the numeric
-// api_error_status values of an auth class that hand off (handoffReason),
-// never an error-type string, which errors[] text could carry. `note`: the
-// job summary's closed token, the named stop and what happens next.
 const NEXT_STEPS = {
   "": { note: "" },
   "credit-stop": {
     note: "credits used up: the subscription job runs; the owner rotates a key by hand when needed",
   },
-  // 401 (key disabled or deleted) and 402 (billing) hand off. 403
-  // (permission) does not: the key reached the API but may not use the
-  // resource, a setting the owner fixes, and handing off would hide it. An
-  // auth class with no numeric status does not hand off either.
   auth: {
     statuses: [401, 402],
     note: "credential unusable: 401 or 402 hands off to the subscription job, 403 (permission) stops the run; the owner fixes the key by hand",
@@ -243,16 +121,12 @@ const NEXT_STEPS = {
   other: { note: "see the step log" },
 };
 
-// The Stop note when a leg hands off to the fallback job, by handoff reason.
-// A subscription credit stop keeps class other, so the reason picks the note.
 const FALLBACK_NOTES = {
   auth: "credential refused: the fallback job runs instead; the owner replaces the secret",
   "credit-stop": "credits used up: the fallback job runs instead",
   "limit-stop": "limit stop: the fallback job runs instead",
 };
 
-// The Stop note when a subscription leg hands off with fallback-ready
-// `handoff-only`, so no leg runs after it.
 const LAST_LEG_NOTES = {
   auth: "credential refused: handed off, no further leg runs; the owner replaces the secret",
   "credit-stop": "credits used up: handed off, no further leg runs",
@@ -265,13 +139,6 @@ function nextStep(failureClass) {
     : NEXT_STEPS.other;
 }
 
-// Why the leg hands off, or "" when it does not. A key leg hands off on a
-// credit stop or a 401 or 402 (NEXT_STEPS). A subscription leg hands off
-// only when the caller has a fallback leg (fallbackReady): on a limit stop, a
-// rejected rate_limit_event with its reset (`limitStop`), on a credit stop
-// whatever its class (`creditStop`), or on a 401 or 402. The fallback leg is
-// the last one. `apiErrorStatus` is the last message's numeric
-// api_error_status.
 function handoffReason(
   leg,
   failureClass,
@@ -299,8 +166,6 @@ class LaneError extends Error {
   }
 }
 
-// The sandbox input: `true` or empty turns it on, `false` turns it off, and
-// any other value fails the step.
 function switchedOn(env, name, label) {
   const value = (env[name] ?? "").trim();
   if (!["", "true", "false"].includes(value)) {
@@ -315,8 +180,6 @@ function sandboxEnabled(env) {
   return switchedOn(env, "LANE_SANDBOX", "sandbox");
 }
 
-// An opt-in input: only `true` turns it on, and any value other than true,
-// false or empty fails the step.
 function optedIn(env, name, label) {
   const value = (env[name] ?? "").trim();
   if (!["", "true", "false"].includes(value)) {
@@ -331,9 +194,8 @@ function otelReceiverOn(env) {
   return optedIn(env, "LANE_OTEL_RECEIVER", "otel-receiver");
 }
 
-// The block-outside-reads input. Claude Code reads the key from 2.1.257 on
-// (https://code.claude.com/docs/en/settings-reference), so an older
-// cli-version fails the step rather than run with the block silently absent.
+// Claude Code reads the block-outside-reads key from 2.1.257 on
+// (https://code.claude.com/docs/en/settings-reference).
 const READ_BLOCK_MIN_CLI = [2, 1, 257];
 function blockOutsideReadsOn(env) {
   if (!optedIn(env, "LANE_BLOCK_OUTSIDE_READS", "block-outside-reads")) return false;
@@ -356,7 +218,6 @@ function required(env, name, pattern, label) {
   return value;
 }
 
-// An absolute path, or `fallback` when the value is empty.
 function absoluteOr(value, fallback, label) {
   const text = (value ?? "").trim();
   if (text === "") return fallback;
@@ -366,8 +227,6 @@ function absoluteOr(value, fallback, label) {
   return text;
 }
 
-// The run's settings from the action's environment, each checked against a
-// closed pattern, so nothing unchecked reaches the CLI's argv or the log.
 function readConfig(env) {
   const role = required(env, "LANE_ROLE", KEBAB_PATTERN, "role");
   const supplied = [
@@ -381,8 +240,6 @@ function readConfig(env) {
     );
   }
   const [[legName, value, suffix]] = supplied;
-  // The role's name, `<ROLE>_<suffix>` with the role upper-snake, is the only
-  // one; the fallback leg's is FALLBACK_SECRET.
   const name =
     suffix === null
       ? FALLBACK_SECRET
@@ -392,11 +249,8 @@ function readConfig(env) {
       `${legName} secret name ${JSON.stringify(name)} is not an upper-case secret name`,
     );
   }
-  // A loopback base URL routes the leg through a key proxy the caller runs.
-  // Anthropic bars developers from intermediating Claude.ai credentials
-  // (https://code.claude.com/docs/en/legal-and-compliance), so both OAuth
-  // legs refuse it. What the proxy injects upstream is the caller's: it must
-  // hold only a Console key, which this check cannot see.
+  // Anthropic bars intermediating Claude.ai credentials, so OAuth legs refuse a proxy
+  // (https://code.claude.com/docs/en/legal-and-compliance).
   const base = expectedBaseUrl(env.LANE_LOOPBACK_BASE_URL);
   if (base.problem !== undefined) throw new LaneError(base.problem);
   if (base.baseUrl !== PINNED_BASE_URL && legName !== "api-key") {
@@ -456,13 +310,11 @@ function readConfig(env) {
   return {
     leg: { leg: legName, name, value },
     baseUrl: base.baseUrl,
-    // A subscription leg may hand off; handoffOnly: no leg runs after it.
     fallbackReady: fallbackReady === "true" || fallbackReady === "handoff-only",
     handoffOnly: fallbackReady === "handoff-only",
     lane: required(env, "LANE_NAME", KEBAB_PATTERN, "lane"),
     role,
     model: required(env, "LANE_MODEL", MODEL_PATTERN, "model"),
-    // Empty keeps the model's default effort.
     effort:
       (env.LANE_EFFORT ?? "").trim() === ""
         ? ""
@@ -497,11 +349,7 @@ function readConfig(env) {
     addDirs,
     jsonSchema,
     workDir: required(env, "LANE_WORK_DIR", /^\/.+/u, "work dir"),
-    // Where the leg's own files go; the work directory unless a caller
-    // running legs side by side gives each its own.
     resultsDir: absoluteOr(env.LANE_RESULTS_DIR, (env.LANE_WORK_DIR ?? "").trim(), "results dir"),
-    // More paths bound read-only for the leg: the step's own file-command
-    // files when a caller hands the leg private ones.
     readOnlyExtra: (env.LANE_READ_ONLY_PATHS ?? "")
       .split("\n")
       .map((line) => line.trim())
@@ -511,14 +359,10 @@ function readConfig(env) {
   };
 }
 
-// `latest` asks the registry for the newest release; anything else must be an
-// exact version. Either way the value passes the shared exact-version check before it is
-// installed.
 function resolveCliVersion(input, npmView) {
   const wanted = (input ?? "").trim() || "latest";
   const candidate =
     wanted === "latest" ? String(npmView() ?? "").trim() : wanted;
-  // An empty candidate would take the resolver's fallback; there is none here.
   let resolved;
   try {
     resolved = resolveNpmToolVersion({
@@ -539,11 +383,6 @@ function resolveCliVersion(input, npmView) {
   return version;
 }
 
-// The leg's W3C trace context, under the run attempt's lane-outcome trace id;
-// null when the run id or attempt is absent or out of shape. The parent id is
-// this leg's own: the lane-outcome spanId hashes report-lane-outcome's lane-id,
-// which this action never receives. Flag 01 (sampled) keeps the leg's spans
-// under a parent-based sampler.
 function traceParent(baseEnv, leg, config) {
   const { traceId } = runContext({
     runId: baseEnv.GITHUB_RUN_ID,
@@ -560,11 +399,6 @@ function traceParent(baseEnv, leg, config) {
   return `00-${traceId}-${parentId}-01`;
 }
 
-// The CLI environment for the leg: every credential and file-command
-// variable and any inherited trace context removed, then only the leg's
-// credential and the run's trace context set. With a receiver's endpoint, the
-// leg exports traces and logs there as OTLP/HTTP JSON; prompt and tool content
-// stay redacted, the CLI's default.
 function legEnv(baseEnv, leg, config, otelEndpoint = null) {
   const env = { ...baseEnv };
   for (const name of CREDENTIAL_VARIABLES) delete env[name];
@@ -595,9 +429,6 @@ function legEnv(baseEnv, leg, config, otelEndpoint = null) {
   return env;
 }
 
-// The --settings pair: SANDBOX_SETTINGS unchanged unless block-outside-reads
-// is on, which adds permissions.blockReadsOutsideWorkingDirectories
-// (https://code.claude.com/docs/en/settings-reference).
 function settingsArgs(config) {
   if (!config.blockOutsideReads) return config.sandbox ? ["--settings", SANDBOX_SETTINGS] : [];
   const settings = {
@@ -625,12 +456,10 @@ function cliArgs(config) {
     "--restricted",
     "--strict-mcp-config",
     "--no-session-persistence",
-    // Under --restricted the CLI loads only managed settings and --settings,
-    // and no input passes other flag settings, so there is nothing to merge.
+    // --restricted loads only managed settings and --settings, and confines file tools
+    // to working directories (https://code.claude.com/docs/en/cli-reference).
     ...settingsArgs(config),
   ];
-  // Under --restricted a plugin's own files are readable only inside a
-  // working directory, so each plugin directory is added as one too.
   const pluginDirs = config.pluginDirs ?? [];
   for (const dir of pluginDirs) args.push("--plugin-dir", dir);
   for (const dir of new Set([...pluginDirs, ...(config.addDirs ?? [])])) {
@@ -651,7 +480,6 @@ function cliArgs(config) {
   return args;
 }
 
-// The input's non-blank lines, trimmed.
 function inputLines(text) {
   return (text ?? "")
     .split("\n")
@@ -667,9 +495,6 @@ function toolLines(text, label) {
   return rules;
 }
 
-// Directory lines, one per line, each resolved against GITHUB_WORKSPACE (an
-// absolute one as written) and kept only when it has no `..` part and its
-// real path is an existing directory inside the workspace's real path.
 function dirLines(text, label, workspace) {
   const entries = inputLines(text);
   if (entries.length === 0) return [];
@@ -710,8 +535,6 @@ function promptText(config) {
   return preamble === "" ? prompt : `${preamble}\n\n${prompt}`;
 }
 
-// Stream JSON lines into the JSON array claude-code-action's execution_file
-// holds, so classify.cjs reads both the same way. Unparsable lines drop.
 function linesToMessages(text) {
   const messages = [];
   for (const line of text.split("\n")) {
@@ -719,7 +542,6 @@ function linesToMessages(text) {
     try {
       messages.push(JSON.parse(line));
     } catch {
-      // A non-JSON line (a stray warning) carries no structured fact.
     }
   }
   return messages;
@@ -729,17 +551,11 @@ function finalResult(messages) {
   return messages.findLast((message) => message?.type === "result");
 }
 
-// The last message's numeric api_error_status, the one classify.cjs reads,
-// or null.
 function apiErrorStatus(messages) {
   const status = messages.at(-1)?.api_error_status;
   return Number.isInteger(status) ? status : null;
 }
 
-// The CLI's first error line, only when classify proved it is the CLI's own
-// text (a credit stop or a limit stop with no model output). Workflow
-// commands are neutralized and the line is cut short. It goes to the scanned
-// log only, never the job summary.
 function cliMessage(messages, failureClass) {
   if (failureClass !== "credit-stop" && failureClass !== "rate-limit")
     return null;
@@ -795,7 +611,6 @@ function legRecord({
     ended_at: endedAt,
     duration_ms: count(result.duration_ms),
     exit_code: exitCode,
-    // The CLI's own list-price estimate; for attribution and trends, not billing.
     total_cost_usd: amount(result.total_cost_usd),
     models_used: Object.fromEntries(
       Object.entries(modelUsage).map(([name, u]) => [
@@ -822,7 +637,6 @@ function legRecord({
       cache_read_input_tokens: count(usage.cache_read_input_tokens),
       cache_creation_input_tokens: count(usage.cache_creation_input_tokens),
     },
-    // Each subscription window's highest utilization, newest reset and status.
     rate_limits: Object.fromEntries(
       Object.entries(rateLimitWindows(messages)).map(([window, info]) => [
         window,
@@ -847,12 +661,8 @@ function legRecord({
   };
 }
 
-// At or past this utilization a window warns, as an allowed_warning or
-// rejected status does.
 const USAGE_WARNING_UTILIZATION = 0.7;
 
-// One warning annotation naming the leg's secret and every window near its
-// limit, from the logged record's closed values; null when none is.
 function usageWarning(record) {
   const near = Object.entries(record.rate_limits ?? {}).filter(
     ([, info]) =>
@@ -873,8 +683,6 @@ function usageWarning(record) {
   return `::warning title=run-claude-cli usage::${record.secret} is near a subscription usage limit: ${windows.join("; ")}`;
 }
 
-// True when the text holds any credential value or anything shaped like an
-// Anthropic key.
 function holdsCredential(text, secretValues) {
   if (KEY_SHAPE.test(text)) return true;
   return secretValues.some(
@@ -882,8 +690,6 @@ function holdsCredential(text, secretValues) {
   );
 }
 
-// True only when the file reads and holds no credential; a missing or
-// unreadable file is not clean.
 function fileClean(file, secretValues) {
   let text;
   try {
@@ -894,13 +700,8 @@ function fileClean(file, secretValues) {
   return !holdsCredential(text, secretValues);
 }
 
-// Classes a token leg's rejected rate_limit_event overrides: with retries on,
-// the CLI waits out a rejected window until the leg timeout kills it, or
-// ends with no error it can name.
 const LIMIT_MASKED_CLASSES = new Set(["timeout", "other"]);
 
-// Whether the run ended still held by a rejection: its newest rate_limit_event
-// (any window) is rejected and no assistant or tool message came after it.
 function rejectionInForce(messages) {
   const at = messages.findLastIndex(
     (message) => message?.type === "rate_limit_event",
@@ -916,11 +717,6 @@ function rejectionInForce(messages) {
   );
 }
 
-// What the finished leg means for the run: success or a stop with a class.
-// Only the key leg can end in a credit stop. A token leg that timed out or
-// failed unnamed while a rejection was still in force is a limit stop
-// (rate-limit with the rejected window's reset). A leg stopped on a reset
-// past the wait cap (`limitResets`) is a limit stop with that reset.
 function judgeLeg({
   leg,
   executionFile,
@@ -962,9 +758,6 @@ function judgeLeg({
   };
 }
 
-// The content of each file-command file the step was given, so restoreFiles
-// can put back exactly what was there, whatever the leg appended or
-// rewrote. run writes the action's own outputs and summary after the reset.
 function snapshotFiles(baseEnv) {
   const snapshots = [];
   for (const name of FILE_COMMAND_VARIABLES) {
@@ -983,10 +776,6 @@ function restoreFiles(snapshots) {
   }
 }
 
-// What no leg may write: the CLI install under the work directory, the
-// runner's action checkouts (`_work/_actions` beside RUNNER_WORKSPACE), and
-// the step's file-command files. bwrap binds each read-only in the leg's mount
-// namespace, which a process the leg leaves behind keeps after it ends.
 function readOnlyPaths(config, baseEnv, files = []) {
   const runnerWorkspace = (baseEnv.RUNNER_WORKSPACE ?? "").trim();
   return [
@@ -999,9 +788,6 @@ function readOnlyPaths(config, baseEnv, files = []) {
   ].filter((dir) => dir !== "" && fs.existsSync(dir));
 }
 
-// Removes every write bit under each tree, recording each mode it changes in
-// `modes` first, so restoreModes can put them back even after a partial lock.
-// Symbolic links are left alone.
 function lockTrees(dirs, modes) {
   const walk = (entry) => {
     const info = fs.lstatSync(entry);
@@ -1015,11 +801,6 @@ function lockTrees(dirs, modes) {
   for (const dir of dirs) walk(dir);
 }
 
-// The command the leg runs. With trees to protect, bwrap binds each one
-// read-only over a view of the whole filesystem, so the leg cannot restore the
-// write bits lockTrees removed. --die-with-parent kills the CLI when the leg's
-// stop (a timeout, an overflow or a limit stop) kills bwrap, which forwards no
-// signal.
 function legCommand(config, readOnly) {
   if (readOnly.length === 0) return [config.cliPath, cliArgs(config)];
   return [
@@ -1047,11 +828,6 @@ function restoreModes(modes) {
   }
 }
 
-// A stdout line watcher that returns the reset once the CLI is waiting out a
-// limit it cannot outlast: a rejected rate_limit_event resetting after
-// `deadlineMs()`, then a 429 `api_retry` with no assistant or user message
-// between (rejectionInForce's rule). A rejection the CLI works past, or one a
-// later event replaces, never stops the leg. Null for every other line.
 function limitWatch(deadlineMs) {
   let pending = null;
   return (message) => {
@@ -1142,11 +918,6 @@ function liveView(write, secretValues) {
   };
 }
 
-// Runs the leg's command with the prompt on stdin and stderr inherited, and
-// resolves once it has exited and closed stdout. Stdout is kept up to
-// `maxBytes` and each complete line goes to `onLine`, which returns true to
-// stop the leg. The timeout, an overflow and onLine share one stop: SIGINT,
-// once, with the first reason kept.
 function runChild(
   spawn,
   [command, args],
@@ -1166,10 +937,7 @@ function runChild(
       child.kill("SIGINT");
     };
     const timer = timeoutMs > 0 ? setTimeout(stop, timeoutMs, "timeout") : null;
-    // The unfinished line's chunks. A 0x0A byte is always a newline in UTF-8.
     let partial = [];
-    // A spawn failure (ENOENT) ends in close with no exit code, as spawnSync's
-    // null status did.
     child.on("error", () => {});
     child.stdin.on("error", () => {});
     child.stdin.end(input);
@@ -1197,7 +965,6 @@ function runChild(
   });
 }
 
-// Null when the receiver cannot start: the leg then runs without telemetry.
 async function openReceiver(start) {
   try {
     return await start();
@@ -1206,8 +973,6 @@ async function openReceiver(start) {
   }
 }
 
-// Stops the receiver and writes what it kept, unless that holds a credential.
-// Never throws: telemetry cannot change the leg's outcome.
 async function keepTelemetry(receiver, config, secretValues) {
   if (receiver === null) return { file: "", warning: OTEL_WARNINGS.start };
   try {
@@ -1219,7 +984,6 @@ async function keepTelemetry(receiver, config, secretValues) {
     if (text === "")
       return { file: "", warning: capped || OTEL_WARNINGS.empty };
     const file = path.join(config.resultsDir || config.workDir, OTEL_FILE);
-    // `wx`: a path the leg planted first is refused, never followed.
     fs.writeFileSync(file, text, { flag: "wx", mode: 0o600 });
     return { file, warning: capped };
   } catch {
@@ -1255,8 +1019,6 @@ async function runLeg(
       baseEnv,
       snapshots.map(({ file }) => file),
     );
-    // The caller's own files stay writable to the caller, which keeps
-    // writing them while this leg runs; bwrap still binds them read-only.
     const extra = new Set(config.readOnlyExtra ?? []);
     lockTrees(readOnly.filter((p) => !extra.has(p)), modes);
     if (telemetryOn) receiver = await openReceiver(startReceiver);
@@ -1374,7 +1136,6 @@ async function runLeg(
   };
 }
 
-// The record's API error facts as `key=value` tokens, each a closed value.
 function errorTokens(record) {
   return [
     ["api_error_status", record.api_error_status],
@@ -1397,7 +1158,6 @@ function stopNote(record, reason) {
   return Object.hasOwn(notes, reason) ? notes[reason] : nextStep(record.class).note;
 }
 
-// Every cell is a closed token or a value lane.cjs checked; no CLI text.
 function summaryTable(records, reason = "") {
   const cell = (value) =>
     String(value ?? "")
@@ -1423,12 +1183,6 @@ function writeOutputs(outputPath, outputs) {
   fs.appendFileSync(outputPath, `${lines.join("\n")}\n`);
 }
 
-// Root-owned, not writable by group or others, pinning `apiKeyHelper` and
-// `env.ANTHROPIC_BASE_URL` to the public API (or to the loopback-base-url
-// opt-in, managed-settings.cjs), disabling bypassPermissions, and keeping
-// user, project and plugin hooks from loading (`allowManagedHooksOnly` or
-// `disableAllHooks`), so head code cannot repoint the credential or run a
-// hook through settings it writes.
 function verifyManagedSettings(
   file,
   { stat = fs.statSync, read = fs.readFileSync, loopbackBaseUrl = "" } = {},
@@ -1456,8 +1210,6 @@ function verifyManagedSettings(
   if (wrong !== null) throw new LaneError(`${file} ${wrong}`);
 }
 
-// True when the runner user can still write the Docker socket, which is root
-// on the host by another name.
 function dockerReachable(socket) {
   if (!fs.existsSync(socket)) return false;
   try {
@@ -1468,8 +1220,6 @@ function dockerReachable(socket) {
   }
 }
 
-// Fail closed when the step environment sets a loader, TLS or proxy
-// variable (UNSAFE_VARIABLES) to anything non-empty.
 function verifyEnvironment(env) {
   const unsafe = Object.keys(env)
     .filter((name) => {
@@ -1510,7 +1260,6 @@ function verifyIsolation({
       `${dockerSocket} is writable: runner isolation must remove docker access`,
     );
   }
-  // The scrub needs bubblewrap to create namespaces, not merely be installed.
   const probe = spawn("bwrap", BWRAP_PROBE, { stdio: "ignore" });
   if (probe.error?.code === "ENOENT") {
     throw new LaneError(
@@ -1522,7 +1271,6 @@ function verifyIsolation({
       `bwrap ${BWRAP_PROBE.join(" ")} failed: bubblewrap cannot create a PID namespace. In a Docker worker, Docker's default seccomp profile blocks it: set the ci-runner target's seccompProfile: userns. On an Ubuntu 24.04 host run \`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0\` in runner isolation, before sudo is removed (see .github/actions/install-subprocess-isolation)`,
     );
   }
-  // The sandbox's network proxy needs socat; with the sandbox off, nothing does.
   if (!sandboxEnabled(env)) return;
   const socat = spawn("socat", ["-V"], { stdio: "ignore" });
   if (socat.error || socat.status !== 0) {
@@ -1532,7 +1280,6 @@ function verifyIsolation({
   }
 }
 
-// Run a command and fail closed when it cannot start or exits non-zero.
 function mustRun(spawn, what, command, args, options) {
   const result = spawn(command, args, { encoding: "utf8", ...options });
   if (result.error || result.status !== 0) {
@@ -1559,8 +1306,6 @@ function sha256File(file) {
   return hash.digest("hex");
 }
 
-// The installed tree must hold exactly the wrapper and the platform package,
-// both at the resolved version, so the audit's package count names them.
 function verifyInstalledTree(prefix, version, platformPackage) {
   const modules = path.join(prefix, "node_modules");
   const allowed = new Set([".bin", ".package-lock.json", "@anthropic-ai"]);
@@ -1586,10 +1331,6 @@ function verifyInstalledTree(prefix, version, platformPackage) {
   }
 }
 
-// `npm audit signatures --json` lists only invalid and missing signatures,
-// never the packages it verified (lib/utils/verify-signatures.js in
-// npm/cli), and a registry that serves no keys is skipped with exit 0. So
-// the text report must count both packages as audited and verified.
 function auditSignatures(spawn, { cwd, prefix, registry }) {
   const audit = mustRun(
     spawn,
@@ -1610,8 +1351,6 @@ function auditSignatures(spawn, { cwd, prefix, registry }) {
   return report.match(/^audited .*$/mu)[0];
 }
 
-// Verify the release manifest's signature with the pinned key and return the
-// platform's entry. GPG runs with its own home, so no runner keyring counts.
 function signedManifestEntry(spawn, { dir, version, platform }) {
   fs.mkdirSync(dir, { recursive: true });
   const files = {
@@ -1680,9 +1419,6 @@ function signedManifestEntry(spawn, { dir, version, platform }) {
   return entry;
 }
 
-// Every npm call runs in the work directory with the public registry named,
-// so a checkout's .npmrc cannot steer it. The install keeps scripts on: the
-// wrapper's postinstall puts the platform binary in place of a stub.
 function install(
   env,
   { spawn = spawnSync, platform = `${process.platform}-${process.arch}` } = {},
@@ -1707,8 +1443,8 @@ function install(
   const platformPackage = `${CLI_PACKAGE}-${platform}`;
   const prefix = path.join(cwd, "cli");
   fs.mkdirSync(prefix, { recursive: true });
-  // npm 12 blocks dependency install scripts unless the root package.json
-  // allows them (npm 11 runs them with a notice); allow this one version.
+  // npm 12 blocks dependency install scripts without a root allowScripts entry
+  // (https://docs.npmjs.com/cli/v12/commands/npm-approve-scripts).
   fs.writeFileSync(
     path.join(prefix, "package.json"),
     `${JSON.stringify({ allowScripts: { [`${CLI_PACKAGE}@${version}`]: true } }, null, 2)}\n`,
@@ -1765,8 +1501,6 @@ function install(
   });
 }
 
-// The final result's structured_output as JSON text, when the leg ran with
-// json-schema-file and succeeded; else null.
 function structuredOutputText(config, laneClass, executionFile) {
   if (config.jsonSchema === "" || laneClass !== "") return null;
   const value = finalResult(readMessages(executionFile) ?? [])
@@ -1803,9 +1537,6 @@ async function run(env) {
   const structuredFile = path.join(config.resultsDir || config.workDir, "structured-output.json");
   const structuredWritten = structuredText !== null && structuredClean;
   if (structuredWritten) fs.writeFileSync(structuredFile, structuredText);
-  // A leg that ended clean but tripped the scan gets its own class, so a
-  // caller can tell a withheld result from any other failure. A leg that
-  // already failed keeps its class.
   const laneClass =
     outcome.outputs["lane-class"] ||
     (clean && structuredClean ? "" : "credential-stop");
@@ -1824,8 +1555,8 @@ async function run(env) {
       `### run-claude-cli: ${config.lane} (${config.role})\n\n${summaryTable(outcome.records, outcome.outputs["handoff-reason"])}\n`,
     );
   }
-  // After the stop-commands block, so the runner reads it, and before a
-  // lane class ends the step, so a stopped leg still warns.
+  // After the stop-commands block: the runner ignores workflow commands inside it
+  // (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands).
   const warning = clean ? usageWarning(outcome.records[0]) : null;
   if (warning !== null) process.stdout.write(`${warning}\n`);
   if (outcome.telemetryWarning) {
@@ -1833,8 +1564,6 @@ async function run(env) {
       `::warning title=run-claude-cli telemetry::${outcome.telemetryWarning}\n`,
     );
   }
-  // A refused subscription token hands off and the run can go green, so the
-  // dead secret is named here.
   if (
     outcome.outputs["handoff-reason"] === "auth" &&
     config.leg.leg === "subscription"

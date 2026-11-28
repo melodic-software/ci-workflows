@@ -1,13 +1,5 @@
 "use strict";
 
-// The online link check is opt-in per repository: a scheduled run does nothing
-// unless the caller repository's custom property is "true", a dispatched run
-// always checks, and a property read that errors fails red. The workflow also
-// holds its contract: workflow_call only, contents: read, the
-// GITHUB_TOKEN only, and the report in the job summary: broken links fail the
-// job, while timeouts and accepted 429 and 5xx responses are listed without
-// failing it.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -78,13 +70,12 @@ test("lychee uses the GITHUB_TOKEN and hands a verbose JSON report to the report
   assert.match(lychee.uses, /^lycheeverse\/lychee-action@[0-9a-f]{40}$/u);
   // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
   assert.equal(lychee.with.token, "${{ github.token }}");
-  // lychee-action writes the job summary only for markdown and fails on
-  // lychee's exit code itself; the report step owns both instead.
+  // lychee-action writes a job summary only for markdown and fails on lychee's exit code:
+  // https://github.com/lycheeverse/lychee-action/blob/master/action.yml
   assert.equal(lychee.with.format, "json");
   assert.equal(lychee.with.jobSummary, false);
   assert.equal(lychee.with.fail, false);
   assert.equal(lychee.with.failIfEmpty, false);
-  // Only -v and above fills success_map, where accepted responses appear.
   assert.match(lychee.with.args, /(^|\s)--verbose(\s|$)/u);
   assert.doesNotMatch(lychee.with.args, /--offline|--format|--output/u);
   assert.equal(report.env.REPORT, lychee.with.output);
@@ -121,17 +112,14 @@ test("the default path layers the caller's lychee.toml over standards'; a named 
     standards.if,
     "steps.gate.outputs.run == 'true' && steps.config.outputs.standards == 'true'",
   );
-  // Default: standards alone.
   assert.equal(
     runConfig("lychee.toml", { withFile: false }).output,
     "standards=true\nfile=\n",
   );
-  // Extension or partial override: standards, then the caller's file.
   assert.equal(
     runConfig("lychee.toml", { withFile: true }).output,
     "standards=true\nfile=lychee.toml\n",
   );
-  // Complete override: the named file alone.
   assert.equal(
     runConfig("custom.toml", { withFile: false }).output,
     "standards=false\nfile=custom.toml\n",
@@ -139,7 +127,6 @@ test("the default path layers the caller's lychee.toml over standards'; a named 
   const empty = runConfig("", { withFile: false });
   assert.notEqual(empty.status, 0);
   assert.equal(empty.output, "");
-  // Standards' --config comes first so lychee merges the caller's over it.
   const standardsArg = lychee.with.args.indexOf(
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
     "${{ steps.config.outputs.standards == 'true' && format('--config ''{0}/lychee.toml''', steps.standards.outputs.path) || '' }}",
@@ -152,9 +139,6 @@ test("the default path layers the caller's lychee.toml over standards'; a named 
   assert.ok(callerArg > standardsArg);
 });
 
-// Recorded from lychee 0.24.2 `--format json --verbose` against a local status
-// server, with accept = 100..=103, 200..=299, 429, 500..=599 and
-// accept_timeouts; only the input path is renamed and durations dropped.
 const recorded = {
   total: 7,
   unique: 7,
@@ -314,7 +298,6 @@ test("a report that is not JSON fails the job", () => {
 });
 
 test("timeouts that fail the run name the missing accept_timeouts", () => {
-  // lychee exits 2 for a timeout when accept_timeouts is unset (check.rs).
   const onlyTimeouts = {
     ...recorded,
     errors: 0,
@@ -332,7 +315,6 @@ test("timeouts that fail the run name the missing accept_timeouts", () => {
 });
 
 test("entries render without a code, without a column, and with odd input names", () => {
-  // Same status shape as the recorded timeout entry: details and no code.
   const odd = {
     ...recorded,
     errors: 1,
@@ -465,7 +447,6 @@ test("broken links become one entry per URL with every location, sorted by URL",
       { path: "docs/other.md", line: 8, column: 1 },
     ],
   });
-  // Timeouts and accepted responses are not dead links.
   assert.doesNotMatch(JSON.stringify(links), /hang|429|503|200\/y/u);
 });
 

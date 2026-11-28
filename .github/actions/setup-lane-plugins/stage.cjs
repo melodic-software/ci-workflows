@@ -1,22 +1,3 @@
-// setup-lane-plugins: copy trusted plugin directories into a read-only
-// workspace tree for run-claude-cli (--plugin-dir / --add-dir).
-//
-// Security and reliability invariants:
-//   - Fails closed when the staging root (for example `.lane`) already exists
-//     on disk (file, directory, or dangling symlink) or is tracked in HEAD or
-//     the Git index.
-//   - Rejects symbolic links and special files anywhere under a staged plugin
-//     before writing, and re-checks with lstat during copy so chmod cannot miss
-//     a link target or follow an escape.
-//   - Preserves executable bits on scripts while stripping all write bits
-//     recursively bottom-up on the destination tree.
-//   - Creates `{"mcpServers":{}}\n` as `.mcp.json` when absent so Claude Code's
-//     bubblewrap sandbox does not fail trying to create `.mcp.json` inside a
-//     read-only `--add-dir`, while preserving any shipped `.mcp.json`.
-//   - Appends `/<root>/` to `.git/info/exclude` atomically when the workspace
-//     is a Git checkout, skipping cleanly for non-Git workspaces.
-//   - Compensates on any error by restoring write bits and removing the
-//     staging root it created so no partial read-only tree is left behind.
 "use strict";
 
 const { spawnSync } = require("node:child_process");
@@ -119,9 +100,6 @@ function runGit(workspace, args, baseEnv) {
   });
 }
 
-// Resolves `.git/info/exclude` and verifies `topSegment` is not tracked in
-// HEAD or the index when `workspace` is a Git checkout. Returns `null` when
-// `workspace` has no `.git` entry.
 function inspectGitWorkspace(workspace, topSegment, baseEnv) {
   const dotGit = lstatOrNull(path.join(workspace, ".git"));
   if (dotGit === null) return null;
@@ -234,10 +212,6 @@ function validatePluginTree(pluginName, pluginSourceDir) {
   }
 }
 
-// Copies `srcDir` into `dstDir`, re-verifying lstat on every entry so a
-// concurrent swap to a symlink or special file fails closed. Directories are
-// created writable so children and `.mcp.json` can be written before the
-// read-only pass strips write bits bottom-up.
 function copyPluginTree(pluginName, srcDir, dstDir) {
   const rootStat = fs.lstatSync(srcDir);
   if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
@@ -281,8 +255,6 @@ function copyPluginTree(pluginName, srcDir, dstDir) {
   }
 }
 
-// Strips all write bits (a-w) bottom-up so directories stay writable until
-// every child inside them has been locked.
 function stripWriteBitsRecursive(targetPath) {
   const stat = fs.lstatSync(targetPath);
   if (stat.isSymbolicLink()) {
@@ -296,8 +268,6 @@ function stripWriteBitsRecursive(targetPath) {
   fs.chmodSync(targetPath, stat.mode & 0o555);
 }
 
-// Restores owner write bits top-down so rollback can delete a partially locked
-// staging tree cleanly.
 function restoreWriteBitsRecursive(targetPath) {
   const stat = lstatOrNull(targetPath);
   if (stat === null || stat.isSymbolicLink()) return;
@@ -305,7 +275,6 @@ function restoreWriteBitsRecursive(targetPath) {
     try {
       fs.chmodSync(targetPath, (stat.mode & 0o777) | 0o700);
     } catch {
-      // Best-effort during cleanup.
     }
     for (const entry of fs.readdirSync(targetPath)) {
       restoreWriteBitsRecursive(path.join(targetPath, entry));
@@ -314,7 +283,6 @@ function restoreWriteBitsRecursive(targetPath) {
     try {
       fs.chmodSync(targetPath, (stat.mode & 0o777) | 0o600);
     } catch {
-      // Best-effort during cleanup.
     }
   }
 }
@@ -360,7 +328,6 @@ function ensureGitExclude(excludePath, topSegment) {
     try {
       fs.rmSync(tempPath, { force: true });
     } catch {
-      // Best-effort cleanup of temp exclude file.
     }
     throw error;
   }
@@ -416,7 +383,6 @@ function stageLanePlugins(env) {
 
   const excludePath = inspectGitWorkspace(workspaceRoot, topSegment, env);
 
-  // Validate every requested plugin before creating any directory in workspace.
   for (const name of plugins) {
     validatePluginTree(name, path.join(sourceRoot, name));
   }

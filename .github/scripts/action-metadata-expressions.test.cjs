@@ -7,19 +7,6 @@ const test = require("node:test");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-// GitHub evaluates `${{ }}` in action metadata and refuses to load the action
-// when an expression names a context unavailable there. The metadata reference
-// lists the keys that take an expression (`outputs.<output_id>.value`,
-// `runs.steps[*].if`, `.run`, `.with`, ...) and documents none for `name`,
-// `description`, or an input or output `description`, so those are literal
-// text: an expression there either fails the action's load (a `secrets` or
-// `steps` reference, as in #1003) or is not evaluated and misleads the reader.
-// https://docs.github.com/en/actions/reference/workflows-and-actions/metadata-syntax
-//
-// The contexts reference's availability table covers workflow keys only, not
-// action metadata keys, so this suite does not assert which contexts each
-// metadata key allows (for example `secrets` inside `runs.steps`).
-// https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability
 const actionsRoot = path.join(__dirname, "..", "actions");
 
 /** Locations of `${{` in the action's name and every description. */
@@ -57,7 +44,6 @@ test("no action's name or description holds an expression", () => {
   assert.ok(checked.length > 0, "no action.yml files were found");
 });
 
-// Built by concatenation so no source line holds a literal placeholder.
 const expr = (inner) => `$${"{{"} ${inner} }}`;
 
 test("the guard catches the #1003 input description", () => {

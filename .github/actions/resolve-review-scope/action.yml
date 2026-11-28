@@ -4,8 +4,7 @@ description: >-
   the whole pull request, only the files changed since the lane's last
   completed review, or skips (no-change or docs-only), writes the incremental
   diff and file list when applicable, and records the marker comment id, merge
-  base and pull request files. Every value arrives through env; scope.cjs
-  documents what it reads.
+  base and pull request files. Every value arrives through env.
 
 outputs:
   review:

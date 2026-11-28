@@ -1,13 +1,5 @@
 "use strict";
 
-// Both Claude lanes scope each review: the whole pull request on open, reopen
-// and ready, only the files changed since the lane's last completed review on
-// a later push, and no review when nothing in scope changed or every file in
-// scope is documentation. The last reviewed head travels in a marker comment
-// the lane's job token writes on the PR. These tests pin the wiring and run
-// the inline github-script steps against a mocked API for every branch of
-// that decision.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -110,7 +102,6 @@ async function runScope(
   };
   const graphqlCursors = [];
   const github = {
-    // pr-review-cli's scope step reads the head and comments here.
     graphql: async (query, { owner, repo, number, cursor }) => {
       assert.deepEqual([owner, repo, number], ["o", "r", 7]);
       assert.match(query, /comments\(first: 100, after: \$cursor\)/u);
@@ -183,15 +174,12 @@ async function runScope(
   };
 }
 
-// The base did not move between the last review and the head.
 const unmovedBase = (since) => ({
   [`${LAST}...${HEAD}`]: { status: "ahead", files: since },
   [`main...${LAST}`]: { merge_base_commit: { sha: MB_OLD } },
   [`main...${HEAD}`]: { merge_base_commit: { sha: MB_OLD } },
 });
 
-// Two callers on one pull request write one marker key, so a docs-only skip by
-// a legacy caller must not read as pr-review-cli.yml's review of that head.
 {
   const cliScopeStep = stepNamed(
     Object.values(load("pr-review-cli.yml").jobs).find((job) =>
@@ -227,7 +215,6 @@ const unmovedBase = (since) => ({
     user: { login: BOT },
     body: `<!-- claude-lane-reviewed-head lane=claude-review sha=${sha} -->\n**claude-review** needs no new review of \`${sha}\`: every file in scope matches docs-only-paths.`,
   });
-  // The environment pr-review-cli.yml's scope step runs with, in a new directory.
   const cliEnv = () => {
     const directory = makeTemporaryDirectory("scope-cli-");
     return {

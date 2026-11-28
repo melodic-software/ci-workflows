@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# Prints the path of a checkout of melodic-software/standards at the commit
-# resolve.sh gives for STANDARDS_REF. The first call in a job fetches that one
-# commit, anonymously and at depth 1, into $RUNNER_TEMP, outside the workspace
-# so no scan of the workspace reads it; later calls reuse it. No remote and no
-# credential is stored in the checkout.
 set -euo pipefail
 here="$(dirname -- "${BASH_SOURCE[0]}")"
 # shellcheck source=lib.sh

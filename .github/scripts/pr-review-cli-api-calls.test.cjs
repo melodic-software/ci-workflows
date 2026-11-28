@@ -1,20 +1,5 @@
 "use strict";
 
-// The GitHub API requests one pr-review-cli run spends on the job token, in
-// the key and status jobs, for each shape of run. Every step that calls the
-// API runs as shipped against one counting fake: the scope, full-diff and
-// gate steps from the workflow, then publish-review and apply-review-hold
-// with the env the workflow passes them, the job outputs evaluated from the
-// workflow's own expressions. The pull request's file list is read once per
-// run; its head and comments once in the scope step's GraphQL query, and the
-// head once more by pulls.get for publish's check that it has not moved.
-// The review reaches the status job as the key job's handoff file: its write
-// and check steps run as shipped, and both jobs share one runner.temp here,
-// so the file the key job wrote is the file the download would place. The
-// artifact upload and download run on the runtime token, not the job token.
-// Each job's last step, report-api-budget, reads the rate-limit headers those
-// requests returned and spends none of its own.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -43,7 +28,6 @@ const applyHold = require(
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 const stepId = (job, id) => job.steps.find((s) => s.id === id);
 const CONTEXT = { repo: { owner: "o", repo: "r" } };
-// A github-script step's script, run with this client and core.
 const runScript = (script, github, core, load = require) =>
   new AsyncFunction("require", "github", "context", "core", script)(
     load,
@@ -68,10 +52,6 @@ const INPUTS = {
   "hold-paths": "**/CODEOWNERS\n.github/standards/trusted-actors/**",
 };
 
-// One fake API for the whole run: every call counts as `<group>.<method>`,
-// a paginated list as one page. Each response carries the job token's
-// rate-limit headers, `used` rising by one per request, and goes through the
-// request hooks the client's steps registered, as Octokit's does.
 function fakeApi({ prFiles, comments = [], compares = {} }) {
   const calls = [];
   const requests = [];
@@ -118,7 +98,6 @@ function fakeApi({ prFiles, comments = [], compares = {} }) {
         ),
     },
   );
-  // The scope step's query, a page per request, on the graphql resource.
   let graphqlUsed = 0;
   const graphql = async (_query, variables) => {
     calls.push("graphql");
@@ -144,7 +123,6 @@ function fakeApi({ prFiles, comments = [], compares = {} }) {
     requests,
     used: () => used,
     graphqlUsed: () => graphqlUsed,
-    // A new step's client: github-script builds one per step.
     newClient: () => {
       hooks = { after: [], error: [] };
     },
@@ -170,8 +148,6 @@ const rateLimit = (used) => ({
   "x-ratelimit-resource": "core",
 });
 
-// The job-end step, run as shipped: report-api-budget's action against the
-// readings this job left. Returns the notice lines and the readings file.
 const LOG_ACTION = parseWorkflow(
   fs.readFileSync(
     path.join(ROOT, ".github", "actions", "report-api-budget", "action.yml"),
@@ -217,7 +193,6 @@ function logBudget(job, contexts, dir) {
 
 const GATE = "export const findSecret = () => null;\n";
 
-// `${{ ... }}` in a workflow value, rendered against the run's contexts.
 function render(value, contexts) {
   return String(value)
     .replace(/\$\{\{ runner\.temp \}\}/gu, contexts.runnerTemp ?? "")
@@ -260,7 +235,6 @@ const quietCore = (outputs = {}) => ({
   summary: { addRaw: () => quietCore().summary, write: async () => {} },
 });
 
-// The gate step's git calls: the clone, the tip and the one file.
 const fakeGit = (name) =>
   name === "node:child_process"
     ? {
@@ -273,7 +247,6 @@ const fakeGit = (name) =>
       }
     : require(name);
 
-// The full-diff step under a `gh` that counts its calls and a quiet `git`.
 function runFullDiff(env, dir) {
   const bin = path.join(dir, "bin");
   const log = path.join(dir, "gh.log");
@@ -315,11 +288,6 @@ function runFullDiff(env, dir) {
     : [];
 }
 
-// One run: the requests it spends, by method, with gh calls as `gh api`.
-// `secret` stands in for a registered secret's value: the runner drops any
-// job output whose value contains it (actions/runner JobExtension.cs compares
-// the value with SecretMasker.MaskSecrets(value)). `tamper` rewrites the
-// handoff file between the key job and the status job.
 async function spend({
   action,
   prFiles,
@@ -355,7 +323,6 @@ async function spend({
     runnerTemp: dir,
   };
 
-  // The key job: scope, then the full diff when it reviews.
   const scope = stepId(key, "scope");
   assert.equal(scope.uses, "$/.github/actions/resolve-review-scope");
   const scopeActionDir = path.join(
@@ -392,8 +359,6 @@ async function spend({
         );
   const keySteps = {
     scope: { outputs: scopeOutputs },
-    // No executable or archive changed. The step reads its merge base from
-    // the full-diff or scope step and spends no request then.
     opaque: { outputs: { count: "none" } },
     claude: { outputs: {} },
     credential: { outputs: { present: "true" } },
@@ -427,7 +392,6 @@ async function spend({
     fs.writeFileSync(file, tamper(fs.readFileSync(file, "utf8")));
   }
 
-  // The status job: the gate, publish, then the hold.
   github.job = "publish-review";
   const gateStep = stepId(status, "gate");
   const gateOutputs = {};
@@ -460,8 +424,6 @@ async function spend({
   statusContexts.steps.handoffs = { outputs: handoffs };
   const named = (name) => status.steps.find((s) => s.name === name);
   const runner = (s) => renderEnv(s, statusContexts);
-  // Each composite's own github-script step, with the env the workflow
-  // passes it.
   const composite = async (s, core) => {
     const action = s.uses.replace(/^\$\//u, "");
     const script = parseWorkflow(
@@ -528,7 +490,6 @@ const marker = {
   ].join("\n"),
 };
 
-// The compare scope reads for the pull request's merge base.
 const BASE_COMPARE = {
   [`main...${HEAD}`]: { merge_base_commit: { sha: MB_OLD } },
 };
@@ -595,8 +556,6 @@ test("each run shape spends the requests pinned here, reading the file list once
     const { counts, total, hold } = await spend(shape);
     totals[name] = total;
     assert.equal(counts["pulls.listFiles"], 1, `${name}: files`);
-    // The scope step reads the head and its marker comment in one GraphQL
-    // page; only publish reads pulls.get, and only the hold lists comments.
     assert.equal(counts.graphql, 1, `${name}: graphql`);
     assert.ok((counts["pulls.get"] ?? 0) <= 1, `${name}: pulls.get`);
     assert.equal(
@@ -612,8 +571,6 @@ test("each run shape spends the requests pinned here, reading the file list once
     ])
       assert.equal(counts[gone], undefined, `${name}: ${gone}`);
   }
-  // A posted review adds one read of its comments' ids for the lane's
-  // comment record. Each total holds the one GraphQL request.
   assert.deepEqual(totals, {
     "a whole review with an inline comment": 8,
     "a whole review with no inline comment": 5,
@@ -624,13 +581,6 @@ test("each run shape spends the requests pinned here, reading the file list once
   });
 });
 
-// The api-budget notice reads the headers of the requests above and adds
-// none: one reading per job-token request, and the key and status jobs each
-// end with one line per resource, core last, whose cost is the rise in used
-// since the job's first reading, na when the job made one request, after an
-// api-calls line counting the requests the fake answered for that job and
-// its api-routes line. The key job's one GraphQL page shows the graphql
-// pool's headroom.
 test("each job logs one reading per request it made and its api-budget line, adding no request", async () => {
   for (const [name, shape] of Object.entries(SHAPES)) {
     const { total, keyRequests, keyGraphql, graphql, keyBudget, statusBudget } =
@@ -650,7 +600,6 @@ test("each job logs one reading per request it made and its api-budget line, add
     const pool = CAPTURE.headers;
     const budget = (job, line) =>
       `::notice title=api-budget::token=github-token workflow=.github/workflows/review.yml job=${job} run=1 attempt=1 ${line}`;
-    // The fake's REST responses carry no URL, so their route is other.
     const keyCore = keyRequests - keyGraphql;
     assert.deepEqual(
       keyBudget.notices,
@@ -709,7 +658,6 @@ test("the scope step's hunk ranges give the lines commentableLines reads from th
     "@@ -1,2 +0,0 @@\n-gone\n-file",
     "@@ -5,3 +5,3 @@ function f() {\n a\n-b\n+c\n d",
   ];
-  // The scope step's own extraction, as it writes PR_FILES.
   assert.equal(
     stepId(key, "scope").uses,
     "$/.github/actions/resolve-review-scope",
@@ -844,8 +792,6 @@ test("a review quoting a registered secret's value still reaches publish through
     ],
   };
   const shape = SHAPES["a whole review with an inline comment"];
-  // The old wiring passed the review itself as a job output, which the
-  // runner drops.
   assert.ok(JSON.stringify(review).includes(secret));
   const { counts, keyOutputs, warnings, requests } = await spend({
     ...shape,
@@ -860,7 +806,6 @@ test("a review quoting a registered secret's value still reaches publish through
   assert.match(posted.params.comments[0].body, new RegExp(secret, "u"));
   const marker = requests.find((r) => r.name === "issues.createComment");
   assert.match(marker.params.body, new RegExp(secret, "u"));
-  // The handoff adds no job-token request.
   assert.deepEqual(counts, (await spend(shape)).counts);
 });
 
@@ -875,8 +820,6 @@ test("the status job refuses a handoff file whose sha256 does not match the key 
   );
 });
 
-// A partial review's marker records no head (sha=none), so the next push
-// reviews the whole pull request rather than only what changed since.
 test("a push after a partial review reviews the whole pull request", async () => {
   const partial = {
     id: 41,

@@ -1,6 +1,3 @@
-// The opt-in telemetry receiver: on its own, and through a leg run against a
-// fake `claude` that exports to the endpoint it is given. OTLP shapes follow
-// https://opentelemetry.io/docs/specs/otlp/#otlphttp.
 "use strict";
 
 const assert = require("node:assert/strict");
@@ -78,8 +75,6 @@ const fs = require("node:fs");
 );
 fs.chmodSync(fakeCli, 0o755);
 
-// Runs what follows `--`, so the step that binds its file-command files
-// read-only also runs on hosts where bubblewrap cannot start.
 const bwrapShim = path.join(root, "bwrap-shim");
 fs.mkdirSync(bwrapShim);
 fs.writeFileSync(
@@ -116,7 +111,6 @@ function post(endpoint, urlPath, body, headers = {}) {
   });
 }
 
-// True once nothing listens on the endpoint's port.
 function refused(endpoint) {
   const { hostname, port } = new URL(endpoint);
   return new Promise((resolve) => {
@@ -168,7 +162,6 @@ function legCase({ otelReceiver, extraEnv = {}, legTimeoutMs = 0 } = {}) {
   };
 }
 
-// A receiver whose endpoint the test can check after the leg.
 function tracked() {
   const seen = [];
   return {
@@ -459,7 +452,6 @@ test("stop ends a connection a client keeps open, and stops only once", async ()
   const { hostname, port } = new URL(receiver.endpoint);
   const held = net.connect(Number(port), hostname);
   await new Promise((done) => held.once("connect", done));
-  // Headers and no body: the request stays in flight until stop ends it.
   held.write(
     "POST /v1/traces HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 10\r\n\r\n",
   );
@@ -633,7 +625,6 @@ test("the step never prints telemetry, and its warning reaches the runner", () =
     LANE_OTEL_RECEIVER: "true",
     GITHUB_OUTPUT: outputFile,
     GITHUB_STEP_SUMMARY: summaryFile,
-    // Holds the leg's key, so the step warns after its stop-commands block.
     FAKE_BODY: JSON.stringify({
       resourceSpans: [{ note: `${MARKER} ${KEY}` }],
     }),

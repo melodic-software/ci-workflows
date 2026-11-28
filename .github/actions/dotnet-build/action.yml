@@ -46,8 +46,8 @@ runs:
         dotnet-version: ${{ inputs.dotnet-version }}
 
     - name: Require a .NET SDK version
-      # setup-dotnet installs nothing and exits 0 when given no version and no
-      # global.json; fail rather than build on whatever SDK the runner ships.
+      # With no version and no global.json, setup-dotnet uses the runner's latest SDK:
+      # https://github.com/actions/setup-dotnet#readme
       if: steps.setup-dotnet.outputs.dotnet-version == ''
       shell: bash
       run: |
@@ -60,8 +60,6 @@ runs:
         PROJECT: ${{ inputs.project }}
         CONFIGURATION: ${{ inputs.configuration }}
         LOCKED_MODE: ${{ inputs.locked-mode }}
-      # Warnings-as-errors lives in the caller's Directory.Build.props, and
-      # RestoreLockedMode rides the build's implicit restore, so no restore step.
       run: |
         set -euo pipefail
         args=()

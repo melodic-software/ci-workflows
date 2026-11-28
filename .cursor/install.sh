@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# Cloud Agent environment bootstrap for ci-workflows.
-#
-# Installs the two runtime toolchains this repository pins at the repo level so
-# the dogfood test/lint inner loop is runnable end to end:
-#   * Node   — from .node-version, the runtime for the `node --test` suites and
-#              the biome action contract.
-#   * .NET   — from global.json, the SDK the dotnet-build / dotnet-format
-#              fixtures compile against.
-#
-# Go and Python already ship in the base image. The per-tool lint binaries
-# (shellcheck, shfmt, actionlint, biome, typos, gitleaks, lychee,
-# ruff, pyright, pwsh) are intentionally NOT installed here: each composite
-# action installs its own pinned, checksum-verified version at run time, so
-# pre-seeding them in the environment would duplicate and drift from those
-# action contracts.
-#
-# Idempotent by design: it is safe to run repeatedly and skips work already in
-# place. It must terminate and never launch a long-running process.
 set -euo pipefail
 
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,8 +6,6 @@ cd -- "$repo_root"
 
 log() { printf 'install: %s\n' "$*"; }
 
-# env_line <line> — append an export to a persisted profile once, so every
-# future non-login and login shell inherits the toolchain on PATH.
 profile="$HOME/.bashrc"
 env_line() {
   grep -qxF "$1" "$profile" 2>/dev/null || printf '%s\n' "$1" >>"$profile"
@@ -38,8 +18,6 @@ if [[ -f .node-version ]]; then
   if [[ ! -s "$NVM_DIR/nvm.sh" ]]; then
     log "nvm not found at $NVM_DIR; installing nvm"
     mkdir -p "$NVM_DIR"
-    # nvm v0.40.3, pinned to the commit the annotated tag currently resolves to
-    # (977563e…) rather than the mutable tag name. Download, checksum, then run.
     nvm_installer="$(mktemp)"
     curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-delay 3 \
       https://raw.githubusercontent.com/nvm-sh/nvm/977563e97ddc66facf3a8e31c6cff01d236f09bd/install.sh \
@@ -64,8 +42,6 @@ if [[ -f .node-version ]]; then
 
   node_bin="$NVM_DIR/versions/node/v$node_pin/bin"
   if [[ -d "$node_bin" ]]; then
-    # Prepend the pinned Node bin so `node`/`npm`/`npx` resolve to the pin in
-    # every future shell regardless of what the base image put on PATH first.
     env_line "export NVM_DIR=\"$NVM_DIR\""
     env_line "export PATH=\"$node_bin:\$PATH\""
     log "active node: $("$node_bin/node" --version)"
@@ -89,10 +65,6 @@ if [[ -f global.json ]]; then
     else
       log "installing .NET SDK $sdk"
       installer="$(mktemp)"
-      # dot.net can return an error body with HTTP 200 (which `curl -f` cannot
-      # catch), so verify a real installer shebang before executing it. The
-      # --proto flags pin the dot.net -> aka.ms -> builds.dotnet redirect chain
-      # to https end to end.
       curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-delay 3 \
         https://dot.net/v1/dotnet-install.sh -o "$installer"
       head -c2 "$installer" | grep -q '^#!'
@@ -112,8 +84,6 @@ if [[ -f global.json ]]; then
   fi
 fi
 
-# Several checks diff against origin/main; deepen a shallow clone and make the
-# ref resolvable. Best effort — a fetch failure must not fail environment setup.
 git_dir="$(git rev-parse --git-dir 2>/dev/null || true)"
 if [[ -n "$git_dir" && -f "$git_dir/shallow" ]]; then
   git fetch --quiet --unshallow 2>/dev/null || log "could not unshallow (base-ref diffs may be limited)"

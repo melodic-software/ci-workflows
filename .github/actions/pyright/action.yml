@@ -44,8 +44,6 @@ runs:
         CONFIG: ${{ inputs.config }}
         WARNINGS_AS_ERRORS: ${{ inputs.warnings-as-errors }}
         VERSION: ${{ inputs.version }}
-        # The wrapper's "new version available" notice (stderr, exit stays 0) is
-        # left unsuppressed so a genuine toolchain change stays visible.
         PYRIGHT_PYTHON_FORCE_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail

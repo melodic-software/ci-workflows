@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Reject PR diffs that touch sync-manifest-managed destinations.
-# CHANGED_PATHS_FILE, when set, names a NUL-separated list of changed paths to
-# check instead of the BASE_REF...HEAD_REF diff; SUBJECT names whose they are.
 set -euo pipefail
 
 : "${REPOSITORY:?REPOSITORY is required}"
@@ -41,23 +38,20 @@ if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
   fi
   mapfile -d '' -t changed <"$CHANGED_PATHS_FILE"
 else
-  # Triple-dot against the merge base to match PR changed-file semantics.
-  # Deletions count, and --no-renames lists both paths of a rename.
   if [[ -n "$BASE_REF" && "$BASE_REF" != "$HEAD_REF" ]]; then
+    # Triple-dot against the merge base, as a PR's changed files are:
+    # https://docs.github.com/en/pull-requests/reference/branches#three-dot-and-two-dot-git-diff-comparisons
     diff_range="$BASE_REF...$HEAD_REF"
   else
     diff_range="$HEAD_REF"
   fi
 
-  # Command substitution, not `mapfile < <(git …)`: process substitution drops
-  # git's exit status, so a bad ref would pass as an empty diff.
   if ! changed_paths="$(
     git diff --name-only --no-renames --diff-filter=ACDMRTUXB "$diff_range"
   )"; then
     echo "::error::failed to diff $diff_range — cannot verify managed-file edits"
     exit 1
   fi
-  # An empty diff yields one empty element, which the loop below skips.
   mapfile -t changed <<<"$changed_paths"
 fi
 

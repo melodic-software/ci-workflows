@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Sync mode: prove the PR holds exactly what `sync-manifest.sh apply` at the
-# checked-out standards main HEAD produces. Changed paths must be managed
-# destinations, added or modified, or retired destinations the engine deletes
-# for this target; applying standards onto the PR
-# head must leave no byte, mode, untracked or ignored-file difference.
 set -euo pipefail
 
 : "${REPOSITORY:?REPOSITORY is required}"
@@ -12,7 +7,6 @@ set -euo pipefail
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
 STANDARDS_SHA="$(git -C "$STANDARDS_ROOT" rev-parse HEAD 2>/dev/null)" || STANDARDS_SHA=""
 
-# Workflow commands read `%`, CR and LF, so escape them in PR-controlled text.
 escape() {
   local value="${1//'%'/%25}"
   value="${value//$'\r'/%0D}"
@@ -68,9 +62,6 @@ trap cleanup EXIT
 
 problems=()
 
-# NUL-separated output read with `mapfile -d ''`, so no byte in a path can
-# shift the status/path pairing. --no-renames reports a move as its deletion
-# and its addition, so each path gets its own check.
 git diff --name-status -z --no-renames "$BASE_REF...$HEAD_REF" >"$scratch/diff" ||
   fail "could not diff $BASE_REF...$HEAD_REF"
 mapfile -d '' -t diff_fields <"$scratch/diff"
@@ -107,7 +98,8 @@ else
   while ((i < ${#status_fields[@]})); do
     entry="${status_fields[i]}"
     problems+=("${entry:3}: differs from apply at $STANDARDS_SHA (${entry:0:2})")
-    # A staged rename or copy carries its source path as the next field.
+    # A staged rename or copy carries its source path as the next field:
+    # https://git-scm.com/docs/git-status#_porcelain_format_version_1
     case "$entry" in R* | C*) ((i += 2)) ;; *) ((i += 1)) ;; esac
   done
 fi

@@ -1,12 +1,5 @@
 "use strict";
 
-// The floor labeler runs on the same `opened` event as the intake-triage
-// lane. When it lands after the lane, the event payload is stale, so it must
-// decide from the issue's live labels and never re-add a floor the lane
-// removed. A rate-limited call waits once and retries, as gh-api.sh does
-// (ci-workflows#855), and a limit it cannot wait out fails with the reset
-// time.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -25,7 +18,6 @@ const workflow = parseWorkflow(
 const step = workflow.jobs["apply-label"].steps[0];
 const script = step.with.script;
 
-// An Octokit RequestError as github-script throws it: lower-case header keys.
 function refusal(status, headers = {}, message = "Forbidden") {
   return Object.assign(new Error(message), {
     status,
@@ -33,8 +25,6 @@ function refusal(status, headers = {}, message = "Forbidden") {
   });
 }
 
-// `failures` maps paginate, getLabel and addLabels to the errors each throws,
-// in order, before it succeeds.
 async function label(
   liveLabels,
   {
@@ -95,12 +85,10 @@ async function label(
       warning: (message) => warnings.push(message),
       setFailed: (message) => failed.push(message),
     };
-    // A wait is recorded, never slept.
     const setTimeout = (resolve, ms) => {
       waits.push(ms);
       resolve();
     };
-    // The payload is the `opened` snapshot: no labels yet.
     const context = {
       repo: { owner: "o", repo: "r" },
       payload: { issue: { number: 7, labels: [] } },

@@ -3,7 +3,7 @@ description: >-
   pr-review-cli's compose step, with no model: resolves the review level,
   model, effort and turn budget, writes the review prompt(s) and structured
   output JSON schema, and records the chunk plan for the review steps. Every
-  value arrives through env; compose.cjs documents what it reads.
+  value arrives through env.
 
 outputs:
   prompt-dir:

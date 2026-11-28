@@ -1,15 +1,7 @@
 "use strict";
 
-// Merge-group mode. A merge_group payload carries no pull request, so the
-// guard maps the group to the pull requests it holds and checks each one's own
-// diff, read through the pulls API. Any step it cannot complete fails the run.
-//
-// The group's head ref names its last pull request:
-// gh-readonly-queue/<base>/pr-<N>-<sha> (the pattern check-contract/run.sh
-// reads). A stack lands as one group, so the guard walks down from that pull
-// request through each base branch to the queue's target branch. The walk is
-// cross-checked: every path in merge_group.base_sha...head_sha must be a path
-// one of the mapped pull requests changes, or the run fails closed.
+// A merge_group payload carries no pull request, so the guard maps the group to the ones it holds:
+// https://docs.github.com/en/webhooks/webhook-events-and-payloads#merge_group
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -22,11 +14,8 @@ const { dependabotMode } = verifySyncCommits;
 
 const QUEUE_REF =
   /^(?:refs\/heads\/)?gh-readonly-queue\/.+\/pr-([0-9]+)-[0-9a-f]{40}$/u;
-// A stack deeper than this is treated as a walk that never reaches the base.
 const MAX_GROUP_PULLS = 50;
 
-// The rules of the action's "Select the guard mode" step, applied to a pull
-// request read with pulls.get. A parity test holds the two copies together.
 function selectMode(pr) {
   const author = pr.user?.login ?? "";
   const authorId = String(pr.user?.id ?? "");
@@ -57,8 +46,6 @@ async function getPull({ github, owner, repo, withRetry }, number) {
   return data;
 }
 
-// The queued pull request and, for a stack, each pull request below it,
-// bottom first.
 async function groupPulls(args, number, target) {
   const pulls = [await getPull(args, number)];
   for (;;) {
@@ -120,13 +107,6 @@ function groupDiff({ workspace, baseSha, headSha }) {
   }
 }
 
-// Resolves the group to a guard mode for the steps that follow:
-//   sync      the group is one sync pull request; verify-sync.sh checks the
-//             group's commits against standards main
-//   hand-edit run.sh checks each file written to pathsDir (pr-<N>, NUL-separated)
-//   skip      every pull request is a verified Dependabot one
-// Returns null, with the run failed, when the group cannot be checked. Every
-// read in one run, the commit lists included, draws on one retry wait budget.
 async function resolveMergeGroup(input) {
   const withRetry = createRetry({
     sleep: input.sleep,

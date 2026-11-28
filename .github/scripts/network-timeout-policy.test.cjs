@@ -18,24 +18,13 @@ function occurrences(content, pattern) {
 }
 
 test("immutable release assets have a bounded exponential retry budget", () => {
-  // Release-asset downloads must outlast a multi-minute upstream outage, not
-  // just a packet-loss burst: nine attempts under curl's
-  // exponential backoff span ~4-5 minutes, hard-capped by --retry-max-time,
-  // and --retry-all-errors covers the connection-died class (curl exit 56)
-  // that curl's default transient-only classification never retries.
-  // --retry-delay stays banned: a fixed interval would replace the
-  // exponential backoff rather than bound it.
   for (const [name, content, expected] of [
     ["zizmor", read(".github/workflows/pr-audit-workflows.yml"), 1],
-    // The standards-sync reusables download no release asset; their npm
-    // installs carry the equivalent fetch-retry budget, asserted below.
     [
       "standards sync",
       read(".github/workflows/maintenance-sync-standards.yml"),
       0,
     ],
-    // Linux (bash) and Windows (pwsh) golangci-lint installs carry the same
-    // budget, hence two occurrences.
     ["go quality", read(".github/workflows/pr-run-checks-go.yml"), 2],
     ["shared installer", read(".github/actions/_shared/install-release.sh"), 1],
     [
@@ -60,8 +49,6 @@ test("immutable release assets have a bounded exponential retry budget", () => {
     assert.doesNotMatch(content, /--retry-delay/u, name);
   }
 
-  // The standards-sync path's remaining network dependency is npm: every
-  // engine-dependency install carries the equivalent bounded retry budget.
   for (const [name, content, expected] of [
     [
       "standards sync npm",
@@ -88,10 +75,6 @@ test("immutable release assets have a bounded exponential retry budget", () => {
 });
 
 test("every shared-installer consumer caches its verified release asset", () => {
-  // The verified-asset cache is the primary defense against release-asset
-  // outages: with a warm version+sha256 pin no job touches the network at
-  // all. install-release.sh re-verifies the pinned SHA-256 on restore and
-  // re-downloads on mismatch, so the cache key is never trusted by itself.
   const actionsRoot = path.join(root, ".github", "actions");
   const cachedActions = [];
   for (const dir of fs.readdirSync(actionsRoot)) {
@@ -112,12 +95,6 @@ test("every shared-installer consumer caches its verified release asset", () => 
       installs,
       `${dir}: every install-release.sh step must set ASSET_CACHE_DIR`,
     );
-    // Restore on every ref, save only from the default branch after a miss.
-    // A pull-request or merge-group ref can restore the default branch's
-    // caches but no other ref's, so an entry such a ref saves serves that ref
-    // alone and only fills the repository's cache quota. A schedule run has
-    // no webhook payload, so github.event.repository is not guaranteed there,
-    // but its ref is always the default branch.
     const steps = parseWorkflow(content).runs.steps;
     assert.ok(
       steps.every(
@@ -159,17 +136,11 @@ test("every shared-installer consumer caches its verified release asset", () => 
         /^[a-z][a-z0-9-]*$/u,
         `${dir}: restore id`,
       );
-      // The key must change whenever the pin changes, so a stale asset can
-      // never be restored under a fresh pin (it would only cost a re-verify
-      // and re-download anyway, but a keyed miss is cheaper and clearer).
       assert.match(
         restore.with.key,
         /^[a-z-]+-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ inputs\.[a-z-]*version \}\}-\$\{\{ inputs\.[a-z-]*sha256 \}\}$/u,
         `${dir}: every cache key must pin os, arch, version, and sha256`,
       );
-      // The save follows the install directly, so a scan that fails the job
-      // later still keeps the verified asset, and a failed install saves
-      // nothing (a composite step's if carries an implicit success()).
       const save = steps[index + 1];
       assert.ok(
         String(save?.uses).startsWith("actions/cache/save@"),

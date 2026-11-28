@@ -31,6 +31,13 @@ name: PR Audit Workflows
 # download-standards action, which records it in the step summary) and passes
 # that commit's .github/zizmor.yml, so a repository with no copy of its own is
 # audited under the org policy, third-party refs hash-pinned included.
+#
+# When the caller checkout contains `.github/workflows/actions.lock`, the lane
+# also runs `verify-actions-lock` in auto-detecting mode (verifying every
+# workflow onboarded in `actions.lock` without requiring un-onboarded workflows
+# to be locked) and fails the job on stale, mismatched, or orphaned lockfile
+# entries regardless of zizmor's `fail-on-severity` setting. When no lockfile
+# is present, that step skips cleanly.
 on:
   workflow_call:
     inputs:
@@ -115,6 +122,7 @@ jobs:
       security-events: write
     steps:
       - name: Check out
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -382,3 +390,7 @@ jobs:
         with:
           sarif_file: ${{ steps.zizmor.outputs.sarif-file }}
           category: zizmor
+
+      - name: Verify actions.lock freshness
+        if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: $/.github/actions/verify-actions-lock

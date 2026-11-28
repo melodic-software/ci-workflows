@@ -1,16 +1,5 @@
 "use strict";
 
-// The intake-triage lane's output schema and the caller's typed verdict
-// fields. One module for all three leg jobs and the apply job, so the schema
-// the model is held to, and the checks its verdict passes, cannot drift
-// between them.
-//
-// A caller's verdict-schema only adds fields. Every rule below is what keeps
-// it from loosening the base schema or letting the model return unbounded
-// text: a field it adds may not reuse a base name, every object stays closed
-// (additionalProperties false), and every value has a bound the extract and
-// check modes enforce again on what the model returned.
-
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -26,14 +15,9 @@ const LIMITS = Object.freeze({
   enumValues: 50,
   enumValueLength: 100,
   description: 300,
-  // The serialized verdict, in UTF-8 bytes. It travels in a step's env and
-  // the leg's triage output, so it must stay well under their size limits.
   verdictBytes: 16384,
 });
 
-// Worst-case JSON bytes per value: a code point escapes to at most 6 bytes
-// (\u001f), and a finite number serializes to at most 25 characters
-// (-0.0000012345678901234567).
 const NUMBER_BYTES = 25;
 const CHAR_BYTES = 6;
 
@@ -48,8 +32,6 @@ const KEYWORDS = {
   object: ["type", "description", "properties", "required", "additionalProperties"],
 };
 
-// The apply job's credential pattern: a verdict string matching it is
-// dropped, never carried.
 const CREDENTIAL =
   /(sk-ant-[A-Za-z0-9_-]{8,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/u;
 
@@ -63,14 +45,11 @@ class VerdictSchemaError extends Error {
 const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value, max) => Number.isInteger(value) && value >= 0 && value <= max;
 
-// The base schema. Its key order is part of the contract: an unset
-// verdict-schema must write these exact bytes, which the pin test holds.
 function baseSchema(allowed, typeNames) {
   const schema = {
     type: "object",
     additionalProperties: false,
     properties: {
-      // An enum needs at least one value; with nothing allowed, labels must be empty.
       labels:
         allowed.length > 0
           ? { type: "array", uniqueItems: true, items: { type: "string", enum: allowed } }
@@ -188,7 +167,6 @@ function checkProperties(properties, required, where, depth) {
   }
 }
 
-// The caller's verdict-schema input, checked; null when it is unset.
 function parseExtension(text) {
   const raw = String(text ?? "");
   if (raw.trim() === "") return null;
@@ -217,7 +195,6 @@ function parseExtension(text) {
   return { properties: extension.properties, required: extension.required ?? [] };
 }
 
-// The largest JSON serialization, in bytes, a value fitting the schema can have.
 function worstBytes(schema) {
   switch (schema.type) {
     case "string":
@@ -244,7 +221,6 @@ function worstBytes(schema) {
   }
 }
 
-// JSON with object keys sorted, so two objects equal but for key order match.
 function canonical(value) {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (isObject(value)) {
@@ -270,7 +246,6 @@ function mergeSchema(base, extension) {
   return merged;
 }
 
-// The lines appended to the prompt, one per added field.
 function instructions(extension) {
   if (!extension) return "";
   const lines = Object.entries(extension.properties).map(([name, field]) => {
@@ -281,8 +256,6 @@ function instructions(extension) {
   return `\nAlso return these fields in the structured output; the output schema bounds each one:\n${lines.join("\n")}\n`;
 }
 
-// Whether a value the model returned fits its field's schema. The CLI already
-// validated it; this is the second check, as the extract step re-checks labels.
 function fits(value, schema) {
   switch (schema.type) {
     case "string": {
@@ -318,8 +291,6 @@ function fits(value, schema) {
   }
 }
 
-// The value's fields copied in schema order, or null when any is missing,
-// unknown or out of bounds.
 function fitsFields(value, properties, required) {
   if (!Object.keys(value).every((key) => Object.hasOwn(properties, key))) return null;
   const out = {};
@@ -334,8 +305,6 @@ function fitsFields(value, properties, required) {
   return out;
 }
 
-// The verdict fields from the model's structured output, or null. Base
-// fields in the output are ignored; only the caller's added fields are read.
 function pickVerdict(structured, extension) {
   if (!extension || !isObject(structured)) return null;
   const picked = {};
@@ -350,8 +319,6 @@ function fitVerdict(verdict, extension) {
   return fitsFields(verdict, extension.properties, extension.required);
 }
 
-// The verdict to carry, or null, and the line to log. The line names fields
-// only; the runner's own step echo shows the checked values.
 function carryVerdict(verdict) {
   if (!verdict) {
     return {
