@@ -2235,13 +2235,16 @@ test("every leg composes the review criteria from one standards commit and hands
 });
 
 // build-review-criteria's compose.sh, run in a fake head checkout with a
-// stub org-standards.sh in the claude-code-plugins clone: the stub records
-// how it was called and answers with `exit`.
+// stub org-standards.sh in the claude-code-plugins clone: `review` records
+// how it was called and answers with `exit`; `index`, `guidance` and
+// `citations` answer as the reader does, `guidance` only when `guidance` is
+// set (a reader before standards-contract 2.0.0 has no such command).
 function composeCriteria({
   config,
   review = "head criteria\n",
   stubExit = 0,
   standards = true,
+  guidance = false,
   setup,
 } = {}) {
   const dir = makeTemporaryDirectory("pr-review-cli-criteria-");
@@ -2255,15 +2258,51 @@ function composeCriteria({
     source,
     "plugins/review/scripts/org-standards.sh",
     [
-      'printf "%s\\n" "$*" "$STANDARDS_DIR" "$PWD" >"$CALLS"',
-      'printf "composed\\n"',
-      `exit ${stubExit}`,
+      "case $1 in",
+      "  review)",
+      '    printf "%s\\n" "$*" "$STANDARDS_DIR" "$PWD" >"$CALLS"',
+      '    printf "composed\\n"',
+      `    exit ${stubExit} ;;`,
+      `  index) printf "%s\\n" "${path.join(dir, "cache", "standards.md")}" ;;`,
+      guidance
+        ? `  guidance) printf "%s\\n" "${path.join(dir, "cache", "guidance.md")}" ;;`
+        : '  guidance) echo "org-standards: usage" >&2; exit 2 ;;',
+      `  citations) printf "x.md\\t%s\\n" "${path.join(org, "standards/review/x.md")}#h" ;;`,
+      "esac",
       "",
     ].join("\n"),
   );
+  const table = (rows) =>
+    [
+      "---",
+      "standards-contract: 2.0.0",
+      "---",
+      "",
+      "| Surface | Applies when | File |",
+      "|---|---|---|",
+      ...rows.map(([id, file]) => `| ${id} | always | ${file} |`),
+      "",
+    ].join("\n");
+  writeAt(
+    dir,
+    "cache/standards.md",
+    table([
+      ["a", path.join(org, "standards/engineering/a.md")],
+      ["outside", path.join(dir, "other.md")],
+    ]),
+  );
+  writeAt(
+    dir,
+    "cache/guidance.md",
+    table([["arch.t", path.join(org, "guidance/arch/t.md")]]),
+  );
+  writeAt(dir, "other.md", "outside the checkout");
   for (const [file, body] of Object.entries({
     "REVIEW.md": "org criteria\n",
     "standards/review/x.md": "cited",
+    "standards/review/z.md": "uncited criteria",
+    "standards/engineering/a.md": "indexed",
+    "guidance/arch/t.md": "advisory",
     ".claude/standards.yaml": "standards_dir: standards\n",
     "other/y.md": "not copied",
   })) {
@@ -2357,15 +2396,54 @@ test("an opted-in head gets the composed criteria from claude-code-plugins' org-
   );
   assert.equal(
     outputs["org-note"],
-    `ORG STANDARDS: ${written}/org holds the organization's standards from melodic-software/standards@${"c".repeat(40)}.`,
+    `ORG STANDARDS: ${written}/org holds the organization's standards from melodic-software/standards@${"c".repeat(40)}. ${written}/org/standards-index.md says when each standard applies.`,
   );
   assert.equal(read(`${written}/org/REVIEW.md`), "org criteria\n");
   assert.equal(read(`${written}/org/standards/review/x.md`), "cited");
+  assert.equal(read(`${written}/org/standards/engineering/a.md`), "indexed");
   assert.equal(
-    read(`${written}/org/.claude/standards.yaml`),
-    "standards_dir: standards\n",
+    read(`${written}/org/standards/review/z.md`),
+    "uncited criteria",
+    "the whole top-level folder of an indexed file",
   );
+  assert.equal(
+    read(`${written}/org/standards-index.md`),
+    [
+      "---",
+      "standards-contract: 2.0.0",
+      "---",
+      "",
+      "| Surface | Applies when | File |",
+      "|---|---|---|",
+      `| a | always | ${written}/org/standards/engineering/a.md |`,
+      "",
+    ].join("\n"),
+    "each row points at its copy; a row outside the checkout is dropped",
+  );
+  assert.equal(read(`${written}/org/guidance-index.md`), null);
+  assert.equal(read(`${written}/org/guidance/arch/t.md`), null);
+  assert.equal(read(`${written}/org/.claude/standards.yaml`), null);
   assert.equal(read(`${written}/org/other/y.md`), null);
+});
+
+test("a reader with a guidance command adds the guidance index and its files, marked advisory", () => {
+  const { outputs, read, written } = composeCriteria({
+    config: "standards_repository: melodic-software/standards\n",
+    guidance: true,
+  });
+  assert.equal(read(`${written}/org/guidance/arch/t.md`), "advisory");
+  assert.match(
+    read(`${written}/org/guidance-index.md`),
+    new RegExp(
+      `^\\| arch\\.t \\| always \\| ${written}/org/guidance/arch/t\\.md \\|$`,
+      "mu",
+    ),
+  );
+  assert.ok(
+    outputs["org-note"].endsWith(
+      ` ${written}/org/guidance-index.md lists the organization's advisory guidance: cite it only as an advisory finding, never a blocker, and below any standard it conflicts with.`,
+    ),
+  );
 });
 
 test("symlinks the head commits under .claude-lane are never written through", () => {

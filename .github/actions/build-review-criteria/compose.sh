@@ -70,17 +70,62 @@ case $status in
     ;;
 esac
 
-# The org parts the criteria cite, as claude-code-plugins' pr-review-main
-# lane copies them: the review has no shell to read the checkout itself.
+# The org parts the review reads, as org-standards.sh names them: REVIEW.md,
+# the files its citations open, and each printed index with the top-level
+# folder of each file it lists (REVIEW.md's criteria are a whole folder,
+# standards/review/). The review has no shell to read the checkout itself.
 mkdir "$org"
-for part in REVIEW.md .claude/standards.yaml docs/standards standards; do
-  if [[ -e "$STANDARDS_DIR/$part" ]]; then
-    mkdir -p "$(dirname "$org/$part")"
-    cp -R "$STANDARDS_DIR/$part" "$org/$part"
-  fi
-done
+org_real=$(cd "$STANDARDS_DIR" && pwd -P)
+copy() {
+  local file
+  file=$(readlink -f -- "$1") || return 1
+  case $file in "$org_real"/*) ;; *) return 1 ;; esac
+  [[ -f "$file" ]] || return 1
+  mkdir -p "$(dirname "$org/${file#"$org_real"/}")"
+  cp "$file" "$org/${file#"$org_real"/}"
+  printf '%s\n' "$org/${file#"$org_real"/}"
+}
+reader() { STANDARDS_DIR=$STANDARDS_DIR bash "$script" "$@" --root "$PWD"; }
+# A printed index, its File column rewritten to the copies; a row whose file
+# is not copied is dropped.
+copy_index() {
+  local index line file dest top tops=" "
+  index=$(reader "$1" 2>/dev/null) && [[ -f "$index" ]] || return 1
+  while IFS= read -r line; do
+    case $line in
+      '| Surface |'* | '|---'* | [!\|]* | '') printf '%s\n' "$line" ;;
+      *)
+        IFS='|' read -r _ _ _ file _ <<<"$line"
+        file=${file# }
+        file=${file% }
+        if dest=$(copy "$file"); then
+          top=${dest#"$org"/}
+          top=${top%%/*}
+          if [[ "$tops" != *" $top "* ]] && [[ -d "$org_real/$top" ]]; then
+            cp -R "$org_real/$top" "$org/"
+            tops+="$top "
+          fi
+          printf '%s\n' "${line%"$file |"}$dest |"
+        fi
+        ;;
+    esac
+  done <"$index" >"$org/$2"
+}
+copy "$STANDARDS_DIR/REVIEW.md" >/dev/null || true
+while IFS=$'\t' read -r _ target; do
+  [[ -z "$target" ]] || copy "${target%#*}" >/dev/null || true
+done < <(reader citations 2>/dev/null || true)
+standards_note=""
+guidance_note=""
+if copy_index index standards-index.md; then
+  standards_note=" $org/standards-index.md says when each standard applies."
+fi
+# A reader before standards-contract 2.0.0 has no guidance command.
+if copy_index guidance guidance-index.md; then
+  guidance_note=" $org/guidance-index.md lists the organization's advisory guidance: cite it only as an advisory finding, never a blocker, and below any standard it conflicts with."
+fi
 
 if [[ "$status" -eq 0 ]]; then
   echo "note=REVIEW CRITERIA: $criteria holds the review criteria in effect: the organization's REVIEW.md with this repository's appended, or this repository's alone. Read it in place of REVIEW.md." >>"$GITHUB_OUTPUT"
 fi
-echo "org-note=ORG STANDARDS: $org holds the organization's standards from $ORG_REPOSITORY@${STANDARDS_SHA:-main}." >>"$GITHUB_OUTPUT"
+echo "org-note=ORG STANDARDS: $org holds the organization's standards from $ORG_REPOSITORY@${STANDARDS_SHA:-main}.$standards_note$guidance_note" >>"$GITHUB_OUTPUT"
