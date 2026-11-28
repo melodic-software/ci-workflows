@@ -77,6 +77,7 @@ esac
 # standards/review/). The review has no shell to read the checkout itself.
 mkdir "$org"
 org_real=$(cd "$STANDARDS_DIR" && pwd -P)
+head_real=$(pwd -P)
 copy() {
   local file
   file=$(readlink -f -- "$1") || return 1
@@ -122,7 +123,12 @@ copy_index() {
 copy "$STANDARDS_DIR/REVIEW.md" >/dev/null || true
 while IFS=$'\t' read -r cite target; do
   [[ -n "$target" ]] || continue
-  if dest=$(copy "${target%#*}"); then printf '%s\t%s#%s\n' "$cite" "$dest" "${target##*#}"; fi
+  if dest=$(copy "${target%#*}"); then
+    printf '%s\t%s#%s\n' "$cite" "$dest" "${target##*#}"
+  elif file=$(readlink -f -- "${target%#*}") && [[ "$file" == "$head_real"/* ]]; then
+    # The repository's own citation: the review reads the head checkout itself.
+    printf '%s\t%s#%s\n' "$cite" "${file#"$head_real"/}" "${target##*#}"
+  fi
 done < <(reader citations 2>/dev/null || true) >"$org/citations.tsv"
 mkdir -p "$org/docs/standards" "$org/docs/guidance"
 copy_index index docs/standards/README.md || rm -rf -- "$org/docs/standards"

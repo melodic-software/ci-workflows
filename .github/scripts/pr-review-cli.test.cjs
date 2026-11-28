@@ -2267,7 +2267,8 @@ function composeCriteria({
       guidance
         ? `  guidance) printf "%s\\n" "${path.join(dir, "cache", "guidance.md")}" ;;`
         : '  guidance) echo "org-standards: usage" >&2; exit 2 ;;',
-      `  citations) printf "x.md\\t%s\\n" "${path.join(org, "standards/review/x.md")}#h" ;;`,
+      `  citations) printf "x.md\\t%s\\n" "${path.join(org, "standards/review/x.md")}#h"`,
+      '    printf "local.md\\t%s\\n" "$PWD/docs/local.md#l" "$PWD/../outside.md#o" ;;',
       "esac",
       "",
     ].join("\n"),
@@ -2422,8 +2423,8 @@ test("an opted-in head gets the composed criteria from claude-code-plugins' org-
   );
   assert.equal(
     read(`${written}/org/citations.tsv`),
-    `x.md\t${written}/org/standards/review/x.md#h\n`,
-    "the citations.tsv /review:code-review opens citations from, each pointing at its copy",
+    `x.md\t${written}/org/standards/review/x.md#h\nlocal.md\tdocs/local.md#l\n`,
+    "the citations.tsv /review:code-review opens citations from: an org citation points at its copy, the repository's own at its path in the head, one outside both is dropped",
   );
   assert.equal(read(`${written}/org/docs/guidance/README.md`), null);
   assert.equal(read(`${written}/org/guidance/arch/t.md`), null);
