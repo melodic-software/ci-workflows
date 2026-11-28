@@ -1,10 +1,5 @@
 "use strict";
 
-// resolve-pull-request reads a workflow_run caller's pull request once and
-// outputs the facts pr-review-cli's gates check from that read, never from
-// the caller; proceed is `true` only when the head is still the caller's
-// head-sha.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -16,7 +11,6 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const HEAD = "a".repeat(40);
 const MOVED = "e".repeat(40);
 const BASE = "b".repeat(40);
-// pulls.get's response shape (docs.github.com/en/rest/pulls/pulls#get-a-pull-request).
 const PULL = {
   number: 7,
   state: "open",
@@ -106,7 +100,6 @@ test("a draft, a fork head or a closed pull request is reported as read, for the
   assert.equal(outputs.draft, "true");
   assert.equal(outputs["head-repo"], "fork/r");
   assert.equal(outputs.author, "dependabot[bot]");
-  // A deleted fork has no head repository: an empty name never matches.
   const gone = await read(
     { PR_NUMBER: "7", HEAD_SHA: HEAD },
     { ...PULL, head: { ...PULL.head, repo: null } },

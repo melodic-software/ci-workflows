@@ -1,11 +1,5 @@
 "use strict";
 
-// report-api-budget: the job-end api-budget notice from the rate-limit readings
-// a job's own API responses left, in the line the hub collector reads. The
-// readings come from Octokit's request hooks (api-budget.cjs, and the scope
-// step's inline copy) and from `gh api -i` output files; nothing reads
-// GET /rate_limit.
-
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -64,12 +58,10 @@ const ROUTES = "::notice title=api-routes::";
 const RESET = 1792748042;
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
-// A `gh api -i` header block, CRLF header lines as gh prints them.
 const head = ({ status = 200, used, reset = RESET, resource = "core" }) =>
   `HTTP/2.0 ${status} OK\r\nContent-Type: application/json\r\nX-Ratelimit-Limit: 1000\r\n` +
   `X-Ratelimit-Remaining: ${1000 - used}\r\nX-Ratelimit-Reset: ${reset}\r\nX-Ratelimit-Resource: ${resource}\r\n` +
   `X-Ratelimit-Used: ${used}\r\n\r\n`;
-// The same reading as Octokit hands a hook: lower-case keys, string values.
 const octokitHeaders = ({ used, reset = RESET, resource = "core" }) => ({
   "content-type": "application/json",
   "x-ratelimit-limit": "1000",
@@ -99,7 +91,6 @@ function record(dir, ...readings) {
   }
 }
 
-// An Octokit client that only collects the request hooks registered on it.
 function hookedClient(extra = {}) {
   const hooks = { after: [], error: [] };
   const github = {
@@ -113,7 +104,6 @@ function hookedClient(extra = {}) {
   return { hooks, github };
 }
 
-// The step that ends a job by logging the job token's budget.
 function assertLogsBudget(step, where) {
   assert.equal(step.uses, "$/.github/actions/report-api-budget", where);
   assert.equal(step.if, "always()", where);
@@ -121,7 +111,6 @@ function assertLogsBudget(step, where) {
   assert.equal(step.with.tokens, "github-token", where);
 }
 
-// The action's one step, run as shipped.
 function runAction(dir, { tokens = "github-token", responses = "" } = {}) {
   fs.writeFileSync(path.join(dir, "summary"), "");
   fs.writeFileSync(path.join(dir, "output"), "");
@@ -154,7 +143,6 @@ test("readingLine takes Octokit's plain header object, na for a missing or malfo
     readingLine(200, octokitHeaders({ used: 12 }), "repos/{repo}/pulls/{n}"),
     `200 1000 988 12 ${RESET} core repos/{repo}/pulls/{n}\n`,
   );
-  // A route not in routeOf's shape is never written.
   assert.equal(
     readingLine(200, octokitHeaders({ used: 12 }), "repos/o/r"),
     `200 1000 988 12 ${RESET} core other\n`,
@@ -210,7 +198,6 @@ test("watch records every response and refusal of one Octokit client and rethrow
       () => hooks.error[0][1](refused),
       (e) => e === refused,
     );
-    // An error with no response (a network failure) is rethrown, unread.
     const network = new Error("socket hang up");
     assert.throws(
       () => hooks.error[0][1](network),
@@ -245,7 +232,6 @@ test("api_budget_read reads only the leading header block and passes the body th
     body,
   );
   assert.equal(state(dir), `200 1000 880 120 ${RESET} core other\n`);
-  // A route given is kept when it is in the route's shape, else other.
   fs.writeFileSync(file, head({ used: 121 }) + body);
   bash(dir, `api_budget_read github-token "${file}" 'repos/{repo}/pulls/{n}'`);
   fs.writeFileSync(file, head({ used: 122 }) + body);
@@ -316,11 +302,8 @@ test("the action reads the named gh api -i files, then emits each token with the
   });
   const graphql = `token=github-token ${WHERE} limit=1000 remaining=993 used=7 reset=${RESET} resource=graphql cost=na`;
   const core = `token=github-token ${WHERE} limit=1000 remaining=958 used=42 reset=${RESET} resource=core cost=29`;
-  // Two Octokit readings and two response files; missing.http is no request.
   const lanes = "lanes-app=0 not-modified=0 graphql=0";
   const job = "github-token=4 not-modified=0 graphql=1";
-  // The counting lines first, as claude-code-plugins' log-api-budget writes
-  // them: each token's api-calls, then the api-routes, then api-budget.
   const routes = ["lanes-app rest=0", "github-token other=4 rest=0"];
   assert.equal(
     out,
@@ -342,8 +325,8 @@ test("the action counts a 304 as not-modified, not as a request", () => {
   );
 });
 
-// One request per reading line, whatever its status: a 304 is counted apart,
-// as GitHub does not count it, and a GraphQL reading again as graphql.
+// GitHub does not count a conditional request answered 304 against the rate limit:
+// https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
 test("api_budget_emit_calls counts each reading as a request, a 304 as not-modified and a graphql one as graphql", () => {
   const dir = makeTemporaryDirectory("api-budget-calls-");
   record(
@@ -397,15 +380,12 @@ test("nothing in the action or the workflow reads GET /rate_limit", () => {
   );
 });
 
-// The URLs the recorder parity tests send, each with its own route.
 const URLS = {
   ok: "https://api.github.com/repos/o/r/issues/7/comments?per_page=100",
   refused: "https://api.github.com/repos/o/r/compare/main...abc1234",
   bare: "https://api.github.com/graphql",
 };
 
-// The scope step runs through resolve-review-scope, which watches its Octokit
-// client with api-budget.cjs before calling scope.cjs.
 for (const job of ["review-key", "review-subscription", "review-fallback"]) {
   test(`${job}: the scope step runs through resolve-review-scope`, () => {
     assert.equal(
@@ -415,7 +395,6 @@ for (const job of ["review-key", "review-subscription", "review-fallback"]) {
   });
 }
 
-// Each job that spends the job token ends with the notice, whatever failed.
 test("every pr-review-cli job ends by logging the job token's budget", () => {
   for (const [name, job] of Object.entries(WORKFLOW.jobs)) {
     assertLogsBudget(job.steps.at(-1), name);
@@ -429,8 +408,6 @@ test("every pr-review-cli job ends by logging the job token's budget", () => {
   }
 });
 
-// The intake jobs that call the API with the job token end with the notice.
-// The report-triage-status job holds no permission and makes no request, so it has none.
 test("every intake-triage job that calls the API ends by logging the job token's budget", () => {
   const callers = [
     "check-key-credit",
@@ -459,8 +436,6 @@ test("every intake-triage job that calls the API ends by logging the job token's
   );
 });
 
-// Each intake script step that calls the API opens with the scope step's
-// recorder, so its requests reach the notice; it cannot load api-budget.cjs.
 const API_CALL = /github\.(rest|graphql|paginate|request)\b/u;
 const recordersOf = (workflow) =>
   Object.entries(workflow.jobs).flatMap(([job, { steps }]) =>
@@ -539,8 +514,6 @@ test("the intake recorder records each response and refusal as api-budget.cjs do
   );
 });
 
-// publish-review, apply-review-hold, resolve-review-scope and
-// build-intake-triage-prompt record through api-budget.cjs.
 for (const action of [
   "publish-review",
   "apply-review-hold",
@@ -561,10 +534,6 @@ for (const action of [
   });
 }
 
-// URL or path, route and the names in the input no route may carry, tab
-// separated (the names comma separated, "-" for none): the routes
-// in claude-code-plugins' .github/actions/log-api-budget/rate-guard.vectors.json,
-// whose routeOf and API_BUDGET_ROUTE these ports keep.
 const ROUTE_VECTORS =
   `https://api.github.com/repos/melodic-software/claude-code-plugins/issues/42/comments?per_page=100&page=2	repos/{repo}/issues/{n}/comments	melodic,claude-code-plugins,per_page,page=2
 repos/{owner}/{repo}/pulls/7/files	repos/{repo}/pulls/{n}/files	{owner}
@@ -605,7 +574,6 @@ repos/o/r/merge-async	repos/{repo}/{x}	merge-async`
     ])
     .concat([["", "other", []]]);
 
-// Each inline recorder's `budget` function, cut from its step's script.
 const inlineRecorders = [
   ...[...intakeRecorders, ...floorRecorders].map(({ where, recorder }) => ({
     where,
@@ -662,7 +630,6 @@ test("api-budget.bash's route word list is api-budget.cjs's REST_PATH_WORDS", ()
   );
 });
 
-// [count, line] rows in a token's readings file, in the order given.
 const routeLines = (dir, rows) => {
   fs.mkdirSync(path.join(dir, "api-budget"), { recursive: true });
   fs.writeFileSync(
@@ -678,7 +645,6 @@ test("api_budget_emit_routes counts N by route, most first, 304s left out, a lin
     [3, `200 1000 990 10 ${RESET} core repos/{repo}/issues/{n}/comments`],
     [2, `200 1000 990 10 ${RESET} graphql graphql`],
     [1, `304 1000 990 10 ${RESET} core repos/{repo}/pulls/{n}`],
-    // A six-field reading, and one whose route is out of shape.
     [2, `200 1000 990 10 ${RESET} core`],
     [1, `200 1000 990 10 ${RESET} core repos/o/r`],
   ]);
@@ -686,7 +652,6 @@ test("api_budget_emit_routes counts N by route, most first, 304s left out, a lin
     bash(dir, "api_budget_emit_routes github-token").stdout,
     `${ROUTES}github-token other=3 repos/{repo}/issues/{n}/comments=3 graphql=2 repos/{repo}/pulls/{n}=2 rest=0\n`,
   );
-  // The routes sum to api-calls' N.
   assert.match(
     bash(dir, "api_budget_emit_calls github-token").stdout,
     /github-token=10 not-modified=1 /u,
@@ -711,8 +676,6 @@ test("api_budget_emit_routes names at most 15 routes in at most 1000 bytes and s
     bash(dir, "api_budget_emit_routes github-token").stdout,
     `${ROUTES}github-token ${shown.join(" ")} rest=${15 + 14 + 13 + 12 + 11}\n`,
   );
-  // Long routes stop at the byte cap before 15, and the rest holds the others.
-  // Each route near the 80-character route limit.
   const long = (w) =>
     `repos/{repo}/${w}/${"{n}/".repeat(Math.floor((66 - 2 * w.length) / 4))}${w}`;
   routeLines(

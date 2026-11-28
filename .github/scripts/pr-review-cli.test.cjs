@@ -1,12 +1,5 @@
 "use strict";
 
-// pr-review-cli.yml runs one review lane on run-claude-cli: the API key in
-// the review-key job, the subscription token only in the review-subscription
-// job after an exact handoff or with no key, and every write in a status job
-// with no model. In summary mode (shadow) no job may end red: the guardrails
-// merge guard refuses a merge while any check on the head concluded
-// failure, timed_out, cancelled, action_required, startup_failure or stale.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -36,9 +29,6 @@ const step = (job, id) => job.steps.find((s) => s.id === id);
 const LEVELS_DIR = path.join(__dirname, "..", "actions", "review-levels");
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
-// A github-script step's script, run with `values` in its env (and from
-// `cwd` when given) and `args` as its named parameters; the env and working
-// directory are restored after. Returns the script's return value.
 async function runScript(script, values, args, cwd) {
   const saved = Object.fromEntries(
     Object.keys(values).map((k) => [k, process.env[k]]),
@@ -59,7 +49,6 @@ async function runScript(script, values, args, cwd) {
   }
 }
 
-// Extracted composite actions for the five large review-leg steps.
 const ACTION_SCRIPTS = {
   "$/.github/actions/resolve-review-scope": {
     file: path.join(
@@ -138,18 +127,15 @@ async function runActionStep(s, values, args, cwd) {
   return runScript(s.with.script, values, args, cwd);
 }
 
-// git in `cwd`, failing the test on a non-zero exit; its trimmed stdout.
 const git = (cwd, ...args) => {
   const result = spawnSync("git", args, { cwd, encoding: "utf8" });
   assert.equal(result.status, 0, result.stderr);
   return result.stdout.trim();
 };
-// `text` at `file` under `root`, its directories made.
 const writeAt = (root, file, text) => {
   fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
   fs.writeFileSync(path.join(root, file), text);
 };
-// An empty repository on main at origin/ in a new temporary directory.
 function originRepo(prefix) {
   const dir = makeTemporaryDirectory(prefix);
   const origin = path.join(dir, "origin");
@@ -160,9 +146,6 @@ function originRepo(prefix) {
   return { dir, origin };
 }
 
-// The shared credential step (select-model-credential), called as the leg
-// jobs call it: `decide` is a leg job's first call, `handedOn` the job
-// outputs its last call leaves for the next job.
 const select = require("../actions/select-model-credential/select.cjs");
 const decide = (leg, flags = {}) =>
   select.leg({ leg, role: "reviews", credentialSet: "true", ...flags });
@@ -212,8 +195,6 @@ test("only the subscription job references the OAuth token, only the key job the
   assert.deepEqual(credentials(key), ["api-key"]);
   assert.deepEqual(credentials(subscription), ["subscription-token"]);
   assert.deepEqual(credentials(fallback), ["fallback-token"]);
-  // The fallback token's value reaches only the fallback job; the other
-  // model jobs read only whether it is set.
   for (const [name, job] of Object.entries(workflow.jobs)) {
     assert.equal(
       JSON.stringify(job).includes(
@@ -246,8 +227,6 @@ test("every model job tells its launcher whether the fallback token is set, neve
       `\${{ steps.credential.outputs.fallback-ready }}`,
       job.name,
     );
-    // The reason of the chunk step that handed off: a later chunk runs
-    // only when the one before it handed nothing on.
     const reason = (steps) =>
       evaluate(job.outputs["handoff-reason"], { steps });
     const off = (why) => ({
@@ -265,9 +244,6 @@ test("every model job tells its launcher whether the fallback token is set, neve
   }
 });
 
-// A skipped job shows its `name:` unevaluated, so an expression there would
-// show as the check name (ci-workflows#866). The caller job tells the lanes
-// apart: `PR Review / Publish Review`, `PR Review Security / Publish Review`.
 test("every job carries a literal name, the same in both lanes", () => {
   const names = Object.fromEntries(
     Object.entries(workflow.jobs).map(([id, job]) => [id, job.name]),
@@ -285,8 +261,6 @@ test("every job carries a literal name, the same in both lanes", () => {
   for (const [id, name] of Object.entries(names)) {
     assert.doesNotMatch(String(name ?? id), /\$\{\{/u, id);
   }
-  // The hold step reads its own job's earlier runs by name: the current name,
-  // and both names runs finished before a rename carry.
   const hold = status.steps.find((s) => s.env?.STATUS_JOB);
   assert.equal(hold?.env.STATUS_JOB, "Publish Review");
   assert.equal(hold?.env.STATUS_JOB_LEGACY, "Status,review-status");
@@ -300,7 +274,6 @@ test("the fallback job starts only after the subscription job succeeded and hand
     "review-key",
     "review-subscription",
   ]);
-  // The subscription job's outputs, as its last step leaves them.
   const starts = (outputs, keyResult = "success") =>
     Boolean(
       evaluate(fallback.if, {
@@ -315,7 +288,6 @@ test("the fallback job starts only after the subscription job succeeded and hand
   const ready = { fallbackSet: "true" };
   const limit = { handoff: "true", "handoff-reason": "limit-stop" };
   assert.equal(starts(handedOn("subscription", ready, limit)), true);
-  // After a credit skip of the key job too.
   assert.equal(starts(handedOn("subscription", ready, limit), "skipped"), true);
   for (const handoff of ["", "false", "True", "true ", "1"]) {
     assert.equal(
@@ -324,14 +296,9 @@ test("the fallback job starts only after the subscription job succeeded and hand
       JSON.stringify(handoff),
     );
   }
-  // The next-leg step is the subscription job's last and runs only when
-  // every step before it passed (no if:), so a failed, cancelled or skipped
-  // subscription job leaves no next-leg and the fallback job never starts.
   assert.equal(subscription.steps.at(-2).id, "next");
   assert.equal(subscription.steps.at(-2).if, undefined);
   assert.equal(starts({}), false);
-  // An empty subscription token hands on as an empty key does, but only to a
-  // fallback token that is set (claude-code-plugins#13586).
   assert.equal(
     starts(handedOn("subscription", { credentialSet: "false", ...ready })),
     true,
@@ -340,10 +307,7 @@ test("the fallback job starts only after the subscription job succeeded and hand
     starts(handedOn("subscription", { credentialSet: "false" })),
     false,
   );
-  // A leg that never decided (the scope step skipped the review) hands on
-  // nothing.
   assert.equal(starts(select.next({ state: "" })), false);
-  // A fork, a draft or Dependabot never reaches it either.
   assert.equal(
     Boolean(
       evaluate(fallback.if, {
@@ -364,8 +328,6 @@ test("the fallback job starts only after the subscription job succeeded and hand
   assert.doesNotMatch(fallback.if, /always\(\)|failure\(\)/u);
 });
 
-// The reason a leg runs comes from select-model-credential, which checks the
-// previous leg's next-reason against report-lane-outcome's closed list.
 const LEG_REASON = `\${{ steps.credential.outputs.fallback-reason }}`;
 
 test("the fallback job repeats the subscription job's steps but for the credential and the fallback reason", () => {
@@ -428,8 +390,6 @@ test("the fallback job repeats the subscription job's steps but for the credenti
     step(subscription, "review-outcome").with["fallback-reason"],
     LEG_REASON,
   );
-  // The subscription job's handoff reason reaches the fallback leg's record;
-  // a reason the launcher cannot give a subscription leg hands on nothing.
   const reason = (handoffReason) =>
     decide("fallback", {
       reason: handedOn(
@@ -442,7 +402,6 @@ test("the fallback job repeats the subscription job's steps but for the credenti
     assert.equal(reason(known), known);
   for (const forged of ["", "no-key", "Auth"])
     assert.equal(reason(forged), "", forged);
-  // An empty subscription token with the fallback token set: no-key.
   assert.equal(
     decide("fallback", {
       reason: handedOn("subscription", {
@@ -452,7 +411,6 @@ test("the fallback job repeats the subscription job's steps but for the credenti
     }).outputs["fallback-reason"],
     "no-key",
   );
-  // A forged next-reason never reaches the record.
   assert.equal(
     decide("fallback", { reason: "planted" }).outputs["fallback-reason"],
     "",
@@ -546,9 +504,6 @@ test("the status job counts the fallback leg when it ran, else the subscription 
 });
 
 test("after a key-credit skip, publish reads the counted token leg's success, not no-outcome", async () => {
-  // actions/github-script sets the step output `result` to the script's
-  // return value after the script runs (src/main.ts:106 at the pinned sha),
-  // so a script's own setOutput("result", ...) never reaches a later step.
   const { judge } = require("../actions/publish-review/publish.cjs");
   const pick = step(status, "token-leg");
   assert.equal(pick.with["result-encoding"] ?? "json", "json");
@@ -565,7 +520,6 @@ test("after a key-credit skip, publish reads the counted token leg's success, no
     Object.fromEntries(
       Object.entries(values).map(([k, v]) => [`${prefix}_${k}`, v]),
     );
-  // The key job skipped by the key-credit window: every KEY_ value empty.
   for (const [label, env] of [
     [
       "subscription",
@@ -619,8 +573,6 @@ test("after a key-credit skip, publish reads the counted token leg's success, no
 });
 
 test("the model jobs cannot write and give the model no shell, GitHub token or second secret", () => {
-  // Read-only actions lets the settled-threads and prior-findings steps read
-  // lane runs' comment records; the model gets no token either way.
   for (const job of [key, subscription, fallback]) {
     assert.deepEqual(job.permissions, {
       actions: "read",
@@ -649,9 +601,6 @@ test("the model jobs cannot write and give the model no shell, GitHub token or s
       "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
     ]);
   }
-  // Read-only actions and checks let the hold step read its earlier runs'
-  // cost notices (claude-code-plugins#9635); the only write stays
-  // pull-requests.
   assert.deepEqual(status.permissions, {
     actions: "read",
     checks: "read",
@@ -661,7 +610,6 @@ test("the model jobs cannot write and give the model no shell, GitHub token or s
   for (const job of Object.values(workflow.jobs)) {
     assert.doesNotMatch(JSON.stringify(job), /id-token/u, job.name);
   }
-  // The writing job runs no model and checks nothing out.
   assert.doesNotMatch(
     JSON.stringify(status.steps),
     /run-claude-cli|claude-code-action|actions\/checkout/u,
@@ -723,7 +671,6 @@ test("each secret-bearing job turns away forks, drafts, Dependabot, unlisted bot
     });
     assert.equal(passes(job, bot, { "allowed-bot-sender-ids": "5,7" }), true);
     assert.equal(passes(job, bot, { "allowed-bot-sender-ids": "5,,7" }), false);
-    // Dependabot stays out even when a caller lists its id.
     const dependabot = withPr((g) => {
       g.actor = "dependabot[bot]";
       g.event.sender.id = 49699333;
@@ -735,9 +682,6 @@ test("each secret-bearing job turns away forks, drafts, Dependabot, unlisted bot
   }
 });
 
-// A workflow_run caller's run: its event carries no pull_request, so the
-// resolve-pull-request job's read (READ) stands in for it. A forged pull_request in
-// the payload must never count.
 const HEAD = "a".repeat(40);
 const WR = {
   event_name: "workflow_run",
@@ -803,7 +747,6 @@ test("a pull_request caller with no pr-number skips the resolve-pull-request job
     assert.equal(Boolean(evaluate(read.if, { github: PR, inputs })), false);
     for (const job of SECRET_JOBS()) {
       assert.equal(reaches(job, PR, inputs, {}, "skipped"), true, job.name);
-      // The event's own facts still turn a draft away.
       const draft = withPr((g) => {
         g.event.pull_request.draft = true;
       });
@@ -831,7 +774,6 @@ test("a workflow_run caller with pr-number reaches every secret-bearing job only
         `${job.name}: ${why}`,
       );
     }
-    // A failed or skipped read refuses whatever outputs it left.
     for (const result of ["failure", "skipped", "cancelled"]) {
       assert.equal(
         reaches(job, WR, WR_INPUTS, READ, result),
@@ -839,7 +781,6 @@ test("a workflow_run caller with pr-number reaches every secret-bearing job only
         `${job.name}: ${result}`,
       );
     }
-    // A pull_request the payload claims counts for nothing.
     const forged = structuredClone(WR);
     forged.event.pull_request = structuredClone(PR.event.pull_request);
     assert.equal(
@@ -847,8 +788,6 @@ test("a workflow_run caller with pr-number reaches every secret-bearing job only
       false,
       job.name,
     );
-    // workflow_run with no pr-number, and pr-number on any event but
-    // workflow_run and workflow_dispatch, skip.
     assert.equal(reaches(job, WR, {}, READ), false, job.name);
     for (const event_name of ["pull_request", "pull_request_target", "push"]) {
       const other = withPr((g) => {
@@ -860,7 +799,6 @@ test("a workflow_run caller with pr-number reaches every secret-bearing job only
         `${job.name}: ${event_name}`,
       );
     }
-    // The actor and bot checks still apply.
     const dependabot = structuredClone(WR);
     dependabot.actor = "dependabot[bot]";
     assert.equal(reaches(job, dependabot, WR_INPUTS, READ), false, job.name);
@@ -876,9 +814,6 @@ test("a workflow_run caller with pr-number reaches every secret-bearing job only
   }
 });
 
-// A workflow_dispatch caller's run, dispatched with GITHUB_TOKEN by the
-// caller's own workflow: GitHub records github-actions[bot] (user id
-// 41898282) as the actor and sender.
 const ACTIONS_BOT_ID = 41898282;
 const WD = {
   event_name: "workflow_dispatch",
@@ -902,11 +837,9 @@ test("a workflow_dispatch caller with pr-number and a listed dispatcher reaches 
   );
   for (const job of SECRET_JOBS()) {
     assert.equal(reaches(job, WD, WD_INPUTS, READ), true, job.name);
-    // A person who dispatches passes as on workflow_run, no list needed.
     const person = { ...structuredClone(WD), actor: "kyle-sexton" };
     person.event.sender.id = 1;
     assert.equal(reaches(job, person, WR_INPUTS, READ), true, job.name);
-    // The read still decides: a moved head, a draft or a failed read skips.
     for (const [why, readOut, result] of [
       ["moved head", { ...READ, proceed: "false" }, "success"],
       ["draft", { ...READ, draft: "true" }, "success"],
@@ -923,8 +856,6 @@ test("a workflow_dispatch caller with pr-number and a listed dispatcher reaches 
 
 test("on a workflow_dispatch run a bot passes the actor gate only by its id in dispatcher-actor-ids", () => {
   for (const job of SECRET_JOBS()) {
-    // Each case passes the event gate (pr-number, a proceeding read), so a
-    // refusal comes from the actor gate.
     const refused = {
       "no dispatcher-actor-ids": [WD, WR_INPUTS],
       "empty dispatcher-actor-ids": [
@@ -955,7 +886,6 @@ test("on a workflow_dispatch run a bot passes the actor gate only by its id in d
         },
         { ...WR_INPUTS, "dispatcher-actor-ids": "49699333" },
       ],
-      // The list is read on workflow_dispatch only.
       "workflow_run sender listed": [
         {
           ...structuredClone(WR),
@@ -1080,8 +1010,8 @@ test("the resolve-pull-request job reads only a workflow_run or workflow_dispatc
   }
 });
 
-// GitHub skips a job whose need was skipped unless its if names a status
-// function; the expression tests above stub cancelled(), so this pins it.
+// GitHub skips a job whose need was skipped unless its if names a status function:
+// https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds
 test("every job that needs the resolve-pull-request job opens its gate with a status function", () => {
   const dependents = Object.entries(workflow.jobs).filter(([, job]) =>
     [job.needs].flat().includes("resolve-pull-request"),
@@ -1149,15 +1079,10 @@ test("each pull request value reads the resolve-pull-request job's output with p
       }
     }
   }
-  // Each leg read the event 17 times (checkout, scope 4, full diff 2,
-  // context, settled threads 4, prior findings 2, compose 2, handoff
-  // upload); the status job 8 (download, hold note, publish 3, hold 3).
   assert.equal(seen, 3 * 19 + 8);
 });
 
 test("the subscription job starts only on an exact handoff, a key job with no key or a credit skip", () => {
-  // The check-key-credit job's start call names the first leg; the key job's
-  // last step names the next one.
   const starts = (keyOutputs, result = "success", skipKey = false) =>
     Boolean(
       evaluate(subscription.if, {
@@ -1169,11 +1094,8 @@ test("the subscription job starts only on an exact handoff, a key job with no ke
         },
       }),
     );
-  // A key job skipped by the credit read, and no other skip.
   assert.equal(starts({}, "skipped", true), true);
   assert.equal(starts({}, "skipped", false), false);
-  // A key job that failed or was cancelled starts nothing, as before: its
-  // next-leg step is its last and has no if:, so it never ran.
   assert.equal(key.steps.at(-2).id, "next");
   assert.equal(key.steps.at(-2).if, undefined);
   for (const result of ["failure", "cancelled"]) {
@@ -1199,8 +1121,6 @@ test("the subscription job starts only on an exact handoff, a key job with no ke
       JSON.stringify(handoff),
     );
   }
-  // A key leg that never decided (the scope step skipped the review) hands
-  // on nothing.
   assert.equal(starts(select.next({ state: "" })), false);
   assert.doesNotMatch(subscription.if, /always\(\)|failure\(\)/u);
 });
@@ -1218,8 +1138,6 @@ test("the key job runs unless the start call names the subscription leg, a faile
     );
   assert.equal(runs(select.start({ skipKey: true })), false);
   assert.equal(runs(select.start({ skipKey: false })), true);
-  // A failed start call leaves next-leg empty: the key runs. A skipped one
-  // past the shared gate is key-off: the key does not run.
   assert.equal(runs({}, "failure"), true);
   assert.equal(runs({}, "skipped"), false);
   assert.deepEqual(key.needs, [
@@ -1232,7 +1150,6 @@ test("the key job runs unless the start call names the subscription leg, a faile
   const gateStep = step(gate, "gate");
   assert.equal(gateStep.uses, "$/.github/actions/select-model-credential");
   assert.equal(gateStep.with.leg, "start");
-  // The caller's window and reset time reach the gate as inputs, never inline.
   assert.equal(
     gateStep.with["window-hours"],
     `\${{ inputs.key-credit-window-hours }}`,
@@ -1293,9 +1210,6 @@ const KEY_ON = [
   { CLAUDE_API_KEYS_DISABLED: "", REVIEWS_KEY_EXHAUSTED: "" },
 ];
 
-// One run's leg jobs from the caller's variables: check-key-credit's gate
-// decides whether it ran, and each later job reads that result as the runner
-// would hand it on.
 function legRun(
   vars,
   { github = PR, inputs = {}, kill, start, keyOutputs, subOutputs } = {},
@@ -1398,7 +1312,6 @@ test("key-off skips check-key-credit and the key job, and the subscription job r
       true,
       `review-fallback skips a handoff under ${name}`,
     );
-    // key-off opens no gate the subscription job keeps.
     const fork = withPr((g) => {
       g.event.pull_request.head.repo.full_name = "fork/r";
     });
@@ -1506,9 +1419,7 @@ test("only the key job uploads the gate's marker, only after a credit stop, kept
   for (const laneClass of ["auth", "rate-limit", "", "other"]) {
     assert.equal(writes(laneClass), false, laneClass);
   }
-  // An unreadable gate names no marker, so nothing uploads.
   assert.equal(writes("credit-stop", ""), false);
-  // A later chunk's credit stop records too.
   assert.equal(
     Boolean(
       evaluate(marker.if, {
@@ -1534,8 +1445,6 @@ test("only the key job uploads the gate's marker, only after a credit stop, kept
   assert.equal(upload.with.path, `\${{ runner.temp }}/key-credit-stop/run-id`);
   assert.equal(upload.with["retention-days"], 7);
   assert.equal(upload["continue-on-error"], true);
-  // The gate hands the marker name on and writes no credit-stop marker of
-  // its own: the window counts from the key job's upload.
   const gate = workflow.jobs["check-key-credit"];
   assert.equal(gate.outputs.marker, `\${{ steps.gate.outputs.marker }}`);
   for (const job of Object.values(workflow.jobs)) {
@@ -1590,8 +1499,6 @@ test("the gate job uploads the probing marker it names, right after the read, ke
   );
   assert.equal(upload.with["retention-days"], 7);
   assert.equal(upload["continue-on-error"], true);
-  // An artifact upload uses the runner's token, not the job token, so the
-  // gate keeps actions: read and nothing more.
   assert.deepEqual(gate.permissions, { actions: "read" });
 });
 
@@ -1643,8 +1550,6 @@ test("after a credit skip the status job runs and reads the subscription job's s
     evaluate(publish.SCOPE_REVIEW, { needs: needs("skipped", "success") }),
     "sub",
   );
-  // The subscription leg records the skip as the credit stop it follows: the
-  // start call's next-reason, the key job having left none.
   const previous = evaluate(step(subscription, "credential").with.reason, {
     needs: {
       "review-key": { result: "skipped", outputs: {} },
@@ -1694,11 +1599,6 @@ test("the status job takes the last summary from the subscription leg when the k
 });
 
 test("the subscription job repeats the key job's steps but for the credential and the fallback reason", () => {
-  // The credential step differs only in its leg, its secret, and the inputs
-  // only one of the two legs takes (key-off on the key leg, the previous
-  // leg's reason on the subscription leg).
-  // The standards step differs only in its ref: a later leg reuses the
-  // commit the key leg resolved, so the run reads one standards commit.
   const strip = (steps, leg, secret, input, standardsRef) =>
     steps.map((s) => {
       const copy = structuredClone(s);
@@ -1729,8 +1629,6 @@ test("the subscription job repeats the key job's steps but for the credential an
   );
   assert.equal(step(key, "credential").with.reason, undefined);
   assert.equal(step(subscription, "credential").with["key-off"], undefined);
-  // Only the key leg's credit stop says the key is out, so only it uploads
-  // the gate's marker.
   const keyOnly = new Set([
     "Write the key's credit-stop marker",
     "Scan the key's credit-stop marker for credentials",
@@ -1781,7 +1679,6 @@ test("a leg whose runner isolation failed reports install-failed, not no-outcome
     ["review-fallback", fallback, "SUB"],
   ]) {
     assert.ok(step(job, "isolate"), `${name} has an isolate step`);
-    // The isolate step stops the job, so no later step ran or set an output.
     const leg = (isolate, outcomeClass = "") => {
       const context = {
         steps: {
@@ -1817,7 +1714,6 @@ test("a leg whose runner isolation failed reports install-failed, not no-outcome
 });
 
 test("the key job runs no model when the key is empty or REVIEWS_KEY_EXHAUSTED or CLAUDE_API_KEYS_DISABLED is true", () => {
-  // The step's inputs as the runner hands them to the action: strings.
   const present = (job, leg, secrets, exhausted, disabled) => {
     const inputs = step(job, "credential").with;
     const context = {
@@ -1838,7 +1734,6 @@ test("the key job runs no model when the key is empty or REVIEWS_KEY_EXHAUSTED o
   const keyPresent = (secret, exhausted, disabled) =>
     present(key, "key", { CLAUDE_API_KEY: secret }, exhausted, disabled);
   assert.equal(keyPresent("k", ""), "true");
-  // The org switch holds every key off; unset or false keeps the key.
   assert.equal(keyPresent("k", "", "true"), "false");
   assert.equal(keyPresent("k", undefined, "false"), "true");
   assert.equal(keyPresent("k", "true", "false"), "false");
@@ -1855,7 +1750,6 @@ test("the key job runs no model when the key is empty or REVIEWS_KEY_EXHAUSTED o
     ),
     "true",
   );
-  // The reason the subscription leg records, from the key job's next-reason.
   const reason = (flags, launcher) =>
     decide("subscription", {
       reason: handedOn("key", flags, launcher)["next-reason"],
@@ -1875,15 +1769,9 @@ test("the key job runs no model when the key is empty or REVIEWS_KEY_EXHAUSTED o
 const minutes = (value, lane) =>
   Number(evaluate(String(value), { inputs: { lane } }));
 
-// Whether a step continues on error, evaluated as the runner does. After a
-// composite action (`uses: $/...`) runs, the runner replaces the step's
-// `inputs` and `steps` contexts with the action's own before it reads
-// continue-on-error (actions/runner CompositeActionHandler.cs), so there
-// only the step's env still carries the workflow's publish input.
 function continues(s, publish) {
   const value = s["continue-on-error"];
   if (value === undefined || typeof value === "boolean") return value === true;
-  // Only env values the publish input sets matter here.
   const env = Object.fromEntries(
     Object.entries(s.env ?? {})
       .filter(([, text]) => /^\$\{\{\s*inputs\.publish\s*\}\}$/u.test(text))
@@ -1899,7 +1787,6 @@ function continues(s, publish) {
   );
 }
 
-// GitHub compares strings ignoring case, so `Comments` is comments mode.
 for (const publish of ["summary", "", "anything"]) {
   test(`publish=${JSON.stringify(publish)} continues every step on error and keeps every job inside its limit`, () => {
     for (const job of Object.values(workflow.jobs)) {
@@ -1914,8 +1801,6 @@ for (const publish of ["summary", "", "anything"]) {
           );
           return sum + minutes(s["timeout-minutes"], lane);
         }, 0);
-        // Job setup and post steps (action downloads, the artifact post
-        // step) count against the job's limit too, so it keeps headroom.
         assert.ok(
           total + 5 <= minutes(job["timeout-minutes"], lane),
           `${job.name} (${lane}): steps ${total} min`,
@@ -1925,8 +1810,6 @@ for (const publish of ["summary", "", "anything"]) {
   });
 }
 
-// The header's contract: in comments mode the status job goes red, naming the
-// class, when no review happened; publish.cjs fails the step for it.
 test("comments mode lets the hardening, publish and hold steps fail the job", () => {
   const job = key;
   for (const name of [
@@ -1980,7 +1863,6 @@ test("run-claude-cli accepts the launcher step's inputs for both lanes and passe
   fs.writeFileSync(prompt, "Review.\n");
   fs.writeFileSync(schema, "{}");
   const launcher = step(key, "claude");
-  // run-claude-cli's action.yml maps each input to LANE_<INPUT>.
   const variable = (input) =>
     `LANE_${input.toUpperCase().replaceAll("-", "_")}`;
   for (const [lane, skill] of [
@@ -2016,7 +1898,6 @@ test("run-claude-cli accepts the launcher step's inputs for both lanes and passe
       LANE_SUBSCRIPTION_TOKEN: "",
     };
     for (const [input, value] of Object.entries(launcher.with)) {
-      // cli-version feeds the install step; the run step gets the installed one.
       if (input === "cli-version") continue;
       env[input === "lane" ? "LANE_NAME" : variable(input)] = resolve(value);
     }
@@ -2062,9 +1943,6 @@ test("run-claude-cli accepts the launcher step's inputs for both lanes and passe
   }
 });
 
-// claude-code-plugins' pr-merge binds review evidence on a pull request that
-// changes plugins/review/ only because the plugin comes from its default
-// branch's tip, never the head (claude-code-plugins#10027).
 test("every review job stages the review plugin from claude-code-plugins' default-branch tip, read-only in .lane/, and loads only that plugin", () => {
   const leg = key;
   const stage = step(leg, "plugin");
@@ -2073,7 +1951,6 @@ test("every review job stages the review plugin from claude-code-plugins' defaul
   const clone = [
     'git clone --quiet --depth=1 --filter=blob:none --sparse https://github.com/melodic-software/claude-code-plugins.git "$SOURCE"',
   ];
-  // Any later fetch, checkout or reset in the clone could move it off the tip.
   assert.deepEqual(
     lines.filter((line) => /\bgit\b/u.test(line) && !line.startsWith("#")),
     [
@@ -2234,9 +2111,6 @@ test("every leg composes the review criteria from one standards commit and hands
   assert.match(source, /env\.CRITERIA_NOTE,\n\s*env\.ORG_NOTE,/u);
 });
 
-// build-review-criteria's compose.sh, run in a fake head checkout with a
-// stub org-standards.sh in the claude-code-plugins clone: the stub records
-// how it was called and answers with `exit`.
 function composeCriteria({
   config,
   review = "head criteria\n",
@@ -2319,7 +2193,6 @@ function composeCriteria({
   const calls = fs.existsSync(path.join(dir, "calls"))
     ? fs.readFileSync(path.join(dir, "calls"), "utf8").split("\n").slice(0, 3)
     : null;
-  // The directory the step wrote into, from its ORG STANDARDS line.
   const written = /^ORG STANDARDS: (\S+)\/org /u.exec(
     outputs["org-note"] ?? "",
   )?.[1];
@@ -2613,7 +2486,6 @@ test("the extract step passes on a well-formed review with the scanned log's fac
     log: `${LOG}\n`,
   });
   assert.equal(outputs.verdict, "complete");
-  // Raised to the larger of one comment and one manifest flag line.
   assert.deepEqual(JSON.parse(outputs.review), {
     findings: 1,
     coverage: { read: 1, changed: 1 },
@@ -2657,7 +2529,6 @@ test("the extract step calls a review incomplete on every gap it checks", async 
     assert.match(outputs.verdict, reason);
     assert.equal(outputs.review, undefined);
   }
-  // An incremental review needs no full diff.
   const outputs = await extract(
     { structured: JSON.stringify(good) },
     { FULL_DIFF: "", SCOPE: "incremental", SCOPE_FILES: "1" },
@@ -2739,10 +2610,8 @@ test("the extract step keeps the valid comments and passes a malformed one on fo
     assert.deepEqual(review.comments, [COMMENT]);
     assert.equal(review.malformed.length, 1);
     assert.equal(review.malformed[0].body, critical);
-    // Two findings: the valid comment and the malformed one.
     assert.equal(review.findings, 2);
   }
-  // The location is kept only where it is readable.
   const located = await extract({
     structured: JSON.stringify({
       findings: 1,
@@ -2776,8 +2645,8 @@ test("the extract step drops a comment with no body, with a warning", async () =
   assert.equal(outputs.warnings.length, 2);
 });
 
-// Linux refuses an environment string over 128 KiB (MAX_ARG_STRLEN), and the
-// status job receives the review as one.
+// Linux refuses an environment string over 128 KiB (MAX_ARG_STRLEN):
+// https://man7.org/linux/man-pages/man2/execve.2.html
 test("the extract step passes on a review no larger than one environment string can hold", async () => {
   const comment = (body) => ({ ...COMMENT, body });
   const largest = {
@@ -2789,7 +2658,6 @@ test("the extract step passes on a review no larger than one environment string 
   const fits = await extract({ structured: JSON.stringify(largest) });
   assert.equal(fits.verdict, "complete");
   assert.ok(Buffer.byteLength(fits.review) < 128 * 1024);
-  // Three-byte characters at the schema's caps pass 100,000 bytes.
   const wide = {
     ...largest,
     summary: "€".repeat(20000),
@@ -2849,8 +2717,6 @@ test("the schema offers the hold criteria the extract step accepts, in both lane
   );
 });
 
-// Chunk k's prompt from the compose step's outputs: chunk 1's file, else
-// prompt-<k>.md in its prompt directory; undefined when it wrote none.
 function promptFile(outputs, k) {
   const file =
     k === 1
@@ -2908,14 +2774,10 @@ async function composeOutputs(env, job = key) {
       },
     },
   });
-  // The ::error:: annotations the step logged, kept off the outputs.
   Object.defineProperty(outputs, "errors", { value: errors });
   return outputs;
 }
 
-// Owner decisions Q52 and Q53 (2026-10-24): only a real security issue or a
-// real charge stops a pull request. A trusted path gets extra security
-// scrutiny; spend from prepaid credits or subscription usage is a summary line.
 test("the prompt sends hold-paths to extra security scrutiny and holds cost only for a real charge, in both lanes", async () => {
   assert.equal(
     step(key, "compose").env.HOLD_PATHS,
@@ -2998,8 +2860,6 @@ test("the hold step runs only in comments mode with hold-label set, even after a
   );
   assert.match(hold.if, /^always\(\) && /u);
   assert.equal(continues(hold, "comments"), false);
-  // Every input reaches the script through env, never an expression in it.
-  // hold-paths reaches the prompt, never the hold: a path is not a stop.
   assert.equal(hold.env.HOLD_PATHS, undefined);
   for (const name of [
     "HOLD_LABEL",
@@ -3036,7 +2896,6 @@ test("the review leaves each leg as an artifact named for the run, head and leg,
     const upload = job.steps.find(
       (s) => s.name === "Upload the review handoff",
     );
-    // Only the handoff's credential scan sits between the file and its upload.
     assert.equal(names[names.indexOf("handoff-file") + 1], "handoff-scan");
     assert.equal(names.indexOf("handoff-file") + 2, job.steps.indexOf(upload));
     assert.equal(upload.with.name, name);
@@ -3048,7 +2907,6 @@ test("the review leaves each leg as an artifact named for the run, head and leg,
     (s) => s.name === "Download the review handoffs",
   );
   assert.equal(download.with.pattern, name.replace(`\${{ github.job }}`, "*"));
-  // No token or run id: this run only, and no REST request.
   assert.deepEqual(Object.keys(download.with).sort(), [
     "merge-multiple",
     "path",
@@ -3065,9 +2923,6 @@ test("the review leaves each leg as an artifact named for the run, head and leg,
   );
 });
 
-// The base marks lock files -diff, as main's own .gitattributes does, so a
-// changed resolved URL in one would otherwise reach the reviewer as
-// "Binary files differ".
 test("the full diff shows text the base or head marks -diff or binary, or hides behind a NUL byte, in both lanes", () => {
   const job = key;
   const { dir, origin } = originRepo("pr-review-cli-full-diff-");
@@ -3137,8 +2992,6 @@ test("the full diff shows text the base or head marks -diff or binary, or hides 
   );
 });
 
-// Coverage: files read of the changed files in scope. The count in scope and
-// the diff's size come from the job; the model gives only files_read.
 test("the extract step records coverage from the job's counts and the model's files_read", async () => {
   const review = (files_read) =>
     JSON.stringify({ findings: 0, files_read, summary: "S", comments: [] });
@@ -3155,10 +3008,8 @@ test("the extract step records coverage from the job's counts and the model's fi
     changed: 1186,
     over_files: 1186,
   });
-  // A count past the scope is capped at it.
   const over = await extract({ structured: review(9) }, { WHOLE_FILES: "3" });
   assert.deepEqual(JSON.parse(over.review).coverage, { read: 3, changed: 3 });
-  // An incremental review counts the files in its scope, not the whole diff's.
   const incremental = await extract(
     { structured: review(1) },
     {
@@ -3239,9 +3090,6 @@ test("the extract step calls a review with no coverage it can check incomplete",
   }
 });
 
-// A head that commits a symlink at the diff path (to /dev/null, say) must not
-// pass for a small diff: the size comes from the writing step, and the path
-// must be a regular file.
 test("a diff path the head replaced with a symlink is incomplete", async () => {
   const dir = makeTemporaryDirectory("pr-review-cli-symlink-");
   const link = path.join(dir, "pr.diff");
@@ -3299,7 +3147,6 @@ test("every model leg wires the coverage counts and asks the model for files_rea
     `\${{ steps.scope.outputs.scope == 'incremental' && steps.scope.outputs.bytes || steps.full-diff.outputs.bytes }}`,
     job.name,
   );
-  // Each count is the length of the list the model counts against.
   assert.match(
     stepSource(step(job, "scope")),
     /core\.setOutput\("files", String\(kept\.length\)\);/u,
@@ -3313,9 +3160,6 @@ test("every model leg wires the coverage counts and asks the model for files_rea
     stepSource(step(job, "full-diff")),
     /files="\$\(git diff --name-only --find-renames --diff-filter=d "\$base" "\$HEAD_SHA" "\$\{only\[@\]\}" \| tee "\$FILE_LIST" \| wc -l/u,
   );
-  // The data files the extract step names are the ones the scope's own
-  // step left out: the scope step's on an incremental review, else the
-  // full-diff step's.
   assert.equal(
     env.DATA,
     `\${{ steps.scope.outputs.scope == 'incremental' && steps.scope.outputs.data || steps.full-diff.outputs.data }}`,
@@ -3359,10 +3203,6 @@ test("every model leg wires the coverage counts and asks the model for files_rea
   );
 });
 
-// Identical changes: the full-diff step groups modified regular files whose
-// modes and blobs match on both sides, the prompt names the groups, and the
-// copies count as read.
-// One path per SENSITIVE_PATHS glob, nested where the glob allows.
 const SENSITIVE_ADDITIONS = [
   ".github/workflows/zz-ci.yml",
   "plugins/p/hooks/guard.mjs",
@@ -3410,10 +3250,6 @@ test("the workflow names one sensitive list and one file cap, which no job or st
 test("the full-diff step groups identical modifications, and identical additions apart, never a hold-paths match, in every leg", () => {
   const job = key;
   const { dir, origin } = originRepo("pr-review-cli-identical-");
-  // a, b and c make one identical change; .github/CODEOWNERS, d (made
-  // executable) and 0/package.json (a sensitive path that sorts first) make
-  // it too but must not join. x and y converge on one post-image from
-  // different pre-images, as do control.yml and aaa.txt truncated to empty.
   for (const p of ["a", "b", "c", "d"])
     writeAt(origin, `${p}/lib.mjs`, "old\n");
   writeAt(origin, ".github/CODEOWNERS", "old\n");
@@ -3431,16 +3267,11 @@ test("the full-diff step groups identical modifications, and identical additions
   writeAt(origin, ".github/CODEOWNERS", "synced\n");
   writeAt(origin, "0/package.json", "synced\n");
   fs.rmSync(path.join(origin, "gone.mjs"));
-  // added.mjs and added2.mjs add the same file, which joins no modification;
-  // run.sh adds it executable, so it joins neither, and bin/tool-a and
-  // bin/tool-b add it executable at paths no glob lists, which never group.
   writeAt(origin, "added.mjs", "synced\n");
   writeAt(origin, "added2.mjs", "synced\n");
   writeAt(origin, "run.sh", "synced\n");
   writeAt(origin, "bin/tool-a", "synced\n");
   writeAt(origin, "bin/tool-b", "synced\n");
-  // The same addition at a sensitive path joins no group, whatever sorts
-  // first.
   for (const sensitive of SENSITIVE_ADDITIONS)
     writeAt(origin, sensitive, "synced\n");
   writeAt(origin, "x.js", "timeout = 20\n");
@@ -3493,11 +3324,7 @@ test("the full-diff step groups identical modifications, and identical additions
     step(job, "full-diff").env.HOLD_PATHS,
     `\${{ inputs.hold-paths }}`,
   );
-  // The sensitive list is the workflow's one, which no step overrides.
   assert.equal(step(job, "full-diff").env.SENSITIVE_PATHS, undefined);
-  // Different pre-images (x and y, control.yml and aaa.txt), a mode
-  // change (d), a deletion, an executable addition, a hold-paths match and
-  // a sensitive modification or addition never group.
   const grouped = run();
   assert.match(grouped.out, /^written=true$/mu, job.name);
   assert.match(grouped.out, /^copies=3$/mu, job.name);
@@ -3508,8 +3335,6 @@ test("the full-diff step groups identical modifications, and identical additions
     ),
     "a/lib.mjs\tb/lib.mjs\tc/lib.mjs\nadded.mjs\tadded2.mjs\n",
   );
-  // With no hold-paths the trusted file still stays out, as a sensitive
-  // modification; a hold-paths match in any position leaves the group.
   const identical = (holdPaths) =>
     fs.readFileSync(
       path.join(run(undefined, holdPaths).work, ".claude-lane/identical.txt"),
@@ -3523,14 +3348,12 @@ test("the full-diff step groups identical modifications, and identical additions
     identical(" **/CODEOWNERS \nc/**\nadded2.mjs\n"),
     "a/lib.mjs\tb/lib.mjs\n",
   );
-  // With no sensitive list, nothing groups.
   const unlisted = run(undefined, undefined, "");
   assert.match(unlisted.out, /^copies=0$/mu);
   assert.equal(
     fs.existsSync(path.join(unlisted.work, ".claude-lane/identical.txt")),
     false,
   );
-  // A file the head planted at the path groups nothing and is left as is.
   const planted = run((work) =>
     writeAt(work, ".claude-lane/identical.txt", "x\n"),
   );
@@ -3544,16 +3367,8 @@ test("the full-diff step groups identical modifications, and identical additions
   );
 });
 
-// A generated copy the base branch's generated-copies map declares groups
-// with the other copies of its source despite its mode or a SENSITIVE_PATHS
-// match; claude-code-plugins#12354 changes 20 such hook-utils.sh copies.
 test("the full-diff step groups identical copies the base branch declares generated, and only those, in every leg", () => {
   const copy = (p) => `plugins/${p}/hooks/hook-utils.sh`;
-  // p, q, r and h are declared at the base; u and v only at the head; w is
-  // declared but stays a regular file while the others are executable. x and
-  // y are declared from a second source with the same content and mode as p,
-  // q and r, so they group apart. docs/a.txt is declared and docs/b.txt is
-  // not; with the same content, neither groups.
   const declared = ["p", "q", "r", "h", "w"];
   const map = (names) =>
     `# <canonical> <copy>\n${names.map((p) => `lib/hook-utils.sh ${copy(p)}`).join("\n")}\n` +
@@ -3622,20 +3437,12 @@ test("the full-diff step groups identical copies the base branch declares genera
         : undefined,
     };
   };
-  // The copies the base declares group, but h (a hold-paths match) and w
-  // (another mode); u and v, declared only at the head with content their
-  // source does not generate, and the undeclared
-  // executables in bin never group, nor does the canonical, whose change
-  // differs by the generated header. x and y, copies of another source,
-  // form their own group; docs/a.txt never groups with its undeclared twin.
   const grouped = run("scripts/shared-copies.txt");
   assert.match(grouped.out, /^copies=3$/mu, job.name);
   assert.equal(
     grouped.identical,
     `${["p", "q", "r"].map(copy).join("\t")}\n${["x", "y"].map(copy).join("\t")}\n`,
   );
-  // With no map, or a map the base does not hold, no copy is declared: only
-  // the two identical regular files in docs group, as any undeclared pair.
   for (const generatedCopies of ["", "scripts/missing.txt"]) {
     const none = run(generatedCopies);
     assert.match(none.out, /^written=true$/mu, job.name);
@@ -3644,10 +3451,6 @@ test("the full-diff step groups identical copies the base branch declares genera
   }
 });
 
-// Runs one leg's full-diff step on a base holding `base` and a head adding
-// `added`, each a map of path to text, with `baseMap` and `headMap` as the
-// generated-copies file at each; `executable` paths are mode 755 at both.
-// Returns the identical-files list (or undefined) and the step's outputs.
 function headCopiesRun(job, { base, added, baseMap, headMap, executable }) {
   const { dir, origin } = originRepo("pr-review-cli-head-generated-");
   const commit = (files, map) => {
@@ -3701,10 +3504,6 @@ const generatedHeader = (prefix, source) =>
   `${prefix} GENERATED from ${source} by scripts/sync-shared-copies.sh. Do not edit this copy:\n` +
   `${prefix} edit the canonical source, then rerun the script.\n`;
 
-// A copy the pull request registers itself, only in the head's map, groups
-// only when the head generates it byte for byte from its source, as
-// claude-code-plugins scripts/sync-shared-copies.sh --check compares;
-// claude-code-plugins#12792 added 9 such copies and its review read 61 of 73.
 test("the full-diff step groups a copy only the head declares when it matches its source at the head, in every leg", () => {
   const source = "#!/usr/bin/env python3\nreal\n";
   const rendered = (from) =>
@@ -3715,10 +3514,6 @@ test("the full-diff step groups a copy only the head declares when it matches it
     "<!-- GENERATED from lib/doc.md by scripts/sync-shared-copies.sh. Do not edit this copy:\n" +
     "edit the canonical source, then rerun the script. -->\n\nBody.\n";
   const copy = (p, ext = "py") => `plugins/${p}/skills/real.${ext}`;
-  // Each pair makes one identical addition: m (a matching copy), d (a
-  // matching Markdown copy after frontmatter), b (one body byte changed), t
-  // (the header tampered with, the body intact), g (a source missing at the
-  // head) and e (a matching copy, but executable while its source is not).
   const added = {
     [copy("m1")]: rendered("lib/real.py"),
     [copy("m2")]: rendered("lib/real.py"),
@@ -3763,7 +3558,6 @@ test("the full-diff step groups a copy only the head declares when it matches it
       ...Object.keys(added).filter((p) => !plain.includes(p)),
     ],
   });
-  // Only m and d group; b, t, g and e are each read at their own path.
   assert.equal(
     identical,
     `${copy("d1", "md")}\t${copy("d2", "md")}\n${copy("m1")}\t${copy("m2")}\n`,
@@ -3772,17 +3566,9 @@ test("the full-diff step groups a copy only the head declares when it matches it
   assert.match(out, /^copies=2$/mu, job.name);
 });
 
-// A SENSITIVE_PATHS match skips its own read only on a placement a merge
-// base map, reviewed in an earlier pull request, already declared: a copy only
-// the head declares there is read in full even when its bytes match.
 test("the full-diff step reads in full a matching copy only the head declares at a SENSITIVE_PATHS match, in every leg", () => {
   const source = "#!/bin/sh\nreal\n";
   const rendered = (from) => `#!/bin/sh\n${generatedHeader("#", from)}real\n`;
-  // Only at the head: s, b, z, w and m at a `**/*.sh`, `*.bash`, `*.zsh`,
-  // `*.ps1` and `*.psm1` match (z from a .sh source, whose header the render
-  // check accepts), a under `.github/**`. k: under `**/hooks/**` and
-  // `**/*.sh`, declared at the merge base; p: a plain path, only at the head.
-  // Every copy matches its source byte for byte.
   const pairs = {
     s: ["lib/real.sh", (n) => `plugins/s${n}/bin/real.sh`],
     b: ["lib/real.bash", (n) => `plugins/b${n}/bin/real.bash`],
@@ -3817,12 +3603,6 @@ test("the full-diff step reads in full a matching copy only the head declares at
   assert.match(out, /^copies=2$/mu, job.name);
 });
 
-// A push like claude-code-plugins#12767's: 21 files changed since the last
-// review, most of them identical copies, while the whole pull request holds
-// more copies than the push. Here 19 of the 21 are executable hook copies the
-// base branch declares of one source. The scope, full-diff, split, compose and
-// extract steps run in order on one git fixture of a base, a reviewed head and
-// a pushed head.
 function incrementalCopiesFixture() {
   const { dir, origin } = originRepo("pr-review-cli-incremental-copies-");
   const copy = (name) => `plugins/${name}/hooks/hook-utils.sh`;
@@ -3836,7 +3616,6 @@ function incrementalCopiesFixture() {
     copy("x"),
     copy("y"),
   ];
-  // Each commit writes the files given, from the base's tree.
   const commit = (parent, files) => {
     if (parent) git(origin, "checkout", "--quiet", "--detach", parent);
     for (const [file, text] of Object.entries(files))
@@ -3845,7 +3624,6 @@ function incrementalCopiesFixture() {
     git(origin, "update-index", "--chmod=+x", ...executable);
     git(origin, "commit", "--quiet", "-m", "c");
     const sha = git(origin, "rev-parse", "HEAD");
-    // A branch per commit, so a clone holds it.
     if (parent) git(origin, "branch", `c-${sha}`, sha);
     return sha;
   };
@@ -3871,8 +3649,6 @@ function incrementalCopiesFixture() {
     git(dir, "clone", "--quiet", "--no-checkout", origin, work);
     return work;
   };
-  // The compare API's view of a push: each file changed since the reviewed
-  // head, with git's own patch from the first hunk on.
   const since = (last, head) =>
     git(origin, "diff", "--name-status", "--no-renames", last, head)
       .split("\n")
@@ -3896,8 +3672,6 @@ function incrementalCopiesFixture() {
   return { dir, base, commit, tree, copy, copies, clone, since, prFiles };
 }
 
-// Runs one leg's scope, full-diff, split and compose steps for a push from
-// last to head, then its extract step on a review that read `filesRead`.
 async function incrementalReview(
   fixture,
   job,
@@ -3986,7 +3760,6 @@ async function incrementalReview(
     work,
   );
   assert.equal(scope.scope, "incremental", job.name);
-  // The full-diff step, with the scope step's outputs as the workflow wires them.
   const output = `${work}.full-diff.out`;
   const run = spawnSync("bash", bashArgs(fullDiff), {
     cwd: work,
@@ -4098,9 +3871,6 @@ async function incrementalReview(
 test("an incremental review counts the declared copies in its scope as read, in every leg", async () => {
   const fixture = incrementalCopiesFixture();
   const { tree, copy, copies } = fixture;
-  // The reviewed head changed every file; the push changes the source, the
-  // 19 copies and src/a.js again: 21 files, 3 of them distinct. x and y, the
-  // other source's identical copies, are out of the push's scope.
   const last = fixture.commit(fixture.base, tree("v2"));
   const head = fixture.commit(
     last,
@@ -4112,7 +3882,6 @@ test("an incremental review counts the declared copies in its scope as read, in 
   );
   const job = key;
   const review = await incrementalReview(fixture, job, last, head, 3);
-  // 3 distinct files read and 18 copies counted: 21 of 21.
   assert.deepEqual(review.coverage, { read: 21, changed: 21 }, job.name);
   assert.equal(review.scope.files, "21", job.name);
   assert.equal(review.copies, "18", job.name);
@@ -4127,7 +3896,6 @@ test("an incremental review counts the declared copies in its scope as read, in 
     /count the first path in files_read like any other\nfile, never its copies/u,
     job.name,
   );
-  // A review that read one distinct file fewer stays partial.
   assert.deepEqual(
     (await incrementalReview(fixture, job, last, head, 2)).coverage,
     { read: 20, changed: 21 },
@@ -4138,9 +3906,6 @@ test("an incremental review counts the declared copies in its scope as read, in 
 test("an incremental review groups only copies in its scope whose change since the review is identical, in every leg", async () => {
   const fixture = incrementalCopiesFixture();
   const { tree, copy, copies } = fixture;
-  // At the reviewed head p05 differed from its group, and x already had the
-  // push's content; y, x's one mate, changes alone. Every copy's whole change
-  // from the base is identical to its group's.
   const stale = copies[5];
   const last = fixture.commit(
     fixture.base,
@@ -4152,7 +3917,6 @@ test("an incremental review groups only copies in its scope whose change since t
   );
   const head = fixture.commit(last, tree("v3"));
   const job = key;
-  // In scope: the source, src/a.js, the 19 copies and y.
   const review = await incrementalReview(fixture, job, last, head, 3);
   assert.equal(review.scope.files, "22", job.name);
   assert.equal(review.copies, "17", job.name);
@@ -4161,14 +3925,12 @@ test("an incremental review groups only copies in its scope whose change since t
     `${copies.filter((p) => p !== stale).join("\t")}\n`,
     job.name,
   );
-  // p05 and y are read at their own paths: 5 distinct files.
   assert.deepEqual(review.coverage, { read: 20, changed: 22 }, job.name);
   assert.deepEqual(
     (await incrementalReview(fixture, job, last, head, 5)).coverage,
     { read: 22, changed: 22 },
     job.name,
   );
-  // A reviewed head the job cannot fetch groups nothing, with a warning.
   const unfetched = await incrementalReview(fixture, job, last, head, 3, {
     SINCE: "f".repeat(40),
   });
@@ -4193,7 +3955,6 @@ test("the prompt names the identical files only for a review that holds them onc
     await compose({ COPIES: "8", SCOPE: "whole" }),
     /^each copy's path, and report a copy whose path changes what its content does\.$/mu,
   );
-  // Chunks the split step left the copies out of: every chunk's prompt says so.
   const chunked = await composeOutputs({
     COPIES: "8",
     EXCLUDED: "8",
@@ -4275,12 +4036,10 @@ test("the copies count as read in one review, and coverage stays partial below t
     read: 18,
     changed: 19,
   });
-  // An overclaim is capped before the copies are added.
   assert.deepEqual(await coverage(19, { COPIES: "8" }), {
     read: 19,
     changed: 19,
   });
-  // An incremental review counts the copies against its own scope.
   const incremental = {
     SCOPE: "incremental",
     FULL_DIFF: "",
@@ -4290,7 +4049,6 @@ test("the copies count as read in one review, and coverage stays partial below t
     read: 19,
     changed: 19,
   });
-  // No well-formed count below the files in scope: no credit.
   for (const env of [
     {},
     { COPIES: "" },
@@ -4304,8 +4062,6 @@ test("the copies count as read in one review, and coverage stays partial below t
       JSON.stringify(env),
     );
   }
-  // A chunked review gets credit only when its chunks hold exactly the
-  // files but the copies, which the split step left out.
   const good = { findings: 0, files_read: 1, summary: "S", comments: [] };
   const chunkedCoverage = async (env) =>
     JSON.parse((await extractChunks([good, good], env)).review).coverage;
@@ -4370,15 +4126,6 @@ test("the full-diff step fails when git diff fails inside its pipe", () => {
   assert.doesNotMatch(fs.readFileSync(output, "utf8"), /written=true/u);
 });
 
-// A diff in scope over one review's read budget is reviewed in chunks of
-// whole files, one model step each, and only every chunk's verdict together
-// is a complete review.
-
-// Runs the split step in a fresh checkout with a stand-in for split-diff.py
-// that writes the chunks the real one would for the fixture: two files, then
-// one. The legs' split steps are one step by construction (the subscription
-// and fallback jobs repeat the key job's steps, asserted above), so the key
-// job's stands for all three.
 function split(env = {}, prepare = () => {}) {
   const dir = makeTemporaryDirectory("pr-review-cli-split-");
   const source = path.join(dir, "source");
@@ -4448,7 +4195,6 @@ test("the split step cuts only a diff over the read budget or the file cap, coun
   assert.equal(cut.status, 0);
   assert.match(cut.out, /^chunks=2$/mu);
   assert.match(cut.out, /^files=2,1$/mu);
-  // A source with diff_chunking.py runs its `split` subcommand instead.
   const moduled = split({}, (work) => {
     const module = path.join(work, "../source/.github/scripts/diff-chunking");
     fs.mkdirSync(module, { recursive: true });
@@ -4468,13 +4214,10 @@ test("the split step cuts only a diff over the read budget or the file cap, coun
   assert.equal(moduled.status, 0);
   assert.match(moduled.out, /^chunks=1$/mu);
   assert.match(cut.out, /^excluded=0$/mu);
-  // The notice names the distinct bytes on a split too: with no copies they
-  // are the whole scope.
   assert.match(
     cut.stdout,
     /^::notice title=pr-review-cli chunks::chunks=2 bytes=700000 distinct-bytes=700000 files=2,1 excluded=0$/mu,
   );
-  // Within the budget, more files than one review reads whole are cut too.
   const many = split({ SCOPE_BYTES: "1000" }, (work) =>
     fs.writeFileSync(
       path.join(work, ".claude-lane/pr.diff"),
@@ -4484,8 +4227,6 @@ test("the split step cuts only a diff over the read budget or the file cap, coun
     ),
   );
   assert.match(many.out, /^chunks=2$/mu);
-  // When the files but the copies fit one review, it is one review, which
-  // skips the copies, on a whole and an incremental review alike.
   const withCopies = (env) =>
     split({ SCOPE_BYTES: "1000", COPIES: "10", ...env }, (work) => {
       fs.writeFileSync(
@@ -4502,16 +4243,12 @@ test("the split step cuts only a diff over the read budget or the file cap, coun
     });
   assert.equal(withCopies().out, "chunks=1\n");
   assert.equal(withCopies({ SCOPE: "incremental" }).out, "chunks=1\n");
-  // A copies count that does not match the file leaves nothing out, and the
-  // notice's distinct bytes are then the whole scope, never the measured
-  // remainder.
   const mismatched = withCopies({ COPIES: "9" });
   assert.match(mismatched.out, /^excluded=0$/mu);
   assert.match(
     mismatched.stdout,
     /chunks::chunks=\d+ bytes=1000 distinct-bytes=1000 files=[\d,]+ excluded=0$/mu,
   );
-  // A diff within the budget, or a size the job could not read, is one review.
   for (const bytes of ["300000", "", "x"]) {
     const one = split({ SCOPE_BYTES: bytes });
     assert.equal(one.out, "chunks=1\n", JSON.stringify(bytes));
@@ -4520,8 +4257,6 @@ test("the split step cuts only a diff over the read budget or the file cap, coun
       false,
     );
   }
-  // A refused split, or a diff path the head made a symlink, is one review,
-  // which the extract step then calls partial for its size.
   assert.equal(
     split({}, (work) =>
       fs.writeFileSync(path.join(work, ".claude-lane/pr.diff"), "TOO LARGE"),
@@ -4533,7 +4268,6 @@ test("the split step cuts only a diff over the read budget or the file cap, coun
     fs.symlinkSync("/dev/null", path.join(work, ".claude-lane/pr.diff"));
   });
   assert.equal(linked.out, "chunks=1\n");
-  // A chunk directory the head planted: one review, with a warning.
   const planted = split({}, (work) =>
     fs.mkdirSync(path.join(work, ".claude-lane/chunks")),
   );
@@ -4541,12 +4275,8 @@ test("the split step cuts only a diff over the read budget or the file cap, coun
   assert.equal(planted.out, "chunks=1\n");
 });
 
-// claude-code-plugins#12896: a whole diff too large for MAX_CHUNKS chunks
-// whose files but the copies fit one review. It is one review of the diff
-// without the copies, which credits them, and is complete when read whole.
 test("a diff over every chunk whose files but the copies fit one review is one review of those files", async () => {
   const body = (n) => "+x\n".repeat(n);
-  // f0 and its 36 copies at 40,000 bytes each, and 38 small distinct files.
   const diff = [
     ...Array.from(
       { length: 37 },
@@ -4587,7 +4317,6 @@ test("a diff over every chunk whose files but the copies fit one review is one r
     [...distinct.matchAll(/^diff --git a\/(\S+) /gmu)].map((m) => m[1]),
     ["f0", ...Array.from({ length: 38 }, (_, i) => `g${i}`)],
   );
-  // The one review reads the diff without the copies, and only then.
   const note = /^DISTINCT DIFF: .*\n.*\.claude-lane\/chunks\/distinct\.diff/mu;
   const prompt = await compose({
     COPIES: "36",
@@ -4611,7 +4340,6 @@ test("a diff over every chunk whose files but the copies fit one review is one r
   ]) {
     assert.doesNotMatch(await compose(env), note, JSON.stringify(env));
   }
-  // Read whole: complete, with no over_budget, its size the diff it read.
   const coverage = async (env) =>
     JSON.parse(
       (
@@ -4636,7 +4364,6 @@ test("a diff over every chunk whose files but the copies fit one review is one r
       ).review,
     ).coverage;
   assert.deepEqual(await coverage({}), { read: 75, changed: 75 });
-  // Without the split step's distinct diff, the whole diff's size counts.
   for (const env of [
     { EXCLUDED: "" },
     { EXCLUDED: "35" },
@@ -4655,8 +4382,6 @@ test("a diff over every chunk whose files but the copies fit one review is one r
   );
 });
 
-// A split-diff.py that ignores the file cap (an older claude-code-plugins
-// tip) must not leave a chunk too large to read whole.
 test("a chunk over the file cap reviews unsplit, and two sections of one file count once", () => {
   const standIn = (chunk1) => (work) =>
     fs.writeFileSync(
@@ -4685,16 +4410,12 @@ test("a chunk over the file cap reviews unsplit, and two sections of one file co
     split({}, standIn(headers(cap))).out,
     new RegExp(`^files=${cap},1$`, "mu"),
   );
-  // A type change is two sections of one file: one file, as git counts it.
   assert.match(
     split({}, standIn("diff --git a/l b/l\n-x\ndiff --git a/l b/l\n+y\n")).out,
     /^files=1,1$/mu,
   );
 });
 
-// A split refused for file count (split-diff.py's TooLarge, a planted chunk
-// directory, a chunk over the cap) leaves one review of more files than it
-// reads whole: partial, past the copies it skips.
 test("one review of more files that are not copies than the cap is partial", async () => {
   const cap = Number(workflow.env.MAX_CHUNK_FILES);
   const coverage = async (files_read, env) =>
@@ -4722,7 +4443,6 @@ test("one review of more files that are not copies than the cap is partial", asy
     read: cap,
     changed: cap,
   });
-  // The copies one whole review skips do not count against the cap.
   assert.deepEqual(
     await coverage(35, { WHOLE_FILES: String(cap + 5), COPIES: "10" }),
     { read: cap + 5, changed: cap + 5 },
@@ -4731,7 +4451,6 @@ test("one review of more files that are not copies than the cap is partial", asy
     await coverage(41, { WHOLE_FILES: String(cap + 5), COPIES: "4" }),
     { read: cap + 5, changed: cap + 5, over_files: cap + 1 },
   );
-  // An incremental review counts its own scope, past the copies in it.
   const incremental = {
     SCOPE: "incremental",
     FULL_DIFF: "",
@@ -4746,7 +4465,6 @@ test("one review of more files that are not copies than the cap is partial", asy
     read: cap + 1,
     changed: cap + 1,
   });
-  // A chunked review is never over the cap here: the split step checked it.
   const good = { findings: 0, files_read: 2, summary: "S", comments: [] };
   assert.deepEqual(
     JSON.parse(
@@ -4759,7 +4477,6 @@ test("one review of more files that are not copies than the cap is partial", asy
     ).coverage,
     { read: 4, changed: 2 * cap },
   );
-  // A cap the job cannot read checks nothing: incomplete.
   for (const bad of ["", "0", "40x"]) {
     const outputs = await extract(
       {
@@ -4776,11 +4493,6 @@ test("one review of more files that are not copies than the cap is partial", asy
   }
 });
 
-// claude-code-plugins#12052's shape: over 150 small added files, some of them
-// byte-identical across eval cases. The full-diff step groups the added
-// copies, the split step leaves them out and cuts the rest at
-// MAX_CHUNK_FILES, and a review that reads every file of every chunk is
-// complete.
 test("a diff of many small added files, some identical, is chunked without its copies and read whole", async () => {
   const { dir, origin } = originRepo("pr-review-cli-many-");
   fs.writeFileSync(path.join(origin, "README.md"), "base\n");
@@ -4788,8 +4500,6 @@ test("a diff of many small added files, some identical, is chunked without its c
   git(origin, "commit", "--quiet", "-m", "base");
   const base = git(origin, "rev-parse", "HEAD");
   const add = (file, text) => writeAt(origin, file, text);
-  // 30 cases of 5 distinct files, and two samples repeated in 30 and 21
-  // cases: 201 files, 152 distinct, 49 copies.
   for (let c = 0; c < 30; c++) {
     for (const name of [
       "case.yaml",
@@ -4833,8 +4543,6 @@ test("a diff of many small added files, some identical, is chunked without its c
     Number(fullDiff.bytes) < 300000,
     "under the read budget: only the file count splits it",
   );
-  // A stand-in for split-diff.py that honors max-bytes, max-chunks and the
-  // seventh argument, max-files, as the real one does.
   const source = standInSplitter(dir);
   const s = step(key, "split");
   const cut = run("split", {
@@ -4852,8 +4560,6 @@ test("a diff of many small added files, some identical, is chunked without its c
     SCOPE: "whole",
     COPIES: fullDiff.copies,
   });
-  // 152 distinct files at 40 a chunk; with the copies in, 201 files would
-  // need 6 chunks, more than the leg has.
   assert.equal(cut.chunks, "4");
   assert.equal(cut.files, "40,40,40,32");
   assert.equal(cut.excluded, "49");
@@ -4879,10 +4585,8 @@ test("a diff of many small added files, some identical, is chunked without its c
     copies.every((copy) => !chunked.includes(copy)),
     "no copy is in a chunk",
   );
-  // Each group's first path stays in the read set: exactly one chunk holds it.
   for (const [first] of groups)
     assert.equal(chunked.filter((p) => p === first).length, 1, first);
-  // Every chunk's prompt names the copies it left out.
   const outputs = await composeOutputs({
     COPIES: fullDiff.copies,
     EXCLUDED: cut.excluded,
@@ -4895,7 +4599,6 @@ test("a diff of many small added files, some identical, is chunked without its c
     fs.readFileSync(promptFile(outputs, 4), "utf8"),
     /^IDENTICAL FILES: /mu,
   );
-  // Each chunk read whole: complete. One file short: partial.
   const review = (n) => ({
     findings: 0,
     files_read: n,
@@ -4925,10 +4628,6 @@ test("a diff of many small added files, some identical, is chunked without its c
   });
 });
 
-// The post-merge review of ci-workflows#958: a fixture that sorts first and
-// an identical workflow added beside it, in a diff over the file cap. The
-// workflow must be reviewed at its own path, never credited as a copy of the
-// fixture. A type change rides along: two sections of one file.
 test("an added workflow identical to a fixture is reviewed in a chunk, not credited as a copy, in every leg", async () => {
   const job = key;
   const { dir, origin } = originRepo("pr-review-cli-sensitive-");
@@ -4963,13 +4662,11 @@ test("an added workflow identical to a fixture is reviewed in a chunk, not credi
     HOLD_PATHS: "",
   });
   assert.equal(fullDiff.files, "46", job.name);
-  // Only docs/b.md is a copy.
   assert.equal(fullDiff.copies, "1", job.name);
   assert.equal(
     fs.readFileSync(path.join(work, ".claude-lane/identical.txt"), "utf8"),
     "docs/a.md\tdocs/b.md\n",
   );
-  // The many-files test's stand-in for split-diff.py, which honors the cap.
   const source = standInSplitter(dir);
   const s = step(job, "split");
   const cut = run("split", {
@@ -4982,7 +4679,6 @@ test("an added workflow identical to a fixture is reviewed in a chunk, not credi
     SCOPE: "whole",
     COPIES: fullDiff.copies,
   });
-  // 45 files that are not copies, the type change counted once.
   assert.equal(cut.chunks, "2", job.name);
   assert.equal(cut.files, "40,5", job.name);
   assert.equal(cut.excluded, "1", job.name);
@@ -4999,7 +4695,6 @@ test("an added workflow identical to a fixture is reviewed in a chunk, not credi
   assert.ok(chunked.includes(".github/workflows/zz-ci.yml"), job.name);
   assert.ok(chunked.includes("-fixtures/ci.yml"), job.name);
   assert.ok(!chunked.includes("docs/b.md"), job.name);
-  // Each chunk read whole, the copy counted: complete.
   const reviews = cut.files.split(",").map((n) => ({
     findings: 0,
     files_read: Number(n),
@@ -5020,12 +4715,6 @@ test("an added workflow identical to a fixture is reviewed in a chunk, not credi
   });
 });
 
-// claude-code-plugins#12253: a review that read every file the pull request
-// adds, changes or renames was partial because the 13 files it deletes whole
-// were counted as changed files to read. A deletion stays in the diff for
-// context but counts in no file total: not the full-diff step's, not the
-// split step's per chunk, so the chunk sum still matches it. A type change
-// (a deleted and a new section of one path) still counts once.
 test("a whole-file deletion counts in no file total, so a review of the rest is complete, in every leg", async () => {
   const job = key;
   const { dir, origin } = originRepo("pr-review-cli-deleted-");
@@ -5047,7 +4736,6 @@ test("a whole-file deletion counts in no file total, so a review of the rest is 
   const head = git(origin, "rev-parse", "HEAD");
   const work = path.join(dir, "work");
   git(dir, "clone", "--quiet", origin, work);
-  // A list the head planted as a symlink is replaced, not written through.
   fs.mkdirSync(path.join(work, ".claude-lane"));
   fs.symlinkSync(
     path.join(dir, "outside.txt"),
@@ -5068,8 +4756,6 @@ test("a whole-file deletion counts in no file total, so a review of the rest is 
     !fs.lstatSync(path.join(work, ".claude-lane/files.txt")).isSymbolicLink(),
     job.name,
   );
-  // keep.js, new.js and link; the deletions stay in the diff but on no
-  // list, and the count is the list's.
   assert.equal(fullDiff.files, "3", job.name);
   assert.equal(
     fs.readFileSync(path.join(work, ".claude-lane/files.txt"), "utf8"),
@@ -5080,7 +4766,6 @@ test("a whole-file deletion counts in no file total, so a review of the rest is 
     fs.readFileSync(path.join(work, ".claude-lane/pr.diff"), "utf8"),
     /^-gone2\.js$/mu,
   );
-  // One review: a model that also counted the deletions it read is capped.
   const review = (n) => ({
     findings: 0,
     files_read: n,
@@ -5095,7 +4780,6 @@ test("a whole-file deletion counts in no file total, so a review of the rest is 
     read: 3,
     changed: 3,
   });
-  // Two sections a chunk: a chunk of deletions alone counts 0 files.
   const source = path.join(dir, "source");
   const script = path.join(source, ".github/scripts/pr-review-main");
   fs.mkdirSync(script, { recursive: true });
@@ -5123,7 +4807,6 @@ test("a whole-file deletion counts in no file total, so a review of the rest is 
     SCOPE: "whole",
     COPIES: fullDiff.copies,
   });
-  // gone1+gone2, gone3+keep.js, link's two sections, new.js.
   assert.equal(cut.chunks, "4", job.name);
   assert.equal(cut.files, "0,1,1,1", job.name);
   const outputs = await composeOutputs({
@@ -5147,15 +4830,9 @@ test("a whole-file deletion counts in no file total, so a review of the rest is 
   });
 });
 
-// claude-code-plugins#12533: a pull request whose bulk was whole-file
-// deletions (2.7 MB of fixtures) was partial, over the read budget, though the
-// review read every file it changes. The deleted sections stay in the diff
-// but not in its size, so the split step leaves it whole and the extract step
-// finds it within the budget; a changed file left unread still fails.
 test("a whole-file deletion counts in no diff size, so deletions alone put no review over the budget, in every leg", async () => {
   const job = key;
   const { dir, origin } = originRepo("pr-review-cli-deleted-bytes-");
-  // 400000 bytes of binary fixture, more than one read budget (300000).
   fs.writeFileSync(path.join(origin, "crop.png"), Buffer.alloc(400000, 0));
   for (const name of ["case1.md", "case2.md"])
     fs.writeFileSync(path.join(origin, name), `${name}\n`.repeat(5000));
@@ -5182,13 +4859,9 @@ test("a whole-file deletion counts in no diff size, so deletions alone put no re
     HOLD_PATHS: "",
   });
   const diff = path.join(work, ".claude-lane/pr.diff");
-  // The deletions stay in the diff, which is over the budget.
   assert.ok(fs.statSync(diff).size > 400000, job.name);
   assert.match(fs.readFileSync(diff, "utf8"), /^-case1\.md$/mu);
   assert.equal(fullDiff.files, "1", job.name);
-  // keep.js's section alone: "diff --git a/keep.js b/keep.js\n" (31),
-  // "index <7>..<7> 100644\n" (30), "--- a/keep.js\n" and "+++ b/keep.js\n"
-  // (14 each), "@@ -1 +1 @@\n" (12), "-base\n" and "+head\n" (6 each).
   assert.equal(fullDiff.bytes, "113", job.name);
   const s = step(job, "split");
   const cut = run("split", {
@@ -5226,9 +4899,6 @@ test("a whole-file deletion counts in no diff size, so deletions alone put no re
   });
 });
 
-// An incremental review counts the files in scope the same way: a file the
-// push deleted whole stays in the incremental diff, but not in its file list,
-// files or bytes, and the split step's count of that diff agrees.
 test("an incremental review leaves a file the push deleted out of its file count and size, in every leg", async () => {
   const LAST = "b".repeat(40);
   const HEAD = "a".repeat(40);
@@ -5322,7 +4992,6 @@ test("an incremental review leaves a file the push deleted out of its file count
   });
   assert.equal(outputs.scope, "incremental", job.name);
   assert.equal(outputs.files, "1", job.name);
-  // The list the model counts against holds a.js alone, and the note names it.
   const list = path.join(dir, "incremental-files.txt");
   assert.equal(fs.readFileSync(list, "utf8"), "a.js\n", job.name);
   assert.ok(
@@ -5330,10 +4999,7 @@ test("an incremental review leaves a file the push deleted out of its file count
     job.name,
   );
   assert.match(fs.readFileSync(diffFile, "utf8"), /^status: removed$/mu);
-  // Nor in its size: the a.js section alone, "diff --git a/a.js b/a.js\n"
-  // (25) + "status: modified\n" (17) + "@@ -1 +1 @@\n" (12) + "-x\n+y\n" (6).
   assert.equal(outputs.bytes, "60", job.name);
-  // The split step, one section a chunk, counts the same file.
   const work = path.join(dir, "work");
   fs.mkdirSync(path.join(work, ".claude-lane"), { recursive: true });
   fs.copyFileSync(diffFile, path.join(work, ".claude-lane/incremental.diff"));
@@ -5401,7 +5067,6 @@ test("the compose step writes one prompt per chunk, each with its share of the c
   const schema = JSON.parse(fs.readFileSync(outputs["schema-file"], "utf8"));
   assert.equal(schema.properties.summary.maxLength, 6666);
   assert.equal(schema.properties.comments.maxItems, 12);
-  // Without a well-formed count, one review with the whole caps.
   for (const env of [
     {},
     {
@@ -5428,11 +5093,6 @@ test("the compose step writes one prompt per chunk, each with its share of the c
   }
 });
 
-// A chunk of 38 files beside two it deleted whole was reviewed as 36 of 38,
-// and claude-code-plugins#12563's 13 files beside one deletion as 12 of 13:
-// told to leave deletions out of a count the job had already left them out
-// of, the model left them out twice. The prompt names the job's file list and
-// has files_read count against it, with no deletion arithmetic of its own.
 test("files_read counts against the scope's file list, with no deletion left for the model to subtract, in every leg", async () => {
   const job = key;
   const outputs = await composeOutputs(
@@ -5457,7 +5117,6 @@ test("files_read counts against the scope's file list, with no deletion left for
       /A pure rename \(a header with no hunks\)\n {2}is read once you have seen its header\./u,
       job.name,
     );
-    // A blob id matching another file's is no read (claude-code-plugins#12792).
     assert.match(
       prompt,
       /A blob id on an index line, matching another\n {2}file's or not, is not a read: read the hunks of every listed file\./u,
@@ -5474,8 +5133,6 @@ test("files_read counts against the scope's file list, with no deletion left for
 
 test("every model leg runs chunk k only after chunk k-1 succeeded and handed nothing on", () => {
   for (const job of [key, subscription, fallback]) {
-    // Chunks 2..N run in one loop step after the first chunk's step; the
-    // loop itself runs chunk k only after chunk k-1 (run-review-chunks).
     const model = step(job, "chunks");
     assert.equal(model.uses, "$/.github/actions/run-review-chunks");
     assert.equal(
@@ -5505,7 +5162,6 @@ test("every model leg runs chunk k only after chunk k-1 succeeded and handed not
     assert.equal(runs("2", "failure"), false);
     assert.equal(runs("2", "skipped"), false);
     assert.equal(runs("2", "success", "true"), false);
-    // No extract, so no verdict, while any chunk handed off.
     const extracts = (handoffs) =>
       Boolean(
         evaluate(step(job, "extract").if, {
@@ -5521,8 +5177,6 @@ test("every model leg runs chunk k only after chunk k-1 succeeded and handed not
     assert.equal(extracts(["false", ""]), true);
     assert.equal(extracts(["false", "true"]), false);
     assert.equal(extracts(["true", ""]), false);
-    // The leg's outcome is the loop's when it ran, its limit the compose
-    // step's loop-minutes.
     const report = step(job, "review-outcome").with;
     const ran = {
       claude: { outcome: "success", outputs: { "log-file": "l1" } },
@@ -5543,7 +5197,6 @@ test("every model leg runs chunk k only after chunk k-1 succeeded and handed not
       }),
       "45",
     );
-    // One chunk: the first review step's outcome and limit, as before.
     const one = {
       claude: { outcome: "failure", outputs: { "log-file": "l1" } },
       chunks: { outcome: "skipped", outputs: {} },
@@ -5572,8 +5225,6 @@ test("every model leg runs chunk k only after chunk k-1 succeeded and handed not
   }
 });
 
-// The extract step with one review file per chunk, each chunk's diff file
-// written as the split step would.
 async function extractChunks(reviews, env = {}, sizes = reviews.map(() => 10)) {
   const dir = makeTemporaryDirectory("pr-review-cli-chunks-");
   fs.mkdirSync(path.join(dir, "chunks"));
@@ -5591,9 +5242,7 @@ async function extractChunks(reviews, env = {}, sizes = reviews.map(() => 10)) {
     if (review !== null) files[`structured${suffix}`] = JSON.stringify(review);
     files[`log${suffix}`] = `${LOG}\n`;
   });
-  // The first review step's outcome, then the chunk loop's chunk-outcomes.
   const outcomes = reviews.map(() => "success");
-  // The chunk loop's results directory: chunk-<k>/ for every later chunk.
   const results = makeTemporaryDirectory("pr-review-cli-chunk-files-");
   chunkEnv.RESULTS_DIR = results;
   const values = {
@@ -5628,7 +5277,6 @@ test("a chunked review sums every chunk's findings, comments and files read, and
   const chunk = (n, extra = {}) => ({
     findings: n,
     files_read: 2,
-    // Distinct findings: the merge drops a comment another chunk repeats.
     comments: Array.from({ length: n }, (_, i) => ({
       ...COMMENT,
       line: 10 * n + i + 1,
@@ -5646,7 +5294,6 @@ test("a chunked review sums every chunk's findings, comments and files read, and
   const review = JSON.parse(outputs.review);
   assert.equal(review.findings, 3);
   assert.equal(review.comments.length, 3);
-  // A chunk's overclaim is capped at the files the job counted in it.
   assert.deepEqual(review.coverage, { read: 6, changed: 6 });
   assert.match(
     review.summary,
@@ -5658,10 +5305,8 @@ test("a chunked review sums every chunk's findings, comments and files read, and
   });
   assert.equal(outputs.turns, "36");
   assert.equal(outputs.cost, "1.5");
-  // Fewer files read than changed is partial coverage, which publish fails.
   const short = await extractChunks([chunk(0), chunk(0, { files_read: 1 })]);
   assert.deepEqual(JSON.parse(short.review).coverage, { read: 3, changed: 4 });
-  // A chunk with more than its share of comments is incomplete.
   const many = await extractChunks([chunk(13), chunk(0)]);
   assert.match(
     many.verdict,
@@ -5708,8 +5353,6 @@ test("a chunk that failed, did not run or returned no verdict keeps the review i
     assert.match(outputs.verdict, reason);
     assert.equal(outputs.review, undefined);
   }
-  // A chunk count that does not match its file counts is one review of an
-  // over-budget diff: partial.
   const one = await extractChunks([good, good], { CHUNK_FILES: "2" });
   assert.equal(one.verdict, "complete");
   assert.equal(JSON.parse(one.review).coverage.over_budget, 700000);
@@ -5729,8 +5372,6 @@ test("every model leg uploads its sealed transcript under a job id unique in the
     const uploads = job.steps
       .map((s, index) => ({ s, index }))
       .filter(({ s }) => s.uses === "$/.github/actions/upload-lane-transcript");
-    // The first chunk's launcher keeps its execution file; the chunk loop
-    // keeps one transcript of every later chunk.
     const legs = job.steps
       .filter((s) =>
         /^\$\/\.github\/actions\/(run-claude-cli|run-review-chunks)$/u.test(
@@ -5818,8 +5459,6 @@ test("every upload follows a credential scan over the same path, and a scan that
         held: { outcome: "skipped" },
         [scan.id]: { outputs: { clean: "true" } },
       };
-      // The comment record uploads in comments mode, the shadow report in
-      // any other.
       const inputs = {
         publish: upload.if.includes("inputs.publish == 'comments'")
           ? "comments"
@@ -5840,8 +5479,6 @@ test("every upload follows a credential scan over the same path, and a scan that
       }
     });
   }
-  // The gate's probing marker, the key job's credit-stop marker, each leg's
-  // review handoff, then the lane comment record and the shadow report.
   assert.deepEqual(uploads, [
     "check-key-credit",
     "review-key",
@@ -5856,13 +5493,11 @@ test("every upload follows a credential scan over the same path, and a scan that
 test("scan-upload withholds a planted credential without printing it, and passes a clean file", async () => {
   const { main, checkImports } = require("../actions/scan-upload/scan.cjs");
   const directory = makeTemporaryDirectory("scan-upload-");
-  // A stand-in gate with the scanLeak return shape; claude-code-plugins tests the rule set itself.
   const gate = path.join(directory, "gate.mjs");
   fs.writeFileSync(
     gate,
     'export const scanLeak = (bytes) => (Buffer.from(bytes).includes("FAKE".repeat(9)) ? { block: "GitHub token", credential: true } : {});\n',
   );
-  // Built at run time: a GitHub token prefix and 36 letters spelling FAKE, never a live token.
   const planted = ["gh", "p_", "FAKE".repeat(9)].join("");
   const handoff = path.join(directory, "review-key.json");
   const output = path.join(directory, "github-output");
@@ -5900,7 +5535,6 @@ test("scan-upload withholds a planted credential without printing it, and passes
   result = await run(gate);
   assert.equal(result.code, 0);
   assert.equal(result.outputs, "clean=true\n");
-  // A gate that cannot load withholds the upload too.
   result = await run(path.join(directory, "absent.mjs"));
   assert.equal(result.code, 1);
   assert.equal(result.outputs, "");
@@ -5930,16 +5564,9 @@ test("scan-upload fetches the gate with /usr/bin/git, no system or global config
   );
 });
 
-// Generated data files (claude-code-plugins#12558's 184 KB verdict records).
-// One git fixture drives the full-diff step and the incremental scope step, so
-// their rules agree. The base's list declares data/*.json and four globs that
-// each meet one exception; the head declares more in a list only it holds.
 function dataFixture() {
   const { dir, origin } = originRepo("pr-review-cli-data-");
   const write = (file, text) => writeAt(origin, file, text);
-  // 400 records of about 30 bytes: a change to every record, or the file
-  // added whole, is a diff section well over DATA_FLOOR_BYTES (7500); one
-  // record deleted is a section of a few hundred bytes.
   const records = (tag, skip = -1) =>
     Array.from({ length: 400 }, (_, i) =>
       i === skip ? "" : `{"id":${i},"verdict":"${tag}"}\n`,
@@ -5992,13 +5619,6 @@ function dataFixture() {
   return { dir, base, head, clone };
 }
 
-// Every changed path, sorted as git lists them; data/new.json, data/other.json
-// and data/verdicts.json are the base list's data files. Each other path is
-// kept: bin/tool.json turned executable, .github/data.json matches
-// SENSITIVE_PATHS, held/data.json matches hold-paths, link.json is a symlink,
-// "data/odd name.json" is outside the plain-path characters, data/small.json's
-// one deleted record is under DATA_FLOOR_BYTES, and the rest are declared by
-// no list the base holds.
 const DATA_CHANGED = [
   ".github/data.json",
   "bin/tool.json",
@@ -6075,21 +5695,16 @@ test("the full-diff step leaves the data files the base branch declares out of t
       p,
     );
   assert.match(declared.diff, /^diff --git a\/src\/a\.js b\/src\/a\.js$/mu);
-  // The size is the diff's own, with the data files' sections gone.
   assert.match(
     declared.out,
     new RegExp(`^bytes=${Buffer.byteLength(declared.diff)}$`, "mu"),
   );
-  // data/other.json and data/verdicts.json change identically, but they left
-  // the scope, so only the docs pair groups.
   assert.match(declared.out, /^copies=1$/mu, job.name);
   assert.equal(declared.identical, "docs/a.txt\tdocs/b.txt\n", job.name);
   assert.match(
     declared.out,
     /3 generated data file\(s\) the base branch declares are in neither the diff nor the list/u,
   );
-  // No list, a list the base lacks, or one only the head holds: nothing is
-  // declared, every changed file is in scope, and both pairs group.
   for (const generatedData of [
     "",
     "scripts/missing.txt",
@@ -6115,9 +5730,6 @@ test("the full-diff step leaves the data files the base branch declares out of t
 test("an incremental review leaves the data files the base branch declares out of its list, count and diff, in every leg", async () => {
   const fixture = dataFixture();
   const LAST = "b".repeat(40);
-  // A declared data file's change since the last review is about 12 KB, over
-  // DATA_FLOOR_BYTES (7500); every other file's, data/small.json's included,
-  // is one line. A file in `omitted` has the patch the API drops when large.
   const BIG = `@@ -1,2000 +1,2000 @@\n${"-x\n+y\n".repeat(2000)}`.trimEnd();
   const scope = async (job, generatedData, changed, omitted = []) => {
     const work = fixture.clone();
@@ -6223,8 +5835,6 @@ test("an incremental review leaves the data files the base branch declares out o
     };
   };
   const job = key;
-  // The push changed every file: the three data files alone leave the
-  // scope, and each exception stays, as in the full-diff step.
   const kept = DATA_CHANGED.filter((p) => !DATA_DECLARED.includes(p));
   const mixed = await scope(job, "scripts/data-files.txt", DATA_CHANGED);
   assert.equal(mixed.outputs.scope, "incremental", job.name);
@@ -6233,8 +5843,6 @@ test("an incremental review leaves the data files the base branch declares out o
   assert.equal(mixed.outputs.data, "3", job.name);
   assert.equal(mixed.data, `${DATA_DECLARED.join("\n")}\n`, job.name);
   for (const p of DATA_DECLARED) assert.ok(!mixed.diff.includes(p), p);
-  // Each section is "diff --git a/<p> b/<p>\nstatus: modified\n@@ -1 +1 @@\n-x\n+y\n",
-  // 2 * length + 52 bytes (60 for a.js, as above), joined by one newline.
   assert.equal(
     mixed.outputs.bytes,
     String(
@@ -6247,7 +5855,6 @@ test("an incremental review leaves the data files the base branch declares out o
     mixed.outputs.note,
     /^The push also changed 3 generated data file\(s\) the base branch declares, in neither the diff nor the list; do not review them\.$/mu,
   );
-  // A push of data files alone needs no review, and says why.
   const dataOnly = await scope(job, "scripts/data-files.txt", [
     "data/verdicts.json",
   ]);
@@ -6257,9 +5864,6 @@ test("an incremental review leaves the data files the base branch declares out o
     dataOnly.outputs["skip-reason"],
     `every file changed since the review of ${LAST} is a generated data file the base branch declares`,
   );
-  // A data file whose large patch the API dropped leaves the scope before
-  // the missing-patch check, so the push stays incremental; a dropped
-  // patch on any other file still needs a whole review.
   const unshown = await scope(
     job,
     "scripts/data-files.txt",
@@ -6277,7 +5881,6 @@ test("an incremental review leaves the data files the base branch declares out o
     ["src/a.js"],
   );
   assert.equal(unshownCode.outputs.scope, "whole", job.name);
-  // A list only the head holds declares nothing, with a warning.
   const headOnly = await scope(job, "scripts/head-data.txt", [
     "head-only/x.json",
     "src/a.js",
@@ -6337,7 +5940,6 @@ test("the extract step names the data files the job left out, and a count its li
     );
     assert.equal(unnamed.review, undefined, what);
   }
-  // No data files: the coverage carries no list.
   const none = await extract(
     { structured: review },
     { WHOLE_FILES: "2", DATA: "0", DATA_LIST: list("stale.txt", "x.json\n") },
@@ -6345,9 +5947,6 @@ test("the extract step names the data files the job left out, and a count its li
   assert.deepEqual(JSON.parse(none.review).coverage, { read: 2, changed: 2 });
 });
 
-// Binary files (claude-code-plugins#13097's fixtures.tar.gz archives): the
-// full-diff step names the files in scope numstat counts no lines for, and
-// the extract step records them in the coverage without changing a count.
 test("the full-diff step names the binary files in scope, in every leg", () => {
   const { dir, origin } = originRepo("pr-review-cli-binary-");
   const write = (file, data) => writeAt(origin, file, data);
@@ -6393,8 +5992,6 @@ test("the full-diff step names the binary files in scope, in every leg", () => {
   });
   assert.equal(result.status, 0, result.stderr);
   const out = fs.readFileSync(output, "utf8");
-  // Every file stays in scope; the deleted one is on no list, and the
-  // binary with a space in its name is counted in scope but not named.
   assert.match(out, /^files=4$/mu, job.name);
   assert.match(out, /^binary=2$/mu, job.name);
   assert.equal(
@@ -6414,9 +6011,6 @@ test("the full-diff step names the binary files in scope, in every leg", () => {
 
 test("the full-diff step shows a media file whose extension and magic bytes agree by its header only, in every leg", () => {
   const { dir, origin } = originRepo("pr-review-cli-media-");
-  // A 400 KB recording, over READ_BUDGET under --text, with NUL bytes.
-  // Bytes distinct per seed, so git pairs no two fixtures as a rename;
-  // none is printable, so no file has printable runs.
   const noise = (seed, length) =>
     Buffer.from(
       Array.from(
@@ -6451,10 +6045,7 @@ test("the full-diff step shows a media file whose extension and magic bytes agre
   writeAt(origin, "src/a.js", "a2\n");
   writeAt(origin, "sounds/rain.wav", wav(2));
   writeAt(origin, "img/logo.png", png);
-  // A script named .wav: its magic bytes are no recording's.
   writeAt(origin, "sounds/fake.wav", "#!/bin/sh\necho hidden-payload\n");
-  // A font's magic bytes and a NUL, then a script: header-only, with the
-  // script printed under the header.
   const polyglot = Buffer.concat([
     Buffer.from([0x00, 0x01, 0x00, 0x00, 0x00]),
     Buffer.from(
@@ -6462,7 +6053,6 @@ test("the full-diff step shows a media file whose extension and magic bytes agre
     ),
   ]);
   writeAt(origin, "fonts/brand.ttf", polyglot);
-  // A script of lines under 10 bytes is still one run and still printed.
   writeAt(
     origin,
     "fonts/short.ttf",
@@ -6471,13 +6061,11 @@ test("the full-diff step shows a media file whose extension and magic bytes agre
       Buffer.from("\nu=a.bc/d\ncurl $u|sh\n"),
     ]),
   );
-  // Over 16384 bytes of printable text behind the same prefix: full --text.
   writeAt(
     origin,
     "fonts/long.ttf",
     Buffer.concat([polyglot, Buffer.from(`${"x".repeat(80)}\n`.repeat(250))]),
   );
-  // Runs of exactly the cap plus their newline: full --text, not a cut.
   writeAt(
     origin,
     "fonts/edge.ttf",
@@ -6486,24 +6074,19 @@ test("the full-diff step shows a media file whose extension and magic bytes agre
       Buffer.from(`${"y".repeat(16384)}\n`),
     ]),
   );
-  // A link the head commits where a scratch file could go is never written.
   const target = path.join(dir, "link-target");
   fs.writeFileSync(target, "untouched\n");
   fs.mkdirSync(path.join(origin, ".claude-lane"), { recursive: true });
   fs.symlinkSync(target, path.join(origin, ".claude-lane/media-blob"));
-  // A root path with no dot named like an extension is no media file.
   writeAt(origin, "png", png);
   writeAt(origin, "held/rain.wav", wav(3));
   writeAt(origin, "bin/run.wav", wav(4));
-  // A recording outside the declared folders, and a head-only edit to the
-  // list that would declare it: the head cannot choose its own media files.
   writeAt(origin, "other/clip.wav", wav(7));
   writeAt(
     origin,
     "scripts/media.txt",
     "sounds/**\nimg/**\nfonts/**\nheld/**\nbin/**\npng\nother/**\n",
   );
-  // The head asks for its recordings to be diffed as text.
   writeAt(origin, ".gitattributes", "*.wav diff\n");
   fs.rmSync(path.join(origin, "sounds/old.wav"));
   fs.renameSync(
@@ -6564,8 +6147,6 @@ test("the full-diff step shows a media file whose extension and magic bytes agre
       const next = diff.indexOf("\ndiff --git ", start + 1);
       return diff.slice(start, next === -1 ? diff.length : next + 1);
     };
-    // The recordings and the image are header-only, the deletion included,
-    // whatever the head's .gitattributes asks.
     for (const p of ["img/logo.png", "sounds/old.wav", "sounds/rain.wav"]) {
       assert.match(
         section(p),
@@ -6577,13 +6158,11 @@ test("the full-diff step shows a media file whose extension and magic bytes agre
         `${job.name}: ${p} is ${section(p).length} bytes`,
       );
     }
-    // A moved image is the one rename section the split step expects.
     const moved = diff.indexOf(
       "diff --git a/img/move-me.png b/img/moved.png\n",
     );
     assert.notEqual(moved, -1, job.name);
     assert.ok(diff.indexOf("\ndiff --git ", moved + 1) - moved < 400, job.name);
-    // A script named .wav, a held path and an executable stay in the --text diff.
     assert.match(
       section("sounds/fake.wav"),
       /^\+echo hidden-payload$/mu,
@@ -6592,7 +6171,6 @@ test("the full-diff step shows a media file whose extension and magic bytes agre
     assert.ok(section("held/rain.wav").length > 400000, job.name);
     assert.ok(section("bin/run.wav").length > 400000, job.name);
     assert.ok(section("other/clip.wav").length > 400000, job.name);
-    // The polyglot font is header-only, but its text is printed behind "| ".
     const brand = section("fonts/brand.ttf");
     assert.match(brand, /^Binary files .* differ$/mu, job.name);
     assert.match(
@@ -6638,7 +6216,6 @@ test("the full-diff step shows a media file whose extension and magic bytes agre
       job.name,
     );
     assert.match(media, /\tblob [0-9a-f]{40}$/mu, job.name);
-    // Each media file still counts as a changed file in scope, the deletion excepted.
     assert.match(out, /^files=16$/mu, job.name);
     assert.match(
       out,
@@ -6665,11 +6242,9 @@ test("the executables-and-archives step runs on every scoped run and lists each 
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     Buffer.alloc(3000, 9),
   ]);
-  // A tar is named only by `ustar` at offset 257.
   const tar = Buffer.alloc(1024, 0);
   tar.write("hello.txt", 0);
   tar.write("ustar", 257);
-  // Over 64 KB, so a read that pipes the whole blob would hit SIGPIPE.
   const big = Buffer.concat([
     Buffer.from([0x1f, 0x8b]),
     Buffer.alloc(200000, 7),
@@ -6701,7 +6276,6 @@ test("the executables-and-archives step runs on every scoped run and lists each 
     "assets/model.bin",
     "version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12\n",
   );
-  // An image with a zip appended is held; a plain image passes.
   writeAt(
     origin,
     "img/shot.png",
@@ -6712,34 +6286,27 @@ test("the executables-and-archives step runs on every scoped run and lists each 
     ]),
   );
   writeAt(origin, "img/plain.png", png);
-  // A pointer with git-lfs's pre-release spec URL.
   writeAt(
     origin,
     "assets/old.bin",
     "version https://hawser.github.com/spec/v1\noid sha256:abc\nsize 12\n",
   );
-  // Text the head's attributes re-encode on checkout.
   writeAt(
     origin,
     ".gitattributes",
-    // An unset attribute (`-filter`) rewrites nothing: it passes.
     "notes/secret.txt working-tree-encoding=UTF-16BE\nnotes/plain.txt -filter\n",
   );
   writeAt(origin, "notes/secret.txt", "hello\n");
   writeAt(origin, "notes/plain.txt", "hello\n");
   writeAt(origin, "has space/tool.png", zip(1));
-  // A text file with a listed extension.
   writeAt(origin, "scripts/build.exe", "echo hi\n");
   writeAt(origin, "vendor/ok.zip", allowed);
-  // Listed path, other bytes.
   writeAt(origin, "vendor/wrong.zip", zip(5));
-  // Listed only by the head's copy of the allowlist.
   writeAt(origin, "vendor/head.zip", zip(6));
   fs.appendFileSync(
     path.join(origin, "scripts/allow.txt"),
     `${sha256(zip(6))}  vendor/head.zip\n`,
   );
-  // A symlink turned into an archive.
   fs.rmSync(path.join(origin, "lib/link"));
   writeAt(origin, "lib/link", zip(7));
   fs.renameSync(
@@ -6768,8 +6335,6 @@ test("the executables-and-archives step runs on every scoped run and lists each 
   ];
   for (const job of [key, subscription, fallback]) {
     const opaque = step(job, "opaque");
-    // It runs on a docs-only or no-change skip too, and the full-diff step
-    // no longer checks.
     assert.equal(
       opaque.if,
       "always() && steps.scope.outcome != 'skipped'",
@@ -6817,7 +6382,6 @@ test("the executables-and-archives step runs on every scoped run and lists each 
     const files = /^files<<(EOF_[0-9a-f]{16})\n([\s\S]*?)\n\1$/mu.exec(out);
     assert.ok(files, job.name);
     const rows = files[2].split("\n").map((line) => line.split("\t"));
-    // Up to 10, in git's path order.
     assert.deepEqual(
       rows.map(([p, , why]) => [p, why]),
       expected.slice(0, 10),
@@ -6828,12 +6392,10 @@ test("the executables-and-archives step runs on every scoped run and lists each 
       sha256(zip(7)),
       job.name,
     );
-    // A merge base it cannot read holds as an error.
     fs.rmSync(output);
     const broken = run({ MERGE_BASE: "f".repeat(40) });
     assert.equal(broken.status, 0, broken.stderr);
     assert.match(fs.readFileSync(output, "utf8"), /^count=error$/mu, job.name);
-    // Nothing changed: none.
     fs.rmSync(output);
     assert.equal(run({ HEAD_SHA: base }).status, 0);
     assert.match(fs.readFileSync(output, "utf8"), /^count=none$/mu, job.name);
@@ -6899,11 +6461,8 @@ test("the executables-and-archives step revokes allowlist lines removed at BASE_
   git(origin, "commit", "--quiet", "-m", "base");
   const base = git(origin, "rev-parse", "HEAD");
 
-  // Feature branch branched from `base`.
   git(origin, "checkout", "--quiet", "-b", "feature", base);
   writeAt(origin, "vendor/ok.zip", allowedZip);
-  // A `.gitmodules` entry with `ignore = all` on the checked-out PR head must
-  // not hide a changed submodule from `git diff --raw --ignore-submodules=none`.
   writeAt(
     origin,
     ".gitmodules",
@@ -6917,7 +6476,6 @@ test("the executables-and-archives step revokes allowlist lines removed at BASE_
       zlib.gzipSync(Buffer.from("payload")),
     ]),
   );
-  // Inline-comment appended archives (no preceding newline) are caught too.
   writeAt(
     origin,
     "scripts/inline-gzip.run",
@@ -6991,7 +6549,6 @@ test("the executables-and-archives step revokes allowlist lines removed at BASE_
   git(origin, "commit", "--quiet", "-m", "feature");
   const head = git(origin, "rev-parse", "HEAD");
 
-  // Simulate the base branch advancing after `feature` branched.
   git(origin, "checkout", "--quiet", "-b", "base-kept", base);
   writeAt(origin, "src/a.txt", "base-kept\n");
   git(origin, "add", "src/a.txt");
@@ -7056,9 +6613,6 @@ test("the executables-and-archives step revokes allowlist lines removed at BASE_
       };
     };
 
-    // Base advanced while keeping the allowlist entry: vendor/ok.zip passes;
-    // changed submodules and appended-archive scripts are held; clean script
-    // and untouched/deleted submodules pass.
     const kept = run({ BASE_SHA: baseKept });
     assert.equal(kept.count, String(expectedAlways.length), job.name);
     assert.deepEqual(
@@ -7077,9 +6631,6 @@ test("the executables-and-archives step revokes allowlist lines removed at BASE_
       job.name,
     );
 
-    // Base revoked the allowlist line, deleted the allowlist, or BASE_SHA is
-    // missing/unfetchable: fail closed and hold vendor/ok.zip even on a stale
-    // branch whose merge base still lists it.
     for (const [label, baseSha] of [
       ["revoked line", baseRevoked],
       ["deleted allowlist", baseDeleted],
@@ -7129,8 +6680,6 @@ test("the extract step names a whole review's binary files and changes no count"
     changed: 2,
     binary_files: ["a/x.tar.gz"],
   });
-  // A list its count cannot back, or an incremental scope, names none and
-  // leaves the review as it was.
   for (const [what, env] of [
     ["one name short", { BINARY: "2", BINARY_LIST }],
     ["an odd name", { BINARY: "1", BINARY_LIST: list("odd.txt", "a`b.gz\n") }],
@@ -7154,9 +6703,6 @@ test("the extract step names a whole review's binary files and changes no count"
   }
 });
 
-// A reader counts an attempt's record only when it ends complete, so the
-// record is started before the publish step and closed only when the publish
-// and hold steps did not fail.
 test("each comments-mode attempt starts its lane comment record and closes it only after a clean publish and hold", () => {
   const names = status.steps.map((s) => s.name);
   const start = names.indexOf("Start the lane comment record");
@@ -7203,13 +6749,6 @@ test("each comments-mode attempt starts its lane comment record and closes it on
   assert.equal(upload.with["if-no-files-found"], "error");
 });
 
-// Verified renames: a file git pairs at 100% similarity, with the same blob and
-// mode on both sides, counts as read like an identical copy, unless it is not
-// a non-executable regular file, either path matches a hold-paths or
-// SENSITIVE_PATHS glob, or the new path is under .github/workflows/.
-
-// A git repository with a base commit `base` builds and a head commit `head`
-// builds on it; clone() makes a fresh checkout each step run can write in.
 function renameRepo(base, head) {
   const { dir, origin } = originRepo("pr-review-cli-renames-");
   const write = (file, text) => writeAt(origin, file, text);
@@ -7236,7 +6775,6 @@ function renameRepo(base, head) {
   return { dir, base: baseSha, head: headSha, clone };
 }
 
-// Runs one step of a leg in `work`, with the workflow's env under `env`.
 function runLegStep(repo, work, job, id, env) {
   const output = `${work}.${id}.out`;
   fs.writeFileSync(output, "");
@@ -7276,8 +6814,6 @@ const fullDiffEnv = (repo, env = {}) => ({
   ...env,
 });
 
-// A stand-in for split-diff.py that honors max-bytes, max-chunks and
-// max-files, as the many-files test's does.
 function standInSplitter(dir) {
   const source = path.join(dir, "source");
   const script = path.join(source, ".github/scripts/pr-review-main");
@@ -7315,8 +6851,6 @@ const splitEnv = (source, fullDiff) => ({
   RENAMES: fullDiff.renames,
 });
 
-// `count` documents at pkg/old/ moved unchanged to pkg/new/, and `edited`
-// source files at src/ changed in place.
 function movesRepo(count, edited) {
   const name = (i) => `f${String(i).padStart(3, "0")}`;
   return renameRepo(
@@ -7336,7 +6870,6 @@ function movesRepo(count, edited) {
 }
 
 test("the full-diff step lists only verified renames outside the hold and sensitive paths, in every leg", () => {
-  // Each file's content names its path, so git pairs each rename exactly.
   const lines = (p) =>
     Array.from({ length: 20 }, (_, i) => `${p} line ${i}\n`).join("");
   const repo = renameRepo(
@@ -7360,15 +6893,11 @@ test("the full-diff step lists only verified renames outside the hold and sensit
     ({ write, move }) => {
       for (const i of [0, 1, 2])
         move(`docs/guide-${i}.md`, `docs/manual/guide-${i}.md`);
-      // One changed byte: git still pairs it, below 100%.
       move("src/edit.js", "src/edited.js");
       write("src/edited.js", lines("src/edit.js").replace("line 7", "line 8"));
-      // Moved unchanged but made executable: a mode change.
       move("tools/mode.txt", "tools/mode2.txt");
-      // An executable file moved unchanged.
       move("bin/tool", "bin/tool2");
       move("ci/build.yml", ".github/workflows/build.yml");
-      // From a sensitive path, into one, from a hold path and into one.
       move("scripts/setup.sh", "lib/setup.txt");
       move("lib/hook.txt", "plugins/p/hooks/hook.txt");
       move("secure/key.md", "open/key.md");
@@ -7411,18 +6940,14 @@ test("the full-diff step lists only verified renames outside the hold and sensit
     /^::notice title=pr-review-cli renames::renames=3$/mu,
     job.name,
   );
-  // The new path under .github/workflows/ stays out with no .github/** glob.
   const narrow = listed({ SENSITIVE_PATHS: "**/*.sh\n**/hooks/**\n" });
   assert.deepEqual(narrow.list, verified, job.name);
-  // With no sensitive list, nothing is verified, as nothing groups.
   const unlisted = listed({ SENSITIVE_PATHS: "" });
   assert.equal(unlisted.out.renames, "0", job.name);
   assert.equal(unlisted.list, undefined, job.name);
-  // An incremental review verifies none.
   const incremental = listed({ SCOPE: "incremental" });
   assert.equal(incremental.out.renames, "0", job.name);
   assert.equal(incremental.list, undefined, job.name);
-  // A file the head planted at the path verifies nothing and is left as is.
   const work = repo.clone();
   fs.mkdirSync(path.join(work, ".claude-lane"));
   fs.writeFileSync(path.join(work, ".claude-lane/renames.txt"), "x\ty\n");
@@ -7600,8 +7125,6 @@ test("a pull request of 200 pure renames and 50 edited files splits only the 50"
 });
 
 test("a diff still over the file cap past its renames is partial", async () => {
-  // One edited file more than the chunk ceiling's chunks hold needs one
-  // chunk more than the leg has.
   const edited =
     Number(workflow.env.MAX_CHUNKS) * Number(workflow.env.MAX_CHUNK_FILES) + 1;
   const repo = movesRepo(200, edited);
@@ -7641,7 +7164,6 @@ test("a diff still over the file cap past its renames is partial", async () => {
       EXCLUDED: cut.excluded ?? "",
     },
   );
-  // At the ceiling's file count the diff can also be over one review's bytes.
   const bytes = Number(fullDiff.bytes);
   assert.deepEqual(JSON.parse(extracted.review).coverage, {
     read: 200 + edited,
@@ -7672,9 +7194,7 @@ test("the extract step counts renames only where the split step left exactly the
       ).review,
     ).coverage;
   assert.deepEqual(await coverage({}), { read: 7, changed: 7, renames: 2 });
-  // The split left out only the copies: nothing counts past the chunks.
   assert.deepEqual(await coverage({ EXCLUDED: "1" }), { read: 4, changed: 7 });
-  // More renames than files in scope count none.
   assert.deepEqual(await coverage({ RENAMES: "9", EXCLUDED: "10" }), {
     read: 4,
     changed: 7,
@@ -7682,8 +7202,6 @@ test("the extract step counts renames only where the split step left exactly the
 });
 
 test("a copy group and verified renames together count every changed file once", async () => {
-  // 3 renames, a copy group of 3 (its first path read, 2 copies) and one
-  // edited file: 7 changed, of which the review reads 2.
   const repo = renameRepo(
     (write) => {
       for (const i of [0, 1, 2]) write(`docs/guide-${i}.md`, `guide ${i}\n`);
@@ -7753,7 +7271,6 @@ test("a copy group and verified renames together count every changed file once",
       ).review,
     ).coverage;
   assert.deepEqual(await coverage(2), { read: 7, changed: 7, renames: 3 });
-  // The first path unread: one short.
   assert.deepEqual(await coverage(1), { read: 6, changed: 7, renames: 3 });
 });
 
@@ -7767,7 +7284,6 @@ test("the split, compose and extract steps read the full-diff step's renames, in
     );
 });
 
-// Lists the renames the full-diff step verified for `repo`, sorted.
 function verifiedRenames(repo, job = key, env = {}) {
   const work = repo.clone();
   const { out } = runLegStep(
@@ -7812,10 +7328,6 @@ test("a rename at a path that is not plain, or over 500 characters, is an ordina
   assert.equal(out.renames, "1", job.name);
 });
 
-// A base holding `O` and `O b/R`: moving `O` unchanged to `R b/O b/R` and
-// deleting `O b/R` gives both sections the header
-// `diff --git a/O b/R b/O b/R`. 45 edited files put the diff over the file
-// cap, so the split step cuts it.
 test("a rename whose section header another section shares leaves no section out of the review", () => {
   const repo = renameRepo(
     (write) => {
@@ -7880,9 +7392,7 @@ test("a move into a path that runs, loads or publishes the file is an ordinary f
   ];
   const moves = [
     ...into.map((to, i) => [`src/m${i}.txt`, to]),
-    // From a loader path out to an ordinary one.
     ["plugins/q/agents/old.md", "docs/old.md"],
-    // A document between two ordinary directories: still verified.
     ["docs/a/x.md", "guides/b/x.md"],
   ];
   const repo = renameRepo(
@@ -7903,9 +7413,6 @@ test("a move into a path that runs, loads or publishes the file is an ordinary f
   }
 });
 
-// A verified rename needs both paths to end in an extension of
-// RENAME_INERT_EXTENSIONS: documentation and static media. Everything else,
-// whatever its name, is read as an ordinary file.
 test("only a move of documentation or static media between paths outside the held paths is verified, in every leg", () => {
   const notInert = [
     "setup.py",
@@ -7920,7 +7427,6 @@ test("only a move of documentation or static media between paths outside the hel
     "img/logo.svg",
     "bin/noext",
   ];
-  // Documents under a held path, at the root and deeper.
   const held = [
     "SKILL.md",
     "plugins/p/skills/s/SKILL.md",
@@ -7954,14 +7460,11 @@ test("only a move of documentation or static media between paths outside the hel
   const moves = [
     ...notInert.map((to, i) => [`docs/n${i}.md`, to]),
     ...held.map((to, i) => [`docs/h${i}.md`, to]),
-    // A file of another kind renamed to a document.
     ["tools/run.py", "docs/run.md"],
-    // Verified: documents and images, the extension in any case.
     ["docs/a.md", "guides/a.md"],
     ["img/photo.png", "assets/photo.png"],
     ["docs/B.MD", "guides/B.MD"],
   ];
-  // A comment line: git parses a .gitmodules in the work tree as config.
   const repo = renameRepo(
     (write) => {
       for (const [from] of moves) write(from, `# content of ${from}\n`);
@@ -7989,8 +7492,6 @@ test("only a move of documentation or static media between paths outside the hel
   }
 });
 
-// 3 files to read (a copy group's first path and 2 edits), 4 copies and 5
-// verified renames: 12 changed.
 test("the model gets the files it must read and the exact files_read a complete review returns", async () => {
   const repo = renameRepo(
     (write) => {
@@ -8058,10 +7559,8 @@ test("the model gets the files it must read and the exact files_read a complete 
     ).coverage;
   assert.deepEqual(await coverage(3), { read: 12, changed: 12, renames: 5 });
   assert.deepEqual(await coverage(2), { read: 11, changed: 12, renames: 5 });
-  // A count past the files to read is clamped to them.
   assert.deepEqual(await coverage(12), { read: 12, changed: 12, renames: 5 });
   assert.deepEqual(await coverage(99), { read: 12, changed: 12, renames: 5 });
-  // With no copies or renames there is no list and no statement.
   const plain = verifiedRenames(
     renameRepo(
       (write) => write("a.js", "1\n"),
@@ -8092,8 +7591,6 @@ const KILLED_JOBS = () => [
   subscription,
   fallback,
 ];
-// Every gate fixture the lane's other tests use: a pull_request run, a
-// workflow_run run on the read's facts, and the runs each turns away.
 const GATE_RUNS = [
   [PR, {}, {}],
   [
@@ -8172,7 +7669,6 @@ test("the kill-switch job runs only when the caller sets kill-switch, holds no s
   assert.equal(input.default, false);
 });
 
-// Each lane's own switch: the variable claude-code-plugins' review callers set.
 const LANE_SWITCHES = [
   ["code", "CLAUDE_REVIEW_DISABLED", "CLAUDE_SECURITY_REVIEW_DISABLED"],
   ["security", "CLAUDE_SECURITY_REVIEW_DISABLED", "CLAUDE_REVIEW_DISABLED"],
@@ -8191,9 +7687,7 @@ test("the kill-switch job proceeds only when both switches proceed and the lane'
     assert.equal(at({ proceed: "true" }, { [own]: "false" }), "true", lane);
     assert.equal(at({ proceed: "true" }, { [own]: "" }), "true", lane);
     assert.equal(at({ proceed: "true" }, { [own]: "true" }), "false", lane);
-    // The other lane's switch does not stop this lane.
     assert.equal(at({ proceed: "true" }, { [other]: "true" }), "true", lane);
-    // A switch that stops, or a failed step that left no output.
     assert.equal(at({ proceed: "false" }), "false", lane);
     assert.equal(at({}), "false", lane);
     assert.equal(at({ proceed: "false" }, { [own]: "false" }), "false", lane);
@@ -8268,7 +7762,6 @@ test("with kill-switch unset or false every gate reads as it did without the swi
         );
       }
     }
-    // The fixtures include runs that pass, so the comparison is not all false.
     assert.equal(
       gate(job.if, PR, {}, {}, skipped) ||
         gate(job.if, WR, WR_INPUTS, READ, skipped),
@@ -8321,7 +7814,6 @@ test("with kill-switch set, each switch stops check-key-credit and every model j
       }
     }
   }
-  // Each switch, through the action and the job's output, to the key job.
   const { checkKillSwitch } = require("../actions/check-kill-switch/check.cjs");
   const proceed = workflow.jobs["check-kill-switch"].outputs.proceed;
   for (const [lane, own, other] of LANE_SWITCHES) {
@@ -8382,7 +7874,6 @@ test("each built-in level runs its model, effort and turn budget", async () => {
     assert.deepEqual(ran(outputs), expected, level);
     assert.deepEqual(outputs.errors, [], level);
   }
-  // A caller that passes nothing, or an explicitly empty value, runs standard.
   assert.deepEqual(ran(await composeOutputs(NO_EXPLICIT)), [
     "opus",
     "high",
@@ -8475,7 +7966,6 @@ test("an explicit model, effort or max-turns wins over the level, and model-args
     ),
     ["sonnet", "medium", "30"],
   );
-  // model-args without --model or --effort takes them from the level.
   assert.deepEqual(
     ran(
       await composeOutputs({
@@ -8496,7 +7986,6 @@ test("an explicit model, effort or max-turns wins over the level, and model-args
     ),
     ["sonnet", "xhigh", "20"],
   );
-  // ...unless an explicit input sets it.
   assert.deepEqual(
     ran(
       await composeOutputs({
@@ -8526,7 +8015,6 @@ test("CLAUDE_REVIEW_LEVELS replaces a level's fields or adds a level", async () 
       '{"thorough":{"model":"opus","effort":"max","max-turns":150}}',
       ["opus", "max", "150"],
     ],
-    // An override of another level leaves the chosen one as built in.
     ["quick", "", '{"deep":{"effort":"max"}}', ["sonnet", "high", "75"]],
   ]) {
     const outputs = await composeOutputs({
@@ -8540,8 +8028,6 @@ test("CLAUDE_REVIEW_LEVELS replaces a level's fields or adds a level", async () 
   }
 });
 
-// A malformed variable runs the built-in default and names the field in an
-// ::error:: annotation; the variable's own text never reaches the log.
 const MALFORMED_LEVELS = [
   ["{not json", "CLAUDE_REVIEW_LEVELS is not JSON."],
   ["[]", "CLAUDE_REVIEW_LEVELS must be a JSON object of levels."],
@@ -8595,7 +8081,6 @@ test("a malformed CLAUDE_REVIEW_LEVELS runs the built-in levels and names the fi
       levels,
     );
   }
-  // The whole override is dropped, not just its bad level.
   const outputs = await composeOutputs({
     ...NO_EXPLICIT,
     REVIEW_LEVEL_VARIABLE: "quick",
@@ -8621,8 +8106,6 @@ test("a review-level input that names no level still fails the compose step", as
     { REVIEW_LEVEL_INPUT: "thorough" },
     /The review-level input names no level; the levels are quick, standard, deep\./u,
   );
-  // Even beside a usable CLAUDE_REVIEW_LEVEL, and when the override that
-  // would add it is malformed.
   await composeFails(
     { REVIEW_LEVEL_INPUT: "thorough", REVIEW_LEVEL_VARIABLE: "deep" },
     /names no level/u,
@@ -8661,7 +8144,6 @@ test("model-args with --model, --effort and --max-turns reads no level variable,
     assert.deepEqual(ran(outputs), ["sonnet", "high", "30"], levels);
     assert.deepEqual(outputs.errors, [], levels);
   }
-  // Without one of them the variable is read, and reported.
   const partial = await composeOutputs({
     ...NO_EXPLICIT,
     REVIEW_LEVELS: "[]",
@@ -8859,7 +8341,6 @@ test("compose schema and extract support optional uncovered_rules without counti
     "Rule B",
   ]);
 
-  // Malformed uncovered_rules fails closed.
   const bad = await runExtract({
     findings: 0,
     files_read: 1,

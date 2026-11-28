@@ -18,7 +18,6 @@ const waitStepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Wait for a queued sync PR to leave the merge queue"),
 );
 
-// Same inline-script extraction technique standards-sync-automerge-arm.test.cjs uses.
 function extractWaitScript() {
   assert.notEqual(waitStepIndex, -1, "merge-queue wait step must exist");
   const scriptIndex = workflowLines.findIndex(
@@ -70,7 +69,6 @@ test("the sync job timeout outlasts the whole wait budget", () => {
     /^ {4}timeout-minutes: (\d+)$/mu.exec(syncJob)?.[1],
   );
   assert.ok(maxPolls > 0 && pollSeconds > 0);
-  // Ten minutes of headroom for token mint, checkout, apply, and the PR step.
   assert.ok(timeoutMinutes * 60 >= maxPolls * pollSeconds + 600);
 });
 
@@ -101,7 +99,6 @@ async function runWait({ responses, maxPolls = "3", pollSeconds = "30" }) {
   const warnings = [];
   const failures = [];
   const delays = [];
-  // Records each sleep instead of taking it, so the wait's cadence is asserted.
   const setTimeout = (resolve, milliseconds) => {
     delays.push(milliseconds);
     resolve();

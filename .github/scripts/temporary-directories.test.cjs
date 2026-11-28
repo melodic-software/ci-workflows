@@ -1,9 +1,5 @@
 "use strict";
 
-// The helper's whole job is removal when a test process ends, including when
-// it is interrupted, so each case runs it in a child process and checks the
-// directory after that child is gone.
-
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
@@ -12,8 +8,6 @@ const test = require("node:test");
 
 const helper = path.join(__dirname, "temporary-directories.cjs");
 
-// The child prints the directory it made and whether it exists, then either
-// exits or waits for a signal.
 function startChild(wait) {
   const script = `
     const fs = require("node:fs");
@@ -54,8 +48,6 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     timeout: 10_000,
   }, async (t) => {
     const { child, created, closed } = startChild(true);
-    // A child that swallowed the signal would otherwise outlive the timeout
-    // and hold this test file open.
     t.after(() => child.kill("SIGKILL"));
     const { directory, exists } = await created;
     assert.equal(exists, true);

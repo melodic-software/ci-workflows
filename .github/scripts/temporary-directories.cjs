@@ -1,9 +1,5 @@
 "use strict";
 
-// Temporary directories for node:test files. node:test skips `after` hooks
-// when the run is interrupted, so removal hangs off process exit and the
-// interrupt signals instead, and a cancelled run leaves nothing in os.tmpdir().
-
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");

@@ -18,9 +18,6 @@ const armingStepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Arm auto-merge on the sync PR"),
 );
 
-// Same inline-script extraction technique standards-sync-app-attestation.test.cjs
-// uses: pull the actions/github-script body out of the YAML by name and run it
-// directly, so the arming logic (not just its structural presence) is exercised.
 function extractArmingScript() {
   assert.notEqual(armingStepIndex, -1, "arming step must exist");
   const scriptIndex = workflowLines.findIndex(
@@ -40,9 +37,6 @@ const armingScript = extractArmingScript();
 
 test("the arming step runs for any existing sync PR, gated on matrix.automerge", () => {
   const ifLine = workflowLines[armingStepIndex + 1];
-  // Keyed on the PR existing, NOT on `pull-request-operation == 'created'`: a
-  // PR opened while the target was opted out must still be armed once the
-  // opt-out lifts, and every later sync reports `updated` or `none`.
   assert.match(ifLine, /pull-request-number != ''/u);
   assert.doesNotMatch(ifLine, /pull-request-operation/u);
   assert.match(ifLine, /matrix\.automerge/u);
@@ -58,11 +52,6 @@ test("the arming step uses the target-scoped App token, not the caller's default
   );
 });
 
-// Two GraphQL semantics no mock can enforce, both verified against live
-// GitHub: `totalCount` reports the WHOLE timeline and ignores `itemTypes`, and a
-// `mergeMethod: SQUASH` arm records AutoSquashEnabledEvent — so reading
-// totalCount, or naming only AUTO_MERGE_ENABLED_EVENT, makes the arming gate
-// answer the opposite of the truth on every PR.
 test("the arming history is read from filtered nodes, never totalCount", () => {
   assert.match(armingScript, /timelineItems\(first: 1, itemTypes: \[/u);
   assert.match(armingScript, /timelineItems\.nodes\.length/u);
@@ -85,8 +74,6 @@ test("the arming history covers every merge method's enabled event", () => {
   }
 });
 
-// The mutation is the arming action itself, so "was the mutation attempted"
-// is the assertion every left-alone / never-re-armed case is making.
 function mutationCalls(graphqlCalls) {
   return graphqlCalls.filter((call) =>
     /enablePullRequestAutoMerge/u.test(call.query),
@@ -99,7 +86,6 @@ function disarmCalls(graphqlCalls) {
   );
 }
 
-// A PR whose auto-merge is armed now.
 const armed = { autoMergeRequest: { enabledAt: "2026-07-22T00:00:00Z" } };
 
 async function runArming({
@@ -109,12 +95,10 @@ async function runArming({
   nodeId = "PR_kwFoo",
   operation = "none",
   headSha = "1111111111111111111111111111111111111111",
-  // The PR head GitHub reports on each successive read; the last one repeats.
   headRefOids = [headSha],
   pullRequest = {},
   missingPullRequest = false,
   graphqlError,
-  // Errors thrown by successive enable calls; `undefined` entries succeed.
   armErrors = [],
 } = {}) {
   const keys = [
@@ -146,8 +130,6 @@ async function runArming({
     const github = {
       graphql: async (query, variables) => {
         graphqlCalls.push({ query, variables });
-        // The step reads the PR's id and arming history in one query, then
-        // mutates; the mock discriminates on which shape it was handed.
         if (/disablePullRequestAutoMerge/u.test(query)) {
           return {
             disablePullRequestAutoMerge: { pullRequest: { id: nodeId } },
@@ -178,10 +160,6 @@ async function runArming({
               id: nodeId,
               headRefOid,
               autoMergeRequest: pullRequest.autoMergeRequest ?? null,
-              // Mirrors real GitHub: `nodes` is filtered by itemTypes, and a
-              // SQUASH arm records AutoSquashEnabledEvent. `totalCount` is
-              // deliberately a non-zero decoy the production code must not
-              // read, because GitHub reports the WHOLE timeline there.
               timelineItems: {
                 totalCount: 4,
                 nodes: pullRequest.wasEverArmed
@@ -260,8 +238,6 @@ test("a currently armed PR with an unchanged head is left alone", async () => {
 });
 
 test("a disarmed PR with an unchanged head is not re-armed", async () => {
-  // A reviewer who disarms a sync PR to hold it back is not overridden by a
-  // sync that brings no new content.
   const { graphqlCalls, warnings } = await runArming({
     pullRequest: { wasEverArmed: true },
   });
@@ -335,8 +311,6 @@ test("a PR with no reported head oid warns and never arms or disarms", async () 
   assert.match(warnings[0], /No head oid/u);
 });
 
-// The error GitHub returned in standards runs 39620532540 (medley#2191) and
-// 39623401606 (claude-code-plugins#8877).
 const headMismatchError = () =>
   new Error(
     "Request failed due to following response errors:\n - Failed to add PR #2191: expected head oid does not match the current head oid",
