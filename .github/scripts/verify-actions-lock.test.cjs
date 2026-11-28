@@ -797,6 +797,7 @@ test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", (
     env: {
       PATH: "",
       INPUT_ROOT: root,
+      REQUIRE_LOCKFILE: "false",
       "INPUT_REQUIRE-LOCKFILE": "true",
     },
   });

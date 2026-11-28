@@ -576,25 +576,25 @@ function firstNonEmpty(primary, fallback) {
 
 function parseCliOptions(argv, env = process.env) {
   const options = {
-    repoRoot: firstNonEmpty(env.VERIFY_ROOT, env.INPUT_ROOT) || process.cwd(),
+    repoRoot: firstNonEmpty(env.INPUT_ROOT, env.VERIFY_ROOT) || process.cwd(),
     lockfilePath:
-      firstNonEmpty(env.LOCKFILE_PATH, env.INPUT_LOCKFILE) ||
+      firstNonEmpty(env.INPUT_LOCKFILE, env.LOCKFILE_PATH) ||
       DEFAULT_LOCKFILE_PATH,
     requireAllWorkflows: parseBooleanSetting(
       firstNonEmpty(
-        env.REQUIRE_ALL_WORKFLOWS,
         env["INPUT_REQUIRE-ALL-WORKFLOWS"],
+        env.REQUIRE_ALL_WORKFLOWS,
       ),
       "REQUIRE_ALL_WORKFLOWS",
       false,
     ),
     allowLocalActions: parseBooleanSetting(
-      firstNonEmpty(env.ALLOW_LOCAL_ACTIONS, env["INPUT_ALLOW-LOCAL-ACTIONS"]),
+      firstNonEmpty(env["INPUT_ALLOW-LOCAL-ACTIONS"], env.ALLOW_LOCAL_ACTIONS),
       "ALLOW_LOCAL_ACTIONS",
       true,
     ),
     requireLockfile: parseBooleanSetting(
-      firstNonEmpty(env.REQUIRE_LOCKFILE, env["INPUT_REQUIRE-LOCKFILE"]),
+      firstNonEmpty(env["INPUT_REQUIRE-LOCKFILE"], env.REQUIRE_LOCKFILE),
       "REQUIRE_LOCKFILE",
       false,
     ),
