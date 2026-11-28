@@ -1,15 +1,5 @@
 "use strict";
 
-// The intake lane runs the API key and the subscription token in separate
-// jobs (ci-workflows#799). The claude job holds only the key; the
-// triage-subscription job holds only the token, runs on a fixed GitHub-hosted
-// runner only after the key job hands off (a credit stop or a rejected key)
-// or with no key, repeats the claude job's hardening, and takes nothing from
-// it but compared outputs. Both
-// model jobs are read-only (ci-workflows#804): one apply job with no model
-// writes the triage of whichever leg triaged. The report-triage-status job reports one
-// outcome: the triage-subscription job's when it ran, red when the apply job failed.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -41,7 +31,6 @@ const launcher = (job) => stepById(job, "claude");
 const credentialInputs = (job) =>
   Object.keys(launcher(job).with).filter((k) => /key|token/u.test(k));
 
-// A later leg takes nothing from an earlier job but its compared outputs.
 function assertTakesNothingFromNeeds(job) {
   for (const step of job.steps) {
     assert.doesNotMatch(
@@ -54,9 +43,6 @@ function assertTakesNothingFromNeeds(job) {
   }
 }
 
-// The shared credential step (select-model-credential), called as the leg
-// jobs call it: `decide` is a leg job's first call, `handedOn` the job
-// outputs its last call leaves for the next job.
 const select = require("../actions/select-model-credential/select.cjs");
 const decide = (leg, flags = {}) =>
   select.leg({ leg, role: "automations", credentialSet: "true", ...flags });
@@ -66,8 +52,6 @@ const handedOn = (leg, flags = {}, launched = {}) =>
     handoff: launched.handoff,
     handoffReason: launched["handoff-reason"],
   });
-// Every leg's lane record takes the reason from that step, which checks the
-// previous leg's next-reason against report-lane-outcome's closed list.
 const LEG_REASON = `\${{ steps.credential.outputs.fallback-reason }}`;
 
 test("only the triage-subscription job references the OAuth token, and only the claude job the key", () => {
@@ -78,8 +62,6 @@ test("only the triage-subscription job references the OAuth token, and only the 
       name === "triage-subscription",
       name,
     );
-    // The fallback token's value reaches only the triage-fallback job's launcher;
-    // the other model jobs read only whether it is set.
     assert.equal(
       text.includes("secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}"),
       name === "triage-fallback",
@@ -132,7 +114,6 @@ test("the triage-fallback job runs on a fixed GitHub-hosted label only after the
   assert.equal(fallback.name, "Triage Fallback");
   assert.equal(fallback["runs-on"], "ubuntu-24.04");
   assert.deepEqual(fallback.needs, ["claude", "triage-subscription"]);
-  // The triage-subscription job's outputs, as its last step leaves them.
   const starts = (outputs, result = "success") =>
     Boolean(
       evaluate(fallback.if, {
@@ -149,8 +130,6 @@ test("the triage-fallback job runs on a fixed GitHub-hosted label only after the
       JSON.stringify(handoff),
     );
   }
-  // An empty subscription token hands on as an empty key does, but only to
-  // a fallback token that is set (claude-code-plugins#13586).
   assert.equal(
     starts(handedOn("subscription", { credentialSet: "false", ...ready })),
     true,
@@ -160,9 +139,6 @@ test("the triage-fallback job runs on a fixed GitHub-hosted label only after the
     false,
   );
   assert.equal(starts({}), false);
-  // The next-leg step is the job's last, with no if:, so it names a leg
-  // only when the job succeeded; the if checks that result itself, since a
-  // claude job the key-credit gate skipped leaves success() false.
   assert.equal(subscription.steps.at(-2).id, "next");
   assert.equal(subscription.steps.at(-2).if, undefined);
   const handed = handedOn("subscription", ready, limit);
@@ -210,7 +186,6 @@ test("the triage-fallback job repeats the triage-subscription job's steps but fo
       `\${{ needs.claude.outputs.next-reason || needs.check-key-credit.outputs.next-leg == 'subscription' && needs.check-key-credit.outputs.next-reason || 'no-key' }}`,
     ),
   );
-  // The verdict-schema steps are among the steps held equal.
   for (const id of ["compose", "schema", "verdict", "extract"]) {
     assert.ok(
       compared.some((step) => step.id === id),
@@ -249,7 +224,6 @@ test("the triage-fallback job repeats the triage-subscription job's steps but fo
   for (const forged of ["", "no-key", "Limit-Stop", "limit-stop\n::error::x"]) {
     assert.equal(reason(forged), "", JSON.stringify(forged));
   }
-  // A forged next-reason never reaches the record.
   assert.equal(
     decide("fallback", { reason: "limit-stop\n::error::x" }).outputs[
       "fallback-reason"
@@ -307,8 +281,6 @@ test("the triage-subscription job runs on a fixed GitHub-hosted label, after the
 });
 
 test("the triage-subscription job starts only on an exact handoff or an empty key", () => {
-  // The claude job's outputs, as its last step leaves them, after a gate
-  // job that ran the key.
   const gateRan = {
     result: "success",
     outputs: select.start({ skipKey: false }),
@@ -328,7 +300,6 @@ test("the triage-subscription job starts only on an exact handoff or an empty ke
   }
   assert.equal(starts(handedOn("key", { credentialSet: "false" })), true);
   assert.equal(starts(handedOn("key", { selected: "subscription" })), true);
-  // The handoff alone decides: a reason with no handoff starts nothing.
   for (const why of ["credit-stop", "auth", "rate-limit", "other", ""]) {
     assert.equal(
       starts(handedOn("key", {}, { handoff: "false", "handoff-reason": why })),
@@ -345,8 +316,6 @@ test("the triage-subscription job starts only on an exact handoff or an empty ke
   }
   assert.equal(claude.steps.at(-2).id, "next");
   assert.equal(claude.steps.at(-2).if, undefined);
-  // A failed or cancelled claude job never starts it, even with a handoff
-  // in its outputs.
   const auth = handedOn(
     "key",
     {},
@@ -369,8 +338,6 @@ test("the API-key switch skips the claude job and starts the triage-subscription
         vars: { CLAUDE_API_KEYS_DISABLED: keysOff },
       }),
     );
-  // Switch off or unset: the key leg runs after a gate that ran the key,
-  // including a gate job that failed.
   for (const keysOff of ["false", "", undefined]) {
     assert.equal(keyRuns(keysOff, gate(false)), true, String(keysOff));
     assert.equal(
@@ -379,7 +346,6 @@ test("the API-key switch skips the claude job and starts the triage-subscription
       `failed gate, ${keysOff}`,
     );
   }
-  // Switch on: no key job, whatever the gate said.
   assert.equal(keyRuns("true", gate(false)), false);
   assert.equal(keyRuns("true", { result: "failure", outputs: {} }), false);
   const sub = (gateJob, claudeJob) => ({
@@ -389,22 +355,18 @@ test("the API-key switch skips the claude job and starts the triage-subscription
   const starts = (needs) => Boolean(evaluate(subscription.if, { needs }));
   const reason = (needs) =>
     evaluate(stepById(subscription, "credential").with.reason, { needs });
-  // The switch skipped the claude job after a gate that named the key.
   const keysOff = sub(gate(false), { result: "skipped", outputs: {} });
   assert.equal(starts(keysOff), true);
   assert.equal(reason(keysOff), "no-key");
-  // The switch skipped it after a gate job that failed.
   const failedGate = sub(
     { result: "failure", outputs: {} },
     { result: "skipped", outputs: {} },
   );
   assert.equal(starts(failedGate), true);
   assert.equal(reason(failedGate), "no-key");
-  // The credit gate skipped it: the gate's own reason carries on.
   const credit = sub(gate(true), { result: "skipped", outputs: {} });
   assert.equal(starts(credit), true);
   assert.equal(reason(credit), "credit-stop");
-  // The author gate turned the run away: no leg runs.
   assert.equal(
     starts(
       sub(
@@ -414,7 +376,6 @@ test("the API-key switch skips the claude job and starts the triage-subscription
     ),
     false,
   );
-  // A key leg that ran hands on its own reason.
   const ran = sub(gate(false), {
     result: "success",
     outputs: handedOn("key", {}, { handoff: "true", "handoff-reason": "auth" }),
@@ -428,7 +389,6 @@ test("the triage-subscription job downloads nothing from the claude job and neve
 });
 
 test("the triage-subscription job repeats the claude job's steps but for the credential and the fallback reason", () => {
-  // The key leg alone reads the key-credit gate and writes its marker.
   const KEY_ONLY = new Set([
     "credit-marker",
     "credit-marker-scan",
@@ -446,14 +406,11 @@ test("the triage-subscription job repeats the claude job's steps but for the cre
           );
           if (input === "api-key") {
             assert.equal(copy.with.leg, "key");
-            // The key leg reads the gate's choice; the subscription leg the
-            // key leg's reason.
             assert.equal(
               copy.with.selected,
               // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
               "${{ needs.check-key-credit.outputs.next-leg }}",
             );
-            // The org switch holds the key off; only the key leg takes it.
             assert.equal(
               copy.with["key-off"],
               // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
@@ -494,7 +451,6 @@ test("the triage-subscription job repeats the claude job's steps but for the cre
     "subscription-token",
   );
   assert.deepEqual(compared, strip(claude.steps, "CLAUDE_API_KEY", "api-key"));
-  // The verdict-schema steps are among the steps held equal.
   for (const id of ["compose", "schema", "verdict", "extract"]) {
     assert.ok(
       compared.some((step) => step.id === id),
@@ -507,7 +463,6 @@ test("the triage-subscription job repeats the claude job's steps but for the cre
     "timeout-minutes",
     "cache-mode",
   ]) {
-    // key-skipped is the key leg's alone: the credit gate skipped its key.
     const { "key-skipped": keySkipped, ...keyOutputs } = claude.outputs;
     assert.deepEqual(
       subscription[key],
@@ -521,10 +476,7 @@ test("the triage-subscription job repeats the claude job's steps but for the cre
     "${{ steps.credential.outputs.key-skipped }}",
   );
   assert.deepEqual(claude.needs, "check-key-credit");
-  // A failed gate job still runs the key leg: the if opens with
-  // !cancelled(), so it carries no implicit success() of its needs.
   assert.match(claude.if, /^\$\{\{ !cancelled\(\) && /u);
-  // The hardening runs before the checkout in both jobs.
   const order = subscription.steps.map((step) => step.name);
   assert.ok(
     order.indexOf("Isolate the runner") < order.indexOf("Check out") &&
@@ -538,7 +490,6 @@ test("the triage-subscription job's lane record names the credit stop, the rejec
     stepById(subscription, "review-outcome").with["fallback-reason"],
     LEG_REASON,
   );
-  // The claude job's next-reason, as the subscription leg checks it.
   const reason = (flags, launched) =>
     decide("subscription", {
       reason: handedOn("key", flags, launched)["next-reason"],
@@ -552,7 +503,6 @@ test("the triage-subscription job's lane record names the credit stop, the rejec
     reason({}, { handoff: "true", "handoff-reason": "auth" }),
     "auth",
   );
-  // A key the credit gate held off is the credit stop it follows.
   assert.equal(reason({ selected: "subscription" }), "credit-stop");
 });
 
@@ -564,8 +514,6 @@ test("a handoff skips the claude job's extract step", () => {
     claude: { outputs: { handoff } },
   });
   assert.equal(Boolean(evaluate(extract.if, { steps: steps("true") })), false);
-  // No handoff, or a step that failed before the leg ran: the claude job
-  // extracts.
   for (const handoff of ["false", ""]) {
     assert.equal(
       Boolean(evaluate(extract.if, { steps: steps(handoff) })),
@@ -589,8 +537,6 @@ test("the key leg's outcome step writes its record on a handoff too, flagged by 
     credential: { outputs: { present } },
     claude: { outputs: { handoff } },
   });
-  // A handoff, whether or not the subscription token is set (the key job
-  // cannot see it), and no handoff alike: the key leg reports.
   for (const handoff of ["true", "false", ""]) {
     assert.equal(
       Boolean(evaluate(outcome.if, { steps: steps(handoff) })),
@@ -598,7 +544,6 @@ test("the key leg's outcome step writes its record on a handoff too, flagged by 
       JSON.stringify(handoff),
     );
   }
-  // An empty key ran nothing, so there is nothing to report.
   assert.equal(
     Boolean(evaluate(outcome.if, { steps: steps("", "false") })),
     false,
@@ -608,21 +553,16 @@ test("the key leg's outcome step writes its record on a handoff too, flagged by 
     outcome.with.credential,
     `\${{ steps.claude.outputs.credential }}`,
   );
-  // Only run-claude-cli's handoff output, `true` only when the leg handed
-  // off, sets the flag: a key leg that fails without handing off stays an
-  // error (outcome-step.test.cjs holds the level).
   assert.equal(outcome.with.handoff, `\${{ steps.claude.outputs.handoff }}`);
   assert.equal(
     outcome.with["known-failure-class"],
     `\${{ steps.claude.outputs.lane-class }}`,
   );
-  // The subscription leg reports from its own step, with its fallback reason.
   const sub = stepById(subscription, "review-outcome");
   assert.equal(sub.with["fallback-reason"], LEG_REASON);
   assert.equal(sub.with["lane-id"], "intake-triage");
 });
 
-// Runs the status step's script; returns its exit code and outputs.
 function report(env) {
   const dir = makeTemporaryDirectory("intake-status-");
   const output = path.join(dir, "output");
@@ -734,7 +674,6 @@ test("the report-triage-status job reads the triage-fallback job, the last leg, 
     limited.stdout,
     /failure-class=rate-limit job=success credential=FALLBACK_CLAUDE_CODE_OAUTH_TOKEN; read the job log\./u,
   );
-  // A triage-fallback job with no token reports the subscription leg's stop.
   const noToken = report({ ...sub, FB_RESULT: "success", FB_PRESENT: "false" });
   assert.equal(noToken.code, 1);
   assert.deepEqual(noToken.outputs, {
@@ -745,7 +684,6 @@ test("the report-triage-status job reads the triage-fallback job, the last leg, 
     noToken.stdout,
     /credential=AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN; read/u,
   );
-  // Skipped, the triage-subscription job is read as before.
   const before = report({ ...sub, FB_RESULT: "skipped" });
   assert.equal(before.code, 1);
   assert.match(
@@ -755,7 +693,6 @@ test("the report-triage-status job reads the triage-fallback job, the last leg, 
 });
 
 test("an empty secret in the job that should triage fails with a fixed class", () => {
-  // A key credit stop with no subscription token is a limit stop.
   const noToken = report({
     KEY_CLASS: "credit-stop",
     SUB_RESULT: "success",
@@ -766,7 +703,6 @@ test("an empty secret in the job that should triage fails with a fixed class", (
     "triage-failed": "true",
     "failure-class": "rate-limit",
   });
-  // A rejected key with no subscription token stays an auth failure.
   const deadKeyNoToken = report({
     KEY_CLASS: "auth",
     SUB_RESULT: "success",
@@ -777,7 +713,6 @@ test("an empty secret in the job that should triage fails with a fixed class", (
     "triage-failed": "true",
     "failure-class": "auth",
   });
-  // Both secrets empty.
   const neither = report({
     KEY_PRESENT: "false",
     SUB_RESULT: "success",
@@ -800,8 +735,6 @@ test("an unusable key warns the owner to replace the secret, even when the triag
   });
   assert.equal(fellBack.code, 0);
   assert.match(fellBack.stdout, warning);
-  // An auth class with no numeric status does not hand off: the key job
-  // alone reports, red, and still warns.
   const refused = report({
     KEY_RESULT: "success",
     KEY_FAILED: "true",
@@ -839,7 +772,6 @@ test("the status line names the credential of the leg it reports, in legacy toke
   }
   const key = "AUTOMATIONS_CLAUDE_API_KEY";
   const token = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
-  // The subscription leg ran and hit its limit: its token is named.
   const limited = report({
     KEY_CLASS: "credit-stop",
     KEY_CREDENTIAL: key,
@@ -854,7 +786,6 @@ test("the status line names the credential of the leg it reports, in legacy toke
     limited.stdout,
     /failure-class=rate-limit job=success credential=AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN; read the job log\./u,
   );
-  // The key leg alone failed: the key is named.
   const keyFailed = report({
     KEY_FAILED: "true",
     KEY_CLASS: "other",
@@ -864,7 +795,6 @@ test("the status line names the credential of the leg it reports, in legacy toke
     keyFailed.stdout,
     /job=success credential=AUTOMATIONS_CLAUDE_API_KEY; read the job log\./u,
   );
-  // A key credit stop with no subscription token: the stop is the key's.
   const noToken = report({
     KEY_CLASS: "credit-stop",
     KEY_CREDENTIAL: key,
@@ -875,7 +805,6 @@ test("the status line names the credential of the leg it reports, in legacy toke
     noToken.stdout,
     /failure-class=rate-limit job=success credential=AUTOMATIONS_CLAUDE_API_KEY; read the job log\./u,
   );
-  // Both secrets empty: no credential ran.
   const neither = report({
     KEY_PRESENT: "false",
     KEY_CREDENTIAL: key,
@@ -883,12 +812,10 @@ test("the status line names the credential of the leg it reports, in legacy toke
     SUB_PRESENT: "false",
   });
   assert.doesNotMatch(neither.stdout, /credential=/u);
-  // With no credential the line is main's, byte for byte.
   assert.match(
     neither.stdout,
     /failure-class=other job=success; read the job log\.$/mu,
   );
-  // A value that is not a secret name is dropped, never printed.
   const forged = report({
     KEY_FAILED: "true",
     KEY_CLASS: "other",
@@ -970,13 +897,11 @@ test("exactly one job, with no model, writes the triage", () => {
       /run-claude-cli|actions\/(checkout|download-artifact|cache)/u,
       step.name,
     );
-    // Job outputs reach the script only through env.
     assert.doesNotMatch(step.with?.script ?? "", /\$\{\{/u, step.name);
   }
   const writers = Object.entries(workflow.jobs)
     .filter(([, job]) => job.permissions?.issues === "write")
     .map(([name]) => name);
-  // The report-skip job writes only skipped-label on an issue no model read.
   assert.deepEqual(writers, ["apply", "report-skip"]);
   const job = claude;
   assert.equal(
@@ -986,10 +911,6 @@ test("exactly one job, with no model, writes the triage", () => {
   );
 });
 
-// The key-credit gate (claude-code-plugins#13586): a job with no secret reads
-// the key's credit history; a credit-stopped key skips the claude job, so
-// the triage-subscription job triages with reason credit-stop, and the key leg
-// uploads the marker after its own credit stop.
 test("a credit-stopped key hands the triage to the triage-subscription job before any key call", () => {
   const gate = workflow.jobs["check-key-credit"];
   assert.deepEqual(gate.permissions, { actions: "read" });
@@ -1004,9 +925,6 @@ test("a credit-stopped key hands the triage to the triage-subscription job befor
     gate.outputs["next-reason"],
     `\${{ steps.gate.outputs.next-reason }}`,
   );
-  // The gate's choice, as its job leaves it: subscription skips the claude
-  // job, key or a failed gate job (empty next-leg) runs it, and an author
-  // gate that turned the run away (gate job skipped) runs neither leg.
   const held = {
     result: "success",
     outputs: select.start({ skipKey: true }),
@@ -1041,8 +959,6 @@ test("a credit-stopped key hands the triage to the triage-subscription job befor
     }).outputs["fallback-reason"],
     "credit-stop",
   );
-  // Apply and report-triage-status run once either leg ran, so a held key still applies
-  // and reports the triage-subscription job's triage.
   for (const name of ["apply", "report-triage-status"]) {
     const runs = (claudeResult, subscriptionResult) =>
       Boolean(
@@ -1057,7 +973,6 @@ test("a credit-stopped key hands the triage to the triage-subscription job befor
     assert.equal(runs("success", "skipped"), true, name);
     assert.equal(runs("skipped", "skipped"), false, name);
   }
-  // The claude job still reads the gate's choice in its credential step.
   const credential = stepById(claude, "credential");
   assert.equal(
     credential.with.selected,
@@ -1072,7 +987,6 @@ test("a credit-stopped key hands the triage to the triage-subscription job befor
   assert.equal(run(select.start({ skipKey: true }))["key-skipped"], "true");
   assert.equal(run(select.start({ skipKey: false })).present, "true");
   assert.equal(run(select.start({ skipKey: false }))["key-skipped"], "false");
-  // A failed gate job leaves next-leg empty: the key runs.
   assert.equal(run({}).present, "true");
   const upload = claude.steps.find(
     (step) => step.name === "Upload the key's credit-stop marker",
@@ -1107,8 +1021,6 @@ test("every leg builds its schema and reads its verdict through the one shared a
       },
       job.name,
     );
-    // After compose and before the credential, so a schema that breaks the
-    // rules stops the leg before any model call.
     assert.equal(ids.indexOf("schema"), ids.indexOf("compose") + 1, job.name);
     assert.equal(
       ids.indexOf("credential"),
@@ -1140,7 +1052,6 @@ test("every leg builds its schema and reads its verdict through the one shared a
       `\${{ steps.verdict.outputs.verdict }}`,
       job.name,
     );
-    // The verdict travels inside the triage output, not as a leg output.
     assert.equal(Object.hasOwn(job.outputs, "verdict"), false, job.name);
   }
   const check = apply.steps.find((step) => step.id === "verdict");

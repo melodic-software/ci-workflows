@@ -1,10 +1,5 @@
 name: Intake Triage
 
-# Reusable workflow: the intake-triage lane. A script step fetches one newly
-# opened (or dispatched) issue; a read-only Claude run reads it and returns
-# labels and a comment as structured output; a separate job with no model in
-# it validates that output and applies it.
-#
 # Canonical caller (the caller owns the trigger, concurrency and the
 # permission grant; a called workflow can only downgrade the caller's grant):
 #
@@ -155,30 +150,6 @@ name: Intake Triage
 #   - An opened issue or a dispatch the gate turns away is not a silent green run: the
 #     report-skip job names the reason in the run summary
 #     and a notice, and applies skipped-label when the caller sets one.
-#
-# CLI VERSION: run-claude-cli installs the Claude Code CLI at run time.
-# `cli-version`, else the caller repo's CLAUDE_LANE_CLI_VERSION variable,
-# else `latest`, selects it: `latest` or an exact version. `stable` and
-# `bundled`, which the claude-code-action lane took, run `latest` with a
-# warning.
-#
-# RERUNS: rerunning only the triage-subscription job runs the triage on the
-# subscription again without the check-key-credit job's author gate running again. It
-# reuses that run's gate result and outputs, and a rerun needs write access
-# to the repository, so this is accepted. The apply job writes only what the
-# legs' outputs in that run hold, so a rerun of it alone reapplies the same
-# triage, editing the lane's earlier comment.
-#
-# `Claude` triages on the API key; after it hands off (a credit stop, or the
-# key refused with API status 401 or 402) or with no key, or in its place
-# when `Check Key Credit` finds the key's last credit stop inside the window,
-# `Triage Subscription` triages on the subscription token instead; after that job
-# hands off, `Triage Fallback` triages on the fallback token. `Apply` applies the
-# triage of the job that triaged, and `Report Triage Status` reads them all and goes red
-# when the triage or its write failed; its check is
-# `<caller job name> / Report Triage Status`. Never make that check required. `Report Skip`
-# runs only when the author gate skipped the key-credit job, and with it
-# every leg.
 
 on:
   workflow_call:
@@ -272,9 +243,6 @@ on:
           any other flag fails the run. The lane sets the permission profile
           and output schema itself, so a caller cannot loosen them.
         type: string
-        # 30 turns: the last 50 claude-code-plugins runs used a median of 11
-        # and at most 18; every failure among them was a run that finished
-        # past the old cap of 15.
         default: --model sonnet --effort medium --max-turns 30
       role:
         description: >-
@@ -394,19 +362,6 @@ permissions:
   contents: read
 
 jobs:
-  # The key-credit gate, before the key leg: one artifact-list call for the
-  # marker the claude job uploads after a credit stop (check-key-credit
-  # gate.cjs). No secret, no model, no checkout; every failure runs the key.
-  # Probing is off. Its if is the author gate, the lane's only one: every
-  # later job needs this one, so a skip here is the gate turning the run
-  # away, and the report-skip job below says so. A run spends the subscription,
-  # so it starts only when the sender opened the issue and is its author: a
-  # person whose user id is in allowed-author-ids, or a bot whose sender id
-  # is in allowed-bot-sender-ids (the review lanes' rule). Any other action
-  # (edited, labeled, reopened) never starts a run, so a listed actor acting
-  # on someone else's issue cannot. A workflow_dispatch run starts when its
-  # actor's id is listed the same way. Any other event passes so the leg
-  # job's first step can reject it loudly.
   check-key-credit:
     name: Check Key Credit
     if: >-
@@ -469,8 +424,6 @@ jobs:
           reset-at: ${{ inputs.key-credit-reset-at }}
           probe-minutes: "0"
 
-      # The job token's api-budget notice, from the readings the gate's
-      # request left. It spends no request.
       - name: Log the API budget
         if: always()
         continue-on-error: true
@@ -486,23 +439,11 @@ jobs:
       name: ${{ inputs.environment }}
       deployment: false
     runs-on: ${{ inputs.runner }}
-    # The triage step (12 minutes, CLI install included) and runner isolation
-    # (12) leave five minutes for checkout, the github-script steps and the
-    # transcript upload.
     timeout-minutes: 29
-    # After the author gate (check-key-credit's if): skipped when that gate
-    # turned the run away or the key-credit gate named the subscription leg
-    # first, so a key in its credit backoff starts no key job, and while the
-    # API-key switch is on, so the triage-subscription job starts directly
-    # instead of after a key job that triages nothing. !cancelled() runs the
-    # key leg when the check-key-credit job itself fails: its next-leg is
-    # then empty, and every gate failure runs the key.
     if: >-
       ${{ !cancelled() && needs.check-key-credit.result != 'skipped'
           && needs.check-key-credit.outputs.next-leg != 'subscription'
           && vars.CLAUDE_API_KEYS_DISABLED != 'true' }}
-    # The model's job reads and never writes: the token can read the issue
-    # but not change it, and no cache is read or written.
     permissions:
       contents: read
       issues: read
@@ -532,8 +473,6 @@ jobs:
           echo "::error::claude-intake-triage must be called from an 'issues' or 'workflow_dispatch' workflow, not '$EVENT_NAME'."
           exit 1
 
-      # The issue's number and node id come from the API, so a dispatch
-      # supplies nothing but a number.
       - name: Resolve the issue
         id: issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -607,16 +546,9 @@ jobs:
             core.setOutput("number", String(issue.number));
             core.setOutput("node-id", issue.node_id);
 
-      # Managed settings need sudo, so they come first; isolation then removes
-      # sudo and docker before the checkout. run-claude-cli fails closed without
-      # either.
       - name: Apply the Claude managed settings
         uses: $/.github/actions/apply-claude-managed-settings
 
-      # With CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1, Claude Code on Linux will not
-      # start without bubblewrap. The AppArmor sysctl is lifted only on
-      # GitHub-hosted runners, which are discarded after the job. The docker
-      # socket becomes root-only, then the runner user's sudoers entry goes.
       - name: Isolate the runner
         timeout-minutes: 12
         uses: $/.github/actions/install-subprocess-isolation
@@ -629,16 +561,6 @@ jobs:
           persist-credentials: false
           filter: blob:none
 
-      # No model runs here. The model has no GitHub token and no gh, so this
-      # step reads what it triages: the issue's title, body, author, labels
-      # and its trusted authors' comments, and the newest open issues and
-      # recently merged pull requests for duplicates. It writes them inside
-      # the checkout, the only place the
-      # model may read. A comment is kept only when its author is a User
-      # whose id is in allowed-author-ids or a Bot whose id is in
-      # allowed-bot-sender-ids (an empty or malformed list trusts no one),
-      # and the lane's own triage comment is always dropped. A dropped
-      # comment gets no file, so the model cannot find it in the checkout.
       - name: Fetch the issue for the model
         id: fetch
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -795,9 +717,6 @@ jobs:
             core.setOutput("merged-pulls-file", mergedFile);
             core.setOutput("merged-limit", String(MERGED_LIMIT));
 
-      # The allowlist is the caller's labels that exist in the repository; the
-      # same list becomes the output schema's enum, and the extract step and
-      # the apply job check it again. The prompt goes to a file run-claude-cli reads.
       - name: Resolve labels and compose Claude CLI arguments
         id: compose
         uses: $/.github/actions/build-intake-triage-prompt
@@ -817,9 +736,6 @@ jobs:
           MERGED_LIMIT: ${{ steps.fetch.outputs.merged-limit }}
           INSTRUCTIONS: ${{ inputs.instructions }}
 
-      # The base schema, closed, plus the fields verdict-schema adds, which
-      # the action names in the prompt. A verdict-schema that breaks its
-      # rules fails this step, so the leg stops before any model call.
       - name: Compose the output schema
         id: schema
         uses: $/.github/actions/check-intake-triage-verdict
@@ -830,7 +746,6 @@ jobs:
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
           verdict-schema: ${{ inputs.verdict-schema }}
 
-      # Only whether the secret is set leaves this step, never its value.
       - name: Check the credential
         id: credential
         uses: $/.github/actions/select-model-credential
@@ -842,16 +757,6 @@ jobs:
           selected: ${{ needs.check-key-credit.outputs.next-leg }}
           key-off: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' }}
 
-      # continue-on-error keeps an infrastructure failure, which run-claude-cli
-      # reports by failing this step, from ending the job before the outcome
-      # and extract steps run; the report-triage-status job carries the red. A handoff (key
-      # only: a credit stop, or class auth with API status 401 or 402) skips
-      # the extract step: the triage-subscription job triages instead. The outcome
-      # step still writes the leg's record, with handoff true, so the key's
-      # stop is recorded even when the triage-subscription job triages or has no
-      # token. The outcome step's step-timeout-minutes repeats
-      # timeout-minutes. The step's env holds no GitHub token, and the tools
-      # are Read, Grep and Glob only: no Bash, so no gh and no commands.
       - name: Claude intake triage
         id: claude
         if: steps.credential.outputs.present == 'true'
@@ -904,9 +809,6 @@ jobs:
           handoff: ${{ steps.claude.outputs.handoff }}
       # BEGIN KEY-ONLY
 
-      # Read by the next runs' check-key-credit job: the artifact it names
-      # (gate.cjs markerName), uploaded only after the key leg's credit stop.
-      # Its upload time starts the window; one day's retention covers it.
       - name: Write the key's credit-stop marker
         id: credit-marker
         if: always() && needs.check-key-credit.outputs.marker != '' && steps.claude.outputs.lane-class == 'credit-stop'
@@ -937,8 +839,6 @@ jobs:
           retention-days: 1
       # END KEY-ONLY
 
-      # After the outcome step: its timeout check reads the clock when it
-      # runs, so time spent here must not count against a failed leg.
       - name: Upload the sealed transcript
         if: always() && steps.claude.outputs.execution-file != ''
         continue-on-error: true
@@ -949,9 +849,6 @@ jobs:
           public-key: ${{ inputs.lane-transcript-public-key }}
           job-id: intake-${{ github.job }}
 
-      # No model runs here. The fields verdict-schema adds, each checked
-      # against its type and bounds again, for the extract step to carry;
-      # empty when verdict-schema is. A crash here drops only the verdict.
       - name: Extract the verdict
         id: verdict
         if: always() && steps.compose.outcome == 'success' && steps.credential.outputs.present == 'true' && steps.claude.outputs.handoff != 'true'
@@ -962,12 +859,6 @@ jobs:
           execution-file: ${{ steps.claude.outputs.execution-file }}
           verdict-schema: ${{ inputs.verdict-schema }}
 
-      # No model runs here. It reduces the run to the job outputs the apply
-      # job reads: the result subtype, the error flag and the denial count,
-      # each a closed value, and the structured output, checked against this
-      # job's allowlist and enums, as JSON, with the checked verdict under
-      # `verdict` when verdict-schema is set. Only the sealed transcript also leaves. The
-      # reason, turns and denied tool names go to this job's summary only.
       - name: Extract the triage
         id: extract
         if: always() && steps.compose.outcome == 'success' && steps.credential.outputs.present == 'true' && steps.claude.outputs.handoff != 'true'
@@ -1061,11 +952,6 @@ jobs:
             ];
             await core.summary.addRaw(summary.join("\n")).write();
 
-      # The leg the next job runs, from this job's credential decision and
-      # the launcher's handoff (select-model-credential). It has no if:,
-      # so only when every step before it passed, and only the budget log
-      # (always, never failing) follows it: the next job starts only
-      # after a leg job that succeeded, as it did before.
       - name: Pick the next leg
         id: next
         timeout-minutes: 1
@@ -1075,8 +961,6 @@ jobs:
           handoff: ${{ steps.claude.outputs.handoff }}
           handoff-reason: ${{ steps.claude.outputs.handoff-reason }}
 
-      # The job token's api-budget notice, from the readings the script
-      # steps' requests left. It spends no request.
       - name: Log the API budget
         if: always()
         continue-on-error: true
@@ -1085,20 +969,6 @@ jobs:
         with:
           tokens: github-token
 
-  # The subscription leg, as its own job on a fresh VM: the claude job's
-  # processes, files and environment do not reach it. Its steps repeat the
-  # claude job's but for the credential (a test holds them equal), so the
-  # hardening runs again before the checkout. It reads two outputs of the
-  # claude job that succeeded, or of the check-key-credit job when the
-  # claude job was skipped: select-model-credential's next-leg,
-  # compared to a fixed string here, and next-reason, which that action
-  # checks against a closed list; neither reaches a run: script. A claude
-  # job skipped after check-key-credit ran means that gate named this leg
-  # or the API-key switch is on (no-key); keying on the claude job's
-  # result, not the switch, keeps a switch flipped between the two jobs
-  # from triaging twice or not at all. A failed or cancelled claude job
-  # never starts it. It does not use inputs.runner: a caller's runner could
-  # keep state between jobs.
   triage-subscription:
     name: Triage Subscription
     needs: [check-key-credit, claude]
@@ -1111,8 +981,6 @@ jobs:
       deployment: false
     runs-on: ubuntu-24.04
     timeout-minutes: 29
-    # The model's job reads and never writes: the token can read the issue
-    # but not change it, and no cache is read or written.
     permissions:
       contents: read
       issues: read
@@ -1142,8 +1010,6 @@ jobs:
           echo "::error::claude-intake-triage must be called from an 'issues' or 'workflow_dispatch' workflow, not '$EVENT_NAME'."
           exit 1
 
-      # The issue's number and node id come from the API, so a dispatch
-      # supplies nothing but a number.
       - name: Resolve the issue
         id: issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -1217,16 +1083,9 @@ jobs:
             core.setOutput("number", String(issue.number));
             core.setOutput("node-id", issue.node_id);
 
-      # Managed settings need sudo, so they come first; isolation then removes
-      # sudo and docker before the checkout. run-claude-cli fails closed without
-      # either.
       - name: Apply the Claude managed settings
         uses: $/.github/actions/apply-claude-managed-settings
 
-      # With CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1, Claude Code on Linux will not
-      # start without bubblewrap. The AppArmor sysctl is lifted only on
-      # GitHub-hosted runners, which are discarded after the job. The docker
-      # socket becomes root-only, then the runner user's sudoers entry goes.
       - name: Isolate the runner
         timeout-minutes: 12
         uses: $/.github/actions/install-subprocess-isolation
@@ -1239,16 +1098,6 @@ jobs:
           persist-credentials: false
           filter: blob:none
 
-      # No model runs here. The model has no GitHub token and no gh, so this
-      # step reads what it triages: the issue's title, body, author, labels
-      # and its trusted authors' comments, and the newest open issues and
-      # recently merged pull requests for duplicates. It writes them inside
-      # the checkout, the only place the
-      # model may read. A comment is kept only when its author is a User
-      # whose id is in allowed-author-ids or a Bot whose id is in
-      # allowed-bot-sender-ids (an empty or malformed list trusts no one),
-      # and the lane's own triage comment is always dropped. A dropped
-      # comment gets no file, so the model cannot find it in the checkout.
       - name: Fetch the issue for the model
         id: fetch
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -1405,9 +1254,6 @@ jobs:
             core.setOutput("merged-pulls-file", mergedFile);
             core.setOutput("merged-limit", String(MERGED_LIMIT));
 
-      # The allowlist is the caller's labels that exist in the repository; the
-      # same list becomes the output schema's enum, and the extract step and
-      # the apply job check it again. The prompt goes to a file run-claude-cli reads.
       - name: Resolve labels and compose Claude CLI arguments
         id: compose
         uses: $/.github/actions/build-intake-triage-prompt
@@ -1427,9 +1273,6 @@ jobs:
           MERGED_LIMIT: ${{ steps.fetch.outputs.merged-limit }}
           INSTRUCTIONS: ${{ inputs.instructions }}
 
-      # The base schema, closed, plus the fields verdict-schema adds, which
-      # the action names in the prompt. A verdict-schema that breaks its
-      # rules fails this step, so the leg stops before any model call.
       - name: Compose the output schema
         id: schema
         uses: $/.github/actions/check-intake-triage-verdict
@@ -1440,7 +1283,6 @@ jobs:
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
           verdict-schema: ${{ inputs.verdict-schema }}
 
-      # Only whether the secret is set leaves this step, never its value.
       - name: Check the credential
         id: credential
         uses: $/.github/actions/select-model-credential
@@ -1451,14 +1293,6 @@ jobs:
           fallback-set: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '' }}
           reason: ${{ needs.claude.outputs.next-reason || needs.check-key-credit.outputs.next-leg == 'subscription' && needs.check-key-credit.outputs.next-reason || 'no-key' }}
 
-      # continue-on-error keeps an infrastructure failure, which run-claude-cli
-      # reports by failing this step, from ending the job before the outcome
-      # and extract steps run; the report-triage-status job carries the red. With the
-      # fallback token set, a limit stop, a credit stop or a 401 or 402 hands
-      # off to the triage-fallback job and skips the extract step; the fallback leg
-      # never hands off. The outcome step's step-timeout-minutes repeats
-      # timeout-minutes. The step's env holds no GitHub token, and the tools
-      # are Read, Grep and Glob only: no Bash, so no gh and no commands.
       - name: Claude intake triage
         id: claude
         if: steps.credential.outputs.present == 'true'
@@ -1509,11 +1343,8 @@ jobs:
           max-turns: ${{ steps.compose.outputs.max-turns }}
           known-failure-class: ${{ steps.claude.outputs.lane-class }}
           handoff: ${{ steps.claude.outputs.handoff }}
-          # Why this job ran, for this leg's lane record (ci-workflows#806).
           fallback-reason: ${{ steps.credential.outputs.fallback-reason }}
 
-      # After the outcome step: its timeout check reads the clock when it
-      # runs, so time spent here must not count against a failed leg.
       - name: Upload the sealed transcript
         if: always() && steps.claude.outputs.execution-file != ''
         continue-on-error: true
@@ -1524,9 +1355,6 @@ jobs:
           public-key: ${{ inputs.lane-transcript-public-key }}
           job-id: intake-${{ github.job }}
 
-      # No model runs here. The fields verdict-schema adds, each checked
-      # against its type and bounds again, for the extract step to carry;
-      # empty when verdict-schema is. A crash here drops only the verdict.
       - name: Extract the verdict
         id: verdict
         if: always() && steps.compose.outcome == 'success' && steps.credential.outputs.present == 'true' && steps.claude.outputs.handoff != 'true'
@@ -1537,12 +1365,6 @@ jobs:
           execution-file: ${{ steps.claude.outputs.execution-file }}
           verdict-schema: ${{ inputs.verdict-schema }}
 
-      # No model runs here. It reduces the run to the job outputs the apply
-      # job reads: the result subtype, the error flag and the denial count,
-      # each a closed value, and the structured output, checked against this
-      # job's allowlist and enums, as JSON, with the checked verdict under
-      # `verdict` when verdict-schema is set. Only the sealed transcript also leaves. The
-      # reason, turns and denied tool names go to this job's summary only.
       - name: Extract the triage
         id: extract
         if: always() && steps.compose.outcome == 'success' && steps.credential.outputs.present == 'true' && steps.claude.outputs.handoff != 'true'
@@ -1636,11 +1458,6 @@ jobs:
             ];
             await core.summary.addRaw(summary.join("\n")).write();
 
-      # The leg the next job runs, from this job's credential decision and
-      # the launcher's handoff (select-model-credential). It has no if:,
-      # so only when every step before it passed, and only the budget log
-      # (always, never failing) follows it: the next job starts only
-      # after a leg job that succeeded, as it did before.
       - name: Pick the next leg
         id: next
         timeout-minutes: 1
@@ -1650,8 +1467,6 @@ jobs:
           handoff: ${{ steps.claude.outputs.handoff }}
           handoff-reason: ${{ steps.claude.outputs.handoff-reason }}
 
-      # The job token's api-budget notice, from the readings the script
-      # steps' requests left. It spends no request.
       - name: Log the API budget
         if: always()
         continue-on-error: true
@@ -1661,15 +1476,8 @@ jobs:
           tokens: github-token
       # END GENERATED: intake-triage triage-subscription
 
-  # The fallback leg, the central fallback subscription, as its own job on
-  # a fresh VM, only after the triage-subscription job handed off (a limit stop, a
-  # credit stop, or a 401 or 402, with the fallback token set). Its steps
-  # repeat the triage-subscription job's but for the credential and the fallback
-  # reason (a test holds them equal). It reads the triage-subscription job's
-  # next-leg and next-reason the same way. It is the last leg and never
-  # hands off. The triage-subscription job's result is checked here rather than
-  # left to success(): a claude job the key-credit gate skipped would skip
-  # this one too.
+  # Not success(): a skipped claude job skips every job needing it without a status check:
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds
   triage-fallback:
     name: Triage Fallback
     needs: [claude, triage-subscription]
@@ -1681,8 +1489,6 @@ jobs:
       deployment: false
     runs-on: ubuntu-24.04
     timeout-minutes: 29
-    # The model's job reads and never writes: the token can read the issue
-    # but not change it, and no cache is read or written.
     permissions:
       contents: read
       issues: read
@@ -1712,8 +1518,6 @@ jobs:
           echo "::error::claude-intake-triage must be called from an 'issues' or 'workflow_dispatch' workflow, not '$EVENT_NAME'."
           exit 1
 
-      # The issue's number and node id come from the API, so a dispatch
-      # supplies nothing but a number.
       - name: Resolve the issue
         id: issue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -1787,16 +1591,9 @@ jobs:
             core.setOutput("number", String(issue.number));
             core.setOutput("node-id", issue.node_id);
 
-      # Managed settings need sudo, so they come first; isolation then removes
-      # sudo and docker before the checkout. run-claude-cli fails closed without
-      # either.
       - name: Apply the Claude managed settings
         uses: $/.github/actions/apply-claude-managed-settings
 
-      # With CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1, Claude Code on Linux will not
-      # start without bubblewrap. The AppArmor sysctl is lifted only on
-      # GitHub-hosted runners, which are discarded after the job. The docker
-      # socket becomes root-only, then the runner user's sudoers entry goes.
       - name: Isolate the runner
         timeout-minutes: 12
         uses: $/.github/actions/install-subprocess-isolation
@@ -1809,16 +1606,6 @@ jobs:
           persist-credentials: false
           filter: blob:none
 
-      # No model runs here. The model has no GitHub token and no gh, so this
-      # step reads what it triages: the issue's title, body, author, labels
-      # and its trusted authors' comments, and the newest open issues and
-      # recently merged pull requests for duplicates. It writes them inside
-      # the checkout, the only place the
-      # model may read. A comment is kept only when its author is a User
-      # whose id is in allowed-author-ids or a Bot whose id is in
-      # allowed-bot-sender-ids (an empty or malformed list trusts no one),
-      # and the lane's own triage comment is always dropped. A dropped
-      # comment gets no file, so the model cannot find it in the checkout.
       - name: Fetch the issue for the model
         id: fetch
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -1975,9 +1762,6 @@ jobs:
             core.setOutput("merged-pulls-file", mergedFile);
             core.setOutput("merged-limit", String(MERGED_LIMIT));
 
-      # The allowlist is the caller's labels that exist in the repository; the
-      # same list becomes the output schema's enum, and the extract step and
-      # the apply job check it again. The prompt goes to a file run-claude-cli reads.
       - name: Resolve labels and compose Claude CLI arguments
         id: compose
         uses: $/.github/actions/build-intake-triage-prompt
@@ -1997,9 +1781,6 @@ jobs:
           MERGED_LIMIT: ${{ steps.fetch.outputs.merged-limit }}
           INSTRUCTIONS: ${{ inputs.instructions }}
 
-      # The base schema, closed, plus the fields verdict-schema adds, which
-      # the action names in the prompt. A verdict-schema that breaks its
-      # rules fails this step, so the leg stops before any model call.
       - name: Compose the output schema
         id: schema
         uses: $/.github/actions/check-intake-triage-verdict
@@ -2010,7 +1791,6 @@ jobs:
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
           verdict-schema: ${{ inputs.verdict-schema }}
 
-      # Only whether the secret is set leaves this step, never its value.
       - name: Check the credential
         id: credential
         uses: $/.github/actions/select-model-credential
@@ -2021,14 +1801,6 @@ jobs:
           fallback-set: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '' }}
           reason: ${{ needs.triage-subscription.outputs.next-reason }}
 
-      # continue-on-error keeps an infrastructure failure, which run-claude-cli
-      # reports by failing this step, from ending the job before the outcome
-      # and extract steps run; the report-triage-status job carries the red. With the
-      # fallback token set, a limit stop, a credit stop or a 401 or 402 hands
-      # off to the triage-fallback job and skips the extract step; the fallback leg
-      # never hands off. The outcome step's step-timeout-minutes repeats
-      # timeout-minutes. The step's env holds no GitHub token, and the tools
-      # are Read, Grep and Glob only: no Bash, so no gh and no commands.
       - name: Claude intake triage
         id: claude
         if: steps.credential.outputs.present == 'true'
@@ -2079,11 +1851,8 @@ jobs:
           max-turns: ${{ steps.compose.outputs.max-turns }}
           known-failure-class: ${{ steps.claude.outputs.lane-class }}
           handoff: ${{ steps.claude.outputs.handoff }}
-          # Why this job ran, for this leg's lane record.
           fallback-reason: ${{ steps.credential.outputs.fallback-reason }}
 
-      # After the outcome step: its timeout check reads the clock when it
-      # runs, so time spent here must not count against a failed leg.
       - name: Upload the sealed transcript
         if: always() && steps.claude.outputs.execution-file != ''
         continue-on-error: true
@@ -2094,9 +1863,6 @@ jobs:
           public-key: ${{ inputs.lane-transcript-public-key }}
           job-id: intake-${{ github.job }}
 
-      # No model runs here. The fields verdict-schema adds, each checked
-      # against its type and bounds again, for the extract step to carry;
-      # empty when verdict-schema is. A crash here drops only the verdict.
       - name: Extract the verdict
         id: verdict
         if: always() && steps.compose.outcome == 'success' && steps.credential.outputs.present == 'true' && steps.claude.outputs.handoff != 'true'
@@ -2107,12 +1873,6 @@ jobs:
           execution-file: ${{ steps.claude.outputs.execution-file }}
           verdict-schema: ${{ inputs.verdict-schema }}
 
-      # No model runs here. It reduces the run to the job outputs the apply
-      # job reads: the result subtype, the error flag and the denial count,
-      # each a closed value, and the structured output, checked against this
-      # job's allowlist and enums, as JSON, with the checked verdict under
-      # `verdict` when verdict-schema is set. Only the sealed transcript also leaves. The
-      # reason, turns and denied tool names go to this job's summary only.
       - name: Extract the triage
         id: extract
         if: always() && steps.compose.outcome == 'success' && steps.credential.outputs.present == 'true' && steps.claude.outputs.handoff != 'true'
@@ -2206,11 +1966,6 @@ jobs:
             ];
             await core.summary.addRaw(summary.join("\n")).write();
 
-      # The leg the next job runs, from this job's credential decision and
-      # the launcher's handoff (select-model-credential). It has no if:,
-      # so only when every step before it passed, and only the budget log
-      # (always, never failing) follows it: the next job starts only
-      # after a leg job that succeeded, as it did before.
       - name: Pick the next leg
         id: next
         timeout-minutes: 1
@@ -2220,8 +1975,6 @@ jobs:
           handoff: ${{ steps.claude.outputs.handoff }}
           handoff-reason: ${{ steps.claude.outputs.handoff-reason }}
 
-      # The job token's api-budget notice, from the readings the script
-      # steps' requests left. It spends no request.
       - name: Log the API budget
         if: always()
         continue-on-error: true
@@ -2231,16 +1984,6 @@ jobs:
           tokens: github-token
       # END GENERATED: intake-triage triage-fallback
 
-  # The one job that writes to the issue. No model runs here and nothing is
-  # checked out. It reads the triage-fallback job's outputs when that job ran, else
-  # the triage-subscription job's, else the claude job's, so a credit stop applies exactly once, and takes
-  # every value through env. It trusts none of them: it resolves the issue
-  # from the event or the issue-number input, and rebuilds the label
-  # allowlist and Issue Types from the repository itself. Like
-  # the triage-subscription job it runs on a fixed GitHub-hosted label, a fresh VM,
-  # rather than the caller's runner, which could keep state between jobs.
-  # It runs once a leg ran: the claude job, or the triage-subscription job when the
-  # key-credit gate skipped the claude job.
   apply:
     name: Apply
     needs: [claude, triage-subscription, triage-fallback]
@@ -2712,8 +2455,6 @@ jobs:
             if (!escalated && landed && output?.verdict !== undefined) core.setOutput("verdict", JSON.stringify(output.verdict));
             if (failure) core.setFailed(`Applying the triage failed: ${failure.message}`);
 
-      # The leg's verdict, checked against verdict-schema again before it
-      # becomes the workflow's verdict output: this job trusts no job output.
       - name: Check the verdict
         id: verdict
         if: always() && steps.apply.outputs.verdict != ''
@@ -2724,8 +2465,6 @@ jobs:
           verdict: ${{ steps.apply.outputs.verdict }}
           verdict-schema: ${{ inputs.verdict-schema }}
 
-      # The job token's api-budget notice, from the readings the script
-      # steps' requests left. It spends no request.
       - name: Log the API budget
         if: always()
         continue-on-error: true
@@ -2734,12 +2473,6 @@ jobs:
         with:
           tokens: github-token
 
-  # One status for the run, and no lane record (each leg writes its own): the
-  # triage-fallback job's outcome when it ran, else the triage-subscription job's, else
-  # the claude job's, and red
-  # when the apply job failed. Every value arrives
-  # through env and is checked against a closed set before it is printed or
-  # written.
   report-triage-status:
     name: Report Triage Status
     needs: [claude, triage-subscription, triage-fallback, apply]
@@ -2826,8 +2559,6 @@ jobs:
           echo "::error title=claude-intake-triage failed::failure-class=${class:-no-outcome} job=$job$credential_token; read the job log."
           exit 1
 
-  # The check-key-credit job's if is the author gate, so on an opened issue
-  # or a dispatch it is skipped exactly when the gate turned the run away.
   report-skip:
     name: Report Skip
     needs: check-key-credit
@@ -2942,8 +2673,6 @@ jobs:
             }
             await core.summary.addRaw(["### claude-intake-triage skipped", "", `- ${message}`, `- Skipped label: ${label}`].join("\n")).write();
 
-      # The job token's api-budget notice, from the readings the script
-      # steps' requests left. It spends no request.
       - name: Log the API budget
         if: always()
         continue-on-error: true
