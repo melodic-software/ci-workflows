@@ -1,14 +1,8 @@
-// pr-review-cli's extract step: reads structured output from single or
-// chunked review runs, validates coverage and schema, merges chunk reviews,
-// and emits the final review JSON and verdict. Every value arrives through
-// env.
 "use strict";
 
 async function run({ core }) {
   const fs = require("node:fs");
   const env = process.env;
-  // One review, or one per chunk the compose step wrote a prompt for
-  // (its check, repeated: anything else is one review).
   const chunkFiles = String(env.CHUNK_FILES ?? "").split(",");
   const chunks =
     /^[1-9][0-9]{0,5}$/u.test(env.CHUNKS ?? "") &&
@@ -18,8 +12,6 @@ async function run({ core }) {
     chunkFiles.every((n) => /^(?:0|[1-9][0-9]{0,5})$/u.test(n))
       ? Number(env.CHUNKS)
       : 1;
-  // Chunk 1 is the first review step's; each later chunk's files are in
-  // the chunk loop's results directory.
   const fileOf = (i, first, name) => (i === 0 ? env[first] : `${env.RESULTS_DIR}/chunk-${i + 1}/${name}`);
   const indexes = Array.from({ length: chunks }, (_, i) => i);
   const records = indexes.map((i) => {
@@ -29,11 +21,9 @@ async function run({ core }) {
       return {};
     }
   });
-  // A fact is the chunks' sum, only when every chunk's log has it.
   const total = (field, valid) =>
     records.every((r) => valid(r[field])) ? String(records.reduce((sum, r) => sum + r[field], 0)) : "";
   const amount = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0;
-  // Later chunks run side by side, so the last to end need not be the last chunk.
   const wall = Math.max(...records.map((r) => Date.parse(r.ended_at ?? ""))) - Date.parse(records[0].started_at ?? "");
   const turns = total("num_turns", Number.isSafeInteger);
   core.setOutput("turns", turns);
@@ -56,23 +46,14 @@ async function run({ core }) {
   if (env.SCOPE !== "incremental" && env.FULL_DIFF !== "true") {
     return incomplete("the full diff could not be written, so the review saw only part of the pull request");
   }
-  // Each chunk's share of the caps one review has, from four workflow values
-  // that must be whole numbers, or every cap check below would pass.
   const CAP_VALUES = ["CHUNK_SUMMARY_CHARS", "CHUNK_COMMENTS", "CHUNK_SUMMARY_TOTAL", "CHUNK_COMMENTS_TOTAL"];
   if (chunks > 1 && !CAP_VALUES.every((name) => /^[1-9][0-9]{0,6}$/u.test(env[name] ?? ""))) {
     return incomplete("the job could not read the chunk caps");
   }
-  // A chunk's summary keeps its share of one review's 20000 characters,
-  // at least CHUNK_SUMMARY_CHARS, until the chunks' totals pass
-  // CHUNK_SUMMARY_TOTAL and CHUNK_COMMENTS_TOTAL; then both caps shrink,
-  // never below 400 characters and 3 comments.
   const caps =
     chunks === 1
       ? { summary: 20000, comments: 25 }
       : {
-          // Past CHUNK_SUMMARY_TOTAL / CHUNK_SUMMARY_CHARS chunks, each
-          // chunk's caps shrink so all chunks together stay within the
-          // totals, never below 400 characters and 3 comments.
           summary: Math.max(
             400,
             Math.min(
@@ -82,9 +63,7 @@ async function run({ core }) {
           ),
           comments: Math.max(3, Math.min(Number(env.CHUNK_COMMENTS), Math.floor(Number(env.CHUNK_COMMENTS_TOTAL) / chunks))),
         };
-  // A comment body's length, the compose step's schema maxLength.
   const MAX_BODY = 3000;
-  // Uncovered rules caps, matching the compose schema and codify's reader.
   const MAX_UNCOVERED_RULES = 5;
   const MAX_UNCOVERED_RULE_CHARS = 300;
   const cleanUncoveredRule = (value) => {
@@ -98,7 +77,6 @@ async function run({ core }) {
       .trim();
     return cleaned ? [...cleaned].slice(0, MAX_UNCOVERED_RULE_CHARS).join("") : "";
   };
-  // One review's checks: a reason string on a gap, else its parts.
   const check = (file) => {
     let raw;
     try {
@@ -110,13 +88,8 @@ async function run({ core }) {
       typeof raw?.summary === "string" ? raw.summary.replace(/<!--[\s\S]*?-->/gu, "").trim() : "";
     if (!Number.isSafeInteger(raw?.findings) || raw.findings < 0) return "the review returned no findings count";
     if (!summary) return "the review returned no summary";
-    // Never cut: a cut summary could lose a finding or its
-    // critical-findings line.
     if (summary.length > caps.summary) return `the review's summary is over its ${caps.summary}-character cap`;
     if (!Array.isArray(raw.comments) || raw.comments.length > caps.comments) return "the review returned no comment list";
-    // A comment with no body is dropped. One whose path, line, side or
-    // start_line is malformed goes on in `malformed`, with its path and
-    // line where readable, and the status job lists it in the summary.
     const comments = [];
     const malformed = [];
     for (const c of raw.comments) {
@@ -147,8 +120,6 @@ async function run({ core }) {
         body: c.body.slice(0, MAX_BODY),
       });
     }
-    // An optional hold for a person: known criteria, each once, and a
-    // reason. A malformed hold makes the review incomplete.
     let hold;
     if (raw.hold !== undefined) {
       const criteria = raw.hold?.criteria;
@@ -165,8 +136,6 @@ async function run({ core }) {
       }
       hold = { criteria, reason };
     }
-    // Optional uncovered rules: at most 5 strings, each sanitized and capped
-    // at 300 characters; never counted in findings or critical-findings.
     const uncoveredRules = [];
     if (raw.uncovered_rules !== undefined) {
       if (
@@ -186,8 +155,6 @@ async function run({ core }) {
       }
     }
     if (!Number.isSafeInteger(raw.files_read) || raw.files_read < 0) return "the review returned no files_read count";
-    // Every comment and every `manifest <field>: flag` summary line is
-    // a finding, so a lower count is raised to them, never trusted.
     const flags = summary.match(/^[ \t]*(?:[-*+][ \t]+)?`?manifest \S+: flag/gmu)?.length ?? 0;
     return {
       findings: Math.max(raw.findings, comments.length + malformed.length, flags),
@@ -199,34 +166,20 @@ async function run({ core }) {
       uncoveredRules,
     };
   };
-  // A chunk counts only when its step succeeded; the first gap names
-  // its chunk and makes the whole review incomplete.
   const outcomes = String(env.CHUNK_OUTCOMES ?? "").split(",");
   const reviews = [];
   for (const i of indexes) {
     const of = chunks === 1 ? "" : `chunk ${i + 1} of ${chunks}: `;
     if (chunks > 1 && outcomes[i] !== "success") return incomplete(`${of}the review step did not succeed`);
     const result = check(fileOf(i, "STRUCTURED_FILE", "structured.json"));
-    // A session that returned no output or no summary left nothing to post.
     const unposted = ["the leg wrote no structured output", "the review returned no summary"].includes(result);
     if (typeof result === "string") return incomplete(`${of}${result}`, unposted ? "review-unposted" : "incomplete");
     reviews.push(result);
   }
-  // Coverage: the changed files the review read, of those in scope. The
-  // count in scope and the diff's size come from this job; the model
-  // supplies only how many it read, capped at that count (per chunk,
-  // at the files the split step counted in it). A diff over one
-  // review's read budget (READ_BUDGET) is
-  // partial whatever the model reports, unless each of its chunks,
-  // each within the budget, was reviewed. So is one review of more
-  // files that are not copies or verified renames than
-  // MAX_CHUNK_FILES.
   if (!/^[1-9][0-9]{0,8}$/u.test(env.READ_BUDGET ?? "")) return incomplete("the job could not read one review's read budget");
   const READ_BUDGET = Number(env.READ_BUDGET);
   const counted = env.SCOPE === "incremental" ? env.SCOPE_FILES : env.WHOLE_FILES;
   if (!/^[0-9]{1,6}$/u.test(counted ?? "")) return incomplete("the job could not count the changed files in scope");
-  // The size the writing step measured; the file must be a regular
-  // file, never a symlink the head committed in its place.
   let regular = false;
   try {
     regular = fs.lstatSync(env.SCOPE_DIFF).isFile();
@@ -245,12 +198,6 @@ async function run({ core }) {
     }
   }
   const changed = Number(counted);
-  // The identical-change copies and verified renames in scope the
-  // full-diff step listed count as read (the compose step told the
-  // model to skip them), never past the files in scope: in one
-  // review, or in chunks the split step left exactly them out of.
-  // A copy group's first path is read, so the copies stay under the
-  // files in scope; a pull request of renames alone is all renames.
   const listed = (value) => (/^[0-9]{1,6}$/u.test(value ?? "") ? Number(value) : 0);
   const leftOut = listed(env.COPIES) + listed(env.RENAMES);
   const counts =
@@ -262,16 +209,11 @@ async function run({ core }) {
   const renames = counts ? listed(env.RENAMES) : 0;
   const skipped = copies + renames;
   core.setOutput("skipped", String(skipped));
-  // One review of the diff the split step wrote without them reads
-  // that diff's size, not the whole diff's.
   const bytes = Number(
     chunks === 1 && skipped > 0 && env.EXCLUDED === String(skipped) && /^[0-9]{1,12}$/u.test(env.DISTINCT_BYTES ?? "")
       ? env.DISTINCT_BYTES
       : env.SCOPE_BYTES,
   );
-  // The generated data files the job left out of the scope's diff,
-  // list and count, named in the coverage. A count the job's list
-  // cannot back makes the review incomplete, so none goes unnamed.
   let dataFiles = [];
   if (/^[1-9][0-9]{0,5}$/u.test(env.DATA ?? "")) {
     try {
@@ -281,9 +223,6 @@ async function run({ core }) {
       return incomplete("the job could not name the generated data files it left out");
     }
   }
-  // The binary files of a whole review's scope, named in the
-  // coverage. They change no count; a list the count cannot back
-  // names none.
   let binaryFiles = [];
   if (env.SCOPE !== "incremental" && /^[1-9][0-9]{0,5}$/u.test(env.BINARY ?? "")) {
     try {
@@ -291,16 +230,11 @@ async function run({ core }) {
     } catch {}
     if (binaryFiles.length !== Number(env.BINARY) || !binaryFiles.every((name) => /^[A-Za-z0-9._/@+-]{1,500}$/u.test(name))) binaryFiles = [];
   }
-  // A chunk holding an earlier piece of a cut file reads it as one
-  // more unit than the files counted in it, so a review is complete
-  // only when every chunk read each of its units; a chunk short of
-  // them, holding a piece, is named.
   const piecesIn = env.CHUNK_PIECES ? String(env.CHUNK_PIECES).split(",") : [];
   let pieceNames = [];
   try {
     pieceNames = env.PIECE_NAMES ? JSON.parse(env.PIECE_NAMES) : [];
   } catch {}
-  // A split that cut a file always holds a piece in some chunk.
   const cutFiles = /^[1-9][0-9]{0,5}$/u.test(env.SLICED ?? "") && chunks > 1;
   if (
     (cutFiles && piecesIn.length === 0) ||
@@ -331,19 +265,9 @@ async function run({ core }) {
     ...(dataFiles.length > 0 ? { data_files: dataFiles } : {}),
     ...(binaryFiles.length > 0 ? { binary_files: binaryFiles } : {}),
     ...(chunks === 1 && bytes > READ_BUDGET ? { over_budget: bytes } : {}),
-    // One review of more files than the split step's cap, past the
-    // copies and renames it skips: a split refused or failed for
-    // file count.
     ...(chunks === 1 && changed - skipped > Number(env.MAX_CHUNK_FILES) ? { over_files: changed - skipped } : {}),
   };
   const malformed = reviews.flatMap((r) => r.malformed);
-  // A chunked review's comments, merged across chunks. One another
-  // chunk made at the same line with the same text (whitespace and
-  // case aside) is dropped as a duplicate; any other is a finding of
-  // its own. Past the inline cap, most severe first, the rest are
-  // listed in the summary, so no finding is lost. Severity is
-  // publish-review's reading: exactly one severity line, else
-  // CRITICAL.
   const INLINE = 25;
   const SEVERITY = /^\s*`?severity: (CRITICAL|IMPORTANT|SUGGESTION)`?\s*$/gmu;
   const severity = (body) => {
@@ -372,8 +296,6 @@ async function run({ core }) {
     overflow = kept.slice(INLINE);
   }
   const findings = reviews.reduce((sum, r) => sum + r.findings, 0) - duplicates;
-  // The marker's summary says why the read count holds files no
-  // review read the content of.
   const moved =
     renames > 0
       ? `\n\nVerified renames: ${renames} of ${changed} changed file(s) moved with no content or mode change; they count as read without a read of their unchanged content, and the review was asked to check each new path.`
@@ -383,17 +305,6 @@ async function run({ core }) {
       ? `\n\nChunk ceiling: the diff in scope needs ${env.OVER_CHUNKS} chunks, more than the ceiling of ${env.MAX_CHUNKS}, so it was reviewed unsplit, as a partial review.`
       : "";
   const cutShort = shortPieces.length > 0 ? `\n\nCut files not read whole: ${shortPieces.join("; ")}.` : "";
-  // publish-review's CRITICAL_LINE. Its gates read a summary's
-  // CRITICAL count only from exactly one such line:
-  // claude-code-plugins clear-escalations.mjs (:578, :924) clears
-  // only one line reading 0, babysit_review_evidence.py (:351)
-  // counts every finding CRITICAL without exactly one, and
-  // publish-review (countedSummary) adds its own demoted findings
-  // only to a lone line. So a chunked review's lines merge into one:
-  // each chunk's count (its one line, else its summary-only
-  // findings, as publish-review counts a summary with no line, or
-  // with several the larger of their sum and those findings), plus
-  // the listed CRITICAL comments.
   const CRITICAL_LINE = /^(\s*`?critical-findings: )(\d{1,6})(`?\s*)$/gmu;
   const chunkCritical = reviews.reduce((sum, r) => {
     const counts = [...r.summary.matchAll(CRITICAL_LINE)].map((m) => Number(m[2]));
@@ -406,9 +317,6 @@ async function run({ core }) {
       : reviews
           .map((r, i) => `#### Chunk ${i + 1} of ${chunks} (${chunkFiles[i]} files)\n\n${r.summary.replace(CRITICAL_LINE, "").trim()}`)
           .join("\n\n");
-  // The summary listing the overflow comments, most severe first,
-  // each with its first `excerpt` characters; at excerpt 0, only
-  // their locations, grouped by path.
   const summaryOf = (excerpt) => {
     if (chunks === 1) return head + moved + ceiling;
     const ranked = overflow.toSorted((a, b) => RANK[severity(a.body)] - RANK[severity(b.body)]);
@@ -463,25 +371,6 @@ async function run({ core }) {
               .join("\n")
               .slice(0, 2000),
           };
-  // The status job receives the review as one environment string, which
-  // Linux caps at 128 KiB (MAX_ARG_STRLEN), so a review over 100 KB is
-  // not passed on.
-  //
-  // publish-review keeps PUBLISH_SUMMARY characters of the summary it
-  // posts (publish.cjs MAX_SUMMARY; a test holds the two equal), and
-  // when one inline anchor is bad it posts every inline comment in
-  // that summary instead (placeComments, summaryText). So a chunked
-  // review fits only when its summary plus every inline comment as
-  // publish-review would list it, `- \`path:line\` (side): body` and
-  // a newline, plus its malformed comments listed the same way, plus
-  // RESERVE for the two list headings and a longer critical count,
-  // stays within PUBLISH_SUMMARY. Each unclosed `<!--` counts 3 more,
-  // as publish-review escapes it. To fit, the listed comments first
-  // lose text (whole, then 300 and 120 characters, then locations
-  // only, grouped by path); then the least severe inline comment
-  // joins the list and the text tiers start again. A review that
-  // still does not fit is incomplete, saying why. One review of the
-  // whole diff is passed on as before.
   const PUBLISH_SUMMARY = 60000;
   const RESERVE = 200;
   const posted = (text) => text.length + 3 * (text.split("<!--").length - 1);
@@ -500,6 +389,8 @@ async function run({ core }) {
       ...(uncoveredRules.length > 0 ? { uncovered_rules: uncoveredRules } : {}),
     });
     const need = posted(summary) + demoted() + RESERVE;
+    // The status job gets the review as one environment string, capped at 32 pages (MAX_ARG_STRLEN):
+    // https://man7.org/linux/man-pages/man2/execve.2.html
     return { text, need, ok: Buffer.byteLength(text, "utf8") <= 100000 && (chunks === 1 || need <= PUBLISH_SUMMARY) };
   };
   let review;

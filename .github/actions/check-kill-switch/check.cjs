@@ -1,8 +1,5 @@
 "use strict";
 
-// The org switch and the repository switch each proceed only on exactly
-// `false`. Unset, empty and every other value stop the lane (fail closed).
-
 const { randomUUID } = require("node:crypto");
 const fs = require("node:fs");
 
@@ -12,8 +9,6 @@ function checkKillSwitch(value, repoValue) {
     : { proceed: "false", reason: "kill-switch", cause: "switch" };
 }
 
-// Every value is written in the delimited form, so no value can start a
-// second output line.
 function writeOutputs(outputs, outputPath = process.env.GITHUB_OUTPUT) {
   if (!outputPath) throw new Error("GITHUB_OUTPUT is not set");
   let text = "";

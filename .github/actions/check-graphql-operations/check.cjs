@@ -108,13 +108,10 @@ function trackedSources(root, paths, excluded) {
     );
 }
 
-// The allowlist: `exclude <path prefix> <reason>` or
-// `<file> <count> <reason>`, `#` comments.
 function readAllowlist(text) {
   const excluded = new Map();
   const counts = new Map();
   const errors = [];
-  // Errors name the line number, never the line's text.
   text.split("\n").forEach((raw, n) => {
     const line = raw.replace(/#.*/, "").trim();
     if (!line) return;
@@ -128,9 +125,6 @@ function readAllowlist(text) {
   return { excluded, counts, errors };
 }
 
-// Whether the literal at `index` follows shell quoting: always in a shell
-// script; in a workflow only inside a `run:` value, while a github-script
-// `script:` body and everything else follow JS rules.
 function shellAt(file, text, index) {
   if (/\.(?:sh|bash)$/.test(file)) return true;
   if (!/\.ya?ml$/.test(file)) return false;
@@ -146,7 +140,6 @@ function shellAt(file, text, index) {
   return false;
 }
 
-// The length of the balanced `open`...`close` group starting at `i`.
 function groupLength(text, i, open, close) {
   let depth = 0;
   for (let j = i; j < text.length; j += 1) {
@@ -156,9 +149,6 @@ function groupLength(text, i, open, close) {
   return text.length - i;
 }
 
-// The length of the substitution starting with the `$` at `i`, or 0: a
-// workflow `${{ }}` in every quoting, `${...}` in a JS template or outside
-// shell single quotes, and shell `$NAME`, `$(...)` and `$1`-style parameters.
 function substitutionLength(text, i, shell, quote) {
   const next = text[i + 1];
   if (text.startsWith("{{", i + 1)) return 1 + groupLength(text, i + 1, "{", "}");
@@ -172,9 +162,6 @@ function substitutionLength(text, i, shell, quote) {
   return name ? 1 + name[0].length : 0;
 }
 
-// What an unresolved substitution becomes at the end of `out`, given the
-// source text after it. One that names a field (arguments or a selection
-// follow it) has no placeholder and leaves the operation opaque.
 function placeholder(out, scope, after = "") {
   if ((out.match(/(?<!\\)"/g) ?? []).length % 2 === 1) return PLACEHOLDER;
   const code = out.replace(/"(?:[^"\\]|\\.)*"/g, '""');
@@ -195,7 +182,6 @@ function placeholder(out, scope, after = "") {
   return " ";
 }
 
-// The value of a same-file constant built only from literals, or null.
 function resolve(scope, name) {
   if (!scope.constants?.has(name) || scope.resolving.has(name)) return null;
   if (scope.values.has(name)) return scope.values.get(name);
@@ -208,7 +194,6 @@ function resolve(scope, name) {
   return value;
 }
 
-// A JS `const` value at `at`: a number, or a literal and its `+` chain.
 function jsValue(at, scope) {
   const { text } = scope;
   const number = /^-?\d+(?:\.\d+)?/.exec(text.slice(at, at + 32));
@@ -227,8 +212,6 @@ function matchAt(pattern, text, index) {
   return pattern.exec(text);
 }
 
-// A Python assignment's value at `at`: a number, or adjacent literals, in
-// parentheses or not, that end the statement.
 function pythonValue(at, scope) {
   const { text } = scope;
   const number = matchAt(PY_NUMBER, text, at);
@@ -254,9 +237,6 @@ function substitute(out, expression, scope, after) {
   return placeholder(out, scope, after);
 }
 
-// The body of the literal opening at `start`, substitutions replaced, and
-// where it ends, or null when it never closes. Shell single quotes have no
-// escapes, except the `'\''` idiom that closes, escapes and reopens one.
 function readLiteral(text, start, scope, prefix = "") {
   const quote = text[start];
   const raw = quote === "'" && scope.shell;
@@ -292,8 +272,6 @@ function readLiteral(text, start, scope, prefix = "") {
   return null;
 }
 
-// The length of the JS expression at `i`, up to a `+`, `;`, `,` or closing
-// bracket at its own depth.
 function expressionLength(text, i) {
   let depth = 0;
   let j = i;
@@ -315,7 +293,6 @@ function expressionLength(text, i) {
   return j - i;
 }
 
-// The literal at `start` and, in JS, every `+` operand after it.
 function readChain(text, start, scope) {
   const first = readLiteral(text, start, scope);
   if (!first || scope.shell) return first;
@@ -343,8 +320,6 @@ function readChain(text, start, scope) {
   }
 }
 
-// The length of the f-string replacement field starting with the `{` at `i`,
-// past any string inside it.
 function fieldLength(text, i) {
   let depth = 0;
   for (let j = i; j < text.length; j += 1) {
@@ -359,8 +334,6 @@ function fieldLength(text, i) {
   return text.length - i;
 }
 
-// The Python string literal whose quote, after any `prefix`, is at `q`:
-// `open` is the quote its body follows (a triple's last).
 function pythonLiteral(text, q, prefix) {
   const quote = text[q];
   const triple = text.startsWith(quote.repeat(3), q);
@@ -392,9 +365,6 @@ function pythonLiteral(text, q, prefix) {
   };
 }
 
-// A Python file's string literals, by `open`, each linked to the literal an
-// implicit concatenation joins to it (`next`), and the first `NAME =`
-// statement of each name, to the index of its value.
 function pythonTokens(text) {
   const literals = new Map();
   const constants = new Map();
@@ -450,9 +420,6 @@ function pythonTokens(text) {
   return { literals, constants };
 }
 
-// The body of the Python literal whose body follows the quote at `open`, and
-// of each literal an implicit concatenation joins to it, f-string
-// replacement fields replaced, and where the last one ends.
 function readPythonChain(text, open, scope) {
   let literal = scope.literals.get(open);
   if (!literal) return null;
@@ -500,8 +467,6 @@ function readPythonLiteral(text, literal, scope, prefix) {
   return out.slice(prefix.length);
 }
 
-// Where each literal that `pattern` matches at its opening quote opens. In
-// Python only a literal that no implicit concatenation continues opens one.
 function openings(text, pattern, literals) {
   if (!literals) return [...text.matchAll(pattern)].map((match) => match.index);
   const sticky = new RegExp(pattern.source, "y");
@@ -515,9 +480,6 @@ function lineOf(text, index) {
   return text.slice(0, index).split("\n").length;
 }
 
-// A literal opening with `{` is a shorthand operation when it parses as one
-// anonymous query with at least one root field, all of which exist on Query;
-// jq filters and JSON, `{}` included, fail one of those checks.
 function isShorthand(schema, source) {
   let document;
   try {
@@ -613,10 +575,6 @@ function extract(schema, file, text) {
 const placeholderValue = (node) =>
   node.kind === Kind.STRING && node.value === PLACEHOLDER;
 
-// `syntax` when the operation cannot be checked, else its validation errors
-// less the ones its placeholders cause: a type error on a placeholder value,
-// and, once any placeholder stands in, a variable or fragment the
-// interpolated text may have used.
 function problems(schema, operation) {
   if (operation.opaque) {
     return { syntax: "an interpolation names a field", errors: [] };
@@ -640,18 +598,12 @@ function problems(schema, operation) {
   return { syntax: null, errors };
 }
 
-// assumeValid skips the type-system rules, which GitHub's own schema breaks
-// (an implementation field deprecated where its interface field is not);
-// operations are still validated against every type and field it defines.
 function loadSchema(file = SCHEMA) {
   return buildSchema(gunzipSync(fs.readFileSync(file)).toString("utf8"), {
     assumeValid: true,
   });
 }
 
-// Every failure in the tracked sources under `paths` of the repository at
-// `root`, and a diagnostic line per unextractable site and per file that
-// sends operations.
 function check({ root, paths, schema, allowlist = "" }) {
   const listed = readAllowlist(allowlist);
   const failures = [...listed.errors];
@@ -670,7 +622,6 @@ function check({ root, paths, schema, allowlist = "" }) {
   let unparsed = 0;
   let senders = 0;
   for (const file of trackedSources(root, paths, excluded)) {
-    // A tracked symlink could point outside the checkout; read regular files only.
     if (!fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) {
       continue;
     }
@@ -715,8 +666,8 @@ function check({ root, paths, schema, allowlist = "" }) {
   diagnostics.push(
     `${validated} operations validated, ${unparsed} unparsed, across ${senders} files`,
   );
-  // One line per message: scanned text and file names can hold a newline,
-  // which would let a caller's files write workflow commands into the log.
+  // A newline in scanned text or a file name would let a caller's files write workflow commands:
+  // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
   const oneLine = (line) => line.replace(/\r?\n|\r/g, "\\n");
   return { failures: failures.map(oneLine), diagnostics: diagnostics.map(oneLine) };
 }
@@ -733,7 +684,6 @@ function main(argv) {
   if (options.paths.length === 0) options.paths.push(".github");
   const root = path.resolve(options.root);
   const file = options.allowlist && path.resolve(root, options.allowlist);
-  // The allowlist lives in the caller's checkout, so a symlink could point anywhere.
   if (file && !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
     console.log(`::error::allowlist ${options.allowlist} is not a regular file`);
     return 1;

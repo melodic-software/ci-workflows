@@ -1,16 +1,5 @@
 "use strict";
 
-// PR commit identity checks. In both modes the PR lists at least one commit,
-// its last listed commit is the checked head, and every commit was committed
-// by GitHub with a valid signature. GitHub's signature vouches for the
-// committer, so the author fields alone prove nothing.
-//
-// Sync mode, a second layer behind the content check: every commit was
-// authored by the sync App (login and noreply email) and committed by web-flow.
-// Dependabot mode, the only way to skip the guard: every commit was authored by
-// Dependabot and committed by web-flow, matched by account id as
-// pr-automerge-dependabot does.
-
 const { createRetry } = require("./retry.cjs");
 
 const SYNC_BOT = "melodic-standards-sync[bot]";
@@ -19,7 +8,8 @@ const SYNC_BOT_EMAIL =
 const GITHUB_COMMITTER = "web-flow";
 const DEPENDABOT_ID = 49699333;
 const WEB_FLOW_ID = 19864447;
-// pulls/{n}/commits lists at most 250 commits, so a list that long may be cut.
+// pulls/{n}/commits lists at most 250 commits, so a list that long may be cut:
+// https://docs.github.com/en/rest/pulls/pulls#list-commits-on-a-pull-request
 const COMMIT_LIST_CAP = 250;
 const RERUN =
   "Re-run the standards sync to regenerate this PR; do not hand-edit a sync PR.";
@@ -84,8 +74,6 @@ function checkCommits(commits, headSha, commitProblems) {
   return problems;
 }
 
-// A merge-group run passes its own withRetry so all its reads share one wait
-// budget; a pull request run makes this one read.
 async function listProblems(
   { github, core, owner, repo, pullNumber, headSha, sleep, now, withRetry },
   commitProblems,
@@ -121,9 +109,6 @@ module.exports = async function verifySyncCommits(args) {
   return false;
 };
 
-// A Dependabot-opened PR skips the guard only when every commit is a verified
-// Dependabot commit. Anything else, a commit someone pushed to the dependabot/*
-// branch or an unreadable commit list, is held to the hand-edit check.
 module.exports.dependabotMode = async function dependabotMode(args) {
   const problems = await listProblems(args, dependabotCommitProblems);
   if (problems.length === 0) {

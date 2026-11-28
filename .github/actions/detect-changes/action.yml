@@ -46,10 +46,8 @@ outputs:
 runs:
   using: composite
   steps:
-    # actions/github-script rather than a `gh api` run step: this action runs
-    # on whatever runner the caller selected, and a self-hosted image is not
-    # guaranteed to ship the gh CLI. The matching step below shells out only
-    # to git, which every runner needs anyway for actions/checkout.
+    # actions/github-script rather than a `gh api` run step: a self-hosted image is not guaranteed
+    # to ship the gh CLI. https://docs.github.com/en/actions/concepts/runners/self-hosted-runners
     - name: List changed files
       id: changed-files
       if: github.event_name == 'pull_request'
