@@ -9,14 +9,14 @@ extra_exclude_codes="${EXTRA_EXCLUDE_CODES:-}"
 rcfile="${RCFILE:-.shellcheckrc}"
 exclude="${EXCLUDE:-}"
 severity="${SEVERITY:-}"
-# action.yml pins these on the step; the env reads exist for run.test.sh.
-# cpu.max is read directly: nproc before coreutils 9.8 ignores cgroup v2 quotas.
 batch_size="${SHELLCHECK_BATCH_SIZE:-40}"
 jobs="${SHELLCHECK_JOBS:-}"
 if [[ -z "$jobs" ]]; then
-  # nproc honors OMP_NUM_THREADS/OMP_THREAD_LIMIT, which a caller's env
-  # could otherwise use to steer the fan-out.
+  # nproc honors OMP_NUM_THREADS/OMP_THREAD_LIMIT, which a caller's env could set
+  # (https://www.gnu.org/software/coreutils/manual/html_node/nproc-invocation.html).
   jobs="$(env -u OMP_NUM_THREADS -u OMP_THREAD_LIMIT nproc)"
+  # nproc before coreutils 9.8 ignores cgroup v2 quotas, so cpu.max is read directly
+  # (https://github.com/coreutils/coreutils/blob/master/NEWS).
   if read -r quota period <"${SHELLCHECK_CPU_MAX_FILE:-/sys/fs/cgroup/cpu.max}" 2>/dev/null &&
     [[ "$quota" =~ ^[1-9][0-9]*$ && "$period" =~ ^[1-9][0-9]*$ ]]; then
     quota_cpus=$(((quota + period - 1) / period))
@@ -37,8 +37,6 @@ if [[ ! "$batch_size" =~ ^[1-9][0-9]*$ || ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 
-# Newline- or space-separated; `read -r -a` splits without globbing, so a
-# caller's metacharacter is never evaluated, and a path cannot contain a space.
 explicit_files=()
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%$'\r'}"
@@ -79,8 +77,6 @@ discover_tracked_files() {
 
 normal_files=()
 if [[ ${#explicit_files[@]} -gt 0 ]]; then
-  # An explicit list wins over `paths`. Non-shell paths drop here and deleted
-  # ones in filter_files, so a raw `git diff --name-only` is valid input.
   mapfile -d '' -t normal_files < <(
     for file in "${explicit_files[@]}"; do
       if [[ "$file" == *.sh || "$file" == *.bash ]]; then
@@ -89,12 +85,9 @@ if [[ ${#explicit_files[@]} -gt 0 ]]; then
     done | sort -zu
   )
 elif [[ -z "${paths//[[:space:]]/}" ]]; then
-  # Tracked files only, so ignored or generated scripts are never gated.
   discover_tracked_files primary '*.sh' '*.bash'
   normal_files=("${git_files[@]}")
 else
-  # Space-separated roots preserve the existing input contract. Explicit roots
-  # opt into a raw filesystem walk that does not consult .gitignore.
   read -r -a path_roots <<<"$paths"
   walked="$(mktemp)"
   if ! find "${path_roots[@]}" -type f \( -name '*.sh' -o -name '*.bash' \) \
@@ -109,12 +102,9 @@ fi
 
 extra_files=()
 if [[ ${#extra_pathspecs[@]} -gt 0 ]]; then
-  # Extra inputs stay Git-tracked even when primary discovery walks raw roots.
   discover_tracked_files extra "${extra_pathspecs[@]}"
   extra_files=("${git_files[@]}")
   if [[ ${#explicit_files[@]} -gt 0 ]]; then
-    # `files` promises exactly the listed files, so the extra lane narrows to
-    # them instead of matching the whole index.
     declare -A listed_paths=()
     for file in "${explicit_files[@]}"; do
       listed_paths["$file"]=1
@@ -133,7 +123,8 @@ filter_files() {
   local -n candidates="$array_name"
 
   for file in "${candidates[@]}"; do
-    # Sparse checkouts can leave tracked, skip-worktree entries absent on disk.
+    # A sparse checkout leaves skip-worktree entries absent on disk
+    # (https://git-scm.com/docs/git-sparse-checkout#_internals_sparse_checkout).
     [[ -f "$file" ]] || continue
     for substring in $exclude; do
       [[ "$file" == *"$substring"* ]] && continue 2
@@ -146,8 +137,6 @@ filter_files() {
 filter_files normal_files
 filter_files extra_files
 
-# A path in both lanes stays in the ordinary lane, so extra-exclude-codes never
-# weakens a *.sh/*.bash file.
 declare -A normal_seen=() extra_seen=()
 for file in "${normal_files[@]}"; do
   normal_seen["$file"]=1
@@ -161,8 +150,6 @@ done
 extra_files=("${deduplicated_extra_files[@]}")
 
 if [[ ${#normal_files[@]} -eq 0 && ${#extra_files[@]} -eq 0 ]]; then
-  # Separate messages so the log tells an empty caller list apart from a
-  # repository with no scripts.
   if [[ ${#explicit_files[@]} -gt 0 ]]; then
     printf '::notice::shellcheck: files listed %d path(s); none of them is an existing shell script. Nothing to check.\n' \
       "${#explicit_files[@]}"
@@ -173,14 +160,12 @@ if [[ ${#normal_files[@]} -eq 0 && ${#extra_files[@]} -eq 0 ]]; then
 fi
 
 args=(--rcfile="$rcfile")
-# Empty severity omits the flag, leaving ShellCheck's own default (style).
 if [[ -n "${severity//[[:space:]]/}" ]]; then
   args+=(--severity="$severity")
 fi
 
-# run_shellcheck <shellcheck-args...> -- <files...>
-# Returns the MAX batch status (1 findings, 2-4 errors), not xargs's 123-125,
-# so a clean batch never masks an operational failure.
+# Returns the max shellcheck status (1 findings, 2-4 errors), not xargs's 123-125
+# (https://github.com/koalaman/shellcheck/blob/master/shellcheck.1.md#return-values).
 run_shellcheck() {
   local -a sc_args=()
   while (($# > 0)); do
@@ -198,8 +183,6 @@ run_shellcheck() {
     index=$((index + batch_size))
     batch=$((batch + 1))
   done
-  # xargs appends one batch-list path as the worker's last positional; the body
-  # is single-quoted so it expands in the worker shell.
   # shellcheck disable=SC2016
   printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
     list="${!#}"
@@ -228,8 +211,6 @@ if [[ ${#normal_files[@]} -gt 0 ]]; then
   printf 'Checking %d standard shell file(s) in batches of %d across %d process(es):\n' \
     "${#normal_files[@]}" "$batch_size" "$jobs"
   printf '  %s\n' "${normal_files[@]}"
-  # The function records every batch status itself and never relies on errexit,
-  # so capturing its return here is the intended path, not a suppressed exit.
   # shellcheck disable=SC2310
   run_shellcheck "${args[@]}" -- "${normal_files[@]}" || status=$?
 fi
