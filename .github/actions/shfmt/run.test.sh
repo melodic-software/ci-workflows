@@ -130,7 +130,6 @@ run_action 0 PATHS=empty
 grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: empty discovery exits cleanly\n'
 
-# A discovery command that fails must fail the step, never read as an empty set.
 failing_git_bin="$temporary_directory/failing-git"
 mkdir -p -- "$failing_git_bin"
 printf '#!/usr/bin/env bash\nexit 128\n' >"$failing_git_bin/git"

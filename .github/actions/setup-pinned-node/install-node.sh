@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# install-node.sh VERSION_FILE: put the exact Node version VERSION_FILE pins on PATH.
-# A hit in the runner tool cache is used as is. A miss downloads the release from
-# nodejs.org/dist, verifies SHASUMS256.txt.sig against the committed Node.js release
-# keyring, and checks the tarball's SHA-256 against the verified SHASUMS256.txt
-# before extracting it into the tool cache. No GitHub API call either way.
-# NODE_DIST_URL replaces https://nodejs.org/dist and NODE_RELEASE_KEYRING, a keybox
-# path, replaces the committed keyring (the test points them at local fixtures).
 set -euo pipefail
 
 fail() {
@@ -25,14 +18,10 @@ dir=${RUNNER_TOOL_CACHE:?}/node/$version/x64
 if [[ -f $dir.complete && -x $dir/bin/node ]]; then
   echo "Found in cache @ $dir"
 else
-  # .tar.gz, not .tar.xz: the fleet worker image has no xz-utils.
   name=node-v$version-linux-x64.tar.gz
   base=${NODE_DIST_URL:-https://nodejs.org/dist}/v$version
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
-  # The keyring is committed as base16 text (editorconfig-checker reads every tracked
-  # file as text) and decoded here. Found from this script's own path: markdownlint
-  # runs it from a sibling action, so GITHUB_ACTION_PATH is not this directory.
   keyring=${NODE_RELEASE_KEYRING:-}
   if [[ -z $keyring ]]; then
     hex=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/pubring.kbx.hex

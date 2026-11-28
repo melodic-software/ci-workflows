@@ -1,27 +1,3 @@
-// Run a chunked review's chunks first..last, up to CHUNK_PARALLELISM at
-// once, each as one run-claude-cli leg (`lane.cjs run`) on its own prompt, in
-// one step.
-//
-// Legs run side by side, so each gets what lane.cjs would otherwise share:
-// its own results directory (RESULTS_DIR/chunk-<k>/, LANE_RESULTS_DIR) for
-// its execution, log and structured files, and its own empty file-command
-// files, which lane.cjs snapshots, binds read-only and restores for that leg
-// alone. The step's real file-command files are bound read-only in every leg
-// too (LANE_READ_ONLY_PATHS) but left writable here, so this step writes its
-// outputs after each leg as before. Before the first leg starts this step
-// removes the write bits from the CLI install and the action checkouts, and
-// puts them back after the last leg ends, so a leg's own lock and restore
-// only ever see locked modes and no leg can unlock another's trees by ending
-// first.
-//
-// A leg's console output (its live log and workflow commands, which lane.cjs
-// wraps in its own ::stop-commands:: block) goes to a file and is replayed
-// whole when the leg ends, so no leg's text lands inside another's block.
-//
-// No chunk starts after one failed or handed off; legs already running
-// finish, and every chunk not started is `skipped`. The step fails when a
-// chunk failed. Outputs name the first chunk that handed off, else the first
-// that failed, else the last chunk.
 "use strict";
 
 const { spawn } = require("node:child_process");
@@ -37,7 +13,6 @@ const FILE_COMMANDS = [
   "GITHUB_STEP_SUMMARY",
 ];
 
-// The `key=value` lines lane.cjs's writeOutputs appends.
 function parseOutputs(text) {
   const outputs = {};
   for (const line of text.split("\n")) {
@@ -47,7 +22,6 @@ function parseOutputs(text) {
   return outputs;
 }
 
-// Moves `from` to `to` when `from` is a regular file; returns `to`, else "".
 function move(from, to) {
   if (!from) return "";
   try {
@@ -59,8 +33,6 @@ function move(from, to) {
   }
 }
 
-// The messages of every chunk's execution file, in order, as one JSON
-// array: the transcript upload-lane-transcript seals for the whole loop.
 function transcript(files, target) {
   const messages = [];
   for (const file of files) {
@@ -74,7 +46,6 @@ function transcript(files, target) {
   return target;
 }
 
-// Whether `file` holds one JSON object, the structured result lane.cjs writes.
 function resultObject(file) {
   if (!file) return false;
   try {
@@ -128,8 +99,6 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
   const legs = Array.from({ length: count }, () => null);
   let stopped = false;
   let next = 0;
-  // The step's outputs for `list`, one entry per chunk from first, null for
-  // a chunk that did not run.
   const outputsOf = (list) => {
     const ran = list.filter(Boolean);
     const stopLeg =
@@ -147,9 +116,6 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
       ),
     };
   };
-  // After every leg the outputs of the chunks finished in a row from the
-  // first replace the last ones written, so a step its timeout kills still
-  // names the chunks it finished and keeps their transcript.
   const progress = () => {
     const done = legs.indexOf(null);
     fs.truncateSync(outputFile, base);
@@ -177,14 +143,11 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
     const execution = move(leg["execution-file"], path.join(dir, "execution.json"));
     const log = move(leg["log-file"], path.join(dir, "log.jsonl"));
     const structured = move(leg["structured-output-file"], path.join(dir, "structured.json"));
-    // A leg that exits 0 with no well-formed result fails here, so no later
-    // chunk starts for a review that is already incomplete.
     const failed = status !== 0 || !resultObject(structured);
     if (failed || leg.handoff === "true") stopped = true;
     legs[i] = {
       k,
       failed,
-      // Empty on a failed leg run-claude-cli did not classify.
       laneClass: status !== 0 ? (leg["lane-class"] ?? "") : failed ? "other" : "",
       execution,
       summary,
@@ -203,9 +166,6 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
     progress();
   };
 
-  // A leg that throws stops new chunks like a failed one; every running leg
-  // still ends before the trees are unlocked, and the first error is thrown
-  // after that.
   const errors = [];
   const worker = async () => {
     while (!stopped && next < count) {
@@ -218,16 +178,10 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
     }
   };
 
-  // The step's other file-command files, put back exactly as they were
-  // once the legs end, as lane.cjs does for its own step; this step
-  // rewrites GITHUB_OUTPUT and appends to GITHUB_STEP_SUMMARY itself below.
   const snapshots = FILE_COMMANDS.filter((name) => name !== "GITHUB_OUTPUT")
     .map((name) => (env[name] ?? "").trim())
     .filter((file) => file !== "" && fs.existsSync(file))
     .map((file) => ({ file, content: fs.readFileSync(file) }));
-  // Unlock, put the file-command files back, then add the summaries of the
-  // legs that ended. Runs once: after the last leg, or from a signal handler
-  // the caller registers through onStart.
   let unlock = () => {};
   let finished = false;
   const finish = () => {
@@ -257,11 +211,8 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
   return { ok: !ran.some((l) => l.failed), outputs };
 }
 
-// The console files of the legs still running, so a signal can print them.
 const running = new Set();
 
-// Writes each running leg's console output so far, once; for a step that is
-// being stopped.
 function flushRunning(write = (data) => process.stdout.write(data)) {
   for (const file of running) {
     try {
@@ -271,8 +222,6 @@ function flushRunning(write = (data) => process.stdout.write(data)) {
   running.clear();
 }
 
-// One leg as a child process: its stdout and stderr go to one file, which is
-// written to this step's stdout whole once the leg ends.
 function spawnLeg(lane, promptFile, legEnv, write = (data) => process.stdout.write(data)) {
   const consoleFile = path.join(legEnv.LANE_RESULTS_DIR, "console.txt");
   const out = fs.openSync(consoleFile, "w");
@@ -312,8 +261,6 @@ if (require.main === module) {
     }
     return unlock;
   };
-  // A step stopped by its timeout or a cancel still prints what every running
-  // leg wrote so far, unlocks, restores and adds the finished legs' summaries.
   const onStart = (finish) => {
     for (const signal of ["SIGINT", "SIGTERM"]) {
       process.once(signal, () => {

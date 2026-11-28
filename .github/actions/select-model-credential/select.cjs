@@ -46,8 +46,6 @@ const { FALLBACK_REASONS } = require("../report-lane-outcome/classify.cjs");
 const { FALLBACK_SECRET } = require("../run-claude-cli/lane.cjs");
 
 const NEXT = { key: "subscription", subscription: "fallback", fallback: "" };
-// The reasons a launcher handoff can carry, per leg (run-claude-cli
-// lane.cjs handoffReason).
 const HANDOFF_REASONS = {
   key: ["credit-stop", "auth"],
   subscription: ["limit-stop", "credit-stop", "auth"],
@@ -55,37 +53,28 @@ const HANDOFF_REASONS = {
 };
 const ROLE = /^[a-z][a-z0-9-]{0,39}$/u;
 
-// The secret a leg reads, named as run-claude-cli names it.
 function secretName(role, leg) {
   if (leg === "fallback") return FALLBACK_SECRET;
   const prefix = role.toUpperCase().replaceAll("-", "_");
   return `${prefix}_${leg === "key" ? "CLAUDE_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"}`;
 }
 
-// Exactly `true`: a padded or other-case value is not.
 const isTrue = (value) => String(value ?? "") === "true";
 
-// A reason from a closed list, or "".
 function reasonOf(value, allowed = FALLBACK_REASONS) {
   const text = String(value ?? "").trim();
   return allowed.includes(text) ? text : "";
 }
 
-// The next job's leg and why; empty hands on nothing.
 const handOn = (nextLeg = "", nextReason = "") => ({
   "next-leg": nextLeg,
   "next-reason": nextReason,
 });
 
-// The first leg, from a credit-history verdict (null when not read).
 function start({ skipKey }) {
   return skipKey ? handOn("subscription", "credit-stop") : handOn("key");
 }
 
-// A leg job's own decision, from the inputs as the action receives them
-// (`true` and nothing else is set). The key is held off when the start
-// call `selected` the subscription leg, or the inline credit read did
-// (`held`).
 function leg({ leg, role, selected = "", held = false, reason = "", ...flags }) {
   const credentialSet = isTrue(flags.credentialSet);
   const fallbackSet = isTrue(flags.fallbackSet);
@@ -121,8 +110,6 @@ function leg({ leg, role, selected = "", held = false, reason = "", ...flags }) 
   return { outputs, lines: [line] };
 }
 
-// The leg the next job runs, from this leg's state and the launcher's
-// handoff. An unreadable state hands on nothing.
 function next({ state, handoff, handoffReason }) {
   let parsed;
   try {
@@ -151,11 +138,6 @@ function next({ state, handoff, handoffReason }) {
   return isTrue(handoff) && reason !== "" ? handOn(following, reason) : handOn();
 }
 
-// Reads the key's credit history through check-key-credit and returns
-// whether it holds the key off. Its own outputs (skip-key, origin-run,
-// marker, probing-marker) go to GITHUB_OUTPUT unchanged; any failure runs
-// the key. With a role the markers carry the key's secret name, so every
-// job on that key shares them; without one, the workflow and key job.
 async function readCredit(env, lines, fetchImpl, now) {
   try {
     const role = String(env.INPUT_ROLE ?? "").trim();
@@ -194,9 +176,6 @@ async function main(env = process.env, fetchImpl = globalThis.fetch, now = () =>
   const mode = String(env.INPUT_LEG ?? "").trim();
   const state = String(env.INPUT_STATE ?? "").trim();
   let outputs;
-  // No leg is the call after the model. Its state is empty when the leg's
-  // first call was skipped (pr-review-cli's scope step skipped the review),
-  // which hands on nothing, as before; next() reads it so.
   if (mode === "") {
     outputs = next({
       state,
