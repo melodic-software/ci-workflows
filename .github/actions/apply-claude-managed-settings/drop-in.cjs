@@ -1,11 +1,3 @@
-// The managed-settings drop-in apply-claude-managed-settings writes to
-// /etc/claude-code/managed-settings.d/<name>.json: a JSON object holding only
-// `pluginConfigs`, so a drop-in, which Claude Code merges over
-// managed-settings.json, can never repoint a key that file pins
-// (https://code.claude.com/docs/en/settings#settings-files).
-//
-// Run as a script, it checks DROP_IN_FILE and DROP_IN_NAME and prints the
-// drop-in's JSON, or exits 1 with an error annotation.
 "use strict";
 
 const fs = require("node:fs");

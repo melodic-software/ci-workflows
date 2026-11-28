@@ -38,8 +38,6 @@ from urllib.parse import quote, urlencode
 from xml.etree import ElementTree
 
 BRANCH_PREFIX = "version-bump/"
-# The org dependabot-policy in the standards repository the caller's source-control.yaml
-# names; a repository's synced copy is never read.
 STANDARDS_DEPENDABOT_POLICY = "components/dependabot-policy/policy.json"
 SOURCE_CONTROL = Path("docs/conventions/source-control.yaml")
 DOWNLOAD_STANDARDS = Path(__file__).resolve().parent.parent / "download-standards"
@@ -66,10 +64,7 @@ NUGET_REGISTRATION = "https://api.nuget.org/v3/registration5-semver1"
 DOTNET_RELEASES_INDEX = (
     "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 )
-# Sources dated by a commit, whose date its author sets: a bump's auto-merge also waits the
-# cooldown from the bot's own GitHub-dated commit (arm_auto_merge).
 AUTHOR_DATED = {"github-tag", "goproxy"}
-# Placeholder date for a release whose source lists none until date_tags reads it.
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
 ATOM = "{http://www.w3.org/2005/Atom}"
 ODATA_D = "{http://schemas.microsoft.com/ado/2007/08/dataservices}"
@@ -105,7 +100,6 @@ def change_class(current: str, candidate: str) -> str:
     cur, new = parse_version(current), parse_version(candidate)
     if cur is None or new is None:
         raise BumpError(f"cannot classify {current} -> {candidate}")
-    # Below 1.0 a minor move is the breaking one, as Dependabot's gate treats it.
     if cur[0] != new[0] or (cur[0] == 0 and cur[1:2] != new[1:2]):
         return "major"
     if cur[1:2] != new[1:2]:
@@ -142,7 +136,6 @@ class Release:
     version: str
     tag: str
     date: dt.datetime
-    # Per-source data the verification reads (registry files, hashes, signatures).
     meta: Any = field(default=None, compare=False)
 
 
@@ -337,7 +330,6 @@ def parse_psgallery(xml_text: str) -> tuple[list[Release], str | None]:
         if prop("IsPrerelease") == "true" or not published:
             continue
         date = dt.datetime.fromisoformat(published).replace(tzinfo=dt.UTC)
-        # An unlisted version reports 1900-01-01, which would pass any cooldown.
         if date.year < 2000:
             continue
         meta = {"hash": prop("PackageHash"), "algo": prop("PackageHashAlgorithm")}
@@ -618,7 +610,8 @@ def list_releases(
         index = http_json(
             f"{NUGET_REGISTRATION}/{source['package'].lower()}/index.json"
         )
-        # A large registration links its pages instead of inlining their leaves.
+        # A large registration links its pages instead of inlining their leaves:
+        # https://learn.microsoft.com/en-us/nuget/api/registration-base-url-resource#registration-pages-and-leaves
         pages = [p if "items" in p else http_json(p["@id"]) for p in index["items"]]
         return nuget_releases(pages)
     if kind == "psgallery":
@@ -842,7 +835,8 @@ class Verifier:
             for line in status.splitlines()
             if line.startswith("[GNUPG:] VALIDSIG ")
         ]
-        # VALIDSIG's last field is the primary key fingerprint.
+        # VALIDSIG's last field is the primary key fingerprint:
+        # https://github.com/gpg/gnupg/blob/master/doc/DETAILS#validsig-args
         if not valid or any(v[-1].upper() != gpg["fingerprint"].upper() for v in valid):
             raise BumpError(f"{signed.name} is not signed by {gpg['fingerprint']}")
         return plain.read_text(encoding="utf-8")
@@ -892,7 +886,6 @@ class Verifier:
             value = found
         elif "manifest" in spec:
             value = self.manifest_value(spec["manifest"])
-            # The value is written into a tracked file, so it must be exactly what the field is.
             if "pattern" not in spec or not re.fullmatch(spec["pattern"], value):
                 raise BumpError(
                     f"manifest value at {spec['manifest']} fails its required pattern"
@@ -1421,8 +1414,6 @@ def apply_bump(
             rewrite(edits)
         run_hooks(policy, ready)
         paths = changed_paths()
-        # Saved flat, by position in paths: --out may sit inside the source tree, where a
-        # captured copy could be read as data by the next bump's afterBump hook.
         dest = out / "bumps" / bump["name"] / "files"
         dest.mkdir(parents=True, exist_ok=True)
         for i, p in enumerate(paths):
@@ -1486,7 +1477,6 @@ def prepare_bump(
                 if bump.get("detail"):
                     row["detail"] = bump["detail"]
         elif all(r["outcome"] in {"current", "held-by-cooldown"} for r in rows):
-            # A pin made current by another route leaves the bot's pull request stale.
             stale = bot_prs(bump["branch"])
             if stale:
                 bump["stalePr"] = stale[0]["number"]
@@ -1496,8 +1486,6 @@ def prepare_bump(
 
 
 def cmd_prepare(args: argparse.Namespace) -> int:
-    # Each bump captures and then restores every changed tracked file, so it needs a
-    # clean tree: uncommitted work would be swept into the bump and then lost.
     if not args.dry_run and changed_paths():
         raise SystemExit("prepare needs a clean tree; commit or stash first")
     policy = load_policy(Path(args.policy))
@@ -1703,7 +1691,6 @@ def publish_bump(
         and marker.group(1) == bump["targets"]
         and prs[0]["mergeable"] != "CONFLICTING"
     ):
-        # Re-armed every run, so a failed arm on an earlier run recovers.
         bump["outcome"], bump["pr"] = "already-open", prs[0]["number"]
         arm_auto_merge(bump, rows, repo, tip)
         return
@@ -1782,7 +1769,6 @@ def signed_commit(
             input_text=json.dumps({"base_tree": base_tree, "tree": entries}),
         )
     )["sha"]
-    # Same tree id as the local index proves GitHub stored the exact bytes.
     if tree != expected:
         raise BumpError(f"GitHub's tree {tree} differs from the local tree {expected}")
     message = f"{title}\n\nOpened by the version-bump bot under {policy_path}.\n"
@@ -1806,7 +1792,6 @@ def signed_commit(
 
 def update_ref(repo: str, branch: str, before: str, after: str) -> None:
     node = run(["gh", "api", f"repos/{repo}", "--jq", ".node_id"]).strip()
-    # beforeOid is a lease: refused if the branch moved since branch_tip read it.
     query = (
         "mutation($repo: ID!, $name: GitRefname!, $before: GitObjectID!, $after: GitObjectID!) {"
         " updateRefs(input: {repositoryId: $repo, refUpdates: [{name: $name, beforeOid: $before,"

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Every line chp::scan_text flags must pass chp::coarse_re, or scan-tree.sh
-# silently drops a real violation (a fail-open gate).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,7 +16,6 @@ fail() {
   failures=$((failures + 1))
 }
 
-# A line the library flags must also pass the prefilter (the superset guarantee).
 assert_caught() {
   local desc=$1 line=$2 scan_rc=0
   chp::scan_text "$line" >/dev/null || scan_rc=$?
@@ -31,7 +28,6 @@ assert_caught() {
   fi
 }
 
-# A clean line guards against a degenerate library that flags everything.
 assert_clean() {
   local desc=$1 line=$2 scan_rc=0
   chp::scan_text "$line" >/dev/null || scan_rc=$?
@@ -40,8 +36,6 @@ assert_clean() {
   fi
 }
 
-# One representative violation per library rule, spread across the five comment
-# prefixes (//, #, /*, *, <!--) the policy recognizes.
 assert_caught 'TODO marker' '# TODO refactor this'
 assert_caught 'FIXME marker' '// FIXME later'
 assert_caught 'HACK marker' '/* HACK around the bug */'
