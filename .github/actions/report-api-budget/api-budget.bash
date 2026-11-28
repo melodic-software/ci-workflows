@@ -1,47 +1,5 @@
 # shellcheck shell=bash
-# Rate-limit readings from a job's own API responses: each reading comes from
-# the x-ratelimit-* headers of a response the job already got, never from
-# a rate-limit endpoint, which reports a different bucket. A reading is one
-# line in $RUNNER_TEMP/api-budget/<token>:
-#   <status> <limit> <remaining> <used> <reset epoch> <resource> <route>
-# (`na` for a missing value; a line written before the route field holds six
-# fields and counts as route `other`). api-budget.cjs appends the same lines
-# from Octokit's request hooks. Keep these functions identical to those in
-# claude-code-plugins' .github/actions/log-api-budget/api-budget.bash, so each
-# notice is the line the hub collector reads from every repository's runs;
-# api_budget_emit differs only in grouping by resource alone.
-# Never fails the caller.
-#
-#   api_budget_read <token> <file> [route]
-#                               gh api -i output: the header block at the start
-#                               becomes a reading under route (`other` when
-#                               unset), the body goes to stdout byte for byte
-#   api_budget_emit <token>...  the hub collector's notice for each refused
-#                               (403/429) reading and for the last reading of
-#                               each resource, core last; cost is
-#                               the rise in used since the first earlier reading
-#                               with the same reset and resource, else na
-#   api_budget_emit_calls <token>...
-#                               the hub's api-calls notice for each token,
-#                               `<token>=N not-modified=M graphql=K`: N is the
-#                               job's own requests, M its 304 answers, which
-#                               GitHub does not count, and K the GraphQL ones
-#                               among N, which spend their own pool; 0 for a
-#                               token with no reading
-#   api_budget_emit_routes <token>...
-#                               the api-routes notice for each token,
-#                               `<token> <route>=<count> ... rest=<count>`:
-#                               the N above by route, most first (ties by
-#                               route), at most 15 routes and 1000 bytes, the
-#                               rest summed; `other` for a line with no route
 
-# Awk functions, api-budget.cjs's routeOf and routeOk: api_route gives a
-# request's URL or gh api path as a route that holds no query, name or token,
-# by routeOf's rules (a URL on a host other than api.github.com and
-# uploads.github.com is other, unless its path starts with /api/, as on
-# GHES); api_route_ok says whether a route has only REST path words
-# (api-budget.cjs's REST_PATH_WORDS, the same list: report-api-budget.test.cjs
-# checks) and placeholders.
 # shellcheck disable=SC2016 # an awk program
 API_BUDGET_ROUTE='function api_words(   w, i, n) {
     if (api_words_read) return
@@ -98,9 +56,6 @@ api_budget_read() {
   if [[ -z ${RUNNER_TEMP:-} || ! ${1:-} =~ ^[a-z][a-z0-9-]{0,39}$ ]] || ! mkdir -p "${state%/*}" 2>/dev/null; then
     state=/dev/null
   fi
-  # Only the block at the very start is headers, so a body line shaped like a
-  # status line stays body. awk reads the block and prints its line count;
-  # tail then writes the body byte for byte.
   lines=$(awk -v state="$state" -v route="${3:-other}" "$API_BUDGET_ROUTE"'
     function val(k, re) { return (k in h && h[k] ~ re) ? h[k] : "na" }
     function flush() {
@@ -146,8 +101,6 @@ api_budget_emit_routes() {
     file=${RUNNER_TEMP:-}/api-budget/$token
     [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ ]] || continue
     [[ -s $file ]] || file=/dev/null
-    # The route is the last field of a `request` line and the seventh of a
-    # reading; a line without one, or with one not in the route's shape, is other.
     awk "$API_BUDGET_ROUTE"' $1 == 304 { next }
       { r = "other" }
       $1 == "request" && NF >= 2 { r = $NF }

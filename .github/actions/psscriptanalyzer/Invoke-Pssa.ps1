@@ -90,8 +90,6 @@ function Test-PathExcluded {
     return $false
 }
 
-# Self-skip when the analyzer is unavailable (a contributor box without it).
-# CI is the authoritative gate; a missing analyzer must not hard-fail local hooks.
 $module = Get-Module -ListAvailable -Name PSScriptAnalyzer |
     Where-Object { $_.Version -eq [version]$AnalyzerVersion } |
     Select-Object -First 1
@@ -101,15 +99,12 @@ if (-not $module) {
 }
 
 if (-not (Test-Path -LiteralPath $Settings)) {
-    # Non-terminating so the exit-2 contract holds under $ErrorActionPreference='Stop'.
     Write-Error "Settings file not found: $Settings" -ErrorAction Continue
     exit 2
 }
 
 $candidates = [System.Collections.Generic.List[string]]::new()
 if ($Path.Count -eq 0) {
-    # PowerShell may split native stdout on newline, so reassemble and split on
-    # NUL. Filter to on-disk files so a sparse checkout is handled cleanly.
     $raw = & git -c core.quotePath=false ls-files -z -- '*.ps1' '*.psm1'
     if ($LASTEXITCODE -ne 0) {
         Write-Error 'git ls-files failed — not a git checkout?' -ErrorAction Continue

@@ -95,11 +95,6 @@ outputs:
 runs:
   using: composite
   steps:
-    # The contract and draft steps never fail this step: aggregate-results
-    # trusts a carried `ci-lanes` success only when the writer step, which is
-    # this whole composite, concluded `success`, so its conclusion must follow
-    # the lanes alone. Their results are outputs, and the caller fails the
-    # job on them in a step of its own.
     - name: Record the contract read time
       id: contract-read
       continue-on-error: true
@@ -124,7 +119,6 @@ runs:
         EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         PR_URL: ${{ github.event.pull_request.url }}
         GH_TOKEN: ${{ inputs.token }}
-        # Identical to aggregate-results' `contract-only` default.
         CONTRACT_ONLY: >-
           ${{ github.event.pull_request.head.repo.full_name == github.repository &&
           (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
@@ -132,8 +126,6 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/draft.sh"
 
     - name: Aggregate lane results
-      # `!cancelled()` so a failed contract or draft step does not skip the
-      # `ci-lanes` status write the next contract-only run reads back.
       if: ${{ !cancelled() }}
       uses: $/.github/actions/pr-require-checks/aggregate-results
       with:
@@ -143,17 +135,11 @@ runs:
         yield-to-full-run: 'true'
         carry-forward-wait-seconds: '0'
         rerun-contract-only-siblings: ${{ inputs.rerun-contract-only-siblings }}
-        # The title and labels are pull-request state the contract step read
-        # live: after a failed read, a sibling created before it fails the
-        # same contract again, and only a later one, which may have read the
-        # cause cleared, is worth re-running.
         rerun-created-after: >-
           ${{ steps.contract.outcome != 'success' &&
           steps.contract-read.outputs.at || '' }}
         step-name: ${{ inputs.step-name }}
         alias-jobs: ${{ inputs.alias-jobs }}
-        # The contract-only predicate is identical to aggregate-results'
-        # `contract-only` default.
         yield-wait-seconds: >-
           ${{ (job.status == 'failure' || steps.contract.outcome == 'failure' ||
           steps.draft.outcome == 'failure') &&
