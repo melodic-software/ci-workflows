@@ -1,8 +1,7 @@
 "use strict";
 
-// Temporary directories for node:test files. node:test skips `after` hooks
-// when the run is interrupted, so removal hangs off process exit and the
-// interrupt signals instead, and a cancelled run leaves nothing in os.tmpdir().
+// node:test exits at once on SIGINT and runs no `after` hook, so removal hangs off exit and the signals:
+// https://nodejs.org/api/test.html#event-testinterrupted
 
 const fs = require("node:fs");
 const os = require("node:os");

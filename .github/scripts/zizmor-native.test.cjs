@@ -68,9 +68,6 @@ test("native zizmor preserves the reusable interface and read-only default", () 
     assert.match(workflow, new RegExp(`^ {6}${existingInput}:$`, "mu"));
   }
 
-  // Workflow-level default stays contents: read. Job grants security-events:
-  // write statically (expressions are invalid in this permissions scope);
-  // the upload step remains gated on upload-sarif.
   assert.match(workflow, /^permissions:\n {2}contents: read\n\njobs:/mu);
   assert.match(
     workflow,
@@ -81,8 +78,6 @@ test("native zizmor preserves the reusable interface and read-only default", () 
     /^permissions:\n(?: {2}.+\n)* {2}security-events:/mu,
   );
   assert.match(workflow, /^ {4}runs-on: \$\{\{ inputs\.runner \}\}$/mu);
-  // The exact SHA and version tag move with Dependabot bumps; only the
-  // SHA-pinned-with-a-version-comment shape is the invariant under test.
   assert.match(
     workflow,
     /uses: actions\/checkout@[0-9a-f]{40} # v\d+\.\d+\.\d+/u,
@@ -90,8 +85,6 @@ test("native zizmor preserves the reusable interface and read-only default", () 
   assert.match(workflow, /persist-credentials: false/u);
 });
 
-// Runs the real run-step script with fake curl, sha256sum and tar so the
-// download path succeeds, and a fake zizmor that records its arguments.
 function runLane({ dirs, paths, standardsCheckout = "", callerConfig = "" }) {
   const step = parseWorkflow(workflow).jobs.zizmor.steps.find(
     (entry) => entry?.id === "zizmor",
@@ -178,7 +171,6 @@ test("default paths skip an absent .github/actions and pass it when present", ()
 });
 
 test("a caller-supplied path that does not exist still reaches zizmor", () => {
-  // zizmor itself rejects a missing path, so the lane must not filter it out.
   const result = runLane({ dirs: [".github/workflows"], paths: "missing-dir" });
   assert.deepEqual(result.targets.slice(-1), ["missing-dir"]);
 });
@@ -249,8 +241,6 @@ test("standards is checked out only when the caller's checkout has no zizmor con
   assert.ok(steps.indexOf(standards) < steps.indexOf(zizmor));
 });
 
-// Runs the real find-config step with a fake gh serving `base` (path to text,
-// or a status) as the base commit's files, in a workspace holding `head`.
 function findConfig({ baseSha, base = {}, head = {} }) {
   const step = parseWorkflow(workflow).jobs.zizmor.steps.find(
     (entry) => entry?.id === "config",
@@ -314,7 +304,6 @@ process.stdout.write(entry);
 
 test("a pull request's own config comes from its base, never its head", () => {
   const sha = "b".repeat(40);
-  // A config the head adds is ignored: standards' applies.
   const added = findConfig({
     baseSha: sha,
     head: { ".github/zizmor.yml": "rules: {} # added by the head\n" },
@@ -322,7 +311,6 @@ test("a pull request's own config comes from its base, never its head", () => {
   assert.equal(added.status, 0, added.stderr);
   assert.equal(added.file, "");
 
-  // A config the base has is applied as the base has it, whatever the head says.
   const edited = findConfig({
     baseSha: sha,
     base: { "zizmor.yaml": "rules: base\n" },
@@ -331,7 +319,6 @@ test("a pull request's own config comes from its base, never its head", () => {
   assert.equal(edited.status, 0);
   assert.equal(edited.text, "rules: base\n");
 
-  // A base read that fails other than 404 fails closed.
   const broken = findConfig({
     baseSha: sha,
     base: { ".github/zizmor.yml": 500 },
@@ -359,10 +346,6 @@ test("native zizmor verifies the exact release before executing it", () => {
   assert.match(step, /--proto '=https'/u);
   assert.match(step, /--proto-redir '=https' --tlsv1\.2/u);
   assert.match(step, /--connect-timeout 10 --max-time 120/u);
-  // Nine attempts under curl's exponential backoff, with --retry-all-errors covering the
-  // connection-died class (curl exit 56) that the default transient-only
-  // classification never retries. --retry-delay stays banned so the backoff
-  // remains exponential rather than fixed-interval.
   assert.match(step, /--retry 8 --retry-all-errors --retry-max-time 300/u);
   assert.doesNotMatch(step, /--retry-delay/u);
   assert.match(step, /sha256sum --check --strict -/u);
@@ -385,9 +368,6 @@ test("native zizmor verifies the exact release before executing it", () => {
   assert.doesNotMatch(step, /\bsudo\b/u);
   assert.doesNotMatch(step, /releases\/latest/u);
 
-  // --format=github requires zizmor >= 1.6.0 and --strict-collection >= 1.7.0;
-  // a caller-pinned older version must be rejected before the download, not
-  // left to fail argument parsing.
   assert.match(
     step,
     /IFS='\.' read -r zizmor_major zizmor_minor _ <<<"\$resolved_version"/u,
@@ -413,8 +393,6 @@ test("native zizmor limits token exposure and fails closed outside findings", ()
   assert.ok(download < verifiedExecution);
 
   assert.match(step, /--format=github/u);
-  // An input zizmor cannot parse must fail the audit, not be skipped with a
-  // warning; both passes collect the same inputs.
   assert.match(
     step,
     /\bargs=\(\n\s*--format=github\n\s*--strict-collection\n/u,
@@ -425,9 +403,6 @@ test("native zizmor limits token exposure and fails closed outside findings", ()
   );
   assert.match(step, /--cache-dir=\$work_dir\/cache/u);
   assert.match(step, /args\+=\(--no-online-audits\)/u);
-  // zizmor's --format=github renderer emits annotations to stdout; the run
-  // must stream through tee (not a redirect) so the runner still parses them
-  // as workflow commands, with a captured copy for the summary count.
   assert.match(
     step,
     /GH_TOKEN="\$token" "\$binary" "\$\{args\[@\]\}" -- "\$\{targets\[@\]\}" \| tee -- "\$annotations"/u,
@@ -436,14 +411,10 @@ test("native zizmor limits token exposure and fails closed outside findings", ()
   assert.doesNotMatch(step, /"\$binary"[^\n]*--output/u);
   assert.doesNotMatch(step, /continue-on-error/u);
 
-  // zizmor's own graduated exit codes (11-14) drive gating directly from the
-  // --format=github run; no jq, no hand-rolled parser.
   assert.match(step, /case "\$status" in/u);
   assert.match(step, /0 \| 11 \| 12 \| 13 \| 14\) ;;/u);
   assert.doesNotMatch(step, /\bjq\b/u);
 
-  // fail-on-severity wins above 'never'; fail-on-findings is the legacy alias
-  // that resolves to the 'low' threshold.
   assert.match(step, /if \[\[ "\$FAIL_ON_SEVERITY" != never \]\]; then/u);
   assert.match(step, /effective_severity=\$FAIL_ON_SEVERITY/u);
   assert.match(
@@ -451,8 +422,6 @@ test("native zizmor limits token exposure and fails closed outside findings", ()
     /elif \[\[ "\$FAIL_ON_FINDINGS" == true \]\]; then\s*\n\s*effective_severity=low/u,
   );
 
-  // 'low' blocks on any finding (status >= 11), preserving the legacy
-  // fail-on-findings alias contract; 'medium' blocks at 13+, 'high' at 14.
   assert.match(step, /if \(\(status >= 11\)\); then blocking=true; fi/u);
   assert.match(step, /if \(\(status >= 13\)\); then blocking=true; fi/u);
   assert.match(step, /if \(\(status == 14\)\); then blocking=true; fi/u);
@@ -467,8 +436,6 @@ test("opt-in upload-sarif generates SARIF without replacing github gating", () =
     /case "\$ONLINE_AUDITS:\$FAIL_ON_FINDINGS:\$UPLOAD_SARIF" in/u,
   );
 
-  // SARIF generation is gated on the opt-in input and writes outside work_dir
-  // so the EXIT trap cannot remove it before the upload step.
   assert.match(step, /if \[\[ "\$UPLOAD_SARIF" == true \]\]; then/u);
   assert.match(step, /--format=sarif/u);
   assert.match(
@@ -479,9 +446,6 @@ test("opt-in upload-sarif generates SARIF without replacing github gating", () =
   assert.match(step, /echo "sarif-file=zizmor\.sarif" >>"\$GITHUB_OUTPUT"/u);
   assert.match(step, /if \(\(sarif_status != 0\)\); then[\s\S]*exit 2/u);
 
-  // Gating still keys off the --format=github status, not the SARIF run.
-  // Use RegExp (not a quoted `${...}` literal) so biome's
-  // noTemplateCurlyInString --error-on-warnings gate stays green.
   const githubTee = step.search(
     /GH_TOKEN="\$token" "\$binary" "\$\{args\[@\]\}" -- "\$\{targets\[@\]\}" \| tee -- "\$annotations"/u,
   );
@@ -494,12 +458,8 @@ test("opt-in upload-sarif generates SARIF without replacing github gating", () =
   const unsetToken = step.indexOf("unset token", sarifRedirect);
   assert.ok(githubTee >= 0 && sarifRedirect > githubTee);
   assert.ok(blockingCheck > sarifRedirect);
-  // Token must stay set through the SARIF pass; hoisting unset above it
-  // would silently run --format=sarif with an empty GH_TOKEN.
   assert.ok(unsetToken > sarifRedirect);
 
-  // Upload step: SHA-pinned upload-sarif, only when the run step produced a
-  // SARIF file (so a failed download/generation does not attempt upload).
   assert.match(
     workflow,
     /uses: github\/codeql-action\/upload-sarif@[0-9a-f]{40} # v\d+\.\d+\.\d+/u,

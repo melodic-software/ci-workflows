@@ -39,9 +39,6 @@ function extractAttestationScript() {
 
 const attestationScript = extractAttestationScript();
 
-// Every fixture entry the App is expected to report: owned by the expected
-// owner, so a page built from these is the "matches expectations" baseline a
-// case then perturbs. A deliberately foreign entry is written out inline.
 function repositoryEntry(fullName, id) {
   return { id, full_name: fullName, owner: { login: "melodic-software" } };
 }
@@ -57,7 +54,6 @@ function expectedRepositories(count = 2) {
   );
 }
 
-// One repository page whose total_count is its own length.
 function pageOf(...repositories) {
   return [{ total_count: repositories.length, repositories }];
 }
@@ -66,9 +62,6 @@ function repositoriesFrom(names) {
   return names.map((fullName, index) => repositoryEntry(fullName, index + 1));
 }
 
-// The starting point every multi-page case shares: the full expected set, plus
-// its first 100 entries as `firstPage` — 100 is the per_page the inventory asks
-// for, so a set larger than that is what forces a second request.
 function expectedAcrossPages(count) {
   const expected = expectedRepositories(count);
   return { expected, firstPage: repositoriesFrom(expected.slice(0, 100)) };
@@ -304,7 +297,6 @@ test("an extra selected repository is an over-grant finding, not a failed attest
   );
 });
 
-// azure-iac, a trust root, may be selected only as a manifest target.
 test("an over-grant that reaches azure-iac fails the whole attestation", async () => {
   await assert.rejects(
     runAttestation({

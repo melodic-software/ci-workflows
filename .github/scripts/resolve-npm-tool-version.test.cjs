@@ -137,7 +137,6 @@ test("biome action wires resolve step before npx", () => {
     "utf8",
   );
   assert.match(action, /^ {2}fallback-version:/mu);
-  // The version-bump bot moves the value; the contract is an exact pin.
   assert.match(
     action,
     /^ {2}fallback-version:\n(?: {4,}[^\n]*\n)*? {4}default: \d+\.\d+\.\d+$/mu,

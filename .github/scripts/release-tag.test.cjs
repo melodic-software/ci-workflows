@@ -1,8 +1,5 @@
 "use strict";
 
-// release-tag.yml's "Compute next version" step, run under bash with a fake
-// gh that answers the Releases read and a no-op sleep.
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -20,7 +17,6 @@ const workflow = parseWorkflow(
 );
 const compute = workflow.jobs.tag.steps.find((s) => s.id === "ver");
 
-// answers: one stdout per gh call, in order; the last repeats.
 function run(answers, bump = "minor") {
   const dir = makeTemporaryDirectory("release-tag-");
   const bin = path.join(dir, "bin");

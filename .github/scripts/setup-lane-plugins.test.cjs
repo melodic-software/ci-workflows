@@ -1,9 +1,5 @@
 "use strict";
 
-// setup-lane-plugins stages trusted plugin copies into a read-only workspace
-// directory for run-claude-cli, failing closed on pre-existing or tracked
-// staging roots, symlinks, or invalid inputs, and rolling back on error.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -182,8 +178,6 @@ test("stages a single plugin read-only, writes empty .mcp.json, preserves exec b
     "# Review\n",
   );
 
-  // Every directory and file under .lane/plugins has no write bits, while
-  // executable scripts keep their execute bit.
   for (const rel of [
     ".lane/plugins",
     ".lane/plugins/review",

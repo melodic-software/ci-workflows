@@ -2,10 +2,6 @@
 
 // GitHub Actions enforces a 500 KB maximum per workflow file under
 // .github/workflows/ (https://docs.github.com/en/actions/reference/limits).
-// Files past that ceiling fail silently on push with a 0-job run.
-// Hold every workflow file well below it (400,000 bytes, leaving 100 KB of
-// headroom) so growth triggers extraction into composite actions under
-// .github/actions/ before a push breaks.
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");

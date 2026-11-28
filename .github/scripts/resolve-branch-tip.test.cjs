@@ -1,8 +1,5 @@
 "use strict";
 
-// resolve-branch-tip: an authenticated `git ls-remote` of one branch, run
-// against a git stand-in that records its arguments and environment.
-
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -15,16 +12,12 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const ACTION_DIR = path.join(__dirname, "..", "actions", "resolve-branch-tip");
 const SCRIPT = path.join(ACTION_DIR, "resolve.sh");
 const TOKEN = "ghs_test";
-// HTTP basic credentials for x-access-token:ghs_test.
 const HEADER = "eC1hY2Nlc3MtdG9rZW46Z2hzX3Rlc3Q=";
 const TIP = "2".repeat(40);
 const OTHER = "1".repeat(40);
 const TAG = "3".repeat(40);
-// Built by concatenation so no source line holds a literal placeholder.
 const expr = (inner) => `$${"{{"} ${inner} }}`;
 
-// Each entry of `answers` is one call's {status, stdout, stderr}; the last
-// repeats once they run out. `git check-ref-format` is passed to the real git.
 function run({ answers, env = {} }) {
   const root = makeTemporaryDirectory("resolve-branch-tip-");
   const bin = path.join(root, "bin");
@@ -186,8 +179,6 @@ test("a listing without the branch fails at once, with no output", () => {
 });
 
 test("an invalid token (401) or a 403 fails at once, naming the refused token", () => {
-  // An invalid token: git's real stderr for GitHub's 401 to an extraheader,
-  // recorded from git ls-remote of a public repository.
   const invalidToken = {
     status: 128,
     stderr:

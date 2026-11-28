@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Verify the pinned kjanat/actionlint release asset against its SHA-256 pin and
-# its SLSA build attestation. Usage: verify-actionlint-attestation.sh [action.yml]
-# Needs gh with GH_TOKEN set.
 set -euo pipefail
 
 action_yml="${1:-.github/actions/actionlint/action.yml}"

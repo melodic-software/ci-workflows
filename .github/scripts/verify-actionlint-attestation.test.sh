@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# A pin whose source digest is tampered must fail on the attestation, not on
-# some unrelated network or auth error.
 set -euo pipefail
 
 here="$(dirname "$0")"

@@ -1,12 +1,5 @@
 "use strict";
 
-// The binary check behind pr-audit-workflows.yml's standards fallback: the
-// lane's own run step, with the real pinned zizmor it downloads and verifies
-// and the real melodic-software/standards .github/zizmor.yml at the commit
-// download-standards resolves, fails a caller with no config of its own that
-// plants a third-party tag ref, and passes the same caller with that ref
-// SHA-pinned. Needs the network (the zizmor release and standards).
-
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -30,7 +23,6 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-standards-"));
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 fs.mkdirSync(path.join(root, "tmp"));
 
-// One checkout of standards for the file, as the lane's checkout step makes.
 const standardsCheckout = execFileSync(
   "bash",
   [
@@ -88,10 +80,8 @@ jobs:
       ONLINE_AUDITS: "false",
       PERSONA: "regular",
       FAIL_ON_FINDINGS: "false",
-      // The highest threshold: the finding blocks at every one a caller can set.
       FAIL_ON_SEVERITY: "high",
       UPLOAD_SARIF: "false",
-      // Online audits are off; zizmor still refuses an empty token.
       ZIZMOR_TOKEN: "unused-offline",
       PINNED_VERSION: step.env.PINNED_VERSION,
       ASSET_NAME: step.env.ASSET_NAME,

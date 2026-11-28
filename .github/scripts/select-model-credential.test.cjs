@@ -1,13 +1,5 @@
 "use strict";
 
-// select-model-credential is the one place a Claude model lane picks its
-// credential: a start call reads the key's credit history, a first call in
-// each leg job decides whether its model runs, and a last call names the
-// next job's leg. These tests hold its rules, its calls (none but the credit
-// read's), and that both reusables pick exactly the legs, credentials and
-// fallback reasons their own copies of the rules picked before (the copies,
-// quoted below as they stood at e4b17e9).
-
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -31,8 +23,6 @@ const load = (name) =>
     fs.readFileSync(path.join(__dirname, "..", "workflows", name), "utf8"),
   );
 
-// run-claude-cli lane.cjs readConfig names them `<ROLE>_<suffix>`, the role
-// upper-snake, and the fallback leg FALLBACK_CLAUDE_CODE_OAUTH_TOKEN.
 test("the secret names are the ones run-claude-cli derives from the role", () => {
   assert.equal(
     select.secretName("issue-lane", "key"),
@@ -86,7 +76,6 @@ test("a leg runs only on its own secret, and the key also not when held off", ()
     "true",
   );
   assert.equal(present("key", { credentialSet: "true", held: true }), "false");
-  // key-off and selected bind only the key leg.
   assert.equal(
     present("subscription", {
       credentialSet: "true",
@@ -168,10 +157,8 @@ test("the next leg follows the chain and each leg's handoff reasons", () => {
     },
   );
   assert.deepEqual(next("subscription", { credentialSet: "false" }), none);
-  // The fallback leg is the last.
   assert.deepEqual(next("fallback", { credentialSet: "false" }), none);
   assert.deepEqual(next("fallback", {}, "true", "limit-stop"), none);
-  // A leg that never decided, or a forged state, hands on nothing.
   for (const state of [
     "",
     "{",
@@ -211,7 +198,6 @@ function env(dir, extra = {}) {
   };
 }
 
-// A runner temp directory with an empty GITHUB_OUTPUT file.
 function outputDir(prefix) {
   const dir = makeTemporaryDirectory(prefix);
   fs.writeFileSync(path.join(dir, "output"), "");
@@ -396,16 +382,11 @@ test("a role that is not lower-case kebab, or an unknown leg, fails the step", a
   );
 });
 
-// pr-review-cli's credential step runs only when the scope step reviews, so
-// a skipped scope leaves `state` empty for the next-leg step, which still
-// runs: it must pass and name no next leg, as no later leg started before.
 test("a next-leg call with an empty state passes and names no next leg, in every pr-review-cli leg job", async () => {
   const workflow = load("pr-review-cli.yml");
   for (const id of ["review-key", "review-subscription", "review-fallback"]) {
     const job = workflow.jobs[id];
     const next = job.steps.find((s) => s.id === "next");
-    // The scope step skipped the review: the credential and model steps
-    // never ran, so every step output the next-leg step reads is empty.
     const steps = {
       credential: { outputs: {} },
       scope: { outputs: { review: "false" } },
@@ -427,7 +408,6 @@ test("a next-leg call with an empty state passes and names no next leg, in every
     const { lines } = await select.main(env(dir, inputs));
     assert.deepEqual(outputs(dir), { "next-leg": "", "next-reason": "" }, id);
     assert.match(lines[0], /no next leg/u);
-    // So the next job never starts.
     const following = {
       "review-key": "review-subscription",
       "review-subscription": "review-fallback",
@@ -476,7 +456,6 @@ test("the action passes every input to the script and holds the job token back u
     run.env.GITHUB_TOKEN,
     `\${{ inputs.key-job != '' && inputs.github-token || '' }}`,
   );
-  // Empty window and probe inputs reach check-key-credit's own defaults.
   assert.equal(action.inputs["window-hours"].default, "");
   assert.equal(action.inputs["probe-minutes"].default, "");
   for (const name of Object.keys(action.outputs)) {
@@ -488,9 +467,6 @@ test("the action passes every input to the script and holds the job token back u
   }
 });
 
-// Every launcher outcome a leg can produce: run-claude-cli's own handoff rule
-// over its classes, API statuses and stop flags, so the table never tests a
-// state the launcher cannot reach.
 function launches(leg, fallbackReady) {
   const seen = new Map();
   for (const failureClass of [
@@ -527,11 +503,9 @@ function launches(leg, fallbackReady) {
 }
 
 const bools = [true, false];
-// Every [keySet, subSet, fbSet] combination.
 const credentialSets = bools.flatMap((a) =>
   bools.flatMap((b) => bools.map((c) => [a, b, c])),
 );
-// A leg that did not launch its model.
 const NOT_LAUNCHED = { "lane-class": "", handoff: "", "handoff-reason": "" };
 const PR = {
   event_name: "pull_request",
@@ -548,8 +522,6 @@ const PR = {
   repository: "o/r",
 };
 
-// pr-review-cli.yml's copies at e4b17e9 (the selection terms of each job's
-// if:, each credential step's PRESENT, each fallback-reason).
 const REVIEW_OLD = {
   keyRuns: `\${{ needs.check-key-credit.outputs.skip-key != 'true' }}`,
   keyPresent: `\${{ secrets.CLAUDE_API_KEY != '' && vars.REVIEWS_KEY_EXHAUSTED != 'true' }}`,
@@ -629,7 +601,6 @@ test("pr-review-cli picks the same legs, credentials and reasons as its old copi
                 }).outputs
               : {};
             assert.equal(decided.present ?? "", oldPresent, "key present");
-            // fallback-ready, as the old step's FALLBACK_PRESENT set it.
             assert.equal(
               decided["fallback-ready"] ?? "",
               scoped ? String(fbSet) : "",
@@ -696,7 +667,6 @@ test("pr-review-cli picks the same legs, credentials and reasons as its old copi
               );
             const subOldPresent = scoped ? String(subSet) : "";
             assert.equal(subDecided.present ?? "", subOldPresent);
-            // fallback-ready, as the old step's FALLBACK_PRESENT set it.
             assert.equal(
               subDecided["fallback-ready"] ?? "",
               scoped ? String(fbSet) : "",
@@ -758,8 +728,6 @@ test("pr-review-cli picks the same legs, credentials and reasons as its old copi
   assert.ok(states > 300, String(states));
 });
 
-// intake-triage.yml's copies at e4b17e9: the claude job's credential step
-// (as a function: it was a shell script), each job's if:, each reason.
 const intakeOldKey = (skipKey, keySet) =>
   skipKey === "true"
     ? { present: "false", "key-skipped": "true" }
@@ -790,8 +758,6 @@ test("intake-triage picks the same legs, credentials and reasons as its old copi
         result: gate === "failed" ? "failure" : "success",
         outputs: start,
       };
-      // The old claude job ran in every state; the new one is skipped when
-      // the gate holds the key off, and the triage-subscription job reads the gate.
       const keyRuns = Boolean(
         evaluate(claude.if, { needs: { "check-key-credit": gateJob } }),
       );
@@ -948,10 +914,6 @@ test("every leg job decides first and names the next leg last, and no job's if: 
         "$/.github/actions/select-model-credential",
         `${name} ${id}`,
       );
-      // The next-leg step has no if: (success()), and only the budget log,
-      // which runs always and never fails the job, follows it: a next-leg
-      // is set only by a leg job that succeeded, as the old `result ==
-      // 'success'` terms required.
       const next = job.steps.at(-2);
       assert.equal(next.id, "next", `${name} ${id}`);
       assert.equal(next.if, undefined, `${name} ${id}`);
@@ -976,9 +938,6 @@ test("every leg job decides first and names the next leg last, and no job's if: 
   }
 });
 
-// The org variable CLAUDE_API_KEYS_DISABLED sends every keyed lane to the
-// subscription, so callers need no wiring: every key leg here passes it as
-// key-off, and no other leg takes key-off.
 test("every key leg passes vars.CLAUDE_API_KEYS_DISABLED as key-off, and no other leg does", () => {
   const dir = path.join(__dirname, "..", "workflows");
   let keyLegs = 0;
@@ -1026,9 +985,6 @@ test("the org switch holds the key off on true, alone or beside REVIEWS_KEY_EXHA
   );
 });
 
-// melodic-software/claude-code-plugins loads select.cjs at a pinned commit and
-// checks its eval legs' handoff reasons against this closed list
-// (.github/scripts/plugin-eval/credential-legs.test.mjs).
 test("select.cjs exports HANDOFF_REASONS for the plugin-eval credential legs", () => {
   assert.deepEqual(Object.keys(select.HANDOFF_REASONS), [
     "key",

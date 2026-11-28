@@ -1,27 +1,5 @@
 "use strict";
 
-// A fail-closed parser for the block-style YAML subset GitHub Actions workflow
-// and action-metadata files are written in.
-//
-// It exists so a contract test can enumerate a job's steps STRUCTURALLY. An
-// enumerator built on patterns over raw YAML text can always be walked past by a
-// step spelled in a shape the pattern did not anticipate — a bare `-` on its own
-// line, a `- name:` decoy inside a block scalar, a second step reusing an
-// earlier step's name — and each of those is an ungated step the audit never
-// sees.
-//
-// FAIL CLOSED is the entire safety argument. Every construct outside the subset
-// raises WorkflowYamlError: anchors, aliases, merge keys, tags, directives,
-// explicit keys, more than one document, tab indentation, a duplicate mapping
-// key, an unterminated quote, or any line the grammar cannot place. A caller
-// treats the throw as a finding, so a parser gap or an unfamiliar spelling
-// surfaces as a red build rather than as a node that quietly went missing.
-//
-// The same property is asserted from the other end: parsing ends by proving
-// every line of the source was consumed by exactly one production. A bug that
-// skipped a region would have to account for its lines as well, which a
-// silent-skip bug by definition does not.
-
 class WorkflowYamlError extends Error {
   constructor(message, lineNumber) {
     super(
@@ -32,9 +10,6 @@ class WorkflowYamlError extends Error {
   }
 }
 
-// Leading `&`/`*`/`!`/`%` introduce an anchor, alias, tag, or directive; `?` an
-// explicit key; `` ` `` and `@` are reserved by the spec. Each changes what a
-// node means, so each is rejected rather than approximated.
 const RESERVED_INDICATOR = /^[&*!%?@`]/u;
 const DOCUMENT_MARKER = /^(?:---|\.\.\.)(?:\s|$)/u;
 const SEQUENCE_ITEM = /^-(?:\s|$)/u;
@@ -352,8 +327,6 @@ class Reader {
       while (body.length > 0 && body.at(-1) === "") body.pop();
     }
     const text = header.style === "|" ? body.join("\n") : foldLines(body);
-    // Clip keeps one trailing break, keep keeps the break after every retained
-    // line including the blank ones, strip keeps none.
     return text !== "" && header.chomp !== "strip" ? `${text}\n` : text;
   }
 }
@@ -385,9 +358,6 @@ function parseSequence(reader, indent) {
     }
     const rest = line.text.slice(1);
     if (rest.trim() === "") {
-      // A bare `-` opens the item's node on the following lines. Parsing that
-      // structurally is what makes an appended bare-hyphen step a real step
-      // rather than text absorbed into its predecessor.
       reader.take();
       const next = reader.peek();
       items.push(
@@ -397,9 +367,6 @@ function parseSequence(reader, indent) {
       );
       continue;
     }
-    // The item's content column is where its first character sits, so blanking
-    // the hyphen turns `- name: x` plus its continuation lines into an ordinary
-    // node at that column.
     const contentIndent = indent + 1 + (rest.length - rest.trimStart().length);
     reader.lines[reader.index] = " ".repeat(contentIndent) + rest.trimStart();
     items.push(parseNode(reader, contentIndent));
@@ -464,8 +431,6 @@ function parseEntryValue(reader, rawInline, line, indent) {
   if (inline !== "") return parseInline(rawInline, line.number);
   const next = reader.peek();
   if (next === null || next.indent < indent) return null;
-  // A sequence may sit at its parent key's own column; anything else must be
-  // indented past it or it belongs to an enclosing node.
   if (next.indent === indent) {
     return SEQUENCE_ITEM.test(next.text) ? parseSequence(reader, indent) : null;
   }
