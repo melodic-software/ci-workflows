@@ -504,6 +504,8 @@ test("the status job counts the fallback leg when it ran, else the subscription 
 });
 
 test("after a key-credit skip, publish reads the counted token leg's success, not no-outcome", async () => {
+  // github-script sets output `result` to the script's return value, so a setOutput("result") never reaches a later step:
+  // https://github.com/actions/github-script#reading-step-results
   const { judge } = require("../actions/publish-review/publish.cjs");
   const pick = step(status, "token-leg");
   assert.equal(pick.with["result-encoding"] ?? "json", "json");
@@ -1787,6 +1789,8 @@ function continues(s, publish) {
   );
 }
 
+// GitHub ignores case when comparing strings, so `Comments` is comments mode:
+// https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#operators
 for (const publish of ["summary", "", "anything"]) {
   test(`publish=${JSON.stringify(publish)} continues every step on error and keeps every job inside its limit`, () => {
     for (const job of Object.values(workflow.jobs)) {

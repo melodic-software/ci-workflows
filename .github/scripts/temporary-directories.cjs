@@ -1,5 +1,8 @@
 "use strict";
 
+// node:test exits at once on SIGINT and runs no `after` hook, so removal hangs off exit and the signals:
+// https://nodejs.org/api/test.html#event-testinterrupted
+
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
