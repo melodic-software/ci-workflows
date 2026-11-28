@@ -3,6 +3,8 @@ updates:
   - package-ecosystem: github-actions
     directories:
       - /
+      # "/" scans only .github/workflows and the root action.yml, so composite actions need this glob
+      # (https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference).
       - /.github/actions/*
     labels: ["dependencies"]
     schedule:

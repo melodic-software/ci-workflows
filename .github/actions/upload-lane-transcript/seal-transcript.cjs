@@ -8,6 +8,8 @@ const zlib = require("node:zlib");
 const VERSION = 1;
 const PAYLOAD = "transcript.json.gz";
 const TELEMETRY_PAYLOAD = "otel.jsonl.gz";
+// The transcript puller skips an artifact over its 64 MiB MAX_SEALED; 1 MiB stays free for zip framing
+// (https://github.com/melodic-software/claude-code-plugins/blob/main/scripts/lane-transcripts/pull.mjs).
 const MAX_ARTIFACT_BYTES = 63 * 1024 * 1024;
 const JOB_ID = /^[A-Za-z_][A-Za-z0-9_-]{0,99}$/u;
 const RUN_ID = /^[1-9][0-9]{0,19}$/u;
