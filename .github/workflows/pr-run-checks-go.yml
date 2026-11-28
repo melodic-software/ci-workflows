@@ -72,11 +72,6 @@ jobs:
           [[ -f "$WORKING_DIRECTORY/go.mod" && ! -L "$WORKING_DIRECTORY/go.mod" ]] ||
             { echo '::error::working-directory must contain a regular go.mod.'; exit 2; }
 
-      - name: Lint the comments the change adds
-        if: ${{ inputs.comment-lint }}
-        timeout-minutes: 8
-        uses: $/.github/actions/check-comment-lint
-
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -182,6 +177,11 @@ jobs:
         run: go test -race -count=1 -timeout=10m ./...
         shell: bash
         working-directory: ${{ inputs.working-directory }}
+
+      - name: Lint the comments the change adds
+        if: ${{ !cancelled() && inputs.comment-lint }}
+        timeout-minutes: 8
+        uses: $/.github/actions/check-comment-lint
 
   check-windows:
     name: Check Windows

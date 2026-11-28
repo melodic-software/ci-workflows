@@ -20,16 +20,24 @@ inputs:
   token:
     description: >-
       Token for fetching the change and its base from a private repository.
-      It reaches only those fetches, never the lint.
+      Only the fetch step's environment holds it; the lint runs in a later
+      step whose processes never had it.
     default: ${{ github.token }}
 
 runs:
   using: composite
   steps:
-    - name: Lint the comments the change adds
+    - name: Fetch the change and its merge base
       shell: bash
       env:
         HEAD_SHA: ${{ inputs.head-sha }}
         BASE_REF: ${{ inputs.base-ref }}
         GIT_TOKEN: ${{ inputs.token }}
-      run: bash "$GITHUB_ACTION_PATH/run.sh"
+      run: bash "$GITHUB_ACTION_PATH/run.sh" fetch
+
+    - name: Lint the comments the change adds
+      shell: bash
+      env:
+        HEAD_SHA: ${{ inputs.head-sha }}
+        BASE_REF: ${{ inputs.base-ref }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh" lint

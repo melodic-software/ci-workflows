@@ -747,13 +747,16 @@ consumer to audit it.
   `melodic-software/claude-code-plugins` `main` to one commit per run and
   sparse-checks out `plugins/code-tidying` anonymously, the code the lefthook
   remote runs, then fetches the change, its base and enough history for their
-  merge base, with the `token` input reaching only those fetches.
+  merge base in a step of its own: the `token` input is in that step's
+  environment only, and the lint runs in the next step, whose processes never
+  held it.
   `comment-lint-ci.sh --level` reads the repository's own `comment_lint` at the
   merge base: `off` ends the step in seconds, and `report` or `block` installs
   the hash-pinned pygments into a virtual environment and runs the lint.
   `pr-run-checks.yml` and `pr-run-checks-go.yml` run it behind a `comment-lint`
   input, default `true`; the repository's comment settings stay the switch.
-  Needs python3 with the venv module.
+  Needs a Linux runner with python3 and its venv module; pygments installs
+  from the pin in the lint commit's own `.github/requirements-ci.txt`.
 - `.github/actions/check-line-endings` — detects index-level line-ending drift via
   git's clean filter, driven by the caller's `.gitattributes` (read-only).
 - `.github/actions/download-standards` — resolves a ref of

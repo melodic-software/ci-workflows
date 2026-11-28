@@ -28,10 +28,19 @@ if [[ $1 == --level ]]; then
   printf '%s\n' "$STUB_LEVEL"
   exit "${STUB_LEVEL_STATUS:-0}"
 fi
-printf 'lint %s %s python3=%s token=%s config=%s\n' "$1" "$2" "$(command -v python3)" "${GIT_TOKEN-unset}" "${GIT_CONFIG_COUNT-unset}" >>"$LOG"
+ancestors=no
+pid=$PPID
+while ((pid > 1)); do
+  grep -qaF fetch-token-7c41d9 "/proc/$pid/environ" 2>/dev/null && ancestors=yes
+  pid="$(awk '{ print $4 }' "/proc/$pid/stat" 2>/dev/null || echo 1)"
+done
+printf 'lint %s %s python3=%s token=%s config=%s ancestors=%s\n' "$1" "$2" "$(command -v python3)" "${GIT_TOKEN-unset}" "${GIT_CONFIG_COUNT-unset}" "$ancestors" >>"$LOG"
 exit "$STUB_STATUS"
 EOF
 printf 'not needed\n' >"$lint/plugins/other/file.txt"
+mkdir -p "$lint/.github"
+pygments_pin=$'pygments==9.9.9 \\\n    --hash=sha256:aaaa \\\n    --hash=sha256:bbbb'
+printf 'iniconfig==1.0 \\\n    --hash=sha256:cccc\n%s\npytest==1.0 \\\n    --hash=sha256:dddd\n' "$pygments_pin" >"$lint/.github/requirements-ci.txt"
 git -c init.defaultBranch=main init -q "$lint"
 git -C "$lint" config uploadpack.allowAnySHA1InWant true
 git -C "$lint" config uploadpack.allowFilter true
@@ -71,10 +80,18 @@ run() {
   export RUNNER_TEMP="$tmp/job-$job" GITHUB_STEP_SUMMARY="$tmp/summary-$job"
   mkdir -p "$RUNNER_TEMP"
   rm -rf -- "$tmp/workspace"
-  git clone -q --depth 1 --branch main "file://$origin" "$tmp/workspace"
+  if [[ -n ${FULL_CLONE:-} ]]; then
+    git clone -q --branch main "file://$origin" "$tmp/workspace"
+  else
+    git clone -q --depth 1 --branch main "file://$origin" "$tmp/workspace"
+  fi
   : >"$LOG"
   rc=0
-  (cd "$tmp/workspace" && bash "$action_directory/run.sh") >"$tmp/out" 2>&1 || rc=$?
+  (
+    cd "$tmp/workspace" &&
+      env -u FETCH_TOKEN GIT_TOKEN="${FETCH_TOKEN:-}" bash "$action_directory/run.sh" fetch &&
+      env -u FETCH_TOKEN -u GIT_TOKEN bash "$action_directory/run.sh" lint
+  ) >"$tmp/out" 2>&1 || rc=$?
 }
 
 HEAD_SHA='' BASE_REF='' run
@@ -82,7 +99,7 @@ HEAD_SHA='' BASE_REF='' run
 grep -q '^::notice::check-comment-lint: no pull request head and base' "$tmp/out" || fail "no pull request: no notice"
 [[ ! -s $LOG ]] || fail "no pull request: the lint ran"
 
-HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=off GIT_TOKEN=secret run
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=off FETCH_TOKEN=fetch-token-7c41d9 run
 [[ $rc -eq 0 ]] || fail "off: exit $rc, want 0 ($(<"$tmp/out"))"
 [[ "$(<"$LOG")" == "level $head_sha origin/main" ]] || fail "off: the log is '$(<"$LOG")', want only the level read"
 [[ ! -e $RUNNER_TEMP/ci-workflows-comment-lint/venv ]] || fail "off: a virtual environment was made"
@@ -90,12 +107,14 @@ grep -qF "\`off\`" "$GITHUB_STEP_SUMMARY" || fail "off: the summary does not rec
 grep -qF "\`$lint_sha\`" "$GITHUB_STEP_SUMMARY" || fail "off: the summary does not record the lint commit"
 [[ ! -e $RUNNER_TEMP/ci-workflows-comment-lint/$lint_sha/plugins/other/file.txt ]] || fail "off: files outside plugins/code-tidying were checked out"
 
-HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=1 GIT_TOKEN=secret run
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=1 FETCH_TOKEN=fetch-token-7c41d9 run
 [[ $rc -eq 1 ]] || fail "block with a finding: exit $rc, want 1 ($(<"$tmp/out"))"
 venv="$RUNNER_TEMP/ci-workflows-comment-lint/venv"
-grep -qF "pip -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes --requirement $action_directory/requirements.txt" "$LOG" ||
+pins="$RUNNER_TEMP/ci-workflows-comment-lint/pygments-$lint_sha.txt"
+grep -qF "pip -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes --requirement $pins" "$LOG" ||
   fail "block: pygments was not installed from the hashed requirements ($(<"$LOG"))"
-grep -qxF "lint $head_sha origin/main python3=$venv/bin/python3 token=unset config=unset" "$LOG" ||
+[[ "$(<"$pins")" == "$pygments_pin" ]] || fail "block: the pins are '$(<"$pins")', want the lint commit's pygments entry alone"
+grep -qxF "lint $head_sha origin/main python3=$venv/bin/python3 token=unset config=unset ancestors=no" "$LOG" ||
   fail "block: the lint ran with the wrong arguments, python3 or credentials ($(<"$LOG"))"
 [[ "$(git -C "$tmp/workspace" merge-base origin/main "$head_sha")" == "$(git -C "$origin" merge-base main feature)" ]] ||
   fail "block: the merge base 120 commits behind main was not fetched"
@@ -113,8 +132,24 @@ HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=off STUB_LEVEL_STATUS=2 run
 grep -qF "comment-lint-ci.sh --level at $lint_sha exited 2" "$tmp/out" || fail "a failing level read: not named ($(<"$tmp/out"))"
 grep -q '^lint ' "$LOG" && fail "a failing level read: the lint ran"
 
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block GIT_TOKEN=fetch-token-7c41d9 bash "$action_directory/run.sh" lint >"$tmp/out" 2>&1 && fail "lint with the token: exit 0, want 1"
+grep -qF "must run without the fetch token" "$tmp/out" || fail "lint with the token: not named ($(<"$tmp/out"))"
+
+HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=report STUB_STATUS=0 FULL_CLONE=1 run
+[[ $rc -eq 0 ]] || fail "a full clone: exit $rc, want 0 ($(<"$tmp/out"))"
+[[ "$(git -C "$tmp/workspace" rev-parse --is-shallow-repository)" == false ]] || fail "a full clone: the fetch made it shallow"
+
+HEAD_SHA="$head_sha" BASE_REF=main COMMENT_LINT_REF=nobranch run
+[[ $rc -eq 1 ]] || fail "a missing lint branch: exit $rc, want 1"
+grep -qF "has no branch nobranch" "$tmp/out" || fail "a missing lint branch: not named ($(<"$tmp/out"))"
+
+HEAD_SHA="$head_sha" BASE_REF='bad..ref' run
+[[ $rc -eq 1 ]] || fail "an invalid base ref: exit $rc, want 1"
+grep -qF "base-ref 'bad..ref' is not a branch name" "$tmp/out" || fail "an invalid base ref: not named"
+
 HEAD_SHA=abc BASE_REF=main run
 [[ $rc -eq 1 ]] || fail "a short head SHA: exit $rc, want 1"
+grep -qF "head-sha 'abc' is not a full commit SHA" "$tmp/out" || fail "a short head SHA: not named"
 
 if ((failures > 0)); then
   printf '%d check(s) failed\n' "$failures"
