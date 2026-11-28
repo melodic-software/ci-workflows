@@ -15,8 +15,6 @@ function httpError(status, message, headers = {}) {
   });
 }
 
-// A commit that passes the Dependabot identity check: Dependabot's and
-// web-flow's account ids, as sync-commits.cjs documents them.
 const DEPENDABOT_COMMIT = {
   sha: HEAD_SHA,
   author: { id: 49699333 },

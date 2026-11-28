@@ -1,19 +1,6 @@
 #!/usr/bin/env bash
-# Heading-cite resolver. Verifies every `file.md` "Anchor" prose cite in the
-# scanned markdown corpus against the actual anchor vocabulary of the cited
-# file: markdown headings (h1-h6) plus bold lead-ins (bullet `- **Name**`,
-# paragraph `**Name**`, table-cell `| **Name**`). Pairs with the lychee-offline
-# action (which covers link/fragment targets); this resolves prose-cited anchors
-# a link checker cannot see.
-# Dependency-free: one POSIX-awk process (no gawk extensions — runs on gawk,
-# mawk, BSD awk); file contents are read via getline so no per-file forks and no
-# ARGV-length ceiling. Exit 0 clean, 1 on unresolved cites, 2 usage.
-#
-# The corpus is `git ls-files <globs>` minus an optional caller-supplied exclude
-# regex; a consumer scopes out generated / vendored / work trees via EXCLUDE.
 set -euo pipefail
 
-# Corpus selection — overridden by the composite action via env.
 GLOBS="${GLOBS:-*.md}"
 EXCLUDE="${EXCLUDE:-}"
 
@@ -52,9 +39,6 @@ EOF
 
 err() { echo "ERROR: $*" >&2; }
 
-# Single-pass POSIX-awk core. stdin = corpus path list (relative to cwd).
-# Pass 1 (main loop): register every path. END: getline-scan each file building
-# the anchor index AND the cite list, then resolve + report.
 read -r -d '' AWK_PROG <<'AWK' || true
 BEGIN {
   SEP = "\037"
@@ -308,15 +292,8 @@ main() {
 
   local corpus="${corpus_file:-$tmpdir/corpus.txt}"
   if [[ -z "$corpus_file" ]]; then
-    # noglob: GLOBS are git PATHSPECS, not shell globs — without `set -f` an
-    # unquoted `*.md` would expand against the cwd (matching only top-level
-    # files) instead of reaching git, which matches recursively.
     set -f
     # shellcheck disable=SC2086  # GLOBS intentionally word-splits into pathspecs
-    # The `|| true` is scoped to grep -vE alone (its exit 1 when EXCLUDE filters
-    # out every path is a legitimate empty corpus). A git ls-files failure must
-    # NOT be swallowed: under pipefail it propagates and set -e fails closed,
-    # rather than yielding an empty corpus that passes the gate green.
     git -C "$root" ls-files -- $GLOBS | tr -d '\r' |
       { if [[ -n "$EXCLUDE" ]]; then grep -vE "$EXCLUDE" || true; else cat; fi; } |
       LC_ALL=C sort -u >"$corpus"

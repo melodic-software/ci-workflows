@@ -16,15 +16,17 @@ description: >
   naming the run that caused it. The window backs off: each consecutive
   credit stop doubles window-hours, capped at 24 hours (1, 2, 4, 8, 16, 24
   from a base of 1), counted from the same two reads with no extra call, and
-  reset-at starts it over. These waits are expected, not a defect:
+  reset-at starts it over. A credit stop counts as the next step only when it
+  lands at or after the previous counted stop plus that stop's window; a
+  probe followed by no credit stop inside probe-minutes is a key run that
+  worked, so the next credit stop starts again at the base step. These waits are expected, not a defect:
   (1) a key whose credit comes back on its account's monthly cycle is picked
   up when the current step ends, at most 24 hours, so at most one day a
   month; (2) a key set by hand with `gh secret set` writes no reset-at, so it
   also waits up to 24 hours; (3) for an instant reset, run
   `gh variable set KEY_CREDIT_RESET_AT --org melodic-software --visibility all --body "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`,
   passing the variable's current visibility, since gh otherwise makes it
-  private and public repositories stop reading it. See gate.cjs for the
-  exact definition.
+  private and public repositories stop reading it.
 
 inputs:
   key-job:

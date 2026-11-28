@@ -61,8 +61,6 @@ test("the drop-in step writes only managed-settings.d/<name>.json, root-owned 64
   assert.equal(action.inputs["drop-in-name"].default, "");
   assert.doesNotMatch(dropIn.run, /managed-settings\.json/u);
 
-  // Run the step's script with a sudo stand-in that logs each call and keeps
-  // what tee writes.
   const bin = path.join(root, "bin");
   fs.mkdirSync(bin, { recursive: true });
   const log = path.join(root, "sudo.log");

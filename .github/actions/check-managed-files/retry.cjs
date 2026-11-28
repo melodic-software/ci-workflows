@@ -1,30 +1,13 @@
 "use strict";
 
-// Bounded retry for the guard's GitHub reads.
-// - Server errors (HTTP 500, 502, 503, 504; Octokit reports a network failure
-//   as status 500) are retried up to twice with 2 s / 5 s backoff (or
-//   Retry-After up to 30 s), capped at 59 s per read and 120 s per job.
-// - Primary rate limits (HTTP 403/429 with x-ratelimit-remaining: 0 and no
-//   secondary-limit message) wait until x-ratelimit-reset (or Retry-After when
-//   present, else 60 s) and retry once.
-// - Secondary rate limits (HTTP 429 or rate-limit 403) wait Retry-After when
-//   present, else back off exponentially (60 s, then 120 s) per GitHub's
-//   guidance, up to twice.
-// - All waits across one retrier's reads share a 420 s (7 min) job wait budget,
-//   staying inside a 10-minute job timeout. Non-rate-limit 4xx errors fail at
-//   once.
-
 const RETRY_STATUSES = new Set([500, 502, 503, 504]);
 const BACKOFF_MS = [2000, 5000];
 const MAX_WAIT_MS = 30_000;
 const READ_WAIT_BUDGET_MS = 59_000;
-// Shared by server-error retries across one retrier's reads.
 const SERVER_JOB_WAIT_BUDGET_MS = 120_000;
-// GitHub's secondary rate-limit guidance: wait at least 60 s when Retry-After
-// is absent, then double on a repeat hit.
+// GitHub's secondary rate-limit guidance: wait at least a minute, then back off exponentially:
+// https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#handle-rate-limit-errors-appropriately
 const SECONDARY_BACKOFF_MS = [60_000, 120_000];
-// Shared by every wait (5xx and rate limits) one retrier makes, so a 10-minute
-// job keeps margin to run the check after waiting out a 5-7 minute reset.
 const JOB_WAIT_BUDGET_MS = 420_000;
 
 const RATE_LIMIT_MESSAGE = /rate limit|RATE_LIMITED|abuse detection/iu;
@@ -45,9 +28,8 @@ function header(error, name) {
   return "";
 }
 
-// Retry-After is delay-seconds (digits only) or an HTTP-date (RFC 9110
-// section 10.2.3). A value in neither form, or one asking for no wait, is
-// treated as absent so the backoff applies rather than an immediate retry.
+// Retry-After is delay-seconds (digits only) or an HTTP-date:
+// https://www.rfc-editor.org/rfc/rfc9110#section-10.2.3
 function retryAfterMs(error, now) {
   const value = header(error, "retry-after");
   if (value === "") return undefined;
@@ -85,10 +67,6 @@ function formatReset(resetSec) {
     : `; resets at ${new Date(resetSec * 1000).toISOString()}`;
 }
 
-// Returns withRetry(read, describe): retries transient 5xx and GitHub rate
-// limits within bounded per-read and job-wide wait budgets. The ReadError it
-// throws names the attempts made, so a persistent outage reads differently
-// from one blip. log() records each wait, so a saved read still leaves a trace.
 function createRetry({
   sleep = realSleep,
   log = () => {},

@@ -1,10 +1,5 @@
 "use strict";
 
-// Derives each model leg's steps from its workflow's key leg. The key leg is
-// the one hand-edited copy; a spec in model-legs/ lists, per derived leg, the
-// counted text substitutions that make it differ, and the key leg's
-// KEY-ONLY block is dropped. Run with --check to fail on a stale region.
-
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -19,9 +14,6 @@ const markers = (spec, job) => [
   `${STEP_INDENT}# END GENERATED: ${name(spec)} ${job}\n`,
 ];
 
-// [start, end) offsets of a job's steps: from the line after `    steps:`
-// through the last line indented six or more, so the blank line and the
-// next job's indent-2 comments stay outside.
 function stepsRange(text, job) {
   const header = text.indexOf(`\n  ${job}:\n`);
   const steps = header < 0 ? -1 : text.indexOf("\n    steps:\n", header);
@@ -70,8 +62,6 @@ function derive(keySteps, leg, keyJob) {
   return out + base.slice(cursor);
 }
 
-// The derived job's current generated region, or its unmarked steps range
-// before the first write.
 function regionRange(text, spec, job) {
   const [begin, end] = markers(spec, job);
   const start = text.indexOf(begin);

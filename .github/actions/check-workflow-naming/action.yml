@@ -43,8 +43,6 @@ runs:
         path: .check-workflow-naming-standards
         persist-credentials: false
 
-    # Self-hosted fleet runners ship no Node, so install the runtime the
-    # standards tree pins instead of relying on the runner image.
     - name: Set up Node
       uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:

@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Single-run pull-request contract: title, do-not-merge label, issue linkage,
-# and, when `enforce-hold-label` is on, the hold label.
-#
-# One composite step, so a consumer needs exactly one required check
-# (`ci-status`). Every check reads the LIVE pull request from the API rather than the event
-# payload, so `edited`, `labeled` and `unlabeled` runs see current state.
 set -euo pipefail
 
 : "${REPOSITORY:?REPOSITORY is required}"
@@ -18,13 +12,10 @@ LINKAGE_LABEL="${LINKAGE_LABEL:-needs-issue-linkage}"
 LINKAGE_MODE="${LINKAGE_MODE:-advisory}"
 ENFORCE_HOLD_LABEL="${ENFORCE_HOLD_LABEL:-false}"
 HOLD_LABEL="${HOLD_LABEL:-needs-human}"
-# GitHub's own grammar: `#N` with an optional `OWNER/REPO` prefix.
 DEFAULT_ISSUE_REF_PATTERN='([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
 ISSUE_REF_PATTERN="${ISSUE_REF_PATTERN:-$DEFAULT_ISSUE_REF_PATTERN}"
 export ISSUE_REF_PATTERN DEFAULT_ISSUE_REF_PATTERN
 
-# Stable HTML marker on the advisory comment: the upsert finds its own previous
-# comment by this string, so a re-run edits rather than posting a second one.
 LINKAGE_MARKER='<!-- check-contract:linkage -->'
 
 scratch="$(mktemp -d)"
@@ -42,7 +33,6 @@ emit_output() {
   fi
 }
 
-# emit_results <title> <do-not-merge> <linkage> <hold>
 emit_results() {
   emit_output title "$1"
   emit_output do-not-merge "$2"
@@ -50,11 +40,6 @@ emit_results() {
   emit_output hold "$4"
 }
 
-# Every annotation below quotes attacker-controlled text: the PR title, the PR
-# body, the author login. GitHub's documented escaping for workflow-command data
-# is `%` -> `%25`, CR -> `%0D`, LF -> `%0A`; without it a title carrying a
-# newline can close the annotation and inject a second workflow command.
-# `%` first, or the escapes introduced by the others get double-escaped.
 escape_annotation() {
   local text="$1"
   text="${text//'%'/%25}"
@@ -63,8 +48,6 @@ escape_annotation() {
   printf '%s' "$text"
 }
 
-# Every value below is interpolated into a `gh api` path. Validate before the
-# first call rather than trusting the caller's expression.
 require_pattern() {
   local name="$1" value="$2" pattern="$3" shape="$4"
   if [[ ! "$value" =~ $pattern ]]; then
@@ -73,8 +56,6 @@ require_pattern() {
   fi
 }
 
-# Percent-encode a label so it reaches the DELETE path as one segment. `@uri`
-# encodes UTF-8 bytes, so an emoji or non-ASCII label survives.
 # shellcheck disable=SC2329 # invoked from remove_linkage_label, itself reached through best_effort.
 url_encode() {
   jq -rn --arg text "$1" '$text|@uri'
@@ -86,24 +67,14 @@ require_pattern enforce-hold-label "$ENFORCE_HOLD_LABEL" '^(true|false)$' "'true
 
 hold_result=skipped
 
-# The pattern reaches awk only through ENVIRON, never the program text, so it
-# cannot inject awk code. It must compile both bare and as the parenthesized
-# group the analyzer splices it into (an unbalanced `)` would otherwise escape
-# the group), and must not match the empty string, which would make a bare
-# "Closes" count as a closing reference.
 if [[ "$ISSUE_REF_PATTERN" == *$'\n'* || "$ISSUE_REF_PATTERN" == *$'\r'* ]]; then
   echo '::error::check-contract: issue-ref-pattern must be a single line'
   exit 1
 fi
-# Spliced after a keyword, an anchor could never match mid-line.
 if [[ "$ISSUE_REF_PATTERN" == '^'* || ("$ISSUE_REF_PATTERN" == *'$' && "$ISSUE_REF_PATTERN" != *'\$') ]]; then
   echo "::error::check-contract: issue-ref-pattern must not be anchored with ^ or \$: $(escape_annotation "$ISSUE_REF_PATTERN")"
   exit 1
 fi
-# Case-insensitive matching lowercases the body and the pattern with the same
-# awk `tolower`. A case class name is already lowercase, so `[:upper:]` would
-# then match nothing; it becomes `[:alpha:]`, its case-folded equivalent. This
-# fold is repeated verbatim in analyze_body.
 pattern_status=0
 awk 'BEGIN {
   p = tolower(ENVIRON["ISSUE_REF_PATTERN"])
@@ -119,10 +90,6 @@ if [[ "$pattern_status" -ne 0 ]]; then
   exit 1
 fi
 
-# Step 0 — a merge group carries no pull request in its payload; the queued
-# one is named in the group's head ref, `gh-readonly-queue/<base>/pr-<N>-<sha>`.
-# An unparsable ref fails closed: a group whose pull request cannot be named
-# cannot be checked for the do-not-merge label.
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   merge_group_ref_pattern='^(refs/heads/)?gh-readonly-queue/(.+)/pr-([0-9]+)-[0-9a-f]{40}$'
   if [[ ! "${MERGE_GROUP_HEAD_REF:-}" =~ $merge_group_ref_pattern ]]; then
@@ -133,32 +100,21 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
     emit_results skipped fail skipped "$hold_result"
     exit 1
   fi
-  # The queue's branch reaches only a GraphQL variable, so it is not validated.
   merge_group_branch="${BASH_REMATCH[2]}"
   PR_NUMBER="${BASH_REMATCH[3]}"
-# A push, schedule or workflow_dispatch run has no pull request at all. The
-# composite is a pull-request gate; such a run must report skipped, not fail.
 elif [[ -z "${PR_NUMBER//[[:space:]]/}" ]]; then
   echo '::notice::check-contract: no pull request in this event; nothing to check'
   emit_results skipped skipped skipped skipped
   exit 0
 fi
 
-# Only the two values that reach an API path unencoded. The labels are
-# deliberately NOT validated: GitHub labels may legally contain spaces and
-# colons (`do not merge`, `status: blocked`), and neither one is ever
-# interpolated raw — the blocking label is compared with `grep -qxF`, the
-# linkage label travels in a JSON body built by `jq --arg`, and the only path
-# it reaches is percent-encoded below.
 require_pattern repository "$REPOSITORY" '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' 'OWNER/REPO'
 require_pattern pr-number "$PR_NUMBER" '^[0-9]+$' 'a positive integer'
 
-# At most an hour, the life of a GitHub App installation token.
+# At most an hour, the life of a GitHub App installation token:
+# https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app
 require_pattern rate-limit-wait-seconds "${RATE_LIMIT_WAIT_SECONDS:-60}" '^(0|[1-9][0-9]{0,2}|[1-2][0-9]{3}|3[0-5][0-9]{2}|3600)$' 'an integer number of seconds from 0 to 3600'
 
-# Best-effort write: a refused or missing write surfaces as a ::notice:: and
-# never changes the exit code. The advisory comment and label are convenience,
-# not the gate.
 best_effort() {
   local description="$1"
   shift
@@ -167,23 +123,19 @@ best_effort() {
   fi
 }
 
-# Step 1 — fetch the pull request, and its comments for the marker upsert,
-# in one GraphQL query. GraphQL, not `pulls/N`: the REST bucket is the one
-# that runs out during a burst of pull request CI.
+# GraphQL, not `pulls/N`: its primary rate limit is separate from the REST one a burst of CI spends:
+# https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#primary-rate-limit
 # shellcheck disable=SC2016 # `$owner`, `$name` and `$number` are GraphQL variables.
 pr_query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } } }'
 pr_read="pull request ${REPOSITORY}#${PR_NUMBER}"
 pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -F number="$PR_NUMBER")
-# A merge group lands every queued entry up to its own in one merge, so the
-# hold is read for each of them, in the same request: the queue's entries and
-# their labels. 100 entries of 100 labels stays far inside GraphQL's node limit.
+# 100 queue entries of 100 labels stays far inside GraphQL's 500,000-node limit per call:
+# https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#node-limit
 if [[ "$ENFORCE_HOLD_LABEL" == true && "${EVENT_NAME:-}" == merge_group ]]; then
   # shellcheck disable=SC2016 # `$owner`, `$name`, `$number` and `$branch` are GraphQL variables.
   pr_query='query($owner: String!, $name: String!, $number: Int!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number labels(first: 100) { totalCount nodes { name } } } } } } } }'
   pr_query_variables+=(-f branch="$merge_group_branch")
 fi
-# Named on every failure below, so a red that blocks a held pull request says
-# why it is red and that a re-run is what clears it.
 hold_unreadable() {
   if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
     hold_result=fail
@@ -208,13 +160,6 @@ fi
 pr_response="$scratch/pr-response.json"
 cp -- "$gh_stdout" "$pr_response"
 pr_json="$scratch/pr.json"
-# Every field a verdict reads must be present with its type, or the read fails
-# closed: GraphQL answers a pull request it cannot resolve with `null` and no
-# error, and a `labels` page that does not hold every label could hide
-# `do-not-merge`. The pull request is rewritten into the REST shape the checks
-# below read. A Bot's GraphQL login lacks the `[bot]` suffix its REST login
-# carries (`dependabot` against `dependabot[bot]`), so it is added back for
-# `exempt-authors`. A deleted author reads `null`, which exempts nobody.
 if ! jq -e '.data.repository.pullRequest
   | select(type == "object" and (.title | type) == "string" and (.body | type) == "string"
       and (.labels.totalCount | type) == "number" and (.labels.nodes | type) == "array"
@@ -226,8 +171,6 @@ if ! jq -e '.data.repository.pullRequest
   echo "::error::check-contract: ${pr_read} read over GraphQL lacks its title, body or complete label list; failing closed"
   fail_pr_unreadable
 fi
-# The comments, in the REST listing's shape, when the one page holds them all.
-# Otherwise the marker lookup lists them over REST.
 comments_json="$scratch/comments.json"
 jq -e '.data.repository.pullRequest.comments
   | select((.totalCount | type) == "number" and (.nodes | type) == "array" and .totalCount == (.nodes | length)
@@ -240,7 +183,6 @@ pr_author="$(jq -r .user.login <"$pr_json")"
 jq -r .body <"$pr_json" >"$scratch/body.txt"
 jq -r '.labels[].name' <"$pr_json" >"$scratch/labels.txt"
 
-# Step 2 — title against Conventional Commits with the caller's type list.
 types_list="$(printf '%s' "$TYPES" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true)"
 if [[ -z "$types_list" ]]; then
   echo "::error::check-contract: types is empty; list at least one allowed Conventional Commits type"
@@ -249,8 +191,6 @@ fi
 types_alternation="$(printf '%s' "$types_list" | paste -sd '|' -)"
 types_human="${types_alternation//|/, }"
 
-# `: +`, not `: `: the conventional-commits parser tolerates more than one space
-# after the colon.
 # shellcheck disable=SC2016 # the backticks are Markdown code spans in a message, not command substitution.
 if [[ "$REQUIRE_SCOPE" == true ]]; then
   title_regex="^(${types_alternation})\([^)]+\)!?: +[^[:space:]]"
@@ -266,18 +206,14 @@ if [[ ! "$pr_title" =~ $title_regex ]]; then
   echo "::error::check-contract: the PR title does not follow Conventional Commits: \"$(escape_annotation "$pr_title")\". Expected \"<type>: <subject>\" with a non-empty subject; allowed types: ${types_human}. ${scope_hint} A breaking change marks the type with \"!\"."
 fi
 
-# Step 3 — do-not-merge label.
 do_not_merge_result=pass
 if grep -qxF -- "$DO_NOT_MERGE_LABEL" "$scratch/labels.txt"; then
   do_not_merge_result=fail
   echo "::error::check-contract: this PR carries the '${DO_NOT_MERGE_LABEL}' label; remove it to merge."
 fi
 
-# Step 3b — the hold label, when `enforce-hold-label` is on. Only a person
-# removing the label releases the hold. On a merge group it is read for every
-# queue entry at or ahead of the queued pull request: the group holds their
-# changes, and a passing group merges them all, whatever their own groups
-# read earlier. Lower `position` is nearer the front.
+# A merge group also merges every pull request ahead of it, so its hold is read for each of them:
+# https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
 if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
   if [[ "${EVENT_NAME:-}" != merge_group ]]; then
     hold_result=pass
@@ -286,8 +222,6 @@ if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
       echo "::error::check-contract: this PR carries the '$(escape_annotation "$HOLD_LABEL")' hold label; a person removes it to release the hold."
     fi
   else
-    # `held <numbers>` or `clear` when the queue was read whole; empty when it
-    # was not, which fails closed.
     # shellcheck disable=SC2016 # `$number` and `$label` are jq variables.
     hold_verdict="$(jq -r --argjson number "$PR_NUMBER" --arg label "$HOLD_LABEL" '
       .data.repository.mergeQueue.entries
@@ -319,9 +253,6 @@ if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
   fi
 fi
 
-# Merge group — the title and the live do-not-merge label, both re-read because
-# either can change after enqueue; a failure makes the queue drop the pull
-# request. Linkage is advisory and a group run writes no comment or label.
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   emit_results "$title_result" "$do_not_merge_result" skipped "$hold_result"
   if [[ "$title_result" == fail || "$do_not_merge_result" == fail || "$hold_result" == fail ]]; then
@@ -335,18 +266,6 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   exit 0
 fi
 
-# Step 4 — issue linkage.
-#
-# The body must
-# carry a native closing keyword, an explicit non-closing `Refs:`/`Relates to:`
-# marker, or a no-issue opt-out, AND four non-empty contract sections. A negated
-# closing reference fails outright and is never excused by a valid marker
-# elsewhere, because GitHub's own parser is negation-blind and closes the issue
-# on merge regardless of the disclaimer.
-#
-# The analyzer masks rendered HTML comments, fenced and indented code blocks,
-# and inline code spans before matching, so a PR template's commented-out
-# example cannot satisfy the gate.
 analyze_body() {
   awk '
 # Whitespace includes newlines: section content is joined before trimming, so a
@@ -663,14 +582,12 @@ if [[ -n "${EXEMPT_AUTHORS//[[:space:]]/}" && -n "$pr_author" ]]; then
     candidate="${candidate#"${candidate%%[![:space:]]*}"}"
     candidate="${candidate%"${candidate##*[![:space:]]}"}"
     [[ -n "$candidate" ]] || continue
-    # Exact-login equality only, never a `*[bot]` pattern, so an unknown future
-    # bot is not silently skipped on this gate.
     if [[ "$candidate" == "$pr_author" ]]; then
       is_exempt_author=true
       break
     fi
-    # `printf '%s\n'` (not '%s'): without the trailing newline `read` drops the
-    # last list entry, which silently un-exempts the final author.
+    # `read` fails at end of file, so a list without a trailing newline loses its last entry:
+    # https://www.gnu.org/software/bash/manual/bash.html#index-read
   done < <(printf '%s\n' "$EXEMPT_AUTHORS" | tr ',' '\n')
 fi
 
@@ -704,15 +621,7 @@ else
   fi
 fi
 
-# Step 5 — advisory outcome: one marker comment, upserted, plus the label.
-# Each call below is sent once: the outcome is advisory, and resending its
-# calls could push the step past a short ci-status job's timeout.
 GH_API_RETRY_ERRORS=false
-# Sets `marker_comment_id` (empty when there is none), from the comments step 1
-# read when that page held them all, else from the REST listing. Never call it in a
-# command substitution: gh_api prints its warnings to stdout and adds its
-# rate-limit wait to RATE_LIMIT_WAITED, and a subshell would capture the one
-# and drop the other.
 marker_comment_id=""
 find_marker_comment() {
   local listing="$comments_json"
@@ -724,11 +633,8 @@ find_marker_comment() {
     fi
     listing="$gh_stdout"
   fi
-  # Bot-authored only, newest first. On a public repository anyone can comment,
-  # so a stranger who plants the marker would otherwise capture the upsert and
-  # the gate would edit their comment instead of posting its own. `--slurp`
-  # wraps every page in one outer array, so `max_by` sees all pages at once
-  # rather than printing one id per page.
+  # `--slurp` wraps every page in one outer array, so `max_by` sees all pages at once:
+  # https://cli.github.com/manual/gh_api
   marker_comment_id="$(jq -r --arg marker "$LINKAGE_MARKER" \
     '[ .[][] | select((.user.type // "") == "Bot" and ((.body // "") | contains($marker))) ] | (max_by(.id).id // empty)' \
     <"$listing")"
@@ -757,7 +663,6 @@ add_linkage_label() {
 
 # shellcheck disable=SC2329 # invoked indirectly through best_effort.
 remove_linkage_label() {
-  # Percent-encoded so the label stays one path segment.
   gh_api DELETE "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels/$(url_encode "$LINKAGE_LABEL")"
 }
 
@@ -769,8 +674,6 @@ if [[ "$linkage_result" == fail ]]; then
   fi
   comment_body="${comment_heading}This PR body does not yet satisfy the issue-linkage contract:"$'\n'
   for message in "${linkage_errors[@]}"; do
-    # The linkage messages quote body text (a negated closing reference and
-    # its trigger word), so they are escaped like the title.
     echo "::${annotation_level}::check-contract: $(escape_annotation "$message")"
     comment_body+=$'\n'"- ${message}"
   done
@@ -782,8 +685,6 @@ else
   if [[ "$linkage_result" == pass ]]; then
     echo 'check-contract: the PR body satisfies the issue-linkage contract.'
   fi
-  # Never delete the marker comment: editing it keeps the audit trail of what
-  # the gate said and why it stopped saying it.
   # shellcheck disable=SC2310 # a failed read simply means there is no comment to update.
   if find_marker_comment 2>/dev/null && [[ -n "$marker_comment_id" ]]; then
     best_effort 'updating the linkage comment' upsert_marker_comment "${comment_heading}This PR body conforms to the issue-linkage contract. Nothing to do."
@@ -793,10 +694,6 @@ else
   fi
 fi
 
-# Step 6 — outputs and the single exit decision.
-#
-# Every check runs before any exit so all four outputs are always emitted; an
-# early exit on the title would leave `linkage` unset for the caller.
 emit_results "$title_result" "$do_not_merge_result" "$linkage_result" "$hold_result"
 
 if [[ "$linkage_result" == fail && "$LINKAGE_MODE" == advisory ]]; then

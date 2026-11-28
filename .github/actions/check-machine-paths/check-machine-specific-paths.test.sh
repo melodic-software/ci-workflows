@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Self-check for the machine-specific-paths match filter. tests/, CHANGELOG.md,
-# evals/ and *.test.* are not exemptions; short usernames stay findings.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -40,7 +38,6 @@ run_driver() {
   SCAN_STATUS="$status"
 }
 
-# desc, line, optional repo-relative path. A fresh git repo keeps cases apart.
 scan_case() {
   local desc=$1 line=$2 relpath=${3:-notes.md}
   local repo
@@ -83,7 +80,6 @@ assert_clean() {
   printf 'PASS: clean [%s]\n' "$desc"
 }
 
-# Real paths, including under trees that must not be exempted.
 assert_caught 'Windows backslash user' 'C:\Users\Alice\project'
 assert_caught 'Windows forward-slash user' 'C:/Users/alice/project'
 assert_caught 'Windows escaped user' 'C:\\Users\\Alice\\project'
@@ -113,7 +109,6 @@ assert_caught 'non-Latin Windows user' 'C:/Users/用户/project'
 assert_caught 'non-Latin Linux user' '/home/δοκιμή/project'
 assert_caught 'non-Latin macOS user' '/Users/δοκιμή'
 
-# Punctuation-only children and the macOS Shared guardrail.
 assert_clean 'Windows forward ellipsis' 'C:/Users/...'
 assert_clean 'Windows backslash ellipsis' 'C:\Users\...'
 assert_clean 'Windows repo ellipsis' 'D:\repos\...'
@@ -125,7 +120,6 @@ assert_clean 'backtick Shared' '`/Users/Shared`'
 assert_clean 'Shared sentence period' '/Users/Shared.'
 assert_clean 'only ellipsis spans' 'C:/Users/... plus C:\Users\... plus D:\repos\...'
 
-# Per-line marker: unmarked real paths stay findings, marked lines do not.
 assert_caught 'unmarked Windows user' 'C:\Users\someone\project'
 assert_caught 'unmarked macOS user' '/Users/someone/project'
 assert_caught 'unmarked Linux user' '/home/someone/project'
@@ -141,7 +135,6 @@ assert_clean 'marked Windows repo' 'D:\repos\thing # machine-path:allow'
 assert_clean 'marked escaped repo' '"D:\\repos\\thing" # machine-path:allow'
 assert_clean 'marked 8.3 short name' 'C:\Users\SOMEON~1\AppData # machine-path:allow'
 
-# The marker covers only its own line.
 marked="$temporary_directory/marked"
 init_repo "$marked"
 printf '%s\n' '/home/someone/project # machine-path:allow' '/home/someone/project' >"$marked/notes.md"
@@ -154,7 +147,6 @@ else
   printf 'PASS: marker suppresses only its own line\n'
 fi
 
-# A same-pattern real span keeps the original line, ellipsis and all.
 mixed="$temporary_directory/mixed"
 init_repo "$mixed"
 printf '%s\n' 'C:/Users/... and C:/Users/alice/project' >"$mixed/notes.md"
@@ -167,8 +159,6 @@ else
   printf 'PASS: original line kept when any span survives\n'
 fi
 
-# head -20 applies to surviving lines. Ellipsis noise before the real path
-# must not hide it.
 buried="$temporary_directory/buried"
 init_repo "$buried"
 {
@@ -186,8 +176,6 @@ else
   printf 'PASS: real path survives a screen of ellipsis lines\n'
 fi
 
-# End to end: a repo with both a real path and an ellipsis prints only the
-# real path. A repo with only the ellipsis exits 0.
 both="$temporary_directory/both"
 init_repo "$both"
 printf '%s\n' 'C:/Users/alice/project' >"$both/real.md"
@@ -216,7 +204,6 @@ else
   printf 'PASS: ellipsis-only repo exits 0\n'
 fi
 
-# A grep hit whose span extractor returns nothing is still a finding.
 fail_closed="$(
   # shellcheck source=machine-path-patterns.sh
   source "$here/machine-path-patterns.sh"
@@ -230,9 +217,6 @@ else
   printf 'PASS: extractor miss fails closed\n'
 fi
 
-# The action's default extension list must reach chezmoi templates: a
-# `.toml.tmpl` carries a real path in a template default and `*.toml` alone
-# does not match it.
 default_extensions="$(awk '/^  extensions:/ {f=1} f && /default: >-/ {d=1; next} d && /^  exclude:/ {exit} d {gsub(/^ +/, ""); printf "%s ", $0}' "$here/action.yml")"
 tmpl_repo="$(mktemp -d "$temporary_directory/tmpl.XXXXXX")"
 init_repo "$tmpl_repo"

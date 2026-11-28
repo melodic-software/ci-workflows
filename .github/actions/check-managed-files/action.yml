@@ -40,13 +40,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # Sync mode needs all three: the sync App opened the PR, from its fixed
-    # branch, in this repository. Anything less falls through to the
-    # hand-edit check, so a lookalike PR is held to the stricter rule. A
-    # Dependabot-opened PR is only a candidate for skipping: the next step
-    # skips it only when every commit is a verified Dependabot commit. A
-    # merge_group payload carries no pull request; a later step maps the group
-    # and applies these rules to each pull request in it (merge-group.cjs).
     - name: Select the guard mode
       id: mode
       shell: bash
@@ -73,8 +66,6 @@ runs:
         echo "mode=$mode" >>"$GITHUB_OUTPUT"
         echo "managed-files-guard mode: $mode"
 
-    # Resolves the dependabot candidate to skip or hand-edit. Later steps read
-    # this step's mode first and fall back to the mode step's.
     - name: Verify Dependabot PR commits
       id: dependabot
       if: steps.mode.outputs.mode == 'dependabot'
@@ -99,8 +90,8 @@ runs:
           core.setOutput("mode", mode);
           core.info(`managed-files-guard mode: ${mode}`);
 
-    # actions/github-script rather than `gh api`: a self-hosted runner image
-    # is not guaranteed to ship the gh CLI.
+    # actions/github-script rather than `gh api`: a self-hosted runner image is not guaranteed
+    # to ship the gh CLI. https://docs.github.com/en/actions/concepts/runners/self-hosted-runners
     - name: Verify sync PR commits
       if: steps.mode.outputs.mode == 'sync'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -122,12 +113,6 @@ runs:
             headSha: process.env.HEAD_SHA,
           });
 
-    # A pull request run reads its changed paths from the pulls API, so the
-    # hand-edit check clones nothing: the full-history clone was most of the
-    # job's time on a large repository, and the callers run on every pull
-    # request. Only for the diff the event names; a caller passing its own
-    # repository, base-ref or head-ref is diffed in a clone, as is a list at
-    # the API cap or one the API will not return (paths-file stays empty).
     - name: List the pull request's changed files
       id: files
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit' && github.event_name == 'pull_request' && inputs.repository == github.repository && inputs.base-ref == github.event.pull_request.base.sha && inputs.head-ref == github.event.pull_request.head.sha
@@ -152,11 +137,6 @@ runs:
           });
           core.setOutput("paths-file", file);
 
-    # Before the merge-group step, which diffs in the workspace, and before
-    # the standards checkout, since checking out the workspace root deletes
-    # or cleans everything under it. A caller's own checkout of the same
-    # repository is reused, and clean: false keeps its untracked files. A
-    # merge group's skip is known only after this step, so it does not gate it.
     - name: Check out the repository under check
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip' && steps.files.outputs.paths-file == ''
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -167,9 +147,6 @@ runs:
         clean: false
         persist-credentials: false
 
-    # Resolves the group to sync, hand-edit or skip. It fails the run when the
-    # head ref names no pull request, a pull request cannot be read, or a path
-    # the group changes belongs to none of its pull requests.
     - name: Map the merge group to its pull requests
       id: group
       if: steps.mode.outputs.mode == 'merge-group'
@@ -207,10 +184,6 @@ runs:
             core.info(`managed-files-guard merge-group mode: ${mode}`);
           }
 
-    # Sync mode verifies against standards main HEAD, never a SHA the PR names,
-    # so a sync PR cannot roll managed files back to older reviewed content.
-    # If main moves mid-sync the check fails closed; the sync workflow runs on
-    # every standards main push, updates the PR, and CI re-runs.
     - name: Check out standards manifest source
       if: (steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -235,11 +208,6 @@ runs:
           echo "Pinned standards ref predates the Node engine: no dependencies to install."
         fi
 
-    # Self-hosted fleet runners ship no Node, so install the runtime the
-    # standards tree pins instead of relying on the runner image. Not
-    # actions/setup-node: on a tool-cache miss it reads the node-versions
-    # manifest through the GitHub API with the job token (see
-    # setup-pinned-node's README).
     - name: Set up Node
       if: steps.engine.outputs.node == 'true'
       shell: bash
@@ -280,7 +248,6 @@ runs:
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
       run: bash "$GITHUB_ACTION_PATH/verify-sync.sh"
 
-    # Each queued pull request's own changed paths, as the pulls API lists them.
     - name: Reject hand-edits in the merge group's pull requests
       if: steps.group.outputs.mode == 'hand-edit'
       shell: bash
@@ -305,8 +272,6 @@ runs:
         done
         exit "$status"
 
-    # A group that is one sync pull request: its commits are that pull
-    # request's diff, verified against standards main as resolved now.
     - name: Verify the queued sync PR content against standards
       if: steps.group.outputs.mode == 'sync'
       shell: bash

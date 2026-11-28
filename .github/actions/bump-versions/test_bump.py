@@ -45,12 +45,10 @@ class VersionClassTest(unittest.TestCase):
         self.assertEqual(bump.change_class("2.13.2", "2.13.3"), "patch")
         self.assertEqual(bump.change_class("2.13.2", "2.15.0"), "minor")
         self.assertEqual(bump.change_class("2.13.2", "3.0.0"), "major")
-        # Calendar versions: a new month is minor, a new year is major.
         self.assertEqual(bump.change_class("2026.9.12", "2026.10.24"), "minor")
         self.assertEqual(bump.change_class("2026.12.3", "2027.1.0"), "major")
 
     def test_below_one_a_minor_move_is_major(self) -> None:
-        # The Dependabot gate's breaksBelowOne rule: 0.24 -> 0.25 breaks, 0.24.2 -> 0.24.3 not.
         self.assertEqual(bump.change_class("0.24.2", "0.25.0"), "major")
         self.assertEqual(bump.change_class("0.24.2", "0.24.3"), "patch")
         self.assertEqual(bump.change_class("0.38.2", "1.0.0"), "major")
@@ -163,12 +161,10 @@ class DotnetChannelTest(unittest.TestCase):
             bump, "http_json", return_value=self.CHANNEL_12_DOC
         ) as fetched:
             dated = bump.date_tags({"type": "dotnet-channel"}, rels, "11")
-        # Only channel 12 (> 11) is fetched; channel 11 stays untouched.
         fetched.assert_called_once_with(
             "https://builds.dotnet.microsoft.com/dotnet/release-metadata/12.0/releases.json"
         )
         self.assertEqual(dated[0].date, dt.datetime(2026, 10, 20, tzinfo=dt.UTC))
-        # Even though patch 12.0.1 shipped 1 day before NOW, 12.0's GA (Oct 20) is past 7-day cooldown.
         sel = bump.select(dated, "11", POLICY, THIRD, NOW)
         self.assertEqual(sel.cooldown, 7)
         self.assertIsNotNone(sel.chosen)
@@ -301,7 +297,6 @@ class RewriteTest(unittest.TestCase):
 
     def test_locate_line_ignores_yq_offset_after_header_comments(self) -> None:
         text = '# header\n# more\ncalibre:\n  version: "9.16.0"\n  other: "9.16.0"\n'
-        # yq reports line 2 here: it does not count the header comments.
         self.assertEqual(bump.locate_line(text, ".calibre.version", "9.16.0", 2), 4)
 
     def test_locate_line_list_entries_and_ambiguity(self) -> None:
@@ -351,7 +346,6 @@ class PublishGuardTest(unittest.TestCase):
         ):
             bump.arm_auto_merge(row, [], "o/r", {"date": recent})
             run.assert_not_called()
-            # An arm left from an earlier target is disabled while the new one waits.
             self.assertIn("--disable-auto", run_raw.call_args.args[0])
             self.assertFalse(row["autoMerge"])
             bump.arm_auto_merge(row, [], "o/r", {"date": old})
@@ -359,8 +353,6 @@ class PublishGuardTest(unittest.TestCase):
             self.assertTrue(row["autoMerge"])
 
     def test_author_dated_sources_wait_from_first_sighting(self) -> None:
-        # The module proxy's .info Time is the tagged commit's date, which its author sets;
-        # a registry's publish time is the registry's own.
         rows = [
             {"sourceType": "goproxy", "targetCooldown": 3},
             {"sourceType": "github-tag", "targetCooldown": 7},
@@ -478,7 +470,6 @@ class LineAndFormatTest(unittest.TestCase):
         path = '.uv.dev[] | select(test("^ruff=="))'
         self.assertEqual(bump.locate_line(text, path, "ruff==0.17.0", 1), 3)
         mods = 'm:\n  - name: a\n    version: "0.11.0"\n  - name: b\n    version: "1.1.0"\n'
-        # 1.1.0 must not match inside 0.11.0.
         path = '.m[] | select(.name == "b") | .version'
         self.assertEqual(bump.locate_line(mods, path, "1.1.0", 1), 5)
 
@@ -682,11 +673,9 @@ class RegistryIntegrityTest(unittest.TestCase):
             self.assertIn(
                 "registry signature verified against k1", verifier.npm_note("pkg", rel)
             )
-            # The same signature does not cover another version.
             other = bump.Release("1.0.1", "1.0.1", NOW, {"dist": dist})
             with self.assertRaises(bump.BumpError):
                 verifier.npm_note("pkg", other)
-            # A signature by a key not committed in the policy is refused.
             unknown = {"dist": {**dist, "signatures": [{"keyid": "k2", "sig": "AA=="}]}}
             with self.assertRaises(bump.BumpError):
                 verifier.npm_note("pkg", bump.Release("1.0.0", "1.0.0", NOW, unknown))
@@ -699,7 +688,6 @@ class LineCapTest(unittest.TestCase):
         sel = bump.select(rels, "7.6.6", POLICY, tool, NOW)
         self.assertEqual(sel.chosen.version, "7.6.7")
         self.assertEqual(sel.beyond_line.version, "7.7.0")
-        # With nothing newer inside the line the out-of-line release still shows.
         only = bump.select([release("7.7.0", 30)], "7.6.6", POLICY, tool, NOW)
         self.assertIsNone(only.chosen)
         self.assertEqual(only.beyond_line.version, "7.7.0")
@@ -998,13 +986,11 @@ class StandardsCooldownTest(unittest.TestCase):
     docs/conventions/source-control.yaml names; a synced copy is never read.
     """
 
-    # standards components/dependabot-policy/policy.json schemaVersion 2 (standards#987).
     STANDARDS = {
         "schemaVersion": 2,
         "cooldownMinimumDays": 3,
         "cooldownDays": {"own": 0, "patch": 3, "minor": 3, "major": 7},
     }
-    # Where the standards sync used to place the policy; no reader takes it now.
     SYNCED_COPY = Path(".github/standards/dependabot-policy/policy.json")
     NAMES_STANDARDS = "standards_repository: melodic-software/standards\n"
 
@@ -1181,7 +1167,6 @@ class OwnPolicyPinsTest(unittest.TestCase):
         self.assertNotIn("cooldownDays", self.policy)
 
     def test_every_tool_sets_a_line(self) -> None:
-        # A merged bump reaches every @main caller, so no tool may cross a major unattended.
         for name, tool in self.policy["tools"].items():
             with self.subTest(tool=name):
                 self.assertIn(tool.get("line"), {"major", "minor"})

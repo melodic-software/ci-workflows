@@ -12,7 +12,6 @@ const { resolveMergeGroup } = require("./merge-group.cjs");
 const QUEUE_REF =
   "refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567";
 
-// A repository whose head commit adds `files` on top of its base commit.
 function workspace(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-group-retry-"));
   const git = (...args) =>
@@ -31,8 +30,6 @@ function workspace(files) {
   return { dir, baseSha, headSha: git("rev-parse", "HEAD") };
 }
 
-// The shape of an Octokit RequestError: a numeric status and the response
-// headers under lowercase names.
 function httpError(status, message, headers = {}) {
   return Object.assign(new Error(message), {
     status,
@@ -47,8 +44,6 @@ const PR = {
   base: { ref: "main" },
 };
 
-// Each read answers from its queue in order: an Error is thrown, anything
-// else is the answer. The last entry repeats once the queue runs out.
 function fakeGithub({
   get = [PR],
   pages = [["a.txt"]],
@@ -386,8 +381,6 @@ test("listFiles: a 503 on page 2 retries the listing and keeps both pages", asyn
   assert.deepEqual(result.paths, ["a.txt", "b.txt"]);
 });
 
-// A two-pull-request stack: #7 targets #6's branch, #6 targets main, so the
-// walk reads the pull request below #7 with pulls.list.
 const UPPER = { ...PR, base: { ref: "feature/6" } };
 const LOWER = {
   number: 6,
@@ -470,6 +463,5 @@ test("one merge-group run waits at most 120 s across all its reads", async () =>
     ),
     result.warnings.join("\n"),
   );
-  // An unreadable commit list never skips a Dependabot pull request.
   assert.equal(result.mode, "hand-edit", result.errors);
 });
