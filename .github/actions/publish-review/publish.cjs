@@ -49,8 +49,11 @@ function commentableLines(patch) {
       inHunk = true;
       oldLine = Number(hunk[1]);
       newLine = Number(hunk[2]);
-    } else if (!inHunk || text.startsWith("\\")) {
-    } else if (text.startsWith("+")) {
+      continue;
+    }
+    const isDiffLine = inHunk && !text.startsWith("\\");
+    if (!isDiffLine) continue;
+    if (text.startsWith("+")) {
       lines.RIGHT.add(newLine++);
     } else if (text.startsWith("-")) {
       lines.LEFT.add(oldLine++);
