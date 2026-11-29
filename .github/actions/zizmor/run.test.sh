@@ -40,6 +40,7 @@ chmod +x "$fake_bin/zizmor"
 
 workspace="$temporary_directory/workspace"
 mkdir -p -- "$workspace/.github/workflows"
+git -C "$workspace" init -q
 
 stage() {
   printf '%s\n' "$2" >"$scenario/$1.rc"
@@ -214,11 +215,6 @@ reset
 run_lane PATHS=' '
 [[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'paths with no input fail before zizmor runs'
 
-on_sh="$temporary_directory/run-reason-on.sh"
-sed 's/^readonly reason_check=false$/readonly reason_check=true/' "$run_sh" >"$on_sh"
-! cmp -s "$run_sh" "$on_sh" || fail 'the reason-check constant ships off and the test can turn it on'
-
-git -C "$workspace" init -q
 cat >"$workspace/.github/workflows/ignores.yml" <<'EOF'
 on: push
 jobs:
@@ -244,18 +240,19 @@ expected_reasons='::error file=.github/workflows/ignores.yml,line=6,title=zizmor
 ::error file=.github/workflows/ignores.yml,line=13,title=zizmor ignore without a reason::unpinned-uses needs a reason after ] or on the line above'
 
 reset
-run_lane
-[[ $rc -eq 0 && "$out" != *"ignore without a reason"* ]] || fail 'with the constant off a reason-less ignore passes'
-run_sh_saved=$run_sh
-run_sh=$on_sh
-reset
 run_lane FAIL_ON_SEVERITY=never
-[[ "$(grep "^::error" <<<"$out")" == "$expected_reasons" ]] || fail 'with the constant on each reason-less ignore prints an error line'
-[[ $rc -eq 1 ]] || fail 'with the constant on a reason-less ignore fails even at threshold never'
+[[ "$(grep "^::error" <<<"$out")" == "$expected_reasons" ]] || fail 'each reason-less ignore prints an error line'
+[[ $rc -eq 1 ]] || fail 'a reason-less ignore fails even at threshold never'
 reset
 run_lane FAIL_ON_SEVERITY=never ANNOTATE_FILES=false ANNOTATE_REPOSITORY=octo/caller
 [[ "$(grep -m1 "^::error" <<<"$out")" == '::error title=zizmor ignore without a reason octo/caller%3A.github/workflows/ignores.yml%3A6::unpinned-uses needs a reason after ] or on the line above' ]] ||
   fail 'with ANNOTATE_FILES=false a reason-less ignore names repository, path and line in its title'
+
+outside="$temporary_directory/outside"
+mkdir -p -- "$outside/.github/workflows"
+reset
+run_lane PATHS="$outside/.github/workflows"
+[[ $rc -eq 2 && $out == *'is not in a Git checkout'* ]] || fail 'the reason check fails when a target is outside a Git checkout'
 
 scope="$temporary_directory/scope"
 plant_scope_tree() {
@@ -292,7 +289,6 @@ got=$(flagged plugins)
 [[ "$got" == "plugins/p/fixtures/case/repo/.github/workflows/ci.yml plugins/p/fixtures/case/repo/action.yml" ]] || fail 'a directory that is not a Git root checks its nested fixture repository workflows'
 got=$(flagged tools/action.yml)
 [[ "$got" == "tools/action.yml" ]] || fail 'a file input is checked itself'
-run_sh=$run_sh_saved
 
 live="$temporary_directory/live"
 mkdir -p -- "$live/runner-temp"
@@ -382,7 +378,6 @@ grep -qF "tcp connect error" "$live/connect-refused.raw" || fail 'a refused conn
 
 scope="$live/scope"
 plant_scope_tree "$scope"
-run_sh=$on_sh
 for input in . .github plugins; do
   want=$(cd "$scope" && "$zizmor" --offline --format=json-v1 --color=never "$input" 2>&1 >/dev/null |
     sed -nE 's/.*completed (\.\/)?//p' | sort | paste -sd ' ' -)
@@ -390,7 +385,6 @@ for input in . .github plugins; do
   got=$(flagged "$input")
   [[ -n "$want" && "$got" == "$want" ]] || fail "paths $input: the reason check reads exactly the files zizmor collects"
 done
-run_sh=$run_sh_saved
 
 if ((failures != 0)); then
   printf '%s check(s) failed\n' "$failures"
