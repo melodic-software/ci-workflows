@@ -1,0 +1,6 @@
+pre-commit:
+  jobs:
+    - name: ci-workflows-exec-bit
+      script: ci-workflows-exec-bit.sh
+      runner: sh
+      args: "{staged_files}"
