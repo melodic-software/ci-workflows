@@ -2,7 +2,7 @@ name: PR Audit Workflows
 
 # Config, always passed with --config so zizmor discovers nothing itself: the
 # caller's own (.github/zizmor.yml or .yaml, or zizmor.yml or .yaml at the
-# root), read on a pull request from its base commit through the contents API,
+# root), read on a pull request from its base commit,
 # never from the head, so a pull request cannot audit itself under a config it
 # adds or edits; on any other event, from the checkout. With none, the lane
 # checks out melodic-software/standards at one resolved commit (the
@@ -53,6 +53,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Find the caller's zizmor config
         id: config
@@ -64,10 +65,21 @@ jobs:
         run: |
           set -euo pipefail
           file=
+          copy="$RUNNER_TEMP/zizmor-base-config.yml"
+          errors="$RUNNER_TEMP/zizmor-base-config.err"
+          local_base=
+          if [[ -n "$BASE_SHA" && "$(git rev-parse -q --verify 'HEAD^1^{commit}' || true)" == "$BASE_SHA" ]]; then
+            local_base=1
+          fi
           for candidate in .github/zizmor.yml .github/zizmor.yaml zizmor.yml zizmor.yaml; do
-            if [[ -n "$BASE_SHA" ]]; then
-              copy="$RUNNER_TEMP/zizmor-base-config.yml"
-              errors="$RUNNER_TEMP/zizmor-base-config.err"
+            if [[ -n "$local_base" ]]; then
+              if git cat-file -e "$BASE_SHA:$candidate" 2>/dev/null; then
+                git show "$BASE_SHA:$candidate" >"$copy"
+                file=$copy
+                echo "zizmor config: $candidate at the base commit $BASE_SHA (the caller's own)"
+                break
+              fi
+            elif [[ -n "$BASE_SHA" ]]; then
               if gh api -H 'Accept: application/vnd.github.raw' \
                 "repos/$REPOSITORY/contents/$candidate?ref=$BASE_SHA" >"$copy" 2>"$errors"; then
                 file=$copy
@@ -76,7 +88,11 @@ jobs:
               fi
               if ! grep -q 'HTTP 404' -- "$errors"; then
                 cat -- "$errors" >&2
-                echo "::error::$candidate could not be read at the base commit $BASE_SHA."
+                if grep -qiE 'rate limit|HTTP (429|5[0-9][0-9])' -- "$errors"; then
+                  echo "::error::GitHub refused the read of $candidate at the base commit $BASE_SHA (a rate limit or server error); re-run once it clears."
+                else
+                  echo "::error::$candidate could not be read at the base commit $BASE_SHA."
+                fi
                 exit 2
               fi
             elif [[ -f "$candidate" ]]; then
