@@ -68,8 +68,8 @@ function runJoin(outcomes) {
 test("the join reads every continue-on-error step", () => {
   assert.equal(
     composites.length,
-    12,
-    `expected the twelve hygiene composites, found ${composites.length}`,
+    13,
+    `expected the thirteen hygiene composites, found ${composites.length}`,
   );
   for (const step of joined) {
     const name = step.id.replaceAll("_", "-");
@@ -92,6 +92,7 @@ test("the join reads every continue-on-error step", () => {
     "eol-renormalize": "check-line-endings",
     "machine-specific-paths": "check-machine-paths",
     "comment-hygiene": "check-comment-markers",
+    "comment-lint": "check-comment-lint",
   };
   for (const step of composites) {
     const name = step.id.replaceAll("_", "-");
@@ -105,6 +106,21 @@ test("the join reads every continue-on-error step", () => {
   assert.deepEqual(
     Object.keys(joinStep.env).sort(),
     Object.keys(environment).sort(),
+  );
+});
+
+test("comment-lint: false skips the comment lint, which runs before any composite that runs the change's code", () => {
+  const index = steps.findIndex((step) => step?.id === "comment_lint");
+  assert.ok(index !== -1, "pr-run-checks.yml has no `comment_lint` step");
+  assert.match(
+    String(steps[index].if ?? ""),
+    /^\$\{\{ inputs\.comment-lint && /u,
+    "the comment_lint step does not skip on `comment-lint: false`",
+  );
+  assert.equal(
+    steps[index - 1]?.id,
+    "detect",
+    "the comment_lint step must follow change detection directly: a later composite can run the change's code while the fetch step holds the token",
   );
 });
 
