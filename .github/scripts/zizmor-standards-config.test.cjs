@@ -99,6 +99,8 @@ jobs:
       - uses: foo/bar@${ref}
 `,
   );
+  execFileSync("git", ["init", "-q"], { cwd: workspace });
+  execFileSync("git", ["add", "-A"], { cwd: workspace });
   const output = path.join(root, `${name}-output`);
   fs.writeFileSync(output, "");
   const resolved = spawnSync("bash", ["-c", resolve.run], {
