@@ -647,5 +647,9 @@ test("root CI runs this repository's own test suite in a gating lane", () => {
     /^ {12}selector-contract:\n {14}\.github\/\*\*$/mu,
     "the lane's path filter must admit a .github/scripts change",
   );
-  assert.match(ciWorkflow, /paths: fixtures\/shell\/good \.github\/scripts/u);
+  assert.match(
+    ciWorkflow,
+    /- name: Check shell formatting\n {8}uses: \S+\/\.github\/actions\/shfmt\n {6}- /u,
+    "shfmt must take no paths input, so its tracked-file discovery covers .github/scripts",
+  );
 });
