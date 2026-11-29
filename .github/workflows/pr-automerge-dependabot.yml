@@ -62,8 +62,8 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     permissions:
-      contents: write
-      pull-requests: write
+      contents: write # enablePullRequestAutoMerge requires it.
+      pull-requests: write # Arm or disarm auto-merge; list the PR's commits.
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
