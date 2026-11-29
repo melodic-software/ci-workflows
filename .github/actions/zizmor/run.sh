@@ -192,7 +192,7 @@ reason_less() {
   ' "$1"
 }
 
-# A Git root input collects only its own .github/workflows: https://docs.zizmor.sh/usage/#input-collection
+# A Git root input collects workflows and dependabot only from its own .github, and action.yml at any depth: https://docs.zizmor.sh/usage/#input-collection
 collected() {
   local target=$1 prefix=${1%/}/ top kinds
   if [[ -f "$target" ]]; then
