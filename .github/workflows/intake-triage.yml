@@ -1991,7 +1991,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      issues: write
+      issues: write # apply labels, the Issue Type and the triage comment
     outputs:
       deferred: ${{ steps.apply.outputs.deferred }}
       verdict: ${{ steps.verdict.outputs.verdict }}
@@ -2569,7 +2569,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
-      issues: write
+      issues: write # apply skipped-label to a skipped opened issue
     steps:
       - name: Report the skip
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

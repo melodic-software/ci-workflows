@@ -24,8 +24,8 @@ jobs:
       deployment: false
     permissions:
       contents: read
-      pull-requests: read
-      checks: read
+      pull-requests: read # List the pull requests and their commits; read the merge-queue state.
+      checks: read # Read CI Status on each head; the App holds no checks permission.
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

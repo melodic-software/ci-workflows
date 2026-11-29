@@ -9,9 +9,6 @@ name: PR Audit Workflows
 # download-standards action, which records it in the step summary) and passes
 # that commit's .github/zizmor.yml, so a repository with no copy of its own is
 # audited under the org policy, third-party refs hash-pinned included.
-#
-# The zizmor action pins the binary and holds every zizmor behavior: findings as
-# error lines, severity gating and the offline rerun on a GitHub API outage.
 on:
   workflow_call:
     inputs:
