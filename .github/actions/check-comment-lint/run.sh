@@ -73,13 +73,31 @@ case "${1:-}" in
     fetch_change
     exit 0
     ;;
-  lint)
+  prepare | lint)
     [[ -z ${GIT_TOKEN:-} ]] || fail "the lint step must run without the fetch token"
     git merge-base "refs/remotes/origin/$BASE_REF" "$HEAD_SHA" >/dev/null 2>&1 ||
       fail "the change and origin/$BASE_REF share no merge base here; run.sh fetch runs first"
     ;;
-  *) fail "usage: run.sh fetch|lint" ;;
+  *) fail "usage: run.sh fetch|prepare|lint" ;;
 esac
+
+if [[ $1 == lint ]]; then
+  lint_sha=${LINT_SHA:-}
+  [[ $lint_sha =~ ^[0-9a-f]{40}$ ]] || fail "expected the full lint commit SHA from the prepare step"
+  lint="$root/$lint_sha"
+  entry="$lint/plugins/code-tidying/git-hooks/comment-lint-ci.sh"
+  pins="$root/pygments-$lint_sha.txt"
+  awk '/^pygments==/ { f = 1 } f { print } f && !/\\$/ { f = 0 }' "$lint/.github/requirements-ci.txt" >"$pins" 2>/dev/null || :
+  grep -q '^pygments==' "$pins" || fail "the comment lint at $lint_sha pins no pygments in .github/requirements-ci.txt"
+  venv="$root/venv"
+  if [[ ! -x $venv/bin/python3 ]]; then
+    python3 -m venv "$venv" || fail "could not create the comment lint virtual environment"
+  fi
+  retry "pip install of pygments" "$venv/bin/python3" -m pip install --quiet --disable-pip-version-check \
+    --only-binary=:all: --require-hashes --requirement "$pins"
+  PATH="$venv/bin:$PATH" bash "$entry" "$HEAD_SHA" "origin/$BASE_REF"
+  exit 0
+fi
 
 if [[ $lint_ref =~ ^[0-9a-f]{40}$ ]]; then
   lint_sha="$lint_ref"
@@ -120,14 +138,4 @@ case "$level" in
   report | block) ;;
   *) fail "comment-lint-ci.sh --level printed '$level', not off, report or block" ;;
 esac
-
-pins="$root/pygments-$lint_sha.txt"
-awk '/^pygments==/ { f = 1 } f { print } f && !/\\$/ { f = 0 }' "$lint/.github/requirements-ci.txt" >"$pins" 2>/dev/null || :
-grep -q '^pygments==' "$pins" || fail "the comment lint at $lint_sha pins no pygments in .github/requirements-ci.txt"
-venv="$root/venv"
-if [[ ! -x $venv/bin/python3 ]]; then
-  python3 -m venv "$venv" || fail "python3 -m venv failed; the runner needs python3 with the venv module"
-fi
-retry "pip install of pygments" "$venv/bin/python3" -m pip install --quiet --disable-pip-version-check \
-  --only-binary=:all: --require-hashes --requirement "$pins"
-PATH="$venv/bin:$PATH" bash "$entry" "$HEAD_SHA" "origin/$BASE_REF"
+printf 'lint-sha=%s\n' "$lint_sha" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"

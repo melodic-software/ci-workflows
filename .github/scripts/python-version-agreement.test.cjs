@@ -33,7 +33,12 @@ function inputDefault(actionName, inputName) {
 }
 
 test("Python action defaults are the same exact patch release", () => {
-  const actionNames = ["ruff", "pyright", "check-jsonschema"];
+  const actionNames = [
+    "ruff",
+    "pyright",
+    "check-jsonschema",
+    "check-comment-lint",
+  ];
   const versions = actionNames.map((name) =>
     inputDefault(name, "python-version"),
   );

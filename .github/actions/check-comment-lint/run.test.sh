@@ -79,6 +79,8 @@ run() {
   job=$((job + 1))
   export RUNNER_TEMP="$tmp/job-$job" GITHUB_STEP_SUMMARY="$tmp/summary-$job"
   mkdir -p "$RUNNER_TEMP"
+  export GITHUB_OUTPUT="$RUNNER_TEMP/prepare.out"
+  : >"$GITHUB_OUTPUT"
   rm -rf -- "$tmp/workspace"
   if [[ -n ${FULL_CLONE:-} ]]; then
     git clone -q --branch main "file://$origin" "$tmp/workspace"
@@ -90,7 +92,10 @@ run() {
   (
     cd "$tmp/workspace" &&
       env -u FETCH_TOKEN GIT_TOKEN="${FETCH_TOKEN:-}" bash "$action_directory/run.sh" fetch &&
-      env -u FETCH_TOKEN -u GIT_TOKEN bash "$action_directory/run.sh" lint
+      env -u FETCH_TOKEN -u GIT_TOKEN bash "$action_directory/run.sh" prepare &&
+      if [[ -s $GITHUB_OUTPUT ]]; then
+        LINT_SHA="$(sed -n 's/^lint-sha=//p' "$GITHUB_OUTPUT")" env -u FETCH_TOKEN -u GIT_TOKEN bash "$action_directory/run.sh" lint
+      fi
   ) >"$tmp/out" 2>&1 || rc=$?
 }
 
