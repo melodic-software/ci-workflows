@@ -82,6 +82,13 @@ run_lane
 [[ "$(cat "$scenario/env")" == "GH_TOKEN=the-token ZIZMOR_TOKEN=unset" ]] || fail 'the token reaches zizmor as GH_TOKEN and nowhere else'
 
 reset
+stage online 14 "$fixtures/findings.json"
+run_lane ANNOTATE_FILES=false ANNOTATE_REPOSITORY=octo/caller
+[[ "$(grep -m1 "^::error" <<<"$out")" == '::error title=zizmor artipacked (medium) octo/caller%3A.github/workflows/planted.yml%3A9::credential persistence through GitHub Actions artifacts https://docs.zizmor.sh/audits/#artipacked' ]] ||
+  fail 'with ANNOTATE_FILES=false a finding names repository, path and line in its title and sets no file or line'
+[[ "$out" != *"::error file="* ]] || fail 'with ANNOTATE_FILES=false no error line carries file='
+
+reset
 jq '.[0].ignored = true' "$fixtures/findings.json" >"$temporary_directory/ignored.json"
 stage online 14 "$temporary_directory/ignored.json"
 run_lane
@@ -244,6 +251,10 @@ reset
 run_lane FAIL_ON_SEVERITY=never
 [[ "$(grep "^::error" <<<"$out")" == "$expected_reasons" ]] || fail 'with the constant on each reason-less ignore prints an error line'
 [[ $rc -eq 1 ]] || fail 'with the constant on a reason-less ignore fails even at threshold never'
+reset
+run_lane FAIL_ON_SEVERITY=never ANNOTATE_FILES=false ANNOTATE_REPOSITORY=octo/caller
+[[ "$(grep -m1 "^::error" <<<"$out")" == '::error title=zizmor ignore without a reason octo/caller%3A.github/workflows/ignores.yml%3A6::unpinned-uses needs a reason after ] or on the line above' ]] ||
+  fail 'with ANNOTATE_FILES=false a reason-less ignore names repository, path and line in its title'
 
 scope="$temporary_directory/scope"
 plant_scope_tree() {
@@ -320,7 +331,7 @@ offline() {
     >"$live/out.json" 2>"$live/out.err") || rc=$?
 }
 offline "$live/findings" .github/workflows/planted.yml
-cmp -s "$live/out.json" "$fixtures/findings.json" || fail 'json-v1 output is the findings fixture, byte for byte'
+cmp -s <(cat -- "$live/out.json" && echo) "$fixtures/findings.json" || fail 'json-v1 output plus the one final newline the fixture adds is the findings fixture, byte for byte'
 jq -e 'all(.[]; (.ident | type == "string") and (.desc | type == "string")
   and (.url | type == "string") and (.ignored | type == "boolean")
   and (.determinations.severity | type == "string")

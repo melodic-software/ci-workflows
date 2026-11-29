@@ -49,6 +49,7 @@ test("the reusable runs zizmor once, through the zizmor action, with no SARIF pa
     paths: `\${{ inputs.paths }}`,
     "fail-on-severity": `\${{ inputs.fail-on-severity }}`,
     config: `\${{ steps.resolve.outputs.config }}`,
+    "degraded-fails": `\${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}`,
   });
   for (const entry of steps) {
     assert.doesNotMatch(String(entry?.uses ?? ""), /upload-sarif/u);

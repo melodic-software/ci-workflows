@@ -118,6 +118,7 @@ jobs:
           paths: ${{ inputs.paths }}
           fail-on-severity: ${{ inputs.fail-on-severity }}
           config: ${{ steps.resolve.outputs.config }}
+          degraded-fails: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
 
       - name: Verify actions.lock freshness
         if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}

@@ -731,7 +731,9 @@ consumer to audit it.
   threshold, with an `::error title=zizmor online audits not run::` line naming
   the cause and the four online-only audits; 401, every 403 (zizmor surfaces no
   rate-limit signal), DNS, TLS and any other error fail. `degraded-fails: true`
-  fails a degraded run instead, for a caller that must have the online audits.
+  fails a degraded run instead, for a caller that must have the online audits;
+  `pr-audit-workflows.yml` sets it on a pull request from a fork, so only the
+  caller's own pull requests pass through an outage.
   A summary line always prints the finding count, threshold, online or
   degraded, and duration. Output `zizmor-path` names the verified binary. The
   ignore-reason check (a `zizmor: ignore[...]` needs text after `]` that is not

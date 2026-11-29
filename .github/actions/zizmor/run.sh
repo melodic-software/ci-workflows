@@ -13,6 +13,8 @@ PATHS="${PATHS:-}"
 FAIL_ON_SEVERITY="${FAIL_ON_SEVERITY:?run.sh: FAIL_ON_SEVERITY is required}"
 CONFIG="${CONFIG:-}"
 DEGRADED_FAILS="${DEGRADED_FAILS:-false}"
+ANNOTATE_FILES="${ANNOTATE_FILES:-true}"
+ANNOTATE_REPOSITORY="${ANNOTATE_REPOSITORY:-}"
 token="${ZIZMOR_TOKEN:-}"
 unset ZIZMOR_TOKEN
 
@@ -38,6 +40,10 @@ esac
 case "$DEGRADED_FAILS" in
   true | false) ;;
   *) input_error "degraded-fails must be true or false, got '$DEGRADED_FAILS'" ;;
+esac
+case "$ANNOTATE_FILES" in
+  true | false) ;;
+  *) input_error "ANNOTATE_FILES must be true or false, got '$ANNOTATE_FILES'" ;;
 esac
 if [[ -n "$CONFIG" && ! -f "$CONFIG" ]]; then
   input_error "config $CONFIG does not exist"
@@ -133,16 +139,19 @@ if ! jq -e 'type == "array"' "$work/$run.json" >/dev/null 2>&1; then
 fi
 
 # Workflow-command escaping: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
-jq -r '
+jq -r --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" '
   def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
   def property: data | gsub(":"; "%3A") | gsub(","; "%2C");
   .[]
   | select(.ignored | not)
   | ((.locations | map(select(.symbolic.kind == "Primary"))) + .locations)[0] as $at
   | ($at.symbolic.key.Local.verbatim_path // "") as $path
+  | ($at.concrete.location.start_point.row + 1) as $line
+  | "zizmor \(.ident) (\(.determinations.severity | ascii_downcase))" as $title
   | "::error "
-    + (if $path == "" then "" else "file=\($path | property),line=\($at.concrete.location.start_point.row + 1)," end)
-    + "title=\("zizmor \(.ident) (\(.determinations.severity | ascii_downcase))" | property)"
+    + if $path == "" then "title=\($title | property)"
+      elif $annotate == "true" then "file=\($path | property),line=\($line),title=\($title | property)"
+      else "title=\("\($title) \($repository):\($path):\($line)" | property)" end
     + "::\("\(.desc) \(.url)" | data)"
 ' "$work/$run.json"
 findings=$(jq '[.[] | select(.ignored | not)] | length' "$work/$run.json")
@@ -203,7 +212,12 @@ reasons_missing=0
 if [[ "$reason_check" == true ]]; then
   while IFS= read -r file; do
     while IFS=$'\t' read -r line rules; do
-      echo "::error file=$file,line=$line,title=zizmor ignore without a reason::$rules needs a reason after ] or on the line above"
+      if [[ "$ANNOTATE_FILES" == true ]]; then
+        where="file=$file,line=$line,title=zizmor ignore without a reason"
+      else
+        where="title=zizmor ignore without a reason $ANNOTATE_REPOSITORY%3A$file%3A$line"
+      fi
+      echo "::error $where::$rules needs a reason after ] or on the line above"
       reasons_missing=$((reasons_missing + 1))
     done < <(reason_less "$file")
   done < <(for target in "${targets[@]}"; do collected "$target"; done | sort -u)

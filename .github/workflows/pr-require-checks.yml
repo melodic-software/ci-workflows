@@ -130,6 +130,8 @@ jobs:
             zizmor-fleet:
               .github/actions/zizmor/**
               .github/actions/_shared/install-release.sh
+              .github/actions/download-standards/**
+              .github/workflows/pr-audit-workflows.yml
 
   pr-run-checks:
     name: PR Run Checks

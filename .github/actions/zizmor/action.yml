@@ -40,11 +40,18 @@ inputs:
 outputs:
   zizmor-path:
     description: Path of the installed, checksum-verified zizmor binary.
-    value: ${{ steps.install.outputs.path }}
+    value: ${{ runner.temp }}/ci-workflows/bin/zizmor
 
 runs:
   using: composite
   steps:
+    - name: Restore zizmor release asset
+      id: zizmor-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ci-workflows-release-cache/zizmor
+        key: zizmor-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ inputs.sha256 }}
+
     - name: Install zizmor
       id: install
       shell: bash
@@ -53,14 +60,24 @@ runs:
         SHA256: ${{ inputs.sha256 }}
         BIN: zizmor
         ARCHIVE_MEMBER: zizmor
-      run: |
-        bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
-        echo "path=${RUNNER_TEMP%/}/ci-workflows/bin/zizmor" >>"$GITHUB_OUTPUT"
+        ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/zizmor
+      run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
+
+    # A schedule run has no webhook payload, but its ref is always the default branch:
+    # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+    - name: Save zizmor release asset
+      if: >-
+        (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.zizmor-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ci-workflows-release-cache/zizmor
+        key: ${{ steps.zizmor-cache.outputs.cache-primary-key }}
 
     - name: Run zizmor
       shell: bash
       env:
-        ZIZMOR: ${{ steps.install.outputs.path }}
+        ZIZMOR: ${{ runner.temp }}/ci-workflows/bin/zizmor
         VERSION: ${{ inputs.version }}
         PATHS: ${{ inputs.paths }}
         FAIL_ON_SEVERITY: ${{ inputs.fail-on-severity }}

@@ -20,6 +20,7 @@ if ! repositories=$(gh api --paginate "orgs/$OWNER/repos?type=public&per_page=10
   exit 2
 fi
 standards=$(bash "$here/../download-standards/checkout.sh")
+allowed=$(yq -o=json '.on.workflow_call.inputs | keys' "$here/../../workflows/pr-audit-workflows.yml")
 
 callers=0
 failed=()
@@ -38,9 +39,24 @@ for repository in $repositories; do
   fi
   call=$(yq -o=json '[.jobs[] | select((.uses // "") | test("/pr-audit-workflows\.yml(@|$)"))][0] // ""' "$file")
   [[ "$call" != '""' ]] || continue
-  paths=$(jq -r '.with.paths // ".github/workflows .github/actions"' <<<"$call")
-  threshold=$(jq -r '.with["fail-on-severity"] // "low"' <<<"$call")
   callers=$((callers + 1))
+  unknown=$(jq -r --argjson allowed "$allowed" '(.with // {}) | keys - $allowed | join(", ")' <<<"$call")
+  if [[ -n "$unknown" ]]; then
+    echo "::error title=zizmor fleet check::$repository passes inputs pr-audit-workflows.yml does not declare: ${unknown//[$'\r\n']/ }"
+    failed+=("$repository")
+    continue
+  fi
+  paths=$(jq -r '.with.paths // ".github/workflows .github/actions"' <<<"$call")
+  paths=${paths//[$'\r\n']/ }
+  threshold=$(jq -r '.with["fail-on-severity"] // "low"' <<<"$call")
+  case "$threshold" in
+    never | low | medium | high) ;;
+    *)
+      echo "::error title=zizmor fleet check::$repository passes a fail-on-severity that is not never, low, medium or high"
+      failed+=("$repository")
+      continue
+      ;;
+  esac
 
   checkout="$work/${repository//\//_}"
   echo "::group::zizmor fleet check: $repository (paths: $paths, fail-on-severity: $threshold)"
@@ -55,7 +71,7 @@ for repository in $repositories; do
   echo "zizmor config: ${config#"$work"/}"
   status=0
   (cd "$checkout" && ZIZMOR="$ZIZMOR" VERSION="$VERSION" PATHS="$paths" FAIL_ON_SEVERITY="$threshold" \
-    CONFIG="$config" ZIZMOR_TOKEN="$GH_TOKEN" bash "$here/run.sh") || status=$?
+    CONFIG="$config" ZIZMOR_TOKEN="$GH_TOKEN" ANNOTATE_FILES=false ANNOTATE_REPOSITORY="$repository" bash "$here/run.sh") || status=$?
   echo '::endgroup::'
   if ((status != 0)); then
     echo "::error title=zizmor fleet check::$repository fails under zizmor $VERSION (run.sh exit $status)"
