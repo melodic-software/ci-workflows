@@ -31,7 +31,7 @@ if [[ ! -s "$line1" ]]; then
 fi
 
 ls_rc=0
-git -c core.quotePath=false ls-files --stage -z >"$stage" 2>"$errfile" || ls_rc=$?
+git -c core.quotePath=false ls-files --stage -z -- "${paths[@]}" >"$stage" 2>"$errfile" || ls_rc=$?
 if [[ "$ls_rc" -ne 0 ]]; then
   echo "::error::git ls-files failed (exit $ls_rc) — refusing to pass the exec-bit gate without a full mode scan."
   echo "::group::git ls-files stderr"
