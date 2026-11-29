@@ -5,7 +5,7 @@ set -euo pipefail
 
 readonly reason_check=true
 
-readonly online_audits='impostor-commit, known-vulnerable-actions, ref-confusion and stale-action-refs'
+readonly online_audits='impostor-commit, known-vulnerable-actions and ref-confusion'
 
 ZIZMOR="${ZIZMOR:?run.sh: ZIZMOR (the verified binary) is required}"
 VERSION="${VERSION:?run.sh: VERSION is required}"

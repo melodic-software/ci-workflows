@@ -146,7 +146,7 @@ for row in \
   api_error "$fixture"
   run_lane
   [[ $(wc -l <"$scenario/calls") -eq 2 && "$(sed -n 2p "$scenario/calls")" == *--no-online-audits* ]] || fail "$fixture reruns offline once"
-  [[ $rc -eq 0 && "$out" == *"::error title=zizmor online audits not run::$reason; impostor-commit, known-vulnerable-actions, ref-confusion and stale-action-refs did not run"* ]] || fail "$fixture passes a clean offline rerun with the degraded error line"
+  [[ $rc -eq 0 && "$out" == *"::error title=zizmor online audits not run::$reason; impostor-commit, known-vulnerable-actions and ref-confusion did not run"* ]] || fail "$fixture passes a clean offline rerun with the degraded error line"
   [[ "$out" == *"audits=degraded"*"result=pass"* ]] || fail "$fixture is summarized as degraded"
 done
 
