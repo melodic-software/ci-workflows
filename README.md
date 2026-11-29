@@ -754,7 +754,8 @@ consumer to audit it.
   merge base: `off` ends the step in seconds, and `report` or `block` installs
   the hash-pinned pygments into a virtual environment and runs the lint.
   `pr-run-checks.yml` and `pr-run-checks-go.yml` run it behind a `comment-lint`
-  input, default `true`; the repository's comment settings stay the switch.
+  input, default `true`, before any step that runs the pull request's code;
+  the repository's comment settings stay the switch.
   Needs a Linux runner with python3 and its venv module; pygments installs
   from the pin in the lint commit's own `.github/requirements-ci.txt`.
 - `.github/actions/check-line-endings` — detects index-level line-ending drift via

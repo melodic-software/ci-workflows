@@ -109,6 +109,21 @@ test("the join reads every continue-on-error step", () => {
   );
 });
 
+test("comment-lint: false skips the comment lint, which runs before any composite that runs the change's code", () => {
+  const index = steps.findIndex((step) => step?.id === "comment_lint");
+  assert.ok(index !== -1, "pr-run-checks.yml has no `comment_lint` step");
+  assert.match(
+    String(steps[index].if ?? ""),
+    /^\$\{\{ inputs\.comment-lint && /u,
+    "the comment_lint step does not skip on `comment-lint: false`",
+  );
+  assert.equal(
+    steps[index - 1]?.id,
+    "detect",
+    "the comment_lint step must follow change detection directly: a later composite can run the change's code while the fetch step holds the token",
+  );
+});
+
 test("every downloading composite carries the step timeout", () => {
   const shellOnly = new Set([
     "exec_bit",

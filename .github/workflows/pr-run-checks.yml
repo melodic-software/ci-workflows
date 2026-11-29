@@ -187,6 +187,13 @@ jobs:
         with:
           filters: ${{ inputs.filters }}
 
+      - name: Lint the comments the change adds
+        id: comment_lint
+        if: ${{ inputs.comment-lint && fromJSON(steps.detect.outputs.results || '{}')['comment-lint'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-comment-lint
+
       - name: Spell-check
         id: typos
         if: ${{ inputs.typos && fromJSON(steps.detect.outputs.results || '{}')['typos'] != 'false' }}
@@ -258,13 +265,6 @@ jobs:
         uses: $/.github/actions/check-comment-markers
         with:
           exclude: ${{ inputs.comment-hygiene-exclude }}
-
-      - name: Lint the comments the change adds
-        id: comment_lint
-        if: ${{ inputs.comment-lint && fromJSON(steps.detect.outputs.results || '{}')['comment-lint'] != 'false' }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-comment-lint
 
       - name: Check links and anchors (offline)
         id: lychee_offline

@@ -5,6 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
 const root = path.join(__dirname, "..", "..");
 const read = (relativePath) =>
   fs.readFileSync(path.join(root, relativePath), "utf8");
@@ -74,7 +76,38 @@ test("native Linux and Windows analyzer lanes use immutable verified binaries", 
   assert.equal(occurrences(workflow, /--max-issues-per-linter=0/gu), 2);
   assert.equal(occurrences(workflow, /--max-same-issues=0/gu), 2);
   assert.doesNotMatch(workflow, /\bstaticcheck\b/iu);
-  assert.doesNotMatch(workflow, /continue-on-error|@(?:main|master|v\d+)\b/u);
+  assert.doesNotMatch(workflow, /@(?:main|master|v\d+)\b/u);
+  assert.equal(
+    occurrences(workflow, /continue-on-error/gu),
+    1,
+    "only the comment lint may continue on error",
+  );
+});
+
+test("comment-lint: false skips the comment lint, which runs before the change's code and fails the job last", () => {
+  const linux = parseWorkflow(workflow).jobs["check-linux"].steps;
+  const index = linux.findIndex((step) => step?.id === "comment_lint");
+  assert.ok(index !== -1, "check-linux has no `comment_lint` step");
+  const lint = linux[index];
+  assert.match(
+    String(lint.if ?? ""),
+    /\binputs\.comment-lint\b/u,
+    "the comment_lint step does not skip on `comment-lint: false`",
+  );
+  assert.equal(String(lint["continue-on-error"]), "true");
+  assert.deepEqual(
+    linux.slice(0, index).map((step) => step.name),
+    ["Check out", "Validate caller paths"],
+    "the comment_lint step must run before any step that runs the change's code while the fetch step holds the token",
+  );
+  const last = linux.at(-1);
+  assert.equal(
+    last.if,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    "${{ !cancelled() && steps.comment_lint.outcome == 'failure' }}",
+    "the last check-linux step must fail the job on a comment-lint failure",
+  );
+  assert.match(last.run, /^ *exit 1$/mu);
 });
 
 test("approved native tests and module hygiene stay blocking", () => {
