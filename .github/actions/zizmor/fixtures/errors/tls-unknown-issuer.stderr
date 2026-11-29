@@ -1,0 +1,12 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+ERROR audit:audit{ident="known-vulnerable-actions" input=Workflow(file://.github/workflows/w.yml)}:lookup_ref{slug=Slug { owner: "octo", repo: "repo", slug: "octo/repo" } git_ref="v1.0.0"}: rustls_platform_verifier::verification::others: failed to verify TLS certificate: invalid peer certificate: UnknownIssuer
+fatal: no audit was performed
+'known-vulnerable-actions' audit failed on file://.github/workflows/w.yml
+
+Caused by:
+    0: error in 'known-vulnerable-actions' audit
+    1: couldn't list branches for octo/repo
+    2: request error while accessing GitHub API
+    3: error sending request for url (https://localhost:PORT/octo/repo.git/git-upload-pack)
+    4: client error (Connect)
+    5: invalid peer certificate: UnknownIssuer

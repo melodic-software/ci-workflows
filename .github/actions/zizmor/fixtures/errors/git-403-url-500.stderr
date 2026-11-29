@@ -1,0 +1,9 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+fatal: no audit was performed
+'impostor-commit' audit failed on file://.github/workflows/w.yml
+
+Caused by:
+    0: error in 'impostor-commit' audit
+    1: couldn't list tags for octo/repo500
+    2: request error while accessing GitHub API
+    3: HTTP status client error (403 Forbidden) for url (https://localhost:PORT/octo/repo500.git/git-upload-pack)

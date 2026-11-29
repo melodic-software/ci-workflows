@@ -1,0 +1,8 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+fatal: no audit was performed
+'known-vulnerable-actions' audit failed on file://.github/workflows/w.yml
+
+Caused by:
+    0: error in 'known-vulnerable-actions' audit
+    1: request error while accessing GitHub API
+    2: HTTP status client error (403 Forbidden) for url (https://localhost:PORT/api/v3/advisories?ecosystem=actions&affects=octo%2Frepo%40v1.0.0)

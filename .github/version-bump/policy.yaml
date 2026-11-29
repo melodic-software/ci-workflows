@@ -14,8 +14,6 @@ exceptions:
     reason: The markdownlint action follows melodic-software/standards' markdownlint-cli2 pin and never runs ahead of it (.github/actions/markdownlint/action.yml).
   - tool: node
     reason: .node-version is a standards node-runtime managed file, and the biome and markdownlint node-version defaults must equal it (.github/scripts/node-version-agreement.test.cjs); standards moves it.
-  - tool: zizmor
-    reason: pr-audit-workflows.yml keeps zizmor in step with the fleet pin in melodic-software/dotfiles (.chezmoidata/uv-tools.yaml), so the two move together by hand.
   - tool: govulncheck
     reason: pr-run-checks-go.yml pins the module's go.sum hash (GOVULNCHECK_MODULE_SUM), which the engine has no digest source for.
   - tool: osv-scanner
@@ -97,6 +95,21 @@ tools:
     source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
     verify:
       note: lychee-action installs this release; the offline lane's pin in the same pull request carries its sha256
+
+  zizmor:
+    class: third-party
+    line: major
+    file: .github/actions/zizmor/action.yml
+    version: .inputs.version.default
+    source: {type: github-release, repo: zizmorcore/zizmor, tagPrefix: v}
+    verify:
+      attestation:
+        repo: zizmorcore/zizmor
+        signerWorkflow: zizmorcore/zizmor/.github/workflows/release-binaries.yml
+        assets: [zizmor-x86_64-unknown-linux-gnu.tar.gz]
+    fields:
+      - path: .inputs.sha256.default
+        digest: {assetFile: zizmor-x86_64-unknown-linux-gnu.tar.gz}
 
   shfmt:
     class: third-party

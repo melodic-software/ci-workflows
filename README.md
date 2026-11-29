@@ -716,6 +716,36 @@ consumer to audit it.
   `lychee.toml` is merged over it, so the caller's file holds only its
   additions and changes. A non-default `config` path is read alone, a complete
   override. The contract is standards' `components/lychee/README.md`.
+- `.github/actions/zizmor` — the one zizmor implementation, behind
+  `pr-audit-workflows.yml` and the standards daily sweep. Its `version` and
+  `sha256` input defaults are the only zizmor pin; the version-bump engine
+  moves them after checking the release's build attestation. It downloads the
+  release, verifies its committed SHA-256 before extraction, runs it natively
+  without Docker or a container, checks the reported version, and runs one
+  `--format=json-v1` audit (persona `regular`, online audits on, the token
+  passed to zizmor alone). Every finding at any severity prints as
+  `::error file=<path>,line=<n>,title=zizmor <rule> (<severity>)::<description> <docs link>`,
+  so it reaches the job log even past the runner's ten-annotation cap, and
+  `fail-on-severity` (default `low`) gates on zizmor's own exit code. When the
+  online audits fail with HTTP 429, a 5xx, a refused or timed-out TCP
+  connect, or a connection closed with no response, after zizmor's own retries, it reruns once offline and passes, at
+  threshold, with an `::error title=zizmor online audits not run::` line naming
+  the cause and the four online-only audits; 401, every 403 (zizmor surfaces no
+  rate-limit signal), DNS, TLS and any other error fail. `degraded-fails: true`
+  fails a degraded run instead, for a caller that must have the online audits;
+  `pr-audit-workflows.yml` sets it on a pull request from a fork, so only the
+  caller's own pull requests pass through an outage.
+  A summary line always prints the finding count, threshold, online or
+  degraded, and duration. Output `zizmor-path` names the verified binary. The
+  ignore-reason check (a `zizmor: ignore[...]` needs text after `]` that is not
+  only a version or SHA, or a comment-only line directly above) ships off
+  behind a constant in `run.sh`. `run.test.sh` replays error text captured
+  from the pinned binary (`fixtures/`, re-recorded with `fixtures/capture.sh`)
+  and re-proves each zizmor behavior it relies on against that binary and a
+  local HTTPS stand-in for GitHub, so a pin move that changes one fails there;
+  the `Zizmor Fleet Check` job in `pr-require-checks.yml` runs the action over
+  every public caller of `pr-audit-workflows.yml` at its own `paths` whenever
+  the action changes.
 - `.github/actions/check-markdown-references` — resolves `file.md` "Anchor" prose
   citations against each cited file's headings and bold lead-ins (dependency-free
   awk); pairs with `lychee-offline`, which covers link/fragment targets.
@@ -1365,8 +1395,8 @@ GitHub continues the normal weekly patching of each hosted image generation.
   `needs.pr-run-checks.result` stays the authoritative verdict. The caller's job block
   must grant `contents: read` and `pull-requests: read` — a called workflow
   cannot elevate, and the detection pass reads the pull request's file listing.
-  `zizmor` is not among the toggles: it has no composite, only the reusable
-  below, so callers that want it keep a separate job.
+  `zizmor` is not among the toggles: callers run it through the
+  `pr-audit-workflows.yml` reusable below in a separate job.
 
   The composites run through `$/.github/actions/<x>`, which resolves against
   the repository and commit that host the called workflow, not the caller's
@@ -1620,24 +1650,12 @@ GitHub continues the normal weekly patching of each hosted image generation.
   caller passes them under those same names; existing callers must rename the
   secrets they pass, since the earlier hyphenated names are no longer declared.
 - `.github/workflows/pr-audit-workflows.yml` — GitHub Actions security/static-analysis lint
-  with zizmor (dangerous triggers, excessive permissions, template injection).
-  **Advisory by default** (`fail-on-severity: never` surfaces PR annotations
-  without failing); consumed via `uses:` at job level. The
-  workflow downloads the official x86_64 GNU/Linux archive for the reviewed
-  [v1.32.0 release][zizmor-release-v1-32-0], verifies its committed SHA-256
-  before extraction, and verifies the CLI-reported version before auditing.
-  `latest` remains accepted for compatibility but resolves to that reviewed
-  default rather than a mutable release. zizmor runs in its own native
-  `--format=github` mode, emitting a GitHub annotation for every finding
-  directly and gating on severity via zizmor's own graduated exit codes
-  (informational/low/medium/high) — no SARIF intermediate for gating, no
-  hand-rolled parser. Callers opt into blocking by raising `fail-on-severity`
-  to `low`, `medium`, or `high`; the legacy `fail-on-findings` boolean stays a
-  back-compat alias for `low`. Installation, argument, and collection errors
-  fail closed even in advisory mode. The verified binary
-  runs from a fresh runner-temporary directory with a per-job cache and
-  without Docker, a job/service container, or an installer-time privilege
-  escalation. zizmor always gets its config by `--config`: the caller's own
+  with zizmor (dangerous triggers, excessive permissions, template injection),
+  consumed via `uses:` at job level with `permissions: contents: read`. Its
+  inputs are `runner`, `paths` and `fail-on-severity` (default `low`); it finds
+  the zizmor config and runs `$/.github/actions/zizmor` (below), which pins,
+  verifies and runs the binary, so the reusable passes no version. zizmor
+  always gets its config by `--config`: the caller's own
   (`.github/zizmor.yml` or `.yaml`, or `zizmor.yml` or `.yaml` at the root),
   read on a pull request from its base commit, never its head, so a pull
   request cannot audit itself under a config it adds or edits; otherwise
@@ -1645,12 +1663,8 @@ GitHub continues the normal weekly patching of each hosted image generation.
   with `download-standards`, where a third-party ref that is not SHA-pinned
   is a high finding. A base read that fails other than 404 fails the lane.
   `runner` defaults to `ubuntu-24.04` and can consume the caller's governed
-  managed runner label for eligible private, non-fork calls. Callers may
-  opt into `upload-sarif: true` for durable code-scanning alerts
-  (visibility-only — does not replace `fail-on-severity` gating). That opt-in
-  requires the calling job to grant `security-events: write`; reusable
-  workflows cannot elevate caller permissions, so the called job's
-  `security-events: write` only applies when the caller already granted it.
+  managed runner label for eligible private, non-fork calls. There is no
+  SARIF upload: findings reach readers as error lines in the job log.
   When the caller checkout contains `.github/workflows/actions.lock`, the lane
   also runs `$/.github/actions/verify-actions-lock` in auto-detecting mode and
   blocks on stale, mismatched, or orphaned lockfile entries regardless of
@@ -1694,8 +1708,7 @@ GitHub continues the normal weekly patching of each hosted image generation.
   release review, official asset/provenance checksum verification, exact source
   and tag verification, and a verification run in a consuming repository. See
   the [official installation and SLSA
-  guidance][osv-installation]. Native OSV requires a governed `runner`; the
-  optional inputs on native `zizmor` preserve compatibility.
+  guidance][osv-installation]. Native OSV requires a governed `runner`.
 - `.github/workflows/pr-review-cli.yml` — one Claude review lane, `lane:
   code` (`/review:code-review`) or `lane: security`
   (`/review:security-review`), on `.github/actions/run-claude-cli` with the
@@ -2235,4 +2248,3 @@ mirrors of the standards catalog.
 [reusing-workflow-configurations]: https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations
 [semver]: https://semver.org/
 [trigger-from-workflow]: https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow-from-a-workflow
-[zizmor-release-v1-32-0]: https://github.com/zizmorcore/zizmor/releases/tag/v1.32.0

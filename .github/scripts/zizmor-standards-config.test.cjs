@@ -10,18 +10,30 @@ const test = require("node:test");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
+const actionDirectory = path.join(
+  repositoryRoot,
+  ".github",
+  "actions",
+  "zizmor",
+);
 const document = parseWorkflow(
   fs.readFileSync(
     path.join(repositoryRoot, ".github", "workflows", "pr-audit-workflows.yml"),
     "utf8",
   ),
 );
-const inputs = document.on.workflow_call.inputs;
-const step = document.jobs.zizmor.steps.find((entry) => entry?.id === "zizmor");
+const resolve = document.jobs.zizmor.steps.find(
+  (entry) => entry?.id === "resolve",
+);
+const { inputs } = parseWorkflow(
+  fs.readFileSync(path.join(actionDirectory, "action.yml"), "utf8"),
+);
+const version = String(inputs.version.default);
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-standards-"));
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
-fs.mkdirSync(path.join(root, "tmp"));
+const runnerTemp = path.join(root, "tmp");
+fs.mkdirSync(runnerTemp);
 
 const standardsCheckout = execFileSync(
   "bash",
@@ -36,14 +48,38 @@ const standardsCheckout = execFileSync(
   ],
   {
     encoding: "utf8",
-    env: {
-      ...process.env,
-      RUNNER_TEMP: path.join(root, "tmp"),
-      GITHUB_STEP_SUMMARY: "",
-    },
+    env: { ...process.env, RUNNER_TEMP: runnerTemp, GITHUB_STEP_SUMMARY: "" },
     stdio: ["ignore", "pipe", "inherit"],
   },
 ).trim();
+
+execFileSync(
+  "bash",
+  [
+    path.join(
+      repositoryRoot,
+      ".github",
+      "actions",
+      "_shared",
+      "install-release.sh",
+    ),
+  ],
+  {
+    env: {
+      ...process.env,
+      RUNNER_TEMP: runnerTemp,
+      GITHUB_PATH: path.join(root, "github-path"),
+      RUNNER_OS: "Linux",
+      RUNNER_ARCH: "X64",
+      URL: `https://github.com/zizmorcore/zizmor/releases/download/v${version}/zizmor-x86_64-unknown-linux-gnu.tar.gz`,
+      SHA256: inputs.sha256.default,
+      BIN: "zizmor",
+      ARCHIVE_MEMBER: "zizmor",
+    },
+    stdio: ["ignore", "ignore", "inherit"],
+  },
+);
+const zizmor = path.join(runnerTemp, "ci-workflows", "bin", "zizmor");
 
 function audit(name, ref) {
   const workspace = path.join(root, name);
@@ -63,45 +99,49 @@ jobs:
       - uses: foo/bar@${ref}
 `,
   );
-  return spawnSync("bash", ["-c", step.run], {
+  const output = path.join(root, `${name}-output`);
+  fs.writeFileSync(output, "");
+  const resolved = spawnSync("bash", ["-c", resolve.run], {
     cwd: workspace,
     encoding: "utf8",
     env: {
       PATH: process.env.PATH,
-      RUNNER_OS: "Linux",
-      RUNNER_ARCH: "X64",
-      RUNNER_TEMP: path.join(root, "tmp"),
-      GITHUB_WORKSPACE: workspace,
-      GITHUB_OUTPUT: path.join(root, `${name}-output`),
+      GITHUB_OUTPUT: output,
+      CALLER_CONFIG: "",
       STANDARDS_CHECKOUT: standardsCheckout,
-      PATHS: ".github/workflows",
-      REQUESTED_VERSION: inputs.version.default,
-      EXPECTED_SHA256: inputs.sha256.default,
-      ONLINE_AUDITS: "false",
-      PERSONA: "regular",
-      FAIL_ON_FINDINGS: "false",
-      FAIL_ON_SEVERITY: "high",
-      UPLOAD_SARIF: "false",
-      ZIZMOR_TOKEN: "unused-offline",
-      PINNED_VERSION: step.env.PINNED_VERSION,
-      ASSET_NAME: step.env.ASSET_NAME,
     },
   });
+  assert.equal(resolved.status, 0, resolved.stdout + resolved.stderr);
+  const config = fs.readFileSync(output, "utf8").match(/^config=(.*)$/mu)[1];
+  const result = spawnSync("bash", [path.join(actionDirectory, "run.sh")], {
+    cwd: workspace,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      RUNNER_TEMP: runnerTemp,
+      ZIZMOR: zizmor,
+      VERSION: version,
+      PATHS: ".github/workflows",
+      FAIL_ON_SEVERITY: "high",
+      CONFIG: config,
+      ZIZMOR_TOKEN: "unused-offline",
+      ZIZMOR_OFFLINE: "true",
+    },
+  });
+  return { ...result, log: resolved.stdout + result.stdout + result.stderr };
 }
 
 test("under standards' config a planted third-party tag fails the lane", () => {
   const result = audit("tag", "v1");
-  const output = result.stdout + result.stderr;
-  assert.equal(result.status, 1, output);
+  assert.equal(result.status, 1, result.log);
   assert.match(
-    output,
+    result.log,
     /zizmor config: \.github\/zizmor\.yml from melodic-software\/standards at [0-9a-f]{40}/u,
   );
-  assert.match(output, /unpinned-uses/u);
+  assert.match(result.log, /title=zizmor unpinned-uses \(high\)/u);
 });
 
 test("under standards' config the same ref SHA-pinned passes", () => {
   const result = audit("hash", "0123456789abcdef0123456789abcdef01234567");
-  const output = result.stdout + result.stderr;
-  assert.equal(result.status, 0, output);
+  assert.equal(result.status, 0, result.log);
 });
