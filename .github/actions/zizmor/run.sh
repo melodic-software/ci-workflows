@@ -104,6 +104,8 @@ classify() {
     printf 'fail\tthe GitHub API request failed: %s\n' "$cause"
   elif grep -qiE '^ +[0-9]+: .*(dns error|certificate|tls|ssl|handshake)' <<<"$text"; then
     printf 'fail\tthe GitHub API connection failed: %s\n' "$cause"
+  elif [[ "$cause" =~ ^(Cache\ error:\ )*error\ sending\ request\ for\ url\ \([^\)]*\)$ ]]; then
+    printf 'rerun\tno response from the GitHub API: the connection closed before a response\n'
   elif grep -qE '^ +[0-9]+: tcp connect error$' <<<"$text"; then
     printf 'rerun\tno response from the GitHub API: %s\n' "$cause"
   else

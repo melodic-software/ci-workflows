@@ -286,3 +286,47 @@ test("no caller job in this repository grants the removed SARIF permission", () 
     contents: "read",
   });
 });
+
+test("the reusable pins checkout by SHA and lets no zizmor step pass on error", () => {
+  const text = read(".github", "workflows", "pr-audit-workflows.yml");
+  assert.match(text, /uses: actions\/checkout@[0-9a-f]{40} # v\d+\.\d+\.\d+/u);
+  for (const entry of [...steps, ...action.runs.steps]) {
+    assert.equal(entry?.["continue-on-error"], undefined, entry?.name);
+  }
+});
+
+test("zizmor no longer bundles a generated SARIF guard", () => {
+  const text = read(".github", "workflows", "pr-audit-workflows.yml");
+  assert.doesNotMatch(text, /BEGIN GENERATED ZIZMOR SARIF GUARD/u);
+  assert.doesNotMatch(text, /zizmor-sarif-guard\.sh/u);
+  assert.equal(
+    fs.existsSync(path.join(__dirname, "zizmor-sarif-guard.sh")),
+    false,
+  );
+  assert.equal(
+    fs.existsSync(path.join(__dirname, "render-zizmor-sarif-guard.cjs")),
+    false,
+  );
+});
+
+test("documentation keeps the native zizmor and OSV contracts", () => {
+  const readme = read("README.md");
+  const actionSection = readme.slice(
+    readme.indexOf("- `.github/actions/zizmor`"),
+    readme.indexOf("- `.github/actions/check-markdown-references`"),
+  );
+  assert.match(actionSection, /verifies its committed SHA-256/u);
+  assert.match(actionSection, /without Docker/u);
+  const reusableSection = readme.slice(
+    readme.indexOf("- `.github/workflows/pr-audit-workflows.yml`"),
+    readme.indexOf("- `.github/workflows/pr-scan-dependencies.yml`"),
+  );
+  assert.match(reusableSection, /governed\s+managed runner label/u);
+  assert.doesNotMatch(reusableSection, /upload-sarif|security-events/u);
+  assert.doesNotMatch(reusableSection, /deferred opt-in/u);
+  assert.doesNotMatch(readme, /#zizmor"\s*:\s*\{[\s\S]*?docker-socket/u);
+  assert.doesNotMatch(
+    readme,
+    /#osv-scanner"[\s\S]*?"reason": "docker-socket"/u,
+  );
+});

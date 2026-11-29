@@ -78,6 +78,7 @@ run_lane
 [[ $rc -eq 1 ]] || fail 'findings at the threshold fail the run'
 [[ $(wc -l <"$scenario/calls") -eq 1 && "$(cat "$scenario/calls")" != *--no-online-audits* ]] || fail 'the normal path runs zizmor once, online'
 [[ "$(cat "$scenario/calls")" == *--format=json-v1*--strict-collection*--persona=regular* ]] || fail 'zizmor gets json-v1 output, the regular persona and strict collection'
+[[ "$(cat "$scenario/calls")" == *"--cache-dir=$temporary_directory/zizmor."*"/cache "* ]] || fail 'zizmor gets a per-run --cache-dir under RUNNER_TEMP'
 [[ "$out" == *"zizmor summary: findings=3 threshold=low audits=online duration="*"s result=fail"* ]] || fail 'the summary line counts the findings and names the threshold and audits'
 [[ "$(cat "$scenario/env")" == "GH_TOKEN=the-token ZIZMOR_TOKEN=unset" ]] || fail 'the token reaches zizmor as GH_TOKEN and nowhere else'
 
@@ -137,7 +138,8 @@ for row in \
   'api-429 the GitHub API returned HTTP 429' \
   'api-503 the GitHub API returned HTTP 503' \
   'connect-refused no response from the GitHub API: Connection refused (os error 111)' \
-  'connect-timeout no response from the GitHub API: Connection timed out (os error 110)'; do
+  'connect-timeout no response from the GitHub API: Connection timed out (os error 110)' \
+  'closed-without-response no response from the GitHub API: the connection closed before a response'; do
   read -r fixture reason <<<"$row"
   reset
   api_error "$fixture"
@@ -153,8 +155,7 @@ for row in \
   'git-403-url-500 the GitHub API returned HTTP 403' \
   'api-408 the GitHub API returned HTTP 408' \
   'dns the GitHub API connection failed: failed to lookup address information' \
-  'tls-unknown-issuer the GitHub API connection failed: invalid peer certificate: UnknownIssuer' \
-  'closed-without-response the GitHub API request failed'; do
+  'tls-unknown-issuer the GitHub API connection failed: invalid peer certificate: UnknownIssuer'; do
   read -r fixture reason <<<"$row"
   reset
   api_error "$fixture"
@@ -361,12 +362,14 @@ done
 
 # shellcheck source=fixtures/capture.sh
 . "$fixtures/capture.sh"
+unversioned='s/zizmor v[0-9]+\.[0-9]+\.[0-9]+/zizmor vX.Y.Z/'
 capture_certs "$live"
 for entry in "${capture_cases[@]}"; do
   read -r name status scope_kind uses mode <<<"$entry"
   capture_case "$zizmor" "$live" "$name" "$status" "$scope_kind" "$uses" "$mode"
   [[ "$(<"$live/$name.rc")" == 1 && ! -s "$live/$name.stdout" ]] || fail "$name: an API error exits 1 with empty stdout"
-  cmp -s "$live/$name.stderr" "$fixtures/errors/$name.stderr" || fail "$name: the error text is the committed fixture (re-record with fixtures/capture.sh)"
+  cmp -s <(sed -E "$unversioned" -- "$live/$name.stderr") <(sed -E "$unversioned" -- "$fixtures/errors/$name.stderr") ||
+    fail "$name: the error text, version banner aside, is the committed fixture (re-record with fixtures/capture.sh)"
 done
 for name in api-408 api-429 api-503; do
   [[ $(grep -c "^GET /api/v3/advisories" "$live/$name.requests") -ge 2 ]] || fail "$name is retried by zizmor before it reports the error"

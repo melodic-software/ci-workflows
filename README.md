@@ -719,15 +719,16 @@ consumer to audit it.
 - `.github/actions/zizmor` — the one zizmor implementation, behind
   `pr-audit-workflows.yml` and the standards daily sweep. Its `version` and
   `sha256` input defaults are the only zizmor pin; the version-bump engine
-  moves them after checking the release's build attestation. It installs the
-  checksum-verified release, checks the reported version, and runs one
+  moves them after checking the release's build attestation. It downloads the
+  release, verifies its committed SHA-256 before extraction, runs it natively
+  without Docker or a container, checks the reported version, and runs one
   `--format=json-v1` audit (persona `regular`, online audits on, the token
   passed to zizmor alone). Every finding at any severity prints as
   `::error file=<path>,line=<n>,title=zizmor <rule> (<severity>)::<description> <docs link>`,
   so it reaches the job log even past the runner's ten-annotation cap, and
   `fail-on-severity` (default `low`) gates on zizmor's own exit code. When the
-  online audits fail with HTTP 429, a 5xx, or a refused or timed-out TCP
-  connect after zizmor's own retries, it reruns once offline and passes, at
+  online audits fail with HTTP 429, a 5xx, a refused or timed-out TCP
+  connect, or a connection closed with no response, after zizmor's own retries, it reruns once offline and passes, at
   threshold, with an `::error title=zizmor online audits not run::` line naming
   the cause and the four online-only audits; 401, every 403 (zizmor surfaces no
   rate-limit signal), DNS, TLS and any other error fail. `degraded-fails: true`
