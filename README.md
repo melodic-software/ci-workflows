@@ -730,8 +730,9 @@ consumer to audit it.
   online audits fail with HTTP 429, a 5xx, a refused or timed-out TCP
   connect, or a connection closed with no response, after zizmor's own retries, it reruns once offline and passes, at
   threshold, with an `::error title=zizmor online audits not run::` line naming
-  the cause and the four online-only audits; 401, every 403 (zizmor surfaces no
-  rate-limit signal), DNS, TLS and any other error fail. `degraded-fails: true`
+  the cause and the three online-only audits that report at persona `regular`;
+  401, every 403 (zizmor surfaces no rate-limit signal), DNS, TLS and any other
+  error fail. `degraded-fails: true`
   fails a degraded run instead, for a caller that must have the online audits;
   `pr-audit-workflows.yml` sets it on a pull request from a fork, so only the
   caller's own pull requests pass through an outage.
