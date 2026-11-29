@@ -80,7 +80,7 @@ run_lane
 [[ $(wc -l <"$scenario/calls") -eq 1 && "$(cat "$scenario/calls")" != *--no-online-audits* ]] || fail 'the normal path runs zizmor once, online'
 [[ "$(cat "$scenario/calls")" == *--format=json-v1*--strict-collection*--persona=regular* ]] || fail 'zizmor gets json-v1 output, the regular persona and strict collection'
 [[ "$(cat "$scenario/calls")" == *"--cache-dir=$temporary_directory/zizmor."*"/cache "* ]] || fail 'zizmor gets a per-run --cache-dir under RUNNER_TEMP'
-[[ "$out" == *"zizmor summary: findings=3 threshold=low audits=online duration="*"s result=fail"* ]] || fail 'the summary line counts the findings and names the threshold and audits'
+[[ "$out" == *"zizmor summary: findings=3 threshold=low audits=online duration="*"s result=findings"* ]] || fail 'the summary line counts the findings and names the threshold and audits'
 [[ "$(cat "$scenario/env")" == "GH_TOKEN=the-token ZIZMOR_TOKEN=unset" ]] || fail 'the token reaches zizmor as GH_TOKEN and nowhere else'
 
 reset
@@ -181,11 +181,30 @@ run_lane
 reset
 api_error api-429
 run_lane DEGRADED_FAILS=true
-[[ $rc -eq 1 && "$out" == *"online audits not run"* && "$out" == *"result=fail"* ]] || fail 'degraded-fails turns a clean degraded run into a failure'
+[[ $rc -eq 1 && "$out" == *"online audits not run"* && "$out" == *"result=degraded"* ]] || fail 'degraded-fails turns a clean degraded run into a failure'
 
 reset
 run_lane DEGRADED_FAILS=true
 [[ $rc -eq 0 && "$out" == *"result=pass"* ]] || fail 'degraded-fails leaves a clean online run passing'
+
+github_output="$temporary_directory/github-output"
+written() {
+  : >"$github_output"
+  run_lane GITHUB_OUTPUT="$github_output" "${@:3}"
+  [[ "$(<"$github_output")" == "result=$1" ]] || fail "$2"
+}
+reset
+written pass 'a clean run writes result=pass to GITHUB_OUTPUT'
+stage online 14 "$fixtures/findings.json"
+written findings 'findings at the threshold write result=findings'
+reset
+api_error api-429
+written degraded 'a degraded run failed by degraded-fails writes result=degraded' DEGRADED_FAILS=true
+reset
+api_error api-401
+written error 'an API error writes result=error'
+reset
+written error 'an input error writes result=error' FAIL_ON_SEVERITY=critical
 
 reset
 run_lane FAIL_ON_SEVERITY=critical
