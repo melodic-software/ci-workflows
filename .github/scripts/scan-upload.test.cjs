@@ -217,6 +217,18 @@ test("a fingerprint holding % or a line break stays one escaped error line", () 
   );
 });
 
+test("a fingerprint that is no string still prints one error line and withholds", () => {
+  const dir = makeTemporaryDirectory("scan-error-object-");
+  const gate = gateFile(
+    dir,
+    `${GATE}\nexport const hitFingerprint = () => ({ line: 1 });\n`,
+  );
+  fs.writeFileSync(path.join(dir, "reply.txt"), `${PLANTED}\n`);
+  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: gate });
+  withheld(result, "GitHub token; nothing is uploaded");
+  assert.equal(result.stdout.match(/^::error::/gmu)?.length, 1, result.stderr);
+});
+
 test("a hit in a file name is fingerprinted as `a file name`, and a gate with no hitFingerprint writes no summary", () => {
   const dir = makeTemporaryDirectory("scan-name-");
   fs.mkdirSync(path.join(dir, "out"));

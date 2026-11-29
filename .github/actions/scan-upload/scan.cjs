@@ -173,7 +173,7 @@ async function main(env = process.env, gatePath = null) {
         );
       } catch {}
     }
-    const hit = withheld.fingerprint ? `; hit: ${commandData(withheld.fingerprint.replace(/^- /u, "").trim())}` : "";
+    const hit = withheld.fingerprint ? `; hit: ${commandData(String(withheld.fingerprint).replace(/^- /u, "").trim())}` : "";
     process.stdout.write(`::error::scan-upload: ${withheld.label}; ${env.SCAN_WITHHOLDS || "nothing is uploaded"}${withheld.credential ? ". Rotate this credential" : ""}${hit}\n`);
     return 1;
   }
