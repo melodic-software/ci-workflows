@@ -769,6 +769,8 @@ consumer to audit it.
   To run one locally, run its script from a ci-workflows checkout with the
   action's inputs as upper-case environment variables, for example
   `bash <ci-workflows-checkout>/.github/actions/check-exec-bit/check-exec-bit.sh`;
+  a repository that lists this repository's `lefthook-remote.yml` as a lefthook
+  remote runs `check-exec-bit.sh` on each commit's staged files;
   `check-comment-markers` runs `scan-tree.sh` and needs `PATTERNS_FILE` set to
   its bundled `comment-hygiene-patterns.sh`.
   The bundled `comment-hygiene-patterns.sh` and `machine-path-patterns.sh` are
