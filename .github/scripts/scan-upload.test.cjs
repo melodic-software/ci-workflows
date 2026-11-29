@@ -163,6 +163,60 @@ test("a block writes the gate's fingerprint to the summary, headed by what it wi
   );
 });
 
+test("a block's error line names the gate's rule, relative path and line, never the match", () => {
+  const dir = makeTemporaryDirectory("scan-error-line-");
+  const hidden = "assignment hidden by markup or escapes";
+  const gate = gateFile(
+    dir,
+    `${GATE.replace("export function scanLeak", "function credentialLeak")}
+export function scanLeak(bytes) {
+  const text = Buffer.from(bytes).toString("latin1");
+  if (/password = "&#\\w+;/u.test(text)) return { block: "${hidden}", credential: false };
+  return credentialLeak(bytes);
+}
+${FINGERPRINT}`,
+  );
+  const masked = 'password = "&#x73;FAKEFAKE"';
+  fs.mkdirSync(path.join(dir, "out", "case"), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, "out", "case", "result.md"),
+    `# result\n\n${masked}\n`,
+  );
+  const result = run(dir, path.join(dir, "out"), { SCAN_GATE: gate });
+  withheld(result, hidden);
+  assert.match(
+    result.stdout,
+    /^::error::scan-upload: assignment hidden by markup or escapes; nothing is uploaded; hit: rule `assignment hidden by markup or escapes`, path `case\/result\.md`, line 3\n$/mu,
+  );
+  assert.ok(
+    !result.stdout.includes("FAKEFAKE"),
+    "the matched text is never printed",
+  );
+  fs.writeFileSync(
+    path.join(dir, "out", "case", "result.md"),
+    `{\n  "review": "${PLANTED}"\n}\n`,
+  );
+  assert.match(
+    run(dir, path.join(dir, "out"), { SCAN_GATE: gate }).stdout,
+    /; nothing is uploaded\. Rotate this credential; hit: rule `GitHub token`, path `case\/result\.md`, line 2\n$/u,
+  );
+});
+
+test("a fingerprint holding % or a line break stays one escaped error line", () => {
+  const dir = makeTemporaryDirectory("scan-error-escape-");
+  const gate = gateFile(
+    dir,
+    `${GATE}\nexport const hitFingerprint = () => "- rule \`GitHub token\`, path \`100%\\nx\`, line 1\\n";\n`,
+  );
+  fs.writeFileSync(path.join(dir, "reply.txt"), `${PLANTED}\n`);
+  const result = run(dir, path.join(dir, "reply.txt"), { SCAN_GATE: gate });
+  withheld(result, "GitHub token");
+  assert.match(
+    result.stdout,
+    /; hit: rule `GitHub token`, path `100%25%0Ax`, line 1\n$/u,
+  );
+});
+
 test("a hit in a file name is fingerprinted as `a file name`, and a gate with no hitFingerprint writes no summary", () => {
   const dir = makeTemporaryDirectory("scan-name-");
   fs.mkdirSync(path.join(dir, "out"));
@@ -178,6 +232,11 @@ test("a hit in a file name is fingerprinted as `a file name`, and a gate with no
   });
   withheld(bare, "GitHub token");
   assert.equal(bare.summary, "");
+  assert.match(
+    bare.stdout,
+    /^::error::scan-upload: GitHub token; nothing is uploaded\. Rotate this credential\n$/mu,
+    "without a fingerprint the error line names no file",
+  );
 });
 
 const spanLine = (extra = "") =>
