@@ -738,8 +738,8 @@ consumer to audit it.
   A summary line always prints the finding count, threshold, online or
   degraded, and duration. Output `zizmor-path` names the verified binary. The
   ignore-reason check (a `zizmor: ignore[...]` needs text after `]` that is not
-  only a version or SHA, or a comment-only line directly above) ships off
-  behind a constant in `run.sh`. `run.test.sh` replays error text captured
+  only a version or SHA, or a comment-only line directly above) fails the
+  run, as a `zizmor ignore without a reason` error. `run.test.sh` replays error text captured
   from the pinned binary (`fixtures/`, re-recorded with `fixtures/capture.sh`)
   and re-proves each zizmor behavior it relies on against that binary and a
   local HTTPS stand-in for GitHub, so a pin move that changes one fails there;

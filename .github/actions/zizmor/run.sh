@@ -3,7 +3,7 @@
 # Exit 0 passes, 1 is a finding or a check failure, 2 is a tool or input failure.
 set -euo pipefail
 
-readonly reason_check=false
+readonly reason_check=true
 
 readonly online_audits='impostor-commit, known-vulnerable-actions, ref-confusion and stale-action-refs'
 
