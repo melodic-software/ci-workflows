@@ -113,6 +113,8 @@ classify() {
 
 audit online
 run=online
+# An outage reruns offline and passes with an error line so outages stop blocking our PRs; degraded-fails
+# fails it instead (fork PRs, the daily sweep): https://github.com/melodic-software/ci-workflows/blob/main/README.md#actions
 if ((status == 1)) && [[ ! -s "$work/online.json" ]]; then
   IFS=$'\t' read -r verdict reason < <(classify "$work/online.err")
   if [[ "$verdict" != rerun ]]; then
