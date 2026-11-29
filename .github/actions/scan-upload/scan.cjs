@@ -9,11 +9,11 @@
 // A credential format or a hidden assignment withholds the upload; the broad
 // assignment label only warns. A link, a non-regular file, a compressed file,
 // a glob or `!` entry, a gate that cannot be read, or any other fault
-// withholds it too. Nothing printed carries a matched value or a file name.
+// withholds it too. Nothing printed carries a matched value.
 // SCAN_WITHHOLDS, a fixed text from a caller whose hit keeps part of its upload,
 // replaces "nothing is uploaded" in the error line. On a pattern block, a gate
-// that exports hitFingerprint writes the hit's fingerprint (rule, file name or
-// a fixed placeholder, line; none of the match) to GITHUB_STEP_SUMMARY.
+// that exports hitFingerprint adds the hit's fingerprint (rule, file name or a
+// fixed placeholder, line; none of the match) to the error line and GITHUB_STEP_SUMMARY.
 // SCAN_TELEMETRY=true reads a file's R2 key pair block again with its 32-hex
 // trace ids hidden, since OpenTelemetry trace ids match that rule.
 // Writes clean=true to GITHUB_OUTPUT only when every file was judged clean.
@@ -140,6 +140,9 @@ function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } 
   return { withheld: null, warned, files };
 }
 
+/** `text` escaped as a workflow command's message, so it stays one annotation. */
+const commandData = (text) => text.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
+
 function lstatOrNull(at) {
   try {
     return fs.lstatSync(at);
@@ -170,7 +173,8 @@ async function main(env = process.env, gatePath = null) {
         );
       } catch {}
     }
-    process.stdout.write(`::error::scan-upload: ${withheld.label}; ${env.SCAN_WITHHOLDS || "nothing is uploaded"}${withheld.credential ? ". Rotate this credential" : ""}\n`);
+    const hit = withheld.fingerprint ? `; hit: ${commandData(String(withheld.fingerprint).replace(/^- /u, "").trim())}` : "";
+    process.stdout.write(`::error::scan-upload: ${withheld.label}; ${env.SCAN_WITHHOLDS || "nothing is uploaded"}${withheld.credential ? ". Rotate this credential" : ""}${hit}\n`);
     return 1;
   }
   if (warned) process.stdout.write("::warning::scan-upload: a password or secret assignment in an upload file; not blocking, check it is no real credential\n");

@@ -7,9 +7,9 @@ description: >
   assignment, a link, a compressed file, a glob or an unreadable gate fails the
   step and sets no `clean` output; the upload's `if:` must require
   clean == 'true', so a hit withholds it even under always() or
-  continue-on-error. Nothing printed to the log carries a matched value or a
-  file name; a pattern block writes only the rule, the file name (or a fixed
-  placeholder) and the line number to the job summary. See scan.cjs.
+  continue-on-error. Nothing printed carries a matched value; a pattern block
+  adds only the rule, the file name (or a fixed placeholder) and the line
+  number to the error line and the job summary. See scan.cjs.
 
 inputs:
   path:
