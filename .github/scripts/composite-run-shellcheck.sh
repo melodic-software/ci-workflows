@@ -160,6 +160,8 @@ if [[ "$total" -eq 0 ]]; then
   exit 1
 fi
 
+# actionlint's exclusions for run: scripts: false positives from CI-only sources, step env: and the ${{ }} substitution
+# https://github.com/rhysd/actionlint/blob/main/rule_shellcheck.go
 excluded_codes='SC1091,SC2194,SC2050,SC2153,SC2154,SC2157,SC2043'
 shellcheck_args=(--norc -x "--exclude=$excluded_codes")
 
