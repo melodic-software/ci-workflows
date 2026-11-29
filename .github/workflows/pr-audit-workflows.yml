@@ -31,8 +31,9 @@ on:
           Blocking threshold: one of never, low, medium, or high. The job fails
           on zizmor's own graduated exit code for any finding at or above it
           (low also blocks on informational findings:
-          https://docs.zizmor.sh/usage/#exit-codes). Every finding prints as an
-          error line in the log whatever the threshold.
+          https://docs.zizmor.sh/usage/#exit-codes). A zizmor ignore without a
+          reason fails the job at any threshold, never included. Every finding
+          prints as an error line in the log whatever the threshold.
         type: string
         default: low
 

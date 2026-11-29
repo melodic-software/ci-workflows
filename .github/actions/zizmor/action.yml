@@ -1,8 +1,8 @@
 name: Zizmor
 description: >-
   Audit GitHub Actions workflows and composite actions with zizmor: one json-v1 run gated on
-  its severity exit code, every finding printed as an error line, and an offline rerun when
-  the GitHub API is out.
+  its severity exit code and on zizmor ignores without a reason, every finding printed as an
+  error line, and an offline rerun when the GitHub API is out.
 
 inputs:
   paths:
@@ -13,8 +13,9 @@ inputs:
   fail-on-severity:
     description: >-
       Blocking threshold: never, low, medium or high. The run fails on zizmor's own exit code
-      for any finding at or above it; low also blocks on informational findings. Every
-      finding prints as an error line whatever the threshold.
+      for any finding at or above it; low also blocks on informational findings. A zizmor
+      ignore without a reason fails the run at any threshold, never included. Every finding
+      prints as an error line whatever the threshold.
     default: low
   config:
     description: >-
