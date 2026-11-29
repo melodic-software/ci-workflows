@@ -72,14 +72,18 @@ jobs:
             local_base=1
           fi
           for candidate in .github/zizmor.yml .github/zizmor.yaml zizmor.yml zizmor.yaml; do
+            entry=
             if [[ -n "$local_base" ]]; then
-              if git cat-file -e "$BASE_SHA:$candidate" 2>/dev/null; then
+              entry=$(git ls-tree "$BASE_SHA" -- "$candidate")
+              [[ -n "$entry" ]] || continue
+              if [[ "$entry" != 120000\ * ]]; then
                 git show "$BASE_SHA:$candidate" >"$copy"
                 file=$copy
                 echo "zizmor config: $candidate at the base commit $BASE_SHA (the caller's own)"
                 break
               fi
-            elif [[ -n "$BASE_SHA" ]]; then
+            fi
+            if [[ -n "$entry" || ( -z "$local_base" && -n "$BASE_SHA" ) ]]; then
               if gh api -H 'Accept: application/vnd.github.raw' \
                 "repos/$REPOSITORY/contents/$candidate?ref=$BASE_SHA" >"$copy" 2>"$errors"; then
                 file=$copy

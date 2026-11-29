@@ -50,17 +50,25 @@ const git = (cwd, ...args) =>
     },
   }).trim();
 
-function pullRequestMergeCheckout(name, baseConfig) {
+function pullRequestMergeCheckout(name, baseConfig, { linked = false } = {}) {
   const dir = path.join(root, name);
   fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
   git(dir, "init", "-q");
   fs.writeFileSync(path.join(dir, "README"), "base\n");
-  if (baseConfig !== undefined) {
+  if (linked) {
+    fs.mkdirSync(path.join(dir, "config"));
+    fs.writeFileSync(path.join(dir, "config", "zizmor.yml"), baseConfig);
+    fs.symlinkSync(
+      "../config/zizmor.yml",
+      path.join(dir, ".github", "zizmor.yml"),
+    );
+  } else if (baseConfig !== undefined) {
     fs.writeFileSync(path.join(dir, ".github", "zizmor.yml"), baseConfig);
   }
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "base");
   const base = git(dir, "rev-parse", "HEAD");
+  fs.rmSync(path.join(dir, ".github", "zizmor.yml"), { force: true });
   fs.writeFileSync(
     path.join(dir, ".github", "zizmor.yml"),
     "rules: {head: edit}\n",
@@ -134,6 +142,22 @@ test("base is the merge commit's first parent: its config is read with git, no A
       "u",
     ),
   );
+});
+
+test("base is local but its config is a symlink: the API read resolves it, never the link text", () => {
+  const { dir, base } = pullRequestMergeCheckout(
+    "local-link",
+    "rules: {linked: yes}\n",
+    { linked: true },
+  );
+  const result = run(dir, base, "ok");
+  assert.equal(result.status, 0, result.log);
+  assert.equal(result.calls.length, 1);
+  assert.match(
+    result.calls[0],
+    new RegExp(`contents/\\.github/zizmor\\.yml\\?ref=${base}`, "u"),
+  );
+  assert.equal(fs.readFileSync(result.file, "utf8"), "rules: {}\n");
 });
 
 test("base is local and holds no config: none is used and no API call is made, though the head adds one", () => {
