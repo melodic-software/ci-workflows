@@ -7,7 +7,7 @@ description: >-
   lefthook remote runs. The caller repository's own comment settings at the
   merge base choose the level: `off` ends the step without installing
   anything, `report` prints findings and passes, `block` fails on a finding.
-  Needs python3 with the venv module; installs the pinned pygments into a
+  Sets up Python with venv support and installs the pinned pygments into a
   virtual environment only when the level is `report` or `block`.
 
 inputs:
@@ -17,6 +17,9 @@ inputs:
   base-ref:
     description: The branch the pull request merges into. Empty skips the lint.
     default: ${{ github.base_ref }}
+  python-version:
+    description: Exact Python patch version used for the comment lint.
+    default: '3.14.10'
   token:
     description: >-
       Token for fetching the change and its base from a private repository.
@@ -35,9 +38,25 @@ runs:
         GIT_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" fetch
 
-    - name: Lint the comments the change adds
+    - name: Read the comment policy at the merge base
+      id: prepare
       shell: bash
       env:
         HEAD_SHA: ${{ inputs.head-sha }}
         BASE_REF: ${{ inputs.base-ref }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh" prepare
+
+    - name: Set up Python for comment lint
+      if: ${{ steps.prepare.outputs.lint-sha != '' }}
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Lint the comments the change adds
+      if: ${{ steps.prepare.outputs.lint-sha != '' }}
+      shell: bash
+      env:
+        HEAD_SHA: ${{ inputs.head-sha }}
+        BASE_REF: ${{ inputs.base-ref }}
+        LINT_SHA: ${{ steps.prepare.outputs.lint-sha }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" lint

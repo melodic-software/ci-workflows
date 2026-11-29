@@ -216,6 +216,14 @@ tools:
     version: .inputs["python-version"].default
     source: {type: python-org}
 
+  python-check-comment-lint:
+    class: third-party
+    group: python
+    line: minor
+    file: .github/actions/check-comment-lint/action.yml
+    version: .inputs["python-version"].default
+    source: {type: python-org}
+
   python-check-jsonschema:
     class: third-party
     group: python
