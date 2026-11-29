@@ -190,21 +190,21 @@ run_lane DEGRADED_FAILS=true
 github_output="$temporary_directory/github-output"
 written() {
   : >"$github_output"
-  run_lane GITHUB_OUTPUT="$github_output" "${@:2}"
-  [[ "$(<"$github_output")" == "result=$1" ]]
+  run_lane GITHUB_OUTPUT="$github_output" "${@:3}"
+  [[ "$(<"$github_output")" == "result=$1" ]] || fail "$2"
 }
 reset
-written pass || fail 'a clean run writes result=pass to GITHUB_OUTPUT'
+written pass 'a clean run writes result=pass to GITHUB_OUTPUT'
 stage online 14 "$fixtures/findings.json"
-written findings || fail 'findings at the threshold write result=findings'
+written findings 'findings at the threshold write result=findings'
 reset
 api_error api-429
-written degraded DEGRADED_FAILS=true || fail 'a degraded run failed by degraded-fails writes result=degraded'
+written degraded 'a degraded run failed by degraded-fails writes result=degraded' DEGRADED_FAILS=true
 reset
 api_error api-401
-written error || fail 'an API error writes result=error'
+written error 'an API error writes result=error'
 reset
-written error FAIL_ON_SEVERITY=critical || fail 'an input error writes result=error'
+written error 'an input error writes result=error' FAIL_ON_SEVERITY=critical
 
 reset
 run_lane FAIL_ON_SEVERITY=critical
