@@ -42,6 +42,13 @@ outputs:
   zizmor-path:
     description: Path of the installed, checksum-verified zizmor binary.
     value: ${{ runner.temp }}/ci-workflows/bin/zizmor
+  result:
+    description: >-
+      How the audit ended, set on failure too: pass, findings (a finding at the threshold or a
+      zizmor ignore without a reason), degraded (degraded-fails failed a run without the online
+      audits) or error (an input, tool or GitHub API failure; results are not trusted). Empty
+      when zizmor did not install.
+    value: ${{ steps.run.outputs.result }}
 
 runs:
   using: composite
@@ -76,6 +83,7 @@ runs:
         key: ${{ steps.zizmor-cache.outputs.cache-primary-key }}
 
     - name: Run zizmor
+      id: run
       shell: bash
       env:
         ZIZMOR: ${{ runner.temp }}/ci-workflows/bin/zizmor

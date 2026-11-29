@@ -736,7 +736,9 @@ consumer to audit it.
   `pr-audit-workflows.yml` sets it on a pull request from a fork, so only the
   caller's own pull requests pass through an outage.
   A summary line always prints the finding count, threshold, online or
-  degraded, and duration. Output `zizmor-path` names the verified binary. The
+  degraded, and duration. Output `zizmor-path` names the verified binary, and
+  output `result` (`pass`, `findings`, `degraded` or `error`) says why the run
+  ended, failed or not, so a caller can tell findings from tool failures. The
   ignore-reason check (a `zizmor: ignore[...]` needs text after `]` that is not
   only a version or SHA, or a comment-only line directly above) fails the
   run, as a `zizmor ignore without a reason` error. `run.test.sh` replays error text captured

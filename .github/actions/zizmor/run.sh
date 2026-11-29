@@ -21,10 +21,11 @@ unset ZIZMOR_TOKEN
 started=$SECONDS
 audits=online
 findings=0
-result=fail
+result=error
 
 summary() {
   echo "zizmor summary: findings=$findings threshold=$FAIL_ON_SEVERITY audits=$audits duration=$((SECONDS - started))s result=$result"
+  echo "result=$result" >>"${GITHUB_OUTPUT:-/dev/null}"
 }
 trap summary EXIT
 
@@ -233,10 +234,12 @@ if [[ "$reason_check" == true ]]; then
 fi
 
 if [[ "$blocking" == true || "$reasons_missing" -gt 0 ]]; then
+  result=findings
   exit 1
 fi
 if [[ "$audits" == degraded && "$DEGRADED_FAILS" == true ]]; then
   echo '::error title=zizmor degraded run::degraded-fails is set, so a run without the online audits fails'
+  result=degraded
   exit 1
 fi
 result=pass
