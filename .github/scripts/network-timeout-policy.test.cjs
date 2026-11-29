@@ -19,7 +19,7 @@ function occurrences(content, pattern) {
 
 test("immutable release assets have a bounded exponential retry budget", () => {
   for (const [name, content, expected] of [
-    ["zizmor", read(".github/workflows/pr-audit-workflows.yml"), 1],
+    ["zizmor", read(".github/workflows/pr-audit-workflows.yml"), 0],
     [
       "standards sync",
       read(".github/workflows/maintenance-sync-standards.yml"),

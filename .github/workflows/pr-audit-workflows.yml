@@ -10,8 +10,8 @@ name: PR Audit Workflows
 # that commit's .github/zizmor.yml, so a repository with no copy of its own is
 # audited under the org policy, third-party refs hash-pinned included.
 #
-# zizmor gates by severity exit code; --format=sarif uses none, so SARIF upload never gates:
-# https://docs.zizmor.sh/usage/
+# The zizmor action pins the binary and holds every zizmor behavior: findings as
+# error lines, severity gating and the offline rerun on a GitHub API outage.
 on:
   workflow_call:
     inputs:
@@ -21,63 +21,20 @@ on:
         default: ubuntu-24.04
       paths:
         description: >-
-          Whitespace-separated paths to audit. zizmor discovers workflow and
-          composite-action definitions under them. A .github/actions entry
-          that does not exist in the checkout is skipped.
+          Whitespace-separated paths to audit. zizmor collects the workflow,
+          action and Dependabot files under them. A .github/actions entry that
+          does not exist in the checkout is skipped.
         type: string
         default: .github/workflows .github/actions
-      version:
-        description: >-
-          Exact zizmor CLI version, 1.7.0 or newer (this workflow's
-          --format=github and --strict-collection flags require it). 'latest'
-          is a compatibility alias for the workflow's reviewed default, never
-          a mutable download.
-        type: string
-        default: v1.32.0
-      sha256:
-        description: >-
-          SHA-256 of the x86_64-unknown-linux-gnu release archive. Change
-          together with version.
-        type: string
-        default: bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b
-      online-audits:
-        description: Run online audits (uses the workflow token).
-        type: boolean
-        default: true
-      persona:
-        description: 'Audit persona: regular, pedantic, or auditor.'
-        type: string
-        default: regular
       fail-on-severity:
         description: >-
-          Blocking threshold: one of never, low, medium, or high. When above
-          'never', the job fails on zizmor's own graduated exit code for any
-          finding at or above that severity (low also blocks on
-          informational-level findings, matching zizmor's note-level
-          annotation kind — see https://docs.zizmor.sh/usage/). Default
-          'never' keeps the lane advisory. Takes precedence over
-          fail-on-findings.
+          Blocking threshold: one of never, low, medium, or high. The job fails
+          on zizmor's own graduated exit code for any finding at or above it
+          (low also blocks on informational findings:
+          https://docs.zizmor.sh/usage/#exit-codes). Every finding prints as an
+          error line in the log whatever the threshold.
         type: string
-        default: never
-      fail-on-findings:
-        description: >-
-          Back-compat alias. When true and fail-on-severity is 'never', the job
-          blocks on any finding (equivalent to fail-on-severity: low). Prefer
-          fail-on-severity. Default false keeps the lane advisory.
-        type: boolean
-        default: false
-      upload-sarif:
-        description: >-
-          When true, also run zizmor with --format=sarif and upload results to
-          GitHub code scanning (durable, per-line, dismissable alerts).
-          Visibility-only: SARIF mode exits 0 for findings and does not replace
-          fail-on-severity / fail-on-findings gating. Doubles audit cost (a
-          second zizmor pass). Callers must grant security-events: write on
-          the calling job — this reusable cannot elevate permissions. Default
-          false keeps the lane annotations-only. category is the static
-          literal 'zizmor' (one upload-sarif call site per ref).
-        type: boolean
-        default: false
+        default: low
 
 permissions:
   contents: read
@@ -89,7 +46,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      security-events: write
     steps:
       - name: Check out
         id: checkout
@@ -135,231 +91,33 @@ jobs:
         if: ${{ steps.config.outputs.file == '' }}
         uses: $/.github/actions/download-standards
 
-      - name: Run zizmor
-        id: zizmor
+      - name: Resolve the zizmor config
+        id: resolve
         shell: bash
         env:
           CALLER_CONFIG: ${{ steps.config.outputs.file }}
           STANDARDS_CHECKOUT: ${{ steps.standards.outputs.path }}
-          PATHS: ${{ inputs.paths }}
-          REQUESTED_VERSION: ${{ inputs.version }}
-          EXPECTED_SHA256: ${{ inputs.sha256 }}
-          ONLINE_AUDITS: ${{ inputs.online-audits }}
-          PERSONA: ${{ inputs.persona }}
-          FAIL_ON_FINDINGS: ${{ inputs.fail-on-findings }}
-          FAIL_ON_SEVERITY: ${{ inputs.fail-on-severity }}
-          UPLOAD_SARIF: ${{ inputs.upload-sarif }}
-          ZIZMOR_TOKEN: ${{ github.token }}
-          PINNED_VERSION: 1.32.0
-          ASSET_NAME: zizmor-x86_64-unknown-linux-gnu.tar.gz
         run: |
           set -euo pipefail
-
-          # Keep the token out of curl/tar's environment. It is exported only
-          # to the already checksum-verified zizmor process below.
-          token=$ZIZMOR_TOKEN
-          unset ZIZMOR_TOKEN
-
-          if [[ "${RUNNER_OS:-}" != Linux || "${RUNNER_ARCH:-}" != X64 ]]; then
-            echo '::error::The native zizmor release requires a Linux X64 runner.'
-            exit 2
-          fi
-
-          case "$REQUESTED_VERSION" in
-            latest) resolved_version=$PINNED_VERSION ;;
-            *)
-              resolved_version=${REQUESTED_VERSION#v}
-              if [[ ! "$resolved_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                echo "::error::zizmor version must be 'latest' or an exact X.Y.Z version."
-                exit 2
-              fi
-              ;;
-          esac
-          IFS='.' read -r zizmor_major zizmor_minor _ <<<"$resolved_version"
-          if ((zizmor_major < 1 || (zizmor_major == 1 && zizmor_minor < 7))); then
-            echo "::error::zizmor version must be 1.7.0 or newer (this workflow requires --format=github, added in v1.6.0, and --strict-collection, added in v1.7.0)."
-            exit 2
-          fi
-          if [[ ! "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
-            echo '::error::zizmor sha256 must be exactly 64 lowercase hexadecimal characters.'
-            exit 2
-          fi
-          case "$ONLINE_AUDITS:$FAIL_ON_FINDINGS:$UPLOAD_SARIF" in
-            true:true:true|true:true:false|true:false:true|true:false:false|false:true:true|false:true:false|false:false:true|false:false:false) ;;
-            *)
-              echo '::error::zizmor boolean inputs must resolve to true or false.'
-              exit 2
-              ;;
-          esac
-          case "$FAIL_ON_SEVERITY" in
-            never|low|medium|high) ;;
-            *)
-              echo '::error::zizmor fail-on-severity must be never, low, medium, or high.'
-              exit 2
-              ;;
-          esac
-
-          work_dir=$(mktemp -d "${RUNNER_TEMP:?}/zizmor.XXXXXX")
-          trap 'rm -rf -- "$work_dir"' EXIT
-          archive="$work_dir/$ASSET_NAME"
-          url="https://github.com/zizmorcore/zizmor/releases/download/v${resolved_version}/${ASSET_NAME}"
-          curl --fail --show-error --location --proto '=https' \
-            --proto-redir '=https' --tlsv1.2 \
-            --connect-timeout 10 --max-time 120 \
-            --retry 8 --retry-all-errors --retry-max-time 300 \
-            --output "$archive" "$url"
-          printf '%s  %s\n' "$EXPECTED_SHA256" "$archive" \
-            | sha256sum --check --strict -
-          tar --extract --gzip --file="$archive" --directory="$work_dir" \
-            --no-same-owner zizmor
-          binary="$work_dir/zizmor"
-          if [[ ! -x "$binary" ]]; then
-            echo '::error::Verified zizmor archive did not contain an executable zizmor binary.'
-            exit 2
-          fi
-          version_output=$("$binary" --version)
-          actual_version=${version_output##* }
-          if [[ "$actual_version" != "$resolved_version" ]]; then
-            echo "::error::Expected zizmor $resolved_version, got $version_output."
-            exit 2
-          fi
-          mkdir -- "$work_dir/cache"
-
-          config_args=()
-          if [[ -n "${CALLER_CONFIG:-}" ]]; then
-            config_args=("--config=$CALLER_CONFIG")
-          elif [[ -n "${STANDARDS_CHECKOUT:-}" ]]; then
-            standards_config="$STANDARDS_CHECKOUT/.github/zizmor.yml"
-            if [[ ! -f "$standards_config" ]]; then
+          if [[ -n "$CALLER_CONFIG" ]]; then
+            config=$CALLER_CONFIG
+          else
+            config="$STANDARDS_CHECKOUT/.github/zizmor.yml"
+            if [[ ! -f "$config" ]]; then
               echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yml."
               exit 2
             fi
             echo "zizmor config: .github/zizmor.yml from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
-            config_args=("--config=$standards_config")
           fi
+          echo "config=$config" >>"$GITHUB_OUTPUT"
 
-          normalized_paths=${PATHS//$'\n'/ }
-          targets=()
-          read -r -a raw_targets <<< "$normalized_paths"
-          for target in "${raw_targets[@]}"; do
-            if [[ "$target" == .github/actions && ! -d "$target" ]]; then
-              continue
-            fi
-            targets+=("$target")
-          done
-          if [[ ${#targets[@]} -eq 0 ]]; then
-            echo '::error::zizmor paths must contain at least one input.'
-            exit 2
-          fi
-
-          if [[ "$FAIL_ON_SEVERITY" != never ]]; then
-            effective_severity=$FAIL_ON_SEVERITY
-          elif [[ "$FAIL_ON_FINDINGS" == true ]]; then
-            effective_severity=low
-          else
-            effective_severity=never
-          fi
-
-          args=(
-            --format=github
-            --strict-collection
-            "--persona=$PERSONA"
-            --color=never
-            "--cache-dir=$work_dir/cache"
-            "${config_args[@]}"
-          )
-          if [[ "$ONLINE_AUDITS" == false ]]; then
-            args+=(--no-online-audits)
-          fi
-
-          # tee, not a redirect: the runner must see zizmor's stdout workflow commands to annotate.
-          annotations="$work_dir/zizmor-annotations.txt"
-          set +e
-          GH_TOKEN="$token" "$binary" "${args[@]}" -- "${targets[@]}" | tee -- "$annotations"
-          status=${PIPESTATUS[0]}
-          set -e
-
-          case "$status" in
-          0 | 11 | 12 | 13 | 14) ;;
-          *)
-            echo "::error::zizmor exited $status; results are not trusted."
-            unset token
-            exit 2
-            ;;
-          esac
-
-          # --format=sarif exits 0 for findings (docs.zizmor.sh/usage/#exit-codes), so nonzero
-          # is a tool failure. Written outside work_dir so the EXIT trap spares it for upload.
-          if [[ "$UPLOAD_SARIF" == true ]]; then
-            sarif_args=(
-              --format=sarif
-              --strict-collection
-              "--persona=$PERSONA"
-              --color=never
-              "--cache-dir=$work_dir/cache"
-              "${config_args[@]}"
-            )
-            if [[ "$ONLINE_AUDITS" == false ]]; then
-              sarif_args+=(--no-online-audits)
-            fi
-            sarif_path="${GITHUB_WORKSPACE:?}/zizmor.sarif"
-            set +e
-            GH_TOKEN="$token" "$binary" "${sarif_args[@]}" -- "${targets[@]}" >"$sarif_path"
-            sarif_status=$?
-            set -e
-            if ((sarif_status != 0)); then
-              echo "::error::zizmor SARIF generation exited $sarif_status; results are not trusted."
-              unset token
-              exit 2
-            fi
-            if [[ ! -s "$sarif_path" ]]; then
-              echo '::error::zizmor SARIF output was empty.'
-              unset token
-              exit 2
-            fi
-            echo "sarif-file=zizmor.sarif" >>"$GITHUB_OUTPUT"
-          fi
-          unset token
-
-          blocking=false
-          case "$effective_severity" in
-          never) ;;
-          low)
-            if ((status >= 11)); then blocking=true; fi
-            ;;
-          medium)
-            if ((status >= 13)); then blocking=true; fi
-            ;;
-          high)
-            if ((status == 14)); then blocking=true; fi
-            ;;
-          *)
-            echo '::error::fail-on-severity must resolve to never, low, medium, or high.'
-            exit 2
-            ;;
-          esac
-
-          total_count=$(grep -c '^::' -- "$annotations" || true)
-
-          if [[ "$blocking" == true ]]; then
-            echo "::error::zizmor reported $total_count finding(s) at or above severity $effective_severity."
-            exit 1
-          fi
-
-          if ((total_count == 0)); then
-            echo 'zizmor completed with no findings.'
-          elif [[ "$effective_severity" == never ]]; then
-            echo "::notice::zizmor reported $total_count finding(s); advisory mode keeps this lane successful."
-          else
-            echo "::notice::zizmor reported $total_count finding(s); none at or above severity $effective_severity."
-          fi
-
-      - name: Upload zizmor SARIF
-        if: ${{ always() && !cancelled() && inputs.upload-sarif && steps.zizmor.outputs.sarif-file != '' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - name: Run zizmor
+        id: zizmor
+        uses: $/.github/actions/zizmor
         with:
-          sarif_file: ${{ steps.zizmor.outputs.sarif-file }}
-          category: zizmor
+          paths: ${{ inputs.paths }}
+          fail-on-severity: ${{ inputs.fail-on-severity }}
+          config: ${{ steps.resolve.outputs.config }}
 
       - name: Verify actions.lock freshness
         if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}

@@ -27,7 +27,6 @@ workflows:
         - 'peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1'
     '.github/workflows/pr-audit-workflows.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-        - 'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934'
     '.github/workflows/pr-automerge-dependabot-queue.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
@@ -121,11 +120,6 @@ dependencies:
         commit: 'sha1-25dd0e34f4fe68f24cc83900b1fe3fe149efef98'
         owner_id: 27347476
         repo_id: 371068214
-    'github/codeql-action@915412ff23e8b7659517e607487dbeae018f2934':
-        ref: 'v4.39.5'
-        commit: 'sha1-915412ff23e8b7659517e607487dbeae018f2934'
-        owner_id: 9919
-        repo_id: 259445878
     'lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8':
         ref: 'v2.9.0'
         commit: 'sha1-e7477775783ea5526144ba13e8db5eec57747ce8'

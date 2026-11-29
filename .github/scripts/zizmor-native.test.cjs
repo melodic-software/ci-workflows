@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -10,179 +10,119 @@ const test = require("node:test");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
-const workflow = fs.readFileSync(
-  path.join(repositoryRoot, ".github", "workflows", "pr-audit-workflows.yml"),
-  "utf8",
+const read = (...segments) =>
+  fs.readFileSync(path.join(repositoryRoot, ...segments), "utf8");
+const workflow = parseWorkflow(
+  read(".github", "workflows", "pr-audit-workflows.yml"),
 );
-const readme = fs.readFileSync(path.join(repositoryRoot, "README.md"), "utf8");
+const action = parseWorkflow(
+  read(".github", "actions", "zizmor", "action.yml"),
+);
+const steps = workflow.jobs.zizmor.steps;
+const step = (id) => steps.find((entry) => entry?.id === id);
 
-const pinnedVersion = "1.32.0";
-const pinnedSha256 =
-  "bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b";
-const assetName = "zizmor-x86_64-unknown-linux-gnu.tar.gz";
-
-function inputDefault(inputName) {
-  const lines = workflow.split(/\r?\n/u);
-  const inputStart = lines.indexOf(`      ${inputName}:`);
-  assert.notEqual(inputStart, -1, `missing input ${inputName}`);
-
-  for (let index = inputStart + 1; index < lines.length; index += 1) {
-    if (/^ {6}\S/u.test(lines[index])) {
-      break;
-    }
-    const match = lines[index].match(/^ {8}default: (.+)$/u);
-    if (match) {
-      return match[1].trim();
-    }
-  }
-
-  assert.fail(`missing inputs.${inputName}.default`);
-}
-
-function runStep() {
-  const start = workflow.indexOf("      - name: Run zizmor");
-  assert.notEqual(start, -1, "missing native zizmor run step");
-  return workflow.slice(start);
-}
-
-test("native zizmor preserves the reusable interface and read-only default", () => {
-  assert.equal(inputDefault("runner"), "ubuntu-24.04");
-  assert.equal(inputDefault("paths"), ".github/workflows .github/actions");
-  assert.equal(inputDefault("version"), `v${pinnedVersion}`);
-  assert.equal(inputDefault("sha256"), pinnedSha256);
-  assert.equal(inputDefault("online-audits"), "true");
-  assert.equal(inputDefault("persona"), "regular");
-  assert.equal(inputDefault("fail-on-severity"), "never");
-  assert.equal(inputDefault("fail-on-findings"), "false");
-  assert.equal(inputDefault("upload-sarif"), "false");
-
-  for (const existingInput of [
+test("the reusable takes only runner, paths and fail-on-severity, and grants contents: read", () => {
+  const inputs = workflow.on.workflow_call.inputs;
+  assert.deepEqual(Object.keys(inputs), [
+    "runner",
     "paths",
-    "version",
-    "online-audits",
-    "persona",
     "fail-on-severity",
-    "fail-on-findings",
-    "upload-sarif",
-  ]) {
-    assert.match(workflow, new RegExp(`^ {6}${existingInput}:$`, "mu"));
-  }
-
-  assert.match(workflow, /^permissions:\n {2}contents: read\n\njobs:/mu);
-  assert.match(
-    workflow,
-    /^ {4}permissions:\n {6}contents: read\n(?: {6}#.*\n)* {6}security-events: write$/mu,
-  );
-  assert.doesNotMatch(
-    workflow,
-    /^permissions:\n(?: {2}.+\n)* {2}security-events:/mu,
-  );
-  assert.match(workflow, /^ {4}runs-on: \$\{\{ inputs\.runner \}\}$/mu);
-  assert.match(
-    workflow,
-    /uses: actions\/checkout@[0-9a-f]{40} # v\d+\.\d+\.\d+/u,
-  );
-  assert.match(workflow, /persist-credentials: false/u);
+  ]);
+  assert.equal(inputs.runner.default, "ubuntu-24.04");
+  assert.equal(inputs.paths.default, ".github/workflows .github/actions");
+  assert.equal(inputs["fail-on-severity"].default, "low");
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.deepEqual(workflow.jobs.zizmor.permissions, { contents: "read" });
+  assert.equal(workflow.jobs.zizmor["runs-on"], `\${{ inputs.runner }}`);
+  assert.equal(step("checkout").with["persist-credentials"], false);
 });
 
-function runLane({ dirs, paths, standardsCheckout = "", callerConfig = "" }) {
-  const step = parseWorkflow(workflow).jobs.zizmor.steps.find(
-    (entry) => entry?.id === "zizmor",
+test("the reusable runs zizmor once, through the zizmor action, with no SARIF path", () => {
+  const zizmorSteps = steps.filter((entry) =>
+    String(entry?.uses ?? "").includes("zizmor"),
   );
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-lane-"));
+  assert.deepEqual(
+    zizmorSteps.map((entry) => entry.uses),
+    ["$/.github/actions/zizmor"],
+  );
+  assert.deepEqual(step("zizmor").with, {
+    paths: `\${{ inputs.paths }}`,
+    "fail-on-severity": `\${{ inputs.fail-on-severity }}`,
+    config: `\${{ steps.resolve.outputs.config }}`,
+  });
+  for (const entry of steps) {
+    assert.doesNotMatch(String(entry?.uses ?? ""), /upload-sarif/u);
+    assert.doesNotMatch(String(entry?.run ?? ""), /sarif/iu);
+  }
+});
+
+test("the zizmor version and its sha256 live only in the action's input defaults", () => {
+  const { version, sha256 } = action.inputs;
+  assert.match(String(version.default), /^\d+\.\d+\.\d+$/u);
+  assert.match(sha256.default, /^[0-9a-f]{64}$/u);
+  const install = action.runs.steps.find((entry) => entry?.id === "install");
+  assert.equal(
+    install.env.URL,
+    `https://github.com/zizmorcore/zizmor/releases/download/v\${{ inputs.version }}/zizmor-x86_64-unknown-linux-gnu.tar.gz`,
+  );
+  assert.equal(install.env.SHA256, `\${{ inputs.sha256 }}`);
+
+  const pinned = execFileSync(
+    "git",
+    ["grep", "-n", "-F", String(version.default), "--", "."],
+    { cwd: repositoryRoot, encoding: "utf8" },
+  )
+    .split("\n")
+    .filter(Boolean)
+    .filter((line) => !line.startsWith(".github/actions/zizmor/fixtures/"));
+  assert.deepEqual(
+    pinned.map((line) => line.split(":")[0]),
+    [".github/actions/zizmor/action.yml"],
+    `the zizmor version ${version.default} is copied outside the action:\n${pinned.join("\n")}`,
+  );
+});
+
+function runStep(entry, env, cwd) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-step-"));
   try {
-    const bin = path.join(root, "bin");
-    const workspace = path.join(root, "ws");
-    fs.mkdirSync(bin);
     fs.mkdirSync(path.join(root, "tmp"));
-    for (const dir of dirs) {
-      fs.mkdirSync(path.join(workspace, dir), { recursive: true });
-    }
-    fs.mkdirSync(workspace, { recursive: true });
-    const argsFile = path.join(root, "zizmor-args");
-    const script = (name, body) => {
-      fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`, {
-        mode: 0o755,
-      });
-    };
-    script(
-      "curl",
-      'while (($#)); do if [[ $1 == --output ]]; then : >"$2"; fi; shift; done',
-    );
-    script("sha256sum", "cat >/dev/null");
-    script(
-      "tar",
-      [
-        "while (($#)); do case $1 in --directory=*) d=$(cut -d= -f2 <<<$1) ;; esac; shift; done",
-        'printf \'#!/usr/bin/env bash\\nif [[ $1 == --version ]]; then echo "zizmor 1.32.0"; exit 0; fi\\nprintf "%%s\\\\n" "$@" >"$ARGS_FILE"\\n\' >"$d/zizmor"',
-        'chmod +x "$d/zizmor"',
-      ].join("\n"),
-    );
-    const result = spawnSync("bash", ["-c", step.run], {
-      cwd: workspace,
+    const output = path.join(root, "github-output");
+    fs.writeFileSync(output, "");
+    const result = spawnSync("bash", ["-c", entry.run], {
+      cwd: cwd ?? root,
       encoding: "utf8",
       env: {
-        PATH: `${bin}:${process.env.PATH}`,
-        ARGS_FILE: argsFile,
-        RUNNER_OS: "Linux",
-        RUNNER_ARCH: "X64",
+        PATH: env.PATH ?? process.env.PATH,
         RUNNER_TEMP: path.join(root, "tmp"),
-        GITHUB_WORKSPACE: workspace,
-        GITHUB_OUTPUT: path.join(root, "github-output"),
-        PATHS: paths,
-        REQUESTED_VERSION: `v${pinnedVersion}`,
-        EXPECTED_SHA256: "0".repeat(64),
-        ONLINE_AUDITS: "true",
-        PERSONA: "regular",
-        FAIL_ON_FINDINGS: "false",
-        FAIL_ON_SEVERITY: "never",
-        UPLOAD_SARIF: "false",
-        ZIZMOR_TOKEN: "token",
-        PINNED_VERSION: pinnedVersion,
-        ASSET_NAME: assetName,
-        STANDARDS_CHECKOUT: standardsCheckout,
-        CALLER_CONFIG: callerConfig,
+        GITHUB_OUTPUT: output,
+        ...env,
       },
     });
-    const targets = fs.existsSync(argsFile)
-      ? fs.readFileSync(argsFile, "utf8").trim().split("\n")
-      : null;
-    return { status: result.status, targets };
+    const outputs = Object.fromEntries(
+      fs
+        .readFileSync(output, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.split(/=(.*)/su).slice(0, 2)),
+    );
+    return {
+      status: result.status,
+      outputs,
+      log: result.stdout + result.stderr,
+    };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 }
 
-test("default paths skip an absent .github/actions and pass it when present", () => {
-  const defaultPaths = inputDefault("paths");
-
-  const absent = runLane({ dirs: [".github/workflows"], paths: defaultPaths });
-  assert.equal(absent.status, 0);
-  assert.ok(absent.targets.includes(".github/workflows"));
-  assert.ok(!absent.targets.includes(".github/actions"));
-
-  const present = runLane({
-    dirs: [".github/workflows", ".github/actions"],
-    paths: defaultPaths,
+test("the caller's config found, else standards', becomes the action's config", () => {
+  const resolve = step("resolve");
+  const own = runStep(resolve, {
+    CALLER_CONFIG: "/base/zizmor.yml",
+    STANDARDS_CHECKOUT: "",
   });
-  assert.equal(present.status, 0);
-  assert.ok(present.targets.includes(".github/workflows"));
-  assert.ok(present.targets.includes(".github/actions"));
-});
-
-test("a caller-supplied path that does not exist still reaches zizmor", () => {
-  const result = runLane({ dirs: [".github/workflows"], paths: "missing-dir" });
-  assert.deepEqual(result.targets.slice(-1), ["missing-dir"]);
-});
-
-test("the caller's config found, else standards', reaches zizmor as --config", () => {
-  const own = runLane({
-    dirs: [".github/workflows"],
-    paths: ".github/workflows",
-    callerConfig: "/base/zizmor.yml",
-  });
-  assert.equal(own.status, 0);
-  assert.ok(own.targets.includes("--config=/base/zizmor.yml"));
+  assert.equal(own.status, 0, own.log);
+  assert.equal(own.outputs.config, "/base/zizmor.yml");
 
   const checkout = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-standards-"));
   try {
@@ -191,34 +131,30 @@ test("the caller's config found, else standards', reaches zizmor as --config", (
       path.join(checkout, ".github", "zizmor.yml"),
       "rules: {}\n",
     );
-    const fallback = runLane({
-      dirs: [".github/workflows"],
-      paths: ".github/workflows",
-      standardsCheckout: checkout,
+    const fallback = runStep(resolve, {
+      CALLER_CONFIG: "",
+      STANDARDS_CHECKOUT: checkout,
     });
-    assert.equal(fallback.status, 0);
-    assert.ok(
-      fallback.targets.includes(
-        `--config=${path.join(checkout, ".github", "zizmor.yml")}`,
-      ),
+    assert.equal(fallback.status, 0, fallback.log);
+    assert.equal(
+      fallback.outputs.config,
+      path.join(checkout, ".github", "zizmor.yml"),
     );
 
     fs.rmSync(path.join(checkout, ".github", "zizmor.yml"));
-    const missing = runLane({
-      dirs: [".github/workflows"],
-      paths: ".github/workflows",
-      standardsCheckout: checkout,
+    const missing = runStep(resolve, {
+      CALLER_CONFIG: "",
+      STANDARDS_CHECKOUT: checkout,
     });
     assert.equal(missing.status, 2);
-    assert.equal(missing.targets, null);
+    assert.equal(missing.outputs.config, undefined);
   } finally {
     fs.rmSync(checkout, { recursive: true, force: true });
   }
 });
 
 test("standards is checked out only when the caller's checkout has no zizmor config", () => {
-  const steps = parseWorkflow(workflow).jobs.zizmor.steps;
-  const find = steps.find((entry) => entry?.id === "config");
+  const find = step("config");
   for (const candidate of [
     ".github/zizmor.yml",
     ".github/zizmor.yaml",
@@ -227,31 +163,29 @@ test("standards is checked out only when the caller's checkout has no zizmor con
   ]) {
     assert.ok(find.run.includes(candidate), candidate);
   }
-  const standards = steps.find((entry) => entry?.id === "standards");
+  const standards = step("standards");
   assert.equal(standards.uses, "$/.github/actions/download-standards");
   assert.equal(standards.if, `\${{ steps.config.outputs.file == '' }}`);
   assert.equal(find.env.BASE_SHA, `\${{ github.event.pull_request.base.sha }}`);
-  const zizmor = steps.find((entry) => entry?.id === "zizmor");
-  assert.equal(zizmor.env.CALLER_CONFIG, `\${{ steps.config.outputs.file }}`);
+  const resolve = step("resolve");
+  assert.equal(resolve.env.CALLER_CONFIG, `\${{ steps.config.outputs.file }}`);
   assert.equal(
-    zizmor.env.STANDARDS_CHECKOUT,
+    resolve.env.STANDARDS_CHECKOUT,
     `\${{ steps.standards.outputs.path }}`,
   );
   assert.ok(steps.indexOf(find) < steps.indexOf(standards));
-  assert.ok(steps.indexOf(standards) < steps.indexOf(zizmor));
+  assert.ok(steps.indexOf(standards) < steps.indexOf(resolve));
+  assert.ok(steps.indexOf(resolve) < steps.indexOf(step("zizmor")));
 });
 
 function findConfig({ baseSha, base = {}, head = {} }) {
-  const step = parseWorkflow(workflow).jobs.zizmor.steps.find(
-    (entry) => entry?.id === "config",
-  );
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-config-"));
   try {
     const bin = path.join(root, "bin");
     const workspace = path.join(root, "ws");
     fs.mkdirSync(bin);
-    fs.mkdirSync(path.join(root, "tmp"));
     fs.mkdirSync(workspace);
+    fs.mkdirSync(path.join(root, "tmp"));
     for (const [file, text] of Object.entries(head)) {
       fs.mkdirSync(path.dirname(path.join(workspace, file)), {
         recursive: true,
@@ -273,30 +207,22 @@ process.stdout.write(entry);
 `,
       { mode: 0o755 },
     );
-    const output = path.join(root, "github-output");
-    fs.writeFileSync(output, "");
-    const result = spawnSync("bash", ["-c", step.run], {
-      cwd: workspace,
-      encoding: "utf8",
-      env: {
+    const result = runStep(
+      step("config"),
+      {
         PATH: `${bin}:${process.env.PATH}`,
         RUNNER_TEMP: path.join(root, "tmp"),
-        GITHUB_OUTPUT: output,
         BASE_SHA: baseSha ?? "",
         REPOSITORY: "o/r",
         GH_TOKEN: "token",
       },
-    });
-    const file = fs.readFileSync(output, "utf8").match(/^file=(.*)$/mu)?.[1];
+      workspace,
+    );
+    const file = result.outputs.file;
     const text = file
       ? fs.readFileSync(path.resolve(workspace, file), "utf8")
       : null;
-    return {
-      status: result.status,
-      file,
-      text,
-      stderr: result.stderr + result.stdout,
-    };
+    return { status: result.status, file, text, stderr: result.log };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -333,169 +259,11 @@ test("outside a pull request the checkout's own config applies", () => {
   assert.equal(findConfig({}).file, "");
 });
 
-test("native zizmor verifies the exact release before executing it", () => {
-  const step = runStep();
-  assert.match(step, new RegExp(`PINNED_VERSION: ${pinnedVersion}`, "u"));
-  assert.match(step, new RegExp(`ASSET_NAME: ${assetName}`, "u"));
-  assert.match(step, /EXPECTED_SHA256: \$\{\{ inputs\.sha256 \}\}/u);
-  assert.match(step, /latest\) resolved_version=\$PINNED_VERSION/u);
-  assert.match(
-    step,
-    /url="https:\/\/github\.com\/zizmorcore\/zizmor\/releases\/download\/v\$\{resolved_version\}\/\$\{ASSET_NAME\}"/u,
-  );
-  assert.match(step, /--proto '=https'/u);
-  assert.match(step, /--proto-redir '=https' --tlsv1\.2/u);
-  assert.match(step, /--connect-timeout 10 --max-time 120/u);
-  assert.match(step, /--retry 8 --retry-all-errors --retry-max-time 300/u);
-  assert.doesNotMatch(step, /--retry-delay/u);
-  assert.match(step, /sha256sum --check --strict -/u);
-  assert.match(step, /--no-same-owner zizmor/u);
-  assert.match(step, /mkdir -- "\$work_dir\/cache"/u);
-  assert.match(step, /version_output=\$\("\$binary" --version\)/u);
-  assert.match(step, /"\$actual_version" != "\$resolved_version"/u);
-
-  const checksum = step.indexOf("sha256sum --check --strict -");
-  const extract = step.indexOf("tar --extract --gzip");
-  const execute = step.indexOf('GH_TOKEN="$token" "$binary"');
-  assert.ok(
-    checksum >= 0 && checksum < extract,
-    "checksum must precede extraction",
-  );
-  assert.ok(extract < execute, "verified extraction must precede execution");
-
-  assert.doesNotMatch(step, /zizmorcore\/zizmor-action/u);
-  assert.doesNotMatch(step, /\bdocker\b/iu);
-  assert.doesNotMatch(step, /\bsudo\b/u);
-  assert.doesNotMatch(step, /releases\/latest/u);
-
-  assert.match(
-    step,
-    /IFS='\.' read -r zizmor_major zizmor_minor _ <<<"\$resolved_version"/u,
-  );
-  assert.match(
-    step,
-    /if \(\(zizmor_major < 1 \|\| \(zizmor_major == 1 && zizmor_minor < 7\)\)\); then/u,
-  );
-  const versionGuard = step.indexOf("zizmor_major < 1");
-  const download = step.indexOf("curl --fail");
-  assert.ok(
-    versionGuard >= 0 && versionGuard < download,
-    "minimum-version guard must precede the download",
-  );
-});
-
-test("native zizmor limits token exposure and fails closed outside findings", () => {
-  const step = runStep();
-  const unsetToken = step.indexOf("unset ZIZMOR_TOKEN");
-  const download = step.indexOf("curl --fail");
-  const verifiedExecution = step.indexOf('GH_TOKEN="$token" "$binary"');
-  assert.ok(unsetToken >= 0 && unsetToken < download);
-  assert.ok(download < verifiedExecution);
-
-  assert.match(step, /--format=github/u);
-  assert.match(
-    step,
-    /\bargs=\(\n\s*--format=github\n\s*--strict-collection\n/u,
-  );
-  assert.match(
-    step,
-    /sarif_args=\(\n\s*--format=sarif\n\s*--strict-collection\n/u,
-  );
-  assert.match(step, /--cache-dir=\$work_dir\/cache/u);
-  assert.match(step, /args\+=\(--no-online-audits\)/u);
-  assert.match(
-    step,
-    /GH_TOKEN="\$token" "\$binary" "\$\{args\[@\]\}" -- "\$\{targets\[@\]\}" \| tee -- "\$annotations"/u,
-  );
-  assert.match(step, /status=\$\{PIPESTATUS\[0\]\}/u);
-  assert.doesNotMatch(step, /"\$binary"[^\n]*--output/u);
-  assert.doesNotMatch(step, /continue-on-error/u);
-
-  assert.match(step, /case "\$status" in/u);
-  assert.match(step, /0 \| 11 \| 12 \| 13 \| 14\) ;;/u);
-  assert.doesNotMatch(step, /\bjq\b/u);
-
-  assert.match(step, /if \[\[ "\$FAIL_ON_SEVERITY" != never \]\]; then/u);
-  assert.match(step, /effective_severity=\$FAIL_ON_SEVERITY/u);
-  assert.match(
-    step,
-    /elif \[\[ "\$FAIL_ON_FINDINGS" == true \]\]; then\s*\n\s*effective_severity=low/u,
-  );
-
-  assert.match(step, /if \(\(status >= 11\)\); then blocking=true; fi/u);
-  assert.match(step, /if \(\(status >= 13\)\); then blocking=true; fi/u);
-  assert.match(step, /if \(\(status == 14\)\); then blocking=true; fi/u);
-});
-
-test("opt-in upload-sarif generates SARIF without replacing github gating", () => {
-  const step = runStep();
-
-  assert.match(step, /UPLOAD_SARIF: \$\{\{ inputs\.upload-sarif \}\}/u);
-  assert.match(
-    step,
-    /case "\$ONLINE_AUDITS:\$FAIL_ON_FINDINGS:\$UPLOAD_SARIF" in/u,
-  );
-
-  assert.match(step, /if \[\[ "\$UPLOAD_SARIF" == true \]\]; then/u);
-  assert.match(step, /--format=sarif/u);
-  assert.match(
-    step,
-    /GH_TOKEN="\$token" "\$binary" "\$\{sarif_args\[@\]\}" -- "\$\{targets\[@\]\}" >"\$sarif_path"/u,
-  );
-  assert.match(step, /sarif_path="\$\{GITHUB_WORKSPACE:\?\}\/zizmor\.sarif"/u);
-  assert.match(step, /echo "sarif-file=zizmor\.sarif" >>"\$GITHUB_OUTPUT"/u);
-  assert.match(step, /if \(\(sarif_status != 0\)\); then[\s\S]*exit 2/u);
-
-  const githubTee = step.search(
-    /GH_TOKEN="\$token" "\$binary" "\$\{args\[@\]\}" -- "\$\{targets\[@\]\}" \| tee -- "\$annotations"/u,
-  );
-  const sarifRedirect = step.search(
-    /GH_TOKEN="\$token" "\$binary" "\$\{sarif_args\[@\]\}" -- "\$\{targets\[@\]\}" >"\$sarif_path"/u,
-  );
-  const blockingCheck = step.indexOf(
-    "if ((status >= 11)); then blocking=true; fi",
-  );
-  const unsetToken = step.indexOf("unset token", sarifRedirect);
-  assert.ok(githubTee >= 0 && sarifRedirect > githubTee);
-  assert.ok(blockingCheck > sarifRedirect);
-  assert.ok(unsetToken > sarifRedirect);
-
-  assert.match(
-    workflow,
-    /uses: github\/codeql-action\/upload-sarif@[0-9a-f]{40} # v\d+\.\d+\.\d+/u,
-  );
-  assert.match(
-    workflow,
-    /if: \$\{\{ always\(\) && !cancelled\(\) && inputs\.upload-sarif && steps\.zizmor\.outputs\.sarif-file != '' \}\}/u,
-  );
-  assert.match(
-    workflow,
-    /sarif_file: \$\{\{ steps\.zizmor\.outputs\.sarif-file \}\}/u,
-  );
-  assert.match(workflow, /^ {10}category: zizmor$/mu);
-});
-
-test("zizmor no longer bundles a generated SARIF guard", () => {
-  assert.doesNotMatch(workflow, /BEGIN GENERATED ZIZMOR SARIF GUARD/u);
-  assert.doesNotMatch(workflow, /zizmor-sarif-guard\.sh/u);
-  assert.equal(
-    fs.existsSync(path.join(__dirname, "zizmor-sarif-guard.sh")),
-    false,
-  );
-  assert.equal(
-    fs.existsSync(path.join(__dirname, "render-zizmor-sarif-guard.cjs")),
-    false,
-  );
-});
-
 test("the pr-require-checks.yml zizmor gate is as wide as the lane's audit scope", () => {
-  const ci = fs.readFileSync(
-    path.join(repositoryRoot, ".github", "workflows", "pr-require-checks.yml"),
-    "utf8",
-  );
+  const ci = read(".github", "workflows", "pr-require-checks.yml");
   const filter = ci
     .slice(ci.indexOf("\n            zizmor:\n"))
-    .split(/\n\n/u)[0];
+    .split(/\n {12}[#\w]/u)[1];
 
   assert.match(
     ci,
@@ -503,26 +271,17 @@ test("the pr-require-checks.yml zizmor gate is as wide as the lane's audit scope
     "the zizmor lane is expected to audit .github (fixtures/ fail --strict-collection)",
   );
   assert.match(
-    filter,
+    filter ?? "",
     /^ {14}\*\*\/action\.yml$/mu,
     "the gate must cover every composite action the lane audits",
   );
 });
 
-test("documentation removes only the retired zizmor Docker exception", () => {
-  const zizmorSection = readme.slice(
-    readme.indexOf("- `.github/workflows/pr-audit-workflows.yml`"),
-    readme.indexOf("- `.github/workflows/pr-scan-dependencies.yml`"),
+test("no caller job in this repository grants the removed SARIF permission", () => {
+  const ci = parseWorkflow(
+    read(".github", "workflows", "pr-require-checks.yml"),
   );
-  assert.match(zizmorSection, /verifies its committed SHA-256/u);
-  assert.match(zizmorSection, /without Docker/u);
-  assert.match(zizmorSection, /governed\s+managed runner label/u);
-  assert.match(zizmorSection, /upload-sarif: true/u);
-  assert.match(zizmorSection, /security-events: write/u);
-  assert.doesNotMatch(zizmorSection, /deferred opt-in/u);
-  assert.doesNotMatch(readme, /#zizmor"\s*:\s*\{[\s\S]*?docker-socket/u);
-  assert.doesNotMatch(
-    readme,
-    /#osv-scanner"[\s\S]*?"reason": "docker-socket"/u,
-  );
+  assert.deepEqual(ci.jobs["pr-audit-workflows"].permissions, {
+    contents: "read",
+  });
 });

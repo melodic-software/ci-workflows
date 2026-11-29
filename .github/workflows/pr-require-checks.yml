@@ -126,6 +126,10 @@ jobs:
             zizmor:
               .github/**
               **/action.yml
+            # Gates the fleet check: a zizmor pin or behavior change reaches every caller at @main.
+            zizmor-fleet:
+              .github/actions/zizmor/**
+              .github/actions/_shared/install-release.sh
 
   pr-run-checks:
     name: PR Run Checks
@@ -453,7 +457,7 @@ jobs:
       - name: Check shell formatting
         uses: $/.github/actions/shfmt
         with:
-          paths: fixtures/shell/good .github/scripts .github/actions/verify-pulumi-deploy-policy .github/actions/detect-changes .github/actions/pr-require-checks/check-contract .github/actions/pr-require-checks/aggregate-results .github/actions/pr-require-checks/report-ci-status .github/actions/pr-require-checks/gh-api.sh .github/actions/check-exec-bit .github/actions/check-workflow-naming .github/actions/shfmt .github/actions/resolve-branch-tip .github/actions/build-review-diff .github/actions/generate-review-chunks
+          paths: fixtures/shell/good .github/scripts .github/actions/verify-pulumi-deploy-policy .github/actions/detect-changes .github/actions/pr-require-checks/check-contract .github/actions/pr-require-checks/aggregate-results .github/actions/pr-require-checks/report-ci-status .github/actions/pr-require-checks/gh-api.sh .github/actions/check-exec-bit .github/actions/check-workflow-naming .github/actions/shfmt .github/actions/resolve-branch-tip .github/actions/build-review-diff .github/actions/generate-review-chunks .github/actions/zizmor
       - name: Test shfmt discovery and fan-out
         run: bash .github/actions/shfmt/run.test.sh
 
@@ -524,6 +528,8 @@ jobs:
             run: bash .github/actions/verify-pulumi-deploy-policy/guard.test.sh
           - name: Test govulncheck SARIF classification
             run: bash .github/scripts/govulncheck-sarif-guard.test.sh
+          - name: Test the zizmor action against the pinned binary
+            run: bash .github/actions/zizmor/run.test.sh
       - name: Check reusable workflow_call surfaces against the runner-policy contract
         if: ${{ contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-call-surface'] != 'false' }}
         env:
@@ -537,14 +543,37 @@ jobs:
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor'] != 'false' }}
     permissions:
       contents: read
-      # A called workflow cannot elevate permissions, so pr-audit-workflows.yml's grant is repeated here:
-      # https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
-      security-events: write
     # actionlint:ignore-next-line cache-call-unrestricted -- skipped on issues by this job's if
     uses: $/.github/workflows/pr-audit-workflows.yml
     with:
       paths: .github
       fail-on-severity: low
+
+  zizmor-fleet-check:
+    name: Zizmor Fleet Check
+    needs: detect-changes
+    if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Audit this repository with the zizmor action
+        id: zizmor
+        uses: $/.github/actions/zizmor
+        with:
+          paths: .github
+          config: .github/zizmor.yml
+      - name: Audit every public caller of pr-audit-workflows.yml
+        env:
+          ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
+          GH_TOKEN: ${{ github.token }}
+          SKIP_REPOSITORY: ${{ github.repository }}
+        run: bash .github/actions/zizmor/fleet-check.sh
 
   pr-scan-dependencies:
     name: PR Scan Dependencies
@@ -623,7 +652,7 @@ jobs:
   ci-status:
     name: CI Status
     if: ${{ github.event_name != 'issues' && always() }}
-    needs: [detect-changes, pr-run-checks, psscriptanalyzer, check-markdown-references, ruff, pyright, biome, dotnet-build, dotnet-format, shellcheck, shfmt, test-contracts, actionlint, jsonschema, check-action-filename, check-workflow-naming, pr-run-checks-go, pr-audit-workflows, pr-scan-dependencies]
+    needs: [detect-changes, pr-run-checks, psscriptanalyzer, check-markdown-references, ruff, pyright, biome, dotnet-build, dotnet-format, shellcheck, shfmt, test-contracts, actionlint, jsonschema, check-action-filename, check-workflow-naming, pr-run-checks-go, pr-audit-workflows, zizmor-fleet-check, pr-scan-dependencies]
     runs-on: ubuntu-slim
     timeout-minutes: 12
     permissions:
@@ -640,7 +669,7 @@ jobs:
           treat-skipped-as: pass
           yield-wait-seconds: '420'
           step-name: Aggregate lane results
-          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.psscriptanalyzer.result }} ${{ needs.check-markdown-references.result }} ${{ needs.ruff.result }} ${{ needs.pyright.result }} ${{ needs.biome.result }} ${{ needs.dotnet-build.result }} ${{ needs.dotnet-format.result }} ${{ needs.shellcheck.result }} ${{ needs.shfmt.result }} ${{ needs.test-contracts.result }} ${{ needs.actionlint.result }} ${{ needs.jsonschema.result }} ${{ needs.check-action-filename.result }} ${{ needs.check-workflow-naming.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.pr-scan-dependencies.result }}
+          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.psscriptanalyzer.result }} ${{ needs.check-markdown-references.result }} ${{ needs.ruff.result }} ${{ needs.pyright.result }} ${{ needs.biome.result }} ${{ needs.dotnet-build.result }} ${{ needs.dotnet-format.result }} ${{ needs.shellcheck.result }} ${{ needs.shfmt.result }} ${{ needs.test-contracts.result }} ${{ needs.actionlint.result }} ${{ needs.jsonschema.result }} ${{ needs.check-action-filename.result }} ${{ needs.check-workflow-naming.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.zizmor-fleet-check.result }} ${{ needs.pr-scan-dependencies.result }}
       - name: Fail on the contract or draft policy
         if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
         run: |

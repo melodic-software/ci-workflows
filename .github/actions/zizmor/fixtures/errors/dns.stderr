@@ -1,0 +1,13 @@
+ INFO zizmor: 🌈 zizmor v1.33.1
+fatal: no audit was performed
+'known-vulnerable-actions' audit failed on file://.github/workflows/w.yml
+
+Caused by:
+    0: error in 'known-vulnerable-actions' audit
+    1: couldn't list branches for octo/repo
+    2: request error while accessing GitHub API
+    3: error sending request for url (https://zizmor-stub.invalid/octo/repo.git/git-upload-pack)
+    4: client error (Connect)
+    5: dns error
+    6: error resolving DNS
+    7: failed to lookup address information: Name or service not known

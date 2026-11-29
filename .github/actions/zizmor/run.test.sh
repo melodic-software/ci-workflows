@@ -1,0 +1,385 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+set -euo pipefail
+
+action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fixtures="$action_directory/fixtures"
+run_sh="${RUN_SH:-$action_directory/run.sh}"
+temporary_directory="$(mktemp -d)"
+trap 'rm -rf -- "$temporary_directory"' EXIT
+
+failures=0
+rc=
+out=
+fail() {
+  printf 'FAIL: %s\n  rc=%s\n  out:\n%s\n' "$1" "$rc" "$out" | head -n 40
+  failures=$((failures + 1))
+}
+
+version=$(awk '/^  version:/{f=1} f && /^    default:/{print $2; exit}' "$action_directory/action.yml")
+sha256=$(awk '/^  sha256:/{f=1} f && /^    default:/{print $2; exit}' "$action_directory/action.yml")
+
+fake_bin="$temporary_directory/fake-bin"
+scenario="$temporary_directory/scenario"
+mkdir -p -- "$fake_bin" "$scenario"
+cat >"$fake_bin/zizmor" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "$1" == --version ]]; then
+  echo "zizmor ${FAKE_VERSION:?}"
+  exit 0
+fi
+printf '%s\n' "$*" >>"$FAKE/calls"
+printf 'GH_TOKEN=%s ZIZMOR_TOKEN=%s\n' "${GH_TOKEN:-}" "${ZIZMOR_TOKEN:-unset}" >>"$FAKE/env"
+run=online
+[[ " $* " == *' --no-online-audits '* ]] && run=offline
+[[ -f "$FAKE/$run.json" ]] && cat -- "$FAKE/$run.json"
+[[ -f "$FAKE/$run.err" ]] && cat -- "$FAKE/$run.err" >&2
+exit "$(cat -- "$FAKE/$run.rc" 2>/dev/null || echo 0)"
+FAKE
+chmod +x "$fake_bin/zizmor"
+
+workspace="$temporary_directory/workspace"
+mkdir -p -- "$workspace/.github/workflows"
+
+stage() {
+  printf '%s\n' "$2" >"$scenario/$1.rc"
+  if [[ -n "${3:-}" ]]; then cp -- "$3" "$scenario/$1.json"; else printf '[]\n' >"$scenario/$1.json"; fi
+  if [[ -n "${4:-}" ]]; then cp -- "$4" "$scenario/$1.err"; else : >"$scenario/$1.err"; fi
+}
+reset() {
+  rm -f -- "$scenario"/*
+  : >"$scenario/calls"
+  stage online 0
+  stage offline 0
+}
+empty="$temporary_directory/empty"
+: >"$empty"
+api_error() {
+  printf '1\n' >"$scenario/online.rc"
+  cp -- "$empty" "$scenario/online.json"
+  cp -- "$fixtures/errors/$1.stderr" "$scenario/online.err"
+}
+
+run_lane() {
+  rc=0
+  out="$(cd "$workspace" && env PATH="$fake_bin:$PATH" FAKE="$scenario" FAKE_VERSION="$version" \
+    ZIZMOR="$fake_bin/zizmor" VERSION="$version" PATHS=.github/workflows FAIL_ON_SEVERITY=low \
+    RUNNER_TEMP="$temporary_directory" ZIZMOR_TOKEN=the-token "$@" bash "$run_sh" 2>&1)" || rc=$?
+}
+
+expected_findings='::error file=.github/workflows/planted.yml,line=9,title=zizmor artipacked (medium)::credential persistence through GitHub Actions artifacts https://docs.zizmor.sh/audits/#artipacked
+::error file=.github/workflows/planted.yml,line=11,title=zizmor template-injection (high)::code injection via template expansion https://docs.zizmor.sh/audits/#template-injection
+::error file=.github/workflows/planted.yml,line=9,title=zizmor unpinned-uses (high)::unpinned action reference https://docs.zizmor.sh/audits/#unpinned-uses'
+
+reset
+stage online 14 "$fixtures/findings.json"
+run_lane
+[[ "$(grep "^::error" <<<"$out")" == "$expected_findings" ]] || fail 'each finding prints as one error line with its file, 1-based line, rule, severity and docs link'
+[[ $rc -eq 1 ]] || fail 'findings at the threshold fail the run'
+[[ $(wc -l <"$scenario/calls") -eq 1 && "$(cat "$scenario/calls")" != *--no-online-audits* ]] || fail 'the normal path runs zizmor once, online'
+[[ "$(cat "$scenario/calls")" == *--format=json-v1*--strict-collection*--persona=regular* ]] || fail 'zizmor gets json-v1 output, the regular persona and strict collection'
+[[ "$out" == *"zizmor summary: findings=3 threshold=low audits=online duration="*"s result=fail"* ]] || fail 'the summary line counts the findings and names the threshold and audits'
+[[ "$(cat "$scenario/env")" == "GH_TOKEN=the-token ZIZMOR_TOKEN=unset" ]] || fail 'the token reaches zizmor as GH_TOKEN and nowhere else'
+
+reset
+jq '.[0].ignored = true' "$fixtures/findings.json" >"$temporary_directory/ignored.json"
+stage online 14 "$temporary_directory/ignored.json"
+run_lane
+[[ $(grep -c '^::error' <<<"$out") -eq 2 && "$out" != *artipacked* && "$out" == *"findings=2 "* ]] || fail 'a finding marked ignored prints no error line'
+
+reset
+jq '[range(12) as $i | .[2] | .locations[1].concrete.location.start_point.row = $i]' \
+  "$fixtures/findings.json" >"$temporary_directory/twelve.json"
+stage online 14 "$temporary_directory/twelve.json"
+run_lane
+[[ $(grep -c '^::error' <<<"$out") -eq 12 ]] || fail 'more than ten findings each print their own error line'
+
+reset
+printf '[{"ident":"x","desc":"a: b, c\\nd 100%%","url":"u","ignored":false,"determinations":{"severity":"Low"},"locations":[{"symbolic":{"kind":"Primary","key":{"Local":{"verbatim_path":"dir,a/b:c.yml"}}},"concrete":{"location":{"start_point":{"row":0}}}}]}]\n' \
+  >"$temporary_directory/escape.json"
+stage online 12 "$temporary_directory/escape.json"
+run_lane
+[[ "$out" == *"::error file=dir%2Ca/b%3Ac.yml,line=1,title=zizmor x (low)::a: b, c%0Ad 100%25 u"* ]] || fail 'workflow-command properties and data are escaped'
+
+for row in 'never 14 0' 'low 0 0' 'low 11 1' 'medium 12 0' 'medium 13 1' 'high 13 0' 'high 14 1'; do
+  read -r threshold code want <<<"$row"
+  reset
+  stage online "$code" "$fixtures/findings.json"
+  run_lane FAIL_ON_SEVERITY="$threshold"
+  [[ $rc -eq $want ]] || fail "threshold $threshold with zizmor exit $code exits $want"
+  [[ $(grep -c '^::error' <<<"$out") -eq 3 ]] || fail "threshold $threshold with zizmor exit $code still prints every finding"
+done
+
+reset
+stage online 3
+run_lane
+[[ $rc -eq 2 && "$out" == *"title=zizmor failed::zizmor exited 3"* ]] || fail 'any exit code outside 0 and 11-14 fails as untrusted'
+
+reset
+stage online 0 "$empty"
+run_lane
+[[ $rc -eq 2 ]] || fail 'output that is not a json-v1 array fails as untrusted'
+
+reset
+printf 'fatal: failed to load input .github/workflows/a.yml\n' >"$temporary_directory/load.err"
+stage online 1 "$empty" "$temporary_directory/load.err"
+run_lane
+[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 1 ]] || fail 'an error that is not a GitHub API error fails without a rerun'
+
+for row in \
+  'api-429 the GitHub API returned HTTP 429' \
+  'api-503 the GitHub API returned HTTP 503' \
+  'connect-refused no response from the GitHub API: Connection refused (os error 111)' \
+  'connect-timeout no response from the GitHub API: Connection timed out (os error 110)'; do
+  read -r fixture reason <<<"$row"
+  reset
+  api_error "$fixture"
+  run_lane
+  [[ $(wc -l <"$scenario/calls") -eq 2 && "$(sed -n 2p "$scenario/calls")" == *--no-online-audits* ]] || fail "$fixture reruns offline once"
+  [[ $rc -eq 0 && "$out" == *"::error title=zizmor online audits not run::$reason; impostor-commit, known-vulnerable-actions, ref-confusion and stale-action-refs did not run"* ]] || fail "$fixture passes a clean offline rerun with the degraded error line"
+  [[ "$out" == *"audits=degraded"*"result=pass"* ]] || fail "$fixture is summarized as degraded"
+done
+
+for row in \
+  'api-401 the GitHub API returned HTTP 401' \
+  'api-403 the GitHub API returned HTTP 403' \
+  'git-403-url-500 the GitHub API returned HTTP 403' \
+  'api-408 the GitHub API returned HTTP 408' \
+  'dns the GitHub API connection failed: failed to lookup address information' \
+  'tls-unknown-issuer the GitHub API connection failed: invalid peer certificate: UnknownIssuer' \
+  'closed-without-response the GitHub API request failed'; do
+  read -r fixture reason <<<"$row"
+  reset
+  api_error "$fixture"
+  run_lane
+  [[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 1 ]] || fail "$fixture fails without a rerun"
+  [[ "$out" == *"::error title=zizmor failed::$reason"* ]] || fail "$fixture names its cause"
+  [[ "$out" != *"online audits not run"* ]] || fail "$fixture prints no degraded line"
+done
+
+reset
+api_error api-503
+stage offline 14 "$fixtures/findings.json"
+run_lane
+[[ $rc -eq 1 && $(grep -c '^::error' <<<"$out") -eq 4 && "$out" == *"online audits not run"* ]] || fail 'a degraded run with findings at the threshold fails and prints them'
+
+reset
+api_error api-503
+stage offline 1 "$empty" "$fixtures/errors/api-503.stderr"
+run_lane
+[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 2 ]] || fail 'an error in the offline rerun fails, even one that reads like an outage'
+
+reset
+api_error api-429
+run_lane DEGRADED_FAILS=true
+[[ $rc -eq 1 && "$out" == *"online audits not run"* && "$out" == *"result=fail"* ]] || fail 'degraded-fails turns a clean degraded run into a failure'
+
+reset
+run_lane DEGRADED_FAILS=true
+[[ $rc -eq 0 && "$out" == *"result=pass"* ]] || fail 'degraded-fails leaves a clean online run passing'
+
+reset
+run_lane FAIL_ON_SEVERITY=critical
+[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'an unknown threshold fails before zizmor runs'
+run_lane FAKE_VERSION=1.0.0
+[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'a binary other than the pinned version fails before it audits'
+run_lane CONFIG=/nonexistent/zizmor.yml
+[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'a config that does not exist fails before zizmor runs'
+run_lane ZIZMOR_TOKEN=
+[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'an empty token fails before zizmor runs'
+printf 'rules: {}\n' >"$temporary_directory/zizmor.yml"
+run_lane CONFIG="$temporary_directory/zizmor.yml"
+[[ "$(cat "$scenario/calls")" == *"--config=$temporary_directory/zizmor.yml"* ]] || fail 'the config reaches zizmor as --config'
+
+reset
+run_lane PATHS='.github/workflows .github/actions'
+[[ $rc -eq 0 && "$(cat "$scenario/calls")" == *"-- .github/workflows" ]] || fail 'an absent .github/actions is skipped'
+mkdir -p -- "$workspace/.github/actions"
+reset
+run_lane PATHS='.github/workflows .github/actions'
+[[ "$(cat "$scenario/calls")" == *"-- .github/workflows .github/actions" ]] || fail 'a present .github/actions is audited'
+rmdir -- "$workspace/.github/actions"
+reset
+run_lane PATHS='missing-dir'
+[[ "$(cat "$scenario/calls")" == *"-- missing-dir" ]] || fail 'a caller path that does not exist still reaches zizmor'
+reset
+run_lane PATHS=' '
+[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'paths with no input fail before zizmor runs'
+
+on_sh="$temporary_directory/run-reason-on.sh"
+sed 's/^readonly reason_check=false$/readonly reason_check=true/' "$run_sh" >"$on_sh"
+! cmp -s "$run_sh" "$on_sh" || fail 'the reason-check constant ships off and the test can turn it on'
+
+git -C "$workspace" init -q
+cat >"$workspace/.github/workflows/ignores.yml" <<'EOF'
+on: push
+jobs:
+  j:
+    steps:
+      - uses: a/b@v1 # zizmor: ignore[unpinned-uses] the org pins first-party actions by tag
+      - uses: a/b@v1 # zizmor: ignore[unpinned-uses]
+      - uses: a/b@v1 # zizmor: ignore[unpinned-uses,ref-confusion] v1.2.3
+      - uses: a/b@v1 # zizmor: ignore[unpinned-uses] 0123456789abcdef0123456789abcdef01234567
+      - uses: a/b@v1 # zizmor: ignore[unpinned-uses]see the doc
+      # the org pins first-party actions by tag
+      - uses: a/b@v1 # zizmor: ignore[unpinned-uses]
+      # zizmor: ignore[artipacked]
+      - uses: a/b@v1 # zizmor: ignore[unpinned-uses]
+      - uses: a/b@v1 # v1.2.3 zizmor: ignore[unpinned-uses] see docs/zizmor.md
+EOF
+git -C "$workspace" add -A
+expected_reasons='::error file=.github/workflows/ignores.yml,line=6,title=zizmor ignore without a reason::unpinned-uses needs a reason after ] or on the line above
+::error file=.github/workflows/ignores.yml,line=7,title=zizmor ignore without a reason::unpinned-uses,ref-confusion needs a reason after ] or on the line above
+::error file=.github/workflows/ignores.yml,line=8,title=zizmor ignore without a reason::unpinned-uses needs a reason after ] or on the line above
+::error file=.github/workflows/ignores.yml,line=9,title=zizmor ignore without a reason::unpinned-uses needs a reason after ] or on the line above
+::error file=.github/workflows/ignores.yml,line=12,title=zizmor ignore without a reason::artipacked needs a reason after ] or on the line above
+::error file=.github/workflows/ignores.yml,line=13,title=zizmor ignore without a reason::unpinned-uses needs a reason after ] or on the line above'
+
+reset
+run_lane
+[[ $rc -eq 0 && "$out" != *"ignore without a reason"* ]] || fail 'with the constant off a reason-less ignore passes'
+run_sh_saved=$run_sh
+run_sh=$on_sh
+reset
+run_lane FAIL_ON_SEVERITY=never
+[[ "$(grep "^::error" <<<"$out")" == "$expected_reasons" ]] || fail 'with the constant on each reason-less ignore prints an error line'
+[[ $rc -eq 1 ]] || fail 'with the constant on a reason-less ignore fails even at threshold never'
+
+scope="$temporary_directory/scope"
+plant_scope_tree() {
+  local root=$1 file body
+  for file in .github/workflows/ci.yml .github/workflows/other.yaml .github/actions/a/action.yml \
+    .github/actions/b/action.yaml .github/dependabot.yml .github/notes.yml \
+    plugins/p/fixtures/case/repo/.github/workflows/ci.yml plugins/p/fixtures/case/repo/action.yml \
+    tools/action.yml docs/workflows/x.yml; do
+    case $file in
+      */action.y*ml) body=$'name: A\ndescription: d\nruns:\n  using: composite\n  steps:\n    - run: "true"\n      shell: bash' ;;
+      */dependabot.yml) body=$'version: 2\nupdates: []' ;;
+      *) body=$'on: push\npermissions: {}\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: "true"' ;;
+    esac
+    mkdir -p -- "$root/$(dirname -- "$file")"
+    printf '%s # zizmor: ignore[unpinned-uses]\n' "$body" >"$root/$file"
+  done
+  git -C "$root" init -q
+  git -C "$root" add -A
+}
+plant_scope_tree "$scope"
+flagged() {
+  rc=0
+  out="$(cd "$scope" && env PATH="$fake_bin:$PATH" FAKE="$scenario" FAKE_VERSION="$version" \
+    ZIZMOR="$fake_bin/zizmor" VERSION="$version" PATHS="$1" FAIL_ON_SEVERITY=never \
+    RUNNER_TEMP="$temporary_directory" ZIZMOR_TOKEN=the-token bash "$run_sh" 2>&1)" || rc=$?
+  sed -nE 's/^::error file=([^,]+),.*title=zizmor ignore without a reason.*/\1/p' <<<"$out" | sort | paste -sd ' ' -
+}
+reset
+got=$(flagged .)
+[[ "$got" == ".github/actions/a/action.yml .github/actions/b/action.yaml .github/dependabot.yml .github/workflows/ci.yml .github/workflows/other.yaml plugins/p/fixtures/case/repo/action.yml tools/action.yml" ]] || fail 'paths . (a Git root) checks its own workflows and every action and dependabot file'
+got=$(flagged .github)
+[[ "$got" == ".github/actions/a/action.yml .github/actions/b/action.yaml .github/dependabot.yml .github/workflows/ci.yml .github/workflows/other.yaml" ]] || fail 'paths .github checks only what lies under it'
+got=$(flagged plugins)
+[[ "$got" == "plugins/p/fixtures/case/repo/.github/workflows/ci.yml plugins/p/fixtures/case/repo/action.yml" ]] || fail 'a directory that is not a Git root checks its nested fixture repository workflows'
+got=$(flagged tools/action.yml)
+[[ "$got" == "tools/action.yml" ]] || fail 'a file input is checked itself'
+run_sh=$run_sh_saved
+
+live="$temporary_directory/live"
+mkdir -p -- "$live/runner-temp"
+install_log="$live/install.log"
+if ! env RUNNER_TEMP="$live/runner-temp" GITHUB_PATH="$live/github-path" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  URL="https://github.com/zizmorcore/zizmor/releases/download/v$version/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
+  SHA256="$sha256" BIN=zizmor ARCHIVE_MEMBER=zizmor \
+  bash "$action_directory/../_shared/install-release.sh" >"$install_log" 2>&1; then
+  cat -- "$install_log"
+  fail "the pinned zizmor $version did not install"
+  printf '%s check(s) failed\n' "$failures"
+  exit 1
+fi
+zizmor="$live/runner-temp/ci-workflows/bin/zizmor"
+[[ "$("$zizmor" --version)" == "zizmor $version" ]] || fail "the installed binary reports the pinned version $version"
+
+plant() {
+  mkdir -p -- "$1/.github/workflows"
+  cat >"$1/.github/workflows/$2"
+}
+plant "$live/findings" planted.yml <<'EOF'
+name: Planted
+on:
+  pull_request:
+permissions: {}
+jobs:
+  planted:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4 # zizmor: ignore[unpinned-uses] fixture reason
+      - run: echo "${{ github.event.pull_request.title }}"
+EOF
+offline() {
+  rc=0
+  (cd "$1" && "$zizmor" --offline --format=json-v1 --color=never --persona=regular "$2" \
+    >"$live/out.json" 2>"$live/out.err") || rc=$?
+}
+offline "$live/findings" .github/workflows/planted.yml
+cmp -s "$live/out.json" "$fixtures/findings.json" || fail 'json-v1 output is the findings fixture, byte for byte'
+jq -e 'all(.[]; (.ident | type == "string") and (.desc | type == "string")
+  and (.url | type == "string") and (.ignored | type == "boolean")
+  and (.determinations.severity | type == "string")
+  and any(.locations[]; .symbolic.kind == "Primary"
+    and (.symbolic.key.Local.verbatim_path | type == "string")
+    and (.concrete.location.start_point.row | type == "number")))' "$live/out.json" >/dev/null ||
+  fail 'json-v1 keeps the keys run.sh reads'
+rows=$(jq -c '[.[] | select(.ident == "unpinned-uses") | .locations[]
+  | select(.symbolic.kind == "Primary") | .concrete.location.start_point.row]' "$live/out.json")
+[[ "$rows" == "[8]" ]] || fail 'json-v1 rows are 0-based: unpinned-uses on line 9 is row 8'
+counts=$(jq -c '[([.[] | select(.ident == "unpinned-uses")] | length), ([.[] | select(.ignored)] | length)]' "$live/out.json")
+[[ "$counts" == "[1,0]" ]] || fail 'an ignored finding is left out of json-v1 output'
+
+steps_job=$'    runs-on: ubuntu-24.04\n    steps:\n'
+pin=0123456789abcdef0123456789abcdef01234567
+for code in 11 12 13 14; do
+  case $code in
+    11) job="$steps_job      - uses: pypa/gh-action-pypi-publish@$pin # v1.0.0"$'\n        with:\n          password: ${{ secrets.PYPI }}' ;;
+    12) job="$steps_job      - uses: ./.github/actions/x" ;;
+    13) job="    secrets: inherit"$'\n'"    uses: o/r/.github/workflows/x.yml@$pin" ;;
+    *) job="$steps_job      - uses: actions/checkout@v4" ;;
+  esac
+  printf 'on: push\npermissions: {}\njobs:\n  j:\n%s\n' "$job" | plant "$live/exit-$code" w.yml
+  offline "$live/exit-$code" .github/workflows/w.yml
+  [[ $rc -eq $code ]] || fail "json-v1 output exits $code for its highest severity"
+done
+
+# shellcheck source=fixtures/capture.sh
+. "$fixtures/capture.sh"
+capture_certs "$live"
+for entry in "${capture_cases[@]}"; do
+  read -r name status scope_kind uses mode <<<"$entry"
+  capture_case "$zizmor" "$live" "$name" "$status" "$scope_kind" "$uses" "$mode"
+  [[ "$(<"$live/$name.rc")" == 1 && ! -s "$live/$name.stdout" ]] || fail "$name: an API error exits 1 with empty stdout"
+  cmp -s "$live/$name.stderr" "$fixtures/errors/$name.stderr" || fail "$name: the error text is the committed fixture (re-record with fixtures/capture.sh)"
+done
+for name in api-408 api-429 api-503; do
+  [[ $(grep -c "^GET /api/v3/advisories" "$live/$name.requests") -ge 2 ]] || fail "$name is retried by zizmor before it reports the error"
+done
+for name in api-401 api-403; do
+  [[ $(grep -c "^GET /api/v3/advisories" "$live/$name.requests") -eq 1 ]] || fail "$name is not retried"
+done
+! grep -qiE "ratelimit|retry-after|rate limit" "$live/api-403.raw" || fail 'a 403 carrying rate-limit headers surfaces no rate-limit signal'
+grep -qF "tcp connect error" "$live/connect-refused.raw" || fail 'a refused connection reads as a tcp connect error'
+
+scope="$live/scope"
+plant_scope_tree "$scope"
+run_sh=$on_sh
+for input in . .github plugins; do
+  want=$(cd "$scope" && "$zizmor" --offline --format=json-v1 --color=never "$input" 2>&1 >/dev/null |
+    sed -nE 's/.*completed (\.\/)?//p' | sort | paste -sd ' ' -)
+  reset
+  got=$(flagged "$input")
+  [[ -n "$want" && "$got" == "$want" ]] || fail "paths $input: the reason check reads exactly the files zizmor collects"
+done
+run_sh=$run_sh_saved
+
+if ((failures != 0)); then
+  printf '%s check(s) failed\n' "$failures"
+  exit 1
+fi
+echo "zizmor run.sh: all checks passed"
