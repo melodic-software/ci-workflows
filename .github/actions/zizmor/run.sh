@@ -214,6 +214,11 @@ collected() {
 
 reasons_missing=0
 if [[ "$reason_check" == true ]]; then
+  for target in "${targets[@]}"; do
+    if [[ -d "$target" ]] && ! git -C "$target" rev-parse --git-dir >/dev/null 2>&1; then
+      input_error "the reason check reads tracked files, and $target is not in a Git checkout"
+    fi
+  done
   while IFS= read -r file; do
     while IFS=$'\t' read -r line rules; do
       if [[ "$ANNOTATE_FILES" == true ]]; then

@@ -40,6 +40,7 @@ chmod +x "$fake_bin/zizmor"
 
 workspace="$temporary_directory/workspace"
 mkdir -p -- "$workspace/.github/workflows"
+git -C "$workspace" init -q
 
 stage() {
   printf '%s\n' "$2" >"$scenario/$1.rc"
@@ -214,7 +215,6 @@ reset
 run_lane PATHS=' '
 [[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'paths with no input fail before zizmor runs'
 
-git -C "$workspace" init -q
 cat >"$workspace/.github/workflows/ignores.yml" <<'EOF'
 on: push
 jobs:
@@ -247,6 +247,12 @@ reset
 run_lane FAIL_ON_SEVERITY=never ANNOTATE_FILES=false ANNOTATE_REPOSITORY=octo/caller
 [[ "$(grep -m1 "^::error" <<<"$out")" == '::error title=zizmor ignore without a reason octo/caller%3A.github/workflows/ignores.yml%3A6::unpinned-uses needs a reason after ] or on the line above' ]] ||
   fail 'with ANNOTATE_FILES=false a reason-less ignore names repository, path and line in its title'
+
+outside="$temporary_directory/outside"
+mkdir -p -- "$outside/.github/workflows"
+reset
+run_lane PATHS="$outside/.github/workflows"
+[[ $rc -eq 2 && $out == *'is not in a Git checkout'* ]] || fail 'the reason check fails when a target is outside a Git checkout'
 
 scope="$temporary_directory/scope"
 plant_scope_tree() {
