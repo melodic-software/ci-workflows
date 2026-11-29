@@ -597,7 +597,6 @@ jobs:
     uses: $/.github/workflows/pr-run-checks-go.yml
     with:
       config: .golangci.yml
-      comment-lint: false
       working-directory: fixtures/go/windows-race
       go-version-file: fixtures/go/windows-race/go.mod
 

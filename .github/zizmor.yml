@@ -5,7 +5,7 @@ rules:
     config:
       days: 3
   # First-party reusable workflows float on `main`; third-party actions stay SHA-pinned:
-  # https://github.com/melodic-software/ci-workflows/blob/main/README.md#L40
+  # https://github.com/melodic-software/ci-workflows/blob/main/README.md#contract
   unpinned-uses:
     config:
       policies:
