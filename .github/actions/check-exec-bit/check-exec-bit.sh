@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-read -ra paths <<<"${PATHS:-.}"
+if [[ "${PATHS:-.}" == *$'\n'* ]]; then
+  mapfile -t paths <<<"${PATHS%$'\n'}"
+else
+  read -ra paths <<<"${PATHS:-.}"
+fi
 
 failed=0
 candidates=$(mktemp)

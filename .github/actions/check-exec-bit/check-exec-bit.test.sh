@@ -96,6 +96,19 @@ printf '#!/usr/bin/env bash\necho space\n' >"$space/bin dir/run me.sh"
 commit_all "$space"
 run_case '100644 shebang whose path contains a space fails' 1 "$space"
 expect_contains 'space path in the annotation' '::error file=bin dir/run me.sh::bin dir/run me.sh has a shebang but git index mode is 100644'
+PATHS=$'bin dir/run me.sh\n' run_case 'newline-separated PATHS fails a 100644 shebang whose path contains a space' 1 "$space"
+expect_contains 'newline PATHS keeps the space path whole' '::error file=bin dir/run me.sh::'
+unset PATHS
+
+space_ok="$temporary_directory/space-ok"
+init_repo "$space_ok"
+mkdir -p -- "$space_ok/bin dir"
+printf '#!/usr/bin/env bash\necho space\n' >"$space_ok/bin dir/run me.sh"
+chmod +x "$space_ok/bin dir/run me.sh"
+commit_all "$space_ok"
+PATHS=$'bin dir/run me.sh\n' run_case 'newline-separated PATHS passes a 100755 shebang whose path contains a space' 0 "$space_ok"
+expect_contains 'newline PATHS clean scan' 'All shebang files are mode 100755 in the index.'
+unset PATHS
 
 scoped="$temporary_directory/scoped"
 init_repo "$scoped"

@@ -6,6 +6,10 @@ case "$src" in
   *) exit 0 ;;
 esac
 [ "$#" -gt 0 ] || exit 0
-PATHS="$*"
+PATHS=$(
+  printf '%s\n' "$@"
+  printf x
+)
+PATHS=${PATHS%x}
 export PATHS
 exec bash "${src%/*}/../../.github/actions/check-exec-bit/check-exec-bit.sh"
