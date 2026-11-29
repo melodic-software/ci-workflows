@@ -18,6 +18,13 @@ on:
         description: Repository-relative file owning the exact Go patch version.
         default: go.mod
         type: string
+      comment-lint:
+        description: >-
+          Run the `check-comment-lint` composite: the code-tidying comment lint
+          over the pull request's diff, at the level the repository's own
+          comment settings give at the merge base.
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -64,6 +71,13 @@ jobs:
             { echo '::error::config must be a regular Standards-managed file.'; exit 2; }
           [[ -f "$WORKING_DIRECTORY/go.mod" && ! -L "$WORKING_DIRECTORY/go.mod" ]] ||
             { echo '::error::working-directory must contain a regular go.mod.'; exit 2; }
+
+      - name: Lint the comments the change adds
+        id: comment_lint
+        if: ${{ inputs.comment-lint }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-comment-lint
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -170,6 +184,13 @@ jobs:
         run: go test -race -count=1 -timeout=10m ./...
         shell: bash
         working-directory: ${{ inputs.working-directory }}
+
+      - name: Fail on the comment lint
+        if: ${{ !cancelled() && steps.comment_lint.outcome == 'failure' }}
+        shell: bash
+        run: |
+          echo '::error::the comment lint failed; see the "Lint the comments the change adds" step.'
+          exit 1
 
   check-windows:
     name: Check Windows

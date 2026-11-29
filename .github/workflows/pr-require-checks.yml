@@ -506,6 +506,8 @@ jobs:
             run: bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh
           - name: Test comment-hygiene scan-tree collection contracts
             run: bash .github/actions/check-comment-markers/scan-tree.test.sh
+          - name: Test the check-comment-lint runner
+            run: bash .github/actions/check-comment-lint/run.test.sh
           - name: Test the workflow-naming runner
             run: bash .github/actions/check-workflow-naming/run.test.sh
           - name: Test the download-standards resolver and config fallback
