@@ -19,7 +19,6 @@ function occurrences(content, pattern) {
 
 test("immutable release assets have a bounded exponential retry budget", () => {
   for (const [name, content, expected] of [
-    ["zizmor", read(".github/workflows/pr-audit-workflows.yml"), 1],
     [
       "standards sync",
       read(".github/workflows/maintenance-sync-standards.yml"),
@@ -169,6 +168,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
     "shellcheck",
     "shfmt",
     "typos",
+    "zizmor",
   ]);
 });
 
