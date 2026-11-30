@@ -2181,7 +2181,7 @@ their number, with a log line. A failed, skipped or
 incomplete review leaves no notice.
 A `rate-limit` failure stays red but reads "AI review skipped: usage limit
 reached; re-run after it resets".
-A `max-turns` failure stays red but reads "<lane> stopped: turn budget used",
+A `max-turns` failure stays red but reads "`<lane>` stopped: turn budget used",
 a sizing stop rather than an infrastructure error.
 Every outcome annotation, and a notice on a run that completed, also carries
 the lane-outcome record ([docs/lane-outcome.md](docs/lane-outcome.md)): the
