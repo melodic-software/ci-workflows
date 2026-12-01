@@ -417,7 +417,7 @@ jobs:
       - name: Guard managed files
         uses: $/.github/actions/check-managed-files
         with:
-          standards-ref: 9436624acdf99957e72b405214746eb32b781b1c
+          standards-ref: e84996a0f36e90e3323cdf3d6724bcf0b5d092f1
 
   shellcheck:
     name: Shellcheck
