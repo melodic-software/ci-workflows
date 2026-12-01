@@ -47,7 +47,7 @@ SOURCE_CONTROL = Path("docs/conventions/source-control.yaml")
 DOWNLOAD_STANDARDS = Path(__file__).resolve().parent.parent / "download-standards"
 COOLDOWN_CLASSES = ("own", "patch", "minor", "major")
 SIGNER_EMAIL = "noreply@github.com"
-VERSION_RE = re.compile(r"^\d+(?:\.\d+)*$")
+VERSION_RE = re.compile(r"^(\d+(?:\.\d+)*)(?:\+\d+)?$")
 HEX = {"sha256": 64, "sha512": 128}
 TARGETS_MARKER = re.compile(r"<!-- version-bump-targets: (.*?) -->")
 NPM_REGISTRY = "https://registry.npmjs.org"
@@ -68,6 +68,8 @@ NUGET_REGISTRATION = "https://api.nuget.org/v3/registration5-semver1"
 DOTNET_RELEASES_INDEX = (
     "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 )
+ADOPTIUM_API = "https://api.adoptium.net/v3"
+GO_RELEASES = "https://go.dev/dl/?mode=json&include=all"
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
 WINGET_REPO = "microsoft/winget-pkgs"
 WINGET_RAW = f"https://raw.githubusercontent.com/{WINGET_REPO}/master"
@@ -99,8 +101,12 @@ def failure_text(exc: Exception) -> str:
 
 
 def parse_version(text: str) -> tuple[int, ...] | None:
-    """Numeric dotted version, or None for anything else (prereleases included)."""
-    return tuple(int(p) for p in text.split(".")) if VERSION_RE.match(text) else None
+    """Numeric dotted version, or None for anything else (prereleases included).
+
+    A numeric build suffix (Temurin's `25.0.5+8`) is accepted and, as in SemVer, ignored for order.
+    """
+    match = VERSION_RE.match(text)
+    return tuple(int(p) for p in match.group(1).split(".")) if match else None
 
 
 def change_class(current: str, candidate: str) -> str:
@@ -490,6 +496,81 @@ def dotnet_channel_ga_date(doc: dict[str, Any], channel: str) -> dt.datetime:
     return min(dates)
 
 
+def dotnet_sdk_releases(doc: dict[str, Any], channel: str) -> list[Release]:
+    """Stable SDK versions in one channel's releases.json, dated by their runtime release."""
+    out: list[Release] = []
+    for item in doc.get("releases", []):
+        date = str(item.get("release-date") or "")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            continue
+        entries = cast(list[dict[str, Any]], item.get("sdks") or [])
+        entries.append(cast(dict[str, Any], item.get("sdk") or {}))
+        sdks = {str(s.get("version") or "") for s in entries}
+        released = dt.datetime.fromisoformat(f"{date}T00:00:00+00:00")
+        out += [
+            Release(v, v, released, {"channel": channel})
+            for v in sorted(sdks)
+            if parse_version(v) is not None
+        ]
+    return out
+
+
+def dotnet_sdk_list(
+    _source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime
+) -> list[Release]:
+    """Every stable SDK of each supported channel, from each channel's releases.json."""
+    out: list[Release] = []
+    for channel in dotnet_channel_releases(http_json(DOTNET_RELEASES_INDEX)):
+        doc = http_json(channel.meta["releases_json"])
+        out += dotnet_sdk_releases(doc, channel.meta["channel"])
+    return out
+
+
+def go_dev_releases(doc: list[dict[str, Any]]) -> list[Release]:
+    """Stable Go toolchains from go.dev/dl's JSON, undated: the listing carries no dates."""
+    out: list[Release] = []
+    for entry in doc:
+        tag = str(entry.get("version") or "")
+        version = tag.removeprefix("go")
+        if entry.get("stable") and tag.startswith("go") and parse_version(version):
+            out.append(Release(version, tag, UNDATED))
+    return out
+
+
+def adoptium_releases(assets: list[dict[str, Any]]) -> list[Release]:
+    """GA Temurin JDK releases of one feature line; version is the release name's `25.0.5+8`."""
+    out: list[Release] = []
+    for asset in assets:
+        tag = str(asset.get("release_name") or "")
+        version = tag.removeprefix("jdk-")
+        stamp = str(asset.get("timestamp") or "")
+        if tag.startswith("jdk-") and parse_version(version) and stamp:
+            out.append(Release(version, tag, parse_date(stamp)))
+    return out
+
+
+def adoptium_list(
+    _source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime
+) -> list[Release]:
+    """GA releases of every Temurin LTS line: a pin moves to the next LTS, never to a non-LTS."""
+    lts = http_json(f"{ADOPTIUM_API}/info/available_releases")["available_lts_releases"]
+    query = urlencode(
+        {
+            "image_type": "jdk",
+            "os": "linux",
+            "architecture": "x64",
+            "vendor": "eclipse",
+            "page_size": 50,
+            "sort_order": "DESC",
+        }
+    )
+    out: list[Release] = []
+    for feature in lts:
+        url = f"{ADOPTIUM_API}/assets/feature_releases/{int(feature)}/ga?{query}"
+        out += adoptium_releases(http_json(url))
+    return out
+
+
 def run_raw(
     args: list[str], *, env: dict[str, str] | None = None, input_text: str | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -722,8 +803,8 @@ def date_tags(
     source: dict[str, Any], releases: list[Release], current: str
 ) -> list[Release]:
     """Read per-release dates for sources whose index omits the release's own date, only for
-    versions above the pin (github-tag commit date, goproxy `.info` Time, dotnet-channel GA
-    date, winget-pkgs version folder's first commit)."""
+    versions above the pin (github-tag and go-dev tag commit date, goproxy `.info` Time,
+    dotnet-channel GA date, winget-pkgs version folder's first commit)."""
     kind = SOURCES.get(source["type"])
     if kind is None or kind.date is None:
         return releases
@@ -1398,6 +1479,26 @@ SOURCES: dict[str, SourceType] = {
         ),
         date=dotnet_channel_date,
         verify=lambda v, _s, r: v.dotnet_channel_note(r),
+    ),
+    "dotnet-sdk": SourceType(
+        list=dotnet_sdk_list,
+        url=lambda _s, r: (
+            "https://github.com/dotnet/core/blob/main/release-notes/"
+            f"{r.meta['channel']}/README.md"
+        ),
+    ),
+    "go-dev": SourceType(
+        list=lambda _s, _p, _n: go_dev_releases(http_json(GO_RELEASES)),
+        url=lambda _s, r: f"https://go.dev/doc/devel/release#{r.tag}",
+        date=lambda _s, r: github_tag_date({"repo": "golang/go"}, r),
+        author_dated=True,
+    ),
+    "adoptium": SourceType(
+        list=adoptium_list,
+        url=lambda _s, r: (
+            f"https://github.com/adoptium/temurin{r.version.split('.')[0]}-binaries"
+            f"/releases/tag/{quote(r.tag)}"
+        ),
     ),
     "winget-pkgs": SourceType(
         list=winget_list,

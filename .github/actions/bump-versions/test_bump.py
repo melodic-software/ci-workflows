@@ -44,6 +44,11 @@ class VersionClassTest(unittest.TestCase):
         self.assertIsNone(bump.parse_version("2.16.0-rc.1"))
         self.assertIsNone(bump.parse_version("v2.16.0"))
 
+    def test_parse_ignores_a_numeric_build_suffix(self) -> None:
+        self.assertEqual(bump.parse_version("25.0.5.1+2"), (25, 0, 5, 1))
+        self.assertIsNone(bump.parse_version("2.0.0+incompatible"))
+        self.assertIsNone(bump.parse_version("25.0.5+8.0.LTS"))
+
     def test_classes(self) -> None:
         self.assertEqual(bump.change_class("2.13.2", "2.13.3"), "patch")
         self.assertEqual(bump.change_class("2.13.2", "2.15.0"), "minor")
@@ -209,6 +214,122 @@ class DotnetChannelTest(unittest.TestCase):
                 {"source": {"type": "dotnet-channel"}}, rel, Path(tmp), POLICY
             )
             v.registry()
+
+
+class DotnetSdkTest(unittest.TestCase):
+    DOC: ClassVar[dict[str, Any]] = {
+        "releases": [
+            {
+                "release-date": "2026-12-09",
+                "sdk": {"version": "11.0.101"},
+                "sdks": [{"version": "11.0.101"}, {"version": "11.0.200"}],
+            },
+            {"release-date": "2026-11-10", "sdk": {"version": "11.0.100"}},
+            {"release-date": "2026-10-25", "sdk": {"version": "11.0.100-rc.3.26522.148"}},
+            {"release-date": "", "sdk": {"version": "11.0.99"}},
+        ]
+    }
+
+    def test_lists_each_stable_sdk_dated_by_its_release(self) -> None:
+        rels = bump.dotnet_sdk_releases(self.DOC, "11.0")
+        self.assertEqual(
+            [(r.version, r.date.date().isoformat()) for r in rels],
+            [
+                ("11.0.101", "2026-12-09"),
+                ("11.0.200", "2026-12-09"),
+                ("11.0.100", "2026-11-10"),
+            ],
+        )
+        self.assertEqual(
+            bump.release_url({"type": "dotnet-sdk"}, rels[0]),
+            "https://github.com/dotnet/core/blob/main/release-notes/11.0/README.md",
+        )
+
+    def test_lists_sdks_of_every_supported_channel(self) -> None:
+        index = {
+            "releases-index": [
+                {
+                    "channel-version": "11.0",
+                    "support-phase": "active",
+                    "latest-sdk": "11.0.100",
+                    "latest-release-date": "2026-11-10",
+                    "releases.json": "https://example.test/11.0/releases.json",
+                },
+                {
+                    "channel-version": "12.0",
+                    "support-phase": "preview",
+                    "latest-sdk": "12.0.100-preview.1",
+                    "latest-release-date": "2026-11-10",
+                    "releases.json": "https://example.test/12.0/releases.json",
+                },
+            ]
+        }
+        with mock.patch.object(bump, "http_json", side_effect=[index, self.DOC]) as got:
+            rels = bump.dotnet_sdk_list({}, POLICY, NOW)
+        self.assertEqual(got.call_args.args, ("https://example.test/11.0/releases.json",))
+        self.assertEqual(len(rels), 3)
+
+
+class GoDevTest(unittest.TestCase):
+    def test_keeps_stable_releases_undated(self) -> None:
+        rels = bump.go_dev_releases(
+            [
+                {"version": "go1.28rc1", "stable": False},
+                {"version": "go1.27.4", "stable": True},
+                {"version": "go1.20", "stable": True},
+            ]
+        )
+        self.assertEqual(
+            [(r.version, r.tag) for r in rels],
+            [("1.27.4", "go1.27.4"), ("1.20", "go1.20")],
+        )
+        self.assertEqual(rels[0].date, bump.UNDATED)
+        self.assertEqual(
+            bump.release_url({"type": "go-dev"}, rels[0]),
+            "https://go.dev/doc/devel/release#go1.27.4",
+        )
+
+    def test_dates_by_the_golang_go_tag(self) -> None:
+        commit = {"commit": {"committer": {"date": "2026-11-04T17:00:00Z"}}}
+        rels = [bump.Release("1.27.5", "go1.27.5", bump.UNDATED)]
+        with mock.patch.object(bump, "gh_json", return_value=commit) as got:
+            dated = bump.date_tags({"type": "go-dev"}, rels, "1.27.4")
+        got.assert_called_once_with("repos/golang/go/commits/go1.27.5")
+        self.assertEqual(dated[0].date, dt.datetime(2026, 11, 4, 17, tzinfo=dt.UTC))
+
+
+class AdoptiumTest(unittest.TestCase):
+    ASSETS: ClassVar[list[dict[str, Any]]] = [
+        {"release_name": "jdk-25.0.5.1+2", "timestamp": "2026-11-18T19:34:09Z"},
+        {"release_name": "jdk-25.0.5+8", "timestamp": "2026-10-22T08:18:33Z"},
+        {"release_name": "jdk8u472-b08", "timestamp": "2026-10-22T08:18:33Z"},
+    ]
+
+    def test_version_is_the_release_name_and_orders_numerically(self) -> None:
+        rels = bump.adoptium_releases(self.ASSETS)
+        self.assertEqual([r.version for r in rels], ["25.0.5.1+2", "25.0.5+8"])
+        self.assertEqual(
+            bump.release_url({"type": "adoptium"}, rels[0]),
+            "https://github.com/adoptium/temurin25-binaries/releases/tag/jdk-25.0.5.1%2B2",
+        )
+        later = NOW + dt.timedelta(days=30)
+        sel = bump.select(rels, "25.0.5+8", POLICY, THIRD, later)
+        self.assertEqual(sel.chosen.version, "25.0.5.1+2")  # type: ignore[union-attr]
+
+    def test_pin_round_trips_through_the_mise_format(self) -> None:
+        tool = {"format": "temurin-{version}.0.LTS"}
+        self.assertEqual(bump.pinned_version(tool, "temurin-25.0.5+8.0.LTS"), "25.0.5+8")
+        self.assertEqual(
+            bump.fill(tool["format"], "25.0.5.1+2"), "temurin-25.0.5.1+2.0.LTS"
+        )
+
+    def test_lists_only_lts_lines(self) -> None:
+        lts = {"available_lts_releases": [25]}
+        with mock.patch.object(bump, "http_json", side_effect=[lts, self.ASSETS]) as got:
+            rels = bump.adoptium_list({}, POLICY, NOW)
+        self.assertIn("/assets/feature_releases/25/ga?", got.call_args.args[0])
+        self.assertEqual(got.call_count, 2)
+        self.assertEqual(len(rels), 2)
 
 
 class SelectTest(unittest.TestCase):
