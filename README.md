@@ -770,7 +770,9 @@ consumer to audit it.
   action's inputs as upper-case environment variables, for example
   `bash <ci-workflows-checkout>/.github/actions/check-exec-bit/check-exec-bit.sh`;
   a repository that lists this repository's `lefthook-remote.yml` as a lefthook
-  remote runs `check-exec-bit.sh` on each commit's staged files;
+  remote runs `check-exec-bit.sh` on each commit's staged files and parses each
+  staged `.yml`/`.yaml` file with `yq` (without `yq` on `PATH` it prints a note
+  and skips that parse);
   `check-comment-markers` runs `scan-tree.sh` and needs `PATTERNS_FILE` set to
   its bundled `comment-hygiene-patterns.sh`.
   The bundled `comment-hygiene-patterns.sh` and `machine-path-patterns.sh` are
