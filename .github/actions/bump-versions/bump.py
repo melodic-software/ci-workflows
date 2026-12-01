@@ -1623,7 +1623,22 @@ def load_policy(path: Path) -> dict[str, Any]:
         policy["cooldownDays"] = standards_cooldown_days(path)
     if "tools" in policy:
         policy["tools"] = expand_each(policy["tools"])
+        check_branches(policy["tools"])
     return policy
+
+
+def check_branches(tools: dict[str, dict[str, Any]]) -> None:
+    """Fail when two units would share a branch: a bump of either would overwrite the other.
+
+    Every group and every tool (which a major or changed-manifest move splits out onto its
+    own branch) gets a branch; branch_name folds `/` and illegal ref characters, so two
+    different names can land on one.
+    """
+    owners: dict[str, str] = {}
+    for name in sorted({*group_units(tools), *tools}):
+        branch = branch_name(name)
+        if owners.setdefault(branch, name) != name:
+            raise SystemExit(f"{owners[branch]} and {name} would both bump on {branch}; rename one")
 
 
 def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:

@@ -1665,6 +1665,25 @@ class ChangedManifestTest(unittest.TestCase):
             )
             self.assertEqual(sorted(listed.split()), branches)
 
+    def test_two_units_on_one_branch_fail_the_policy_load(self) -> None:
+        clash = {
+            "cooldownDays": POLICY["cooldownDays"],
+            "tools": {"w/jqlang.jq": {"file": "f"}, "w--jqlang.jq": {"file": "f"}},
+        }
+        with (
+            mock.patch.object(bump, "yq_json", return_value=clash),
+            self.assertRaisesRegex(
+                SystemExit, r"w--jqlang\.jq.*w/jqlang\.jq.*version-bump/w--jqlang\.jq"
+            ),
+        ):
+            bump.load_policy(Path("policy.yaml"))
+        grouped = {
+            "cooldownDays": POLICY["cooldownDays"],
+            "tools": {"g": {"file": "f", "group": "g"}, "a": {"file": "f", "group": "g"}},
+        }
+        with mock.patch.object(bump, "yq_json", return_value=grouped):
+            self.assertEqual(set(bump.load_policy(Path("policy.yaml"))["tools"]), {"g", "a"})
+
     def test_branch_names_keep_plain_names_and_make_record_names_ref_safe(self) -> None:
         cases = {
             "winget-user": "version-bump/winget-user",
