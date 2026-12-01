@@ -75,8 +75,8 @@ ADOPTIUM_API = "https://api.adoptium.net/v3"
 GO_RELEASES = "https://go.dev/dl/?mode=json&include=all"
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
 WINGET_REPO = "microsoft/winget-pkgs"
-WINGET_RAW = f"https://raw.githubusercontent.com/{WINGET_REPO}/master"
-WINGET_INDEX = "https://cdn.winget.microsoft.com/cache/source.msix"
+WINGET_CDN = "https://cdn.winget.microsoft.com/cache"
+WINGET_INDEX = f"{WINGET_CDN}/source.msix"
 WINGET_INDEX_MAX_AGE = dt.timedelta(days=7)
 WINGET_SPACING = 1.0
 RATE_LIMIT_RETRIES = 2
@@ -104,7 +104,8 @@ class BumpError(Exception):
 
 
 class RateLimited(Exception):
-    """GitHub kept rate-limiting past the run's wait budget; the tool is deferred, not failed."""
+    """GitHub or the winget CDN kept rate-limiting past the run's retries or wait budget; the
+    tool is deferred, not failed."""
 
 
 def failure_text(exc: Exception) -> str:
@@ -941,14 +942,18 @@ def winget_dir(package: str) -> str:
     return f"manifests/{package[0].lower()}/{package.replace('.', '/')}"
 
 
+WingetEntry = tuple[str, str]
+"""A version's merged manifest in the source index: its path under WINGET_CDN and SHA256."""
+
+
 @functools.cache
-def winget_index() -> tuple[dict[str, list[str]], dt.datetime] | BumpError:
+def winget_index() -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime] | BumpError:
     """Every package id's versions in the community source index, read once per run.
 
     A failed read is returned rather than raised, so the cache keeps it and every winget
     record fails on it without downloading the index again.
     """
-    versions: dict[str, list[str]] = {}
+    versions: dict[str, dict[str, WingetEntry]] = {}
     try:
         with tempfile.TemporaryDirectory() as tmp:
             msix = fetch(WINGET_INDEX, Path(tmp) / "source.msix")
@@ -958,8 +963,15 @@ def winget_index() -> tuple[dict[str, list[str]], dt.datetime] | BumpError:
             con = sqlite3.connect(db)
             try:
                 rows = con.execute(
-                    "SELECT i.id, v.version FROM manifest m"
-                    " JOIN ids i ON m.id = i.rowid JOIN versions v ON m.version = v.rowid"
+                    "WITH RECURSIVE p(m, parent, path) AS ("
+                    " SELECT m.rowid, pp.parent, pp.pathpart FROM manifest m"
+                    " JOIN pathparts pp ON m.pathpart = pp.rowid"
+                    " UNION ALL SELECT p.m, pp.parent, pp.pathpart || '/' || p.path"
+                    " FROM p JOIN pathparts pp ON p.parent = pp.rowid)"
+                    " SELECT i.id, v.version, p.path, m.hash FROM p"
+                    " JOIN manifest m ON p.m = m.rowid JOIN ids i ON m.id = i.rowid"
+                    " JOIN versions v ON m.version = v.rowid"
+                    " WHERE p.parent IS NULL ORDER BY m.rowid"
                 ).fetchall()
                 written = con.execute(
                     "SELECT value FROM metadata WHERE name = 'lastwritetime'"
@@ -970,9 +982,16 @@ def winget_index() -> tuple[dict[str, list[str]], dt.datetime] | BumpError:
         return BumpError(f"winget source index {WINGET_INDEX} unreadable: {failure_text(exc)}")
     if written is None:
         return BumpError(f"winget source index {WINGET_INDEX} has no lastwritetime")
-    for package, version in rows:
-        versions.setdefault(package, []).append(version)
+    for package, version, path, sha in rows:
+        versions.setdefault(package, {})[version] = (path, bytes(sha or b"").hex())
     return versions, dt.datetime.fromtimestamp(int(written[0]), dt.UTC)
+
+
+def winget_versions() -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime]:
+    index = winget_index()
+    if isinstance(index, BumpError):
+        raise index
+    return index
 
 
 def winget_list(
@@ -981,10 +1000,7 @@ def winget_list(
     """The package's versions in the source index, undated until date_tags reads their first
     winget-pkgs commit; no GitHub request."""
     package = source["package"]
-    index = winget_index()
-    if isinstance(index, BumpError):
-        raise index
-    versions, written = index
+    versions, written = winget_versions()
     if now - written > WINGET_INDEX_MAX_AGE:
         raise BumpError(
             f"winget source index last written {written.isoformat()},"
@@ -1031,45 +1047,51 @@ def winget_date(_source: dict[str, Any], r: Release) -> Release:
 
 
 @functools.cache
-def winget_manifest(path: str, name: str) -> dict[str, Any]:
-    """A manifest from raw.githubusercontent.com; a 429 that outlasts curl's own retries
-    defers the tool and every later winget-pkgs read in the run."""
+def winget_manifest(package: str, version: str) -> dict[str, Any]:
+    """A version's merged manifest from the winget CDN, its bytes checked against the SHA256
+    the source index records; no GitHub request. A 429 that outlasts curl's own retries
+    defers the tool and every later winget read in the run."""
     if THROTTLE.deferred:
         raise RateLimited(THROTTLE.deferred)
+    entry = winget_versions()[0].get(package, {}).get(version)
+    if entry is None:
+        raise BumpError(f"{package} {version} is not in the winget source index")
+    path, sha = entry
+    url = f"{WINGET_CDN}/{quote(path)}"
     try:
-        text = http_text(f"{WINGET_RAW}/{quote(path)}/{quote(name)}")
+        with tempfile.TemporaryDirectory() as tmp:
+            data = fetch(url, Path(tmp) / "manifest.yaml").read_bytes()
     except BumpError as exc:
         if "error: 429" not in str(exc):
             raise
         THROTTLE.deferred = (
-            "GitHub rate-limited winget-pkgs manifest reads (HTTP 429) past curl's retries;"
+            "The winget CDN rate-limited manifest reads (HTTP 429) past curl's retries;"
             " deferred to the next run"
         )
         print(
-            json.dumps({"event": "rate-limited", "path": f"{path}/{name}", "deferred": True}),
+            json.dumps({"event": "rate-limited", "url": url, "deferred": True}),
             file=sys.stderr,
             flush=True,
         )
         raise RateLimited(THROTTLE.deferred) from exc
-    doc: Any = json.loads(run(["yq", "-o=json", ".", "-"], input_text=text))
-    if not isinstance(doc, dict):
-        raise BumpError(f"{path}/{name} is not a manifest")
+    got = hashlib.sha256(data).hexdigest()
+    if got != sha:
+        raise BumpError(f"{url} has SHA256 {got}, the source index records {sha or 'none'}")
+    doc: Any = json.loads(run(["yq", "-o=json", ".", "-"], input_text=data.decode("utf-8")))
+    if not isinstance(doc, dict) or doc.get("ManifestType") not in ("merged", "singleton"):
+        raise BumpError(f"{url} is not a merged or singleton manifest")
     return cast("dict[str, Any]", doc)
 
 
-def winget_installers(package: str, path: str) -> tuple[dict[str, Any], str]:
-    """A version folder's installer manifest and its Publisher, multi-file or singleton."""
-    root = winget_manifest(path, f"{package}.yaml")
-    if root.get("ManifestType") == "singleton":
-        return root, str(root.get("Publisher"))
-    installer = winget_manifest(path, f"{package}.installer.yaml")
-    locale = winget_manifest(path, f"{package}.locale.{root['DefaultLocale']}.yaml")
-    return installer, str(locale.get("Publisher"))
+def winget_installers(package: str, version: str) -> tuple[dict[str, Any], str]:
+    """A version's installer manifest and its Publisher, both in its one merged manifest."""
+    manifest = winget_manifest(package, version)
+    return manifest, str(manifest.get("Publisher"))
 
 
 def winget_note(source: dict[str, Any], rel: Release) -> str:
     package = source["package"]
-    manifest, _ = winget_installers(package, rel.meta["path"])
+    manifest, _ = winget_installers(package, rel.version)
     installers: list[dict[str, Any]] = manifest.get("Installers") or []
     unhashed = [
         i.get("InstallerUrl")
@@ -1089,14 +1111,14 @@ def winget_note(source: dict[str, Any], rel: Release) -> str:
 WINGET_FACTS = ("InstallerType", "InstallerSwitches", "Scope", "Installer URL host")
 
 
-def winget_facts(package: str, path: str) -> tuple[dict[str, dict[str, str]], str]:
+def winget_facts(package: str, version: str) -> tuple[dict[str, dict[str, str]], str]:
     """Each installer's facts by its identity, and the package's Publisher.
 
     An installer is known by its Architecture and InstallerLocale. Installers sharing those
     are told apart by Scope and InstallerType (read through the manifest-level default),
     so list order does not matter; position only breaks a tie left after that.
     """
-    manifest, publisher = winget_installers(package, path)
+    manifest, publisher = winget_installers(package, version)
     installers: list[dict[str, Any]] = manifest.get("Installers") or []
 
     def text(value: Any) -> str:
@@ -1130,12 +1152,12 @@ def winget_changes(source: dict[str, Any], current: str, rel: Release) -> list[d
 
     Facts are compared installer by installer for the installers both versions list; an
     installer added or dropped shows in Installers and Installer count. A pinned version
-    winget-pkgs no longer holds cannot be compared, so it counts as changed.
+    the source index no longer holds cannot be compared, so it counts as changed.
     """
     package = source["package"]
-    new, new_publisher = winget_facts(package, rel.meta["path"])
+    new, new_publisher = winget_facts(package, rel.version)
     try:
-        old, old_publisher = winget_facts(package, f"{winget_dir(package)}/{current}")
+        old, old_publisher = winget_facts(package, current)
     except BumpError as exc:
         return [{"field": "Manifest", "old": f"{current} unreadable: {exc}", "new": rel.version}]
     common = sorted(set(old) & set(new))

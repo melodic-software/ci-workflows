@@ -1,0 +1,39 @@
+Commands:
+- jq
+InstallerType: portable
+Installers:
+- Architecture: x64
+  InstallerSha256: 23CB60A1354EED6BCC8D9B9735E8C7B388CD1FDCB75726B93BC299EF22DD9334
+  InstallerUrl: https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-windows-amd64.exe
+- Architecture: x86
+  InstallerSha256: 414EC99417830178BD2F6E77FC78B34DE3B12FC6B6C3229F07038C5811307124
+  InstallerUrl: https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-windows-i386.exe
+License: MIT License
+LicenseUrl: https://github.com/jqlang/jq/blob/master/COPYING
+ManifestType: merged
+ManifestVersion: 1.10.0
+Moniker: jq
+PackageIdentifier: jqlang.jq
+PackageLocale: en-US
+PackageName: jq
+PackageUrl: https://github.com/jqlang/jq
+PackageVersion: 1.8.1
+Publisher: jqlang
+PublisherSupportUrl: https://github.com/jqlang/jq/issues
+PublisherUrl: https://github.com/jqlang
+ReleaseDate: 2025-07-01
+ReleaseNotes: "This is a patch release to fix security, performance, and build issues
+  found in 1.8.0.\nFull commit log can be found at jq-1.8.0...jq-1.8.1.\nSecurity
+  fixes\n- CVE-2025-49014: Fix heap use after free in f_strftime, f_strflocaltime.\n
+  \ @wader 499c91b\n- GHSA-f946-j5j2-4w5m: Fix stack overflow in node_min_byte_len
+  of oniguruma.\n  @wader 5e159b3\nCLI changes\n- Fix assertion failure when syntax
+  error happens at the end of the query. @itchyny #3350\nChanges to existing functions\n-
+  Fix portability of strptime/1 especially for Windows. @itchyny #3342\nLanguage changes\n-
+  Revert the change of reduce/foreach state variable in 1.8.0 (#3205).\n  This change
+  was reverted due to serious performance regression. @itchyny #3349\nDocumentation
+  changes\n- Add LICENSE notice of NetBSD's strptime() to COPYING. @itchyny #3344\nBuild
+  improvements\n- Fix build on old Mac with old sed. @qianbinbin #3336"
+ReleaseNotesUrl: https://github.com/jqlang/jq/releases/tag/jq-1.8.1
+ShortDescription: jq is a lightweight and flexible command-line JSON processor.
+Tags:
+- jq
