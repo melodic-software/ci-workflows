@@ -1,0 +1,62 @@
+name: Report Failure Issue
+description: >-
+  Keeps one open issue per failing thing. The issue's title is the `key`
+  input and is its identity: on a failed run the action opens that issue
+  (with `labels`), or comments on it when it is already open; on a passing
+  run it comments the run link on the open issue and closes it as
+  completed. A passing run with no open issue does nothing. The caller's
+  job needs `issues: write`. Give a key only the runs that judge the whole
+  thing it names: a partial run that passes would close an issue about a
+  part it never ran.
+
+inputs:
+  key:
+    description: >-
+      The issue title, one line, at most 256 characters, e.g.
+      `Version bump failed` or `[parity] uv/astral-sh.uv`.
+    required: true
+  failed:
+    description: '`true` when the tracked thing failed in this run, `false` when it passed.'
+    required: true
+  body:
+    description: Markdown for a new issue or a failure comment; the run link is appended.
+    required: false
+    default: ""
+  labels:
+    description: >-
+      Comma-separated labels for a new issue. The first one also narrows the
+      search for the open issue, so keep it on that issue.
+    required: false
+    default: ""
+  github-token:
+    description: 'Token with `issues: write` on the repository.'
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  issue:
+    description: The tracked issue's number, or empty when there is none.
+    value: ${{ steps.report.outputs.issue }}
+  action:
+    description: '`opened`, `commented`, `closed` or `none`.'
+    value: ${{ steps.report.outputs.action }}
+
+runs:
+  using: composite
+  steps:
+    - name: Open, update or close the issue
+      id: report
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ISSUE_KEY: ${{ inputs.key }}
+        FAILED: ${{ inputs.failed }}
+        BODY: ${{ inputs.body }}
+        LABELS: ${{ inputs.labels }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const path = require("node:path");
+          require(path.join(process.env.ACTION_PATH, "..", "report-api-budget", "api-budget.cjs")).watch(github, "github-token");
+          const { run } = require(path.join(process.env.ACTION_PATH, "report.cjs"));
+          await run({ github, context, core });

@@ -193,6 +193,11 @@ consumer to audit it.
   Authenticode publisher under a pinned root (`osslsigncode: 'true'`). `afterBump`
   commands in the policy run from the repository root after the pins are rewritten and
   read the bump from `VERSION_BUMP_READY`.
+- `.github/actions/report-failure-issue` — keeps one open issue per failing
+  thing, identified by its title (`key`): a failed run opens it or comments on it,
+  and the next passing run closes it. Callers pass `failed` from the job they
+  judge and grant `issues: write`; a key belongs only to runs that judge the
+  whole thing it names.
 - `.github/actions/check-dependabot-policy` — checks a repository's
   `.github/dependabot.yml` against the org update policy, standards' own
   `components/dependabot-policy/policy.json` at `standards-ref`, read only when
