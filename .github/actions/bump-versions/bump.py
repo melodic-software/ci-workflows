@@ -22,7 +22,9 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import functools
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -31,11 +33,12 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
-from urllib.parse import quote, urlencode
+from typing import Any, cast
+from urllib.parse import quote, urlencode, urlparse
 from xml.etree import ElementTree
 
 BRANCH_PREFIX = "version-bump/"
@@ -66,6 +69,10 @@ DOTNET_RELEASES_INDEX = (
     "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 )
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
+WINGET_REPO = "microsoft/winget-pkgs"
+WINGET_RAW = f"https://raw.githubusercontent.com/{WINGET_REPO}/master"
+API_CALLS: Counter[str] = Counter()
+WINGET_DATES: dict[str, dt.datetime] = {}
 ATOM = "{http://www.w3.org/2005/Atom}"
 ODATA_D = "{http://schemas.microsoft.com/ado/2007/08/dataservices}"
 ODATA_M = "{http://schemas.microsoft.com/ado/2007/08/dataservices/metadata}"
@@ -143,6 +150,7 @@ Lister = Callable[[dict[str, Any], dict[str, Any], dt.datetime], list[Release]]
 Dater = Callable[[dict[str, Any], Release], Release]
 Linker = Callable[[dict[str, Any], Release], str]
 RegistryCheck = Callable[["Verifier", dict[str, Any], Release], str]
+ManifestDiff = Callable[[dict[str, Any], str, Release], list[dict[str, str]]]
 
 
 @dataclass(frozen=True)
@@ -151,7 +159,8 @@ class SourceType:
 
     date re-dates each release above the pin whose listing carries no usable date;
     author_dated marks a date set by whoever made the commit, so auto-merge also waits the
-    cooldown from the bot's own commit (tag_cooldown).
+    cooldown from the bot's own commit (tag_cooldown); changes lists what the chosen release's
+    install changes against the pin, which sends the bump to review.
     """
 
     list: Lister
@@ -159,6 +168,7 @@ class SourceType:
     date: Dater | None = None
     verify: RegistryCheck | None = None
     author_dated: bool = False
+    changes: ManifestDiff | None = None
 
 
 @dataclass(frozen=True)
@@ -506,6 +516,7 @@ def run(
 
 
 def gh_json(path: str) -> Any:
+    API_CALLS["rest"] += 1
     return json.loads(run(["gh", "api", path]))
 
 
@@ -711,7 +722,8 @@ def date_tags(
     source: dict[str, Any], releases: list[Release], current: str
 ) -> list[Release]:
     """Read per-release dates for sources whose index omits the release's own date, only for
-    versions above the pin (github-tag commit date, goproxy `.info` Time, dotnet-channel GA date)."""
+    versions above the pin (github-tag commit date, goproxy `.info` Time, dotnet-channel GA
+    date, winget-pkgs version folder's first commit)."""
     kind = SOURCES.get(source["type"])
     if kind is None or kind.date is None:
         return releases
@@ -736,6 +748,136 @@ def dotnet_channel_date(_source: dict[str, Any], r: Release) -> Release:
     doc = http_json(r.meta["releases_json"])
     date = dotnet_channel_ga_date(doc, r.meta["channel"])
     return Release(r.version, r.tag, date, {**r.meta, "releases_doc": doc})
+
+
+def winget_dir(package: str) -> str:
+    """A package's folder in winget-pkgs: each dot of the id is a folder, under its first letter."""
+    return f"manifests/{package[0].lower()}/{package.replace('.', '/')}"
+
+
+def winget_list(
+    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime
+) -> list[Release]:
+    """The package folder's version folders, undated until date_tags reads their first commit."""
+    package = source["package"]
+    listing = gh_json(f"repos/{WINGET_REPO}/contents/{quote(winget_dir(package))}?ref=master")
+    out: list[Release] = []
+    for entry in listing:
+        if entry["type"] != "dir":
+            continue
+        if parse_version(entry["name"]) is None:
+            print(
+                json.dumps(
+                    {
+                        "event": "version-dropped",
+                        "package": package,
+                        "version": entry["name"],
+                        "reason": "not dotted-numeric",
+                    }
+                ),
+                file=sys.stderr,
+                flush=True,
+            )
+            continue
+        meta = {"path": entry["path"], "sha": entry["sha"]}
+        out.append(Release(entry["name"], entry["name"], UNDATED, meta))
+    return out
+
+
+def winget_date(_source: dict[str, Any], r: Release) -> Release:
+    """Date a version by the first commit to its folder, read once per folder SHA in a run."""
+    sha = r.meta["sha"]
+    if sha not in WINGET_DATES:
+        oldest: dict[str, Any] | None = None
+        folder = quote(r.meta["path"])
+        for page in itertools.count(1):
+            query = f"path={folder}&sha=master&per_page=100&page={page}"
+            commits = gh_json(f"repos/{WINGET_REPO}/commits?{query}")
+            oldest = commits[-1] if commits else oldest
+            if len(commits) < 100:
+                break
+        if oldest is None:
+            raise BumpError(f"no winget-pkgs commit touches {r.meta['path']}")
+        WINGET_DATES[sha] = parse_date(oldest["commit"]["committer"]["date"])
+    return Release(r.version, r.tag, WINGET_DATES[sha], r.meta)
+
+
+@functools.cache
+def winget_manifest(path: str, name: str) -> dict[str, Any]:
+    text = http_text(f"{WINGET_RAW}/{quote(path)}/{quote(name)}")
+    doc: Any = json.loads(run(["yq", "-o=json", ".", "-"], input_text=text))
+    if not isinstance(doc, dict):
+        raise BumpError(f"{path}/{name} is not a manifest")
+    return cast("dict[str, Any]", doc)
+
+
+def winget_installers(package: str, path: str) -> tuple[dict[str, Any], str]:
+    """A version folder's installer manifest and its Publisher, multi-file or singleton."""
+    root = winget_manifest(path, f"{package}.yaml")
+    if root.get("ManifestType") == "singleton":
+        return root, str(root.get("Publisher"))
+    installer = winget_manifest(path, f"{package}.installer.yaml")
+    locale = winget_manifest(path, f"{package}.locale.{root['DefaultLocale']}.yaml")
+    return installer, str(locale.get("Publisher"))
+
+
+def winget_note(source: dict[str, Any], rel: Release) -> str:
+    package = source["package"]
+    manifest, _ = winget_installers(package, rel.meta["path"])
+    installers: list[dict[str, Any]] = manifest.get("Installers") or []
+    unhashed = [
+        i.get("InstallerUrl")
+        for i in installers
+        if not re.fullmatch(r"[0-9A-Fa-f]{64}", str(i.get("InstallerSha256") or ""))
+    ]
+    if not installers or unhashed:
+        raise BumpError(
+            f"{package} {rel.version} lists installers without an InstallerSha256: {unhashed}"
+        )
+    return (
+        f"winget-pkgs: {len(installers)} installers in {package} {rel.version}, each with an"
+        " InstallerSha256 winget checks before it installs"
+    )
+
+
+def winget_summary(package: str, path: str) -> dict[str, str]:
+    """The installer facts a bump must not change unseen, each as one comparable string."""
+    manifest, publisher = winget_installers(package, path)
+    installers: list[dict[str, Any]] = manifest.get("Installers") or []
+
+    def text(value: Any) -> str:
+        if value is None:
+            return "none"
+        return value if isinstance(value, str) else json.dumps(value, sort_keys=True)
+
+    def each(read: Callable[[dict[str, Any]], Any]) -> str:
+        return ", ".join(sorted({text(read(i)) for i in installers}))
+
+    def field(key: str) -> str:
+        return each(lambda i: i.get(key, manifest.get(key)))
+
+    return {
+        "InstallerType": field("InstallerType"),
+        "InstallerSwitches": field("InstallerSwitches"),
+        "Scope": field("Scope"),
+        "Installer URL host": each(lambda i: urlparse(str(i.get("InstallerUrl"))).hostname),
+        "Publisher": publisher,
+        "Installer count": str(len(installers)),
+    }
+
+
+def winget_changes(source: dict[str, Any], current: str, rel: Release) -> list[dict[str, str]]:
+    """Each installer fact that differs between the pinned and the chosen version.
+
+    A pinned version winget-pkgs no longer holds cannot be compared, so it counts as changed.
+    """
+    package = source["package"]
+    new = winget_summary(package, rel.meta["path"])
+    try:
+        old = winget_summary(package, f"{winget_dir(package)}/{current}")
+    except BumpError as exc:
+        return [{"field": "Manifest", "old": f"{current} unreadable: {exc}", "new": rel.version}]
+    return [{"field": k, "old": old[k], "new": v} for k, v in new.items() if old[k] != v]
 
 
 def with_image(
@@ -1228,6 +1370,14 @@ SOURCES: dict[str, SourceType] = {
         date=dotnet_channel_date,
         verify=lambda v, _s, r: v.dotnet_channel_note(r),
     ),
+    "winget-pkgs": SourceType(
+        list=winget_list,
+        url=lambda _s, r: f"https://github.com/{WINGET_REPO}/tree/master/{r.meta['path']}",
+        date=winget_date,
+        verify=lambda _v, s, r: winget_note(s, r),
+        author_dated=True,
+        changes=winget_changes,
+    ),
 }
 AUTHOR_DATED = frozenset(k for k, s in SOURCES.items() if s.author_dated)
 
@@ -1240,11 +1390,12 @@ def planned_edits(
     version = release.version
     verifier = Verifier(tool, release, work, policy)
     verifier.registry()
-    edits = [
+    edits: list[dict[str, Any]] = [
         {
             "path": tool["version"],
             "new": fill(tool.get("format", "{version}"), version),
             "file": tool["file"],
+            "byPath": bool(tool.get("eachRecord")),
         }
     ]
     for item in tool.get("fields", []):
@@ -1269,6 +1420,10 @@ def planned_edits(
         edit["old"] = yq_json(edit["path"], pin_file)
         if not isinstance(edit["old"], str):
             raise BumpError(f"{edit['path']} is not a string scalar in {pin_file}")
+        if edit.get("byPath") and pin_file.suffix == ".json":
+            json_value_span(text, edit["path"])
+            edit["line"] = None
+            continue
         edit["line"] = locate_line(
             text, edit["path"], edit["old"], yq_line(edit["path"], pin_file)
         )
@@ -1321,12 +1476,61 @@ def file_list_edits(
     return edits
 
 
+def json_value_span(text: str, path: str) -> tuple[int, int]:
+    """Where the string at a key and index path (`.a.b[2].c`) sits in a JSON text.
+
+    yq reports no line numbers for JSON, so a JSON pin is found by walking the text itself,
+    and its edit leaves every other byte as it was.
+    """
+    steps = re.findall(r'\.([A-Za-z_][\w-]*)|\."([^"]+)"|\[(\d+)\]', path)
+    if "".join(
+        f".{k}" if k else f'."{q}"' if q else f"[{i}]" for k, q, i in steps
+    ) != path:
+        raise BumpError(f"{path} is not a plain key and index path a JSON pin can use")
+    decoder = json.JSONDecoder()
+
+    def skip(pos: int, chars: str = " \t\r\n") -> int:
+        while pos < len(text) and text[pos] in chars:
+            pos += 1
+        return pos
+
+    pos = skip(0)
+    for key, quoted, index in steps:
+        opener = "[" if index else "{"
+        if text[pos : pos + 1] != opener:
+            raise BumpError(f"{path}: expected {opener} at offset {pos}")
+        pos, n = skip(pos + 1), 0
+        while True:
+            if text[pos : pos + 1] in "]}":
+                raise BumpError(f"{path} is not in the file")
+            if index:
+                found = n == int(index)
+            else:
+                name, pos = decoder.raw_decode(text, pos)
+                pos = skip(skip(pos), ":")
+                pos = skip(pos)
+                found = name == (key or quoted)
+            if found:
+                break
+            pos = skip(skip(decoder.raw_decode(text, pos)[1]), ",")
+            pos, n = skip(pos), n + 1
+    value, end = decoder.raw_decode(text, pos)
+    if not isinstance(value, str):
+        raise BumpError(f"{path} is not a string scalar")
+    return pos, end
+
+
 def rewrite(edits: list[dict[str, Any]]) -> None:
     for name in dict.fromkeys(e["file"] for e in edits):
         file = Path(name)
         text = read_exact(file)
         for edit in (e for e in edits if e["file"] == name):
-            if edit["old"] != edit["new"]:
+            if edit["old"] == edit["new"]:
+                continue
+            if edit["line"] is None:
+                start, end = json_value_span(text, edit["path"])
+                text = text[:start] + json.dumps(edit["new"]) + text[end:]
+            else:
                 text = replace_on_line(text, edit["line"], edit["old"], edit["new"])
         write_exact(file, text)
 
@@ -1396,7 +1600,51 @@ def load_policy(path: Path) -> dict[str, Any]:
     policy["_dir"] = path.resolve().parent
     if "cooldownDays" not in policy:
         policy["cooldownDays"] = standards_cooldown_days(path)
+    if "tools" in policy:
+        policy["tools"] = expand_each(policy["tools"])
     return policy
+
+
+def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Each `each:` entry as one tool per record of its list, named <entry>/<record key>.
+
+    `where` keeps the records whose fields equal every value it names; a record's pin is
+    `<each>[<index>].<version>` in the entry's file, edited by that path when the file is
+    JSON (eachRecord), since records can share a version string. Records are third-party
+    unless the entry sets a class.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for name, entry in tools.items():
+        if "each" not in entry:
+            out[name] = entry
+            continue
+        listed: Any = yq_json(entry["each"], Path(entry["file"]))
+        if not isinstance(listed, list):
+            raise SystemExit(f"{name}: {entry['each']} in {entry['file']} is not a list")
+        records = cast("list[dict[str, Any]]", listed)
+        where: dict[str, Any] = entry.get("where", {})
+        base = {k: v for k, v in entry.items() if k not in {"each", "where", "key"}}
+        for i, record in enumerate(records):
+            if any(record.get(k) != v for k, v in where.items()):
+                continue
+            tool = f"{name}/{record[entry['key']]}"
+            if tool in out:
+                raise SystemExit(f"{name}: {entry['file']} lists {tool} twice")
+            pin = record.get(entry["version"])
+            if pin is not None and not isinstance(pin, str):
+                records_file = entry["file"]
+                raise SystemExit(
+                    f"{name}: {tool} {entry['version']} is {pin!r}, not a string; quote it"
+                    + f" in {records_file} (YAML reads 26.04 as a number)"
+                )
+            out[tool] = {
+                "class": "third-party",
+                **base,
+                "version": f"{entry['each']}[{i}].{entry['version']}",
+                "source": {**entry["source"], "package": record[entry["key"]]},
+                "eachRecord": True,
+            }
+    return out
 
 
 def read_pin(path: str | dict[str, str], file: Path) -> Any:
@@ -1468,6 +1716,11 @@ def resolve_tool(
         {"path": pin_label(e["path"]), "old": e["old"], "new": e["new"]} for e in edits
     ]
     row["releaseUrl"] = release_url(tool["source"], sel.chosen)
+    changes = source_type(tool["source"]).changes
+    if changes is not None:
+        found = changes(tool["source"], row["current"], sel.chosen)
+        if found:
+            row["manifestChanges"] = found
     row["outcome"] = "resolved"
     return edits
 
@@ -1549,10 +1802,10 @@ def prepare_bump(
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """One unit's bumps and rows.
 
-    In a group, a tool whose move is major by its cooldown class gets its own bump on
-    version-bump/<tool>, so the group's patch and minor moves keep auto-merge and the major
-    can be reviewed and reverted alone. A tool whose name is another unit's keeps its place
-    in the group rather than share that unit's branch.
+    In a group, a tool whose move is major by its cooldown class, or whose installer manifest
+    changed, gets its own bump on version-bump/<tool>, so the group's other moves keep
+    auto-merge and the split one can be reviewed and reverted alone. A tool whose name is
+    another unit's keeps its place in the group rather than share that unit's branch.
     """
     grouped = len(names) > 1
     rows: list[dict[str, Any]] = []
@@ -1576,11 +1829,18 @@ def prepare_bump(
             print(json.dumps({k: v for k, v in row.items() if k != "edits"}), flush=True)
             for edit in row.get("edits", []):
                 print(f"  {edit['path']}: {edit['old']} -> {edit['new']}")
-        split = [i for i in ready if grouped and i[0]["tool"] not in taken and is_major(i[0])]
+        split = [
+            i
+            for i in ready
+            if grouped
+            and i[0]["tool"] not in taken
+            and (is_major(i[0]) or i[0].get("manifestChanges"))
+        ]
         rest = [i for i in ready if i not in split]
         bumps: list[dict[str, Any]] = []
         for item in split:
             own = new_bump(item[0]["tool"], [item[0]["tool"]])
+            own["split"] = "changed-manifest" if item[0].get("manifestChanges") else "major"
             finish_bump(own, [item], out, policy, dry_run)
             bumps.append(own)
         group = new_bump(unit, names)
@@ -1635,7 +1895,9 @@ def cmd_prepare(args: argparse.Namespace) -> int:
         "prNotes": policy.get("prNotes", []),
         "tools": rows,
         "bumps": bumps,
+        "githubApiCalls": dict(API_CALLS),
     }
+    print(json.dumps({"event": "github-api-calls", **API_CALLS}), flush=True)
     write_results(out, results)
     return 0
 
@@ -1652,6 +1914,27 @@ def pr_title(bump: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     return f"chore(deps): bump {len(rows)} {bump['name']} pins"
 
 
+def manifest_table(rows: list[dict[str, Any]]) -> str:
+    """The installer facts each row's bump changes, as a table, or nothing."""
+    cells = [
+        (r["tool"], c["field"], c["old"], c["new"])
+        for r in rows
+        for c in r.get("manifestChanges", [])
+    ]
+    if not cells:
+        return ""
+    lines = [
+        "",
+        "",
+        "The installer manifest changed, so this bump waits for review:",
+        "",
+        "| Tool | Field | Old | New |",
+        "|---|---|---|---|",
+        *("| " + " | ".join(v.replace("|", "\\|") for v in cell) + " |" for cell in cells),
+    ]
+    return "\n".join(lines)
+
+
 def pr_body(
     bump: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -1663,7 +1946,7 @@ def pr_body(
         f"- {r['tool']} {r['current']} -> {r['target']} ([release]({r['releaseUrl']})),"
         + f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
         for r in rows
-    )
+    ) + manifest_table(rows)
     changes = "\n".join(
         f"- `{e['path']}`: `{e['old']}` -> `{e['new']}`"
         for r in rows
@@ -1771,12 +2054,21 @@ def arm_auto_merge(
     by whoever made the commit, so for those sources the cooldown also runs from the bot's
     own commit, whose date GitHub sets. A bump whose first version number changes is never
     armed: the org update policy sends majors to review, so its pull request waits for a
-    person. A 0.x minor move is armed after the major cooldown.
+    person. A 0.x minor move is armed after the major cooldown. A bump whose installer
+    manifest changed (winget-pkgs) is never armed either: the new install differs from the
+    one the lock was adopted with.
     """
-    if has_major(rows):
+    held = (
+        "a major release waits for review"
+        if has_major(rows)
+        else "the installer manifest changed; waits for review"
+        if any(r.get("manifestChanges") for r in rows)
+        else None
+    )
+    if held:
         disarm_auto_merge(bump["pr"], repo)
         bump["autoMerge"] = False
-        bump["detail"] = "a major release waits for review"
+        bump["detail"] = held
         return
     wait = int(bump.get("tagCooldown", 0))
     if wait:

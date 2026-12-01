@@ -1,0 +1,32 @@
+packages:
+  windows:
+    winget:
+      - id: jqlang.jq
+        version: 1.8.1
+        updates: lock
+        hosts: all
+        commands: [jq]
+      - id: MikeFarah.yq
+        version: 4.54.1
+        updates: lock
+        hosts: all
+        commands: [yq]
+      - id: Obsidian.Obsidian
+        updates: self
+        reason: Self-updates through its own updater.
+        hosts: all
+      - id: GitHub.cli
+        version: 2.97.0
+        updates: lock
+        hosts: all
+        commands: [gh]
+      - id: twpayne.chezmoi
+        version: 2.74.0
+        updates: lock
+        hosts: all
+        commands: [chezmoi]
+      - id: sharkdp.hyperfine
+        version: 1.20.0
+        updates: lock
+        hosts: [host-a]
+        commands: [hyperfine]

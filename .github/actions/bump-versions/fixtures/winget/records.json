@@ -1,0 +1,49 @@
+{
+  "packages": [
+    {
+      "id": "Git.Git",
+      "version": "2.56.0",
+      "updates": "lock",
+      "hosts": "all",
+      "commands": ["git"]
+    },
+    {
+      "id": "Mozilla.Firefox",
+      "updates": "self",
+      "reason": "Self-updates through its own updater.",
+      "hosts": "all"
+    },
+    {
+      "id": "7zip.7zip",
+      "version": "26.04",
+      "updates": "lock",
+      "hosts": "all"
+    },
+    {
+      "id": "Tailscale.Tailscale",
+      "version": "1.98.9",
+      "updates": "lock",
+      "hosts": "all"
+    },
+    {
+      "id": "GitHub.GitLFS",
+      "version": "3.8.0",
+      "updates": "lock",
+      "hosts": "all",
+      "commands": ["git-lfs"]
+    },
+    {
+      "id": "ImageMagick.ImageMagick",
+      "version": "7.1.2.34",
+      "updates": "lock",
+      "hosts": ["host-a"]
+    },
+    {
+      "id": "Microsoft.AzureCLI",
+      "version": "2.92.0",
+      "updates": "lock",
+      "hosts": "all",
+      "commands": ["az"]
+    }
+  ]
+}

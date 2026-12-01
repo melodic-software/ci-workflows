@@ -1,0 +1,8 @@
+[
+  {"name": "1.6", "path": "manifests/j/jqlang/jq/1.6", "sha": "8cd5ce4f9df5a4d8bcc5d313ea4595bb9e85cd49", "type": "dir"},
+  {"name": "1.7.1", "path": "manifests/j/jqlang/jq/1.7.1", "sha": "95a1a24663301381cdaa493825b48e6be9525c33", "type": "dir"},
+  {"name": "1.7", "path": "manifests/j/jqlang/jq/1.7", "sha": "d571a1708715289cd2ebb87f3311d12813977466", "type": "dir"},
+  {"name": "1.8.0", "path": "manifests/j/jqlang/jq/1.8.0", "sha": "72c72a9eae752954d0484a02cb6f34fe08326eb9", "type": "dir"},
+  {"name": "1.8.1", "path": "manifests/j/jqlang/jq/1.8.1", "sha": "b991b20e2aafa6d1ede5d5f63ce906169f21cd42", "type": "dir"},
+  {"name": "1.8.2", "path": "manifests/j/jqlang/jq/1.8.2", "sha": "66f4f28fceb05eabf8fd9f296c9b9174fd179546", "type": "dir"}
+]

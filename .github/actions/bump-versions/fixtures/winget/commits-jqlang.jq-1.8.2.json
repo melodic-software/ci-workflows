@@ -1,0 +1,16 @@
+[
+  {
+    "sha": "9849e01d6bc1225ff5e1f467e768666c73d49f18",
+    "commit": {
+      "committer": {"date": "2026-07-31T12:36:49Z"},
+      "message": "Update: jqlang.jq version 1.8.2 (add arm64 installer) (#410434)"
+    }
+  },
+  {
+    "sha": "7630472c84b82e366a138e8c3ddd106be6104fed",
+    "commit": {
+      "committer": {"date": "2026-06-20T16:00:43Z"},
+      "message": "New version: jqlang.jq version 1.8.2 (#390965)"
+    }
+  }
+]
