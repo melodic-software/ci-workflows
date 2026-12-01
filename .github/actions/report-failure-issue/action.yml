@@ -1,4 +1,4 @@
-name: Track Failure Issue
+name: Report Failure Issue
 description: >-
   Keeps one open issue per failing thing. The issue's title is the `key`
   input and is its identity: on a failed run the action opens that issue
@@ -36,16 +36,16 @@ inputs:
 outputs:
   issue:
     description: The tracked issue's number, or empty when there is none.
-    value: ${{ steps.track.outputs.issue }}
+    value: ${{ steps.report.outputs.issue }}
   action:
     description: '`opened`, `commented`, `closed` or `none`.'
-    value: ${{ steps.track.outputs.action }}
+    value: ${{ steps.report.outputs.action }}
 
 runs:
   using: composite
   steps:
     - name: Open, update or close the issue
-      id: track
+      id: report
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ACTION_PATH: ${{ github.action_path }}
@@ -58,5 +58,5 @@ runs:
         script: |
           const path = require("node:path");
           require(path.join(process.env.ACTION_PATH, "..", "report-api-budget", "api-budget.cjs")).watch(github, "github-token");
-          const { run } = require(path.join(process.env.ACTION_PATH, "track.cjs"));
+          const { run } = require(path.join(process.env.ACTION_PATH, "report.cjs"));
           await run({ github, context, core });

@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const { run } = require("../actions/track-failure-issue/track.cjs");
+const { run } = require("../actions/report-failure-issue/report.cjs");
 
 const context = {
   repo: { owner: "o", repo: "r" },

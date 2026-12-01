@@ -193,7 +193,7 @@ consumer to audit it.
   Authenticode publisher under a pinned root (`osslsigncode: 'true'`). `afterBump`
   commands in the policy run from the repository root after the pins are rewritten and
   read the bump from `VERSION_BUMP_READY`.
-- `.github/actions/track-failure-issue` — keeps one open issue per failing
+- `.github/actions/report-failure-issue` — keeps one open issue per failing
   thing, identified by its title (`key`): a failed run opens it or comments on it,
   and the next passing run closes it. Callers pass `failed` from the job they
   judge and grant `issues: write`; a key belongs only to runs that judge the
