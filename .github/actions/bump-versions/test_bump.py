@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -1377,7 +1378,17 @@ JQ_182 = bump.Release(
     "1.8.2",
     "1.8.2",
     dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC),
-    {"path": "manifests/j/jqlang/jq/1.8.2", "sha": "66f4f28fceb05eabf8fd9f296c9b9174fd179546"},
+    {"path": "manifests/j/jqlang/jq/1.8.2"},
+)
+INDEX_SCHEMA = (
+    "CREATE TABLE [metadata]([name] TEXT PRIMARY KEY NOT NULL, [value] TEXT NOT NULL)"
+    " WITHOUT ROWID",
+    "CREATE TABLE [ids](rowid INTEGER PRIMARY KEY, [id] TEXT NOT NULL)",
+    "CREATE TABLE [versions](rowid INTEGER PRIMARY KEY, [version] TEXT NOT NULL)",
+    "CREATE TABLE [manifest](rowid INTEGER PRIMARY KEY, [id] INT64 NOT NULL,"
+    " [name] INT64 NOT NULL, [moniker] INT64 NOT NULL, [version] INT64 NOT NULL,"
+    " [channel] INT64 NOT NULL, [pathpart] INT64 NOT NULL, hash BLOB,"
+    " arp_min_version INT64, arp_max_version INT64)",
 )
 MANIFEST_CHANGES = [
     {"field": "Installers", "old": "x64, x86", "new": "arm64, x64, x86"},
@@ -1398,21 +1409,78 @@ def winget_raw(url: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def winget_api(path: str) -> Any:
-    """Recorded winget-pkgs REST responses: the jq folder listing and its 1.8.2 commits."""
-    if "/contents/" in path:
-        return winget_fixture("contents-jqlang.jq.json")
+def winget_api(path: str) -> tuple[int, dict[str, str], str]:
+    """Recorded winget-pkgs REST response: jq 1.8.2's folder commits."""
     if "path=manifests/j/jqlang/jq/1.8.2&" in path:
-        return winget_fixture("commits-jqlang.jq-1.8.2.json")
+        return 200, {}, json.dumps(winget_fixture("commits-jqlang.jq-1.8.2.json"))
     raise AssertionError(f"unexpected API path {path}")
 
 
-class WingetSourceTest(unittest.TestCase):
-    """The winget-pkgs source on responses recorded from microsoft/winget-pkgs."""
+REAL_RUN_RAW = bump.run_raw
+Response = tuple[int, dict[str, str], str]
+
+
+def gh_include(respond: Any) -> Any:
+    """A run_raw fake answering `gh api --include <path>` in gh's output shape: status line,
+    headers, a blank line and the body on stdout, exit 1 on an error status. Every other
+    command (yq) runs for real."""
+
+    def run_raw(args: list[str], **kwargs: Any) -> Any:
+        if args[:3] != ["gh", "api", "--include"]:
+            return REAL_RUN_RAW(args, **kwargs)
+        status, headers, body = respond(args[-1])
+        head = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
+        stdout = f"HTTP/2.0 {status} Status\r\n{head}\r\n{body}"
+        return mock.Mock(returncode=int(status >= 400), stdout=stdout, stderr="")
+
+    return run_raw
+
+
+def winget_index_fetch(url: str, dest: Path, written: int | None = None) -> Path:
+    """The community source index, as source.msix, holding the rows recorded in index.json."""
+    if url != bump.WINGET_INDEX:
+        raise AssertionError(f"unexpected download {url}")
+    recorded = winget_fixture("index.json")
+    db = dest.with_name("fixture-index.db")
+    con = sqlite3.connect(db)
+    for create in INDEX_SCHEMA:
+        con.execute(create)
+    stamp = recorded["lastwritetime"] if written is None else written
+    con.execute("INSERT INTO metadata VALUES ('lastwritetime', ?)", (str(stamp),))
+    ids: dict[str, int] = {}
+    for n, (package, version) in enumerate(recorded["manifests"], 1):
+        if package not in ids:
+            ids[package] = len(ids) + 1
+            con.execute("INSERT INTO ids VALUES (?, ?)", (ids[package], package))
+        con.execute("INSERT INTO versions VALUES (?, ?)", (n, version))
+        con.execute(
+            "INSERT INTO manifest VALUES (?, ?, 0, 0, ?, 0, 0, NULL, NULL, NULL)",
+            (n, ids[package], n),
+        )
+    con.commit()
+    con.close()
+    with zipfile.ZipFile(dest, "w") as msix:
+        msix.write(db, "Public/index.db")
+    db.unlink()
+    return dest
+
+
+class WingetCase(unittest.TestCase):
+    """Fresh per-run winget state, the index download faked and no real waiting."""
 
     def setUp(self) -> None:
         bump.WINGET_DATES.clear()
         bump.winget_manifest.cache_clear()
+        bump.winget_index.cache_clear()
+        self.enterContext(mock.patch.object(bump, "THROTTLE", bump.Throttle()))
+        self.fetch = self.enterContext(
+            mock.patch.object(bump, "fetch", side_effect=winget_index_fetch)
+        )
+        self.sleep = self.enterContext(mock.patch.object(bump.time, "sleep"))
+
+
+class WingetSourceTest(WingetCase):
+    """The winget-pkgs source on responses recorded from microsoft/winget-pkgs."""
 
     def test_package_folder_maps_id_dots_to_path_segments(self) -> None:
         self.assertEqual(bump.winget_dir("jqlang.jq"), "manifests/j/jqlang/jq")
@@ -1422,39 +1490,55 @@ class WingetSourceTest(unittest.TestCase):
             "manifests/m/Microsoft/DotNet/SDK/11",
         )
 
-    def test_lists_each_version_folder_undated(self) -> None:
-        listing = winget_fixture("contents-jqlang.jq.json")
-        with mock.patch.object(bump, "gh_json", return_value=listing) as gh:
+    def test_lists_each_indexed_version_undated_without_a_github_request(self) -> None:
+        with mock.patch.object(bump, "gh_response") as gh:
             rels = bump.list_releases(JQ, POLICY, NOW)
-        gh.assert_called_once_with(
-            "repos/microsoft/winget-pkgs/contents/manifests/j/jqlang/jq?ref=master"
-        )
+        gh.assert_not_called()
         self.assertEqual(
-            [r.version for r in rels], ["1.6", "1.7.1", "1.7", "1.8.0", "1.8.1", "1.8.2"]
+            [r.version for r in rels],
+            ["1.6", "1.7", "1.7.1", "1.8.0", "1.8.1", "1.8.2"],
         )
         self.assertEqual({r.date for r in rels}, {bump.UNDATED})
         self.assertEqual(rels[-1].meta, JQ_182.meta)
 
-    def test_drops_a_non_numeric_folder_and_logs_why(self) -> None:
-        source = {"type": "winget-pkgs", "package": "Microsoft.PowerShell"}
-        listing = winget_fixture("contents-Microsoft.PowerShell.json")
+    def test_the_index_is_downloaded_once_per_run(self) -> None:
+        tray = {"type": "winget-pkgs", "package": "5mdt.WinGoDarkTray"}
+        with contextlib.redirect_stderr(io.StringIO()):
+            bump.list_releases(JQ, POLICY, NOW)
+            bump.list_releases(tray, POLICY, NOW)
+        self.assertEqual(self.fetch.call_count, 1)
+
+    def test_drops_a_non_numeric_version_and_logs_why(self) -> None:
+        source = {"type": "winget-pkgs", "package": "5mdt.WinGoDarkTray"}
         err = io.StringIO()
-        with (
-            mock.patch.object(bump, "gh_json", return_value=listing),
-            contextlib.redirect_stderr(err),
-        ):
+        with contextlib.redirect_stderr(err):
             rels = bump.list_releases(source, POLICY, NOW)
-        self.assertEqual([r.version for r in rels], ["6.0.0.0", "6.0.1.0"])
+        self.assertEqual([r.version for r in rels], ["2.2.0", "2.3.0", "2.3.1"])
         logged = [json.loads(line) for line in err.getvalue().splitlines()]
         self.assertEqual(
-            [(e["package"], e["version"], e["reason"]) for e in logged],
-            [("Microsoft.PowerShell", "Preview", "not dotted-numeric")],
+            [(e["version"], e["reason"]) for e in logged],
+            [("v2.0.0", "not dotted-numeric")],
         )
 
+    def test_a_package_missing_from_the_index_fails(self) -> None:
+        source = {"type": "winget-pkgs", "package": "No.Such.Package"}
+        with self.assertRaisesRegex(bump.BumpError, "No.Such.Package is not in"):
+            bump.list_releases(source, POLICY, NOW)
+
+    def test_an_index_older_than_a_week_fails(self) -> None:
+        written = int(NOW.timestamp()) - 8 * 86400
+
+        def stale(url: str, dest: Path) -> Path:
+            return winget_index_fetch(url, dest, written)
+
+        self.fetch.side_effect = stale
+        with self.assertRaisesRegex(bump.BumpError, "more than 7 days"):
+            bump.list_releases(JQ, POLICY, NOW)
+
     def test_dates_a_version_by_its_folders_first_commit_once_per_folder(self) -> None:
-        pin = bump.Release("1.8.1", "1.8.1", bump.UNDATED, {"path": "p", "sha": "b"})
+        pin = bump.Release("1.8.1", "1.8.1", bump.UNDATED, {"path": "p"})
         new = bump.Release("1.8.2", "1.8.2", bump.UNDATED, JQ_182.meta)
-        with mock.patch.object(bump, "gh_json", side_effect=winget_api) as gh:
+        with mock.patch.object(bump, "gh_response", side_effect=winget_api) as gh:
             dated = bump.date_tags(JQ, [pin, new], "1.8.1")
             again = bump.date_tags(JQ, [pin, new], "1.8.1")
         gh.assert_called_once_with(
@@ -1470,7 +1554,11 @@ class WingetSourceTest(unittest.TestCase):
         newer = {"commit": {"committer": {"date": "2026-08-01T00:00:00Z"}}}
         first = {"commit": {"committer": {"date": "2026-01-02T03:04:05Z"}}}
         new = bump.Release("1.8.2", "1.8.2", bump.UNDATED, JQ_182.meta)
-        with mock.patch.object(bump, "gh_json", side_effect=[[newer] * 100, [first]]) as gh:
+        pages: list[Response] = [
+            (200, {}, json.dumps([newer] * 100)),
+            (200, {}, json.dumps([first])),
+        ]
+        with mock.patch.object(bump, "gh_response", side_effect=pages) as gh:
             dated = bump.date_tags(JQ, [new], "1.8.1")
         self.assertEqual(gh.call_count, 2)
         self.assertTrue(gh.call_args.args[0].endswith("&page=2"))
@@ -1604,12 +1692,18 @@ class WingetSourceTest(unittest.TestCase):
             "w/jqlang.jq"
         ]
         row: dict[str, Any] = {"tool": "w/jqlang.jq"}
+        before = bump.API_CALLS["rest"]
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "gh_json", side_effect=winget_api),
+            mock.patch.object(bump, "run_raw", side_effect=gh_include(winget_api)),
             mock.patch.object(bump, "http_text", side_effect=winget_raw),
         ):
             edits = bump.resolve_tool(row, tool, POLICY, NOW, Path(tmp))
+        self.assertEqual(
+            bump.API_CALLS["rest"] - before,
+            1,
+            "one REST read: the one version above the pin",
+        )
         self.assertEqual(row["outcome"], "resolved")
         self.assertEqual(
             row["edits"],
@@ -1624,6 +1718,214 @@ class WingetSourceTest(unittest.TestCase):
             bump.gh_json("repos/o/r/tags")
             bump.gh_json("repos/o/r/tags")
         self.assertEqual(bump.API_CALLS["rest"] - before, 2)
+
+    @unittest.skipUnless(
+        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
+    )
+    def test_a_record_at_the_newest_version_makes_no_github_request(self) -> None:
+        tool = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})[
+            "w/jqlang.jq"
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp, "records.yaml")
+            pinned = Path(tool["file"]).read_text(encoding="utf-8")
+            file.write_text(pinned.replace("1.8.1", "1.8.2"), encoding="utf-8")
+            row: dict[str, Any] = {"tool": "w/jqlang.jq"}
+            before = bump.API_CALLS["rest"]
+            bump.resolve_tool(row, {**tool, "file": str(file)}, POLICY, NOW, Path(tmp))
+        self.assertEqual(bump.API_CALLS["rest"] - before, 0)
+        self.assertEqual(row["outcome"], "current")
+
+
+def throttled(*responses: Response) -> Any:
+    """gh api --include answers in order; the last one repeats."""
+    queue = list(responses)
+
+    def respond(_path: str) -> Response:
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    return gh_include(respond)
+
+
+SECONDARY_LIMIT: Response = (
+    429,
+    {},
+    '{"message":"gitmon refuses to schedule us: fail-fast:network"}',
+)
+COMMITS = "repos/microsoft/winget-pkgs/commits?path=manifests/j/jqlang/jq/1.8.2"
+
+
+class WingetRateLimitTest(WingetCase):
+    """winget-pkgs reads follow GitHub's REST best practices for rate limits."""
+
+    def test_retry_after_is_waited_out_before_the_one_retry(self) -> None:
+        limited = (429, {"Retry-After": "7"}, '{"message":"slow down"}')
+        with mock.patch.object(
+            bump, "run_raw", side_effect=throttled(limited, (200, {}, "[]"))
+        ):
+            self.assertEqual(bump.winget_rest(COMMITS), [])
+        self.assertIn(mock.call(7.0), self.sleep.call_args_list)
+
+    def test_an_exhausted_primary_limit_waits_until_its_reset(self) -> None:
+        reset = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "1000090"}
+        limited = (403, reset, '{"message":"API rate limit exceeded"}')
+        with (
+            mock.patch.object(
+                bump, "run_raw", side_effect=throttled(limited, (200, {}, "[]"))
+            ),
+            mock.patch.object(bump.time, "time", return_value=1000000.0),
+        ):
+            bump.winget_rest(COMMITS)
+        self.assertIn(mock.call(90.0), self.sleep.call_args_list)
+
+    def test_a_limit_without_headers_waits_a_minute_then_doubles_then_defers(
+        self,
+    ) -> None:
+        err = io.StringIO()
+        with (
+            mock.patch.object(
+                bump, "run_raw", side_effect=throttled(SECONDARY_LIMIT)
+            ) as gh,
+            contextlib.redirect_stderr(err),
+            self.assertRaisesRegex(bump.RateLimited, "HTTP 429"),
+        ):
+            bump.winget_rest(COMMITS)
+        self.assertEqual(gh.call_count, 3, "the first request and two retries")
+        waits = [c.args[0] for c in self.sleep.call_args_list if c.args[0] >= 60]
+        self.assertEqual(waits, [60.0, 120.0])
+        self.assertTrue(json.loads(err.getvalue().splitlines()[-1])["deferred"])
+
+    def test_after_a_deferral_no_further_request_is_sent(self) -> None:
+        with (
+            mock.patch.object(
+                bump, "run_raw", side_effect=throttled(SECONDARY_LIMIT)
+            ) as gh,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            with self.assertRaises(bump.RateLimited):
+                bump.winget_rest(COMMITS)
+            sent = gh.call_count
+            with self.assertRaises(bump.RateLimited):
+                bump.winget_rest(COMMITS.replace("1.8.2", "1.8.1"))
+        self.assertEqual(gh.call_count, sent)
+
+    def test_a_wait_past_the_run_budget_defers_without_sleeping_it(self) -> None:
+        limited = (429, {"Retry-After": "3600"}, "{}")
+        with (
+            mock.patch.object(bump, "run_raw", side_effect=throttled(limited)) as gh,
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(bump.RateLimited),
+        ):
+            bump.winget_rest(COMMITS)
+        self.assertEqual(gh.call_count, 1)
+        self.assertNotIn(mock.call(3600.0), self.sleep.call_args_list)
+
+    def test_reads_are_spaced_a_second_apart(self) -> None:
+        with mock.patch.object(bump, "run_raw", side_effect=throttled((200, {}, "[]"))):
+            bump.winget_rest(COMMITS)
+            bump.winget_rest(COMMITS)
+        self.assertGreater(self.sleep.call_args_list[-1].args[0], 0.9)
+
+    def test_a_not_found_is_a_failure_not_a_rate_limit(self) -> None:
+        missing: Response = (404, {}, '{"message":"Not Found"}')
+        with (
+            mock.patch.object(bump, "run_raw", side_effect=throttled(missing)),
+            self.assertRaisesRegex(bump.BumpError, "HTTP 404"),
+        ):
+            bump.winget_rest(COMMITS)
+
+    def test_a_manifest_429_past_curls_retries_defers_the_rest_of_the_run(self) -> None:
+        def limited(_url: str) -> str:
+            raise bump.BumpError(
+                "curl -fsSL --connect-timeout failed (22): curl: (22) The requested URL"
+                " returned error: 429"
+            )
+
+        with (
+            mock.patch.object(bump, "http_text", side_effect=limited),
+            mock.patch.object(bump, "run_raw") as gh,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            with self.assertRaisesRegex(bump.RateLimited, "HTTP 429"):
+                bump.winget_note(JQ, JQ_182)
+            with self.assertRaises(bump.RateLimited):
+                bump.winget_rest(COMMITS)
+        gh.assert_not_called()
+
+    def test_a_manifest_404_stays_a_failure(self) -> None:
+        with (
+            mock.patch.object(bump, "http_text", side_effect=winget_raw),
+            self.assertRaisesRegex(bump.BumpError, "404"),
+        ):
+            bump.winget_manifest("manifests/j/jqlang/jq/0.0.1", "jqlang.jq.yaml")
+
+    def test_gh_include_output_parses_to_status_headers_and_body(self) -> None:
+        stdout = (
+            "HTTP/2.0 404 Not Found\nContent-Type: application/json; charset=utf-8\n"
+            "X-Ratelimit-Remaining: 4222\n\n"
+            '{"message":"Not Found","status":"404"}'
+        )
+        proc = mock.Mock(returncode=1, stdout=stdout, stderr="gh: Not Found (HTTP 404)")
+        with mock.patch.object(bump, "run_raw", return_value=proc):
+            status, headers, body = bump.gh_response("repos/o/r/contents/x")
+        self.assertEqual(status, 404)
+        self.assertEqual(headers["x-ratelimit-remaining"], "4222")
+        self.assertEqual(json.loads(body)["message"], "Not Found")
+
+
+@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+class DeferredOutcomeTest(WingetCase):
+    """A rate limit that outlasts the backoff defers the record; other errors still fail it."""
+
+    def prepare(self, response: tuple[int, dict[str, str], str]) -> dict[str, Any]:
+        tools = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})
+        jq = {"w/jqlang.jq": tools["w/jqlang.jq"]}
+        with (
+            tempfile.TemporaryDirectory() as out,
+            mock.patch.object(bump, "run_raw", side_effect=throttled(response)),
+            mock.patch.object(bump, "bot_prs", return_value=[]),
+            contextlib.redirect_stderr(io.StringIO()),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            _, rows = bump.prepare_bump(
+                "jq", list(jq), jq, POLICY, NOW, Path(out), True
+            )
+        return rows[0]
+
+    def summary(self, row: dict[str, Any]) -> tuple[int, str]:
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as out:
+            Path(out, "results.json").write_text(
+                json.dumps({"tools": [row], "bumps": []}), encoding="utf-8"
+            )
+            with (
+                mock.patch.dict(
+                    os.environ, {"GITHUB_STEP_SUMMARY": str(Path(out, "s.md"))}
+                ),
+                contextlib.redirect_stderr(err),
+            ):
+                code = bump.main(["summary", "--out", out])
+        return code, err.getvalue()
+
+    def test_a_rate_limited_record_is_deferred_and_still_fails_the_run(self) -> None:
+        row = self.prepare(SECONDARY_LIMIT)
+        self.assertEqual(row["outcome"], "deferred")
+        self.assertIn("HTTP 429", row["detail"])
+        code, err = self.summary(row)
+        self.assertEqual(code, 1, "a throttled run must not pass quietly")
+        self.assertIn(
+            "::error::Version bump deferred by a GitHub rate limit for: w/jqlang.jq",
+            err,
+        )
+        self.assertIn("HTTP 429", err)
+        self.assertNotIn("Version bump failed for", err)
+
+    def test_a_server_error_still_fails_the_record_and_the_summary(self) -> None:
+        row = self.prepare((500, {}, '{"message":"Server Error"}'))
+        self.assertEqual(row["outcome"], "failed")
+        code, err = self.summary(row)
+        self.assertEqual(code, 1)
+        self.assertIn("::error::Version bump failed for: w/jqlang.jq", err)
 
 
 @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
