@@ -1024,6 +1024,16 @@ class MajorSplitTest(unittest.TestCase):
         self.assertEqual(group["stalePr"], 9)
         self.assertIn("a", {b["name"] for b in bumps})
 
+    def test_a_minor_move_closes_the_tools_old_major_pr(self) -> None:
+        bumps, rows = self.run_group(
+            ["a", "b"],
+            {"a": ("1.2.0", "1.3.0"), "b": self.MOVES["b"]},
+            stale={"version-bump/a": [{"number": 5}]},
+        )
+        own = next(b for b in bumps if b["name"] == "a")
+        self.assertEqual(own["stalePr"], 5)
+        self.assertEqual({r["tool"]: r["bump"] for r in rows}, {"a": "g", "b": "g"})
+
     def test_a_tool_named_like_another_unit_stays_in_the_group(self) -> None:
         bumps, rows = self.run_group(
             ["a", "b"], {"a": self.MOVES["a"], "b": self.MOVES["b"]}, ("a",)

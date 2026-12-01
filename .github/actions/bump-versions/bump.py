@@ -291,7 +291,9 @@ def group_units(tools: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
     """Bump name -> its tools: a tool's group, else the tool alone.
 
     Tools that move the same golden rows or adjacent lines of one file share a group, so
-    their bumps land in one pull request instead of conflicting with each other.
+    their patch and minor bumps land in one pull request instead of conflicting with each
+    other. A major splits into its own pull request (prepare_bump); when both are open, the
+    one merged second conflicts until the next run rebuilds it.
     """
     units: dict[str, list[str]] = {}
     for name, tool in tools.items():
@@ -1527,10 +1529,13 @@ def prepare_bump(
         group.setdefault("outcome", "none")
         bumps.insert(0, group)
         if grouped:
+            split_tools = {i[0]["tool"] for i in split}
             for row in rows:
-                held = row.get("outcome") in {"current", "held-by-cooldown"}
-                own = new_bump(row["tool"], [row["tool"]])
-                if held and row["tool"] not in taken and stale_bump(own, dry_run):
+                name = row["tool"]
+                if name in split_tools or name in taken or row.get("outcome") == "failed":
+                    continue
+                own = new_bump(name, [name])
+                if stale_bump(own, dry_run):
                     bumps.append(own)
     return bumps, rows
 
@@ -1865,7 +1870,8 @@ def close_stale(bump: dict[str, Any], repo: str, app_slug: str) -> None:
         raise BumpError(f"#{bump['stalePr']} is not this bot's pull request")
     number = str(bump["stalePr"])
     comment = (
-        "Every pin in this bump is at its newest release past the cooldown; closing."
+        "Every pin in this bump is at its newest release past the cooldown, or its move"
+        " now lands in its group's pull request; closing."
     )
     run(
         [
