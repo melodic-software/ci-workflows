@@ -1419,6 +1419,10 @@ def planned_edits(
         edit["old"] = yq_json(edit["path"], pin_file)
         if not isinstance(edit["old"], str):
             raise BumpError(f"{edit['path']} is not a string scalar in {pin_file}")
+        if pin_file.suffix == ".json":
+            json_value_span(text, edit["path"])
+            edit["line"] = None
+            continue
         edit["line"] = locate_line(
             text, edit["path"], edit["old"], yq_line(edit["path"], pin_file)
         )
@@ -1471,12 +1475,61 @@ def file_list_edits(
     return edits
 
 
+def json_value_span(text: str, path: str) -> tuple[int, int]:
+    """Where the string at a key and index path (`.a.b[2].c`) sits in a JSON text.
+
+    yq reports no line numbers for JSON, so a JSON pin is found by walking the text itself,
+    and its edit leaves every other byte as it was.
+    """
+    steps = re.findall(r'\.([A-Za-z_][\w-]*)|\."([^"]+)"|\[(\d+)\]', path)
+    if "".join(
+        f".{k}" if k else f'."{q}"' if q else f"[{i}]" for k, q, i in steps
+    ) != path:
+        raise BumpError(f"{path} is not a plain key and index path a JSON pin can use")
+    decoder = json.JSONDecoder()
+
+    def skip(pos: int, chars: str = " \t\r\n") -> int:
+        while pos < len(text) and text[pos] in chars:
+            pos += 1
+        return pos
+
+    pos = skip(0)
+    for key, quoted, index in steps:
+        opener = "[" if index else "{"
+        if text[pos : pos + 1] != opener:
+            raise BumpError(f"{path}: expected {opener} at offset {pos}")
+        pos, n = skip(pos + 1), 0
+        while True:
+            if text[pos : pos + 1] in "]}":
+                raise BumpError(f"{path} is not in the file")
+            if index:
+                found = n == int(index)
+            else:
+                name, pos = decoder.raw_decode(text, pos)
+                pos = skip(skip(pos), ":")
+                pos = skip(pos)
+                found = name == (key or quoted)
+            if found:
+                break
+            pos = skip(skip(decoder.raw_decode(text, pos)[1]), ",")
+            pos, n = skip(pos), n + 1
+    value, end = decoder.raw_decode(text, pos)
+    if not isinstance(value, str):
+        raise BumpError(f"{path} is not a string scalar")
+    return pos, end
+
+
 def rewrite(edits: list[dict[str, Any]]) -> None:
     for name in dict.fromkeys(e["file"] for e in edits):
         file = Path(name)
         text = read_exact(file)
         for edit in (e for e in edits if e["file"] == name):
-            if edit["old"] != edit["new"]:
+            if edit["old"] == edit["new"]:
+                continue
+            if edit["line"] is None:
+                start, end = json_value_span(text, edit["path"])
+                text = text[:start] + json.dumps(edit["new"]) + text[end:]
+            else:
                 text = replace_on_line(text, edit["line"], edit["old"], edit["new"])
         write_exact(file, text)
 
@@ -1575,6 +1628,13 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
             tool = f"{name}/{record[entry['key']]}"
             if tool in out:
                 raise SystemExit(f"{name}: {entry['file']} lists {tool} twice")
+            pin = record.get(entry["version"])
+            if pin is not None and not isinstance(pin, str):
+                records_file = entry["file"]
+                raise SystemExit(
+                    f"{name}: {tool} {entry['version']} is {pin!r}, not a string; quote it"
+                    + f" in {records_file} (YAML reads 26.04 as a number)"
+                )
             out[tool] = {
                 "class": "third-party",
                 **base,

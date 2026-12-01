@@ -1517,6 +1517,35 @@ class EachTest(unittest.TestCase):
             self.assertEqual(json.loads(bump.read_exact(file)), expected)
             self.assertEqual(old, "26.04")
 
+    def test_json_records_sharing_a_version_bump_only_the_named_one(self) -> None:
+        before = (
+            '{\n  "packages": [\n'
+            '    {\n      "id": "A.One",\n      "version": "1.0.0"\n    },\n'
+            '    {\n      "id": "B.Two",\n      "version": "1.0.0",\n      "hosts": ["h"]\n    },\n'
+            '    {"id": "C.Three", "version": "1.0.0", "commands": ["c"]}\n'
+            "  ]\n}\n"
+        )
+        after = before.replace(
+            '"B.Two",\n      "version": "1.0.0"', '"B.Two",\n      "version": "1.1.0"'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp, "records.json")
+            file.write_text(before, encoding="utf-8")
+            entry = {**self.JSON, "file": str(file), "where": {}}
+            entry["source"] = {"type": "github-release"}
+            tool = bump.expand_each({"m": entry})["m/B.Two"]
+            rel = bump.Release("1.1.0", "v1.1.0", NOW)
+            edits, _ = bump.planned_edits(tool, rel, Path(tmp), POLICY)
+            bump.rewrite(edits)
+            self.assertEqual(file.read_bytes(), after.encode())
+
+    def test_an_unquoted_float_like_yaml_version_fails_the_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp, "records.yaml")
+            file.write_text("l:\n  - {id: 7zip.7zip, version: 26.04}\n", encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, r"7zip\.7zip.*26\.04.*quote"):
+                bump.expand_each({"w": {**self.YAML, "file": str(file), "each": ".l"}})
+
     def test_a_duplicate_id_fails_the_policy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp, "dup.yaml")
