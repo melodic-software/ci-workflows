@@ -1,0 +1,15 @@
+{
+  "lastwritetime": 1796138862,
+  "manifests": [
+    ["jqlang.jq", "1.6"],
+    ["jqlang.jq", "1.7"],
+    ["jqlang.jq", "1.7.1"],
+    ["jqlang.jq", "1.8.0"],
+    ["jqlang.jq", "1.8.1"],
+    ["jqlang.jq", "1.8.2"],
+    ["5mdt.WinGoDarkTray", "2.2.0"],
+    ["5mdt.WinGoDarkTray", "2.3.0"],
+    ["5mdt.WinGoDarkTray", "2.3.1"],
+    ["5mdt.WinGoDarkTray", "v2.0.0"]
+  ]
+}

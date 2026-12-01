@@ -7,7 +7,8 @@ prepare  resolves each tool's newest release past its cooldown, verifies it, and
          restoring the tree.
 publish  commits each prepared bump through the API (so GitHub signs it) to
          version-bump/<bump>, opens or updates its pull request and arms auto-merge.
-summary  writes the run's measurement table and fails when any tool failed.
+summary  writes the run's measurement table and fails when any tool failed or was deferred by
+         a GitHub rate limit, so a throttled run never passes quietly.
 
 Every run writes <out>/results.json: one row per tool with the current and latest version,
 release date, days behind, the cooldown or exception applied, and the outcome, and one row
@@ -29,9 +30,11 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from collections import Counter
 from collections.abc import Callable, Collection
@@ -73,6 +76,11 @@ GO_RELEASES = "https://go.dev/dl/?mode=json&include=all"
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
 WINGET_REPO = "microsoft/winget-pkgs"
 WINGET_RAW = f"https://raw.githubusercontent.com/{WINGET_REPO}/master"
+WINGET_INDEX = "https://cdn.winget.microsoft.com/cache/source.msix"
+WINGET_INDEX_MAX_AGE = dt.timedelta(days=7)
+WINGET_SPACING = 1.0
+RATE_LIMIT_RETRIES = 2
+RATE_LIMIT_BUDGET = 300.0
 API_CALLS: Counter[str] = Counter()
 WINGET_DATES: dict[str, dt.datetime] = {}
 ATOM = "{http://www.w3.org/2005/Atom}"
@@ -93,6 +101,10 @@ SUMMARY_COLUMNS = (
 
 class BumpError(Exception):
     """A tool's bump cannot proceed; recorded as that tool's failed outcome."""
+
+
+class RateLimited(Exception):
+    """GitHub kept rate-limiting past the run's wait budget; the tool is deferred, not failed."""
 
 
 def failure_text(exc: Exception) -> str:
@@ -601,6 +613,99 @@ def gh_json(path: str) -> Any:
     return json.loads(run(["gh", "api", path]))
 
 
+def gh_response(path: str) -> tuple[int, dict[str, str], str]:
+    """One REST read with its status and lower-cased headers, error statuses included."""
+    API_CALLS["rest"] += 1
+    proc = run_raw(["gh", "api", "--include", path])
+    head, *rest = re.split(r"\r?\n\r?\n", proc.stdout, maxsplit=1)
+    body = rest[0] if rest else ""
+    lines = head.splitlines()
+    found = re.match(r"HTTP/\S+ (\d{3})", lines[0]) if lines else None
+    if not found:
+        raise BumpError(
+            f"gh api {path} failed ({proc.returncode}): {proc.stderr.strip()[-400:]}"
+        )
+    headers = {
+        k.strip().lower(): v.strip() for k, _, v in (ln.partition(":") for ln in lines[1:])
+    }
+    return int(found[1]), headers, body
+
+
+def rate_limit_wait(
+    status: int, headers: dict[str, str], body: str, attempt: int
+) -> float | None:
+    """Seconds GitHub asks a client to wait before retrying, or None for no rate limit.
+
+    In the order GitHub's REST best practices give: retry-after, then x-ratelimit-reset once
+    x-ratelimit-remaining is 0, else at least a minute, doubling on each further attempt.
+    """
+    remaining = headers.get("x-ratelimit-remaining")
+    if status != 429 and not (
+        status == 403
+        and (
+            "retry-after" in headers or remaining == "0" or "rate limit" in body.lower()
+        )
+    ):
+        return None
+    if "retry-after" in headers:
+        return float(headers["retry-after"])
+    if remaining == "0" and "x-ratelimit-reset" in headers:
+        return max(0.0, float(headers["x-ratelimit-reset"]) - time.time())
+    return 60.0 * 2**attempt
+
+
+@dataclass
+class Throttle:
+    """One run's pacing of winget-pkgs REST reads and its budget for waiting out rate limits."""
+
+    last: float = float("-inf")
+    waited: float = 0.0
+    deferred: str = ""
+
+
+THROTTLE = Throttle()
+
+
+def winget_rest(path: str) -> Any:
+    """A winget-pkgs REST read, serial and WINGET_SPACING apart, retried after a rate limit.
+
+    The commits endpoint on that repository is git-backed and costly. A rate
+    limit that outlasts RATE_LIMIT_RETRIES or the run's RATE_LIMIT_BUDGET raises RateLimited,
+    and every later read in the run raises it too without sending a request.
+    """
+    attempt = 0
+    while True:
+        if THROTTLE.deferred:
+            raise RateLimited(THROTTLE.deferred)
+        time.sleep(max(0.0, THROTTLE.last + WINGET_SPACING - time.monotonic()))
+        status, headers, body = gh_response(path)
+        THROTTLE.last = time.monotonic()
+        wait = rate_limit_wait(status, headers, body, attempt)
+        if wait is None:
+            if status >= 400:
+                raise BumpError(
+                    f"gh api {path} failed (HTTP {status}): {body.strip()[-400:]}"
+                )
+            return json.loads(body)
+        event = {
+            "event": "rate-limited",
+            "path": path,
+            "status": status,
+            "waitSeconds": wait,
+        }
+        if attempt >= RATE_LIMIT_RETRIES or THROTTLE.waited + wait > RATE_LIMIT_BUDGET:
+            THROTTLE.deferred = (
+                f"GitHub rate-limited winget-pkgs reads (HTTP {status}) past the run's"
+                f" {RATE_LIMIT_BUDGET:.0f}s wait budget; deferred to the next run"
+            )
+            print(json.dumps({**event, "deferred": True}), file=sys.stderr, flush=True)
+            raise RateLimited(THROTTLE.deferred)
+        print(json.dumps(event), file=sys.stderr, flush=True)
+        THROTTLE.waited += wait
+        time.sleep(wait)
+        attempt += 1
+
+
 def yq_json(path: str, file: Path) -> Any:
     return json.loads(run(["yq", "-o=json", path, str(file)]))
 
@@ -836,23 +941,66 @@ def winget_dir(package: str) -> str:
     return f"manifests/{package[0].lower()}/{package.replace('.', '/')}"
 
 
+@functools.cache
+def winget_index() -> tuple[dict[str, list[str]], dt.datetime] | BumpError:
+    """Every package id's versions in the community source index, read once per run.
+
+    A failed read is returned rather than raised, so the cache keeps it and every winget
+    record fails on it without downloading the index again.
+    """
+    versions: dict[str, list[str]] = {}
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            msix = fetch(WINGET_INDEX, Path(tmp) / "source.msix")
+            db = Path(tmp) / "index.db"
+            with zipfile.ZipFile(msix) as archive:
+                db.write_bytes(archive.read("Public/index.db"))
+            con = sqlite3.connect(db)
+            try:
+                rows = con.execute(
+                    "SELECT i.id, v.version FROM manifest m"
+                    " JOIN ids i ON m.id = i.rowid JOIN versions v ON m.version = v.rowid"
+                ).fetchall()
+                written = con.execute(
+                    "SELECT value FROM metadata WHERE name = 'lastwritetime'"
+                ).fetchone()
+            finally:
+                con.close()
+    except (BumpError, KeyError, OSError, zipfile.BadZipFile, sqlite3.Error) as exc:
+        return BumpError(f"winget source index {WINGET_INDEX} unreadable: {failure_text(exc)}")
+    if written is None:
+        return BumpError(f"winget source index {WINGET_INDEX} has no lastwritetime")
+    for package, version in rows:
+        versions.setdefault(package, []).append(version)
+    return versions, dt.datetime.fromtimestamp(int(written[0]), dt.UTC)
+
+
 def winget_list(
-    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime
+    source: dict[str, Any], _policy: dict[str, Any], now: dt.datetime
 ) -> list[Release]:
-    """The package folder's version folders, undated until date_tags reads their first commit."""
+    """The package's versions in the source index, undated until date_tags reads their first
+    winget-pkgs commit; no GitHub request."""
     package = source["package"]
-    listing = gh_json(f"repos/{WINGET_REPO}/contents/{quote(winget_dir(package))}?ref=master")
+    index = winget_index()
+    if isinstance(index, BumpError):
+        raise index
+    versions, written = index
+    if now - written > WINGET_INDEX_MAX_AGE:
+        raise BumpError(
+            f"winget source index last written {written.isoformat()},"
+            f" more than {WINGET_INDEX_MAX_AGE.days} days before this run"
+        )
+    if package not in versions:
+        raise BumpError(f"{package} is not in the winget source index")
     out: list[Release] = []
-    for entry in listing:
-        if entry["type"] != "dir":
-            continue
-        if parse_version(entry["name"]) is None:
+    for version in versions[package]:
+        if parse_version(version) is None:
             print(
                 json.dumps(
                     {
                         "event": "version-dropped",
                         "package": package,
-                        "version": entry["name"],
+                        "version": version,
                         "reason": "not dotted-numeric",
                     }
                 ),
@@ -860,32 +1008,49 @@ def winget_list(
                 flush=True,
             )
             continue
-        meta = {"path": entry["path"], "sha": entry["sha"]}
-        out.append(Release(entry["name"], entry["name"], UNDATED, meta))
+        meta = {"path": f"{winget_dir(package)}/{version}"}
+        out.append(Release(version, version, UNDATED, meta))
     return out
 
 
 def winget_date(_source: dict[str, Any], r: Release) -> Release:
-    """Date a version by the first commit to its folder, read once per folder SHA in a run."""
-    sha = r.meta["sha"]
-    if sha not in WINGET_DATES:
+    """Date a version by the first commit to its folder, read once per folder in a run."""
+    path = r.meta["path"]
+    if path not in WINGET_DATES:
         oldest: dict[str, Any] | None = None
-        folder = quote(r.meta["path"])
         for page in itertools.count(1):
-            query = f"path={folder}&sha=master&per_page=100&page={page}"
-            commits = gh_json(f"repos/{WINGET_REPO}/commits?{query}")
+            query = f"path={quote(path)}&sha=master&per_page=100&page={page}"
+            commits = winget_rest(f"repos/{WINGET_REPO}/commits?{query}")
             oldest = commits[-1] if commits else oldest
             if len(commits) < 100:
                 break
         if oldest is None:
-            raise BumpError(f"no winget-pkgs commit touches {r.meta['path']}")
-        WINGET_DATES[sha] = parse_date(oldest["commit"]["committer"]["date"])
-    return Release(r.version, r.tag, WINGET_DATES[sha], r.meta)
+            raise BumpError(f"no winget-pkgs commit touches {path}")
+        WINGET_DATES[path] = parse_date(oldest["commit"]["committer"]["date"])
+    return Release(r.version, r.tag, WINGET_DATES[path], r.meta)
 
 
 @functools.cache
 def winget_manifest(path: str, name: str) -> dict[str, Any]:
-    text = http_text(f"{WINGET_RAW}/{quote(path)}/{quote(name)}")
+    """A manifest from raw.githubusercontent.com; a 429 that outlasts curl's own retries
+    defers the tool and every later winget-pkgs read in the run."""
+    if THROTTLE.deferred:
+        raise RateLimited(THROTTLE.deferred)
+    try:
+        text = http_text(f"{WINGET_RAW}/{quote(path)}/{quote(name)}")
+    except BumpError as exc:
+        if "error: 429" not in str(exc):
+            raise
+        THROTTLE.deferred = (
+            "GitHub rate-limited winget-pkgs manifest reads (HTTP 429) past curl's retries;"
+            " deferred to the next run"
+        )
+        print(
+            json.dumps({"event": "rate-limited", "path": f"{path}/{name}", "deferred": True}),
+            file=sys.stderr,
+            flush=True,
+        )
+        raise RateLimited(THROTTLE.deferred) from exc
     doc: Any = json.loads(run(["yq", "-o=json", ".", "-"], input_text=text))
     if not isinstance(doc, dict):
         raise BumpError(f"{path}/{name} is not a manifest")
@@ -1979,6 +2144,8 @@ def prepare_bump(
                 edits = resolve_tool(row, tool, policy, now, Path(tmp) / name)
                 if edits is not None:
                     ready.append((row, tool, edits))
+            except RateLimited as exc:
+                row["outcome"], row["detail"] = "deferred", str(exc)
             except Exception as exc:  # noqa: BLE001  # one tool's bad data must not end the run
                 row["outcome"], row["detail"] = "failed", failure_text(exc)
             rows.append(row)
@@ -2015,7 +2182,11 @@ def prepare_bump(
             split_tools = {i[0]["tool"] for i in split}
             for row in rows:
                 name = row["tool"]
-                if name in split_tools or name in taken or row.get("outcome") == "failed":
+                if (
+                    name in split_tools
+                    or name in taken
+                    or row.get("outcome") in {"failed", "deferred"}
+                ):
                     continue
                 own = new_bump(name, [name])
                 if stale_bump(own, dry_run):
@@ -2507,6 +2678,18 @@ def cmd_summary(args: argparse.Namespace) -> int:
             fh.write(text)
     else:
         print(text)
+    deferred = {
+        r["tool"]: r.get("detail", "")
+        for r in results["tools"]
+        if r.get("outcome") == "deferred"
+    }
+    if deferred:
+        reasons = "; ".join(dict.fromkeys(deferred.values()))
+        print(
+            f"::error::Version bump deferred by a GitHub rate limit for: {', '.join(deferred)}"
+            f" ({reasons})",
+            file=sys.stderr,
+        )
     failed = [r["tool"] for r in results["tools"] if r.get("outcome") == "failed"]
     failed += [
         f"bump {b['name']}"
@@ -2518,8 +2701,7 @@ def cmd_summary(args: argparse.Namespace) -> int:
             f"::error::Version bump failed for: {', '.join(dict.fromkeys(failed))}",
             file=sys.stderr,
         )
-        return 1
-    return 0
+    return 1 if failed or deferred else 0
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1,6 +1,0 @@
-[
-  {"name": ".package", "path": "manifests/m/Microsoft/PowerShell/.package", "sha": "4f8a61f9d2894e2e6384377d4ad7d7690267f19a", "type": "file"},
-  {"name": "6.0.0.0", "path": "manifests/m/Microsoft/PowerShell/6.0.0.0", "sha": "982ed53de7ee0dd2bb20f0c2f4a8be4c683d7ea7", "type": "dir"},
-  {"name": "6.0.1.0", "path": "manifests/m/Microsoft/PowerShell/6.0.1.0", "sha": "9b895fba941bf7998cdbc7f7fc1345c3366781f6", "type": "dir"},
-  {"name": "Preview", "path": "manifests/m/Microsoft/PowerShell/Preview", "sha": "cdcab695d4167729737f0b4d4b7cb135340933fd", "type": "dir"}
-]
