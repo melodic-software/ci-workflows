@@ -5,7 +5,10 @@ case "$src" in
   */info/lefthook-remotes/*) ;;
   *) exit 0 ;;
 esac
-command -v yq >/dev/null 2>&1 || exit 0
+if ! command -v yq >/dev/null 2>&1; then
+  echo 'ci-workflows-yaml-parse: yq is not on PATH, so staged YAML was not parsed.' >&2
+  exit 0
+fi
 status=0
 for f in "$@"; do
   case "$f" in
