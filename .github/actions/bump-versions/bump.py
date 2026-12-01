@@ -840,8 +840,15 @@ def winget_note(source: dict[str, Any], rel: Release) -> str:
     )
 
 
-def winget_summary(package: str, path: str) -> dict[str, str]:
-    """The installer facts a bump must not change unseen, each as one comparable string."""
+WINGET_FACTS = ("InstallerType", "InstallerSwitches", "Scope", "Installer URL host")
+
+
+def winget_facts(package: str, path: str) -> tuple[dict[str, dict[str, str]], str]:
+    """Each installer's facts by its identity, and the package's Publisher.
+
+    An installer is known by its Architecture and InstallerLocale (or its position when it
+    names neither), so a change moving between installers is seen as one.
+    """
     manifest, publisher = winget_installers(package, path)
     installers: list[dict[str, Any]] = manifest.get("Installers") or []
 
@@ -850,34 +857,48 @@ def winget_summary(package: str, path: str) -> dict[str, str]:
             return "none"
         return value if isinstance(value, str) else json.dumps(value, sort_keys=True)
 
-    def each(read: Callable[[dict[str, Any]], Any]) -> str:
-        return ", ".join(sorted({text(read(i)) for i in installers}))
-
-    def field(key: str) -> str:
-        return each(lambda i: i.get(key, manifest.get(key)))
-
-    return {
-        "InstallerType": field("InstallerType"),
-        "InstallerSwitches": field("InstallerSwitches"),
-        "Scope": field("Scope"),
-        "Installer URL host": each(lambda i: urlparse(str(i.get("InstallerUrl"))).hostname),
-        "Publisher": publisher,
-        "Installer count": str(len(installers)),
-    }
+    facts: dict[str, dict[str, str]] = {}
+    for n, i in enumerate(installers, 1):
+        ident = "/".join(str(i[k]) for k in ("Architecture", "InstallerLocale") if i.get(k))
+        label, seen = ident or f"#{n}", 1
+        while label in facts:
+            seen += 1
+            label = f"{ident or n}#{seen}"
+        facts[label] = {
+            **{k: text(i.get(k, manifest.get(k))) for k in WINGET_FACTS[:3]},
+            "Installer URL host": text(urlparse(str(i.get("InstallerUrl"))).hostname),
+        }
+    return facts, publisher
 
 
 def winget_changes(source: dict[str, Any], current: str, rel: Release) -> list[dict[str, str]]:
     """Each installer fact that differs between the pinned and the chosen version.
 
-    A pinned version winget-pkgs no longer holds cannot be compared, so it counts as changed.
+    Facts are compared installer by installer for the installers both versions list; an
+    installer added or dropped shows in Installers and Installer count. A pinned version
+    winget-pkgs no longer holds cannot be compared, so it counts as changed.
     """
     package = source["package"]
-    new = winget_summary(package, rel.meta["path"])
+    new, new_publisher = winget_facts(package, rel.meta["path"])
     try:
-        old = winget_summary(package, f"{winget_dir(package)}/{current}")
+        old, old_publisher = winget_facts(package, f"{winget_dir(package)}/{current}")
     except BumpError as exc:
         return [{"field": "Manifest", "old": f"{current} unreadable: {exc}", "new": rel.version}]
-    return [{"field": k, "old": old[k], "new": v} for k, v in new.items() if old[k] != v]
+    common = sorted(set(old) & set(new))
+
+    def shown(facts: dict[str, dict[str, str]], field: str) -> str:
+        values = [facts[k][field] for k in common]
+        if len(set(values)) == 1:
+            return values[0]
+        return ", ".join(f"{k}: {facts[k][field]}" for k in common) or "none"
+
+    rows = [(f, shown(old, f), shown(new, f)) for f in WINGET_FACTS]
+    rows += [
+        ("Publisher", old_publisher, new_publisher),
+        ("Installers", ", ".join(sorted(old)), ", ".join(sorted(new))),
+        ("Installer count", str(len(old)), str(len(new))),
+    ]
+    return [{"field": f, "old": o, "new": n} for f, o, n in rows if o != n]
 
 
 def with_image(
@@ -1751,8 +1772,19 @@ def apply_bump(
 Ready = tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]
 
 
+def branch_name(name: str) -> str:
+    """version-bump/<name>, with an each: record's <entry>/<id> as <entry>--<id>.
+
+    A branch cannot sit inside another branch's name, so version-bump/<entry>/<id> could not
+    exist beside the version-bump/<entry> group branch. The rest keeps a git ref legal.
+    """
+    safe = re.sub(r"[^A-Za-z0-9._+-]+", "-", name.replace("/", "--"))
+    safe = re.sub(r"\.{2,}", ".", safe).strip(".").removesuffix(".lock")
+    return f"{BRANCH_PREFIX}{safe}"
+
+
 def new_bump(name: str, names: list[str]) -> dict[str, Any]:
-    return {"name": name, "branch": f"{BRANCH_PREFIX}{name}", "tools": names}
+    return {"name": name, "branch": branch_name(name), "tools": names}
 
 
 def finish_bump(
