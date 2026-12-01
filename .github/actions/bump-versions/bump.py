@@ -846,8 +846,9 @@ WINGET_FACTS = ("InstallerType", "InstallerSwitches", "Scope", "Installer URL ho
 def winget_facts(package: str, path: str) -> tuple[dict[str, dict[str, str]], str]:
     """Each installer's facts by its identity, and the package's Publisher.
 
-    An installer is known by its Architecture and InstallerLocale (or its position when it
-    names neither), so a change moving between installers is seen as one.
+    An installer is known by its Architecture and InstallerLocale. Installers sharing those
+    are told apart by Scope and InstallerType (read through the manifest-level default),
+    so list order does not matter; position only breaks a tie left after that.
     """
     manifest, publisher = winget_installers(package, path)
     installers: list[dict[str, Any]] = manifest.get("Installers") or []
@@ -857,13 +858,20 @@ def winget_facts(package: str, path: str) -> tuple[dict[str, dict[str, str]], st
             return "none"
         return value if isinstance(value, str) else json.dumps(value, sort_keys=True)
 
+    def ident(i: dict[str, Any], keys: tuple[str, ...]) -> str:
+        return "/".join(str(v) for k in keys if (v := i.get(k, manifest.get(k))))
+
+    base = ("Architecture", "InstallerLocale")
+    shared = Counter(ident(i, base) for i in installers)
     facts: dict[str, dict[str, str]] = {}
     for n, i in enumerate(installers, 1):
-        ident = "/".join(str(i[k]) for k in ("Architecture", "InstallerLocale") if i.get(k))
-        label, seen = ident or f"#{n}", 1
+        own = ident(i, base)
+        if shared[own] > 1:
+            own = ident(i, (*base, "Scope", "InstallerType"))
+        label, seen = own or f"#{n}", 1
         while label in facts:
             seen += 1
-            label = f"{ident or n}#{seen}"
+            label = f"{own or n}#{seen}"
         facts[label] = {
             **{k: text(i.get(k, manifest.get(k))) for k in WINGET_FACTS[:3]},
             "Installer URL host": text(urlparse(str(i.get("InstallerUrl"))).hostname),

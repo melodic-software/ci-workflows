@@ -1453,6 +1453,24 @@ class WingetSourceTest(unittest.TestCase):
         self.assertFalse(pin["autoMerge"])
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_same_architecture_installers_reordered_is_no_change(self) -> None:
+        user = "- Architecture: x64\n  Scope: user\n  InstallerUrl: https://h.test/a.exe\n"
+        machine = (
+            "- Architecture: x64\n  Scope: machine\n  InstallerType: msi\n"
+            "  InstallerUrl: https://h.test/b.msi\n"
+        )
+        head = (
+            "PackageIdentifier: jqlang.jq\nPublisher: jqlang\nInstallerType: exe\n"
+            "ManifestType: singleton\nInstallers:\n"
+        )
+
+        def reordered(url: str) -> str:
+            return head + (machine + user if "/1.8.2/" in url else user + machine)
+
+        with mock.patch.object(bump, "http_text", side_effect=reordered):
+            self.assertEqual(bump.winget_changes(JQ, "1.8.1", JQ_182), [])
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_a_locked_version_gone_from_winget_pkgs_counts_as_changed(self) -> None:
         with mock.patch.object(bump, "http_text", side_effect=winget_raw):
             changes = bump.winget_changes(JQ, "1.8.0", JQ_182)
