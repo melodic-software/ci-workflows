@@ -4,3 +4,8 @@ pre-commit:
       script: ci-workflows-exec-bit.sh
       runner: sh
       args: "{staged_files}"
+    - name: ci-workflows-yaml-parse
+      script: ci-workflows-yaml-parse.sh
+      runner: sh
+      glob: "*.{yml,yaml}"
+      args: "{staged_files}"
