@@ -1014,6 +1014,16 @@ class MajorSplitTest(unittest.TestCase):
         group = next(b for b in bumps if b["name"] == "g")
         self.assertEqual(group["outcome"], "none")
 
+    def test_a_group_pr_left_with_only_split_majors_is_closed(self) -> None:
+        bumps, _ = self.run_group(
+            ["a", "b"],
+            {"a": self.MOVES["a"], "b": None},
+            stale={"version-bump/g": [{"number": 9}]},
+        )
+        group = next(b for b in bumps if b["name"] == "g")
+        self.assertEqual(group["stalePr"], 9)
+        self.assertIn("a", {b["name"] for b in bumps})
+
     def test_a_tool_named_like_another_unit_stays_in_the_group(self) -> None:
         bumps, rows = self.run_group(
             ["a", "b"], {"a": self.MOVES["a"], "b": self.MOVES["b"]}, ("a",)

@@ -1517,7 +1517,11 @@ def prepare_bump(
         group = new_bump(unit, names)
         if rest:
             finish_bump(group, rest, out, policy, dry_run)
-        elif not split and all(r["outcome"] in {"current", "held-by-cooldown"} for r in rows):
+        elif all(
+            r["outcome"] in {"current", "held-by-cooldown"}
+            for r in rows
+            if all(r is not i[0] for i in split)
+        ):
             stale_bump(group, dry_run)
         group.setdefault("targets", targets_marker([]))
         group.setdefault("outcome", "none")
