@@ -1539,6 +1539,22 @@ class EachTest(unittest.TestCase):
             bump.rewrite(edits)
             self.assertEqual(file.read_bytes(), after.encode())
 
+    def test_a_json_pin_outside_each_is_still_edited_by_line(self) -> None:
+        before = '{\n  "inputs": {\n    "a-b": {\n      "default": "1.0.0"\n    }\n  }\n}\n'
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp, "action.json")
+            file.write_text(before, encoding="utf-8")
+            tool = {
+                "file": str(file),
+                "version": '.inputs["a-b"].default',
+                "source": {"type": "github-release"},
+            }
+            rel = bump.Release("1.1.0", "v1.1.0", NOW)
+            edits, _ = bump.planned_edits(tool, rel, Path(tmp), POLICY)
+            self.assertEqual(edits[0]["line"], 4)
+            bump.rewrite(edits)
+            self.assertEqual(file.read_text(encoding="utf-8"), before.replace("1.0.0", "1.1.0"))
+
     def test_an_unquoted_float_like_yaml_version_fails_the_policy(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp, "records.yaml")

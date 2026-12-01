@@ -1390,11 +1390,12 @@ def planned_edits(
     version = release.version
     verifier = Verifier(tool, release, work, policy)
     verifier.registry()
-    edits = [
+    edits: list[dict[str, Any]] = [
         {
             "path": tool["version"],
             "new": fill(tool.get("format", "{version}"), version),
             "file": tool["file"],
+            "byPath": bool(tool.get("eachRecord")),
         }
     ]
     for item in tool.get("fields", []):
@@ -1419,7 +1420,7 @@ def planned_edits(
         edit["old"] = yq_json(edit["path"], pin_file)
         if not isinstance(edit["old"], str):
             raise BumpError(f"{edit['path']} is not a string scalar in {pin_file}")
-        if pin_file.suffix == ".json":
+        if edit.get("byPath") and pin_file.suffix == ".json":
             json_value_span(text, edit["path"])
             edit["line"] = None
             continue
@@ -1608,8 +1609,9 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Each `each:` entry as one tool per record of its list, named <entry>/<record key>.
 
     `where` keeps the records whose fields equal every value it names; a record's pin is
-    `<each>[<index>].<version>` in the entry's file. Records are third-party unless the entry
-    sets a class.
+    `<each>[<index>].<version>` in the entry's file, edited by that path when the file is
+    JSON (eachRecord), since records can share a version string. Records are third-party
+    unless the entry sets a class.
     """
     out: dict[str, dict[str, Any]] = {}
     for name, entry in tools.items():
@@ -1640,6 +1642,7 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 **base,
                 "version": f"{entry['each']}[{i}].{entry['version']}",
                 "source": {**entry["source"], "package": record[entry["key"]]},
+                "eachRecord": True,
             }
     return out
 
