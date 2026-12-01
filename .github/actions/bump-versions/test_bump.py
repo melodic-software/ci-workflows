@@ -307,6 +307,11 @@ class RewriteTest(unittest.TestCase):
         with self.assertRaises(bump.BumpError):
             bump.locate_line(dup, ".b.v", "1.0", 3)
 
+    def test_locate_line_quoted_key(self) -> None:
+        text = 'tools:\n  "go:x.org/a/cmd/b": "0.52.0"\n  "go:x.org/a/c": "0.52.0"\n'
+        path = '.tools."go:x.org/a/cmd/b"'
+        self.assertEqual(bump.locate_line(text, path, "0.52.0", 0), 2)
+
     def test_replace_on_line_refuses_ambiguity(self) -> None:
         with self.assertRaises(bump.BumpError):
             bump.replace_on_line("x: 1.0 1.0\n", 1, "1.0", "2.0")
