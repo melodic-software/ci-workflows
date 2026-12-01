@@ -31,6 +31,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -1425,6 +1426,48 @@ def apply_bump(
             run(["git", "restore", "--source=HEAD", "--", *tracked])
 
 
+Ready = tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]
+
+
+def new_bump(name: str, names: list[str]) -> dict[str, Any]:
+    return {"name": name, "branch": f"{BRANCH_PREFIX}{name}", "tools": names}
+
+
+def finish_bump(
+    bump: dict[str, Any], ready: list[Ready], out: Path, policy: dict[str, Any], dry_run: bool
+) -> None:
+    """Write one bump's ready pins and record its outcome on the bump and its rows."""
+    bump["targets"] = targets_marker([r for r, _, _ in ready])
+    if dry_run:
+        bump["outcome"] = "dry-run"
+    else:
+        try:
+            apply_bump(bump, ready, out, policy)
+            bump["outcome"] = "prepared"
+        except Exception as exc:  # noqa: BLE001  # recorded as this bump's failure
+            bump["outcome"], bump["detail"] = "failed", failure_text(exc)
+    for row, _, _ in ready:
+        row["bump"] = bump["name"]
+        row["outcome"] = bump["outcome"]
+        if bump.get("detail"):
+            row["detail"] = bump["detail"]
+
+
+def stale_bump(bump: dict[str, Any], dry_run: bool) -> bool:
+    """Mark bump stale when the bot still holds an open pull request on its branch."""
+    stale = bot_prs(bump["branch"])
+    if not stale:
+        return False
+    bump["targets"] = targets_marker([])
+    bump["stalePr"] = stale[0]["number"]
+    bump["outcome"] = "dry-run" if dry_run else "stale-pr"
+    return True
+
+
+def is_major(row: dict[str, Any]) -> bool:
+    return change_class(row["current"], row["target"]) == "major"
+
+
 def prepare_bump(
     unit: str,
     names: list[str],
@@ -1433,14 +1476,18 @@ def prepare_bump(
     now: dt.datetime,
     out: Path,
     dry_run: bool,
-) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    bump: dict[str, Any] = {
-        "name": unit,
-        "branch": f"{BRANCH_PREFIX}{unit}",
-        "tools": names,
-    }
+    taken: Collection[str] = (),
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """One unit's bumps and rows.
+
+    In a group, a tool whose move is major by its cooldown class gets its own bump on
+    version-bump/<tool>, so the group's patch and minor moves keep auto-merge and the major
+    can be reviewed and reverted alone. A tool whose name is another unit's keeps its place
+    in the group rather than share that unit's branch.
+    """
+    grouped = len(names) > 1
     rows: list[dict[str, Any]] = []
-    ready: list[tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]] = []
+    ready: list[Ready] = []
     with tempfile.TemporaryDirectory(dir=out) as tmp:
         for name in names:
             tool = tools[name]
@@ -1457,32 +1504,31 @@ def prepare_bump(
             except Exception as exc:  # noqa: BLE001  # one tool's bad data must not end the run
                 row["outcome"], row["detail"] = "failed", failure_text(exc)
             rows.append(row)
-            print(
-                json.dumps({k: v for k, v in row.items() if k != "edits"}), flush=True
-            )
+            print(json.dumps({k: v for k, v in row.items() if k != "edits"}), flush=True)
             for edit in row.get("edits", []):
                 print(f"  {edit['path']}: {edit['old']} -> {edit['new']}")
-        bump["targets"] = targets_marker([r for r, _, _ in ready])
-        if ready:
-            if dry_run:
-                bump["outcome"] = "dry-run"
-            else:
-                try:
-                    apply_bump(bump, ready, out, policy)
-                    bump["outcome"] = "prepared"
-                except Exception as exc:  # noqa: BLE001  # recorded as this bump's failure
-                    bump["outcome"], bump["detail"] = "failed", failure_text(exc)
-            for row, _, _ in ready:
-                row["outcome"] = bump["outcome"]
-                if bump.get("detail"):
-                    row["detail"] = bump["detail"]
-        elif all(r["outcome"] in {"current", "held-by-cooldown"} for r in rows):
-            stale = bot_prs(bump["branch"])
-            if stale:
-                bump["stalePr"] = stale[0]["number"]
-                bump["outcome"] = "dry-run" if dry_run else "stale-pr"
-    bump.setdefault("outcome", "none")
-    return bump, rows
+        split = [i for i in ready if grouped and i[0]["tool"] not in taken and is_major(i[0])]
+        rest = [i for i in ready if i not in split]
+        bumps: list[dict[str, Any]] = []
+        for item in split:
+            own = new_bump(item[0]["tool"], [item[0]["tool"]])
+            finish_bump(own, [item], out, policy, dry_run)
+            bumps.append(own)
+        group = new_bump(unit, names)
+        if rest:
+            finish_bump(group, rest, out, policy, dry_run)
+        elif not split and all(r["outcome"] in {"current", "held-by-cooldown"} for r in rows):
+            stale_bump(group, dry_run)
+        group.setdefault("targets", targets_marker([]))
+        group.setdefault("outcome", "none")
+        bumps.insert(0, group)
+        if grouped:
+            for row in rows:
+                held = row.get("outcome") in {"current", "held-by-cooldown"}
+                own = new_bump(row["tool"], [row["tool"]])
+                if held and row["tool"] not in taken and stale_bump(own, dry_run):
+                    bumps.append(own)
+    return bumps, rows
 
 
 def cmd_prepare(args: argparse.Namespace) -> int:
@@ -1495,11 +1541,12 @@ def cmd_prepare(args: argparse.Namespace) -> int:
     tools = selected_tools(policy, args.only)
     rows: list[dict[str, Any]] = []
     bumps: list[dict[str, Any]] = []
+    taken = set(group_units(policy["tools"]))
     for unit, names in group_units(tools).items():
-        bump, unit_rows = prepare_bump(
-            unit, names, tools, policy, now, out, args.dry_run
+        unit_bumps, unit_rows = prepare_bump(
+            unit, names, tools, policy, now, out, args.dry_run, taken
         )
-        bumps.append(bump)
+        bumps += unit_bumps
         rows += unit_rows
     rows.extend(
         {"tool": exc["tool"], "exception": exc["reason"], "outcome": "exception"}

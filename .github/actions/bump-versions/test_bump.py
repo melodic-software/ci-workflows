@@ -957,6 +957,86 @@ class ToolIsolationTest(unittest.TestCase):
             self.assertEqual(rows[0]["outcome"], "current")
 
 
+class MajorSplitTest(unittest.TestCase):
+    """A group's major moves get their own bump; patch and minor moves stay grouped."""
+
+    MOVES: ClassVar[dict[str, tuple[str, str]]] = {
+        "a": ("1.2.0", "2.0.0"),
+        "b": ("1.2.0", "1.3.0"),
+        "z": ("0.4.0", "0.5.0"),
+    }
+
+    def run_group(
+        self,
+        names: list[str],
+        moves: dict[str, tuple[str, str] | None],
+        taken: tuple[str, ...] = (),
+        stale: dict[str, list[dict[str, Any]]] | None = None,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        tools = {n: {"class": "third-party", "file": "f"} for n in names}
+
+        def resolve(row: dict[str, Any], *_: Any) -> list[dict[str, Any]] | None:
+            move = moves[row["tool"]]
+            if move is None:
+                row["current"], row["outcome"] = "1.0.0", "current"
+                return None
+            row["current"], row["target"] = move
+            return [{"path": row["tool"], "old": move[0], "new": move[1]}]
+
+        def prs(branch: str) -> list[dict[str, Any]]:
+            return (stale or {}).get(branch, [])
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
+            mock.patch.object(bump, "bot_prs", side_effect=prs),
+        ):
+            return bump.prepare_bump(
+                "g", names, tools, {"tools": tools}, NOW, Path(tmp), True, taken
+            )
+
+    def test_major_and_minor_become_two_bumps(self) -> None:
+        bumps, rows = self.run_group(["a", "b"], {"a": self.MOVES["a"], "b": self.MOVES["b"]})
+        by_name = {b["name"]: b for b in bumps}
+        self.assertEqual(by_name["a"]["branch"], "version-bump/a")
+        self.assertEqual(by_name["g"]["branch"], "version-bump/g")
+        self.assertEqual({r["tool"]: r["bump"] for r in rows}, {"a": "a", "b": "g"})
+        self.assertIn("a=2.0.0", by_name["a"]["targets"])
+        self.assertNotIn("a=", by_name["g"]["targets"])
+        self.assertNotIn("b=", by_name["a"]["targets"])
+
+    def test_a_zero_major_minor_counts_as_major(self) -> None:
+        bumps, _ = self.run_group(["z", "b"], {"z": self.MOVES["z"], "b": self.MOVES["b"]})
+        self.assertIn("z", {b["name"] for b in bumps})
+
+    def test_only_majors_leave_no_group_bump_to_publish(self) -> None:
+        bumps, _ = self.run_group(["a", "b"], {"a": self.MOVES["a"], "b": None})
+        group = next(b for b in bumps if b["name"] == "g")
+        self.assertEqual(group["outcome"], "none")
+
+    def test_a_tool_named_like_another_unit_stays_in_the_group(self) -> None:
+        bumps, rows = self.run_group(
+            ["a", "b"], {"a": self.MOVES["a"], "b": self.MOVES["b"]}, ("a",)
+        )
+        self.assertEqual([b["name"] for b in bumps], ["g"])
+        self.assertEqual({r["bump"] for r in rows}, {"g"})
+
+    def test_a_current_tool_closes_its_own_stale_major_pr(self) -> None:
+        bumps, _ = self.run_group(
+            ["a", "b"],
+            {"a": None, "b": self.MOVES["b"]},
+            stale={"version-bump/a": [{"number": 7}]},
+        )
+        own = next(b for b in bumps if b["name"] == "a")
+        self.assertEqual(own["stalePr"], 7)
+        self.assertEqual(own["outcome"], "dry-run")
+
+    def test_a_single_tool_unit_is_never_split(self) -> None:
+        bumps, rows = self.run_group(["a"], {"a": self.MOVES["a"]})
+        self.assertEqual([b["name"] for b in bumps], ["g"])
+        self.assertEqual(rows[0]["bump"], "g")
+
+
 class LineEndingsTest(unittest.TestCase):
     def test_rewrite_keeps_crlf(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
