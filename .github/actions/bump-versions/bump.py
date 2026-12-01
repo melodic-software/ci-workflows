@@ -31,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -65,7 +65,6 @@ NUGET_REGISTRATION = "https://api.nuget.org/v3/registration5-semver1"
 DOTNET_RELEASES_INDEX = (
     "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
 )
-AUTHOR_DATED = {"github-tag", "goproxy"}
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
 ATOM = "{http://www.w3.org/2005/Atom}"
 ODATA_D = "{http://schemas.microsoft.com/ado/2007/08/dataservices}"
@@ -138,6 +137,28 @@ class Release:
     tag: str
     date: dt.datetime
     meta: Any = field(default=None, compare=False)
+
+
+Lister = Callable[[dict[str, Any], dict[str, Any], dt.datetime], list[Release]]
+Dater = Callable[[dict[str, Any], Release], Release]
+Linker = Callable[[dict[str, Any], Release], str]
+RegistryCheck = Callable[["Verifier", dict[str, Any], Release], str]
+
+
+@dataclass(frozen=True)
+class SourceType:
+    """One source type's release listing, per-release dating, release page and registry check.
+
+    date re-dates each release above the pin whose listing carries no usable date;
+    author_dated marks a date set by whoever made the commit, so auto-merge also waits the
+    cooldown from the bot's own commit (tag_cooldown).
+    """
+
+    list: Lister
+    url: Linker
+    date: Dater | None = None
+    verify: RegistryCheck | None = None
+    author_dated: bool = False
 
 
 @dataclass(frozen=True)
@@ -574,63 +595,70 @@ def parse_date(text: str) -> dt.datetime:
     return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
+def source_type(source: dict[str, Any]) -> SourceType:
+    kind = source["type"]
+    if kind not in SOURCES:
+        raise BumpError(f"unknown source type {kind}")
+    return SOURCES[kind]
+
+
 def list_releases(
     source: dict[str, Any], policy: dict[str, Any], now: dt.datetime
 ) -> list[Release]:
+    return source_type(source).list(source, policy, now)
+
+
+def github_release_list(
+    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime
+) -> list[Release]:
     prefix = source.get("tagPrefix", "")
-    kind = source["type"]
+    per_page = source.get("perPage", 100)
     out: list[Release] = []
-    if kind == "github-release":
-        per_page = source.get("perPage", 100)
-        for rel in gh_json(f"repos/{source['repo']}/releases?per_page={per_page}"):
-            tag = rel["tag_name"]
-            if rel["draft"] or rel["prerelease"] or not tag.startswith(prefix):
-                continue
-            version = tag[len(prefix) :]
-            if parse_version(version) is not None and rel.get("published_at"):
-                out.append(Release(version, tag, parse_date(rel["published_at"])))
-        return out
-    if kind == "github-tag":
-        for tag in gh_json(f"repos/{source['repo']}/tags?per_page=100"):
-            name = tag["name"]
-            version = name[len(prefix) :] if name.startswith(prefix) else ""
-            if parse_version(version) is not None:
-                out.append(Release(version, name, UNDATED))
-        return out
-    if kind == "pypi":
-        return pypi_releases(
-            http_json(f"https://pypi.org/pypi/{source['package']}/json")
-        )
-    if kind == "npm":
-        return npm_releases(
-            http_json(f"{NPM_REGISTRY}/{quote(source['package'], safe='@')}")
-        )
-    if kind == "goproxy":
-        return goproxy_versions(
-            http_text(f"{GOPROXY}/{goproxy_path(source['package'])}/@v/list")
-        )
-    if kind == "nuget":
-        index = http_json(
-            f"{NUGET_REGISTRATION}/{source['package'].lower()}/index.json"
-        )
-        # A large registration links its pages instead of inlining their leaves:
-        # https://learn.microsoft.com/en-us/nuget/api/registration-base-url-resource#registration-pages-and-leaves
-        pages = [p if "items" in p else http_json(p["@id"]) for p in index["items"]]
-        return nuget_releases(pages)
-    if kind == "psgallery":
-        url: str | None = (
-            f"{PSGALLERY}/FindPackagesById()?id='{source['package']}'"
-            "&$orderby=Published%20desc"
-        )
-        while url:
-            page, url = parse_psgallery(http_text(url))
-            out += page
-        return out
-    if kind == "python-org":
-        return cpython_releases(policy, now)
-    if kind == "dotnet-channel":
-        return dotnet_channel_releases(http_json(DOTNET_RELEASES_INDEX))
-    raise BumpError(f"unknown source type {kind}")
+    for rel in gh_json(f"repos/{source['repo']}/releases?per_page={per_page}"):
+        tag = rel["tag_name"]
+        if rel["draft"] or rel["prerelease"] or not tag.startswith(prefix):
+            continue
+        version = tag[len(prefix) :]
+        if parse_version(version) is not None and rel.get("published_at"):
+            out.append(Release(version, tag, parse_date(rel["published_at"])))
+    return out
+
+
+def github_tag_list(
+    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime
+) -> list[Release]:
+    prefix = source.get("tagPrefix", "")
+    out: list[Release] = []
+    for tag in gh_json(f"repos/{source['repo']}/tags?per_page=100"):
+        name = tag["name"]
+        version = name[len(prefix) :] if name.startswith(prefix) else ""
+        if parse_version(version) is not None:
+            out.append(Release(version, name, UNDATED))
+    return out
+
+
+def nuget_list(
+    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime
+) -> list[Release]:
+    index = http_json(f"{NUGET_REGISTRATION}/{source['package'].lower()}/index.json")
+    # A large registration links its pages instead of inlining their leaves:
+    # https://learn.microsoft.com/en-us/nuget/api/registration-base-url-resource#registration-pages-and-leaves
+    pages = [p if "items" in p else http_json(p["@id"]) for p in index["items"]]
+    return nuget_releases(pages)
+
+
+def psgallery_list(
+    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime
+) -> list[Release]:
+    out: list[Release] = []
+    url: str | None = (
+        f"{PSGALLERY}/FindPackagesById()?id='{source['package']}'"
+        "&$orderby=Published%20desc"
+    )
+    while url:
+        page, url = parse_psgallery(http_text(url))
+        out += page
+    return out
 
 
 def cpython_releases(policy: dict[str, Any], now: dt.datetime) -> list[Release]:
@@ -684,29 +712,30 @@ def date_tags(
 ) -> list[Release]:
     """Read per-release dates for sources whose index omits the release's own date, only for
     versions above the pin (github-tag commit date, goproxy `.info` Time, dotnet-channel GA date)."""
-    kind = source["type"]
-    if kind not in (*AUTHOR_DATED, "dotnet-channel"):
+    kind = SOURCES.get(source["type"])
+    if kind is None or kind.date is None:
         return releases
     cur = parse_version(current) or ()
-    dated: list[Release] = []
-    for r in releases:
-        if (parse_version(r.version) or ()) > cur:
-            meta = r.meta
-            if kind == "goproxy":
-                info = http_json(
-                    f"{GOPROXY}/{goproxy_path(source['package'])}/@v/{r.tag}.info"
-                )
-                date = parse_date(info["Time"])
-            elif kind == "dotnet-channel":
-                doc = http_json(meta["releases_json"])
-                date = dotnet_channel_ga_date(doc, meta["channel"])
-                meta = {**meta, "releases_doc": doc}
-            else:
-                commit = gh_json(f"repos/{source['repo']}/commits/{r.tag}")
-                date = parse_date(commit["commit"]["committer"]["date"])
-            r = Release(r.version, r.tag, date, meta)
-        dated.append(r)
-    return dated
+    return [
+        kind.date(source, r) if (parse_version(r.version) or ()) > cur else r
+        for r in releases
+    ]
+
+
+def github_tag_date(source: dict[str, Any], r: Release) -> Release:
+    commit = gh_json(f"repos/{source['repo']}/commits/{r.tag}")["commit"]
+    return Release(r.version, r.tag, parse_date(commit["committer"]["date"]), r.meta)
+
+
+def goproxy_date(source: dict[str, Any], r: Release) -> Release:
+    info = http_json(f"{GOPROXY}/{goproxy_path(source['package'])}/@v/{r.tag}.info")
+    return Release(r.version, r.tag, parse_date(info["Time"]), r.meta)
+
+
+def dotnet_channel_date(_source: dict[str, Any], r: Release) -> Release:
+    doc = http_json(r.meta["releases_json"])
+    date = dotnet_channel_ga_date(doc, r.meta["channel"])
+    return Release(r.version, r.tag, date, {**r.meta, "releases_doc": doc})
 
 
 def with_image(
@@ -725,24 +754,7 @@ def with_image(
 
 
 def release_url(source: dict[str, Any], release: Release) -> str:
-    kind, v = source["type"], release.version
-    if kind == "github-release":
-        return f"https://github.com/{source['repo']}/releases/tag/{release.tag}"
-    if kind == "github-tag":
-        return f"https://github.com/{source['repo']}/tree/{release.tag}"
-    if kind == "pypi":
-        return f"https://pypi.org/project/{source['package']}/{v}/"
-    if kind == "npm":
-        return f"https://www.npmjs.com/package/{source['package']}/v/{v}"
-    if kind == "psgallery":
-        return f"https://www.powershellgallery.com/packages/{source['package']}/{v}"
-    if kind == "goproxy":
-        return f"https://pkg.go.dev/{source['package']}@{release.tag}"
-    if kind == "nuget":
-        return f"https://www.nuget.org/packages/{source['package']}/{v}"
-    if kind == "dotnet-channel":
-        return f"https://github.com/dotnet/core/blob/main/release-notes/{release.meta['channel']}/README.md"
-    return f"https://www.python.org/downloads/release/{release.meta['slug']}/"
+    return source_type(source).url(source, release)
 
 
 class Verifier:
@@ -976,24 +988,17 @@ class Verifier:
 
     def registry(self) -> None:
         """Check and record the registry's own integrity data for the chosen version."""
-        source, rel = self.tool["source"], self.release
-        kind = source["type"]
-        package_notes = {
-            "pypi": self.pypi_note,
-            "npm": self.npm_note,
-            "psgallery": self.psgallery_note,
-            "goproxy": self.gosum_note,
-            "nuget": self.nuget_note,
-        }
-        if kind in package_notes:
-            self.notes.append(package_notes[kind](source["package"], rel))
-        elif kind == "python-org":
-            self.notes.append(
-                f"python.org stable release; uv {rel.meta['uv']}'s download metadata"
-                + f" carries a sha256 for {rel.meta['builds']} CPython {rel.version} builds"
-            )
-        elif kind == "dotnet-channel":
-            self.notes.append(self.dotnet_channel_note(rel))
+        source = self.tool["source"]
+        kind = SOURCES.get(source["type"])
+        if kind is not None and kind.verify is not None:
+            self.notes.append(kind.verify(self, source, self.release))
+
+    @staticmethod
+    def python_org_note(rel: Release) -> str:
+        return (
+            f"python.org stable release; uv {rel.meta['uv']}'s download metadata"
+            + f" carries a sha256 for {rel.meta['builds']} CPython {rel.version} builds"
+        )
 
     @staticmethod
     def pypi_note(package: str, rel: Release) -> str:
@@ -1163,6 +1168,68 @@ def zip_member_digest(archive: Path, member: str, algo: str) -> str:
         except KeyError:
             raise BumpError(f"{archive.name} has no member {member}") from None
     return hashlib.new(algo, data).hexdigest()
+
+
+SOURCES: dict[str, SourceType] = {
+    "github-release": SourceType(
+        list=github_release_list,
+        url=lambda s, r: f"https://github.com/{s['repo']}/releases/tag/{r.tag}",
+    ),
+    "github-tag": SourceType(
+        list=github_tag_list,
+        url=lambda s, r: f"https://github.com/{s['repo']}/tree/{r.tag}",
+        date=github_tag_date,
+        author_dated=True,
+    ),
+    "pypi": SourceType(
+        list=lambda s, _p, _n: pypi_releases(
+            http_json(f"https://pypi.org/pypi/{s['package']}/json")
+        ),
+        url=lambda s, r: f"https://pypi.org/project/{s['package']}/{r.version}/",
+        verify=lambda v, s, r: v.pypi_note(s["package"], r),
+    ),
+    "npm": SourceType(
+        list=lambda s, _p, _n: npm_releases(
+            http_json(f"{NPM_REGISTRY}/{quote(s['package'], safe='@')}")
+        ),
+        url=lambda s, r: f"https://www.npmjs.com/package/{s['package']}/v/{r.version}",
+        verify=lambda v, s, r: v.npm_note(s["package"], r),
+    ),
+    "goproxy": SourceType(
+        list=lambda s, _p, _n: goproxy_versions(
+            http_text(f"{GOPROXY}/{goproxy_path(s['package'])}/@v/list")
+        ),
+        url=lambda s, r: f"https://pkg.go.dev/{s['package']}@{r.tag}",
+        date=goproxy_date,
+        verify=lambda v, s, r: v.gosum_note(s["package"], r),
+        author_dated=True,
+    ),
+    "nuget": SourceType(
+        list=nuget_list,
+        url=lambda s, r: f"https://www.nuget.org/packages/{s['package']}/{r.version}",
+        verify=lambda v, s, r: v.nuget_note(s["package"], r),
+    ),
+    "psgallery": SourceType(
+        list=psgallery_list,
+        url=lambda s, r: f"https://www.powershellgallery.com/packages/{s['package']}/{r.version}",
+        verify=lambda v, s, r: v.psgallery_note(s["package"], r),
+    ),
+    "python-org": SourceType(
+        list=lambda _s, p, n: cpython_releases(p, n),
+        url=lambda _s, r: f"https://www.python.org/downloads/release/{r.meta['slug']}/",
+        verify=lambda v, _s, r: v.python_org_note(r),
+    ),
+    "dotnet-channel": SourceType(
+        list=lambda _s, _p, _n: dotnet_channel_releases(http_json(DOTNET_RELEASES_INDEX)),
+        url=lambda _s, r: (
+            "https://github.com/dotnet/core/blob/main/release-notes/"
+            f"{r.meta['channel']}/README.md"
+        ),
+        date=dotnet_channel_date,
+        verify=lambda v, _s, r: v.dotnet_channel_note(r),
+    ),
+}
+AUTHOR_DATED = frozenset(k for k, s in SOURCES.items() if s.author_dated)
 
 
 def planned_edits(
