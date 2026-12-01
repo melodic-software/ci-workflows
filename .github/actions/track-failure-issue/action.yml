@@ -29,7 +29,7 @@ inputs:
     required: false
     default: ""
   github-token:
-    description: Token with `issues: write` on the repository.
+    description: 'Token with `issues: write` on the repository.'
     required: false
     default: ${{ github.token }}
 
