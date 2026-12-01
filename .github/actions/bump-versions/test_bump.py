@@ -1258,7 +1258,10 @@ JQ_182 = bump.Release(
     dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC),
     {"path": "manifests/j/jqlang/jq/1.8.2", "sha": "66f4f28fceb05eabf8fd9f296c9b9174fd179546"},
 )
-MANIFEST_CHANGES = [{"field": "Installer count", "old": "2", "new": "3"}]
+MANIFEST_CHANGES = [
+    {"field": "Installers", "old": "x64, x86", "new": "arm64, x64, x86"},
+    {"field": "Installer count", "old": "2", "new": "3"},
+]
 
 
 def winget_fixture(name: str) -> Any:
@@ -1410,6 +1413,44 @@ class WingetSourceTest(unittest.TestCase):
                 *MANIFEST_CHANGES,
             ],
         )
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_installers_swapping_scopes_is_a_change_and_is_not_armed(self) -> None:
+        def singleton(x64: str, arm64: str) -> str:
+            return (
+                "PackageIdentifier: jqlang.jq\nPublisher: jqlang\nInstallerType: msi\n"
+                "ManifestType: singleton\nInstallers:\n"
+                f"- Architecture: x64\n  Scope: {x64}\n  InstallerUrl: https://h.test/a.msi\n"
+                f"- Architecture: arm64\n  Scope: {arm64}\n  InstallerUrl: https://h.test/b.msi\n"
+            )
+
+        def swapped(url: str) -> str:
+            if "/1.8.2/" in url:
+                return singleton("machine", "user")
+            return singleton("user", "machine")
+
+        with mock.patch.object(bump, "http_text", side_effect=swapped):
+            changes = bump.winget_changes(JQ, "1.8.1", JQ_182)
+        self.assertEqual(
+            changes,
+            [
+                {
+                    "field": "Scope",
+                    "old": "arm64: machine, x64: user",
+                    "new": "arm64: user, x64: machine",
+                }
+            ],
+        )
+        pin: dict[str, Any] = {"pr": 9, "tagCooldown": 0}
+        row = {"current": "1.8.1", "target": "1.8.2", "manifestChanges": changes}
+        now = dt.datetime.now(dt.UTC).isoformat()
+        with (
+            mock.patch.object(bump, "run") as run,
+            mock.patch.object(bump, "run_raw", return_value=DISARMED),
+        ):
+            bump.arm_auto_merge(pin, [row], "o/r", {"date": now})
+        run.assert_not_called()
+        self.assertFalse(pin["autoMerge"])
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_a_locked_version_gone_from_winget_pkgs_counts_as_changed(self) -> None:
@@ -1596,12 +1637,42 @@ class ChangedManifestTest(unittest.TestCase):
     def test_a_changed_manifest_patch_gets_its_own_bump(self) -> None:
         bumps, rows = self.prepare()
         by_name = {b["name"]: b for b in bumps}
-        self.assertEqual(by_name["w/jqlang.jq"]["branch"], "version-bump/w/jqlang.jq")
+        self.assertEqual(by_name["w/jqlang.jq"]["branch"], "version-bump/w--jqlang.jq")
         self.assertEqual(by_name["w/jqlang.jq"]["split"], "changed-manifest")
         self.assertEqual(
             {r["tool"]: r["bump"] for r in rows},
             {"w/jqlang.jq": "w/jqlang.jq", "w/MikeFarah.yq": "w"},
         )
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_a_split_record_and_its_group_can_both_be_branches(self) -> None:
+        bumps, _ = self.prepare()
+        branches = sorted(b["branch"] for b in bumps)
+        self.assertEqual(branches, ["version-bump/w", "version-bump/w--jqlang.jq"])
+        group, split = branches
+        self.assertFalse(split.startswith(group + "/") or group.startswith(split + "/"))
+        with tempfile.TemporaryDirectory() as tmp:
+            git = ["git", "-C", tmp]
+            ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
+            bump.run([*git, "init", "-q"])
+            bump.run([*git, *ident, "commit", "-q", "--allow-empty", "-m", "c"])
+            head = bump.run([*git, "rev-parse", "HEAD"]).strip()
+            for branch in branches:
+                bump.run([*git, "check-ref-format", "--branch", branch])
+                bump.run([*git, "update-ref", f"refs/heads/{branch}", head])
+            listed = bump.run(
+                [*git, "for-each-ref", "--format=%(refname:short)", "refs/heads/version-bump"]
+            )
+            self.assertEqual(sorted(listed.split()), branches)
+
+    def test_branch_names_keep_plain_names_and_make_record_names_ref_safe(self) -> None:
+        cases = {
+            "winget-user": "version-bump/winget-user",
+            "Microsoft.WinGet.Client": "version-bump/Microsoft.WinGet.Client",
+            "w/Odd..Id~x": "version-bump/w--Odd.Id-x",
+        }
+        for name, branch in cases.items():
+            self.assertEqual(bump.new_bump(name, ["x"])["branch"], branch)
 
     def test_a_changed_manifest_is_never_armed_and_an_unchanged_one_is(self) -> None:
         _, rows = self.prepare()
