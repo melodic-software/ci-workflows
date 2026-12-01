@@ -1,0 +1,89 @@
+Commands:
+- jq
+InstallerType: portable
+Installers:
+- Architecture: x86
+  InstallerSha256: A99CB668F95BDD788D9EE20529613B115E5D2A0D7F9127EE6976607E878558BA
+  InstallerUrl: https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-i386.exe
+- Architecture: x64
+  InstallerSha256: A6FC67FEDAF9128A3309A1E2EBB8B986AECCF70122EE46D2CB4849E423F0C627
+  InstallerUrl: https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-amd64.exe
+- Architecture: arm64
+  InstallerSha256: 083B5377392BC57CF27052B6D20A2D927770683BCA844632901FF38B4B7B0AC7
+  InstallerUrl: https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-windows-arm64.exe
+License: MIT License
+LicenseUrl: https://github.com/jqlang/jq/blob/master/COPYING
+ManifestType: merged
+ManifestVersion: 1.12.0
+Moniker: jq
+PackageIdentifier: jqlang.jq
+PackageLocale: en-US
+PackageName: jq
+PackageUrl: https://github.com/jqlang/jq
+PackageVersion: 1.8.2
+Publisher: jqlang
+PublisherSupportUrl: https://github.com/jqlang/jq/issues
+PublisherUrl: https://github.com/jqlang
+ReleaseDate: 2026-06-20
+ReleaseNotes: "This is a patch release with security fixes and bug fixes since 1.8.1,
+  along with new builds for Windows arm64 and Docker arm/v7.\nSecurity fixes\n- CVE-2026-32316:
+  Fix heap buffer overflow in jvp_string_append and jvp_string_copy_replace_bad. @itchyny
+  e47e56d\n- CVE-2026-33947: Limit path depth to prevent stack overflow in jv_setpath,
+  jv_getpath, jv_delpaths. @itchyny fb59f14\n- CVE-2026-33948: Fix NUL truncation
+  in the JSON parser. @itchyny 6374ae0\n- CVE-2026-39956: Fix _strindices missing
+  runtime type checks. @tlsbollei fdf8ef0\n- CVE-2026-39979: Fix out-of-bounds read
+  in jv_parse_sized(). @wader 2f09060\n- CVE-2026-40164: Randomize hash seed to mitigate
+  hash collision DoS attacks. @AsafMeizner @itchyny 0c7d133\n- CVE-2026-40612: Limit
+  containment check depth to prevent stack overflow in contains. @itchyny d1a1256\n-
+  CVE-2026-41256: Fix NUL truncation in program files loaded with -f. @itchyny 5a015de\n-
+  CVE-2026-41257: Fix signed-int overflow in stack_reallocate. @itchyny 01b3cde\n-
+  CVE-2026-43894: Reject numeric literals longer than DEC_MAX_DIGITS (999999999).
+  @itchyny 9761ceb\n- CVE-2026-43895: Reject embedded NUL bytes in module import paths.
+  @itchyny 9d223f1\n- CVE-2026-43896: Limit recursive object merge depth to prevent
+  stack overflow. @itchyny 532ccea\n- CVE-2026-44777: Detect circular module imports
+  to prevent stack overflow. @itchyny f58787c\n- CVE-2026-47770: Guard deep structural
+  equality and comparison recursion. @fuyu0425 7122866\n- CVE-2026-49839: Fix heap-buffer-overflow
+  in raw file loading. @itchyny e987df0\n- CVE-2026-54679: Tighten string length bounds
+  and propagate invalid jv in implode. @itchyny 46d1da3\n- GHSA-gf4g-95wj-4q4r: Fix
+  use-after-free in args2obj() array argument path. @sseal #3498\n- GHSA-hj52-j2c9-r8r4:
+  Fix signed-int overflow in tokenadd to prevent buffer overflow. @itchyny 63751f8\n-
+  Limit the number of function parameters and definitions to prevent SEGV. @OwenSanzas
+  #3460\n- Pre-allocate tokenbuf for string parser to avoid undefined behavior. @fab1ano
+  #3485\n- Avoid stack overflow when freeing deeply nested values. @itchyny 33d7bce\n-
+  Fix memory leaks and double frees. @itchyny #3487\n\nReleasing\n- Add builds for
+  Windows arm64. @dennisameling #3376\n- Support arm/v7 architecture in Docker images.
+  @itchyny #3463\n- Update GPG signing key. @itchyny 0ff997f\n- Add artifact-metadata
+  permission for actions/attest. @itchyny #3530\n- Upload attestation bundle as a
+  release artifact, allowing unauthenticated\n  verification via gh attestation verify
+  --bundle jq-attestation.json.\n  @itchyny #3563\n\nCLI changes\n- Improve error
+  message truncation with closing delimiters. @itchyny #3478\n- Remove extra space
+  from die function output. @krtk6160 #3391\n- Fix raw input flag not to corrupt multi-byte
+  characters. @itchyny #3421\n- Fix crash when importing a module with errors twice.
+  @itchyny #3497\n- Increase the maximum printing depth from 256 to 10000. @ishnagy
+  #3414\n\nChanges to existing functions\n- Fix rtrimstr(\"\") always outputting \"\".
+  @A4-Tacks #3415\n- Fix infinite loop and undefined behavior in del(.[nan]). @itchyny
+  #3490\n- Refactor @uri and @urid to fix multi-byte UTF-8 corruption. @itchyny #3495\n-
+  Fix tonumber and toboolean to reject strings with embedded null bytes. @itchyny
+  #3496\n- Fix undefined behavior in modulo operator. @fab1ano #3486\n- Fix reversed
+  pointer subtraction in f_env bounds check. @itchyny #3465\n- Fix missing validity
+  check in f_strflocaltime after f_localtime. @itchyny #3491\n- Fix year 2038 problem
+  on 32-bit platforms. @itchyny #3407\n- Use // instead of //= in from_entries definition.
+  @itchyny #3516\n\nBuild and test changes\n- Drop strptime test using non-portable
+  %F. @alyssais #3365\n- Limit oniguruma depth to 1024 in jq_fuzz_execute. @sudhackar
+  #3377\n- Fix localization test for time formatting functions. @itchyny #3409\n-
+  Fix expected value assertion. @itchyny #3431 #3408\n- Fix typo in tests/jq.test.
+  @bigmoonbit #3441\n- Refactor tm2jv to handle fractional seconds. @itchyny #3489\n-
+  Fix jq_fuzz_parse_stream: use iterative parser API for streaming mode. @OwenSanzas
+  #3499\n- Fix crashes and resource leaks in jq_testsuite. @itchyny #3509\n- Support
+  building with --disable-maintainer-mode and source != build dir. @Saur2000 #3518\n-
+  Add Solaris support. @vlmarek #3515\n- Respect SOURCE_DATE_EPOCH while generating
+  man page. @McSinyx #3514\n- Fix undefined pointer arithmetic in UTF-8 helpers. @theyoucheng
+  df924ea\n- Fix one-byte over-read in BASE64_DECODE_TABLE. @itchyny #3547\n\nDocumentation
+  changes\n- Add wiki link to navigation bar. @wader #3424\n- Add missing word in
+  manual for rawfile. @jpmens #3434\n- Fix typo \"stder\" to \"stderr\". @jjatria
+  #3446\n- Fix buttons in tutorial to toggle labels when clicked on. @itchyny #3493\n-
+  Fix \"happened\" spelling in tutorial changelog entries. @Rohan5commit #3525"
+ReleaseNotesUrl: https://github.com/jqlang/jq/releases/tag/jq-1.8.2
+ShortDescription: jq is a lightweight and flexible command-line JSON processor.
+Tags:
+- jq

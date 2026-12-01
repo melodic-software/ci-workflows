@@ -1,15 +1,15 @@
 {
   "lastwritetime": 1796138862,
   "manifests": [
-    ["jqlang.jq", "1.6"],
-    ["jqlang.jq", "1.7"],
-    ["jqlang.jq", "1.7.1"],
-    ["jqlang.jq", "1.8.0"],
-    ["jqlang.jq", "1.8.1"],
-    ["jqlang.jq", "1.8.2"],
-    ["5mdt.WinGoDarkTray", "2.2.0"],
-    ["5mdt.WinGoDarkTray", "2.3.0"],
-    ["5mdt.WinGoDarkTray", "2.3.1"],
-    ["5mdt.WinGoDarkTray", "v2.0.0"]
+    ["jqlang.jq", "1.6", "manifests/j/jqlang/jq/1.6/16cd", "bf1a6d1450ed6252c39dbc912626f9ade9c5d8b5d55854a3da02e5aeed279409"],
+    ["jqlang.jq", "1.7", "manifests/j/jqlang/jq/1.7/16cd", "23c049e5a7d16394c51667d69f9561e1ba399bc5b2384265e66ce52a875b0acf"],
+    ["jqlang.jq", "1.7.1", "manifests/j/jqlang/jq/1.7.1/16cd", "a8e838391b70fea3067f4d7fa98e444e30064de195a74b3d6a56a2d7df1dd752"],
+    ["jqlang.jq", "1.8.0", "manifests/j/jqlang/jq/1.8.0/16cd", "4031a0d417f22629a96edcab0423d94dfd35a84e9b907e098e00252947a20f74"],
+    ["jqlang.jq", "1.8.1", "manifests/j/jqlang/jq/1.8.1/16cd", "db4e6c00c494154871866bc7efbbfe0acf89c52f93303d6ebbeb1a63debcecf7"],
+    ["jqlang.jq", "1.8.2", "manifests/j/jqlang/jq/1.8.2/16cd", "ba6772d4eb758301073250303826642046012af9120eac5a61d6a73055210c42"],
+    ["5mdt.WinGoDarkTray", "2.2.0", "manifests/5/5mdt/WinGoDarkTray/2.2.0/16cd", "64adde73dd42ca11bc28d4e9cbb0c35f908a1d786509cb1c86e8307ca16bb216"],
+    ["5mdt.WinGoDarkTray", "2.3.0", "manifests/5/5mdt/WinGoDarkTray/2.3.0/16cd", "b08551f63bda49745db84116a91a8b77ab1048381f37dab211de8d169927e5e0"],
+    ["5mdt.WinGoDarkTray", "2.3.1", "manifests/5/5mdt/WinGoDarkTray/2.3.1/16cd", "c489793cf720ec68d4dd84753aad33dce136e7120bd0d98aafc808503c6a10e4"],
+    ["5mdt.WinGoDarkTray", "v2.0.0", "manifests/5/5mdt/WinGoDarkTray/v2.0.0/16cd", "1057f50d02912053f53d138f849a55b0a6d2e863c5c3b105d50757784aa8f589"]
   ]
 }

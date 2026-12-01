@@ -1380,11 +1380,15 @@ JQ_182 = bump.Release(
     dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC),
     {"path": "manifests/j/jqlang/jq/1.8.2"},
 )
+JQ_182_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.2/16cd"
+JQ_181_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.1/16cd"
 INDEX_SCHEMA = (
     "CREATE TABLE [metadata]([name] TEXT PRIMARY KEY NOT NULL, [value] TEXT NOT NULL)"
     " WITHOUT ROWID",
     "CREATE TABLE [ids](rowid INTEGER PRIMARY KEY, [id] TEXT NOT NULL)",
     "CREATE TABLE [versions](rowid INTEGER PRIMARY KEY, [version] TEXT NOT NULL)",
+    "CREATE TABLE [pathparts](rowid INTEGER PRIMARY KEY, [parent] INT64,"
+    " [pathpart] TEXT NOT NULL)",
     "CREATE TABLE [manifest](rowid INTEGER PRIMARY KEY, [id] INT64 NOT NULL,"
     " [name] INT64 NOT NULL, [moniker] INT64 NOT NULL, [version] INT64 NOT NULL,"
     " [channel] INT64 NOT NULL, [pathpart] INT64 NOT NULL, hash BLOB,"
@@ -1400,13 +1404,15 @@ def winget_fixture(name: str) -> Any:
     return json.loads((WINGET / name).read_text(encoding="utf-8"))
 
 
-def winget_raw(url: str) -> str:
-    """The recorded winget-pkgs manifest a raw.githubusercontent.com URL names."""
-    version, name = url.split("/")[-2:]
-    path = WINGET / "manifests" / version / name
+def winget_cdn(url: str) -> bytes:
+    """The merged manifest recorded from the winget CDN URL, with the CRLF line endings the
+    CDN serves; the repository stores it with LF."""
+    path = WINGET / "cdn" / url.removeprefix(f"{bump.WINGET_CDN}/")
     if not path.exists():
-        raise bump.BumpError(f"curl -fsSL failed (22): {url} 404")
-    return path.read_text(encoding="utf-8")
+        raise bump.BumpError(
+            f"curl -fsSL failed (22): curl: (22) The requested URL returned error: 404 {url}"
+        )
+    return path.read_bytes().replace(b"\n", b"\r\n")
 
 
 def winget_api(path: str) -> tuple[int, dict[str, str], str]:
@@ -1436,8 +1442,14 @@ def gh_include(respond: Any) -> Any:
     return run_raw
 
 
-def winget_index_fetch(url: str, dest: Path, written: int | None = None) -> Path:
-    """The community source index, as source.msix, holding the rows recorded in index.json."""
+def winget_index_fetch(
+    url: str,
+    dest: Path,
+    written: int | None = None,
+    hashes: dict[str, str] | None = None,
+) -> Path:
+    """The community source index, as source.msix, holding the rows recorded in index.json;
+    `hashes` replaces the recorded SHA256 of a manifest path a test serves edited."""
     if url != bump.WINGET_INDEX:
         raise AssertionError(f"unexpected download {url}")
     recorded = winget_fixture("index.json")
@@ -1448,14 +1460,22 @@ def winget_index_fetch(url: str, dest: Path, written: int | None = None) -> Path
     stamp = recorded["lastwritetime"] if written is None else written
     con.execute("INSERT INTO metadata VALUES ('lastwritetime', ?)", (str(stamp),))
     ids: dict[str, int] = {}
-    for n, (package, version) in enumerate(recorded["manifests"], 1):
+    parts: dict[tuple[int | None, str], int] = {}
+    for n, (package, version, path, sha) in enumerate(recorded["manifests"], 1):
         if package not in ids:
             ids[package] = len(ids) + 1
             con.execute("INSERT INTO ids VALUES (?, ?)", (ids[package], package))
         con.execute("INSERT INTO versions VALUES (?, ?)", (n, version))
+        parent: int | None = None
+        for part in path.split("/"):
+            if (parent, part) not in parts:
+                parts[parent, part] = len(parts) + 1
+                row = (parts[parent, part], parent, part)
+                con.execute("INSERT INTO pathparts VALUES (?, ?, ?)", row)
+            parent = parts[parent, part]
         con.execute(
-            "INSERT INTO manifest VALUES (?, ?, 0, 0, ?, 0, 0, NULL, NULL, NULL)",
-            (n, ids[package], n),
+            "INSERT INTO manifest VALUES (?, ?, 0, 0, ?, 0, ?, ?, NULL, NULL)",
+            (n, ids[package], n, parent, bytes.fromhex((hashes or {}).get(path, sha))),
         )
     con.commit()
     con.close()
@@ -1472,11 +1492,30 @@ class WingetCase(unittest.TestCase):
         bump.WINGET_DATES.clear()
         bump.winget_manifest.cache_clear()
         bump.winget_index.cache_clear()
+        self.served: dict[str, bytes] = {}
+        self.hashes: dict[str, str] = {}
         self.enterContext(mock.patch.object(bump, "THROTTLE", bump.Throttle()))
         self.fetch = self.enterContext(
-            mock.patch.object(bump, "fetch", side_effect=winget_index_fetch)
+            mock.patch.object(bump, "fetch", side_effect=self.cdn_fetch)
         )
         self.sleep = self.enterContext(mock.patch.object(bump.time, "sleep"))
+
+    def cdn_fetch(self, url: str, dest: Path) -> Path:
+        """The index or a manifest from the winget CDN, as a test serves or as recorded."""
+        if url == bump.WINGET_INDEX:
+            return winget_index_fetch(url, dest, hashes=self.hashes)
+        path = url.removeprefix(f"{bump.WINGET_CDN}/")
+        dest.write_bytes(self.served[path] if path in self.served else winget_cdn(url))
+        return dest
+
+    def serve(self, version: str, text: str) -> None:
+        """Serve jq's manifest at `version` as `text`, the index recording its SHA256."""
+        path = f"manifests/j/jqlang/jq/{version}/16cd"
+        self.served[path] = text.encode("utf-8")
+        self.hashes[path] = hashlib.sha256(self.served[path]).hexdigest()
+
+    def recorded(self, version: str) -> str:
+        return winget_cdn(f"{bump.WINGET_CDN}/manifests/j/jqlang/jq/{version}/16cd").decode()
 
 
 class WingetSourceTest(WingetCase):
@@ -1572,46 +1611,55 @@ class WingetSourceTest(WingetCase):
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_verify_records_every_installers_sha256(self) -> None:
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "http_text", side_effect=winget_raw),
-        ):
+        with tempfile.TemporaryDirectory() as tmp:
             v = bump.Verifier({"source": JQ}, JQ_182, Path(tmp), POLICY)
             v.registry()
         self.assertIn("winget-pkgs: 3 installers", v.verification())
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_verify_rejects_an_installer_without_a_sha256(self) -> None:
-        def unhashed(url: str) -> str:
-            return re.sub(r"(?m)^  InstallerSha256: 083B.*\n", "", winget_raw(url))
-
+        unhashed = re.sub(r"(?m)^  InstallerSha256: 083B.*\n", "", self.recorded("1.8.2"))
+        self.serve("1.8.2", unhashed)
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "http_text", side_effect=unhashed),
             self.assertRaisesRegex(bump.BumpError, "InstallerSha256"),
         ):
             bump.Verifier({"source": JQ}, JQ_182, Path(tmp), POLICY).registry()
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_a_manifest_whose_bytes_miss_the_index_sha256_is_rejected(self) -> None:
+        path = "manifests/j/jqlang/jq/1.8.2/16cd"
+        self.served[path] = self.recorded("1.8.2").replace("jq-windows", "jq-evil").encode()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.assertRaisesRegex(
+                bump.BumpError,
+                "the source index records"
+                " ba6772d4eb758301073250303826642046012af9120eac5a61d6a73055210c42",
+            ),
+        ):
+            bump.Verifier({"source": JQ}, JQ_182, Path(tmp), POLICY).registry()
+
+    def test_a_manifest_is_read_from_the_cdn_path_the_index_records(self) -> None:
+        with mock.patch.object(bump, "run", return_value='{"ManifestType": "merged"}'):
+            bump.winget_manifest("jqlang.jq", "1.8.2")
+        self.assertEqual(self.fetch.call_args_list[-1].args[0], JQ_182_CDN)
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_an_added_installer_is_a_manifest_change(self) -> None:
-        with mock.patch.object(bump, "http_text", side_effect=winget_raw):
-            self.assertEqual(bump.winget_changes(JQ, "1.8.1", JQ_182), MANIFEST_CHANGES)
-            self.assertEqual(bump.winget_changes(JQ, "1.8.2", JQ_182), [])
+        self.assertEqual(bump.winget_changes(JQ, "1.8.1", JQ_182), MANIFEST_CHANGES)
+        self.assertEqual(bump.winget_changes(JQ, "1.8.2", JQ_182), [])
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_type_scope_host_and_publisher_changes_are_each_reported(self) -> None:
-        def moved(url: str) -> str:
-            text = winget_raw(url)
-            if "/1.8.2/" not in url:
-                return text
-            return (
-                text.replace("InstallerType: portable", "InstallerType: zip\nScope: user")
-                .replace("https://github.com/jqlang/jq/releases", "https://dl.example.org/jq")
-                .replace("Publisher: jqlang", "Publisher: Someone Else")
-            )
-
-        with mock.patch.object(bump, "http_text", side_effect=moved):
-            changes = bump.winget_changes(JQ, "1.8.1", JQ_182)
+        self.serve(
+            "1.8.2",
+            self.recorded("1.8.2")
+            .replace("InstallerType: portable", "InstallerType: zip\r\nScope: user")
+            .replace("https://github.com/jqlang/jq/releases", "https://dl.example.org/jq")
+            .replace("Publisher: jqlang", "Publisher: Someone Else"),
+        )
+        changes = bump.winget_changes(JQ, "1.8.1", JQ_182)
         self.assertEqual(
             changes,
             [
@@ -1633,13 +1681,9 @@ class WingetSourceTest(WingetCase):
                 f"- Architecture: arm64\n  Scope: {arm64}\n  InstallerUrl: https://h.test/b.msi\n"
             )
 
-        def swapped(url: str) -> str:
-            if "/1.8.2/" in url:
-                return singleton("machine", "user")
-            return singleton("user", "machine")
-
-        with mock.patch.object(bump, "http_text", side_effect=swapped):
-            changes = bump.winget_changes(JQ, "1.8.1", JQ_182)
+        self.serve("1.8.2", singleton("machine", "user"))
+        self.serve("1.8.1", singleton("user", "machine"))
+        changes = bump.winget_changes(JQ, "1.8.1", JQ_182)
         self.assertEqual(
             changes,
             [
@@ -1673,18 +1717,15 @@ class WingetSourceTest(WingetCase):
             "ManifestType: singleton\nInstallers:\n"
         )
 
-        def reordered(url: str) -> str:
-            return head + (machine + user if "/1.8.2/" in url else user + machine)
-
-        with mock.patch.object(bump, "http_text", side_effect=reordered):
-            self.assertEqual(bump.winget_changes(JQ, "1.8.1", JQ_182), [])
+        self.serve("1.8.2", head + machine + user)
+        self.serve("1.8.1", head + user + machine)
+        self.assertEqual(bump.winget_changes(JQ, "1.8.1", JQ_182), [])
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
-    def test_a_locked_version_gone_from_winget_pkgs_counts_as_changed(self) -> None:
-        with mock.patch.object(bump, "http_text", side_effect=winget_raw):
-            changes = bump.winget_changes(JQ, "1.8.0", JQ_182)
+    def test_a_locked_version_gone_from_the_index_counts_as_changed(self) -> None:
+        changes = bump.winget_changes(JQ, "1.5", JQ_182)
         self.assertEqual([c["field"] for c in changes], ["Manifest"])
-        self.assertIn("1.8.0", changes[0]["old"])
+        self.assertIn("1.5 unreadable: jqlang.jq 1.5 is not in", changes[0]["old"])
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_resolving_a_winget_record_plans_its_edit_and_flags_the_change(self) -> None:
@@ -1696,13 +1737,17 @@ class WingetSourceTest(WingetCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(bump, "run_raw", side_effect=gh_include(winget_api)),
-            mock.patch.object(bump, "http_text", side_effect=winget_raw),
         ):
             edits = bump.resolve_tool(row, tool, POLICY, NOW, Path(tmp))
         self.assertEqual(
             bump.API_CALLS["rest"] - before,
             1,
             "one REST read: the one version above the pin",
+        )
+        self.assertEqual(
+            sorted(c.args[0] for c in self.fetch.call_args_list),
+            [JQ_181_CDN, JQ_182_CDN, bump.WINGET_INDEX],
+            "the index and one CDN manifest per version read, none from GitHub",
         )
         self.assertEqual(row["outcome"], "resolved")
         self.assertEqual(
@@ -1835,14 +1880,16 @@ class WingetRateLimitTest(WingetCase):
             bump.winget_rest(COMMITS)
 
     def test_a_manifest_429_past_curls_retries_defers_the_rest_of_the_run(self) -> None:
-        def limited(_url: str) -> str:
+        def limited(url: str, dest: Path) -> Path:
+            if url == bump.WINGET_INDEX:
+                return winget_index_fetch(url, dest)
             raise bump.BumpError(
                 "curl -fsSL --connect-timeout failed (22): curl: (22) The requested URL"
                 " returned error: 429"
             )
 
+        self.fetch.side_effect = limited
         with (
-            mock.patch.object(bump, "http_text", side_effect=limited),
             mock.patch.object(bump, "run_raw") as gh,
             contextlib.redirect_stderr(io.StringIO()),
         ):
@@ -1853,11 +1900,8 @@ class WingetRateLimitTest(WingetCase):
         gh.assert_not_called()
 
     def test_a_manifest_404_stays_a_failure(self) -> None:
-        with (
-            mock.patch.object(bump, "http_text", side_effect=winget_raw),
-            self.assertRaisesRegex(bump.BumpError, "404"),
-        ):
-            bump.winget_manifest("manifests/j/jqlang/jq/0.0.1", "jqlang.jq.yaml")
+        with self.assertRaisesRegex(bump.BumpError, "404"):
+            bump.winget_manifest("jqlang.jq", "1.8.0")
 
     def test_gh_include_output_parses_to_status_headers_and_body(self) -> None:
         stdout = (
