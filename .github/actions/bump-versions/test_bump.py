@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import datetime as dt
 import hashlib
 import importlib.util
+import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -1245,6 +1248,349 @@ class StandardsCooldownTest(unittest.TestCase):
             self.assertRaisesRegex(bump.BumpError, "past the cooldown"),
         ):
             bump.cpython_releases(policy, NOW)
+
+
+WINGET = SCRIPT.parent / "fixtures" / "winget"
+JQ = {"type": "winget-pkgs", "package": "jqlang.jq"}
+JQ_182 = bump.Release(
+    "1.8.2",
+    "1.8.2",
+    dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC),
+    {"path": "manifests/j/jqlang/jq/1.8.2", "sha": "66f4f28fceb05eabf8fd9f296c9b9174fd179546"},
+)
+MANIFEST_CHANGES = [{"field": "Installer count", "old": "2", "new": "3"}]
+
+
+def winget_fixture(name: str) -> Any:
+    return json.loads((WINGET / name).read_text(encoding="utf-8"))
+
+
+def winget_raw(url: str) -> str:
+    """The recorded winget-pkgs manifest a raw.githubusercontent.com URL names."""
+    version, name = url.split("/")[-2:]
+    path = WINGET / "manifests" / version / name
+    if not path.exists():
+        raise bump.BumpError(f"curl -fsSL failed (22): {url} 404")
+    return path.read_text(encoding="utf-8")
+
+
+def winget_api(path: str) -> Any:
+    """Recorded winget-pkgs REST responses: the jq folder listing and its 1.8.2 commits."""
+    if "/contents/" in path:
+        return winget_fixture("contents-jqlang.jq.json")
+    if "path=manifests/j/jqlang/jq/1.8.2&" in path:
+        return winget_fixture("commits-jqlang.jq-1.8.2.json")
+    raise AssertionError(f"unexpected API path {path}")
+
+
+class WingetSourceTest(unittest.TestCase):
+    """The winget-pkgs source on responses recorded from microsoft/winget-pkgs."""
+
+    def setUp(self) -> None:
+        bump.WINGET_DATES.clear()
+        bump.winget_manifest.cache_clear()
+
+    def test_package_folder_maps_id_dots_to_path_segments(self) -> None:
+        self.assertEqual(bump.winget_dir("jqlang.jq"), "manifests/j/jqlang/jq")
+        self.assertEqual(bump.winget_dir("7zip.7zip"), "manifests/7/7zip/7zip")
+        self.assertEqual(
+            bump.winget_dir("Microsoft.DotNet.SDK.11"),
+            "manifests/m/Microsoft/DotNet/SDK/11",
+        )
+
+    def test_lists_each_version_folder_undated(self) -> None:
+        listing = winget_fixture("contents-jqlang.jq.json")
+        with mock.patch.object(bump, "gh_json", return_value=listing) as gh:
+            rels = bump.list_releases(JQ, POLICY, NOW)
+        gh.assert_called_once_with(
+            "repos/microsoft/winget-pkgs/contents/manifests/j/jqlang/jq?ref=master"
+        )
+        self.assertEqual(
+            [r.version for r in rels], ["1.6", "1.7.1", "1.7", "1.8.0", "1.8.1", "1.8.2"]
+        )
+        self.assertEqual({r.date for r in rels}, {bump.UNDATED})
+        self.assertEqual(rels[-1].meta, JQ_182.meta)
+
+    def test_drops_a_non_numeric_folder_and_logs_why(self) -> None:
+        source = {"type": "winget-pkgs", "package": "Microsoft.PowerShell"}
+        listing = winget_fixture("contents-Microsoft.PowerShell.json")
+        err = io.StringIO()
+        with (
+            mock.patch.object(bump, "gh_json", return_value=listing),
+            contextlib.redirect_stderr(err),
+        ):
+            rels = bump.list_releases(source, POLICY, NOW)
+        self.assertEqual([r.version for r in rels], ["6.0.0.0", "6.0.1.0"])
+        logged = [json.loads(line) for line in err.getvalue().splitlines()]
+        self.assertEqual(
+            [(e["package"], e["version"], e["reason"]) for e in logged],
+            [("Microsoft.PowerShell", "Preview", "not dotted-numeric")],
+        )
+
+    def test_dates_a_version_by_its_folders_first_commit_once_per_folder(self) -> None:
+        pin = bump.Release("1.8.1", "1.8.1", bump.UNDATED, {"path": "p", "sha": "b"})
+        new = bump.Release("1.8.2", "1.8.2", bump.UNDATED, JQ_182.meta)
+        with mock.patch.object(bump, "gh_json", side_effect=winget_api) as gh:
+            dated = bump.date_tags(JQ, [pin, new], "1.8.1")
+            again = bump.date_tags(JQ, [pin, new], "1.8.1")
+        gh.assert_called_once_with(
+            "repos/microsoft/winget-pkgs/commits?path=manifests/j/jqlang/jq/1.8.2"
+            "&sha=master&per_page=100&page=1"
+        )
+        self.assertEqual(dated[1].date, JQ_182.date, "the 'New version' commit, not the later edit")
+        self.assertEqual(again[1].date, JQ_182.date)
+        self.assertEqual(dated[0].date, bump.UNDATED, "the pin itself is not dated")
+        self.assertIn("winget-pkgs", bump.AUTHOR_DATED)
+
+    def test_a_full_commit_page_reads_the_next_for_the_first_commit(self) -> None:
+        newer = {"commit": {"committer": {"date": "2026-08-01T00:00:00Z"}}}
+        first = {"commit": {"committer": {"date": "2026-01-02T03:04:05Z"}}}
+        new = bump.Release("1.8.2", "1.8.2", bump.UNDATED, JQ_182.meta)
+        with mock.patch.object(bump, "gh_json", side_effect=[[newer] * 100, [first]]) as gh:
+            dated = bump.date_tags(JQ, [new], "1.8.1")
+        self.assertEqual(gh.call_count, 2)
+        self.assertTrue(gh.call_args.args[0].endswith("&page=2"))
+        self.assertEqual(dated[0].date, dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC))
+
+    def test_release_url_is_the_version_folder(self) -> None:
+        self.assertEqual(
+            bump.release_url(JQ, JQ_182),
+            "https://github.com/microsoft/winget-pkgs/tree/master/manifests/j/jqlang/jq/1.8.2",
+        )
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_verify_records_every_installers_sha256(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(bump, "http_text", side_effect=winget_raw),
+        ):
+            v = bump.Verifier({"source": JQ}, JQ_182, Path(tmp), POLICY)
+            v.registry()
+        self.assertIn("winget-pkgs: 3 installers", v.verification())
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_verify_rejects_an_installer_without_a_sha256(self) -> None:
+        def unhashed(url: str) -> str:
+            return re.sub(r"(?m)^  InstallerSha256: 083B.*\n", "", winget_raw(url))
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(bump, "http_text", side_effect=unhashed),
+            self.assertRaisesRegex(bump.BumpError, "InstallerSha256"),
+        ):
+            bump.Verifier({"source": JQ}, JQ_182, Path(tmp), POLICY).registry()
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_an_added_installer_is_a_manifest_change(self) -> None:
+        with mock.patch.object(bump, "http_text", side_effect=winget_raw):
+            self.assertEqual(bump.winget_changes(JQ, "1.8.1", JQ_182), MANIFEST_CHANGES)
+            self.assertEqual(bump.winget_changes(JQ, "1.8.2", JQ_182), [])
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_type_scope_host_and_publisher_changes_are_each_reported(self) -> None:
+        def moved(url: str) -> str:
+            text = winget_raw(url)
+            if "/1.8.2/" not in url:
+                return text
+            return (
+                text.replace("InstallerType: portable", "InstallerType: zip\nScope: user")
+                .replace("https://github.com/jqlang/jq/releases", "https://dl.example.org/jq")
+                .replace("Publisher: jqlang", "Publisher: Someone Else")
+            )
+
+        with mock.patch.object(bump, "http_text", side_effect=moved):
+            changes = bump.winget_changes(JQ, "1.8.1", JQ_182)
+        self.assertEqual(
+            changes,
+            [
+                {"field": "InstallerType", "old": "portable", "new": "zip"},
+                {"field": "Scope", "old": "none", "new": "user"},
+                {"field": "Installer URL host", "old": "github.com", "new": "dl.example.org"},
+                {"field": "Publisher", "old": "jqlang", "new": "Someone Else"},
+                *MANIFEST_CHANGES,
+            ],
+        )
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_a_locked_version_gone_from_winget_pkgs_counts_as_changed(self) -> None:
+        with mock.patch.object(bump, "http_text", side_effect=winget_raw):
+            changes = bump.winget_changes(JQ, "1.8.0", JQ_182)
+        self.assertEqual([c["field"] for c in changes], ["Manifest"])
+        self.assertIn("1.8.0", changes[0]["old"])
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_resolving_a_winget_record_plans_its_edit_and_flags_the_change(self) -> None:
+        tool = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})[
+            "w/jqlang.jq"
+        ]
+        row: dict[str, Any] = {"tool": "w/jqlang.jq"}
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(bump, "gh_json", side_effect=winget_api),
+            mock.patch.object(bump, "http_text", side_effect=winget_raw),
+        ):
+            edits = bump.resolve_tool(row, tool, POLICY, NOW, Path(tmp))
+        self.assertEqual(row["outcome"], "resolved")
+        self.assertEqual(
+            row["edits"],
+            [{"path": ".packages.windows.winget[0].version", "old": "1.8.1", "new": "1.8.2"}],
+        )
+        self.assertEqual(len(edits or []), 1)
+        self.assertEqual(row["manifestChanges"], MANIFEST_CHANGES)
+
+    def test_gh_api_calls_are_counted(self) -> None:
+        before = bump.API_CALLS["rest"]
+        with mock.patch.object(bump, "run", return_value="[]"):
+            bump.gh_json("repos/o/r/tags")
+            bump.gh_json("repos/o/r/tags")
+        self.assertEqual(bump.API_CALLS["rest"] - before, 2)
+
+
+@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+class EachTest(unittest.TestCase):
+    """`each:` expands one policy entry into a tool per record of a YAML or JSON list."""
+
+    YAML: ClassVar[dict[str, Any]] = {
+        "file": str(WINGET / "records.yaml"),
+        "each": ".packages.windows.winget",
+        "key": "id",
+        "version": "version",
+        "source": {"type": "winget-pkgs"},
+        "group": "winget-user",
+    }
+    JSON: ClassVar[dict[str, Any]] = {
+        **YAML,
+        "file": str(WINGET / "records.json"),
+        "each": ".packages",
+        "where": {"updates": "lock"},
+        "group": "winget-machine",
+    }
+
+    def test_yaml_records_become_tools_named_entry_slash_id(self) -> None:
+        entry = {**self.YAML, "where": {"updates": "lock"}}
+        tools = bump.expand_each({"winget-user": entry, "other": {"file": "f"}})
+        self.assertEqual(
+            list(tools),
+            [
+                "winget-user/jqlang.jq",
+                "winget-user/MikeFarah.yq",
+                "winget-user/GitHub.cli",
+                "winget-user/twpayne.chezmoi",
+                "winget-user/sharkdp.hyperfine",
+                "other",
+            ],
+        )
+        gh = tools["winget-user/GitHub.cli"]
+        self.assertEqual(gh["version"], ".packages.windows.winget[3].version")
+        self.assertEqual(gh["source"], {"type": "winget-pkgs", "package": "GitHub.cli"})
+        self.assertEqual(gh["group"], "winget-user")
+        self.assertEqual(gh["class"], "third-party")
+        self.assertNotIn("each", gh)
+        self.assertEqual(bump.read_pin(gh["version"], Path(gh["file"])), "2.97.0")
+
+    def test_where_keeps_only_records_matching_every_field(self) -> None:
+        everything = bump.expand_each({"w": self.YAML})
+        self.assertIn("w/Obsidian.Obsidian", everything)
+        self.assertEqual(len(everything), 6)
+        locked_everywhere = bump.expand_each(
+            {"w": {**self.YAML, "where": {"updates": "lock", "hosts": "all"}}}
+        )
+        self.assertEqual(
+            list(locked_everywhere),
+            ["w/jqlang.jq", "w/MikeFarah.yq", "w/GitHub.cli", "w/twpayne.chezmoi"],
+        )
+
+    def test_json_records_expand_and_their_pin_rewrites_in_place(self) -> None:
+        tools = bump.expand_each({"m": self.JSON})
+        self.assertNotIn("m/Mozilla.Firefox", tools)
+        zip7 = tools["m/7zip.7zip"]
+        self.assertEqual(zip7["version"], ".packages[2].version")
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp, "records.json")
+            shutil.copyfile(WINGET / "records.json", file)
+            text = bump.read_exact(file)
+            old = bump.read_pin(zip7["version"], file)
+            line = bump.locate_line(text, zip7["version"], old, bump.yq_line(zip7["version"], file))
+            bump.rewrite([{"file": str(file), "old": old, "new": "26.06", "line": line}])
+            expected = json.loads(text)
+            expected["packages"][2]["version"] = "26.06"
+            self.assertEqual(json.loads(bump.read_exact(file)), expected)
+            self.assertEqual(old, "26.04")
+
+    def test_a_duplicate_id_fails_the_policy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp, "dup.yaml")
+            file.write_text(
+                "l:\n  - {id: a.b, version: 1.0.0}\n  - {id: a.b, version: 2.0.0}\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(SystemExit, "a.b"):
+                bump.expand_each({"w": {**self.YAML, "file": str(file), "each": ".l"}})
+
+
+class ChangedManifestTest(unittest.TestCase):
+    """A bump whose installer manifest changed leaves its group and waits for review."""
+
+    def prepare(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        names = ["w/jqlang.jq", "w/MikeFarah.yq"]
+        tools = {n: {"class": "third-party", "file": "f"} for n in names}
+
+        def resolve(row: dict[str, Any], *_: Any) -> list[dict[str, Any]]:
+            row["current"], row["target"] = "1.8.1", "1.8.2"
+            if row["tool"] == "w/jqlang.jq":
+                row["manifestChanges"] = MANIFEST_CHANGES
+            return [{"path": row["tool"], "old": "1.8.1", "new": "1.8.2"}]
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
+            mock.patch.object(bump, "bot_prs", return_value=[]),
+        ):
+            return bump.prepare_bump("w", names, tools, {"tools": tools}, NOW, Path(tmp), True)
+
+    def test_a_changed_manifest_patch_gets_its_own_bump(self) -> None:
+        bumps, rows = self.prepare()
+        by_name = {b["name"]: b for b in bumps}
+        self.assertEqual(by_name["w/jqlang.jq"]["branch"], "version-bump/w/jqlang.jq")
+        self.assertEqual(by_name["w/jqlang.jq"]["split"], "changed-manifest")
+        self.assertEqual(
+            {r["tool"]: r["bump"] for r in rows},
+            {"w/jqlang.jq": "w/jqlang.jq", "w/MikeFarah.yq": "w"},
+        )
+
+    def test_a_changed_manifest_is_never_armed_and_an_unchanged_one_is(self) -> None:
+        _, rows = self.prepare()
+        now = dt.datetime.now(dt.UTC).isoformat()
+        for row, armed in ((rows[0], False), (rows[1], True)):
+            pin: dict[str, Any] = {"pr": 9, "tagCooldown": 0}
+            with (
+                self.subTest(row["tool"]),
+                mock.patch.object(bump, "run") as run,
+                mock.patch.object(bump, "run_raw", return_value=DISARMED) as run_raw,
+            ):
+                bump.arm_auto_merge(pin, [row], "o/r", {"date": now})
+            self.assertEqual(pin["autoMerge"], armed)
+            if not armed:
+                run.assert_not_called()
+                self.assertIn("--disable-auto", run_raw.call_args.args[0])
+                self.assertIn("installer manifest changed", pin["detail"])
+
+    def test_the_pr_body_tables_old_and_new_values(self) -> None:
+        _, rows = self.prepare()
+        row = {
+            **rows[0],
+            "class": "third-party",
+            "releaseUrl": "u",
+            "targetCooldown": 3,
+            "verification": "v",
+            "edits": [],
+        }
+        body = bump.pr_body({"paths": ["f"], "targets": "t"}, [row], "url", "p", [])
+        self.assertIn("| Tool | Field | Old | New |", body)
+        self.assertIn("| w/jqlang.jq | Installer count | 2 | 3 |", body)
+        unchanged = [{**row, "manifestChanges": []}]
+        plain = bump.pr_body({"paths": ["f"], "targets": "t"}, unchanged, "url", "p", [])
+        self.assertNotIn("| Tool | Field | Old | New |", plain)
 
 
 REPO = SCRIPT.parents[3]
