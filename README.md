@@ -84,7 +84,7 @@ checkout of this repo. (Public is required because a public consumer such as
 ## Versioning
 
 Every tag is full SemVer (`vX.Y.Z`), cut by `release-tag.yml`'s manual
-`workflow_dispatch` (patch/minor/major). No consumer references a tag
+`workflow_dispatch` (patch/minor/major). No first-party consumer references a tag
 ([Contract](#contract)), so a release is a changelog marker, not a step a change
 needs before it reaches a consumer. A consumer outside melodic-software that
 wants a fixed version pins a full commit SHA, which GitHub calls "the safest
