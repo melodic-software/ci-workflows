@@ -437,6 +437,27 @@ class RewriteTest(unittest.TestCase):
         path = '.tools."go:x.org/a/cmd/b"'
         self.assertEqual(bump.locate_line(text, path, "0.52.0", 0), 2)
 
+    def test_locate_line_flow_map_entries(self) -> None:
+        text = (
+            "winget:\n"
+            '  - {id: A.B, version: "33.0.1", updates: lock}\n'
+            '  - {id: C.D, version: "33.0.10"}\n'
+            "bun:\n"
+            '  - {package: "@biomejs/biome", version: "2.6.8"}\n'
+            "  - {version: 6.48.0, package: knip}\n"
+        )
+        self.assertEqual(bump.locate_line(text, ".winget[0].version", "33.0.1", 0), 2)
+        path = '.bun[] | select(.package == "@biomejs/biome") | .version'
+        self.assertEqual(bump.locate_line(text, path, "2.6.8", 0), 5)
+        path = '.bun[] | select(.package == "knip") | .version'
+        self.assertEqual(bump.locate_line(text, path, "6.48.0", 0), 6)
+        with self.assertRaises(bump.BumpError):
+            bump.locate_line(text, ".winget[0].id", "33.0.1", 0)
+        nested = 'tools:\n  biome: {version: 2.6.8}\n  "npm:knip": {pin: x, version: "6.48.0"}\n'
+        self.assertEqual(bump.locate_line(nested, ".tools.biome.version", "2.6.8", 0), 2)
+        path = '.tools."npm:knip".version'
+        self.assertEqual(bump.locate_line(nested, path, "6.48.0", 0), 3)
+
     def test_replace_on_line_refuses_ambiguity(self) -> None:
         with self.assertRaises(bump.BumpError):
             bump.replace_on_line("x: 1.0 1.0\n", 1, "1.0", "2.0")
