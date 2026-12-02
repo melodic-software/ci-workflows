@@ -6,9 +6,8 @@ Copy one or more Claude Code plugins into a read-only workspace tree for
 Under `--restricted`, Claude Code reads plugin files only inside a working
 directory, so lanes copy trusted plugins (from a base-branch checkout or a
 cloned marketplace outside the workspace) into `.lane/plugins/` before invoking
-`run-claude-cli`. This action provides one shared, fail-closed staging
-implementation for consumer and new lanes (`pr-review-cli.yml` currently keeps
-its own sparse-clone staging step until migrated).
+`run-claude-cli`. This action is the shared, fail-closed staging implementation;
+`pr-review-cli.yml` stages its review plugin with its own inline step instead.
 
 ## Behavior
 
@@ -38,19 +37,10 @@ its own sparse-clone staging step until migrated).
    fails, restores write bits and removes the staging root it created so no
    partial read-only directory is left behind.
 
-## Inputs
+## Inputs and outputs
 
-| Input | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `source-dir` | Yes | — | Directory containing the plugin subdirectories to copy (relative paths resolve against `GITHUB_WORKSPACE`). |
-| `plugins` | Yes | — | Plugin directory names under `source-dir`, one per line. Blank lines are ignored and duplicates collapse in order. |
-| `destination` | No | `.lane/plugins` | Workspace-relative directory where plugins are staged read-only. Must not be inside `.git`. |
-
-## Outputs
-
-| Output | Meaning |
-| --- | --- |
-| `plugin-dirs` | Workspace-relative staged plugin directories, one per line in the order requested, ready to pass to `run-claude-cli`'s `plugin-dirs` input. |
+[`action.yml`](action.yml) documents `source-dir`, `plugins`, `destination`
+(default `.lane/plugins`) and the `plugin-dirs` output.
 
 ## Use
 

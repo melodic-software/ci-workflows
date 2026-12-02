@@ -10,10 +10,7 @@ one required status check (`CI Status`) instead of four.
 | Issue linkage (closing keyword plus the four contract sections) | Advisory by default: a warning, one upserted marker comment, and a label. `linkage-mode: enforce` fails the step instead. |
 | `hold-label` (default `needs-human`) present, with `enforce-hold-label: true` | Fails the step. Off by default. |
 
-The three checks come from the `semantic-pr`, `do-not-merge-gate` and
-`pr-issue-linkage` reusable workflows; the semantics are ported, not redesigned.
-All three reusables are now retired (`semantic-pr.yml` by ci-perf Phase 6b-ii,
-the other two by Phase 7), so this composite is the only implementation.
+This composite is the only implementation of these checks.
 
 ## Why one step
 
@@ -27,13 +24,12 @@ every file-lint lane stays gated off.
 ## Inputs
 
 Every input's meaning and default is documented inline in
-[`action.yml`](action.yml). The two worth calling out here:
+[`action.yml`](action.yml). The ones worth calling out here:
 
 - `types` defaults to the twelve types
   `components/pr-convention-policy/policy.json` declares in
   `melodic-software/standards`: the eleven Conventional Commits defaults plus
-  `security`. The `semantic-pr` reusable's action default is the eleven, so a
-  `security:` title that policy allows fails that older gate and passes this one.
+  `security`.
 - `exempt-authors` is exact-login equality, never a `*[bot]` pattern, so an
   unknown future bot is not silently skipped. The default empty string exempts
   no one.
@@ -46,15 +42,16 @@ Every input's meaning and default is documented inline in
   keeps the no-issue opt-out. The negation check covers ids the pattern matches, so with a custom
   pattern a negated `#N` is no longer flagged. It reaches the analyzer as data
   (`ENVIRON`), and an invalid or empty-matching pattern fails the step before
-  any API call. Avoid nested quantifiers such as `([a-z]+-?)+`: the pattern runs
-  against the attacker-written body, and a backtracking awk can hang on it.
+  any API call. Keep each quantifier on a single atom or character class, never
+  on a group that holds a quantifier of its own (such as `([a-z]+-?)+`): the
+  pattern runs against the attacker-written body, and a backtracking awk can
+  hang on a nested quantifier.
 
 ## Outputs
 
-`title`, `do-not-merge`, `linkage`, and `hold`. Every check runs before the step exits,
-so all four are always set: `pass`, `fail`, `skipped` (no pull request in this
-event, `linkage` on a `merge_group` run, or `hold` with `enforce-hold-label`
-off), and additionally `exempt` for `linkage` when the author is exempt.
+Every check runs before the step exits, so all four outputs (`title`,
+`do-not-merge`, `linkage`, `hold`) are always set; [`action.yml`](action.yml)
+lists their values.
 
 ## Permissions
 
@@ -88,10 +85,8 @@ own comment and would post a new one on every failing run.
   the same request reads the queue of the head ref's base branch, and the step
   fails when any entry at or ahead of the queued pull request (lower
   `position`) carries the label, since a passing group merges all of them.
-- A hold label that cannot be read fails the step with
-  `hold-label-unreadable`. That happens after `gh-api.sh` has resent the read
-  (up to 3 sends on a 5xx or network error, one bounded rate-limit wait), and
-  also when the queue lacks the queued pull request or a page of entries or
+- A hold label that cannot be read, after `gh-api.sh`'s resends, fails the step
+  with `hold-label-unreadable`. That also happens when the queue lacks the queued pull request or a page of entries or
   labels is incomplete. A re-run reads again, which clears a transient
   failure. A failure that repeats on every read (a token that cannot read the
   queue, a server that rejects `mergeQueue`, more than 100 entries, or more
@@ -129,17 +124,13 @@ own comment and would post a new one on every failing run.
   excused by a valid marker elsewhere in the body: GitHub's own linkage parser
   ignores the surrounding words and closes the issue on merge regardless of the
   disclaimer. Use `Refs: #N` or `Relates to: #N` on its own line instead.
-
-- The pull request and its comments are read in one GraphQL query, which
-  draws on a separate rate limit from REST; comments past the query's one page
-  of 100 are listed over REST. A 403 or 429 from the API, or a GraphQL error
-  (a primary rate limit is HTTP 200 with an error of type `RATE_LIMITED`),
-  prints its status, message and rate-limit headers. A read missing a field
-  the checks need, or a label list longer than one page, fails the step
-  closed. A rate-limited pull request read waits once, bounded by
-  `rate-limit-wait-seconds` (default `60`), then fails the step closed; keep
-  that cap, with the aggregate step's, inside the job's `timeout-minutes`. See
-  the [ci-workflows README](../../../../README.md) under `aggregate-results`.
+- The pull request and its comments are read in one GraphQL query; comments
+  past its one page of 100 are listed over REST. A read missing a field the
+  checks need, or a label list longer than one page, fails the step closed, and
+  so does a rate-limited pull request read after its one bounded wait
+  (`rate-limit-wait-seconds`); keep that cap, with the aggregate step's, inside
+  the job's `timeout-minutes`. The [ci-workflows README](../../../../README.md#pr-require-checksaggregate-results)
+  `aggregate-results` entry states the shared rate-limit and resend rules.
 
 ## Consumer wiring
 
@@ -170,15 +161,13 @@ Both steps go in the `ci-status` job, in this order:
 ```
 
 The caller's workflow must add `edited`, `labeled` and `unlabeled` to
-`on.pull_request.types` and gate every other job with `if: ${{ !(<predicate>) }}`
-where `<predicate>` is, verbatim:
+`on.pull_request.types`, give each contract-only run its own concurrency group,
+and gate every other job with `if: ${{ !(<predicate>) }}`, where `<predicate>`
+is `aggregate-results`' `contract-only` default. The reference copy of the
+triggers, concurrency group and lane gate is in
+[report-ci-status's README](../report-ci-status/README.md#triggers-concurrency-and-lane-gate).
 
-```text
-github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))
-```
-
-The same negated predicate goes in `cancel-in-progress`, ANDed with any existing
-condition there. Two exclusions in it are load-bearing: an `edited` event
+Two exclusions in the predicate are load-bearing: an `edited` event
 carrying `changes.base` changed the base branch, so the merge commit the lanes
 test changed with it and the run must be full; and a fork pull request is never
 contract-only, because its token cannot record the lane state a later

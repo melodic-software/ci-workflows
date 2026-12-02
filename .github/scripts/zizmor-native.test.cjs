@@ -312,14 +312,14 @@ test("zizmor no longer bundles a generated SARIF guard", () => {
 test("documentation keeps the native zizmor and OSV contracts", () => {
   const readme = read("README.md");
   const actionSection = readme.slice(
-    readme.indexOf("- `.github/actions/zizmor`"),
-    readme.indexOf("- `.github/actions/check-markdown-references`"),
+    readme.indexOf("### `zizmor`"),
+    readme.indexOf("### `check-markdown-references`"),
   );
   assert.match(actionSection, /verifies its committed SHA-256/u);
   assert.match(actionSection, /without Docker/u);
   const reusableSection = readme.slice(
-    readme.indexOf("- `.github/workflows/pr-audit-workflows.yml`"),
-    readme.indexOf("- `.github/workflows/pr-scan-dependencies.yml`"),
+    readme.indexOf("### `pr-audit-workflows.yml`"),
+    readme.indexOf("### `pr-scan-dependencies.yml`"),
   );
   assert.match(reusableSection, /governed\s+managed runner label/u);
   assert.doesNotMatch(reusableSection, /upload-sarif|security-events/u);

@@ -9,14 +9,11 @@ babysit merge gate, build to this page and to the JSON Schema
 
 Every lane workflow emits one record per credential attempt. Each handoff
 adds one: the attempt that handed off writes its record with
-`handoff: true`, and the next attempt writes its own. The next attempt's record is written only when its credential is named
-(for the review lanes, `fallback-credential-name` set); otherwise that attempt
-writes its sentence and a warning. Intake's key leg hands off to the
-subscription leg on a credit stop or a rejected key; a review lane's first
-token hands off to its fallback token at a usage limit. On the run-claude-cli
-lanes, a subscription leg hands off to the fallback leg, on the org secret
-`FALLBACK_CLAUDE_CODE_OAUTH_TOKEN`, at a usage limit, a credit stop or a
-rejected token, when the caller passes that secret. The emitter is
+`handoff: true`, and the next attempt writes its own. An attempt's record is
+written only when its credential is named; otherwise that attempt writes its
+sentence and a warning. Which leg hands off to which, and on what stop, is
+owned by the `run-claude-cli` and `select-model-credential` entries of the
+[ci-workflows README](../README.md#run-claude-cli). The emitter is
 [`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml).
 
 ## Public safety
@@ -258,8 +255,8 @@ as a check run the caller posts itself.
 - A reader that meets a `v` it does not know treats the JSON as unreadable.
 - The human sentence carries no `key=value` tokens (`class=`,
   `credential=`, `fallback=`, `turns=`, `max-turns=`, `models=`, `resets=`,
-  `resets-window=`, `error-type=`, `error-code=`, `request-id=`); the org
-  decision on architecture#7 retired them. A reader reads the record.
+  `resets-window=`, `error-type=`, `error-code=`, `request-id=`); a reader
+  reads the record.
 
 The run-context fields, `durationMs` and the closed `class` enum are additive
 under these rules, so the record stays `v: 1`. Records written before them
@@ -280,8 +277,8 @@ They are retired over a deprecation window, one row at a time.
 | `class=<token>` and the other legacy `key=value` tokens | the sentence before the record | retired: `report-lane-outcome` no longer writes them; readers read the record |
 | `failure-class` output, `failure_class` step output | `report-lane-outcome` | kept as the action's interface; readers of annotations read `class` |
 | `failure-class=` | hub annotation and log text | readers move to `class` |
-| hub `CLASSES` and `lane=... activity=... class=` summary line | claude-code-plugins `.github/actions/report-check-run/lane-record.mjs` | retired: claude-code-plugins#14216 removed it, and the hub lanes carry this record |
-| `known-failure-class` mapped from `credit-stop` to `rate-limit` | hub lane workflows | pass `credit-stop` through, so the record says `credit-stop` |
+| hub `CLASSES` and `lane=... activity=... class=` summary line | claude-code-plugins `.github/actions/report-check-run/lane-record.mjs` | retired: the hub lanes carry this record |
+| `known-failure-class` mapped from `credit-stop` to `rate-limit` | hub lane workflows | done: hub lanes pass `credit-stop` through |
 | `outcome=` | the hub work-resolve-issue lane | replaced by this record |
 
 The window closes when no reader in the org reads a retired spelling; the

@@ -12,7 +12,7 @@ on:
         required: true
       filters:
         description: >-
-          Newline-separated `change-detection` filter groups (see that action
+          Newline-separated `detect-changes` filter groups (see that action
           for the grammar). A group whose name matches a composite toggle
           (`markdown`, `shellcheck`, ...) gates that composite's step; a group
           the caller does not declare leaves its composite ungated. Declare the
@@ -136,7 +136,7 @@ on:
     outputs:
       results:
         description: >-
-          The `change-detection` JSON, verbatim: a map from filter-group name
+          The `detect-changes` JSON, verbatim: a map from filter-group name
           to the string "true" or "false". Gate a downstream lane with
           `fromJSON(needs.<job>.outputs.results || '{}')['<group>'] != 'false'`
           — never `== 'true'`. The fail-open form matters twice over here,
