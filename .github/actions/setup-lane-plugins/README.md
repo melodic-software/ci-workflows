@@ -37,19 +37,10 @@ cloned marketplace outside the workspace) into `.lane/plugins/` before invoking
    fails, restores write bits and removes the staging root it created so no
    partial read-only directory is left behind.
 
-## Inputs
+## Inputs and outputs
 
-| Input | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `source-dir` | Yes | — | Directory containing the plugin subdirectories to copy (relative paths resolve against `GITHUB_WORKSPACE`). |
-| `plugins` | Yes | — | Plugin directory names under `source-dir`, one per line. Blank lines are ignored and duplicates collapse in order. |
-| `destination` | No | `.lane/plugins` | Workspace-relative directory where plugins are staged read-only. Must not be inside `.git`. |
-
-## Outputs
-
-| Output | Meaning |
-| --- | --- |
-| `plugin-dirs` | Workspace-relative staged plugin directories, one per line in the order requested, ready to pass to `run-claude-cli`'s `plugin-dirs` input. |
+[`action.yml`](action.yml) documents `source-dir`, `plugins`, `destination`
+(default `.lane/plugins`) and the `plugin-dirs` output.
 
 ## Use
 

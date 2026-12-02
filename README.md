@@ -84,8 +84,8 @@ checkout of this repo. (Public is required because a public consumer such as
 ## Versioning
 
 Every tag is full SemVer (`vX.Y.Z`), cut by `release-tag.yml`'s manual
-`workflow_dispatch` (patch/minor/major). First-party consumers reference
-reusable workflows at `@main` and actions at a full commit SHA, never a tag, so a release is a changelog marker, not a step a change
+`workflow_dispatch` (patch/minor/major). No consumer references a tag
+([Contract](#contract)), so a release is a changelog marker, not a step a change
 needs before it reaches a consumer. A consumer outside melodic-software that
 wants a fixed version pins a full commit SHA, which GitHub calls "the safest
 option for stability and security" ([Reuse workflows][reuse-workflows]).
@@ -111,9 +111,7 @@ API" milestone ([SemVer, item 5][semver]) — is a deliberate, separate decision
 this document defers rather than resolves; nothing here should be read as an
 implicit 1.0 commitment or a timeline toward one.
 
-**A caller's ref does not cascade.** melodic-software callers reference this
-repository's reusable workflows at `@main` and run whatever main holds, and pin
-its actions to a full commit SHA; outside callers pin a full commit SHA. A SHA pin proves only that the one referenced file's bytes are
+**A caller's ref does not cascade.** A SHA pin proves only that the one referenced file's bytes are
 fixed at that commit; GitHub resolves a reusable workflow's own nested calls
 to further reusable workflows or actions independently, at their own `{ref}`
 ([Reusing workflow configurations][reusing-workflow-configurations]). GitHub's
@@ -171,9 +169,7 @@ consumer to audit it.
   class (`own`, `patch`, `minor`, `major`) come from the org update policy, the
   standards `dependabot-policy` `cooldownDays`: standards' own
   `components/dependabot-policy/policy.json` at `standards-ref` (see
-  `download-standards`), read only when the repository's
-  `docs/conventions/source-control.yaml` names `melodic-software/standards` as
-  its `standards_repository`. A synced copy in the repository is never read. A
+  [Policy ownership](#policy-ownership-and-action-inputs)). A
   policy file that still sets `cooldownDays` keeps its own values; otherwise a
   repository that names no standards repository, or a standards policy that
   cannot be read, fails `prepare` rather than assume a cooldown. Below 1.0 a minor move is class `major` (as the
@@ -200,11 +196,9 @@ consumer to audit it.
   whole thing it names.
 - `.github/actions/check-dependabot-policy` — checks a repository's
   `.github/dependabot.yml` against the org update policy, standards' own
-  `components/dependabot-policy/policy.json` at `standards-ref`, read only when
-  the repository's `docs/conventions/source-control.yaml` names
-  `melodic-software/standards` as its `standards_repository`. A synced copy in
-  the repository is never read, and the check fails closed (exit 2) when no
-  standards repository is named or its policy cannot be read. It runs the standards `dependabot-policy` analyzer's
+  `components/dependabot-policy/policy.json` at `standards-ref` (see
+  [Policy ownership](#policy-ownership-and-action-inputs)); the check fails
+  closed with exit 2. It runs the standards `dependabot-policy` analyzer's
   rules (schedule, cooldown floor, groups, open-pull-request cap, disabling
   ignores, the `.github/dependabot-policy.json` exceptions) plus two that
   analyzer does not: `cooldown.semver-major-days`, when set, is at least the
@@ -219,16 +213,13 @@ consumer to audit it.
   the action's own lockfile, which Dependabot tracks. A consumer runs it as a
   step of a lane its `ci-status` aggregates; no repository runs it yet.
 - `.github/actions/verify-pulumi-deploy-policy` — verifies the complete Pulumi personal
-  [OIDC allow-policy][pulumi-oidc] set against a versioned exact-claim contract,
-  then [exports stack state][pulumi-stack-export] without plaintext secrets and
-  classifies reviewed operational
-  resource URNs as existing or first-apply. The organization's Pulumi IaC
-  repositories call this one implementation after OIDC authentication and
-  before minting a broad deployment credential, against the org-wide
-  `pulumi-oidc-policies` contract. Contract v2 uses GitHub immutable owner/repo IDs and
-  rejects Pulumi's `*`, `?`, and `.` pattern operators from every rule value,
-  except the `.` characters of a `sub` that exactly equals the composed
-  `:job_workflow_ref:<repository>/.github/workflows/<name>.yml@<ref>` form.
+  [OIDC allow-policy][pulumi-oidc] set against the org-wide `pulumi-oidc-policies`
+  exact-claim contract, then [exports stack state][pulumi-stack-export] without
+  plaintext secrets and classifies reviewed operational resource URNs as existing
+  or first-apply. The organization's Pulumi IaC repositories call it after OIDC
+  authentication and before minting a broad deployment credential.
+  [Its README](.github/actions/verify-pulumi-deploy-policy/README.md) states the
+  contract rules and how to change a repository's emitted subject.
 - `.github/actions/check-author-trust` — the Claude lanes' author trust rule, defined
   once: a `User` whose numeric id is in `allowed-author-ids` or a `Bot` whose
   id is in `allowed-bot-sender-ids`. Takes a JSON array of `{type, id}` and
@@ -660,29 +651,19 @@ consumer to audit it.
   for as long as it waits, so the ceiling is a real cost and not a free margin.
   It is a ceiling, not a delay: the poll ends the moment a verdict settles or
   nothing is left in flight.
-- `.github/actions/pr-require-checks/check-contract` — the whole pull-request contract in one step:
-  Conventional Commits title and the `do-not-merge` label gate the step, and
-  issue linkage is advisory by default (a warning plus one upserted marker
-  comment plus a label, exit code unchanged; `linkage-mode: enforce` makes it
-  gate). Semantics are ported from the `semantic-pr`, `do-not-merge-gate` and
-  `pr-issue-linkage` reusables, all three of which are now retired
-  (`semantic-pr.yml` by ci-perf Phase 6b-ii, the other two by Phase 7), so this
-  composite is the only implementation. The pull request is read from the API rather than the event payload,
-  so `edited` and `labeled` runs see current state. Needs `pull-requests: write`
-  for the comment and label; every write is best-effort and degrades to a
-  `::notice::` on a read-only token. See
-  [its README](.github/actions/pr-require-checks/check-contract/README.md) for the consumer wiring.
+- `.github/actions/pr-require-checks/check-contract` — the whole pull-request
+  contract in one step: the Conventional Commits title and the `do-not-merge`
+  label gate it, and issue linkage is advisory by default
+  (`linkage-mode: enforce` makes it gate); this composite is the only
+  implementation.
+  [Its README](.github/actions/pr-require-checks/check-contract/README.md)
+  states the behavior, permissions and consumer wiring.
 - `.github/actions/pr-require-checks/report-ci-status` — the shared steps of a
-  consumer's `ci-status` job in one step: `check-contract`, the draft policy
-  (`draft: refuse | allow`), and `aggregate-results`. The first two never fail
-  the step, so its conclusion follows the lanes alone and a contract-only run
-  can carry the full run's `ci-lanes` success; they are the `contract` and
-  `draft` outputs, and the consumer adds one step that fails the job on
-  either. The `CI Status` job and its `needs`, `if`, permissions, runner and
-  timeout stay in the consumer, so the required check keeps its name. This
-  repository's own `ci-status` runs it through `$/`. See
-  [its README](.github/actions/pr-require-checks/report-ci-status/README.md) for the
-  consumer job and the reference trigger, concurrency and lane-gate copy.
+  consumer's `ci-status` job in one step (`check-contract`, the draft policy,
+  `aggregate-results`); this repository's own `ci-status` runs it through `$/`.
+  [Its README](.github/actions/pr-require-checks/report-ci-status/README.md)
+  gives the consumer job, why the first two steps never fail it, and the
+  reference trigger, concurrency and lane-gate copy.
 - `.github/actions/detect-changes` — decides which CI lanes a pull request's
   changed files make relevant, so a caller can skip lanes at JOB level and
   stop paying for runs a change cannot affect. Checkout-free: the PR file
@@ -809,14 +790,10 @@ consumer to audit it.
   caller's copy when it has one: `gitleaks` (`.gitleaks.toml`),
   `editorconfig-checker` (`.editorconfig-checker.json`), `shellcheck`
   (`.shellcheckrc`) and `actionlint` (`.github/actionlint.yaml`).
-  `check-dependabot-policy`, `bump-versions` and `automerge-dependabot`'s gate
-  and queue read `components/dependabot-policy/policy.json`, and
-  `collect-settled-threads` reads
-  `components/trusted-actors/trusted-actors.json`, only from standards, and
-  only when the repository's `docs/conventions/source-control.yaml` names
-  `melodic-software/standards` (`named.sh`, the rule `build-review-criteria`
-  also applies); a synced copy is never read, and with no standards repository
-  named or the file unreadable they fail closed. `lychee-offline`
+  `check-dependabot-policy`, `bump-versions`, `automerge-dependabot`'s gate and
+  queue, and `collect-settled-threads` read standards-owned policy files from
+  this action's checkout under the rule in
+  [Policy ownership](#policy-ownership-and-action-inputs). `lychee-offline`
   (`lychee.toml`), `typos` (`_typos.toml`) and `markdownlint`
   (`.markdownlint-cli2.jsonc`) instead always read the standards file through
   this action's `checkout.sh` and merge the caller's own into it with the
@@ -1081,15 +1058,10 @@ consumer to audit it.
   else job B's, else job A's. With the fallback secret empty, job B never
   hands off and job C never runs. `intake-triage.yml` is the reference
   implementation.
-- `.github/actions/setup-lane-plugins` — copies one or more trusted plugin
-  directories into a read-only workspace tree (`.lane/plugins` by default) for
-  `run-claude-cli`: refuses any pre-existing or Git-tracked staging root,
-  rejects symbolic links and special files inside any staged plugin, writes an
-  empty `{"mcpServers":{}}` `.mcp.json` when absent so bubblewrap can enforce
-  its write denial on read-only `--add-dir` paths, strips all write bits
-  recursively, excludes the staging root in `.git/info/exclude` when the
-  workspace is a Git checkout, rolls back on error, and outputs `plugin-dirs`
-  ([its README](.github/actions/setup-lane-plugins/README.md)).
+- `.github/actions/setup-lane-plugins` — stages trusted plugin directories
+  read-only (`.lane/plugins` by default) for `run-claude-cli`'s `plugin-dirs`,
+  failing closed ([its README](.github/actions/setup-lane-plugins/README.md)
+  states the behavior).
 - `.github/actions/apply-claude-managed-settings` — writes the root-owned
   `/etc/claude-code/managed-settings.json` that pins `apiKeyHelper` and
   `env.ANTHROPIC_BASE_URL`, disables bypassPermissions mode and sets
@@ -1110,15 +1082,16 @@ consumer to audit it.
   without either tool. `remove-sudo: "true"` then removes sudo and docker
   access in the same step. Uses no Actions cache, since the cache unpacks
   while sudo still works (its `action.yml` says why).
-- `.github/actions/resolve-review-scope` — `pr-review-cli.yml`'s scope step,
-  with no model; internal to that workflow, which passes it everything through
-  env (its `action.yml` describes what it does).
-- `.github/actions/build-review-diff` — `pr-review-cli.yml`'s full-diff step,
-  with no model; internal to that workflow, which passes it everything through
-  env (its `action.yml` describes what it does).
-- `.github/actions/generate-review-chunks` — `pr-review-cli.yml`'s diff-split
-  step, with no model; internal to that workflow, which passes it everything
-  through env (its `action.yml` describes what it does).
+- `pr-review-cli.yml`'s internal steps, each with no model; the workflow passes
+  each one everything through env, and each one's `action.yml` describes what it
+  does:
+  - `.github/actions/resolve-review-scope` — the scope step.
+  - `.github/actions/build-review-diff` — the full-diff step.
+  - `.github/actions/generate-review-chunks` — the diff-split step.
+  - `.github/actions/build-review-prompt` — the compose step.
+  - `.github/actions/collect-review-result` — the extract step.
+  - `.github/actions/publish-review` — the publish step.
+  - `.github/actions/apply-review-hold` — the add-only hold step.
 - `.github/actions/build-review-criteria` — the criteria step of `pr-review-cli.yml`,
   with no model: for a head whose `docs/conventions/source-control.yaml`
   names `melodic-software/standards`, runs claude-code-plugins'
@@ -1128,28 +1101,15 @@ consumer to audit it.
   `<!-- review-base: replace -->` (the standards contract's "Review criteria:
   `REVIEW.md`"); otherwise the review reads the repository's own `REVIEW.md`
   (its `action.yml` describes what it does).
-- `.github/actions/build-review-prompt` — `pr-review-cli.yml`'s compose step,
-  with no model; internal to that workflow, which passes it everything through
-  env (its `action.yml` describes what it does).
-- `.github/actions/collect-review-result` — `pr-review-cli.yml`'s extract step,
-  with no model; internal to that workflow, which passes it everything through
-  env (its `action.yml` describes what it does).
-- `.github/actions/publish-review` — `pr-review-cli.yml`'s publish step,
-  with no model; internal to that workflow, which passes it everything
-  through env (its `action.yml` describes what it does).
-- `.github/actions/apply-review-hold` — `pr-review-cli.yml`'s add-only hold
-  step, with no model; internal to that workflow, which passes it
-  everything through env (its `action.yml` describes what it does).
 - `.github/actions/collect-settled-threads` — `pr-review-cli.yml`'s
   settled-threads step, with no model: the pull request's review threads a
   listed account resolved or a listed person answered, text kept only through claude-code-plugins'
   `select-trusted-text`, each with whether its lines changed since it was
   settled, so the review does not re-raise a settled point. The trusted-actor
-  list is standards' own at `standards-ref`, read only when the base commit's
-  `docs/conventions/source-control.yaml` names `melodic-software/standards`;
-  a synced copy is never read. With no standards repository named or the list
-  unreadable, the step fails and writes nothing (its `action.yml` describes
-  what it does).
+  list is standards' own at `standards-ref`, gated on the base commit's
+  `docs/conventions/source-control.yaml` (see
+  [Policy ownership](#policy-ownership-and-action-inputs)); failing closed, the
+  step fails and writes nothing (its `action.yml` describes what it does).
 - `.github/actions/collect-prior-findings` — `pr-review-cli.yml`'s
   prior-findings step, with no model: runs claude-code-plugins'
   `prior-findings.mjs` for the lane's own earlier findings and its rounds
@@ -1528,10 +1488,10 @@ GitHub continues the normal weekly patching of each hosted image generation.
   standards policy's `tier: auto` publishers plus its `fastTrack`
   `github-actions` and `own` globs (`melodic-software/*`). The policy is
   standards' own `components/dependabot-policy/policy.json` at one resolved
-  commit (see `download-standards`), read only when the pull request's base
-  commit's `docs/conventions/source-control.yaml` (read through the contents
-  API, so the pull request cannot change it) names `melodic-software/standards`
-  as its `standards_repository`; a synced copy is never read, and naming no
+  commit, gated on the pull request's base commit's
+  `docs/conventions/source-control.yaml` (read through the contents API, so the
+  pull request cannot change it; see
+  [Policy ownership](#policy-ownership-and-action-inputs)), and naming no
   standards repository arms nothing. Whatever the input, the policy also
   narrows: its `autoMerge.ecosystems` bound the ecosystems armed, and its
   `autoMerge.reviewOnly` dependencies for this repository are never armed. A
@@ -1580,10 +1540,10 @@ GitHub continues the normal weekly patching of each hosted image generation.
   on main only, it lists the open PRs authored by `49699333`, reads each head
   commit's Dependabot metadata, runs the same gate with the reusable's
   default inputs, at which the standards dependabot-policy sets the
-  publishers: standards' own at the commit `download-standards` resolves, read
-  only when the checked-out main's `docs/conventions/source-control.yaml` names
-  `melodic-software/standards` (naming none, or an unreadable policy, queues
-  nothing and disarms what was armed), and
+  publishers: standards' own, gated on the checked-out main's
+  `docs/conventions/source-control.yaml` (see
+  [Policy ownership](#policy-ownership-and-action-inputs); naming none, or an
+  unreadable policy, queues nothing and disarms what was armed), and
   requires a `CI Status` check run that succeeded on the head. Every package
   `check-dependabot-policy/package-lock.json` installs, transitive ones
   included, is review-only, since consumers run that checker. It then arms each passing PR with the melodic-release App token from
@@ -1602,10 +1562,9 @@ GitHub continues the normal weekly patching of each hosted image generation.
   with the reason). Each tool is capped at its current major, since a merged
   bump reaches every `@main` caller. It opens each bump with the melodic-release
   App token from the `plugin-release` environment. The cooldowns come from
-  standards' own `components/dependabot-policy/policy.json` at the commit
-  `download-standards` resolves, which this repository's
-  `docs/conventions/source-control.yaml` names; when it cannot be read the run
-  fails and bumps nothing.
+  standards' own `components/dependabot-policy/policy.json` (see
+  [Policy ownership](#policy-ownership-and-action-inputs)); when it cannot be
+  read the run fails and bumps nothing.
 
 - `.github/workflows/maintenance-sync-standards.yml` — orchestrates exact-file distribution
   from the schema-v2 component manifest in `melodic-software/standards`. The
@@ -1796,9 +1755,9 @@ GitHub continues the normal weekly patching of each hosted image generation.
   in earlier runs, never from a comment, which any workflow on
   `GITHUB_TOKEN` can post as `github-actions[bot]`. A
   `hold-paths` glob never holds: the prompt asks the review to give a
-  matching changed file extra security scrutiny. The checks stay
-  advisory: a caller that wants a hold enforced reads the label in its own
-  required check.
+  matching changed file extra security scrutiny. The checks stay advisory
+  ([Claude lanes](#claude-lanes--shared-consumption-contract)): a caller that
+  wants a hold enforced reads the label in its own required check.
 - `.github/workflows/intake-triage.yml` — the intake-triage lane. On
   `issues: [opened]`, a script step fetches the issue, its trusted comments and the
   newest 200 open issues into the checkout; a read-only Claude run
@@ -1842,8 +1801,8 @@ GitHub continues the normal weekly patching of each hosted image generation.
   `ubuntu-24.04` (the two-job pattern above);
   `Apply` writes whichever job triaged, and
   `Report Triage Status` reports the one outcome; its check,
-  `<caller job name> / Report Triage Status`, is advisory: never make it
-  required. Rerunning only the `Triage Subscription` job triages again
+  `<caller job name> / Report Triage Status`, is advisory
+  ([Claude lanes](#claude-lanes--shared-consumption-contract)). Rerunning only the `Triage Subscription` job triages again
   without the key-credit job's author gate running again: it reuses that
   run's gate result and outputs, accepted because a rerun needs write access
   to the repository. A rerun of `Apply` alone reapplies the same triage,
@@ -1878,6 +1837,12 @@ contract: [docs/lane-outcome.md](docs/lane-outcome.md).
 (`lane: code` and `lane: security`), running on GitHub-hosted `ubuntu-24.04`
 (default) or a governed self-hosted fleet runner passed through `runner:`.
 Each workflow header states its canonical caller and security model.
+
+**Advisory checks.** Every Claude lane check (`Publish Review` in both review
+lanes, intake's `Report Triage Status`) is advisory: github-iac ADR 0011 keeps
+agentic review advisory, and `CI Status` is the only required check. Never make
+one required; a caller that wants a lane's hold enforced reads the label in its
+own required check.
 
 **Skips.** The workflow skips draft PRs, fork PRs (no secrets reach them; review
 fork changes by hand), Dependabot, and every bot actor whose event sender id is
@@ -2184,9 +2149,7 @@ class, the credential, the fallback reason, turns and the turn cap, the
 models and, on `rate-limit`, the reset time and window from the run's newest
 `rejected` `rate_limit_event` (none without one), the time also exposed as
 the composite's `resets-at` output.
-Re-run a failed review with `gh run rerun --failed`. Both checks are advisory
-(github-iac ADR 0011 keeps agentic review advisory, and `ci-status` is the only
-required check); do not make either check required.
+Re-run a failed review with `gh run rerun --failed`.
 Both lanes also expose `review-failed` and `failure-class` as workflow
 outputs; `incomplete` sets `review-failed` to `true`.
 
@@ -2227,6 +2190,19 @@ not need another repository file. `patterns-file` accepts a complete replacement
 for repositories with a genuinely different policy. The small configs under
 `fixtures/` exist only to exercise action and CI-check contracts; they are not
 mirrors of the standards catalog.
+
+**Standards-owned policy files.** `check-dependabot-policy`, `bump-versions`,
+`pr-automerge-dependabot.yml` and its queue (`automerge-dependabot`'s gate),
+`maintenance-bump-pinned-versions.yml` and `collect-settled-threads` read
+`components/dependabot-policy/policy.json` or
+`components/trusted-actors/trusted-actors.json` only from
+`melodic-software/standards` at the one commit `download-standards` resolves,
+and only when the repository's `docs/conventions/source-control.yaml` names
+`melodic-software/standards` as its `standards_repository` (`named.sh`;
+`build-review-criteria` applies the same rule). A synced copy is never read.
+With no standards repository named, or the file unreadable, each fails closed;
+its entry says which commit's `source-control.yaml` it reads and what failing
+closed means for it.
 
 [gh-actions-conventions]: https://github.com/melodic-software/standards/blob/main/components/github-actions-conventions/README.md
 [nested-pin-discussion]: https://github.com/orgs/community/discussions/70237

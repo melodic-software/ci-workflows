@@ -85,10 +85,8 @@ own comment and would post a new one on every failing run.
   the same request reads the queue of the head ref's base branch, and the step
   fails when any entry at or ahead of the queued pull request (lower
   `position`) carries the label, since a passing group merges all of them.
-- A hold label that cannot be read fails the step with
-  `hold-label-unreadable`. That happens after `gh-api.sh` has resent the read
-  (up to 3 sends on a 5xx or network error, one bounded rate-limit wait), and
-  also when the queue lacks the queued pull request or a page of entries or
+- A hold label that cannot be read, after `gh-api.sh`'s resends, fails the step
+  with `hold-label-unreadable`. That also happens when the queue lacks the queued pull request or a page of entries or
   labels is incomplete. A re-run reads again, which clears a transient
   failure. A failure that repeats on every read (a token that cannot read the
   queue, a server that rejects `mergeQueue`, more than 100 entries, or more
@@ -126,17 +124,13 @@ own comment and would post a new one on every failing run.
   excused by a valid marker elsewhere in the body: GitHub's own linkage parser
   ignores the surrounding words and closes the issue on merge regardless of the
   disclaimer. Use `Refs: #N` or `Relates to: #N` on its own line instead.
-
-- The pull request and its comments are read in one GraphQL query, which
-  draws on a separate rate limit from REST; comments past the query's one page
-  of 100 are listed over REST. A 403 or 429 from the API, or a GraphQL error
-  (a primary rate limit is HTTP 200 with an error of type `RATE_LIMITED`),
-  prints its status, message and rate-limit headers. A read missing a field
-  the checks need, or a label list longer than one page, fails the step
-  closed. A rate-limited pull request read waits once, bounded by
-  `rate-limit-wait-seconds` (default `60`), then fails the step closed; keep
-  that cap, with the aggregate step's, inside the job's `timeout-minutes`. See
-  the [ci-workflows README](../../../../README.md) under `aggregate-results`.
+- The pull request and its comments are read in one GraphQL query; comments
+  past its one page of 100 are listed over REST. A read missing a field the
+  checks need, or a label list longer than one page, fails the step closed, and
+  so does a rate-limited pull request read after its one bounded wait
+  (`rate-limit-wait-seconds`); keep that cap, with the aggregate step's, inside
+  the job's `timeout-minutes`. The [ci-workflows README](../../../../README.md)
+  `aggregate-results` entry states the shared rate-limit and resend rules.
 
 ## Consumer wiring
 
@@ -167,15 +161,13 @@ Both steps go in the `ci-status` job, in this order:
 ```
 
 The caller's workflow must add `edited`, `labeled` and `unlabeled` to
-`on.pull_request.types` and gate every other job with `if: ${{ !(<predicate>) }}`
-where `<predicate>` is, verbatim:
+`on.pull_request.types`, give each contract-only run its own concurrency group,
+and gate every other job with `if: ${{ !(<predicate>) }}`, where `<predicate>`
+is `aggregate-results`' `contract-only` default. The reference copy of the
+triggers, concurrency group and lane gate is in
+[report-ci-status's README](../report-ci-status/README.md#triggers-concurrency-and-lane-gate).
 
-```text
-github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))
-```
-
-The same negated predicate goes in `cancel-in-progress`, ANDed with any existing
-condition there. Two exclusions in it are load-bearing: an `edited` event
+Two exclusions in the predicate are load-bearing: an `edited` event
 carrying `changes.base` changed the base branch, so the merge commit the lanes
 test changed with it and the run must be full; and a fork pull request is never
 contract-only, because its token cannot record the lane state a later

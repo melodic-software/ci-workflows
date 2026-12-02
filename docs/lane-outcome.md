@@ -9,14 +9,11 @@ babysit merge gate, build to this page and to the JSON Schema
 
 Every lane workflow emits one record per credential attempt. Each handoff
 adds one: the attempt that handed off writes its record with
-`handoff: true`, and the next attempt writes its own. The next attempt's record is written only when its credential is named
-(for the review lanes, `fallback-credential-name` set); otherwise that attempt
-writes its sentence and a warning. Intake's key leg hands off to the
-subscription leg on a credit stop or a rejected key; a review lane's first
-token hands off to its fallback token at a usage limit. On the run-claude-cli
-lanes, a subscription leg hands off to the fallback leg, on the org secret
-`FALLBACK_CLAUDE_CODE_OAUTH_TOKEN`, at a usage limit, a credit stop or a
-rejected token, when the caller passes that secret. The emitter is
+`handoff: true`, and the next attempt writes its own. An attempt's record is
+written only when its credential is named; otherwise that attempt writes its
+sentence and a warning. Which leg hands off to which, and on what stop, is
+owned by the `run-claude-cli` and `select-model-credential` entries of the
+[ci-workflows README](../README.md#actions). The emitter is
 [`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml).
 
 ## Public safety

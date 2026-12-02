@@ -17,7 +17,8 @@ Repo publishes composite actions and reusable workflows, consumed by
 reference. melodic-software consumers reference reusable workflows at
 `@main`, so a fix on `main` reaches them on their next run. They pin actions to
 a full commit SHA, which the org Actions policy requires, and move that pin by
-reviewed pull request, as other consumers do for every reference.
+reviewed pull request, as other consumers do for every reference. The README's
+[Contract](README.md#contract) states the pinning rule.
 
 ## How to consume securely
 
