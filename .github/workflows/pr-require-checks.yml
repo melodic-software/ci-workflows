@@ -614,6 +614,7 @@ jobs:
     with:
       lane: code
       publish: comments
+      allowed-bot-sender-ids: '337859524'
       allowed-author-ids: '153232337'
       hold-label: needs-human
     secrets:
@@ -635,6 +636,7 @@ jobs:
     with:
       lane: security
       publish: comments
+      allowed-bot-sender-ids: '337859524'
       allowed-author-ids: '153232337'
       hold-label: needs-human
     secrets:
