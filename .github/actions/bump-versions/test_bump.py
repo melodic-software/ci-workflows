@@ -492,18 +492,7 @@ class PublishGuardTest(unittest.TestCase):
         self.assertEqual(bump.tag_cooldown(rows[:1]), 3)
         self.assertEqual(bump.tag_cooldown(rows[2:]), 0)
 
-    def test_only_a_first_number_change_is_left_for_review(self) -> None:
-        rows = [
-            {"current": "1.4.0", "target": "1.5.0"},
-            {"current": "0.24.2", "target": "0.25.0"},
-        ]
-        self.assertFalse(bump.has_major(rows))
-        self.assertTrue(bump.has_major([{"current": "2.9.0", "target": "3.0.0"}]))
-        self.assertTrue(bump.has_major([*rows, {"current": "0.9.0", "target": "1.0.0"}]))
-        with self.assertRaises(bump.BumpError):
-            bump.has_major([{"current": "abc", "target": "1.0.0"}])
-
-    def test_publish_holds_a_bump_with_a_major_row_for_review(self) -> None:
+    def test_publish_arms_a_bump_with_a_major_row(self) -> None:
         cases = {
             "major": [{"tool": "x", "current": "2.9.0", "target": "3.0.0"}],
             "0.x to 1.0": [
@@ -526,16 +515,11 @@ class PublishGuardTest(unittest.TestCase):
                 bump.publish_bump(
                     pin, rows, Path(), "o/r", "base", "app", "u", {}, "main"
                 )
-                calls = [c.args[0] for c in run_raw.call_args_list]
-                self.assertIn(
-                    ["gh", "pr", "merge", "9", "-R", "o/r", "--disable-auto"], calls
-                )
                 armed = [c.args[0] for c in run.call_args_list if "--auto" in c.args[0]]
                 self.assertEqual(
-                    armed, [], "a bump holding a major must never be armed"
+                    armed, [["gh", "pr", "merge", "9", "-R", "o/r", "--auto", "--squash"]]
                 )
-                self.assertFalse(pin["autoMerge"])
-                self.assertEqual(pin["detail"], "a major release waits for review")
+                self.assertTrue(pin["autoMerge"])
 
     def test_disarm_accepts_a_failure_only_where_no_arm_exists(self) -> None:
         failed = mock.Mock(returncode=1, stderr="GraphQL: something went wrong")

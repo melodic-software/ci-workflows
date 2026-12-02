@@ -2357,22 +2357,6 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
     )
 
 
-def has_major(rows: list[dict[str, Any]]) -> bool:
-    """Whether any row changes its first version number.
-
-    A 0.x minor move is class major for the cooldown (change_class) and is still armed: no
-    review step reads it in the repositories this action runs in, so holding it only adds a
-    merge by hand after the same checks.
-    """
-    for row in rows:
-        cur, new = parse_version(row["current"]), parse_version(row["target"])
-        if cur is None or new is None:
-            raise BumpError(f"cannot classify {row['current']} -> {row['target']}")
-        if cur[0] != new[0]:
-            return True
-    return False
-
-
 def disarm_auto_merge(pr: int, repo: str) -> None:
     """Drop any auto-merge arm a rebuilt pull request still carries from an earlier target.
 
@@ -2401,16 +2385,13 @@ def arm_auto_merge(
 
     A tag's commit date (and the module proxy's .info Time for a git-sourced module) is set
     by whoever made the commit, so for those sources the cooldown also runs from the bot's
-    own commit, whose date GitHub sets. A bump whose first version number changes is never
-    armed: the org update policy sends majors to review, so its pull request waits for a
-    person. A 0.x minor move is armed after the major cooldown. A bump whose installer
-    manifest changed (winget-pkgs) is never armed either: the new install differs from the
-    one the lock was adopted with.
+    own commit, whose date GitHub sets. A major is armed like any other bump, after the major
+    cooldown: the consumer's required AI review lanes and CI gate its merge, and a blocking
+    finding or a red check holds it. A bump whose installer manifest changed (winget-pkgs) is
+    never armed: the new install differs from the one the lock was adopted with.
     """
     held = (
-        "a major release waits for review"
-        if has_major(rows)
-        else "the installer manifest changed; waits for review"
+        "the installer manifest changed; waits for review"
         if any(r.get("manifestChanges") for r in rows)
         else None
     )
