@@ -283,8 +283,9 @@ def apply_case(digest: str, case: str | None) -> str:
 def locate_line(text: str, path: str, old: str, hint: int) -> int:
     """1-based line holding path's scalar: the one line with its key and old value.
 
-    A path ending in a key (`.a.b`, `.a."b:c"`, `.a[0].b`, `... | .b`) matches `b:` lines;
-    any other path (`.list[] | select(...)`) is a sequence item, matched as `- <old>`. The
+    A path ending in a key (`.a.b`, `.a."b:c"`, `.a[0].b`, `... | .b`) matches `b:` lines,
+    or a `b: <old>` pair inside a `{...}` flow map; any other path (`.list[] | select(...)`)
+    is a sequence item, matched as `- <old>`. The
     value must stand alone, so 1.1.0 never matches inside 11.1.0. yq's `line` does not count
     a comment block at the top of the file, so it is only the tiebreak when several lines
     match.
@@ -293,7 +294,10 @@ def locate_line(text: str, path: str, old: str, hint: int) -> int:
     m = re.search(r"\.(?:([A-Za-z_][\w-]*)|\"([^\"]+)\")(?:\[\d+\])?$", path)
     if m:
         key = re.escape(m.group(1) or m.group(2))
-        pattern = re.compile(rf"^\s*(?:-\s+)?['\"]?{key}['\"]?\s*:.*{value}")
+        quoted = rf"['\"]?{key}['\"]?\s*:"
+        block = rf"^\s*(?:-\s+)?{quoted}.*{value}"
+        flow = rf"^\s*(?:-\s+)?\{{(?:.*,)?\s*{quoted}\s*['\"]?{value}['\"]?\s*[,}}]"
+        pattern = re.compile(f"{block}|{flow}")
     else:
         pattern = re.compile(rf"^\s*-\s+['\"]?{value}['\"]?\s*(?:#.*)?$")
     found = [i + 1 for i, s in enumerate(text.splitlines()) if pattern.match(s)]
