@@ -13,6 +13,6 @@ Each line names a rule CI does not enforce; the linked file states it in full.
 - Policy is authored in standards; `fixtures/` configs only exercise contracts:
   [rule](README.md#policy-ownership-and-action-inputs).
 - The reference, exec-bit, machine-path and comment-marker actions are the only implementation of
-  their guards; pattern bodies change in standards: [rule](README.md#actions), the note after `check-comment-markers`.
-- Lanes consolidate as composite actions; `CI Status` stays the single required check:
-  [rule](README.md#contract).
+  their guards; pattern bodies change in standards: [rule](README.md#guard-actions-are-the-only-implementation).
+- Lanes consolidate as composite actions: [rule](README.md#pr-run-checksyml).
+- `CI Status` stays the single required check: [rule](README.md#contract).

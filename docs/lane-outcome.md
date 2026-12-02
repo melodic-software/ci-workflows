@@ -13,7 +13,7 @@ adds one: the attempt that handed off writes its record with
 written only when its credential is named; otherwise that attempt writes its
 sentence and a warning. Which leg hands off to which, and on what stop, is
 owned by the `run-claude-cli` and `select-model-credential` entries of the
-[ci-workflows README](../README.md#actions). The emitter is
+[ci-workflows README](../README.md#run-claude-cli). The emitter is
 [`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml).
 
 ## Public safety

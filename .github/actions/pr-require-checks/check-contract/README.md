@@ -129,7 +129,7 @@ own comment and would post a new one on every failing run.
   checks need, or a label list longer than one page, fails the step closed, and
   so does a rate-limited pull request read after its one bounded wait
   (`rate-limit-wait-seconds`); keep that cap, with the aggregate step's, inside
-  the job's `timeout-minutes`. The [ci-workflows README](../../../../README.md)
+  the job's `timeout-minutes`. The [ci-workflows README](../../../../README.md#pr-require-checksaggregate-results)
   `aggregate-results` entry states the shared rate-limit and resend rules.
 
 ## Consumer wiring
