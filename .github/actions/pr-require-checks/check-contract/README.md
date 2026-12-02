@@ -10,10 +10,7 @@ one required status check (`CI Status`) instead of four.
 | Issue linkage (closing keyword plus the four contract sections) | Advisory by default: a warning, one upserted marker comment, and a label. `linkage-mode: enforce` fails the step instead. |
 | `hold-label` (default `needs-human`) present, with `enforce-hold-label: true` | Fails the step. Off by default. |
 
-The three checks come from the `semantic-pr`, `do-not-merge-gate` and
-`pr-issue-linkage` reusable workflows; the semantics are ported, not redesigned.
-All three reusables are now retired (`semantic-pr.yml` by ci-perf Phase 6b-ii,
-the other two by Phase 7), so this composite is the only implementation.
+This composite is the only implementation of these checks.
 
 ## Why one step
 
@@ -27,13 +24,12 @@ every file-lint lane stays gated off.
 ## Inputs
 
 Every input's meaning and default is documented inline in
-[`action.yml`](action.yml). The two worth calling out here:
+[`action.yml`](action.yml). The ones worth calling out here:
 
 - `types` defaults to the twelve types
   `components/pr-convention-policy/policy.json` declares in
   `melodic-software/standards`: the eleven Conventional Commits defaults plus
-  `security`. The `semantic-pr` reusable's action default is the eleven, so a
-  `security:` title that policy allows fails that older gate and passes this one.
+  `security`.
 - `exempt-authors` is exact-login equality, never a `*[bot]` pattern, so an
   unknown future bot is not silently skipped. The default empty string exempts
   no one.
@@ -46,15 +42,16 @@ Every input's meaning and default is documented inline in
   keeps the no-issue opt-out. The negation check covers ids the pattern matches, so with a custom
   pattern a negated `#N` is no longer flagged. It reaches the analyzer as data
   (`ENVIRON`), and an invalid or empty-matching pattern fails the step before
-  any API call. Avoid nested quantifiers such as `([a-z]+-?)+`: the pattern runs
-  against the attacker-written body, and a backtracking awk can hang on it.
+  any API call. Keep each quantifier on a single atom or character class, never
+  on a group that holds a quantifier of its own (such as `([a-z]+-?)+`): the
+  pattern runs against the attacker-written body, and a backtracking awk can
+  hang on a nested quantifier.
 
 ## Outputs
 
-`title`, `do-not-merge`, `linkage`, and `hold`. Every check runs before the step exits,
-so all four are always set: `pass`, `fail`, `skipped` (no pull request in this
-event, `linkage` on a `merge_group` run, or `hold` with `enforce-hold-label`
-off), and additionally `exempt` for `linkage` when the author is exempt.
+Every check runs before the step exits, so all four outputs (`title`,
+`do-not-merge`, `linkage`, `hold`) are always set; [`action.yml`](action.yml)
+lists their values.
 
 ## Permissions
 

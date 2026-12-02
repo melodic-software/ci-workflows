@@ -124,9 +124,9 @@ composite actions kept tracking a branch after the caller pinned the calling
 workflow file to a commit. This repository closes that gap on its own side,
 not the consumer's: every external reference its own actions and workflows
 make — third-party actions such as `astral-sh/setup-uv`,
-`anthropics/claude-code-action`, and `peter-evans/create-issue-from-file` — is
-itself pinned to a full commit SHA with a dual-form trailing comment
-(`melodic-software/standards#248`). A bump reaches every `@main` caller on
+`anthropics/claude-code-action`, and `peter-evans/create-pull-request` — is
+itself pinned to a full commit SHA with a trailing `# vX.Y.Z` comment.
+A bump reaches every `@main` caller on
 merge, so only patch and minor bumps of the standards `dependabot-policy`
 publishers (`actions/*`, `github/*`, `anthropics/*`) are queued without a
 person, by `pr-automerge-dependabot-queue.yml`; any other bump waits for a
@@ -216,10 +216,8 @@ consumer to audit it.
   with one change: they accept any `schemaVersion` from 2 up and ignore
   unknown top-level, `fastTrack` and `autoMerge` keys, so a later standards
   release cannot fail every consumer. The runtime (ajv, yaml) installs from
-  the action's own lockfile, which Dependabot tracks. This action is the
-  checker consumers run, as a step of a lane their `ci-status` aggregates; in
-  phase 4 of the org update policy standards' `dependabot-policy.mjs` becomes a
-  pointer to it. No repository enables it yet.
+  the action's own lockfile, which Dependabot tracks. A consumer runs it as a
+  step of a lane its `ci-status` aggregates; no repository runs it yet.
 - `.github/actions/verify-pulumi-deploy-policy` — verifies the complete Pulumi personal
   [OIDC allow-policy][pulumi-oidc] set against a versioned exact-claim contract,
   then [exports stack state][pulumi-stack-export] without plaintext secrets and
@@ -231,8 +229,6 @@ consumer to audit it.
   rejects Pulumi's `*`, `?`, and `.` pattern operators from every rule value,
   except the `.` characters of a `sub` that exactly equals the composed
   `:job_workflow_ref:<repository>/.github/workflows/<name>.yml@<ref>` form.
-  Callers require paired live positive/near-match negative token-exchange
-  evidence before removing the legacy trust rules.
 - `.github/actions/check-author-trust` — the Claude lanes' author trust rule, defined
   once: a `User` whose numeric id is in `allowed-author-ids` or a `Bot` whose
   id is in `allowed-bot-sender-ids`. Takes a JSON array of `{type, id}` and
@@ -340,11 +336,9 @@ consumer to audit it.
   could otherwise self-certify.
 
   **The bounded carry-forward wait** (`carry-forward-wait-seconds`, default
-  `240`, `0` disables) closes the race the branched concurrency group below
-  opens. Before ci-perf Phase 6b a contract-only run shared one concurrency group
-  with the full run it reads and queued behind it, so the `ci-lanes` status was
-  always already written; the branched group removes that queuing, so the two
-  now race. Carry-forward mode therefore polls.
+  `240`, `0` disables) closes a race: the branched concurrency group below lets
+  a contract-only run start while the full run it reads is still running, before
+  that run writes the `ci-lanes` status. Carry-forward mode therefore polls.
 
   It reads the current run
   (`GET /repos/{owner}/{repo}/actions/runs/{run_id}`) for its workflow, then
@@ -367,15 +361,15 @@ consumer to audit it.
   again. Five properties are load-bearing:
 
   - **Any in-flight sibling is waited on, at any run id.** Waiting only on lower
-    run ids, as v0.22.1 did, assumed a full run always outranks the
-    contract-only run beside it. A pull request opened with labels already
-    applied (Dependabot, an app that labels on open) creates the `opened` full
-    run and the `labeled` contract-only run together, and nothing decides which
-    draws the lower id. The contract-only run that drew it had an empty wait
-    set, read a status its sibling had not written yet, and failed instantly.
+    run ids would assume a full run always outranks the contract-only run beside
+    it. A pull request opened with labels already applied (Dependabot, an app that
+    labels on open) creates the `opened` full run and the `labeled` contract-only
+    run together, and nothing decides which draws the lower id; a contract-only run
+    that drew it would have an empty wait set, read a status its sibling has not
+    written yet, and fail instantly.
   - **Reading the settled status each poll is what prevents a mutual wait.**
-    Widening the wait set gave up the ordering that used to guarantee one run of
-    a pair waits on nothing. Two contract-only runs on one SHA now wait on each
+    Waiting on every sibling gives up any ordering that would guarantee one run of
+    a pair waits on nothing. Two contract-only runs on one SHA wait on each
     other until the full run writes its verdict, which releases both. With no
     full run in flight to write one, they run to the ceiling and both fail
     closed.
@@ -389,8 +383,8 @@ consumer to audit it.
     re-run contract-only run and bring the mutual wait back. The start-time
     test keeps the writer's own first attempt, which writes the status a moment
     before it completes, out of the wait. A re-run of a different full run on
-    the same SHA does not hold the failure open; that run fails at once, as it
-    did before. A writer re-run slower than the ceiling runs to it and fails
+    the same SHA does not hold the failure open; the contract-only run fails at once.
+    A writer re-run slower than the ceiling runs to it and fails
     closed.
   - **Listing before reading, within a poll.** A sibling writes the status and
     flips to `completed` moments later. Reading first would let that completion
@@ -430,11 +424,11 @@ consumer to audit it.
   unverified status. Any other read failure warns the same way.
 
   **The trade this makes.** Ending the wait on a settled `success` is what
-  releases the mutual wait on a green SHA, and it gives up v0.22.1's guard against carrying an older
-  `success` forward while a re-run of the same SHA is in flight to overwrite it.
-  That guard bound only when a full run had already written a verdict for this
-  exact SHA and another full run was in flight on it again, and it cost a false
-  red on every same-second sibling. The defenses against a forged status
+  releases the mutual wait on a green SHA, so the wait does not guard against
+  carrying an older `success` forward while a re-run of the same SHA is in flight
+  to overwrite it. That case arises only when a full run has already written a
+  verdict for this exact SHA and another full run is in flight on it again, and
+  guarding it would cost a false red on every same-second sibling. The defenses against a forged status
   (context, creator login, `Bot` type, newest id) are untouched.
 
   The 15-second poll interval is deliberately not a caller input: the only knob a
@@ -630,18 +624,17 @@ consumer to audit it.
   least that figure plus two minutes, then set `carry-forward-wait-seconds` to
   `timeout-minutes * 60 - 60`.
 
-  The derivation runs in that direction and not the other. The earlier guidance
-  read "at least 60 seconds below `timeout-minutes`" as the whole rule, which
-  sizes the wait from a budget nobody derived; a ceiling sized 60 seconds under
-  a pure aggregator's default budget cannot outlast the run it is waiting for.
-  Measured on claude-code-plugins#3777: a body edit one minute into a 4 to 5
-  minute full run waited 210 seconds of a 240-second ceiling (run 33993232104)
-  and 225 seconds on run 33993700139, so that repository moved from 5 and 240 to
-  10 and 540. dotfiles derived 35 and 2040 the same way, from a `checks` wall
-  p95 of 158 s plus a serial `test` wall p95 of 1,088 s plus three queue waits
-  at its measured queue p50 of 165 s, which is 29.0 minutes.
+  The derivation runs in that direction and not the other: a ceiling sized 60
+  seconds under a pure aggregator's default budget cannot outlast the run it is
+  waiting for.
+  Worked examples: on
+  [claude-code-plugins#3777](https://github.com/melodic-software/claude-code-plugins/pull/3777),
+  a body edit one minute into a 4 to 5 minute full run waited 210 and 225
+  seconds of a 240-second ceiling, so that run shape needs 10 and 540. A `checks`
+  wall p95 of 158 s plus a serial `test` wall p95 of 1,088 s plus three queue
+  waits at a queue p50 of 165 s is 29.0 minutes, which gives 35 and 2040.
 
-  The 60-second margin survives as a **constraint, not a sizing rule**: a
+  The 60-second margin is a **constraint, not a sizing rule**: a
   ceiling at or above the job budget lets the job timeout preempt the
   fail-closed error, which reports as a cancelled job rather than the
   actionable message. Because the ceiling counts wall-clock time, the margin
@@ -1133,8 +1126,8 @@ consumer to audit it.
   made, so the review reads the organization's `REVIEW.md` with the
   repository's appended, or the repository's alone behind
   `<!-- review-base: replace -->` (the standards contract's "Review criteria:
-  `REVIEW.md`"); otherwise the review reads the repository's `REVIEW.md` as
-  before (its `action.yml` describes what it does).
+  `REVIEW.md`"); otherwise the review reads the repository's own `REVIEW.md`
+  (its `action.yml` describes what it does).
 - `.github/actions/build-review-prompt` — `pr-review-cli.yml`'s compose step,
   with no model; internal to that workflow, which passes it everything through
   env (its `action.yml` describes what it does).
@@ -1280,7 +1273,7 @@ even after the batched fan-out. The `files` input exists so a caller can pay
 that cost only for the files a pull request actually touched. It takes a list,
 not search roots, and it wins over `paths`.
 
-The caller computes the list. This repository's `change-detection` action
+The caller computes the list. This repository's `detect-changes` action
 publishes only its `results` object, a per-filter-group `"true"`/`"false"` map,
 so there is no changed-file output to feed in; the list comes from git:
 
@@ -1358,12 +1351,12 @@ keeps hosted/self-hosted parity reviews tied to a declared image contract while
 GitHub continues the normal weekly patching of each hosted image generation.
 
 - `.github/workflows/pr-run-checks.yml` — the consolidated hygiene lane: **one job, one
-  runner spin-up**, `change-detection` once, then every content-agnostic
-  composite as a step. It replaces a fan-out of one job per tool, which is the
-  cost it exists to remove, and it never calls a per-tool reusable workflow —
-  composites are the unit of reuse. Required inputs: `runner` (no default; a
+  runner spin-up**, `detect-changes` once, then every content-agnostic
+  composite as a step, so a caller pays one runner start instead of one per
+  tool. It never calls a per-tool reusable workflow — composites are the unit of
+  reuse. Required inputs: `runner` (no default; a
   hosted default would silently bill a private caller's pool) and `filters`
-  (`change-detection` filter groups). `timeout-minutes` defaults to `15`.
+  (`detect-changes` filter groups). `timeout-minutes` defaults to `15`.
   Thirteen boolean toggles — `typos`, `gitleaks`, `editorconfig`, `markdown`,
   `shellcheck`, `actionlint`, `exec-bit`, `machine-specific-paths`,
   `eol-renormalize`, `comment-hygiene`, `comment-lint`, `lychee-offline`,
@@ -1454,9 +1447,7 @@ GitHub continues the normal weekly patching of each hosted image generation.
   first calls `GET /repos/{owner}/{repo}/labels/{name}` and hard-fails the job
   if that 404s, rather than ever letting a bare, undefined label get created.
   Label taxonomy stays github-iac-managed; this workflow only applies an
-  existing label. Settled mechanism per
-  [`claude-code-plugins`#506](https://github.com/melodic-software/claude-code-plugins/issues/506)'s
-  research-resolution comment. The caller owns the trigger and **must**
+  existing label. The caller owns the trigger and **must**
   include `reopened` alongside `opened` so an issue reopened after its tier
   was cleared re-acquires the floor:
 
@@ -1658,9 +1649,7 @@ GitHub continues the normal weekly patching of each hosted image generation.
   The environment holds secrets named exactly `STANDARDS_SYNC_APP_CLIENT_ID`
   and `STANDARDS_SYNC_APP_PRIVATE_KEY`: environment secret names allow only
   `[A-Za-z0-9_]`, and a called job's environment secret replaces the passed
-  secret of the same name. Until the secrets move into the environment, the
-  caller passes them under those same names; existing callers must rename the
-  secrets they pass, since the earlier hyphenated names are no longer declared.
+  secret of the same name. A caller can also pass them under those same names.
 - `.github/workflows/pr-audit-workflows.yml` — GitHub Actions security/static-analysis lint
   with zizmor (dangerous triggers, excessive permissions, template injection),
   consumed via `uses:` at job level with `permissions: contents: read`. Its
@@ -1693,10 +1682,10 @@ GitHub continues the normal weekly patching of each hosted image generation.
   off by default); supply-chain, scanner, and invalid-result errors always fail
   closed. V2.5.1 scans
   supported manifests and lockfiles; .NET `.csproj`/`PackageReference` and
-  Central Package Management are enabled by default. A committed
-  `packages.lock.json` remains the reproducibility contract enforced by
-  `dotnet-build`'s locked-mode restore, but is no longer the only .NET coverage
-  path. An empty scan warns (advisory) or fails (blocking) unless the caller
+  Central Package Management are enabled by default, so the scan covers a .NET
+  project with or without a committed `packages.lock.json`, which stays the
+  reproducibility contract `dotnet-build`'s locked-mode restore enforces. An
+  empty scan warns (advisory) or fails (blocking) unless the caller
   declares the repo genuinely dependency-less via `allow-no-lockfiles: true`.
   The caller must pass its governed managed runner label through `runner`; the native
   lane needs no Docker socket or privileged worker. Inputs are documented inline.
@@ -1788,8 +1777,8 @@ GitHub continues the normal weekly patching of each hosted image generation.
   `pr-number` and nothing else. Unlike `allowed-bot-sender-ids`, it never
   trusts a closing issue's author. The lane cannot see which workflow
   dispatched the run, so the calling repository proves the dispatch came
-  from its trusted workflow. With no `pr-number`, a `pull_request` caller runs as
-  before. With `hold-label` set, comments mode also holds the
+  from its trusted workflow. A `pull_request` caller leaves `pr-number` unset; the
+  lane reads the pull request from the event. With `hold-label` set, comments mode also holds the
   pull request for a person: when the review returns a `hold` with criterion
   `cost` (only a change that can cause a real charge, as the compose step's
   prompt lists) or `critical-security`, and a reason, or when a changed
@@ -2108,8 +2097,7 @@ read by every leg's shell and script steps, size a review: `READ_BUDGET`
 `MAX_CHUNKS` (75, which is 3000 files at 40 a chunk, GitHub's own PR file cap). A diff in scope over the read budget, or with more than 40 files,
 is split at file boundaries, each file whole, into at most 75 chunks of at most
 300000 bytes and 40 files by claude-code-plugins'
-`.github/scripts/diff-chunking/diff_chunking.py split` (an older source's
-`pr-review-main/split-diff.py`), read from that repository's default-branch tip. Each leg reviews the first chunk in its review step
+`.github/scripts/diff-chunking/diff_chunking.py split`, read from that repository's default-branch tip. Each leg reviews the first chunk in its review step
 and the rest in one step (`.github/actions/run-review-chunks`), `CHUNK_PARALLELISM`
 (8) at once, which installs the CLI once and runs run-claude-cli's launcher per
 chunk with the same credential, tool rules and protections; the later chunks
@@ -2219,17 +2207,10 @@ without that CLI produces exactly this signature: many unrelated repos failing
 the same check at once, often with a low-level exit code rather than an
 application-level error.
 
-Lesson from the 2026-07-18 `do-not-merge` spike (~191 failures across 6
-repos, `exit 127: gh: command not found`): `do-not-merge-gate.yml`'s label
-refetch ran `gh api` in a `run:` step on a runner the caller selects, and a
-routing shift landed it on a self-hosted image that does not ship the gh CLI.
-Fixed in [#144](https://github.com/melodic-software/ci-workflows/pull/144) by
-porting to `actions/github-script`, which runs on the action's own bundled
-Node runtime and has no runner-image tooling dependency; the remaining
-gh-calling reusables were audited and ported the same way in
-[#209](https://github.com/melodic-software/ci-workflows/issues/209). See
-standards' [`REVIEW.md`](https://github.com/melodic-software/standards/blob/main/REVIEW.md)
-"Always check" criterion for the standing rule this established.
+The signature to look for is `exit 127: gh: command not found` from a `run:`
+step that calls `gh` on a runner image without the gh CLI.
+`actions/github-script` runs on the action's own bundled Node runtime and has
+no runner-image tooling dependency.
 
 ## Policy ownership and action inputs
 

@@ -6,9 +6,8 @@ Copy one or more Claude Code plugins into a read-only workspace tree for
 Under `--restricted`, Claude Code reads plugin files only inside a working
 directory, so lanes copy trusted plugins (from a base-branch checkout or a
 cloned marketplace outside the workspace) into `.lane/plugins/` before invoking
-`run-claude-cli`. This action provides one shared, fail-closed staging
-implementation for consumer and new lanes (`pr-review-cli.yml` currently keeps
-its own sparse-clone staging step until migrated).
+`run-claude-cli`. This action is the shared, fail-closed staging implementation;
+`pr-review-cli.yml` stages its review plugin with its own inline step instead.
 
 ## Behavior
 

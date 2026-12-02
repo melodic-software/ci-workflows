@@ -70,20 +70,11 @@ targets. Fails closed: omitted input, malformed JSON, any non-array value,
 multiple JSON documents. Inputs with one to 32 URNs keep state-adoption behavior
 above.
 
-Immutable-subject cutover deliberately two-sided, fail-closed:
-
-1. Add new v2 Pulumi allow policies while legacy policies still work.
-2. Opt every IaC repo into GitHub immutable subjects via official REST
-   setting (current Pulumi GitHub provider can't express it).
-3. Prove a production-name token exchanges successfully and the hosted
-   near-match canary token is rejected.
-4. Remove every legacy allow policy.
-5. Run this guard — blocks applies during overlap since complete live personal
-   allow set must exactly equal reviewed v2 contract.
-
-Ordering follows GitHub's requirement: update cloud trust before changing
-emitted subject. Static matcher tests are supporting evidence, not a replacement
-for the paired live positive/negative exchange.
+A change to a repository's emitted subject follows GitHub's order: update
+cloud trust (its Pulumi policy) first, then the subject. Prove it with a paired
+live exchange: a production-name token exchanges and the hosted near-match
+canary token is rejected. Static matcher tests support that proof; they do not
+replace it.
 
 Contract based on [GitHub's documented OIDC claims](https://docs.github.com/en/actions/reference/security/oidc),
 [Pulumi OIDC issuer policies](https://www.pulumi.com/docs/administration/access-identity/oidc-issuers/),
