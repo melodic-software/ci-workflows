@@ -2347,9 +2347,23 @@ def bot_prs(branch: str, repo: str | None = None) -> list[dict[str, Any]]:
     return [p for p in prs if not p["isCrossRepository"] and p["author"].get("is_bot")]
 
 
+MERGEABLE_TRIES = 5
+MERGEABLE_WAIT = 3.0
+
+
 def own_prs(branch: str, repo: str, app_slug: str) -> list[dict[str, Any]]:
-    """The bot's own pull requests from branch: gh names an App author app/<slug>."""
+    """The bot's own pull requests from branch: gh names an App author app/<slug>.
+
+    GitHub computes `mergeable` in the background and reports UNKNOWN until it has, as it
+    does right after another merge moves the base; a conflicting pull request read then
+    would be left as it is. So an UNKNOWN pull request is read again, a few seconds apart.
+    """
     logins = {f"app/{app_slug}", f"{app_slug}[bot]"}
+    for _ in range(MERGEABLE_TRIES - 1):
+        prs = [p for p in bot_prs(branch, repo) if p["author"]["login"] in logins]
+        if not prs or prs[0].get("mergeable") != "UNKNOWN":
+            return prs
+        time.sleep(MERGEABLE_WAIT)
     return [p for p in bot_prs(branch, repo) if p["author"]["login"] in logins]
 
 
