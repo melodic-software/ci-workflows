@@ -2501,6 +2501,9 @@ def publish_bump(
     ):
         bump["outcome"], bump["pr"] = "already-open", prs[0]["number"]
         arm_auto_merge(bump, rows, repo, tip)
+        if prs[0]["mergeable"] == "UNKNOWN":
+            unknown = f"mergeable still UNKNOWN after {MERGEABLE_TRIES} reads"
+            bump["detail"] = "; ".join(filter(None, (bump.get("detail"), unknown)))
         return
     commit = signed_commit(bump, out, repo, base, title, results["policy"])
     update_ref(repo, branch, tip["sha"] if tip else "0" * 40, commit["sha"])

@@ -2389,6 +2389,20 @@ class LaneGateTest(unittest.TestCase):
                 bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": stale})
             self.assertNotIn("--auto", [a for c in run.call_args_list for a in c.args[0]])
 
+    def test_an_already_open_bump_still_unknown_says_so(self) -> None:
+        open_pr = {"number": 9, "body": "<!-- version-bump-targets: t -->", "mergeable": "UNKNOWN"}
+        pin = {"branch": "b", "name": "n", "targets": "t"}
+        with (
+            mock.patch.object(bump, "own_prs", return_value=[open_pr]),
+            mock.patch.object(bump, "branch_tip", return_value={"sha": "a" * 40, "date": "x"}),
+            mock.patch.object(bump, "arm_auto_merge"),
+        ):
+            bump.publish_bump(pin, [], Path(), "o/r", "base", "app", "u", {}, "main")
+        self.assertEqual(pin["outcome"], "already-open")
+        self.assertEqual(
+            pin["detail"], f"mergeable still UNKNOWN after {bump.MERGEABLE_TRIES} reads"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
