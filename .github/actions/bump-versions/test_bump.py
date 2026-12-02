@@ -472,6 +472,26 @@ class PublishGuardTest(unittest.TestCase):
         lanes.start()
         self.addCleanup(lanes.stop)
 
+    def test_own_prs_reads_again_while_mergeable_is_unknown(self) -> None:
+        def pr(state: str) -> dict[str, Any]:
+            return {"number": 7, "mergeable": state, "author": {"login": "app/melodic-ai"}}
+
+        reads = [[pr("UNKNOWN")], [pr("UNKNOWN")], [pr("CONFLICTING")]]
+        with (
+            mock.patch.object(bump, "bot_prs", side_effect=reads) as listed,
+            mock.patch.object(bump.time, "sleep") as slept,
+        ):
+            self.assertEqual(bump.own_prs("b", "o/r", "melodic-ai")[0]["mergeable"], "CONFLICTING")
+        self.assertEqual(listed.call_count, 3)
+        self.assertEqual(slept.call_count, 2)
+        stuck = [[pr("UNKNOWN")]] * bump.MERGEABLE_TRIES
+        with (
+            mock.patch.object(bump, "bot_prs", side_effect=stuck) as listed,
+            mock.patch.object(bump.time, "sleep"),
+        ):
+            self.assertEqual(bump.own_prs("b", "o/r", "melodic-ai")[0]["mergeable"], "UNKNOWN")
+        self.assertEqual(listed.call_count, bump.MERGEABLE_TRIES)
+
     def test_bot_prs_drops_forks_and_humans(self) -> None:
         prs = [
             {"number": 1, "isCrossRepository": True, "author": {"is_bot": True}},
