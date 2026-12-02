@@ -492,8 +492,35 @@ class PublishGuardTest(unittest.TestCase):
         self.assertEqual(bump.tag_cooldown(rows[:1]), 3)
         self.assertEqual(bump.tag_cooldown(rows[2:]), 0)
 
-    def test_publish_arms_a_bump_with_a_major_row(self) -> None:
+    def test_only_a_first_number_change_is_left_for_review(self) -> None:
+        rows = [
+            {"current": "1.4.0", "target": "1.5.0"},
+            {"current": "0.24.2", "target": "0.25.0"},
+        ]
+        self.assertFalse(bump.has_major(rows))
+        self.assertTrue(bump.has_major([{"current": "2.9.0", "target": "3.0.0"}]))
+        self.assertTrue(bump.has_major([*rows, {"current": "0.9.0", "target": "1.0.0"}]))
+        with self.assertRaises(bump.BumpError):
+            bump.has_major([{"current": "abc", "target": "1.0.0"}])
+
+    def test_publish_arms_a_major_only_once_both_lanes_reviewed_the_tip(self) -> None:
+        def verdict(lane: str, sha: str) -> str:
+            return f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->\nreviewed\n"
+
+        sha, old_sha = "a" * 40, "b" * 40
         cases = {
+            "no verdict": ("", "claude-review and claude-security-review"),
+            "one lane": (verdict("claude-review", sha), "claude-security-review"),
+            "older head": (
+                verdict("claude-review", old_sha) + verdict("claude-security-review", old_sha),
+                "claude-review and claude-security-review",
+            ),
+            "both lanes": (
+                verdict("claude-review", sha) + verdict("claude-security-review", sha),
+                None,
+            ),
+        }
+        rowsets = {
             "major": [{"tool": "x", "current": "2.9.0", "target": "3.0.0"}],
             "0.x to 1.0": [
                 {"current": "1.4.0", "target": "1.5.0"},
@@ -502,24 +529,38 @@ class PublishGuardTest(unittest.TestCase):
         }
         marker = "<!-- version-bump-targets: t -->"
         open_pr = {"number": 9, "body": marker, "mergeable": "MERGEABLE"}
-        tip = {"sha": "a" * 40, "date": dt.datetime.now(dt.UTC).isoformat()}
-        for name, rows in cases.items():
+        tip = {"sha": sha, "date": "2020-01-01T00:00:00Z"}
+        for (name, (comments, waiting)), (kind, rows) in (
+            (c, r) for c in cases.items() for r in rowsets.items()
+        ):
+
+            def fake_run(args: list[str], **_: Any) -> str:
+                return comments if "--paginate" in args else ""
+
             with (
-                self.subTest(name),
+                self.subTest(name, rows=kind),
                 mock.patch.object(bump, "own_prs", return_value=[open_pr]),
                 mock.patch.object(bump, "branch_tip", return_value=tip),
-                mock.patch.object(bump, "run") as run,
-                mock.patch.object(bump, "run_raw", return_value=DISARMED) as run_raw,
+                mock.patch.object(bump, "run", side_effect=fake_run) as run,
+                mock.patch.object(bump, "run_raw", return_value=DISARMED),
             ):
                 pin = {"branch": "b", "name": "n", "targets": "t"}
                 bump.publish_bump(
                     pin, rows, Path(), "o/r", "base", "app", "u", {}, "main"
                 )
                 armed = [c.args[0] for c in run.call_args_list if "--auto" in c.args[0]]
-                self.assertEqual(
-                    armed, [["gh", "pr", "merge", "9", "-R", "o/r", "--auto", "--squash"]]
-                )
-                self.assertTrue(pin["autoMerge"])
+                if waiting is None:
+                    self.assertEqual(
+                        armed, [["gh", "pr", "merge", "9", "-R", "o/r", "--auto", "--squash"]]
+                    )
+                    self.assertTrue(pin["autoMerge"])
+                else:
+                    self.assertEqual(armed, [], "an unreviewed major must not be armed")
+                    self.assertFalse(pin["autoMerge"])
+                    self.assertEqual(
+                        pin["detail"],
+                        f"a major release waits for {waiting} on {sha[:12]}",
+                    )
 
     def test_disarm_accepts_a_failure_only_where_no_arm_exists(self) -> None:
         failed = mock.Mock(returncode=1, stderr="GraphQL: something went wrong")
