@@ -296,7 +296,7 @@ def locate_line(text: str, path: str, old: str, hint: int) -> int:
         key = re.escape(m.group(1) or m.group(2))
         quoted = rf"['\"]?{key}['\"]?\s*:"
         block = rf"^\s*(?:-\s+)?{quoted}.*{value}"
-        flow = rf"^\s*(?:-\s+)?\{{(?:.*,)?\s*{quoted}\s*['\"]?{value}['\"]?\s*[,}}]"
+        flow = rf"^\s*(?:-\s+)?(?:[^{{#]*:\s*)?\{{(?:.*,)?\s*{quoted}\s*['\"]?{value}['\"]?\s*[,}}]"
         pattern = re.compile(f"{block}|{flow}")
     else:
         pattern = re.compile(rf"^\s*-\s+['\"]?{value}['\"]?\s*(?:#.*)?$")

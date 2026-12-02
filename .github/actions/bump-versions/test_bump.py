@@ -453,6 +453,10 @@ class RewriteTest(unittest.TestCase):
         self.assertEqual(bump.locate_line(text, path, "6.48.0", 0), 6)
         with self.assertRaises(bump.BumpError):
             bump.locate_line(text, ".winget[0].id", "33.0.1", 0)
+        nested = 'tools:\n  biome: {version: 2.6.8}\n  "npm:knip": {pin: x, version: "6.48.0"}\n'
+        self.assertEqual(bump.locate_line(nested, ".tools.biome.version", "2.6.8", 0), 2)
+        path = '.tools."npm:knip".version'
+        self.assertEqual(bump.locate_line(nested, path, "6.48.0", 0), 3)
 
     def test_replace_on_line_refuses_ambiguity(self) -> None:
         with self.assertRaises(bump.BumpError):
