@@ -446,6 +446,11 @@ class RewriteTest(unittest.TestCase):
 
 
 class PublishGuardTest(unittest.TestCase):
+    def setUp(self) -> None:
+        lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
+        lanes.start()
+        self.addCleanup(lanes.stop)
+
     def test_bot_prs_drops_forks_and_humans(self) -> None:
         prs = [
             {"number": 1, "isCrossRepository": True, "author": {"is_bot": True}},
@@ -474,11 +479,11 @@ class PublishGuardTest(unittest.TestCase):
             mock.patch.object(bump, "run") as run,
             mock.patch.object(bump, "run_raw", return_value=DISARMED) as run_raw,
         ):
-            bump.arm_auto_merge(row, [], "o/r", {"date": recent})
+            bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": recent})
             run.assert_not_called()
             self.assertIn("--disable-auto", run_raw.call_args.args[0])
             self.assertFalse(row["autoMerge"])
-            bump.arm_auto_merge(row, [], "o/r", {"date": old})
+            bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": old})
             run.assert_called_once()
             self.assertTrue(row["autoMerge"])
 
@@ -491,51 +496,6 @@ class PublishGuardTest(unittest.TestCase):
         self.assertEqual(bump.tag_cooldown(rows), 7)
         self.assertEqual(bump.tag_cooldown(rows[:1]), 3)
         self.assertEqual(bump.tag_cooldown(rows[2:]), 0)
-
-    def test_only_a_first_number_change_is_left_for_review(self) -> None:
-        rows = [
-            {"current": "1.4.0", "target": "1.5.0"},
-            {"current": "0.24.2", "target": "0.25.0"},
-        ]
-        self.assertFalse(bump.has_major(rows))
-        self.assertTrue(bump.has_major([{"current": "2.9.0", "target": "3.0.0"}]))
-        self.assertTrue(bump.has_major([*rows, {"current": "0.9.0", "target": "1.0.0"}]))
-        with self.assertRaises(bump.BumpError):
-            bump.has_major([{"current": "abc", "target": "1.0.0"}])
-
-    def test_publish_holds_a_bump_with_a_major_row_for_review(self) -> None:
-        cases = {
-            "major": [{"tool": "x", "current": "2.9.0", "target": "3.0.0"}],
-            "0.x to 1.0": [
-                {"current": "1.4.0", "target": "1.5.0"},
-                {"current": "0.24.2", "target": "1.0.0"},
-            ],
-        }
-        marker = "<!-- version-bump-targets: t -->"
-        open_pr = {"number": 9, "body": marker, "mergeable": "MERGEABLE"}
-        tip = {"sha": "a" * 40, "date": dt.datetime.now(dt.UTC).isoformat()}
-        for name, rows in cases.items():
-            with (
-                self.subTest(name),
-                mock.patch.object(bump, "own_prs", return_value=[open_pr]),
-                mock.patch.object(bump, "branch_tip", return_value=tip),
-                mock.patch.object(bump, "run") as run,
-                mock.patch.object(bump, "run_raw", return_value=DISARMED) as run_raw,
-            ):
-                pin = {"branch": "b", "name": "n", "targets": "t"}
-                bump.publish_bump(
-                    pin, rows, Path(), "o/r", "base", "app", "u", {}, "main"
-                )
-                calls = [c.args[0] for c in run_raw.call_args_list]
-                self.assertIn(
-                    ["gh", "pr", "merge", "9", "-R", "o/r", "--disable-auto"], calls
-                )
-                armed = [c.args[0] for c in run.call_args_list if "--auto" in c.args[0]]
-                self.assertEqual(
-                    armed, [], "a bump holding a major must never be armed"
-                )
-                self.assertFalse(pin["autoMerge"])
-                self.assertEqual(pin["detail"], "a major release waits for review")
 
     def test_disarm_accepts_a_failure_only_where_no_arm_exists(self) -> None:
         failed = mock.Mock(returncode=1, stderr="GraphQL: something went wrong")
@@ -558,7 +518,7 @@ class PublishGuardTest(unittest.TestCase):
         row = {"pr": 9, "tagCooldown": 0}
         now = dt.datetime.now(dt.UTC).isoformat()
         with mock.patch.object(bump, "run") as run:
-            bump.arm_auto_merge(row, [], "o/r", {"date": now})
+            bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": now})
             run.assert_called_once()
 
     def test_a_minor_move_below_one_is_armed(self) -> None:
@@ -566,7 +526,7 @@ class PublishGuardTest(unittest.TestCase):
         rows = [{"current": "0.24.2", "target": "0.25.0"}]
         now = dt.datetime.now(dt.UTC).isoformat()
         with mock.patch.object(bump, "run") as run:
-            bump.arm_auto_merge(row, rows, "o/r", {"date": now})
+            bump.arm_auto_merge(row, rows, "o/r", {"sha": "a" * 40, "date": now})
             run.assert_called_once()
             self.assertIn("--auto", run.call_args.args[0])
         self.assertTrue(row["autoMerge"])
@@ -1489,6 +1449,9 @@ class WingetCase(unittest.TestCase):
     """Fresh per-run winget state, the index download faked and no real waiting."""
 
     def setUp(self) -> None:
+        lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
+        lanes.start()
+        self.addCleanup(lanes.stop)
         bump.WINGET_DATES.clear()
         bump.winget_manifest.cache_clear()
         bump.winget_index.cache_clear()
@@ -1701,7 +1664,7 @@ class WingetSourceTest(WingetCase):
             mock.patch.object(bump, "run") as run,
             mock.patch.object(bump, "run_raw", return_value=DISARMED),
         ):
-            bump.arm_auto_merge(pin, [row], "o/r", {"date": now})
+            bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
         run.assert_not_called()
         self.assertFalse(pin["autoMerge"])
 
@@ -2102,6 +2065,11 @@ class EachTest(unittest.TestCase):
 class ChangedManifestTest(unittest.TestCase):
     """A bump whose installer manifest changed leaves its group and waits for review."""
 
+    def setUp(self) -> None:
+        lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
+        lanes.start()
+        self.addCleanup(lanes.stop)
+
     def prepare(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         names = ["w/jqlang.jq", "w/MikeFarah.yq"]
         tools = {n: {"class": "third-party", "file": "f"} for n in names}
@@ -2188,7 +2156,7 @@ class ChangedManifestTest(unittest.TestCase):
                 mock.patch.object(bump, "run") as run,
                 mock.patch.object(bump, "run_raw", return_value=DISARMED) as run_raw,
             ):
-                bump.arm_auto_merge(pin, [row], "o/r", {"date": now})
+                bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
             self.assertEqual(pin["autoMerge"], armed)
             if not armed:
                 run.assert_not_called()
@@ -2269,6 +2237,116 @@ class OwnPolicyPinsTest(unittest.TestCase):
                     for n in names
                 }
                 self.assertEqual(len(versions), 1, f"{group} pins {sorted(versions)}")
+
+
+class LaneGateTest(unittest.TestCase):
+    """A bump arms only once both AI review lanes posted a clean verdict on its tip."""
+
+    def test_publish_arms_a_bump_only_once_both_lanes_reviewed_the_tip(self) -> None:
+        def verdict(lane: str, sha: str, findings: int = 0) -> str:
+            body = (
+                f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->\n"
+                "<!-- claude-lane-reviewed-base ref=main merge-base=none caller=x -->\n"
+                f"**{lane}** reviewed `{sha}`: read 2 of 2 changed file(s); "
+                f"{findings} finding(s), 0 as inline comments."
+            )
+            return json.dumps(body) + "\n"
+
+        sha, old_sha = "a" * 40, "b" * 40
+        both = verdict("claude-review", sha) + verdict("claude-security-review", sha)
+        partial = json.dumps(
+            f"<!-- claude-lane-reviewed-head lane=claude-security-review sha={sha} -->\n"
+            f"**claude-security-review** partial review of `{sha}`: read 1 of 2 changed "
+            "file(s). 0 finding(s) in what was read, 0 as inline comments. "
+            "This head is not reviewed."
+        )
+        quoted = json.dumps(
+            f"see <!-- claude-lane-reviewed-head lane=claude-security-review sha={sha} -->\n"
+            f"**claude-security-review** reviewed `{sha}`: read 2 of 2 changed file(s); "
+            "0 finding(s), 0 as inline comments."
+        )
+        cases = {
+            "no verdict": ("", "claude-review and claude-security-review"),
+            "one lane": (verdict("claude-review", sha), "claude-security-review"),
+            "older head": (
+                verdict("claude-review", old_sha) + verdict("claude-security-review", old_sha),
+                "claude-review and claude-security-review",
+            ),
+            "summary-only finding": (
+                verdict("claude-review", sha)
+                + verdict("claude-security-review", sha, findings=1),
+                "claude-security-review",
+            ),
+            "partial review": (
+                verdict("claude-review", sha) + partial + "\n",
+                "claude-security-review",
+            ),
+            "marker not opening the comment": (
+                verdict("claude-review", sha) + quoted + "\n",
+                "claude-security-review",
+            ),
+            "both lanes": (both, None),
+        }
+        rowsets = {
+            "patch": [{"tool": "x", "current": "2.9.0", "target": "2.9.1"}],
+            "major": [{"tool": "x", "current": "2.9.0", "target": "3.0.0"}],
+            "0.x to 1.0": [
+                {"current": "1.4.0", "target": "1.5.0"},
+                {"current": "0.24.2", "target": "1.0.0"},
+            ],
+        }
+        marker = "<!-- version-bump-targets: t -->"
+        open_pr = {"number": 9, "body": marker, "mergeable": "MERGEABLE"}
+        tip = {"sha": sha, "date": (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).isoformat()}
+        for (name, (comments, waiting)), (kind, rows) in (
+            (c, r) for c in cases.items() for r in rowsets.items()
+        ):
+
+            def fake_run(args: list[str], **_: Any) -> str:
+                if "--paginate" not in args:
+                    return ""
+                self.assertIn('select(.user.login == "github-actions[bot]")', args[-1])
+                return comments
+
+            with (
+                self.subTest(name, rows=kind),
+                mock.patch.object(bump, "own_prs", return_value=[open_pr]),
+                mock.patch.object(bump, "branch_tip", return_value=tip),
+                mock.patch.object(bump, "run", side_effect=fake_run) as run,
+                mock.patch.object(bump, "run_raw", return_value=DISARMED),
+            ):
+                pin = {"branch": "b", "name": "n", "targets": "t"}
+                bump.publish_bump(
+                    pin, rows, Path(), "o/r", "base", "app", "u", {}, "main"
+                )
+                armed = [c.args[0] for c in run.call_args_list if "--auto" in c.args[0]]
+                if waiting is None:
+                    self.assertEqual(
+                        armed, [["gh", "pr", "merge", "9", "-R", "o/r", "--auto", "--squash"]]
+                    )
+                    self.assertTrue(pin["autoMerge"])
+                else:
+                    self.assertEqual(armed, [], "an unreviewed bump must not be armed")
+                    self.assertFalse(pin["autoMerge"])
+                    self.assertEqual(
+                        pin["detail"],
+                        f"waits for {waiting} on {sha[:12]}",
+                    )
+
+    def test_a_bump_unreviewed_past_the_stall_limit_fails(self) -> None:
+        stale = (dt.datetime.now(dt.UTC) - dt.timedelta(days=4)).isoformat()
+        fresh = (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).isoformat()
+        pin = {"pr": 9}
+        with (
+            mock.patch.object(bump, "unreviewed_lanes", return_value=["claude-review"]),
+            mock.patch.object(bump, "run_raw", return_value=DISARMED),
+            mock.patch.object(bump, "run") as run,
+        ):
+            bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": fresh})
+            self.assertFalse(pin["autoMerge"])
+            with self.assertRaisesRegex(bump.BumpError, r"waits for claude-review .* for 4 days"):
+                bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": stale})
+            self.assertNotIn("--auto", [a for c in run.call_args_list for a in c.args[0]])
 
 
 if __name__ == "__main__":

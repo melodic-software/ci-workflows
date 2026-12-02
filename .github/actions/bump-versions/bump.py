@@ -2357,20 +2357,38 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
     )
 
 
-def has_major(rows: list[dict[str, Any]]) -> bool:
-    """Whether any row changes its first version number.
+REVIEW_LANES = ("claude-review", "claude-security-review")
+LANE_AUTHOR = "github-actions[bot]"
+REVIEW_STALL_DAYS = 3
 
-    A 0.x minor move is class major for the cooldown (change_class) and is still armed: no
-    review step reads it in the repositories this action runs in, so holding it only adds a
-    merge by hand after the same checks.
+
+def unreviewed_lanes(pr: int, repo: str, sha: str) -> list[str]:
+    """The AI review lanes without a clean, complete verdict on ``sha`` of the pull request.
+
+    A lane counts only through a comment by LANE_AUTHOR that opens with pr-review-cli's
+    ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` marker and whose status line
+    reads ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``. That excludes a marker
+    anyone else wrote or quoted, a partial review, and findings the lane could only put in
+    its summary; a lane that could not run (a usage limit, a skip) posts none.
     """
-    for row in rows:
-        cur, new = parse_version(row["current"]), parse_version(row["target"])
-        if cur is None or new is None:
-            raise BumpError(f"cannot classify {row['current']} -> {row['target']}")
-        if cur[0] != new[0]:
-            return True
-    return False
+    API_CALLS["rest"] += 1
+    lines = run(
+        [
+            *["gh", "api", "--paginate", f"repos/{repo}/issues/{pr}/comments"],
+            *["--jq", f'.[] | select(.user.login == "{LANE_AUTHOR}") | .body | @json'],
+        ]
+    )
+    bodies = [json.loads(line) for line in lines.splitlines() if line]
+
+    def clean(lane: str, body: str) -> bool:
+        head, _, rest = body.partition("\n")
+        status = re.compile(
+            rf"^\*\*{re.escape(lane)}\*\* reviewed `{sha}`: [^\n]*; 0 finding\(s\), ", re.M
+        )
+        marker = f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->"
+        return head == marker and bool(status.search(rest))
+
+    return [lane for lane in REVIEW_LANES if not any(clean(lane, b) for b in bodies)]
 
 
 def disarm_auto_merge(pr: int, repo: str) -> None:
@@ -2401,15 +2419,18 @@ def arm_auto_merge(
 
     A tag's commit date (and the module proxy's .info Time for a git-sourced module) is set
     by whoever made the commit, so for those sources the cooldown also runs from the bot's
-    own commit, whose date GitHub sets. A bump whose first version number changes is never
-    armed: the org update policy sends majors to review, so its pull request waits for a
-    person. A 0.x minor move is armed after the major cooldown. A bump whose installer
-    manifest changed (winget-pkgs) is never armed either: the new install differs from the
-    one the lock was adopted with.
+    own commit, whose date GitHub sets. A bump is armed only once both AI review lanes have
+    posted a complete verdict with no finding on the branch tip (unreviewed_lanes): the
+    required checks do not wait for the lanes, so a later run arms it once both have; a tip
+    still unreviewed after REVIEW_STALL_DAYS fails the bump, so the run's failure alert says
+    the lanes are stalled (a usage limit, a broken lane) instead of updates stopping quietly. A bump
+    whose installer manifest changed (winget-pkgs) is never armed: the new install differs
+    from the one the lock was adopted with.
     """
+    missing = unreviewed_lanes(bump["pr"], repo, tip["sha"])
     held = (
-        "a major release waits for review"
-        if has_major(rows)
+        f"waits for {' and '.join(missing)} on {tip['sha'][:12]}"
+        if missing
         else "the installer manifest changed; waits for review"
         if any(r.get("manifestChanges") for r in rows)
         else None
@@ -2418,6 +2439,11 @@ def arm_auto_merge(
         disarm_auto_merge(bump["pr"], repo)
         bump["autoMerge"] = False
         bump["detail"] = held
+        age = dt.datetime.now(dt.UTC) - parse_date(tip["date"])
+        if missing and age >= dt.timedelta(days=REVIEW_STALL_DAYS):
+            raise BumpError(
+                f"{held} for {age.days} days; check the AI review lanes (usage limit or failure)"
+            )
         return
     wait = int(bump.get("tagCooldown", 0))
     if wait:
