@@ -1955,6 +1955,15 @@ in earlier runs, never from a comment, which any workflow on
 matching changed file extra security scrutiny. The checks stay advisory
 ([Claude lanes](#claude-lanes--shared-consumption-contract)): a caller that
 wants a hold enforced reads the label in its own required check.
+`engine` (default `skill`) picks what reviews: `skill` runs the lane's
+review plugin skill; `native`, with `lane: code` only, has the prompt run
+the bundled Claude Code `/code-review` on the diff file, never with
+`--comment` or `--fix`, and return its findings as the same structured
+output, so the extract step, the credential scan and the publish gate
+handle them as they do the skill's. When the leg's CLI does not list
+`code-review` in its init message's `slash_commands`, the prompt runs the
+skill instead, and the `Name the review engine` step names the engine that
+ran in a notice and the job summary.
 
 ### `intake-triage.yml`
 

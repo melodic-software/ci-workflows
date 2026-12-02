@@ -8437,3 +8437,156 @@ test("compose schema and extract support optional uncovered_rules without counti
   assert.equal(bad.verdict, "the review's uncovered_rules is malformed");
   assert.equal(bad.review, undefined);
 });
+
+async function composeEngine(engine, extra = {}) {
+  const outputs = {};
+  let failed;
+  await runActionStep(
+    step(key, "compose"),
+    {
+      LANE: "code",
+      ENGINE: engine,
+      MODEL: "sonnet",
+      EFFORT: "high",
+      MAX_TURNS: "30",
+      MODEL_ARGS: "",
+      LEVELS_DIR,
+      CLI_VERSION: "latest",
+      REPOSITORY: "o/r",
+      PR_NUMBER: "7",
+      HEAD_SHA: "a".repeat(40),
+      HOLD_PATHS: "",
+      RUNNER_TEMP: makeTemporaryDirectory("pr-review-engine-"),
+      CHUNKS: "1",
+      SCOPE: "whole",
+      MAX_CHUNKS: workflow.env.MAX_CHUNKS,
+      ...extra,
+    },
+    {
+      core: {
+        setOutput: (k, v) => {
+          outputs[k] = v;
+        },
+        setFailed: (m) => {
+          failed = m;
+        },
+        error: () => {},
+      },
+    },
+  );
+  const prompt = outputs["prompt-file"]
+    ? fs.readFileSync(outputs["prompt-file"], "utf8")
+    : undefined;
+  return { outputs, failed, prompt };
+}
+
+test("engine skill composes the skill prompt and no native tool, as an unset engine does", async () => {
+  for (const leg of [key, subscription, fallback]) {
+    assert.equal(
+      step(leg, "compose").env.ENGINE,
+      `\${{ inputs.engine }}`,
+      leg.name,
+    );
+  }
+  assert.equal(workflow.on.workflow_call.inputs.engine.default, "skill");
+  const unset = await composeEngine("");
+  const skill = await composeEngine("skill");
+  assert.equal(skill.failed, undefined);
+  assert.equal(skill.prompt, unset.prompt);
+  assert.equal(skill.outputs.skill, "review:code-review");
+  assert.equal(skill.outputs["native-tool"], undefined);
+  assert.match(
+    skill.prompt,
+    /^Invoke \/review:code-review now and follow its instructions exactly/mu,
+  );
+  assert.doesNotMatch(skill.prompt, /code-review command|--max-findings/u);
+  for (const leg of [key, subscription, fallback]) {
+    for (const id of ["claude", "chunks"]) {
+      const lines = step(leg, id)
+        .with["allowed-tools"].replace(
+          `\${{ steps.compose.outputs.skill }}`,
+          skill.outputs.skill,
+        )
+        .replace(`\${{ steps.compose.outputs.native-tool }}`, "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      assert.deepEqual(
+        lines,
+        ["Read", "Grep", "Glob", "Skill(review:code-review)", "Agent"],
+        `${leg.name} ${id}`,
+      );
+    }
+  }
+});
+
+test("engine native runs the bundled /code-review on the scope's diff, never posting, and falls back to the skill", async () => {
+  const whole = await composeEngine("native");
+  assert.equal(whole.failed, undefined);
+  assert.equal(whole.outputs.skill, "review:code-review");
+  assert.equal(whole.outputs["native-tool"], "Skill(code-review)");
+  assert.match(
+    whole.prompt,
+    /^high --max-findings all the changes in \.claude-lane\/pr\.diff, a unified diff of pull request #7 at a{40}$/mu,
+  );
+  assert.match(whole.prompt, /Never pass --comment or --fix/u);
+  assert.doesNotMatch(whole.prompt, /^[^N].*--comment/mu);
+  assert.match(
+    whole.prompt,
+    /When code-review is not among your skills, invoke \/review:code-review instead/u,
+  );
+  const incremental = await composeEngine("native", { SCOPE: "incremental" });
+  assert.match(
+    incremental.prompt,
+    /the changes in \.claude-lane\/incremental\.diff,/u,
+  );
+  const security = await composeEngine("native", { LANE: "security" });
+  assert.equal(security.failed, "engine native runs only with lane code.");
+  const typo = await composeEngine("cloud");
+  assert.equal(typo.failed, "engine must be skill or native, not 'cloud'.");
+  for (const leg of [key, subscription, fallback]) {
+    const name = step(leg, "engine");
+    assert.match(name.if, /steps\.compose\.outputs\.native-tool != ''/u);
+    assert.equal(name["continue-on-error"], true, leg.name);
+    const ids = leg.steps.map((s) => s.id);
+    assert.ok(ids.indexOf("claude") < ids.indexOf("engine"), leg.name);
+  }
+});
+
+test("the engine step names native only when the leg's init lists code-review", () => {
+  const dir = makeTemporaryDirectory("pr-review-engine-name-");
+  const name = (initMessage) => {
+    const file = path.join(dir, "execution.json");
+    fs.writeFileSync(
+      file,
+      JSON.stringify([initMessage, { type: "result", subtype: "success" }]),
+    );
+    const summary = path.join(dir, "summary.md");
+    const out = path.join(dir, "output");
+    fs.writeFileSync(summary, "");
+    fs.writeFileSync(out, "");
+    const result = spawnSync("bash", ["-e", "-c", step(key, "engine").run], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        EXECUTION_FILE: file,
+        SKILL: "review:code-review",
+        GITHUB_STEP_SUMMARY: summary,
+        GITHUB_OUTPUT: out,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return fs.readFileSync(out, "utf8").trim();
+  };
+  const init = { type: "system", subtype: "init" };
+  assert.equal(
+    name({ ...init, slash_commands: ["review:code-review", "code-review"] }),
+    "engine=native (/code-review)",
+  );
+  for (const slash of [["review:code-review"], undefined]) {
+    assert.equal(
+      name({ ...init, slash_commands: slash }),
+      "engine=skill (/review:code-review): the CLI did not list code-review",
+    );
+  }
+});

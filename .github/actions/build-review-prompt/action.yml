@@ -33,6 +33,11 @@ outputs:
   skill:
     description: Name of the review plugin skill invoked by the lane.
     value: ${{ steps.compose.outputs.skill }}
+  native-tool:
+    description: >-
+      With engine native, the allowed-tools rule for the bundled code-review
+      command, `Skill(code-review)`; empty with engine skill.
+    value: ${{ steps.compose.outputs.native-tool }}
   model:
     description: Resolved Claude model alias or identifier.
     value: ${{ steps.compose.outputs.model }}

@@ -228,6 +228,15 @@ on:
         description: "`code` runs /review:code-review, `security` /review:security-review."
         type: string
         required: true
+      engine:
+        description: >-
+          `skill` runs the lane's review plugin skill. `native`, with lane
+          code only, runs the bundled Claude Code /code-review and returns its
+          findings through the same structured output, scan and publish gate;
+          when the leg's CLI does not list code-review, the leg runs the skill
+          instead and the job summary names the engine that ran.
+        type: string
+        default: skill
       publish:
         description: "`comments` publishes the review; any other value reports it only (summary mode)."
         type: string
@@ -1421,6 +1430,7 @@ jobs:
         uses: $/.github/actions/build-review-prompt
         env:
           LANE: ${{ inputs.lane }}
+          ENGINE: ${{ inputs.engine }}
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max-turns }}
@@ -1499,6 +1509,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -1554,6 +1565,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -1632,6 +1644,23 @@ jobs:
             fi
           done
           echo "ok=$ok" >>"$GITHUB_OUTPUT"
+
+      - name: Name the review engine
+        id: engine
+        if: always() && steps.compose.outputs.native-tool != '' && steps.claude.outputs.execution-file != ''
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution-file }}
+          SKILL: ${{ steps.compose.outputs.skill }}
+        run: |
+          # The prompt runs code-review when the CLI lists it and the skill otherwise;
+          # the init message's slash_commands is the CLI's own list.
+          listed=$(jq -r 'if type == "array" then ([.[] | select(.type? == "system" and .subtype? == "init")] | first | .slash_commands // [] | index("code-review") != null) else false end' "$EXECUTION_FILE" 2>/dev/null) || listed=false
+          if [ "$listed" = true ]; then engine="native (/code-review)"; else engine="skill (/$SKILL): the CLI did not list code-review"; fi
+          echo "::notice::review engine: $engine"
+          echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
+          echo "engine=$engine" >>"$GITHUB_OUTPUT"
 
       - name: Extract the review
         id: extract
@@ -2438,6 +2467,7 @@ jobs:
         uses: $/.github/actions/build-review-prompt
         env:
           LANE: ${{ inputs.lane }}
+          ENGINE: ${{ inputs.engine }}
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max-turns }}
@@ -2516,6 +2546,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -2571,6 +2602,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -2617,6 +2649,23 @@ jobs:
             fi
           done
           echo "ok=$ok" >>"$GITHUB_OUTPUT"
+
+      - name: Name the review engine
+        id: engine
+        if: always() && steps.compose.outputs.native-tool != '' && steps.claude.outputs.execution-file != ''
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution-file }}
+          SKILL: ${{ steps.compose.outputs.skill }}
+        run: |
+          # The prompt runs code-review when the CLI lists it and the skill otherwise;
+          # the init message's slash_commands is the CLI's own list.
+          listed=$(jq -r 'if type == "array" then ([.[] | select(.type? == "system" and .subtype? == "init")] | first | .slash_commands // [] | index("code-review") != null) else false end' "$EXECUTION_FILE" 2>/dev/null) || listed=false
+          if [ "$listed" = true ]; then engine="native (/code-review)"; else engine="skill (/$SKILL): the CLI did not list code-review"; fi
+          echo "::notice::review engine: $engine"
+          echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
+          echo "engine=$engine" >>"$GITHUB_OUTPUT"
 
       - name: Extract the review
         id: extract
@@ -3425,6 +3474,7 @@ jobs:
         uses: $/.github/actions/build-review-prompt
         env:
           LANE: ${{ inputs.lane }}
+          ENGINE: ${{ inputs.engine }}
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max-turns }}
@@ -3503,6 +3553,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -3558,6 +3609,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -3604,6 +3656,23 @@ jobs:
             fi
           done
           echo "ok=$ok" >>"$GITHUB_OUTPUT"
+
+      - name: Name the review engine
+        id: engine
+        if: always() && steps.compose.outputs.native-tool != '' && steps.claude.outputs.execution-file != ''
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution-file }}
+          SKILL: ${{ steps.compose.outputs.skill }}
+        run: |
+          # The prompt runs code-review when the CLI lists it and the skill otherwise;
+          # the init message's slash_commands is the CLI's own list.
+          listed=$(jq -r 'if type == "array" then ([.[] | select(.type? == "system" and .subtype? == "init")] | first | .slash_commands // [] | index("code-review") != null) else false end' "$EXECUTION_FILE" 2>/dev/null) || listed=false
+          if [ "$listed" = true ]; then engine="native (/code-review)"; else engine="skill (/$SKILL): the CLI did not list code-review"; fi
+          echo "::notice::review engine: $engine"
+          echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
+          echo "engine=$engine" >>"$GITHUB_OUTPUT"
 
       - name: Extract the review
         id: extract
