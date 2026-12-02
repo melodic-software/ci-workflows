@@ -504,10 +504,28 @@ class PublishGuardTest(unittest.TestCase):
             bump.has_major([{"current": "abc", "target": "1.0.0"}])
 
     def test_publish_arms_a_major_only_once_both_lanes_reviewed_the_tip(self) -> None:
-        def verdict(lane: str, sha: str) -> str:
-            return f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->\nreviewed\n"
+        def verdict(lane: str, sha: str, findings: int = 0) -> str:
+            body = (
+                f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->\n"
+                "<!-- claude-lane-reviewed-base ref=main merge-base=none caller=x -->\n"
+                f"**{lane}** reviewed `{sha}`: read 2 of 2 changed file(s); "
+                f"{findings} finding(s), 0 as inline comments."
+            )
+            return json.dumps(body) + "\n"
 
         sha, old_sha = "a" * 40, "b" * 40
+        both = verdict("claude-review", sha) + verdict("claude-security-review", sha)
+        partial = json.dumps(
+            f"<!-- claude-lane-reviewed-head lane=claude-security-review sha={sha} -->\n"
+            f"**claude-security-review** partial review of `{sha}`: read 1 of 2 changed "
+            "file(s). 0 finding(s) in what was read, 0 as inline comments. "
+            "This head is not reviewed."
+        )
+        quoted = json.dumps(
+            f"see <!-- claude-lane-reviewed-head lane=claude-security-review sha={sha} -->\n"
+            f"**claude-security-review** reviewed `{sha}`: read 2 of 2 changed file(s); "
+            "0 finding(s), 0 as inline comments."
+        )
         cases = {
             "no verdict": ("", "claude-review and claude-security-review"),
             "one lane": (verdict("claude-review", sha), "claude-security-review"),
@@ -515,10 +533,20 @@ class PublishGuardTest(unittest.TestCase):
                 verdict("claude-review", old_sha) + verdict("claude-security-review", old_sha),
                 "claude-review and claude-security-review",
             ),
-            "both lanes": (
-                verdict("claude-review", sha) + verdict("claude-security-review", sha),
-                None,
+            "summary-only finding": (
+                verdict("claude-review", sha)
+                + verdict("claude-security-review", sha, findings=1),
+                "claude-security-review",
             ),
+            "partial review": (
+                verdict("claude-review", sha) + partial + "\n",
+                "claude-security-review",
+            ),
+            "marker not opening the comment": (
+                verdict("claude-review", sha) + quoted + "\n",
+                "claude-security-review",
+            ),
+            "both lanes": (both, None),
         }
         rowsets = {
             "major": [{"tool": "x", "current": "2.9.0", "target": "3.0.0"}],
@@ -535,7 +563,10 @@ class PublishGuardTest(unittest.TestCase):
         ):
 
             def fake_run(args: list[str], **_: Any) -> str:
-                return comments if "--paginate" in args else ""
+                if "--paginate" not in args:
+                    return ""
+                self.assertIn('select(.user.login == "github-actions[bot]")', args[-1])
+                return comments
 
             with (
                 self.subTest(name, rows=kind),

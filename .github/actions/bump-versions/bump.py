@@ -2373,27 +2373,36 @@ def has_major(rows: list[dict[str, Any]]) -> bool:
 
 
 REVIEW_LANES = ("claude-review", "claude-security-review")
+LANE_AUTHOR = "github-actions[bot]"
 
 
 def unreviewed_lanes(pr: int, repo: str, sha: str) -> list[str]:
-    """The AI review lanes that have not posted a verdict on ``sha`` of the pull request.
+    """The AI review lanes without a clean, complete verdict on ``sha`` of the pull request.
 
-    pr-review-cli's publish step opens each verdict comment with
-    ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->``; a lane that could not run
-    (a usage limit, a skip) posts none for that head.
+    A lane counts only through a comment by LANE_AUTHOR that opens with pr-review-cli's
+    ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` marker and whose status line
+    reads ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``. That excludes a marker
+    anyone else wrote or quoted, a partial review, and findings the lane could only put in
+    its summary; a lane that could not run (a usage limit, a skip) posts none.
     """
     API_CALLS["rest"] += 1
-    bodies = run(
+    lines = run(
         [
             *["gh", "api", "--paginate", f"repos/{repo}/issues/{pr}/comments"],
-            *["--jq", ".[].body"],
+            *["--jq", f'.[] | select(.user.login == "{LANE_AUTHOR}") | .body | @json'],
         ]
     )
-    return [
-        lane
-        for lane in REVIEW_LANES
-        if f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->" not in bodies
-    ]
+    bodies = [json.loads(line) for line in lines.splitlines() if line]
+
+    def clean(lane: str, body: str) -> bool:
+        head, _, rest = body.partition("\n")
+        status = re.compile(
+            rf"^\*\*{re.escape(lane)}\*\* reviewed `{sha}`: [^\n]*; 0 finding\(s\), ", re.M
+        )
+        marker = f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->"
+        return head == marker and bool(status.search(rest))
+
+    return [lane for lane in REVIEW_LANES if not any(clean(lane, b) for b in bodies)]
 
 
 def disarm_auto_merge(pr: int, repo: str) -> None:
@@ -2425,9 +2434,9 @@ def arm_auto_merge(
     A tag's commit date (and the module proxy's .info Time for a git-sourced module) is set
     by whoever made the commit, so for those sources the cooldown also runs from the bot's
     own commit, whose date GitHub sets. A bump whose first version number changes is armed
-    only once both AI review lanes have posted a verdict on the branch tip: the required checks
-    do not wait for them, and a finding they raise opens a thread that blocks the merge. A
-    later run arms it when a lane had not yet reviewed. A 0.x minor move is armed after the
+    only once both AI review lanes have posted a complete verdict with no finding on the branch
+    tip (unreviewed_lanes): the required checks do not wait for the lanes, so a later run arms
+    it once both have. A 0.x minor move is armed after the
     major cooldown. A bump whose installer manifest changed (winget-pkgs) is never armed: the
     new install differs from the one the lock was adopted with.
     """
