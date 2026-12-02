@@ -579,6 +579,8 @@ test("the loop gives every leg run-claude-cli's launcher environment and preambl
   expected.LANE_LOOPBACK_BASE_URL = "";
   expected.LANE_OTEL_RECEIVER = "";
   expected.LANE_BLOCK_OUTSIDE_READS = "";
+  expected.LANE_REQUIRE_SLASH_COMMAND = "";
+  expected.LANE_FALLBACK_PROMPT_FILE = "";
   assert.deepEqual(laneEnv(loopStep), expected);
   assert.equal(
     chunks.inputs.preamble.default,
@@ -602,6 +604,8 @@ test("the loop gives every leg run-claude-cli's launcher environment and preambl
         "loopback-base-url",
         "otel-receiver",
         "block-outside-reads",
+        "require-slash-command",
+        "fallback-prompt-file",
       ].includes(name)
     )
       assert.ok(name in chunks.inputs, name);

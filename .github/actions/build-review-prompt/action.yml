@@ -38,6 +38,15 @@ outputs:
       With engine native, the allowed-tools rule for the bundled code-review
       command, `Skill(code-review)`; empty with engine skill.
     value: ${{ steps.compose.outputs.native-tool }}
+  require-slash-command:
+    description: With engine native, `code-review`, the command the first leg's CLI must list; else empty.
+    value: ${{ steps.compose.outputs.require-slash-command }}
+  fallback-prompt-file:
+    description: With engine native, the skill engine's first prompt, run when the CLI does not list code-review; else empty.
+    value: ${{ steps.compose.outputs.fallback-prompt-file }}
+  fallback-prompt-dir:
+    description: With engine native, the directory of the skill engine's prompts for the later chunks; else empty.
+    value: ${{ steps.compose.outputs.fallback-prompt-dir }}
   model:
     description: Resolved Claude model alias or identifier.
     value: ${{ steps.compose.outputs.model }}

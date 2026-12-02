@@ -145,21 +145,19 @@ async function run({ github, context, core }) {
   // https://github.com/melodic-software/claude-code-plugins/pull/20718
   const scopeDiff = env.SCOPE === "incremental" ? ".claude-lane/incremental.diff" : ".claude-lane/pr.diff";
   const nativeLevel = /^(low|medium|high|xhigh|max)$/u.test(run.effort ?? "") ? `${run.effort} ` : "";
-  const invoke = (k) =>
-    engine === "native"
+  const invoke = (k, native) =>
+    native
       ? [
-          "First check your available skills for the bundled code-review command. When it is there, invoke it",
-          "through the Skill tool (skill code-review) with exactly these arguments:",
+          "Invoke the bundled /code-review now through the Skill tool (skill code-review) with exactly these arguments:",
           `${nativeLevel}--max-findings all the changes in ${
             chunks > 1 ? `.claude-lane/chunks/chunk-${k}.patch` : distinct ? ".claude-lane/chunks/distinct.diff" : scopeDiff
           }, a unified diff of pull request #${env.PR_NUMBER} at ${env.HEAD_SHA}`,
           "Never pass --comment or --fix: the job posts the review. When it reports, return each finding it",
           "reported once as the structured output below, adding none and dropping none (one past the comment",
           "limit goes in summary).",
-          `When code-review is not among your skills, invoke /${skill} instead and follow its instructions exactly.`,
         ]
       : [`Invoke /${skill} now and follow its instructions exactly for this pull request.`];
-  const prompt = (chunkNote, k) =>
+  const prompt = (chunkNote, k, native = engine === "native") =>
     [
     `REPO: ${env.REPOSITORY}`,
     `PR NUMBER: ${env.PR_NUMBER}`,
@@ -231,7 +229,7 @@ async function run({ github, context, core }) {
         ]
       : []),
     "",
-    ...invoke(k),
+    ...invoke(k, native),
     "The REPO / PR NUMBER / HEAD SHA header above is authoritative context for the command.",
     "Do not substitute a different review procedure.",
     "You have no shell and no GitHub access: read the files named above for the diff and the",
@@ -361,6 +359,18 @@ async function run({ github, context, core }) {
   for (let k = 2; k <= chunks; k++) {
     fs.writeFileSync(path.join(directory, `prompt-${k}.md`), `${prompt(chunkNote(k), k)}\n`);
   }
+  if (engine === "native") {
+    const skillDirectory = path.join(directory, "skill");
+    fs.mkdirSync(skillDirectory);
+    fs.writeFileSync(path.join(skillDirectory, "prompt.md"), `${prompt(chunkNote(1), 1, false)}\n`);
+    for (let k = 2; k <= chunks; k++) {
+      fs.writeFileSync(path.join(skillDirectory, `prompt-${k}.md`), `${prompt(chunkNote(k), k, false)}\n`);
+    }
+    core.setOutput("native-tool", "Skill(code-review)");
+    core.setOutput("require-slash-command", "code-review");
+    core.setOutput("fallback-prompt-dir", skillDirectory);
+    core.setOutput("fallback-prompt-file", path.join(skillDirectory, "prompt.md"));
+  }
   core.setOutput("prompt-dir", directory);
   core.setOutput("chunks", String(chunks));
   if (chunks > 1) {
@@ -384,7 +394,6 @@ async function run({ github, context, core }) {
   core.setOutput("prompt-file", path.join(directory, "prompt.md"));
   core.setOutput("schema-file", path.join(directory, "schema.json"));
   core.setOutput("skill", skill);
-  if (engine === "native") core.setOutput("native-tool", "Skill(code-review)");
   core.setOutput("model", run.model);
   core.setOutput("effort", run.effort);
   core.setOutput("max-turns", run["max-turns"]);

@@ -1490,6 +1490,8 @@ jobs:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
+          require-slash-command: ${{ steps.compose.outputs.require-slash-command }}
+          fallback-prompt-file: ${{ steps.compose.outputs.fallback-prompt-file }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -1542,7 +1544,7 @@ jobs:
         with:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
-          prompt-dir: ${{ steps.compose.outputs.prompt-dir }}
+          prompt-dir: ${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -1647,17 +1649,18 @@ jobs:
 
       - name: Name the review engine
         id: engine
-        if: always() && steps.compose.outputs.native-tool != '' && steps.claude.outputs.execution-file != ''
+        if: always() && steps.compose.outputs.require-slash-command != '' && steps.claude.outcome != 'skipped'
         continue-on-error: true
         timeout-minutes: 1
         env:
-          EXECUTION_FILE: ${{ steps.claude.outputs.execution-file }}
+          SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
           SKILL: ${{ steps.compose.outputs.skill }}
         run: |
-          # The prompt runs code-review when the CLI lists it and the skill otherwise;
-          # the init message's slash_commands is the CLI's own list.
-          listed=$(jq -r 'if type == "array" then ([.[] | select(.type? == "system" and .subtype? == "init")] | first | .slash_commands // [] | index("code-review") != null) else false end' "$EXECUTION_FILE" 2>/dev/null) || listed=false
-          if [ "$listed" = true ]; then engine="native (/code-review)"; else engine="skill (/$SKILL): the CLI did not list code-review"; fi
+          case "$SLASH_COMMAND" in
+            listed) engine="native (/code-review)" ;;
+            missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
+            *) engine="none: the leg reported no init message" ;;
+          esac
           echo "::notice::review engine: $engine"
           echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
           echo "engine=$engine" >>"$GITHUB_OUTPUT"
@@ -2527,6 +2530,8 @@ jobs:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
+          require-slash-command: ${{ steps.compose.outputs.require-slash-command }}
+          fallback-prompt-file: ${{ steps.compose.outputs.fallback-prompt-file }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -2579,7 +2584,7 @@ jobs:
         with:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
-          prompt-dir: ${{ steps.compose.outputs.prompt-dir }}
+          prompt-dir: ${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -2652,17 +2657,18 @@ jobs:
 
       - name: Name the review engine
         id: engine
-        if: always() && steps.compose.outputs.native-tool != '' && steps.claude.outputs.execution-file != ''
+        if: always() && steps.compose.outputs.require-slash-command != '' && steps.claude.outcome != 'skipped'
         continue-on-error: true
         timeout-minutes: 1
         env:
-          EXECUTION_FILE: ${{ steps.claude.outputs.execution-file }}
+          SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
           SKILL: ${{ steps.compose.outputs.skill }}
         run: |
-          # The prompt runs code-review when the CLI lists it and the skill otherwise;
-          # the init message's slash_commands is the CLI's own list.
-          listed=$(jq -r 'if type == "array" then ([.[] | select(.type? == "system" and .subtype? == "init")] | first | .slash_commands // [] | index("code-review") != null) else false end' "$EXECUTION_FILE" 2>/dev/null) || listed=false
-          if [ "$listed" = true ]; then engine="native (/code-review)"; else engine="skill (/$SKILL): the CLI did not list code-review"; fi
+          case "$SLASH_COMMAND" in
+            listed) engine="native (/code-review)" ;;
+            missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
+            *) engine="none: the leg reported no init message" ;;
+          esac
           echo "::notice::review engine: $engine"
           echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
           echo "engine=$engine" >>"$GITHUB_OUTPUT"
@@ -3534,6 +3540,8 @@ jobs:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
+          require-slash-command: ${{ steps.compose.outputs.require-slash-command }}
+          fallback-prompt-file: ${{ steps.compose.outputs.fallback-prompt-file }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -3586,7 +3594,7 @@ jobs:
         with:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
-          prompt-dir: ${{ steps.compose.outputs.prompt-dir }}
+          prompt-dir: ${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -3659,17 +3667,18 @@ jobs:
 
       - name: Name the review engine
         id: engine
-        if: always() && steps.compose.outputs.native-tool != '' && steps.claude.outputs.execution-file != ''
+        if: always() && steps.compose.outputs.require-slash-command != '' && steps.claude.outcome != 'skipped'
         continue-on-error: true
         timeout-minutes: 1
         env:
-          EXECUTION_FILE: ${{ steps.claude.outputs.execution-file }}
+          SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
           SKILL: ${{ steps.compose.outputs.skill }}
         run: |
-          # The prompt runs code-review when the CLI lists it and the skill otherwise;
-          # the init message's slash_commands is the CLI's own list.
-          listed=$(jq -r 'if type == "array" then ([.[] | select(.type? == "system" and .subtype? == "init")] | first | .slash_commands // [] | index("code-review") != null) else false end' "$EXECUTION_FILE" 2>/dev/null) || listed=false
-          if [ "$listed" = true ]; then engine="native (/code-review)"; else engine="skill (/$SKILL): the CLI did not list code-review"; fi
+          case "$SLASH_COMMAND" in
+            listed) engine="native (/code-review)" ;;
+            missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
+            *) engine="none: the leg reported no init message" ;;
+          esac
           echo "::notice::review engine: $engine"
           echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
           echo "engine=$engine" >>"$GITHUB_OUTPUT"

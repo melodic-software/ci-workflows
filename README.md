@@ -927,6 +927,10 @@ so none of the three lanes double-report).
 runs one prompt with headless `claude -p` for
 an agent-mode lane on a Linux runner, installing the Claude Code CLI
 version `cli-version` names (`latest` by default, or an exact version).
+With `require-slash-command` and `fallback-prompt-file` set, a leg whose
+init message does not list that command in `slash_commands` is stopped at
+that message and run again on the fallback prompt; the `slash-command`
+output says `listed` or `missing`.
 Each invocation runs one leg on one
 credential: pass exactly one of `api-key`, `subscription-token` and
 `fallback-token`, or the action fails closed. A key leg hands off to the subscription, output
@@ -1960,10 +1964,11 @@ review plugin skill; `native`, with `lane: code` only, has the prompt run
 the bundled Claude Code `/code-review` on the diff file, never with
 `--comment` or `--fix`, and return its findings as the same structured
 output, so the extract step, the credential scan and the publish gate
-handle them as they do the skill's. When the leg's CLI does not list
-`code-review` in its init message's `slash_commands`, the prompt runs the
-skill instead, and the `Name the review engine` step names the engine that
-ran in a notice and the job summary.
+handle them as they do the skill's. `run-claude-cli` reads the first
+leg's init message: when its `slash_commands` lists no `code-review`, it
+stops that CLI there and runs the leg, and any later chunks, on the skill's
+prompts, so the model never picks the engine. The `Name the review engine`
+step names the engine that ran in a notice and the job summary.
 
 ### `intake-triage.yml`
 

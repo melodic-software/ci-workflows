@@ -5223,7 +5223,7 @@ test("every model leg runs chunk k only after chunk k-1 succeeded and handed not
     assert.equal(model.uses, "$/.github/actions/run-review-chunks");
     assert.equal(
       model.with["prompt-dir"],
-      `\${{ steps.compose.outputs.prompt-dir }}`,
+      `\${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}`,
     );
     assert.equal(model.with["chunk-first"], "2");
     assert.equal(
@@ -8494,7 +8494,25 @@ test("engine skill composes the skill prompt and no native tool, as an unset eng
   assert.equal(skill.failed, undefined);
   assert.equal(skill.prompt, unset.prompt);
   assert.equal(skill.outputs.skill, "review:code-review");
-  assert.equal(skill.outputs["native-tool"], undefined);
+  for (const name of [
+    "native-tool",
+    "require-slash-command",
+    "fallback-prompt-file",
+    "fallback-prompt-dir",
+  ]) {
+    assert.equal(skill.outputs[name], undefined, name);
+  }
+  assert.deepEqual(fs.readdirSync(skill.outputs["prompt-dir"]).sort(), [
+    "prompt.md",
+    "schema.json",
+  ]);
+  for (const leg of [key, subscription, fallback]) {
+    assert.equal(
+      step(leg, "chunks").with["prompt-dir"],
+      `\${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}`,
+      leg.name,
+    );
+  }
   assert.match(
     skill.prompt,
     /^Invoke \/review:code-review now and follow its instructions exactly/mu,
@@ -8520,21 +8538,66 @@ test("engine skill composes the skill prompt and no native tool, as an unset eng
   }
 });
 
-test("engine native runs the bundled /code-review on the scope's diff, never posting, and falls back to the skill", async () => {
+test("engine native runs the bundled /code-review on the scope's diff, never posting, with the skill's prompts as the lane's fallback", async () => {
   const whole = await composeEngine("native");
   assert.equal(whole.failed, undefined);
   assert.equal(whole.outputs.skill, "review:code-review");
   assert.equal(whole.outputs["native-tool"], "Skill(code-review)");
+  assert.equal(whole.outputs["require-slash-command"], "code-review");
+  assert.equal(
+    whole.outputs["fallback-prompt-file"],
+    path.join(whole.outputs["fallback-prompt-dir"], "prompt.md"),
+  );
+  const skill = await composeEngine("skill");
+  assert.equal(
+    fs.readFileSync(whole.outputs["fallback-prompt-file"], "utf8"),
+    skill.prompt,
+    "the fallback prompt is the skill engine's prompt",
+  );
+  assert.doesNotMatch(whole.prompt, /review:code-review/u);
+  for (const leg of [key, subscription, fallback]) {
+    const claude = step(leg, "claude");
+    assert.equal(
+      claude.with["require-slash-command"],
+      `\${{ steps.compose.outputs.require-slash-command }}`,
+      leg.name,
+    );
+    assert.equal(
+      claude.with["fallback-prompt-file"],
+      `\${{ steps.compose.outputs.fallback-prompt-file }}`,
+      leg.name,
+    );
+  }
+  const chunked = await composeEngine("native", {
+    CHUNKS: "2",
+    CHUNK_FILES: "1,1",
+    LEG_MINUTES: "11",
+    CHUNK_SUMMARY_CHARS: "1500",
+    CHUNK_COMMENTS: "12",
+    CHUNK_SUMMARY_TOTAL: "30000",
+    CHUNK_COMMENTS_TOTAL: "240",
+  });
+  assert.equal(chunked.failed, undefined);
+  assert.match(
+    fs.readFileSync(
+      path.join(chunked.outputs["prompt-dir"], "prompt-2.md"),
+      "utf8",
+    ),
+    /the changes in \.claude-lane\/chunks\/chunk-2\.patch,/u,
+  );
+  assert.match(
+    fs.readFileSync(
+      path.join(chunked.outputs["fallback-prompt-dir"], "prompt-2.md"),
+      "utf8",
+    ),
+    /^Invoke \/review:code-review now/mu,
+  );
   assert.match(
     whole.prompt,
     /^high --max-findings all the changes in \.claude-lane\/pr\.diff, a unified diff of pull request #7 at a{40}$/mu,
   );
   assert.match(whole.prompt, /Never pass --comment or --fix/u);
   assert.doesNotMatch(whole.prompt, /^[^N].*--comment/mu);
-  assert.match(
-    whole.prompt,
-    /When code-review is not among your skills, invoke \/review:code-review instead/u,
-  );
   const incremental = await composeEngine("native", { SCOPE: "incremental" });
   assert.match(
     incremental.prompt,
@@ -8546,21 +8609,19 @@ test("engine native runs the bundled /code-review on the scope's diff, never pos
   assert.equal(typo.failed, "engine must be skill or native, not 'cloud'.");
   for (const leg of [key, subscription, fallback]) {
     const name = step(leg, "engine");
-    assert.match(name.if, /steps\.compose\.outputs\.native-tool != ''/u);
+    assert.match(
+      name.if,
+      /steps\.compose\.outputs\.require-slash-command != ''/u,
+    );
     assert.equal(name["continue-on-error"], true, leg.name);
     const ids = leg.steps.map((s) => s.id);
     assert.ok(ids.indexOf("claude") < ids.indexOf("engine"), leg.name);
   }
 });
 
-test("the engine step names native only when the leg's init lists code-review", () => {
+test("the engine step names the engine the launcher ran from its slash-command output", () => {
   const dir = makeTemporaryDirectory("pr-review-engine-name-");
-  const name = (initMessage) => {
-    const file = path.join(dir, "execution.json");
-    fs.writeFileSync(
-      file,
-      JSON.stringify([initMessage, { type: "result", subtype: "success" }]),
-    );
+  const name = (slashCommand) => {
     const summary = path.join(dir, "summary.md");
     const out = path.join(dir, "output");
     fs.writeFileSync(summary, "");
@@ -8569,7 +8630,7 @@ test("the engine step names native only when the leg's init lists code-review", 
       encoding: "utf8",
       env: {
         ...process.env,
-        EXECUTION_FILE: file,
+        SLASH_COMMAND: slashCommand,
         SKILL: "review:code-review",
         GITHUB_STEP_SUMMARY: summary,
         GITHUB_OUTPUT: out,
@@ -8578,15 +8639,17 @@ test("the engine step names native only when the leg's init lists code-review", 
     assert.equal(result.status, 0, result.stderr);
     return fs.readFileSync(out, "utf8").trim();
   };
-  const init = { type: "system", subtype: "init" };
+  assert.equal(name("listed"), "engine=native (/code-review)");
   assert.equal(
-    name({ ...init, slash_commands: ["review:code-review", "code-review"] }),
-    "engine=native (/code-review)",
+    name("missing"),
+    "engine=skill (/review:code-review): the CLI did not list code-review",
   );
-  for (const slash of [["review:code-review"], undefined]) {
+  assert.equal(name(""), "engine=none: the leg reported no init message");
+  for (const leg of [key, subscription, fallback]) {
     assert.equal(
-      name({ ...init, slash_commands: slash }),
-      "engine=skill (/review:code-review): the CLI did not list code-review",
+      step(leg, "engine").env.SLASH_COMMAND,
+      `\${{ steps.claude.outputs.slash-command }}`,
+      leg.name,
     );
   }
 });
