@@ -2357,21 +2357,6 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
     )
 
 
-def has_major(rows: list[dict[str, Any]]) -> bool:
-    """Whether any row changes its first version number.
-
-    A 0.x minor move is class major for the cooldown (change_class) but not here: it is armed
-    like a minor.
-    """
-    for row in rows:
-        cur, new = parse_version(row["current"]), parse_version(row["target"])
-        if cur is None or new is None:
-            raise BumpError(f"cannot classify {row['current']} -> {row['target']}")
-        if cur[0] != new[0]:
-            return True
-    return False
-
-
 REVIEW_LANES = ("claude-review", "claude-security-review")
 LANE_AUTHOR = "github-actions[bot]"
 
@@ -2433,16 +2418,15 @@ def arm_auto_merge(
 
     A tag's commit date (and the module proxy's .info Time for a git-sourced module) is set
     by whoever made the commit, so for those sources the cooldown also runs from the bot's
-    own commit, whose date GitHub sets. A bump whose first version number changes is armed
-    only once both AI review lanes have posted a complete verdict with no finding on the branch
-    tip (unreviewed_lanes): the required checks do not wait for the lanes, so a later run arms
-    it once both have. A 0.x minor move is armed after the
-    major cooldown. A bump whose installer manifest changed (winget-pkgs) is never armed: the
-    new install differs from the one the lock was adopted with.
+    own commit, whose date GitHub sets. A bump is armed only once both AI review lanes have
+    posted a complete verdict with no finding on the branch tip (unreviewed_lanes): the
+    required checks do not wait for the lanes, so a later run arms it once both have. A bump
+    whose installer manifest changed (winget-pkgs) is never armed: the new install differs
+    from the one the lock was adopted with.
     """
-    missing = unreviewed_lanes(bump["pr"], repo, tip["sha"]) if has_major(rows) else []
+    missing = unreviewed_lanes(bump["pr"], repo, tip["sha"])
     held = (
-        f"a major release waits for {' and '.join(missing)} on {tip['sha'][:12]}"
+        f"waits for {' and '.join(missing)} on {tip['sha'][:12]}"
         if missing
         else "the installer manifest changed; waits for review"
         if any(r.get("manifestChanges") for r in rows)
