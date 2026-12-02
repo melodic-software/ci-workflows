@@ -2359,6 +2359,7 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
 
 REVIEW_LANES = ("claude-review", "claude-security-review")
 LANE_AUTHOR = "github-actions[bot]"
+REVIEW_STALL_DAYS = 3
 
 
 def unreviewed_lanes(pr: int, repo: str, sha: str) -> list[str]:
@@ -2420,7 +2421,9 @@ def arm_auto_merge(
     by whoever made the commit, so for those sources the cooldown also runs from the bot's
     own commit, whose date GitHub sets. A bump is armed only once both AI review lanes have
     posted a complete verdict with no finding on the branch tip (unreviewed_lanes): the
-    required checks do not wait for the lanes, so a later run arms it once both have. A bump
+    required checks do not wait for the lanes, so a later run arms it once both have; a tip
+    still unreviewed after REVIEW_STALL_DAYS fails the bump, so the run's failure alert says
+    the lanes are stalled (a usage limit, a broken lane) instead of updates stopping quietly. A bump
     whose installer manifest changed (winget-pkgs) is never armed: the new install differs
     from the one the lock was adopted with.
     """
@@ -2436,6 +2439,11 @@ def arm_auto_merge(
         disarm_auto_merge(bump["pr"], repo)
         bump["autoMerge"] = False
         bump["detail"] = held
+        age = dt.datetime.now(dt.UTC) - parse_date(tip["date"])
+        if missing and age >= dt.timedelta(days=REVIEW_STALL_DAYS):
+            raise BumpError(
+                f"{held} for {age.days} days; check the AI review lanes (usage limit or failure)"
+            )
         return
     wait = int(bump.get("tagCooldown", 0))
     if wait:

@@ -2297,7 +2297,7 @@ class LaneGateTest(unittest.TestCase):
         }
         marker = "<!-- version-bump-targets: t -->"
         open_pr = {"number": 9, "body": marker, "mergeable": "MERGEABLE"}
-        tip = {"sha": sha, "date": "2020-01-01T00:00:00Z"}
+        tip = {"sha": sha, "date": (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).isoformat()}
         for (name, (comments, waiting)), (kind, rows) in (
             (c, r) for c in cases.items() for r in rowsets.items()
         ):
@@ -2332,6 +2332,21 @@ class LaneGateTest(unittest.TestCase):
                         pin["detail"],
                         f"waits for {waiting} on {sha[:12]}",
                     )
+
+    def test_a_bump_unreviewed_past_the_stall_limit_fails(self) -> None:
+        stale = (dt.datetime.now(dt.UTC) - dt.timedelta(days=4)).isoformat()
+        fresh = (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).isoformat()
+        pin = {"pr": 9}
+        with (
+            mock.patch.object(bump, "unreviewed_lanes", return_value=["claude-review"]),
+            mock.patch.object(bump, "run_raw", return_value=DISARMED),
+            mock.patch.object(bump, "run") as run,
+        ):
+            bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": fresh})
+            self.assertFalse(pin["autoMerge"])
+            with self.assertRaisesRegex(bump.BumpError, r"waits for claude-review .* for 4 days"):
+                bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": stale})
+            self.assertNotIn("--auto", [a for c in run.call_args_list for a in c.args[0]])
 
 
 if __name__ == "__main__":
