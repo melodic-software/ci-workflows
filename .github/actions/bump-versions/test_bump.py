@@ -472,6 +472,26 @@ class PublishGuardTest(unittest.TestCase):
         lanes.start()
         self.addCleanup(lanes.stop)
 
+    def test_own_prs_reads_again_while_mergeable_is_unknown(self) -> None:
+        def pr(state: str) -> dict[str, Any]:
+            return {"number": 7, "mergeable": state, "author": {"login": "app/melodic-ai"}}
+
+        reads = [[pr("UNKNOWN")], [pr("UNKNOWN")], [pr("CONFLICTING")]]
+        with (
+            mock.patch.object(bump, "bot_prs", side_effect=reads) as listed,
+            mock.patch.object(bump.time, "sleep") as slept,
+        ):
+            self.assertEqual(bump.own_prs("b", "o/r", "melodic-ai")[0]["mergeable"], "CONFLICTING")
+        self.assertEqual(listed.call_count, 3)
+        self.assertEqual(slept.call_count, 2)
+        stuck = [[pr("UNKNOWN")]] * bump.MERGEABLE_TRIES
+        with (
+            mock.patch.object(bump, "bot_prs", side_effect=stuck) as listed,
+            mock.patch.object(bump.time, "sleep"),
+        ):
+            self.assertEqual(bump.own_prs("b", "o/r", "melodic-ai")[0]["mergeable"], "UNKNOWN")
+        self.assertEqual(listed.call_count, bump.MERGEABLE_TRIES)
+
     def test_bot_prs_drops_forks_and_humans(self) -> None:
         prs = [
             {"number": 1, "isCrossRepository": True, "author": {"is_bot": True}},
@@ -2368,6 +2388,20 @@ class LaneGateTest(unittest.TestCase):
             with self.assertRaisesRegex(bump.BumpError, r"waits for claude-review .* for 4 days"):
                 bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": stale})
             self.assertNotIn("--auto", [a for c in run.call_args_list for a in c.args[0]])
+
+    def test_an_already_open_bump_still_unknown_says_so(self) -> None:
+        open_pr = {"number": 9, "body": "<!-- version-bump-targets: t -->", "mergeable": "UNKNOWN"}
+        pin = {"branch": "b", "name": "n", "targets": "t"}
+        with (
+            mock.patch.object(bump, "own_prs", return_value=[open_pr]),
+            mock.patch.object(bump, "branch_tip", return_value={"sha": "a" * 40, "date": "x"}),
+            mock.patch.object(bump, "arm_auto_merge"),
+        ):
+            bump.publish_bump(pin, [], Path(), "o/r", "base", "app", "u", {}, "main")
+        self.assertEqual(pin["outcome"], "already-open")
+        self.assertEqual(
+            pin["detail"], f"mergeable still UNKNOWN after {bump.MERGEABLE_TRIES} reads"
+        )
 
 
 if __name__ == "__main__":
