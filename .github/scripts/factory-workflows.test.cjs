@@ -11,6 +11,11 @@ const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
+const CANONICAL_CLAUDE_SECRETS = [
+  "CLAUDE_API_KEY",
+  "CLAUDE_CODE_OAUTH_TOKEN",
+  "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+];
 
 function readWorkflow(name) {
   const file = path.join(REPO_ROOT, ".github", "workflows", name);
@@ -22,7 +27,18 @@ test("_agent-leg.yml enforces workflow_call-only, isolation ordering, cache-mode
   const { text, doc } = readWorkflow("_agent-leg.yml");
   assert.deepEqual(Object.keys(doc.on), ["workflow_call"]);
   assert.doesNotMatch(text, /\bsecrets:\s*inherit\b/u);
+  assert.doesNotMatch(
+    text,
+    /\bsecrets\.(?:API_KEY|SUBSCRIPTION_TOKEN|FALLBACK_TOKEN)\b/u,
+  );
   assert.doesNotMatch(text, /::(?:error|warning|notice)::/u);
+  assert.deepEqual(
+    Object.keys(doc.on.workflow_call.secrets ?? {}).sort(),
+    CANONICAL_CLAUDE_SECRETS,
+  );
+  for (const secretName of CANONICAL_CLAUDE_SECRETS) {
+    assert.equal(doc.on.workflow_call.secrets[secretName]?.required, false);
+  }
 
   const job = doc.jobs["run-agent-leg"];
   assert.ok(job !== undefined, "_agent-leg.yml must define run-agent-leg job");
@@ -50,6 +66,19 @@ test("_agent-leg.yml enforces workflow_call-only, isolation ordering, cache-mode
   assert.ok(idxIso < idxCheckout);
   assert.ok(idxCheckout < idxCli);
   assert.ok(idxCli < idxTranscript);
+
+  const cliStep = job.steps.find(
+    (step) => step.uses === "$/.github/actions/run-claude-cli",
+  );
+  assert.match(String(cliStep.with["api-key"]), /\bsecrets\.CLAUDE_API_KEY\b/u);
+  assert.match(
+    String(cliStep.with["subscription-token"]),
+    /\bsecrets\.CLAUDE_CODE_OAUTH_TOKEN\b/u,
+  );
+  assert.match(
+    String(cliStep.with["fallback-token"]),
+    /\bsecrets\.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN\b/u,
+  );
 
   const summaryStep = job.steps[job.steps.length - 1];
   assert.match(summaryStep.run, /\$GITHUB_STEP_SUMMARY/u);
@@ -227,6 +256,23 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     );
     assert.doesNotMatch(
       text,
+      /\bsecrets\.(?:API_KEY|SUBSCRIPTION_TOKEN|FALLBACK_TOKEN)\b/u,
+      `${name} must not reference legacy secret names`,
+    );
+    assert.deepEqual(
+      Object.keys(doc.on.workflow_call.secrets ?? {}).sort(),
+      CANONICAL_CLAUDE_SECRETS,
+      `${name} must declare canonical workflow_call.secrets keys`,
+    );
+    for (const secretName of CANONICAL_CLAUDE_SECRETS) {
+      assert.equal(
+        doc.on.workflow_call.secrets[secretName]?.required,
+        false,
+        `${name} secret ${secretName} must be optional`,
+      );
+    }
+    assert.doesNotMatch(
+      text,
       /::(?:error|warning|notice)::/u,
       `${name} must not use workflow annotations as machine IPC`,
     );
@@ -235,14 +281,31 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
       /(?:\$GITHUB_STEP_SUMMARY|core\.summary)/u,
       `${name} must write structured step summaries`,
     );
-    const usesAgentLeg = Object.values(doc.jobs).some(
-      (job) => job.uses === "$/.github/workflows/_agent-leg.yml",
+    const agentLegJobs = Object.entries(doc.jobs).filter(
+      ([, job]) => job.uses === "$/.github/workflows/_agent-leg.yml",
     );
-    assert.equal(
-      usesAgentLeg,
-      true,
+    assert.ok(
+      agentLegJobs.length > 0,
       `${name} must delegate model legs to _agent-leg.yml`,
     );
+    for (const [jobId, job] of agentLegJobs) {
+      const passedSecrets = Object.entries(job.secrets ?? {});
+      assert.ok(
+        passedSecrets.length > 0,
+        `${name} job ${jobId} must pass an explicit credential secret`,
+      );
+      for (const [key, value] of passedSecrets) {
+        assert.ok(
+          CANONICAL_CLAUDE_SECRETS.includes(key),
+          `${name} job ${jobId} secret ${key} must be canonical`,
+        );
+        assert.equal(
+          value,
+          `\${{ secrets.${key} }}`,
+          `${name} job ${jobId} must pass secrets.${key} under ${key}`,
+        );
+      }
+    }
   }
 
   const prDoc = readWorkflow("factory-pr-pipeline.yml").doc;

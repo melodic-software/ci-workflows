@@ -38,13 +38,13 @@ on:
         type: string
         default: ''
     secrets:
-      API_KEY:
+      CLAUDE_API_KEY:
         description: Console API key secret for the API-key credential leg.
         required: false
-      SUBSCRIPTION_TOKEN:
+      CLAUDE_CODE_OAUTH_TOKEN:
         description: Subscription OAuth token secret for the subscription leg.
         required: false
-      FALLBACK_TOKEN:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret for the fallback leg.
         required: false
     outputs:
@@ -199,7 +199,7 @@ jobs:
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
-      API_KEY: ${{ secrets.API_KEY }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
   triage-subscription:
     name: Triage Subscription
@@ -238,7 +238,7 @@ jobs:
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
-      SUBSCRIPTION_TOKEN: ${{ secrets.SUBSCRIPTION_TOKEN }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
   triage-fallback:
     name: Triage Fallback
@@ -276,7 +276,7 @@ jobs:
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
-      FALLBACK_TOKEN: ${{ secrets.FALLBACK_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
 
   apply-triage:
     name: Apply Triage
