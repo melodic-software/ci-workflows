@@ -279,6 +279,7 @@ async function runCase({
   legTimeoutMs = 0,
   extraEnv = {},
   prepare = () => ({}),
+  configFor = () => ({}),
   spawn = withoutBwrap,
   maxStdoutBytes,
   now,
@@ -340,6 +341,7 @@ async function runCase({
     workDir: dir,
     runId: "123",
     liveLog,
+    ...configFor(dir),
   };
   const outcome = await runLeg(config, {
     baseEnv,
@@ -3609,4 +3611,86 @@ test("lane.cjs exports judgeLeg and linesToMessages for the plugin-eval handoff"
   assert.equal(typeof lane.judgeLeg, "function");
   assert.equal(typeof lane.linesToMessages, "function");
   assert.deepEqual(lane.linesToMessages('{"type":"system"}\nnot json\n{"type":"result"}\n'), [{ type: "system" }, { type: "result" }]);
+});
+
+function slashCli(slashCommands) {
+  const spawned = [];
+  const spawn = () => {
+    const child = fakeChild();
+    child.input = "";
+    child.stdin.on("data", (chunk) => {
+      child.input += chunk;
+    });
+    spawned.push(child);
+    process.nextTick(() => {
+      const init = { type: "system", subtype: "init", ...(slashCommands === undefined ? {} : { slash_commands: slashCommands }) };
+      child.lines([init]);
+      setTimeout(() => {
+        child.lines([result({ result: `ran ${spawned.length}` })]);
+        child.exit(0);
+      }, 20);
+    });
+    return child;
+  };
+  return { spawn, spawned };
+}
+
+const nativeConfig = (dir) => {
+  const fallbackPromptFile = path.join(dir, "fallback-prompt.md");
+  fs.writeFileSync(fallbackPromptFile, "Invoke the skill.\n");
+  return { requireSlashCommand: "code-review", fallbackPromptFile };
+};
+
+test("a leg whose init lists the required command runs its prompt once and reports listed", async () => {
+  const cli = slashCli(["review:code-review", "code-review"]);
+  const { outputs } = await runCase({ key: SUCCESS, spawn: cli.spawn, configFor: nativeConfig });
+  assert.equal(cli.spawned.length, 1);
+  assert.deepEqual(cli.spawned[0].signals, []);
+  assert.match(cli.spawned[0].input, /Fix the failing check\./u);
+  assert.equal(outputs["slash-command"], "listed");
+  assert.equal(outputs["lane-class"], "");
+});
+
+test("a leg whose init does not list the required command is stopped there and runs the fallback prompt", async () => {
+  for (const slash of [["review:code-review"], undefined]) {
+    const cli = slashCli(slash);
+    const { outputs, records } = await runCase({ key: SUCCESS, spawn: cli.spawn, configFor: nativeConfig });
+    assert.equal(cli.spawned.length, 2);
+    assert.deepEqual(cli.spawned[0].signals, ["SIGINT"], "the first CLI stops at its init");
+    assert.match(cli.spawned[0].input, /Fix the failing check\./u);
+    assert.match(cli.spawned[1].input, /^You run unattended\.\n\nInvoke the skill\.\n$/u);
+    assert.deepEqual(cli.spawned[1].signals, []);
+    assert.equal(outputs["slash-command"], "missing");
+    assert.equal(outputs["lane-class"], "");
+    assert.equal(records.length, 1);
+    const messages = JSON.parse(fs.readFileSync(outputs["execution-file"], "utf8"));
+    assert.equal(messages.at(-1).result, "ran 2", "the execution file is the fallback run's");
+  }
+});
+
+test("without require-slash-command the leg runs once and sets no slash-command output", async () => {
+  const cli = slashCli([]);
+  const { outputs } = await runCase({ key: SUCCESS, spawn: cli.spawn });
+  assert.equal(cli.spawned.length, 1);
+  assert.equal("slash-command" in outputs, false);
+});
+
+test("readConfig takes require-slash-command and fallback-prompt-file together or not at all", () => {
+  const fallback = path.join(root, "config-fallback.md");
+  fs.writeFileSync(fallback, "Fall back.\n");
+  const none = readConfig(configEnv());
+  assert.equal("requireSlashCommand" in none, false);
+  const both = readConfig(
+    configEnv({ LANE_REQUIRE_SLASH_COMMAND: "code-review", LANE_FALLBACK_PROMPT_FILE: fallback }),
+  );
+  assert.equal(both.requireSlashCommand, "code-review");
+  assert.equal(both.fallbackPromptFile, fallback);
+  for (const [overrides, pattern] of [
+    [{ LANE_REQUIRE_SLASH_COMMAND: "code-review" }, /together/u],
+    [{ LANE_FALLBACK_PROMPT_FILE: fallback }, /together/u],
+    [{ LANE_REQUIRE_SLASH_COMMAND: "code review", LANE_FALLBACK_PROMPT_FILE: fallback }, /not a command name/u],
+    [{ LANE_REQUIRE_SLASH_COMMAND: "code-review", LANE_FALLBACK_PROMPT_FILE: path.join(root, "absent.md") }, /does not exist/u],
+  ]) {
+    assert.throws(() => readConfig(configEnv(overrides)), pattern, JSON.stringify(overrides));
+  }
 });

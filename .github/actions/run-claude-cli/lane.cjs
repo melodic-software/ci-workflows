@@ -282,6 +282,23 @@ function readConfig(env) {
       `prompt-file ${JSON.stringify(promptFile)} does not exist`,
     );
   }
+  const requireSlashCommand = (env.LANE_REQUIRE_SLASH_COMMAND ?? "").trim();
+  const fallbackPromptFile = (env.LANE_FALLBACK_PROMPT_FILE ?? "").trim();
+  if (requireSlashCommand !== "" && !/^[a-z0-9][a-z0-9:-]{0,99}$/u.test(requireSlashCommand)) {
+    throw new LaneError(
+      `require-slash-command ${JSON.stringify(requireSlashCommand)} is not a command name`,
+    );
+  }
+  if ((requireSlashCommand === "") !== (fallbackPromptFile === "")) {
+    throw new LaneError(
+      "set require-slash-command and fallback-prompt-file together, or neither",
+    );
+  }
+  if (fallbackPromptFile !== "" && !fs.existsSync(fallbackPromptFile)) {
+    throw new LaneError(
+      `fallback-prompt-file ${JSON.stringify(fallbackPromptFile)} does not exist`,
+    );
+  }
   const allowedTools = toolLines(env.LANE_ALLOWED_TOOLS, "allowed-tools");
   const disallowedTools = toolLines(
     env.LANE_DISALLOWED_TOOLS,
@@ -341,6 +358,7 @@ function readConfig(env) {
     ),
     cliPath: required(env, "LANE_CLI_PATH", /^\/.+/u, "cli path"),
     promptFile,
+    ...(requireSlashCommand === "" ? {} : { requireSlashCommand, fallbackPromptFile }),
     preamble: env.LANE_PREAMBLE ?? "",
     allowedTools,
     disallowedTools,
@@ -528,8 +546,8 @@ function dirLines(text, label, workspace) {
   });
 }
 
-function promptText(config) {
-  const prompt = fs.readFileSync(config.promptFile, "utf8");
+function promptText(config, file = config.promptFile) {
+  const prompt = fs.readFileSync(file, "utf8");
   if (prompt.trim() === "") throw new LaneError("prompt-file is empty");
   const preamble = config.preamble.trim();
   return preamble === "" ? prompt : `${preamble}\n\n${prompt}`;
@@ -1013,6 +1031,7 @@ async function runLeg(
   const telemetryOn = config.otelReceiver === true;
   let receiver = null;
   let telemetry = { file: "", warning: "" };
+  let slashCommand = "";
   try {
     const readOnly = readOnlyPaths(
       config,
@@ -1028,22 +1047,45 @@ async function runLeg(
     const watch = limitWatch(() => now().getTime() + waitCapMs);
     const live =
       config.liveLog === true ? liveView(write, [leg.value]) : () => {};
-    const { exitCode, stdout, stopped } = await runChild(
-      spawn,
-      legCommand(config, readOnly),
-      {
+    const required = config.requireSlashCommand ?? "";
+    let input = prompt;
+    let child;
+    for (;;) {
+      let unlisted = false;
+      child = await runChild(spawn, legCommand(config, readOnly), {
         env: legEnv(baseEnv, leg, config, receiver?.endpoint ?? null),
-        input: prompt,
+        input,
         timeoutMs: config.legTimeoutMs,
         maxBytes: maxStdoutBytes,
         onLine: (line) => {
           const message = parseLine(line);
+          if (
+            required !== "" &&
+            slashCommand === "" &&
+            message?.type === "system" &&
+            message.subtype === "init"
+          ) {
+            const listed =
+              Array.isArray(message.slash_commands) &&
+              message.slash_commands.includes(required);
+            slashCommand = listed ? "listed" : "missing";
+            if (!listed) {
+              unlisted = true;
+              return true;
+            }
+          }
           live(message);
           limitResets = watch(message);
           return limitResets !== null;
         },
-      },
-    );
+      });
+      if (!unlisted) break;
+      process.stderr.write(
+        `run-claude-cli: the CLI's init lists no ${required} command; the leg was stopped and runs fallback-prompt-file\n`,
+      );
+      input = promptText(config, config.fallbackPromptFile);
+    }
+    const { exitCode, stdout, stopped } = child;
     const endedAt = now().toISOString();
     fs.writeFileSync(path.join(config.resultsDir || config.workDir, "leg-1.jsonl"), stdout);
     fs.writeFileSync(
@@ -1132,6 +1174,7 @@ async function runLeg(
       "handoff-reason": reason,
       "execution-file": executionFile,
       ...(telemetryOn ? { "otel-file": telemetry.file } : {}),
+      ...(config.requireSlashCommand ? { "slash-command": slashCommand } : {}),
     },
   };
 }

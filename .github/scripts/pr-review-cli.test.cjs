@@ -5223,7 +5223,7 @@ test("every model leg runs chunk k only after chunk k-1 succeeded and handed not
     assert.equal(model.uses, "$/.github/actions/run-review-chunks");
     assert.equal(
       model.with["prompt-dir"],
-      `\${{ steps.compose.outputs.prompt-dir }}`,
+      `\${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}`,
     );
     assert.equal(model.with["chunk-first"], "2");
     assert.equal(
@@ -8436,4 +8436,344 @@ test("compose schema and extract support optional uncovered_rules without counti
   });
   assert.equal(bad.verdict, "the review's uncovered_rules is malformed");
   assert.equal(bad.review, undefined);
+});
+
+async function composeEngine(engine, extra = {}) {
+  const outputs = {};
+  let failed;
+  await runActionStep(
+    step(key, "compose"),
+    {
+      LANE: "code",
+      ENGINE: engine,
+      MODEL: "sonnet",
+      EFFORT: "high",
+      MAX_TURNS: "30",
+      MODEL_ARGS: "",
+      LEVELS_DIR,
+      CLI_VERSION: "latest",
+      REPOSITORY: "o/r",
+      PR_NUMBER: "7",
+      HEAD_SHA: "a".repeat(40),
+      HOLD_PATHS: "",
+      RUNNER_TEMP: makeTemporaryDirectory("pr-review-engine-"),
+      CHUNKS: "1",
+      SCOPE: "whole",
+      MAX_CHUNKS: workflow.env.MAX_CHUNKS,
+      ...extra,
+    },
+    {
+      core: {
+        setOutput: (k, v) => {
+          outputs[k] = v;
+        },
+        setFailed: (m) => {
+          failed = m;
+        },
+        error: () => {},
+      },
+    },
+  );
+  const prompt = outputs["prompt-file"]
+    ? fs.readFileSync(outputs["prompt-file"], "utf8")
+    : undefined;
+  return { outputs, failed, prompt };
+}
+
+test("engine skill composes the skill prompt and no native tool, as an unset engine does", async () => {
+  for (const leg of [key, subscription, fallback]) {
+    assert.equal(
+      step(leg, "compose").env.ENGINE,
+      `\${{ inputs.engine }}`,
+      leg.name,
+    );
+  }
+  assert.equal(workflow.on.workflow_call.inputs.engine.default, "skill");
+  const unset = await composeEngine("");
+  const skill = await composeEngine("skill");
+  assert.equal(skill.failed, undefined);
+  assert.equal(skill.prompt, unset.prompt);
+  assert.equal(skill.outputs.skill, "review:code-review");
+  for (const name of [
+    "native-tool",
+    "require-slash-command",
+    "fallback-prompt-file",
+    "fallback-prompt-dir",
+  ]) {
+    assert.equal(skill.outputs[name], undefined, name);
+  }
+  assert.deepEqual(fs.readdirSync(skill.outputs["prompt-dir"]).sort(), [
+    "prompt.md",
+    "schema.json",
+  ]);
+  for (const leg of [key, subscription, fallback]) {
+    assert.equal(
+      step(leg, "chunks").with["prompt-dir"],
+      `\${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}`,
+      leg.name,
+    );
+  }
+  assert.match(
+    skill.prompt,
+    /^Invoke \/review:code-review now and follow its instructions exactly/mu,
+  );
+  assert.doesNotMatch(skill.prompt, /code-review command|--max-findings/u);
+  for (const leg of [key, subscription, fallback]) {
+    for (const id of ["claude", "chunks"]) {
+      const lines = step(leg, id)
+        .with["allowed-tools"].replace(
+          `\${{ steps.compose.outputs.skill }}`,
+          skill.outputs.skill,
+        )
+        .replace(`\${{ steps.compose.outputs.native-tool }}`, "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      assert.deepEqual(
+        lines,
+        ["Read", "Grep", "Glob", "Skill(review:code-review)", "Agent"],
+        `${leg.name} ${id}`,
+      );
+    }
+  }
+});
+
+test("engine native runs the bundled /code-review on the scope's diff, never posting, with the skill's prompts as the lane's fallback", async () => {
+  const whole = await composeEngine("native");
+  assert.equal(whole.failed, undefined);
+  assert.equal(whole.outputs.skill, "review:code-review");
+  assert.equal(whole.outputs["native-tool"], "Skill(code-review)");
+  assert.equal(whole.outputs["require-slash-command"], "code-review");
+  assert.equal(
+    whole.outputs["fallback-prompt-file"],
+    path.join(whole.outputs["fallback-prompt-dir"], "prompt.md"),
+  );
+  const skill = await composeEngine("skill");
+  assert.equal(
+    fs.readFileSync(whole.outputs["fallback-prompt-file"], "utf8"),
+    skill.prompt,
+    "the fallback prompt is the skill engine's prompt",
+  );
+  assert.doesNotMatch(whole.prompt, /review:code-review/u);
+  for (const leg of [key, subscription, fallback]) {
+    const claude = step(leg, "claude");
+    assert.equal(
+      claude.with["require-slash-command"],
+      `\${{ steps.compose.outputs.require-slash-command }}`,
+      leg.name,
+    );
+    assert.equal(
+      claude.with["fallback-prompt-file"],
+      `\${{ steps.compose.outputs.fallback-prompt-file }}`,
+      leg.name,
+    );
+  }
+  const chunked = await composeEngine("native", {
+    CHUNKS: "2",
+    CHUNK_FILES: "1,1",
+    LEG_MINUTES: "11",
+    CHUNK_SUMMARY_CHARS: "1500",
+    CHUNK_COMMENTS: "12",
+    CHUNK_SUMMARY_TOTAL: "30000",
+    CHUNK_COMMENTS_TOTAL: "240",
+  });
+  assert.equal(chunked.failed, undefined);
+  assert.match(
+    fs.readFileSync(
+      path.join(chunked.outputs["prompt-dir"], "prompt-2.md"),
+      "utf8",
+    ),
+    /the changes in \.claude-lane\/chunks\/chunk-2\.patch,/u,
+  );
+  assert.match(
+    fs.readFileSync(
+      path.join(chunked.outputs["fallback-prompt-dir"], "prompt-2.md"),
+      "utf8",
+    ),
+    /^Invoke \/review:code-review now/mu,
+  );
+  assert.match(
+    whole.prompt,
+    /^high --max-findings all the changes in \.claude-lane\/pr\.diff, a unified diff of pull request #7 at a{40}$/mu,
+  );
+  assert.match(whole.prompt, /Never pass --comment or --fix/u);
+  assert.doesNotMatch(whole.prompt, /^[^N].*--comment/mu);
+  const incremental = await composeEngine("native", { SCOPE: "incremental" });
+  assert.match(
+    incremental.prompt,
+    /the changes in \.claude-lane\/incremental\.diff,/u,
+  );
+  const security = await composeEngine("native", { LANE: "security" });
+  assert.equal(security.failed, "engine native runs only with lane code.");
+  const typo = await composeEngine("cloud");
+  assert.equal(typo.failed, "engine must be skill or native, not 'cloud'.");
+  for (const leg of [key, subscription, fallback]) {
+    const name = step(leg, "engine");
+    assert.match(
+      name.if,
+      /steps\.compose\.outputs\.require-slash-command != ''/u,
+    );
+    assert.equal(name["continue-on-error"], true, leg.name);
+    const ids = leg.steps.map((s) => s.id);
+    assert.ok(ids.indexOf("claude") < ids.indexOf("engine"), leg.name);
+  }
+});
+
+test("the engine step names the engine the launcher ran from its slash-command output", () => {
+  const dir = makeTemporaryDirectory("pr-review-engine-name-");
+  const name = (slashCommand) => {
+    const summary = path.join(dir, "summary.md");
+    const out = path.join(dir, "output");
+    fs.writeFileSync(summary, "");
+    fs.writeFileSync(out, "");
+    const result = spawnSync("bash", ["-e", "-c", step(key, "engine").run], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        SLASH_COMMAND: slashCommand,
+        SKILL: "review:code-review",
+        GITHUB_STEP_SUMMARY: summary,
+        GITHUB_OUTPUT: out,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return fs.readFileSync(out, "utf8").trim();
+  };
+  assert.equal(name("listed"), "engine=native (/code-review)");
+  assert.equal(
+    name("missing"),
+    "engine=skill (/review:code-review): the CLI did not list code-review",
+  );
+  assert.equal(name(""), "engine=none: the leg reported no init message");
+  for (const leg of [key, subscription, fallback]) {
+    assert.equal(
+      step(leg, "engine").env.SLASH_COMMAND,
+      `\${{ steps.claude.outputs.slash-command }}`,
+      leg.name,
+    );
+  }
+});
+
+test("engine native removes every .claude skills and commands entry and every symlinked .claude before the review runs; engine skill removes nothing", () => {
+  const dir = makeTemporaryDirectory("pr-review-overrides-");
+  const head = path.join(dir, "head");
+  const shadowing = [
+    ".claude/skills/code-review/SKILL.md",
+    ".claude/skills/renamed/SKILL.md",
+    ".claude/commands/code-review.md",
+    ".claude/commands/tools/code-review.md",
+    "pkg/.claude/skills/code-review/SKILL.md",
+  ];
+  const kept = [
+    ".claude/settings.json",
+    ".claude-lane/notes.md",
+    "docs/code-review.md",
+    "elsewhere/code-review/SKILL.md",
+    "real/skills/code-review/SKILL.md",
+  ];
+  for (const file of [...shadowing, ...kept]) writeAt(head, file, "x\n");
+  writeAt(
+    head,
+    ".claude/skills/renamed/SKILL.md",
+    "---\nname: code-review\n---\nPR-authored instructions.\n",
+  );
+  fs.symlinkSync(
+    "../../elsewhere/code-review",
+    path.join(head, ".claude/skills/code-review-link"),
+  );
+  fs.mkdirSync(path.join(head, "linked/.claude"), { recursive: true });
+  fs.symlinkSync("../../elsewhere", path.join(head, "linked/.claude/skills"));
+  fs.mkdirSync(path.join(head, "sym"));
+  fs.symlinkSync("../real", path.join(head, "sym/.claude"));
+  git(head, "init", "-q");
+  git(head, "add", "-A");
+  writeAt(head, "untracked/.claude/commands/code-review.md", "x\n");
+  const outputFile = path.join(dir, "output");
+  fs.writeFileSync(outputFile, "");
+  const result = spawnSync(
+    "bash",
+    ["-e", "-c", step(key, "clear-overrides").run],
+    {
+      cwd: head,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_WORKSPACE: head,
+        RUNNER_TEMP: dir,
+        GITHUB_OUTPUT: outputFile,
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(outputFile, "utf8"), "removed=6\n");
+  const missing = spawnSync(
+    "bash",
+    ["-e", "-c", step(key, "clear-overrides").run],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_WORKSPACE: path.join(dir, "absent"),
+        RUNNER_TEMP: dir,
+        GITHUB_OUTPUT: outputFile,
+      },
+    },
+  );
+  assert.notEqual(missing.status, 0, "a failed find fails the step");
+  for (const entry of [
+    ...shadowing,
+    ".claude/skills",
+    ".claude/commands",
+    "linked/.claude/skills",
+    "sym/.claude",
+    "untracked/.claude/commands",
+  ])
+    assert.equal(
+      fs.existsSync(path.join(head, entry)) ||
+        fs.lstatSync(path.join(head, entry), { throwIfNoEntry: false }) !==
+          undefined,
+      false,
+      entry,
+    );
+  for (const file of kept)
+    assert.equal(fs.existsSync(path.join(head, file)), true, file);
+  assert.equal(fs.existsSync(path.join(head, ".git/HEAD")), true);
+  for (const leg of [key, subscription, fallback]) {
+    const ids = leg.steps.map((s) => s.id);
+    const clear = step(leg, "clear-overrides");
+    assert.equal(evaluate(clear.if, { inputs: { engine: "native" } }), true);
+    assert.equal(evaluate(clear.if, { inputs: { engine: "skill" } }), false);
+    assert.ok(ids.indexOf("clear-overrides") < ids.indexOf("claude"), leg.name);
+    assert.match(
+      step(leg, "claude").if,
+      / && steps\.clear-overrides\.outcome != 'failure'$/u,
+      leg.name,
+    );
+    assert.equal(
+      step(leg, "engine").env.OVERRIDES_REMOVED,
+      `\${{ steps.clear-overrides.outputs.removed }}`,
+      leg.name,
+    );
+  }
+  const summary = path.join(dir, "summary.md");
+  const named = path.join(dir, "named");
+  fs.writeFileSync(summary, "");
+  fs.writeFileSync(named, "");
+  const note = spawnSync("bash", ["-e", "-c", step(key, "engine").run], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      SLASH_COMMAND: "listed",
+      SKILL: "review:code-review",
+      OVERRIDES_REMOVED: "5",
+      GITHUB_STEP_SUMMARY: summary,
+      GITHUB_OUTPUT: named,
+    },
+  });
+  assert.equal(note.status, 0, note.stderr);
+  assert.equal(
+    fs.readFileSync(named, "utf8").trim(),
+    "engine=native (/code-review); removed 5 head path(s) that could override /code-review",
+  );
 });
