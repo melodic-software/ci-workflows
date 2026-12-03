@@ -168,22 +168,23 @@ export async function runMergedOverrides({
           Array.isArray(rootOptions.overrides)
         ) {
           if (!isJsonSafe(rootOptions)) {
-            throw new Error(
-              `cannot merge standards overrides into root ${rootName} because it exports non-JSON values; move overrides to .markdownlint-cli2.jsonc or repeat standards overrides explicitly`,
+            logError(
+              `::warning::markdownlint: cannot merge standards overrides into root ${rootName} because it exports non-JSON values; falling back to default config loading`,
+            );
+          } else {
+            // markdownlint-cli2 probes .markdownlint-cli2.jsonc before .cjs/.mjs, scoping the merge to root:
+            // https://github.com/DavidAnson/markdownlint-cli2#configuration
+            const mergedContent = JSON.stringify({
+              ...rootOptions,
+              overrides: [...rootOptions.overrides, ...standardsOverrides],
+            });
+            customFs = makeVirtualRootFs(
+              cwd,
+              path.resolve(cwd, ".markdownlint-cli2.jsonc"),
+              mergedContent,
+              true,
             );
           }
-          // markdownlint-cli2 probes .markdownlint-cli2.jsonc before .cjs/.mjs, scoping the merge to root:
-          // https://github.com/DavidAnson/markdownlint-cli2#configuration
-          const mergedContent = JSON.stringify({
-            ...rootOptions,
-            overrides: [...rootOptions.overrides, ...standardsOverrides],
-          });
-          customFs = makeVirtualRootFs(
-            cwd,
-            path.resolve(cwd, ".markdownlint-cli2.jsonc"),
-            mergedContent,
-            true,
-          );
         }
       }
     }

@@ -247,7 +247,7 @@ test("merges standards overrides with .markdownlint-cli2.mjs at root only, prese
   }
 });
 
-test("fails loud when .markdownlint-cli2.mjs exports non-JSON values with overrides", async () => {
+test("warns and falls back cleanly when .markdownlint-cli2.mjs exports non-JSON values with overrides", async () => {
   const tmp = makeTempDir("ml-mjs-fn-");
   try {
     const pkgDir = path.join(tmp, "pkg");
@@ -270,17 +270,21 @@ test("fails loud when .markdownlint-cli2.mjs exports non-JSON values with overri
 `,
     );
 
-    await assert.rejects(
-      runMergedOverrides({
-        configPath: stdPath,
-        globs: ["**/*.md"],
-        cwd: callerDir,
-        pkgDir,
-        logMessage: () => {},
-        logError: () => {},
-      }),
-      /non-JSON values/u,
-    );
+    const messages = [];
+    const errors = [];
+    const rc = await runMergedOverrides({
+      configPath: stdPath,
+      globs: ["**/*.md"],
+      cwd: callerDir,
+      pkgDir,
+      logMessage: (m) => messages.push(m),
+      logError: (m) => errors.push(m),
+    });
+    assert.equal(rc, 0);
+    assert.match(errors.join("\n"), /^::warning::.*non-JSON values/u);
+    const report = JSON.parse(messages[0]);
+    assert.equal(report.root, null);
+    assert.equal(report.optionsOverride, null);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
