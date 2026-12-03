@@ -141,8 +141,6 @@ async function run({ github, context, core }) {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
-  // Criteria parity (T3) and chunking (T6) for engine native wait on the U16 bake-off:
-  // https://github.com/melodic-software/claude-code-plugins/pull/20718
   const scopeDiff = env.SCOPE === "incremental" ? ".claude-lane/incremental.diff" : ".claude-lane/pr.diff";
   const nativeLevel = /^(low|medium|high|xhigh|max)$/u.test(run.effort ?? "") ? `${run.effort} ` : "";
   const invoke = (k, native) =>
