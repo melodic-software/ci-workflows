@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -411,6 +413,137 @@ test("derive-trace-context and emit-telemetry propagate W3C traceparent and writ
     });
     const cancelledParsed = JSON.parse(cancelledRes.outputs["result-json"]);
     assert.equal(cancelledParsed.laneOutcome.outcome, "cancellation");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("select-diff-paths, partition-pr-diff, and reduce-pr-verdicts stage shards and fail closed cleanly", () => {
+  const dir = makeTempDir();
+  try {
+    const rawFile = path.join(dir, "raw.bin");
+    const numstatFile = path.join(dir, "numstat.bin");
+    const patchFile = path.join(dir, "diff.patch");
+    const pathsOutputFile = path.join(dir, "paths.bin");
+    const contextOutDir = path.join(dir, "ctx");
+    const shardsOutDir = path.join(dir, "shards");
+    const riskInputOutFile = path.join(dir, "risk.json");
+    const outputsDir = path.join(dir, "structured");
+    mkdirSync(outputsDir, { recursive: true });
+
+    writeFileSync(rawFile, ":100644 100644 1111 2222 M\0src/app.mjs\0");
+    writeFileSync(numstatFile, "5\t1\tsrc/app.mjs\0");
+    writeFileSync(
+      patchFile,
+      "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1,1 +1,2 @@\n+const x = 1;\n",
+    );
+
+    const selPayload = path.join(dir, "sel.json");
+    writeFileSync(
+      selPayload,
+      JSON.stringify({ rawFile, numstatFile, pathsOutputFile }),
+    );
+    const sel = executeCommand({
+      command: "select-diff-paths",
+      workspaceDir: dir,
+      payloadFile: selPayload,
+    });
+    assert.equal(JSON.parse(sel.outputs["result-json"]).pathsToFetchCount, 1);
+    assert.equal(readFileSync(pathsOutputFile, "utf8"), "src/app.mjs\0");
+
+    const headSha = "a".repeat(40);
+    const partPayload = path.join(dir, "part.json");
+    writeFileSync(
+      partPayload,
+      JSON.stringify({
+        rawFile,
+        numstatFile,
+        patchFile,
+        prNumber: 101,
+        headSha,
+        baseRef: "main",
+        mergeBase: "b".repeat(40),
+        contextOutDir,
+        shardsOutDir,
+        riskInputOutFile,
+        contextArtifactName: "factory-pr-context-101-1",
+      }),
+    );
+    const part = executeCommand({
+      command: "partition-pr-diff",
+      workspaceDir: dir,
+      payloadFile: partPayload,
+    });
+    assert.equal(part.outputs["shard-count"], "1");
+    assert.equal(part.outputs["coverage-mode"], "full");
+    assert.ok(existsSync(path.join(contextOutDir, "pr.diff")));
+    assert.ok(existsSync(path.join(contextOutDir, "manifest.json")));
+
+    const reducePayload = path.join(dir, "reduce.json");
+    writeFileSync(
+      reducePayload,
+      JSON.stringify({
+        headSha,
+        ctxResult: "success",
+        stage: "all",
+        runCodeReview: true,
+        runSecurityReview: true,
+        runSpecVerify: false,
+        specEnabled: true,
+        specSkip: true,
+        runAttempt: "1",
+        partitionSummaryFile: path.join(
+          contextOutDir,
+          "partition-summary.json",
+        ),
+        structuredOutputsDir: outputsDir,
+      }),
+    );
+    const failed = executeCommand({
+      command: "reduce-pr-verdicts",
+      workspaceDir: dir,
+      payloadFile: reducePayload,
+    });
+    const failedParsed = JSON.parse(failed.outputs["result-json"]);
+    assert.equal(failedParsed.pipelineOutcome, "fail");
+    assert.equal(failedParsed.shouldSetFailed, true);
+
+    writeFileSync(
+      path.join(
+        outputsDir,
+        "factory-structured-output-code-review-s01-subscription-1.json",
+      ),
+      JSON.stringify({
+        verdict: "pass",
+        head_sha: headSha,
+        coverage_mode: "full",
+        files_reviewed: ["src/app.mjs"],
+        summary: "ok",
+        findings: [],
+      }),
+    );
+    writeFileSync(
+      path.join(
+        outputsDir,
+        "factory-structured-output-security-review-s01-fallback-1.json",
+      ),
+      JSON.stringify({
+        verdict: "pass",
+        head_sha: headSha,
+        coverage_mode: "full",
+        files_reviewed: ["src/app.mjs"],
+        summary: "ok",
+        findings: [],
+      }),
+    );
+    const passed = executeCommand({
+      command: "reduce-pr-verdicts",
+      workspaceDir: dir,
+      payloadFile: reducePayload,
+    });
+    const passedParsed = JSON.parse(passed.outputs["result-json"]);
+    assert.equal(passedParsed.pipelineOutcome, "pass");
+    assert.equal(passedParsed.shouldSetFailed, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

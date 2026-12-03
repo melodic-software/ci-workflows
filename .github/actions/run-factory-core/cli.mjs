@@ -6,8 +6,10 @@
 import {
   appendFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
+  writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -29,11 +31,19 @@ import {
   exportOtlpPayload,
   formatKpiRollupNdjson,
   loadConfig,
+  MAX_SHARDS,
+  mergeRawAndNumstat,
+  parseGitDiffNumstat,
+  parseGitDiffRaw,
   parseScopeKnowledgeBase,
+  partitionPrDiff,
+  reducePrPipelineVerdicts,
   renderKpiRollupMarkdown,
   renderStageStepSummary,
   scoreMergeRisk,
+  selectPathsForPatchFetch,
   shouldSkipSpecVerify,
+  splitUnifiedDiffByFile,
   triageBotThreads,
   writeStepSummary,
 } from "../../../packages/factory-core/src/index.mjs";
@@ -530,6 +540,314 @@ export function executeCommand({
     return {
       outputs: { "result-json": JSON.stringify(report) },
       summaryMarkdown: markdown,
+    };
+  }
+
+  if (command === "select-diff-paths") {
+    const payload = readPayload(payloadFile);
+    const rawText =
+      payload.rawFile && existsSync(String(payload.rawFile))
+        ? readFileSync(String(payload.rawFile), "utf8")
+        : "";
+    const numstatText =
+      payload.numstatFile && existsSync(String(payload.numstatFile))
+        ? readFileSync(String(payload.numstatFile), "utf8")
+        : "";
+    const merged = mergeRawAndNumstat(
+      parseGitDiffRaw(rawText),
+      parseGitDiffNumstat(numstatText),
+    );
+    const selection = selectPathsForPatchFetch(merged);
+    if (payload.pathsOutputFile) {
+      const outPath = String(payload.pathsOutputFile);
+      mkdirSync(path.dirname(outPath), { recursive: true });
+      writeFileSync(
+        outPath,
+        selection.pathsToFetch.length > 0
+          ? `${selection.pathsToFetch.join("\0")}\0`
+          : "",
+        "utf8",
+      );
+    }
+    return {
+      outputs: {
+        "result-json": JSON.stringify({
+          totalFiles: merged.length,
+          pathsToFetchCount: selection.pathsToFetch.length,
+          preclassifiedTier3: selection.preclassifiedTier3,
+        }),
+      },
+      summaryMarkdown: "",
+    };
+  }
+
+  if (command === "partition-pr-diff") {
+    const payload = readPayload(payloadFile);
+    const rawText =
+      payload.rawFile && existsSync(String(payload.rawFile))
+        ? readFileSync(String(payload.rawFile), "utf8")
+        : "";
+    const numstatText =
+      payload.numstatFile && existsSync(String(payload.numstatFile))
+        ? readFileSync(String(payload.numstatFile), "utf8")
+        : "";
+    const patchText =
+      payload.patchFile && existsSync(String(payload.patchFile))
+        ? readFileSync(String(payload.patchFile), "utf8")
+        : "";
+    const merged = mergeRawAndNumstat(
+      parseGitDiffRaw(rawText),
+      parseGitDiffNumstat(numstatText),
+    );
+    const patchesByPath = splitUnifiedDiffByFile(patchText);
+    const prNumber = Number(payload.prNumber ?? 0);
+    const headSha = String(payload.headSha ?? "");
+    const baseRef = String(payload.baseRef ?? "main");
+    const mergeBase = String(payload.mergeBase ?? "");
+    const title = String(payload.title ?? "");
+    const body = String(payload.body ?? "");
+    const commitsCount = Number(payload.commitsCount ?? 1);
+    const commitsTruncated = Boolean(payload.commitsTruncated);
+    const contextArtifactName = String(
+      payload.contextArtifactName ?? `factory-pr-context-${prNumber}`,
+    );
+    const shardArtifactPrefix = String(
+      payload.shardArtifactPrefix ?? `factory-pr-shard-${prNumber}`,
+    );
+
+    const plan = partitionPrDiff({
+      files: merged,
+      patchesByPath,
+      prNumber,
+      headSha,
+      baseRef,
+      mergeBase,
+      title,
+      body,
+    });
+
+    const prContextPayload = {
+      kind: "pr-pipeline",
+      pr_number: prNumber,
+      head_sha: headSha,
+      base_ref: baseRef,
+      merge_base: mergeBase,
+      title,
+      body,
+      coverage_mode: plan.coverageMode,
+      tier: plan.tier,
+      shard_count: plan.shards.length,
+      files: plan.riskInputFiles,
+      deduped_summary: plan.dedupedSummary,
+      files_truncated: false,
+      commits_truncated: commitsTruncated,
+    };
+
+    const matrixShards = plan.shards.map((s) => ({
+      id: s.id,
+      shard_id: s.shardId,
+      artifact:
+        plan.tier === 1
+          ? contextArtifactName
+          : `${shardArtifactPrefix}-${s.id}`,
+      max_turns: String(s.maxTurns),
+    }));
+
+    const partitionSummary = {
+      schema_version: 1,
+      pr_number: prNumber,
+      head_sha: headSha,
+      tier: plan.tier,
+      coverage_mode: plan.coverageMode,
+      shard_count: plan.shards.length,
+      deduped_summary: plan.dedupedSummary,
+      shards: plan.shards.map((s) => ({
+        id: s.id,
+        shardId: s.shardId,
+        shardMode: s.shardMode,
+        diffFile: s.diffFile,
+        byteLength: s.byteLength,
+        fileCount: s.fileCount,
+        requiredFilesReviewed: s.requiredFilesReviewed,
+      })),
+    };
+
+    if (payload.riskInputOutFile) {
+      const p = String(payload.riskInputOutFile);
+      mkdirSync(path.dirname(p), { recursive: true });
+      writeFileSync(
+        p,
+        JSON.stringify({
+          files: plan.riskInputFiles,
+          commitsCount,
+          filesTruncated: false,
+          commitsTruncated,
+        }),
+        "utf8",
+      );
+    }
+    if (payload.contextOutDir) {
+      const ctxDir = String(payload.contextOutDir);
+      mkdirSync(ctxDir, { recursive: true });
+      writeFileSync(
+        path.join(ctxDir, "pr-context.json"),
+        JSON.stringify(prContextPayload, null, 2),
+        "utf8",
+      );
+      writeFileSync(
+        path.join(ctxDir, "partition-summary.json"),
+        JSON.stringify(partitionSummary, null, 2),
+        "utf8",
+      );
+      if (plan.tier === 1 && plan.shards[0]) {
+        writeFileSync(
+          path.join(ctxDir, "pr.diff"),
+          plan.shards[0].diffText,
+          "utf8",
+        );
+        writeFileSync(
+          path.join(ctxDir, "manifest.json"),
+          JSON.stringify(plan.shards[0].manifest, null, 2),
+          "utf8",
+        );
+      }
+    }
+
+    /** @type {Record<string, string>} */
+    const shardDirOutputs = {};
+    for (let i = 1; i <= MAX_SHARDS; i += 1) {
+      shardDirOutputs[`shard-${String(i).padStart(2, "0")}-dir`] = "";
+    }
+    if (plan.tier >= 2 && payload.shardsOutDir) {
+      const shardsBase = String(payload.shardsOutDir);
+      for (const s of plan.shards) {
+        const sDir = path.join(shardsBase, s.id);
+        mkdirSync(sDir, { recursive: true });
+        writeFileSync(path.join(sDir, s.diffFile), s.diffText, "utf8");
+        writeFileSync(
+          path.join(sDir, "manifest.json"),
+          JSON.stringify(s.manifest, null, 2),
+          "utf8",
+        );
+        writeFileSync(
+          path.join(sDir, "pr-context.json"),
+          JSON.stringify(prContextPayload, null, 2),
+          "utf8",
+        );
+        shardDirOutputs[`shard-${s.id}-dir`] = sDir;
+      }
+    }
+
+    return {
+      outputs: {
+        "result-json": JSON.stringify(plan.summary),
+        "shard-count": String(plan.shards.length),
+        "coverage-mode": plan.coverageMode,
+        "shard-matrix": JSON.stringify({ shard: matrixShards }),
+        ...shardDirOutputs,
+      },
+      summaryMarkdown: renderStageStepSummary({
+        stageId: "diff-partition",
+        status: "pass",
+        summary: `Partitioned ${plan.summary.reviewableFiles} reviewable file(s) (${plan.summary.totalFiles} total) into ${plan.shards.length} shard(s) [tier=${plan.tier}, coverage=${plan.coverageMode}]`,
+        metrics: {
+          tier: plan.tier,
+          coverageMode: plan.coverageMode,
+          shards: plan.shards.length,
+          reviewableBytes: plan.summary.totalReviewableBytes,
+        },
+      }),
+    };
+  }
+
+  if (command === "reduce-pr-verdicts") {
+    const payload = readPayload(payloadFile);
+    const partitionSummary =
+      payload.partitionSummaryFile &&
+      existsSync(String(payload.partitionSummaryFile))
+        ? JSON.parse(readFileSync(String(payload.partitionSummaryFile), "utf8"))
+        : { shards: [], coverage_mode: "full" };
+    const outputsDir = String(payload.structuredOutputsDir ?? "");
+    const runAttempt = String(payload.runAttempt ?? "1");
+    const shards = Array.isArray(partitionSummary.shards)
+      ? partitionSummary.shards
+      : [];
+
+    /** @param {string} lane @param {string} id */
+    const pickWinningShardLeg = (lane, id) => {
+      if (!outputsDir) return null;
+      for (const leg of ["fallback", "subscription", "api-key"]) {
+        const candidate = path.join(
+          outputsDir,
+          `factory-structured-output-${lane}-s${id}-${leg}-${runAttempt}.json`,
+        );
+        if (existsSync(candidate)) {
+          try {
+            return { leg, data: JSON.parse(readFileSync(candidate, "utf8")) };
+          } catch {
+            return null;
+          }
+        }
+      }
+      return null;
+    };
+
+    /** @type {Record<string, { leg: string; data: any } | null>} */
+    const codeVerdictsByShard = {};
+    /** @type {Record<string, { leg: string; data: any } | null>} */
+    const securityVerdictsByShard = {};
+    for (const s of shards) {
+      codeVerdictsByShard[s.shardId] = pickWinningShardLeg("code-review", s.id);
+      securityVerdictsByShard[s.shardId] = pickWinningShardLeg(
+        "security-review",
+        s.id,
+      );
+    }
+
+    let specArtifactData = null;
+    if (outputsDir) {
+      for (const specLeg of [
+        "spec-verify-fallback",
+        "spec-verify-subscription",
+        "spec-verify",
+      ]) {
+        const candidate = path.join(
+          outputsDir,
+          `factory-structured-output-spec-verify-${specLeg}-${runAttempt}.json`,
+        );
+        if (existsSync(candidate)) {
+          try {
+            specArtifactData = JSON.parse(readFileSync(candidate, "utf8"));
+            break;
+          } catch {
+            specArtifactData = null;
+          }
+        }
+      }
+    }
+
+    const reduced = reducePrPipelineVerdicts({
+      headSha: String(payload.headSha ?? ""),
+      ctxResult: String(payload.ctxResult ?? ""),
+      stage: String(payload.stage ?? "all"),
+      runCodeReview: Boolean(payload.runCodeReview),
+      runSecurityReview: Boolean(payload.runSecurityReview),
+      runSpecVerify: Boolean(payload.runSpecVerify),
+      specEnabled: Boolean(payload.specEnabled),
+      specSkip: Boolean(payload.specSkip),
+      shards,
+      expectedCoverageMode: partitionSummary.coverage_mode || "full",
+      codeVerdictsByShard,
+      securityVerdictsByShard,
+      specResult: String(payload.specResult ?? "skipped"),
+      specArtifactData,
+    });
+
+    return {
+      outputs: {
+        "result-json": JSON.stringify(reduced),
+      },
+      summaryMarkdown: "",
     };
   }
 

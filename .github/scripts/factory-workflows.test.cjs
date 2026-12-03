@@ -308,7 +308,22 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     }
   }
 
+  const prText = readWorkflow("factory-pr-pipeline.yml").text;
   const prDoc = readWorkflow("factory-pr-pipeline.yml").doc;
+  assert.doesNotMatch(prText, /pulls\.listFiles/u);
+  assert.match(prText, /core\.setFailed\(/u);
+  assert.ok(prDoc.jobs["review-code-subscription"] !== undefined);
+  assert.ok(prDoc.jobs["review-code-fallback"] !== undefined);
+  assert.ok(prDoc.jobs["review-security-subscription"] !== undefined);
+  assert.ok(prDoc.jobs["review-security-fallback"] !== undefined);
+  assert.equal(
+    prDoc.jobs["review-code-subscription"].with["fallback-ready"],
+    "next-leg",
+  );
+  assert.equal(
+    prDoc.jobs["review-security-subscription"].with["fallback-ready"],
+    "next-leg",
+  );
   assert.equal(
     prDoc.jobs["publish-pipeline-verdict"].concurrency.group,
     `pr-pipeline-write-\${{ inputs.pr-number }}`,

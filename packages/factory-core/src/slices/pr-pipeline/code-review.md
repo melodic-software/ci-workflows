@@ -2,21 +2,24 @@
 
 ## Objective
 
-Review one pull request diff strictly for correctness, architecture boundaries, maintainability, and test quality, leaving security analysis to the dedicated `security-review` lane.
+Review one pull request diff (or assigned diff shard) strictly for correctness, architecture boundaries, maintainability, and test quality, leaving security analysis to `security-review`.
 
 ## Inputs
 
-- Pull request diff, commit SHA (`head_sha`), and repository checkout.
+- `.factory-context/manifest.json`: Shard metadata (`shard_id`, `coverage_mode`, `diff_file`, `head_sha`, `required_files_reviewed`, `deduped_summary`).
+- `.factory-context/<diff_file>`: Assigned unified diff (`pr.diff` or `shard-<id>.diff`, or `--stat` + sampled hunks in `risk-prioritized` mode).
+- `.factory-context/pr-context.json`: PR metadata and repository checkout at `head_sha`.
 - Repository conventions in `AGENTS.md` and `.factory.json`.
 
 ## Rules
 
 1. Stay strictly read-only; do not edit files or run commands.
-2. Focus solely on correctness, edge cases, module boundaries, complexity, and test value; do not duplicate findings owned by `security-review` or deterministic linters.
-3. Anchor every finding to an exact `path` and `line` visible in the diff, and omit speculative or style-only nits.
-4. Bind `head_sha` to the exact 40-hex commit SHA reviewed.
-5. Set `verdict: "changes-requested"` only when at least one `error` or `warning` finding exists; otherwise emit `verdict: "pass"`.
-6. Return valid JSON matching `packages/factory-core/src/slices/pr-pipeline/code-review.schema.json`.
+2. First read `.factory-context/manifest.json` and `.factory-context/<diff_file>` in full (using `Read` with `offset`/`limit` when needed); use `Read`/`Grep`/`Glob` on workspace files for context.
+3. Focus solely on correctness, edge cases, module boundaries, complexity, and test value; do not duplicate findings owned by `security-review` or deterministic linters.
+4. Anchor every finding to an exact `path` and `line` visible in the diff, and omit speculative or style-only nits.
+5. Bind `head_sha` to the exact 40-hex commit SHA reviewed, copy `coverage_mode` (`full`, `sharded`, or `risk-prioritized`) and `shard_id` from `manifest.json`, and include every reviewed path from `required_files_reviewed` in `files_reviewed`.
+6. Set `verdict: "changes-requested"` only when at least one `error` or `warning` finding exists; otherwise emit `verdict: "pass"`.
+7. Return valid JSON matching `packages/factory-core/src/slices/pr-pipeline/code-review.schema.json`.
 
 ## Output
 

@@ -5,6 +5,30 @@ export {
   PROTECTED_TRIAGE_DOMAINS,
   triageBotThreads,
 } from "./bugbot-triage.mjs";
+export {
+  classifyDiffFile,
+  computeDynamicMaxTurns,
+  mergeRawAndNumstat,
+  selectPathsForPatchFetch,
+} from "./diff-classify.mjs";
+export {
+  parseGitDiffNumstat,
+  parseGitDiffRaw,
+  splitUnifiedDiffByFile,
+  truncateUtf8ToBytes,
+  utf8ByteLength,
+} from "./diff-parser.mjs";
+export {
+  MAX_SHARDS,
+  partitionPrDiff,
+  SHARD_MAX_BYTES,
+  SHARD_MAX_FILES,
+  TIER1_MAX_BYTES,
+  TIER1_MAX_FILES,
+  TIER2_MAX_BYTES,
+  TIER2_MAX_FILES,
+} from "./diff-partition.mjs";
+export { splitPatchIntoLineBoundedChunks } from "./hunk-splitter.mjs";
 export { scoreMergeRisk, shouldSkipSpecVerify } from "./merge-risk.mjs";
 export {
   evaluatePrReadiness,
@@ -16,3 +40,8 @@ export {
   SoundnessViolationError,
 } from "./soundness-guards.mjs";
 export { runPipeline } from "./stage-pipeline.mjs";
+export {
+  normalizeReviewedPath,
+  reducePrPipelineVerdicts,
+  validateShardReviewOutput,
+} from "./verdict-reducer.mjs";

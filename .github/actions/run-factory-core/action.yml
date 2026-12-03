@@ -8,6 +8,7 @@ inputs:
   command:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
+      `select-diff-paths`, `partition-pr-diff`, `reduce-pr-verdicts`,
       `allocate-wip-slots`, `triage-bot-threads`, `evaluate-conwip`,
       `aggregate-findings`, `render-summary`, `derive-trace-context`, or `emit-telemetry`).
     required: true
@@ -166,6 +167,51 @@ outputs:
   parent-span-id:
     description: 16-hex W3C parent span identifier, or empty for root spans.
     value: ${{ steps.run.outputs.parent-span-id }}
+  shard-count:
+    description: Number of diff shards produced by `partition-pr-diff`.
+    value: ${{ steps.run.outputs.shard-count }}
+  coverage-mode:
+    description: Diff coverage mode (`full`, `sharded`, or `risk-prioritized`).
+    value: ${{ steps.run.outputs.coverage-mode }}
+  shard-matrix:
+    description: JSON matrix object (`{"shard":[...]}`) for PR review jobs.
+    value: ${{ steps.run.outputs.shard-matrix }}
+  shard-01-dir:
+    description: Directory path for shard 01 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-01-dir }}
+  shard-02-dir:
+    description: Directory path for shard 02 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-02-dir }}
+  shard-03-dir:
+    description: Directory path for shard 03 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-03-dir }}
+  shard-04-dir:
+    description: Directory path for shard 04 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-04-dir }}
+  shard-05-dir:
+    description: Directory path for shard 05 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-05-dir }}
+  shard-06-dir:
+    description: Directory path for shard 06 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-06-dir }}
+  shard-07-dir:
+    description: Directory path for shard 07 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-07-dir }}
+  shard-08-dir:
+    description: Directory path for shard 08 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-08-dir }}
+  shard-09-dir:
+    description: Directory path for shard 09 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-09-dir }}
+  shard-10-dir:
+    description: Directory path for shard 10 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-10-dir }}
+  shard-11-dir:
+    description: Directory path for shard 11 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-11-dir }}
+  shard-12-dir:
+    description: Directory path for shard 12 when multi-shard, else empty.
+    value: ${{ steps.run.outputs.shard-12-dir }}
 
 runs:
   using: composite
