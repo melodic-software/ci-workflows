@@ -1,4 +1,4 @@
-"""Unit tests for the version-bump engine: selection, pins, verification and hooks."""
+"""Unit tests for the version-bump engine: selection, pins, sources, verification, hooks and publish."""
 
 from __future__ import annotations
 
@@ -29,14 +29,48 @@ bump = importlib.util.module_from_spec(_spec)
 sys.modules["version_bump"] = bump
 _spec.loader.exec_module(bump)
 
+import pins
+import runtime
+import sources
+from sources import (
+    adoptium,
+    dotnet_channel,
+    dotnet_sdk,
+    go_dev,
+    goproxy,
+    npm,
+    nuget,
+    psgallery,
+    pypi,
+    python_org,
+    winget_pkgs,
+)
+
 POLICY = {"cooldownDays": {"own": 0, "patch": 3, "minor": 3, "major": 7}}
 THIRD = {"class": "third-party"}
 NOW = dt.datetime(2026, 11, 2, 12, tzinfo=dt.UTC)
 DISARMED = mock.Mock(returncode=0, stderr="")
 
 
-def release(version: str, days_old: float) -> object:
-    return bump.Release(version, f"v{version}", NOW - dt.timedelta(days=days_old))
+def release(version: str, days_old: float) -> sources.Release:
+    return sources.Release(version, f"v{version}", NOW - dt.timedelta(days=days_old))
+
+
+def init_temp_git_repo(root: Path, files: dict[str, bytes] | None = None) -> str:
+    """Create a local git repo with an initial commit and return HEAD's SHA."""
+    git = ["git", "-C", str(root)]
+    ident = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    runtime.run([*git, "init", "-q"])
+    if files:
+        for rel, content in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        runtime.run([*git, "add", "--", *files])
+        runtime.run([*git, *ident, "commit", "-q", "-m", "initial"])
+    else:
+        runtime.run([*git, *ident, "commit", "-q", "--allow-empty", "-m", "initial"])
+    return runtime.run([*git, "rev-parse", "HEAD"]).strip()
 
 
 class VersionClassTest(unittest.TestCase):
@@ -155,19 +189,19 @@ class DotnetChannelTest(unittest.TestCase):
     }
 
     def test_parses_only_supported_stable_major_channels(self) -> None:
-        rels = bump.dotnet_channel_releases(self.INDEX)
+        rels = dotnet_channel.parse_releases(self.INDEX)
         self.assertEqual([r.version for r in rels], ["12", "11"])
         self.assertEqual(rels[0].tag, "12.0")
-        self.assertEqual(rels[0].date, bump.UNDATED)
+        self.assertEqual(rels[0].date, runtime.UNDATED)
         self.assertEqual(
             bump.release_url({"type": "dotnet-channel"}, rels[0]),
             "https://github.com/dotnet/core/blob/main/release-notes/12.0/README.md",
         )
 
     def test_dates_channel_by_ga_release_not_latest_patch(self) -> None:
-        rels = bump.dotnet_channel_releases(self.INDEX)
+        rels = dotnet_channel.parse_releases(self.INDEX)
         with mock.patch.object(
-            bump, "http_json", return_value=self.CHANNEL_12_DOC
+            runtime, "http_json", return_value=self.CHANNEL_12_DOC
         ) as fetched:
             dated = bump.date_tags({"type": "dotnet-channel"}, rels, "11")
         fetched.assert_called_once_with(
@@ -186,16 +220,16 @@ class DotnetChannelTest(unittest.TestCase):
 
     def test_ga_date_rejects_channel_without_stable_releases(self) -> None:
         with self.assertRaisesRegex(bump.BumpError, "no dated stable releases"):
-            bump.dotnet_channel_ga_date(
+            dotnet_channel.ga_date(
                 {"releases": [{"release-version": "12.0.0-rc.1", "release-date": "2026-10-01"}]},
                 "12.0",
             )
 
     def test_verifier_checks_releases_json_sha512_digests(self) -> None:
-        rel = bump.dotnet_channel_releases(self.INDEX)[0]
+        rel = dotnet_channel.parse_releases(self.INDEX)[0]
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "http_json", return_value=self.CHANNEL_12_DOC),
+            mock.patch.object(runtime, "http_json", return_value=self.CHANNEL_12_DOC),
         ):
             v = bump.Verifier(
                 {"source": {"type": "dotnet-channel"}}, rel, Path(tmp), POLICY
@@ -205,10 +239,10 @@ class DotnetChannelTest(unittest.TestCase):
         self.assertIn("2 SHA-512 file digests", v.verification())
 
     def test_verifier_rejects_missing_sdk_digests(self) -> None:
-        rel = bump.dotnet_channel_releases(self.INDEX)[0]
+        rel = dotnet_channel.parse_releases(self.INDEX)[0]
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "http_json", return_value={"releases": []}),
+            mock.patch.object(runtime, "http_json", return_value={"releases": []}),
             self.assertRaisesRegex(bump.BumpError, "no SHA-512 digests"),
         ):
             v = bump.Verifier(
@@ -232,7 +266,7 @@ class DotnetSdkTest(unittest.TestCase):
     }
 
     def test_lists_each_stable_sdk_dated_by_its_release(self) -> None:
-        rels = bump.dotnet_sdk_releases(self.DOC, "11.0")
+        rels = dotnet_sdk.parse_releases(self.DOC, "11.0")
         self.assertEqual(
             [(r.version, r.date.date().isoformat()) for r in rels],
             [
@@ -265,15 +299,15 @@ class DotnetSdkTest(unittest.TestCase):
                 },
             ]
         }
-        with mock.patch.object(bump, "http_json", side_effect=[index, self.DOC]) as got:
-            rels = bump.dotnet_sdk_list({}, POLICY, NOW)
+        with mock.patch.object(runtime, "http_json", side_effect=[index, self.DOC]) as got:
+            rels = bump.list_releases({"type": "dotnet-sdk"}, POLICY, NOW)
         self.assertEqual(got.call_args.args, ("https://example.test/11.0/releases.json",))
         self.assertEqual(len(rels), 3)
 
 
 class GoDevTest(unittest.TestCase):
     def test_keeps_stable_releases_undated(self) -> None:
-        rels = bump.go_dev_releases(
+        rels = go_dev.parse_releases(
             [
                 {"version": "go1.28rc1", "stable": False},
                 {"version": "go1.27.4", "stable": True},
@@ -284,7 +318,7 @@ class GoDevTest(unittest.TestCase):
             [(r.version, r.tag) for r in rels],
             [("1.27.4", "go1.27.4"), ("1.20", "go1.20")],
         )
-        self.assertEqual(rels[0].date, bump.UNDATED)
+        self.assertEqual(rels[0].date, runtime.UNDATED)
         self.assertEqual(
             bump.release_url({"type": "go-dev"}, rels[0]),
             "https://go.dev/doc/devel/release#go1.27.4",
@@ -292,10 +326,10 @@ class GoDevTest(unittest.TestCase):
 
     def test_dates_by_the_golang_go_tag(self) -> None:
         commit = {"commit": {"committer": {"date": "2026-11-04T17:00:00Z"}}}
-        rels = [bump.Release("1.27.5", "go1.27.5", bump.UNDATED)]
-        with mock.patch.object(bump, "gh_json", return_value=commit) as got:
+        rels = [bump.Release("1.27.5", "go1.27.5", runtime.UNDATED)]
+        with mock.patch.object(runtime, "gh_json", return_value=commit) as got:
             dated = bump.date_tags({"type": "go-dev"}, rels, "1.27.4")
-        got.assert_called_once_with("repos/golang/go/commits/go1.27.5")
+        self.assertEqual(got.call_args.args[0], "repos/golang/go/commits/go1.27.5")
         self.assertEqual(dated[0].date, dt.datetime(2026, 11, 4, 17, tzinfo=dt.UTC))
 
 
@@ -307,7 +341,7 @@ class AdoptiumTest(unittest.TestCase):
     ]
 
     def test_version_is_the_release_name_and_orders_numerically(self) -> None:
-        rels = bump.adoptium_releases(self.ASSETS)
+        rels = adoptium.parse_releases(self.ASSETS)
         self.assertEqual([r.version for r in rels], ["25.0.5.1+2", "25.0.5+8"])
         self.assertEqual(
             bump.release_url({"type": "adoptium"}, rels[0]),
@@ -326,8 +360,8 @@ class AdoptiumTest(unittest.TestCase):
 
     def test_lists_only_lts_lines(self) -> None:
         lts = {"available_lts_releases": [25]}
-        with mock.patch.object(bump, "http_json", side_effect=[lts, self.ASSETS]) as got:
-            rels = bump.adoptium_list({}, POLICY, NOW)
+        with mock.patch.object(runtime, "http_json", side_effect=[lts, self.ASSETS]) as got:
+            rels = bump.list_releases({"type": "adoptium"}, POLICY, NOW)
         self.assertIn("/assets/feature_releases/25/ga?", got.call_args.args[0])
         self.assertEqual(got.call_count, 2)
         self.assertEqual(len(rels), 2)
@@ -338,34 +372,34 @@ class SelectTest(unittest.TestCase):
         sel = bump.select(
             [release("1.2.0", 5), release("1.1.0", 20)], "1.0.0", POLICY, THIRD, NOW
         )
-        self.assertEqual(sel.chosen.version, "1.2.0")
-        self.assertEqual(sel.latest.version, "1.2.0")
-        self.assertEqual(bump.days_between(sel.oldest_newer.date, NOW), 20)
+        self.assertEqual(sel.chosen.version, "1.2.0")  # type: ignore[union-attr]
+        self.assertEqual(sel.latest.version, "1.2.0")  # type: ignore[union-attr]
+        self.assertEqual(bump.days_between(sel.oldest_newer.date, NOW), 20)  # type: ignore[union-attr]
 
     def test_young_latest_falls_back_to_older_release(self) -> None:
         sel = bump.select(
             [release("1.2.0", 1), release("1.1.0", 4)], "1.0.0", POLICY, THIRD, NOW
         )
-        self.assertEqual(sel.latest.version, "1.2.0")
-        self.assertEqual(sel.chosen.version, "1.1.0")
+        self.assertEqual(sel.latest.version, "1.2.0")  # type: ignore[union-attr]
+        self.assertEqual(sel.chosen.version, "1.1.0")  # type: ignore[union-attr]
 
     def test_major_waits_seven_days_while_minor_waits_three(self) -> None:
         sel = bump.select(
             [release("2.0.0", 5), release("1.3.0", 5)], "1.0.0", POLICY, THIRD, NOW
         )
-        self.assertEqual(sel.chosen.version, "1.3.0")
+        self.assertEqual(sel.chosen.version, "1.3.0")  # type: ignore[union-attr]
         self.assertEqual(sel.cooldown, 7)
 
     def test_nothing_past_cooldown(self) -> None:
         sel = bump.select([release("1.0.1", 2)], "1.0.0", POLICY, THIRD, NOW)
         self.assertIsNone(sel.chosen)
-        self.assertEqual(sel.latest.version, "1.0.1")
+        self.assertEqual(sel.latest.version, "1.0.1")  # type: ignore[union-attr]
 
     def test_own_release_has_no_cooldown(self) -> None:
         sel = bump.select(
             [release("2.16.0", 0)], "2.15.1", POLICY, {"class": "own"}, NOW
         )
-        self.assertEqual(sel.chosen.version, "2.16.0")
+        self.assertEqual(sel.chosen.version, "2.16.0")  # type: ignore[union-attr]
 
     def test_never_downgrades_and_ignores_prereleases(self) -> None:
         rels = [release("0.9.0", 30), release("1.0.0", 30), release("1.1.0-rc1", 30)]
@@ -416,26 +450,26 @@ class RewriteTest(unittest.TestCase):
     def test_replace_on_line_keeps_quotes_and_other_lines(self) -> None:
         text = 'a:\n  version: "1.0.0"\n  other: "1.0.0"\n'
         self.assertEqual(
-            bump.replace_on_line(text, 2, "1.0.0", "1.1.0"),
+            pins.replace_on_line(text, 2, "1.0.0", "1.1.0"),
             'a:\n  version: "1.1.0"\n  other: "1.0.0"\n',
         )
 
     def test_locate_line_ignores_yq_offset_after_header_comments(self) -> None:
         text = '# header\n# more\ncalibre:\n  version: "9.16.0"\n  other: "9.16.0"\n'
-        self.assertEqual(bump.locate_line(text, ".calibre.version", "9.16.0", 2), 4)
+        self.assertEqual(pins.locate_line(text, ".calibre.version", "9.16.0", 2), 4)
 
     def test_locate_line_list_entries_and_ambiguity(self) -> None:
         text = "files:\n  - path: a\n    url: u/a\n  - path: b\n    url: u/b\n"
-        self.assertEqual(bump.locate_line(text, ".files[1].url", "u/b", 1), 5)
+        self.assertEqual(pins.locate_line(text, ".files[1].url", "u/b", 1), 5)
         dup = "a:\n  v: 1.0\nb:\n  v: 1.0\n"
-        self.assertEqual(bump.locate_line(dup, ".b.v", "1.0", 4), 4)
+        self.assertEqual(pins.locate_line(dup, ".b.v", "1.0", 4), 4)
         with self.assertRaises(bump.BumpError):
-            bump.locate_line(dup, ".b.v", "1.0", 3)
+            pins.locate_line(dup, ".b.v", "1.0", 3)
 
     def test_locate_line_quoted_key(self) -> None:
         text = 'tools:\n  "go:x.org/a/cmd/b": "0.52.0"\n  "go:x.org/a/c": "0.52.0"\n'
         path = '.tools."go:x.org/a/cmd/b"'
-        self.assertEqual(bump.locate_line(text, path, "0.52.0", 0), 2)
+        self.assertEqual(pins.locate_line(text, path, "0.52.0", 0), 2)
 
     def test_locate_line_flow_map_entries(self) -> None:
         text = (
@@ -446,24 +480,83 @@ class RewriteTest(unittest.TestCase):
             '  - {package: "@biomejs/biome", version: "2.6.8"}\n'
             "  - {version: 6.48.0, package: knip}\n"
         )
-        self.assertEqual(bump.locate_line(text, ".winget[0].version", "33.0.1", 0), 2)
+        self.assertEqual(pins.locate_line(text, ".winget[0].version", "33.0.1", 0), 2)
         path = '.bun[] | select(.package == "@biomejs/biome") | .version'
-        self.assertEqual(bump.locate_line(text, path, "2.6.8", 0), 5)
+        self.assertEqual(pins.locate_line(text, path, "2.6.8", 0), 5)
         path = '.bun[] | select(.package == "knip") | .version'
-        self.assertEqual(bump.locate_line(text, path, "6.48.0", 0), 6)
+        self.assertEqual(pins.locate_line(text, path, "6.48.0", 0), 6)
         with self.assertRaises(bump.BumpError):
-            bump.locate_line(text, ".winget[0].id", "33.0.1", 0)
+            pins.locate_line(text, ".winget[0].id", "33.0.1", 0)
         nested = 'tools:\n  biome: {version: 2.6.8}\n  "npm:knip": {pin: x, version: "6.48.0"}\n'
-        self.assertEqual(bump.locate_line(nested, ".tools.biome.version", "2.6.8", 0), 2)
+        self.assertEqual(pins.locate_line(nested, ".tools.biome.version", "2.6.8", 0), 2)
         path = '.tools."npm:knip".version'
-        self.assertEqual(bump.locate_line(nested, path, "6.48.0", 0), 3)
+        self.assertEqual(pins.locate_line(nested, path, "6.48.0", 0), 3)
 
     def test_replace_on_line_refuses_ambiguity(self) -> None:
         with self.assertRaises(bump.BumpError):
-            bump.replace_on_line("x: 1.0 1.0\n", 1, "1.0", "2.0")
+            pins.replace_on_line("x: 1.0 1.0\n", 1, "1.0", "2.0")
 
     def test_fill(self) -> None:
         self.assertEqual(bump.fill("v{version}/{path}", "1.2", "a.zsh"), "v1.2/a.zsh")
+
+
+class PinShapesTest(unittest.TestCase):
+    """Unified pins module locates, reads, labels and splices every pin shape byte-preservingly."""
+
+    def test_regex_pin_read_plan_label_and_splice_keeps_crlf(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp, "lock.psd1")
+            before = b"# keep comment\r\nVersion = '1.2.3'\r\nOther = '1.2.3'\r\n"
+            file.write_bytes(before)
+            spec = {"regex": r"^Version\s*=\s*'([^']+)'"}
+            pin = pins.pin_for(spec, file)
+            self.assertIsInstance(pin, pins.RegexPin)
+            self.assertEqual(pin.label, spec["regex"])
+            self.assertEqual(pin.read(), "1.2.3")
+            edit = pin.plan("1.3.0")
+            self.assertEqual(edit.line, 2)
+            self.assertEqual(edit.to_result(), {"path": spec["regex"], "old": "1.2.3", "new": "1.3.0"})
+            pins.rewrite([edit])
+            self.assertEqual(file.read_bytes(), before.replace(b"Version = '1.2.3'", b"Version = '1.3.0'"))
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_yq_flow_map_and_json_path_pins_preserve_every_other_byte(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            yml = Path(tmp, "pins.yaml")
+            yml_before = (
+                "# top comment\r\n"
+                "items:\r\n"
+                '  - {id: A.B, version: "1.0.0"}  # inline\r\n'
+                '  - {id: C.D, version: "1.0.0"}\r\n'
+            )
+            yml.write_bytes(yml_before.encode("utf-8"))
+            y_pin = pins.pin_for('.items[] | select(.id == "C.D") | .version', yml)
+            self.assertIsInstance(y_pin, pins.YqLinePin)
+            y_edit = y_pin.plan("2.0.0")
+            self.assertEqual(y_edit.line, 4)
+            pins.rewrite([y_edit])
+            self.assertEqual(
+                yml.read_bytes(),
+                yml_before.replace('C.D, version: "1.0.0"', 'C.D, version: "2.0.0"').encode("utf-8"),
+            )
+
+            js = Path(tmp, "records.json")
+            js_before = (
+                '{\r\n  "packages": [\r\n'
+                '    {"id": "A", "version": "1.0.0"},\r\n'
+                '    {"id": "B", "version": "1.0.0"}\r\n'
+                "  ]\r\n}\r\n"
+            )
+            js.write_bytes(js_before.encode("utf-8"))
+            j_pin = pins.pin_for(".packages[1].version", js, by_path=True)
+            self.assertIsInstance(j_pin, pins.JsonPathPin)
+            j_edit = j_pin.plan("2.0.0")
+            self.assertIsNone(j_edit.line)
+            pins.rewrite([j_edit])
+            self.assertEqual(
+                js.read_bytes(),
+                js_before.replace('"B", "version": "1.0.0"', '"B", "version": "2.0.0"').encode("utf-8"),
+            )
 
 
 class PublishGuardTest(unittest.TestCase):
@@ -507,7 +600,7 @@ class PublishGuardTest(unittest.TestCase):
                 "author": {"is_bot": True, "login": "app/dependabot"},
             },
         ]
-        with mock.patch.object(bump, "run", return_value=json.dumps(prs)):
+        with mock.patch.object(runtime, "run", return_value=json.dumps(prs)):
             self.assertEqual([p["number"] for p in bump.bot_prs("b")], [3, 4])
             own = bump.own_prs("b", "o/r", "melodic-ai")
             self.assertEqual([p["number"] for p in own], [3])
@@ -517,8 +610,8 @@ class PublishGuardTest(unittest.TestCase):
         old = (dt.datetime.now(dt.UTC) - dt.timedelta(days=4)).isoformat()
         row = {"pr": 9, "tagCooldown": 3}
         with (
-            mock.patch.object(bump, "run") as run,
-            mock.patch.object(bump, "run_raw", return_value=DISARMED) as run_raw,
+            mock.patch.object(runtime, "run") as run,
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
         ):
             bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": recent})
             run.assert_not_called()
@@ -541,14 +634,14 @@ class PublishGuardTest(unittest.TestCase):
     def test_disarm_accepts_a_failure_only_where_no_arm_exists(self) -> None:
         failed = mock.Mock(returncode=1, stderr="GraphQL: something went wrong")
         with (
-            mock.patch.object(bump, "run_raw", return_value=failed),
-            mock.patch.object(bump, "run", return_value="false\n") as run,
+            mock.patch.object(runtime, "run_raw", return_value=failed),
+            mock.patch.object(runtime, "run", return_value="false\n") as run,
         ):
             bump.disarm_auto_merge(9, "o/r")
         self.assertIn("autoMergeRequest", run.call_args.args[0])
         with (
-            mock.patch.object(bump, "run_raw", return_value=failed),
-            mock.patch.object(bump, "run", return_value="true\n"),
+            mock.patch.object(runtime, "run_raw", return_value=failed),
+            mock.patch.object(runtime, "run", return_value="true\n"),
             self.assertRaisesRegex(
                 bump.BumpError, "could not disable auto-merge on #9"
             ),
@@ -558,7 +651,7 @@ class PublishGuardTest(unittest.TestCase):
     def test_release_source_arms_at_once(self) -> None:
         row = {"pr": 9, "tagCooldown": 0}
         now = dt.datetime.now(dt.UTC).isoformat()
-        with mock.patch.object(bump, "run") as run:
+        with mock.patch.object(runtime, "run") as run:
             bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": now})
             run.assert_called_once()
 
@@ -566,31 +659,557 @@ class PublishGuardTest(unittest.TestCase):
         row = {"pr": 9, "tagCooldown": 0}
         rows = [{"current": "0.24.2", "target": "0.25.0"}]
         now = dt.datetime.now(dt.UTC).isoformat()
-        with mock.patch.object(bump, "run") as run:
+        with mock.patch.object(runtime, "run") as run:
             bump.arm_auto_merge(row, rows, "o/r", {"sha": "a" * 40, "date": now})
             run.assert_called_once()
             self.assertIn("--auto", run.call_args.args[0])
         self.assertTrue(row["autoMerge"])
 
 
+class PublishPathTest(unittest.TestCase):
+    """Covers branch_tip, signed_commit, update_ref, close_stale and end-to-end publish."""
+
+    def test_branch_tip_reads_bot_commit_handles_404_and_rejects_foreign_commits(self) -> None:
+        bot_commit = {
+            "sha": "a" * 40,
+            "author": {"login": "melodic-ai[bot]"},
+            "commit": {"committer": {"email": "noreply@github.com", "date": "2026-11-01T00:00:00Z"}},
+        }
+        ok = mock.Mock(returncode=0, stdout=json.dumps(bot_commit), stderr="")
+        with mock.patch.object(runtime, "run_raw", return_value=ok) as run_raw:
+            tip = bump.branch_tip("o/r", "version-bump/jq", "melodic-ai[bot]")
+        self.assertEqual(tip, {"sha": "a" * 40, "date": "2026-11-01T00:00:00Z"})
+        self.assertEqual(
+            run_raw.call_args.args[0],
+            ["gh", "api", "repos/o/r/branches/version-bump/jq", "--jq", ".commit"],
+        )
+
+        missing = mock.Mock(returncode=1, stdout="", stderr="gh: Branch not found (HTTP 404)")
+        with mock.patch.object(runtime, "run_raw", return_value=missing):
+            self.assertIsNone(bump.branch_tip("o/r", "version-bump/jq", "melodic-ai[bot]"))
+
+        server_err = mock.Mock(returncode=1, stdout="", stderr="gh: Internal Server Error (HTTP 500)")
+        with (
+            mock.patch.object(runtime, "run_raw", return_value=server_err),
+            self.assertRaisesRegex(bump.BumpError, "could not read version-bump/jq"),
+        ):
+            bump.branch_tip("o/r", "version-bump/jq", "melodic-ai[bot]")
+
+        foreign_author = {**bot_commit, "author": {"login": "someone-else"}}
+        with (
+            mock.patch.object(
+                runtime,
+                "run_raw",
+                return_value=mock.Mock(returncode=0, stdout=json.dumps(foreign_author), stderr=""),
+            ),
+            self.assertRaisesRegex(bump.BumpError, "not made by melodic-ai\\[bot\\]"),
+        ):
+            bump.branch_tip("o/r", "version-bump/jq", "melodic-ai[bot]")
+
+        wrong_signer = {
+            **bot_commit,
+            "commit": {"committer": {"email": "human@example.test", "date": "2026-11-01T00:00:00Z"}},
+        }
+        with (
+            mock.patch.object(
+                runtime,
+                "run_raw",
+                return_value=mock.Mock(returncode=0, stdout=json.dumps(wrong_signer), stderr=""),
+            ),
+            self.assertRaisesRegex(bump.BumpError, "not made by melodic-ai\\[bot\\]"),
+        ):
+            bump.branch_tip("o/r", "version-bump/jq", "melodic-ai[bot]")
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_signed_commit_creates_verified_commit_matching_local_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_dir = Path(tmp) / "repo"
+            repo_dir.mkdir()
+            base = init_temp_git_repo(repo_dir, {"pins.yaml": b'version: "1.0.0"\n'})
+            out = Path(tmp) / "out"
+            prepared = out / "bumps" / "jq" / "files"
+            prepared.mkdir(parents=True)
+            (prepared / "0").write_bytes(b'version: "1.1.0"\n')
+
+            real_run = runtime.run
+            gh_calls: list[tuple[list[str], dict[str, Any]]] = []
+            created_sha = "c" * 40
+            created_date = "2026-11-02T12:00:00Z"
+
+            def fake_run(args: list[str], **kwargs: Any) -> str:
+                if args[0] != "gh":
+                    return real_run(args, **kwargs)
+                payload = json.loads(kwargs["input_text"])
+                gh_calls.append((args, payload))
+                if args[2] == "repos/o/r/git/trees":
+                    expected_tree = real_run(
+                        ["git", "write-tree"],
+                        env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
+                    ).strip()
+                    return json.dumps({"sha": expected_tree})
+                if args[2] == "repos/o/r/git/commits":
+                    return json.dumps(
+                        {
+                            "sha": created_sha,
+                            "verification": {"verified": True},
+                            "committer": {"email": "noreply@github.com", "date": created_date},
+                        }
+                    )
+                raise AssertionError(f"unexpected gh call: {args}")
+
+            prev = Path.cwd()
+            os.chdir(repo_dir)
+            self.addCleanup(os.chdir, prev)
+            with mock.patch.object(runtime, "run", side_effect=fake_run):
+                commit = bump.signed_commit(
+                    {"name": "jq", "paths": ["pins.yaml"]},
+                    out,
+                    "o/r",
+                    base,
+                    "chore(deps): bump jq to 1.1.0",
+                    ".github/version-bump/policy.yaml",
+                )
+
+            self.assertEqual(commit, {"sha": created_sha, "date": created_date})
+            self.assertEqual([c[0][2] for c in gh_calls], ["repos/o/r/git/trees", "repos/o/r/git/commits"])
+            tree_payload = gh_calls[0][1]
+            self.assertEqual(
+                tree_payload["tree"],
+                [{"path": "pins.yaml", "mode": "100644", "type": "blob", "content": 'version: "1.1.0"\n'}],
+            )
+            commit_payload = gh_calls[1][1]
+            self.assertEqual(commit_payload["parents"], [base])
+            self.assertIn("chore(deps): bump jq to 1.1.0", commit_payload["message"])
+            self.assertIn(".github/version-bump/policy.yaml", commit_payload["message"])
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_signed_commit_rejects_tree_mismatch_and_unsigned_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_dir = Path(tmp) / "repo"
+            repo_dir.mkdir()
+            base = init_temp_git_repo(repo_dir, {"pins.yaml": b'version: "1.0.0"\n'})
+            out = Path(tmp) / "out"
+            prepared = out / "bumps" / "jq" / "files"
+            prepared.mkdir(parents=True)
+            (prepared / "0").write_bytes(b'version: "1.1.0"\n')
+            real_run = runtime.run
+
+            prev = Path.cwd()
+            os.chdir(repo_dir)
+            self.addCleanup(os.chdir, prev)
+
+            def bad_tree(args: list[str], **kwargs: Any) -> str:
+                if args[0] != "gh":
+                    return real_run(args, **kwargs)
+                if args[2] == "repos/o/r/git/trees":
+                    return json.dumps({"sha": "0" * 40})
+                raise AssertionError("commit must not be created after a tree mismatch")
+
+            with (
+                mock.patch.object(runtime, "run", side_effect=bad_tree),
+                self.assertRaisesRegex(bump.BumpError, "differs from the local tree"),
+            ):
+                bump.signed_commit({"name": "jq", "paths": ["pins.yaml"]}, out, "o/r", base, "t", "p")
+
+            def unsigned_commit(args: list[str], **kwargs: Any) -> str:
+                if args[0] != "gh":
+                    return real_run(args, **kwargs)
+                if args[2] == "repos/o/r/git/trees":
+                    expected = real_run(
+                        ["git", "write-tree"],
+                        env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
+                    ).strip()
+                    return json.dumps({"sha": expected})
+                return json.dumps(
+                    {
+                        "sha": "d" * 40,
+                        "verification": {"verified": False},
+                        "committer": {"email": "noreply@github.com", "date": "2026-11-02T12:00:00Z"},
+                    }
+                )
+
+            with (
+                mock.patch.object(runtime, "run", side_effect=unsigned_commit),
+                self.assertRaisesRegex(bump.BumpError, "unsigned or not committed by GitHub"),
+            ):
+                bump.signed_commit({"name": "jq", "paths": ["pins.yaml"]}, out, "o/r", base, "t", "p")
+
+    def test_update_ref_sends_graphql_mutation_with_expected_oids(self) -> None:
+        with mock.patch.object(runtime, "run", side_effect=["R_kgDO123\n", "{}"]) as run:
+            bump.update_ref("o/r", "version-bump/jq", "0" * 40, "c" * 40)
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0].args[0], ["gh", "api", "repos/o/r", "--jq", ".node_id"])
+        gql = run.call_args_list[1].args[0]
+        self.assertEqual(gql[:3], ["gh", "api", "graphql"])
+        self.assertIn("repo=R_kgDO123", gql)
+        self.assertIn("name=refs/heads/version-bump/jq", gql)
+        self.assertIn(f"before={'0' * 40}", gql)
+        self.assertIn(f"after={'c' * 40}", gql)
+
+    def test_close_stale_closes_bots_pr_and_rejects_non_bot_pr_or_foreign_branch(self) -> None:
+        stale = {"branch": "version-bump/jq", "stalePr": 42}
+        with (
+            mock.patch.object(bump, "branch_tip", return_value={"sha": "a" * 40, "date": "d"}) as tip,
+            mock.patch.object(bump, "own_prs", return_value=[{"number": 42}]),
+            mock.patch.object(runtime, "run") as run,
+        ):
+            bump.close_stale(stale, "o/r", "melodic-ai")
+        tip.assert_called_once_with("o/r", "version-bump/jq", "melodic-ai[bot]")
+        self.assertEqual(stale["outcome"], "stale-pr-closed")
+        self.assertEqual(stale["pr"], 42)
+        close_args = run.call_args.args[0]
+        self.assertEqual(close_args[:5], ["gh", "pr", "close", "42", "-R"])
+        self.assertIn("--delete-branch", close_args)
+
+        not_mine = {"branch": "version-bump/jq", "stalePr": 99}
+        with (
+            mock.patch.object(bump, "branch_tip", return_value={"sha": "a" * 40, "date": "d"}),
+            mock.patch.object(bump, "own_prs", return_value=[{"number": 42}]),
+            mock.patch.object(runtime, "run") as run,
+            self.assertRaisesRegex(bump.BumpError, "#99 is not this bot's pull request"),
+        ):
+            bump.close_stale(not_mine, "o/r", "melodic-ai")
+        run.assert_not_called()
+
+        foreign = {"branch": "version-bump/jq", "stalePr": 42}
+        with (
+            mock.patch.object(bump, "branch_tip", side_effect=bump.BumpError("foreign commit")),
+            mock.patch.object(runtime, "run") as run,
+            self.assertRaisesRegex(bump.BumpError, "foreign commit"),
+        ):
+            bump.close_stale(foreign, "o/r", "melodic-ai")
+        run.assert_not_called()
+
+    def test_publish_bump_opens_new_pr_and_updates_existing_pr(self) -> None:
+        row = {
+            "tool": "jq",
+            "current": "1.8.1",
+            "target": "1.8.2",
+            "class": "third-party",
+            "releaseUrl": "https://example.test/jq/1.8.2",
+            "targetCooldown": 3,
+            "verification": "verified",
+            "edits": [{"path": ".jq.version", "old": "1.8.1", "new": "1.8.2"}],
+        }
+        results = {"policy": "policy.yaml", "prNotes": ["note 1"]}
+        commit = {"sha": "c" * 40, "date": NOW.isoformat()}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            pin = {"name": "jq", "branch": "version-bump/jq", "targets": "jq=1.8.2", "paths": ["pins.yaml"]}
+            with (
+                mock.patch.object(bump, "own_prs", return_value=[]),
+                mock.patch.object(bump, "branch_tip", return_value=None),
+                mock.patch.object(bump, "signed_commit", return_value=commit) as sc,
+                mock.patch.object(bump, "update_ref") as ur,
+                mock.patch.object(bump, "arm_auto_merge") as arm,
+                mock.patch.object(runtime, "run", return_value="https://github.com/o/r/pull/17\n") as run,
+            ):
+                bump.publish_bump(pin, [row], out, "o/r", "b" * 40, "melodic-ai", "https://run", results, "main")
+            sc.assert_called_once()
+            ur.assert_called_once_with("o/r", "version-bump/jq", "0" * 40, "c" * 40)
+            self.assertEqual(pin["outcome"], "pr-opened")
+            self.assertEqual(pin["pr"], 17)
+            self.assertEqual(run.call_args.args[0][:3], ["gh", "pr", "create"])
+            self.assertIn("--head", run.call_args.args[0])
+            self.assertIn("version-bump/jq", run.call_args.args[0])
+            arm.assert_called_once_with(pin, [row], "o/r", commit)
+
+            existing = {
+                "number": 17,
+                "body": "<!-- version-bump-targets: jq=1.8.1 -->",
+                "mergeable": "MERGEABLE",
+            }
+            old_tip = {"sha": "e" * 40, "date": NOW.isoformat()}
+            pin2 = {"name": "jq", "branch": "version-bump/jq", "targets": "jq=1.8.2", "paths": ["pins.yaml"]}
+            with (
+                mock.patch.object(bump, "own_prs", return_value=[existing]),
+                mock.patch.object(bump, "branch_tip", return_value=old_tip),
+                mock.patch.object(bump, "signed_commit", return_value=commit),
+                mock.patch.object(bump, "update_ref") as ur,
+                mock.patch.object(bump, "arm_auto_merge") as arm,
+                mock.patch.object(runtime, "run", return_value="") as run,
+            ):
+                bump.publish_bump(pin2, [row], out, "o/r", "b" * 40, "melodic-ai", "https://run", results, "main")
+            ur.assert_called_once_with("o/r", "version-bump/jq", "e" * 40, "c" * 40)
+            self.assertEqual(pin2["outcome"], "pr-updated")
+            self.assertEqual(pin2["pr"], 17)
+            self.assertEqual(run.call_args.args[0][:4], ["gh", "pr", "edit", "17"])
+            arm.assert_called_once_with(pin2, [row], "o/r", commit)
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_main_publish_end_to_end_opens_bump_closes_stale_and_isolates_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_dir = Path(tmp) / "repo"
+            repo_dir.mkdir()
+            init_temp_git_repo(repo_dir, {"pins.yaml": b'version: "1.0.0"\n'})
+            out = Path(tmp) / "out"
+            prepared = out / "bumps" / "jq" / "files"
+            prepared.mkdir(parents=True)
+            (prepared / "0").write_bytes(b'version: "1.1.0"\n')
+
+            results_doc = {
+                "policy": "policy.yaml",
+                "prNotes": [],
+                "tools": [
+                    {
+                        "tool": "jq",
+                        "bump": "jq",
+                        "outcome": "prepared",
+                        "current": "1.0.0",
+                        "target": "1.1.0",
+                        "class": "third-party",
+                        "releaseUrl": "https://example.test/jq/1.1.0",
+                        "targetCooldown": 3,
+                        "verification": "ok",
+                        "edits": [{"path": ".version", "old": "1.0.0", "new": "1.1.0"}],
+                    }
+                ],
+                "bumps": [
+                    {
+                        "name": "jq",
+                        "branch": "version-bump/jq",
+                        "targets": "jq=1.1.0",
+                        "paths": ["pins.yaml"],
+                        "outcome": "prepared",
+                    },
+                    {
+                        "name": "old",
+                        "branch": "version-bump/old",
+                        "stalePr": 8,
+                        "outcome": "stale-pr",
+                    },
+                    {
+                        "name": "broken",
+                        "branch": "version-bump/broken",
+                        "stalePr": 9,
+                        "outcome": "stale-pr",
+                    },
+                ],
+            }
+            (out / "results.json").write_text(json.dumps(results_doc), encoding="utf-8")
+
+            real_run = runtime.run
+            real_run_raw = runtime.run_raw
+            commit_sha = "f" * 40
+            fresh_stamp = dt.datetime.now(dt.UTC).isoformat()
+            bot_tip = {
+                "sha": "e" * 40,
+                "author": {"login": "melodic-ai[bot]"},
+                "commit": {"committer": {"email": "noreply@github.com", "date": fresh_stamp}},
+            }
+
+            def fake_run_raw(args: list[str], **kwargs: Any) -> Any:
+                if args[:2] == ["gh", "api"] and "branches/version-bump/jq" in args[2]:
+                    return mock.Mock(returncode=1, stdout="", stderr="gh: Not Found (HTTP 404)")
+                if args[:2] == ["gh", "api"] and "branches/version-bump/old" in args[2]:
+                    return mock.Mock(returncode=0, stdout=json.dumps(bot_tip), stderr="")
+                if args[:2] == ["gh", "api"] and "branches/version-bump/broken" in args[2]:
+                    return mock.Mock(returncode=0, stdout=json.dumps(bot_tip), stderr="")
+                if args[:3] == ["gh", "pr", "merge"]:
+                    return DISARMED
+                return real_run_raw(args, **kwargs)
+
+            def fake_run(args: list[str], **kwargs: Any) -> str:
+                if args[0] != "gh":
+                    return real_run(args, **kwargs)
+                if args == ["gh", "api", "repos/o/r", "--jq", ".default_branch"]:
+                    return "main\n"
+                if args[:2] == ["gh", "api"] and "/compare/main..." in args[2]:
+                    return "0\n"
+                if args == ["gh", "api", "repos/o/r", "--jq", ".node_id"]:
+                    return "R_node\n"
+                if args[:3] == ["gh", "pr", "list"]:
+                    head = args[args.index("--head") + 1]
+                    if head == "version-bump/old":
+                        return json.dumps(
+                            [{"number": 8, "isCrossRepository": False, "author": {"is_bot": True, "login": "app/melodic-ai"}}]
+                        )
+                    return "[]"
+                if args[:3] == ["gh", "api", "repos/o/r/git/trees"]:
+                    expected = real_run(
+                        ["git", "write-tree"],
+                        env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
+                    ).strip()
+                    return json.dumps({"sha": expected})
+                if args[:3] == ["gh", "api", "repos/o/r/git/commits"]:
+                    return json.dumps(
+                        {
+                            "sha": commit_sha,
+                            "verification": {"verified": True},
+                            "committer": {"email": "noreply@github.com", "date": fresh_stamp},
+                        }
+                    )
+                if args[:3] == ["gh", "api", "graphql"]:
+                    return "{}"
+                if args[:3] == ["gh", "pr", "create"]:
+                    return "https://github.com/o/r/pull/21\n"
+                if args[:3] == ["gh", "pr", "close"]:
+                    return ""
+                if "--paginate" in args:
+                    return ""
+                raise AssertionError(f"unexpected gh run: {args}")
+
+            prev = Path.cwd()
+            os.chdir(repo_dir)
+            self.addCleanup(os.chdir, prev)
+            with (
+                mock.patch.dict(os.environ, {"GITHUB_REPOSITORY": "o/r", "RUN_URL": "https://run"}),
+                mock.patch.object(runtime, "run", side_effect=fake_run),
+                mock.patch.object(runtime, "run_raw", side_effect=fake_run_raw),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                code = bump.main(["publish", "--out", str(out), "--app-slug", "melodic-ai"])
+
+            self.assertEqual(code, 0)
+            saved = json.loads((out / "results.json").read_text(encoding="utf-8"))
+            by_name = {b["name"]: b for b in saved["bumps"]}
+            self.assertEqual(by_name["jq"]["outcome"], "pr-opened")
+            self.assertEqual(by_name["jq"]["pr"], 21)
+            self.assertEqual(by_name["old"]["outcome"], "stale-pr-closed")
+            self.assertEqual(by_name["old"]["pr"], 8)
+            self.assertEqual(by_name["broken"]["outcome"], "failed")
+            self.assertIn("#9 is not this bot's pull request", by_name["broken"]["detail"])
+            self.assertEqual(saved["tools"][0]["outcome"], "pr-opened")
+            self.assertEqual(saved["tools"][0]["pr"], 21)
+
+
+class SourceRegistryContractTest(unittest.TestCase):
+    """Unknown source types fail uniformly, and adding a source edits only one module."""
+
+    def test_unknown_source_type_fails_with_the_same_error_at_every_step(self) -> None:
+        unknown = {"type": "nonexistent-registry"}
+        rel = bump.Release("1.0.0", "v1.0.0", NOW)
+        errors: list[tuple[type[Exception], str]] = []
+
+        for call in (
+            lambda: bump.list_releases(unknown, POLICY, NOW),
+            lambda: bump.date_tags(unknown, [rel], "0.9.0"),
+            lambda: bump.release_url(unknown, rel),
+        ):
+            with self.assertRaises(bump.BumpError) as raised:
+                call()
+            errors.append((type(raised.exception), str(raised.exception)))
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.assertRaises(bump.BumpError) as raised,
+        ):
+            bump.Verifier({"source": unknown}, rel, Path(tmp), POLICY).registry()
+        errors.append((type(raised.exception), str(raised.exception)))
+
+        self.assertEqual(len(set(errors)), 1, f"expected identical error everywhere, got {errors}")
+        self.assertEqual(errors[0], (bump.BumpError, "unknown source type nonexistent-registry"))
+
+    def test_adding_a_source_type_touches_one_module_only(self) -> None:
+        module_code = '''"""Synthetic single-module source type for registration test."""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from typing import Any
+
+from runtime import UNDATED, RunContext
+from sources.base import RegistryVerifier, Release, SourceType
+
+
+@dataclass(frozen=True)
+class _AcmeMeta:
+    slug: str
+    digest: str
+
+
+def list_releases(
+    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, _ctx: RunContext
+) -> list[Release]:
+    pkg = source["package"]
+    return [Release("2.0.0", "v2.0.0", UNDATED, _AcmeMeta(slug=f"{pkg}-2", digest="abc123"))]
+
+
+def date_release(_source: dict[str, Any], rel: Release, _ctx: RunContext) -> Release:
+    return Release(rel.version, rel.tag, dt.datetime(2026, 10, 1, tzinfo=dt.UTC), rel.meta)
+
+
+def release_url(_source: dict[str, Any], rel: Release) -> str:
+    assert isinstance(rel.meta, _AcmeMeta)
+    return f"https://acme.example/releases/{rel.meta.slug}"
+
+
+def verify(_verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> str:
+    assert isinstance(rel.meta, _AcmeMeta)
+    return f"acme: {source['package']} {rel.version} ({rel.meta.digest})"
+
+
+def changes(
+    _source: dict[str, Any], current: str, rel: Release, _ctx: RunContext
+) -> list[dict[str, str]]:
+    return [{"field": "Channel", "old": current, "new": rel.version}]
+
+
+SOURCE = SourceType(
+    name="acme-test",
+    list=list_releases,
+    url=release_url,
+    date=date_release,
+    verify=verify,
+    author_dated=True,
+    changes=changes,
+)
+'''
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "acme_test.py").write_text(module_code, encoding="utf-8")
+            original_path = list(sources.__path__)
+            sources.__path__.append(tmp)
+
+            def restore() -> None:
+                sources.__path__[:] = original_path
+                sys.modules.pop("sources.acme_test", None)
+                sources.reload()
+
+            self.addCleanup(restore)
+            sources.reload()
+
+            self.assertIn("acme-test", sources.SOURCES)
+            self.assertIn("acme-test", sources.author_dated())
+            self.assertEqual(bump.tag_cooldown([{"sourceType": "acme-test", "targetCooldown": 5}]), 5)
+
+            pin_file = Path(tmp, "pin.txt")
+            pin_file.write_text("version=1.0.0\n", encoding="utf-8")
+            tool = {
+                "class": "third-party",
+                "file": str(pin_file),
+                "version": {"regex": r"^version=([0-9.]+)$"},
+                "source": {"type": "acme-test", "package": "widget"},
+            }
+            row: dict[str, Any] = {"tool": "widget"}
+            edits = bump.resolve_tool(row, tool, POLICY, NOW, Path(tmp) / "work")
+            self.assertEqual(row["outcome"], "resolved")
+            self.assertEqual(row["target"], "2.0.0")
+            self.assertEqual(row["releaseUrl"], "https://acme.example/releases/widget-2")
+            self.assertEqual(row["verification"], "acme: widget 2.0.0 (abc123)")
+            self.assertEqual(row["manifestChanges"], [{"field": "Channel", "old": "1.0.0", "new": "2.0.0"}])
+            self.assertEqual(len(edits or []), 1)
+
+
 class LineAndFormatTest(unittest.TestCase):
     def test_line_keeps_releases_inside_the_pin_line(self) -> None:
         rels = [release("7.0.0", 30), release("6.1.0", 30), release("6.0.9", 30)]
         major = bump.select(rels, "6.0.3", POLICY, {**THIRD, "line": "major"}, NOW)
-        self.assertEqual(major.chosen.version, "6.1.0")
+        self.assertEqual(major.chosen.version, "6.1.0")  # type: ignore[union-attr]
         minor = bump.select(rels, "6.0.3", POLICY, {**THIRD, "line": "minor"}, NOW)
-        self.assertEqual(minor.chosen.version, "6.0.9")
+        self.assertEqual(minor.chosen.version, "6.0.9")  # type: ignore[union-attr]
         free = bump.select(rels, "6.0.3", POLICY, THIRD, NOW)
-        self.assertEqual(free.chosen.version, "7.0.0")
+        self.assertEqual(free.chosen.version, "7.0.0")  # type: ignore[union-attr]
 
     def test_pinned_version_reads_the_format(self) -> None:
         tool = {"format": "pyright[nodejs]=={version}"}
         self.assertEqual(
             bump.pinned_version(tool, "pyright[nodejs]==1.1.411"), "1.1.411"
         )
-        npm = {"format": "@upstash/context7-mcp@{version}"}
+        npm_tool = {"format": "@upstash/context7-mcp@{version}"}
         self.assertEqual(
-            bump.pinned_version(npm, "@upstash/context7-mcp@4.1.1"), "4.1.1"
+            bump.pinned_version(npm_tool, "@upstash/context7-mcp@4.1.1"), "4.1.1"
         )
         self.assertEqual(bump.pinned_version({}, "3.14.8"), "3.14.8")
         with self.assertRaises(bump.BumpError):
@@ -599,10 +1218,10 @@ class LineAndFormatTest(unittest.TestCase):
     def test_locate_line_sequence_item_and_whole_value(self) -> None:
         text = "uv:\n  dev:\n    - ruff==0.17.0\n    - mypy==2.3.1\n"
         path = '.uv.dev[] | select(test("^ruff=="))'
-        self.assertEqual(bump.locate_line(text, path, "ruff==0.17.0", 1), 3)
+        self.assertEqual(pins.locate_line(text, path, "ruff==0.17.0", 1), 3)
         mods = 'm:\n  - name: a\n    version: "0.11.0"\n  - name: b\n    version: "1.1.0"\n'
         path = '.m[] | select(.name == "b") | .version'
-        self.assertEqual(bump.locate_line(mods, path, "1.1.0", 1), 5)
+        self.assertEqual(pins.locate_line(mods, path, "1.1.0", 1), 5)
 
 
 class GroupTest(unittest.TestCase):
@@ -626,7 +1245,9 @@ class GroupTest(unittest.TestCase):
         rows = [{"tool": "a", "target": "1.1"}, {"tool": "c", "target": "2.0"}]
         self.assertEqual(bump.targets_marker(rows), "a=1.1,c=2.0")
         body = f"x\n<!-- version-bump-targets: {bump.targets_marker(rows)} -->\n"
-        self.assertEqual(bump.TARGETS_MARKER.search(body).group(1), "a=1.1,c=2.0")
+        match = bump.TARGETS_MARKER.search(body)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.group(1), "a=1.1,c=2.0")  # type: ignore[union-attr]
 
 
 class RegistryParseTest(unittest.TestCase):
@@ -644,18 +1265,18 @@ class RegistryParseTest(unittest.TestCase):
                 "1.3.0": [],
             }
         }
-        rels = bump.pypi_releases(doc)
+        rels = pypi.parse_releases(doc)
         self.assertEqual([r.version for r in rels], ["1.0.0"])
         self.assertEqual(rels[0].date, dt.datetime(2026, 10, 1, tzinfo=dt.UTC))
 
     def test_goproxy_case_encodes_upper_case(self) -> None:
         self.assertEqual(
-            bump.goproxy_path("github.com/BurntSushi/toml"),
+            goproxy.module_path("github.com/BurntSushi/toml"),
             "github.com/!burnt!sushi/toml",
         )
 
     def test_goproxy_keeps_release_tags_only(self) -> None:
-        rels = bump.goproxy_versions(
+        rels = goproxy.parse_versions(
             "v1.2.0\nv1.3.0-rc.1\nv2.0.0+incompatible\nv1.10.0\n"
         )
         self.assertEqual(
@@ -679,10 +1300,28 @@ class RegistryParseTest(unittest.TestCase):
             {"items": [leaf("10.0.13"), leaf("10.0.14", listed=False)]},
             {"items": [leaf("11.0.0-rc.1")]},
         ]
-        rels = bump.nuget_releases(pages)
+        rels = nuget.parse_releases(pages)
         self.assertEqual([r.version for r in rels], ["10.0.13"])
-        self.assertEqual(rels[0].meta["nupkg"], "https://example.test/10.0.13.nupkg")
         self.assertEqual(rels[0].date.year, 2026)
+
+        nupkg_bytes = b"nuget bytes"
+        expected_hash = base64.b64encode(hashlib.sha512(nupkg_bytes).digest()).decode()
+        with tempfile.TemporaryDirectory() as tmp:
+            nupkg = Path(tmp, "pkg.nupkg")
+            nupkg.write_bytes(nupkg_bytes)
+            v = bump.Verifier({"source": {"type": "nuget", "package": "Foo"}}, rels[0], Path(tmp), POLICY)
+            with (
+                mock.patch.object(
+                    runtime,
+                    "http_json",
+                    return_value={"packageHash": expected_hash, "packageHashAlgorithm": "SHA512"},
+                ) as cat,
+                mock.patch.object(v, "download", return_value=nupkg) as dl,
+            ):
+                v.registry()
+        cat.assert_called_once_with("https://example.test/10.0.13.json")
+        dl.assert_called_once_with("https://example.test/10.0.13.nupkg")
+        self.assertIn("NuGet: the .nupkg matches its catalog SHA512 packageHash", v.verification())
 
     def test_npm_drops_deprecated_and_undated(self) -> None:
         doc: dict[str, Any] = {
@@ -697,15 +1336,18 @@ class RegistryParseTest(unittest.TestCase):
                 "2.0.0-beta.1": {},
             },
         }
-        self.assertEqual([r.version for r in bump.npm_releases(doc)], ["1.0.0"])
+        self.assertEqual([r.version for r in npm.parse_releases(doc)], ["1.0.0"])
 
     def test_psgallery_skips_prerelease_and_unlisted(self) -> None:
+        nupkg_bytes = b"psgallery bytes"
+        pkg_hash = base64.b64encode(hashlib.sha512(nupkg_bytes).digest()).decode()
+
         def entry(version: str, published: str, pre: str = "false") -> str:
             return (
                 "<entry><m:properties>"
                 f"<d:Version>{version}</d:Version><d:NormalizedVersion>{version}</d:NormalizedVersion>"
                 f"<d:IsPrerelease>{pre}</d:IsPrerelease><d:Published>{published}</d:Published>"
-                "<d:PackageHash>aGFzaA==</d:PackageHash><d:PackageHashAlgorithm>SHA512</d:PackageHashAlgorithm>"
+                f"<d:PackageHash>{pkg_hash}</d:PackageHash><d:PackageHashAlgorithm>SHA512</d:PackageHashAlgorithm>"
                 "</m:properties></entry>"
             )
 
@@ -719,11 +1361,18 @@ class RegistryParseTest(unittest.TestCase):
                 '<link rel="next" href="https://example.test/page2" /></feed>',
             ]
         )
-        rels, nxt = bump.parse_psgallery(xml)
+        rels, nxt = psgallery.parse_page(xml)
         self.assertEqual([r.version for r in rels], ["6.2.0"])
-        self.assertEqual(rels[0].meta, {"hash": "aGFzaA==", "algo": "SHA512"})
         self.assertEqual(rels[0].date.tzinfo, dt.UTC)
         self.assertEqual(nxt, "https://example.test/page2")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            nupkg = Path(tmp, "mod.nupkg")
+            nupkg.write_bytes(nupkg_bytes)
+            v = bump.Verifier({"source": {"type": "psgallery", "package": "Pester"}}, rels[0], Path(tmp), POLICY)
+            with mock.patch.object(v, "download", return_value=nupkg):
+                v.registry()
+        self.assertIn("PSGallery: the .nupkg matches its SHA512 PackageHash", v.verification())
 
     def test_uv_cpython_builds_counts_hashed_stable_builds(self) -> None:
         def build(
@@ -745,15 +1394,15 @@ class RegistryParseTest(unittest.TestCase):
             "d": build("pypy", 11, 13, "", "d" * 64),
             "e": build("cpython", 13, 18, "", None),
         }
-        self.assertEqual(bump.uv_cpython_builds(meta), {"3.14.10": 2})
+        self.assertEqual(python_org.uv_cpython_builds(meta), {"3.14.10": 2})
 
 
 class RegistryIntegrityTest(unittest.TestCase):
     def test_nupkg_hash(self) -> None:
         data = b"nupkg bytes"
         good = base64.b64encode(hashlib.sha512(data).digest()).decode()
-        self.assertTrue(bump.nupkg_hash_matches(data, good, "SHA512"))
-        self.assertFalse(bump.nupkg_hash_matches(b"other", good, "SHA512"))
+        self.assertTrue(runtime.nupkg_hash_matches(data, good, "SHA512"))
+        self.assertFalse(runtime.nupkg_hash_matches(b"other", good, "SHA512"))
 
     def test_zip_member_digest(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -773,14 +1422,14 @@ class RegistryIntegrityTest(unittest.TestCase):
             work = Path(tmp)
             key, msg, sig = work / "k.pem", work / "m", work / "s.der"
             ec = ["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout"]
-            bump.run([*ec, "-out", str(key)])
-            pem = bump.run(["openssl", "ec", "-in", str(key), "-pubout"])
+            runtime.run([*ec, "-out", str(key)])
+            pem = runtime.run(["openssl", "ec", "-in", str(key), "-pubout"])
             spki = "".join(ln for ln in pem.splitlines() if not ln.startswith("-----"))
             integrity = (
                 "sha512-" + base64.b64encode(hashlib.sha512(b"tgz").digest()).decode()
             )
-            msg.write_bytes(bump.npm_signed_message("pkg", "1.0.0", integrity))
-            bump.run(
+            msg.write_bytes(npm.signed_message("pkg", "1.0.0", integrity))
+            runtime.run(
                 [
                     "openssl",
                     "dgst",
@@ -799,17 +1448,26 @@ class RegistryIntegrityTest(unittest.TestCase):
                     {"keyid": "k1", "sig": base64.b64encode(sig.read_bytes()).decode()}
                 ],
             }
-            rel = bump.Release("1.0.0", "1.0.0", NOW, {"dist": dist})
-            verifier = bump.Verifier({"source": {}}, rel, work, policy)
-            self.assertIn(
-                "registry signature verified against k1", verifier.npm_note("pkg", rel)
-            )
-            other = bump.Release("1.0.1", "1.0.1", NOW, {"dist": dist})
+            tool = {"source": {"type": "npm", "package": "pkg"}}
+            rel = npm.parse_releases(
+                {"time": {"1.0.0": NOW.isoformat()}, "versions": {"1.0.0": {"dist": dist}}}
+            )[0]
+            verifier = bump.Verifier(tool, rel, work, policy)
+            verifier.registry()
+            self.assertIn("registry signature verified against k1", verifier.verification())
+
+            other = npm.parse_releases(
+                {"time": {"1.0.1": NOW.isoformat()}, "versions": {"1.0.1": {"dist": dist}}}
+            )[0]
             with self.assertRaises(bump.BumpError):
-                verifier.npm_note("pkg", other)
-            unknown = {"dist": {**dist, "signatures": [{"keyid": "k2", "sig": "AA=="}]}}
+                bump.Verifier(tool, other, work, policy).registry()
+
+            unknown_dist = {**dist, "signatures": [{"keyid": "k2", "sig": "AA=="}]}
+            unknown_rel = npm.parse_releases(
+                {"time": {"1.0.0": NOW.isoformat()}, "versions": {"1.0.0": {"dist": unknown_dist}}}
+            )[0]
             with self.assertRaises(bump.BumpError):
-                verifier.npm_note("pkg", bump.Release("1.0.0", "1.0.0", NOW, unknown))
+                bump.Verifier(tool, unknown_rel, work, policy).registry()
 
 
 class LineCapTest(unittest.TestCase):
@@ -817,11 +1475,11 @@ class LineCapTest(unittest.TestCase):
         rels = [release("7.7.0", 30), release("7.6.7", 30)]
         tool = {**THIRD, "line": "minor"}
         sel = bump.select(rels, "7.6.6", POLICY, tool, NOW)
-        self.assertEqual(sel.chosen.version, "7.6.7")
-        self.assertEqual(sel.beyond_line.version, "7.7.0")
+        self.assertEqual(sel.chosen.version, "7.6.7")  # type: ignore[union-attr]
+        self.assertEqual(sel.beyond_line.version, "7.7.0")  # type: ignore[union-attr]
         only = bump.select([release("7.7.0", 30)], "7.6.6", POLICY, tool, NOW)
         self.assertIsNone(only.chosen)
-        self.assertEqual(only.beyond_line.version, "7.7.0")
+        self.assertEqual(only.beyond_line.version, "7.7.0")  # type: ignore[union-attr]
         self.assertIsNone(bump.select(rels, "7.6.6", POLICY, THIRD, NOW).beyond_line)
 
 
@@ -830,25 +1488,25 @@ class RegexPinTest(unittest.TestCase):
 
     def test_reads_value_and_line(self) -> None:
         self.assertEqual(
-            bump.regex_pin(self.PSD1, r"^\s*Version\s*=\s*'([^']+)'"), ("0.1.36", 2)
+            pins.regex_pin(self.PSD1, r"^\s*Version\s*=\s*'([^']+)'"), ("0.1.36", 2)
         )
 
     def test_requires_one_group_and_one_line(self) -> None:
         with self.assertRaises(bump.BumpError):
-            bump.regex_pin(self.PSD1, r"=\s*'([^']+)'")
+            pins.regex_pin(self.PSD1, r"=\s*'([^']+)'")
         with self.assertRaises(bump.BumpError):
-            bump.regex_pin(self.PSD1, r"Version")
+            pins.regex_pin(self.PSD1, r"Version")
 
     def test_two_edits_on_one_line_and_a_second_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             a, b = Path(tmp, "a.psd1"), Path(tmp, "b.yaml")
             a.write_text("Version = '1.0.0'\n", encoding="utf-8")
             b.write_text("image: x:1.0.0@sha256:aaa\n", encoding="utf-8")
-            bump.rewrite(
+            pins.rewrite(
                 [
-                    {"file": str(a), "old": "1.0.0", "new": "2.0.0", "line": 1},
-                    {"file": str(b), "old": "1.0.0", "new": "2.0.0", "line": 1},
-                    {"file": str(b), "old": "aaa", "new": "bbb", "line": 1},
+                    pins.pin_for({"regex": r"Version = '([^']+)'"}, a).plan("2.0.0"),
+                    pins.pin_for({"regex": r"x:([^@]+)@"}, b).plan("2.0.0"),
+                    pins.pin_for({"regex": r"@sha256:([a-z]+)"}, b).plan("bbb"),
                 ]
             )
             self.assertEqual(a.read_text(encoding="utf-8"), "Version = '2.0.0'\n")
@@ -866,7 +1524,7 @@ class OciTest(unittest.TestCase):
     )
 
     def test_digest_without_auth(self) -> None:
-        with mock.patch.object(bump, "run", return_value=self.OK) as run:
+        with mock.patch.object(runtime, "run", return_value=self.OK) as run:
             digest = bump.oci_digest("mcr.microsoft.com/dotnet/x", "1.0.0")
         self.assertEqual(digest, "sha256:" + "a" * 64)
         self.assertEqual(
@@ -877,9 +1535,9 @@ class OciTest(unittest.TestCase):
     def test_bearer_flow_and_missing_tag(self) -> None:
         with (
             mock.patch.object(
-                bump, "run", side_effect=[self.CHALLENGE, self.OK]
+                runtime, "run", side_effect=[self.CHALLENGE, self.OK]
             ) as run,
-            mock.patch.object(bump, "http_json", return_value={"token": "t"}) as tok,
+            mock.patch.object(runtime, "http_json", return_value={"token": "t"}) as tok,
         ):
             digest = bump.oci_digest("registry.example/o/i", "1.0.0")
         self.assertEqual(digest, "sha256:" + "a" * 64)
@@ -889,7 +1547,7 @@ class OciTest(unittest.TestCase):
         )
         self.assertIn("Authorization: Bearer t", run.call_args.args[0])
         missing = "HTTP/2 404\r\n\r\n"
-        with mock.patch.object(bump, "run", return_value=missing):
+        with mock.patch.object(runtime, "run", return_value=missing):
             self.assertIsNone(bump.oci_digest("registry.example/o/i", "1.0.0"))
 
     def test_with_image_drops_only_untagged_releases_above_the_pin(self) -> None:
@@ -947,7 +1605,7 @@ class PublisherChecksTest(unittest.TestCase):
                 "image": "ghcr.io/o/r",
                 "digest": "sha256:d",
             }
-            with mock.patch.object(bump, "run") as run:
+            with mock.patch.object(runtime, "run") as run:
                 v.attestation(spec)
             calls = [c.args[0] for c in run.call_args_list]
             self.assertEqual(
@@ -989,9 +1647,9 @@ class PublisherChecksTest(unittest.TestCase):
             v.assets["p-1.2.0.msi"] = msi
             proc = mock.Mock(stdout=stdout, returncode=returncode)
             with (
-                mock.patch.object(bump, "run_raw", return_value=proc),
-                mock.patch.object(bump, "fetch", side_effect=fake_fetch),
-                mock.patch.object(bump, "run"),
+                mock.patch.object(runtime, "run_raw", return_value=proc),
+                mock.patch.object(runtime, "fetch", side_effect=fake_fetch),
+                mock.patch.object(runtime, "run"),
                 mock.patch.object(v, "checksums", return_value={"p-1.2.0.msi": [real]}),
             ):
                 v.authenticode(spec)
@@ -1050,13 +1708,13 @@ class ManifestPatternTest(unittest.TestCase):
 class BaseBranchTest(unittest.TestCase):
     def test_checkout_ahead_of_the_default_branch_is_refused(self) -> None:
         with (
-            mock.patch.object(bump, "run", side_effect=["trunk\n", "2\n"]),
+            mock.patch.object(runtime, "run", side_effect=["trunk\n", "2\n"]),
             self.assertRaises(SystemExit),
         ):
             bump.checked_out_default_branch("o/r", "abc")
 
     def test_behind_or_equal_returns_the_default_branch(self) -> None:
-        with mock.patch.object(bump, "run", side_effect=["trunk\n", "0\n"]) as run:
+        with mock.patch.object(runtime, "run", side_effect=["trunk\n", "0\n"]) as run:
             self.assertEqual(bump.checked_out_default_branch("o/r", "abc"), "trunk")
         self.assertIn("repos/o/r/compare/trunk...abc", run.call_args.args[0])
 
@@ -1066,7 +1724,7 @@ class ToolIsolationTest(unittest.TestCase):
         tools = {"a": {"class": "own", "file": "f"}, "b": {"class": "own", "file": "f"}}
         policy = {"tools": tools}
 
-        def resolve(row: dict[str, Any], *_: Any) -> None:
+        def resolve(row: dict[str, Any], *_: Any, **__: Any) -> None:
             if row["tool"] == "a":
                 raise KeyError("realm")
             row["outcome"] = "current"
@@ -1101,13 +1759,13 @@ class MajorSplitTest(unittest.TestCase):
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         tools = {n: {"class": "third-party", "file": "f"} for n in names}
 
-        def resolve(row: dict[str, Any], *_: Any) -> list[dict[str, Any]] | None:
+        def resolve(row: dict[str, Any], *_: Any, **__: Any) -> list[pins.PinEdit] | None:
             move = moves[row["tool"]]
             if move is None:
                 row["current"], row["outcome"] = "1.0.0", "current"
                 return None
             row["current"], row["target"] = move
-            return [{"path": row["tool"], "old": move[0], "new": move[1]}]
+            return [pins.PinEdit(pins.YqLinePin(Path("f"), row["tool"]), move[0], move[1], 1)]
 
         def prs(branch: str) -> list[dict[str, Any]]:
             return (stale or {}).get(branch, [])
@@ -1188,14 +1846,15 @@ class LineEndingsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp, "a.psd1")
             f.write_bytes(b"Version = '1.0.0'\r\nOther = 'x'\r\n")
-            bump.rewrite([{"file": str(f), "old": "1.0.0", "new": "2.0.0", "line": 1}])
+            edit = pins.pin_for({"regex": r"Version = '([^']+)'"}, f).plan("2.0.0")
+            pins.rewrite([edit])
             self.assertEqual(f.read_bytes(), b"Version = '2.0.0'\r\nOther = 'x'\r\n")
 
 
 class HookTest(unittest.TestCase):
     def test_after_bump_receives_the_ready_tools(self) -> None:
         ready = [({"tool": "a", "target": "1.1"}, {"file": "f"}, [])]
-        with mock.patch.object(bump, "run") as run:
+        with mock.patch.object(runtime, "run") as run:
             bump.run_hooks({"afterBump": [["bash", "hook.sh"]]}, ready)
         args = run.call_args
         self.assertEqual(args.args[0], ["bash", "hook.sh"])
@@ -1205,7 +1864,7 @@ class HookTest(unittest.TestCase):
         )
 
     def test_no_hooks_is_a_no_op(self) -> None:
-        with mock.patch.object(bump, "run") as run:
+        with mock.patch.object(runtime, "run") as run:
             bump.run_hooks({}, [])
         run.assert_not_called()
 
@@ -1217,7 +1876,7 @@ class StandardsCooldownTest(unittest.TestCase):
     docs/conventions/source-control.yaml names; a synced copy is never read.
     """
 
-    STANDARDS = {
+    STANDARDS: ClassVar[dict[str, Any]] = {
         "schemaVersion": 2,
         "cooldownMinimumDays": 3,
         "cooldownDays": {"own": 0, "patch": 3, "minor": 3, "major": 7},
@@ -1245,7 +1904,7 @@ class StandardsCooldownTest(unittest.TestCase):
 
     def load_with_checkout(self, yaml_doc: dict[str, Any]) -> tuple[dict[str, Any], mock.Mock]:
         with (
-            mock.patch.object(bump, "yq_json", return_value=yaml_doc),
+            mock.patch.object(runtime, "yq_json", return_value=yaml_doc),
             mock.patch.object(
                 bump, "standards_checkout", return_value=self.standards
             ) as checkout,
@@ -1330,7 +1989,7 @@ class StandardsCooldownTest(unittest.TestCase):
                 if source_control is not None:
                     self.write(bump.SOURCE_CONTROL, source_control)
                 with (
-                    mock.patch.object(bump, "yq_json", return_value={"tools": {}}),
+                    mock.patch.object(runtime, "yq_json", return_value={"tools": {}}),
                     mock.patch.object(bump, "standards_checkout") as checkout,
                     self.assertRaises(SystemExit) as raised,
                 ):
@@ -1350,7 +2009,7 @@ class StandardsCooldownTest(unittest.TestCase):
         env = {"RUNNER_TEMP": str(temp), "STANDARDS_REF": "bad..ref"}
         with (
             mock.patch.dict(os.environ, env),
-            mock.patch.object(bump, "yq_json", return_value={"tools": {}}),
+            mock.patch.object(runtime, "yq_json", return_value={"tools": {}}),
             self.assertRaisesRegex(
                 SystemExit, "the standards dependabot policy could not be read"
             ),
@@ -1367,33 +2026,34 @@ class StandardsCooldownTest(unittest.TestCase):
             "tag_name": "0.9.0",
         }
         with (
-            mock.patch.object(bump, "gh_json", return_value=[uv]),
+            mock.patch.object(runtime, "gh_json", return_value=[uv]),
             self.assertRaisesRegex(bump.BumpError, "past the cooldown"),
         ):
-            bump.cpython_releases(policy, NOW)
+            bump.list_releases({"type": "python-org"}, policy, NOW)
 
 
 WINGET = SCRIPT.parent / "fixtures" / "winget"
 JQ = {"type": "winget-pkgs", "package": "jqlang.jq"}
-JQ_182 = bump.Release(
-    "1.8.2",
-    "1.8.2",
-    dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC),
-    {"path": "manifests/j/jqlang/jq/1.8.2"},
-)
+JQ_182_DATE = dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC)
 JQ_182_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.2/16cd"
 JQ_181_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.1/16cd"
 INDEX_SCHEMA = (
-    "CREATE TABLE [metadata]([name] TEXT PRIMARY KEY NOT NULL, [value] TEXT NOT NULL)"
-    " WITHOUT ROWID",
+    (
+        "CREATE TABLE [metadata]([name] TEXT PRIMARY KEY NOT NULL, [value] TEXT NOT NULL)"
+        " WITHOUT ROWID"
+    ),
     "CREATE TABLE [ids](rowid INTEGER PRIMARY KEY, [id] TEXT NOT NULL)",
     "CREATE TABLE [versions](rowid INTEGER PRIMARY KEY, [version] TEXT NOT NULL)",
-    "CREATE TABLE [pathparts](rowid INTEGER PRIMARY KEY, [parent] INT64,"
-    " [pathpart] TEXT NOT NULL)",
-    "CREATE TABLE [manifest](rowid INTEGER PRIMARY KEY, [id] INT64 NOT NULL,"
-    " [name] INT64 NOT NULL, [moniker] INT64 NOT NULL, [version] INT64 NOT NULL,"
-    " [channel] INT64 NOT NULL, [pathpart] INT64 NOT NULL, hash BLOB,"
-    " arp_min_version INT64, arp_max_version INT64)",
+    (
+        "CREATE TABLE [pathparts](rowid INTEGER PRIMARY KEY, [parent] INT64,"
+        " [pathpart] TEXT NOT NULL)"
+    ),
+    (
+        "CREATE TABLE [manifest](rowid INTEGER PRIMARY KEY, [id] INT64 NOT NULL,"
+        " [name] INT64 NOT NULL, [moniker] INT64 NOT NULL, [version] INT64 NOT NULL,"
+        " [channel] INT64 NOT NULL, [pathpart] INT64 NOT NULL, hash BLOB,"
+        " arp_min_version INT64, arp_max_version INT64)"
+    ),
 )
 MANIFEST_CHANGES = [
     {"field": "Installers", "old": "x64, x86", "new": "arm64, x64, x86"},
@@ -1408,7 +2068,7 @@ def winget_fixture(name: str) -> Any:
 def winget_cdn(url: str) -> bytes:
     """The merged manifest recorded from the winget CDN URL, with the CRLF line endings the
     CDN serves; the repository stores it with LF."""
-    path = WINGET / "cdn" / url.removeprefix(f"{bump.WINGET_CDN}/")
+    path = WINGET / "cdn" / url.removeprefix(f"{winget_pkgs.WINGET_CDN}/")
     if not path.exists():
         raise bump.BumpError(
             f"curl -fsSL failed (22): curl: (22) The requested URL returned error: 404 {url}"
@@ -1416,14 +2076,14 @@ def winget_cdn(url: str) -> bytes:
     return path.read_bytes().replace(b"\n", b"\r\n")
 
 
-def winget_api(path: str) -> tuple[int, dict[str, str], str]:
+def winget_api(path: str, **_kwargs: Any) -> tuple[int, dict[str, str], str]:
     """Recorded winget-pkgs REST response: jq 1.8.2's folder commits."""
     if "path=manifests/j/jqlang/jq/1.8.2&" in path:
         return 200, {}, json.dumps(winget_fixture("commits-jqlang.jq-1.8.2.json"))
     raise AssertionError(f"unexpected API path {path}")
 
 
-REAL_RUN_RAW = bump.run_raw
+REAL_RUN_RAW = runtime.run_raw
 Response = tuple[int, dict[str, str], str]
 
 
@@ -1451,7 +2111,7 @@ def winget_index_fetch(
 ) -> Path:
     """The community source index, as source.msix, holding the rows recorded in index.json;
     `hashes` replaces the recorded SHA256 of a manifest path a test serves edited."""
-    if url != bump.WINGET_INDEX:
+    if url != winget_pkgs.WINGET_INDEX:
         raise AssertionError(f"unexpected download {url}")
     recorded = winget_fixture("index.json")
     db = dest.with_name("fixture-index.db")
@@ -1474,9 +2134,11 @@ def winget_index_fetch(
                 row = (parts[parent, part], parent, part)
                 con.execute("INSERT INTO pathparts VALUES (?, ?, ?)", row)
             parent = parts[parent, part]
+        digest_hex = (hashes or {}).get(path, sha)
+        assert isinstance(digest_hex, str)
         con.execute(
             "INSERT INTO manifest VALUES (?, ?, 0, 0, ?, 0, ?, ?, NULL, NULL)",
-            (n, ids[package], n, parent, bytes.fromhex((hashes or {}).get(path, sha))),
+            (n, ids[package], n, parent, bytes.fromhex(digest_hex)),
         )
     con.commit()
     con.close()
@@ -1487,28 +2149,25 @@ def winget_index_fetch(
 
 
 class WingetCase(unittest.TestCase):
-    """Fresh per-run winget state, the index download faked and no real waiting."""
+    """Per-test RunContext with faked index download and no real waiting; no global reset needed."""
 
     def setUp(self) -> None:
         lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
         lanes.start()
         self.addCleanup(lanes.stop)
-        bump.WINGET_DATES.clear()
-        bump.winget_manifest.cache_clear()
-        bump.winget_index.cache_clear()
+        self.ctx = runtime.RunContext()
         self.served: dict[str, bytes] = {}
         self.hashes: dict[str, str] = {}
-        self.enterContext(mock.patch.object(bump, "THROTTLE", bump.Throttle()))
         self.fetch = self.enterContext(
-            mock.patch.object(bump, "fetch", side_effect=self.cdn_fetch)
+            mock.patch.object(runtime, "fetch", side_effect=self.cdn_fetch)
         )
-        self.sleep = self.enterContext(mock.patch.object(bump.time, "sleep"))
+        self.sleep = self.enterContext(mock.patch.object(winget_pkgs.time, "sleep"))
 
     def cdn_fetch(self, url: str, dest: Path) -> Path:
         """The index or a manifest from the winget CDN, as a test serves or as recorded."""
-        if url == bump.WINGET_INDEX:
+        if url == winget_pkgs.WINGET_INDEX:
             return winget_index_fetch(url, dest, hashes=self.hashes)
-        path = url.removeprefix(f"{bump.WINGET_CDN}/")
+        path = url.removeprefix(f"{winget_pkgs.WINGET_CDN}/")
         dest.write_bytes(self.served[path] if path in self.served else winget_cdn(url))
         return dest
 
@@ -1519,43 +2178,58 @@ class WingetCase(unittest.TestCase):
         self.hashes[path] = hashlib.sha256(self.served[path]).hexdigest()
 
     def recorded(self, version: str) -> str:
-        return winget_cdn(f"{bump.WINGET_CDN}/manifests/j/jqlang/jq/{version}/16cd").decode()
+        return winget_cdn(f"{winget_pkgs.WINGET_CDN}/manifests/j/jqlang/jq/{version}/16cd").decode()
+
+    def jq_release(
+        self, version: str = "1.8.2", ctx: runtime.RunContext | None = None
+    ) -> sources.Release:
+        rels = bump.list_releases(JQ, POLICY, NOW, ctx=ctx or runtime.RunContext())
+        return next(r for r in rels if r.version == version)
 
 
 class WingetSourceTest(WingetCase):
     """The winget-pkgs source on responses recorded from microsoft/winget-pkgs."""
 
     def test_package_folder_maps_id_dots_to_path_segments(self) -> None:
-        self.assertEqual(bump.winget_dir("jqlang.jq"), "manifests/j/jqlang/jq")
-        self.assertEqual(bump.winget_dir("7zip.7zip"), "manifests/7/7zip/7zip")
+        self.assertEqual(winget_pkgs.package_dir("jqlang.jq"), "manifests/j/jqlang/jq")
+        self.assertEqual(winget_pkgs.package_dir("7zip.7zip"), "manifests/7/7zip/7zip")
         self.assertEqual(
-            bump.winget_dir("Microsoft.DotNet.SDK.11"),
+            winget_pkgs.package_dir("Microsoft.DotNet.SDK.11"),
             "manifests/m/Microsoft/DotNet/SDK/11",
         )
 
     def test_lists_each_indexed_version_undated_without_a_github_request(self) -> None:
-        with mock.patch.object(bump, "gh_response") as gh:
-            rels = bump.list_releases(JQ, POLICY, NOW)
+        with mock.patch.object(runtime, "gh_response") as gh:
+            rels = bump.list_releases(JQ, POLICY, NOW, ctx=self.ctx)
         gh.assert_not_called()
         self.assertEqual(
             [r.version for r in rels],
             ["1.6", "1.7", "1.7.1", "1.8.0", "1.8.1", "1.8.2"],
         )
-        self.assertEqual({r.date for r in rels}, {bump.UNDATED})
-        self.assertEqual(rels[-1].meta, JQ_182.meta)
+        self.assertEqual({r.date for r in rels}, {runtime.UNDATED})
+        self.assertEqual(
+            bump.release_url(JQ, rels[-1]),
+            "https://github.com/microsoft/winget-pkgs/tree/master/manifests/j/jqlang/jq/1.8.2",
+        )
 
     def test_the_index_is_downloaded_once_per_run(self) -> None:
         tray = {"type": "winget-pkgs", "package": "5mdt.WinGoDarkTray"}
         with contextlib.redirect_stderr(io.StringIO()):
-            bump.list_releases(JQ, POLICY, NOW)
-            bump.list_releases(tray, POLICY, NOW)
+            bump.list_releases(JQ, POLICY, NOW, ctx=self.ctx)
+            bump.list_releases(tray, POLICY, NOW, ctx=self.ctx)
         self.assertEqual(self.fetch.call_count, 1)
+
+    def test_separate_runs_do_not_share_winget_state(self) -> None:
+        ctx1, ctx2 = runtime.RunContext(), runtime.RunContext()
+        bump.list_releases(JQ, POLICY, NOW, ctx=ctx1)
+        bump.list_releases(JQ, POLICY, NOW, ctx=ctx2)
+        self.assertEqual(self.fetch.call_count, 2)
 
     def test_drops_a_non_numeric_version_and_logs_why(self) -> None:
         source = {"type": "winget-pkgs", "package": "5mdt.WinGoDarkTray"}
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            rels = bump.list_releases(source, POLICY, NOW)
+            rels = bump.list_releases(source, POLICY, NOW, ctx=self.ctx)
         self.assertEqual([r.version for r in rels], ["2.2.0", "2.3.0", "2.3.1"])
         logged = [json.loads(line) for line in err.getvalue().splitlines()]
         self.assertEqual(
@@ -1566,7 +2240,7 @@ class WingetSourceTest(WingetCase):
     def test_a_package_missing_from_the_index_fails(self) -> None:
         source = {"type": "winget-pkgs", "package": "No.Such.Package"}
         with self.assertRaisesRegex(bump.BumpError, "No.Such.Package is not in"):
-            bump.list_releases(source, POLICY, NOW)
+            bump.list_releases(source, POLICY, NOW, ctx=self.ctx)
 
     def test_an_index_older_than_a_week_fails(self) -> None:
         written = int(NOW.timestamp()) - 8 * 86400
@@ -1576,47 +2250,52 @@ class WingetSourceTest(WingetCase):
 
         self.fetch.side_effect = stale
         with self.assertRaisesRegex(bump.BumpError, "more than 7 days"):
-            bump.list_releases(JQ, POLICY, NOW)
+            bump.list_releases(JQ, POLICY, NOW, ctx=self.ctx)
 
     def test_dates_a_version_by_its_folders_first_commit_once_per_folder(self) -> None:
-        pin = bump.Release("1.8.1", "1.8.1", bump.UNDATED, {"path": "p"})
-        new = bump.Release("1.8.2", "1.8.2", bump.UNDATED, JQ_182.meta)
-        with mock.patch.object(bump, "gh_response", side_effect=winget_api) as gh:
-            dated = bump.date_tags(JQ, [pin, new], "1.8.1")
-            again = bump.date_tags(JQ, [pin, new], "1.8.1")
-        gh.assert_called_once_with(
+        rels = bump.list_releases(JQ, POLICY, NOW, ctx=self.ctx)
+        pin = next(r for r in rels if r.version == "1.8.1")
+        new = next(r for r in rels if r.version == "1.8.2")
+        with mock.patch.object(runtime, "gh_response", side_effect=winget_api) as gh:
+            dated = bump.date_tags(JQ, [pin, new], "1.8.1", ctx=self.ctx)
+            again = bump.date_tags(JQ, [pin, new], "1.8.1", ctx=self.ctx)
+        self.assertEqual(gh.call_count, 1)
+        self.assertEqual(
+            gh.call_args.args[0],
             "repos/microsoft/winget-pkgs/commits?path=manifests/j/jqlang/jq/1.8.2"
-            "&sha=master&per_page=100&page=1"
+            "&sha=master&per_page=100&page=1",
         )
-        self.assertEqual(dated[1].date, JQ_182.date, "the 'New version' commit, not the later edit")
-        self.assertEqual(again[1].date, JQ_182.date)
-        self.assertEqual(dated[0].date, bump.UNDATED, "the pin itself is not dated")
-        self.assertIn("winget-pkgs", bump.AUTHOR_DATED)
+        self.assertEqual(dated[1].date, JQ_182_DATE, "the 'New version' commit, not the later edit")
+        self.assertEqual(again[1].date, JQ_182_DATE)
+        self.assertEqual(dated[0].date, runtime.UNDATED, "the pin itself is not dated")
+        self.assertIn("winget-pkgs", sources.author_dated())
 
     def test_a_full_commit_page_reads_the_next_for_the_first_commit(self) -> None:
         newer = {"commit": {"committer": {"date": "2026-08-01T00:00:00Z"}}}
         first = {"commit": {"committer": {"date": "2026-01-02T03:04:05Z"}}}
-        new = bump.Release("1.8.2", "1.8.2", bump.UNDATED, JQ_182.meta)
+        new = self.jq_release("1.8.2", ctx=self.ctx)
         pages: list[Response] = [
             (200, {}, json.dumps([newer] * 100)),
             (200, {}, json.dumps([first])),
         ]
-        with mock.patch.object(bump, "gh_response", side_effect=pages) as gh:
-            dated = bump.date_tags(JQ, [new], "1.8.1")
+        with mock.patch.object(runtime, "gh_response", side_effect=pages) as gh:
+            dated = bump.date_tags(JQ, [new], "1.8.1", ctx=self.ctx)
         self.assertEqual(gh.call_count, 2)
         self.assertTrue(gh.call_args.args[0].endswith("&page=2"))
         self.assertEqual(dated[0].date, dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC))
 
     def test_release_url_is_the_version_folder(self) -> None:
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
         self.assertEqual(
-            bump.release_url(JQ, JQ_182),
+            bump.release_url(JQ, rel),
             "https://github.com/microsoft/winget-pkgs/tree/master/manifests/j/jqlang/jq/1.8.2",
         )
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_verify_records_every_installers_sha256(self) -> None:
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
         with tempfile.TemporaryDirectory() as tmp:
-            v = bump.Verifier({"source": JQ}, JQ_182, Path(tmp), POLICY)
+            v = bump.Verifier({"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx)
             v.registry()
         self.assertIn("winget-pkgs: 3 installers", v.verification())
 
@@ -1624,16 +2303,18 @@ class WingetSourceTest(WingetCase):
     def test_verify_rejects_an_installer_without_a_sha256(self) -> None:
         unhashed = re.sub(r"(?m)^  InstallerSha256: 083B.*\n", "", self.recorded("1.8.2"))
         self.serve("1.8.2", unhashed)
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
         with (
             tempfile.TemporaryDirectory() as tmp,
             self.assertRaisesRegex(bump.BumpError, "InstallerSha256"),
         ):
-            bump.Verifier({"source": JQ}, JQ_182, Path(tmp), POLICY).registry()
+            bump.Verifier({"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx).registry()
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_a_manifest_whose_bytes_miss_the_index_sha256_is_rejected(self) -> None:
         path = "manifests/j/jqlang/jq/1.8.2/16cd"
         self.served[path] = self.recorded("1.8.2").replace("jq-windows", "jq-evil").encode()
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
         with (
             tempfile.TemporaryDirectory() as tmp,
             self.assertRaisesRegex(
@@ -1642,17 +2323,18 @@ class WingetSourceTest(WingetCase):
                 " ba6772d4eb758301073250303826642046012af9120eac5a61d6a73055210c42",
             ),
         ):
-            bump.Verifier({"source": JQ}, JQ_182, Path(tmp), POLICY).registry()
+            bump.Verifier({"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx).registry()
 
     def test_a_manifest_is_read_from_the_cdn_path_the_index_records(self) -> None:
-        with mock.patch.object(bump, "run", return_value='{"ManifestType": "merged"}'):
-            bump.winget_manifest("jqlang.jq", "1.8.2")
+        with mock.patch.object(runtime, "run", return_value='{"ManifestType": "merged"}'):
+            winget_pkgs.load_manifest("jqlang.jq", "1.8.2", self.ctx)
         self.assertEqual(self.fetch.call_args_list[-1].args[0], JQ_182_CDN)
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_an_added_installer_is_a_manifest_change(self) -> None:
-        self.assertEqual(bump.winget_changes(JQ, "1.8.1", JQ_182), MANIFEST_CHANGES)
-        self.assertEqual(bump.winget_changes(JQ, "1.8.2", JQ_182), [])
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
+        self.assertEqual(winget_pkgs.winget_changes(JQ, "1.8.1", rel, self.ctx), MANIFEST_CHANGES)
+        self.assertEqual(winget_pkgs.winget_changes(JQ, "1.8.2", rel, self.ctx), [])
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_type_scope_host_and_publisher_changes_are_each_reported(self) -> None:
@@ -1663,7 +2345,8 @@ class WingetSourceTest(WingetCase):
             .replace("https://github.com/jqlang/jq/releases", "https://dl.example.org/jq")
             .replace("Publisher: jqlang", "Publisher: Someone Else"),
         )
-        changes = bump.winget_changes(JQ, "1.8.1", JQ_182)
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
+        changes = winget_pkgs.winget_changes(JQ, "1.8.1", rel, self.ctx)
         self.assertEqual(
             changes,
             [
@@ -1687,7 +2370,8 @@ class WingetSourceTest(WingetCase):
 
         self.serve("1.8.2", singleton("machine", "user"))
         self.serve("1.8.1", singleton("user", "machine"))
-        changes = bump.winget_changes(JQ, "1.8.1", JQ_182)
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
+        changes = winget_pkgs.winget_changes(JQ, "1.8.1", rel, self.ctx)
         self.assertEqual(
             changes,
             [
@@ -1702,8 +2386,8 @@ class WingetSourceTest(WingetCase):
         row = {"current": "1.8.1", "target": "1.8.2", "manifestChanges": changes}
         now = dt.datetime.now(dt.UTC).isoformat()
         with (
-            mock.patch.object(bump, "run") as run,
-            mock.patch.object(bump, "run_raw", return_value=DISARMED),
+            mock.patch.object(runtime, "run") as run,
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED),
         ):
             bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
         run.assert_not_called()
@@ -1723,11 +2407,13 @@ class WingetSourceTest(WingetCase):
 
         self.serve("1.8.2", head + machine + user)
         self.serve("1.8.1", head + user + machine)
-        self.assertEqual(bump.winget_changes(JQ, "1.8.1", JQ_182), [])
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
+        self.assertEqual(winget_pkgs.winget_changes(JQ, "1.8.1", rel, self.ctx), [])
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_a_locked_version_gone_from_the_index_counts_as_changed(self) -> None:
-        changes = bump.winget_changes(JQ, "1.5", JQ_182)
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
+        changes = winget_pkgs.winget_changes(JQ, "1.5", rel, self.ctx)
         self.assertEqual([c["field"] for c in changes], ["Manifest"])
         self.assertIn("1.5 unreadable: jqlang.jq 1.5 is not in", changes[0]["old"])
 
@@ -1737,20 +2423,19 @@ class WingetSourceTest(WingetCase):
             "w/jqlang.jq"
         ]
         row: dict[str, Any] = {"tool": "w/jqlang.jq"}
-        before = bump.API_CALLS["rest"]
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "run_raw", side_effect=gh_include(winget_api)),
+            mock.patch.object(runtime, "run_raw", side_effect=gh_include(winget_api)),
         ):
-            edits = bump.resolve_tool(row, tool, POLICY, NOW, Path(tmp))
+            edits = bump.resolve_tool(row, tool, POLICY, NOW, Path(tmp), ctx=self.ctx)
         self.assertEqual(
-            bump.API_CALLS["rest"] - before,
+            self.ctx.api_calls["rest"],
             1,
             "one REST read: the one version above the pin",
         )
         self.assertEqual(
             sorted(c.args[0] for c in self.fetch.call_args_list),
-            [JQ_181_CDN, JQ_182_CDN, bump.WINGET_INDEX],
+            [JQ_181_CDN, JQ_182_CDN, winget_pkgs.WINGET_INDEX],
             "the index and one CDN manifest per version read, none from GitHub",
         )
         self.assertEqual(row["outcome"], "resolved")
@@ -1762,11 +2447,10 @@ class WingetSourceTest(WingetCase):
         self.assertEqual(row["manifestChanges"], MANIFEST_CHANGES)
 
     def test_gh_api_calls_are_counted(self) -> None:
-        before = bump.API_CALLS["rest"]
-        with mock.patch.object(bump, "run", return_value="[]"):
-            bump.gh_json("repos/o/r/tags")
-            bump.gh_json("repos/o/r/tags")
-        self.assertEqual(bump.API_CALLS["rest"] - before, 2)
+        with mock.patch.object(runtime, "run", return_value="[]"):
+            runtime.gh_json("repos/o/r/tags", ctx=self.ctx)
+            runtime.gh_json("repos/o/r/tags", ctx=self.ctx)
+        self.assertEqual(self.ctx.api_calls["rest"], 2)
 
     @unittest.skipUnless(
         shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
@@ -1780,9 +2464,8 @@ class WingetSourceTest(WingetCase):
             pinned = Path(tool["file"]).read_text(encoding="utf-8")
             file.write_text(pinned.replace("1.8.1", "1.8.2"), encoding="utf-8")
             row: dict[str, Any] = {"tool": "w/jqlang.jq"}
-            before = bump.API_CALLS["rest"]
-            bump.resolve_tool(row, {**tool, "file": str(file)}, POLICY, NOW, Path(tmp))
-        self.assertEqual(bump.API_CALLS["rest"] - before, 0)
+            bump.resolve_tool(row, {**tool, "file": str(file)}, POLICY, NOW, Path(tmp), ctx=self.ctx)
+        self.assertEqual(self.ctx.api_calls["rest"], 0)
         self.assertEqual(row["outcome"], "current")
 
 
@@ -1810,9 +2493,9 @@ class WingetRateLimitTest(WingetCase):
     def test_retry_after_is_waited_out_before_the_one_retry(self) -> None:
         limited = (429, {"Retry-After": "7"}, '{"message":"slow down"}')
         with mock.patch.object(
-            bump, "run_raw", side_effect=throttled(limited, (200, {}, "[]"))
+            runtime, "run_raw", side_effect=throttled(limited, (200, {}, "[]"))
         ):
-            self.assertEqual(bump.winget_rest(COMMITS), [])
+            self.assertEqual(winget_pkgs.winget_rest(COMMITS, self.ctx), [])
         self.assertIn(mock.call(7.0), self.sleep.call_args_list)
 
     def test_an_exhausted_primary_limit_waits_until_its_reset(self) -> None:
@@ -1820,11 +2503,11 @@ class WingetRateLimitTest(WingetCase):
         limited = (403, reset, '{"message":"API rate limit exceeded"}')
         with (
             mock.patch.object(
-                bump, "run_raw", side_effect=throttled(limited, (200, {}, "[]"))
+                runtime, "run_raw", side_effect=throttled(limited, (200, {}, "[]"))
             ),
-            mock.patch.object(bump.time, "time", return_value=1000000.0),
+            mock.patch.object(winget_pkgs.time, "time", return_value=1000000.0),
         ):
-            bump.winget_rest(COMMITS)
+            winget_pkgs.winget_rest(COMMITS, self.ctx)
         self.assertIn(mock.call(90.0), self.sleep.call_args_list)
 
     def test_a_limit_without_headers_waits_a_minute_then_doubles_then_defers(
@@ -1833,12 +2516,12 @@ class WingetRateLimitTest(WingetCase):
         err = io.StringIO()
         with (
             mock.patch.object(
-                bump, "run_raw", side_effect=throttled(SECONDARY_LIMIT)
+                runtime, "run_raw", side_effect=throttled(SECONDARY_LIMIT)
             ) as gh,
             contextlib.redirect_stderr(err),
             self.assertRaisesRegex(bump.RateLimited, "HTTP 429"),
         ):
-            bump.winget_rest(COMMITS)
+            winget_pkgs.winget_rest(COMMITS, self.ctx)
         self.assertEqual(gh.call_count, 3, "the first request and two retries")
         waits = [c.args[0] for c in self.sleep.call_args_list if c.args[0] >= 60]
         self.assertEqual(waits, [60.0, 120.0])
@@ -1847,45 +2530,56 @@ class WingetRateLimitTest(WingetCase):
     def test_after_a_deferral_no_further_request_is_sent(self) -> None:
         with (
             mock.patch.object(
-                bump, "run_raw", side_effect=throttled(SECONDARY_LIMIT)
+                runtime, "run_raw", side_effect=throttled(SECONDARY_LIMIT)
             ) as gh,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             with self.assertRaises(bump.RateLimited):
-                bump.winget_rest(COMMITS)
+                winget_pkgs.winget_rest(COMMITS, self.ctx)
             sent = gh.call_count
             with self.assertRaises(bump.RateLimited):
-                bump.winget_rest(COMMITS.replace("1.8.2", "1.8.1"))
+                winget_pkgs.winget_rest(COMMITS.replace("1.8.2", "1.8.1"), self.ctx)
         self.assertEqual(gh.call_count, sent)
+
+    def test_deferral_in_one_run_does_not_affect_a_fresh_run(self) -> None:
+        with (
+            mock.patch.object(runtime, "run_raw", side_effect=throttled(SECONDARY_LIMIT)),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(bump.RateLimited),
+        ):
+            winget_pkgs.winget_rest(COMMITS, self.ctx)
+        fresh = runtime.RunContext()
+        with mock.patch.object(runtime, "run_raw", side_effect=throttled((200, {}, "[]"))):
+            self.assertEqual(winget_pkgs.winget_rest(COMMITS, fresh), [])
 
     def test_a_wait_past_the_run_budget_defers_without_sleeping_it(self) -> None:
         limited = (429, {"Retry-After": "3600"}, "{}")
         with (
-            mock.patch.object(bump, "run_raw", side_effect=throttled(limited)) as gh,
+            mock.patch.object(runtime, "run_raw", side_effect=throttled(limited)) as gh,
             contextlib.redirect_stderr(io.StringIO()),
             self.assertRaises(bump.RateLimited),
         ):
-            bump.winget_rest(COMMITS)
+            winget_pkgs.winget_rest(COMMITS, self.ctx)
         self.assertEqual(gh.call_count, 1)
         self.assertNotIn(mock.call(3600.0), self.sleep.call_args_list)
 
     def test_reads_are_spaced_a_second_apart(self) -> None:
-        with mock.patch.object(bump, "run_raw", side_effect=throttled((200, {}, "[]"))):
-            bump.winget_rest(COMMITS)
-            bump.winget_rest(COMMITS)
+        with mock.patch.object(runtime, "run_raw", side_effect=throttled((200, {}, "[]"))):
+            winget_pkgs.winget_rest(COMMITS, self.ctx)
+            winget_pkgs.winget_rest(COMMITS, self.ctx)
         self.assertGreater(self.sleep.call_args_list[-1].args[0], 0.9)
 
     def test_a_not_found_is_a_failure_not_a_rate_limit(self) -> None:
         missing: Response = (404, {}, '{"message":"Not Found"}')
         with (
-            mock.patch.object(bump, "run_raw", side_effect=throttled(missing)),
+            mock.patch.object(runtime, "run_raw", side_effect=throttled(missing)),
             self.assertRaisesRegex(bump.BumpError, "HTTP 404"),
         ):
-            bump.winget_rest(COMMITS)
+            winget_pkgs.winget_rest(COMMITS, self.ctx)
 
     def test_a_manifest_429_past_curls_retries_defers_the_rest_of_the_run(self) -> None:
         def limited(url: str, dest: Path) -> Path:
-            if url == bump.WINGET_INDEX:
+            if url == winget_pkgs.WINGET_INDEX:
                 return winget_index_fetch(url, dest)
             raise bump.BumpError(
                 "curl -fsSL --connect-timeout failed (22): curl: (22) The requested URL"
@@ -1893,19 +2587,21 @@ class WingetRateLimitTest(WingetCase):
             )
 
         self.fetch.side_effect = limited
+        rel = self.jq_release("1.8.2", ctx=self.ctx)
         with (
-            mock.patch.object(bump, "run_raw") as gh,
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(runtime, "run_raw") as gh,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             with self.assertRaisesRegex(bump.RateLimited, "HTTP 429"):
-                bump.winget_note(JQ, JQ_182)
+                bump.Verifier({"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx).registry()
             with self.assertRaises(bump.RateLimited):
-                bump.winget_rest(COMMITS)
+                winget_pkgs.winget_rest(COMMITS, self.ctx)
         gh.assert_not_called()
 
     def test_a_manifest_404_stays_a_failure(self) -> None:
         with self.assertRaisesRegex(bump.BumpError, "404"):
-            bump.winget_manifest("jqlang.jq", "1.8.0")
+            winget_pkgs.load_manifest("jqlang.jq", "1.8.0", self.ctx)
 
     def test_gh_include_output_parses_to_status_headers_and_body(self) -> None:
         stdout = (
@@ -1914,8 +2610,8 @@ class WingetRateLimitTest(WingetCase):
             '{"message":"Not Found","status":"404"}'
         )
         proc = mock.Mock(returncode=1, stdout=stdout, stderr="gh: Not Found (HTTP 404)")
-        with mock.patch.object(bump, "run_raw", return_value=proc):
-            status, headers, body = bump.gh_response("repos/o/r/contents/x")
+        with mock.patch.object(runtime, "run_raw", return_value=proc):
+            status, headers, body = runtime.gh_response("repos/o/r/contents/x")
         self.assertEqual(status, 404)
         self.assertEqual(headers["x-ratelimit-remaining"], "4222")
         self.assertEqual(json.loads(body)["message"], "Not Found")
@@ -1930,7 +2626,7 @@ class DeferredOutcomeTest(WingetCase):
         jq = {"w/jqlang.jq": tools["w/jqlang.jq"]}
         with (
             tempfile.TemporaryDirectory() as out,
-            mock.patch.object(bump, "run_raw", side_effect=throttled(response)),
+            mock.patch.object(runtime, "run_raw", side_effect=throttled(response)),
             mock.patch.object(bump, "bot_prs", return_value=[]),
             contextlib.redirect_stderr(io.StringIO()),
             contextlib.redirect_stdout(io.StringIO()),
@@ -2016,7 +2712,7 @@ class EachTest(unittest.TestCase):
         self.assertEqual(gh["group"], "winget-user")
         self.assertEqual(gh["class"], "third-party")
         self.assertNotIn("each", gh)
-        self.assertEqual(bump.read_pin(gh["version"], Path(gh["file"])), "2.97.0")
+        self.assertEqual(pins.read_pin(gh["version"], Path(gh["file"])), "2.97.0")
 
     def test_where_keeps_only_records_matching_every_field(self) -> None:
         everything = bump.expand_each({"w": self.YAML})
@@ -2038,14 +2734,14 @@ class EachTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp, "records.json")
             shutil.copyfile(WINGET / "records.json", file)
-            text = bump.read_exact(file)
-            old = bump.read_pin(zip7["version"], file)
-            line = bump.locate_line(text, zip7["version"], old, bump.yq_line(zip7["version"], file))
-            bump.rewrite([{"file": str(file), "old": old, "new": "26.06", "line": line}])
+            text = runtime.read_exact(file)
+            pin = pins.pin_for(zip7["version"], file, by_path=True)
+            edit = pin.plan("26.06")
+            pins.rewrite([edit])
             expected = json.loads(text)
             expected["packages"][2]["version"] = "26.06"
-            self.assertEqual(json.loads(bump.read_exact(file)), expected)
-            self.assertEqual(old, "26.04")
+            self.assertEqual(json.loads(runtime.read_exact(file)), expected)
+            self.assertEqual(edit.old, "26.04")
 
     def test_json_records_sharing_a_version_bump_only_the_named_one(self) -> None:
         before = (
@@ -2066,7 +2762,7 @@ class EachTest(unittest.TestCase):
             tool = bump.expand_each({"m": entry})["m/B.Two"]
             rel = bump.Release("1.1.0", "v1.1.0", NOW)
             edits, _ = bump.planned_edits(tool, rel, Path(tmp), POLICY)
-            bump.rewrite(edits)
+            pins.rewrite(edits)
             self.assertEqual(file.read_bytes(), after.encode())
 
     def test_a_json_pin_outside_each_is_still_edited_by_line(self) -> None:
@@ -2081,8 +2777,8 @@ class EachTest(unittest.TestCase):
             }
             rel = bump.Release("1.1.0", "v1.1.0", NOW)
             edits, _ = bump.planned_edits(tool, rel, Path(tmp), POLICY)
-            self.assertEqual(edits[0]["line"], 4)
-            bump.rewrite(edits)
+            self.assertEqual(edits[0].line, 4)
+            pins.rewrite(edits)
             self.assertEqual(file.read_text(encoding="utf-8"), before.replace("1.0.0", "1.1.0"))
 
     def test_an_unquoted_float_like_yaml_version_fails_the_policy(self) -> None:
@@ -2115,11 +2811,11 @@ class ChangedManifestTest(unittest.TestCase):
         names = ["w/jqlang.jq", "w/MikeFarah.yq"]
         tools = {n: {"class": "third-party", "file": "f"} for n in names}
 
-        def resolve(row: dict[str, Any], *_: Any) -> list[dict[str, Any]]:
+        def resolve(row: dict[str, Any], *_: Any, **__: Any) -> list[pins.PinEdit]:
             row["current"], row["target"] = "1.8.1", "1.8.2"
             if row["tool"] == "w/jqlang.jq":
                 row["manifestChanges"] = MANIFEST_CHANGES
-            return [{"path": row["tool"], "old": "1.8.1", "new": "1.8.2"}]
+            return [pins.PinEdit(pins.YqLinePin(Path("f"), row["tool"]), "1.8.1", "1.8.2", 1)]
 
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -2146,15 +2842,12 @@ class ChangedManifestTest(unittest.TestCase):
         group, split = branches
         self.assertFalse(split.startswith(group + "/") or group.startswith(split + "/"))
         with tempfile.TemporaryDirectory() as tmp:
+            head = init_temp_git_repo(Path(tmp))
             git = ["git", "-C", tmp]
-            ident = ["-c", "user.name=t", "-c", "user.email=t@t"]
-            bump.run([*git, "init", "-q"])
-            bump.run([*git, *ident, "commit", "-q", "--allow-empty", "-m", "c"])
-            head = bump.run([*git, "rev-parse", "HEAD"]).strip()
             for branch in branches:
-                bump.run([*git, "check-ref-format", "--branch", branch])
-                bump.run([*git, "update-ref", f"refs/heads/{branch}", head])
-            listed = bump.run(
+                runtime.run([*git, "check-ref-format", "--branch", branch])
+                runtime.run([*git, "update-ref", f"refs/heads/{branch}", head])
+            listed = runtime.run(
                 [*git, "for-each-ref", "--format=%(refname:short)", "refs/heads/version-bump"]
             )
             self.assertEqual(sorted(listed.split()), branches)
@@ -2165,7 +2858,7 @@ class ChangedManifestTest(unittest.TestCase):
             "tools": {"w/jqlang.jq": {"file": "f"}, "w--jqlang.jq": {"file": "f"}},
         }
         with (
-            mock.patch.object(bump, "yq_json", return_value=clash),
+            mock.patch.object(runtime, "yq_json", return_value=clash),
             self.assertRaisesRegex(
                 SystemExit, r"w--jqlang\.jq.*w/jqlang\.jq.*version-bump/w--jqlang\.jq"
             ),
@@ -2175,7 +2868,7 @@ class ChangedManifestTest(unittest.TestCase):
             "cooldownDays": POLICY["cooldownDays"],
             "tools": {"g": {"file": "f", "group": "g"}, "a": {"file": "f", "group": "g"}},
         }
-        with mock.patch.object(bump, "yq_json", return_value=grouped):
+        with mock.patch.object(runtime, "yq_json", return_value=grouped):
             self.assertEqual(set(bump.load_policy(Path("policy.yaml"))["tools"]), {"g", "a"})
 
     def test_branch_names_keep_plain_names_and_make_record_names_ref_safe(self) -> None:
@@ -2194,8 +2887,8 @@ class ChangedManifestTest(unittest.TestCase):
             pin: dict[str, Any] = {"pr": 9, "tagCooldown": 0}
             with (
                 self.subTest(row["tool"]),
-                mock.patch.object(bump, "run") as run,
-                mock.patch.object(bump, "run_raw", return_value=DISARMED) as run_raw,
+                mock.patch.object(runtime, "run") as run,
+                mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
             ):
                 bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
             self.assertEqual(pin["autoMerge"], armed)
@@ -2230,18 +2923,14 @@ OWN_POLICY = REPO / ".github" / "version-bump" / "policy.yaml"
 class OwnPolicyPinsTest(unittest.TestCase):
     """This repository's own policy: every pin it names is one line a bump can rewrite."""
 
+    policy: ClassVar[dict[str, Any]]
+
     @classmethod
     def setUpClass(cls) -> None:
-        cls.policy = bump.yq_json(".", OWN_POLICY)
+        cls.policy = runtime.yq_json(".", OWN_POLICY)
 
     def assert_one_line(self, path: Any, file: Path) -> str:
-        text = bump.read_exact(file)
-        if isinstance(path, dict):
-            return bump.regex_pin(text, path["regex"])[0]
-        old = bump.yq_json(path, file)
-        self.assertIsInstance(old, str, f"{path} in {file} is not a string scalar")
-        bump.locate_line(text, path, old, bump.yq_line(path, file))
-        return old
+        return pins.pin_for(path, file).plan("__probe__").old
 
     def test_cooldowns_come_from_the_standards_org_policy(self) -> None:
         self.assertNotIn("cooldownDays", self.policy)
@@ -2343,18 +3032,18 @@ class LaneGateTest(unittest.TestCase):
             (c, r) for c in cases.items() for r in rowsets.items()
         ):
 
-            def fake_run(args: list[str], **_: Any) -> str:
+            def fake_run(args: list[str], *, _comments: str = comments, **_: Any) -> str:
                 if "--paginate" not in args:
                     return ""
                 self.assertIn('select(.user.login == "github-actions[bot]")', args[-1])
-                return comments
+                return _comments
 
             with (
                 self.subTest(name, rows=kind),
                 mock.patch.object(bump, "own_prs", return_value=[open_pr]),
                 mock.patch.object(bump, "branch_tip", return_value=tip),
-                mock.patch.object(bump, "run", side_effect=fake_run) as run,
-                mock.patch.object(bump, "run_raw", return_value=DISARMED),
+                mock.patch.object(runtime, "run", side_effect=fake_run) as run,
+                mock.patch.object(runtime, "run_raw", return_value=DISARMED),
             ):
                 pin = {"branch": "b", "name": "n", "targets": "t"}
                 bump.publish_bump(
@@ -2380,8 +3069,8 @@ class LaneGateTest(unittest.TestCase):
         pin = {"pr": 9}
         with (
             mock.patch.object(bump, "unreviewed_lanes", return_value=["claude-review"]),
-            mock.patch.object(bump, "run_raw", return_value=DISARMED),
-            mock.patch.object(bump, "run") as run,
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED),
+            mock.patch.object(runtime, "run") as run,
         ):
             bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": fresh})
             self.assertFalse(pin["autoMerge"])
