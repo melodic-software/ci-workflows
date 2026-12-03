@@ -212,6 +212,8 @@ runs:
       env:
         LANE_NAME: ${{ inputs.lane }}
         LANE_ROLE: ${{ inputs.role }}
+        LANE_REQUIRE_SLASH_COMMAND: ""
+        LANE_FALLBACK_PROMPT_FILE: ""
         LANE_PREAMBLE: ${{ inputs.preamble }}
         LANE_API_KEY: ${{ inputs.api-key }}
         LANE_SUBSCRIPTION_TOKEN: ${{ inputs.subscription-token }}

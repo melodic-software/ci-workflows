@@ -21,6 +21,10 @@ inputs:
     description: >-
       Path to the zizmor config, passed with --config. Empty lets zizmor discover its own.
     default: ''
+  persona:
+    description: >-
+      Audit persona passed to --persona: regular, pedantic or auditor.
+    default: regular
   degraded-fails:
     description: >-
       When true, a run whose online audits could not reach the GitHub API fails even when
@@ -91,6 +95,7 @@ runs:
         PATHS: ${{ inputs.paths }}
         FAIL_ON_SEVERITY: ${{ inputs.fail-on-severity }}
         CONFIG: ${{ inputs.config }}
+        PERSONA: ${{ inputs.persona }}
         DEGRADED_FAILS: ${{ inputs.degraded-fails }}
         ZIZMOR_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

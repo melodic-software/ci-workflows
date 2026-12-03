@@ -228,6 +228,15 @@ on:
         description: "`code` runs /review:code-review, `security` /review:security-review."
         type: string
         required: true
+      engine:
+        description: >-
+          `skill` runs the lane's review plugin skill. `native`, with lane
+          code only, runs the bundled Claude Code /code-review and returns its
+          findings through the same structured output, scan and publish gate;
+          when the leg's CLI does not list code-review, the leg runs the skill
+          instead and the job summary names the engine that ran.
+        type: string
+        default: skill
       publish:
         description: "`comments` publishes the review; any other value reports it only (summary mode)."
         type: string
@@ -899,6 +908,21 @@ jobs:
         timeout-minutes: 1
         run: rm -rf -- "${GITHUB_WORKSPACE:?}/.claude-lane"
 
+      - name: Remove the head's code-review overrides
+        id: clear-overrides
+        if: inputs.engine == 'native'
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          root="${GITHUB_WORKSPACE:?}"
+          find -P "$root" -path "$root/.git" -prune -o \( \( -name .claude -type l \) -o -path '*/.claude/skills' -o -path '*/.claude/commands' \) -prune -print0 >"$RUNNER_TEMP/code-review-overrides"
+          removed=0
+          while IFS= read -r -d '' entry; do
+            rm -rf -- "$entry"
+            removed=$((removed + 1))
+          done <"$RUNNER_TEMP/code-review-overrides"
+          echo "removed=$removed" >>"$GITHUB_OUTPUT"
+
       - name: Scope the review
         id: scope
         continue-on-error: true
@@ -1421,6 +1445,7 @@ jobs:
         uses: $/.github/actions/build-review-prompt
         env:
           LANE: ${{ inputs.lane }}
+          ENGINE: ${{ inputs.engine }}
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max-turns }}
@@ -1470,7 +1495,7 @@ jobs:
       # https://code.claude.com/docs/en/env-vars
       - name: Claude review
         id: claude
-        if: steps.credential.outputs.present == 'true'
+        if: steps.credential.outputs.present == 'true' && steps.clear-overrides.outcome != 'failure'
         continue-on-error: true
         timeout-minutes: ${{ inputs.lane == 'security' && 16 || 14 }}
         uses: $/.github/actions/run-claude-cli
@@ -1480,6 +1505,8 @@ jobs:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
+          require-slash-command: ${{ steps.compose.outputs.require-slash-command }}
+          fallback-prompt-file: ${{ steps.compose.outputs.fallback-prompt-file }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -1499,6 +1526,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -1531,7 +1559,7 @@ jobs:
         with:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
-          prompt-dir: ${{ steps.compose.outputs.prompt-dir }}
+          prompt-dir: ${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -1554,6 +1582,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -1632,6 +1661,28 @@ jobs:
             fi
           done
           echo "ok=$ok" >>"$GITHUB_OUTPUT"
+
+      - name: Name the review engine
+        id: engine
+        if: always() && steps.compose.outputs.require-slash-command != '' && steps.claude.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
+          SKILL: ${{ steps.compose.outputs.skill }}
+          OVERRIDES_REMOVED: ${{ steps.clear-overrides.outputs.removed }}
+        run: |
+          case "$SLASH_COMMAND" in
+            listed) engine="native (/code-review)" ;;
+            missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
+            *) engine="none: the leg reported no init message" ;;
+          esac
+          if [ "${OVERRIDES_REMOVED:-0}" != 0 ]; then
+            engine="$engine; removed $OVERRIDES_REMOVED head path(s) that could override /code-review"
+          fi
+          echo "::notice::review engine: $engine"
+          echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
+          echo "engine=$engine" >>"$GITHUB_OUTPUT"
 
       - name: Extract the review
         id: extract
@@ -1931,6 +1982,21 @@ jobs:
         continue-on-error: ${{ inputs.publish != 'comments' }}
         timeout-minutes: 1
         run: rm -rf -- "${GITHUB_WORKSPACE:?}/.claude-lane"
+
+      - name: Remove the head's code-review overrides
+        id: clear-overrides
+        if: inputs.engine == 'native'
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          root="${GITHUB_WORKSPACE:?}"
+          find -P "$root" -path "$root/.git" -prune -o \( \( -name .claude -type l \) -o -path '*/.claude/skills' -o -path '*/.claude/commands' \) -prune -print0 >"$RUNNER_TEMP/code-review-overrides"
+          removed=0
+          while IFS= read -r -d '' entry; do
+            rm -rf -- "$entry"
+            removed=$((removed + 1))
+          done <"$RUNNER_TEMP/code-review-overrides"
+          echo "removed=$removed" >>"$GITHUB_OUTPUT"
 
       - name: Scope the review
         id: scope
@@ -2454,6 +2520,7 @@ jobs:
         uses: $/.github/actions/build-review-prompt
         env:
           LANE: ${{ inputs.lane }}
+          ENGINE: ${{ inputs.engine }}
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max-turns }}
@@ -2503,7 +2570,7 @@ jobs:
       # https://code.claude.com/docs/en/env-vars
       - name: Claude review
         id: claude
-        if: steps.credential.outputs.present == 'true'
+        if: steps.credential.outputs.present == 'true' && steps.clear-overrides.outcome != 'failure'
         continue-on-error: true
         timeout-minutes: ${{ inputs.lane == 'security' && 16 || 14 }}
         uses: $/.github/actions/run-claude-cli
@@ -2513,6 +2580,8 @@ jobs:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
+          require-slash-command: ${{ steps.compose.outputs.require-slash-command }}
+          fallback-prompt-file: ${{ steps.compose.outputs.fallback-prompt-file }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -2532,6 +2601,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -2564,7 +2634,7 @@ jobs:
         with:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
-          prompt-dir: ${{ steps.compose.outputs.prompt-dir }}
+          prompt-dir: ${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -2587,6 +2657,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -2633,6 +2704,28 @@ jobs:
             fi
           done
           echo "ok=$ok" >>"$GITHUB_OUTPUT"
+
+      - name: Name the review engine
+        id: engine
+        if: always() && steps.compose.outputs.require-slash-command != '' && steps.claude.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
+          SKILL: ${{ steps.compose.outputs.skill }}
+          OVERRIDES_REMOVED: ${{ steps.clear-overrides.outputs.removed }}
+        run: |
+          case "$SLASH_COMMAND" in
+            listed) engine="native (/code-review)" ;;
+            missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
+            *) engine="none: the leg reported no init message" ;;
+          esac
+          if [ "${OVERRIDES_REMOVED:-0}" != 0 ]; then
+            engine="$engine; removed $OVERRIDES_REMOVED head path(s) that could override /code-review"
+          fi
+          echo "::notice::review engine: $engine"
+          echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
+          echo "engine=$engine" >>"$GITHUB_OUTPUT"
 
       - name: Extract the review
         id: extract
@@ -2934,6 +3027,21 @@ jobs:
         continue-on-error: ${{ inputs.publish != 'comments' }}
         timeout-minutes: 1
         run: rm -rf -- "${GITHUB_WORKSPACE:?}/.claude-lane"
+
+      - name: Remove the head's code-review overrides
+        id: clear-overrides
+        if: inputs.engine == 'native'
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          root="${GITHUB_WORKSPACE:?}"
+          find -P "$root" -path "$root/.git" -prune -o \( \( -name .claude -type l \) -o -path '*/.claude/skills' -o -path '*/.claude/commands' \) -prune -print0 >"$RUNNER_TEMP/code-review-overrides"
+          removed=0
+          while IFS= read -r -d '' entry; do
+            rm -rf -- "$entry"
+            removed=$((removed + 1))
+          done <"$RUNNER_TEMP/code-review-overrides"
+          echo "removed=$removed" >>"$GITHUB_OUTPUT"
 
       - name: Scope the review
         id: scope
@@ -3457,6 +3565,7 @@ jobs:
         uses: $/.github/actions/build-review-prompt
         env:
           LANE: ${{ inputs.lane }}
+          ENGINE: ${{ inputs.engine }}
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max-turns }}
@@ -3506,7 +3615,7 @@ jobs:
       # https://code.claude.com/docs/en/env-vars
       - name: Claude review
         id: claude
-        if: steps.credential.outputs.present == 'true'
+        if: steps.credential.outputs.present == 'true' && steps.clear-overrides.outcome != 'failure'
         continue-on-error: true
         timeout-minutes: ${{ inputs.lane == 'security' && 16 || 14 }}
         uses: $/.github/actions/run-claude-cli
@@ -3516,6 +3625,8 @@ jobs:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
+          require-slash-command: ${{ steps.compose.outputs.require-slash-command }}
+          fallback-prompt-file: ${{ steps.compose.outputs.fallback-prompt-file }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -3535,6 +3646,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -3567,7 +3679,7 @@ jobs:
         with:
           lane: ${{ inputs.lane == 'security' && 'pr-review-security' || 'pr-review' }}
           role: ${{ inputs.role }}
-          prompt-dir: ${{ steps.compose.outputs.prompt-dir }}
+          prompt-dir: ${{ steps.claude.outputs.slash-command == 'missing' && steps.compose.outputs.fallback-prompt-dir || steps.compose.outputs.prompt-dir }}
           preamble: >-
             You are running unattended in GitHub Actions: no person can answer
             a question or approve a prompt during this run.
@@ -3590,6 +3702,7 @@ jobs:
             Grep
             Glob
             Skill(${{ steps.compose.outputs.skill }})
+            ${{ steps.compose.outputs.native-tool }}
             Agent
           disallowed-tools: |
             Bash
@@ -3636,6 +3749,28 @@ jobs:
             fi
           done
           echo "ok=$ok" >>"$GITHUB_OUTPUT"
+
+      - name: Name the review engine
+        id: engine
+        if: always() && steps.compose.outputs.require-slash-command != '' && steps.claude.outcome != 'skipped'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
+          SKILL: ${{ steps.compose.outputs.skill }}
+          OVERRIDES_REMOVED: ${{ steps.clear-overrides.outputs.removed }}
+        run: |
+          case "$SLASH_COMMAND" in
+            listed) engine="native (/code-review)" ;;
+            missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
+            *) engine="none: the leg reported no init message" ;;
+          esac
+          if [ "${OVERRIDES_REMOVED:-0}" != 0 ]; then
+            engine="$engine; removed $OVERRIDES_REMOVED head path(s) that could override /code-review"
+          fi
+          echo "::notice::review engine: $engine"
+          echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
+          echo "engine=$engine" >>"$GITHUB_OUTPUT"
 
       - name: Extract the review
         id: extract

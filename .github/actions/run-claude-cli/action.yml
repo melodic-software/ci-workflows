@@ -76,6 +76,19 @@ inputs:
   prompt-file:
     description: Path to the prompt file. Never inline head text.
     required: true
+  require-slash-command:
+    description: >-
+      A slash command the leg's CLI must list in its init message's
+      slash_commands. When the init lists it, the leg runs prompt-file; when
+      it does not, the step stops that CLI at its init message and runs the
+      leg on fallback-prompt-file instead, and the slash-command output says
+      which. Set together with fallback-prompt-file. Empty checks nothing.
+    required: false
+    default: ""
+  fallback-prompt-file:
+    description: The prompt the leg runs when require-slash-command is not listed.
+    required: false
+    default: ""
   preamble:
     description: Text prepended to the prompt, separated by a blank line. Empty sends the prompt alone.
     required: false
@@ -364,6 +377,12 @@ outputs:
   cli-version:
     description: The Claude Code CLI version that ran.
     value: ${{ steps.install.outputs.cli-version }}
+  slash-command:
+    description: >-
+      With require-slash-command set, `listed` when the init listed it and the
+      leg ran prompt-file, `missing` when it ran fallback-prompt-file, and
+      empty when no init message arrived; else empty.
+    value: ${{ steps.run.outputs.slash-command }}
 
 runs:
   using: composite
@@ -399,6 +418,8 @@ runs:
         LANE_NAME: ${{ inputs.lane }}
         LANE_ROLE: ${{ inputs.role }}
         LANE_PROMPT_FILE: ${{ inputs.prompt-file }}
+        LANE_REQUIRE_SLASH_COMMAND: ${{ inputs.require-slash-command }}
+        LANE_FALLBACK_PROMPT_FILE: ${{ inputs.fallback-prompt-file }}
         LANE_PREAMBLE: ${{ inputs.preamble }}
         LANE_API_KEY: ${{ inputs.api-key }}
         LANE_SUBSCRIPTION_TOKEN: ${{ inputs.subscription-token }}
