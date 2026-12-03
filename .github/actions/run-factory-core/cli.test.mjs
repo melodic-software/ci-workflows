@@ -10,7 +10,11 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { executeCommand, resolvePromptOrSchemaFile } from "./cli.mjs";
+import {
+  executeCommand,
+  executeCommandAsync,
+  resolvePromptOrSchemaFile,
+} from "./cli.mjs";
 
 const BUNDLED_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
@@ -291,6 +295,74 @@ test("policy subcommands evaluate merge-risk, wip-slots, bugbot-triage, and conw
       JSON.parse(disabledKb.outputs["result-json"]).suppressedOutOfScopeIds,
       [],
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("derive-trace-context and emit-telemetry propagate W3C traceparent and write $0 JSONL rollups", async () => {
+  const dir = makeTempDir();
+  try {
+    const rootPayload = path.join(dir, "root.json");
+    writeFileSync(
+      rootPayload,
+      JSON.stringify({
+        entityKind: "issue",
+        entityId: 1333,
+        stage: "work",
+        lane: "work-resolve",
+        runId: 9001,
+        runAttempt: 1,
+        job: "select-wip-slot",
+      }),
+    );
+    const rootRes = executeCommand({
+      command: "derive-trace-context",
+      workspaceDir: dir,
+      payloadFile: rootPayload,
+    });
+    assert.match(
+      rootRes.outputs.traceparent,
+      /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/u,
+    );
+    assert.equal(rootRes.outputs["parent-span-id"], "");
+
+    const otelOut = path.join(dir, "otel.jsonl");
+    const rollupOut = path.join(dir, "rollup.jsonl");
+    const emitPayload = path.join(dir, "emit.json");
+    writeFileSync(
+      emitPayload,
+      JSON.stringify({
+        pipelineName: "factory-work",
+        taskName: "work-resolve",
+        stage: "work",
+        lane: "work-resolve",
+        taskResult: "success",
+        entityKind: "issue",
+        entityId: 1333,
+        parentTraceparent: rootRes.outputs.traceparent,
+        runId: 9001,
+        runAttempt: 1,
+        job: "publish-work",
+        durationMs: 1200,
+        inputTokens: 400,
+        outputTokens: 100,
+        otelOutputFile: otelOut,
+        rollupOutputFile: rollupOut,
+        otlpEndpoint: "",
+      }),
+    );
+    const emitRes = await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: dir,
+      payloadFile: emitPayload,
+    });
+    assert.equal(emitRes.outputs["trace-id"], rootRes.outputs["trace-id"]);
+    assert.equal(emitRes.outputs["parent-span-id"], rootRes.outputs["span-id"]);
+    const parsed = JSON.parse(emitRes.outputs["result-json"]);
+    assert.equal(parsed.otlpExport.skipped, true);
+    assert.equal(parsed.rollup.tokenUsage.peakLegTokens, 500);
+    assert.match(emitRes.summaryMarkdown, /Factory KPI Scorecard/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import {
+  buildFactorySpanAttributes,
+  buildOtlpSpanRecord,
+  deriveTraceContext,
+} from "../../factory-core/src/index.mjs";
+import { runCli } from "./cli.mjs";
+
+const SHA = "e".repeat(40);
+
+test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, and serve --once in --json and --pretty", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "factory-monitor-cli-"));
+  try {
+    const snapshotPath = path.join(dir, "snapshot.json");
+    writeFileSync(
+      snapshotPath,
+      JSON.stringify([
+        {
+          owner: "org",
+          repo: "demo",
+          observedAt: "2026-12-03T12:00:00Z",
+          prs: [
+            {
+              number: 12,
+              headSha: SHA,
+              baseRef: "main",
+              state: "OPEN",
+              isDraft: false,
+              mergeable: "MERGEABLE",
+              reviewDecision: "APPROVED",
+              checks: [
+                {
+                  name: "CI Status",
+                  status: "COMPLETED",
+                  conclusion: "SUCCESS",
+                },
+              ],
+              reviewThreads: [],
+              priorCommitRollups: ["SUCCESS"],
+            },
+          ],
+        },
+      ]),
+    );
+
+    const root = deriveTraceContext({
+      entityKind: "pr",
+      entityId: 12,
+      stage: "pr-pipeline",
+      runId: 300,
+      runAttempt: 1,
+    });
+    const telemetryPath = path.join(dir, "telemetry.jsonl");
+    const span = buildOtlpSpanRecord({
+      traceId: root.traceId,
+      spanId: root.spanId,
+      name: "factory.pr-pipeline",
+      startTimeUnixNano: "1700000000000000000",
+      endTimeUnixNano: "1700000002000000000",
+      status: "ok",
+      attributes: buildFactorySpanAttributes({
+        pipelineName: "factory-pr-pipeline",
+        taskName: "code-review",
+        runId: 300,
+        taskResult: "success",
+        stage: "pr-pipeline",
+        entityKind: "pr",
+        entityId: 12,
+      }),
+    });
+    writeFileSync(
+      telemetryPath,
+      `${JSON.stringify(span)}\n${JSON.stringify({ kind: "e2e-lead-time", leadTimeMs: 600_000 })}\n`,
+    );
+
+    const statusJson = await runCli([
+      "status",
+      "--snapshot",
+      snapshotPath,
+      "--json",
+    ]);
+    assert.equal(statusJson.exitCode, 0);
+    assert.equal(JSON.parse(statusJson.stdout).kind, "status");
+
+    const statusPretty = await runCli([
+      "status",
+      "--snapshot",
+      snapshotPath,
+      "--pretty",
+    ]);
+    assert.match(statusPretty.stdout, /Multi-Repo Factory Status/u);
+
+    const bottlenecksJson = await runCli([
+      "bottlenecks",
+      "--snapshot",
+      snapshotPath,
+      "--telemetry",
+      telemetryPath,
+      "--json",
+    ]);
+    assert.equal(bottlenecksJson.exitCode, 0);
+    assert.equal(
+      JSON.parse(bottlenecksJson.stdout).kpiRollup.e2eLeadTime.p50Ms,
+      600_000,
+    );
+
+    const traceJson = await runCli([
+      "trace",
+      "--telemetry",
+      telemetryPath,
+      "--pr",
+      "12",
+      "--json",
+    ]);
+    assert.equal(traceJson.exitCode, 0);
+    assert.equal(JSON.parse(traceJson.stdout).traces.length, 1);
+
+    const repoDir = path.join(dir, "repo");
+    execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
+    execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
+    execFileSync("git", [
+      "-C",
+      repoDir,
+      "config",
+      "user.email",
+      "test@example.invalid",
+    ]);
+    execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
+    writeFileSync(path.join(repoDir, "a.txt"), "ok\n");
+    execFileSync("git", ["-C", repoDir, "add", "a.txt"]);
+    execFileSync("git", ["-C", repoDir, "commit", "-q", "-m", "init"]);
+
+    const wtJson = await runCli([
+      "worktree-audit",
+      "--repo-dir",
+      repoDir,
+      "--json",
+    ]);
+    assert.equal(wtJson.exitCode, 0);
+    assert.equal(JSON.parse(wtJson.stdout).readOnly, true);
+
+    const serveOnce = await runCli([
+      "serve",
+      "--once",
+      "--repo-dir",
+      repoDir,
+      "--telemetry",
+      telemetryPath,
+      "--json",
+    ]);
+    assert.equal(serveOnce.exitCode, 0);
+    assert.match(
+      JSON.parse(serveOnce.stdout).url,
+      /^http:\/\/127\.0\.0\.1:\d+$/u,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

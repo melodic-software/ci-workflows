@@ -1,0 +1,27 @@
+{
+  "name": "@melodic-software/factory-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Unattended, multi-repo, event-driven factory monitor CLI and loopback Web UI.",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "factory-monitor": "./bin/factory-monitor.mjs"
+  },
+  "exports": {
+    ".": "./src/cli.mjs",
+    "./watch-pr": "./src/slices/watch-pr/index.mjs",
+    "./status": "./src/slices/status/index.mjs",
+    "./bottlenecks": "./src/slices/bottlenecks/index.mjs",
+    "./trace": "./src/slices/trace/index.mjs",
+    "./worktree-audit": "./src/slices/worktree-audit/index.mjs",
+    "./daemon": "./src/slices/daemon/index.mjs",
+    "./web-ui": "./src/slices/web-ui/index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs src/*.test.mjs src/slices/*/*.test.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

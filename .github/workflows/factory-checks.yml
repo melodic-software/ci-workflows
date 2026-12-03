@@ -99,6 +99,10 @@ on:
         description: Space-separated path-exclude regexes for `lychee-offline`.
         type: string
         default: ''
+      traceparent:
+        description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
+        type: string
+        default: ''
     outputs:
       results:
         description: Verbatim `detect-changes` JSON output map.
@@ -106,6 +110,9 @@ on:
       outcome:
         description: '`success` when no enabled check failed, `failure` otherwise.'
         value: ${{ jobs.run-checks.outputs.outcome }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream workflows.
+        value: ${{ jobs.run-checks.outputs.traceparent }}
 
 permissions:
   contents: read
@@ -121,6 +128,7 @@ jobs:
     outputs:
       results: ${{ steps.detect.outputs.results }}
       outcome: ${{ steps.outcome.outputs.outcome }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
       - name: Validate input combination
         id: configuration
@@ -135,6 +143,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: derive-trace-context
+          stage: checks
+          entity-kind: repo
+          entity-id: ${{ github.repository_id }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
 
       - name: Detect relevant lanes
         id: detect
@@ -295,3 +314,53 @@ jobs:
           echo "outcome=failure" >>"$GITHUB_OUTPUT"
           echo "Factory checks failed ($failures check(s)); inspect the step summary table." >&2
           exit 1
+
+      - name: Stage checks telemetry payload
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.outcome.outputs.outcome }}
+          PARENT_TRACEPARENT: ${{ steps.trace.outputs.traceparent }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          JOB_ID: ${{ github.job }}
+          REPO_ID: ${{ github.repository_id }}
+          PAYLOAD_FILE: ${{ runner.temp }}/factory-checks-telemetry-payload.json
+          OTEL_FILE: ${{ runner.temp }}/factory-checks-telemetry.jsonl
+          ROLLUP_FILE: ${{ runner.temp }}/factory-checks-rollup.jsonl
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              pipelineName: "factory-checks", taskName: "run-checks", stage: "checks", lane: "checks",
+              taskResult: process.env.OUTCOME === "success" ? "success" : "failure",
+              entityKind: "repo", entityId: process.env.REPO_ID,
+              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
+              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
+              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
+            }));
+          '
+
+      - name: Emit checks trace telemetry
+        id: emit-telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: emit-telemetry
+          payload-file: ${{ runner.temp }}/factory-checks-telemetry-payload.json
+
+      - name: Upload checks telemetry artifact
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-telemetry-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/factory-checks-telemetry.jsonl
+            ${{ runner.temp }}/factory-checks-rollup.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: false

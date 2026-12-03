@@ -75,6 +75,7 @@ async function runOutcome({
   runAttempt = "",
   jobId = "",
   apiBudgetDir = "",
+  parentTraceparent = "",
 }) {
   const stepEnv = {
     LANE_OUTCOME: outcome,
@@ -97,6 +98,7 @@ async function runOutcome({
     RUN_ID: runId,
     RUN_ATTEMPT: runAttempt,
     JOB_ID: jobId,
+    PARENT_TRACEPARENT: parentTraceparent,
     API_BUDGET_DIR: apiBudgetDir,
     ACTION_PATH: __dirname,
   };
@@ -2167,4 +2169,26 @@ test("with every field at its longest the record stays within 1,024 characters a
   assert.ok(
     "traceId" in record && "spanId" in record && "durationMs" in record,
   );
+});
+
+test("parent-traceparent preserves root traceId and sets parentSpanId on lane-outcome record", async () => {
+  const file = writeExecutionFile([
+    { type: "result", subtype: "success", is_error: false, num_turns: 4 },
+  ]);
+  const rootTraceId = "1234567890abcdef1234567890abcdef";
+  const parentSpanId = "abcdef1234567890";
+  const { notices } = await runOutcome({
+    outcome: "success",
+    executionFile: file,
+    credential: "CLAUDE_CODE_OAUTH_TOKEN",
+    laneId: "work-resolve",
+    runId: "42",
+    runAttempt: "1",
+    jobId: "run-agent-leg",
+    parentTraceparent: `00-${rootTraceId}-${parentSpanId}-01`,
+  });
+  const record = readRecord(notices[0]);
+  assert.equal(record.traceId, rootTraceId);
+  assert.equal(record.parentSpanId, parentSpanId);
+  assert.match(record.spanId, /^[0-9a-f]{16}$/u);
 });

@@ -9,6 +9,8 @@
       ".github/actions/**/*.mjs",
       "packages/factory-core/**/*.mjs",
       "packages/factory-core/**/*.ts",
+      "packages/factory-monitor/**/*.mjs",
+      "packages/factory-monitor/**/*.ts",
       "!**/node_modules/**"
     ]
   },

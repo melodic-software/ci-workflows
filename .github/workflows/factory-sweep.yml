@@ -33,6 +33,10 @@ on:
         description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
         type: string
         default: latest
+      traceparent:
+        description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
+        type: string
+        default: ''
     secrets:
       API_KEY:
         description: Console API key secret for batch simplify legs.
@@ -59,6 +63,9 @@ on:
       conwip-target-batch:
         description: Target replenishment batch count computed from CONWIP high-water mark.
         value: ${{ jobs.select-sweep-window.outputs.conwip-target-batch }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream sweep/merge telemetry.
+        value: ${{ jobs.report-sweep.outputs.traceparent }}
 
 permissions:
   contents: read
@@ -88,6 +95,7 @@ jobs:
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -189,6 +197,17 @@ jobs:
           command: evaluate-conwip
           payload-file: ${{ runner.temp }}/sweep-conwip.json
 
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: derive-trace-context
+          stage: sweep
+          entity-kind: sweep
+          entity-id: ${{ github.run_id }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
       - name: Plan sweep execution
         id: plan
         shell: bash
@@ -256,6 +275,7 @@ jobs:
       checkout-ref: ${{ inputs.base-branch }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.select-sweep-window.outputs.traceparent }}
     secrets:
       API_KEY: ${{ secrets.API_KEY }}
 
@@ -496,6 +516,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.select-sweep-window.outputs.traceparent }}
     steps:
       - name: Write sweep step summary
         shell: bash
@@ -523,3 +545,56 @@ jobs:
             echo "| CONWIP replenishment triggered | \`${REPLENISH_RAN:-false}\` (target batch \`${TARGET_BATCH:-0}\`) |"
             echo "| Findings buffer candidates | \`${BUFFERED:-0}\` |"
           } >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Stage sweep telemetry payload
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          ENABLED: ${{ needs.select-sweep-window.outputs.enabled }}
+          SWEEP_KIND: ${{ inputs.sweep-kind }}
+          SIMPLIFY_RAN: ${{ needs.select-sweep-window.outputs.run-simplify }}
+          PARENT_TRACEPARENT: ${{ needs.select-sweep-window.outputs.traceparent }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          JOB_ID: ${{ github.job }}
+          PAYLOAD_FILE: ${{ runner.temp }}/factory-sweep-telemetry-payload.json
+          OTEL_FILE: ${{ runner.temp }}/factory-sweep-telemetry.jsonl
+          ROLLUP_FILE: ${{ runner.temp }}/factory-sweep-rollup.jsonl
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const taskResult = process.env.ENABLED !== "true" ? "skipped" : "success";
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              pipelineName: "factory-sweep", taskName: process.env.SWEEP_KIND || "sweep",
+              stage: "sweep", lane: "sweep", taskResult,
+              entityKind: "sweep", entityId: process.env.RUN_ID,
+              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
+              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
+              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
+            }));
+          '
+
+      - name: Emit sweep trace telemetry
+        id: emit-telemetry
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: emit-telemetry
+          payload-file: ${{ runner.temp }}/factory-sweep-telemetry-payload.json
+          write-summary: 'false'
+
+      - name: Upload sweep telemetry artifact
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-telemetry-sweep-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/factory-sweep-telemetry.jsonl
+            ${{ runner.temp }}/factory-sweep-rollup.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: false

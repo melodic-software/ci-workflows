@@ -501,6 +501,20 @@ function hash(text) {
   return crypto.createHash("sha256").update(text).digest("hex");
 }
 
+const TRACEPARENT_PATTERN =
+  /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
+
+function parseTraceparentHeader(header) {
+  if (typeof header !== "string") return null;
+  const match = TRACEPARENT_PATTERN.exec(header.trim());
+  if (!match) return null;
+  const [, version, traceId, parentSpanId] = match;
+  if (version === "ff" || /^0+$/u.test(traceId) || /^0+$/u.test(parentSpanId)) {
+    return null;
+  }
+  return { traceId, parentSpanId };
+}
+
 function runContext({
   runId = "",
   runAttempt = "",
@@ -508,13 +522,16 @@ function runContext({
   laneId = "",
   credential = "",
   budgetDir = "",
+  parentTraceparent = "",
 } = {}) {
   const run = RUN_ID_PATTERN.test(runId) ? Number(runId) : null;
   const attempt = RUN_ATTEMPT_PATTERN.test(runAttempt)
     ? Number(runAttempt)
     : null;
-  const traceId =
-    run === null || attempt === null
+  const parsedParent = parseTraceparentHeader(parentTraceparent);
+  const traceId = parsedParent
+    ? parsedParent.traceId
+    : run === null || attempt === null
       ? null
       : hash(`lane-outcome:${run}:${attempt}`).slice(0, 32);
   const spanId =
@@ -533,6 +550,7 @@ function runContext({
     runAttempt: attempt,
     traceId,
     spanId,
+    parentSpanId: parsedParent ? parsedParent.parentSpanId : null,
     githubCalls: calls.length > 0 ? Object.fromEntries(calls) : null,
   };
 }
@@ -619,6 +637,7 @@ function factRecord(
     ["runAttempt", context.runAttempt ?? null],
     ["traceId", context.traceId ?? null],
     ["spanId", context.spanId ?? null],
+    ["parentSpanId", context.parentSpanId ?? null],
     ["githubCalls", context.githubCalls ?? null],
     ["usage", facts.usage],
     ["windows", facts.windows],
