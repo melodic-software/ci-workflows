@@ -1,0 +1,36 @@
+name: Check Hosted Runners
+description: >-
+  Fail a private or internal repository's workflow job that would run on a
+  GitHub-hosted runner, since those minutes bill. Offline and read-only over
+  `.github/workflows` under `root`; skips a public repository. A job keyed
+  `<workflow path>#<job id>` under `exceptions` in `.github/runner-policy.json`
+  with a non-empty `reason` and `justification` is exempt.
+
+inputs:
+  root:
+    description: Repository root directory to check.
+    required: false
+    default: "."
+  visibility:
+    description: >-
+      Repository visibility: `public` skips the check, `private` and
+      `internal` enforce it. When empty (an event whose payload has no
+      `repository`, such as `schedule`), one `gh api repos/<repository>` read
+      supplies it; a value that is still none of the three fails the step.
+    required: false
+    default: ${{ github.event.repository.visibility }}
+  base-sha:
+    description: >-
+      Pull request base commit. When set, `.github/runner-policy.json` is read
+      at this commit, never the head, so a pull request cannot exempt its own
+      job; when empty, it is read from the checkout.
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  token:
+    description: Token for the visibility and base-commit API reads.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: node24
+  main: index.cjs
