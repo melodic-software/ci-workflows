@@ -59,6 +59,7 @@ test("auditWorktrees operates strictly read-only on real git repository and work
       wtDir,
     ]);
     writeFileSync(path.join(wtDir, "untracked.txt"), "dirty\n");
+    writeFileSync(path.join(repoDir, ".git", "index.lock"), "held-by-peer\n");
 
     const report = auditWorktrees({
       repoDir,

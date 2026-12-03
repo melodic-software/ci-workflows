@@ -80,7 +80,7 @@ export function parseWorktreeListPorcelain(porcelainText) {
  * @returns {string}
  */
 function defaultGitRunner(cwd, args) {
-  return execFileSync("git", ["-C", cwd, ...args], {
+  return execFileSync("git", ["--no-optional-locks", "-C", cwd, ...args], {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   });
