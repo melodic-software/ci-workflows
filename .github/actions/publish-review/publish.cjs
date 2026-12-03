@@ -96,7 +96,8 @@ function bindingLine(env) {
     : "";
 }
 
-const BINDING_LINE = /\n<!-- claude-lane-run id=([1-9][0-9]{0,19}) sha=[0-9a-f]{40} -->(?=\n\nclaude-lane: [\w-]+$)/u;
+const BINDING_LINE =
+  /\n<!-- claude-lane-run id=([1-9][0-9]{0,19}) sha=[0-9a-f]{40} -->(?=\n\nclaude-lane: [\w-]+$)/u;
 
 const boundRun = (body) => BINDING_LINE.exec(String(body ?? ""))?.[1] ?? "";
 
@@ -251,7 +252,8 @@ function statusLine(lane, head, coverage, findings, inline) {
 }
 
 function partialRemedy(coverage) {
-  if (coverage.over_budget === undefined && coverage.over_files === undefined) return "";
+  if (coverage.over_budget === undefined && coverage.over_files === undefined)
+    return "";
   const binary =
     (coverage.binary_files ?? []).length === 0
       ? ""
@@ -327,7 +329,8 @@ function countedSummary(review, unanchored, malformed) {
   if (lines === 1)
     return text.replace(
       CRITICAL_LINE,
-      (_, before, count, after) => `${before}${Number(count) + demoted}${after}`,
+      (_, before, count, after) =>
+        `${before}${Number(count) + demoted}${after}`,
     );
   if (lines > 1) return text;
   const rest = Math.max(
@@ -369,7 +372,10 @@ function rulesAlreadyInSummary(summary) {
 }
 
 function uncoveredRulesBlock(review, existingSummary = "") {
-  if (!Array.isArray(review.uncovered_rules) || review.uncovered_rules.length === 0)
+  if (
+    !Array.isArray(review.uncovered_rules) ||
+    review.uncovered_rules.length === 0
+  )
     return "";
   const already = rulesAlreadyInSummary(existingSummary);
   const rules = [];
@@ -440,8 +446,7 @@ function scan(findSecret, texts) {
   return { withheld: "", warnings };
 }
 
-const commentKey = (c) =>
-  `${c.path}\n${c.line}\n${c.side}\n${unbound(c.body)}`;
+const commentKey = (c) => `${c.path}\n${c.line}\n${c.side}\n${unbound(c.body)}`;
 
 function hunkLines(hunks) {
   const lines = { RIGHT: new Set(), LEFT: new Set() };

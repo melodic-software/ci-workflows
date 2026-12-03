@@ -9,11 +9,13 @@ permissions: {}
 
 jobs:
   check-links:
+    name: Check Links
     runs-on: ubuntu-24.04
     steps:
       - run: echo "fixture"
 
   ci-status:
+    name: CI Status
     needs: [check-links]
     runs-on: ubuntu-24.04
     steps:

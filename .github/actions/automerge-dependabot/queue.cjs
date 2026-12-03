@@ -15,10 +15,15 @@ const {
 function readWorkspacePolicy(workspace, readStandards) {
   let sourceControl = "";
   try {
-    sourceControl = fs.readFileSync(path.join(workspace, SOURCE_CONTROL_PATH), "utf8");
+    sourceControl = fs.readFileSync(
+      path.join(workspace, SOURCE_CONTROL_PATH),
+      "utf8",
+    );
   } catch (error) {
     if (error.code !== "ENOENT") {
-      return { failure: `${SOURCE_CONTROL_PATH} could not be read: ${error.message}` };
+      return {
+        failure: `${SOURCE_CONTROL_PATH} could not be read: ${error.message}`,
+      };
     }
   }
   const named = standardsNamed(sourceControl);
@@ -28,13 +33,17 @@ function readWorkspacePolicy(workspace, readStandards) {
 function readLockedRuntime(workspace, lockfile) {
   if (!lockfile) return {};
   try {
-    const { packages } = JSON.parse(fs.readFileSync(path.join(workspace, lockfile), "utf8"));
+    const { packages } = JSON.parse(
+      fs.readFileSync(path.join(workspace, lockfile), "utf8"),
+    );
     const names = Object.entries(packages)
       .filter(([key, entry]) => key && !entry.dev)
       .map(([key]) => key.split("node_modules/").pop());
     return { names };
   } catch (error) {
-    return { failure: `${lockfile} is not a readable npm lockfile: ${error.message}` };
+    return {
+      failure: `${lockfile} is not a readable npm lockfile: ${error.message}`,
+    };
   }
 }
 
@@ -72,7 +81,10 @@ async function latestCiStatus(github, repo, sha) {
     filter: "latest",
     per_page: 100,
   });
-  return runs.reduce((newest, run) => (newest?.id > run.id ? newest : run), null);
+  return runs.reduce(
+    (newest, run) => (newest?.id > run.id ? newest : run),
+    null,
+  );
 }
 
 function warnArmFailure(core, pr, error) {
@@ -85,20 +97,37 @@ function warnArmFailure(core, pr, error) {
   }
 }
 
-async function queueOne({ github, app, repo, core, pr, inputs, policyFailure, appSlug }) {
+async function queueOne({
+  github,
+  app,
+  repo,
+  core,
+  pr,
+  inputs,
+  policyFailure,
+  appSlug,
+}) {
   const disarm = () => app.graphql(DISARM, { id: pr.node_id });
   const commits = await github.paginate(github.rest.pulls.listCommits, {
     ...repo,
     pull_number: pr.number,
     per_page: 100,
   });
-  const updates = parseCommitMetadata(commits.at(-1)?.commit?.message, pr.head.ref);
+  const updates = parseCommitMetadata(
+    commits.at(-1)?.commit?.message,
+    pr.head.ref,
+  );
   let reason = policyFailure;
   if (!reason) {
     reason =
       updates === null
         ? "its head commit carries no readable Dependabot metadata"
-        : await gateFailure({ pr, updates, listCommits: async () => commits, inputs });
+        : await gateFailure({
+            pr,
+            updates,
+            listCommits: async () => commits,
+            inputs,
+          });
   }
   if (reason) {
     core.notice(`#${pr.number} left alone: ${reason}.`);
@@ -107,9 +136,13 @@ async function queueOne({ github, app, repo, core, pr, inputs, policyFailure, ap
     if (pr.auto_merge) {
       try {
         await disarm();
-        core.notice(`Disarmed the auto-merge armed on an earlier head of #${pr.number}.`);
+        core.notice(
+          `Disarmed the auto-merge armed on an earlier head of #${pr.number}.`,
+        );
       } catch (error) {
-        core.warning(`Could not disarm #${pr.number}, which fails the gate: ${error.message}`);
+        core.warning(
+          `Could not disarm #${pr.number}, which fails the gate: ${error.message}`,
+        );
         return "failed";
       }
     }
@@ -122,7 +155,10 @@ async function queueOne({ github, app, repo, core, pr, inputs, policyFailure, ap
     );
     return "skipped";
   }
-  const state = await github.graphql(QUEUE_STATE, { ...repo, number: pr.number });
+  const state = await github.graphql(QUEUE_STATE, {
+    ...repo,
+    number: pr.number,
+  });
   if (state?.repository?.pullRequest?.isInMergeQueue) {
     core.info(`#${pr.number} is already in the merge queue.`);
     return "skipped";
@@ -158,16 +194,25 @@ async function runQueue({
 }) {
   const repo = context.repo;
   const policy = readWorkspacePolicy(env.GITHUB_WORKSPACE, readStandards);
-  const locked = readLockedRuntime(env.GITHUB_WORKSPACE, env.REVIEW_ONLY_LOCKFILE);
+  const locked = readLockedRuntime(
+    env.GITHUB_WORKSPACE,
+    env.REVIEW_ONLY_LOCKFILE,
+  );
   const callerInputs = {
     publisherAllowlist: env.PUBLISHER_ALLOWLIST,
     packageAutoMerge: env.PACKAGE_AUTO_MERGE,
-    reviewOnly: locked.names ? JSON.stringify(locked.names) : env.REVIEW_ONLY_DEPENDENCIES,
+    reviewOnly: locked.names
+      ? JSON.stringify(locked.names)
+      : env.REVIEW_ONLY_DEPENDENCIES,
   };
   const readFailure = policy.failure ?? locked.failure;
   const resolved = readFailure
     ? { failure: readFailure }
-    : resolvePolicyInputs(callerInputs, policy.text, `${repo.owner}/${repo.repo}`);
+    : resolvePolicyInputs(
+        callerInputs,
+        policy.text,
+        `${repo.owner}/${repo.repo}`,
+      );
   const policyFailure = resolved.failure ?? "";
   const inputs = resolved.inputs ?? callerInputs;
   const counts = { queued: 0, skipped: 0, failed: 0 };
@@ -185,7 +230,16 @@ async function runQueue({
   for (const pr of pulls.filter((pull) => pull.user?.id === DEPENDABOT_ID)) {
     try {
       counts[
-        await queueOne({ github, app, repo, core, pr, inputs, policyFailure, appSlug: env.APP_SLUG })
+        await queueOne({
+          github,
+          app,
+          repo,
+          core,
+          pr,
+          inputs,
+          policyFailure,
+          appSlug: env.APP_SLUG,
+        })
       ] += 1;
     } catch (error) {
       core.warning(`Could not check #${pr.number}: ${error.message}`);

@@ -666,7 +666,7 @@ test("the scope step's hunk ranges give the lines commentableLines reads from th
     path.join(ROOT, ".github", "actions", "resolve-review-scope", "scope.cjs"),
     "utf8",
   );
-  const pattern = /matchAll\((\/\^@@[^\n]*?\/gmu)\)/u.exec(script)[1];
+  const pattern = /matchAll\(\s*(\/\^@@[^\n]*?\/gmu),?\s*\)/u.exec(script)[1];
   const re = new Function(`return ${pattern};`)();
   for (const patch of patches) {
     const hunks = [...patch.matchAll(re)].map((m) => `${m[1]} ${m[2]}`);

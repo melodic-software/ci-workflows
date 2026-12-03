@@ -146,7 +146,8 @@ function handoffReason(
   { fallbackReady = false, limitStop = false, creditStop = false } = {},
 ) {
   const refused =
-    failureClass === "auth" && NEXT_STEPS.auth.statuses.includes(apiErrorStatus);
+    failureClass === "auth" &&
+    NEXT_STEPS.auth.statuses.includes(apiErrorStatus);
   if (leg.leg === "api-key") {
     if (failureClass === "credit-stop") return "credit-stop";
     return refused ? "auth" : "";
@@ -198,11 +199,16 @@ function otelReceiverOn(env) {
 // (https://code.claude.com/docs/en/settings-reference).
 const READ_BLOCK_MIN_CLI = [2, 1, 257];
 function blockOutsideReadsOn(env) {
-  if (!optedIn(env, "LANE_BLOCK_OUTSIDE_READS", "block-outside-reads")) return false;
+  if (!optedIn(env, "LANE_BLOCK_OUTSIDE_READS", "block-outside-reads"))
+    return false;
   const version = (env.LANE_CLI_VERSION ?? "").trim();
   const parts = version.split(".").map(Number);
   const i = READ_BLOCK_MIN_CLI.findIndex((min, at) => parts[at] !== min);
-  if (parts.length !== 3 || parts.some(Number.isNaN) || (i !== -1 && parts[i] < READ_BLOCK_MIN_CLI[i])) {
+  if (
+    parts.length !== 3 ||
+    parts.some(Number.isNaN) ||
+    (i !== -1 && parts[i] < READ_BLOCK_MIN_CLI[i])
+  ) {
     throw new LaneError(
       `block-outside-reads needs Claude Code ${READ_BLOCK_MIN_CLI.join(".")} or later; cli-version is ${JSON.stringify(version)}`,
     );
@@ -231,7 +237,11 @@ function readConfig(env) {
   const role = required(env, "LANE_ROLE", KEBAB_PATTERN, "role");
   const supplied = [
     ["api-key", env.LANE_API_KEY ?? "", "CLAUDE_API_KEY"],
-    ["subscription", env.LANE_SUBSCRIPTION_TOKEN ?? "", "CLAUDE_CODE_OAUTH_TOKEN"],
+    [
+      "subscription",
+      env.LANE_SUBSCRIPTION_TOKEN ?? "",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+    ],
     ["fallback", env.LANE_FALLBACK_TOKEN ?? "", null],
   ].filter(([, value]) => value !== "");
   if (supplied.length !== 1) {
@@ -284,7 +294,10 @@ function readConfig(env) {
   }
   const requireSlashCommand = (env.LANE_REQUIRE_SLASH_COMMAND ?? "").trim();
   const fallbackPromptFile = (env.LANE_FALLBACK_PROMPT_FILE ?? "").trim();
-  if (requireSlashCommand !== "" && !/^[a-z0-9][a-z0-9:-]{0,99}$/u.test(requireSlashCommand)) {
+  if (
+    requireSlashCommand !== "" &&
+    !/^[a-z0-9][a-z0-9:-]{0,99}$/u.test(requireSlashCommand)
+  ) {
     throw new LaneError(
       `require-slash-command ${JSON.stringify(requireSlashCommand)} is not a command name`,
     );
@@ -358,7 +371,9 @@ function readConfig(env) {
     ),
     cliPath: required(env, "LANE_CLI_PATH", /^\/.+/u, "cli path"),
     promptFile,
-    ...(requireSlashCommand === "" ? {} : { requireSlashCommand, fallbackPromptFile }),
+    ...(requireSlashCommand === ""
+      ? {}
+      : { requireSlashCommand, fallbackPromptFile }),
     preamble: env.LANE_PREAMBLE ?? "",
     allowedTools,
     disallowedTools,
@@ -367,7 +382,11 @@ function readConfig(env) {
     addDirs,
     jsonSchema,
     workDir: required(env, "LANE_WORK_DIR", /^\/.+/u, "work dir"),
-    resultsDir: absoluteOr(env.LANE_RESULTS_DIR, (env.LANE_WORK_DIR ?? "").trim(), "results dir"),
+    resultsDir: absoluteOr(
+      env.LANE_RESULTS_DIR,
+      (env.LANE_WORK_DIR ?? "").trim(),
+      "results dir",
+    ),
     readOnlyExtra: (env.LANE_READ_ONLY_PATHS ?? "")
       .split("\n")
       .map((line) => line.trim())
@@ -448,7 +467,8 @@ function legEnv(baseEnv, leg, config, otelEndpoint = null) {
 }
 
 function settingsArgs(config) {
-  if (!config.blockOutsideReads) return config.sandbox ? ["--settings", SANDBOX_SETTINGS] : [];
+  if (!config.blockOutsideReads)
+    return config.sandbox ? ["--settings", SANDBOX_SETTINGS] : [];
   const settings = {
     ...(config.sandbox ? JSON.parse(SANDBOX_SETTINGS) : {}),
     permissions: { blockReadsOutsideWorkingDirectories: true },
@@ -559,8 +579,7 @@ function linesToMessages(text) {
     if (line.trim() === "") continue;
     try {
       messages.push(JSON.parse(line));
-    } catch {
-    }
+    } catch {}
   }
   return messages;
 }
@@ -879,7 +898,9 @@ function parseLine(line) {
 
 function liveValue(value, limit) {
   const text =
-    typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
+    typeof value === "string"
+      ? value
+      : (JSON.stringify(value) ?? String(value));
   const flat = text.replace(/[\r\n]+/gu, " ");
   return limit === undefined || flat.length <= limit
     ? flat
@@ -964,7 +985,11 @@ function runChild(
       chunks.push(kept);
       bytes += kept.length;
       let start = 0;
-      for (let end; (end = kept.indexOf(10, start)) !== -1; start = end + 1) {
+      for (
+        let end = kept.indexOf(10, start);
+        end !== -1;
+        start = end + 1, end = kept.indexOf(10, start)
+      ) {
         const line = [...partial, kept.subarray(start, end)];
         partial = [];
         if (stopped === null && onLine(Buffer.concat(line))) stop("limit");
@@ -1022,7 +1047,10 @@ async function runLeg(
 ) {
   const prompt = promptText(config);
   const { leg } = config;
-  const executionFile = path.join(config.resultsDir || config.workDir, "leg-1-execution.json");
+  const executionFile = path.join(
+    config.resultsDir || config.workDir,
+    "leg-1-execution.json",
+  );
   const snapshots = snapshotFiles(baseEnv);
   const modes = [];
   let record;
@@ -1039,7 +1067,10 @@ async function runLeg(
       snapshots.map(({ file }) => file),
     );
     const extra = new Set(config.readOnlyExtra ?? []);
-    lockTrees(readOnly.filter((p) => !extra.has(p)), modes);
+    lockTrees(
+      readOnly.filter((p) => !extra.has(p)),
+      modes,
+    );
     if (telemetryOn) receiver = await openReceiver(startReceiver);
     const startedAt = now().toISOString();
     const waitCapMs = Number(config.watchdogMaxWaitMs);
@@ -1087,7 +1118,10 @@ async function runLeg(
     }
     const { exitCode, stdout, stopped } = child;
     const endedAt = now().toISOString();
-    fs.writeFileSync(path.join(config.resultsDir || config.workDir, "leg-1.jsonl"), stdout);
+    fs.writeFileSync(
+      path.join(config.resultsDir || config.workDir, "leg-1.jsonl"),
+      stdout,
+    );
     fs.writeFileSync(
       executionFile,
       JSON.stringify(linesToMessages(stdout.toString("utf8"))),
@@ -1122,7 +1156,8 @@ async function runLeg(
       apiErrorStatus(judged.messages),
       {
         fallbackReady: config.fallbackReady === true,
-        limitStop: judged.failureClass === "rate-limit" && judged.resets !== null,
+        limitStop:
+          judged.failureClass === "rate-limit" && judged.resets !== null,
         creditStop:
           leg.leg === "subscription" &&
           isCreditStop(judged.messages, { exitCode }),
@@ -1198,7 +1233,9 @@ function stopNote(record, reason) {
       : record.next === null
         ? LAST_LEG_NOTES
         : {};
-  return Object.hasOwn(notes, reason) ? notes[reason] : nextStep(record.class).note;
+  return Object.hasOwn(notes, reason)
+    ? notes[reason]
+    : nextStep(record.class).note;
 }
 
 function summaryTable(records, reason = "") {
@@ -1339,9 +1376,10 @@ function sha256File(file) {
   const buffer = Buffer.alloc(1024 * 1024);
   const fd = fs.openSync(file, "r");
   try {
-    let read;
-    while ((read = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+    let read = fs.readSync(fd, buffer, 0, buffer.length, null);
+    while (read > 0) {
       hash.update(buffer.subarray(0, read));
+      read = fs.readSync(fd, buffer, 0, buffer.length, null);
     }
   } finally {
     fs.closeSync(fd);
@@ -1546,8 +1584,9 @@ function install(
 
 function structuredOutputText(config, laneClass, executionFile) {
   if (config.jsonSchema === "" || laneClass !== "") return null;
-  const value = finalResult(readMessages(executionFile) ?? [])
-    ?.structured_output;
+  const value = finalResult(
+    readMessages(executionFile) ?? [],
+  )?.structured_output;
   return value !== null && typeof value === "object"
     ? JSON.stringify(value)
     : null;
@@ -1564,7 +1603,10 @@ async function run(env) {
   } finally {
     process.stdout.write(`::${token}::\n`);
   }
-  const logFile = path.join(config.resultsDir || config.workDir, "run-claude-cli-log.jsonl");
+  const logFile = path.join(
+    config.resultsDir || config.workDir,
+    "run-claude-cli-log.jsonl",
+  );
   const secrets = [config.leg.value];
   const logText = `${outcome.records.map((r) => JSON.stringify(r)).join("\n")}\n`;
   const clean = !holdsCredential(logText, secrets);
@@ -1575,9 +1617,11 @@ async function run(env) {
     outcome.outputs["execution-file"],
   );
   const structuredClean =
-    structuredText === null ||
-    !holdsCredential(structuredText, secrets);
-  const structuredFile = path.join(config.resultsDir || config.workDir, "structured-output.json");
+    structuredText === null || !holdsCredential(structuredText, secrets);
+  const structuredFile = path.join(
+    config.resultsDir || config.workDir,
+    "structured-output.json",
+  );
   const structuredWritten = structuredText !== null && structuredClean;
   if (structuredWritten) fs.writeFileSync(structuredFile, structuredText);
   const laneClass =

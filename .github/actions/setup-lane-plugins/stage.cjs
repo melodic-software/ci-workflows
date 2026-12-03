@@ -127,7 +127,9 @@ function inspectGitWorkspace(workspace, topSegment, baseEnv) {
   }
   const excludeRelOrAbs = excludeLookup.stdout.trim();
   if (excludeRelOrAbs === "") {
-    throw new StageError("git rev-parse --git-path info/exclude returned empty");
+    throw new StageError(
+      "git rev-parse --git-path info/exclude returned empty",
+    );
   }
   const excludePath = path.resolve(workspace, excludeRelOrAbs);
 
@@ -190,7 +192,8 @@ function validatePluginTree(pluginName, pluginSourceDir) {
   const stack = [""];
   while (stack.length > 0) {
     const relDir = stack.pop();
-    const absDir = relDir === "" ? pluginSourceDir : path.join(pluginSourceDir, relDir);
+    const absDir =
+      relDir === "" ? pluginSourceDir : path.join(pluginSourceDir, relDir);
     const entries = fs.readdirSync(absDir);
     for (const entry of entries) {
       const relPath = relDir === "" ? entry : `${relDir}/${entry}`;
@@ -258,7 +261,9 @@ function copyPluginTree(pluginName, srcDir, dstDir) {
 function stripWriteBitsRecursive(targetPath) {
   const stat = fs.lstatSync(targetPath);
   if (stat.isSymbolicLink()) {
-    throw new StageError(`unexpected symbolic link in staged tree: ${targetPath}`);
+    throw new StageError(
+      `unexpected symbolic link in staged tree: ${targetPath}`,
+    );
   }
   if (stat.isDirectory()) {
     for (const entry of fs.readdirSync(targetPath)) {
@@ -274,16 +279,14 @@ function restoreWriteBitsRecursive(targetPath) {
   if (stat.isDirectory()) {
     try {
       fs.chmodSync(targetPath, (stat.mode & 0o777) | 0o700);
-    } catch {
-    }
+    } catch {}
     for (const entry of fs.readdirSync(targetPath)) {
       restoreWriteBitsRecursive(path.join(targetPath, entry));
     }
   } else {
     try {
       fs.chmodSync(targetPath, (stat.mode & 0o777) | 0o600);
-    } catch {
-    }
+    } catch {}
   }
 }
 
@@ -327,8 +330,7 @@ function ensureGitExclude(excludePath, topSegment) {
   } catch (error) {
     try {
       fs.rmSync(tempPath, { force: true });
-    } catch {
-    }
+    } catch {}
     throw error;
   }
   return true;

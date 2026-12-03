@@ -47,14 +47,19 @@ function levelTable(overrideText = "", table = builtInLevels()) {
   if (!isObject(override)) fail("must be a JSON object of levels.");
   for (const [name, fields] of Object.entries(override)) {
     if (!LEVEL_NAME.test(name)) {
-      fail("has a level name that is not lower-case kebab of at most 32 characters.");
+      fail(
+        "has a level name that is not lower-case kebab of at most 32 characters.",
+      );
     }
     if (!isObject(fields)) fail(`level ${name} must be an object.`);
     if (Object.keys(fields).some((key) => !FIELDS.includes(key))) {
       fail(`level ${name} has a field other than ${FIELDS.join(", ")}.`);
     }
     const turns = fields["max-turns"];
-    if (turns !== undefined && !(Number.isInteger(turns) || typeof turns === "string")) {
+    if (
+      turns !== undefined &&
+      !(Number.isInteger(turns) || typeof turns === "string")
+    ) {
       fail(`level ${name}: max-turns must be a whole number from 1 to 999999.`);
     }
     const level = { ...merged[name], ...fields };
@@ -70,7 +75,14 @@ function levelTable(overrideText = "", table = builtInLevels()) {
 }
 
 function resolveRun(
-  { levelInput = "", levelVariable = "", levels = "", model = "", effort = "", maxTurns = "" },
+  {
+    levelInput = "",
+    levelVariable = "",
+    levels = "",
+    model = "",
+    effort = "",
+    maxTurns = "",
+  },
   table = builtInLevels(),
 ) {
   const errors = [];
@@ -86,13 +98,19 @@ function resolveRun(
   if (levelInput !== "") {
     if (!Object.hasOwn(merged, levelInput)) {
       throw new Error(
-        [...errors, `The review-level input names no level; the levels are ${Object.keys(merged).join(", ")}.`].join(" "),
+        [
+          ...errors,
+          `The review-level input names no level; the levels are ${Object.keys(merged).join(", ")}.`,
+        ].join(" "),
       );
     }
     name = levelInput;
   } else if (levelVariable !== "") {
     if (Object.hasOwn(merged, levelVariable)) name = levelVariable;
-    else errors.push(`CLAUDE_REVIEW_LEVEL names no level; ${DEFAULT_LEVEL} is used instead.`);
+    else
+      errors.push(
+        `CLAUDE_REVIEW_LEVEL names no level; ${DEFAULT_LEVEL} is used instead.`,
+      );
   }
   const chosen = merged[name];
   return {

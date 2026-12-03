@@ -24,9 +24,14 @@ function writeOutputs(outputs, outputPath = process.env.GITHUB_OUTPUT) {
 }
 
 function main(env = process.env, log = (line) => console.log(line)) {
-  const result = checkKillSwitch(env.KILL_SWITCH_VALUE, env.REPO_KILL_SWITCH_VALUE);
+  const result = checkKillSwitch(
+    env.KILL_SWITCH_VALUE,
+    env.REPO_KILL_SWITCH_VALUE,
+  );
   writeOutputs(result, env.GITHUB_OUTPUT);
-  log(`check-kill-switch: proceed=${result.proceed} reason=${result.reason} cause=${result.cause}`);
+  log(
+    `check-kill-switch: proceed=${result.proceed} reason=${result.reason} cause=${result.cause}`,
+  );
 }
 
 if (require.main === module) {

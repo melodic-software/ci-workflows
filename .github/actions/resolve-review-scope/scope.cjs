@@ -19,15 +19,21 @@ async function run({ github, context, core }) {
       } catch (error) {
         if (attempt >= 3) throw error;
         const headers = error.response?.headers ?? {};
-        const digits = (value) => (/^[0-9]{1,10}$/u.test(String(value ?? "")) ? Number(value) : undefined);
+        const digits = (value) =>
+          /^[0-9]{1,10}$/u.test(String(value ?? ""))
+            ? Number(value)
+            : undefined;
         let wait;
         if (error.status === 403 || error.status === 429) {
           const reset = digits(headers["x-ratelimit-reset"]);
           wait =
             digits(headers["retry-after"]) ??
-            (String(headers["x-ratelimit-remaining"]) === "0" && reset !== undefined
+            (String(headers["x-ratelimit-remaining"]) === "0" &&
+            reset !== undefined
               ? Math.max(1, reset - Math.floor(Date.now() / 1000))
-              : /secondary rate limit/iu.test(String(error.message)) ? 60 : undefined);
+              : /secondary rate limit/iu.test(String(error.message))
+                ? 60
+                : undefined);
           if (wait === undefined || waited + wait > 60) throw error;
           waited += wait;
         } else if (error.status === undefined || error.status >= 500) {
@@ -35,7 +41,9 @@ async function run({ github, context, core }) {
         } else {
           throw error;
         }
-        core.info(`GitHub API ${options.method} ${options.url}: sending it again in ${wait.toFixed(1)}s (attempt ${attempt + 1} of 3).`);
+        core.info(
+          `GitHub API ${options.method} ${options.url}: sending it again in ${wait.toFixed(1)}s (attempt ${attempt + 1} of 3).`,
+        );
         await new Promise((resolve) => setTimeout(resolve, wait * 1000));
       }
     }
@@ -48,7 +56,12 @@ async function run({ github, context, core }) {
   const head = env.HEAD_SHA;
   const FILE_CAP = 300;
   const MARKER = `<!-- claude-lane-reviewed-head lane=${env.LANE} sha=`;
-  const CALLER = (env.GITHUB_WORKFLOW_REF ?? "").split("@")[0].split("/").slice(2).join("/").replace(/\s/gu, "_");
+  const CALLER = (env.GITHUB_WORKFLOW_REF ?? "")
+    .split("@")[0]
+    .split("/")
+    .slice(2)
+    .join("/")
+    .replace(/\s/gu, "_");
 
   const globToRegExp = (glob) => {
     let out = "";
@@ -76,13 +89,25 @@ async function run({ github, context, core }) {
     .map(globToRegExp);
   const INSTRUCTIONS =
     /(?:^|\/)(?:(?:CLAUDE|CLAUDE\.local|AGENTS|GEMINI|SKILL|copilot-instructions)\.md$|(?:\.claude|skills|agents|commands|rules|hooks|instructions|prompts|output-styles)\/)/u;
-  const names = (file) => [file.filename, file.previous_filename].filter(Boolean);
+  const names = (file) =>
+    [file.filename, file.previous_filename].filter(Boolean);
   const isDocs = (file) =>
-    names(file).every((name) => !INSTRUCTIONS.test(name) && docsOnly.some((re) => re.test(name)));
+    names(file).every(
+      (name) =>
+        !INSTRUCTIONS.test(name) && docsOnly.some((re) => re.test(name)),
+    );
   const compare = async (basehead) =>
-    (await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead })).data;
+    (
+      await github.rest.repos.compareCommitsWithBasehead({
+        owner,
+        repo,
+        basehead,
+      })
+    ).data;
 
-  const basic = Buffer.from(`x-access-token:${env.GIT_TOKEN}`).toString("base64");
+  const basic = Buffer.from(`x-access-token:${env.GIT_TOKEN}`).toString(
+    "base64",
+  );
   core.setSecret(basic);
   const git = (args) =>
     require("node:child_process").execFileSync("git", args, {
@@ -104,23 +129,48 @@ async function run({ github, context, core }) {
       .map(globToRegExp);
   const dataFiles = (base) => {
     const found = new Set();
-    if (!env.GENERATED_DATA || !/^[0-9]{1,9}$/u.test(env.DATA_FLOOR_BYTES ?? "")) return found;
+    if (
+      !env.GENERATED_DATA ||
+      !/^[0-9]{1,9}$/u.test(env.DATA_FLOOR_BYTES ?? "")
+    )
+      return found;
     let declared;
     try {
-      git(["fetch", "--quiet", "--no-tags", "--depth=1", "--filter=blob:none", "origin", base]);
-      declared = globLines(git(["cat-file", "blob", `${base}:${env.GENERATED_DATA}`]));
+      git([
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--depth=1",
+        "--filter=blob:none",
+        "origin",
+        base,
+      ]);
+      declared = globLines(
+        git(["cat-file", "blob", `${base}:${env.GENERATED_DATA}`]),
+      );
     } catch {
-      core.warning(`The merge base holds no generated-data file at ${env.GENERATED_DATA}; no data file is declared.`);
+      core.warning(
+        `The merge base holds no generated-data file at ${env.GENERATED_DATA}; no data file is declared.`,
+      );
       return found;
     }
     const held = globLines(env.HOLD_PATHS);
     const sensitive = globLines(env.SENSITIVE_PATHS);
     if (sensitive.length === 0) return found;
-    for (const line of git(["diff", "--raw", "--no-abbrev", base, head]).split("\n")) {
+    for (const line of git(["diff", "--raw", "--no-abbrev", base, head]).split(
+      "\n",
+    )) {
       const [meta, name, ...rest] = line.split("\t");
       const [src, dst, , , status] = (meta ?? "").split(" ");
-      if (rest.length > 0 || !/^[A-Za-z0-9._/@+-]{1,500}$/u.test(name ?? "")) continue;
-      if (!((status === "M" && src === ":100644" && dst === "100644") || (status === "A" && src === ":000000" && dst === "100644"))) continue;
+      if (rest.length > 0 || !/^[A-Za-z0-9._/@+-]{1,500}$/u.test(name ?? ""))
+        continue;
+      if (
+        !(
+          (status === "M" && src === ":100644" && dst === "100644") ||
+          (status === "A" && src === ":000000" && dst === "100644")
+        )
+      )
+        continue;
       if ([...held, ...sensitive].some((re) => re.test(name))) continue;
       if (declared.some((re) => re.test(name))) found.add(name);
     }
@@ -129,7 +179,8 @@ async function run({ github, context, core }) {
 
   const baseMoved = async (prFiles, last, now) => {
     const prNames = new Set(prFiles.flatMap(names));
-    const before = (await compare(`${env.BASE_REF}...${last}`)).merge_base_commit.sha;
+    const before = (await compare(`${env.BASE_REF}...${last}`))
+      .merge_base_commit.sha;
     if (before === now) return "";
     const moved = (await compare(`${before}...${now}`)).files ?? [];
     if (moved.length >= FILE_CAP) {
@@ -142,76 +193,140 @@ async function run({ github, context, core }) {
   };
 
   const sameChange = async (prFiles, recorded) => {
-    if (recorded.ref !== env.BASE_REF || !recorded.mergeBase || prFiles.length >= FILE_CAP) return false;
-    const reviewed = (await compare(`${recorded.mergeBase}...${recorded.sha}`)).files ?? [];
+    if (
+      recorded.ref !== env.BASE_REF ||
+      !recorded.mergeBase ||
+      prFiles.length >= FILE_CAP
+    )
+      return false;
+    const reviewed =
+      (await compare(`${recorded.mergeBase}...${recorded.sha}`)).files ?? [];
     const shape = (files) =>
       files
-        .map((file) => `${file.status} ${file.previous_filename ?? ""} ${file.filename}`)
+        .map(
+          (file) =>
+            `${file.status} ${file.previous_filename ?? ""} ${file.filename}`,
+        )
         .sort()
         .join("\n");
-    if (reviewed.length >= FILE_CAP || shape(reviewed) !== shape(prFiles)) return false;
+    if (reviewed.length >= FILE_CAP || shape(reviewed) !== shape(prFiles))
+      return false;
     const paths = [...new Set([...reviewed, ...prFiles].flatMap(names))];
     try {
-      git(["fetch", "--quiet", "--no-tags", "--depth=1", "--filter=blob:none", "origin", recorded.sha]);
-      const raw = git(["--literal-pathspecs", "diff", "--raw", "--no-renames", recorded.sha, head, "--", ...paths]);
+      git([
+        "fetch",
+        "--quiet",
+        "--no-tags",
+        "--depth=1",
+        "--filter=blob:none",
+        "origin",
+        recorded.sha,
+      ]);
+      const raw = git([
+        "--literal-pathspecs",
+        "diff",
+        "--raw",
+        "--no-renames",
+        recorded.sha,
+        head,
+        "--",
+        ...paths,
+      ]);
       return raw === "";
     } catch (error) {
-      core.info(`Could not compare ${recorded.sha} with ${head}: ${error.message}`);
+      core.info(
+        `Could not compare ${recorded.sha} with ${head}: ${error.message}`,
+      );
       return false;
     }
   };
 
   const sinceLastReview = async (prFiles, recorded, now) => {
     const last = recorded.sha;
-    if (!/^[0-9a-f]{40}$/u.test(last)) return { full: "no earlier review is recorded" };
+    if (!/^[0-9a-f]{40}$/u.test(last))
+      return { full: "no earlier review is recorded" };
     if (last === head) return { files: [], patches: new Map() };
     const since = await compare(`${last}...${head}`);
     if (since.status !== "ahead") {
       if (!(await sameChange(prFiles, recorded))) {
-        return { full: `the last reviewed head ${last} is not an ancestor of ${head}` };
+        return {
+          full: `the last reviewed head ${last} is not an ancestor of ${head}`,
+        };
       }
-      core.info(`${head} is a rebase of ${last} that left this pull request's change as reviewed.`);
+      core.info(
+        `${head} is a rebase of ${last} that left this pull request's change as reviewed.`,
+      );
       return { files: [], patches: new Map() };
     }
     const changed = since.files ?? [];
-    if (changed.length >= FILE_CAP) return { full: `${FILE_CAP} or more files changed since ${last}` };
+    if (changed.length >= FILE_CAP)
+      return { full: `${FILE_CAP} or more files changed since ${last}` };
     const moved = await baseMoved(prFiles, last, now);
     if (moved) return { full: moved };
     const patches = new Map();
-    for (const file of changed) for (const name of names(file)) patches.set(name, file);
-    const changedFiles = prFiles.filter((file) => names(file).some((name) => patches.has(name)));
+    for (const file of changed)
+      for (const name of names(file)) patches.set(name, file);
+    const changedFiles = prFiles.filter((file) =>
+      names(file).some((name) => patches.has(name)),
+    );
     const data = changedFiles.length > 0 ? dataFiles(now) : new Set();
     const floor = Number(env.DATA_FLOOR_BYTES);
     const left = changedFiles.filter((file) => {
-      const patch = data.has(file.filename) ? patches.get(file.filename).patch : "";
-      return data.has(file.filename) && (patch === undefined || Buffer.byteLength(patch, "utf8") > floor);
+      const patch = data.has(file.filename)
+        ? patches.get(file.filename).patch
+        : "";
+      return (
+        data.has(file.filename) &&
+        (patch === undefined || Buffer.byteLength(patch, "utf8") > floor)
+      );
     });
     const files = changedFiles.filter((file) => !left.includes(file));
     const unshown = files.find((file) => {
-      const change = patches.get(file.filename) ?? patches.get(file.previous_filename);
+      const change =
+        patches.get(file.filename) ?? patches.get(file.previous_filename);
       return change.patch === undefined && change.changes > 0;
     });
-    if (unshown) return { full: `the API returned no patch for ${unshown.filename}` };
+    if (unshown)
+      return { full: `the API returned no patch for ${unshown.filename}` };
     return { files, patches, left: left.map((file) => file.filename) };
   };
 
   const writeDiff = (files, patches) => {
     const text = files.map((file) => {
-      const change = patches.get(file.filename) ?? patches.get(file.previous_filename);
+      const change =
+        patches.get(file.filename) ?? patches.get(file.previous_filename);
       return [
         `diff --git a/${change.previous_filename ?? change.filename} b/${change.filename}`,
         `status: ${change.status}`,
-        change.patch ?? "(no patch from the API; read the file at the head commit)",
+        change.patch ??
+          "(no patch from the API; read the file at the head commit)",
         "",
       ].join("\n");
     });
     fs.mkdirSync(path.dirname(env.DIFF_FILE), { recursive: true });
     fs.writeFileSync(env.DIFF_FILE, text.join("\n"));
-    const kept = files.map((file, i) => [file, text[i]]).filter(([file]) => (patches.get(file.filename) ?? patches.get(file.previous_filename)).status !== "removed");
+    const kept = files
+      .map((file, i) => [file, text[i]])
+      .filter(
+        ([file]) =>
+          (patches.get(file.filename) ?? patches.get(file.previous_filename))
+            .status !== "removed",
+      );
     fs.rmSync(env.FILE_LIST, { force: true });
-    fs.writeFileSync(env.FILE_LIST, kept.map(([file]) => `${file.filename}\n`).join(""));
+    fs.writeFileSync(
+      env.FILE_LIST,
+      kept.map(([file]) => `${file.filename}\n`).join(""),
+    );
     core.setOutput("files", String(kept.length));
-    core.setOutput("bytes", String(Buffer.byteLength(kept.map(([, section]) => section).join("\n"), "utf8")));
+    core.setOutput(
+      "bytes",
+      String(
+        Buffer.byteLength(
+          kept.map(([, section]) => section).join("\n"),
+          "utf8",
+        ),
+      ),
+    );
   };
 
   // The file list stays REST: GraphQL's PullRequestChangedFile has no patch or previous name
@@ -233,14 +348,26 @@ async function run({ github, context, core }) {
     let cursor = null;
     let pull;
     do {
-      pull = (await github.graphql(PULL_QUERY, { owner, repo, number: Number(env.PR_NUMBER), cursor })).repository.pullRequest;
+      pull = (
+        await github.graphql(PULL_QUERY, {
+          owner,
+          repo,
+          number: Number(env.PR_NUMBER),
+          cursor,
+        })
+      ).repository.pullRequest;
       comments.push(...pull.comments.nodes);
       cursor = pull.comments.pageInfo.endCursor;
     } while (pull.comments.pageInfo.hasNextPage);
-    return { head: pull.headRefOid, changedFiles: pull.changedFiles, recorded: readMarker(comments) };
+    return {
+      head: pull.headRefOid,
+      changedFiles: pull.changedFiles,
+      recorded: readMarker(comments),
+    };
   };
 
-  const BASE_LINE = /^<!-- claude-lane-reviewed-base ref=(\S+) merge-base=([0-9a-f]{40}|none) caller=(\S+) -->$/u;
+  const BASE_LINE =
+    /^<!-- claude-lane-reviewed-base ref=(\S+) merge-base=([0-9a-f]{40}|none) caller=(\S+) -->$/u;
   const readMarker = (comments) => {
     const marker = comments
       .filter(
@@ -271,11 +398,20 @@ async function run({ github, context, core }) {
         n: file.filename,
         ...(file.previous_filename ? { p: file.previous_filename } : {}),
         ...(typeof file.patch === "string"
-          ? { h: [...file.patch.matchAll(/^@@ -(\d+(?:,\d+)?) \+(\d+(?:,\d+)?) @@/gmu)].map((m) => `${m[1]} ${m[2]}`) }
+          ? {
+              h: [
+                ...file.patch.matchAll(
+                  /^@@ -(\d+(?:,\d+)?) \+(\d+(?:,\d+)?) @@/gmu,
+                ),
+              ].map((m) => `${m[1]} ${m[2]}`),
+            }
           : {}),
       })),
     });
-    if (Buffer.byteLength(payload, "utf8") > 100000) core.info("The file list is too large to pass on; the status job reads it.");
+    if (Buffer.byteLength(payload, "utf8") > 100000)
+      core.info(
+        "The file list is too large to pass on; the status job reads it.",
+      );
     else core.setOutput("pr-files", payload);
   };
 
@@ -291,7 +427,10 @@ async function run({ github, context, core }) {
     pullAttempted = true;
     const { head: live, changedFiles, recorded } = await readPull();
     const current = live === head;
-    if (!current) core.info(`The pull request's head moved to ${live}; this run skips nothing.`);
+    if (!current)
+      core.info(
+        `The pull request's head moved to ${live}; this run skips nothing.`,
+      );
     else writePrFiles(prFiles, changedFiles);
     let scope = prFiles;
     let last = "";
@@ -315,7 +454,10 @@ async function run({ github, context, core }) {
         fs.rmSync(env.DATA_LIST, { force: true });
         if (left.length > 0) {
           fs.mkdirSync(path.dirname(env.DATA_LIST), { recursive: true });
-          fs.writeFileSync(env.DATA_LIST, left.map((name) => `${name}\n`).join(""));
+          fs.writeFileSync(
+            env.DATA_LIST,
+            left.map((name) => `${name}\n`).join(""),
+          );
         }
         core.setOutput("data", String(left.length));
         if (scope.length > 0) writeDiff(scope, result.patches);
@@ -332,10 +474,18 @@ async function run({ github, context, core }) {
           ? `every file changed since the review of ${last} is a generated data file the base branch declares`
           : `no file of this pull request changed since the review of ${last}`,
       );
-    } else if (current && docsOnly.length > 0 && scope.length > 0 && scope.every(isDocs)) {
+    } else if (
+      current &&
+      docsOnly.length > 0 &&
+      scope.length > 0 &&
+      scope.every(isDocs)
+    ) {
       core.setOutput("review", "false");
       core.setOutput("skip", "docs-only");
-      core.setOutput("skip-reason", "every file in scope matches docs-only-paths");
+      core.setOutput(
+        "skip-reason",
+        "every file in scope matches docs-only-paths",
+      );
     } else {
       core.setOutput("review", "true");
       core.setOutput("scope", last ? "incremental" : "whole");
@@ -351,16 +501,27 @@ async function run({ github, context, core }) {
             `That change is in ${env.DIFF_FILE}; read it, and use the FULL DIFF file only for context.`,
             `Every other file of this pull request is unchanged since ${last} and was reviewed then.`,
             ...(dataLeft > 0
-              ? [`The push also changed ${dataLeft} generated data file(s) the base branch declares, in neither the diff nor the list; do not review them.`]
+              ? [
+                  `The push also changed ${dataLeft} generated data file(s) the base branch declares, in neither the diff nor the list; do not review them.`,
+                ]
               : []),
           ].join("\n"),
         );
       }
-      core.info(last ? `Incremental review of ${scope.length} file(s) since ${last}.` : "Whole pull request review.");
+      core.info(
+        last
+          ? `Incremental review of ${scope.length} file(s) since ${last}.`
+          : "Whole pull request review.",
+      );
     }
   } catch (error) {
-    core.warning(`Scoping failed, reviewing the whole pull request: ${error.message}`);
-    if (!pullAttempted) await readPull().catch((read) => core.info(`Could not read the lane's marker comment: ${read.message}`));
+    core.warning(
+      `Scoping failed, reviewing the whole pull request: ${error.message}`,
+    );
+    if (!pullAttempted)
+      await readPull().catch((read) =>
+        core.info(`Could not read the lane's marker comment: ${read.message}`),
+      );
     core.setOutput("review", "true");
     core.setOutput("scope", "whole");
   }

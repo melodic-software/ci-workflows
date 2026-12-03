@@ -1,0 +1,313 @@
+export type FailureClass =
+  | "rate-limit"
+  | "credit-stop"
+  | "auth"
+  | "timeout"
+  | "max-turns"
+  | "credential-stop"
+  | "policy-denied"
+  | "infra"
+  | "other";
+
+export interface FailureDetail {
+  readonly code: FailureClass;
+  readonly message: string;
+  readonly retryable: boolean;
+}
+
+export type Result<T, E = FailureDetail> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: E };
+
+export type EffectKind = "read" | "mutate-issue" | "mutate-branch" | "merge";
+
+export type RejectionCode =
+  | "undefined-lane"
+  | "undefined-activity"
+  | "slot-disabled"
+  | "forbidden-by-lane";
+
+export type PermissionLevel = "read" | "write";
+
+export interface BrokerGrant {
+  readonly contents: PermissionLevel;
+  readonly "pull-requests": PermissionLevel;
+  readonly issues: PermissionLevel;
+  readonly actions?: "read";
+  readonly "actions-variables"?: "write";
+}
+
+export interface ResolvedGrant {
+  readonly effect: EffectKind;
+  readonly grant: BrokerGrant;
+}
+
+export type CheckKind = "check" | "code-review-gate";
+
+export type CheckState =
+  | "SUCCESS"
+  | "SKIPPED"
+  | "NEUTRAL"
+  | "PENDING"
+  | "FAILURE";
+
+export interface CheckRunIR {
+  readonly name: string;
+  readonly kind: CheckKind;
+  readonly state: CheckState;
+  readonly url?: string;
+}
+
+export type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+
+export type ReviewDecision =
+  | "APPROVED"
+  | "REVIEW_REQUIRED"
+  | "CHANGES_REQUESTED"
+  | null;
+
+export interface ReviewThreadIR {
+  readonly id: string;
+  readonly resolved: boolean;
+  readonly outdated: boolean;
+  readonly path?: string;
+}
+
+export interface PrSnapshotIR {
+  readonly number: number;
+  readonly headSha: string;
+  readonly baseRef: string;
+  readonly state: "OPEN" | "CLOSED" | "MERGED";
+  readonly isDraft: boolean;
+  readonly mergeable: MergeableState;
+  readonly reviewDecision: ReviewDecision;
+  readonly checks: readonly CheckRunIR[];
+  readonly unresolvedThreads: readonly ReviewThreadIR[];
+  readonly hadPreviousPassingCi: boolean;
+  readonly ownerGatePending: boolean;
+}
+
+export interface CiClean {
+  readonly status: "clean";
+  readonly checks: readonly (CheckRunIR & {
+    readonly state: "SUCCESS" | "SKIPPED" | "NEUTRAL";
+  })[];
+}
+
+export interface ReadyPrProof {
+  readonly mergeability: "clear";
+  readonly threads: readonly [];
+  readonly ci: CiClean;
+  readonly gate: {
+    readonly state: "OPEN";
+    readonly isDraft: false;
+    readonly ownerGatePending: false;
+    readonly reviewDecision: Exclude<
+      ReviewDecision,
+      "CHANGES_REQUESTED" | "REVIEW_REQUIRED"
+    >;
+  };
+}
+
+export interface ReadyPr {
+  readonly status: "READY";
+  readonly exitCode: 0;
+  readonly number: number;
+  readonly headSha: string;
+  readonly proof: ReadyPrProof;
+}
+
+export type BlockerTier = "conflicts" | "threads" | "ci" | "merge-gate";
+
+export interface BlockedPr {
+  readonly status: "BLOCKED";
+  readonly exitCode: 2 | 3 | 4 | 5;
+  readonly number: number;
+  readonly headSha: string;
+  readonly tier: BlockerTier;
+  readonly reasons: readonly string[];
+  readonly hadPreviousPassingCi: boolean;
+}
+
+export interface WaitingPr {
+  readonly status: "WAITING";
+  readonly exitCode: 6;
+  readonly number: number;
+  readonly headSha: string;
+  readonly pendingChecks: readonly string[];
+  readonly ownerGatePending: boolean;
+}
+
+export type PrVerdict = ReadyPr | BlockedPr | WaitingPr;
+
+export interface StackFrontierVerdict {
+  readonly frontierPr: number | null;
+  readonly verdicts: readonly PrVerdict[];
+}
+
+export interface SandboxPolicy {
+  readonly workspaceDir: string;
+  readonly allowNetworkHosts: readonly string[];
+  readonly readOnlyPaths: readonly string[];
+  readonly mode?: "bwrap" | "external";
+}
+
+export interface ScopedCredential {
+  readonly envVar: string;
+  readonly secretName: string;
+  readonly value: string;
+}
+
+export interface AgentInvocation {
+  readonly promptPath: string;
+  readonly jsonSchemaPath?: string;
+  readonly workingDir: string;
+  readonly model: string;
+  readonly effort?: "low" | "medium" | "high" | "max";
+  readonly maxTurns: number;
+  readonly allowedTools: readonly string[];
+  readonly sandbox: SandboxPolicy;
+  readonly traceparent: string;
+  readonly credential: ScopedCredential;
+}
+
+export interface AgentUsage {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly contextWindowTokens: number | null;
+}
+
+export interface AgentOutcome {
+  readonly structuredOutputPath?: string;
+  readonly transcriptPath: string;
+  readonly usage: AgentUsage;
+  readonly turnsUsed: number;
+  readonly handoffReason?: "credit-stop" | "limit-stop" | "auth";
+}
+
+export type ProcessRunner = (
+  command: string,
+  args: readonly string[],
+  options: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly stdinText: string;
+  },
+) => Promise<{
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}>;
+
+export interface AgentAdapter {
+  readonly providerId: "claude" | "custom-command";
+  prepareSandbox(policy: SandboxPolicy): Promise<Result<void>>;
+  invoke(request: AgentInvocation): Promise<Result<AgentOutcome>>;
+}
+
+export interface StageReport {
+  readonly stageId: string;
+  readonly status: "pass" | "fail" | "skip";
+  readonly summary: string;
+  readonly metrics?: Readonly<Record<string, number | string | boolean>>;
+  readonly findings?: readonly {
+    readonly severity: "info" | "warning" | "error";
+    readonly message: string;
+    readonly proofCommand?: string;
+  }[];
+}
+
+export interface StageContext {
+  readonly repo: {
+    readonly owner: string;
+    readonly name: string;
+    readonly id: string;
+  };
+  readonly subject: {
+    readonly kind: "issue" | "pr" | "repo";
+    readonly number?: number;
+    readonly headSha?: string;
+  };
+  readonly traceparent: string;
+  readonly config: ResolvedFactoryConfig;
+}
+
+export type StageNext = () => Promise<Result<StageReport>>;
+export type StageMiddleware = (
+  ctx: StageContext,
+  next: StageNext,
+) => Promise<Result<StageReport>>;
+
+export interface StageHandler {
+  readonly stageId: string;
+  readonly requiredEffect: EffectKind;
+  execute(ctx: StageContext): Promise<Result<StageReport>>;
+}
+
+export interface ResolvedFactoryConfig {
+  readonly schemaVersion: 1;
+  readonly runner: {
+    readonly default: string;
+    readonly privateMicroMint: string;
+  };
+  readonly checks: {
+    readonly languages: readonly string[];
+    readonly affectedTestCommand?: string;
+    readonly ratchets: {
+      readonly maxInlineRunLines: number;
+      readonly maxParams: number;
+      readonly bidiUnicode: "off" | "warn" | "error";
+      readonly contextBudgetsKb: Readonly<Record<string, number>>;
+    };
+  };
+  readonly stages: Readonly<Record<string, { readonly enabled: boolean }>>;
+  readonly routing: {
+    readonly defaultAdapter: "claude" | "custom-command";
+    readonly stages: Readonly<Record<string, StageRoutingConfig>>;
+  };
+  readonly lanes: Readonly<Record<string, LaneGrantPolicyConfig>>;
+  readonly conveyor: {
+    readonly conwip: {
+      readonly lowWater: number;
+      readonly highWater: number;
+      readonly bypassLabels: readonly string[];
+    };
+    readonly dossier: {
+      readonly enabled: boolean;
+      readonly branchPrefix: string;
+    };
+    readonly postMergeSimplifyEvery: number;
+  };
+  readonly telemetry: {
+    readonly otel: boolean;
+    readonly stepSummary: boolean;
+    readonly sink: "step-summary" | "jsonl-artifact" | "otlp-http";
+  };
+}
+
+export interface StageRoutingConfig {
+  readonly enabled?: boolean;
+  readonly adapter?: "claude" | "custom-command";
+  readonly command?: readonly string[];
+  readonly model?: string;
+  readonly effort?: "low" | "medium" | "high" | "max";
+  readonly maxTurns?: number;
+  readonly prompt?: string;
+  readonly mode?: "deterministic" | "tiered" | "llm";
+  readonly escalateOn?: readonly string[];
+  readonly skipPaths?: readonly string[];
+  readonly prePushSimplify?: boolean;
+}
+
+export interface LaneActivityPolicyConfig {
+  readonly enabled?: boolean;
+  readonly effect: EffectKind;
+  readonly grant?: BrokerGrant;
+}
+
+export interface LaneGrantPolicyConfig {
+  readonly enabled?: boolean;
+  readonly allowedEffects?: readonly EffectKind[];
+  readonly activities?: Readonly<Record<string, LaneActivityPolicyConfig>>;
+}

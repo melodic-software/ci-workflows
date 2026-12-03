@@ -27,12 +27,22 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const SOURCE = "https://github.com/melodic-software/claude-code-plugins.git";
-const COMPRESSED = [Buffer.from([0x1f, 0x8b]), Buffer.from("PK\x03\x04", "latin1"), Buffer.from("(\xb5/\xfd", "latin1")];
+const COMPRESSED = [
+  Buffer.from([0x1f, 0x8b]),
+  Buffer.from("PK\x03\x04", "latin1"),
+  Buffer.from("(\xb5/\xfd", "latin1"),
+];
 const R2 = "R2 key pair";
 const TRACE_ID = /(\\?"trace_?id\\?"\s*:\s*\\?")[0-9a-f]{32}(?=\\?")/giu;
 const hideTraceIds = (bytes) =>
-  Buffer.from(bytes.toString("latin1").replace(TRACE_ID, (_, key) => `${key}${"x".repeat(32)}`), "latin1");
-const IMPORTS = /\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]?([^'")]*)/gmu;
+  Buffer.from(
+    bytes
+      .toString("latin1")
+      .replace(TRACE_ID, (_, key) => `${key}${"x".repeat(32)}`),
+    "latin1",
+  );
+const IMPORTS =
+  /\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]?([^'")]*)/gmu;
 
 /** lib/publish-gate.mjs from the default-branch tip, written into a fresh directory under `temp`; returns its path. */
 function fetchGate(temp) {
@@ -47,12 +57,24 @@ function fetchGate(temp) {
     GIT_TERMINAL_PROMPT: "0",
   };
   const git = (...args) =>
-    childProcess.execFileSync("/usr/bin/git", ["-c", "core.hooksPath=/dev/null", ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-      env,
-    });
-  git("clone", "--quiet", "--depth=1", "--filter=blob:none", "--no-checkout", SOURCE, clone);
+    childProcess.execFileSync(
+      "/usr/bin/git",
+      ["-c", "core.hooksPath=/dev/null", ...args],
+      {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+        env,
+      },
+    );
+  git(
+    "clone",
+    "--quiet",
+    "--depth=1",
+    "--filter=blob:none",
+    "--no-checkout",
+    SOURCE,
+    clone,
+  );
   const tip = git("-C", clone, "rev-parse", "HEAD").trim();
   if (!/^[0-9a-f]{40}$/u.test(tip)) throw new Error("no default branch tip");
   const text = git("-C", clone, "show", `${tip}:lib/publish-gate.mjs`);
@@ -60,13 +82,18 @@ function fetchGate(temp) {
   const directory = fs.mkdtempSync(path.join(temp, "publish-gate-"));
   const gate = path.join(directory, "publish-gate.mjs");
   fs.writeFileSync(gate, text);
-  process.stdout.write(`scan-upload: publish gate from claude-code-plugins@${tip}\n`);
+  process.stdout.write(
+    `scan-upload: publish gate from claude-code-plugins@${tip}\n`,
+  );
   return gate;
 }
 
 function checkImports(text) {
-  const specifiers = [...text.matchAll(IMPORTS)].map((match) => match[1] ?? match[2] ?? match[3]);
-  if (specifiers.some((name) => !name.startsWith("node:"))) throw new Error("the gate imports more than node builtins");
+  const specifiers = [...text.matchAll(IMPORTS)].map(
+    (match) => match[1] ?? match[2] ?? match[3],
+  );
+  if (specifiers.some((name) => !name.startsWith("node:")))
+    throw new Error("the gate imports more than node builtins");
 }
 
 /**
@@ -77,7 +104,10 @@ function checkImports(text) {
 function callerGate(gatePath, temp) {
   const text = fs.readFileSync(path.resolve(gatePath), "utf8");
   checkImports(text);
-  const gate = path.join(fs.mkdtempSync(path.join(temp, "publish-gate-")), "publish-gate.mjs");
+  const gate = path.join(
+    fs.mkdtempSync(path.join(temp, "publish-gate-")),
+    "publish-gate.mjs",
+  );
   fs.writeFileSync(gate, text, { flag: "wx", mode: 0o444 });
   return gate;
 }
@@ -88,7 +118,11 @@ function callerGate(gatePath, temp) {
  * fingerprint the summary line for a pattern block when the gate exports
  * hitFingerprint. `telemetry` reads an R2 key pair block again with the trace ids hidden.
  */
-function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } = {}) {
+function scanPaths(
+  { scanLeak, hitFingerprint },
+  entries,
+  { telemetry = false } = {},
+) {
   let warned = false;
   let files = 0;
   const judge = (bytes, where, content = false) => {
@@ -101,7 +135,8 @@ function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } 
     if (block) {
       let fingerprint = null;
       try {
-        if (typeof hitFingerprint === "function") fingerprint = hitFingerprint(bytes, block, where);
+        if (typeof hitFingerprint === "function")
+          fingerprint = hitFingerprint(bytes, block, where);
       } catch {}
       return { label: block, credential: Boolean(credential), fingerprint };
     }
@@ -111,10 +146,14 @@ function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } 
   const walk = (at, name) => {
     const stat = lstatOrNull(at);
     if (!stat) return { label: "a path the scan cannot read" };
-    if (stat.isSymbolicLink()) return { label: "a link, which the upload would follow" };
+    if (stat.isSymbolicLink())
+      return { label: "a link, which the upload would follow" };
     if (stat.isDirectory()) {
       for (const child of fs.readdirSync(at).sort()) {
-        const hit = walk(path.join(at, child), name ? `${name}/${child}` : child);
+        const hit = walk(
+          path.join(at, child),
+          name ? `${name}/${child}` : child,
+        );
         if (hit) return hit;
       }
       return null;
@@ -122,26 +161,42 @@ function scanPaths({ scanLeak, hitFingerprint }, entries, { telemetry = false } 
     if (!stat.isFile()) return { label: "a file that is not a regular file" };
     files += 1;
     const bytes = fs.readFileSync(at);
-    if (COMPRESSED.some((magic) => bytes.subarray(0, magic.length).equals(magic))) {
+    if (
+      COMPRESSED.some((magic) => bytes.subarray(0, magic.length).equals(magic))
+    ) {
       return { label: "a compressed file, whose bytes the scan cannot read" };
     }
-    return judge(Buffer.from(name, "utf8"), "a file name") ?? judge(bytes, name, true);
+    return (
+      judge(Buffer.from(name, "utf8"), "a file name") ??
+      judge(bytes, name, true)
+    );
   };
   for (const line of entries) {
     const entry = line.trim();
     if (entry === "") continue;
     if (entry.startsWith("!") || /[*?[\]{}]/u.test(entry)) {
-      return { withheld: { label: "a glob or exclude pattern, which the scan cannot follow" }, warned, files };
+      return {
+        withheld: {
+          label: "a glob or exclude pattern, which the scan cannot follow",
+        },
+        warned,
+        files,
+      };
     }
-    if (!fs.existsSync(entry) && !lstatOrNull(entry)?.isSymbolicLink()) continue;
-    const hit = walk(entry, lstatOrNull(entry)?.isDirectory() ? "" : path.basename(entry));
+    if (!fs.existsSync(entry) && !lstatOrNull(entry)?.isSymbolicLink())
+      continue;
+    const hit = walk(
+      entry,
+      lstatOrNull(entry)?.isDirectory() ? "" : path.basename(entry),
+    );
     if (hit) return { withheld: hit, warned, files };
   }
   return { withheld: null, warned, files };
 }
 
 /** `text` escaped as a workflow command's message, so it stays one annotation. */
-const commandData = (text) => text.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
+const commandData = (text) =>
+  text.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
 
 function lstatOrNull(at) {
   try {
@@ -156,12 +211,26 @@ async function main(env = process.env, gatePath = null) {
   let result;
   try {
     const temp = env.RUNNER_TEMP || os.tmpdir();
-    const gate = gatePath ?? (env.SCAN_GATE ? callerGate(env.SCAN_GATE, temp) : fetchGate(temp));
+    const gate =
+      gatePath ??
+      (env.SCAN_GATE ? callerGate(env.SCAN_GATE, temp) : fetchGate(temp));
     const gateModule = await import(pathToFileURL(gate).href);
-    if (typeof gateModule.scanLeak !== "function") throw new Error("the gate exports no scanLeak");
-    result = scanPaths(gateModule, String(env.SCAN_PATHS ?? "").split(/\r?\n/u), { telemetry: env.SCAN_TELEMETRY === "true" });
+    if (typeof gateModule.scanLeak !== "function")
+      throw new Error("the gate exports no scanLeak");
+    result = scanPaths(
+      gateModule,
+      String(env.SCAN_PATHS ?? "").split(/\r?\n/u),
+      { telemetry: env.SCAN_TELEMETRY === "true" },
+    );
   } catch (error) {
-    result = { withheld: { label: `no finished scan (${error.name})`, credential: false }, warned: false, files: 0 };
+    result = {
+      withheld: {
+        label: `no finished scan (${error.name})`,
+        credential: false,
+      },
+      warned: false,
+      files: 0,
+    };
   }
   const { withheld, warned, files } = result;
   if (withheld) {
@@ -173,11 +242,18 @@ async function main(env = process.env, gatePath = null) {
         );
       } catch {}
     }
-    const hit = withheld.fingerprint ? `; hit: ${commandData(String(withheld.fingerprint).replace(/^- /u, "").trim())}` : "";
-    process.stdout.write(`::error::scan-upload: ${withheld.label}; ${env.SCAN_WITHHOLDS || "nothing is uploaded"}${withheld.credential ? ". Rotate this credential" : ""}${hit}\n`);
+    const hit = withheld.fingerprint
+      ? `; hit: ${commandData(String(withheld.fingerprint).replace(/^- /u, "").trim())}`
+      : "";
+    process.stdout.write(
+      `::error::scan-upload: ${withheld.label}; ${env.SCAN_WITHHOLDS || "nothing is uploaded"}${withheld.credential ? ". Rotate this credential" : ""}${hit}\n`,
+    );
     return 1;
   }
-  if (warned) process.stdout.write("::warning::scan-upload: a password or secret assignment in an upload file; not blocking, check it is no real credential\n");
+  if (warned)
+    process.stdout.write(
+      "::warning::scan-upload: a password or secret assignment in an upload file; not blocking, check it is no real credential\n",
+    );
   if (env.GITHUB_OUTPUT) fs.appendFileSync(env.GITHUB_OUTPUT, "clean=true\n");
   process.stdout.write(`scan-upload: ${files} file(s) clean\n`);
   return 0;

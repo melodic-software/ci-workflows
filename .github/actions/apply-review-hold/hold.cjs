@@ -17,8 +17,12 @@ function modelHold(env, core) {
   const hold = verdict.ok ? verdict.review.hold : undefined;
   if (!hold || !Array.isArray(hold.criteria)) return null;
   if (hold.criteria.includes("trust-gate"))
-    core.info(`${env.LANE_ID}: the review returned trust-gate; trust-gate is not a hold.`);
-  const criteria = hold.criteria.filter((c) => CRITERIA.includes(c) && c !== "binary-artifact");
+    core.info(
+      `${env.LANE_ID}: the review returned trust-gate; trust-gate is not a hold.`,
+    );
+  const criteria = hold.criteria.filter(
+    (c) => CRITERIA.includes(c) && c !== "binary-artifact",
+  );
   if (criteria.length === 0) return null;
   return {
     criteria,
@@ -68,7 +72,8 @@ function binaryHold(env) {
 }
 
 const DECISION_LINE = /^\*\*Decision recorded\.\*\*[ \t]+Cost:/u;
-const DECISION_QUOTE = /(?<![A-Za-z0-9_])verbatim:[ \t]*"[^"\n]*[^" \t\r\n][^"\n]*"/u;
+const DECISION_QUOTE =
+  /(?<![A-Za-z0-9_])verbatim:[ \t]*"[^"\n]*[^" \t\r\n][^"\n]*"/u;
 const DECISION_GAPS = {
   quote: 'the owner\'s words quoted verbatim (verbatim: "<his words>")',
 };
@@ -175,9 +180,14 @@ async function costDecided(github, owner, repo, number, env, prComments) {
     if (!issue) return null;
     if (issue.refs) {
       const read = (
-        await github.rest.issues.get({ owner, repo, issue_number: issue.number })
+        await github.rest.issues.get({
+          owner,
+          repo,
+          issue_number: issue.number,
+        })
       ).data;
-      if (read?.number !== issue.number || read.pull_request != null) return null;
+      if (read?.number !== issue.number || read.pull_request != null)
+        return null;
     }
     const opened = Date.parse(pull.createdAt);
     const comments = await github.paginate(github.rest.issues.listComments, {
@@ -191,8 +201,7 @@ async function costDecided(github, owner, repo, number, env, prComments) {
         (c) => Date.parse(c.created_at) > opened && namesPull(c.body, number),
       ),
     );
-  } catch {
-  }
+  } catch {}
   return null;
 }
 
@@ -206,7 +215,10 @@ const STAMP = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$/u;
 
 const LANE_FILES = new Map([
   [".github/workflows/pr-review-hosted-lane.yml", "PR Review Hosted Lane"],
-  [".github/workflows/pr-review-security-hosted-lane.yml", "PR Review Security Hosted Lane"],
+  [
+    ".github/workflows/pr-review-security-hosted-lane.yml",
+    "PR Review Security Hosted Lane",
+  ],
 ]);
 // A run listing with an event, branch or created filter returns at most
 // 1,000 runs (https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow).
@@ -218,16 +230,27 @@ async function createdRuns(github, params, from, to) {
   const runs = new Map();
   const ranges = [[from, to]];
   let requests = 0;
-  const over = { why: `this lane's runs take more than ${MAX_LISTING_REQUESTS} requests to list` };
+  const over = {
+    why: `this lane's runs take more than ${MAX_LISTING_REQUESTS} requests to list`,
+  };
   while (ranges.length > 0) {
     const [a, b] = ranges.pop();
     const created = `${stamp(a)}..${stamp(b)}`;
     if (++requests > MAX_LISTING_REQUESTS) return over;
-    const total = (await github.rest.actions.listWorkflowRuns({ ...params, created, per_page: 1 })).data
-      ?.total_count;
-    if (!Number.isInteger(total) || total < 0) throw new Error("a run count is not a number");
+    const total = (
+      await github.rest.actions.listWorkflowRuns({
+        ...params,
+        created,
+        per_page: 1,
+      })
+    ).data?.total_count;
+    if (!Number.isInteger(total) || total < 0)
+      throw new Error("a run count is not a number");
     if (total >= MAX_LISTED_RUNS) {
-      if (b - a < 1000) return { why: `this lane started ${MAX_LISTED_RUNS} runs within one second` };
+      if (b - a < 1000)
+        return {
+          why: `this lane started ${MAX_LISTED_RUNS} runs within one second`,
+        };
       const mid = a + Math.floor((b - a) / 2000) * 1000;
       ranges.push([mid + 1000, b], [a, mid]);
       continue;
@@ -235,11 +258,16 @@ async function createdRuns(github, params, from, to) {
     if (total === 0) continue;
     requests += Math.ceil(total / 100);
     if (requests > MAX_LISTING_REQUESTS) return over;
-    const list = await github.paginate(github.rest.actions.listWorkflowRuns, { ...params, created, per_page: 100 });
+    const list = await github.paginate(github.rest.actions.listWorkflowRuns, {
+      ...params,
+      created,
+      per_page: 100,
+    });
     if (!Array.isArray(list) || list.length >= MAX_LISTED_RUNS)
       return { why: `this lane's run listing reaches ${MAX_LISTED_RUNS} runs` };
     for (const r of list) {
-      if (!Number.isInteger(r?.id)) throw new Error("a run of this lane has no id");
+      if (!Number.isInteger(r?.id))
+        throw new Error("a run of this lane has no id");
       runs.set(r.id, r);
     }
   }
@@ -258,26 +286,36 @@ function laneRunName(r, path) {
   const title = String(r?.display_title ?? "");
   const m =
     name !== undefined && title.startsWith(`${name} `)
-      ? /^#([1-9][0-9]{0,8}) ([0-9a-f]{40})$/u.exec(title.slice(name.length + 1))
+      ? /^#([1-9][0-9]{0,8}) ([0-9a-f]{40})$/u.exec(
+          title.slice(name.length + 1),
+        )
       : null;
   return m ? { pr: Number(m[1]), head: m[2] } : null;
 }
 
 async function laneRuns(github, owner, repo, self, env, current, decidedAt) {
   const workflow = String(current.path ?? "");
-  const named = laneRecord(current, workflow, self) ? laneRunName(current, workflow) : null;
+  const named = laneRecord(current, workflow, self)
+    ? laneRunName(current, workflow)
+    : null;
   if (!named || !Number.isInteger(current.workflow_id))
-    return { why: "this run is not a bound workflow_run lane run of this repository" };
+    return {
+      why: "this run is not a bound workflow_run lane run of this repository",
+    };
   if (named.pr !== Number(env.PR_NUMBER) || named.head !== env.HEAD_SHA)
     return { why: "this lane run names another pull request or head" };
-  const pull = (await github.rest.pulls.get({ owner, repo, pull_number: named.pr })).data;
+  const pull = (
+    await github.rest.pulls.get({ owner, repo, pull_number: named.pr })
+  ).data;
   const branch = String(pull?.head?.ref ?? "");
   if (
     pull?.number !== named.pr ||
     String(pull.head?.repo?.full_name).toLowerCase() !== self ||
     !BRANCH.test(branch)
   )
-    return { why: "the pull request's head is not a usable branch of this repository" };
+    return {
+      why: "the pull request's head is not a usable branch of this repository",
+    };
   const pulls = await github.paginate(github.rest.pulls.list, {
     owner,
     repo,
@@ -297,12 +335,19 @@ async function laneRuns(github, owner, repo, self, env, current, decidedAt) {
     !pulls.some((p) => p.number === named.pr)
   )
     return { why: "the pull requests from the head branch are unreadable" };
-  if (!STAMP.test(String(decidedAt))) return { why: "the decision has no time" };
+  if (!STAMP.test(String(decidedAt)))
+    return { why: "the decision has no time" };
   const numbers = new Set(pulls.map((p) => p.number));
   const opened = Math.min(...pulls.map((p) => Date.parse(p.created_at)));
   const listed = await createdRuns(
     github,
-    { owner, repo, workflow_id: current.workflow_id, event: "workflow_run", branch: "main" },
+    {
+      owner,
+      repo,
+      workflow_id: current.workflow_id,
+      event: "workflow_run",
+      branch: "main",
+    },
     Math.min(opened, Date.parse(decidedAt)),
     Date.parse(decidedAt),
   );
@@ -323,15 +368,22 @@ function costNotices(annotations, lane, head, at) {
     "u",
   );
   return (Array.isArray(annotations) ? annotations : []).flatMap((a) => {
-    const m = a?.annotation_level === "notice" ? line.exec(String(a.message ?? "")) : null;
-    return m && m[1] === head && m[2].split(",").includes("cost") ? [{ sha: m[1], at }] : [];
+    const m =
+      a?.annotation_level === "notice"
+        ? line.exec(String(a.message ?? ""))
+        : null;
+    return m && m[1] === head && m[2].split(",").includes("cost")
+      ? [{ sha: m[1], at }]
+      : [];
   });
 }
 
 function decidedHead(notices, cutoff) {
   const before = notices.filter((n) => Date.parse(n.at) < cutoff);
   const newest = Math.max(...before.map((n) => Date.parse(n.at)));
-  const heads = new Set(before.filter((n) => Date.parse(n.at) === newest).map((n) => n.sha));
+  const heads = new Set(
+    before.filter((n) => Date.parse(n.at) === newest).map((n) => n.sha),
+  );
   return heads.size === 1 ? [...heads][0] : heads.size === 0 ? null : undefined;
 }
 
@@ -346,15 +398,20 @@ async function branchActivity(github, owner, repo, branch, decided, cutoff) {
   let after;
   for (let pages = 0; ; pages += 1) {
     if (pages === MAX_ACTIVITY_PAGES)
-      return { why: `the branch's push history runs past ${MAX_ACTIVITY_PAGES} pages` };
-    const { data, headers } = await github.request("GET /repos/{owner}/{repo}/activity", {
-      owner,
-      repo,
-      ref: `refs/heads/${branch}`,
-      direction: "desc",
-      per_page: ACTIVITY_PAGE,
-      ...(after === undefined ? {} : { after }),
-    });
+      return {
+        why: `the branch's push history runs past ${MAX_ACTIVITY_PAGES} pages`,
+      };
+    const { data, headers } = await github.request(
+      "GET /repos/{owner}/{repo}/activity",
+      {
+        owner,
+        repo,
+        ref: `refs/heads/${branch}`,
+        direction: "desc",
+        per_page: ACTIVITY_PAGE,
+        ...(after === undefined ? {} : { after }),
+      },
+    );
     if (!Array.isArray(data)) throw new Error("an activity page is not a list");
     activity.push(...data);
     const last = Math.max(
@@ -366,7 +423,9 @@ async function branchActivity(github, owner, repo, branch, decided, cutoff) {
     const next = NEXT_LINK.exec(String(headers?.link ?? ""));
     if (!next) {
       if (data.length < ACTIVITY_PAGE) return { activity };
-      return { why: "the branch's activity page is full but carries no next cursor" };
+      return {
+        why: "the branch's activity page is full but carries no next cursor",
+      };
     }
     after = new URL(next[1]).searchParams.get("after");
     if (!after) throw new Error("the next activity page has no cursor");
@@ -374,20 +433,26 @@ async function branchActivity(github, owner, repo, branch, decided, cutoff) {
 }
 
 function unranHead(activity, ran, decided, cutoff) {
-  if (!Array.isArray(activity)) return "the branch's push history is unreadable";
+  if (!Array.isArray(activity))
+    return "the branch's push history is unreadable";
   const moves = [];
   for (const move of activity) {
     const after = String(move?.after ?? "");
     if (!SHA.test(after) || /^0{40}$/u.test(after)) continue;
     const made = Date.parse(move.timestamp);
-    if (!Number.isFinite(made)) return "the branch's push history is unreadable";
+    if (!Number.isFinite(made))
+      return "the branch's push history is unreadable";
     moves.push({ after, made });
   }
   const before = moves.filter((m) => m.made < cutoff);
-  const last = Math.max(...before.filter((m) => m.after === decided).map((m) => m.made));
+  const last = Math.max(
+    ...before.filter((m) => m.after === decided).map((m) => m.made),
+  );
   if (!Number.isFinite(last))
     return `the branch shows no push of ${decided} before the decision`;
-  const gap = before.find((m) => m.after !== decided && m.made >= last && !ran.includes(m.after));
+  const gap = before.find(
+    (m) => m.after !== decided && m.made >= last && !ran.includes(m.after),
+  );
   return gap
     ? `${gap.after} was pushed after the decided head with no run of this lane before the decision`
     : null;
@@ -395,30 +460,52 @@ function unranHead(activity, ran, decided, cutoff) {
 
 async function carryDecision(github, owner, repo, env, runId, decision) {
   const cutoff = Date.parse(decision.created_at);
-  if (!Number.isFinite(cutoff)) return { carry: false, why: "the decision has no time" };
+  if (!Number.isFinite(cutoff))
+    return { carry: false, why: "the decision has no time" };
   const base = String(env.BASE_REF ?? "");
-  if (!BRANCH.test(base)) return { carry: false, why: "the base branch name is not usable" };
+  if (!BRANCH.test(base))
+    return { carry: false, why: "the base branch name is not usable" };
   const statusJobs = [String(env.STATUS_JOB ?? "")];
   const legacy = String(env.STATUS_JOB_LEGACY ?? "");
   if (legacy !== "") statusJobs.push(...legacy.split(","));
   if (!statusJobs.every((n) => /^[A-Za-z0-9._ -]{1,100}$/u.test(n)))
     return { carry: false, why: "the status job name is not usable" };
   const self = `${owner}/${repo}`.toLowerCase();
-  const current = (await github.rest.actions.getWorkflowRun({ owner, repo, run_id: runId })).data;
+  const current = (
+    await github.rest.actions.getWorkflowRun({ owner, repo, run_id: runId })
+  ).data;
   let scope;
   if (current?.event === "workflow_run") {
-    scope = await laneRuns(github, owner, repo, self, env, current, decision.created_at);
+    scope = await laneRuns(
+      github,
+      owner,
+      repo,
+      self,
+      env,
+      current,
+      decision.created_at,
+    );
     if (scope.why) return { carry: false, why: scope.why };
   } else {
     if (
       current?.event !== "pull_request" ||
       String(current.head_repository?.full_name).toLowerCase() !== self
     )
-      return { carry: false, why: "this run is not a pull_request run of this repository" };
+      return {
+        carry: false,
+        why: "this run is not a pull_request run of this repository",
+      };
     const branch = String(current.head_branch ?? "");
     const workflow = String(current.path ?? "");
-    if (!BRANCH.test(branch) || !WORKFLOW_PATH.test(workflow) || !Number.isInteger(current.workflow_id))
-      return { carry: false, why: "this run's workflow or branch is not usable" };
+    if (
+      !BRANCH.test(branch) ||
+      !WORKFLOW_PATH.test(workflow) ||
+      !Number.isInteger(current.workflow_id)
+    )
+      return {
+        carry: false,
+        why: "this run's workflow or branch is not usable",
+      };
     const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
       owner,
       repo,
@@ -440,8 +527,13 @@ async function carryDecision(github, owner, repo, env, runId, decision) {
     if (!compared.has(sha))
       compared.set(
         sha,
-        (await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead: `${base}...${sha}` }))
-          .data?.files,
+        (
+          await github.rest.repos.compareCommitsWithBasehead({
+            owner,
+            repo,
+            basehead: `${base}...${sha}`,
+          })
+        ).data?.files,
       );
     return compared.get(sha);
   };
@@ -449,7 +541,8 @@ async function carryDecision(github, owner, repo, env, runId, decision) {
     if (!Array.isArray(list) || list.length >= MAX_COMPARE_FILES) return null;
     const names = new Map();
     for (const f of list) {
-      if (typeof f?.filename !== "string" || typeof f.patch !== "string") return null;
+      if (typeof f?.filename !== "string" || typeof f.patch !== "string")
+        return null;
       if (names.has(f.filename)) return null;
       names.set(f.filename, [f.status, f.previous_filename ?? null, f.patch]);
     }
@@ -462,39 +555,68 @@ async function carryDecision(github, owner, repo, env, runId, decision) {
     const head = headOf(run);
     if (head === undefined) continue;
     if (!(Date.parse(run.created_at) < cutoff)) continue;
-    if (!SHA.test(head)) return { carry: false, why: "a run of this lane has no head commit" };
+    if (!SHA.test(head))
+      return { carry: false, why: "a run of this lane has no head commit" };
     ran.push(head);
     const files = await compare(head);
     if (!Array.isArray(files) || files.length >= MAX_COMPARE_FILES)
-      return { carry: false, why: `the head ${head} lists 300 or more files, or no file list` };
+      return {
+        carry: false,
+        why: `the head ${head} lists 300 or more files, or no file list`,
+      };
     if (files.some((f) => f?.filename === workflow))
-      return { carry: false, why: `the head ${head} changes this lane's workflow` };
-    const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
-      owner,
-      repo,
-      run_id: run.id,
-      filter: "all",
-      per_page: 100,
-    });
-    for (const job of jobs) {
-      const name = String(job?.name ?? "");
-      if (!statusJobs.some((s) => name === s || name.endsWith(` / ${s}`))) continue;
-      if (!(Date.parse(job.completed_at) < cutoff)) continue;
-      const annotations = await github.paginate(github.rest.checks.listAnnotations, {
+      return {
+        carry: false,
+        why: `the head ${head} changes this lane's workflow`,
+      };
+    const jobs = await github.paginate(
+      github.rest.actions.listJobsForWorkflowRun,
+      {
         owner,
         repo,
-        check_run_id: job.id,
+        run_id: run.id,
+        filter: "all",
         per_page: 100,
-      });
-      notices.push(...costNotices(annotations, env.LANE_ID, head, job.completed_at));
+      },
+    );
+    for (const job of jobs) {
+      const name = String(job?.name ?? "");
+      if (!statusJobs.some((s) => name === s || name.endsWith(` / ${s}`)))
+        continue;
+      if (!(Date.parse(job.completed_at) < cutoff)) continue;
+      const annotations = await github.paginate(
+        github.rest.checks.listAnnotations,
+        {
+          owner,
+          repo,
+          check_run_id: job.id,
+          per_page: 100,
+        },
+      );
+      notices.push(
+        ...costNotices(annotations, env.LANE_ID, head, job.completed_at),
+      );
     }
   }
   const decided = decidedHead(notices, cutoff);
   if (decided === undefined)
-    return { carry: false, why: "two heads were noticed at the newest time before the decision" };
+    return {
+      carry: false,
+      why: "two heads were noticed at the newest time before the decision",
+    };
   if (decided === null)
-    return { carry: false, why: "no cost hold notice of this lane precedes the decision" };
-  const { activity, why } = await branchActivity(github, owner, repo, branch, decided, cutoff);
+    return {
+      carry: false,
+      why: "no cost hold notice of this lane precedes the decision",
+    };
+  const { activity, why } = await branchActivity(
+    github,
+    owner,
+    repo,
+    branch,
+    decided,
+    cutoff,
+  );
   if (why) return { carry: false, why };
   const gap = unranHead(activity, ran, decided, cutoff);
   if (gap) return { carry: false, why: gap };
@@ -514,8 +636,14 @@ async function carryDecision(github, owner, repo, env, runId, decision) {
       return w !== undefined && v.every((x, i) => x === w[i]);
     });
   return same
-    ? { carry: true, why: `the net diff against ${base} is the same as at the decided head ${decided}` }
-    : { carry: false, why: `the net diff against ${base} differs from the decided head ${decided}` };
+    ? {
+        carry: true,
+        why: `the net diff against ${base} is the same as at the decided head ${decided}`,
+      }
+    : {
+        carry: false,
+        why: `the net diff against ${base} differs from the decided head ${decided}`,
+      };
 }
 
 async function run({ github, context, core, env = process.env }) {
@@ -551,20 +679,41 @@ async function run({ github, context, core, env = process.env }) {
     let result = { carry: false, why: "no recorded cost decision" };
     try {
       const comments = await listPrComments();
-      const decision = await costDecided(github, owner, repo, number, env, comments);
+      const decision = await costDecided(
+        github,
+        owner,
+        repo,
+        number,
+        env,
+        comments,
+      );
       const gaps = decision ? decisionGaps(decision.body) : [];
       if (gaps.length > 0)
-        result = { carry: false, why: `the recorded cost decision lacks ${gaps.join(" and ")}` };
+        result = {
+          carry: false,
+          why: `the recorded cost decision lacks ${gaps.join(" and ")}`,
+        };
       else if (decision)
-        result = await carryDecision(github, owner, repo, env, context.runId, decision);
+        result = await carryDecision(
+          github,
+          owner,
+          repo,
+          env,
+          context.runId,
+          decision,
+        );
     } catch {
       result = { carry: false, why: "a read failed" };
     }
     if (result.carry) {
-      core.info(`${lane}: the recorded cost decision carries (${result.why}); the cost hold is not added again.`);
+      core.info(
+        `${lane}: the recorded cost decision carries (${result.why}); the cost hold is not added again.`,
+      );
       model.criteria = model.criteria.filter((c) => c !== "cost");
     } else {
-      core.info(`${lane}: no recorded cost decision carries (${result.why}); the cost hold stays.`);
+      core.info(
+        `${lane}: no recorded cost decision carries (${result.why}); the cost hold stays.`,
+      );
     }
   }
   const criteria = CRITERIA.filter((c) =>
@@ -623,7 +772,11 @@ async function run({ github, context, core, env = process.env }) {
         .filter((c) => c.body === body)
         .map((c) => ({ kind: "issue_comment", id: c.id, body: c.body })),
     );
-    if (!comments.some((c) => c.body === marker || c.body?.startsWith(`${marker}\n`))) {
+    if (
+      !comments.some(
+        (c) => c.body === marker || c.body?.startsWith(`${marker}\n`),
+      )
+    ) {
       const { data: created } = await github.rest.issues.createComment({
         owner,
         repo,

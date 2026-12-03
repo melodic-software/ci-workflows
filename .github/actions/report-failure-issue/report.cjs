@@ -8,7 +8,14 @@ function input(env, name) {
 }
 
 function labelsOf(text) {
-  return [...new Set(text.split(",").map((l) => l.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      text
+        .split(",")
+        .map((l) => l.trim())
+        .filter(Boolean),
+    ),
+  ];
 }
 
 function validateOneLine(value, name) {
@@ -29,7 +36,9 @@ async function findOpen(github, repo, marker, key, labels) {
     ...(labels.length ? { labels: labels[0] } : {}),
   });
   const realIssues = issues.filter((i) => !i.pull_request);
-  const byMarker = realIssues.filter((i) => String(i.body ?? "").includes(marker));
+  const byMarker = realIssues.filter((i) =>
+    String(i.body ?? "").includes(marker),
+  );
   if (byMarker.length > 0) return byMarker;
   return realIssues.filter(
     (i) => !String(i.body ?? "").includes(MARKER_PREFIX) && i.title === key,
@@ -53,14 +62,22 @@ async function run({ github, context, core, env = process.env }) {
   const open = await findOpen(github, repo, marker, key, labels);
   const [issue] = open;
   if (open.length > 1)
-    core.warning(`${open.length} open issues match "${markerId}"; tracking #${issue.number}.`);
+    core.warning(
+      `${open.length} open issues match "${markerId}"; tracking #${issue.number}.`,
+    );
 
   let action = "none";
   let number = issue?.number;
   if (failed === "true") {
-    const body = [input(env, "BODY"), `Failed run: ${runUrl}`].filter(Boolean).join("\n\n");
+    const body = [input(env, "BODY"), `Failed run: ${runUrl}`]
+      .filter(Boolean)
+      .join("\n\n");
     if (issue) {
-      await github.rest.issues.createComment({ ...repo, issue_number: number, body });
+      await github.rest.issues.createComment({
+        ...repo,
+        issue_number: number,
+        body,
+      });
       action = "commented";
     } else {
       const created = await github.rest.issues.create({

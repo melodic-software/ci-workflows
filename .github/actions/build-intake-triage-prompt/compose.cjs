@@ -16,7 +16,8 @@ function isAdmissionLabel(label) {
 
 function parseClaudeArgs(baseArgs) {
   const run = { model: "sonnet", effort: "medium", "max-turns": "30" };
-  const tokens = (baseArgs ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/gu) ?? [];
+  const tokens =
+    (baseArgs ?? "").match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/gu) ?? [];
   const unquote = (value) => value.replace(/^(["'])(.*)\1$/u, "$2");
   for (let i = 0; i < tokens.length; i += 1) {
     const [flag, inline] = tokens[i].split(/=(.*)/su);
@@ -27,7 +28,11 @@ function parseClaudeArgs(baseArgs) {
         error: `claude-args may set only --model, --effort and --max-turns, not '${tokens[i]}'.`,
       };
     }
-    const value = inline ?? tokens[(i += 1)];
+    let value = inline;
+    if (value === undefined) {
+      i += 1;
+      value = tokens[i];
+    }
     if (value === undefined || value === "") {
       return { ok: false, error: `claude-args gives ${flag} no value.` };
     }

@@ -1,0 +1,297 @@
+name: Factory Checks
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for the check job. Required with no default so private
+          callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      filters:
+        description: >-
+          Newline-separated `detect-changes` filter groups. Groups matching a
+          check toggle gate that step; omitted groups remain ungated.
+        type: string
+        required: true
+      config-path:
+        description: Path to the repository's `.factory.json` configuration file.
+        type: string
+        default: .factory.json
+      timeout-minutes:
+        description: Job wall-clock budget in minutes.
+        type: number
+        default: 15
+      typos:
+        description: Run the `typos` spell-check composite.
+        type: boolean
+        default: true
+      gitleaks:
+        description: Run the `gitleaks` secret-scan composite.
+        type: boolean
+        default: true
+      editorconfig:
+        description: Run the `editorconfig-checker` composite.
+        type: boolean
+        default: true
+      markdown:
+        description: Run the `markdownlint` composite.
+        type: boolean
+        default: true
+      markdown-extra-globs:
+        description: Extra space-separated markdownlint globs appended after `**/*.md`.
+        type: string
+        default: ''
+      shellcheck:
+        description: Run the `shellcheck` composite.
+        type: boolean
+        default: true
+      actionlint:
+        description: Run the `actionlint` composite.
+        type: boolean
+        default: true
+      exec-bit:
+        description: Run the `check-exec-bit` composite.
+        type: boolean
+        default: true
+      machine-specific-paths:
+        description: Run the `check-machine-paths` composite.
+        type: boolean
+        default: true
+      eol-renormalize:
+        description: Run the `check-line-endings` composite.
+        type: boolean
+        default: true
+      comment-hygiene:
+        description: Run the `check-comment-markers` composite.
+        type: boolean
+        default: true
+      comment-lint:
+        description: Run the `check-comment-lint` composite over the PR diff.
+        type: boolean
+        default: true
+      lychee-offline:
+        description: Run the `lychee-offline` link and anchor composite.
+        type: boolean
+        default: true
+      check-jsonschema:
+        description: Run the `check-jsonschema` composite (off by default; requires `check-jsonschema-files`).
+        type: boolean
+        default: false
+      check-jsonschema-files:
+        description: Files or globs for `check-jsonschema`.
+        type: string
+        default: ''
+      check-jsonschema-builtin-schema:
+        description: Builtin schema name for `check-jsonschema` (for example `vendor.dependabot`).
+        type: string
+        default: ''
+      machine-specific-paths-exclude:
+        description: Git pathspec exclusion for `check-machine-paths`.
+        type: string
+        default: ''
+      comment-hygiene-exclude:
+        description: Git pathspec exclusion for `check-comment-markers`.
+        type: string
+        default: ''
+      lychee-offline-exclude:
+        description: Space-separated path-exclude regexes for `lychee-offline`.
+        type: string
+        default: ''
+    outputs:
+      results:
+        description: Verbatim `detect-changes` JSON output map.
+        value: ${{ jobs.run-checks.outputs.results }}
+      outcome:
+        description: '`success` when no enabled check failed, `failure` otherwise.'
+        value: ${{ jobs.run-checks.outputs.outcome }}
+
+permissions:
+  contents: read
+
+jobs:
+  run-checks:
+    name: Run Checks
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      results: ${{ steps.detect.outputs.results }}
+      outcome: ${{ steps.outcome.outputs.outcome }}
+    steps:
+      - name: Validate input combination
+        id: configuration
+        if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files == '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          echo "check-jsonschema is enabled but check-jsonschema-files is empty." >&2
+          exit 1
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Detect relevant lanes
+        id: detect
+        uses: $/.github/actions/detect-changes
+        with:
+          filters: ${{ inputs.filters }}
+
+      - name: Lint comments added by the change
+        id: comment_lint
+        if: ${{ inputs.comment-lint && fromJSON(steps.detect.outputs.results || '{}')['comment-lint'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-comment-lint
+
+      - name: Pre-warm standards checkout for parallel linters
+        if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline }}
+        uses: $/.github/actions/download-standards
+
+      - parallel:
+          - name: Spell-check
+            id: typos
+            if: ${{ inputs.typos && fromJSON(steps.detect.outputs.results || '{}')['typos'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/typos
+
+          - name: Scan for secrets
+            id: gitleaks
+            if: ${{ inputs.gitleaks && fromJSON(steps.detect.outputs.results || '{}')['gitleaks'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/gitleaks
+
+          - name: Check editorconfig conformance
+            id: editorconfig
+            if: ${{ inputs.editorconfig && fromJSON(steps.detect.outputs.results || '{}')['editorconfig'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/editorconfig-checker
+
+          - name: Lint markdown
+            id: markdown
+            if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/markdownlint
+            with:
+              globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
+
+          - name: Lint shell scripts
+            id: shellcheck
+            if: ${{ inputs.shellcheck && fromJSON(steps.detect.outputs.results || '{}')['shellcheck'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/shellcheck
+
+          - name: Lint workflows
+            id: actionlint
+            if: ${{ inputs.actionlint && fromJSON(steps.detect.outputs.results || '{}')['actionlint'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/actionlint
+
+          - name: Verify shebang files are executable
+            id: exec_bit
+            if: ${{ inputs.exec-bit && fromJSON(steps.detect.outputs.results || '{}')['exec-bit'] != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/check-exec-bit
+
+          - name: Check for machine-specific paths
+            id: machine_specific_paths
+            if: ${{ inputs.machine-specific-paths && fromJSON(steps.detect.outputs.results || '{}')['machine-specific-paths'] != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/check-machine-paths
+            with:
+              exclude: ${{ inputs.machine-specific-paths-exclude }}
+
+          - name: Check index-level EOL drift
+            id: eol_renormalize
+            if: ${{ inputs.eol-renormalize && fromJSON(steps.detect.outputs.results || '{}')['eol-renormalize'] != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/check-line-endings
+
+          - name: Scan comment hygiene
+            id: comment_hygiene
+            if: ${{ inputs.comment-hygiene && fromJSON(steps.detect.outputs.results || '{}')['comment-hygiene'] != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/check-comment-markers
+            with:
+              exclude: ${{ inputs.comment-hygiene-exclude }}
+
+          - name: Check links and anchors (offline)
+            id: lychee_offline
+            if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/lychee-offline
+            with:
+              exclude: ${{ inputs.lychee-offline-exclude }}
+
+          - name: Validate against JSON schema
+            id: check_jsonschema
+            if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && fromJSON(steps.detect.outputs.results || '{}')['check-jsonschema'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-jsonschema
+            with:
+              files: ${{ inputs.check-jsonschema-files }}
+              builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
+
+      - name: Join check outcomes and write step summary
+        id: outcome
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          CONFIG_PATH: ${{ inputs.config-path }}
+          DETECT: ${{ steps.detect.outcome }}
+          CONFIGURATION: ${{ steps.configuration.outcome }}
+          COMMENT_LINT: ${{ steps.comment_lint.outcome }}
+          TYPOS: ${{ steps.typos.outcome }}
+          GITLEAKS: ${{ steps.gitleaks.outcome }}
+          EDITORCONFIG: ${{ steps.editorconfig.outcome }}
+          MARKDOWN: ${{ steps.markdown.outcome }}
+          SHELLCHECK: ${{ steps.shellcheck.outcome }}
+          ACTIONLINT: ${{ steps.actionlint.outcome }}
+          EXEC_BIT: ${{ steps.exec_bit.outcome }}
+          MACHINE_SPECIFIC_PATHS: ${{ steps.machine_specific_paths.outcome }}
+          EOL_RENORMALIZE: ${{ steps.eol_renormalize.outcome }}
+          COMMENT_HYGIENE: ${{ steps.comment_hygiene.outcome }}
+          LYCHEE_OFFLINE: ${{ steps.lychee_offline.outcome }}
+          CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
+        run: |
+          set -euo pipefail
+          failures=0
+          {
+            echo "### Factory Checks (\`$CONFIG_PATH\`)"
+            echo ""
+            echo "| Check | Outcome |"
+            echo "| --- | --- |"
+            for pair in \
+              "change-detection:$DETECT" "configuration:$CONFIGURATION" "comment-lint:$COMMENT_LINT" \
+              "typos:$TYPOS" "gitleaks:$GITLEAKS" "editorconfig:$EDITORCONFIG" \
+              "markdown:$MARKDOWN" "shellcheck:$SHELLCHECK" "actionlint:$ACTIONLINT" \
+              "exec-bit:$EXEC_BIT" "machine-specific-paths:$MACHINE_SPECIFIC_PATHS" \
+              "eol-renormalize:$EOL_RENORMALIZE" "comment-hygiene:$COMMENT_HYGIENE" \
+              "lychee-offline:$LYCHEE_OFFLINE" "check-jsonschema:$CHECK_JSONSCHEMA"; do
+              name="${pair%%:*}"
+              result="${pair#*:}"
+              [[ -n "$result" ]] || result="not-run"
+              echo "| \`$name\` | \`$result\` |"
+              [[ "$result" != failure ]] || failures=$((failures + 1))
+            done
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [[ "$failures" -eq 0 ]]; then
+            echo "outcome=success" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "outcome=failure" >>"$GITHUB_OUTPUT"
+          echo "Factory checks failed ($failures check(s)); inspect the step summary table." >&2
+          exit 1

@@ -16,6 +16,9 @@ if [[ ! -d $dest ]]; then
   standards_retry "git fetch of standards $sha" git -C "$work" fetch -q --depth 1 --no-tags "$url" "$sha"
   git -C "$work" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
   [[ "$(git -C "$work" rev-parse HEAD)" == "$sha" ]] || standards_fail "the fetched commit is not $sha"
-  mv -T -- "$work" "$dest"
+  if ! mv -T -- "$work" "$dest" 2>/dev/null; then
+    rm -rf -- "$work"
+    [[ -d $dest ]] || standards_fail "failed to publish standards checkout at $dest"
+  fi
 fi
 printf '%s\n' "$dest"

@@ -4,7 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { findMarkdownlintCli2Dir, parseArgs, runMergedOverrides } from "./run-merged-overrides.mjs";
+import {
+  findMarkdownlintCli2Dir,
+  parseArgs,
+  runMergedOverrides,
+} from "./run-merged-overrides.mjs";
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -60,11 +64,17 @@ export async function main(params) {
 }
 
 test("parseArgs separates --config and globs after --", () => {
-  assert.deepEqual(parseArgs(["--config", "/tmp/std.jsonc", "--", "**/*.md", "!bad/**"]), {
-    configPath: "/tmp/std.jsonc",
-    globs: ["**/*.md", "!bad/**"],
-  });
-  assert.throws(() => parseArgs(["--", "**/*.md"]), /missing required --config/u);
+  assert.deepEqual(
+    parseArgs(["--config", "/tmp/std.jsonc", "--", "**/*.md", "!bad/**"]),
+    {
+      configPath: "/tmp/std.jsonc",
+      globs: ["**/*.md", "!bad/**"],
+    },
+  );
+  assert.throws(
+    () => parseArgs(["--", "**/*.md"]),
+    /missing required --config/u,
+  );
 });
 
 test("findMarkdownlintCli2Dir resolves symlinked package dir and skips non-package binaries", () => {
@@ -125,7 +135,9 @@ test("appends standards overrides after root jsonc overrides without touching di
     fs.writeFileSync(
       subFile,
       JSON.stringify({
-        overrides: [{ filter: ["notes.md"], config: { MD041: false }, combine: "merge" }],
+        overrides: [
+          { filter: ["notes.md"], config: { MD041: false }, combine: "merge" },
+        ],
       }),
     );
 
@@ -141,7 +153,11 @@ test("appends standards overrides after root jsonc overrides without touching di
     assert.equal(rc, 0);
     const report = JSON.parse(messages[0]);
     assert.deepEqual(report.root.overrides, [
-      { filter: ["docs/special.md"], config: { MD041: false }, combine: "merge" },
+      {
+        filter: ["docs/special.md"],
+        config: { MD041: false },
+        combine: "merge",
+      },
       {
         filter: ["CLAUDE.md", "**/CLAUDE.md"],
         config: { MD041: false },
@@ -167,7 +183,9 @@ test("leaves root config untouched when root config has no overrides", async () 
     fs.writeFileSync(
       stdPath,
       JSON.stringify({
-        overrides: [{ filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" }],
+        overrides: [
+          { filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" },
+        ],
       }),
     );
     const callerDir = path.join(tmp, "caller");
@@ -204,7 +222,9 @@ test("merges standards overrides with .markdownlint-cli2.mjs at root only, prese
     fs.writeFileSync(
       stdPath,
       JSON.stringify({
-        overrides: [{ filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" }],
+        overrides: [
+          { filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" },
+        ],
       }),
     );
     const callerDir = path.join(tmp, "caller");
@@ -219,7 +239,13 @@ test("merges standards overrides with .markdownlint-cli2.mjs at root only, prese
     fs.writeFileSync(
       path.join(callerDir, "sub", ".markdownlint-cli2.jsonc"),
       JSON.stringify({
-        overrides: [{ filter: ["sub-only.md"], config: { MD041: false }, combine: "merge" }],
+        overrides: [
+          {
+            filter: ["sub-only.md"],
+            config: { MD041: false },
+            combine: "merge",
+          },
+        ],
       }),
     );
 
@@ -256,7 +282,9 @@ test("warns and falls back cleanly when .markdownlint-cli2.mjs exports non-JSON 
     fs.writeFileSync(
       stdPath,
       JSON.stringify({
-        overrides: [{ filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" }],
+        overrides: [
+          { filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" },
+        ],
       }),
     );
     const callerDir = path.join(tmp, "caller");
@@ -322,11 +350,20 @@ test("live markdownlint-cli2 preserves standards overrides behind repo overrides
     fs.writeFileSync(
       path.join(callerDir, ".markdownlint-cli2.jsonc"),
       JSON.stringify({
-        overrides: [{ filter: ["docs/other.md"], config: { MD041: false }, combine: "merge" }],
+        overrides: [
+          {
+            filter: ["docs/other.md"],
+            config: { MD041: false },
+            combine: "merge",
+          },
+        ],
       }),
     );
     fs.writeFileSync(path.join(callerDir, "CLAUDE.md"), "@AGENTS.md\n");
-    fs.writeFileSync(path.join(callerDir, "nested", "CLAUDE.md"), "@AGENTS.md\n");
+    fs.writeFileSync(
+      path.join(callerDir, "nested", "CLAUDE.md"),
+      "@AGENTS.md\n",
+    );
     fs.writeFileSync(path.join(callerDir, "docs", "other.md"), "No heading.\n");
     fs.writeFileSync(path.join(callerDir, "README.md"), "# Valid\n");
 
@@ -361,7 +398,11 @@ test("live markdownlint-cli2 preserves standards overrides behind repo overrides
       JSON.stringify({
         overrides: [
           { filter: ["CLAUDE.md"], config: { MD041: true }, combine: "merge" },
-          { filter: ["docs/other.md"], config: { MD041: false }, combine: "merge" },
+          {
+            filter: ["docs/other.md"],
+            config: { MD041: false },
+            combine: "merge",
+          },
         ],
       }),
     );
@@ -390,12 +431,21 @@ test("live markdownlint-cli2 preserves standards overrides behind repo overrides
     fs.writeFileSync(
       path.join(mjsDir, "sub", ".markdownlint-cli2.jsonc"),
       JSON.stringify({
-        overrides: [{ filter: ["sub-exempt.md"], config: { MD041: false }, combine: "merge" }],
+        overrides: [
+          {
+            filter: ["sub-exempt.md"],
+            config: { MD041: false },
+            combine: "merge",
+          },
+        ],
       }),
     );
     fs.writeFileSync(path.join(mjsDir, "CLAUDE.md"), "@AGENTS.md\n");
     fs.writeFileSync(path.join(mjsDir, "root-exempt.md"), "No heading.\n");
-    fs.writeFileSync(path.join(mjsDir, "sub", "sub-exempt.md"), "No heading.\n");
+    fs.writeFileSync(
+      path.join(mjsDir, "sub", "sub-exempt.md"),
+      "No heading.\n",
+    );
     const mjsErrors = [];
     const mjsRc = await runMergedOverrides({
       configPath: stdPath,

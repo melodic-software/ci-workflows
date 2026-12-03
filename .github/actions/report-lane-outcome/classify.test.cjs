@@ -22,7 +22,8 @@ const {
 } = require("./classify.cjs");
 
 function recordOf(run, inputs) {
-  return laneReport(run, { laneId: "pr-review", outcome: "failure", ...inputs }).record;
+  return laneReport(run, { laneId: "pr-review", outcome: "failure", ...inputs })
+    .record;
 }
 
 const CANARY = "canary-never-publish-this";
@@ -341,10 +342,20 @@ test("the run record reads turns and modelUsage keys from the result message", (
 });
 
 test("the run record's costUsd is the result's total_cost_usd, a finite non-negative number", () => {
-  assert.equal(record([{ type: "result", num_turns: 1, total_cost_usd: 0.25 }]).costUsd, 0.25);
-  assert.equal(record([{ type: "result", num_turns: 1, total_cost_usd: 0 }]).costUsd, 0);
+  assert.equal(
+    record([{ type: "result", num_turns: 1, total_cost_usd: 0.25 }]).costUsd,
+    0.25,
+  );
+  assert.equal(
+    record([{ type: "result", num_turns: 1, total_cost_usd: 0 }]).costUsd,
+    0,
+  );
   for (const bad of [-1, "0.25", null, true, { usd: 1 }]) {
-    assert.equal(record([{ type: "result", total_cost_usd: bad }]).costUsd, null, String(bad));
+    assert.equal(
+      record([{ type: "result", total_cost_usd: bad }]).costUsd,
+      null,
+      String(bad),
+    );
   }
   assert.equal(record([{ type: "result", num_turns: 1 }]).costUsd, null);
 });
@@ -416,15 +427,29 @@ test("record facts: resets only on a limit stop, unknown and malformed values om
     resetsWindow: "seven_day",
   };
   const credential = "CLAUDE_CODE_OAUTH_TOKEN";
-  const limited = recordOf(run, { failureClass: "rate-limit", maxTurns: "15", credential });
-  assert.deepEqual(limited.resets, { at: "2026-01-01T00:00:00Z", window: "seven_day" });
+  const limited = recordOf(run, {
+    failureClass: "rate-limit",
+    maxTurns: "15",
+    credential,
+  });
+  assert.deepEqual(limited.resets, {
+    at: "2026-01-01T00:00:00Z",
+    window: "seven_day",
+  });
   assert.equal(limited.turns, 16);
   assert.equal(limited.maxTurns, 15);
   assert.deepEqual(limited.models, ["claude-sonnet-5"]);
-  const auth = recordOf(run, { failureClass: "auth", maxTurns: "15", credential });
+  const auth = recordOf(run, {
+    failureClass: "auth",
+    maxTurns: "15",
+    credential,
+  });
   assert.equal("resets" in auth, false);
   assert.equal(auth.maxTurns, 15);
-  const capless = recordOf({ turns: 0, models: [], resetsAt: null }, { maxTurns: "15; x", credential });
+  const capless = recordOf(
+    { turns: 0, models: [], resetsAt: null },
+    { maxTurns: "15; x", credential },
+  );
   assert.equal("maxTurns" in capless, false);
   assert.equal(capless.turns, 0);
   for (const forged of ["value-not-a-name", "lower_case"]) {
@@ -441,9 +466,16 @@ test("record facts: a fallback reason rides on the record only from its vocabula
   const run = { turns: 4, models: [], resetsAt: null };
   const credential = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
   for (const reason of ["credit-stop", "no-key", "auth"]) {
-    assert.deepEqual(recordOf(run, { credential, fallbackReason: reason }).fallback, { reason }, reason);
+    assert.deepEqual(
+      recordOf(run, { credential, fallbackReason: reason }).fallback,
+      { reason },
+      reason,
+    );
   }
-  const fallback = recordOf(run, { credential: "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN", fallbackReason: "limit-stop" });
+  const fallback = recordOf(run, {
+    credential: "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+    fallbackReason: "limit-stop",
+  });
   assert.deepEqual(fallback.fallback, { reason: "limit-stop" });
   assert.equal(fallback.credential.role, "FALLBACK");
   for (const forged of [
@@ -453,7 +485,11 @@ test("record facts: a fallback reason rides on the record only from its vocabula
     " no-key",
     "credit-stop\n::error::x",
   ]) {
-    assert.equal("fallback" in recordOf(run, { credential, fallbackReason: forged }), false, JSON.stringify(forged));
+    assert.equal(
+      "fallback" in recordOf(run, { credential, fallbackReason: forged }),
+      false,
+      JSON.stringify(forged),
+    );
   }
 });
 
@@ -694,7 +730,10 @@ test("api error facts: a 403's type, error_code and request_id from the CLI's ow
     requestId: "req_fake0000000000000000",
   });
   const none = { errorType: null, errorCode: null, requestId: null };
-  assert.deepEqual(apiErrorFacts(permissionMessages({ outputTokens: 3 })), none);
+  assert.deepEqual(
+    apiErrorFacts(permissionMessages({ outputTokens: 3 })),
+    none,
+  );
   assert.deepEqual(
     apiErrorFacts(
       permissionMessages({
@@ -719,7 +758,10 @@ test("record facts: error facts ride on the record only on a failure", () => {
     code: "workspace_access_denied",
     requestId: "req_fake0000000000000000",
   });
-  assert.equal("error" in recordOf(run, { outcome: "success", credential }), false);
+  assert.equal(
+    "error" in recordOf(run, { outcome: "success", credential }),
+    false,
+  );
 });
 
 test("credit-stop: a 403 is never a credit stop, whatever its text", () => {
@@ -753,17 +795,56 @@ test("api error facts: read from errors[] on the error_during_execution variant"
 test("lane record: the credential's kind and role come from the secret name", () => {
   const run = { turns: null, models: [] };
   for (const [secret, expected] of [
-    ["AUTOMATIONS_CLAUDE_API_KEY", { secret: "AUTOMATIONS_CLAUDE_API_KEY", kind: "api-key", role: "AUTOMATIONS" }],
-    ["AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN", { secret: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token", role: "AUTOMATIONS" }],
-    ["PR_REVIEW_CLAUDE_CODE_OAUTH_TOKEN", { secret: "PR_REVIEW_CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token", role: "PR_REVIEW" }],
-    ["CLAUDE_CODE_OAUTH_TOKEN", { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" }],
+    [
+      "AUTOMATIONS_CLAUDE_API_KEY",
+      {
+        secret: "AUTOMATIONS_CLAUDE_API_KEY",
+        kind: "api-key",
+        role: "AUTOMATIONS",
+      },
+    ],
+    [
+      "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
+      {
+        secret: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
+        kind: "oauth-token",
+        role: "AUTOMATIONS",
+      },
+    ],
+    [
+      "PR_REVIEW_CLAUDE_CODE_OAUTH_TOKEN",
+      {
+        secret: "PR_REVIEW_CLAUDE_CODE_OAUTH_TOKEN",
+        kind: "oauth-token",
+        role: "PR_REVIEW",
+      },
+    ],
+    [
+      "CLAUDE_CODE_OAUTH_TOKEN",
+      { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" },
+    ],
   ]) {
-    const { record, missing } = laneReport(run, { laneId: "pr-review", outcome: "success", credential: secret });
+    const { record, missing } = laneReport(run, {
+      laneId: "pr-review",
+      outcome: "success",
+      credential: secret,
+    });
     assert.deepEqual(missing, [], secret);
     assert.deepEqual(record.credential, expected, secret);
   }
-  for (const secret of ["CLAUDE_API_KEY", "ANTHROPIC_API_KEY", "GITHUB_TOKEN", "automations_claude_api_key", "fallback-claude-code-oauth-token", ""]) {
-    const { record, missing } = laneReport(run, { laneId: "pr-review", outcome: "success", credential: secret });
+  for (const secret of [
+    "CLAUDE_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GITHUB_TOKEN",
+    "automations_claude_api_key",
+    "fallback-claude-code-oauth-token",
+    "",
+  ]) {
+    const { record, missing } = laneReport(run, {
+      laneId: "pr-review",
+      outcome: "success",
+      credential: secret,
+    });
     assert.equal(record, null, secret);
     assert.deepEqual(missing, ["credential"], secret);
   }
@@ -771,13 +852,27 @@ test("lane record: the credential's kind and role come from the secret name", ()
 
 test("lane record: a lane id outside the pattern writes no record", () => {
   const run = { turns: null, models: [] };
-  for (const laneId of ["", "Pr-review", "-pr-review", "pr_review", "a".repeat(65)]) {
-    const { record, missing } = laneReport(run, { laneId, outcome: "success", credential: "CLAUDE_CODE_OAUTH_TOKEN" });
+  for (const laneId of [
+    "",
+    "Pr-review",
+    "-pr-review",
+    "pr_review",
+    "a".repeat(65),
+  ]) {
+    const { record, missing } = laneReport(run, {
+      laneId,
+      outcome: "success",
+      credential: "CLAUDE_CODE_OAUTH_TOKEN",
+    });
     assert.equal(record, null, laneId);
     assert.deepEqual(missing, ["lane-id"], laneId);
   }
   assert.notEqual(
-    laneReport(run, { laneId: "a".repeat(64), outcome: "success", credential: "CLAUDE_CODE_OAUTH_TOKEN" }).record,
+    laneReport(run, {
+      laneId: "a".repeat(64),
+      outcome: "success",
+      credential: "CLAUDE_CODE_OAUTH_TOKEN",
+    }).record,
     null,
   );
 });
@@ -793,24 +888,47 @@ test("lane record: error facts, resets and max turns on a failure; at most 8 mod
       errorCode: null,
       requestId: "req_fake0000000000000000",
     },
-    { laneId: "intake-triage", outcome: "failure", failureClass: "auth", maxTurns: "30", credential: "AUTOMATIONS_CLAUDE_API_KEY" },
+    {
+      laneId: "intake-triage",
+      outcome: "failure",
+      failureClass: "auth",
+      maxTurns: "30",
+      credential: "AUTOMATIONS_CLAUDE_API_KEY",
+    },
   );
   assert.deepEqual(record, {
     v: 1,
     lane: "intake-triage",
     outcome: "failure",
     class: "auth",
-    credential: { secret: "AUTOMATIONS_CLAUDE_API_KEY", kind: "api-key", role: "AUTOMATIONS" },
+    credential: {
+      secret: "AUTOMATIONS_CLAUDE_API_KEY",
+      kind: "api-key",
+      role: "AUTOMATIONS",
+    },
     error: { type: "permission_error", requestId: "req_fake0000000000000000" },
     turns: 1,
     maxTurns: 30,
     models: ["m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8"],
   });
   const limited = laneReport(
-    { turns: null, models: [], resetsAt: "2026-01-01T00:00:00Z", resetsWindow: "five_hour" },
-    { laneId: "pr-review", outcome: "failure", failureClass: "rate-limit", credential: "CLAUDE_CODE_OAUTH_TOKEN" },
+    {
+      turns: null,
+      models: [],
+      resetsAt: "2026-01-01T00:00:00Z",
+      resetsWindow: "five_hour",
+    },
+    {
+      laneId: "pr-review",
+      outcome: "failure",
+      failureClass: "rate-limit",
+      credential: "CLAUDE_CODE_OAUTH_TOKEN",
+    },
   ).record;
-  assert.deepEqual(limited.resets, { at: "2026-01-01T00:00:00Z", window: "five_hour" });
+  assert.deepEqual(limited.resets, {
+    at: "2026-01-01T00:00:00Z",
+    window: "five_hour",
+  });
 });
 
 test("lane record: past 1,024 characters the models list is dropped", () => {
@@ -860,29 +978,51 @@ test("one report: the record carries the gated facts", () => {
     turns: 2,
     models: ["claude-sonnet-5"],
   });
-  const ok = laneReport(run, { laneId: "pr-review", outcome: "success", credential: "CLAUDE_CODE_OAUTH_TOKEN" });
+  const ok = laneReport(run, {
+    laneId: "pr-review",
+    outcome: "success",
+    credential: "CLAUDE_CODE_OAUTH_TOKEN",
+  });
   assert.equal("error" in ok.record || "resets" in ok.record, false);
 });
 
 test("lane record: costUsd rides on every outcome and is omitted when unknown", () => {
   const ok = laneReport(
     { turns: 3, costUsd: 0.5, models: [] },
-    { laneId: "pr-verify", outcome: "success", credential: "AUTOMATIONS_CLAUDE_API_KEY" },
+    {
+      laneId: "pr-verify",
+      outcome: "success",
+      credential: "AUTOMATIONS_CLAUDE_API_KEY",
+    },
   );
   assert.equal(ok.record.costUsd, 0.5);
   const stopped = laneReport(
     { turns: 1, costUsd: 0, models: [] },
-    { laneId: "intake-triage", outcome: "failure", failureClass: "credit-stop", credential: "AUTOMATIONS_CLAUDE_API_KEY" },
+    {
+      laneId: "intake-triage",
+      outcome: "failure",
+      failureClass: "credit-stop",
+      credential: "AUTOMATIONS_CLAUDE_API_KEY",
+    },
   );
   assert.equal(stopped.record.costUsd, 0);
   const unknown = laneReport(
     { turns: 3, models: [] },
-    { laneId: "pr-verify", outcome: "success", credential: "AUTOMATIONS_CLAUDE_API_KEY" },
+    {
+      laneId: "pr-verify",
+      outcome: "success",
+      credential: "AUTOMATIONS_CLAUDE_API_KEY",
+    },
   );
   assert.equal("costUsd" in unknown.record, false);
 });
 
-const windowEvent = (status, rateLimitType, utilization, resetsAt = NEW_YEAR) => ({
+const windowEvent = (
+  status,
+  rateLimitType,
+  utilization,
+  resetsAt = NEW_YEAR,
+) => ({
   type: "rate_limit_event",
   rate_limit_info: { status, resetsAt, rateLimitType, utilization },
 });
@@ -897,8 +1037,16 @@ test("rate-limit windows: the max utilization per window, its newest status and 
       { type: "result", num_turns: 1 },
     ]),
     {
-      five_hour: { utilization: 0.82, resetsAt: "2026-01-01T01:00:00Z", status: "allowed" },
-      seven_day: { utilization: null, resetsAt: "2026-01-02T00:00:00Z", status: "allowed" },
+      five_hour: {
+        utilization: 0.82,
+        resetsAt: "2026-01-01T01:00:00Z",
+        status: "allowed",
+      },
+      seven_day: {
+        utilization: null,
+        resetsAt: "2026-01-02T00:00:00Z",
+        status: "allowed",
+      },
     },
   );
 });
@@ -916,7 +1064,11 @@ test("rate-limit windows: only the documented windows, statuses and 0-1 fraction
       windowEvent("rejected", "seven_day_sonnet", 1, "soon"),
     ]),
     {
-      overage: { utilization: null, resetsAt: "2026-01-01T00:00:00Z", status: "allowed" },
+      overage: {
+        utilization: null,
+        resetsAt: "2026-01-01T00:00:00Z",
+        status: "allowed",
+      },
       seven_day_sonnet: { utilization: 1, resetsAt: null, status: "rejected" },
     },
   );
@@ -925,7 +1077,10 @@ test("rate-limit windows: only the documented windows, statuses and 0-1 fraction
 
 const legLogFile = path.join(temporaryDirectory, "run-claude-cli-log.jsonl");
 function legLog(...records) {
-  fs.writeFileSync(legLogFile, `${records.map((r) => JSON.stringify(r)).join("\n")}\n`);
+  fs.writeFileSync(
+    legLogFile,
+    `${records.map((r) => JSON.stringify(r)).join("\n")}\n`,
+  );
   return readLegLog(legLogFile);
 }
 
@@ -941,15 +1096,28 @@ test("the leg log gives the leg's token usage and windows, from its last record"
           cache_creation_input_tokens: 9100,
         },
         rate_limits: {
-          five_hour: { utilization: 0.82, resets_at: "2026-01-01T00:00:00Z", status: "allowed_warning" },
+          five_hour: {
+            utilization: 0.82,
+            resets_at: "2026-01-01T00:00:00Z",
+            status: "allowed_warning",
+          },
           seven_day: { utilization: null, resets_at: null, status: "allowed" },
         },
       },
     ),
     {
-      usage: { input: 12, output: 3400, cacheRead: 2_345_678, cacheCreation: 9100 },
+      usage: {
+        input: 12,
+        output: 3400,
+        cacheRead: 2_345_678,
+        cacheCreation: 9100,
+      },
       windows: {
-        five_hour: { utilization: 0.82, resetsAt: "2026-01-01T00:00:00Z", status: "allowed_warning" },
+        five_hour: {
+          utilization: 0.82,
+          resetsAt: "2026-01-01T00:00:00Z",
+          status: "allowed_warning",
+        },
         seven_day: { status: "allowed" },
       },
     },
@@ -966,35 +1134,62 @@ test("the leg log's values are re-checked: a forged value is dropped, the rest k
         cache_creation_input_tokens: 7,
       },
       rate_limits: {
-        "evil\n::error::x": { utilization: 0.5, resets_at: null, status: "allowed" },
+        "evil\n::error::x": {
+          utilization: 0.5,
+          resets_at: null,
+          status: "allowed",
+        },
         five_hour: { utilization: 2, resets_at: "tomorrow", status: "allowed" },
         seven_day: { utilization: 0.3, resets_at: null, status: "ok" },
       },
     }),
-    { usage: { cacheCreation: 7 }, windows: { five_hour: { status: "allowed" } } },
+    {
+      usage: { cacheCreation: 7 },
+      windows: { five_hour: { status: "allowed" } },
+    },
   );
   const none = { usage: null, windows: null };
   assert.deepEqual(legLog({ usage: {}, rate_limits: {} }), none);
   fs.writeFileSync(legLogFile, "not json\n");
   assert.deepEqual(readLegLog(legLogFile), none);
   assert.deepEqual(readLegLog(""), none);
-  assert.deepEqual(readLegLog(path.join(temporaryDirectory, "never-written.jsonl")), none);
+  assert.deepEqual(
+    readLegLog(path.join(temporaryDirectory, "never-written.jsonl")),
+    none,
+  );
 });
 
 test("lane record: usage and windows ride on the record", () => {
-  const usage = { input: 12, output: 3400, cacheRead: 2_345_678, cacheCreation: 9100 };
+  const usage = {
+    input: 12,
+    output: 3400,
+    cacheRead: 2_345_678,
+    cacheCreation: 9100,
+  };
   const windows = {
-    five_hour: { utilization: 0.82, resetsAt: "2026-01-01T00:00:00Z", status: "allowed_warning" },
+    five_hour: {
+      utilization: 0.82,
+      resetsAt: "2026-01-01T00:00:00Z",
+      status: "allowed_warning",
+    },
   };
   const { record } = laneReport(
     { turns: 3, models: [], usage, windows },
-    { laneId: "intake-triage", outcome: "success", credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN" },
+    {
+      laneId: "intake-triage",
+      outcome: "success",
+      credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
+    },
   );
   assert.deepEqual(record.usage, usage);
   assert.deepEqual(record.windows, windows);
   const bare = laneReport(
     { turns: 3, models: [], usage: null, windows: null },
-    { laneId: "intake-triage", outcome: "success", credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN" },
+    {
+      laneId: "intake-triage",
+      outcome: "success",
+      credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
+    },
   ).record;
   assert.equal("usage" in bare || "windows" in bare, false);
 });
@@ -1008,14 +1203,28 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
     cacheCreation: Number.MAX_SAFE_INTEGER,
   };
   const windows = Object.fromEntries(
-    ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet", "overage"].map((w) => [
+    [
+      "five_hour",
+      "seven_day",
+      "seven_day_opus",
+      "seven_day_sonnet",
+      "overage",
+    ].map((w) => [
       w,
-      { utilization: 0.99, resetsAt: "2026-01-01T00:00:00Z", status: "allowed_warning" },
+      {
+        utilization: 0.99,
+        resetsAt: "2026-01-01T00:00:00Z",
+        status: "allowed_warning",
+      },
     ]),
   );
   const small = laneReport(
     { turns: 1, models, usage, windows },
-    { laneId: "intake-triage", outcome: "success", credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN" },
+    {
+      laneId: "intake-triage",
+      outcome: "success",
+      credential: "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
+    },
   ).record;
   assert.equal("models" in small, false);
   assert.deepEqual(small.usage, usage);
@@ -1051,7 +1260,12 @@ test("lane record: past 1,024 characters models go first, then usage, and the re
 });
 
 test("rate-limit windows read the snake_case form as well as the camelCase one", () => {
-  const snake = (status, rate_limit_type, utilization, resets_at = NEW_YEAR) => ({
+  const snake = (
+    status,
+    rate_limit_type,
+    utilization,
+    resets_at = NEW_YEAR,
+  ) => ({
     type: "rate_limit_event",
     rate_limit_info: { status, rate_limit_type, utilization, resets_at },
   });
@@ -1062,8 +1276,16 @@ test("rate-limit windows read the snake_case form as well as the camelCase one",
       windowEvent("allowed", "seven_day", 0.2, NEW_YEAR + 86400),
     ]),
     {
-      five_hour: { utilization: 0.77, resetsAt: "2026-01-01T01:00:00Z", status: "allowed_warning" },
-      seven_day: { utilization: 0.2, resetsAt: "2026-01-02T00:00:00Z", status: "allowed" },
+      five_hour: {
+        utilization: 0.77,
+        resetsAt: "2026-01-01T01:00:00Z",
+        status: "allowed_warning",
+      },
+      seven_day: {
+        utilization: 0.2,
+        resetsAt: "2026-01-02T00:00:00Z",
+        status: "allowed",
+      },
     },
   );
 });
@@ -1072,7 +1294,11 @@ test("resets and its window come from a rejected event in either field form", ()
   const snakeStop = record([
     {
       type: "rate_limit_event",
-      rate_limit_info: { status: "rejected", resets_at: NEW_YEAR, rate_limit_type: "seven_day" },
+      rate_limit_info: {
+        status: "rejected",
+        resets_at: NEW_YEAR,
+        rate_limit_type: "seven_day",
+      },
     },
   ]);
   assert.equal(snakeStop.resetsAt, "2026-01-01T00:00:00Z");
@@ -1084,19 +1310,34 @@ test("resets and its window come from a rejected event in either field form", ()
 
 const shellUse = (id, name = "Bash") => ({
   type: "assistant",
-  message: { content: [{ type: "tool_use", id, name, input: { command: "gh pr diff 7" } }] },
+  message: {
+    content: [
+      { type: "tool_use", id, name, input: { command: "gh pr diff 7" } },
+    ],
+  },
 });
 const shellResult = (id, isError) => ({
   type: "user",
   message: {
-    content: [{ type: "tool_result", tool_use_id: id, content: isError ? "Exit code 1" : "ok", is_error: isError }],
+    content: [
+      {
+        type: "tool_result",
+        tool_use_id: id,
+        content: isError ? "Exit code 1" : "ok",
+        is_error: isError,
+      },
+    ],
   },
 });
 const runResult = (denied = []) => ({
   type: "result",
   subtype: "success",
   is_error: false,
-  permission_denials: denied.map((id) => ({ tool_name: "Bash", tool_use_id: id, tool_input: {} })),
+  permission_denials: denied.map((id) => ({
+    tool_name: "Bash",
+    tool_use_id: id,
+    tool_input: {},
+  })),
 });
 
 const calls = (ids, ok = []) =>
@@ -1105,8 +1346,21 @@ const calls = (ids, ok = []) =>
 test("a run whose allowed Bash calls all failed, at least three of them, counts those calls", () => {
   for (const [label, messages, expected] of [
     ["three failed calls", [...calls(["a", "b", "c"]), runResult()], 3],
-    ["four failed beside a denied one", [...calls(["a", "b", "c", "e", "d"]), runResult(["d"])], 4],
-    ["a successful Read is not a working shell", [shellUse("r", "Read"), shellResult("r", false), ...calls(["a", "b", "c"]), runResult()], 3],
+    [
+      "four failed beside a denied one",
+      [...calls(["a", "b", "c", "e", "d"]), runResult(["d"])],
+      4,
+    ],
+    [
+      "a successful Read is not a working shell",
+      [
+        shellUse("r", "Read"),
+        shellResult("r", false),
+        ...calls(["a", "b", "c"]),
+        runResult(),
+      ],
+      3,
+    ],
   ]) {
     assert.equal(failedShellCalls(messages), expected, label);
   }
@@ -1124,33 +1378,77 @@ const DENIED_TEXTS = [
 ];
 const textResult = (id, text) => ({
   type: "user",
-  message: { content: [{ type: "tool_result", tool_use_id: id, content: text, is_error: true }] },
+  message: {
+    content: [
+      { type: "tool_result", tool_use_id: id, content: text, is_error: true },
+    ],
+  },
 });
 
 test("a denied call left off permission_denials is still not counted, by its CLI denial text", () => {
   for (const text of DENIED_TEXTS) {
-    const denials = ["x", "y", "z"].flatMap((id) => [shellUse(id), textResult(id, text)]);
+    const denials = ["x", "y", "z"].flatMap((id) => [
+      shellUse(id),
+      textResult(id, text),
+    ]);
     assert.equal(failedShellCalls([...denials, runResult()]), 0, text);
-    assert.equal(failedShellCalls([...denials, ...calls(["a", "b", "c"]), runResult()]), 3, text);
+    assert.equal(
+      failedShellCalls([...denials, ...calls(["a", "b", "c"]), runResult()]),
+      3,
+      text,
+    );
   }
   const arrayed = ["x", "y", "z"].flatMap((id) => [
     shellUse(id),
-    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: DENIED_TEXTS[0] }], is_error: true }] } },
+    {
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: id,
+            content: [{ type: "text", text: DENIED_TEXTS[0] }],
+            is_error: true,
+          },
+        ],
+      },
+    },
   ]);
   assert.equal(failedShellCalls([...arrayed, runResult()]), 0);
-  const quoted = ["x", "y", "z"].flatMap((id) => [shellUse(id), textResult(id, `Exit code 1\n${DENIED_TEXTS[1]}`)]);
+  const quoted = ["x", "y", "z"].flatMap((id) => [
+    shellUse(id),
+    textResult(id, `Exit code 1\n${DENIED_TEXTS[1]}`),
+  ]);
   assert.equal(failedShellCalls([...quoted, runResult()]), 3);
 });
 
 test("a run with a working, denied-only, too-short, absent or unanswered shell is not shell-failed", () => {
   for (const [label, messages] of [
-    ["one success among failures", [...calls(["a", "b", "c", "e"], ["e"]), runResult()]],
+    [
+      "one success among failures",
+      [...calls(["a", "b", "c", "e"], ["e"]), runResult()],
+    ],
     ["one normal non-zero exit", [...calls(["a"]), runResult()]],
-    ["two failed calls, below the default 3", [...calls(["a", "b"]), runResult()]],
-    ["two failed and a denied call, which does not count", [...calls(["a", "b", "d"]), runResult(["d"])]],
-    ["only denied calls", [...calls(["a", "b", "c"]), runResult(["a", "b", "c"])]],
-    ["no Bash calls", [shellUse("r", "Read"), shellResult("r", true), runResult()]],
-    ["Bash calls with no result", [shellUse("a"), shellUse("b"), shellUse("c"), runResult()]],
+    [
+      "two failed calls, below the default 3",
+      [...calls(["a", "b"]), runResult()],
+    ],
+    [
+      "two failed and a denied call, which does not count",
+      [...calls(["a", "b", "d"]), runResult(["d"])],
+    ],
+    [
+      "only denied calls",
+      [...calls(["a", "b", "c"]), runResult(["a", "b", "c"])],
+    ],
+    [
+      "no Bash calls",
+      [shellUse("r", "Read"), shellResult("r", true), runResult()],
+    ],
+    [
+      "Bash calls with no result",
+      [shellUse("a"), shellUse("b"), shellUse("c"), runResult()],
+    ],
     ["no messages", []],
   ]) {
     assert.equal(failedShellCalls(messages), 0, label);

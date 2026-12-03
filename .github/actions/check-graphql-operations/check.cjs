@@ -151,7 +151,8 @@ function groupLength(text, i, open, close) {
 
 function substitutionLength(text, i, shell, quote) {
   const next = text[i + 1];
-  if (text.startsWith("{{", i + 1)) return 1 + groupLength(text, i + 1, "{", "}");
+  if (text.startsWith("{{", i + 1))
+    return 1 + groupLength(text, i + 1, "{", "}");
   if (shell && quote === "'") return 0;
   if (next === "{" && (shell || quote === "`")) {
     return 1 + groupLength(text, i + 1, "{", "}");
@@ -244,7 +245,8 @@ function readLiteral(text, start, scope, prefix = "") {
   let i = start + 1;
   while (i < text.length) {
     const c = text[i];
-    const length = c === "$" ? substitutionLength(text, i, scope.shell, quote) : 0;
+    const length =
+      c === "$" ? substitutionLength(text, i, scope.shell, quote) : 0;
     if (length > 0) {
       out += substitute(
         out,
@@ -311,7 +313,9 @@ function readChain(text, start, scope) {
     }
     const length = expressionLength(text, j);
     const expression = text.slice(j, j + length).trim();
-    const value = IDENTIFIER.test(expression) ? resolve(scope, expression) : null;
+    const value = IDENTIFIER.test(expression)
+      ? resolve(scope, expression)
+      : null;
     const after = text
       .slice(j + length, j + length + 64)
       .replace(/^\s*\+\s*[`'"]?/, "");
@@ -559,7 +563,9 @@ function extract(schema, file, text) {
   }
   text.split("\n").forEach((line, n) => {
     if (QUERY_FILE.test(line) && !COMMENT.test(line)) {
-      unsupported.push(`${file}:${n + 1}: an operation read from a file is not checked`);
+      unsupported.push(
+        `${file}:${n + 1}: an operation read from a file is not checked`,
+      );
     }
   });
   const callSites = text
@@ -622,7 +628,9 @@ function check({ root, paths, schema, allowlist = "" }) {
   let unparsed = 0;
   let senders = 0;
   for (const file of trackedSources(root, paths, excluded)) {
-    if (!fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) {
+    if (
+      !fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()
+    ) {
       continue;
     }
     const entry = extract(
@@ -637,10 +645,14 @@ function check({ root, paths, schema, allowlist = "" }) {
     const syntax = checked.filter((operation) => operation.syntax);
     const gap = Math.max(0, entry.callSites - entry.operations.length);
     diagnostics.push(
-      ...syntax.map((operation) => `${file}:${operation.line}: ${operation.syntax}`),
+      ...syntax.map(
+        (operation) => `${file}:${operation.line}: ${operation.syntax}`,
+      ),
       ...entry.unsupported,
       ...(gap
-        ? [`${file}: ${entry.callSites} request sites, ${entry.operations.length} operations`]
+        ? [
+            `${file}: ${entry.callSites} request sites, ${entry.operations.length} operations`,
+          ]
         : []),
     );
     const count = syntax.length + entry.unsupported.length + gap;
@@ -669,7 +681,10 @@ function check({ root, paths, schema, allowlist = "" }) {
   // A newline in scanned text or a file name would let a caller's files write workflow commands:
   // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
   const oneLine = (line) => line.replace(/\r?\n|\r/g, "\\n");
-  return { failures: failures.map(oneLine), diagnostics: diagnostics.map(oneLine) };
+  return {
+    failures: failures.map(oneLine),
+    diagnostics: diagnostics.map(oneLine),
+  };
 }
 
 function main(argv) {
@@ -685,7 +700,9 @@ function main(argv) {
   const root = path.resolve(options.root);
   const file = options.allowlist && path.resolve(root, options.allowlist);
   if (file && !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
-    console.log(`::error::allowlist ${options.allowlist} is not a regular file`);
+    console.log(
+      `::error::allowlist ${options.allowlist} is not a regular file`,
+    );
     return 1;
   }
   const allowlist = file ? fs.readFileSync(file, "utf8") : "";

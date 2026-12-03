@@ -1,0 +1,171 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPO_ROOT = path.join(__dirname, "..", "..");
+
+function readWorkflow(name) {
+  const file = path.join(REPO_ROOT, ".github", "workflows", name);
+  const text = fs.readFileSync(file, "utf8");
+  return { text, doc: parseWorkflow(text) };
+}
+
+test("_agent-leg.yml enforces workflow_call-only, isolation ordering, cache-mode: none, and step-summary output", () => {
+  const { text, doc } = readWorkflow("_agent-leg.yml");
+  assert.deepEqual(Object.keys(doc.on), ["workflow_call"]);
+  assert.doesNotMatch(text, /\bsecrets:\s*inherit\b/u);
+  assert.doesNotMatch(text, /::(?:error|warning|notice)::/u);
+
+  const job = doc.jobs["run-agent-leg"];
+  assert.ok(job !== undefined, "_agent-leg.yml must define run-agent-leg job");
+  assert.equal(job["cache-mode"], "none");
+  assert.deepEqual(job.permissions, { contents: "read" });
+
+  const usesOrder = job.steps
+    .map((step) => step.uses)
+    .filter((uses) => typeof uses === "string");
+  const idxSettings = usesOrder.indexOf(
+    "$/.github/actions/apply-claude-managed-settings",
+  );
+  const idxIso = usesOrder.indexOf(
+    "$/.github/actions/install-subprocess-isolation",
+  );
+  const idxCheckout = usesOrder.findIndex((u) =>
+    u.startsWith("actions/checkout@"),
+  );
+  const idxCli = usesOrder.indexOf("$/.github/actions/run-claude-cli");
+  const idxTranscript = usesOrder.indexOf(
+    "$/.github/actions/upload-lane-transcript",
+  );
+
+  assert.ok(idxSettings >= 0 && idxSettings < idxIso);
+  assert.ok(idxIso < idxCheckout);
+  assert.ok(idxCheckout < idxCli);
+  assert.ok(idxCli < idxTranscript);
+
+  const summaryStep = job.steps[job.steps.length - 1];
+  assert.match(summaryStep.run, /\$GITHUB_STEP_SUMMARY/u);
+});
+
+test("factory-checks.yml uses native parallel: block after comment_lint and writes $GITHUB_STEP_SUMMARY", () => {
+  const { text, doc } = readWorkflow("factory-checks.yml");
+  assert.deepEqual(Object.keys(doc.on), ["workflow_call"]);
+  assert.equal(doc.on.workflow_call.inputs.runner.required, true);
+  assert.doesNotMatch(text, /::(?:error|warning|notice)::/u);
+
+  const steps = doc.jobs["run-checks"].steps;
+  const commentIndex = steps.findIndex((step) => step.id === "comment_lint");
+  const parallelIndex = steps.findIndex((step) => Array.isArray(step.parallel));
+  assert.ok(commentIndex >= 0, "factory-checks.yml must run comment_lint");
+  assert.ok(
+    parallelIndex > commentIndex,
+    "parallel linter block must run strictly after comment_lint",
+  );
+
+  const parallelSteps = steps[parallelIndex].parallel;
+  assert.equal(parallelSteps.length, 12);
+  for (const step of parallelSteps) {
+    assert.equal(String(step["continue-on-error"]), "true");
+    assert.ok(
+      typeof step.uses === "string" &&
+        step.uses.startsWith("$/.github/actions/"),
+      `parallel step ${step.id} must call a self-repo composite`,
+    );
+  }
+
+  const allFlat = flattenSteps(steps);
+  const joinStep = allFlat.find((step) => step.id === "outcome");
+  assert.ok(
+    joinStep !== undefined,
+    "factory-checks.yml must have outcome step",
+  );
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-checks-join-"));
+  try {
+    const outFile = path.join(tmp, "out");
+    const summaryFile = path.join(tmp, "summary");
+    fs.writeFileSync(outFile, "");
+    fs.writeFileSync(summaryFile, "");
+
+    const env = {
+      ...process.env,
+      CONFIG_PATH: ".factory.json",
+      GITHUB_OUTPUT: outFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+      ...Object.fromEntries(
+        Object.keys(joinStep.env)
+          .filter((k) => k !== "CONFIG_PATH")
+          .map((k) => [k, "success"]),
+      ),
+    };
+    const pass = spawnSync("bash", ["-c", joinStep.run], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(pass.status, 0, pass.stderr);
+    assert.match(fs.readFileSync(outFile, "utf8"), /^outcome=success$/mu);
+    assert.match(
+      fs.readFileSync(summaryFile, "utf8"),
+      /### Factory Checks \(`\.factory\.json`\)/u,
+    );
+
+    const fail = spawnSync("bash", ["-c", joinStep.run], {
+      encoding: "utf8",
+      env: { ...env, MARKDOWN: "failure" },
+    });
+    assert.equal(fail.status, 1);
+    assert.match(fs.readFileSync(outFile, "utf8"), /^outcome=failure$/mu);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("validate-prompts.mjs validates repo prompts and rejects BiDi/oversize prompts", async () => {
+  const validator = spawnSync(
+    process.execPath,
+    [path.join(REPO_ROOT, ".github", "prompts", "validate-prompts.mjs")],
+    { encoding: "utf8" },
+  );
+  assert.equal(validator.status, 0, validator.stderr);
+  assert.match(validator.stdout, /1 prompt\(s\) valid under budget/u);
+
+  const { validatePrompts } = await import(
+    path.join(REPO_ROOT, ".github", "prompts", "validate-prompts.mjs")
+  );
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-prompts-"));
+  try {
+    fs.mkdirSync(path.join(tmp, "schemas"), { recursive: true });
+    fs.mkdirSync(path.join(tmp, ".github", "prompts"), { recursive: true });
+    fs.writeFileSync(path.join(tmp, "schemas", "out.json"), "{}\n");
+    fs.writeFileSync(
+      path.join(tmp, ".github", "prompts", "bad.md"),
+      `Safe text \u202E reversed\n`,
+    );
+    fs.writeFileSync(
+      path.join(tmp, ".github", "prompts", "bad.manifest.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        lane: "bad",
+        effect: "read",
+        outputSchema: "schemas/out.json",
+        maxBytes: 512,
+      }),
+    );
+    const bad = validatePrompts({ repoRoot: tmp });
+    assert.equal(bad.ok, false);
+    assert.ok(
+      bad.errors.some((e) => e.includes("BiDi/invisible Unicode")),
+      bad.errors.join("\n"),
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

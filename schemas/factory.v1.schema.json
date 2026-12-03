@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/factory.v1.schema.json",
+  "title": "Factory Configuration v1",
+  "description": "Declarative 3-tier consumer contract for reusable factory workflows (.factory.json). Tier 1 sets minimal runner/checks/stages and inherits org defaults; Tier 2 customizes routing, conveyor, and ratchets; Tier 3 extends adapters via custom-command.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        },
+        "privateMicroMint": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "languages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "shell",
+              "javascript",
+              "typescript",
+              "python",
+              "dotnet",
+              "go",
+              "powershell",
+              "markdown",
+              "yaml"
+            ]
+          }
+        },
+        "affectedTestCommand": {
+          "type": "string",
+          "minLength": 1
+        },
+        "ratchets": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxInlineRunLines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "maxParams": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 12
+            },
+            "bidiUnicode": {
+              "enum": ["off", "warn", "error"]
+            },
+            "contextBudgetsKb": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 512
+              }
+            }
+          }
+        }
+      }
+    },
+    "stages": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checks": { "$ref": "#/$defs/stageToggle" },
+        "intake": { "$ref": "#/$defs/stageToggle" },
+        "dossier": { "$ref": "#/$defs/stageToggle" },
+        "work": { "$ref": "#/$defs/stageToggle" },
+        "code-review": { "$ref": "#/$defs/stageToggle" },
+        "security-review": { "$ref": "#/$defs/stageToggle" },
+        "merge-risk": { "$ref": "#/$defs/stageToggle" },
+        "spec-verify": { "$ref": "#/$defs/stageToggle" },
+        "unblock": { "$ref": "#/$defs/stageToggle" },
+        "merge": { "$ref": "#/$defs/stageToggle" },
+        "sweep": { "$ref": "#/$defs/stageToggle" }
+      }
+    },
+    "routing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "defaultAdapter": {
+          "enum": ["claude", "custom-command"]
+        },
+        "stages": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/stageRouting" }
+        }
+      }
+    },
+    "lanes": {
+      "description": "Optional explicit lane-to-activity grant declarations consumed by @factory/config-resolver and the token broker.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/laneGrantPolicy" }
+    },
+    "conveyor": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "conwip": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "lowWater": { "type": "integer", "minimum": 0, "maximum": 500 },
+            "highWater": { "type": "integer", "minimum": 1, "maximum": 1000 },
+            "bypassLabels": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "dossier": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "branchPrefix": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9/_-]{0,63}$"
+            }
+          }
+        },
+        "postMergeSimplifyEvery": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "otel": { "type": "boolean" },
+        "stepSummary": { "type": "boolean" },
+        "sink": { "enum": ["step-summary", "jsonl-artifact", "otlp-http"] }
+      }
+    }
+  },
+  "$defs": {
+    "stageToggle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" }
+      }
+    },
+    "stageRouting": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "adapter": { "enum": ["claude", "custom-command"] },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "model": { "type": "string", "minLength": 1 },
+        "effort": { "enum": ["low", "medium", "high", "max"] },
+        "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "prompt": {
+          "type": "string",
+          "pattern": "^\\.github/prompts/[a-z0-9][a-z0-9-]*\\.md$"
+        },
+        "mode": { "enum": ["deterministic", "tiered", "llm"] },
+        "escalateOn": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "skipPaths": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "prePushSimplify": { "type": "boolean" }
+      }
+    },
+    "permissionLevel": {
+      "enum": ["read", "write"]
+    },
+    "grantSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["contents", "pull-requests", "issues"],
+      "properties": {
+        "contents": { "$ref": "#/$defs/permissionLevel" },
+        "pull-requests": { "$ref": "#/$defs/permissionLevel" },
+        "issues": { "$ref": "#/$defs/permissionLevel" },
+        "actions": { "const": "read" },
+        "actions-variables": { "const": "write" }
+      }
+    },
+    "laneGrantPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "allowedEffects": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["read", "mutate-issue", "mutate-branch", "merge"]
+          }
+        },
+        "activities": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["effect"],
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "effect": {
+                "enum": ["read", "mutate-issue", "mutate-branch", "merge"]
+              },
+              "grant": { "$ref": "#/$defs/grantSpec" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

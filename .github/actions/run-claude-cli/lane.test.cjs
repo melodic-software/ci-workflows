@@ -306,7 +306,10 @@ async function runCase({
   ]) {
     if (!messages) continue;
     const file = path.join(dir, `${leg}.jsonl`);
-    fs.writeFileSync(file, messages.map((m) => `${JSON.stringify(m)}\n`).join(""));
+    fs.writeFileSync(
+      file,
+      messages.map((m) => `${JSON.stringify(m)}\n`).join(""),
+    );
     baseEnv[`FAKE_${leg}`] = file;
     baseEnv[`FAKE_${leg}_EXIT`] = String(messages === SUCCESS ? 0 : exit);
   }
@@ -474,7 +477,11 @@ test("a 403 with credit-stop text and SDK error is not a credit stop and does no
     assert.equal(outputs.handoff, "false", error);
     assert.equal(records[0].next, null, error);
     assert.deepEqual(
-      [records[0].api_error_status, records[0].error_type, records[0].request_id],
+      [
+        records[0].api_error_status,
+        records[0].error_type,
+        records[0].request_id,
+      ],
       [403, "permission_error", REQUEST_ID],
       error,
     );
@@ -547,16 +554,29 @@ test("a key leg hands off on no other failure class", async () => {
 });
 
 test("a key leg's handoff names its reason: credit-stop or auth", async () => {
-  assert.equal((await runCase({ key: CREDIT_STOP })).outputs["handoff-reason"], "credit-stop");
-  assert.equal((await runCase({ key: AUTH })).outputs["handoff-reason"], "auth");
-  assert.equal((await runCase({ key: SESSION_LIMIT })).outputs["handoff-reason"], "");
+  assert.equal(
+    (await runCase({ key: CREDIT_STOP })).outputs["handoff-reason"],
+    "credit-stop",
+  );
+  assert.equal(
+    (await runCase({ key: AUTH })).outputs["handoff-reason"],
+    "auth",
+  );
+  assert.equal(
+    (await runCase({ key: SESSION_LIMIT })).outputs["handoff-reason"],
+    "",
+  );
 });
 
 const THROTTLE = SESSION_LIMIT.filter((m) => m.type !== "rate_limit_event");
 const WARNED_THROTTLE = [
   {
     type: "rate_limit_event",
-    rate_limit_info: { status: "allowed_warning", resetsAt: 1767225600, rateLimitType: "five_hour" },
+    rate_limit_info: {
+      status: "allowed_warning",
+      resetsAt: 1767225600,
+      rateLimitType: "five_hour",
+    },
   },
   ...THROTTLE,
 ];
@@ -585,7 +605,11 @@ test("with a fallback ready, a subscription leg hands off on no other stop", asy
     ["max-turns", MAX_TURNS, {}],
     ["success", SUCCESS, {}],
   ]) {
-    const { outputs, records } = await runCase({ sub, fallbackReady: true, ...extra });
+    const { outputs, records } = await runCase({
+      sub,
+      fallbackReady: true,
+      ...extra,
+    });
     assert.equal(outputs.handoff, "false", name);
     assert.equal(outputs["handoff-reason"], "", name);
     assert.equal(records[0].next, null, name);
@@ -611,7 +635,11 @@ test("with handoff-only, a last subscription leg hands off on the same stops and
     ["401", authLeg({ status: 401 }), "auth", "auth"],
     ["402", authLeg({ status: 402 }), "auth", "auth"],
   ]) {
-    const { outputs, records } = await runCase({ sub, fallbackReady: true, handoffOnly: true });
+    const { outputs, records } = await runCase({
+      sub,
+      fallbackReady: true,
+      handoffOnly: true,
+    });
     assert.equal(outputs.handoff, "true", name);
     assert.equal(outputs["handoff-reason"], reason, name);
     assert.equal(outputs["lane-class"], laneClass, name);
@@ -623,7 +651,11 @@ test("with handoff-only, a last subscription leg hands off on the same stops and
     handoffOnly: true,
   });
   assert.equal(permission.outputs.handoff, "false", "403");
-  const key = await runCase({ key: CREDIT_STOP, fallbackReady: true, handoffOnly: true });
+  const key = await runCase({
+    key: CREDIT_STOP,
+    fallbackReady: true,
+    handoffOnly: true,
+  });
   assert.equal(key.outputs["handoff-reason"], "credit-stop", "key leg");
   assert.equal(key.records[0].next, "subscription", "key leg");
 });
@@ -644,8 +676,14 @@ test("with no fallback ready, a subscription leg stops as before", async () => {
 
 test("the fallback leg runs on the fallback secret and never hands off", async () => {
   for (const fallback of [SESSION_LIMIT, AUTH, CREDIT_STOP]) {
-    const { outputs, records, calls } = await runCase({ fallback, fallbackReady: true });
-    assert.deepEqual(calls.map((c) => c.seen), [["CLAUDE_CODE_OAUTH_TOKEN"]]);
+    const { outputs, records, calls } = await runCase({
+      fallback,
+      fallbackReady: true,
+    });
+    assert.deepEqual(
+      calls.map((c) => c.seen),
+      [["CLAUDE_CODE_OAUTH_TOKEN"]],
+    );
     assert.equal(outputs.handoff, "false");
     assert.equal(outputs["handoff-reason"], "");
     assert.equal(outputs.credential, FALLBACK_NAME);
@@ -654,7 +692,10 @@ test("the fallback leg runs on the fallback secret and never hands off", async (
       ["fallback", FALLBACK_NAME, null],
     );
   }
-  assert.equal((await runCase({ fallback: SUCCESS })).outputs["lane-class"], "");
+  assert.equal(
+    (await runCase({ fallback: SUCCESS })).outputs["lane-class"],
+    "",
+  );
 });
 
 test("max-turns and timeout on the key leg end the run with their class", async () => {
@@ -859,7 +900,11 @@ test("a rejected usage limit that resets past the wait cap stops a subscription 
     spawn: cli.spawn,
     now: HOUR_BEFORE,
   });
-  assert.deepEqual(cli.spawned[0].signals, ["SIGINT"], "the leg is stopped with SIGINT");
+  assert.deepEqual(
+    cli.spawned[0].signals,
+    ["SIGINT"],
+    "the leg is stopped with SIGINT",
+  );
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs["lane-resets"], RESET_2030_ISO);
   assert.equal(outputs.handoff, "true");
@@ -900,7 +945,10 @@ test("a real CLI waiting on a reset past the wait cap ends well before its own w
     hang: true,
     now: HOUR_BEFORE,
   });
-  assert.ok(Date.now() - started < 4000, `ended after ${Date.now() - started} ms`);
+  assert.ok(
+    Date.now() - started < 4000,
+    `ended after ${Date.now() - started} ms`,
+  );
   assert.equal(outputs["handoff-reason"], "limit-stop");
 });
 
@@ -946,7 +994,11 @@ test("a usage-limit event that is not rejected does not stop the leg, however fa
         { type: "system", subtype: "init" },
         {
           type: "rate_limit_event",
-          rate_limit_info: { status, resetsAt: RESET_2030, rateLimitType: "seven_day" },
+          rate_limit_info: {
+            status,
+            resetsAt: RESET_2030,
+            rateLimitType: "seven_day",
+          },
         },
         result({}),
       ],
@@ -1003,17 +1055,27 @@ test("a far-reset rejection the CLI works past, or that no 429 retry follows, do
   const rejected = rejectedThenHang("seven_day_opus", RESET_2030);
   for (const [name, messages] of [
     ["assistant output, then success", [...rejected, assistant, result({})]],
-    ["assistant output, then a 429 retry", [...rejected, assistant, RETRY_429, result({})]],
+    [
+      "assistant output, then a 429 retry",
+      [...rejected, assistant, RETRY_429, result({})],
+    ],
     ["no retry, then success", [...rejected, result({})]],
-    ["a later allowed event, then a 429 retry", [
-      ...rejected,
-      {
-        type: "rate_limit_event",
-        rate_limit_info: { status: "allowed", resetsAt: RESET_2030, rateLimitType: "seven_day" },
-      },
-      RETRY_429,
-      result({}),
-    ]],
+    [
+      "a later allowed event, then a 429 retry",
+      [
+        ...rejected,
+        {
+          type: "rate_limit_event",
+          rate_limit_info: {
+            status: "allowed",
+            resetsAt: RESET_2030,
+            rateLimitType: "seven_day",
+          },
+        },
+        RETRY_429,
+        result({}),
+      ],
+    ],
   ]) {
     const cli = waitingCli(messages, { exitCode: 0 });
     const { outputs } = await runCase({
@@ -1066,7 +1128,10 @@ test("each leg gets the scrub, a bounded watchdog, the flags and the preamble", 
     assert.ok(call.args.includes(flag), flag);
   }
   assert.equal(call.args.includes("--setting-sources"), false);
-  assert.equal(call.args[call.args.indexOf("--permission-prompts") + 1], "none");
+  assert.equal(
+    call.args[call.args.indexOf("--permission-prompts") + 1],
+    "none",
+  );
   assert.equal(call.args[call.args.indexOf("--permission-mode") + 1], "auto");
   assert.equal(call.args[call.args.indexOf("--tools") + 1], "Read,Bash");
   assert.equal(
@@ -1119,9 +1184,13 @@ test("legEnv removes every workflow file-command variable", async () => {
   const base = Object.fromEntries(
     FILE_COMMAND_VARIABLES.map((n) => [n, `/runner/${n}`]),
   );
-  const env = legEnv(base, { leg: "api-key", value: KEY }, {
-    watchdogMaxWaitMs: "60000",
-  });
+  const env = legEnv(
+    base,
+    { leg: "api-key", value: KEY },
+    {
+      watchdogMaxWaitMs: "60000",
+    },
+  );
   assert.deepEqual(
     FILE_COMMAND_VARIABLES.filter((n) => n in env),
     [],
@@ -1251,42 +1320,53 @@ function writableTree(dir) {
   return file;
 }
 
-test("the leg finds the CLI install tree read-only, and its modes come back after", asNonRoot, async () => {
-  let installed;
-  let added;
-  const { calls } = await runCase({
-    sub: SUCCESS,
-    prepare: (dir) => {
-      installed = writableTree(path.join(dir, "cli"));
-      added = path.join(dir, "cli", "node_modules", "pkg", "added.js");
-      return { FAKE_WRITE: `${installed}:${added}` };
-    },
-  });
-  assert.deepEqual(
-    calls.map((c) => c.writes),
-    [["EACCES", "EACCES"]],
-  );
-  assert.equal(fs.readFileSync(installed, "utf8"), "original\n");
-  assert.equal(fs.existsSync(added), false);
-  assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
-  assert.equal(fs.statSync(path.dirname(installed)).mode & 0o200, 0o200);
-});
+test(
+  "the leg finds the CLI install tree read-only, and its modes come back after",
+  asNonRoot,
+  async () => {
+    let installed;
+    let added;
+    const { calls } = await runCase({
+      sub: SUCCESS,
+      prepare: (dir) => {
+        installed = writableTree(path.join(dir, "cli"));
+        added = path.join(dir, "cli", "node_modules", "pkg", "added.js");
+        return { FAKE_WRITE: `${installed}:${added}` };
+      },
+    });
+    assert.deepEqual(
+      calls.map((c) => c.writes),
+      [["EACCES", "EACCES"]],
+    );
+    assert.equal(fs.readFileSync(installed, "utf8"), "original\n");
+    assert.equal(fs.existsSync(added), false);
+    assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
+    assert.equal(fs.statSync(path.dirname(installed)).mode & 0o200, 0o200);
+  },
+);
 
-test("_work/_actions beside RUNNER_WORKSPACE is read-only during the leg and writable after", asNonRoot, async () => {
-  let action;
-  const { calls } = await runCase({
-    key: SUCCESS,
-    prepare: (dir) => {
-      const work = path.join(dir, "_work");
-      fs.mkdirSync(path.join(work, "repo"), { recursive: true });
-      action = writableTree(path.join(work, "_actions", "owner", "action"));
-      return { RUNNER_WORKSPACE: path.join(work, "repo"), FAKE_WRITE: action };
-    },
-  });
-  assert.deepEqual(calls[0].writes, ["EACCES"]);
-  assert.equal(fs.readFileSync(action, "utf8"), "original\n");
-  fs.appendFileSync(action, "after\n");
-});
+test(
+  "_work/_actions beside RUNNER_WORKSPACE is read-only during the leg and writable after",
+  asNonRoot,
+  async () => {
+    let action;
+    const { calls } = await runCase({
+      key: SUCCESS,
+      prepare: (dir) => {
+        const work = path.join(dir, "_work");
+        fs.mkdirSync(path.join(work, "repo"), { recursive: true });
+        action = writableTree(path.join(work, "_actions", "owner", "action"));
+        return {
+          RUNNER_WORKSPACE: path.join(work, "repo"),
+          FAKE_WRITE: action,
+        };
+      },
+    });
+    assert.deepEqual(calls[0].writes, ["EACCES"]);
+    assert.equal(fs.readFileSync(action, "utf8"), "original\n");
+    fs.appendFileSync(action, "after\n");
+  },
+);
 
 function recordingSpawn(spawned) {
   return (command, args) => {
@@ -1342,106 +1422,128 @@ test("with neither tree present, the leg runs the CLI directly", async () => {
   assert.deepEqual(spawned, [[fakeCli, cliArgs(config)]]);
 });
 
-test("under bwrap a leg cannot put the write bits back on the install tree", withBwrap, async () => {
-  let installed;
-  const { calls } = await runCase({
-    key: SUCCESS,
-    prepare: (dir) => {
-      installed = writableTree(path.join(dir, "cli"));
-      return { FAKE_CHMOD: installed, FAKE_WRITE: installed };
-    },
-    spawn: spawnChild,
-  });
-  assert.deepEqual(calls[0].chmods, ["EROFS"]);
-  assert.notEqual(calls[0].writes[0], "written");
-  assert.equal(fs.readFileSync(installed, "utf8"), "original\n");
-  assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
-});
-
-test("under bwrap a leg cannot put the write bits back on _work/_actions", withBwrap, async () => {
-  let action;
-  const { calls } = await runCase({
-    key: SUCCESS,
-    prepare: (dir) => {
-      const work = path.join(dir, "_work");
-      fs.mkdirSync(path.join(work, "repo"), { recursive: true });
-      action = writableTree(path.join(work, "_actions", "owner", "action"));
-      return {
-        RUNNER_WORKSPACE: path.join(work, "repo"),
-        FAKE_CHMOD: action,
-        FAKE_WRITE: action,
-      };
-    },
-    spawn: spawnChild,
-  });
-  assert.deepEqual(calls[0].chmods, ["EROFS"]);
-  assert.notEqual(calls[0].writes[0], "written");
-  assert.equal(fs.readFileSync(action, "utf8"), "original\n");
-  assert.equal(fs.statSync(action).mode & 0o777, 0o755);
-});
-
-test("a CLI under bwrap does not outlive a timed-out leg", withBwrap, async () => {
-  let survived;
-  const { outputs } = await runCase({
-    key: SUCCESS,
-    keySleep: true,
-    legTimeoutMs: 300,
-    prepare: (dir) => {
-      writableTree(path.join(dir, "cli"));
-      survived = path.join(dir, "survived");
-      return { FAKE_SURVIVED: survived };
-    },
-    spawn: spawnChild,
-  });
-  assert.equal(outputs["lane-class"], "timeout");
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);
-  assert.equal(fs.existsSync(survived), false);
-});
-
-test("the install tree is writable again when a leg throws", asNonRoot, async () => {
-  let installed;
-  await assert.rejects(() =>
-    runCase({
+test(
+  "under bwrap a leg cannot put the write bits back on the install tree",
+  withBwrap,
+  async () => {
+    let installed;
+    const { calls } = await runCase({
       key: SUCCESS,
       prepare: (dir) => {
         installed = writableTree(path.join(dir, "cli"));
-        return {};
+        return { FAKE_CHMOD: installed, FAKE_WRITE: installed };
       },
-      spawn: () => {
-        throw new Error("spawn failed");
+      spawn: spawnChild,
+    });
+    assert.deepEqual(calls[0].chmods, ["EROFS"]);
+    assert.notEqual(calls[0].writes[0], "written");
+    assert.equal(fs.readFileSync(installed, "utf8"), "original\n");
+    assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
+  },
+);
+
+test(
+  "under bwrap a leg cannot put the write bits back on _work/_actions",
+  withBwrap,
+  async () => {
+    let action;
+    const { calls } = await runCase({
+      key: SUCCESS,
+      prepare: (dir) => {
+        const work = path.join(dir, "_work");
+        fs.mkdirSync(path.join(work, "repo"), { recursive: true });
+        action = writableTree(path.join(work, "_actions", "owner", "action"));
+        return {
+          RUNNER_WORKSPACE: path.join(work, "repo"),
+          FAKE_CHMOD: action,
+          FAKE_WRITE: action,
+        };
       },
-    }),
-  /spawn failed/u);
-  assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
-});
+      spawn: spawnChild,
+    });
+    assert.deepEqual(calls[0].chmods, ["EROFS"]);
+    assert.notEqual(calls[0].writes[0], "written");
+    assert.equal(fs.readFileSync(action, "utf8"), "original\n");
+    assert.equal(fs.statSync(action).mode & 0o777, 0o755);
+  },
+);
+
+test(
+  "a CLI under bwrap does not outlive a timed-out leg",
+  withBwrap,
+  async () => {
+    let survived;
+    const { outputs } = await runCase({
+      key: SUCCESS,
+      keySleep: true,
+      legTimeoutMs: 300,
+      prepare: (dir) => {
+        writableTree(path.join(dir, "cli"));
+        survived = path.join(dir, "survived");
+        return { FAKE_SURVIVED: survived };
+      },
+      spawn: spawnChild,
+    });
+    assert.equal(outputs["lane-class"], "timeout");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6000);
+    assert.equal(fs.existsSync(survived), false);
+  },
+);
+
+test(
+  "the install tree is writable again when a leg throws",
+  asNonRoot,
+  async () => {
+    let installed;
+    await assert.rejects(
+      () =>
+        runCase({
+          key: SUCCESS,
+          prepare: (dir) => {
+            installed = writableTree(path.join(dir, "cli"));
+            return {};
+          },
+          spawn: () => {
+            throw new Error("spawn failed");
+          },
+        }),
+      /spawn failed/u,
+    );
+    assert.equal(fs.statSync(installed).mode & 0o777, 0o755);
+  },
+);
 
 test("a failed mode restore still cuts off what a leg appended to the step files", async () => {
   const chmodSync = fs.chmodSync;
   let cli;
   let output;
   try {
-    await assert.rejects(() =>
-      runCase({
-        key: SUCCESS,
-        prepare: (dir) => {
-          cli = path.join(dir, "cli");
-          writableTree(cli);
-          output = path.join(dir, "output");
-          fs.writeFileSync(output, "cli-version=2.1.302\n");
-          return { GITHUB_OUTPUT: output };
-        },
-        spawn: () => {
-          fs.chmodSync(output, 0o644);
-          fs.appendFileSync(output, "PLANTED=1\n");
-          fs.chmodSync = () => {
-            throw Object.assign(new Error("EIO: i/o error, chmod"), { code: "EIO" });
-          };
-          return fakeChild({
-            stdout: SUCCESS.map((m) => JSON.stringify(m)).join("\n"),
-          });
-        },
-      }),
-    /EIO/u);
+    await assert.rejects(
+      () =>
+        runCase({
+          key: SUCCESS,
+          prepare: (dir) => {
+            cli = path.join(dir, "cli");
+            writableTree(cli);
+            output = path.join(dir, "output");
+            fs.writeFileSync(output, "cli-version=2.1.302\n");
+            return { GITHUB_OUTPUT: output };
+          },
+          spawn: () => {
+            fs.chmodSync(output, 0o644);
+            fs.appendFileSync(output, "PLANTED=1\n");
+            fs.chmodSync = () => {
+              throw Object.assign(new Error("EIO: i/o error, chmod"), {
+                code: "EIO",
+              });
+            };
+            return fakeChild({
+              stdout: SUCCESS.map((m) => JSON.stringify(m)).join("\n"),
+            });
+          },
+        }),
+      /EIO/u,
+    );
   } finally {
     fs.chmodSync = chmodSync;
   }
@@ -1474,24 +1576,28 @@ test("a same-size rewrite of a step file is put back byte for byte", async () =>
   assert.equal(fs.readFileSync(output, "utf8"), original);
 });
 
-test("a process the leg leaves behind cannot add a lane-class after the launcher writes its own", withBwrap, async () => {
-  const dir = path.join(root, "run-straggler");
-  const env = runEnv(dir, {});
-  fs.writeFileSync(env.GITHUB_OUTPUT, "");
-  env.FAKE_KEY = legFile(dir, "key.jsonl", SUCCESS);
-  env.FAKE_KEY_EXIT = "0";
-  env.FAKE_STRAGGLE = env.GITHUB_OUTPUT;
-  env.FAKE_STRAGGLE_DONE = path.join(dir, "straggler-done");
-  await run(env);
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
-  assert.equal(fs.readFileSync(env.FAKE_STRAGGLE_DONE, "utf8"), "EROFS");
-  const lines = fs.readFileSync(env.GITHUB_OUTPUT, "utf8").trim().split("\n");
-  assert.deepEqual(
-    lines.filter((line) => line.startsWith("lane-class=")),
-    ["lane-class="],
-  );
-  assert.equal(lines.at(-1), "structured-output-file=");
-});
+test(
+  "a process the leg leaves behind cannot add a lane-class after the launcher writes its own",
+  withBwrap,
+  async () => {
+    const dir = path.join(root, "run-straggler");
+    const env = runEnv(dir, {});
+    fs.writeFileSync(env.GITHUB_OUTPUT, "");
+    env.FAKE_KEY = legFile(dir, "key.jsonl", SUCCESS);
+    env.FAKE_KEY_EXIT = "0";
+    env.FAKE_STRAGGLE = env.GITHUB_OUTPUT;
+    env.FAKE_STRAGGLE_DONE = path.join(dir, "straggler-done");
+    await run(env);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+    assert.equal(fs.readFileSync(env.FAKE_STRAGGLE_DONE, "utf8"), "EROFS");
+    const lines = fs.readFileSync(env.GITHUB_OUTPUT, "utf8").trim().split("\n");
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith("lane-class=")),
+      ["lane-class="],
+    );
+    assert.equal(lines.at(-1), "structured-output-file=");
+  },
+);
 
 test("stdout is captured in memory and an overflow past the byte cap stops the leg as class other", async () => {
   const seen = [];
@@ -1517,11 +1623,11 @@ test("stdout is captured in memory and an overflow past the byte cap stops the l
   assert.equal(outputs["lane-class"], "other");
   assert.equal(records[0].class, "other");
   assert.equal(records[0].next, null);
-  assert.equal(records[0].message, "CLI stdout passed 64 bytes; the leg was stopped");
   assert.equal(
-    fs.statSync(path.join(config.workDir, "leg-1.jsonl")).size,
-    64,
+    records[0].message,
+    "CLI stdout passed 64 bytes; the leg was stopped",
   );
+  assert.equal(fs.statSync(path.join(config.workDir, "leg-1.jsonl")).size, 64);
   assert.equal(
     fs.readFileSync(outputs["execution-file"], "utf8"),
     '[{"type":"system"}]',
@@ -1633,10 +1739,13 @@ test("the action's cli-version default resolves the newest release from npm view
     fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
   );
   let viewed = 0;
-  const version = resolveCliVersion(action.inputs["cli-version"].default, () => {
-    viewed += 1;
-    return "2.1.999\n";
-  });
+  const version = resolveCliVersion(
+    action.inputs["cli-version"].default,
+    () => {
+      viewed += 1;
+      return "2.1.999\n";
+    },
+  );
   assert.equal(version, "2.1.999");
   assert.equal(viewed, 1);
 });
@@ -1703,13 +1812,31 @@ test("readConfig takes exactly one credential, named after the role, never from 
 
 test("readConfig takes the fallback token under its fixed name, one credential of three, and a closed fallback-ready", async () => {
   const fallback = readConfig(
-    configEnv({ LANE_ROLE: "issue-lane", LANE_API_KEY: "", LANE_FALLBACK_TOKEN: FALLBACK_TOKEN }),
+    configEnv({
+      LANE_ROLE: "issue-lane",
+      LANE_API_KEY: "",
+      LANE_FALLBACK_TOKEN: FALLBACK_TOKEN,
+    }),
   );
-  assert.deepEqual(fallback.leg, { leg: "fallback", name: FALLBACK_NAME, value: FALLBACK_TOKEN });
+  assert.deepEqual(fallback.leg, {
+    leg: "fallback",
+    name: FALLBACK_NAME,
+    value: FALLBACK_TOKEN,
+  });
   for (const [overrides, count] of [
     [{ LANE_FALLBACK_TOKEN: FALLBACK_TOKEN }, 2],
-    [{ LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN, LANE_FALLBACK_TOKEN: FALLBACK_TOKEN }, 2],
-    [{ LANE_SUBSCRIPTION_TOKEN: TOKEN, LANE_FALLBACK_TOKEN: FALLBACK_TOKEN }, 3],
+    [
+      {
+        LANE_API_KEY: "",
+        LANE_SUBSCRIPTION_TOKEN: TOKEN,
+        LANE_FALLBACK_TOKEN: FALLBACK_TOKEN,
+      },
+      2,
+    ],
+    [
+      { LANE_SUBSCRIPTION_TOKEN: TOKEN, LANE_FALLBACK_TOKEN: FALLBACK_TOKEN },
+      3,
+    ],
   ]) {
     assert.throws(
       () => readConfig(configEnv(overrides)),
@@ -1719,15 +1846,25 @@ test("readConfig takes the fallback token under its fixed name, one credential o
     );
   }
   assert.equal(readConfig(configEnv()).fallbackReady, false);
-  assert.equal(readConfig(configEnv({ LANE_FALLBACK_READY: "false" })).fallbackReady, false);
-  assert.equal(readConfig(configEnv({ LANE_FALLBACK_READY: "true" })).fallbackReady, true);
-  assert.equal(readConfig(configEnv({ LANE_FALLBACK_READY: "true" })).handoffOnly, false);
+  assert.equal(
+    readConfig(configEnv({ LANE_FALLBACK_READY: "false" })).fallbackReady,
+    false,
+  );
+  assert.equal(
+    readConfig(configEnv({ LANE_FALLBACK_READY: "true" })).fallbackReady,
+    true,
+  );
+  assert.equal(
+    readConfig(configEnv({ LANE_FALLBACK_READY: "true" })).handoffOnly,
+    false,
+  );
   const last = readConfig(configEnv({ LANE_FALLBACK_READY: "handoff-only" }));
   assert.deepEqual([last.fallbackReady, last.handoffOnly], [true, true]);
   for (const value of ["True", "1", "yes", "Handoff-only"]) {
     assert.throws(
       () => readConfig(configEnv({ LANE_FALLBACK_READY: value })),
-      (error) => error instanceof LaneError && /fallback-ready/u.test(error.message),
+      (error) =>
+        error instanceof LaneError && /fallback-ready/u.test(error.message),
       JSON.stringify(value),
     );
   }
@@ -1746,8 +1883,15 @@ test("a leg's files go to LANE_RESULTS_DIR, and LANE_READ_ONLY_PATHS are bound r
   assert.equal(config.resultsDir, dir);
   assert.deepEqual(config.readOnlyExtra, [extra]);
   assert.ok(readOnlyPaths(config, {}).includes(extra));
-  for (const bad of [{ LANE_RESULTS_DIR: "relative" }, { LANE_READ_ONLY_PATHS: "relative" }]) {
-    assert.throws(() => readConfig(configEnv(bad)), LaneError, JSON.stringify(bad));
+  for (const bad of [
+    { LANE_RESULTS_DIR: "relative" },
+    { LANE_READ_ONLY_PATHS: "relative" },
+  ]) {
+    assert.throws(
+      () => readConfig(configEnv(bad)),
+      LaneError,
+      JSON.stringify(bad),
+    );
   }
   const modes = [];
   lockTrees([dir], modes);
@@ -1767,10 +1911,7 @@ test("readConfig refuses bypass and bad values", async () => {
   );
   assert.throws(() => readConfig(configEnv({ LANE_MODEL: "a b" })), /model/u);
   assert.throws(() => readConfig(configEnv({ LANE_NAME: "" })), /lane/u);
-  assert.throws(
-    () => readConfig(configEnv({ LANE_ROLE: "Reviews" })),
-    /role/u,
-  );
+  assert.throws(() => readConfig(configEnv({ LANE_ROLE: "Reviews" })), /role/u);
   assert.throws(
     () =>
       readConfig(
@@ -1842,46 +1983,92 @@ test("block-outside-reads off leaves the settings byte-identical; on adds the re
   for (const value of [undefined, "", "false", " false "]) {
     const config = readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: value }));
     assert.equal(config.blockOutsideReads, false, String(value));
-    assert.deepEqual(settings(cliArgs(config)), [SANDBOX_SETTINGS], String(value));
-    const unsandboxed = readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: value, LANE_SANDBOX: "false" }));
-    assert.equal(cliArgs(unsandboxed).includes("--settings"), false, String(value));
+    assert.deepEqual(
+      settings(cliArgs(config)),
+      [SANDBOX_SETTINGS],
+      String(value),
+    );
+    const unsandboxed = readConfig(
+      configEnv({ LANE_BLOCK_OUTSIDE_READS: value, LANE_SANDBOX: "false" }),
+    );
+    assert.equal(
+      cliArgs(unsandboxed).includes("--settings"),
+      false,
+      String(value),
+    );
   }
   const on = readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: "true" }));
   assert.equal(on.blockOutsideReads, true);
-  assert.deepEqual(settings(cliArgs(on)).map((s) => JSON.parse(s)), [
-    { ...JSON.parse(SANDBOX_SETTINGS), permissions: { blockReadsOutsideWorkingDirectories: true } },
-  ]);
-  const unsandboxed = readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: "true", LANE_SANDBOX: "false" }));
-  assert.deepEqual(settings(cliArgs(unsandboxed)).map((s) => JSON.parse(s)), [
-    { permissions: { blockReadsOutsideWorkingDirectories: true } },
-  ]);
+  assert.deepEqual(
+    settings(cliArgs(on)).map((s) => JSON.parse(s)),
+    [
+      {
+        ...JSON.parse(SANDBOX_SETTINGS),
+        permissions: { blockReadsOutsideWorkingDirectories: true },
+      },
+    ],
+  );
+  const unsandboxed = readConfig(
+    configEnv({ LANE_BLOCK_OUTSIDE_READS: "true", LANE_SANDBOX: "false" }),
+  );
+  assert.deepEqual(
+    settings(cliArgs(unsandboxed)).map((s) => JSON.parse(s)),
+    [{ permissions: { blockReadsOutsideWorkingDirectories: true } }],
+  );
   for (const value of ["yes", "True", "1"]) {
     assert.throws(
       () => readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: value })),
       (error) =>
         error instanceof LaneError &&
-        error.message === `block-outside-reads ${JSON.stringify(value)} is not true, false or empty`,
+        error.message ===
+          `block-outside-reads ${JSON.stringify(value)} is not true, false or empty`,
       value,
     );
   }
   for (const version of ["2.1.257", "2.2.0", "3.0.0"]) {
-    assert.equal(readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: "true", LANE_CLI_VERSION: version })).blockOutsideReads, true, version);
-  }
-  for (const version of ["2.1.256", "2.0.999", "1.9.300"]) {
-    assert.throws(
-      () => readConfig(configEnv({ LANE_BLOCK_OUTSIDE_READS: "true", LANE_CLI_VERSION: version })),
-      (error) =>
-        error instanceof LaneError &&
-        error.message === `block-outside-reads needs Claude Code 2.1.257 or later; cli-version is ${JSON.stringify(version)}`,
+    assert.equal(
+      readConfig(
+        configEnv({
+          LANE_BLOCK_OUTSIDE_READS: "true",
+          LANE_CLI_VERSION: version,
+        }),
+      ).blockOutsideReads,
+      true,
       version,
     );
   }
-  assert.equal(readConfig(configEnv({ LANE_CLI_VERSION: "2.1.100" })).blockOutsideReads, false, "an older CLI is fine while the block is off");
+  for (const version of ["2.1.256", "2.0.999", "1.9.300"]) {
+    assert.throws(
+      () =>
+        readConfig(
+          configEnv({
+            LANE_BLOCK_OUTSIDE_READS: "true",
+            LANE_CLI_VERSION: version,
+          }),
+        ),
+      (error) =>
+        error instanceof LaneError &&
+        error.message ===
+          `block-outside-reads needs Claude Code 2.1.257 or later; cli-version is ${JSON.stringify(version)}`,
+      version,
+    );
+  }
+  assert.equal(
+    readConfig(configEnv({ LANE_CLI_VERSION: "2.1.100" })).blockOutsideReads,
+    false,
+    "an older CLI is fine while the block is off",
+  );
   const cli = readAction("run-claude-cli");
   assert.equal(cli.inputs["block-outside-reads"].default, "false");
-  assert.match(cli.inputs["block-outside-reads"].description, /https:\/\/code\.claude\.com\/docs\/en\/settings-reference/u);
+  assert.match(
+    cli.inputs["block-outside-reads"].description,
+    /https:\/\/code\.claude\.com\/docs\/en\/settings-reference/u,
+  );
   const run = cli.runs.steps.find((s) => s.id === "run");
-  assert.equal(run.env.LANE_BLOCK_OUTSIDE_READS, "${{ inputs.block-outside-reads }}");
+  assert.equal(
+    run.env.LANE_BLOCK_OUTSIDE_READS,
+    `\${{ inputs.block-outside-reads }}`,
+  );
 });
 
 test("the sandbox input defaults to true and reaches both the isolation and run steps", async () => {
@@ -1889,7 +2076,7 @@ test("the sandbox input defaults to true and reaches both the isolation and run 
   assert.equal(cli.inputs.sandbox.default, "true");
   for (const id of ["isolation", "run"]) {
     const step = cli.runs.steps.find((s) => s.id === id);
-    assert.equal(step.env.LANE_SANDBOX, "${{ inputs.sandbox }}", id);
+    assert.equal(step.env.LANE_SANDBOX, `\${{ inputs.sandbox }}`, id);
   }
 });
 
@@ -1963,7 +2150,11 @@ test("the disallow-mcp input defaults to true and reaches run-claude-cli and run
     const action = readAction(actionName);
     assert.equal(action.inputs["disallow-mcp"].default, "true", actionName);
     const step = action.runs.steps.find((s) => s.id === stepId);
-    assert.equal(step.env.LANE_DISALLOW_MCP, "${{ inputs.disallow-mcp }}", actionName);
+    assert.equal(
+      step.env.LANE_DISALLOW_MCP,
+      `\${{ inputs.disallow-mcp }}`,
+      actionName,
+    );
   }
 });
 
@@ -2093,14 +2284,28 @@ test("fileClean is true only for a readable file with no credential", async () =
     fs.writeFileSync(file, text);
     return file;
   };
-  assert.equal(fileClean(write("clean.json", '[{"type":"result"}]'), [TOKEN]), true, "clean");
   assert.equal(
-    fileClean(write("key.json", '[{"text":"sk-ant-api03-abcdefghij"}]'), [TOKEN]),
+    fileClean(write("clean.json", '[{"type":"result"}]'), [TOKEN]),
+    true,
+    "clean",
+  );
+  assert.equal(
+    fileClean(write("key.json", '[{"text":"sk-ant-api03-abcdefghij"}]'), [
+      TOKEN,
+    ]),
     false,
     "key-shaped string",
   );
-  assert.equal(fileClean(write("secret.json", `[{"text":"${TOKEN}"}]`), [TOKEN]), false, "leg secret");
-  assert.equal(fileClean(path.join(dir, "missing.json"), [TOKEN]), false, "missing file");
+  assert.equal(
+    fileClean(write("secret.json", `[{"text":"${TOKEN}"}]`), [TOKEN]),
+    false,
+    "leg secret",
+  );
+  assert.equal(
+    fileClean(path.join(dir, "missing.json"), [TOKEN]),
+    false,
+    "missing file",
+  );
 });
 
 test("run writes execution-file-clean from a scan of the execution file", async () => {
@@ -2109,20 +2314,31 @@ test("run writes execution-file-clean from a scan of the execution file", async 
     [
       "secret",
       [
-        { type: "user", message: { content: [{ type: "tool_result", content: `env: ${TOKEN}` }] } },
+        {
+          type: "user",
+          message: {
+            content: [{ type: "tool_result", content: `env: ${TOKEN}` }],
+          },
+        },
         ...SESSION_LIMIT,
       ],
       "false",
     ],
   ]) {
     const dir = path.join(root, `run-execution-file-${name}`);
-    const env = runEnv(dir, { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN });
+    const env = runEnv(dir, {
+      LANE_API_KEY: "",
+      LANE_SUBSCRIPTION_TOKEN: TOKEN,
+    });
     env.FAKE_SUB = legFile(dir, "sub.jsonl", messages);
     env.FAKE_SUB_EXIT = "1";
     await assert.rejects(() => run(env), /class=rate-limit/u, name);
     const outputs = readOutputs(env.GITHUB_OUTPUT);
     assert.equal(outputs["execution-file-clean"], expected, name);
-    assert.ok(fs.existsSync(outputs["execution-file"]), `${name}: the file is kept`);
+    assert.ok(
+      fs.existsSync(outputs["execution-file"]),
+      `${name}: the file is kept`,
+    );
   }
 });
 
@@ -2379,7 +2595,7 @@ test("the summary shows a closed token per class and never a record's message", 
   ];
   const table = summaryTable(classes.map(record));
   assert.equal(table.includes("planted"), false);
-  assert.match(table, /\| success \|  \| 0 \| 0 \|  \|  \|  \|$/mu);
+  assert.match(table, /\| success \| {2}\| 0 \| 0 \| {2}\| {2}\| {2}\|$/mu);
   assert.match(
     table,
     /\| auth \| .* \| credential unusable: 401 or 402 hands off to the subscription job, 403 \(permission\) stops the run; the owner fixes the key by hand \|/u,
@@ -2400,12 +2616,20 @@ test("a handoff to the fallback job says the fallback job runs instead, whatever
     next,
   });
   for (const [failureClass, reason, note] of [
-    ["auth", "auth", "credential refused: the fallback job runs instead; the owner replaces the secret"],
+    [
+      "auth",
+      "auth",
+      "credential refused: the fallback job runs instead; the owner replaces the secret",
+    ],
     ["other", "credit-stop", "credits used up: the fallback job runs instead"],
     ["rate-limit", "limit-stop", "limit stop: the fallback job runs instead"],
   ]) {
     const table = summaryTable([record(failureClass, "fallback")], reason);
-    assert.match(table, new RegExp(`\\| fallback \\| ${note} \\|$`, "mu"), reason);
+    assert.match(
+      table,
+      new RegExp(`\\| fallback \\| ${note} \\|$`, "mu"),
+      reason,
+    );
   }
   assert.match(
     summaryTable([record("rate-limit", null)], ""),
@@ -2428,8 +2652,16 @@ test("a handoff with no further leg says so and names no fallback job", async ()
     next: null,
   });
   for (const [failureClass, reason, note] of [
-    ["auth", "auth", "credential refused: handed off, no further leg runs; the owner replaces the secret"],
-    ["other", "credit-stop", "credits used up: handed off, no further leg runs"],
+    [
+      "auth",
+      "auth",
+      "credential refused: handed off, no further leg runs; the owner replaces the secret",
+    ],
+    [
+      "other",
+      "credit-stop",
+      "credits used up: handed off, no further leg runs",
+    ],
     ["rate-limit", "limit-stop", "limit stop: handed off, no further leg runs"],
   ]) {
     const table = summaryTable([record(failureClass)], reason);
@@ -2455,11 +2687,14 @@ test("run on a refused last subscription leg with handoff-only warns once and na
     ],
   );
   const outputs = readOutputs(env.GITHUB_OUTPUT);
-  assert.deepEqual([outputs.handoff, outputs["handoff-reason"]], ["true", "auth"]);
+  assert.deepEqual(
+    [outputs.handoff, outputs["handoff-reason"]],
+    ["true", "auth"],
+  );
   const summary = fs.readFileSync(env.GITHUB_STEP_SUMMARY, "utf8");
   assert.match(
     summary,
-    /\|  \| credential refused: handed off, no further leg runs; the owner replaces the secret \|/u,
+    /\| {2}\| credential refused: handed off, no further leg runs; the owner replaces the secret \|/u,
   );
   assert.doesNotMatch(summary, /fallback/u);
 });
@@ -2475,7 +2710,9 @@ test("run on a refused subscription token with a fallback ready warns the owner 
   env.FAKE_SUB_EXIT = "1";
   const lines = await captureStdout(() => run(env));
   const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
-  const closed = lines.indexOf(`::${lines[opened].slice("::stop-commands::".length)}::`);
+  const closed = lines.indexOf(
+    `::${lines[opened].slice("::stop-commands::".length)}::`,
+  );
   const warnings = lines
     .map((l, i) => [l, i])
     .filter(([l]) => l.startsWith("::warning") && l.includes("class=auth"));
@@ -2496,20 +2733,36 @@ test("run on a refused subscription token with a fallback ready warns the owner 
 test("no refused-credential warning without an auth handoff to the fallback job", async () => {
   for (const [name, overrides, leg, messages] of [
     ["key auth", {}, "KEY", AUTH],
-    ["no fallback", { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN }, "SUB", AUTH],
+    [
+      "no fallback",
+      { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN },
+      "SUB",
+      AUTH,
+    ],
     [
       "limit stop",
-      { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN, LANE_FALLBACK_READY: "true" },
+      {
+        LANE_API_KEY: "",
+        LANE_SUBSCRIPTION_TOKEN: TOKEN,
+        LANE_FALLBACK_READY: "true",
+      },
       "SUB",
       SESSION_LIMIT,
     ],
   ]) {
-    const dir = path.join(root, `run-no-auth-warning-${name.replace(" ", "-")}`);
+    const dir = path.join(
+      root,
+      `run-no-auth-warning-${name.replace(" ", "-")}`,
+    );
     const env = runEnv(dir, overrides);
     env[`FAKE_${leg}`] = legFile(dir, "leg.jsonl", messages);
     env[`FAKE_${leg}_EXIT`] = "1";
     const lines = await captureStdout(() => run(env));
-    assert.equal(lines.some((l) => l.includes("run-claude-cli credential")), false, name);
+    assert.equal(
+      lines.some((l) => l.includes("run-claude-cli credential")),
+      false,
+      name,
+    );
   }
 });
 
@@ -2565,9 +2818,18 @@ test("verifyManagedSettings needs a root-owned, pinned, non-writable file", asyn
       { ...PINNED, permissions: { disableBypassPermissionsMode: "enable" } },
       /disableBypassPermissionsMode/u,
     ],
-    [{ ...PINNED, allowManagedHooksOnly: undefined }, /allowManagedHooksOnly nor disableAllHooks/u],
-    [{ ...PINNED, allowManagedHooksOnly: false }, /allowManagedHooksOnly nor disableAllHooks/u],
-    [{ ...PINNED, allowManagedHooksOnly: "true" }, /allowManagedHooksOnly nor disableAllHooks/u],
+    [
+      { ...PINNED, allowManagedHooksOnly: undefined },
+      /allowManagedHooksOnly nor disableAllHooks/u,
+    ],
+    [
+      { ...PINNED, allowManagedHooksOnly: false },
+      /allowManagedHooksOnly nor disableAllHooks/u,
+    ],
+    [
+      { ...PINNED, allowManagedHooksOnly: "true" },
+      /allowManagedHooksOnly nor disableAllHooks/u,
+    ],
     [
       { ...PINNED, allowManagedHooksOnly: undefined, disableAllHooks: false },
       /allowManagedHooksOnly nor disableAllHooks/u,
@@ -2772,7 +3034,7 @@ test("both actions take loopback-base-url, empty by default, and pass it to the 
   assert.equal(apply.inputs["loopback-base-url"].default, "");
   assert.equal(
     apply.runs.steps[0].env.LOOPBACK_BASE_URL,
-    "${{ inputs.loopback-base-url }}",
+    `\${{ inputs.loopback-base-url }}`,
   );
   const cli = readAction("run-claude-cli");
   assert.equal(cli.inputs["loopback-base-url"].default, "");
@@ -2780,7 +3042,7 @@ test("both actions take loopback-base-url, empty by default, and pass it to the 
     const step = cli.runs.steps.find((s) => s.id === id);
     assert.equal(
       step.env.LANE_LOOPBACK_BASE_URL,
-      "${{ inputs.loopback-base-url }}",
+      `\${{ inputs.loopback-base-url }}`,
       id,
     );
   }
@@ -3151,7 +3413,10 @@ test("install with an exact cli-version installs that version and asks npm view 
           "https://downloads.claude.ai/claude-code-releases/2.1.305/manifest.json",
     ),
   );
-  assert.match(fs.readFileSync(world.output, "utf8"), /^cli-version=2\.1\.305$/mu);
+  assert.match(
+    fs.readFileSync(world.output, "utf8"),
+    /^cli-version=2\.1\.305$/mu,
+  );
 });
 
 for (const [name, options, pattern] of [
@@ -3258,7 +3523,12 @@ for (const [name, options, pattern] of [
 
 const { usageWarning } = require("./lane.cjs");
 
-const limitEvent = (status, rateLimitType, utilization, resetsAt = 1767225600) => ({
+const limitEvent = (
+  status,
+  rateLimitType,
+  utilization,
+  resetsAt = 1767225600,
+) => ({
   type: "rate_limit_event",
   rate_limit_info: { status, resetsAt, rateLimitType, utilization },
 });
@@ -3281,8 +3551,16 @@ const WARNED = [
 test("the log records each window's max utilization, reset and last status, and the leg's tokens", async () => {
   const [record] = (await runCase({ sub: WARNED })).records;
   assert.deepEqual(record.rate_limits, {
-    five_hour: { utilization: 0.82, resets_at: "2026-01-01T00:00:00Z", status: "allowed_warning" },
-    seven_day: { utilization: 0.3, resets_at: "2026-01-08T00:00:00Z", status: "allowed" },
+    five_hour: {
+      utilization: 0.82,
+      resets_at: "2026-01-01T00:00:00Z",
+      status: "allowed_warning",
+    },
+    seven_day: {
+      utilization: 0.3,
+      resets_at: "2026-01-08T00:00:00Z",
+      status: "allowed",
+    },
   });
   assert.deepEqual(record.usage, {
     input_tokens: 10,
@@ -3290,17 +3568,31 @@ test("the log records each window's max utilization, reset and last status, and 
     cache_read_input_tokens: 2_500_000,
     cache_creation_input_tokens: 400,
   });
-  assert.deepEqual((await runCase({ key: SUCCESS })).records[0].rate_limits, {});
+  assert.deepEqual(
+    (await runCase({ key: SUCCESS })).records[0].rate_limits,
+    {},
+  );
 });
 
 test("usageWarning names the secret and every window at a warning or at 0.70 or more", async () => {
-  const record = (rateLimits) => ({ secret: TOKEN_NAME, rate_limits: rateLimits });
+  const record = (rateLimits) => ({
+    secret: TOKEN_NAME,
+    rate_limits: rateLimits,
+  });
   const at = "2026-01-01T00:00:00Z";
   assert.equal(
     usageWarning(
       record({
-        five_hour: { utilization: 0.5, resets_at: at, status: "allowed_warning" },
-        seven_day: { utilization: 0.7, resets_at: "2026-01-08T00:00:00Z", status: "allowed" },
+        five_hour: {
+          utilization: 0.5,
+          resets_at: at,
+          status: "allowed_warning",
+        },
+        seven_day: {
+          utilization: 0.7,
+          resets_at: "2026-01-08T00:00:00Z",
+          status: "allowed",
+        },
         seven_day_opus: { utilization: 0.69, resets_at: at, status: "allowed" },
         overage: { utilization: null, resets_at: null, status: "rejected" },
       }),
@@ -3311,7 +3603,11 @@ test("usageWarning names the secret and every window at a warning or at 0.70 or 
       "window=overage status=rejected",
   );
   assert.equal(
-    usageWarning(record({ five_hour: { utilization: 0.69, resets_at: at, status: "allowed" } })),
+    usageWarning(
+      record({
+        five_hour: { utilization: 0.69, resets_at: at, status: "allowed" },
+      }),
+    ),
     null,
   );
   assert.equal(usageWarning(record({})), null);
@@ -3321,7 +3617,8 @@ async function captureStdout(action) {
   const written = [];
   const write = process.stdout.write;
   process.stdout.write = (chunk, ...rest) => {
-    if (typeof chunk !== "string") return write.call(process.stdout, chunk, ...rest);
+    if (typeof chunk !== "string")
+      return write.call(process.stdout, chunk, ...rest);
     written.push(chunk);
     return true;
   };
@@ -3337,20 +3634,33 @@ async function captureStdout(action) {
 test("run writes one usage warning after the stop-commands block ends, on a stop too", async () => {
   for (const [name, messages, exit] of [
     ["run-warned", WARNED, "0"],
-    ["run-warned-stop", [limitEvent("allowed_warning", "five_hour", 0.9), ...SESSION_LIMIT], "1"],
+    [
+      "run-warned-stop",
+      [limitEvent("allowed_warning", "five_hour", 0.9), ...SESSION_LIMIT],
+      "1",
+    ],
   ]) {
     const dir = path.join(root, name);
-    const env = runEnv(dir, { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN });
+    const env = runEnv(dir, {
+      LANE_API_KEY: "",
+      LANE_SUBSCRIPTION_TOKEN: TOKEN,
+    });
     env.FAKE_SUB = legFile(dir, "sub.jsonl", messages);
     env.FAKE_SUB_EXIT = exit;
     const lines = await captureStdout(() => run(env));
     const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
     const token = lines[opened].slice("::stop-commands::".length);
     const closed = lines.indexOf(`::${token}::`);
-    const warnings = lines.map((l, i) => [l, i]).filter(([l]) => l.startsWith("::warning title=run-claude-cli usage::"));
+    const warnings = lines
+      .map((l, i) => [l, i])
+      .filter(([l]) => l.startsWith("::warning title=run-claude-cli usage::"));
     assert.equal(warnings.length, 1, name);
     assert.ok(closed > opened && warnings[0][1] > closed, name);
-    assert.match(warnings[0][0], /AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN .* window=five_hour /u, name);
+    assert.match(
+      warnings[0][0],
+      /AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN .* window=five_hour /u,
+      name,
+    );
     assert.equal(holdsCredential(warnings[0][0], [TOKEN]), false);
   }
 });
@@ -3360,7 +3670,11 @@ test("a rejected window below 0.70 still gets the warning line", async () => {
     usageWarning({
       secret: TOKEN_NAME,
       rate_limits: {
-        seven_day: { utilization: 0.5, resets_at: "2026-01-08T00:00:00Z", status: "rejected" },
+        seven_day: {
+          utilization: 0.5,
+          resets_at: "2026-01-08T00:00:00Z",
+          status: "rejected",
+        },
       },
     }),
     "::warning title=run-claude-cli usage::AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN is near a subscription usage limit: " +
@@ -3421,10 +3735,15 @@ const TURNS = [
   {
     type: "user",
     message: {
-      content: [{ type: "tool_result", tool_use_id: "t2", content: "OTHER-RESULT" }],
+      content: [
+        { type: "tool_result", tool_use_id: "t2", content: "OTHER-RESULT" },
+      ],
     },
   },
-  { type: "assistant", message: { id: "m3", content: [{ type: "text", text: "Done." }] } },
+  {
+    type: "assistant",
+    message: { id: "m3", content: [{ type: "text", text: "Done." }] },
+  },
   result({ result: "FINAL-RESULT-TEXT" }),
 ];
 
@@ -3473,7 +3792,11 @@ test("the live view never prints an assistant message the CLI wrote as an error"
 
 test("with live-log false the leg prints nothing", async () => {
   const printed = [];
-  await runCase({ sub: TURNS, subExit: 0, write: (text) => printed.push(text) });
+  await runCase({
+    sub: TURNS,
+    subExit: 0,
+    write: (text) => printed.push(text),
+  });
   assert.deepEqual(printed, []);
 });
 
@@ -3503,7 +3826,10 @@ test("each tool argument value is cut to the fixed length with newlines collapse
 
 test("a live line holding a credential prints as the placeholder, even when the cut hides it", async () => {
   const straddle = `${"y".repeat(LIVE_VALUE_CHARS - 5)}${TOKEN}`;
-  assert.equal(holdsCredential(straddle.slice(0, LIVE_VALUE_CHARS), [TOKEN]), false);
+  assert.equal(
+    holdsCredential(straddle.slice(0, LIVE_VALUE_CHARS), [TOKEN]),
+    false,
+  );
   const { printed } = await liveCase([
     {
       type: "assistant",
@@ -3562,8 +3888,12 @@ test("run prints the live view inside the stop-commands block, by default", asyn
   env.FAKE_SUB_EXIT = "0";
   const lines = await captureStdout(() => run(env));
   const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
-  const closed = lines.indexOf(`::${lines[opened].slice("::stop-commands::".length)}::`);
-  const live = lines.map((l, i) => [l, i]).filter(([l]) => l.startsWith("[turn "));
+  const closed = lines.indexOf(
+    `::${lines[opened].slice("::stop-commands::".length)}::`,
+  );
+  const live = lines
+    .map((l, i) => [l, i])
+    .filter(([l]) => l.startsWith("[turn "));
   assert.equal(live.length, 5);
   for (const [line, at] of live) assert.ok(at > opened && at < closed, line);
 
@@ -3576,20 +3906,31 @@ test("run prints the live view inside the stop-commands block, by default", asyn
   offEnv.FAKE_SUB = legFile(offDir, "sub.jsonl", TURNS);
   offEnv.FAKE_SUB_EXIT = "0";
   const offLines = await captureStdout(() => run(offEnv));
-  assert.equal(offLines.some((l) => l.startsWith("[turn ")), false);
+  assert.equal(
+    offLines.some((l) => l.startsWith("[turn ")),
+    false,
+  );
 });
 
 test("readConfig turns the live view on by default, off with false, and refuses other values", async () => {
   for (const value of [undefined, "", "true", " true "]) {
-    assert.equal(readConfig(configEnv({ LANE_LIVE_LOG: value })).liveLog, true, String(value));
+    assert.equal(
+      readConfig(configEnv({ LANE_LIVE_LOG: value })).liveLog,
+      true,
+      String(value),
+    );
   }
-  assert.equal(readConfig(configEnv({ LANE_LIVE_LOG: "false" })).liveLog, false);
+  assert.equal(
+    readConfig(configEnv({ LANE_LIVE_LOG: "false" })).liveLog,
+    false,
+  );
   for (const value of ["no", "False", "0"]) {
     assert.throws(
       () => readConfig(configEnv({ LANE_LIVE_LOG: value })),
       (error) =>
         error instanceof LaneError &&
-        error.message === `live-log ${JSON.stringify(value)} is not true, false or empty`,
+        error.message ===
+          `live-log ${JSON.stringify(value)} is not true, false or empty`,
       value,
     );
   }
@@ -3599,18 +3940,21 @@ test("the live-log input defaults to true and reaches the run step of both actio
   const cli = readAction("run-claude-cli");
   assert.equal(cli.inputs["live-log"].default, "true");
   const step = cli.runs.steps.find((s) => s.id === "run");
-  assert.equal(step.env.LANE_LIVE_LOG, "${{ inputs.live-log }}");
+  assert.equal(step.env.LANE_LIVE_LOG, `\${{ inputs.live-log }}`);
   const chunks = readAction("run-review-chunks");
   assert.equal(chunks.inputs["live-log"].default, "true");
   const loop = chunks.runs.steps.find((s) => s.id === "loop");
-  assert.equal(loop.env.LANE_LIVE_LOG, "${{ inputs.live-log }}");
+  assert.equal(loop.env.LANE_LIVE_LOG, `\${{ inputs.live-log }}`);
 });
 
 test("lane.cjs exports judgeLeg and linesToMessages for the plugin-eval handoff", () => {
   const lane = require("./lane.cjs");
   assert.equal(typeof lane.judgeLeg, "function");
   assert.equal(typeof lane.linesToMessages, "function");
-  assert.deepEqual(lane.linesToMessages('{"type":"system"}\nnot json\n{"type":"result"}\n'), [{ type: "system" }, { type: "result" }]);
+  assert.deepEqual(
+    lane.linesToMessages('{"type":"system"}\nnot json\n{"type":"result"}\n'),
+    [{ type: "system" }, { type: "result" }],
+  );
 });
 
 function slashCli(slashCommands) {
@@ -3623,7 +3967,13 @@ function slashCli(slashCommands) {
     });
     spawned.push(child);
     process.nextTick(() => {
-      const init = { type: "system", subtype: "init", ...(slashCommands === undefined ? {} : { slash_commands: slashCommands }) };
+      const init = {
+        type: "system",
+        subtype: "init",
+        ...(slashCommands === undefined
+          ? {}
+          : { slash_commands: slashCommands }),
+      };
       child.lines([init]);
       setTimeout(() => {
         child.lines([result({ result: `ran ${spawned.length}` })]);
@@ -3643,7 +3993,11 @@ const nativeConfig = (dir) => {
 
 test("a leg whose init lists the required command runs its prompt once and reports listed", async () => {
   const cli = slashCli(["review:code-review", "code-review"]);
-  const { outputs } = await runCase({ key: SUCCESS, spawn: cli.spawn, configFor: nativeConfig });
+  const { outputs } = await runCase({
+    key: SUCCESS,
+    spawn: cli.spawn,
+    configFor: nativeConfig,
+  });
   assert.equal(cli.spawned.length, 1);
   assert.deepEqual(cli.spawned[0].signals, []);
   assert.match(cli.spawned[0].input, /Fix the failing check\./u);
@@ -3654,17 +4008,34 @@ test("a leg whose init lists the required command runs its prompt once and repor
 test("a leg whose init does not list the required command is stopped there and runs the fallback prompt", async () => {
   for (const slash of [["review:code-review"], undefined]) {
     const cli = slashCli(slash);
-    const { outputs, records } = await runCase({ key: SUCCESS, spawn: cli.spawn, configFor: nativeConfig });
+    const { outputs, records } = await runCase({
+      key: SUCCESS,
+      spawn: cli.spawn,
+      configFor: nativeConfig,
+    });
     assert.equal(cli.spawned.length, 2);
-    assert.deepEqual(cli.spawned[0].signals, ["SIGINT"], "the first CLI stops at its init");
+    assert.deepEqual(
+      cli.spawned[0].signals,
+      ["SIGINT"],
+      "the first CLI stops at its init",
+    );
     assert.match(cli.spawned[0].input, /Fix the failing check\./u);
-    assert.match(cli.spawned[1].input, /^You run unattended\.\n\nInvoke the skill\.\n$/u);
+    assert.match(
+      cli.spawned[1].input,
+      /^You run unattended\.\n\nInvoke the skill\.\n$/u,
+    );
     assert.deepEqual(cli.spawned[1].signals, []);
     assert.equal(outputs["slash-command"], "missing");
     assert.equal(outputs["lane-class"], "");
     assert.equal(records.length, 1);
-    const messages = JSON.parse(fs.readFileSync(outputs["execution-file"], "utf8"));
-    assert.equal(messages.at(-1).result, "ran 2", "the execution file is the fallback run's");
+    const messages = JSON.parse(
+      fs.readFileSync(outputs["execution-file"], "utf8"),
+    );
+    assert.equal(
+      messages.at(-1).result,
+      "ran 2",
+      "the execution file is the fallback run's",
+    );
   }
 });
 
@@ -3681,16 +4052,35 @@ test("readConfig takes require-slash-command and fallback-prompt-file together o
   const none = readConfig(configEnv());
   assert.equal("requireSlashCommand" in none, false);
   const both = readConfig(
-    configEnv({ LANE_REQUIRE_SLASH_COMMAND: "code-review", LANE_FALLBACK_PROMPT_FILE: fallback }),
+    configEnv({
+      LANE_REQUIRE_SLASH_COMMAND: "code-review",
+      LANE_FALLBACK_PROMPT_FILE: fallback,
+    }),
   );
   assert.equal(both.requireSlashCommand, "code-review");
   assert.equal(both.fallbackPromptFile, fallback);
   for (const [overrides, pattern] of [
     [{ LANE_REQUIRE_SLASH_COMMAND: "code-review" }, /together/u],
     [{ LANE_FALLBACK_PROMPT_FILE: fallback }, /together/u],
-    [{ LANE_REQUIRE_SLASH_COMMAND: "code review", LANE_FALLBACK_PROMPT_FILE: fallback }, /not a command name/u],
-    [{ LANE_REQUIRE_SLASH_COMMAND: "code-review", LANE_FALLBACK_PROMPT_FILE: path.join(root, "absent.md") }, /does not exist/u],
+    [
+      {
+        LANE_REQUIRE_SLASH_COMMAND: "code review",
+        LANE_FALLBACK_PROMPT_FILE: fallback,
+      },
+      /not a command name/u,
+    ],
+    [
+      {
+        LANE_REQUIRE_SLASH_COMMAND: "code-review",
+        LANE_FALLBACK_PROMPT_FILE: path.join(root, "absent.md"),
+      },
+      /does not exist/u,
+    ],
   ]) {
-    assert.throws(() => readConfig(configEnv(overrides)), pattern, JSON.stringify(overrides));
+    assert.throws(
+      () => readConfig(configEnv(overrides)),
+      pattern,
+      JSON.stringify(overrides),
+    );
   }
 });

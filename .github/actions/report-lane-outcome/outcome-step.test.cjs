@@ -201,7 +201,11 @@ test("a success with no execution evidence is the validation-skip shape, not a r
     assert.deepEqual(errors, [], executionFile);
     assert.equal(warnings.length, 1, executionFile);
 
-    assert.match(warnings[0], /^Claude review concluded: success, skipped-validation, /u, executionFile);
+    assert.match(
+      warnings[0],
+      /^Claude review concluded: success, skipped-validation, /u,
+      executionFile,
+    );
     assert.doesNotMatch(warnings[0], LEGACY_TOKEN, executionFile);
   }
 });
@@ -288,7 +292,10 @@ test("a usage limit reads as a skipped review and names its class", async () => 
     errors[0],
     /^AI review skipped: usage limit reached; re-run after it resets/u,
   );
-  assert.match(errors[0], /\(Claude review exited with: failure, rate-limit\)\. /u);
+  assert.match(
+    errors[0],
+    /\(Claude review exited with: failure, rate-limit\)\. /u,
+  );
 });
 
 test("a usage limit on a lane that is not a review names the lane", async () => {
@@ -386,7 +393,10 @@ test("a limit stop puts resets, credential, turns, max-turns and models on the r
   assert.equal(errors.length, 1);
   const record = readRecord(errors[0]);
   assert.equal(record.class, "rate-limit");
-  assert.deepEqual(record.resets, { at: "2026-01-01T00:00:00Z", window: "five_hour" });
+  assert.deepEqual(record.resets, {
+    at: "2026-01-01T00:00:00Z",
+    window: "five_hour",
+  });
   assert.equal(record.credential.secret, "CLAUDE_CODE_OAUTH_TOKEN");
   assert.equal(record.turns, 3);
   assert.equal(record.maxTurns, 30);
@@ -477,7 +487,12 @@ test("a run that finished past its turn cap reads as max-turns with its turns an
 
 test("a run that used every turn reads as a sizing stop, not an infrastructure error", async () => {
   const file = writeExecutionFile([
-    { type: "result", subtype: "error_max_turns", is_error: true, num_turns: 76 },
+    {
+      type: "result",
+      subtype: "error_max_turns",
+      is_error: true,
+      num_turns: 76,
+    },
   ]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",
@@ -515,9 +530,18 @@ test("a credential stop reads as withheld output to inspect, not an infrastructu
 
 test("an infrastructure error no longer lists max-turns among its examples", async () => {
   const file = writeExecutionFile([
-    { type: "result", subtype: "error_during_execution", is_error: true, num_turns: 3 },
+    {
+      type: "result",
+      subtype: "error_during_execution",
+      is_error: true,
+      num_turns: 3,
+    },
   ]);
-  const { errors } = await runOutcome({ outcome: "failure", executionFile: file, maxTurns: "30" });
+  const { errors } = await runOutcome({
+    outcome: "failure",
+    executionFile: file,
+    maxTurns: "30",
+  });
   assert.match(errors[0], /\(infrastructure error, not a code-quality signal/u);
   assert.doesNotMatch(errors[0], /max-turns exhaustion/u);
 });
@@ -536,7 +560,10 @@ test("a fallback reason rides beside the credential on the notice's and the erro
   assert.deepEqual(ok.failed, []);
   assert.equal(ok.notices.length, 1);
   const okRecord = readRecord(ok.notices[0]);
-  assert.equal(okRecord.credential.secret, "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN");
+  assert.equal(
+    okRecord.credential.secret,
+    "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN",
+  );
   assert.deepEqual(okRecord.fallback, { reason: "credit-stop" });
   assert.equal(okRecord.turns, 5);
   const authFailed = writeExecutionFile([
@@ -650,20 +677,38 @@ test("a 403 the launcher stopped is recorded with its error type, code and reque
 
 const contractExamples = [
   ...fs
-    .readFileSync(path.join(__dirname, "..", "..", "..", "docs", "lane-outcome.md"), "utf8")
+    .readFileSync(
+      path.join(__dirname, "..", "..", "..", "docs", "lane-outcome.md"),
+      "utf8",
+    )
     .matchAll(/^```json\n([\s\S]*?)^```$/gmu),
 ].flatMap(([, block]) => {
   try {
     return [JSON.parse(block)];
   } catch {
-    return block.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
+    return block
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line));
   }
 });
-const [keyLegExample, subscriptionLegExample, reviewLimitExample, fallbackLegExample] = contractExamples;
+const [
+  keyLegExample,
+  subscriptionLegExample,
+  reviewLimitExample,
+  fallbackLegExample,
+] = contractExamples;
 
 const schema = JSON.parse(
   fs.readFileSync(
-    path.join(__dirname, "..", "..", "..", "schemas", "lane-outcome.v1.schema.json"),
+    path.join(
+      __dirname,
+      "..",
+      "..",
+      "..",
+      "schemas",
+      "lane-outcome.v1.schema.json",
+    ),
     "utf8",
   ),
 );
@@ -719,17 +764,22 @@ function schemaErrors(node, value, at = "$") {
         }
         break;
       case "minimum":
-        if (typeof value === "number" && value < rule) errors.push(`${at}: < ${rule}`);
+        if (typeof value === "number" && value < rule)
+          errors.push(`${at}: < ${rule}`);
         break;
       case "maximum":
-        if (typeof value === "number" && value > rule) errors.push(`${at}: > ${rule}`);
+        if (typeof value === "number" && value > rule)
+          errors.push(`${at}: > ${rule}`);
         break;
       case "maxItems":
-        if (Array.isArray(value) && value.length > rule) errors.push(`${at}: > ${rule} items`);
+        if (Array.isArray(value) && value.length > rule)
+          errors.push(`${at}: > ${rule} items`);
         break;
       case "items":
         if (Array.isArray(value)) {
-          value.forEach((item, i) => errors.push(...schemaErrors(rule, item, `${at}[${i}]`)));
+          value.forEach((item, i) => {
+            errors.push(...schemaErrors(rule, item, `${at}[${i}]`));
+          });
         }
         break;
       case "required":
@@ -740,17 +790,23 @@ function schemaErrors(node, value, at = "$") {
         }
         break;
       case "additionalProperties":
-        assert.equal(rule, true, "only additionalProperties: true is supported");
+        assert.equal(
+          rule,
+          true,
+          "only additionalProperties: true is supported",
+        );
         break;
       case "properties":
         if (isObject) {
           for (const [name, child] of Object.entries(rule)) {
-            if (name in value) errors.push(...schemaErrors(child, value[name], `${at}.${name}`));
+            if (name in value)
+              errors.push(...schemaErrors(child, value[name], `${at}.${name}`));
           }
         }
         break;
       case "if": {
-        const branch = schemaErrors(rule, value, at).length === 0 ? node.then : node.else;
+        const branch =
+          schemaErrors(rule, value, at).length === 0 ? node.then : node.else;
         if (branch) errors.push(...schemaErrors(branch, value, at));
         break;
       }
@@ -764,7 +820,11 @@ function schemaErrors(node, value, at = "$") {
 test("the schema accepts the contract's four examples and rejects malformed records", () => {
   assert.equal(contractExamples.length, 4);
   for (const example of contractExamples) {
-    assert.deepEqual(schemaErrors(schema, example), [], JSON.stringify(example));
+    assert.deepEqual(
+      schemaErrors(schema, example),
+      [],
+      JSON.stringify(example),
+    );
   }
   const good = reviewLimitExample;
   const credential = { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" };
@@ -775,7 +835,10 @@ test("the schema accepts the contract's four examples and rejects malformed reco
     { ...good, outcome: "incomplete" },
     { v: 1, lane: "pr-review", outcome: "failure", credential },
     { v: 1, lane: "pr-review", outcome: "success" },
-    { ...good, credential: { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "token" } },
+    {
+      ...good,
+      credential: { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "token" },
+    },
     { ...good, credential: { secret: "lower_case", kind: "oauth-token" } },
     { ...good, fallback: { reason: "Auth" } },
     { ...good, turns: -1 },
@@ -784,10 +847,16 @@ test("the schema accepts the contract's four examples and rejects malformed reco
     { ...good, models: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] },
     { ...good, usage: { input: -1 } },
     { ...good, usage: { cacheRead: 1.5 } },
-    { ...good, windows: { five_hour: { utilization: 1.2, status: "allowed" } } },
+    {
+      ...good,
+      windows: { five_hour: { utilization: 1.2, status: "allowed" } },
+    },
     { ...good, windows: { seven_day: { status: "ok" } } },
     { ...good, windows: { overage: { utilization: 0.5 } } },
-    { ...good, windows: { five_hour: { resetsAt: "soon", status: "allowed" } } },
+    {
+      ...good,
+      windows: { five_hour: { resetsAt: "soon", status: "allowed" } },
+    },
   ]) {
     assert.notDeepEqual(schemaErrors(schema, bad), [], JSON.stringify(bad));
   }
@@ -799,13 +868,28 @@ test("with a lane id and a credential, every message carries one record that val
   ]);
   const runs = [
     { outcome: "success", executionFile: succeeded },
-    { outcome: "success", executionFile: succeeded, requireCompletion: "true", completion: "no summary" },
+    {
+      outcome: "success",
+      executionFile: succeeded,
+      requireCompletion: "true",
+      completion: "no summary",
+    },
     { outcome: "success", executionFile: "" },
-    { outcome: "skipped", executionFile: "", knownFailureClass: "sandbox-unavailable" },
+    {
+      outcome: "skipped",
+      executionFile: "",
+      knownFailureClass: "sandbox-unavailable",
+    },
     {
       outcome: "failure",
       executionFile: writeExecutionFile([
-        { type: "result", subtype: "success", is_error: true, num_turns: 1, api_error_status: 429 },
+        {
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          num_turns: 1,
+          api_error_status: 429,
+        },
       ]),
     },
     { outcome: "failure", executionFile: "" },
@@ -822,17 +906,44 @@ test("with a lane id and a credential, every message carries one record that val
     assert.equal(messages[0].split(MARKER).length, 2, label);
     const record = readRecord(messages[0]);
     assert.equal(outputs.record, JSON.stringify(record), label);
-    assert.equal(messages[0].includes(`${MARKER}${outputs.record}`), true, label);
+    assert.equal(
+      messages[0].includes(`${MARKER}${outputs.record}`),
+      true,
+      label,
+    );
     assert.deepEqual(schemaErrors(schema, record), [], label);
     assert.equal(record.lane, "pr-review", label);
-    assert.deepEqual(record.credential, { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" }, label);
+    assert.deepEqual(
+      record.credential,
+      { secret: "CLAUDE_CODE_OAUTH_TOKEN", kind: "oauth-token" },
+      label,
+    );
   }
 });
 
 test("the run's list-price cost reaches the record on a success and a failure, and validates", async () => {
   for (const [outcome, result] of [
-    ["success", { type: "result", subtype: "success", is_error: false, num_turns: 4, total_cost_usd: 0.5 }],
-    ["failure", { type: "result", subtype: "success", is_error: true, num_turns: 1, api_error_status: 429, total_cost_usd: 0 }],
+    [
+      "success",
+      {
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        num_turns: 4,
+        total_cost_usd: 0.5,
+      },
+    ],
+    [
+      "failure",
+      {
+        type: "result",
+        subtype: "success",
+        is_error: true,
+        num_turns: 1,
+        api_error_status: 429,
+        total_cost_usd: 0,
+      },
+    ],
   ]) {
     const { errors, notices } = await runOutcome({
       outcome,
@@ -848,7 +959,13 @@ test("the run's list-price cost reaches the record on a success and a failure, a
 
 test("the record sits before the free text and survives a 5,000-character SDK result", async () => {
   const file = writeExecutionFile([
-    { type: "result", subtype: "x".repeat(5000), is_error: true, num_turns: 2, api_error_status: 401 },
+    {
+      type: "result",
+      subtype: "x".repeat(5000),
+      is_error: true,
+      num_turns: 2,
+      api_error_status: 401,
+    },
   ]);
   const { errors } = await runOutcome({
     outcome: "failure",
@@ -897,9 +1014,18 @@ test("a review lane's usage limit writes the contract's rate-limit example", asy
   const file = writeExecutionFile([
     {
       type: "rate_limit_event",
-      rate_limit_info: { status: "rejected", resetsAt: 1792645200, rateLimitType: "five_hour" },
+      rate_limit_info: {
+        status: "rejected",
+        resetsAt: 1792645200,
+        rateLimitType: "five_hour",
+      },
     },
-    { type: "result", subtype: "success", is_error: true, api_error_status: 429 },
+    {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      api_error_status: 429,
+    },
   ]);
   const { errors } = await runOutcome({
     outcome: "failure",
@@ -958,11 +1084,43 @@ test("the step outcome and class map to the record's outcome", async () => {
   for (const [run, expected] of [
     [{ outcome: "success", executionFile: succeeded }, ["success", undefined]],
     [{ outcome: "success", executionFile: "" }, ["skip", "skipped-validation"]],
-    [{ outcome: "success", executionFile: succeeded, requireCompletion: "true" }, ["failure", "incomplete"]],
-    [{ outcome: "cancelled", executionFile: "" }, ["cancellation", "no-execution"]],
-    [{ outcome: "skipped", executionFile: "", knownFailureClass: "sandbox-unavailable" }, ["skip", "sandbox-unavailable"]],
-    [{ outcome: "failure", executionFile: succeeded, knownFailureClass: "credential-stop" }, ["failure", "credential-stop"]],
-    [{ outcome: "failure", executionFile: "", startedAt: startedLongAgo, timeoutMinutes: "11" }, ["timeout", "timeout"]],
+    [
+      {
+        outcome: "success",
+        executionFile: succeeded,
+        requireCompletion: "true",
+      },
+      ["failure", "incomplete"],
+    ],
+    [
+      { outcome: "cancelled", executionFile: "" },
+      ["cancellation", "no-execution"],
+    ],
+    [
+      {
+        outcome: "skipped",
+        executionFile: "",
+        knownFailureClass: "sandbox-unavailable",
+      },
+      ["skip", "sandbox-unavailable"],
+    ],
+    [
+      {
+        outcome: "failure",
+        executionFile: succeeded,
+        knownFailureClass: "credential-stop",
+      },
+      ["failure", "credential-stop"],
+    ],
+    [
+      {
+        outcome: "failure",
+        executionFile: "",
+        startedAt: startedLongAgo,
+        timeoutMinutes: "11",
+      },
+      ["timeout", "timeout"],
+    ],
     [{ outcome: "failure", executionFile: "" }, ["failure", "no-execution"]],
   ]) {
     const { errors, warnings, notices } = await runOutcome({
@@ -971,23 +1129,61 @@ test("the step outcome and class map to the record's outcome", async () => {
       credential: "CLAUDE_CODE_OAUTH_TOKEN",
     });
     const record = readRecord([...errors, ...warnings, ...notices][0]);
-    assert.deepEqual([record.outcome, record.class], expected, JSON.stringify(run));
+    assert.deepEqual(
+      [record.outcome, record.class],
+      expected,
+      JSON.stringify(run),
+    );
   }
 });
 
 const shellRun = (ids, ok = []) =>
   writeExecutionFile([
     ...ids.flatMap((id) => [
-      { type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command: "gh pr diff 7" } }] } },
-      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: ok.includes(id) ? "ok" : "Exit code 1", is_error: !ok.includes(id) }] } },
+      {
+        type: "assistant",
+        message: {
+          content: [
+            {
+              type: "tool_use",
+              id,
+              name: "Bash",
+              input: { command: "gh pr diff 7" },
+            },
+          ],
+        },
+      },
+      {
+        type: "user",
+        message: {
+          content: [
+            {
+              type: "tool_result",
+              tool_use_id: id,
+              content: ok.includes(id) ? "ok" : "Exit code 1",
+              is_error: !ok.includes(id),
+            },
+          ],
+        },
+      },
     ]),
-    { type: "result", subtype: "success", is_error: false, num_turns: 3, permission_denials: [] },
+    {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      num_turns: 3,
+      permission_denials: [],
+    },
   ]);
 
 test("with detect-failed-shell, a green run whose three allowed Bash calls all failed stays a success, flagged by a warning and the record", async () => {
   const executionFile = shellRun(["b1", "b2", "b3"]);
   const off = await runOutcome({ outcome: "success", executionFile });
-  assert.equal(off.outputs.review_ran, "true", "without the input the plain success rule holds");
+  assert.equal(
+    off.outputs.review_ran,
+    "true",
+    "without the input the plain success rule holds",
+  );
   assert.deepEqual(off.errors, []);
   assert.deepEqual(off.warnings, [], "without the input nothing is flagged");
 
@@ -998,9 +1194,21 @@ test("with detect-failed-shell, a green run whose three allowed Bash calls all f
     laneId: "pr-review-security",
     credential: "CLAUDE_CODE_OAUTH_TOKEN",
   });
-  assert.equal(outputs.review_failed, "false", "a shell-failed run does not fail the lane");
-  assert.equal(outputs.review_ran, "true", "a shell-failed run concludes as the success it was");
-  assert.equal(outputs.failure_class, undefined, "a shell-failed run carries no failure class");
+  assert.equal(
+    outputs.review_failed,
+    "false",
+    "a shell-failed run does not fail the lane",
+  );
+  assert.equal(
+    outputs.review_ran,
+    "true",
+    "a shell-failed run concludes as the success it was",
+  );
+  assert.equal(
+    outputs.failure_class,
+    undefined,
+    "a shell-failed run carries no failure class",
+  );
   assert.deepEqual(errors, []);
   assert.deepEqual(failed, []);
   assert.deepEqual(notices, []);
@@ -1021,23 +1229,48 @@ test("with detect-failed-shell, a green run whose three allowed Bash calls all f
 
 test("with detect-failed-shell, one normal non-zero exit is still a review unless the caller lowers the minimum", async () => {
   const one = shellRun(["b1"]);
-  const kept = await runOutcome({ outcome: "success", executionFile: one, detectFailedShell: "true" });
+  const kept = await runOutcome({
+    outcome: "success",
+    executionFile: one,
+    detectFailedShell: "true",
+  });
   assert.equal(kept.outputs.review_ran, "true");
   assert.deepEqual(kept.errors, []);
   assert.deepEqual(kept.warnings, []);
-  const lowered = await runOutcome({ outcome: "success", executionFile: one, detectFailedShell: "true", failedShellMinCalls: "1" });
+  const lowered = await runOutcome({
+    outcome: "success",
+    executionFile: one,
+    detectFailedShell: "true",
+    failedShellMinCalls: "1",
+  });
   assert.equal(lowered.outputs.review_ran, "true");
   assert.equal(lowered.warnings.length, 1);
-  assert.match(lowered.warnings[0], /^Claude review completed, shell-failed: /u);
+  assert.match(
+    lowered.warnings[0],
+    /^Claude review completed, shell-failed: /u,
+  );
   for (const bad of ["0", "two", "-1"]) {
-    const { failed, outputs } = await runOutcome({ outcome: "success", executionFile: one, detectFailedShell: "true", failedShellMinCalls: bad });
-    assert.deepEqual(failed, ["failed-shell-min-calls must be a whole number from 1."], bad);
+    const { failed, outputs } = await runOutcome({
+      outcome: "success",
+      executionFile: one,
+      detectFailedShell: "true",
+      failedShellMinCalls: bad,
+    });
+    assert.deepEqual(
+      failed,
+      ["failed-shell-min-calls must be a whole number from 1."],
+      bad,
+    );
     assert.equal("review_ran" in outputs, false, bad);
   }
 });
 
 test("with detect-failed-shell, a run with one working Bash call is still a review, and incomplete is reported first", async () => {
-  const ran = await runOutcome({ outcome: "success", executionFile: shellRun(["b1", "b2", "b3", "b4"], ["b4"]), detectFailedShell: "true" });
+  const ran = await runOutcome({
+    outcome: "success",
+    executionFile: shellRun(["b1", "b2", "b3", "b4"], ["b4"]),
+    detectFailedShell: "true",
+  });
   assert.equal(ran.outputs.review_ran, "true");
   assert.deepEqual(ran.errors, []);
   assert.deepEqual(ran.warnings, []);
@@ -1074,8 +1307,14 @@ test("a green session that returned no review to post concludes review-unposted,
   assert.equal(outputs.review_failed, "true");
   assert.equal(outputs.review_ran, "false");
   assert.equal(errors.length, 1);
-  assert.match(errors[0], /^Claude review concluded: success, review-unposted /u);
-  assert.match(errors[0], /no completed review was found: the leg wrote no structured output\./u);
+  assert.match(
+    errors[0],
+    /^Claude review concluded: success, review-unposted /u,
+  );
+  assert.match(
+    errors[0],
+    /no completed review was found: the leg wrote no structured output\./u,
+  );
   const record = readRecord(errors[0]);
   assert.equal(record.outcome, "failure");
   assert.equal(record.class, "review-unposted");
@@ -1092,7 +1331,11 @@ test("without completion-class, or with incomplete, a failed completion check st
       completionClass,
     });
     assert.equal(outputs.failure_class, "incomplete", completionClass);
-    assert.match(errors[0], /^Claude review concluded: success, incomplete /u, completionClass);
+    assert.match(
+      errors[0],
+      /^Claude review concluded: success, incomplete /u,
+      completionClass,
+    );
   }
 });
 
@@ -1104,7 +1347,9 @@ test("a completion-class outside incomplete and review-unposted fails the step a
     completion: "no summary",
     completionClass: "max-turns",
   });
-  assert.deepEqual(failed, ["completion-class must be empty, incomplete or review-unposted."]);
+  assert.deepEqual(failed, [
+    "completion-class must be empty, incomplete or review-unposted.",
+  ]);
   assert.deepEqual(errors, []);
   assert.deepEqual(outputs, {});
 });
@@ -1114,10 +1359,19 @@ test("a caller that sets lane-id but cannot get a record gets the sentence alone
     { type: "result", subtype: "success", is_error: false, num_turns: 3 },
   ]);
   for (const [inputs, missing] of [
-    [{ laneId: "Pr Review", credential: "CLAUDE_CODE_OAUTH_TOKEN" }, /\blane-id is empty or invalid\./u],
+    [
+      { laneId: "Pr Review", credential: "CLAUDE_CODE_OAUTH_TOKEN" },
+      /\blane-id is empty or invalid\./u,
+    ],
     [{ laneId: "pr-review" }, /\bcredential is empty or invalid\./u],
-    [{ laneId: "pr-review", credential: "CLAUDE_API_KEY" }, /\bcredential is empty or invalid\./u],
-    [{ laneId: "Pr Review" }, /\blane-id and credential are empty or invalid\./u],
+    [
+      { laneId: "pr-review", credential: "CLAUDE_API_KEY" },
+      /\bcredential is empty or invalid\./u,
+    ],
+    [
+      { laneId: "Pr Review" },
+      /\blane-id and credential are empty or invalid\./u,
+    ],
   ]) {
     const label = JSON.stringify(inputs);
     const { notices, warnings, outputs } = await runOutcome({
@@ -1128,10 +1382,18 @@ test("a caller that sets lane-id but cannot get a record gets the sentence alone
     assert.equal(notices.length, 1, label);
     assert.equal(notices[0].includes(MARKER), false, label);
     assert.equal("record" in outputs, false, label);
-    assert.equal(notices[0], "Claude review completed. Findings (if any) are in the PR comments.", label);
+    assert.equal(
+      notices[0],
+      "Claude review completed. Findings (if any) are in the PR comments.",
+      label,
+    );
     assert.equal(warnings.length, 1, label);
     assert.match(warnings[0], missing, label);
-    assert.doesNotMatch(warnings[0], /class=|credential=|lane-outcome /u, label);
+    assert.doesNotMatch(
+      warnings[0],
+      /class=|credential=|lane-outcome /u,
+      label,
+    );
   }
 });
 
@@ -1140,7 +1402,11 @@ test("a caller with no lane-id, credential-only or neither, gets the sentence al
     { type: "result", subtype: "success", is_error: false, num_turns: 3 },
   ]);
   for (const credential of ["", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_API_KEY"]) {
-    const { notices, warnings } = await runOutcome({ outcome: "success", executionFile: file, credential });
+    const { notices, warnings } = await runOutcome({
+      outcome: "success",
+      executionFile: file,
+      credential,
+    });
     assert.equal(notices.length, 1, credential);
     assert.equal(notices[0].includes(MARKER), false, credential);
     assert.deepEqual(warnings, [], credential);
@@ -1174,139 +1440,154 @@ test("the schema states the emitter's own patterns, closed sets and limits", () 
   const { properties } = schema;
   assert.equal(properties.lane.pattern, LANE_ID_PATTERN.source);
   assert.deepEqual(properties.class.enum, FAILURE_CLASSES);
-  assert.equal(properties.credential.properties.secret.pattern, SECRET_NAME_PATTERN.source);
-  assert.equal(properties.credential.properties.role.pattern, CREDENTIAL_PATTERN.source);
-  assert.equal(properties.resets.properties.window.pattern, WINDOW_PATTERN.source);
-  assert.deepEqual(properties.fallback.properties.reason.enum, FALLBACK_REASONS);
+  assert.equal(
+    properties.credential.properties.secret.pattern,
+    SECRET_NAME_PATTERN.source,
+  );
+  assert.equal(
+    properties.credential.properties.role.pattern,
+    CREDENTIAL_PATTERN.source,
+  );
+  assert.equal(
+    properties.resets.properties.window.pattern,
+    WINDOW_PATTERN.source,
+  );
+  assert.deepEqual(
+    properties.fallback.properties.reason.enum,
+    FALLBACK_REASONS,
+  );
   assert.equal(properties.models.maxItems, MAX_MODELS);
   assert.equal(properties.turns.maximum, COUNT_MAX);
   assert.equal(properties.maxTurns.maximum, COUNT_MAX);
 });
 
 const MAIN_OUTPUT = {
-  "success": {
-    "outputs": {
-      "review_failed": "false",
-      "review_ran": "true"
+  success: {
+    outputs: {
+      review_failed: "false",
+      review_ran: "true",
     },
-    "errors": [],
-    "warnings": [],
-    "notices": [
-      "Claude review completed. Findings (if any) are in the PR comments."
+    errors: [],
+    warnings: [],
+    notices: [
+      "Claude review completed. Findings (if any) are in the PR comments.",
     ],
-    "failed": []
+    failed: [],
   },
   "validation skip": {
-    "outputs": {
-      "failure_class": "skipped-validation",
-      "review_detail": "(no execution file was produced)",
-      "review_failed": "false",
-      "review_ran": "false"
+    outputs: {
+      failure_class: "skipped-validation",
+      review_detail: "(no execution file was produced)",
+      review_failed: "false",
+      review_ran: "false",
     },
-    "errors": [],
-    "warnings": [
-      "Claude review concluded: success, skipped-validation, with no execution evidence — the action skipped itself before running (workflow-validation skip: the caller's workflow file must match the default branch's copy). Nothing was reviewed."
+    errors: [],
+    warnings: [
+      "Claude review concluded: success, skipped-validation, with no execution evidence — the action skipped itself before running (workflow-validation skip: the caller's workflow file must match the default branch's copy). Nothing was reviewed.",
     ],
-    "notices": [],
-    "failed": []
+    notices: [],
+    failed: [],
   },
-  "incomplete": {
-    "outputs": {
-      "failure_class": "incomplete",
-      "review_detail": "(no completed review was found)",
-      "review_failed": "true",
-      "review_ran": "false"
+  incomplete: {
+    outputs: {
+      failure_class: "incomplete",
+      review_detail: "(no completed review was found)",
+      review_failed: "true",
+      review_ran: "false",
     },
-    "errors": [
-      "Claude review concluded: success, incomplete — no completed review was found: no summary."
+    errors: [
+      "Claude review concluded: success, incomplete — no completed review was found: no summary.",
     ],
-    "warnings": [],
-    "notices": [],
-    "failed": []
+    warnings: [],
+    notices: [],
+    failed: [],
   },
   "credit stop, handoff set": {
-    "outputs": {
-      "failure_class": "credit-stop",
-      "review_detail": "{\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"duration_ms\":null,\"total_cost_usd\":null,\"api_error_status\":null,\"error_type\":null,\"class\":\"other\"}",
-      "review_failed": "true",
-      "review_ran": "false"
+    outputs: {
+      failure_class: "credit-stop",
+      review_detail:
+        '{"subtype":"success","is_error":true,"num_turns":1,"duration_ms":null,"total_cost_usd":null,"api_error_status":null,"error_type":null,"class":"other"}',
+      review_failed: "true",
+      review_ran: "false",
     },
-    "errors": [
-      "Claude review exited with: failure, credit-stop (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: {\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"duration_ms\":null,\"total_cost_usd\":null,\"api_error_status\":null,\"error_type\":null,\"class\":\"other\"}"
+    errors: [
+      'Claude review exited with: failure, credit-stop (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: {"subtype":"success","is_error":true,"num_turns":1,"duration_ms":null,"total_cost_usd":null,"api_error_status":null,"error_type":null,"class":"other"}',
     ],
-    "warnings": [],
-    "notices": [],
-    "failed": []
+    warnings: [],
+    notices: [],
+    failed: [],
   },
   "usage limit": {
-    "outputs": {
-      "failure_class": "rate-limit",
-      "review_detail": "{\"subtype\":\"success\",\"is_error\":true,\"num_turns\":null,\"duration_ms\":null,\"total_cost_usd\":null,\"api_error_status\":429,\"error_type\":null,\"class\":\"rate-limit\"}",
-      "resets_at": "2026-10-22T05:00:00Z",
-      "review_failed": "true",
-      "review_ran": "false"
+    outputs: {
+      failure_class: "rate-limit",
+      review_detail:
+        '{"subtype":"success","is_error":true,"num_turns":null,"duration_ms":null,"total_cost_usd":null,"api_error_status":429,"error_type":null,"class":"rate-limit"}',
+      resets_at: "2026-10-22T05:00:00Z",
+      review_failed: "true",
+      review_ran: "false",
     },
-    "errors": [
-      "AI review skipped: usage limit reached; re-run after it resets (Claude review exited with: failure, rate-limit). Last SDK result: {\"subtype\":\"success\",\"is_error\":true,\"num_turns\":null,\"duration_ms\":null,\"total_cost_usd\":null,\"api_error_status\":429,\"error_type\":null,\"class\":\"rate-limit\"}"
+    errors: [
+      'AI review skipped: usage limit reached; re-run after it resets (Claude review exited with: failure, rate-limit). Last SDK result: {"subtype":"success","is_error":true,"num_turns":null,"duration_ms":null,"total_cost_usd":null,"api_error_status":429,"error_type":null,"class":"rate-limit"}',
     ],
-    "warnings": [],
-    "notices": [],
-    "failed": []
+    warnings: [],
+    notices: [],
+    failed: [],
   },
   "1,000,000 turns": {
-    "outputs": {
-      "review_failed": "false",
-      "review_ran": "true"
+    outputs: {
+      review_failed: "false",
+      review_ran: "true",
     },
-    "errors": [],
-    "warnings": [],
-    "notices": [
-      "Claude review completed. Findings (if any) are in the PR comments."
+    errors: [],
+    warnings: [],
+    notices: [
+      "Claude review completed. Findings (if any) are in the PR comments.",
     ],
-    "failed": []
+    failed: [],
   },
-  "denied": {
-    "outputs": {
-      "failure_class": "auth",
-      "review_detail": "{\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"duration_ms\":null,\"total_cost_usd\":null,\"api_error_status\":403,\"error_type\":null,\"class\":\"auth\"}",
-      "review_failed": "true",
-      "review_ran": "false"
+  denied: {
+    outputs: {
+      failure_class: "auth",
+      review_detail:
+        '{"subtype":"success","is_error":true,"num_turns":1,"duration_ms":null,"total_cost_usd":null,"api_error_status":403,"error_type":null,"class":"auth"}',
+      review_failed: "true",
+      review_ran: "false",
     },
-    "errors": [
-      "Claude review exited with: failure, auth (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: {\"subtype\":\"success\",\"is_error\":true,\"num_turns\":1,\"duration_ms\":null,\"total_cost_usd\":null,\"api_error_status\":403,\"error_type\":null,\"class\":\"auth\"}"
+    errors: [
+      'Claude review exited with: failure, auth (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: {"subtype":"success","is_error":true,"num_turns":1,"duration_ms":null,"total_cost_usd":null,"api_error_status":403,"error_type":null,"class":"auth"}',
     ],
-    "warnings": [],
-    "notices": [],
-    "failed": []
+    warnings: [],
+    notices: [],
+    failed: [],
   },
-  "cancelled": {
-    "outputs": {
-      "failure_class": "no-execution",
-      "review_detail": "(no execution file was produced)",
-      "review_failed": "true",
-      "review_ran": "false"
+  cancelled: {
+    outputs: {
+      failure_class: "no-execution",
+      review_detail: "(no execution file was produced)",
+      review_failed: "true",
+      review_ran: "false",
     },
-    "errors": [
-      "Claude review exited with: cancelled, no-execution (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: (no execution file was produced)"
+    errors: [
+      "Claude review exited with: cancelled, no-execution (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: (no execution file was produced)",
     ],
-    "warnings": [],
-    "notices": [],
-    "failed": []
+    warnings: [],
+    notices: [],
+    failed: [],
   },
   "sandbox skip": {
-    "outputs": {
-      "failure_class": "sandbox-unavailable",
-      "review_detail": "(no execution file was produced)",
-      "review_failed": "true",
-      "review_ran": "false"
+    outputs: {
+      failure_class: "sandbox-unavailable",
+      review_detail: "(no execution file was produced)",
+      review_failed: "true",
+      review_ran: "false",
     },
-    "errors": [
-      "Claude review exited with: skipped, sandbox-unavailable (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: (no execution file was produced)"
+    errors: [
+      "Claude review exited with: skipped, sandbox-unavailable (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: (no execution file was produced)",
     ],
-    "warnings": [],
-    "notices": [],
-    "failed": []
-  }
+    warnings: [],
+    notices: [],
+    failed: [],
+  },
 };
 
 test("with no lane-id, every branch writes its sentence alone", async () => {
@@ -1318,46 +1599,161 @@ test("with no lane-id, every branch writes its sentence alone", async () => {
     fs.writeFileSync(files[name], JSON.stringify(contents));
     return files[name];
   };
-  pinFile("ok", [{ type: "result", subtype: "success", is_error: false, num_turns: 4, modelUsage: { "claude-sonnet-5": {} } }]);
-  pinFile("creditStop", [{ type: "result", subtype: "success", is_error: true, num_turns: 1, result: creditStopText, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: { "claude-sonnet-5": {} } }]);
-  pinFile("denied", [{ type: "result", subtype: "success", is_error: true, num_turns: 1, api_error_status: 403, result: 'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"x","details":{"error_code":"abc_def"}},"request_id":"req_abcdefgh12"}', usage: { input_tokens: 0, output_tokens: 0 } }]);
-  pinFile("limited", [{ type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1792645200, rateLimitType: "five_hour" } }, { type: "result", subtype: "success", is_error: true, api_error_status: 429 }]);
-  pinFile("manyTurns", [{ type: "result", subtype: "success", is_error: false, num_turns: 1000000 }]);
+  pinFile("ok", [
+    {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      num_turns: 4,
+      modelUsage: { "claude-sonnet-5": {} },
+    },
+  ]);
+  pinFile("creditStop", [
+    {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      num_turns: 1,
+      result: creditStopText,
+      usage: { input_tokens: 0, output_tokens: 0 },
+      modelUsage: { "claude-sonnet-5": {} },
+    },
+  ]);
+  pinFile("denied", [
+    {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      num_turns: 1,
+      api_error_status: 403,
+      result:
+        'API Error: 403 {"type":"error","error":{"type":"permission_error","message":"x","details":{"error_code":"abc_def"}},"request_id":"req_abcdefgh12"}',
+      usage: { input_tokens: 0, output_tokens: 0 },
+    },
+  ]);
+  pinFile("limited", [
+    {
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "rejected",
+        resetsAt: 1792645200,
+        rateLimitType: "five_hour",
+      },
+    },
+    {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      api_error_status: 429,
+    },
+  ]);
+  pinFile("manyTurns", [
+    { type: "result", subtype: "success", is_error: false, num_turns: 1000000 },
+  ]);
   const key = "AUTOMATIONS_CLAUDE_API_KEY";
   const token = "CLAUDE_CODE_OAUTH_TOKEN";
   const cases = {
-    success: { outcome: "success", executionFile: files.ok, credential: token, maxTurns: "30" },
-    "validation skip": { outcome: "success", executionFile: "", credential: token },
-    incomplete: { outcome: "success", executionFile: files.denied, credential: key, requireCompletion: "true", completion: "no summary" },
-    "credit stop, handoff set": { outcome: "failure", executionFile: files.creditStop, credential: key, knownFailureClass: "credit-stop", maxTurns: "30", handoff: "true" },
-    "usage limit": { outcome: "failure", executionFile: files.limited, credential: token, fallbackReason: "credit-stop" },
-    "1,000,000 turns": { outcome: "success", executionFile: files.manyTurns, credential: token },
-    denied: { outcome: "failure", executionFile: files.denied, credential: key },
+    success: {
+      outcome: "success",
+      executionFile: files.ok,
+      credential: token,
+      maxTurns: "30",
+    },
+    "validation skip": {
+      outcome: "success",
+      executionFile: "",
+      credential: token,
+    },
+    incomplete: {
+      outcome: "success",
+      executionFile: files.denied,
+      credential: key,
+      requireCompletion: "true",
+      completion: "no summary",
+    },
+    "credit stop, handoff set": {
+      outcome: "failure",
+      executionFile: files.creditStop,
+      credential: key,
+      knownFailureClass: "credit-stop",
+      maxTurns: "30",
+      handoff: "true",
+    },
+    "usage limit": {
+      outcome: "failure",
+      executionFile: files.limited,
+      credential: token,
+      fallbackReason: "credit-stop",
+    },
+    "1,000,000 turns": {
+      outcome: "success",
+      executionFile: files.manyTurns,
+      credential: token,
+    },
+    denied: {
+      outcome: "failure",
+      executionFile: files.denied,
+      credential: key,
+    },
     cancelled: { outcome: "cancelled", executionFile: "", credential: token },
-    "sandbox skip": { outcome: "skipped", executionFile: "", credential: token, knownFailureClass: "sandbox-unavailable" },
+    "sandbox skip": {
+      outcome: "skipped",
+      executionFile: "",
+      credential: token,
+      knownFailureClass: "sandbox-unavailable",
+    },
   };
   assert.deepEqual(Object.keys(cases), Object.keys(MAIN_OUTPUT));
   for (const [name, inputs] of Object.entries(cases)) {
-    const { outputs, errors, warnings, notices, failed } = await runOutcome(inputs);
-    assert.deepEqual({ outputs, errors, warnings, notices, failed }, MAIN_OUTPUT[name], name);
+    const { outputs, errors, warnings, notices, failed } =
+      await runOutcome(inputs);
+    assert.deepEqual(
+      { outputs, errors, warnings, notices, failed },
+      MAIN_OUTPUT[name],
+      name,
+    );
   }
 });
 
 test("past six digits of turns the record leaves the count out", async () => {
-  const file = writeExecutionFile([{ type: "result", subtype: "success", is_error: false, num_turns: 1000000 }]);
-  const { notices } = await runOutcome({ outcome: "success", executionFile: file, laneId: "pr-review", credential: "CLAUDE_CODE_OAUTH_TOKEN" });
+  const file = writeExecutionFile([
+    { type: "result", subtype: "success", is_error: false, num_turns: 1000000 },
+  ]);
+  const { notices } = await runOutcome({
+    outcome: "success",
+    executionFile: file,
+    laneId: "pr-review",
+    credential: "CLAUDE_CODE_OAUTH_TOKEN",
+  });
   assert.doesNotMatch(notices[0], /1000000/u);
   assert.equal("turns" in readRecord(notices[0]), false);
 });
 
 test("with 45 long model ids the record still ends inside the runner's 4,096-character cut", async () => {
   const models = Object.fromEntries(
-    Array.from({ length: 45 }, (_, i) => [`${"m".repeat(98)}${String(i).padStart(2, "0")}`, {}]),
+    Array.from({ length: 45 }, (_, i) => [
+      `${"m".repeat(98)}${String(i).padStart(2, "0")}`,
+      {},
+    ]),
   );
   const credential = `${"R".repeat(76)}_CLAUDE_CODE_OAUTH_TOKEN`;
   const file = writeExecutionFile([
-    { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1792645200, rateLimitType: "five_hour" } },
-    { type: "result", subtype: "x".repeat(5000), is_error: true, num_turns: 999999, api_error_status: 429, modelUsage: models },
+    {
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "rejected",
+        resetsAt: 1792645200,
+        rateLimitType: "five_hour",
+      },
+    },
+    {
+      type: "result",
+      subtype: "x".repeat(5000),
+      is_error: true,
+      num_turns: 999999,
+      api_error_status: 429,
+      modelUsage: models,
+    },
   ]);
   const { errors } = await runOutcome({
     outcome: "failure",
@@ -1376,9 +1772,15 @@ test("with 45 long model ids the record still ends inside the runner's 4,096-cha
   assert.equal(record.class, "rate-limit");
 });
 
-test("a failing key leg that did not hand off stays an error; only handoff \"true\" makes it a notice", async () => {
+test('a failing key leg that did not hand off stays an error; only handoff "true" makes it a notice', async () => {
   const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: true, num_turns: 1, usage: { input_tokens: 0, output_tokens: 0 } },
+    {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      num_turns: 1,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    },
   ]);
   const leg = (handoff) =>
     runOutcome({
@@ -1394,7 +1796,11 @@ test("a failing key leg that did not hand off stays an error; only handoff \"tru
     const { errors, notices } = await leg(handoff);
     assert.equal(errors.length, 1, JSON.stringify(handoff));
     assert.equal(notices.length, 0, JSON.stringify(handoff));
-    assert.equal("handoff" in readRecord(errors[0]), false, JSON.stringify(handoff));
+    assert.equal(
+      "handoff" in readRecord(errors[0]),
+      false,
+      JSON.stringify(handoff),
+    );
   }
   const handedOff = await leg("true");
   assert.equal(handedOff.errors.length, 0);
@@ -1403,8 +1809,20 @@ test("a failing key leg that did not hand off stays an error; only handoff \"tru
 
 test("a handoff from a caller with lane-id is a notice even when no record can be written", async () => {
   const file = writeExecutionFile([
-    { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1792645200, rateLimitType: "five_hour" } },
-    { type: "result", subtype: "success", is_error: true, api_error_status: 429 },
+    {
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "rejected",
+        resetsAt: 1792645200,
+        rateLimitType: "five_hour",
+      },
+    },
+    {
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      api_error_status: 429,
+    },
   ]);
   for (const credential of ["", "fallback-claude-code-oauth-token"]) {
     const { errors, notices, warnings } = await runOutcome({
@@ -1419,7 +1837,11 @@ test("a handoff from a caller with lane-id is a notice even when no record can b
     assert.equal(notices.length, 1, credential);
     assert.match(notices[0], /exited with: failure, rate-limit\)/u, credential);
     assert.equal(readRecord(notices[0]), null, credential);
-    assert.deepEqual(warnings, ["Claude review wrote no lane record: credential is empty or invalid."], credential);
+    assert.deepEqual(
+      warnings,
+      ["Claude review wrote no lane record: credential is empty or invalid."],
+      credential,
+    );
   }
 });
 
@@ -1427,16 +1849,38 @@ test("with log-file the record carries the leg's token usage and windows from th
   const executionFile = writeExecutionFile([
     {
       type: "rate_limit_event",
-      rate_limit_info: { status: "allowed", rateLimitType: "seven_day", utilization: 0.1, resetsAt: 1767225600 },
+      rate_limit_info: {
+        status: "allowed",
+        rateLimitType: "seven_day",
+        utilization: 0.1,
+        resetsAt: 1767225600,
+      },
     },
-    { type: "result", subtype: "success", is_error: false, num_turns: 4, usage: { input_tokens: 999 } },
+    {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      num_turns: 4,
+      usage: { input_tokens: 999 },
+    },
   ]);
   const logFile = path.join(temporaryDirectory, "run-claude-cli-log.jsonl");
   fs.writeFileSync(
     logFile,
     `${JSON.stringify({
-      usage: { input_tokens: 12, output_tokens: 340, cache_read_input_tokens: 1_200_000, cache_creation_input_tokens: 0 },
-      rate_limits: { five_hour: { utilization: 0.75, resets_at: "2026-01-01T05:00:00Z", status: "allowed_warning" } },
+      usage: {
+        input_tokens: 12,
+        output_tokens: 340,
+        cache_read_input_tokens: 1_200_000,
+        cache_creation_input_tokens: 0,
+      },
+      rate_limits: {
+        five_hour: {
+          utilization: 0.75,
+          resets_at: "2026-01-01T05:00:00Z",
+          status: "allowed_warning",
+        },
+      },
     })}\n`,
   );
   const inputs = {
@@ -1448,9 +1892,18 @@ test("with log-file the record carries the leg's token usage and windows from th
   };
   const { notices } = await runOutcome({ ...inputs, logFile });
   const record = readRecord(notices[0]);
-  assert.deepEqual(record.usage, { input: 12, output: 340, cacheRead: 1_200_000, cacheCreation: 0 });
+  assert.deepEqual(record.usage, {
+    input: 12,
+    output: 340,
+    cacheRead: 1_200_000,
+    cacheCreation: 0,
+  });
   assert.deepEqual(record.windows, {
-    five_hour: { utilization: 0.75, resetsAt: "2026-01-01T05:00:00Z", status: "allowed_warning" },
+    five_hour: {
+      utilization: 0.75,
+      resetsAt: "2026-01-01T05:00:00Z",
+      status: "allowed_warning",
+    },
   });
   assert.deepEqual(schemaErrors(schema, record), []);
   const without = readRecord((await runOutcome(inputs)).notices[0]);
@@ -1473,7 +1926,10 @@ test("the schema accepts a record with every run-context field and rejects value
     },
   };
   assert.deepEqual(schemaErrors(schema, full), []);
-  const secret = (value) => ({ ...full, credential: { secret: value, kind: "oauth-token" } });
+  const secret = (value) => ({
+    ...full,
+    credential: { secret: value, kind: "oauth-token" },
+  });
   for (const bad of [
     secret("sk-ant-oat01-AbCdEf0123456789"),
     secret("SK_ANT_OAT01_ABCDEF0123456789"),
@@ -1490,7 +1946,10 @@ test("the schema accepts a record with every run-context field and rejects value
     { ...full, durationMs: -1 },
     { ...full, runAttempt: 0 },
     { ...full, githubCalls: { githubToken: { requests: 1, graphql: 0 } } },
-    { ...full, githubCalls: { lanesApp: { requests: "5", graphql: 0, notModified: 0 } } },
+    {
+      ...full,
+      githubCalls: { lanesApp: { requests: "5", graphql: 0, notModified: 0 } },
+    },
   ]) {
     assert.notDeepEqual(schemaErrors(schema, bad), [], JSON.stringify(bad));
   }
@@ -1498,8 +1957,23 @@ test("the schema accepts a record with every run-context field and rejects value
 
 test("every class the classifier, run-claude-cli and the review lanes produce is in the closed enum", () => {
   for (const known of [
-    "auth", "credit-stop", "credential-stop", "rate-limit", "overloaded", "max-turns", "timeout", "install-failed",
-    "no-execution", "sandbox-unavailable", "skipped-validation", "incomplete", "review-unposted", "shell-failed", "no-credential", "no-outcome", "other",
+    "auth",
+    "credit-stop",
+    "credential-stop",
+    "rate-limit",
+    "overloaded",
+    "max-turns",
+    "timeout",
+    "install-failed",
+    "no-execution",
+    "sandbox-unavailable",
+    "skipped-validation",
+    "incomplete",
+    "review-unposted",
+    "shell-failed",
+    "no-credential",
+    "no-outcome",
+    "other",
   ]) {
     assert.ok(schema.properties.class.enum.includes(known), known);
   }
@@ -1510,11 +1984,25 @@ test("the record carries run id, attempt, trace and span ids, duration and the j
   fs.mkdirSync(budgetDir, { recursive: true });
   fs.writeFileSync(
     path.join(budgetDir, "github-token"),
-    ["200 5000 4990 10 1792645200 core", "304 5000 4990 10 1792645200 core", "200 5000 4980 20 1792645200 graphql", ""].join("\n"),
+    [
+      "200 5000 4990 10 1792645200 core",
+      "304 5000 4990 10 1792645200 core",
+      "200 5000 4980 20 1792645200 graphql",
+      "",
+    ].join("\n"),
   );
-  fs.writeFileSync(path.join(budgetDir, "lanes-app"), "201 5000 4999 1 1792645200 core\n");
+  fs.writeFileSync(
+    path.join(budgetDir, "lanes-app"),
+    "201 5000 4999 1 1792645200 core\n",
+  );
   const executionFile = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 4, duration_ms: 61234 },
+    {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      num_turns: 4,
+      duration_ms: 61234,
+    },
   ]);
   const { notices } = await runOutcome({
     outcome: "success",
@@ -1533,7 +2021,10 @@ test("the record carries run id, attempt, trace and span ids, duration and the j
   assert.equal(record.runId, 18234567890);
   assert.equal(record.runAttempt, 2);
   assert.equal(record.traceId, traceId);
-  assert.equal(record.spanId, sha256(`${traceId}:review:pr-review:CLAUDE_CODE_OAUTH_TOKEN`).slice(0, 16));
+  assert.equal(
+    record.spanId,
+    sha256(`${traceId}:review:pr-review:CLAUDE_CODE_OAUTH_TOKEN`).slice(0, 16),
+  );
   assert.deepEqual(record.githubCalls, {
     githubToken: { requests: 2, graphql: 1, notModified: 1 },
     lanesApp: { requests: 1, graphql: 0, notModified: 0 },
@@ -1542,19 +2033,54 @@ test("the record carries run id, attempt, trace and span ids, duration and the j
 });
 
 test("a run-context field is absent, not guessed, when its input is missing or out of shape", async () => {
-  const executionFile = writeExecutionFile([{ type: "result", subtype: "success", is_error: false, num_turns: 4 }]);
-  const base = { outcome: "success", executionFile, laneId: "pr-review", credential: "CLAUDE_CODE_OAUTH_TOKEN" };
-  const fields = ["durationMs", "runId", "runAttempt", "traceId", "spanId", "githubCalls"];
+  const executionFile = writeExecutionFile([
+    { type: "result", subtype: "success", is_error: false, num_turns: 4 },
+  ]);
+  const base = {
+    outcome: "success",
+    executionFile,
+    laneId: "pr-review",
+    credential: "CLAUDE_CODE_OAUTH_TOKEN",
+  };
+  const fields = [
+    "durationMs",
+    "runId",
+    "runAttempt",
+    "traceId",
+    "spanId",
+    "githubCalls",
+  ];
   const bare = readRecord((await runOutcome(base)).notices[0]);
-  assert.deepEqual(fields.filter((field) => field in bare), []);
+  assert.deepEqual(
+    fields.filter((field) => field in bare),
+    [],
+  );
   const noJob = readRecord(
-    (await runOutcome({ ...base, runId: "42", runAttempt: "1", apiBudgetDir: path.join(temporaryDirectory, "no-such-dir") }))
-      .notices[0],
+    (
+      await runOutcome({
+        ...base,
+        runId: "42",
+        runAttempt: "1",
+        apiBudgetDir: path.join(temporaryDirectory, "no-such-dir"),
+      })
+    ).notices[0],
   );
   assert.equal(noJob.traceId, sha256("lane-outcome:42:1").slice(0, 32));
   assert.equal("spanId" in noJob || "githubCalls" in noJob, false);
-  const forged = readRecord((await runOutcome({ ...base, runId: "42; rm", runAttempt: "1", jobId: "review" })).notices[0]);
-  assert.equal("runId" in forged || "traceId" in forged || "spanId" in forged, false);
+  const forged = readRecord(
+    (
+      await runOutcome({
+        ...base,
+        runId: "42; rm",
+        runAttempt: "1",
+        jobId: "review",
+      })
+    ).notices[0],
+  );
+  assert.equal(
+    "runId" in forged || "traceId" in forged || "spanId" in forged,
+    false,
+  );
 });
 
 test("a caller class outside the closed enum is other in the record and unchanged in the sentence and output", async () => {
@@ -1576,7 +2102,9 @@ test("a credential name that is not a Claude secret name writes no record", asyn
   for (const credential of ["ABCDEF0123456789ABCDEF", "GITHUB_TOKEN"]) {
     const { notices, warnings } = await runOutcome({
       outcome: "success",
-      executionFile: writeExecutionFile([{ type: "result", subtype: "success", is_error: false, num_turns: 1 }]),
+      executionFile: writeExecutionFile([
+        { type: "result", subtype: "success", is_error: false, num_turns: 1 },
+      ]),
       laneId: "pr-review",
       credential,
     });
@@ -1591,10 +2119,19 @@ test("with every field at its longest the record stays within 1,024 characters a
   const lines = `${"200 5000 4990 10 1792645200 graphql\n".repeat(50)}${"304 5000 4990 10 1792645200 core\n".repeat(50)}`;
   fs.writeFileSync(path.join(budgetDir, "github-token"), lines);
   fs.writeFileSync(path.join(budgetDir, "lanes-app"), lines);
-  const models = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`${"m".repeat(99)}${i}`, {}]));
+  const models = Object.fromEntries(
+    Array.from({ length: 8 }, (_, i) => [`${"m".repeat(99)}${i}`, {}]),
+  );
   const credential = `${"R".repeat(84)}_CLAUDE_API_KEY`;
   const file = writeExecutionFile([
-    { type: "rate_limit_event", rate_limit_info: { status: "rejected", resetsAt: 1792645200, rateLimitType: "seven_day_sonnet" } },
+    {
+      type: "rate_limit_event",
+      rate_limit_info: {
+        status: "rejected",
+        resetsAt: 1792645200,
+        rateLimitType: "seven_day_sonnet",
+      },
+    },
     {
       type: "result",
       subtype: "success",
@@ -1622,7 +2159,12 @@ test("with every field at its longest the record stays within 1,024 characters a
     apiBudgetDir: budgetDir,
   });
   const record = readRecord([...errors, ...notices][0]);
-  assert.ok(JSON.stringify(record).length <= 1024, String(JSON.stringify(record).length));
+  assert.ok(
+    JSON.stringify(record).length <= 1024,
+    String(JSON.stringify(record).length),
+  );
   assert.deepEqual(schemaErrors(schema, record), []);
-  assert.ok("traceId" in record && "spanId" in record && "durationMs" in record);
+  assert.ok(
+    "traceId" in record && "spanId" in record && "durationMs" in record,
+  );
 });

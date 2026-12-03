@@ -3,6 +3,8 @@
   "private": true,
   "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {
-    "graphql": "17.0.2"
+    "@types/node": "26.6.11",
+    "graphql": "17.0.2",
+    "typescript": "7.0.2"
   }
 }

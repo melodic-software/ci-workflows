@@ -55,7 +55,25 @@ test("every run-claude-cli call in every workflow runs the CLI with --permission
   fs.writeFileSync(prompt, "Run.\n");
   fs.writeFileSync(schema, "{}");
   const contexts = {
-    inputs: { lane: "code", role: "reviews" },
+    inputs: {
+      lane: "code",
+      role: "reviews",
+      "credential-kind": "api-key",
+      "prompt-file": prompt,
+      "json-schema-file": schema,
+      model: "sonnet",
+      effort: "high",
+      "max-turns": "75",
+      "permission-mode": "dontAsk",
+      "allowed-tools": "",
+      "disallowed-tools": "",
+      tools: "",
+      sandbox: "true",
+      "fallback-ready": "false",
+      "otel-receiver": "true",
+      "cli-version": "2.1.302",
+      "leg-timeout-minutes": "30",
+    },
     secrets: new Proxy({}, { get: (_, name) => `${String(name)}-for-tests` }),
     steps: {
       compose: {
