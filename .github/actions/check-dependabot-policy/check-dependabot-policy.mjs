@@ -33,7 +33,9 @@ export function parseUniqueJson(source, location) {
   try {
     return JSON.parse(source);
   } catch (error) {
-    throw new ConfigurationError(`${location} is not valid JSON: ${error.message}`);
+    throw new ConfigurationError(
+      `${location} is not valid JSON: ${error.message}`,
+    );
   }
 }
 
@@ -42,7 +44,10 @@ const STANDARDS_POLICY_PATH = "components/dependabot-policy/policy.json";
 const DEFAULT_CONFIG_PATH = ".github/dependabot-policy.json";
 const DEFAULT_DEPENDABOT_PATH = ".github/dependabot.yml";
 const POLICY_SCHEMA_PATH = path.join(MODULE_DIRECTORY, "policy.schema.json");
-const CONFIG_SCHEMA_PATH = path.join(MODULE_DIRECTORY, "dependabot-policy.schema.json");
+const CONFIG_SCHEMA_PATH = path.join(
+  MODULE_DIRECTORY,
+  "dependabot-policy.schema.json",
+);
 const POLICY_SCHEMA = parseUniqueJson(
   await readFile(POLICY_SCHEMA_PATH, "utf8"),
   `dependabot policy schema at ${POLICY_SCHEMA_PATH}`,
@@ -68,10 +73,13 @@ const WAIVE_BY_RULE = {
   "groups-missing": "groups",
 };
 
-const isMapping = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isMapping = (value) =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
 
 function finding(rule, file, entry, message) {
-  return entry === undefined ? { rule, file, message } : { rule, file, entry, message };
+  return entry === undefined
+    ? { rule, file, message }
+    : { rule, file, entry, message };
 }
 
 function jsonPointerLocation(location, instancePath) {
@@ -103,13 +111,17 @@ async function readOptional(filePath, location) {
     if (error.code === "ENOENT") {
       return undefined;
     }
-    throw new ConfigurationError(`${location} could not be read at ${filePath}: ${error.message}`);
+    throw new ConfigurationError(
+      `${location} could not be read at ${filePath}: ${error.message}`,
+    );
   }
 }
 
 async function readJson(filePath, location) {
   const source = await readOptional(filePath, location);
-  return source === undefined ? undefined : parseUniqueJson(source, `${location} at ${filePath}`);
+  return source === undefined
+    ? undefined
+    : parseUniqueJson(source, `${location} at ${filePath}`);
 }
 
 async function readDependabot(filePath) {
@@ -131,14 +143,17 @@ async function readDependabot(filePath) {
   }
   const value = document.toJS({ maxAliasCount: 0 });
   if (!isMapping(value)) {
-    throw new ConfigurationError(`dependabot config at ${filePath} must be a mapping`);
+    throw new ConfigurationError(
+      `dependabot config at ${filePath} must be a mapping`,
+    );
   }
   return value;
 }
 
 function entryKey(entry) {
   const ecosystem = entry["package-ecosystem"];
-  const prefix = typeof ecosystem === "string" && ecosystem.length > 0 ? ecosystem : "?";
+  const prefix =
+    typeof ecosystem === "string" && ecosystem.length > 0 ? ecosystem : "?";
   if (typeof entry.directory === "string") {
     return `${prefix}:${entry.directory}`;
   }
@@ -149,7 +164,9 @@ function entryKey(entry) {
 }
 
 function fastTrackList(policy, name) {
-  const value = Object.hasOwn(policy.fastTrack, name) ? policy.fastTrack[name] : undefined;
+  const value = Object.hasOwn(policy.fastTrack, name)
+    ? policy.fastTrack[name]
+    : undefined;
   return Array.isArray(value) ? value : [];
 }
 
@@ -175,7 +192,9 @@ function cooldownClassFindings(file, key, entry, policy) {
     }
   }
   const exclude = Array.isArray(cooldown?.exclude) ? cooldown.exclude : [];
-  const outside = [...new Set(exclude)].filter((pattern) => !allowed.has(pattern)).sort();
+  const outside = [...new Set(exclude)]
+    .filter((pattern) => !allowed.has(pattern))
+    .sort();
   if (outside.length > 0) {
     findings.push(
       finding(
@@ -218,7 +237,12 @@ function entryFindings(file, key, entry, policy) {
   // A semver-*-days override takes precedence over default-days for its update type:
   // https://docs.github.com/en/code-security/dependabot/working-with-dependabot/dependabot-options-reference#cooldown
   const cooldown = entry.cooldown;
-  const dayKeys = ["default-days", "semver-major-days", "semver-minor-days", "semver-patch-days"];
+  const dayKeys = [
+    "default-days",
+    "semver-major-days",
+    "semver-minor-days",
+    "semver-patch-days",
+  ];
   const belowFloor = dayKeys.filter((dayKey) => {
     const value = cooldown?.[dayKey];
     if (dayKey === "default-days") {
@@ -257,15 +281,19 @@ function entryFindings(file, key, entry, policy) {
   }
   findings.push(...cooldownClassFindings(file, key, entry, policy));
   if (policy.requireGroups) {
-    const groupValues = isMapping(entry.groups) ? Object.values(entry.groups) : [];
+    const groupValues = isMapping(entry.groups)
+      ? Object.values(entry.groups)
+      : [];
     const coversVersionUpdates = groupValues.some((group) => {
       if (!isMapping(group)) {
         return false;
       }
       const appliesTo = group["applies-to"];
-      const isVersionGroup = appliesTo === undefined || appliesTo === "version-updates";
+      const isVersionGroup =
+        appliesTo === undefined || appliesTo === "version-updates";
       const excludePatterns = group["exclude-patterns"];
-      const excludesEverything = Array.isArray(excludePatterns) && excludePatterns.includes("*");
+      const excludesEverything =
+        Array.isArray(excludePatterns) && excludePatterns.includes("*");
       return isVersionGroup && !excludesEverything;
     });
     if (!coversVersionUpdates) {
@@ -341,17 +369,28 @@ export async function auditRepository({
       `dependabot policy not found at ${resolvedPolicyPath}; pass ${STANDARDS_POLICY_PATH} from the standards repository`,
     );
   }
-  const policy = validateStructure(rawPolicy, validatePolicyStructure, "policy");
+  const policy = validateStructure(
+    rawPolicy,
+    validatePolicyStructure,
+    "policy",
+  );
   if (policy.cooldownMinimumDays !== policy.cooldownDays.patch) {
     throw new ConfigurationError(
       `policy.cooldownMinimumDays (${policy.cooldownMinimumDays}) must equal policy.cooldownDays.patch (${policy.cooldownDays.patch})`,
     );
   }
-  const rawConfig = await readJson(resolve(configPath), "repository dependabot policy");
+  const rawConfig = await readJson(
+    resolve(configPath),
+    "repository dependabot policy",
+  );
   const config =
     rawConfig === undefined
       ? { schemaVersion: 1, exceptions: {} }
-      : validateStructure(rawConfig, validateConfigStructure, "dependabot policy");
+      : validateStructure(
+          rawConfig,
+          validateConfigStructure,
+          "dependabot policy",
+        );
   const exceptions = config.exceptions ?? {};
 
   const dependabot = await readDependabot(resolve(dependabotPath));
@@ -406,8 +445,13 @@ export async function auditRepository({
       continue;
     }
     const ecosystem = entry["package-ecosystem"];
-    const hasDirectory = typeof entry.directory === "string" || Array.isArray(entry.directories);
-    if (typeof ecosystem !== "string" || ecosystem.length === 0 || !hasDirectory) {
+    const hasDirectory =
+      typeof entry.directory === "string" || Array.isArray(entry.directories);
+    if (
+      typeof ecosystem !== "string" ||
+      ecosystem.length === 0 ||
+      !hasDirectory
+    ) {
       findings.push(
         finding(
           "incomplete-update-entry",
@@ -420,7 +464,9 @@ export async function auditRepository({
     }
     const key = entryKey(entry);
     seenKeys.add(key);
-    const exception = Object.hasOwn(exceptions, key) ? exceptions[key] : undefined;
+    const exception = Object.hasOwn(exceptions, key)
+      ? exceptions[key]
+      : undefined;
     const waived = new Set(exception?.waives ?? []);
     for (const item of entryFindings(file, key, entry, policy)) {
       const waiveCategory = WAIVE_BY_RULE[item.rule];
@@ -461,7 +507,8 @@ export async function auditRepository({
   return sortFindings(findings);
 }
 
-const findingKey = (item) => [item.file, item.entry ?? "", item.rule, item.message].join("\0");
+const findingKey = (item) =>
+  [item.file, item.entry ?? "", item.rule, item.message].join("\0");
 
 function sortFindings(findings) {
   const unique = new Map();
@@ -498,7 +545,9 @@ export function parseArguments(argv) {
       json: values.json,
     };
   } catch (error) {
-    throw new ConfigurationError(error instanceof Error ? error.message : String(error));
+    throw new ConfigurationError(
+      error instanceof Error ? error.message : String(error),
+    );
   }
 }
 
@@ -507,7 +556,9 @@ async function main() {
     const { json, ...options } = parseArguments(process.argv.slice(2));
     const findings = await auditRepository(options);
     if (json) {
-      process.stdout.write(`${JSON.stringify({ findings, ok: findings.length === 0 }, null, 2)}\n`);
+      process.stdout.write(
+        `${JSON.stringify({ findings, ok: findings.length === 0 }, null, 2)}\n`,
+      );
     } else if (findings.length === 0) {
       process.stdout.write("Dependabot policy passed.\n");
     } else {

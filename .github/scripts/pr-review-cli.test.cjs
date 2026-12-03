@@ -3227,7 +3227,10 @@ test("every model leg wires the coverage counts and asks the model for files_rea
     /\| tee "\$DIFF_FILE" \| wc -c/u,
   );
   assert.match(stepSource(step(job, "full-diff")), /^set -e?o pipefail$/mu);
-  assert.match(stepSource(step(job, "scope")), /core\.setOutput\("bytes", /u);
+  assert.match(
+    stepSource(step(job, "scope")),
+    /core\.setOutput\(\s*"bytes",\s*/u,
+  );
   assert.equal(
     env.SCOPE_BYTES,
     `\${{ steps.scope.outputs.scope == 'incremental' && steps.scope.outputs.bytes || steps.full-diff.outputs.bytes }}`,
@@ -3235,7 +3238,7 @@ test("every model leg wires the coverage counts and asks the model for files_rea
   );
   assert.match(
     stepSource(step(job, "scope")),
-    /core\.setOutput\("files", String\(kept\.length\)\);/u,
+    /core\.setOutput\(\s*"files",\s*String\(kept\.length\),?\s*\);/u,
   );
   assert.equal(
     step(job, "scope").env.FILE_LIST,
@@ -5638,7 +5641,7 @@ test("scan-upload fetches the gate with /usr/bin/git, no system or global config
   );
   assert.match(
     source,
-    /execFileSync\("\/usr\/bin\/git", \["-c", "core\.hooksPath=\/dev\/null", \.\.\.args\]/u,
+    /execFileSync\(\s*"\/usr\/bin\/git",\s*\["-c",\s*"core\.hooksPath=\/dev\/null",\s*\.\.\.args\]/u,
   );
   assert.match(source, /GIT_CONFIG_NOSYSTEM: "1"/u);
   assert.match(source, /GIT_CONFIG_GLOBAL: "\/dev\/null"/u);

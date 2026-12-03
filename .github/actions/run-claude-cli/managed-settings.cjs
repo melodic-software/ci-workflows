@@ -10,8 +10,7 @@ function expectedBaseUrl(optIn) {
   let url = null;
   try {
     url = new URL(text);
-  } catch {
-  }
+  } catch {}
   const loopback =
     url !== null &&
     url.protocol === "http:" &&

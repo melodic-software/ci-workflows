@@ -58,7 +58,8 @@ function resultObject(file) {
 
 function writeOutputs(file, outputs) {
   const lines = Object.entries(outputs).map(([key, value]) => {
-    if (String(value).includes("\n")) throw new Error(`output ${key} holds a newline`);
+    if (String(value).includes("\n"))
+      throw new Error(`output ${key} holds a newline`);
     return `${key}=${value}`;
   });
   fs.appendFileSync(file, `${lines.join("\n")}\n`);
@@ -81,11 +82,25 @@ function readText(file) {
  * first leg and returns the function that undoes it, which runs after the
  * last. Resolves to the step's outputs and whether the step succeeded.
  */
-async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => () => {}, onStart = () => {} }) {
+async function runChunks(
+  env,
+  {
+    runChunk,
+    now = () => Date.now(),
+    lock = () => () => {},
+    onStart = () => {},
+  },
+) {
   const first = Number(env.CHUNK_FIRST);
   const last = Number(env.CHUNK_LAST);
-  if (!COUNT.test(env.CHUNK_FIRST ?? "") || !COUNT.test(env.CHUNK_LAST ?? "") || first > last) {
-    throw new Error("CHUNK_FIRST and CHUNK_LAST must be whole numbers, first <= last");
+  if (
+    !COUNT.test(env.CHUNK_FIRST ?? "") ||
+    !COUNT.test(env.CHUNK_LAST ?? "") ||
+    first > last
+  ) {
+    throw new Error(
+      "CHUNK_FIRST and CHUNK_LAST must be whole numbers, first <= last",
+    );
   }
   const parallelism = env.CHUNK_PARALLELISM ? Number(env.CHUNK_PARALLELISM) : 1;
   if (!COUNT.test(String(parallelism))) {
@@ -102,7 +117,9 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
   const outputsOf = (list) => {
     const ran = list.filter(Boolean);
     const stopLeg =
-      ran.find((l) => l.stop.handoff === "true") ?? ran.find((l) => l.failed) ?? ran.at(-1);
+      ran.find((l) => l.stop.handoff === "true") ??
+      ran.find((l) => l.failed) ??
+      ran.at(-1);
     return {
       ...(stopLeg?.stop ?? {}),
       "chunk-outcomes": list
@@ -119,7 +136,10 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
   const progress = () => {
     const done = legs.indexOf(null);
     fs.truncateSync(outputFile, base);
-    writeOutputs(outputFile, outputsOf(done === -1 ? legs : legs.slice(0, done)));
+    writeOutputs(
+      outputFile,
+      outputsOf(done === -1 ? legs : legs.slice(0, done)),
+    );
   };
 
   const runOne = async (i) => {
@@ -136,19 +156,29 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
       .filter((file) => file !== "" && fs.existsSync(file))
       .join("\n");
     const startedAt = String(Math.floor(now() / 1000));
-    const status = await runChunk(path.join(env.PROMPT_DIR, `prompt-${k}.md`), legEnv);
+    const status = await runChunk(
+      path.join(env.PROMPT_DIR, `prompt-${k}.md`),
+      legEnv,
+    );
     const leg = parseOutputs(readText(legEnv.GITHUB_OUTPUT));
     const summary = readText(legEnv.GITHUB_STEP_SUMMARY);
     fs.rmSync(files, { recursive: true, force: true });
-    const execution = move(leg["execution-file"], path.join(dir, "execution.json"));
+    const execution = move(
+      leg["execution-file"],
+      path.join(dir, "execution.json"),
+    );
     const log = move(leg["log-file"], path.join(dir, "log.jsonl"));
-    const structured = move(leg["structured-output-file"], path.join(dir, "structured.json"));
+    const structured = move(
+      leg["structured-output-file"],
+      path.join(dir, "structured.json"),
+    );
     const failed = status !== 0 || !resultObject(structured);
     if (failed || leg.handoff === "true") stopped = true;
     legs[i] = {
       k,
       failed,
-      laneClass: status !== 0 ? (leg["lane-class"] ?? "") : failed ? "other" : "",
+      laneClass:
+        status !== 0 ? (leg["lane-class"] ?? "") : failed ? "other" : "",
       execution,
       summary,
       stop: {
@@ -157,7 +187,9 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
         "handoff-reason": leg["handoff-reason"] ?? "",
         credential: leg.credential ?? "",
         "execution-file": execution,
-        "execution-file-clean": execution ? (leg["execution-file-clean"] ?? "") : "",
+        "execution-file-clean": execution
+          ? (leg["execution-file-clean"] ?? "")
+          : "",
         "log-file": log,
         "started-at": startedAt,
         "last-chunk": String(k),
@@ -189,16 +221,20 @@ async function runChunks(env, { runChunk, now = () => Date.now(), lock = () => (
     finished = true;
     unlock();
     for (const { file, content } of snapshots) {
-      if (!fs.existsSync(file) || !fs.readFileSync(file).equals(content)) fs.writeFileSync(file, content);
+      if (!fs.existsSync(file) || !fs.readFileSync(file).equals(content))
+        fs.writeFileSync(file, content);
     }
     if (summaryFile) {
-      for (const l of legs) if (l?.summary) fs.appendFileSync(summaryFile, l.summary);
+      for (const l of legs)
+        if (l?.summary) fs.appendFileSync(summaryFile, l.summary);
     }
   };
   onStart(finish);
   try {
     unlock = lock();
-    await Promise.all(Array.from({ length: Math.min(parallelism, count) }, worker));
+    await Promise.all(
+      Array.from({ length: Math.min(parallelism, count) }, worker),
+    );
   } finally {
     finish();
   }
@@ -222,7 +258,12 @@ function flushRunning(write = (data) => process.stdout.write(data)) {
   running.clear();
 }
 
-function spawnLeg(lane, promptFile, legEnv, write = (data) => process.stdout.write(data)) {
+function spawnLeg(
+  lane,
+  promptFile,
+  legEnv,
+  write = (data) => process.stdout.write(data),
+) {
   const consoleFile = path.join(legEnv.LANE_RESULTS_DIR, "console.txt");
   const out = fs.openSync(consoleFile, "w");
   running.add(consoleFile);
@@ -270,7 +311,11 @@ if (require.main === module) {
       });
     }
   };
-  runChunks(env, { runChunk: (promptFile, legEnv) => spawnLeg(lane, promptFile, legEnv), lock, onStart })
+  runChunks(env, {
+    runChunk: (promptFile, legEnv) => spawnLeg(lane, promptFile, legEnv),
+    lock,
+    onStart,
+  })
     .then(({ ok }) => {
       if (!ok) process.exitCode = 1;
     })

@@ -75,13 +75,21 @@ function start({ skipKey }) {
   return skipKey ? handOn("subscription", "credit-stop") : handOn("key");
 }
 
-function leg({ leg, role, selected = "", held = false, reason = "", ...flags }) {
+function leg({
+  leg,
+  role,
+  selected = "",
+  held = false,
+  reason = "",
+  ...flags
+}) {
   const credentialSet = isTrue(flags.credentialSet);
   const fallbackSet = isTrue(flags.fallbackSet);
   const keyOff = isTrue(flags.keyOff);
   const name = secretName(role, leg);
   const keySkipped =
-    leg === "key" && (held === true || String(selected).trim() === "subscription");
+    leg === "key" &&
+    (held === true || String(selected).trim() === "subscription");
   const off = leg === "key" && !held && keyOff;
   const present = credentialSet && !keySkipped && !off;
   const outputs = {
@@ -135,7 +143,9 @@ function next({ state, handoff, handoffReason }) {
       : handOn();
   }
   const reason = reasonOf(handoffReason, HANDOFF_REASONS[leg]);
-  return isTrue(handoff) && reason !== "" ? handOn(following, reason) : handOn();
+  return isTrue(handoff) && reason !== ""
+    ? handOn(following, reason)
+    : handOn();
 }
 
 async function readCredit(env, lines, fetchImpl, now) {
@@ -156,7 +166,9 @@ async function readCredit(env, lines, fetchImpl, now) {
     lines.push(...gateLines);
     return verdict.skip === true;
   } catch {
-    lines.push("select-model-credential: the credit history was not read; the key runs");
+    lines.push(
+      "select-model-credential: the credit history was not read; the key runs",
+    );
     return false;
   }
 }
@@ -171,7 +183,11 @@ function writeOutputs(env, outputs) {
   );
 }
 
-async function main(env = process.env, fetchImpl = globalThis.fetch, now = () => new Date()) {
+async function main(
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  now = () => new Date(),
+) {
   const lines = [];
   const mode = String(env.INPUT_LEG ?? "").trim();
   const state = String(env.INPUT_STATE ?? "").trim();
@@ -192,11 +208,17 @@ async function main(env = process.env, fetchImpl = globalThis.fetch, now = () =>
   } else if (Object.hasOwn(NEXT, mode)) {
     const role = String(env.INPUT_ROLE ?? "").trim();
     if (!ROLE.test(role)) {
-      throw new Error(`role ${JSON.stringify(role)} is not a lower-case kebab role name`);
+      throw new Error(
+        `role ${JSON.stringify(role)} is not a lower-case kebab role name`,
+      );
     }
     const selected = String(env.INPUT_SELECTED ?? "").trim();
     let held = false;
-    if (mode === "key" && selected !== "subscription" && String(env.INPUT_KEY_JOB ?? "").trim() !== "") {
+    if (
+      mode === "key" &&
+      selected !== "subscription" &&
+      String(env.INPUT_KEY_JOB ?? "").trim() !== ""
+    ) {
       held = await readCredit(env, lines, fetchImpl, now);
     }
     const decided = leg({
@@ -212,7 +234,9 @@ async function main(env = process.env, fetchImpl = globalThis.fetch, now = () =>
     outputs = decided.outputs;
     lines.push(...decided.lines);
   } else {
-    throw new Error(`leg ${JSON.stringify(mode)} is not start, key, subscription or fallback`);
+    throw new Error(
+      `leg ${JSON.stringify(mode)} is not start, key, subscription or fallback`,
+    );
   }
   writeOutputs(env, outputs);
   return { outputs, lines };
@@ -222,7 +246,9 @@ if (require.main === module) {
   main()
     .then(({ lines }) => process.stdout.write(`${lines.join("\n")}\n`))
     .catch((error) => {
-      process.stdout.write(`::error title=select-model-credential::${error.message}\n`);
+      process.stdout.write(
+        `::error title=select-model-credential::${error.message}\n`,
+      );
       process.exitCode = 1;
     });
 }

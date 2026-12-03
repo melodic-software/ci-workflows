@@ -46,7 +46,10 @@ function makeVirtualRootFs(cwd, targetPath, mergedContent, synthesizeAccess) {
       ...(synthesizeAccess
         ? {
             access(filePath, ...rest) {
-              if (typeof filePath === "string" && path.resolve(cwd, filePath) === targetPath) {
+              if (
+                typeof filePath === "string" &&
+                path.resolve(cwd, filePath) === targetPath
+              ) {
                 return Promise.resolve();
               }
               return fsNode.promises.access(filePath, ...rest);
@@ -54,7 +57,10 @@ function makeVirtualRootFs(cwd, targetPath, mergedContent, synthesizeAccess) {
           }
         : {}),
       readFile(filePath, ...rest) {
-        if (typeof filePath === "string" && path.resolve(cwd, filePath) === targetPath) {
+        if (
+          typeof filePath === "string" &&
+          path.resolve(cwd, filePath) === targetPath
+        ) {
           return Promise.resolve(mergedContent);
         }
         return fsNode.promises.readFile(filePath, ...rest);
@@ -68,7 +74,10 @@ function makeVirtualRootFs(cwd, targetPath, mergedContent, synthesizeAccess) {
  * @param {{ env?: NodeJS.ProcessEnv, fs?: typeof fsNode }} [opts]
  * @returns {string}
  */
-export function findMarkdownlintCli2Dir({ env = process.env, fs = fsNode } = {}) {
+export function findMarkdownlintCli2Dir({
+  env = process.env,
+  fs = fsNode,
+} = {}) {
   if (env.MARKDOWNLINT_CLI2_PKG_DIR) {
     return path.resolve(env.MARKDOWNLINT_CLI2_PKG_DIR);
   }
@@ -144,20 +153,37 @@ export async function runMergedOverrides({
   let customFs;
 
   if (standardsOverrides.length > 0) {
-    const rootName = ROOT_OPTIONS_FILES.find((name) => fsNode.existsSync(path.join(cwd, name)));
+    const rootName = ROOT_OPTIONS_FILES.find((name) =>
+      fsNode.existsSync(path.join(cwd, name)),
+    );
     if (rootName) {
       const rootConfigPath = path.resolve(cwd, rootName);
-      if (rootName === ".markdownlint-cli2.jsonc" || rootName === ".markdownlint-cli2.yaml") {
+      if (
+        rootName === ".markdownlint-cli2.jsonc" ||
+        rootName === ".markdownlint-cli2.yaml"
+      ) {
         const raw = await fsNode.promises.readFile(rootConfigPath, "utf8");
-        const parsed = rootName === ".markdownlint-cli2.jsonc" ? jsoncParse(raw) : yamlParse(raw);
-        if (parsed && typeof parsed === "object" && Array.isArray(parsed.overrides)) {
+        const parsed =
+          rootName === ".markdownlint-cli2.jsonc"
+            ? jsoncParse(raw)
+            : yamlParse(raw);
+        if (
+          parsed &&
+          typeof parsed === "object" &&
+          Array.isArray(parsed.overrides)
+        ) {
           // markdownlint-cli2 applies overrides first-match-wins, so repo overrides come first:
           // https://github.com/DavidAnson/markdownlint-cli2#markdownlint-cli2jsonc
           const mergedContent = JSON.stringify({
             ...parsed,
             overrides: [...parsed.overrides, ...standardsOverrides],
           });
-          customFs = makeVirtualRootFs(cwd, rootConfigPath, mergedContent, false);
+          customFs = makeVirtualRootFs(
+            cwd,
+            rootConfigPath,
+            mergedContent,
+            false,
+          );
         }
       } else {
         const mod = await import(pathToFileURL(rootConfigPath).href);
@@ -208,7 +234,9 @@ if (
     const { configPath, globs } = parseArgs(process.argv.slice(2));
     process.exitCode = await runMergedOverrides({ configPath, globs });
   } catch (error) {
-    writeStderr(error instanceof Error ? (error.stack ?? error.message) : String(error));
+    writeStderr(
+      error instanceof Error ? (error.stack ?? error.message) : String(error),
+    );
     process.exitCode = 2;
   }
 }

@@ -22,8 +22,7 @@ const globToRegExp = (glob) =>
     "u",
   );
 
-const majorMinor = (version) =>
-  /^v?(\d+)\.(\d+)/u.exec(String(version ?? ""));
+const majorMinor = (version) => /^v?(\d+)\.(\d+)/u.exec(String(version ?? ""));
 function breaksBelowOne(update, own) {
   const previous = majorMinor(update?.prevVersion);
   if (previous?.[1] !== "0") return false;
@@ -207,7 +206,12 @@ async function gateFailure({ pr, updates, listCommits, inputs }) {
     }
     if (!UPDATE_TYPES.has(update?.updateType))
       return `${name} is not a patch or minor update`;
-    if (breaksBelowOne(update, own.some((pattern) => pattern.test(name))))
+    if (
+      breaksBelowOne(
+        update,
+        own.some((pattern) => pattern.test(name)),
+      )
+    )
       return `${name} changes its minor version below 1.0`;
   }
   const mismatch = metadataMismatch(pr, updates);
@@ -329,7 +333,8 @@ async function runEvent({
     if (env.METADATA_OUTCOME !== "success")
       return "fetching the Dependabot metadata failed";
     const updates = parseJson(env.UPDATED_DEPENDENCIES_JSON || "");
-    if (updates === undefined) return "the Dependabot metadata is not valid JSON";
+    if (updates === undefined)
+      return "the Dependabot metadata is not valid JSON";
     const policy = await readBasePolicy();
     if (policy.failure) return policy.failure;
     const resolved = resolvePolicyInputs(

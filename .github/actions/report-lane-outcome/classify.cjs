@@ -153,13 +153,16 @@ function failedShellCalls(messages, minCalls = FAILED_SHELL_MIN_CALLS) {
   if (!Array.isArray(messages)) return 0;
   const blocks = (type) =>
     messages
-      .flatMap((m) => (Array.isArray(m?.message?.content) ? m.message.content : []))
+      .flatMap((m) =>
+        Array.isArray(m?.message?.content) ? m.message.content : [],
+      )
       .filter((block) => block?.type === type);
   const result = resultOf(messages);
   const denied = new Set(
-    (Array.isArray(result?.permission_denials) ? result.permission_denials : []).map(
-      (denial) => denial?.tool_use_id,
-    ),
+    (Array.isArray(result?.permission_denials)
+      ? result.permission_denials
+      : []
+    ).map((denial) => denial?.tool_use_id),
   );
   const shellIds = new Set(
     blocks("tool_use")
@@ -382,7 +385,8 @@ function readRunRecord(executionFilePath) {
   const duration = result?.duration_ms;
   return {
     turns: Number.isInteger(turns) && turns >= 0 ? turns : null,
-    durationMs: Number.isSafeInteger(duration) && duration >= 0 ? duration : null,
+    durationMs:
+      Number.isSafeInteger(duration) && duration >= 0 ? duration : null,
     costUsd:
       typeof cost === "number" && Number.isFinite(cost) && cost >= 0
         ? cost
@@ -604,7 +608,10 @@ function factRecord(
         ["requestId", facts.requestId],
       ]),
     ],
-    ["turns", facts.turns !== null && facts.turns <= COUNT_MAX ? facts.turns : null],
+    [
+      "turns",
+      facts.turns !== null && facts.turns <= COUNT_MAX ? facts.turns : null,
+    ],
     ["maxTurns", facts.maxTurns],
     ["durationMs", facts.durationMs],
     ["costUsd", facts.costUsd],

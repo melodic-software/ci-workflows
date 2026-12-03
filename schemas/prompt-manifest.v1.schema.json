@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/prompt-manifest.v1.schema.json",
+  "title": "Factory Lane Prompt Manifest v1",
+  "description": "Metadata contract for dedicated CI lane prompt files under .github/prompts/<lane>.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "lane", "effect", "outputSchema", "maxBytes"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "lane": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "effect": {
+      "enum": ["read", "mutate-issue", "mutate-branch", "merge"]
+    },
+    "outputSchema": {
+      "type": "string",
+      "pattern": "^(?:\\.github/prompts|schemas)/[a-z0-9][a-z0-9._/-]*\\.json$"
+    },
+    "maxBytes": {
+      "type": "integer",
+      "minimum": 256,
+      "maximum": 3072
+    },
+    "requireRunProvenEvidence": {
+      "type": "boolean"
+    }
+  }
+}

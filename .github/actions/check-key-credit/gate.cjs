@@ -10,7 +10,8 @@ const DEFAULT_WINDOW_HOURS = 1;
 const DEFAULT_PROBE_MINUTES = 15;
 const MAX_STEP_HOURS = 24;
 const MAX_PROBE_MINUTES = 1440;
-const WORKFLOW_REF = /^[\w.-]+\/[\w.-]+\/\.github\/workflows\/([\w.-]+\.ya?ml)@/u;
+const WORKFLOW_REF =
+  /^[\w.-]+\/[\w.-]+\/\.github\/workflows\/([\w.-]+\.ya?ml)@/u;
 const SECRET = /^[A-Z][A-Z0-9_]{0,99}$/u;
 const RESET_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/u;
 
@@ -31,8 +32,7 @@ function recordBudget(response, runnerTemp) {
       path.join(dir, "github-token"),
       `${response.status} ${values.join(" ")} repos/{repo}/actions/artifacts\n`,
     );
-  } catch {
-  }
+  } catch {}
 }
 
 const keyOf = (secret, workflow, keyJob) => secret || `${workflow}-${keyJob}`;
@@ -120,11 +120,23 @@ async function read(listArtifacts, name, what) {
   }
 }
 
-async function decide({ listArtifacts, name, sinceMs, probe = null, probeSinceMs = 0, nowMs = 0, resetMs = -Infinity }) {
+async function decide({
+  listArtifacts,
+  name,
+  sinceMs,
+  probe = null,
+  probeSinceMs = 0,
+  nowMs = 0,
+  resetMs = -Infinity,
+}) {
   const listed = await read(listArtifacts, name, "marker");
   if (!listed.artifacts) return { skip: false, reason: listed.reason };
   const after = resetMs + 1;
-  const verdict = judgeMarkers(listed.artifacts, name, Math.max(sinceMs, after));
+  const verdict = judgeMarkers(
+    listed.artifacts,
+    name,
+    Math.max(sinceMs, after),
+  );
   if (verdict.skip) return verdict;
   const stops = markers(listed.artifacts, name, after);
   const stop = stops.at(-1);
@@ -141,7 +153,12 @@ async function decide({ listArtifacts, name, sinceMs, probe = null, probeSinceMs
     nowMs - probeSinceMs,
   );
   if (stop.created >= nowMs - windowMs) {
-    return { skip: true, origin: String(stop.run), steps, hours: windowMs / 3600000 };
+    return {
+      skip: true,
+      origin: String(stop.run),
+      steps,
+      hours: windowMs / 3600000,
+    };
   }
   if (!probe) return verdict;
   const prior = newestMarker(probes.artifacts, probe, stop.created);
@@ -197,14 +214,21 @@ function readEnv(env) {
   };
 }
 
-async function main(env = process.env, fetchImpl = globalThis.fetch, now = () => new Date()) {
+async function main(
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  now = () => new Date(),
+) {
   const config = readEnv(env);
   const lines = [];
   let verdict;
   if (!(config.hours > 0 && config.hours <= MAX_WINDOW_HOURS)) {
     verdict = { skip: false, reason: "the window is off" };
   } else if (!config.valid || config.token === "") {
-    verdict = { skip: false, reason: "the workflow, job or token is unreadable" };
+    verdict = {
+      skip: false,
+      reason: "the workflow, job or token is unreadable",
+    };
   } else {
     const nowMs = now().getTime();
     verdict = await decide({
@@ -243,7 +267,9 @@ async function main(env = process.env, fetchImpl = globalThis.fetch, now = () =>
       `::notice title=check-key-credit::${config.keyJob} skips the key: the key's credit stop in run ${verdict.origin} (${config.server}/${config.repository}/actions/runs/${verdict.origin}) is inside the ${verdict.hours ?? config.hours}-hour window${verdict.steps ? ` (credit stop ${verdict.steps} in a row)` : ""}; the subscription job reviews`,
     );
   } else {
-    lines.push(`check-key-credit: ${config.keyJob || "the key job"} runs the key: ${verdict.reason}`);
+    lines.push(
+      `check-key-credit: ${config.keyJob || "the key job"} runs the key: ${verdict.reason}`,
+    );
   }
   if (env.GITHUB_OUTPUT) {
     fs.appendFileSync(
@@ -258,7 +284,9 @@ if (require.main === module) {
   main()
     .then(({ lines }) => process.stdout.write(`${lines.join("\n")}\n`))
     .catch(() => {
-      process.stdout.write("check-key-credit: the check failed; the key runs\n");
+      process.stdout.write(
+        "check-key-credit: the check failed; the key runs\n",
+      );
     });
 }
 

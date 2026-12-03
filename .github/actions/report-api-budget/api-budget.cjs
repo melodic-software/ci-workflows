@@ -108,8 +108,7 @@ function recordReading({
       path.join(dir, "api-budget", token),
       readingLine(status, headers, route),
     );
-  } catch {
-  }
+  } catch {}
 }
 
 function watch(github, token) {

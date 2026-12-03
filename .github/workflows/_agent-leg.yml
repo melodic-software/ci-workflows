@@ -1,0 +1,249 @@
+name: Agent Leg
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for the isolated agent leg.
+        type: string
+        default: ubuntu-24.04
+      environment:
+        description: Optional GitHub Actions environment holding the leg's secret.
+        type: string
+        default: ''
+      lane:
+        description: Lower-case kebab lane identifier (for example `code-review` or `intake`).
+        type: string
+        required: true
+      role:
+        description: Funding role whose secret is passed (for example `reviews` or `automations`).
+        type: string
+        required: true
+      leg-id:
+        description: Unique leg identifier within the calling run (for example `api-key`, `subscription`, `fallback`).
+        type: string
+        required: true
+      credential-kind:
+        description: Which single credential this leg uses (`api-key`, `subscription`, or `fallback`).
+        type: string
+        default: api-key
+      fallback-reason:
+        description: Optional closed handoff reason from the previous leg (`credit-stop`, `auth`, `no-key`, or `limit-stop`).
+        type: string
+        default: ''
+      prompt-file:
+        description: Repository-relative path to the dedicated prompt file under `.github/prompts/`.
+        type: string
+        required: true
+      json-schema-file:
+        description: Optional repository-relative path to the structured output JSON Schema.
+        type: string
+        default: ''
+      model:
+        description: Model alias or full identifier passed to the agent CLI.
+        type: string
+        required: true
+      effort:
+        description: Optional effort level (`low`, `medium`, `high`, `max`).
+        type: string
+        default: ''
+      max-turns:
+        description: Positive integer turn cap for the leg.
+        type: string
+        required: true
+      permission-mode:
+        description: Permission mode (`default`, `acceptEdits`, `plan`, `auto`, or `dontAsk`).
+        type: string
+        default: dontAsk
+      allowed-tools:
+        description: Newline-separated allowed tool rules.
+        type: string
+        default: ''
+      disallowed-tools:
+        description: Newline-separated disallowed tool rules.
+        type: string
+        default: ''
+      tools:
+        description: Newline-separated built-in tools enabled under `--restricted`.
+        type: string
+        default: ''
+      sandbox:
+        description: Enable bubblewrap/socat sandbox (`true` or `false`).
+        type: string
+        default: 'true'
+      fallback-ready:
+        description: Pass `true`, `handoff-only`, or empty to control capacity-stop handoff.
+        type: string
+        default: ''
+      otel-receiver:
+        description: Enable local OTLP/HTTP telemetry capture (`true` by default for factory facades).
+        type: string
+        default: 'true'
+      cli-version:
+        description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
+        type: string
+        default: latest
+      leg-timeout-minutes:
+        description: Wall-clock cap for the agent leg in whole minutes.
+        type: string
+        default: '30'
+      checkout-ref:
+        description: Optional git ref or commit SHA to check out; empty checks out the workflow ref.
+        type: string
+        default: ''
+      lane-transcript-public-key:
+        description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts and telemetry.
+        type: string
+        default: ''
+    secrets:
+      API_KEY:
+        description: Console API key secret for an API-key leg.
+        required: false
+      SUBSCRIPTION_TOKEN:
+        description: Subscription OAuth token secret for a subscription leg.
+        required: false
+      FALLBACK_TOKEN:
+        description: Central fallback OAuth token secret for a fallback leg.
+        required: false
+    outputs:
+      lane-class:
+        description: Closed failure class from `run-claude-cli`; empty on success.
+        value: ${{ jobs.run-agent-leg.outputs.lane-class }}
+      handoff:
+        description: '`true` when the calling workflow should invoke the next credential leg.'
+        value: ${{ jobs.run-agent-leg.outputs.handoff }}
+      handoff-reason:
+        description: Closed reason token for handoff (`credit-stop`, `limit-stop`, or `auth`).
+        value: ${{ jobs.run-agent-leg.outputs.handoff-reason }}
+      lane-resets:
+        description: ISO 8601 UTC reset timestamp when a limit stop carries one.
+        value: ${{ jobs.run-agent-leg.outputs.lane-resets }}
+      lane-turns:
+        description: Number of turns consumed by the leg.
+        value: ${{ jobs.run-agent-leg.outputs.lane-turns }}
+      lane-models:
+        description: Comma-separated models used during the leg.
+        value: ${{ jobs.run-agent-leg.outputs.lane-models }}
+      credential:
+        description: Secret NAME the leg ran on, never its value.
+        value: ${{ jobs.run-agent-leg.outputs.credential }}
+      execution-file-clean:
+        description: '`true` when the execution transcript passed credential scanning.'
+        value: ${{ jobs.run-agent-leg.outputs.execution-file-clean }}
+
+permissions:
+  contents: read
+
+jobs:
+  run-agent-leg:
+    name: Run Agent Leg
+    runs-on: ${{ inputs.runner }}
+    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      lane-class: ${{ steps.agent.outputs.lane-class }}
+      handoff: ${{ steps.agent.outputs.handoff }}
+      handoff-reason: ${{ steps.agent.outputs.handoff-reason }}
+      lane-resets: ${{ steps.agent.outputs.lane-resets }}
+      lane-turns: ${{ steps.agent.outputs.lane-turns }}
+      lane-models: ${{ steps.agent.outputs.lane-models }}
+      credential: ${{ steps.agent.outputs.credential }}
+      execution-file-clean: ${{ steps.agent.outputs.execution-file-clean }}
+    steps:
+      - name: Apply Claude managed settings
+        uses: $/.github/actions/apply-claude-managed-settings
+
+      - name: Install subprocess isolation and drop sudo
+        timeout-minutes: 10
+        uses: $/.github/actions/install-subprocess-isolation
+        with:
+          remove-sudo: 'true'
+
+      - name: Check out target repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout-ref }}
+          persist-credentials: false
+
+      - name: Run headless agent leg
+        id: agent
+        continue-on-error: true
+        uses: $/.github/actions/run-claude-cli
+        with:
+          lane: ${{ inputs.lane }}
+          role: ${{ inputs.role }}
+          prompt-file: ${{ inputs.prompt-file }}
+          json-schema-file: ${{ inputs.json-schema-file }}
+          api-key: ${{ inputs.credential-kind == 'api-key' && secrets.API_KEY || '' }}
+          subscription-token: ${{ inputs.credential-kind == 'subscription' && secrets.SUBSCRIPTION_TOKEN || '' }}
+          fallback-token: ${{ inputs.credential-kind == 'fallback' && secrets.FALLBACK_TOKEN || '' }}
+          fallback-ready: ${{ inputs.fallback-ready }}
+          model: ${{ inputs.model }}
+          effort: ${{ inputs.effort }}
+          max-turns: ${{ inputs.max-turns }}
+          permission-mode: ${{ inputs.permission-mode }}
+          allowed-tools: ${{ inputs.allowed-tools }}
+          disallowed-tools: ${{ inputs.disallowed-tools }}
+          tools: ${{ inputs.tools }}
+          sandbox: ${{ inputs.sandbox }}
+          otel-receiver: ${{ inputs.otel-receiver }}
+          cli-version: ${{ inputs.cli-version }}
+          leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
+
+      - name: Upload sealed transcript and telemetry
+        if: ${{ always() && inputs.lane-transcript-public-key != '' && steps.agent.outputs.execution-file-clean == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/upload-lane-transcript
+        with:
+          execution-file: ${{ steps.agent.outputs.execution-file }}
+          otel-file: ${{ steps.agent.outputs.otel-file }}
+          public-key: ${{ inputs.lane-transcript-public-key }}
+          job-id: ${{ inputs.lane }}-${{ inputs.leg-id }}
+
+      - name: Report lane outcome
+        id: report
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/report-lane-outcome
+        with:
+          outcome: ${{ steps.agent.outcome }}
+          execution-file: ${{ steps.agent.outputs.execution-file }}
+          log-file: ${{ steps.agent.outputs.log-file }}
+          lane: ${{ inputs.lane }}
+          lane-id: ${{ inputs.lane }}
+          credential: ${{ steps.agent.outputs.credential }}
+          fallback-reason: ${{ inputs.fallback-reason }}
+          max-turns: ${{ inputs.max-turns }}
+          handoff: ${{ steps.agent.outputs.handoff }}
+          known-failure-class: ${{ steps.agent.outputs.lane-class }}
+
+      - name: Write leg step summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          LANE: ${{ inputs.lane }}
+          LEG_ID: ${{ inputs.leg-id }}
+          OUTCOME: ${{ steps.agent.outcome }}
+          LANE_CLASS: ${{ steps.agent.outputs.lane-class }}
+          HANDOFF: ${{ steps.agent.outputs.handoff }}
+          HANDOFF_REASON: ${{ steps.agent.outputs.handoff-reason }}
+          TURNS: ${{ steps.agent.outputs.lane-turns }}
+          MODELS: ${{ steps.agent.outputs.lane-models }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Agent Leg: \`$LANE\` (\`$LEG_ID\`)"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Outcome | \`$OUTCOME\` |"
+            echo "| Failure class | \`${LANE_CLASS:-none}\` |"
+            echo "| Handoff | \`${HANDOFF:-false}\` (${HANDOFF_REASON:-none}) |"
+            echo "| Turns | \`${TURNS:-0}\` |"
+            echo "| Models | \`${MODELS:-none}\` |"
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [[ "$OUTCOME" != success && "$HANDOFF" != true ]]; then
+            exit 1
+          fi

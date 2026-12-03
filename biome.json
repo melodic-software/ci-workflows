@@ -1,7 +1,18 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.11/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "root": true,
-  "files": { "includes": [".github/scripts/**"] },
+  "files": {
+    "includes": [
+      ".github/scripts/**",
+      ".github/actions/**/*.js",
+      ".github/actions/**/*.cjs",
+      ".github/actions/**/*.mjs",
+      ".github/prompts/**/*.mjs",
+      "packages/factory-core/**/*.mjs",
+      "packages/factory-core/**/*.ts",
+      "!**/node_modules/**"
+    ]
+  },
   "linter": {
     "enabled": true,
     "rules": { "preset": "recommended" }

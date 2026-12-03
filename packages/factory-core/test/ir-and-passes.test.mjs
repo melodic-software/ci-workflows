@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  assertSoundPrVerdict,
+  assertSoundStageReport,
+  BoundaryParseError,
+  DEFAULT_FACTORY_CONFIG,
+  evaluatePrReadiness,
+  evaluateStackFrontier,
+  ok,
+  parseGitHubPrSnapshot,
+  runPipeline,
+  SoundnessViolationError,
+} from "../src/index.mjs";
+
+const SHA_A = "a".repeat(40);
+const SHA_B = "b".repeat(40);
+
+function basePr(overrides = {}) {
+  return {
+    number: 101,
+    headSha: SHA_A,
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: "",
+    checks: [{ name: "CI Status", status: "COMPLETED", conclusion: "SUCCESS" }],
+    reviewThreads: [],
+    priorCommitRollups: ["SUCCESS"],
+    ...overrides,
+  };
+}
+
+test("GitHub frontend normalizes empty reviewDecision, isolates owner approval gate, and records hadPreviousPassingCi", () => {
+  const ir = parseGitHubPrSnapshot(
+    basePr({
+      reviewDecision: "",
+      checks: [
+        { name: "CI Status", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "Code Review Gate", status: "IN_PROGRESS", conclusion: null },
+      ],
+    }),
+  );
+  assert.equal(ir.reviewDecision, null);
+  assert.equal(ir.hadPreviousPassingCi, true);
+  assert.equal(ir.ownerGatePending, true);
+  assert.equal(ir.checks[1]?.kind, "code-review-gate");
+
+  const verdict = evaluatePrReadiness(ir);
+  assert.equal(verdict.status, "WAITING");
+  assert.equal(verdict.exitCode, 6);
+  assert.equal(verdict.ownerGatePending, true);
+  assert.deepEqual(verdict.pendingChecks, []);
+});
+
+test("GitHub frontend fails closed on malformed payloads", () => {
+  assert.throws(() => parseGitHubPrSnapshot(null), BoundaryParseError);
+  assert.throws(
+    () => parseGitHubPrSnapshot(basePr({ headSha: "not-a-sha" })),
+    BoundaryParseError,
+  );
+  assert.throws(
+    () => parseGitHubPrSnapshot(basePr({ reviewDecision: "BOGUS" })),
+    BoundaryParseError,
+  );
+});
+
+test("Policy pass enforces tier-major blocker precedence: conflicts -> threads -> ci -> merge-gate", () => {
+  const conflicted = parseGitHubPrSnapshot(
+    basePr({
+      mergeable: "CONFLICTING",
+      reviewThreads: [{ id: "t1", isResolved: false }],
+      checks: [
+        { name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    }),
+  );
+  const v1 = evaluatePrReadiness(conflicted);
+  assert.equal(v1.status, "BLOCKED");
+  assert.equal(v1.tier, "conflicts");
+  assert.equal(v1.exitCode, 2);
+
+  const threaded = parseGitHubPrSnapshot(
+    basePr({
+      reviewThreads: [{ id: "t1", isResolved: false, path: "src/a.mjs" }],
+      checks: [
+        { name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    }),
+  );
+  const v2 = evaluatePrReadiness(threaded);
+  assert.equal(v2.status, "BLOCKED");
+  assert.equal(v2.tier, "threads");
+  assert.equal(v2.exitCode, 3);
+
+  const failedCi = parseGitHubPrSnapshot(
+    basePr({
+      checks: [
+        { name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+      isDraft: true,
+    }),
+  );
+  const v3 = evaluatePrReadiness(failedCi);
+  assert.equal(v3.status, "BLOCKED");
+  assert.equal(v3.tier, "ci");
+  assert.equal(v3.exitCode, 4);
+  assert.equal(v3.hadPreviousPassingCi, true);
+
+  const draft = parseGitHubPrSnapshot(basePr({ isDraft: true }));
+  const v4 = evaluatePrReadiness(draft);
+  assert.equal(v4.status, "BLOCKED");
+  assert.equal(v4.tier, "merge-gate");
+  assert.equal(v4.exitCode, 5);
+});
+
+test("Clean PR produces proof-carrying READY verdict passing soundness invariant", () => {
+  const ir = parseGitHubPrSnapshot(basePr({ reviewDecision: "APPROVED" }));
+  const verdict = assertSoundPrVerdict(ir, evaluatePrReadiness(ir));
+  assert.equal(verdict.status, "READY");
+  assert.equal(verdict.exitCode, 0);
+  assert.equal(verdict.proof.mergeability, "clear");
+  assert.deepEqual(verdict.proof.threads, []);
+  assert.equal(verdict.proof.ci.status, "clean");
+});
+
+test("Soundness pass rejects any fabricated READY verdict hiding a failing check or unresolved thread", () => {
+  const ir = parseGitHubPrSnapshot(
+    basePr({
+      checks: [
+        { name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    }),
+  );
+  const forged = {
+    status: "READY",
+    exitCode: 0,
+    number: ir.number,
+    headSha: ir.headSha,
+    proof: {
+      mergeability: "clear",
+      threads: [],
+      ci: { status: "clean", checks: [] },
+      gate: {
+        state: "OPEN",
+        isDraft: false,
+        ownerGatePending: false,
+        reviewDecision: null,
+      },
+    },
+  };
+  assert.throws(
+    () => assertSoundPrVerdict(ir, /** @type {any} */ (forged)),
+    (error) => error instanceof SoundnessViolationError && error.exitCode === 2,
+  );
+});
+
+test("Stack frontier attributes bottleneck to the lowest non-READY PR", () => {
+  const bottom = parseGitHubPrSnapshot(basePr({ number: 10, headSha: SHA_A }));
+  const middle = parseGitHubPrSnapshot(
+    basePr({
+      number: 11,
+      headSha: SHA_B,
+      checks: [{ name: "CI Status", status: "IN_PROGRESS", conclusion: null }],
+    }),
+  );
+  const top = parseGitHubPrSnapshot(
+    basePr({
+      number: 12,
+      headSha: SHA_B,
+      checks: [
+        { name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    }),
+  );
+  const frontier = evaluateStackFrontier([bottom, middle, top]);
+  assert.equal(frontier.frontierPr, 11);
+  assert.equal(frontier.verdicts[0]?.status, "READY");
+  assert.equal(frontier.verdicts[1]?.status, "WAITING");
+  assert.equal(frontier.verdicts[2]?.status, "BLOCKED");
+});
+
+test("runPipeline executes ordered middlewares and enforces stage report soundness", async () => {
+  /** @type {string[]} */
+  const order = [];
+  const ctx = {
+    repo: { owner: "example", name: "demo", id: "1" },
+    subject: { kind: /** @type {const} */ ("pr"), number: 101, headSha: SHA_A },
+    traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
+    config: DEFAULT_FACTORY_CONFIG,
+  };
+  const outcome = await runPipeline({
+    handler: {
+      stageId: "spec-verify",
+      requiredEffect: "read",
+      async execute() {
+        order.push("handler");
+        return ok({
+          stageId: "spec-verify",
+          status: "fail",
+          summary: "contract mismatch reproduced",
+          findings: [
+            {
+              severity: "error",
+              message: "missing export",
+              proofCommand: "node --test test/export.test.mjs",
+            },
+          ],
+        });
+      },
+    },
+    middlewares: [
+      async (_ctx, next) => {
+        order.push("mw1:before");
+        const res = await next();
+        order.push("mw1:after");
+        return res;
+      },
+    ],
+    ctx,
+    requireRunProvenErrors: true,
+  });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(order, ["mw1:before", "handler", "mw1:after"]);
+
+  assert.throws(
+    () =>
+      assertSoundStageReport(
+        {
+          stageId: "spec-verify",
+          status: "pass",
+          summary: "claims pass",
+          findings: [{ severity: "error", message: "hidden failure" }],
+        },
+        { requireRunProvenErrors: true },
+      ),
+    SoundnessViolationError,
+  );
+});
