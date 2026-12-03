@@ -3,10 +3,24 @@
   "title": "Security Review Output v1",
   "type": "object",
   "additionalProperties": false,
-  "required": ["verdict", "head_sha", "summary", "findings"],
+  "required": [
+    "verdict",
+    "head_sha",
+    "coverage_mode",
+    "files_reviewed",
+    "summary",
+    "findings"
+  ],
   "properties": {
     "verdict": { "enum": ["pass", "fail", "escalate"] },
     "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "shard_id": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "coverage_mode": { "enum": ["full", "sharded", "risk-prioritized"] },
+    "files_reviewed": {
+      "type": "array",
+      "maxItems": 500,
+      "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+    },
     "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
     "findings": {
       "type": "array",

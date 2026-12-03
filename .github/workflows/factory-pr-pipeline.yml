@@ -96,7 +96,7 @@ jobs:
   resolve-pr-context:
     name: Resolve PR Context
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     cache-mode: none
     permissions:
       contents: read
@@ -106,12 +106,17 @@ jobs:
       run-security-review: ${{ steps.plan.outputs.run-security-review }}
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-bugbot-triage: ${{ steps.plan.outputs.run-bugbot-triage }}
+      use-api-key: ${{ steps.cred.outputs.use-api-key || 'false' }}
       spec-verify-enabled: ${{ steps.cfg-spec.outputs.stage-enabled }}
       spec-verify-skip: ${{ steps.risk.outputs.spec-verify-skip }}
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated }}
       context-artifact: ${{ steps.fetch.outputs.context-artifact }}
+      threads-artifact: ${{ steps.fetch.outputs.threads-artifact }}
+      shard-count: ${{ steps.partition.outputs.shard-count || '1' }}
+      coverage-mode: ${{ steps.partition.outputs.coverage-mode || 'full' }}
+      shard-matrix: ${{ steps.partition.outputs.shard-matrix }}
       code-model: ${{ steps.cfg-code.outputs.model }}
       code-effort: ${{ steps.cfg-code.outputs.effort }}
       code-max-turns: ${{ steps.cfg-code.outputs.max-turns }}
@@ -133,6 +138,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate PR inputs
+        id: validate
         shell: bash
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -151,6 +157,19 @@ jobs:
           if [[ "$checked_out_sha" == "$HEAD_SHA" ]]; then
             echo "Trusted base checkout unexpectedly matches PR head-sha." >&2
             exit 1
+          fi
+          echo "base-sha=$checked_out_sha" >>"$GITHUB_OUTPUT"
+
+      - name: Check configured API key availability
+        id: cred
+        if: ${{ vars.CLAUDE_API_KEYS_DISABLED != 'true' && vars.REVIEWS_KEY_EXHAUSTED != 'true' }}
+        shell: bash
+        env:
+          HAS_API_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_API_KEY" == "true" ]]; then
+            echo "use-api-key=true" >>"$GITHUB_OUTPUT"
           fi
 
       - name: Resolve code review config
@@ -180,52 +199,36 @@ jobs:
           stage: spec-verify
           write-summary: 'false'
 
-      - name: Fetch paginated PR files and GraphQL review threads
+      - name: Fetch PR metadata and GraphQL review threads
         id: fetch
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ inputs.head-sha }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
-          RISK_FILE: ${{ runner.temp }}/pr-risk-input.json
+          META_FILE: ${{ runner.temp }}/pr-meta.json
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
-          CONTEXT_FILE: ${{ runner.temp }}/pr-context.json
         with:
           script: |
             const fs = require('node:fs');
             const pullNumber = Number(process.env.PR_NUMBER);
             const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
-            const files = [];
-            for (let page = 1; page <= 30; page += 1) {
-              const res = await github.rest.pulls.listFiles({ ...context.repo, pull_number: pullNumber, per_page: 100, page });
-              for (const item of res.data) {
-                files.push({ filename: item.filename, additions: item.additions, deletions: item.deletions, changes: item.changes });
-              }
-              if (res.data.length < 100 || files.length >= 3000) break;
-            }
-            const filesTruncated = pr.changed_files > files.length || files.length >= 3000;
-            const commitsTruncated = pr.commits > 250;
-            fs.writeFileSync(process.env.RISK_FILE, JSON.stringify({ files, commitsCount: pr.commits, filesTruncated, commitsTruncated }), 'utf8');
             fs.writeFileSync(
-              process.env.CONTEXT_FILE,
-              JSON.stringify(
-                {
-                  kind: 'pr-pipeline',
-                  pr_number: pullNumber,
-                  head_sha: process.env.HEAD_SHA,
-                  base_ref: pr.base?.ref || 'main',
-                  title: pr.title || '',
-                  body: pr.body || '',
-                  files,
-                  files_truncated: filesTruncated,
-                  commits_truncated: commitsTruncated,
-                },
-                null,
-                2,
-              ),
+              process.env.META_FILE,
+              JSON.stringify({
+                pullNumber,
+                baseSha: pr.base?.sha || '',
+                baseRef: pr.base?.ref || 'main',
+                title: pr.title || '',
+                body: pr.body || '',
+                commitsCount: pr.commits || 1,
+                commitsTruncated: (pr.commits || 0) > 250,
+              }),
               'utf8',
             );
             core.setOutput('context-artifact', `factory-pr-context-${pullNumber}-${process.env.RUN_ATTEMPT}`);
+            core.setOutput('threads-artifact', `factory-pr-threads-${pullNumber}-${process.env.RUN_ATTEMPT}`);
+            core.setOutput('shard-artifact-prefix', `factory-pr-shard-${pullNumber}-${process.env.RUN_ATTEMPT}`);
 
             const query = `
               query($owner: String!, $repo: String!, $number: Int!) {
@@ -268,6 +271,133 @@ jobs:
             });
             fs.writeFileSync(process.env.THREADS_FILE, JSON.stringify({ threads }), 'utf8');
 
+      - name: Compute local git diff raw and numstat metadata
+        id: git-diff
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
+          META_FILE: ${{ runner.temp }}/pr-meta.json
+          RAW_FILE: ${{ runner.temp }}/diff-raw.bin
+          NUMSTAT_FILE: ${{ runner.temp }}/diff-numstat.bin
+          PATHS_FILE: ${{ runner.temp }}/diff-paths.bin
+          SELECT_PAYLOAD: ${{ runner.temp }}/select-paths-payload.json
+        run: |
+          set -euo pipefail
+          basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+
+          base_sha="$(node -e 'const fs = require("node:fs"); const m = JSON.parse(fs.readFileSync(process.env.META_FILE, "utf8")); process.stdout.write(m.baseSha || "");')"
+          if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            base_sha="$CHECKED_OUT_SHA"
+          fi
+          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$HEAD_SHA"
+          if ! git cat-file -e "$base_sha^{commit}" 2>/dev/null; then
+            git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base_sha"
+          fi
+
+          merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
+          if [[ -z "$merge_base" ]]; then
+            git fetch --quiet --no-tags --filter=blob:none origin "$base_sha" "$HEAD_SHA" || true
+            merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
+          fi
+          if [[ -z "$merge_base" ]]; then
+            merge_base="$(gh api "repos/$REPO/compare/$base_sha...$HEAD_SHA" --jq .merge_base_commit.sha 2>/dev/null || true)"
+            if [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
+              git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$merge_base"
+            fi
+          fi
+          if [[ ! "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Could not resolve merge base between $base_sha and $HEAD_SHA." >&2
+            exit 1
+          fi
+
+          git --literal-pathspecs -c core.quotePath=false diff --raw --no-abbrev -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$RAW_FILE"
+          git --literal-pathspecs -c core.quotePath=false diff --numstat -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$NUMSTAT_FILE"
+          echo "merge-base=$merge_base" >>"$GITHUB_OUTPUT"
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(process.env.SELECT_PAYLOAD, JSON.stringify({
+              rawFile: process.env.RAW_FILE,
+              numstatFile: process.env.NUMSTAT_FILE,
+              pathsOutputFile: process.env.PATHS_FILE,
+            }));
+          '
+
+      - name: Select reviewable paths for patch extraction
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: select-diff-paths
+          payload-file: ${{ runner.temp }}/select-paths-payload.json
+          write-summary: 'false'
+
+      - name: Extract local unified diff patches and stage partition payload
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          MERGE_BASE: ${{ steps.git-diff.outputs.merge-base }}
+          META_FILE: ${{ runner.temp }}/pr-meta.json
+          RAW_FILE: ${{ runner.temp }}/diff-raw.bin
+          NUMSTAT_FILE: ${{ runner.temp }}/diff-numstat.bin
+          PATHS_FILE: ${{ runner.temp }}/diff-paths.bin
+          PATCH_FILE: ${{ runner.temp }}/diff-patches.patch
+          CONTEXT_DIR: ${{ runner.temp }}/pr-context-dir
+          SHARDS_DIR: ${{ runner.temp }}/pr-shards-dir
+          RISK_FILE: ${{ runner.temp }}/pr-risk-input.json
+          PARTITION_PAYLOAD: ${{ runner.temp }}/partition-payload.json
+          CONTEXT_ARTIFACT: ${{ steps.fetch.outputs.context-artifact }}
+          SHARD_PREFIX: ${{ steps.fetch.outputs.shard-artifact-prefix }}
+        run: |
+          set -euo pipefail
+          basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$basic"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+
+          : >"$PATCH_FILE"
+          if [[ -s "$PATHS_FILE" ]]; then
+            xargs -0 -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --find-renames --find-copies-harder "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
+          fi
+          node -e '
+            const fs = require("node:fs");
+            const m = JSON.parse(fs.readFileSync(process.env.META_FILE, "utf8"));
+            fs.writeFileSync(process.env.PARTITION_PAYLOAD, JSON.stringify({
+              rawFile: process.env.RAW_FILE,
+              numstatFile: process.env.NUMSTAT_FILE,
+              patchFile: process.env.PATCH_FILE,
+              prNumber: m.pullNumber,
+              headSha: process.env.HEAD_SHA,
+              baseRef: m.baseRef,
+              mergeBase: process.env.MERGE_BASE,
+              title: m.title,
+              body: m.body,
+              commitsCount: m.commitsCount,
+              commitsTruncated: m.commitsTruncated,
+              contextOutDir: process.env.CONTEXT_DIR,
+              shardsOutDir: process.env.SHARDS_DIR,
+              riskInputOutFile: process.env.RISK_FILE,
+              contextArtifactName: process.env.CONTEXT_ARTIFACT,
+              shardArtifactPrefix: process.env.SHARD_PREFIX,
+            }));
+          '
+
+      - name: Partition PR diff into adaptive shards
+        id: partition
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: partition-pr-diff
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/partition-payload.json
+
       - name: Score deterministic merge risk
         id: risk
         uses: $/.github/actions/run-factory-core
@@ -289,7 +419,7 @@ jobs:
       - name: Upload review threads snapshot
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: factory-pr-threads-${{ inputs.pr-number }}-${{ github.run_attempt }}
+          name: ${{ steps.fetch.outputs.threads-artifact }}
           path: ${{ runner.temp }}/pr-threads-input.json
           retention-days: 1
           if-no-files-found: error
@@ -299,7 +429,127 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.fetch.outputs.context-artifact }}
-          path: ${{ runner.temp }}/pr-context.json
+          path: ${{ runner.temp }}/pr-context-dir/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 01 artifact
+        if: ${{ steps.partition.outputs.shard-01-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-01
+          path: ${{ steps.partition.outputs.shard-01-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 02 artifact
+        if: ${{ steps.partition.outputs.shard-02-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-02
+          path: ${{ steps.partition.outputs.shard-02-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 03 artifact
+        if: ${{ steps.partition.outputs.shard-03-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-03
+          path: ${{ steps.partition.outputs.shard-03-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 04 artifact
+        if: ${{ steps.partition.outputs.shard-04-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-04
+          path: ${{ steps.partition.outputs.shard-04-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 05 artifact
+        if: ${{ steps.partition.outputs.shard-05-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-05
+          path: ${{ steps.partition.outputs.shard-05-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 06 artifact
+        if: ${{ steps.partition.outputs.shard-06-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-06
+          path: ${{ steps.partition.outputs.shard-06-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 07 artifact
+        if: ${{ steps.partition.outputs.shard-07-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-07
+          path: ${{ steps.partition.outputs.shard-07-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 08 artifact
+        if: ${{ steps.partition.outputs.shard-08-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-08
+          path: ${{ steps.partition.outputs.shard-08-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 09 artifact
+        if: ${{ steps.partition.outputs.shard-09-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-09
+          path: ${{ steps.partition.outputs.shard-09-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 10 artifact
+        if: ${{ steps.partition.outputs.shard-10-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-10
+          path: ${{ steps.partition.outputs.shard-10-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 11 artifact
+        if: ${{ steps.partition.outputs.shard-11-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-11
+          path: ${{ steps.partition.outputs.shard-11-dir }}/
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR shard 12 artifact
+        if: ${{ steps.partition.outputs.shard-12-dir != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.shard-artifact-prefix }}-12
+          path: ${{ steps.partition.outputs.shard-12-dir }}/
           retention-days: 1
           if-no-files-found: error
           overwrite: false
@@ -341,7 +591,11 @@ jobs:
   review-code:
     name: Review Code
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-code-review == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.run-code-review == 'true' && needs.resolve-pr-context.outputs.use-api-key == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.resolve-pr-context.outputs.shard-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -349,15 +603,15 @@ jobs:
       runner: ${{ inputs.runner }}
       lane: code-review
       role: ${{ inputs.role }}
-      leg-id: code-review
+      leg-id: s${{ matrix.shard.id }}-api-key
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/code-review.schema.json
-      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+      context-artifact: ${{ matrix.shard.artifact }}
       trusted-prompts-only: true
       model: ${{ needs.resolve-pr-context.outputs.code-model }}
       effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
-      max-turns: ${{ needs.resolve-pr-context.outputs.code-max-turns }}
+      max-turns: ${{ matrix.shard.code_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
       tools: |
         Read
@@ -376,10 +630,208 @@ jobs:
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
+  gate-code-subscription:
+    name: Gate Code Subscription
+    needs: [resolve-pr-context, review-code]
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-code-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code.outputs.handoff == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
+    steps:
+      - name: Download completed code API-key outputs
+        if: ${{ needs.review-code.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: factory-structured-output-code-review-*-api-key-*.json
+          path: ${{ runner.temp }}/code-key-outputs
+          merge-multiple: true
+
+      - name: Compute pending code shards for subscription leg
+        id: plan
+        shell: bash
+        env:
+          KEY_RESULT: ${{ needs.review-code.result }}
+          USE_API_KEY: ${{ needs.resolve-pr-context.outputs.use-api-key }}
+          SHARD_MATRIX: ${{ needs.resolve-pr-context.outputs.shard-matrix }}
+          OUT_DIR: ${{ runner.temp }}/code-key-outputs
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const keyRes = process.env.KEY_RESULT;
+            const useKey = process.env.USE_API_KEY === "true";
+            const maxAttempt = Number.parseInt(process.env.RUN_ATTEMPT || "1", 10) || 1;
+            const files = fs.existsSync(process.env.OUT_DIR) ? fs.readdirSync(process.env.OUT_DIR) : [];
+            const parsed = JSON.parse(process.env.SHARD_MATRIX || "{\"shard\":[]}");
+            const allShards = Array.isArray(parsed.shard) ? parsed.shard : [];
+            let pending = [];
+            if (!useKey && keyRes === "skipped") {
+              pending = allShards;
+            } else if (keyRes === "success") {
+              pending = allShards.filter((s) => {
+                const re = new RegExp("^factory-structured-output-code-review-s" + s.id + "-api-key-(\\d+)\\.json$");
+                return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
+              });
+            }
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, "run=" + String(pending.length > 0) + "\n");
+            const matrixJson = JSON.stringify({ shard: pending.length > 0 ? pending : allShards.slice(0, 1) });
+            fs.appendFileSync(out, "pending-matrix=" + matrixJson + "\n");
+          '
+
+  review-code-subscription:
+    name: Review Code Subscription
+    needs: [resolve-pr-context, review-code, gate-code-subscription]
+    if: ${{ always() && !cancelled() && needs.gate-code-subscription.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.gate-code-subscription.outputs.pending-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: code-review
+      role: ${{ inputs.role }}
+      leg-id: s${{ matrix.shard.id }}-subscription
+      credential-kind: subscription
+      fallback-reason: ${{ needs.review-code.outputs.handoff-reason || 'credit-stop' }}
+      fallback-ready: next-leg
+      prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/code-review.schema.json
+      context-artifact: ${{ matrix.shard.artifact }}
+      trusted-prompts-only: true
+      model: ${{ needs.resolve-pr-context.outputs.code-model }}
+      effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
+      max-turns: ${{ matrix.shard.code_max_turns || matrix.shard.max_turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.head-sha }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  gate-code-fallback:
+    name: Gate Code Fallback
+    needs: [resolve-pr-context, gate-code-subscription, review-code-subscription]
+    if: ${{ always() && !cancelled() && needs.gate-code-subscription.outputs.run == 'true' && (needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code-subscription.outputs.handoff == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
+    steps:
+      - name: Download completed code subscription outputs
+        if: ${{ needs.review-code-subscription.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: factory-structured-output-code-review-*-subscription-*.json
+          path: ${{ runner.temp }}/code-sub-outputs
+          merge-multiple: true
+
+      - name: Compute pending code shards for fallback leg
+        id: plan
+        shell: bash
+        env:
+          SUB_RESULT: ${{ needs.review-code-subscription.result }}
+          PENDING_MATRIX: ${{ needs.gate-code-subscription.outputs.pending-matrix }}
+          OUT_DIR: ${{ runner.temp }}/code-sub-outputs
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const subRes = process.env.SUB_RESULT;
+            const maxAttempt = Number.parseInt(process.env.RUN_ATTEMPT || "1", 10) || 1;
+            const files = fs.existsSync(process.env.OUT_DIR) ? fs.readdirSync(process.env.OUT_DIR) : [];
+            const parsed = JSON.parse(process.env.PENDING_MATRIX || "{\"shard\":[]}");
+            const candidateShards = Array.isArray(parsed.shard) ? parsed.shard : [];
+            const pending = subRes === "success"
+              ? candidateShards.filter((s) => {
+                  const re = new RegExp("^factory-structured-output-code-review-s" + s.id + "-subscription-(\\d+)\\.json$");
+                  return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
+                })
+              : [];
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, "run=" + String(pending.length > 0) + "\n");
+            const matrixJson = JSON.stringify({ shard: pending.length > 0 ? pending : candidateShards.slice(0, 1) });
+            fs.appendFileSync(out, "pending-matrix=" + matrixJson + "\n");
+          '
+
+  review-code-fallback:
+    name: Review Code Fallback
+    needs: [resolve-pr-context, review-code-subscription, gate-code-fallback]
+    if: ${{ always() && !cancelled() && needs.gate-code-fallback.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.gate-code-fallback.outputs.pending-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: code-review
+      role: ${{ inputs.role }}
+      leg-id: s${{ matrix.shard.id }}-fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.review-code-subscription.outputs.handoff-reason || 'limit-stop' }}
+      prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/code-review.schema.json
+      context-artifact: ${{ matrix.shard.artifact }}
+      trusted-prompts-only: true
+      model: ${{ needs.resolve-pr-context.outputs.code-model }}
+      effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
+      max-turns: ${{ matrix.shard.code_max_turns || matrix.shard.max_turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.head-sha }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
   review-security:
     name: Review Security
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-security-review == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.run-security-review == 'true' && needs.resolve-pr-context.outputs.use-api-key == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.resolve-pr-context.outputs.shard-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -387,15 +839,15 @@ jobs:
       runner: ${{ inputs.runner }}
       lane: security-review
       role: ${{ inputs.role }}
-      leg-id: security-review
+      leg-id: s${{ matrix.shard.id }}-api-key
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
-      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+      context-artifact: ${{ matrix.shard.artifact }}
       trusted-prompts-only: true
       model: ${{ needs.resolve-pr-context.outputs.sec-model }}
       effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
-      max-turns: ${{ needs.resolve-pr-context.outputs.sec-max-turns }}
+      max-turns: ${{ matrix.shard.sec_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
       tools: |
         Read
@@ -414,10 +866,204 @@ jobs:
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
+  gate-security-subscription:
+    name: Gate Security Subscription
+    needs: [resolve-pr-context, review-security]
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-security-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security.outputs.handoff == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
+    steps:
+      - name: Download completed security API-key outputs
+        if: ${{ needs.review-security.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: factory-structured-output-security-review-*-api-key-*.json
+          path: ${{ runner.temp }}/sec-key-outputs
+          merge-multiple: true
+
+      - name: Compute pending security shards for subscription leg
+        id: plan
+        shell: bash
+        env:
+          KEY_RESULT: ${{ needs.review-security.result }}
+          USE_API_KEY: ${{ needs.resolve-pr-context.outputs.use-api-key }}
+          SHARD_MATRIX: ${{ needs.resolve-pr-context.outputs.shard-matrix }}
+          OUT_DIR: ${{ runner.temp }}/sec-key-outputs
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const keyRes = process.env.KEY_RESULT;
+            const useKey = process.env.USE_API_KEY === "true";
+            const maxAttempt = Number.parseInt(process.env.RUN_ATTEMPT || "1", 10) || 1;
+            const files = fs.existsSync(process.env.OUT_DIR) ? fs.readdirSync(process.env.OUT_DIR) : [];
+            const parsed = JSON.parse(process.env.SHARD_MATRIX || "{\"shard\":[]}");
+            const allShards = Array.isArray(parsed.shard) ? parsed.shard : [];
+            let pending = [];
+            if (!useKey && keyRes === "skipped") {
+              pending = allShards;
+            } else if (keyRes === "success") {
+              pending = allShards.filter((s) => {
+                const re = new RegExp("^factory-structured-output-security-review-s" + s.id + "-api-key-(\\d+)\\.json$");
+                return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
+              });
+            }
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, "run=" + String(pending.length > 0) + "\n");
+            const matrixJson = JSON.stringify({ shard: pending.length > 0 ? pending : allShards.slice(0, 1) });
+            fs.appendFileSync(out, "pending-matrix=" + matrixJson + "\n");
+          '
+
+  review-security-subscription:
+    name: Review Security Subscription
+    needs: [resolve-pr-context, review-security, gate-security-subscription]
+    if: ${{ always() && !cancelled() && needs.gate-security-subscription.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.gate-security-subscription.outputs.pending-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: security-review
+      role: ${{ inputs.role }}
+      leg-id: s${{ matrix.shard.id }}-subscription
+      credential-kind: subscription
+      fallback-reason: ${{ needs.review-security.outputs.handoff-reason || 'credit-stop' }}
+      fallback-ready: next-leg
+      prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
+      context-artifact: ${{ matrix.shard.artifact }}
+      trusted-prompts-only: true
+      model: ${{ needs.resolve-pr-context.outputs.sec-model }}
+      effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
+      max-turns: ${{ matrix.shard.sec_max_turns || matrix.shard.max_turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.head-sha }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  gate-security-fallback:
+    name: Gate Security Fallback
+    needs: [resolve-pr-context, gate-security-subscription, review-security-subscription]
+    if: ${{ always() && !cancelled() && needs.gate-security-subscription.outputs.run == 'true' && (needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security-subscription.outputs.handoff == 'true') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
+    steps:
+      - name: Download completed security subscription outputs
+        if: ${{ needs.review-security-subscription.result == 'success' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: factory-structured-output-security-review-*-subscription-*.json
+          path: ${{ runner.temp }}/sec-sub-outputs
+          merge-multiple: true
+
+      - name: Compute pending security shards for fallback leg
+        id: plan
+        shell: bash
+        env:
+          SUB_RESULT: ${{ needs.review-security-subscription.result }}
+          PENDING_MATRIX: ${{ needs.gate-security-subscription.outputs.pending-matrix }}
+          OUT_DIR: ${{ runner.temp }}/sec-sub-outputs
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const subRes = process.env.SUB_RESULT;
+            const maxAttempt = Number.parseInt(process.env.RUN_ATTEMPT || "1", 10) || 1;
+            const files = fs.existsSync(process.env.OUT_DIR) ? fs.readdirSync(process.env.OUT_DIR) : [];
+            const parsed = JSON.parse(process.env.PENDING_MATRIX || "{\"shard\":[]}");
+            const candidateShards = Array.isArray(parsed.shard) ? parsed.shard : [];
+            const pending = subRes === "success"
+              ? candidateShards.filter((s) => {
+                  const re = new RegExp("^factory-structured-output-security-review-s" + s.id + "-subscription-(\\d+)\\.json$");
+                  return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
+                })
+              : [];
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, "run=" + String(pending.length > 0) + "\n");
+            const matrixJson = JSON.stringify({ shard: pending.length > 0 ? pending : candidateShards.slice(0, 1) });
+            fs.appendFileSync(out, "pending-matrix=" + matrixJson + "\n");
+          '
+
+  review-security-fallback:
+    name: Review Security Fallback
+    needs: [resolve-pr-context, review-security-subscription, gate-security-fallback]
+    if: ${{ always() && !cancelled() && needs.gate-security-fallback.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.gate-security-fallback.outputs.pending-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: security-review
+      role: ${{ inputs.role }}
+      leg-id: s${{ matrix.shard.id }}-fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.review-security-subscription.outputs.handoff-reason || 'limit-stop' }}
+      prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
+      context-artifact: ${{ matrix.shard.artifact }}
+      trusted-prompts-only: true
+      model: ${{ needs.resolve-pr-context.outputs.sec-model }}
+      effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
+      max-turns: ${{ matrix.shard.sec_max_turns || matrix.shard.max_turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.head-sha }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
   verify-spec:
     name: Verify Spec
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-spec-verify == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.run-spec-verify == 'true' && needs.resolve-pr-context.outputs.use-api-key == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -457,6 +1103,95 @@ jobs:
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
+  verify-spec-subscription:
+    name: Verify Spec Subscription
+    needs: [resolve-pr-context, verify-spec]
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && (needs.verify-spec.outputs.handoff == 'true' || (needs.resolve-pr-context.outputs.use-api-key != 'true' && needs.verify-spec.result == 'skipped')) }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: spec-verify
+      role: ${{ inputs.role }}
+      leg-id: spec-verify-subscription
+      credential-kind: subscription
+      fallback-reason: ${{ needs.verify-spec.outputs.handoff-reason || 'credit-stop' }}
+      fallback-ready: next-leg
+      prompt-file: ${{ needs.resolve-pr-context.outputs.spec-prompt }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/spec-verify.schema.json
+      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+      trusted-prompts-only: true
+      model: ${{ needs.resolve-pr-context.outputs.spec-model }}
+      effort: ${{ needs.resolve-pr-context.outputs.spec-effort }}
+      max-turns: ${{ needs.resolve-pr-context.outputs.spec-max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Bash
+      disallowed-tools: |
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.head-sha }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  verify-spec-fallback:
+    name: Verify Spec Fallback
+    needs: [resolve-pr-context, verify-spec-subscription]
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && needs.verify-spec-subscription.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: spec-verify
+      role: ${{ inputs.role }}
+      leg-id: spec-verify-fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.verify-spec-subscription.outputs.handoff-reason || 'limit-stop' }}
+      prompt-file: ${{ needs.resolve-pr-context.outputs.spec-prompt }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/spec-verify.schema.json
+      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+      trusted-prompts-only: true
+      model: ${{ needs.resolve-pr-context.outputs.spec-model }}
+      effort: ${{ needs.resolve-pr-context.outputs.spec-effort }}
+      max-turns: ${{ needs.resolve-pr-context.outputs.spec-max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Bash
+      disallowed-tools: |
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.head-sha }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
   triage-bot-threads:
     name: Triage Bot Threads
     needs: resolve-pr-context
@@ -476,7 +1211,7 @@ jobs:
       - name: Download review threads snapshot
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: factory-pr-threads-${{ inputs.pr-number }}-${{ github.run_attempt }}
+          name: ${{ needs.resolve-pr-context.outputs.threads-artifact }}
           path: ${{ runner.temp }}/pr-threads
 
       - name: Classify bot review threads
@@ -488,7 +1223,22 @@ jobs:
 
   publish-pipeline-verdict:
     name: Publish Pipeline Verdict
-    needs: [resolve-pr-context, review-code, review-security, verify-spec, triage-bot-threads]
+    needs:
+      - resolve-pr-context
+      - review-code
+      - gate-code-subscription
+      - review-code-subscription
+      - gate-code-fallback
+      - review-code-fallback
+      - review-security
+      - gate-security-subscription
+      - review-security-subscription
+      - gate-security-fallback
+      - review-security-fallback
+      - verify-spec
+      - verify-spec-subscription
+      - verify-spec-fallback
+      - triage-bot-threads
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
@@ -508,26 +1258,73 @@ jobs:
       pipeline-outcome: ${{ steps.verdict.outputs.pipeline-outcome }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-pr-context.outputs.traceparent }}
     steps:
-      - name: Download code review structured output
-        if: ${{ needs.review-code.outputs.structured-output-artifact != '' }}
+      - name: Download PR context summary artifact
+        if: ${{ needs.resolve-pr-context.outputs.context-artifact != '' }}
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.review-code.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/code-review
+          name: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+          path: ${{ runner.temp }}/pr-context
 
-      - name: Download security review structured output
-        if: ${{ needs.review-security.outputs.structured-output-artifact != '' }}
+      - name: Download all structured review outputs
+        continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.review-security.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/security-review
+          pattern: factory-structured-output-*.json
+          path: ${{ runner.temp }}/structured-outputs
+          merge-multiple: true
 
-      - name: Download spec verify structured output
-        if: ${{ needs.verify-spec.outputs.structured-output-artifact != '' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Stage verdict reducer payload
+        shell: bash
+        env:
+          HEAD_SHA: ${{ inputs.head-sha }}
+          STAGE: ${{ inputs.stage }}
+          CTX_RESULT: ${{ needs.resolve-pr-context.result }}
+          RUN_CODE: ${{ needs.resolve-pr-context.outputs.run-code-review }}
+          RUN_SEC: ${{ needs.resolve-pr-context.outputs.run-security-review }}
+          RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
+          SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
+          SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
+          SPEC_KEY_RES: ${{ needs.verify-spec.result }}
+          SPEC_SUB_RES: ${{ needs.verify-spec-subscription.result }}
+          SPEC_FB_RES: ${{ needs.verify-spec-fallback.result }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SUMMARY_FILE: ${{ runner.temp }}/pr-context/partition-summary.json
+          OUTPUTS_DIR: ${{ runner.temp }}/structured-outputs
+          REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
+        run: |
+          set -euo pipefail
+          spec_res="skipped"
+          if [[ "$SPEC_FB_RES" == "success" || "$SPEC_SUB_RES" == "success" || "$SPEC_KEY_RES" == "success" ]]; then
+            spec_res="success"
+          elif [[ "$SPEC_FB_RES" == "failure" || "$SPEC_SUB_RES" == "failure" || "$SPEC_KEY_RES" == "failure" ]]; then
+            spec_res="failure"
+          fi
+          SPEC_RES="$spec_res" node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(process.env.REDUCE_PAYLOAD, JSON.stringify({
+              headSha: process.env.HEAD_SHA,
+              ctxResult: process.env.CTX_RESULT,
+              stage: process.env.STAGE,
+              runCodeReview: process.env.RUN_CODE === "true",
+              runSecurityReview: process.env.RUN_SEC === "true",
+              runSpecVerify: process.env.RUN_SPEC === "true",
+              specEnabled: process.env.SPEC_ENABLED === "true",
+              specSkip: process.env.SPEC_SKIP === "true",
+              specResult: process.env.SPEC_RES,
+              runAttempt: process.env.RUN_ATTEMPT,
+              partitionSummaryFile: process.env.SUMMARY_FILE,
+              structuredOutputsDir: process.env.OUTPUTS_DIR,
+            }));
+          '
+
+      - name: Reduce shard and leg verdicts
+        id: reduce
+        uses: $/.github/actions/run-factory-core
         with:
-          name: ${{ needs.verify-spec.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/spec-verify
+          command: reduce-pr-verdicts
+          payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
+          write-summary: 'false'
 
       - name: Enforce fail-closed gates and write step summary
         id: verdict
@@ -535,22 +1332,10 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ inputs.head-sha }}
-          STAGE: ${{ inputs.stage }}
           CTX_RESULT: ${{ needs.resolve-pr-context.result }}
-          RUN_CODE: ${{ needs.resolve-pr-context.outputs.run-code-review }}
-          RUN_SEC: ${{ needs.resolve-pr-context.outputs.run-security-review }}
-          RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
-          CODE_RESULT: ${{ needs.review-code.result }}
-          SEC_RESULT: ${{ needs.review-security.result }}
-          SPEC_RESULT: ${{ needs.verify-spec.result }}
-          CODE_ARTIFACT: ${{ needs.review-code.outputs.structured-output-artifact }}
-          SEC_ARTIFACT: ${{ needs.review-security.outputs.structured-output-artifact }}
-          SPEC_ARTIFACT: ${{ needs.verify-spec.outputs.structured-output-artifact }}
-          CODE_DIR: ${{ runner.temp }}/code-review
-          SEC_DIR: ${{ runner.temp }}/security-review
-          SPEC_DIR: ${{ runner.temp }}/spec-verify
-          SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
-          SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
+          REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
+          COVERAGE_MODE: ${{ needs.resolve-pr-context.outputs.coverage-mode }}
+          SHARD_COUNT: ${{ needs.resolve-pr-context.outputs.shard-count }}
           RISK_TIER: ${{ needs.resolve-pr-context.outputs.merge-risk-tier }}
           RISK_SCORE: ${{ needs.resolve-pr-context.outputs.merge-risk-score }}
           RISK_ESC: ${{ needs.resolve-pr-context.outputs.merge-risk-escalated }}
@@ -558,69 +1343,10 @@ jobs:
           INVARIANT_COUNT: ${{ needs.triage-bot-threads.outputs.invariant-protected-count }}
         with:
           script: |
-            const fs = require('node:fs');
-            const path = require('node:path');
-            const readJson = (dir, name) => {
-              if (!name) return null;
-              const filePath = path.join(dir, name);
-              return fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf8')) : null;
-            };
-            let codeVerdict = 'skip';
-            let secVerdict = 'skip';
-            let specStatus = 'skip';
-            let verifyHold = false;
+            const reduced = JSON.parse(process.env.REDUCED_JSON || '{}');
             let resolvedCount = 0;
 
-            if (process.env.CTX_RESULT !== 'success') {
-              verifyHold = true;
-              specStatus = 'hold';
-            } else {
-              if (process.env.RUN_CODE === 'true') {
-                const data = readJson(process.env.CODE_DIR, process.env.CODE_ARTIFACT);
-                if (process.env.CODE_RESULT !== 'success' || !data || data.head_sha !== process.env.HEAD_SHA) {
-                  codeVerdict = 'fail';
-                } else {
-                  codeVerdict = String(data.verdict || 'fail');
-                }
-              }
-              if (process.env.RUN_SEC === 'true') {
-                const data = readJson(process.env.SEC_DIR, process.env.SEC_ARTIFACT);
-                if (process.env.SEC_RESULT !== 'success' || !data || data.head_sha !== process.env.HEAD_SHA) {
-                  secVerdict = 'fail';
-                } else {
-                  secVerdict = String(data.verdict || 'fail');
-                }
-              }
-              const specRequested = process.env.STAGE === 'all' || process.env.STAGE === 'spec-verify';
-              if (specRequested && process.env.SPEC_ENABLED === 'true') {
-                if (process.env.SPEC_SKIP === 'true' && process.env.RUN_SPEC !== 'true') {
-                  specStatus = 'skip';
-                  verifyHold = false;
-                } else {
-                  verifyHold = true;
-                  specStatus = 'hold';
-                  const data = readJson(process.env.SPEC_DIR, process.env.SPEC_ARTIFACT);
-                  if (process.env.SPEC_RESULT === 'success' && data && data.head_sha === process.env.HEAD_SHA) {
-                    const criteria = Array.isArray(data.criteria_checked) ? data.criteria_checked : [];
-                    const allPassed =
-                      criteria.length > 0 &&
-                      criteria.every(
-                        (c) =>
-                          c.status === 'pass' &&
-                          c.exit_code === 0 &&
-                          typeof c.proof_command === 'string' &&
-                          c.proof_command.trim() !== '',
-                      );
-                    if (allPassed && data.verdict === 'pass') {
-                      specStatus = 'pass';
-                      verifyHold = false;
-                    } else if (data.verdict === 'fail' || criteria.some((c) => c.status === 'fail')) {
-                      specStatus = 'fail';
-                      verifyHold = true;
-                    }
-                  }
-                }
-              }
+            if (process.env.CTX_RESULT === 'success') {
               const autoIds = JSON.parse(process.env.AUTO_RESOLVE_IDS || '[]');
               const resolveMutation = `
                 mutation($threadId: ID!) {
@@ -645,15 +1371,13 @@ jobs:
               }
             }
 
-            const hasFail =
-              process.env.CTX_RESULT !== 'success' ||
-              codeVerdict === 'changes-requested' ||
-              codeVerdict === 'fail' ||
-              secVerdict === 'fail' ||
-              specStatus === 'fail';
-            const hasHold =
-              verifyHold || codeVerdict === 'escalate' || secVerdict === 'escalate';
-            const outcome = hasFail ? 'fail' : hasHold ? 'hold' : 'pass';
+            const codeVerdict = String(reduced.codeVerdict || 'fail');
+            const secVerdict = String(reduced.securityVerdict || 'fail');
+            const specStatus = String(reduced.specStatus || 'hold');
+            const verifyHold = Boolean(reduced.verifyHold);
+            const outcome = String(reduced.pipelineOutcome || 'fail');
+            const reasons = Array.isArray(reduced.failureReasons) ? reduced.failureReasons : [];
+            const holdReasons = Array.isArray(reduced.holdReasons) ? reduced.holdReasons : [];
 
             core.setOutput('code-review-verdict', codeVerdict);
             core.setOutput('security-review-verdict', secVerdict);
@@ -666,14 +1390,25 @@ jobs:
               .addTable([
                 [{ data: 'Stage / Gate', header: true }, { data: 'Result', header: true }],
                 ['Head SHA', `\`${(process.env.HEAD_SHA || '').slice(0, 7)}\``],
+                ['Diff coverage', `\`${process.env.COVERAGE_MODE || 'full'}\` (${process.env.SHARD_COUNT || '1'} shard(s))`],
                 ['Merge risk', `\`${process.env.RISK_TIER || 'unknown'}\` (${process.env.RISK_SCORE || '0'}/100, escalated=${process.env.RISK_ESC || 'false'})`],
-                ['Code review', `\`${codeVerdict}\``],
-                ['Security review', `\`${secVerdict}\``],
+                ['Code review', `\`${codeVerdict}\` (findings: ${reduced.codeFindingsCount ?? 0})`],
+                ['Security review', `\`${secVerdict}\` (findings: ${reduced.securityFindingsCount ?? 0})`],
                 ['Spec verify', `\`${specStatus}\` (verifyHold=${verifyHold})`],
                 ['Bot threads auto-resolved', `${resolvedCount} (invariant-protected: ${process.env.INVARIANT_COUNT || '0'})`],
                 ['Pipeline outcome', `\`${outcome}\``],
+                ['Hold reasons', holdReasons.length > 0 ? holdReasons.join('; ') : 'none'],
+                ['Failure reasons', reasons.length > 0 ? reasons.join('; ') : 'none'],
               ])
               .write();
+
+            if (reduced.shouldSetFailed || outcome === 'fail') {
+              core.setFailed(
+                reasons.length > 0
+                  ? `Factory PR Pipeline failed: ${reasons.join('; ')}`
+                  : 'Factory PR Pipeline failed (fail-closed gate triggered).',
+              );
+            }
 
       - name: Stage pipeline telemetry payload
         if: ${{ !cancelled() }}
