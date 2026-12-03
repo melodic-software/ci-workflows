@@ -88,6 +88,12 @@ test("every run-claude-cli call in every workflow runs the CLI with --permission
         },
       },
       credential: { outputs: { "fallback-ready": "false" } },
+      "resolve-prompt": {
+        outputs: {
+          "resolved-prompt-file": prompt,
+          "resolved-schema-file": schema,
+        },
+      },
     },
   };
   const resolve = (value, scope) =>

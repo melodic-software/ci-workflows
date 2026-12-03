@@ -1,0 +1,370 @@
+name: Factory Dossier
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for dossier jobs. Required with no default so private
+          callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      issue-number:
+        description: Positive integer issue number owning the dossier branch.
+        type: string
+        required: true
+      command-label:
+        description: >-
+          Command trigger (`needs-exploration`, `needs-research`,
+          `needs-prototype`, `all`, or `prune`).
+        type: string
+        default: needs-exploration
+      config-path:
+        description: Path to the repository's `.factory.json` configuration file.
+        type: string
+        default: .factory.json
+      role:
+        description: Funding role recorded on credential legs (for example `automations`).
+        type: string
+        default: automations
+      lane-transcript-public-key:
+        description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts.
+        type: string
+        default: ''
+      cli-version:
+        description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
+        type: string
+        default: latest
+    secrets:
+      API_KEY:
+        description: Console API key secret for read-only dossier legs.
+        required: false
+      SUBSCRIPTION_TOKEN:
+        description: Subscription OAuth token secret (optional fallback).
+        required: false
+      FALLBACK_TOKEN:
+        description: Central fallback OAuth token secret.
+        required: false
+    outputs:
+      dossier-branch:
+        description: Target dossier branch name (`<branchPrefix><issue-number>`).
+        value: ${{ jobs.resolve-config.outputs.dossier-branch }}
+      emitted-events:
+        description: Comma-separated past-tense event labels emitted (`explored`, `researched`, `prototyped`).
+        value: ${{ jobs.publish-dossier.outputs.emitted-events }}
+      verify-existing-fix-pivot:
+        description: '`true` when exploration or research confirmed an existing fix on default branch.'
+        value: ${{ jobs.publish-dossier.outputs.verify-existing-fix-pivot }}
+      pruned:
+        description: '`true` when the dossier branch was pruned by the auto-prune hook.'
+        value: ${{ jobs.publish-dossier.outputs.pruned }}
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-config:
+    name: Resolve Config
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      enabled: ${{ steps.plan.outputs.enabled }}
+      dossier-branch: ${{ steps.plan.outputs.dossier-branch }}
+      run-explore: ${{ steps.plan.outputs.run-explore }}
+      run-research: ${{ steps.plan.outputs.run-research }}
+      run-prune: ${{ steps.plan.outputs.run-prune }}
+      model: ${{ steps.config.outputs.model }}
+      effort: ${{ steps.config.outputs.effort }}
+      max-turns: ${{ steps.config.outputs.max-turns }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve factory configuration
+        id: config
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: dossier
+
+      - name: Plan disjoint dossier phases
+        id: plan
+        shell: bash
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          STAGE_ENABLED: ${{ steps.config.outputs.stage-enabled }}
+          DOSSIER_ENABLED: ${{ steps.config.outputs.dossier-enabled }}
+          BRANCH_PREFIX: ${{ steps.config.outputs.dossier-branch-prefix }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
+            echo "issue-number must be a positive integer." >&2
+            exit 1
+          fi
+          enabled="false"
+          if [[ "$STAGE_ENABLED" == "true" || "$DOSSIER_ENABLED" == "true" ]]; then
+            enabled="true"
+          fi
+          run_explore="false"
+          run_research="false"
+          run_prune="false"
+          if [[ "$enabled" == "true" ]]; then
+            case "$COMMAND_LABEL" in
+              needs-exploration) run_explore="true" ;;
+              needs-research) run_research="true" ;;
+              all|needs-prototype) run_explore="true"; run_research="true" ;;
+              prune) run_prune="true" ;;
+              *)
+                echo "Unsupported command-label: $COMMAND_LABEL" >&2
+                exit 1
+                ;;
+            esac
+          fi
+          {
+            echo "enabled=$enabled"
+            echo "dossier-branch=${BRANCH_PREFIX}${ISSUE_NUMBER}"
+            echo "run-explore=$run_explore"
+            echo "run-research=$run_research"
+            echo "run-prune=$run_prune"
+          } >>"$GITHUB_OUTPUT"
+
+  collect-exploration:
+    name: Collect Exploration
+    needs: resolve-config
+    if: ${{ needs.resolve-config.outputs.run-explore == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: dossier-explore
+      role: ${{ inputs.role }}
+      leg-id: explore
+      credential-kind: api-key
+      prompt-file: .github/prompts/dossier-explore.md
+      json-schema-file: .github/prompts/dossier-explore.schema.json
+      model: ${{ needs.resolve-config.outputs.model }}
+      effort: ${{ needs.resolve-config.outputs.effort }}
+      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+    secrets:
+      API_KEY: ${{ secrets.API_KEY }}
+
+  collect-research:
+    name: Collect Research
+    needs: resolve-config
+    if: ${{ needs.resolve-config.outputs.run-research == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: dossier-research
+      role: ${{ inputs.role }}
+      leg-id: research
+      credential-kind: api-key
+      prompt-file: .github/prompts/dossier-research.md
+      json-schema-file: .github/prompts/dossier-research.schema.json
+      model: ${{ needs.resolve-config.outputs.model }}
+      effort: ${{ needs.resolve-config.outputs.effort }}
+      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+    secrets:
+      API_KEY: ${{ secrets.API_KEY }}
+
+  publish-dossier:
+    name: Publish Dossier
+    needs: [resolve-config, collect-exploration, collect-research]
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    concurrency:
+      group: dossier-issue-${{ inputs.issue-number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      issues: write
+    outputs:
+      emitted-events: ${{ steps.emit.outputs.emitted-events }}
+      verify-existing-fix-pivot: ${{ steps.stage.outputs.pivot }}
+      pruned: ${{ steps.prune.outputs.pruned }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prune closed dossier branch
+        id: prune
+        if: ${{ needs.resolve-config.outputs.run-prune == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOSSIER_BRANCH: ${{ needs.resolve-config.outputs.dossier-branch }}
+        with:
+          script: |
+            let pruned = 'false';
+            try {
+              await github.rest.git.deleteRef({ ...context.repo, ref: `heads/${process.env.DOSSIER_BRANCH}` });
+              pruned = 'true';
+            } catch (error) {
+              if (error.status !== 422 && error.status !== 404) throw error;
+            }
+            core.setOutput('pruned', pruned);
+
+      - name: Download exploration output
+        if: ${{ needs.collect-exploration.outputs.structured-output-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.collect-exploration.outputs.structured-output-artifact }}
+          path: ${{ runner.temp }}/dossier-artifacts
+
+      - name: Download research output
+        if: ${{ needs.collect-research.outputs.structured-output-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.collect-research.outputs.structured-output-artifact }}
+          path: ${{ runner.temp }}/dossier-artifacts
+
+      - name: Stage disjoint dossier files and check pivot
+        id: stage
+        if: ${{ needs.resolve-config.outputs.run-prune != 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXPLORE_ART: ${{ needs.collect-exploration.outputs.structured-output-artifact }}
+          RESEARCH_ART: ${{ needs.collect-research.outputs.structured-output-artifact }}
+          ARTIFACT_DIR: ${{ runner.temp }}/dossier-artifacts
+          STAGE_DIR: ${{ runner.temp }}/dossier-staged
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            fs.mkdirSync(process.env.STAGE_DIR, { recursive: true });
+            let pivot = false;
+            const events = [];
+            for (const [envKey, targetName, evt] of [
+              ['EXPLORE_ART', 'explore.md', 'explored'],
+              ['RESEARCH_ART', 'research.md', 'researched'],
+            ]) {
+              const name = process.env[envKey];
+              if (!name) continue;
+              const full = path.join(process.env.ARTIFACT_DIR, name);
+              if (!fs.existsSync(full)) continue;
+              const payload = JSON.parse(fs.readFileSync(full, 'utf8'));
+              if (payload.existing_fix_detected === true) pivot = true;
+              if (typeof payload.markdown === 'string' && payload.markdown.trim() !== '') {
+                fs.writeFileSync(path.join(process.env.STAGE_DIR, targetName), `${payload.markdown.trim()}\n`, 'utf8');
+                events.push(evt);
+              }
+            }
+            core.setOutput('pivot', String(pivot));
+            core.setOutput('events', events.join(','));
+
+      - name: Rebase and push dossier branch atomically
+        if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        shell: bash
+        env:
+          DOSSIER_BRANCH: ${{ needs.resolve-config.outputs.dossier-branch }}
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          STAGE_DIR: ${{ runner.temp }}/dossier-staged
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git -c "http.https://github.com/.extraheader=$auth_header" fetch origin "$DOSSIER_BRANCH" 2>/dev/null || true
+            if git rev-parse --verify "origin/$DOSSIER_BRANCH" >/dev/null 2>&1; then
+              git checkout -B "$DOSSIER_BRANCH" "origin/$DOSSIER_BRANCH"
+            else
+              git checkout -B "$DOSSIER_BRANCH"
+            fi
+            mkdir -p dossier
+            cp "$STAGE_DIR"/*.md dossier/
+            git add dossier/*.md
+            if git diff --cached --quiet; then
+              break
+            fi
+            git commit -m "docs(dossier): update issue #${ISSUE_NUMBER} dossier"
+            if git -c "http.https://github.com/.extraheader=$auth_header" push origin "HEAD:refs/heads/$DOSSIER_BRANCH"; then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "Atomic dossier push exhausted 3 rebase attempts." >&2
+              exit 1
+            fi
+          done
+
+      - name: Emit past-tense events and step summary
+        id: emit
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          DOSSIER_BRANCH: ${{ needs.resolve-config.outputs.dossier-branch }}
+          EVENTS: ${{ steps.stage.outputs.events }}
+          PIVOT: ${{ steps.stage.outputs.pivot }}
+          PRUNED: ${{ steps.prune.outputs.pruned }}
+        with:
+          script: |
+            const issueNumber = Number(process.env.ISSUE_NUMBER);
+            const rawEvents = (process.env.EVENTS || '').split(',').filter(Boolean);
+            if (process.env.COMMAND_LABEL === 'needs-prototype' && rawEvents.length > 0 && !rawEvents.includes('prototyped')) {
+              rawEvents.push('prototyped');
+            }
+            const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 });
+            const existing = new Set(repoLabels.map((l) => l.name));
+            const toAdd = rawEvents.filter((l) => existing.has(l));
+            if (toAdd.length > 0) {
+              await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels: toAdd });
+            }
+            if (process.env.COMMAND_LABEL && process.env.COMMAND_LABEL !== 'prune' && process.env.COMMAND_LABEL !== 'all') {
+              try {
+                await github.rest.issues.removeLabel({ ...context.repo, issue_number: issueNumber, name: process.env.COMMAND_LABEL });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+              }
+            }
+            core.setOutput('emitted-events', toAdd.join(','));
+            await core.summary
+              .addHeading(`Factory Dossier: Issue #${issueNumber}`, 3)
+              .addTable([
+                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+                ['Branch', `\`${process.env.DOSSIER_BRANCH}\``],
+                ['Command', `\`${process.env.COMMAND_LABEL}\``],
+                ['Events emitted', toAdd.join(', ') || 'none'],
+                ['Verify-existing-fix pivot', process.env.PIVOT || 'false'],
+                ['Pruned', process.env.PRUNED || 'false'],
+              ])
+              .write();

@@ -45,6 +45,13 @@ export {
   validateGrantSpec,
 } from "./config-resolver/index.mjs";
 export {
+  GITHUB_PR_COMMITS_REST_CAP,
+  GITHUB_PR_FILES_CAP,
+  paginatePullCommits,
+  paginatePullFiles,
+  parseNextLink,
+} from "./frontends/github-pagination.mjs";
+export {
   BoundaryParseError,
   normalizeCheckState,
   OWNER_GATE_NAMES,
@@ -52,11 +59,30 @@ export {
   parseReviewDecision,
 } from "./frontends/github-reader.mjs";
 export {
+  DEFAULT_BASE_DELAY_MS,
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_MAX_RETRY_DELAY_MS,
+  isRetryableResponse,
+  parseRateLimitDelayMs,
+  withBoundedRetry,
+} from "./frontends/retry.mjs";
+export {
   createCheckRunIR,
   createPrSnapshotIR,
   createReviewThreadIR,
 } from "./ir/pipeline-ir.mjs";
 export { err, FAILURE_CLASSES, ok } from "./ir/result.mjs";
+export {
+  assertSoundBotTriage,
+  classifyBotThread,
+  detectProtectedDomains,
+  PROTECTED_TRIAGE_DOMAINS,
+  triageBotThreads,
+} from "./passes/bugbot-triage.mjs";
+export {
+  scoreMergeRisk,
+  shouldSkipSpecVerify,
+} from "./passes/merge-risk.mjs";
 export { runPipeline } from "./passes/pipeline.mjs";
 export {
   evaluatePrReadiness,
@@ -67,3 +93,7 @@ export {
   assertSoundStageReport,
   SoundnessViolationError,
 } from "./passes/soundness.mjs";
+export {
+  allocateWipSlots,
+  evaluateConwipReplenishment,
+} from "./passes/wip-slots.mjs";

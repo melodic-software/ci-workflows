@@ -72,7 +72,7 @@ on:
         type: string
         default: 'true'
       fallback-ready:
-        description: Pass `true`, `handoff-only`, or empty to control capacity-stop handoff.
+        description: Pass `next-leg` (or `true`), `handoff-only`, or empty to control capacity-stop handoff.
         type: string
         default: ''
       otel-receiver:
@@ -190,6 +190,15 @@ jobs:
           ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
 
+      - name: Resolve lane prompt and schema
+        id: resolve-prompt
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-prompt
+          prompt-file: ${{ inputs.prompt-file }}
+          json-schema-file: ${{ inputs.json-schema-file }}
+          write-summary: 'false'
+
       - name: Run headless agent leg
         id: agent
         continue-on-error: true
@@ -197,12 +206,12 @@ jobs:
         with:
           lane: ${{ inputs.lane }}
           role: ${{ inputs.role }}
-          prompt-file: ${{ inputs.prompt-file }}
-          json-schema-file: ${{ inputs.json-schema-file }}
+          prompt-file: ${{ steps.resolve-prompt.outputs.resolved-prompt-file || inputs.prompt-file }}
+          json-schema-file: ${{ steps.resolve-prompt.outputs.resolved-schema-file || inputs.json-schema-file }}
           api-key: ${{ inputs.credential-kind == 'api-key' && secrets.API_KEY || '' }}
           subscription-token: ${{ inputs.credential-kind == 'subscription' && secrets.SUBSCRIPTION_TOKEN || '' }}
           fallback-token: ${{ inputs.credential-kind == 'fallback' && secrets.FALLBACK_TOKEN || '' }}
-          fallback-ready: ${{ inputs.fallback-ready }}
+          fallback-ready: ${{ inputs.fallback-ready == 'next-leg' && 'true' || inputs.fallback-ready }}
           model: ${{ inputs.model }}
           effort: ${{ inputs.effort }}
           max-turns: ${{ inputs.max-turns }}

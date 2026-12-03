@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Dossier Research Output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "target_file",
+    "summary",
+    "open_questions",
+    "existing_fix_detected",
+    "existing_fix_evidence",
+    "markdown"
+  ],
+  "properties": {
+    "target_file": { "const": "dossier/research.md" },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+    "open_questions": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 400 }
+    },
+    "existing_fix_detected": { "type": "boolean" },
+    "existing_fix_evidence": { "type": "string", "maxLength": 1000 },
+    "markdown": { "type": "string", "minLength": 1, "maxLength": 12000 }
+  }
+}

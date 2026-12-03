@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sweep Simplify Output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "commits_reviewed",
+    "files_simplified",
+    "verification_command",
+    "verification_passed",
+    "summary"
+  ],
+  "properties": {
+    "status": { "enum": ["changes-proposed", "clean", "skipped"] },
+    "commits_reviewed": { "type": "integer", "minimum": 0 },
+    "files_simplified": {
+      "type": "array",
+      "maxItems": 100,
+      "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+    },
+    "verification_command": { "type": "string", "maxLength": 300 },
+    "verification_passed": { "type": "boolean" },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 800 }
+  }
+}

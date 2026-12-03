@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Intake Triage Output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "issue_type",
+    "priority",
+    "size",
+    "labels",
+    "duplicate_of",
+    "needs_human",
+    "escalation_reason",
+    "conwip_eligible",
+    "triage_summary",
+    "comment"
+  ],
+  "properties": {
+    "issue_type": { "enum": ["Bug", "Feature", "Task"] },
+    "priority": { "enum": ["critical", "high", "medium", "low"] },
+    "size": { "enum": ["xs", "s", "m", "l", "xl"] },
+    "labels": {
+      "type": "array",
+      "maxItems": 12,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+    },
+    "duplicate_of": { "type": ["integer", "null"], "minimum": 1 },
+    "needs_human": { "type": "boolean" },
+    "escalation_reason": { "type": "string", "maxLength": 500 },
+    "conwip_eligible": { "type": "boolean" },
+    "triage_summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+    "comment": { "type": "string", "maxLength": 4000 }
+  }
+}

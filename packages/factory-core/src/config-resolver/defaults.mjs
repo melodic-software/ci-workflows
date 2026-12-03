@@ -24,7 +24,7 @@ export const DEFAULT_GRANTS_BY_EFFECT = Object.freeze({
   }),
   "mutate-branch": Object.freeze({
     contents: "write",
-    "pull-requests": "write",
+    "pull-requests": "read",
     issues: "read",
   }),
   merge: Object.freeze({

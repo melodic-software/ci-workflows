@@ -135,7 +135,7 @@ test("validate-prompts.mjs validates repo prompts and rejects BiDi/oversize prom
     { encoding: "utf8" },
   );
   assert.equal(validator.status, 0, validator.stderr);
-  assert.match(validator.stdout, /1 prompt\(s\) valid under budget/u);
+  assert.match(validator.stdout, /9 prompt\(s\) valid under budget/u);
 
   const { validatePrompts } = await import(
     path.join(REPO_ROOT, ".github", "prompts", "validate-prompts.mjs")
@@ -168,4 +168,78 @@ test("validate-prompts.mjs validates repo prompts and rejects BiDi/oversize prom
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("all five public factory workflow facades enforce workflow_call, least-privilege, _agent-leg, and step-summary contracts", () => {
+  const facades = [
+    "factory-intake.yml",
+    "factory-dossier.yml",
+    "factory-work.yml",
+    "factory-pr-pipeline.yml",
+    "factory-sweep.yml",
+  ];
+  for (const name of facades) {
+    const { text, doc } = readWorkflow(name);
+    assert.deepEqual(
+      Object.keys(doc.on),
+      ["workflow_call"],
+      `${name} must be workflow_call-only`,
+    );
+    assert.equal(
+      doc.on.workflow_call.inputs.runner.required,
+      true,
+      `${name} must require runner input`,
+    );
+    assert.deepEqual(
+      doc.permissions,
+      { contents: "read" },
+      `${name} must declare minimal top-level contents: read permissions`,
+    );
+    assert.doesNotMatch(
+      text,
+      /\bsecrets:\s*inherit\b/u,
+      `${name} must never inherit secrets`,
+    );
+    assert.doesNotMatch(
+      text,
+      /::(?:error|warning|notice)::/u,
+      `${name} must not use workflow annotations as machine IPC`,
+    );
+    assert.match(
+      text,
+      /(?:\$GITHUB_STEP_SUMMARY|core\.summary)/u,
+      `${name} must write structured step summaries`,
+    );
+    const usesAgentLeg = Object.values(doc.jobs).some(
+      (job) => job.uses === "$/.github/workflows/_agent-leg.yml",
+    );
+    assert.equal(
+      usesAgentLeg,
+      true,
+      `${name} must delegate model legs to _agent-leg.yml`,
+    );
+  }
+
+  const prDoc = readWorkflow("factory-pr-pipeline.yml").doc;
+  assert.equal(
+    prDoc.jobs["publish-pipeline-verdict"].concurrency.group,
+    `pr-pipeline-write-\${{ inputs.pr-number }}`,
+  );
+  assert.equal(
+    prDoc.jobs["publish-pipeline-verdict"].concurrency["cancel-in-progress"],
+    false,
+  );
+  assert.equal(prDoc.jobs["review-code"].concurrency, undefined);
+  assert.equal(prDoc.jobs["review-security"].concurrency, undefined);
+  assert.equal(prDoc.jobs["verify-spec"].concurrency, undefined);
+
+  const dossierDoc = readWorkflow("factory-dossier.yml").doc;
+  assert.equal(
+    dossierDoc.jobs["publish-dossier"].concurrency.group,
+    `dossier-issue-\${{ inputs.issue-number }}`,
+  );
+  assert.equal(
+    dossierDoc.jobs["publish-dossier"].concurrency["cancel-in-progress"],
+    false,
+  );
 });

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Security Review Output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "head_sha", "summary", "findings"],
+  "properties": {
+    "verdict": { "enum": ["pass", "fail", "escalate"] },
+    "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
+    "findings": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "cwe", "trust_boundary", "path", "line", "message", "remediation"],
+        "properties": {
+          "severity": { "enum": ["warning", "error", "critical"] },
+          "cwe": { "type": "string", "maxLength": 32 },
+          "trust_boundary": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "path": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "line": { "type": "integer", "minimum": 1 },
+          "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "remediation": { "type": "string", "minLength": 1, "maxLength": 600 }
+        }
+      }
+    }
+  }
+}
