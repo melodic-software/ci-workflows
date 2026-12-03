@@ -433,6 +433,12 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
       body: "nit: lockfile updated concurrently and atomically without idempotence or reentrance",
       domain: "concurrency",
     },
+    {
+      id: "t-cwe-only",
+      path: "src/view.ts",
+      body: "nit: CWE-79 finding",
+      domain: "security",
+    },
   ];
 
   for (const item of protectedCases) {
@@ -467,6 +473,8 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
     ["SecurityConfig", "security"],
     ["privileging", "security"],
     ["injector", "security"],
+    ["CWE-79", "security"],
+    ["CWE 89", "security"],
     ["MutexGuard", "concurrency"],
     ["lockfile", "concurrency"],
     ["locker", "concurrency"],
@@ -483,6 +491,22 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
     }),
     [],
   );
+
+  const activeCweDecision = classifyBotThread({
+    id: "t-cwe-active",
+    authorLogin: "review-bot[bot]",
+    authorType: "Bot",
+    isBot: true,
+    category: "CWE-79",
+    path: "src/view.ts",
+    body: "nit: see CWE-79",
+    isOutdated: false,
+    resolved: false,
+    severity: "info",
+  });
+  assert.equal(activeCweDecision.disposition, "fix-required");
+  assert.deepEqual(activeCweDecision.protectedDomains, ["security"]);
+  assert.equal(activeCweDecision.autoResolveBlockedByInvariant, true);
 
   const summary = triageBotThreads([
     {

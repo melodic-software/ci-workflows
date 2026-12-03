@@ -24,7 +24,7 @@ export const PROTECTED_TRIAGE_DOMAINS = Object.freeze([
 /** @type {Readonly<Record<ProtectedTriageDomain, RegExp>>} */
 const DOMAIN_PATTERNS = Object.freeze({
   security:
-    /\b(?:secure|security|securities|securing|vuln|xss\b|sqli\b|ssrf\b|csrf\b|inject|rce\b|traverse|traversal|traversing|sandbox|secret|credential|cwe-\d+|untrusted|sanitize|sanitizer|sanitizing|sanitization|unsanitized|escape|escaping|privilege|privileging)/iu,
+    /\b(?:secure|security|securities|securing|vuln|xss\b|sqli\b|ssrf\b|csrf\b|inject|rce\b|traverse|traversal|traversing|sandbox|secret|credential|cwe[\s-]*\d+|untrusted|sanitize|sanitizer|sanitizing|sanitization|unsanitized|escape|escaping|privilege|privileging)/iu,
   privacy:
     /\b(?:privacy|private|pii\b|gdpr\b|ccpa\b|personal data|redact|telemetry leak|data retention|anonymize|anonymizer|anonymizing|anonymization)/iu,
   auth: /\b(?:auth(?!or(?:s|ed|ing)?\b)|authn\b|authz\b|authenticate|authenticating|authentication|authenticator|authorize|authorizing|authorization|authorizer|oauth|oidc\b|jwt\b|rbac\b|acl\b|permission|token|session|impersonate|impersonating|impersonation)/iu,
