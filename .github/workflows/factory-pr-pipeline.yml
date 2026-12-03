@@ -335,7 +335,7 @@ jobs:
       leg-id: code-review
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
-      json-schema-file: .github/prompts/code-review.schema.json
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/code-review.schema.json
       context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
       trusted-prompts-only: true
       model: ${{ needs.resolve-pr-context.outputs.code-model }}
@@ -372,7 +372,7 @@ jobs:
       leg-id: security-review
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
-      json-schema-file: .github/prompts/security-review.schema.json
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
       context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
       trusted-prompts-only: true
       model: ${{ needs.resolve-pr-context.outputs.sec-model }}
@@ -409,7 +409,7 @@ jobs:
       leg-id: spec-verify
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-pr-context.outputs.spec-prompt }}
-      json-schema-file: .github/prompts/spec-verify.schema.json
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/spec-verify.schema.json
       context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
       trusted-prompts-only: true
       model: ${{ needs.resolve-pr-context.outputs.spec-model }}

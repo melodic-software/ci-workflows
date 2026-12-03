@@ -1,24 +1,44 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
+const SLICES_ROOT = path.join(SRC_ROOT, "slices");
+const SHARED_ROOT = path.join(SRC_ROOT, "shared");
 const MAX_MODULE_LINES = 400;
+const MAX_README_BYTES = 5120;
 const BUILTIN_SET = new Set(
   builtinModules.map((name) => name.replace(/^node:/u, "")),
 );
 
-/** @param {string} dir @returns {string[]} */
-function walkFiles(dir) {
+const EXPECTED_SLICES = [
+  "adapters",
+  "checks",
+  "config",
+  "dossier",
+  "intake",
+  "observability",
+  "pr-pipeline",
+  "sweep",
+  "work",
+];
+
+/**
+ * @param {string} dir
+ * @param {{ readonly includeTests?: boolean }} [options]
+ * @returns {string[]}
+ */
+function walkFiles(dir, { includeTests = false } = {}) {
   /** @type {string[]} */
   const out = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      out.push(...walkFiles(full));
+      out.push(...walkFiles(full, { includeTests }));
     } else if (/\.(?:mjs|ts)$/u.test(entry.name)) {
+      if (!includeTests && /\.test\.mjs$/u.test(entry.name)) continue;
       out.push(full);
     }
   }
@@ -43,13 +63,31 @@ function isNodeBuiltin(spec) {
   return spec.startsWith("node:") || BUILTIN_SET.has(spec.split("/")[0] ?? "");
 }
 
-test("Rule 1: config-resolver is 100% pure JS (zero FS, child_process, or network imports)", () => {
-  const files = walkFiles(path.join(SRC_ROOT, "config-resolver"));
+/**
+ * Resolve a relative import from `fromFile` to an actual `.mjs` / `.ts` / `.d.ts` file path.
+ * @param {string} fromFile
+ * @param {string} spec
+ * @returns {string | null}
+ */
+function resolveRelativeImport(fromFile, spec) {
+  if (!spec.startsWith(".")) return null;
+  const candidate = path.resolve(path.dirname(fromFile), spec);
+  if (existsSync(candidate)) return candidate;
+  if (candidate.endsWith(".js")) {
+    const tsFile = `${candidate.slice(0, -3)}.ts`;
+    if (existsSync(tsFile)) return tsFile;
+    const dtsFile = `${candidate.slice(0, -3)}.d.ts`;
+    if (existsSync(dtsFile)) return dtsFile;
+  }
+  return candidate;
+}
+
+test("Rule 1: slices/config is 100% pure JS (zero Node builtins or network fetch)", () => {
+  const files = walkFiles(path.join(SLICES_ROOT, "config"));
   assert.ok(files.length > 0);
   for (const file of files) {
     const text = readFileSync(file, "utf8");
-    const imports = extractImports(text);
-    const forbidden = imports.filter(isNodeBuiltin);
+    const forbidden = extractImports(text).filter(isNodeBuiltin);
     assert.deepEqual(
       forbidden,
       [],
@@ -63,18 +101,39 @@ test("Rule 1: config-resolver is 100% pure JS (zero FS, child_process, or networ
   }
 });
 
-test("Rule 2: pure IR and policy passes never import frontends, backends, or adapters", () => {
-  for (const layer of ["ir", "passes"]) {
-    for (const file of walkFiles(path.join(SRC_ROOT, layer))) {
+test("Rule 2: shared/ never imports from slices/, and pure slices stay zero-I/O", () => {
+  for (const file of walkFiles(SHARED_ROOT)) {
+    const imports = extractImports(readFileSync(file, "utf8"));
+    for (const spec of imports) {
+      const resolved = resolveRelativeImport(file, spec);
+      if (resolved !== null) {
+        assert.equal(
+          resolved.startsWith(`${SLICES_ROOT}${path.sep}`),
+          false,
+          `${path.relative(SRC_ROOT, file)} violated shared->slices rule by importing ${spec}`,
+        );
+      }
+      assert.equal(
+        isNodeBuiltin(spec),
+        false,
+        `${path.relative(SRC_ROOT, file)} must remain zero-I/O (imported ${spec})`,
+      );
+    }
+  }
+
+  for (const pureSlice of [
+    "checks",
+    "intake",
+    "dossier",
+    "work",
+    "pr-pipeline",
+    "sweep",
+  ]) {
+    for (const file of walkFiles(path.join(SLICES_ROOT, pureSlice))) {
       const imports = extractImports(readFileSync(file, "utf8"));
       for (const spec of imports) {
-        assert.doesNotMatch(
-          spec,
-          /(?:^|\/)(?:frontends|backends|adapters)(?:\/|$)/u,
-          `${path.relative(SRC_ROOT, file)} violated layer boundary by importing ${spec}`,
-        );
         assert.equal(
-          spec.startsWith("node:"),
+          isNodeBuiltin(spec),
           false,
           `${path.relative(SRC_ROOT, file)} must remain zero-I/O (imported ${spec})`,
         );
@@ -83,13 +142,46 @@ test("Rule 2: pure IR and policy passes never import frontends, backends, or ada
   }
 });
 
-test("Rule 3: concrete adapters stay isolated (no cross-adapter runtime imports)", () => {
+test("Rule 3: vertical slice isolation — slices/<A> may only import shared/ or slices/<B>/index.mjs", () => {
+  for (const sliceName of EXPECTED_SLICES) {
+    const sliceDir = path.join(SLICES_ROOT, sliceName);
+    for (const file of walkFiles(sliceDir, { includeTests: true })) {
+      for (const spec of extractImports(readFileSync(file, "utf8"))) {
+        if (isNodeBuiltin(spec)) continue;
+        const resolved = resolveRelativeImport(file, spec);
+        if (resolved === null) continue;
+        const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
+        if (rel === "index.mjs" || rel === "index.d.ts") {
+          assert.fail(
+            `${path.relative(SRC_ROOT, file)} must not import root barrel ${spec}`,
+          );
+        }
+        if (rel.startsWith("slices/")) {
+          const parts = rel.split("/");
+          const targetSlice = parts[1];
+          if (targetSlice !== sliceName) {
+            const targetLeaf = parts.slice(2).join("/");
+            assert.ok(
+              targetLeaf === "index.mjs" || targetLeaf === "index.js",
+              `${path.relative(SRC_ROOT, file)} imported internal file ${rel}; cross-slice imports must target slices/${targetSlice}/index.mjs`,
+            );
+          }
+        } else {
+          assert.ok(
+            rel.startsWith("shared/"),
+            `${path.relative(SRC_ROOT, file)} may only import shared/ or slice barrels (got ${rel})`,
+          );
+        }
+      }
+    }
+  }
+
   const claude = readFileSync(
-    path.join(SRC_ROOT, "adapters", "claude.mjs"),
+    path.join(SLICES_ROOT, "adapters", "claude-adapter.mjs"),
     "utf8",
   );
   const custom = readFileSync(
-    path.join(SRC_ROOT, "adapters", "custom-command.mjs"),
+    path.join(SLICES_ROOT, "adapters", "custom-command-adapter.mjs"),
     "utf8",
   );
   assert.deepEqual(
@@ -102,15 +194,76 @@ test("Rule 3: concrete adapters stay isolated (no cross-adapter runtime imports)
   );
 });
 
-test("Rule 4: every module stays under 400 LOC and carries zero hardcoded org/repo names or magic GitHub IDs", () => {
+test("Rule 4: zero circular imports across all factory-core modules", () => {
+  const files = walkFiles(SRC_ROOT);
+  /** @type {Map<string, string[]>} */
+  const graph = new Map();
+  for (const file of files) {
+    const deps = [];
+    for (const spec of extractImports(readFileSync(file, "utf8"))) {
+      const resolved = resolveRelativeImport(file, spec);
+      if (resolved && existsSync(resolved) && !resolved.endsWith(".d.ts")) {
+        deps.push(resolved);
+      }
+    }
+    graph.set(file, deps);
+  }
+
+  /** @type {Map<string, 0 | 1 | 2>} */
+  const state = new Map();
+  /** @type {string[]} */
+  const stack = [];
+  /** @type {string[]} */
+  const cycles = [];
+
+  /** @param {string} node */
+  function visit(node) {
+    state.set(node, 1);
+    stack.push(node);
+    for (const next of graph.get(node) ?? []) {
+      const nextState = state.get(next) ?? 0;
+      if (nextState === 1) {
+        const start = stack.indexOf(next);
+        cycles.push(
+          [...stack.slice(start), next]
+            .map((p) => path.relative(SRC_ROOT, p))
+            .join(" -> "),
+        );
+      } else if (nextState === 0) {
+        visit(next);
+      }
+    }
+    stack.pop();
+    state.set(node, 2);
+  }
+
+  for (const file of files) {
+    if ((state.get(file) ?? 0) === 0) {
+      visit(file);
+    }
+  }
+  assert.deepEqual(cycles, [], `circular imports found:\n${cycles.join("\n")}`);
+});
+
+test("Rule 5: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero hardcoded org names/IDs", () => {
   const files = walkFiles(SRC_ROOT);
   for (const file of files) {
     const rel = path.relative(SRC_ROOT, file);
     const text = readFileSync(file, "utf8");
     const lineCount = text.split("\n").length;
     assert.ok(
-      lineCount <= MAX_MODULE_LINES,
-      `${rel} is ${lineCount} lines, exceeding the ${MAX_MODULE_LINES}-LOC ceiling`,
+      lineCount < MAX_MODULE_LINES,
+      `${rel} is ${lineCount} lines, must stay strictly < ${MAX_MODULE_LINES} LOC`,
+    );
+    assert.doesNotMatch(
+      rel,
+      /(?:^|[-_./])v[12](?:\.|$)/iu,
+      `${rel} must not introduce internal v1/v2 parallel paths`,
+    );
+    assert.doesNotMatch(
+      text,
+      /\b(?:MediatR|IMediator|IRequestHandler|sendCommand)\b/u,
+      `${rel} must not embed MediatR single-handler indirection`,
     );
     assert.doesNotMatch(
       text,
@@ -121,6 +274,33 @@ test("Rule 4: every module stays under 400 LOC and carries zero hardcoded org/re
       text,
       /\b\d{8,12}\b/u,
       `${rel} must not embed bare magic GitHub numeric IDs`,
+    );
+  }
+});
+
+test("Rule 6: every vertical slice provides index.mjs, short README.md (<5KB), and unit tests", () => {
+  const actualSlices = readdirSync(SLICES_ROOT, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+    .sort();
+  assert.deepEqual(actualSlices, EXPECTED_SLICES);
+
+  for (const sliceName of actualSlices) {
+    const sliceDir = path.join(SLICES_ROOT, sliceName);
+    assert.ok(
+      existsSync(path.join(sliceDir, "index.mjs")),
+      `slices/${sliceName} missing index.mjs barrel`,
+    );
+    const readmePath = path.join(sliceDir, "README.md");
+    assert.ok(existsSync(readmePath), `slices/${sliceName} missing README.md`);
+    assert.ok(
+      statSync(readmePath).size < MAX_README_BYTES,
+      `slices/${sliceName}/README.md exceeds 5KB budget`,
+    );
+    const tests = readdirSync(sliceDir).filter((f) => f.endsWith(".test.mjs"));
+    assert.ok(
+      tests.length > 0,
+      `slices/${sliceName} must co-locate at least one *.test.mjs file`,
     );
   }
 });

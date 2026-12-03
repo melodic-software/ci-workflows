@@ -1,9 +1,0 @@
-{
-  "$schema": "../../schemas/prompt-manifest.v1.schema.json",
-  "schemaVersion": 1,
-  "lane": "work-resolve",
-  "effect": "mutate-branch",
-  "outputSchema": ".github/prompts/work-resolve.schema.json",
-  "maxBytes": 2560,
-  "requireRunProvenEvidence": true
-}

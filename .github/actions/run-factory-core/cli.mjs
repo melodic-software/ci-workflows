@@ -14,12 +14,14 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import {
+  aggregateBufferedFindings,
   allocateWipSlots,
   assertSoundStageReport,
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
   evaluateConwipReplenishment,
   loadConfig,
+  parseScopeKnowledgeBase,
   renderStageStepSummary,
   scoreMergeRisk,
   shouldSkipSpecVerify,
@@ -34,44 +36,44 @@ const DEFAULT_STAGE_ROUTING = Object.freeze({
     model: "sonnet",
     effort: "medium",
     maxTurns: 20,
-    prompt: ".github/prompts/intake-triage.md",
+    prompt: "packages/factory-core/src/slices/intake/intake-triage.md",
   }),
   dossier: Object.freeze({
     model: "sonnet",
     effort: "medium",
     maxTurns: 25,
-    prompt: ".github/prompts/dossier-explore.md",
+    prompt: "packages/factory-core/src/slices/dossier/dossier-explore.md",
   }),
   work: Object.freeze({
     model: "opus",
     effort: "high",
     maxTurns: 60,
-    prompt: ".github/prompts/work-resolve.md",
+    prompt: "packages/factory-core/src/slices/work/work-resolve.md",
     prePushSimplify: true,
   }),
   "code-review": Object.freeze({
     model: "sonnet",
     effort: "high",
     maxTurns: 25,
-    prompt: ".github/prompts/code-review.md",
+    prompt: "packages/factory-core/src/slices/pr-pipeline/code-review.md",
   }),
   "security-review": Object.freeze({
     model: "opus",
     effort: "high",
     maxTurns: 25,
-    prompt: ".github/prompts/security-review.md",
+    prompt: "packages/factory-core/src/slices/pr-pipeline/security-review.md",
   }),
   "spec-verify": Object.freeze({
     model: "sonnet",
     effort: "high",
     maxTurns: 30,
-    prompt: ".github/prompts/spec-verify.md",
+    prompt: "packages/factory-core/src/slices/pr-pipeline/spec-verify.md",
   }),
   sweep: Object.freeze({
     model: "sonnet",
     effort: "medium",
     maxTurns: 40,
-    prompt: ".github/prompts/sweep-simplify.md",
+    prompt: "packages/factory-core/src/slices/sweep/sweep-simplify.md",
   }),
 });
 
@@ -251,10 +253,14 @@ export function executeCommand({
         "post-merge-simplify-every": String(
           config.conveyor.postMergeSimplifyEvery,
         ),
+        "conwip-enabled": String(Boolean(config.conveyor.conwip.enabled)),
         "conwip-low-water": String(config.conveyor.conwip.lowWater),
         "conwip-high-water": String(config.conveyor.conwip.highWater),
         "conwip-bypass-labels": JSON.stringify(
           config.conveyor.conwip.bypassLabels,
+        ),
+        "conwip-findings-threshold": String(
+          config.conveyor.conwip.findingsBufferThreshold,
         ),
       },
       summaryMarkdown: renderStageStepSummary({
@@ -401,15 +407,50 @@ export function executeCommand({
       },
       summaryMarkdown: renderStageStepSummary({
         stageId: "conwip-replenishment",
-        status: "pass",
-        summary: plan.shouldReplenish
-          ? `Ready queue (${plan.readyCount}) below low-water (${plan.lowWater}); target batch ${plan.targetBatchSize}`
-          : `Ready queue (${plan.readyCount}) within band (${plan.state})`,
+        status: plan.enabled ? "pass" : "skip",
+        summary: !plan.enabled
+          ? "CONWIP auto-replenishment gated off until Wave 3.0 T25 gate"
+          : plan.shouldReplenish
+            ? `Ready queue (${plan.readyCount}) below low-water (${plan.lowWater}); target batch ${plan.targetBatchSize}`
+            : `Ready queue (${plan.readyCount}) within band (${plan.state})`,
         metrics: {
+          enabled: plan.enabled,
           readyCount: plan.readyCount,
           lowWater: plan.lowWater,
           highWater: plan.highWater,
           targetBatchSize: plan.targetBatchSize,
+        },
+      }),
+    };
+  }
+
+  if (command === "aggregate-findings") {
+    const payload = readPayload(payloadFile);
+    const scopeFiles =
+      payload.scopeFiles && typeof payload.scopeFiles === "object"
+        ? /** @type {Record<string, string>} */ (payload.scopeFiles)
+        : {};
+    const scopeEntries = parseScopeKnowledgeBase(scopeFiles);
+    const result = aggregateBufferedFindings({
+      findings: /** @type {any} */ (payload.findings ?? []),
+      ...(typeof payload.threshold === "number"
+        ? { threshold: payload.threshold }
+        : {}),
+      scopeEntries,
+    });
+    return {
+      outputs: {
+        "result-json": JSON.stringify(result),
+      },
+      summaryMarkdown: renderStageStepSummary({
+        stageId: "findings-buffer",
+        status: "pass",
+        summary: `Aggregated ${result.totalInputCount} finding(s) into ${result.proposals.length} root-cause proposal(s) (${result.suppressedOutOfScopeIds.length} suppressed via scope KB)`,
+        metrics: {
+          totalFindings: result.totalInputCount,
+          rootCauseProposals: result.proposals.length,
+          bufferedGroups: result.bufferedGroups.length,
+          suppressedOutOfScope: result.suppressedOutOfScopeIds.length,
         },
       }),
     };

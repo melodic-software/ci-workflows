@@ -107,6 +107,7 @@ jobs:
         env:
           EXPLICIT_ISSUE: ${{ inputs.issue-number }}
           MAX_CONCURRENT: ${{ inputs.max-concurrent }}
+          CONWIP_ENABLED: ${{ steps.config.outputs.conwip-enabled }}
           LOW_WATER: ${{ steps.config.outputs.conwip-low-water }}
           HIGH_WATER: ${{ steps.config.outputs.conwip-high-water }}
           BYPASS_LABELS: ${{ steps.config.outputs.conwip-bypass-labels }}
@@ -173,6 +174,7 @@ jobs:
               activeWork,
               maxConcurrent: Number(process.env.MAX_CONCURRENT || 4),
               conwip: {
+                enabled: process.env.CONWIP_ENABLED === 'true',
                 lowWater: Number(process.env.LOW_WATER || 10),
                 highWater: Number(process.env.HIGH_WATER || 25),
                 bypassLabels: JSON.parse(process.env.BYPASS_LABELS || '[]'),
@@ -242,7 +244,7 @@ jobs:
       leg-id: api-key
       credential-kind: api-key
       prompt-file: ${{ needs.select-wip-slot.outputs.prompt-file }}
-      json-schema-file: .github/prompts/work-resolve.schema.json
+      json-schema-file: packages/factory-core/src/slices/work/work-resolve.schema.json
       context-artifact: ${{ needs.select-wip-slot.outputs.context-artifact }}
       export-patch: true
       model: ${{ needs.select-wip-slot.outputs.model }}
@@ -286,7 +288,7 @@ jobs:
       credential-kind: subscription
       fallback-reason: ${{ needs.resolve-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.select-wip-slot.outputs.prompt-file }}
-      json-schema-file: .github/prompts/work-resolve.schema.json
+      json-schema-file: packages/factory-core/src/slices/work/work-resolve.schema.json
       context-artifact: ${{ needs.select-wip-slot.outputs.context-artifact }}
       export-patch: true
       model: ${{ needs.select-wip-slot.outputs.model }}
@@ -331,7 +333,7 @@ jobs:
       credential-kind: fallback
       fallback-reason: ${{ needs.resolve-subscription.outputs.handoff-reason }}
       prompt-file: ${{ needs.select-wip-slot.outputs.prompt-file }}
-      json-schema-file: .github/prompts/work-resolve.schema.json
+      json-schema-file: packages/factory-core/src/slices/work/work-resolve.schema.json
       context-artifact: ${{ needs.select-wip-slot.outputs.context-artifact }}
       export-patch: true
       model: ${{ needs.select-wip-slot.outputs.model }}

@@ -28,7 +28,11 @@ test("resolve-config returns org defaults when .factory.json is absent and appli
     });
     assert.equal(def.outputs["stage-enabled"], "true");
     assert.equal(def.outputs.model, "sonnet");
-    assert.equal(def.outputs.prompt, ".github/prompts/code-review.md");
+    assert.equal(
+      def.outputs.prompt,
+      "packages/factory-core/src/slices/pr-pipeline/code-review.md",
+    );
+    assert.equal(def.outputs["conwip-enabled"], "false");
 
     writeFileSync(
       path.join(dir, ".factory.json"),
@@ -60,37 +64,34 @@ test("resolve-config returns org defaults when .factory.json is absent and appli
 test("resolve-prompt prefers consumer override, falls back to bundled default, and blocks traversal", () => {
   const dir = makeTempDir();
   try {
-    const bundled = resolvePromptOrSchemaFile(
-      dir,
-      BUNDLED_ROOT,
-      ".github/prompts/code-review.md",
-    );
-    assert.equal(
-      bundled,
-      path.join(BUNDLED_ROOT, ".github/prompts/code-review.md"),
-    );
+    const relPrompt =
+      "packages/factory-core/src/slices/pr-pipeline/code-review.md";
+    const bundled = resolvePromptOrSchemaFile(dir, BUNDLED_ROOT, relPrompt);
+    assert.equal(bundled, path.join(BUNDLED_ROOT, relPrompt));
 
-    const localDir = path.join(dir, ".github", "prompts");
+    const localDir = path.join(
+      dir,
+      "packages",
+      "factory-core",
+      "src",
+      "slices",
+      "pr-pipeline",
+    );
     mkdirSync(localDir, { recursive: true });
     const overrideFile = path.join(localDir, "code-review.md");
     writeFileSync(overrideFile, "# Custom override\n");
-    const overridden = resolvePromptOrSchemaFile(
-      dir,
-      BUNDLED_ROOT,
-      ".github/prompts/code-review.md",
-    );
+    const overridden = resolvePromptOrSchemaFile(dir, BUNDLED_ROOT, relPrompt);
     assert.equal(overridden, overrideFile);
 
     const trustedOnly = resolvePromptOrSchemaFile(
       dir,
       BUNDLED_ROOT,
-      ".github/prompts/code-review.md",
-      { allowWorkspaceOverride: false },
+      relPrompt,
+      {
+        allowWorkspaceOverride: false,
+      },
     );
-    assert.equal(
-      trustedOnly,
-      path.join(BUNDLED_ROOT, ".github/prompts/code-review.md"),
-    );
+    assert.equal(trustedOnly, path.join(BUNDLED_ROOT, relPrompt));
 
     const outsideDir = makeTempDir();
     try {
@@ -102,7 +103,7 @@ test("resolve-prompt prefers consumer override, falls back to bundled default, a
           resolvePromptOrSchemaFile(
             dir,
             BUNDLED_ROOT,
-            ".github/prompts/symlink.md",
+            "packages/factory-core/src/slices/pr-pipeline/symlink.md",
           ),
         /symlink path escapes root/u,
       );
@@ -197,6 +198,68 @@ test("policy subcommands evaluate merge-risk, wip-slots, bugbot-triage, and conw
     assert.equal(triage.outputs["auto-resolve-ids"], '["t1"]');
     assert.equal(triage.outputs["escalate-human-ids"], '["t2"]');
     assert.equal(triage.outputs["invariant-protected-count"], "1");
+
+    const conwipFile = path.join(dir, "conwip.json");
+    writeFileSync(
+      conwipFile,
+      JSON.stringify({
+        enabled: true,
+        readyCount: 6,
+        lowWater: 10,
+        highWater: 25,
+      }),
+    );
+    const conwip = executeCommand({
+      command: "evaluate-conwip",
+      workspaceDir: dir,
+      payloadFile: conwipFile,
+    });
+    assert.equal(conwip.outputs["conwip-state"], "below-low");
+    assert.equal(conwip.outputs["conwip-should-replenish"], "true");
+    assert.equal(conwip.outputs["conwip-target-batch"], "19");
+
+    const findingsFile = path.join(dir, "findings.json");
+    writeFileSync(
+      findingsFile,
+      JSON.stringify({
+        threshold: 2,
+        scopeFiles: {
+          ".out-of-scope/legacy.md": "ruleId: legacy-parser\n",
+        },
+        findings: [
+          {
+            id: "f1",
+            rootCauseKey: "missing-null-guard",
+            title: "Guard null input",
+            file: "src/a.mjs",
+            severity: "warning",
+          },
+          {
+            id: "f2",
+            rootCauseKey: "missing-null-guard",
+            title: "Guard null input in b",
+            file: "src/b.mjs",
+            severity: "warning",
+          },
+          {
+            id: "f3",
+            rootCauseKey: "legacy-parser",
+            ruleId: "legacy-parser",
+            title: "Legacy parser warning",
+            file: "src/old.mjs",
+            severity: "note",
+          },
+        ],
+      }),
+    );
+    const aggregated = executeCommand({
+      command: "aggregate-findings",
+      workspaceDir: dir,
+      payloadFile: findingsFile,
+    });
+    const parsedFindings = JSON.parse(aggregated.outputs["result-json"]);
+    assert.equal(parsedFindings.proposals.length, 1);
+    assert.deepEqual(parsedFindings.suppressedOutOfScopeIds, ["f3"]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

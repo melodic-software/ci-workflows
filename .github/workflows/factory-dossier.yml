@@ -190,8 +190,8 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: explore
       credential-kind: api-key
-      prompt-file: .github/prompts/dossier-explore.md
-      json-schema-file: .github/prompts/dossier-explore.schema.json
+      prompt-file: packages/factory-core/src/slices/dossier/dossier-explore.md
+      json-schema-file: packages/factory-core/src/slices/dossier/dossier-explore.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
       model: ${{ needs.resolve-config.outputs.model }}
       effort: ${{ needs.resolve-config.outputs.effort }}
@@ -225,8 +225,8 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: research
       credential-kind: api-key
-      prompt-file: .github/prompts/dossier-research.md
-      json-schema-file: .github/prompts/dossier-research.schema.json
+      prompt-file: packages/factory-core/src/slices/dossier/dossier-research.md
+      json-schema-file: packages/factory-core/src/slices/dossier/dossier-research.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
       model: ${{ needs.resolve-config.outputs.model }}
       effort: ${{ needs.resolve-config.outputs.effort }}
@@ -361,7 +361,11 @@ jobs:
               break
             fi
             git commit -m "docs(dossier): update issue #${ISSUE_NUMBER} dossier"
-            if git -c "http.https://github.com/.extraheader=$auth_header" push origin "HEAD:refs/heads/$DOSSIER_BRANCH"; then
+            if git rev-parse --verify "origin/$DOSSIER_BRANCH" >/dev/null 2>&1; then
+              git -c "http.https://github.com/.extraheader=$auth_header" fetch origin "$DOSSIER_BRANCH" 2>/dev/null || true
+              git rebase "origin/$DOSSIER_BRANCH"
+            fi
+            if git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$DOSSIER_BRANCH"; then
               break
             fi
             if [[ "$attempt" -eq 3 ]]; then
