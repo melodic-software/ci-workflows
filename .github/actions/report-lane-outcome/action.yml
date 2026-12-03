@@ -175,6 +175,12 @@ inputs:
       credit-stop or leg-timeout decisions. Empty reclassifies as before.
     required: false
     default: ""
+  parent-traceparent:
+    description: >-
+      Optional W3C traceparent propagated from an upstream workflow or issue
+      context so the lane-outcome record preserves the root traceId.
+    required: false
+    default: ""
 
 outputs:
   review-failed:
@@ -245,6 +251,7 @@ runs:
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         JOB_ID: ${{ github.job }}
+        PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
         ACTION_PATH: ${{ github.action_path }}
       with:
@@ -307,6 +314,7 @@ runs:
             laneId,
             credential,
             budgetDir: process.env.API_BUDGET_DIR ?? "",
+            parentTraceparent: process.env.PARENT_TRACEPARENT ?? "",
           });
           // `failureClass` is the step's own failure class; `recordClass` is
           // the record's class where the step reports none.

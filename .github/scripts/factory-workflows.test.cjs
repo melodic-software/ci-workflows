@@ -318,3 +318,44 @@ test("no workflow combines actions/upload-artifact name: with archive: false", (
     }
   }
 });
+
+test("all six factory facades and _agent-leg.yml wire W3C traceparent propagation and OTel telemetry", () => {
+  const agentLeg = readWorkflow("_agent-leg.yml").doc;
+  assert.equal(
+    agentLeg.on.workflow_call.inputs["otel-receiver"].default,
+    "true",
+  );
+  assert.ok(agentLeg.on.workflow_call.inputs.traceparent !== undefined);
+  assert.notEqual(agentLeg.on.workflow_call.inputs.traceparent.required, true);
+  assert.ok(agentLeg.on.workflow_call.outputs.traceparent !== undefined);
+
+  for (const name of [
+    "factory-checks.yml",
+    "factory-intake.yml",
+    "factory-dossier.yml",
+    "factory-work.yml",
+    "factory-pr-pipeline.yml",
+    "factory-sweep.yml",
+  ]) {
+    const { text, doc } = readWorkflow(name);
+    assert.ok(
+      doc.on.workflow_call.inputs.traceparent !== undefined,
+      `${name} must expose optional traceparent input`,
+    );
+    assert.notEqual(
+      doc.on.workflow_call.inputs.traceparent.required,
+      true,
+      `${name} traceparent input must stay optional`,
+    );
+    assert.ok(
+      doc.on.workflow_call.outputs?.traceparent !== undefined,
+      `${name} must expose traceparent output`,
+    );
+    assert.match(
+      text,
+      /derive-trace-context/u,
+      `${name} must derive trace context`,
+    );
+    assert.match(text, /emit-telemetry/u, `${name} must emit OTel telemetry`);
+  }
+});

@@ -79,13 +79,26 @@ export {
   isForbiddenGovernanceLabel,
 } from "./slices/intake/index.mjs";
 export {
+  appendJsonlRecord,
   buildFactorySpanAttributes,
+  buildLaneOutcomeEvent,
   buildOtlpSpanRecord,
   buildTraceContext,
+  computeKpiRollup,
+  computePercentile,
+  deriveTraceContext,
+  exportOtlpPayload,
+  formatKpiRollupNdjson,
   formatVerdictNdjson,
+  isValidTraceparent,
+  OtlpEndpointError,
+  parseTraceparent,
+  readJsonlRecords,
   renderFrontierOutput,
   renderFrontierStepSummary,
+  renderKpiRollupMarkdown,
   renderStageStepSummary,
+  validateOtlpEndpoint,
   writeStepSummary,
 } from "./slices/observability/index.mjs";
 export {

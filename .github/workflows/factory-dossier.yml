@@ -35,6 +35,10 @@ on:
         description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
         type: string
         default: latest
+      traceparent:
+        description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
+        type: string
+        default: ''
     secrets:
       API_KEY:
         description: Console API key secret for read-only dossier legs.
@@ -58,6 +62,9 @@ on:
       pruned:
         description: '`true` when the dossier branch was pruned by the auto-prune hook.'
         value: ${{ jobs.publish-dossier.outputs.pruned }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream workflow stages.
+        value: ${{ jobs.publish-dossier.outputs.traceparent }}
 
 permissions:
   contents: read
@@ -81,6 +88,7 @@ jobs:
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,6 +102,17 @@ jobs:
           command: resolve-config
           config-path: ${{ inputs.config-path }}
           stage: dossier
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: derive-trace-context
+          stage: dossier
+          entity-kind: issue
+          entity-id: ${{ inputs.issue-number }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
 
       - name: Plan disjoint dossier phases
         id: plan
@@ -208,6 +227,7 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
       API_KEY: ${{ secrets.API_KEY }}
 
@@ -243,6 +263,7 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
       API_KEY: ${{ secrets.API_KEY }}
 
@@ -262,6 +283,7 @@ jobs:
       emitted-events: ${{ steps.emit.outputs.emitted-events }}
       verify-existing-fix-pivot: ${{ steps.stage.outputs.pivot }}
       pruned: ${{ steps.prune.outputs.pruned }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -422,3 +444,63 @@ jobs:
                 ['Pruned', process.env.PRUNED || 'false'],
               ])
               .write();
+
+      - name: Stage dossier telemetry payload
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          JOB_STATUS: ${{ job.status }}
+          NEEDS_RESULTS: ${{ needs.resolve-config.result }},${{ needs.collect-exploration.result }},${{ needs.collect-research.result }}
+          PARENT_TRACEPARENT: ${{ needs.resolve-config.outputs.traceparent }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          JOB_ID: ${{ github.job }}
+          PAYLOAD_FILE: ${{ runner.temp }}/factory-dossier-telemetry-payload.json
+          OTEL_FILE: ${{ runner.temp }}/factory-dossier-telemetry.jsonl
+          ROLLUP_FILE: ${{ runner.temp }}/factory-dossier-rollup.jsonl
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const results = (process.env.NEEDS_RESULTS || "").split(",").filter(Boolean);
+            const taskResult =
+              process.env.JOB_STATUS === "failure" || results.includes("failure")
+                ? "failure"
+                : results.includes("cancelled")
+                  ? "cancelled"
+                  : "success";
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              pipelineName: "factory-dossier", taskName: process.env.COMMAND_LABEL || "dossier",
+              stage: "dossier", lane: "dossier", taskResult,
+              entityKind: "issue", entityId: process.env.ISSUE_NUMBER,
+              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
+              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
+              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
+            }));
+          '
+
+      - name: Emit dossier trace telemetry
+        id: emit-telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: emit-telemetry
+          payload-file: ${{ runner.temp }}/factory-dossier-telemetry-payload.json
+          write-summary: 'false'
+
+      - name: Upload dossier telemetry artifact
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-telemetry-dossier-${{ inputs.issue-number }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/factory-dossier-telemetry.jsonl
+            ${{ runner.temp }}/factory-dossier-rollup.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: false

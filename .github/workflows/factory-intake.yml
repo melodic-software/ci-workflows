@@ -33,6 +33,10 @@ on:
         description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
         type: string
         default: latest
+      traceparent:
+        description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
+        type: string
+        default: ''
     secrets:
       API_KEY:
         description: Console API key secret for the API-key credential leg.
@@ -56,6 +60,9 @@ on:
       failure-class:
         description: Closed failure class from the winning leg, or empty on success.
         value: ${{ jobs.apply-triage.outputs.failure-class }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream workflow stages.
+        value: ${{ jobs.apply-triage.outputs.traceparent }}
 
 permissions:
   contents: read
@@ -78,6 +85,7 @@ jobs:
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       conwip-low-water: ${{ steps.config.outputs.conwip-low-water }}
       conwip-high-water: ${{ steps.config.outputs.conwip-high-water }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,6 +110,17 @@ jobs:
           command: resolve-config
           config-path: ${{ inputs.config-path }}
           stage: intake
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: derive-trace-context
+          stage: intake
+          entity-kind: issue
+          entity-id: ${{ inputs.issue-number }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
 
       - name: Stage untrusted issue context
         id: stage
@@ -178,6 +197,7 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
       API_KEY: ${{ secrets.API_KEY }}
 
@@ -216,6 +236,7 @@ jobs:
       fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
       SUBSCRIPTION_TOKEN: ${{ secrets.SUBSCRIPTION_TOKEN }}
 
@@ -253,6 +274,7 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
       FALLBACK_TOKEN: ${{ secrets.FALLBACK_TOKEN }}
 
@@ -270,6 +292,7 @@ jobs:
       needs-human: ${{ steps.apply.outputs.needs-human }}
       conwip-admitted: ${{ steps.apply.outputs.conwip-admitted }}
       failure-class: ${{ steps.select.outputs.failure-class }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
     steps:
       - name: Select winning leg output
         id: select
@@ -352,3 +375,56 @@ jobs:
                 ['Summary', out.summary],
               ])
               .write();
+
+      - name: Stage intake telemetry payload
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          ENABLED: ${{ needs.resolve-config.outputs.enabled }}
+          FAILURE_CLASS: ${{ steps.select.outputs.failure-class }}
+          PARENT_TRACEPARENT: ${{ needs.resolve-config.outputs.traceparent }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          JOB_ID: ${{ github.job }}
+          PAYLOAD_FILE: ${{ runner.temp }}/factory-intake-telemetry-payload.json
+          OTEL_FILE: ${{ runner.temp }}/factory-intake-telemetry.jsonl
+          ROLLUP_FILE: ${{ runner.temp }}/factory-intake-rollup.jsonl
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const taskResult = process.env.ENABLED !== "true" ? "skipped" : process.env.FAILURE_CLASS ? "failure" : "success";
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              pipelineName: "factory-intake", taskName: "intake-triage", stage: "intake", lane: "intake-triage",
+              taskResult, failureClass: process.env.FAILURE_CLASS || null,
+              entityKind: "issue", entityId: process.env.ISSUE_NUMBER,
+              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
+              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
+              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
+            }));
+          '
+
+      - name: Emit intake trace telemetry
+        id: emit-telemetry
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: emit-telemetry
+          payload-file: ${{ runner.temp }}/factory-intake-telemetry-payload.json
+          write-summary: 'false'
+
+      - name: Upload intake telemetry artifact
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-telemetry-intake-${{ inputs.issue-number }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/factory-intake-telemetry.jsonl
+            ${{ runner.temp }}/factory-intake-rollup.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: false

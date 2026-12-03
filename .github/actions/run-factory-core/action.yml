@@ -9,7 +9,7 @@ inputs:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
       `allocate-wip-slots`, `triage-bot-threads`, `evaluate-conwip`,
-      `aggregate-findings`, or `render-summary`).
+      `aggregate-findings`, `render-summary`, `derive-trace-context`, or `emit-telemetry`).
     required: true
   config-path:
     description: Repository-relative path to `.factory.json`.
@@ -41,6 +41,18 @@ inputs:
     description: Write a structured Markdown table to `$GITHUB_STEP_SUMMARY` (`true` or `false`).
     required: false
     default: "true"
+  traceparent:
+    description: Optional incoming W3C traceparent (`00-<32hex>-<16hex>-01`) for trace propagation.
+    required: false
+    default: ""
+  entity-kind:
+    description: Optional factory entity kind (`issue`, `pr`, `repo`, `sweep`) for root trace derivation.
+    required: false
+    default: ""
+  entity-id:
+    description: Optional factory entity identifier (for example issue or PR number).
+    required: false
+    default: ""
 
 outputs:
   result-json:
@@ -136,6 +148,24 @@ outputs:
   invariant-protected-count:
     description: Count of threads shielded from auto-resolve by the protected-domain invariant.
     value: ${{ steps.run.outputs.invariant-protected-count }}
+  telemetry-otel:
+    description: "`true` when `.factory.json` enables OTel telemetry."
+    value: ${{ steps.run.outputs.telemetry-otel }}
+  telemetry-sink:
+    description: Configured telemetry sink (`step-summary`, `jsonl-artifact`, or `otlp-http`).
+    value: ${{ steps.run.outputs.telemetry-sink }}
+  traceparent:
+    description: Derived or propagated W3C `traceparent` (`00-<32hex>-<16hex>-01`).
+    value: ${{ steps.run.outputs.traceparent }}
+  trace-id:
+    description: 32-hex W3C trace identifier.
+    value: ${{ steps.run.outputs.trace-id }}
+  span-id:
+    description: 16-hex W3C span identifier.
+    value: ${{ steps.run.outputs.span-id }}
+  parent-span-id:
+    description: 16-hex W3C parent span identifier, or empty for root spans.
+    value: ${{ steps.run.outputs.parent-span-id }}
 
 runs:
   using: composite
@@ -152,4 +182,7 @@ runs:
         FACTORY_ALLOW_WORKSPACE_OVERRIDE: ${{ inputs.allow-workspace-override }}
         FACTORY_PAYLOAD_FILE: ${{ inputs.payload-file }}
         FACTORY_WRITE_SUMMARY: ${{ inputs.write-summary }}
+        FACTORY_TRACEPARENT: ${{ inputs.traceparent }}
+        FACTORY_ENTITY_KIND: ${{ inputs.entity-kind }}
+        FACTORY_ENTITY_ID: ${{ inputs.entity-id }}
       run: node "$GITHUB_ACTION_PATH/cli.mjs"

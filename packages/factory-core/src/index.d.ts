@@ -4,6 +4,7 @@ export * from "./slices/checks/index.js";
 export * from "./slices/config/index.js";
 export * from "./slices/dossier/index.js";
 export * from "./slices/intake/index.js";
+export * from "./slices/observability/index.js";
 
 import type {
   ActiveWipItem,
@@ -106,59 +107,6 @@ export declare function runPipeline(params: {
   readonly ctx: StageContext;
   readonly requireRunProvenErrors?: boolean;
 }): Promise<Result<StageReport>>;
-
-export declare function renderStageStepSummary(report: StageReport): string;
-export declare function renderFrontierStepSummary(
-  stack: StackFrontierVerdict,
-): string;
-export declare function writeStepSummary(
-  markdown: string,
-  summaryPath?: string,
-): boolean;
-
-export declare function formatVerdictNdjson(observation: {
-  readonly sequence: number;
-  readonly observedAt: string;
-  readonly verdict: PrVerdict;
-}): string;
-export declare function renderFrontierOutput(params: {
-  readonly stack: StackFrontierVerdict;
-  readonly observedAt: string;
-  readonly pretty?: boolean;
-  readonly startSequence?: number;
-}): string;
-
-export declare function buildTraceContext(input: {
-  readonly runId: string | number;
-  readonly runAttempt: string | number;
-  readonly job: string;
-  readonly lane: string;
-  readonly credentialSecretName: string;
-}): {
-  readonly traceId: string;
-  readonly spanId: string;
-  readonly traceparent: string;
-};
-export declare function buildFactorySpanAttributes(input: {
-  readonly pipelineName: string;
-  readonly taskName: string;
-  readonly runId: string | number;
-  readonly taskResult: "success" | "failure" | "skipped" | "cancelled";
-  readonly providerSystem?: string;
-  readonly model?: string;
-  readonly inputTokens?: number;
-  readonly outputTokens?: number;
-  readonly cacheReadTokens?: number;
-}): Readonly<Record<string, string | number | boolean>>;
-export declare function buildOtlpSpanRecord(span: {
-  readonly traceId: string;
-  readonly spanId: string;
-  readonly name: string;
-  readonly startTimeUnixNano: string;
-  readonly endTimeUnixNano: string;
-  readonly status: "ok" | "error";
-  readonly attributes: Readonly<Record<string, string | number | boolean>>;
-}): Record<string, unknown>;
 
 export declare class SecurityGuardError extends Error {
   readonly code: string;

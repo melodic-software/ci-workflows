@@ -5,12 +5,24 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
+  appendJsonlRecord,
   buildFactorySpanAttributes,
+  buildLaneOutcomeEvent,
   buildOtlpSpanRecord,
   buildTraceContext,
+  computeKpiRollup,
+  deriveTraceContext,
+  exportOtlpPayload,
+  formatKpiRollupNdjson,
   formatVerdictNdjson,
+  isValidTraceparent,
+  OtlpEndpointError,
+  parseTraceparent,
+  readJsonlRecords,
   renderFrontierOutput,
+  renderKpiRollupMarkdown,
   renderStageStepSummary,
+  validateOtlpEndpoint,
   writeStepSummary,
 } from "./index.mjs";
 
@@ -142,4 +154,243 @@ test("OTel backend produces deterministic W3C traceparent, cicd.*/gen_ai.* attri
   const recorded = /** @type {any} */ (span).resourceSpans[0].scopeSpans[0]
     .spans[0];
   assert.equal(recorded.traceId, ctx1.traceId);
+});
+
+test("W3C traceparent validation and propagation preserve root traceId across Issue -> Lane -> Run -> Agent -> PR -> Merge", () => {
+  assert.equal(
+    isValidTraceparent(
+      "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa012902b7-01",
+    ),
+    true,
+  );
+  assert.equal(
+    isValidTraceparent(`00-${"0".repeat(32)}-${"1".repeat(16)}-01`),
+    false,
+  );
+  assert.equal(
+    isValidTraceparent(`00-${"1".repeat(32)}-${"0".repeat(16)}-01`),
+    false,
+  );
+  assert.equal(
+    isValidTraceparent(`ff-${"1".repeat(32)}-${"2".repeat(16)}-01`),
+    false,
+  );
+  assert.equal(parseTraceparent("not-a-traceparent"), null);
+
+  const issueCtx = deriveTraceContext({
+    entityKind: "issue",
+    entityId: 1333,
+    stage: "intake",
+    runId: 1001,
+    runAttempt: 1,
+  });
+  assert.equal(issueCtx.parentSpanId, null);
+  assert.equal(isValidTraceparent(issueCtx.traceparent), true);
+
+  const workCtx = deriveTraceContext({
+    parentTraceparent: issueCtx.traceparent,
+    entityKind: "issue",
+    entityId: 1333,
+    stage: "work",
+    job: "resolve-api-key",
+    lane: "work-resolve",
+    runId: 1002,
+    runAttempt: 1,
+  });
+  assert.equal(workCtx.traceId, issueCtx.traceId);
+  assert.equal(workCtx.parentSpanId, issueCtx.spanId);
+  assert.notEqual(workCtx.spanId, issueCtx.spanId);
+
+  const prCtx = deriveTraceContext({
+    parentTraceparent: workCtx.traceparent,
+    entityKind: "pr",
+    entityId: 88,
+    stage: "pr-pipeline",
+    job: "review-code",
+    lane: "code-review",
+    runId: 1003,
+    runAttempt: 1,
+  });
+  assert.equal(prCtx.traceId, issueCtx.traceId);
+  assert.equal(prCtx.parentSpanId, workCtx.spanId);
+
+  const mergeCtx = deriveTraceContext({
+    parentTraceparent: prCtx.traceparent,
+    entityKind: "pr",
+    entityId: 88,
+    stage: "merge",
+    runId: 1004,
+    runAttempt: 1,
+  });
+  assert.equal(mergeCtx.traceId, issueCtx.traceId);
+  assert.equal(mergeCtx.parentSpanId, prCtx.spanId);
+
+  const sameInputsChild = deriveTraceContext({
+    parentTraceparent: mergeCtx.traceparent,
+    entityKind: "pr",
+    entityId: 88,
+    stage: "merge",
+    runId: 1004,
+    runAttempt: 1,
+  });
+  assert.equal(sameInputsChild.traceId, mergeCtx.traceId);
+  assert.equal(sameInputsChild.parentSpanId, mergeCtx.spanId);
+  assert.notEqual(sameInputsChild.spanId, sameInputsChild.parentSpanId);
+
+  const span = buildOtlpSpanRecord({
+    traceId: mergeCtx.traceId,
+    spanId: mergeCtx.spanId,
+    parentSpanId: mergeCtx.parentSpanId,
+    name: "factory.stage.merge",
+    startTimeUnixNano: "1700000000000000000",
+    endTimeUnixNano: "1700000005000000000",
+    status: "ok",
+    attributes: buildFactorySpanAttributes({
+      pipelineName: "factory-pr-pipeline",
+      taskName: "merge",
+      runId: 1004,
+      taskResult: "success",
+      stage: "merge",
+      entityKind: "pr",
+      entityId: 88,
+    }),
+  });
+  const spanObj = /** @type {any} */ (span).resourceSpans[0].scopeSpans[0]
+    .spans[0];
+  assert.equal(spanObj.parentSpanId, prCtx.spanId);
+});
+
+test("KPI rollup computes all Master Plan v3 §4 metrics and persists to $0 JSONL", () => {
+  const events = [
+    buildLaneOutcomeEvent({
+      lane: "work-resolve",
+      stage: "work",
+      outcome: "success",
+      traceId: "a".repeat(32),
+      spanId: "b".repeat(16),
+      runId: 501,
+      runAttempt: 1,
+      durationMs: 120_000,
+      turns: 8,
+      maxTurns: 40,
+      models: ["claude-sonnet"],
+      inputTokens: 1000,
+      outputTokens: 500,
+      cacheReadTokens: 2000,
+      costUsd: 0.12,
+      recordedAt: "2026-12-03T10:00:00Z",
+    }),
+    buildLaneOutcomeEvent({
+      lane: "code-review",
+      stage: "pr-pipeline",
+      outcome: "skip",
+      traceId: "a".repeat(32),
+      spanId: "c".repeat(16),
+      runId: 502,
+      runAttempt: 1,
+      durationMs: 5000,
+      inputTokens: 200,
+      outputTokens: 50,
+      recordedAt: "2026-12-03T10:02:00Z",
+    }),
+    { kind: "e2e-lead-time", leadTimeMs: 3_600_000 },
+    { kind: "e2e-lead-time", leadTimeMs: 7_200_000 },
+    { kind: "pr-ci-hold", holdCount: 1, recheckCount: 2 },
+    { kind: "merge-queue", evicted: false, residencyMs: 180_000 },
+    { kind: "merge-queue", evicted: true, residencyMs: 600_000 },
+    { kind: "concurrency-sample", activeSlots: 4, maxConcurrent: 4 },
+    { kind: "concurrency-sample", activeSlots: 2, maxConcurrent: 4 },
+    { kind: "pr-merge", autonomous: true, reverted: false },
+    { kind: "pr-merge", autonomous: false, reverted: true },
+    { kind: "perf-check", durationMs: 400_000, budgetMs: 300_000 },
+  ];
+
+  const rollup = computeKpiRollup(events, {
+    perfBudgetMs: 300_000,
+    generatedAt: "2026-12-03T12:00:00Z",
+  });
+  assert.equal(rollup.e2eLeadTime.p50Ms, 3_600_000);
+  assert.equal(rollup.e2eLeadTime.p90Ms, 7_200_000);
+  assert.equal(rollup.workflowSkipRepeat.totalRuns, 2);
+  assert.equal(rollup.workflowSkipRepeat.skippedRuns, 1);
+  assert.equal(rollup.workflowSkipRepeat.skipRate, 0.5);
+  assert.equal(rollup.prCiHoldChurn.ciHoldEvents, 1);
+  assert.equal(rollup.prCiHoldChurn.rechecksAfterHold, 2);
+  assert.equal(rollup.mergeQueue.enqueuedCount, 2);
+  assert.equal(rollup.mergeQueue.evictedCount, 1);
+  assert.equal(rollup.mergeQueue.evictionRate, 0.5);
+  assert.equal(rollup.concurrencySaturation.saturatedCount, 1);
+  assert.equal(rollup.concurrencySaturation.saturationRate, 0.5);
+  assert.equal(rollup.tokenUsage.peakLegTokens, 1500);
+  assert.equal(rollup.tokenUsage.totalCacheReadTokens, 2000);
+  assert.equal(rollup.autonomousMerge.autonomousMergeShare, 0.5);
+  assert.equal(rollup.postMergeRevert.revertRate, 0.5);
+  assert.equal(rollup.perfBudget.budgetBreaches, 1);
+
+  const md = renderKpiRollupMarkdown(rollup);
+  assert.match(md, /Factory KPI Scorecard/u);
+  const ndjson = formatKpiRollupNdjson(rollup);
+  assert.equal(JSON.parse(ndjson).kind, "kpi-rollup");
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "factory-rollup-"));
+  try {
+    const file = path.join(tmp, "sub", "events.jsonl");
+    for (const ev of events) appendJsonlRecord(file, ev);
+    const loaded = readJsonlRecords(file);
+    assert.equal(loaded.length, events.length);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("OTLP exporter enforces URL guard and fails open when endpoint is unset or unreachable", async () => {
+  assert.equal(
+    validateOtlpEndpoint("http://127.0.0.1:4318"),
+    "http://127.0.0.1:4318/v1/traces",
+  );
+  assert.equal(
+    validateOtlpEndpoint("https://api.honeycomb.io/v1/traces"),
+    "https://api.honeycomb.io/v1/traces",
+  );
+  assert.throws(
+    () => validateOtlpEndpoint("http://collector.example.com"),
+    OtlpEndpointError,
+  );
+  assert.throws(
+    () => validateOtlpEndpoint("https://user:pass@collector.example.com"),
+    OtlpEndpointError,
+  );
+  assert.throws(
+    () => validateOtlpEndpoint("https://169.254.169.254/latest"),
+    OtlpEndpointError,
+  );
+
+  const skipped = await exportOtlpPayload(
+    { resourceSpans: [] },
+    { endpoint: "" },
+  );
+  assert.equal(skipped.skipped, true);
+  assert.equal(skipped.exported, false);
+
+  const broken = await exportOtlpPayload(
+    { resourceSpans: [] },
+    {
+      endpoint: "http://127.0.0.1:4318",
+      fetchImpl: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    },
+  );
+  assert.equal(broken.exported, false);
+  assert.equal(broken.reason, "transport-error");
+
+  const okRes = await exportOtlpPayload(
+    { resourceSpans: [] },
+    {
+      endpoint: "https://otlp.example.com",
+      fetchImpl: async () => new Response("{}", { status: 200 }),
+    },
+  );
+  assert.equal(okRes.exported, true);
+  assert.equal(okRes.status, 200);
 });
