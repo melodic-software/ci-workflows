@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { test } from "node:test";
 
 import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
@@ -75,6 +76,26 @@ test("web-ui enforces loopback 127.0.0.1 binding, strict CSP, read-only methods,
 
     const postRes = await fetch(`${server.url}/api/status`, { method: "POST" });
     assert.equal(postRes.status, 405);
+
+    const parsedUrl = new URL(server.url);
+    const rebindStatus = await new Promise((resolve, reject) => {
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: Number(parsedUrl.port),
+          path: "/api/status",
+          method: "GET",
+          headers: { Host: `attacker.example:${parsedUrl.port}` },
+        },
+        (res) => {
+          res.resume();
+          resolve(res.statusCode);
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+    assert.equal(rebindStatus, 421);
   } finally {
     await server.close();
   }

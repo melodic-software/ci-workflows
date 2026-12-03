@@ -97,16 +97,19 @@ export function createGitHubEtagClient(options = {}) {
   }
 
   /**
-   * Perform a conditional GET against GitHub REST API, reusing cached body on `304`.
+   * Execute a bounded-retry GitHub API request respecting rate-limit reset backoff.
    * @template T
-   * @param {string} routePath
+   * @param {{
+   *   readonly url: string;
+   *   readonly routeLabel: string;
+   *   readonly method: "GET" | "POST";
+   *   readonly body?: string;
+   *   readonly useEtagCache: boolean;
+   * }} req
    * @returns {Promise<{ readonly data: T; readonly fromCache: boolean; readonly status: number }>}
    */
-  async function getJson(routePath) {
-    const url = routePath.startsWith("https://")
-      ? routePath
-      : `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`;
-    const cached = etagCache.get(url);
+  async function sendRequest(req) {
+    const cached = req.useEtagCache ? etagCache.get(req.url) : undefined;
 
     for (let attempt = 1; attempt <= maxRetries + 1; attempt += 1) {
       const now = nowMs();
@@ -125,6 +128,9 @@ export function createGitHubEtagClient(options = {}) {
         accept: "application/vnd.github+json",
         "user-agent": "factory-monitor/0.1.0",
       };
+      if (req.body !== undefined) {
+        reqHeaders["content-type"] = "application/json";
+      }
       if (token) {
         reqHeaders.authorization = `Bearer ${token}`;
       }
@@ -134,9 +140,10 @@ export function createGitHubEtagClient(options = {}) {
 
       let response;
       try {
-        response = await fetchImpl(url, {
-          method: "GET",
+        response = await fetchImpl(req.url, {
+          method: req.method,
           headers: reqHeaders,
+          ...(req.body !== undefined ? { body: req.body } : {}),
           signal: AbortSignal.timeout(10_000),
         });
       } catch (error) {
@@ -167,8 +174,8 @@ export function createGitHubEtagClient(options = {}) {
       if (response.ok) {
         requestsSent += 1;
         const body = /** @type {T} */ (await response.json());
-        if (hdrs.etag) {
-          etagCache.set(url, { etag: hdrs.etag, body });
+        if (req.useEtagCache && hdrs.etag) {
+          etagCache.set(req.url, { etag: hdrs.etag, body });
         }
         return { data: body, fromCache: false, status: response.status };
       }
@@ -192,11 +199,66 @@ export function createGitHubEtagClient(options = {}) {
       }
 
       throw new Error(
-        scrubToken(`GitHub API HTTP ${response.status} on ${routePath}`, token),
+        scrubToken(
+          `GitHub API HTTP ${response.status} on ${req.routeLabel}`,
+          token,
+        ),
       );
     }
 
-    throw new Error(`GitHub API request exhausted retries on ${routePath}`);
+    throw new Error(
+      `GitHub API request exhausted retries on ${req.routeLabel}`,
+    );
+  }
+
+  /**
+   * Perform a conditional GET against GitHub REST API, reusing cached body on `304`.
+   * @template T
+   * @param {string} routePath
+   * @returns {Promise<{ readonly data: T; readonly fromCache: boolean; readonly status: number }>}
+   */
+  async function getJson(routePath) {
+    const url = routePath.startsWith("https://")
+      ? routePath
+      : `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`;
+    return sendRequest({
+      url,
+      routeLabel: routePath,
+      method: "GET",
+      useEtagCache: true,
+    });
+  }
+
+  /**
+   * Execute a GitHub GraphQL query with bounded retry and rate-limit accounting.
+   * @template T
+   * @param {string} query
+   * @param {Record<string, unknown>} variables
+   * @returns {Promise<T>}
+   */
+  async function postGraphql(query, variables) {
+    const res = await sendRequest({
+      url: `${apiBaseUrl}/graphql`,
+      routeLabel: "/graphql",
+      method: "POST",
+      body: JSON.stringify({ query, variables }),
+      useEtagCache: false,
+    });
+    const payload =
+      /** @type {{ data?: T; errors?: { message?: string }[] }} */ (res.data);
+    if (
+      Array.isArray(payload?.errors) &&
+      payload.errors.length > 0 &&
+      !payload.data
+    ) {
+      throw new Error(
+        scrubToken(
+          `GitHub GraphQL error: ${payload.errors.map((e) => e.message ?? "unknown").join("; ")}`,
+          token,
+        ),
+      );
+    }
+    return /** @type {T} */ (payload?.data ?? res.data);
   }
 
   /** @returns {RateLimitBudgetState} */
@@ -212,7 +274,9 @@ export function createGitHubEtagClient(options = {}) {
   }
 
   return Object.freeze({
+    hasToken: Boolean(token),
     getJson,
+    postGraphql,
     getBudgetState,
   });
 }

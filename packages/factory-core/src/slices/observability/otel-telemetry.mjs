@@ -135,14 +135,17 @@ export function deriveTraceContext(input = {}) {
     : entityKind && entityId !== ""
       ? nonZeroHex(`factory-trace:${entityKind}:${entityId}`, 32)
       : nonZeroHex(`lane-outcome:${runId}:${runAttempt}`, 32);
-  const spanId = nonZeroHex(
-    `${traceId}:${runId}:${runAttempt}:${stage}:${job}:${lane}:${entityKind}:${entityId}:${cred}`,
-    16,
-  );
+  const parentSpanId = parsedParent ? parsedParent.parentSpanId : null;
+  const parentSpanSeed = parentSpanId ?? "root";
+  const spanSeed = `${traceId}:${parentSpanSeed}:${runId}:${runAttempt}:${stage}:${job}:${lane}:${entityKind}:${entityId}:${cred}`;
+  let spanId = nonZeroHex(spanSeed, 16);
+  if (parentSpanId !== null && spanId === parentSpanId) {
+    spanId = nonZeroHex(`${spanSeed}:child`, 16);
+  }
   return Object.freeze({
     traceId,
     spanId,
-    parentSpanId: parsedParent ? parsedParent.parentSpanId : null,
+    parentSpanId,
     traceparent: `00-${traceId}-${spanId}-01`,
   });
 }
@@ -295,13 +298,20 @@ export function buildOtlpSpanRecord(span) {
  * }} input
  */
 export function buildLaneOutcomeEvent(input) {
+  const rawOutcome = String(input.outcome);
+  const normalizedOutcome =
+    rawOutcome === "skipped"
+      ? "skip"
+      : rawOutcome === "cancelled"
+        ? "cancellation"
+        : input.outcome;
   return Object.freeze({
     schemaVersion: 1,
     kind: "lane-outcome",
     recordedAt: input.recordedAt,
     lane: input.lane,
     stage: input.stage,
-    outcome: input.outcome,
+    outcome: normalizedOutcome,
     ...(input.failureClass ? { failureClass: input.failureClass } : {}),
     traceId: input.traceId,
     spanId: input.spanId,

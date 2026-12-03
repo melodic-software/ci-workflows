@@ -446,12 +446,14 @@ jobs:
               .write();
 
       - name: Stage dossier telemetry payload
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         shell: bash
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           COMMAND_LABEL: ${{ inputs.command-label }}
+          JOB_STATUS: ${{ job.status }}
+          NEEDS_RESULTS: ${{ needs.resolve-config.result }},${{ needs.collect-exploration.result }},${{ needs.collect-research.result }}
           PARENT_TRACEPARENT: ${{ needs.resolve-config.outputs.traceparent }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -463,9 +465,16 @@ jobs:
           set -euo pipefail
           node -e '
             const fs = require("node:fs");
+            const results = (process.env.NEEDS_RESULTS || "").split(",").filter(Boolean);
+            const taskResult =
+              process.env.JOB_STATUS === "failure" || results.includes("failure")
+                ? "failure"
+                : results.includes("cancelled")
+                  ? "cancelled"
+                  : "success";
             fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
               pipelineName: "factory-dossier", taskName: process.env.COMMAND_LABEL || "dossier",
-              stage: "dossier", lane: "dossier", taskResult: "success",
+              stage: "dossier", lane: "dossier", taskResult,
               entityKind: "issue", entityId: process.env.ISSUE_NUMBER,
               parentTraceparent: process.env.PARENT_TRACEPARENT || "",
               runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
@@ -475,7 +484,7 @@ jobs:
 
       - name: Emit dossier trace telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/run-factory-core
         with:
@@ -484,7 +493,7 @@ jobs:
           write-summary: 'false'
 
       - name: Upload dossier telemetry artifact
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -116,7 +116,8 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
     repos: [{ owner: "org", repo: "app" }],
     token: null,
     fetchImpl: async (url) => {
-      if (String(url).includes("/pulls")) {
+      const target = String(url);
+      if (target.endsWith("/pulls?state=open&per_page=50")) {
         return new Response(
           JSON.stringify([
             {
@@ -136,6 +137,17 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
           },
         );
       }
+      if (target.endsWith("/pulls/88")) {
+        return new Response(JSON.stringify({ number: 88, mergeable: true }), {
+          status: 200,
+        });
+      }
+      if (target.endsWith("/pulls/88/reviews?per_page=100")) {
+        return new Response(
+          JSON.stringify([{ user: { login: "owner" }, state: "APPROVED" }]),
+          { status: 200 },
+        );
+      }
       return new Response(
         JSON.stringify({
           check_runs: [
@@ -150,5 +162,175 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
   const state = await daemon.runCycle();
   assert.equal(state.status.summary.repoCount, 1);
   assert.equal(state.status.summary.readyPrs, 1);
+  daemon.stop();
+});
+
+test("createMonitorDaemon preserves UNKNOWN mergeability, detects GraphQL blockers, and survives failed background cycles", async () => {
+  let failCycle = false;
+  /** @type {string | null} */
+  let mergeableState = null;
+
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "org", repo: "app" }],
+    token: "test-auth-value",
+    fetchImpl: async (url) => {
+      if (failCycle) {
+        return new Response("down", { status: 404 });
+      }
+      const target = String(url);
+      if (target.endsWith("/pulls?state=open&per_page=50")) {
+        return new Response(
+          JSON.stringify([
+            {
+              number: 90,
+              head: { sha: SHA },
+              base: { ref: "main" },
+              draft: false,
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/graphql")) {
+        return new Response(
+          JSON.stringify({
+            data: {
+              repository: {
+                pullRequests: {
+                  nodes: [
+                    {
+                      number: 90,
+                      mergeable: mergeableState ?? "UNKNOWN",
+                      reviewDecision: "CHANGES_REQUESTED",
+                      reviewThreads: {
+                        nodes: [
+                          {
+                            id: "PRRT_1",
+                            isResolved: false,
+                            isOutdated: false,
+                            path: "src/index.mjs",
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          check_runs: [
+            { name: "CI Status", status: "completed", conclusion: "success" },
+          ],
+        }),
+        { status: 200 },
+      );
+    },
+  });
+
+  const initial = await daemon.start();
+  assert.equal(initial.status.summary.readyPrs, 0);
+  assert.equal(initial.status.summary.blockedPrs, 1);
+
+  const cycleErrors = [];
+  daemon.events.on("cycle-error", (err) => {
+    cycleErrors.push(err);
+  });
+  failCycle = true;
+  daemon.triggerEvent("test-failure");
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(cycleErrors.length, 1);
+  assert.match(daemon.getState().lastError ?? "", /GitHub API HTTP 404/u);
+  assert.equal(daemon.getState().status.summary.blockedPrs, 1);
+
+  failCycle = false;
+  mergeableState = "CONFLICTING";
+  const recovered = await daemon.runCycle();
+  assert.equal(recovered.lastError, null);
+  assert.equal(recovered.errors.length, 0);
+  assert.equal(recovered.status.summary.blockedPrs, 1);
+  daemon.stop();
+});
+
+test("createMonitorDaemon isolates per-repo fetchRepo failures and retains prior good snapshots", async () => {
+  let failBroken = false;
+  const daemon = createMonitorDaemon({
+    repos: [
+      { owner: "org", repo: "ok", maxConcurrent: 6 },
+      { owner: "org", repo: "flaky" },
+    ],
+    token: null,
+    fetchRepo: async (target, observedAt) => {
+      if (target.repo === "flaky" && failBroken) {
+        throw new Error("transient upstream outage");
+      }
+      return {
+        owner: target.owner,
+        repo: target.repo,
+        observedAt,
+        prs: [],
+        maxConcurrent: target.maxConcurrent ?? 4,
+      };
+    },
+  });
+
+  const first = await daemon.runCycle();
+  assert.equal(first.status.summary.repoCount, 2);
+  assert.equal(first.errors.length, 0);
+
+  failBroken = true;
+  const partial = await daemon.runCycle();
+  assert.equal(partial.status.summary.repoCount, 2);
+  assert.equal(partial.errors.length, 1);
+  assert.equal(partial.errors[0]?.repository, "org/flaky");
+  assert.match(partial.errors[0]?.message ?? "", /transient upstream outage/u);
+  daemon.stop();
+});
+
+test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rather than READY", async () => {
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "org", repo: "app" }],
+    token: null,
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.endsWith("/pulls?state=open&per_page=50")) {
+        return new Response(
+          JSON.stringify([
+            {
+              number: 91,
+              head: { sha: SHA },
+              base: { ref: "main" },
+              draft: false,
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/pulls/91")) {
+        return new Response(JSON.stringify({ number: 91, mergeable: null }), {
+          status: 200,
+        });
+      }
+      if (target.endsWith("/pulls/91/reviews?per_page=100")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          check_runs: [
+            { name: "CI Status", status: "completed", conclusion: "success" },
+          ],
+        }),
+        { status: 200 },
+      );
+    },
+  });
+
+  const state = await daemon.runCycle();
+  assert.equal(state.status.summary.readyPrs, 0);
+  assert.equal(state.status.summary.waitingPrs, 1);
   daemon.stop();
 });

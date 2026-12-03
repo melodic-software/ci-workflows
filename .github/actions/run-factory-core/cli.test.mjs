@@ -363,6 +363,54 @@ test("derive-trace-context and emit-telemetry propagate W3C traceparent and writ
     assert.equal(parsed.otlpExport.skipped, true);
     assert.equal(parsed.rollup.tokenUsage.peakLegTokens, 500);
     assert.match(emitRes.summaryMarkdown, /Factory KPI Scorecard/u);
+
+    const skippedPayload = path.join(dir, "emit-skipped.json");
+    writeFileSync(
+      skippedPayload,
+      JSON.stringify({
+        pipelineName: "factory-sweep",
+        taskName: "sweep",
+        stage: "sweep",
+        lane: "sweep",
+        taskResult: "skipped",
+        entityKind: "sweep",
+        entityId: 9002,
+        runId: 9002,
+        runAttempt: 1,
+        rollupOutputFile: rollupOut,
+      }),
+    );
+    const skippedRes = await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: dir,
+      payloadFile: skippedPayload,
+    });
+    const skippedParsed = JSON.parse(skippedRes.outputs["result-json"]);
+    assert.equal(skippedParsed.laneOutcome.outcome, "skip");
+    assert.equal(skippedParsed.rollup.workflowSkipRepeat.skippedRuns, 1);
+
+    const cancelledPayload = path.join(dir, "emit-cancelled.json");
+    writeFileSync(
+      cancelledPayload,
+      JSON.stringify({
+        pipelineName: "factory-sweep",
+        taskName: "sweep",
+        stage: "sweep",
+        lane: "sweep",
+        taskResult: "cancelled",
+        entityKind: "sweep",
+        entityId: 9003,
+        runId: 9003,
+        runAttempt: 1,
+      }),
+    );
+    const cancelledRes = await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: dir,
+      payloadFile: cancelledPayload,
+    });
+    const cancelledParsed = JSON.parse(cancelledRes.outputs["result-json"]);
+    assert.equal(cancelledParsed.laneOutcome.outcome, "cancellation");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

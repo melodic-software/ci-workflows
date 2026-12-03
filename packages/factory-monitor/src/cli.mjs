@@ -194,6 +194,7 @@ export async function runCli(argv, runtime = {}) {
     } else if (configuredRepos.length > 0) {
       const daemon = createMonitorDaemon({
         repos: configuredRepos,
+        ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
         ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
         ...(runtime.token !== undefined ? { token: runtime.token } : {}),
       });
@@ -208,10 +209,7 @@ export async function runCli(argv, runtime = {}) {
             ...(values["perf-budget-ms"]
               ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
               : {}),
-            repoSnapshots: state.status.repositories.map((r) => {
-              const [owner = "", repo = ""] = r.repository.split("/");
-              return { owner, repo, observedAt: r.observedAt, prs: [] };
-            }),
+            repoSnapshots: state.snapshots,
           }),
           { pretty, ndjson },
         ),

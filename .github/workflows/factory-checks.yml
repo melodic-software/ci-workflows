@@ -150,8 +150,8 @@ jobs:
         with:
           command: derive-trace-context
           stage: checks
-          entity-kind: repo
-          entity-id: ${{ github.repository_id }}
+          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
+          entity-id: ${{ github.event.pull_request.number || github.run_id }}
           traceparent: ${{ inputs.traceparent }}
           write-summary: 'false'
 
@@ -325,7 +325,8 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           JOB_ID: ${{ github.job }}
-          REPO_ID: ${{ github.repository_id }}
+          ENTITY_KIND: ${{ github.event.pull_request.number && 'pr' || 'run' }}
+          ENTITY_ID: ${{ github.event.pull_request.number || github.run_id }}
           PAYLOAD_FILE: ${{ runner.temp }}/factory-checks-telemetry-payload.json
           OTEL_FILE: ${{ runner.temp }}/factory-checks-telemetry.jsonl
           ROLLUP_FILE: ${{ runner.temp }}/factory-checks-rollup.jsonl
@@ -336,7 +337,7 @@ jobs:
             fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
               pipelineName: "factory-checks", taskName: "run-checks", stage: "checks", lane: "checks",
               taskResult: process.env.OUTCOME === "success" ? "success" : "failure",
-              entityKind: "repo", entityId: process.env.REPO_ID,
+              entityKind: process.env.ENTITY_KIND || "run", entityId: process.env.ENTITY_ID || process.env.RUN_ID,
               parentTraceparent: process.env.PARENT_TRACEPARENT || "",
               runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
               otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,

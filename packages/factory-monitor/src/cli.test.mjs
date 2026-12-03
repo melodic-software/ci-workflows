@@ -159,6 +159,58 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
       JSON.parse(serveOnce.stdout).url,
       /^http:\/\/127\.0\.0\.1:\d+$/u,
     );
+
+    const liveBottlenecks = await runCli(
+      ["bottlenecks", "--repo", "org/app", "--json"],
+      {
+        token: null,
+        fetchImpl: async (url) => {
+          const target = String(url);
+          if (target.endsWith("/pulls?state=open&per_page=50")) {
+            return new Response(
+              JSON.stringify([
+                {
+                  number: 77,
+                  head: { sha: SHA },
+                  base: { ref: "main" },
+                  draft: false,
+                },
+              ]),
+              { status: 200 },
+            );
+          }
+          if (target.endsWith("/pulls/77")) {
+            return new Response(
+              JSON.stringify({ number: 77, mergeable: true }),
+              { status: 200 },
+            );
+          }
+          if (target.endsWith("/pulls/77/reviews?per_page=100")) {
+            return new Response(JSON.stringify([]), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({
+              check_runs: [
+                {
+                  name: "CI Status",
+                  status: "completed",
+                  conclusion: "failure",
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      },
+    );
+    assert.equal(liveBottlenecks.exitCode, 0);
+    const livePayload = JSON.parse(liveBottlenecks.stdout);
+    assert.equal(
+      livePayload.bottlenecks.some(
+        (/** @type {{ category: string }} */ b) => b.category === "pr-blocker",
+      ),
+      true,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -547,11 +547,13 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
 
       - name: Stage sweep telemetry payload
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         shell: bash
         env:
           ENABLED: ${{ needs.select-sweep-window.outputs.enabled }}
+          JOB_STATUS: ${{ job.status }}
+          NEEDS_RESULTS: ${{ needs.select-sweep-window.result }},${{ needs.simplify-batch.result }},${{ needs.publish-sweep.result }},${{ needs.promote-conwip.result }}
           SWEEP_KIND: ${{ inputs.sweep-kind }}
           SIMPLIFY_RAN: ${{ needs.select-sweep-window.outputs.run-simplify }}
           PARENT_TRACEPARENT: ${{ needs.select-sweep-window.outputs.traceparent }}
@@ -565,7 +567,15 @@ jobs:
           set -euo pipefail
           node -e '
             const fs = require("node:fs");
-            const taskResult = process.env.ENABLED !== "true" ? "skipped" : "success";
+            const results = (process.env.NEEDS_RESULTS || "").split(",").filter(Boolean);
+            const taskResult =
+              process.env.JOB_STATUS === "failure" || results.includes("failure")
+                ? "failure"
+                : results.includes("cancelled")
+                  ? "cancelled"
+                  : process.env.ENABLED !== "true"
+                    ? "skipped"
+                    : "success";
             fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
               pipelineName: "factory-sweep", taskName: process.env.SWEEP_KIND || "sweep",
               stage: "sweep", lane: "sweep", taskResult,
@@ -578,7 +588,7 @@ jobs:
 
       - name: Emit sweep trace telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/run-factory-core
         with:
@@ -587,7 +597,7 @@ jobs:
           write-summary: 'false'
 
       - name: Upload sweep telemetry artifact
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

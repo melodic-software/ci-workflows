@@ -225,6 +225,18 @@ test("W3C traceparent validation and propagation preserve root traceId across Is
   assert.equal(mergeCtx.traceId, issueCtx.traceId);
   assert.equal(mergeCtx.parentSpanId, prCtx.spanId);
 
+  const sameInputsChild = deriveTraceContext({
+    parentTraceparent: mergeCtx.traceparent,
+    entityKind: "pr",
+    entityId: 88,
+    stage: "merge",
+    runId: 1004,
+    runAttempt: 1,
+  });
+  assert.equal(sameInputsChild.traceId, mergeCtx.traceId);
+  assert.equal(sameInputsChild.parentSpanId, mergeCtx.spanId);
+  assert.notEqual(sameInputsChild.spanId, sameInputsChild.parentSpanId);
+
   const span = buildOtlpSpanRecord({
     traceId: mergeCtx.traceId,
     spanId: mergeCtx.spanId,

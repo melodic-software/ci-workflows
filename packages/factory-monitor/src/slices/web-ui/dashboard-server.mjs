@@ -80,6 +80,27 @@ export function startDashboardServer(options) {
       return;
     }
 
+    const addr = server.address();
+    const port = typeof addr === "object" && addr ? addr.port : null;
+    const rawHost =
+      typeof req.headers.host === "string"
+        ? req.headers.host.trim().toLowerCase()
+        : "";
+    const isExpectedLoopbackHost =
+      port !== null &&
+      (rawHost === `${LOOPBACK_HOST}:${port}` ||
+        rawHost === `localhost:${port}`);
+    if (!isExpectedLoopbackHost) {
+      sendResponse(
+        res,
+        421,
+        "application/json; charset=utf-8",
+        JSON.stringify({ error: "Misdirected Request (invalid Host header)" }),
+        false,
+      );
+      return;
+    }
+
     const url = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`);
     const snap = options.getSnapshot();
     const headOnly = method === "HEAD";

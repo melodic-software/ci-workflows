@@ -4,16 +4,13 @@
 
 import { EventEmitter } from "node:events";
 import { existsSync, readFileSync, watch } from "node:fs";
-import {
-  loadConfig,
-  parseGitHubPrSnapshot,
-  readJsonlRecords,
-} from "../../../../factory-core/src/index.mjs";
+import { readJsonlRecords } from "../../../../factory-core/src/index.mjs";
 import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
 import { computeFleetStatus } from "../status/index.mjs";
 import { queryTraces } from "../trace/index.mjs";
 import { createGitHubEtagClient } from "./github-etag-client.mjs";
-import { resolveGitHubToken } from "./token-provider.mjs";
+import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.mjs";
+import { resolveGitHubToken, scrubToken } from "./token-provider.mjs";
 
 /** @typedef {import("../../shared/types.js").BottlenecksReport} BottlenecksReport */
 /** @typedef {import("../../shared/types.js").FleetStatusReport} FleetStatusReport */
@@ -22,6 +19,8 @@ import { resolveGitHubToken } from "./token-provider.mjs";
 /** @typedef {import("../../shared/types.js").TraceQueryReport} TraceQueryReport */
 
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
+
+export { fetchRepoSnapshot };
 
 /**
  * Load multi-repo monitor configuration from a JSON file (or `.factory.json` workspace fallback).
@@ -62,73 +61,6 @@ export function loadMonitoredRepos(configPath) {
 }
 
 /**
- * Fetch open PR snapshots for one repository via conditional ETag GitHub REST calls.
- * @param {ReturnType<typeof createGitHubEtagClient>} client
- * @param {MonitoredRepoConfig} target
- * @param {string} observedAt
- * @returns {Promise<RepoSnapshotInput>}
- */
-export async function fetchRepoSnapshot(client, target, observedAt) {
-  const { owner, repo } = target;
-  const pullsRes = await client.getJson(
-    `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&per_page=50`,
-  );
-  const rawPulls = Array.isArray(pullsRes.data) ? pullsRes.data : [];
-  const prs = [];
-
-  for (const pr of rawPulls) {
-    const sha = pr?.head?.sha;
-    if (typeof pr?.number !== "number" || typeof sha !== "string") continue;
-    const checksRes = await client.getJson(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/check-runs?per_page=100`,
-    );
-    const checkRuns = Array.isArray(checksRes.data?.check_runs)
-      ? /** @type {Record<string, unknown>[]} */ (checksRes.data.check_runs)
-      : [];
-    prs.push(
-      parseGitHubPrSnapshot({
-        number: pr.number,
-        headSha: sha,
-        baseRef: pr.base?.ref ?? target.defaultBranch ?? "main",
-        state: "OPEN",
-        isDraft: Boolean(pr.draft),
-        mergeable: "MERGEABLE",
-        reviewDecision: "",
-        checks: checkRuns.map((c) => ({
-          name: c.name,
-          status: c.status,
-          conclusion: c.conclusion,
-        })),
-        reviewThreads: [],
-        priorCommitRollups: [],
-      }),
-    );
-  }
-
-  let maxConcurrent = target.maxConcurrent ?? 4;
-  if (target.configPath && existsSync(target.configPath)) {
-    try {
-      const cfg = loadConfig(
-        { [target.configPath]: readFileSync(target.configPath, "utf8") },
-        { configPath: target.configPath },
-      );
-      maxConcurrent = Math.max(1, cfg.conveyor.conwip.lowWater || 4);
-    } catch {
-      maxConcurrent = target.maxConcurrent ?? 4;
-    }
-  }
-
-  return Object.freeze({
-    owner,
-    repo,
-    observedAt,
-    prs: Object.freeze(prs),
-    activeWipSlots: prs.length,
-    maxConcurrent,
-  });
-}
-
-/**
  * Create an event-driven multi-repo monitor daemon with conditional ETag fallback.
  * @param {{
  *   readonly repos: readonly MonitoredRepoConfig[];
@@ -157,6 +89,14 @@ export function createMonitorDaemon(options) {
     nowMs,
   });
 
+  /** @type {Map<string, RepoSnapshotInput>} */
+  const snapshotByRepo = new Map();
+  /** @type {readonly RepoSnapshotInput[]} */
+  let lastSnapshots = Object.freeze([]);
+  /** @type {readonly { readonly repository: string; readonly message: string }[]} */
+  let lastErrors = Object.freeze([]);
+  /** @type {string | null} */
+  let lastError = null;
   /** @type {FleetStatusReport} */
   let statusReport = computeFleetStatus([], {
     observedAt: new Date(nowMs()).toISOString(),
@@ -181,17 +121,37 @@ export function createMonitorDaemon(options) {
     running = true;
     try {
       const observedAt = new Date(nowMs()).toISOString();
+      /** @type {RepoSnapshotInput[]} */
       const snapshots = [];
+      /** @type {{ readonly repository: string; readonly message: string }[]} */
+      const cycleErrors = [];
       for (const target of options.repos) {
-        const snap = options.fetchRepo
-          ? await options.fetchRepo(target, observedAt)
-          : await fetchRepoSnapshot(client, target, observedAt);
-        snapshots.push(snap);
+        const repoKey = `${target.owner}/${target.repo}`;
+        try {
+          const snap = options.fetchRepo
+            ? await options.fetchRepo(target, observedAt)
+            : await fetchRepoSnapshot(client, target, observedAt);
+          snapshotByRepo.set(repoKey, snap);
+          snapshots.push(snap);
+        } catch (error) {
+          const message = scrubToken(
+            error instanceof Error ? error.message : String(error),
+            resolved.token,
+          );
+          cycleErrors.push(Object.freeze({ repository: repoKey, message }));
+          const previous = snapshotByRepo.get(repoKey);
+          if (previous) {
+            snapshots.push(previous);
+          }
+        }
       }
       const telemetryRecords =
         options.telemetryFile && existsSync(options.telemetryFile)
           ? readJsonlRecords(options.telemetryFile)
           : [];
+      lastSnapshots = Object.freeze(snapshots);
+      lastErrors = Object.freeze(cycleErrors);
+      lastError = cycleErrors[0]?.message ?? null;
       statusReport = computeFleetStatus(snapshots, { observedAt });
       bottlenecksReport = analyzeBottlenecks({
         events: telemetryRecords,
@@ -201,19 +161,47 @@ export function createMonitorDaemon(options) {
       traceReport = queryTraces(telemetryRecords, { observedAt });
       const state = getState();
       events.emit("update", state);
+      if (cycleErrors.length > 0) {
+        events.emit("cycle-error", {
+          message: cycleErrors
+            .map((e) => `${e.repository}: ${e.message}`)
+            .join("; "),
+          errors: lastErrors,
+          observedAt,
+        });
+      }
       return state;
     } finally {
       running = false;
     }
   }
 
+  function scheduleBackgroundCycle() {
+    runCycle().catch((error) => {
+      const message = scrubToken(
+        error instanceof Error ? error.message : String(error),
+        resolved.token,
+      );
+      lastError = message;
+      lastErrors = Object.freeze([Object.freeze({ repository: "*", message })]);
+      events.emit("cycle-error", {
+        message,
+        errors: lastErrors,
+        observedAt: new Date(nowMs()).toISOString(),
+      });
+    });
+  }
+
   function getState() {
     return Object.freeze({
+      snapshots: lastSnapshots,
       status: statusReport,
       bottlenecks: bottlenecksReport,
       traces: traceReport,
       budget: client.getBudgetState(),
       tokenSource: resolved.source,
+      errors: lastErrors,
+      lastError,
     });
   }
 
@@ -221,15 +209,15 @@ export function createMonitorDaemon(options) {
     await runCycle();
     if (options.telemetryFile && existsSync(options.telemetryFile)) {
       watcher = watch(options.telemetryFile, () => {
-        void runCycle();
+        scheduleBackgroundCycle();
       });
     }
     timer = setInterval(() => {
-      void runCycle();
+      scheduleBackgroundCycle();
     }, pollIntervalMs);
     timer.unref();
     events.on("wake", () => {
-      void runCycle();
+      scheduleBackgroundCycle();
     });
     return getState();
   }

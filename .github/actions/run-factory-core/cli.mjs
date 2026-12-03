@@ -652,10 +652,16 @@ export async function executeCommandAsync(params) {
   });
 
   const recordedAt = new Date(endMs).toISOString();
+  const laneOutcome =
+    taskResult === "skipped"
+      ? "skip"
+      : taskResult === "cancelled"
+        ? "cancellation"
+        : taskResult;
   const outcomeEvent = buildLaneOutcomeEvent({
     lane,
     stage,
-    outcome: taskResult,
+    outcome: laneOutcome,
     failureClass:
       typeof payload.failureClass === "string" && payload.failureClass
         ? payload.failureClass
