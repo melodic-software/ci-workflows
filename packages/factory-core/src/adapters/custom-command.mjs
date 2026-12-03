@@ -9,11 +9,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { err, ok } from "../ir/result.mjs";
-import {
-  buildSandboxCommand,
-  scrubCredentials,
-  writeIsolatedOutputFile,
-} from "./security.mjs";
+import { buildSandboxCommand } from "./sandbox.mjs";
+import { scrubCredentials, writeIsolatedOutputFile } from "./security.mjs";
 import { parseAgentStream } from "./stream-parser.mjs";
 
 /** @typedef {import("../types.js").AgentAdapter} AgentAdapter */

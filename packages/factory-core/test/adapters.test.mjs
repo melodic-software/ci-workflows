@@ -268,6 +268,34 @@ test("Security guards protect .git mounts, block syncOut symlink/traversal escap
     const mounts = protectGitMounts(dir);
     assert.deepEqual(mounts, [path.join(dir, ".git")]);
 
+    const wtRoot = mkdtempSync(path.join(os.tmpdir(), "factory-wt-"));
+    try {
+      const mainGit = path.join(wtRoot, "main-repo", ".git");
+      const wtGitDir = path.join(mainGit, "worktrees", "lane-1");
+      const wtWorkspace = path.join(wtRoot, "worktree-checkout");
+      mkdirSync(path.join(mainGit, "hooks"), { recursive: true });
+      mkdirSync(wtGitDir, { recursive: true });
+      mkdirSync(wtWorkspace, { recursive: true });
+      writeFileSync(path.join(mainGit, "config"), "[core]\n");
+      writeFileSync(path.join(wtGitDir, "commondir"), "../..\n");
+      writeFileSync(path.join(wtWorkspace, ".git"), `gitdir: ${wtGitDir}\n`);
+
+      const wtMounts = protectGitMounts(wtWorkspace);
+      assert.deepEqual(wtMounts, [
+        path.join(wtWorkspace, ".git"),
+        mainGit,
+        wtGitDir,
+      ]);
+
+      writeFileSync(path.join(wtWorkspace, ".git"), "not-a-gitdir\n");
+      assert.throws(
+        () => protectGitMounts(wtWorkspace),
+        (e) => e instanceof SecurityGuardError && e.code === "git-file-invalid",
+      );
+    } finally {
+      rmSync(wtRoot, { recursive: true, force: true });
+    }
+
     const badGitDir = mkdtempSync(path.join(os.tmpdir(), "factory-badgit-"));
     try {
       mkdirSync(path.join(badGitDir, ".git"), { recursive: true });

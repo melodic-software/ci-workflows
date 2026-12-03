@@ -1,12 +1,11 @@
 /**
- * Sandbox & adapter security primitives:
- * - `protectGitMounts`: enumerates `.git` control overlays to bind read-only.
+ * Adapter security primitives:
  * - `assertSafeSyncOutPath`: blocks symlink escapes, `..` traversal, and NUL bytes.
  * - `assertNoOwnedConfigKeys`: prevents untrusted overrides from clobbering harness-owned keys.
  * - `scrubCredentials`: redacts secret values and token shapes from logs/outputs.
+ * - `writeIsolatedOutputFile`: writes parent-owned outputs with `O_CREAT | O_EXCL | O_NOFOLLOW` (0600).
  */
 
-import { spawnSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -19,15 +18,6 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-
-/** @typedef {import("../types.js").SandboxPolicy} SandboxPolicy */
-
-const GIT_CONTROL_ENTRIES = Object.freeze([
-  ".git/hooks",
-  ".git/config",
-  ".git/HEAD",
-  ".git/objects",
-]);
 
 const DEFAULT_OWNED_CONFIG_KEYS = Object.freeze([
   "sandbox",
@@ -52,41 +42,6 @@ export class SecurityGuardError extends Error {
     this.name = "SecurityGuardError";
     this.code = code;
   }
-}
-
-/**
- * Return `.git` under `workspaceDir` to bind read-only as a single mount point,
- * preventing both `.git/commondir` injection and `rename(.git, ...)` takeover.
- * Rejects workspaces where `.git` or its control entries are symbolic links.
- * @param {string} workspaceDir
- * @returns {readonly string[]}
- */
-export function protectGitMounts(workspaceDir) {
-  const root = realpathSync(path.resolve(workspaceDir));
-  const gitPath = path.join(root, ".git");
-  if (!existsSync(gitPath)) {
-    return Object.freeze([]);
-  }
-  const gitStat = lstatSync(gitPath);
-  if (gitStat.isSymbolicLink()) {
-    throw new SecurityGuardError(
-      "git-symlink",
-      `.git inside ${root} must not be a symbolic link`,
-    );
-  }
-  if (gitStat.isDirectory()) {
-    for (const rel of GIT_CONTROL_ENTRIES) {
-      const candidate = path.join(root, rel);
-      if (!existsSync(candidate)) continue;
-      if (lstatSync(candidate).isSymbolicLink()) {
-        throw new SecurityGuardError(
-          "git-control-symlink",
-          `${rel} inside ${root} must not be a symbolic link`,
-        );
-      }
-    }
-  }
-  return Object.freeze([gitPath]);
 }
 
 /**
@@ -209,111 +164,6 @@ export function scrubCredentials(text, secretValues = []) {
     out = out.replaceAll(pattern, "[REDACTED]");
   }
   return out;
-}
-
-/**
- * Probe whether `bwrap` is runnable on the host.
- * @returns {boolean}
- */
-function defaultHasBwrap() {
-  const probe = spawnSync("bwrap", ["--version"], { stdio: "ignore" });
-  return probe.error === undefined && probe.status === 0;
-}
-
-/**
- * Resolve every read-only path enforced by a `SandboxPolicy`: `.git` control mounts
- * plus validated `readOnlyPaths` entries. Rejects symlinks and traversal escapes.
- * @param {SandboxPolicy} policy
- * @returns {readonly string[]}
- */
-export function collectReadOnlyMounts(policy) {
-  const root = realpathSync(path.resolve(policy.workspaceDir));
-  /** @type {Set<string>} */
-  const mounts = new Set(protectGitMounts(root));
-  for (const entry of policy.readOnlyPaths) {
-    if (typeof entry !== "string" || entry.trim() === "") {
-      throw new SecurityGuardError(
-        "invalid-readonly-path",
-        "sandbox readOnlyPaths entry must be a non-empty string",
-      );
-    }
-    const candidate = path.isAbsolute(entry)
-      ? path.resolve(entry)
-      : assertSafeSyncOutPath(root, entry);
-    if (!existsSync(candidate)) {
-      throw new SecurityGuardError(
-        "missing-readonly-path",
-        `sandbox readOnlyPath does not exist: ${entry}`,
-      );
-    }
-    if (lstatSync(candidate).isSymbolicLink()) {
-      throw new SecurityGuardError(
-        "symlink-blocked",
-        `sandbox readOnlyPath must not be a symbolic link: ${entry}`,
-      );
-    }
-    mounts.add(candidate);
-  }
-  return Object.freeze([...mounts]);
-}
-
-/**
- * Wrap `[command, ...args]` inside a fail-closed bubblewrap sandbox enforcing
- * `.git` control overlays, `readOnlyPaths`, and `--unshare-net`, or validate
- * explicit `mode: "external"` policies when an outer harness owns isolation.
- * @param {SandboxPolicy} policy
- * @param {string} command
- * @param {readonly string[]} args
- * @param {{ readonly hasBwrap?: () => boolean; readonly bwrapBinary?: string }} [options]
- * @returns {{ readonly command: string; readonly args: readonly string[]; readonly readOnlyMounts: readonly string[] }}
- */
-export function buildSandboxCommand(policy, command, args, options = {}) {
-  const readOnlyMounts = collectReadOnlyMounts(policy);
-  const mode = policy.mode ?? "bwrap";
-  if (mode === "external") {
-    return Object.freeze({
-      command,
-      args: Object.freeze([...args]),
-      readOnlyMounts,
-    });
-  }
-  if (mode !== "bwrap") {
-    throw new SecurityGuardError(
-      "unsupported-sandbox-mode",
-      `unsupported sandbox mode "${String(mode)}"`,
-    );
-  }
-  if (policy.allowNetworkHosts.length > 0) {
-    throw new SecurityGuardError(
-      "network-policy-unenforceable",
-      "allowNetworkHosts requires an external domain-filtering proxy (mode: 'external'); raw bwrap only enforces empty allowNetworkHosts via --unshare-net",
-    );
-  }
-  const hasBwrap = options.hasBwrap ?? defaultHasBwrap;
-  if (!hasBwrap()) {
-    throw new SecurityGuardError(
-      "bwrap-unavailable",
-      "bwrap is unavailable; refusing to execute adapter unsandboxed",
-    );
-  }
-  /** @type {string[]} */
-  const bwrapArgs = [
-    "--unshare-pid",
-    "--unshare-net",
-    "--die-with-parent",
-    "--bind",
-    "/",
-    "/",
-  ];
-  for (const mountPath of readOnlyMounts) {
-    bwrapArgs.push("--ro-bind", mountPath, mountPath);
-  }
-  bwrapArgs.push("--", command, ...args);
-  return Object.freeze({
-    command: options.bwrapBinary ?? "bwrap",
-    args: Object.freeze(bwrapArgs),
-    readOnlyMounts,
-  });
 }
 
 /**

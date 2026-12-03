@@ -12,8 +12,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { err, ok } from "../ir/result.mjs";
+import { buildSandboxCommand } from "./sandbox.mjs";
 import {
-  buildSandboxCommand,
   SecurityGuardError,
   scrubCredentials,
   writeIsolatedOutputFile,

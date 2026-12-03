@@ -10,11 +10,13 @@ export {
   SUPPORTED_PROVIDERS,
 } from "./adapters/registry.mjs";
 export {
-  assertNoOwnedConfigKeys,
-  assertSafeSyncOutPath,
   buildSandboxCommand,
   collectReadOnlyMounts,
   protectGitMounts,
+} from "./adapters/sandbox.mjs";
+export {
+  assertNoOwnedConfigKeys,
+  assertSafeSyncOutPath,
   SecurityGuardError,
   scrubCredentials,
 } from "./adapters/security.mjs";
