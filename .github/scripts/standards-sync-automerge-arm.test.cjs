@@ -44,7 +44,7 @@ test("the arming step runs for any existing sync PR, gated on matrix.automerge",
 
 test("the arming step uses the target-scoped App token, not the caller's default token", () => {
   const block = workflowLines
-    .slice(armingStepIndex, armingStepIndex + 12)
+    .slice(armingStepIndex, armingStepIndex + 13)
     .join("\n");
   assert.match(
     block,
@@ -126,6 +126,7 @@ async function runArming({
   const warnings = [];
   const infos = [];
   const failures = [];
+  const outputs = {};
   try {
     const github = {
       graphql: async (query, variables) => {
@@ -175,6 +176,9 @@ async function runArming({
       info: (message) => infos.push(message),
       warning: (message) => warnings.push(message),
       setFailed: (message) => failures.push(message),
+      setOutput: (name, value) => {
+        outputs[name] = value;
+      },
     };
     const execute = new AsyncFunction(
       "github",
@@ -183,7 +187,7 @@ async function runArming({
       armingScript,
     );
     await execute(github, core, require);
-    return { graphqlCalls, warnings, infos, failures };
+    return { graphqlCalls, warnings, infos, failures, outputs };
   } finally {
     for (const key of keys) {
       if (originalValues[key] === undefined) delete process.env[key];
@@ -193,11 +197,12 @@ async function runArming({
 }
 
 test("arms auto-merge with the target PR's node id and squash merge method", async () => {
-  const { graphqlCalls, infos, warnings } = await runArming();
+  const { graphqlCalls, infos, warnings, outputs } = await runArming();
   const mutation = graphqlCalls.at(-1);
   assert.equal(mutation.variables.pullRequestId, "PR_kwFoo");
   assert.match(mutation.query, /mergeMethod: SQUASH/u);
   assert.equal(warnings.length, 0);
+  assert.equal(outputs.armed, "true");
   assert.ok(infos.some((message) => message.includes("Armed auto-merge")));
 });
 
@@ -205,7 +210,7 @@ const newHead = "2222222222222222222222222222222222222222";
 
 test("the workflow hands the arming step the PR operation and head sha", () => {
   const block = workflowLines
-    .slice(armingStepIndex, armingStepIndex + 12)
+    .slice(armingStepIndex, armingStepIndex + 13)
     .join("\n");
   assert.match(
     block,
@@ -228,21 +233,23 @@ test("a newly created PR is armed at the head the sync pushed", async () => {
 });
 
 test("a currently armed PR with an unchanged head is left alone", async () => {
-  const { graphqlCalls, infos, warnings } = await runArming({
+  const { graphqlCalls, infos, warnings, outputs } = await runArming({
     pullRequest: armed,
   });
   assert.equal(mutationCalls(graphqlCalls).length, 0);
   assert.equal(disarmCalls(graphqlCalls).length, 0);
   assert.equal(warnings.length, 0);
+  assert.equal(outputs.armed, "true");
   assert.ok(infos.some((message) => message.includes("already armed")));
 });
 
 test("a disarmed PR with an unchanged head is not re-armed", async () => {
-  const { graphqlCalls, warnings } = await runArming({
+  const { graphqlCalls, warnings, outputs } = await runArming({
     pullRequest: { wasEverArmed: true },
   });
   assert.equal(mutationCalls(graphqlCalls).length, 0);
   assert.equal(warnings.length, 0);
+  assert.equal(outputs.armed, "false");
 });
 
 test("an armed PR whose head the sync replaced is disarmed, then re-armed at the new head", async () => {
@@ -412,10 +419,11 @@ test("an unreadable pull request warns and does not attempt the mutation", async
 });
 
 test("a rejected mutation (e.g. clean-status) is logged and swallowed, not thrown", async () => {
-  const { warnings } = await runArming({
+  const { warnings, outputs } = await runArming({
     graphqlError: new Error("Pull request is in clean status"),
   });
   assert.equal(warnings.length, 1);
+  assert.equal(outputs.armed, "false");
   assert.match(warnings[0], /Could not arm auto-merge/u);
   assert.match(warnings[0], /clean status/u);
 });

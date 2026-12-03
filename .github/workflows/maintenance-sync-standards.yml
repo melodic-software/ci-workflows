@@ -766,6 +766,7 @@ jobs:
 
       - name: Arm auto-merge on the sync PR
         if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != '' && matrix.automerge
+        id: arm
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           HEAD_SHA: ${{ steps.cpr.outputs.pull-request-head-sha }}
@@ -805,6 +806,7 @@ jobs:
             };
             const pull = await readPull();
             if (!pull) {
+              core.setOutput('armed', 'false');
               core.warning(`Could not read ${owner}/${repo}#${pull_number} to arm auto-merge.`);
               return;
             }
@@ -812,10 +814,12 @@ jobs:
             // records AutoSquashEnabledEvent, so all three event types are listed.
             const everArmed = pull.autoMergeRequest || pull.timelineItems.nodes.length > 0;
             if (everArmed && !headChanged) {
+              core.setOutput('armed', pull.autoMergeRequest ? 'true' : 'false');
               core.info(`Auto-merge was already armed on ${owner}/${repo}#${pull_number} and its head is unchanged; leaving its current state alone.`);
               return;
             }
             if (!pull.headRefOid) {
+              core.setOutput('armed', 'false');
               core.warning(`No head oid for ${owner}/${repo}#${pull_number}; not arming auto-merge without a head check.`);
               return;
             }
@@ -867,7 +871,9 @@ jobs:
                 await arm(armedHeadOid);
               }
               core.info(`Armed auto-merge on ${owner}/${repo}#${pull_number} at ${armedHeadOid}.`);
+              core.setOutput('armed', 'true');
             } catch (error) {
+              core.setOutput('armed', 'false');
               // This run disarmed the PR, so a failed re-arm must be visible.
               if (disarmed) {
                 core.setFailed(
@@ -886,6 +892,7 @@ jobs:
         id: handoff
         if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != ''
         env:
+          ARMED: ${{ steps.arm.outputs.armed }}
           AUTOMERGE: ${{ matrix.automerge }}
           OPERATION: ${{ steps.cpr.outputs.pull-request-operation }}
           PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
@@ -893,10 +900,12 @@ jobs:
           TARGET: ${{ matrix.repo }}
         run: |
           set -euo pipefail
-          if [[ "$AUTOMERGE" == 'true' ]]; then
+          if [[ "$AUTOMERGE" != 'true' ]]; then
+            queue_state='manual-review'
+          elif [[ "$ARMED" == 'true' ]]; then
             queue_state='async-auto-merge'
           else
-            queue_state='manual-review'
+            queue_state='auto-merge-unarmed'
           fi
           {
             echo "pr-number=$PR_NUMBER"

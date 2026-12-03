@@ -293,15 +293,18 @@ test("the non-blocking sync handoff step emits PR outputs and step summary", () 
   const outputPath = path.join(dir, "output");
   const summaryPath = path.join(dir, "summary");
   try {
-    for (const [automerge, expectedState] of [
-      ["true", "async-auto-merge"],
-      ["false", "manual-review"],
+    for (const [automerge, armed, expectedState] of [
+      ["true", "true", "async-auto-merge"],
+      ["true", "false", "auto-merge-unarmed"],
+      ["true", "", "auto-merge-unarmed"],
+      ["false", "", "manual-review"],
     ]) {
       fs.writeFileSync(outputPath, "");
       fs.writeFileSync(summaryPath, "");
       execFileSync("bash", ["-c", handoffScript], {
         env: {
           ...process.env,
+          ARMED: armed,
           AUTOMERGE: automerge,
           GITHUB_OUTPUT: outputPath,
           GITHUB_STEP_SUMMARY: summaryPath,
