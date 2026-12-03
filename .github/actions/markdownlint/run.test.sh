@@ -91,6 +91,40 @@ grep -qF "STANDARDS_REF: \${{ inputs.standards-ref }}" "$action_directory/action
 grep -qF "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" ||
   fail "action.yml does not run the tested runner"
 
+printf '{ "config": { "MD013": false }, "overrides": [{ "filter": ["CLAUDE.md"], "config": { "MD041": false }, "combine": "merge" }] }\n' \
+  >"$standards/.markdownlint-cli2.jsonc"
+git -C "$standards" add .markdownlint-cli2.jsonc
+git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm 'add standards override'
+standards_ov_sha="$(git -C "$standards" rev-parse HEAD)"
+standards_ov_copy="$RUNNER_TEMP/ci-workflows-standards/$standards_ov_sha/.markdownlint-cli2.jsonc"
+
+STANDARDS_REF="$standards_ov_sha" run .markdownlint-cli2.jsonc
+[[ "$rc" -eq 0 ]] || fail "standards overrides without root config: exit $rc ($out)"
+grep -qx -F -- 'markdownlint-cli2@0.0.0' "$capture" ||
+  fail "standards overrides without root config: expected direct markdownlint-cli2 invocation"
+
+printf '{ "overrides": [{ "filter": ["docs/other.md"], "config": { "MD041": false }, "combine": "merge" }] }\n' \
+  >"$caller/.markdownlint-cli2.jsonc"
+STANDARDS_REF="$standards_ov_sha" run .markdownlint-cli2.jsonc
+[[ "$rc" -eq 0 ]] || fail "standards overrides with root config: exit $rc ($out)"
+grep -qx -F -- '--package=markdownlint-cli2@0.0.0' "$capture" ||
+  fail "standards overrides with root config: did not pass --package=markdownlint-cli2@0.0.0"
+grep -qx -F -- "$action_directory/run-merged-overrides.mjs" "$capture" ||
+  fail "standards overrides with root config: did not invoke run-merged-overrides.mjs"
+used="$(config_arguments)"
+[[ "$used" == "$standards_ov_copy" ]] ||
+  fail "standards overrides with root config: got --config $used"
+grep -qx -F -- '!fixtures/**' "$capture" ||
+  fail "standards overrides with root config: a glob was dropped"
+rm -- "$caller/.markdownlint-cli2.jsonc"
+
+if command -v node >/dev/null 2>&1; then
+  node --test "$action_directory/run-merged-overrides.test.mjs" ||
+    fail "run-merged-overrides.test.mjs failed"
+else
+  fail "node not found on PATH to run run-merged-overrides.test.mjs"
+fi
+
 if [[ "$failures" -ne 0 ]]; then
   printf '%s failure(s)\n' "$failures"
   exit 1
