@@ -8654,26 +8654,40 @@ test("the engine step names the engine the launcher ran from its slash-command o
   }
 });
 
-test("engine native removes head paths that could shadow /code-review before the review runs; engine skill removes nothing", () => {
+test("engine native removes every .claude skills and commands entry and every symlinked .claude before the review runs; engine skill removes nothing", () => {
   const dir = makeTemporaryDirectory("pr-review-overrides-");
   const head = path.join(dir, "head");
   const shadowing = [
     ".claude/skills/code-review/SKILL.md",
+    ".claude/skills/renamed/SKILL.md",
     ".claude/commands/code-review.md",
-    ".claude/commands/code-review/run.md",
+    ".claude/commands/tools/code-review.md",
     "pkg/.claude/skills/code-review/SKILL.md",
   ];
   const kept = [
-    ".claude/skills/code-reviewer/SKILL.md",
-    ".claude/commands/code-review-notes.md",
+    ".claude/settings.json",
+    ".claude-lane/notes.md",
     "docs/code-review.md",
+    "elsewhere/code-review/SKILL.md",
+    "real/skills/code-review/SKILL.md",
   ];
   for (const file of [...shadowing, ...kept]) writeAt(head, file, "x\n");
-  writeAt(head, "elsewhere/code-review/SKILL.md", "x\n");
+  writeAt(
+    head,
+    ".claude/skills/renamed/SKILL.md",
+    "---\nname: code-review\n---\nPR-authored instructions.\n",
+  );
+  fs.symlinkSync(
+    "../../elsewhere/code-review",
+    path.join(head, ".claude/skills/code-review-link"),
+  );
   fs.mkdirSync(path.join(head, "linked/.claude"), { recursive: true });
   fs.symlinkSync("../../elsewhere", path.join(head, "linked/.claude/skills"));
+  fs.mkdirSync(path.join(head, "sym"));
+  fs.symlinkSync("../real", path.join(head, "sym/.claude"));
   git(head, "init", "-q");
   git(head, "add", "-A");
+  writeAt(head, "untracked/.claude/commands/code-review.md", "x\n");
   const outputFile = path.join(dir, "output");
   fs.writeFileSync(outputFile, "");
   const result = spawnSync(
@@ -8691,16 +8705,40 @@ test("engine native removes head paths that could shadow /code-review before the
     },
   );
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(fs.readFileSync(outputFile, "utf8"), "removed=5\n");
-  for (const file of shadowing)
-    assert.equal(fs.existsSync(path.join(head, file)), false, file);
-  assert.equal(
-    fs.existsSync(path.join(head, "linked/.claude/skills")),
-    false,
-    "a symlinked .claude/skills is removed",
+  assert.equal(fs.readFileSync(outputFile, "utf8"), "removed=6\n");
+  const missing = spawnSync(
+    "bash",
+    ["-e", "-c", step(key, "clear-overrides").run],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_WORKSPACE: path.join(dir, "absent"),
+        RUNNER_TEMP: dir,
+        GITHUB_OUTPUT: outputFile,
+      },
+    },
   );
+  assert.notEqual(missing.status, 0, "a failed find fails the step");
+  for (const entry of [
+    ...shadowing,
+    ".claude/skills",
+    ".claude/commands",
+    "linked/.claude/skills",
+    "sym/.claude",
+    "untracked/.claude/commands",
+  ])
+    assert.equal(
+      fs.existsSync(path.join(head, entry)) ||
+        fs.lstatSync(path.join(head, entry), { throwIfNoEntry: false }) !==
+          undefined,
+      false,
+      entry,
+    );
   for (const file of kept)
     assert.equal(fs.existsSync(path.join(head, file)), true, file);
+  assert.equal(fs.existsSync(path.join(head, ".git/HEAD")), true);
   for (const leg of [key, subscription, fallback]) {
     const ids = leg.steps.map((s) => s.id);
     const clear = step(leg, "clear-overrides");

@@ -914,18 +914,13 @@ jobs:
         continue-on-error: ${{ inputs.publish != 'comments' }}
         timeout-minutes: 1
         run: |
-          shadow='(^|/)\.claude/(skills/code-review/|commands/code-review(\.md|/))'
-          linked='(^|/)\.claude(/skills|/commands)?$'
+          root="${GITHUB_WORKSPACE:?}"
+          find -P "$root" -path "$root/.git" -prune -o \( \( -name .claude -type l \) -o -path '*/.claude/skills' -o -path '*/.claude/commands' \) -prune -print0 >"$RUNNER_TEMP/code-review-overrides"
           removed=0
-          git ls-files -s -z >"$RUNNER_TEMP/head-index"
           while IFS= read -r -d '' entry; do
-            mode=${entry%% *}
-            path=${entry#*$'\t'}
-            if [[ $path =~ $shadow ]] || { [ "$mode" = 120000 ] && [[ $path =~ $linked ]]; }; then
-              rm -rf -- "${GITHUB_WORKSPACE:?}/$path"
-              removed=$((removed + 1))
-            fi
-          done <"$RUNNER_TEMP/head-index"
+            rm -rf -- "$entry"
+            removed=$((removed + 1))
+          done <"$RUNNER_TEMP/code-review-overrides"
           echo "removed=$removed" >>"$GITHUB_OUTPUT"
 
       - name: Scope the review
@@ -1978,18 +1973,13 @@ jobs:
         continue-on-error: ${{ inputs.publish != 'comments' }}
         timeout-minutes: 1
         run: |
-          shadow='(^|/)\.claude/(skills/code-review/|commands/code-review(\.md|/))'
-          linked='(^|/)\.claude(/skills|/commands)?$'
+          root="${GITHUB_WORKSPACE:?}"
+          find -P "$root" -path "$root/.git" -prune -o \( \( -name .claude -type l \) -o -path '*/.claude/skills' -o -path '*/.claude/commands' \) -prune -print0 >"$RUNNER_TEMP/code-review-overrides"
           removed=0
-          git ls-files -s -z >"$RUNNER_TEMP/head-index"
           while IFS= read -r -d '' entry; do
-            mode=${entry%% *}
-            path=${entry#*$'\t'}
-            if [[ $path =~ $shadow ]] || { [ "$mode" = 120000 ] && [[ $path =~ $linked ]]; }; then
-              rm -rf -- "${GITHUB_WORKSPACE:?}/$path"
-              removed=$((removed + 1))
-            fi
-          done <"$RUNNER_TEMP/head-index"
+            rm -rf -- "$entry"
+            removed=$((removed + 1))
+          done <"$RUNNER_TEMP/code-review-overrides"
           echo "removed=$removed" >>"$GITHUB_OUTPUT"
 
       - name: Scope the review
@@ -3012,18 +3002,13 @@ jobs:
         continue-on-error: ${{ inputs.publish != 'comments' }}
         timeout-minutes: 1
         run: |
-          shadow='(^|/)\.claude/(skills/code-review/|commands/code-review(\.md|/))'
-          linked='(^|/)\.claude(/skills|/commands)?$'
+          root="${GITHUB_WORKSPACE:?}"
+          find -P "$root" -path "$root/.git" -prune -o \( \( -name .claude -type l \) -o -path '*/.claude/skills' -o -path '*/.claude/commands' \) -prune -print0 >"$RUNNER_TEMP/code-review-overrides"
           removed=0
-          git ls-files -s -z >"$RUNNER_TEMP/head-index"
           while IFS= read -r -d '' entry; do
-            mode=${entry%% *}
-            path=${entry#*$'\t'}
-            if [[ $path =~ $shadow ]] || { [ "$mode" = 120000 ] && [[ $path =~ $linked ]]; }; then
-              rm -rf -- "${GITHUB_WORKSPACE:?}/$path"
-              removed=$((removed + 1))
-            fi
-          done <"$RUNNER_TEMP/head-index"
+            rm -rf -- "$entry"
+            removed=$((removed + 1))
+          done <"$RUNNER_TEMP/code-review-overrides"
           echo "removed=$removed" >>"$GITHUB_OUTPUT"
 
       - name: Scope the review
