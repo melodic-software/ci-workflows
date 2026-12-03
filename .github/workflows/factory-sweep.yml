@@ -136,11 +136,10 @@ jobs:
             const openPrs = await github.rest.pulls.list({
               ...context.repo,
               state: 'open',
-              per_page: 50,
+              head: `${context.repo.owner}:chore/sweep-simplify`,
+              per_page: 1,
             });
-            const hasOpenSweepPr = openPrs.data.some((pr) =>
-              (pr.head?.ref || '').startsWith('chore/sweep-simplify'),
-            );
+            const hasOpenSweepPr = openPrs.data.length > 0;
             core.setOutput('merges-since-sweep', String(windowCommits.length));
             core.setOutput('open-sweep-pr', String(hasOpenSweepPr));
             core.setOutput('context-artifact', `factory-sweep-context-${process.env.RUN_ATTEMPT}`);
