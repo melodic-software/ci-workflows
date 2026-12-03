@@ -908,6 +908,26 @@ jobs:
         timeout-minutes: 1
         run: rm -rf -- "${GITHUB_WORKSPACE:?}/.claude-lane"
 
+      - name: Remove the head's code-review overrides
+        id: clear-overrides
+        if: inputs.engine == 'native'
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          shadow='(^|/)\.claude/(skills/code-review/|commands/code-review(\.md|/))'
+          linked='(^|/)\.claude(/skills|/commands)?$'
+          removed=0
+          git ls-files -s -z >"$RUNNER_TEMP/head-index"
+          while IFS= read -r -d '' entry; do
+            mode=${entry%% *}
+            path=${entry#*$'\t'}
+            if [[ $path =~ $shadow ]] || { [ "$mode" = 120000 ] && [[ $path =~ $linked ]]; }; then
+              rm -rf -- "${GITHUB_WORKSPACE:?}/$path"
+              removed=$((removed + 1))
+            fi
+          done <"$RUNNER_TEMP/head-index"
+          echo "removed=$removed" >>"$GITHUB_OUTPUT"
+
       - name: Scope the review
         id: scope
         continue-on-error: true
@@ -1480,7 +1500,7 @@ jobs:
       # https://code.claude.com/docs/en/env-vars
       - name: Claude review
         id: claude
-        if: steps.credential.outputs.present == 'true'
+        if: steps.credential.outputs.present == 'true' && steps.clear-overrides.outcome != 'failure'
         continue-on-error: true
         timeout-minutes: ${{ inputs.lane == 'security' && 16 || 14 }}
         uses: $/.github/actions/run-claude-cli
@@ -1655,12 +1675,16 @@ jobs:
         env:
           SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
           SKILL: ${{ steps.compose.outputs.skill }}
+          OVERRIDES_REMOVED: ${{ steps.clear-overrides.outputs.removed }}
         run: |
           case "$SLASH_COMMAND" in
             listed) engine="native (/code-review)" ;;
             missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
             *) engine="none: the leg reported no init message" ;;
           esac
+          if [ "${OVERRIDES_REMOVED:-0}" != 0 ]; then
+            engine="$engine; removed $OVERRIDES_REMOVED head path(s) that could override /code-review"
+          fi
           echo "::notice::review engine: $engine"
           echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
           echo "engine=$engine" >>"$GITHUB_OUTPUT"
@@ -1947,6 +1971,26 @@ jobs:
         continue-on-error: ${{ inputs.publish != 'comments' }}
         timeout-minutes: 1
         run: rm -rf -- "${GITHUB_WORKSPACE:?}/.claude-lane"
+
+      - name: Remove the head's code-review overrides
+        id: clear-overrides
+        if: inputs.engine == 'native'
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          shadow='(^|/)\.claude/(skills/code-review/|commands/code-review(\.md|/))'
+          linked='(^|/)\.claude(/skills|/commands)?$'
+          removed=0
+          git ls-files -s -z >"$RUNNER_TEMP/head-index"
+          while IFS= read -r -d '' entry; do
+            mode=${entry%% *}
+            path=${entry#*$'\t'}
+            if [[ $path =~ $shadow ]] || { [ "$mode" = 120000 ] && [[ $path =~ $linked ]]; }; then
+              rm -rf -- "${GITHUB_WORKSPACE:?}/$path"
+              removed=$((removed + 1))
+            fi
+          done <"$RUNNER_TEMP/head-index"
+          echo "removed=$removed" >>"$GITHUB_OUTPUT"
 
       - name: Scope the review
         id: scope
@@ -2520,7 +2564,7 @@ jobs:
       # https://code.claude.com/docs/en/env-vars
       - name: Claude review
         id: claude
-        if: steps.credential.outputs.present == 'true'
+        if: steps.credential.outputs.present == 'true' && steps.clear-overrides.outcome != 'failure'
         continue-on-error: true
         timeout-minutes: ${{ inputs.lane == 'security' && 16 || 14 }}
         uses: $/.github/actions/run-claude-cli
@@ -2663,12 +2707,16 @@ jobs:
         env:
           SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
           SKILL: ${{ steps.compose.outputs.skill }}
+          OVERRIDES_REMOVED: ${{ steps.clear-overrides.outputs.removed }}
         run: |
           case "$SLASH_COMMAND" in
             listed) engine="native (/code-review)" ;;
             missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
             *) engine="none: the leg reported no init message" ;;
           esac
+          if [ "${OVERRIDES_REMOVED:-0}" != 0 ]; then
+            engine="$engine; removed $OVERRIDES_REMOVED head path(s) that could override /code-review"
+          fi
           echo "::notice::review engine: $engine"
           echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
           echo "engine=$engine" >>"$GITHUB_OUTPUT"
@@ -2957,6 +3005,26 @@ jobs:
         continue-on-error: ${{ inputs.publish != 'comments' }}
         timeout-minutes: 1
         run: rm -rf -- "${GITHUB_WORKSPACE:?}/.claude-lane"
+
+      - name: Remove the head's code-review overrides
+        id: clear-overrides
+        if: inputs.engine == 'native'
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          shadow='(^|/)\.claude/(skills/code-review/|commands/code-review(\.md|/))'
+          linked='(^|/)\.claude(/skills|/commands)?$'
+          removed=0
+          git ls-files -s -z >"$RUNNER_TEMP/head-index"
+          while IFS= read -r -d '' entry; do
+            mode=${entry%% *}
+            path=${entry#*$'\t'}
+            if [[ $path =~ $shadow ]] || { [ "$mode" = 120000 ] && [[ $path =~ $linked ]]; }; then
+              rm -rf -- "${GITHUB_WORKSPACE:?}/$path"
+              removed=$((removed + 1))
+            fi
+          done <"$RUNNER_TEMP/head-index"
+          echo "removed=$removed" >>"$GITHUB_OUTPUT"
 
       - name: Scope the review
         id: scope
@@ -3530,7 +3598,7 @@ jobs:
       # https://code.claude.com/docs/en/env-vars
       - name: Claude review
         id: claude
-        if: steps.credential.outputs.present == 'true'
+        if: steps.credential.outputs.present == 'true' && steps.clear-overrides.outcome != 'failure'
         continue-on-error: true
         timeout-minutes: ${{ inputs.lane == 'security' && 16 || 14 }}
         uses: $/.github/actions/run-claude-cli
@@ -3673,12 +3741,16 @@ jobs:
         env:
           SLASH_COMMAND: ${{ steps.claude.outputs.slash-command }}
           SKILL: ${{ steps.compose.outputs.skill }}
+          OVERRIDES_REMOVED: ${{ steps.clear-overrides.outputs.removed }}
         run: |
           case "$SLASH_COMMAND" in
             listed) engine="native (/code-review)" ;;
             missing) engine="skill (/$SKILL): the CLI did not list code-review" ;;
             *) engine="none: the leg reported no init message" ;;
           esac
+          if [ "${OVERRIDES_REMOVED:-0}" != 0 ]; then
+            engine="$engine; removed $OVERRIDES_REMOVED head path(s) that could override /code-review"
+          fi
           echo "::notice::review engine: $engine"
           echo "Review engine: $engine" >>"$GITHUB_STEP_SUMMARY"
           echo "engine=$engine" >>"$GITHUB_OUTPUT"

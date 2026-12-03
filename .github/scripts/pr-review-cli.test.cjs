@@ -8653,3 +8653,89 @@ test("the engine step names the engine the launcher ran from its slash-command o
     );
   }
 });
+
+test("engine native removes head paths that could shadow /code-review before the review runs; engine skill removes nothing", () => {
+  const dir = makeTemporaryDirectory("pr-review-overrides-");
+  const head = path.join(dir, "head");
+  const shadowing = [
+    ".claude/skills/code-review/SKILL.md",
+    ".claude/commands/code-review.md",
+    ".claude/commands/code-review/run.md",
+    "pkg/.claude/skills/code-review/SKILL.md",
+  ];
+  const kept = [
+    ".claude/skills/code-reviewer/SKILL.md",
+    ".claude/commands/code-review-notes.md",
+    "docs/code-review.md",
+  ];
+  for (const file of [...shadowing, ...kept]) writeAt(head, file, "x\n");
+  writeAt(head, "elsewhere/code-review/SKILL.md", "x\n");
+  fs.mkdirSync(path.join(head, "linked/.claude"), { recursive: true });
+  fs.symlinkSync("../../elsewhere", path.join(head, "linked/.claude/skills"));
+  git(head, "init", "-q");
+  git(head, "add", "-A");
+  const outputFile = path.join(dir, "output");
+  fs.writeFileSync(outputFile, "");
+  const result = spawnSync(
+    "bash",
+    ["-e", "-c", step(key, "clear-overrides").run],
+    {
+      cwd: head,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GITHUB_WORKSPACE: head,
+        RUNNER_TEMP: dir,
+        GITHUB_OUTPUT: outputFile,
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(outputFile, "utf8"), "removed=5\n");
+  for (const file of shadowing)
+    assert.equal(fs.existsSync(path.join(head, file)), false, file);
+  assert.equal(
+    fs.existsSync(path.join(head, "linked/.claude/skills")),
+    false,
+    "a symlinked .claude/skills is removed",
+  );
+  for (const file of kept)
+    assert.equal(fs.existsSync(path.join(head, file)), true, file);
+  for (const leg of [key, subscription, fallback]) {
+    const ids = leg.steps.map((s) => s.id);
+    const clear = step(leg, "clear-overrides");
+    assert.equal(evaluate(clear.if, { inputs: { engine: "native" } }), true);
+    assert.equal(evaluate(clear.if, { inputs: { engine: "skill" } }), false);
+    assert.ok(ids.indexOf("clear-overrides") < ids.indexOf("claude"), leg.name);
+    assert.match(
+      step(leg, "claude").if,
+      / && steps\.clear-overrides\.outcome != 'failure'$/u,
+      leg.name,
+    );
+    assert.equal(
+      step(leg, "engine").env.OVERRIDES_REMOVED,
+      `\${{ steps.clear-overrides.outputs.removed }}`,
+      leg.name,
+    );
+  }
+  const summary = path.join(dir, "summary.md");
+  const named = path.join(dir, "named");
+  fs.writeFileSync(summary, "");
+  fs.writeFileSync(named, "");
+  const note = spawnSync("bash", ["-e", "-c", step(key, "engine").run], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      SLASH_COMMAND: "listed",
+      SKILL: "review:code-review",
+      OVERRIDES_REMOVED: "5",
+      GITHUB_STEP_SUMMARY: summary,
+      GITHUB_OUTPUT: named,
+    },
+  });
+  assert.equal(note.status, 0, note.stderr);
+  assert.equal(
+    fs.readFileSync(named, "utf8").trim(),
+    "engine=native (/code-review); removed 5 head path(s) that could override /code-review",
+  );
+});
