@@ -8727,6 +8727,16 @@ test("engine native runs the bundled /code-review on the scope's diff, never pos
   );
   assert.match(whole.prompt, /Never pass --comment or --fix/u);
   assert.doesNotMatch(whole.prompt, /^[^N].*--comment/mu);
+  for (const rule of [
+    /^- PR CONTEXT: /mu,
+    /^- REVIEW CRITERIA: /mu,
+    /^- SETTLED THREADS: .*`lines changed since resolution: no`/mu,
+    /^- PRIOR FINDINGS: .*`lines changed since posted: no`/mu,
+    /`blocking only: yes`, return only blocking findings/u,
+  ]) {
+    assert.match(whole.prompt, rule);
+    assert.doesNotMatch(skill.prompt, rule);
+  }
   const incremental = await composeEngine("native", { SCOPE: "incremental" });
   assert.match(
     incremental.prompt,
