@@ -128,29 +128,51 @@ test("factory-checks.yml uses native parallel: block after comment_lint and writ
   }
 });
 
-test("validate-prompts.mjs validates repo prompts and rejects BiDi/oversize prompts", async () => {
-  const validator = spawnSync(
-    process.execPath,
-    [path.join(REPO_ROOT, ".github", "prompts", "validate-prompts.mjs")],
-    { encoding: "utf8" },
+test("validate-prompts.mjs validates co-located slice prompts and rejects BiDi/oversize prompts", async () => {
+  const validatorPath = path.join(
+    REPO_ROOT,
+    "packages",
+    "factory-core",
+    "scripts",
+    "validate-prompts.mjs",
   );
+  const validator = spawnSync(process.execPath, [validatorPath], {
+    encoding: "utf8",
+  });
   assert.equal(validator.status, 0, validator.stderr);
-  assert.match(validator.stdout, /9 prompt\(s\) valid under budget/u);
+  assert.match(validator.stdout, /8 prompt\(s\) valid under budget/u);
 
-  const { validatePrompts } = await import(
-    path.join(REPO_ROOT, ".github", "prompts", "validate-prompts.mjs")
-  );
+  const { validatePrompts } = await import(validatorPath);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-prompts-"));
   try {
     fs.mkdirSync(path.join(tmp, "schemas"), { recursive: true });
-    fs.mkdirSync(path.join(tmp, ".github", "prompts"), { recursive: true });
+    fs.mkdirSync(
+      path.join(tmp, "packages", "factory-core", "src", "slices", "demo"),
+      { recursive: true },
+    );
     fs.writeFileSync(path.join(tmp, "schemas", "out.json"), "{}\n");
     fs.writeFileSync(
-      path.join(tmp, ".github", "prompts", "bad.md"),
+      path.join(
+        tmp,
+        "packages",
+        "factory-core",
+        "src",
+        "slices",
+        "demo",
+        "bad.md",
+      ),
       `Safe text \u202E reversed\n`,
     );
     fs.writeFileSync(
-      path.join(tmp, ".github", "prompts", "bad.manifest.json"),
+      path.join(
+        tmp,
+        "packages",
+        "factory-core",
+        "src",
+        "slices",
+        "demo",
+        "bad.manifest.json",
+      ),
       JSON.stringify({
         schemaVersion: 1,
         lane: "bad",
@@ -159,7 +181,10 @@ test("validate-prompts.mjs validates repo prompts and rejects BiDi/oversize prom
         maxBytes: 512,
       }),
     );
-    const bad = validatePrompts({ repoRoot: tmp });
+    const bad = validatePrompts({
+      repoRoot: tmp,
+      promptsDir: path.join(tmp, "packages", "factory-core", "src", "slices"),
+    });
     assert.equal(bad.ok, false);
     assert.ok(
       bad.errors.some((e) => e.includes("BiDi/invisible Unicode")),
@@ -265,4 +290,31 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     dossierDoc.jobs["publish-dossier"].concurrency["cancel-in-progress"],
     false,
   );
+});
+
+test("no workflow combines actions/upload-artifact name: with archive: false", () => {
+  const workflowsDir = path.join(REPO_ROOT, ".github", "workflows");
+  const files = fs
+    .readdirSync(workflowsDir)
+    .filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"));
+  assert.ok(files.includes("_agent-leg.yml"));
+  for (const file of files) {
+    const { doc } = readWorkflow(file);
+    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+      const steps = Array.isArray(job?.steps) ? flattenSteps(job.steps) : [];
+      for (const step of steps) {
+        if (
+          typeof step?.uses === "string" &&
+          step.uses.startsWith("actions/upload-artifact@") &&
+          step.with?.name !== undefined
+        ) {
+          assert.notEqual(
+            step.with.archive,
+            false,
+            `${file} job ${jobId} step "${step.name ?? "<unnamed>"}" sets both name: and archive: false (v7 ignores name when archive: false)`,
+          );
+        }
+      }
+    }
+  }
 });

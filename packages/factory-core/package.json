@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Portable factory-core IR, pure policy passes, config-resolver, backends, and agent adapters.",
+  "description": "Vertical-sliced factory-core IR, pure policy passes, config-resolver, observability, and agent adapters.",
   "engines": {
     "node": ">=24.0.0"
   },
@@ -13,12 +13,13 @@
       "import": "./src/index.mjs"
     },
     "./config-resolver": {
-      "types": "./src/config-resolver/index.d.ts",
-      "import": "./src/config-resolver/index.mjs"
+      "types": "./src/slices/config/index.d.ts",
+      "import": "./src/slices/config/index.mjs"
     }
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "test": "node --test test/*.test.mjs src/shared/*.test.mjs src/slices/*/*.test.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "validate:prompts": "node scripts/validate-prompts.mjs"
   }
 }

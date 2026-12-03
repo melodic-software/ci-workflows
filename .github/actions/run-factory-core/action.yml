@@ -8,7 +8,8 @@ inputs:
   command:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
-      `allocate-wip-slots`, `triage-bot-threads`, `evaluate-conwip`, or `render-summary`).
+      `allocate-wip-slots`, `triage-bot-threads`, `evaluate-conwip`,
+      `aggregate-findings`, or `render-summary`).
     required: true
   config-path:
     description: Repository-relative path to `.factory.json`.
@@ -78,6 +79,9 @@ outputs:
   post-merge-simplify-every:
     description: Merge count threshold for Tier-2 periodic post-merge batch simplification.
     value: ${{ steps.run.outputs.post-merge-simplify-every }}
+  conwip-enabled:
+    description: "`true` when Wave 3.1 CONWIP replenishment is activated (post Wave 3.0 T25 gate)."
+    value: ${{ steps.run.outputs.conwip-enabled }}
   conwip-low-water:
     description: Configured CONWIP low-water threshold.
     value: ${{ steps.run.outputs.conwip-low-water }}
@@ -87,6 +91,12 @@ outputs:
   conwip-bypass-labels:
     description: JSON array of configured CONWIP bypass labels.
     value: ${{ steps.run.outputs.conwip-bypass-labels }}
+  conwip-findings-threshold:
+    description: Configured findings-buffer aggregation threshold before opening a root-cause proposal.
+    value: ${{ steps.run.outputs.conwip-findings-threshold }}
+  conwip-scope-memory-paths:
+    description: JSON array of configured `.out-of-scope/` and `SCOPE.md` knowledge-base paths.
+    value: ${{ steps.run.outputs.conwip-scope-memory-paths }}
   merge-risk-tier:
     description: Deterministic merge-risk tier (`low`, `medium`, `high`, or `critical`).
     value: ${{ steps.run.outputs.merge-risk-tier }}

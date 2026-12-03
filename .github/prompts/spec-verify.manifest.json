@@ -1,9 +1,0 @@
-{
-  "$schema": "../../schemas/prompt-manifest.v1.schema.json",
-  "schemaVersion": 1,
-  "lane": "spec-verify",
-  "effect": "read",
-  "outputSchema": ".github/prompts/spec-verify.schema.json",
-  "maxBytes": 2560,
-  "requireRunProvenEvidence": true
-}

@@ -7,7 +7,6 @@
       ".github/actions/**/*.js",
       ".github/actions/**/*.cjs",
       ".github/actions/**/*.mjs",
-      ".github/prompts/**/*.mjs",
       "packages/factory-core/**/*.mjs",
       "packages/factory-core/**/*.ts",
       "!**/node_modules/**"

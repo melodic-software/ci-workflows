@@ -1,0 +1,9 @@
+{
+  "$schema": "../../../../schemas/prompt-manifest.v1.schema.json",
+  "schemaVersion": 1,
+  "lane": "sweep-simplify",
+  "effect": "mutate-branch",
+  "outputSchema": "packages/factory-core/src/slices/sweep/sweep-simplify.schema.json",
+  "maxBytes": 2560,
+  "requireRunProvenEvidence": true
+}

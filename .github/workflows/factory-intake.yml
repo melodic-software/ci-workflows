@@ -141,7 +141,6 @@ jobs:
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
           path: ${{ runner.temp }}/factory-intake-context/context.json
-          archive: false
           retention-days: 1
           if-no-files-found: error
           overwrite: false
@@ -160,7 +159,7 @@ jobs:
       leg-id: api-key
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
-      json-schema-file: .github/prompts/intake-triage.schema.json
+      json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
       trusted-prompts-only: true
       model: ${{ needs.resolve-config.outputs.model }}
@@ -197,7 +196,7 @@ jobs:
       credential-kind: subscription
       fallback-reason: ${{ needs.triage-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
-      json-schema-file: .github/prompts/intake-triage.schema.json
+      json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
       trusted-prompts-only: true
       model: ${{ needs.resolve-config.outputs.model }}
@@ -235,7 +234,7 @@ jobs:
       credential-kind: fallback
       fallback-reason: ${{ needs.triage-subscription.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
-      json-schema-file: .github/prompts/intake-triage.schema.json
+      json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
       trusted-prompts-only: true
       model: ${{ needs.resolve-config.outputs.model }}

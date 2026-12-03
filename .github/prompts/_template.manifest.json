@@ -1,9 +1,0 @@
-{
-  "$schema": "../../schemas/prompt-manifest.v1.schema.json",
-  "schemaVersion": 1,
-  "lane": "template",
-  "effect": "read",
-  "outputSchema": "schemas/lane-outcome.v1.schema.json",
-  "maxBytes": 2048,
-  "requireRunProvenEvidence": true
-}

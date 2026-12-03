@@ -1,39 +1,56 @@
 /**
- * Explicit public API barrel for `@factory/core`.
- * Consumers must import only from this barrel or `./config-resolver`.
+ * Explicit public API barrel for `factory-core`.
+ * Imports strictly from `shared/` and each vertical slice's public `index.mjs` barrel.
  */
 
-export { buildClaudeArgs, createClaudeAdapter } from "./adapters/claude.mjs";
-export { createCustomCommandAdapter } from "./adapters/custom-command.mjs";
 export {
-  resolveAgentAdapter,
-  SUPPORTED_PROVIDERS,
-} from "./adapters/registry.mjs";
+  GITHUB_PR_COMMITS_REST_CAP,
+  GITHUB_PR_FILES_CAP,
+  paginatePullCommits,
+  paginatePullFiles,
+  parseNextLink,
+} from "./shared/github-pagination.mjs";
 export {
-  buildSandboxCommand,
-  collectReadOnlyMounts,
-  protectGitMounts,
-} from "./adapters/sandbox.mjs";
+  BoundaryParseError,
+  normalizeCheckState,
+  OWNER_GATE_NAMES,
+  parseGitHubPrSnapshot,
+  parseReviewDecision,
+} from "./shared/github-reader.mjs";
+export {
+  createCheckRunIR,
+  createPrSnapshotIR,
+  createReviewThreadIR,
+} from "./shared/ir/pipeline-ir.mjs";
+export { err, FAILURE_CLASSES, ok } from "./shared/result.mjs";
+export {
+  DEFAULT_BASE_DELAY_MS,
+  DEFAULT_MAX_RETRIES,
+  DEFAULT_MAX_RETRY_DELAY_MS,
+  isRetryableResponse,
+  parseRateLimitDelayMs,
+  withBoundedRetry,
+} from "./shared/retry.mjs";
 export {
   assertNoOwnedConfigKeys,
   assertSafeSyncOutPath,
-  SecurityGuardError,
-  scrubCredentials,
-} from "./adapters/security.mjs";
-export {
+  buildClaudeArgs,
+  buildSandboxCommand,
   classifyStreamError,
+  collectReadOnlyMounts,
+  createClaudeAdapter,
+  createCustomCommandAdapter,
   parseAgentStream,
-} from "./adapters/stream-parser.mjs";
+  protectGitMounts,
+  resolveAgentAdapter,
+  SecurityGuardError,
+  SUPPORTED_PROVIDERS,
+  scrubCredentials,
+} from "./slices/adapters/index.mjs";
 export {
-  formatVerdictNdjson,
-  renderFrontierOutput,
-} from "./backends/ndjson.mjs";
-export { buildOtlpSpanRecord, buildTraceContext } from "./backends/otel.mjs";
-export {
-  renderFrontierStepSummary,
-  renderStageStepSummary,
-  writeStepSummary,
-} from "./backends/step-summary.mjs";
+  DEFAULT_PARALLEL_CHECK_IDS,
+  evaluateChecksOutcome,
+} from "./slices/checks/index.mjs";
 export {
   ConfigValidationError,
   DEFAULT_CONFIG_PATH,
@@ -43,57 +60,58 @@ export {
   Rejection,
   resolveGrant,
   validateGrantSpec,
-} from "./config-resolver/index.mjs";
+} from "./slices/config/index.mjs";
 export {
-  GITHUB_PR_COMMITS_REST_CAP,
-  GITHUB_PR_FILES_CAP,
-  paginatePullCommits,
-  paginatePullFiles,
-  parseNextLink,
-} from "./frontends/github-pagination.mjs";
+  DOSSIER_COMMAND_LABELS,
+  DOSSIER_DISJOINT_PATHS,
+  DOSSIER_EVENT_LABELS,
+  evaluateExistingFixPivot,
+  planAtomicDossierPush,
+  planDossierCompensation,
+  planDossierPhases,
+  transitionDossierLabels,
+} from "./slices/dossier/index.mjs";
 export {
-  BoundaryParseError,
-  normalizeCheckState,
-  OWNER_GATE_NAMES,
-  parseGitHubPrSnapshot,
-  parseReviewDecision,
-} from "./frontends/github-reader.mjs";
+  evaluateIntakeAdmission,
+  FORBIDDEN_GOVERNANCE_LABELS,
+  FORBIDDEN_GOVERNANCE_PREFIXES,
+  filterAllowedTriageLabels,
+  isForbiddenGovernanceLabel,
+} from "./slices/intake/index.mjs";
 export {
-  DEFAULT_BASE_DELAY_MS,
-  DEFAULT_MAX_RETRIES,
-  DEFAULT_MAX_RETRY_DELAY_MS,
-  isRetryableResponse,
-  parseRateLimitDelayMs,
-  withBoundedRetry,
-} from "./frontends/retry.mjs";
-export {
-  createCheckRunIR,
-  createPrSnapshotIR,
-  createReviewThreadIR,
-} from "./ir/pipeline-ir.mjs";
-export { err, FAILURE_CLASSES, ok } from "./ir/result.mjs";
+  buildFactorySpanAttributes,
+  buildOtlpSpanRecord,
+  buildTraceContext,
+  formatVerdictNdjson,
+  renderFrontierOutput,
+  renderFrontierStepSummary,
+  renderStageStepSummary,
+  writeStepSummary,
+} from "./slices/observability/index.mjs";
 export {
   assertSoundBotTriage,
-  classifyBotThread,
-  detectProtectedDomains,
-  PROTECTED_TRIAGE_DOMAINS,
-  triageBotThreads,
-} from "./passes/bugbot-triage.mjs";
-export {
-  scoreMergeRisk,
-  shouldSkipSpecVerify,
-} from "./passes/merge-risk.mjs";
-export { runPipeline } from "./passes/pipeline.mjs";
-export {
-  evaluatePrReadiness,
-  evaluateStackFrontier,
-} from "./passes/policy.mjs";
-export {
   assertSoundPrVerdict,
   assertSoundStageReport,
+  classifyBotThread,
+  detectProtectedDomains,
+  evaluatePrReadiness,
+  evaluateStackFrontier,
+  PROTECTED_TRIAGE_DOMAINS,
+  runPipeline,
   SoundnessViolationError,
-} from "./passes/soundness.mjs";
+  scoreMergeRisk,
+  shouldSkipSpecVerify,
+  triageBotThreads,
+} from "./slices/pr-pipeline/index.mjs";
 export {
-  allocateWipSlots,
+  aggregateBufferedFindings,
+  DEFAULT_CONWIP_BYPASS_LABELS,
+  DEFAULT_CONWIP_HIGH_WATER,
+  DEFAULT_CONWIP_LOW_WATER,
+  DEFAULT_FINDINGS_BUFFER_THRESHOLD,
   evaluateConwipReplenishment,
-} from "./passes/wip-slots.mjs";
+  isConwipBypassEligible,
+  matchOutOfScopeProposal,
+  parseScopeKnowledgeBase,
+} from "./slices/sweep/index.mjs";
+export { allocateWipSlots } from "./slices/work/index.mjs";

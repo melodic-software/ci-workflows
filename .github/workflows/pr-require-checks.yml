@@ -247,7 +247,7 @@ jobs:
       - name: Lint and format-check repo scripts, actions, prompts, and factory-core
         uses: $/.github/actions/biome
         with:
-          paths: .github/scripts .github/actions .github/prompts packages/factory-core
+          paths: .github/scripts .github/actions packages/factory-core
 
   dotnet-build:
     name: .NET Build
@@ -489,11 +489,11 @@ jobs:
           - name: Test selector and generated workflow contracts
             run: node --test .github/scripts/*.test.cjs
           - name: Test factory-core unit and architecture suites
-            run: node --test packages/factory-core/test/*.test.mjs
+            run: node --test packages/factory-core/test/*.test.mjs packages/factory-core/src/shared/*.test.mjs packages/factory-core/src/slices/*/*.test.mjs
           - name: Type-check factory-core and proof-carrying types
             run: npx --no-install tsc --noEmit -p packages/factory-core/tsconfig.json
           - name: Validate factory lane prompts and manifests
-            run: node .github/prompts/validate-prompts.mjs
+            run: node packages/factory-core/scripts/validate-prompts.mjs
           - name: Test change-detection matcher
             run: bash .github/actions/detect-changes/match.test.sh
           - name: Test Claude lane outcome classifier

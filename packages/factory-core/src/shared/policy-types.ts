@@ -1,0 +1,235 @@
+export interface PullFileIR {
+  readonly filename: string;
+  readonly status: string;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly changes: number;
+  readonly sha?: string;
+}
+
+export interface PullCommitIR {
+  readonly sha: string;
+  readonly message: string;
+  readonly authorLogin?: string;
+}
+
+export interface PullFilesPageResult {
+  readonly items: readonly PullFileIR[];
+  readonly nextUrl?: string | null;
+}
+
+export interface PullCommitsPageResult {
+  readonly items: readonly PullCommitIR[];
+  readonly nextUrl?: string | null;
+}
+
+export interface PullCommitsCursorResult {
+  readonly items: readonly PullCommitIR[];
+  readonly hasNextPage: boolean;
+  readonly endCursor: string | null;
+}
+
+export interface PaginatedPullFiles {
+  readonly files: readonly PullFileIR[];
+  readonly pagesFetched: number;
+  readonly totalCount: number;
+  readonly capReached: boolean;
+  readonly truncated: boolean;
+}
+
+export interface PaginatedPullCommits {
+  readonly commits: readonly PullCommitIR[];
+  readonly pagesFetched: number;
+  readonly totalCount: number;
+  readonly usedCursorPagination: boolean;
+  readonly truncated: boolean;
+}
+
+export interface RateLimitDelay {
+  readonly delayMs: number;
+  readonly source: "retry-after" | "x-ratelimit-reset" | "backoff";
+  readonly resetAtIso?: string;
+  readonly exceedsBudget: boolean;
+}
+
+export interface RetryAttemptError {
+  readonly status?: number;
+  readonly headers?: Readonly<Record<string, string | undefined>>;
+  readonly message?: string;
+  readonly retryable?: boolean;
+}
+
+export interface RetrySuccess<T> {
+  readonly value: T;
+  readonly attempts: number;
+  readonly totalDelayMs: number;
+}
+
+export type IssuePriority = "critical" | "high" | "medium" | "low" | "none";
+
+export interface WipCandidateIssue {
+  readonly number: number;
+  readonly priority?: IssuePriority;
+  readonly labels: readonly string[];
+  readonly blockedByCount?: number;
+  readonly isHumanAuthored?: boolean;
+  readonly isMainRed?: boolean;
+  readonly isChangelog?: boolean;
+}
+
+export interface ActiveWipItem {
+  readonly issueNumber: number;
+  readonly slotId?: string;
+}
+
+export interface WipSlotAssignment {
+  readonly slotId: string;
+  readonly issueNumber: number;
+  readonly priority: IssuePriority;
+  readonly bypassedConwip: boolean;
+}
+
+export interface WipAllocationResult {
+  readonly assignments: readonly WipSlotAssignment[];
+  readonly activeCount: number;
+  readonly maxConcurrent: number;
+  readonly availableSlots: number;
+  readonly saturated: boolean;
+  readonly conwipState: "below-low" | "in-band" | "above-high";
+}
+
+export interface ConwipBypassItem {
+  readonly number: number;
+  readonly labels: readonly string[];
+  readonly isHumanAuthored?: boolean;
+  readonly isMainRed?: boolean;
+  readonly isChangelog?: boolean;
+}
+
+export interface ConwipReplenishmentPlan {
+  readonly enabled: boolean;
+  readonly readyCount: number;
+  readonly lowWater: number;
+  readonly highWater: number;
+  readonly state: "below-low" | "in-band" | "above-high";
+  readonly shouldReplenish: boolean;
+  readonly targetBatchSize: number;
+  readonly gatedReason: string | null;
+  readonly bypassAdmittedNumbers: readonly number[];
+}
+
+export interface MergeRiskSignal {
+  readonly id: string;
+  readonly weight: number;
+  readonly reason: string;
+  readonly matchedPaths: readonly string[];
+}
+
+export type MergeRiskTier = "low" | "medium" | "high" | "critical";
+
+export interface MergeRiskAssessment {
+  readonly score: number;
+  readonly tier: MergeRiskTier;
+  readonly signals: readonly MergeRiskSignal[];
+  readonly escalateToLlm: boolean;
+  readonly escalationReasons: readonly string[];
+  readonly filesAnalyzed: number;
+  readonly totalChangedLines: number;
+  readonly truncated: boolean;
+}
+
+export interface SpecVerifySkipDecision {
+  readonly skip: boolean;
+  readonly reason: string;
+  readonly unskippedPaths: readonly string[];
+}
+
+export type ProtectedTriageDomain =
+  | "security"
+  | "privacy"
+  | "auth"
+  | "migration"
+  | "concurrency";
+
+export type BotTriageDisposition =
+  | "auto-resolve"
+  | "fix-required"
+  | "escalate-human";
+
+export interface BotReviewThreadInput {
+  readonly id: string;
+  readonly authorLogin: string;
+  readonly authorType?: "Bot" | "User" | "Organization" | string;
+  readonly isBot?: boolean;
+  readonly body: string;
+  readonly path?: string;
+  readonly line?: number;
+  readonly isOutdated: boolean;
+  readonly resolved: boolean;
+  readonly severity?:
+    | "info"
+    | "nit"
+    | "style"
+    | "warning"
+    | "error"
+    | "high"
+    | "critical";
+  readonly category?: string;
+}
+
+export interface BotThreadTriageDecision {
+  readonly threadId: string;
+  readonly disposition: BotTriageDisposition;
+  readonly reason: string;
+  readonly protectedDomains: readonly ProtectedTriageDomain[];
+  readonly autoResolveBlockedByInvariant: boolean;
+}
+
+export interface BotTriageSummary {
+  readonly decisions: readonly BotThreadTriageDecision[];
+  readonly autoResolveIds: readonly string[];
+  readonly fixRequiredIds: readonly string[];
+  readonly escalateHumanIds: readonly string[];
+  readonly invariantProtectedCount: number;
+}
+
+export interface ScopeExclusionEntry {
+  readonly id: string;
+  readonly source: string;
+  readonly ruleIds: readonly string[];
+  readonly pathPrefixes: readonly string[];
+  readonly keywords: readonly string[];
+  readonly reason: string;
+}
+
+export interface BufferedFindingInput {
+  readonly id: string;
+  readonly ruleId: string;
+  readonly category: string;
+  readonly path: string;
+  readonly message: string;
+  readonly severity?: "info" | "warning" | "error";
+  readonly observedAt?: string;
+}
+
+export interface RootCauseProposal {
+  readonly signature: string;
+  readonly kind: "root-cause-fix";
+  readonly ruleId: string;
+  readonly category: string;
+  readonly occurrenceCount: number;
+  readonly affectedPaths: readonly string[];
+  readonly findingIds: readonly string[];
+  readonly proposedAction: string;
+}
+
+export interface FindingsAggregationResult {
+  readonly proposals: readonly RootCauseProposal[];
+  readonly bufferedGroups: readonly {
+    readonly signature: string;
+    readonly count: number;
+    readonly remainingToThreshold: number;
+  }[];
+  readonly suppressedOutOfScopeIds: readonly string[];
+  readonly totalInputCount: number;
+}

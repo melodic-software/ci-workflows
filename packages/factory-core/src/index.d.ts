@@ -1,13 +1,19 @@
-export * from "./config-resolver/index.js";
-export type * from "./policy-types.js";
-export type * from "./types.js";
+export type * from "./shared/policy-types.js";
+export type * from "./shared/types.js";
+export * from "./slices/checks/index.js";
+export * from "./slices/config/index.js";
+export * from "./slices/dossier/index.js";
+export * from "./slices/intake/index.js";
 
 import type {
   ActiveWipItem,
   BotReviewThreadInput,
   BotThreadTriageDecision,
   BotTriageSummary,
+  BufferedFindingInput,
+  ConwipBypassItem,
   ConwipReplenishmentPlan,
+  FindingsAggregationResult,
   MergeRiskAssessment,
   PaginatedPullCommits,
   PaginatedPullFiles,
@@ -18,10 +24,11 @@ import type {
   PullFilesPageResult,
   RateLimitDelay,
   RetrySuccess,
+  ScopeExclusionEntry,
   SpecVerifySkipDecision,
   WipAllocationResult,
   WipCandidateIssue,
-} from "./policy-types.js";
+} from "./shared/policy-types.js";
 
 import type {
   AgentAdapter,
@@ -36,12 +43,13 @@ import type {
   Result,
   ReviewDecision,
   ReviewThreadIR,
+  SandboxPolicy,
   StackFrontierVerdict,
   StageContext,
   StageHandler,
   StageMiddleware,
   StageReport,
-} from "./types.js";
+} from "./shared/types.js";
 
 export declare const FAILURE_CLASSES: ReadonlySet<FailureClass>;
 export declare function ok<T>(value: T): {
@@ -131,6 +139,17 @@ export declare function buildTraceContext(input: {
   readonly spanId: string;
   readonly traceparent: string;
 };
+export declare function buildFactorySpanAttributes(input: {
+  readonly pipelineName: string;
+  readonly taskName: string;
+  readonly runId: string | number;
+  readonly taskResult: "success" | "failure" | "skipped" | "cancelled";
+  readonly providerSystem?: string;
+  readonly model?: string;
+  readonly inputTokens?: number;
+  readonly outputTokens?: number;
+  readonly cacheReadTokens?: number;
+}): Readonly<Record<string, string | number | boolean>>;
 export declare function buildOtlpSpanRecord(span: {
   readonly traceId: string;
   readonly spanId: string;
@@ -149,10 +168,10 @@ export declare function protectGitMounts(
   workspaceDir: string,
 ): readonly string[];
 export declare function collectReadOnlyMounts(
-  policy: import("./types.js").SandboxPolicy,
+  policy: SandboxPolicy,
 ): readonly string[];
 export declare function buildSandboxCommand(
-  policy: import("./types.js").SandboxPolicy,
+  policy: SandboxPolicy,
   command: string,
   args: readonly string[],
   options?: {
@@ -290,16 +309,54 @@ export declare function withBoundedRetry<T>(
   },
 ): Promise<Result<RetrySuccess<T>>>;
 
+export declare const DEFAULT_CONWIP_LOW_WATER: 10;
+export declare const DEFAULT_CONWIP_HIGH_WATER: 25;
+export declare const DEFAULT_CONWIP_BYPASS_LABELS: readonly string[];
+export declare const DEFAULT_FINDINGS_BUFFER_THRESHOLD: 3;
+export declare function isConwipBypassEligible(
+  item: Pick<
+    ConwipBypassItem,
+    "labels" | "isHumanAuthored" | "isMainRed" | "isChangelog"
+  >,
+  configuredBypassLabels?: readonly string[],
+): boolean;
 export declare function evaluateConwipReplenishment(params: {
   readonly readyCount: number;
-  readonly lowWater: number;
-  readonly highWater: number;
+  readonly lowWater?: number;
+  readonly highWater?: number;
+  readonly enabled?: boolean;
+  readonly bypassLabels?: readonly string[];
+  readonly pendingBypassCandidates?: readonly ConwipBypassItem[];
 }): ConwipReplenishmentPlan;
+export declare function parseScopeKnowledgeBase(
+  files: Readonly<Record<string, string>> | ReadonlyMap<string, string>,
+  scopeMemoryPaths?: readonly string[],
+): readonly ScopeExclusionEntry[];
+export declare function matchOutOfScopeProposal(
+  candidate: {
+    readonly ruleId?: string;
+    readonly path?: string;
+    readonly title?: string;
+    readonly message?: string;
+  },
+  entries: readonly ScopeExclusionEntry[],
+): {
+  readonly excluded: boolean;
+  readonly matchedEntry?: ScopeExclusionEntry;
+  readonly reason?: string;
+};
+export declare function aggregateBufferedFindings(params: {
+  readonly findings: readonly BufferedFindingInput[];
+  readonly threshold?: number;
+  readonly scopeEntries?: readonly ScopeExclusionEntry[];
+}): FindingsAggregationResult;
+
 export declare function allocateWipSlots(params: {
   readonly candidates: readonly WipCandidateIssue[];
   readonly activeWork: readonly ActiveWipItem[];
   readonly maxConcurrent?: number;
   readonly conwip?: {
+    readonly enabled?: boolean;
     readonly lowWater: number;
     readonly highWater: number;
     readonly bypassLabels: readonly string[];

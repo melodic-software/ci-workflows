@@ -32,7 +32,7 @@ on:
         type: string
         default: ''
       prompt-file:
-        description: Repository-relative path to the dedicated prompt file under `.github/prompts/`.
+        description: Repository-relative path to the co-located slice prompt file (`packages/factory-core/src/slices/<slice>/<lane>.md`).
         type: string
         required: true
       json-schema-file:
@@ -271,7 +271,6 @@ jobs:
         with:
           name: ${{ steps.structured-output.outputs.artifact-name }}
           path: ${{ steps.structured-output.outputs.artifact-path }}
-          archive: false
           retention-days: 1
           if-no-files-found: error
           overwrite: false
@@ -305,7 +304,6 @@ jobs:
         with:
           name: ${{ steps.export-patch.outputs.artifact-name }}
           path: ${{ steps.export-patch.outputs.artifact-path }}
-          archive: false
           retention-days: 1
           if-no-files-found: error
           overwrite: false

@@ -1,0 +1,23 @@
+# Dossier Research Lane
+
+## Objective
+
+Perform read-only design, contract, and standards research for one issue and synthesize grounded options and constraints for the disjoint dossier file `dossier/research.md`.
+
+## Inputs
+
+- Issue specification and repository conventions (`AGENTS.md`, `.factory.json`, local ADRs, schemas).
+- Current repository checkout on the default branch.
+
+## Rules
+
+1. Stay strictly read-only; write no repository files and run no mutating commands.
+2. Ground every recommendation, API behavior, or standard constraint in an exact local `path:line` citation or authoritative documentation reference.
+3. Compare viable approaches with explicit trade-offs, security boundaries, and verification criteria.
+4. If research confirms the issue is already satisfied or superseded on the default branch, set `existing_fix_detected: true` with concrete evidence to trigger the `verify-existing-fix` pivot.
+5. Target strictly `dossier/research.md` so parallel `explore` and `research` outputs remain disjoint.
+6. Return valid JSON matching `packages/factory-core/src/slices/dossier/dossier-research.schema.json`.
+
+## Output
+
+Emit one JSON object conforming to `packages/factory-core/src/slices/dossier/dossier-research.schema.json`.
