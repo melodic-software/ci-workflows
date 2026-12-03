@@ -23,6 +23,37 @@ const BIDI_OR_TAG_PATTERN =
   /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/u;
 const MAX_HARD_BYTES = 3072;
 const MAX_README_BYTES = 5120;
+const DRAFT_07_SCHEMA = "http://json-schema.org/draft-07/schema#";
+
+/**
+ * Enforce Draft-07 compatibility on a lane outputSchema JSON file (Claude Code CLI
+ * `--json-schema` uses Ajv without Draft 2020-12 meta-schemas registered).
+ * @param {string} schemaPath
+ * @param {string} stem
+ * @param {string[]} errors
+ */
+function validateOutputSchema(schemaPath, stem, errors) {
+  let schema;
+  try {
+    schema = JSON.parse(readFileSync(schemaPath, "utf8"));
+  } catch (error) {
+    errors.push(
+      `${stem}.manifest.json: outputSchema is invalid JSON (${error instanceof Error ? error.message : String(error)})`,
+    );
+    return;
+  }
+
+  if (schema === null || typeof schema !== "object" || Array.isArray(schema)) {
+    errors.push(`${stem}.manifest.json: outputSchema must be a JSON object`);
+    return;
+  }
+
+  if (schema.$schema !== undefined && schema.$schema !== DRAFT_07_SCHEMA) {
+    errors.push(
+      `${stem}.manifest.json: outputSchema $schema must be ${DRAFT_07_SCHEMA} or omitted (got ${JSON.stringify(schema.$schema)})`,
+    );
+  }
+}
 
 /**
  * Recursively collect directories to validate under `slicesDir` (or a single `promptsDir`).
@@ -134,10 +165,15 @@ export function validatePrompts({
         !OUTPUT_SCHEMA_PATTERN.test(manifest.outputSchema)
       ) {
         errors.push(`${stem}.manifest.json: invalid outputSchema path`);
-      } else if (!existsSync(path.join(repoRoot, manifest.outputSchema))) {
-        errors.push(
-          `${stem}.manifest.json: outputSchema not found (${manifest.outputSchema})`,
-        );
+      } else {
+        const outputSchemaPath = path.join(repoRoot, manifest.outputSchema);
+        if (!existsSync(outputSchemaPath)) {
+          errors.push(
+            `${stem}.manifest.json: outputSchema not found (${manifest.outputSchema})`,
+          );
+        } else {
+          validateOutputSchema(outputSchemaPath, stem, errors);
+        }
       }
       const maxBytes = manifest.maxBytes;
       if (
