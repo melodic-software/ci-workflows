@@ -1966,9 +1966,13 @@ newest 200 open issues into the checkout; a read-only Claude run
 proposes labels and a comment; the `Apply` job, with
 no model and the triage's only `issues: write` grant, re-validates it and
 applies only labels in the caller's `allowed-labels` that exist in the
-repository. On a permission denial, a max-turns stop,
-unusable output, a credential-like comment or a request for a person it
-applies only
+repository. A failed run (a permission denial, a max-turns stop, another
+error subtype or unusable output) asks no person: it applies nothing but
+`floor-label`, sets `triage-deferred`, and the status job fails naming the
+reason, so the caller's triage sweep dispatches it again. On a
+credential-like comment, a request for a person, or a security report the
+model rated high or critical (a low or medium one is ordinary work), failed
+run or not, it applies only
 `escalation-label` (default `needs-human`) and a fixed note, dropping the
 run's own labels and text. A triage is usable when the run was clean, had
 no permission denial and named one of the repository's enabled Issue Types.
@@ -1976,7 +1980,8 @@ The lane then sets that type and reads it back. When the type took, it
 removes `floor-label` (default `needs-triage`; empty or missing turns floor
 handling off) if the run
 escalated or picked exactly one `priority:` label and no `status:`,
-`needs-owner-decision`, `needs-reporter-info` or `area: security` label.
+`needs-owner-decision`, `needs-reporter-info` or `area: security` label (one
+the run rated none, low or medium aside).
 A `priority:` pick sets the org Priority issue field (`priority-field-id`,
 empty keeps labels), reading the field first and a `priority:` label only
 when the field has no value; a field the job token cannot read or write

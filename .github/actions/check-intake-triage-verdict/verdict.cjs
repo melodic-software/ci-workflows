@@ -4,7 +4,14 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const BASE_FIELDS = ["labels", "comment", "needs_human", "reason", "type"];
+const BASE_FIELDS = [
+  "labels",
+  "comment",
+  "needs_human",
+  "security_severity",
+  "reason",
+  "type",
+];
 
 const LIMITS = Object.freeze({
   inputBytes: 8192,
@@ -56,9 +63,19 @@ function baseSchema(allowed, typeNames) {
           : { type: "array", maxItems: 0 },
       comment: { type: "string", maxLength: 3000 },
       needs_human: { type: "boolean" },
+      security_severity: {
+        type: "string",
+        enum: ["none", "low", "medium", "high", "critical"],
+      },
       reason: { type: "string", maxLength: 500 },
     },
-    required: ["labels", "comment", "needs_human", "reason"],
+    required: [
+      "labels",
+      "comment",
+      "needs_human",
+      "security_severity",
+      "reason",
+    ],
   };
   if (typeNames.length > 0) {
     schema.properties.type = { type: "string", enum: [...typeNames, "none"] };

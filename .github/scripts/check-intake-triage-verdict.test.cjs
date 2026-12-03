@@ -57,9 +57,9 @@ const schemaRun = (
 };
 
 const PINNED_WITH_TYPES =
-  '{"type":"object","additionalProperties":false,"properties":{"labels":{"type":"array","uniqueItems":true,"items":{"type":"string","enum":["priority: high","bug"]}},"comment":{"type":"string","maxLength":3000},"needs_human":{"type":"boolean"},"reason":{"type":"string","maxLength":500},"type":{"type":"string","enum":["Bug","Task","none"]}},"required":["labels","comment","needs_human","reason","type"]}';
+  '{"type":"object","additionalProperties":false,"properties":{"labels":{"type":"array","uniqueItems":true,"items":{"type":"string","enum":["priority: high","bug"]}},"comment":{"type":"string","maxLength":3000},"needs_human":{"type":"boolean"},"security_severity":{"type":"string","enum":["none","low","medium","high","critical"]},"reason":{"type":"string","maxLength":500},"type":{"type":"string","enum":["Bug","Task","none"]}},"required":["labels","comment","needs_human","security_severity","reason","type"]}';
 const PINNED_EMPTY =
-  '{"type":"object","additionalProperties":false,"properties":{"labels":{"type":"array","maxItems":0},"comment":{"type":"string","maxLength":3000},"needs_human":{"type":"boolean"},"reason":{"type":"string","maxLength":500}},"required":["labels","comment","needs_human","reason"]}';
+  '{"type":"object","additionalProperties":false,"properties":{"labels":{"type":"array","maxItems":0},"comment":{"type":"string","maxLength":3000},"needs_human":{"type":"boolean"},"security_severity":{"type":"string","enum":["none","low","medium","high","critical"]},"reason":{"type":"string","maxLength":500}},"required":["labels","comment","needs_human","security_severity","reason"]}';
 
 test("an unset verdict-schema writes the schema the compose step wrote, byte for byte, and leaves the prompt alone", () => {
   for (const unset of ["", "  \n"]) {
@@ -229,6 +229,7 @@ test("a valid verdict-schema adds its fields, required after the base names, and
     "labels",
     "comment",
     "needs_human",
+    "security_severity",
     "reason",
     "type",
     "size",
@@ -244,6 +245,7 @@ test("a valid verdict-schema adds its fields, required after the base names, and
     "labels",
     "comment",
     "needs_human",
+    "security_severity",
     "reason",
     "type",
     "size",
@@ -433,7 +435,14 @@ test("a verdict-schema that breaks a rule fails closed, naming the rule", () => 
       /description/u,
     ],
   };
-  for (const name of ["labels", "comment", "needs_human", "reason", "type"]) {
+  for (const name of [
+    "labels",
+    "comment",
+    "needs_human",
+    "security_severity",
+    "reason",
+    "type",
+  ]) {
     cases[`the base field ${name}`] = [
       JSON.stringify({ properties: { [name]: { type: "boolean" } } }),
       /base field/u,
