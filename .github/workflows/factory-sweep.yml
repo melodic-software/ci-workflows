@@ -1,0 +1,449 @@
+name: Factory Sweep
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for sweep jobs. Required with no default so private
+          callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      sweep-kind:
+        description: Sweep mode (`simplify`, `replenish`, or `all`).
+        type: string
+        default: simplify
+      base-branch:
+        description: Default branch whose post-merge window is inspected.
+        type: string
+        default: main
+      config-path:
+        description: Path to the repository's `.factory.json` configuration file.
+        type: string
+        default: .factory.json
+      role:
+        description: Funding role recorded on credential legs (for example `automations`).
+        type: string
+        default: automations
+      lane-transcript-public-key:
+        description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts.
+        type: string
+        default: ''
+      cli-version:
+        description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
+        type: string
+        default: latest
+    secrets:
+      API_KEY:
+        description: Console API key secret for batch simplify legs.
+        required: false
+      SUBSCRIPTION_TOKEN:
+        description: Subscription OAuth token secret (optional fallback).
+        required: false
+      FALLBACK_TOKEN:
+        description: Central fallback OAuth token secret.
+        required: false
+    outputs:
+      merges-since-sweep:
+        description: Count of commits merged to `base-branch` inside the sweep window.
+        value: ${{ jobs.select-sweep-window.outputs.merges-since-sweep }}
+      simplify-triggered:
+        description: '`true` when the merge threshold triggered Tier-2 batch simplification.'
+        value: ${{ jobs.select-sweep-window.outputs.run-simplify }}
+      sweep-pr-number:
+        description: Pull request number opened by `publish-sweep`, or empty.
+        value: ${{ jobs.publish-sweep.outputs.pr-number }}
+      conwip-should-replenish:
+        description: '`true` when ready queue fell below the CONWIP low-water threshold.'
+        value: ${{ jobs.select-sweep-window.outputs.conwip-should-replenish }}
+      conwip-target-batch:
+        description: Target replenishment batch count computed from CONWIP high-water mark.
+        value: ${{ jobs.select-sweep-window.outputs.conwip-target-batch }}
+
+permissions:
+  contents: read
+
+jobs:
+  select-sweep-window:
+    name: Select Sweep Window
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      enabled: ${{ steps.config.outputs.stage-enabled }}
+      merges-since-sweep: ${{ steps.window.outputs.merges-since-sweep }}
+      threshold: ${{ steps.config.outputs.post-merge-simplify-every }}
+      run-simplify: ${{ steps.plan.outputs.run-simplify }}
+      run-replenish: ${{ steps.plan.outputs.run-replenish }}
+      context-artifact: ${{ steps.window.outputs.context-artifact }}
+      conwip-should-replenish: ${{ steps.conwip.outputs.conwip-should-replenish }}
+      conwip-target-batch: ${{ steps.conwip.outputs.conwip-target-batch }}
+      model: ${{ steps.config.outputs.model }}
+      effort: ${{ steps.config.outputs.effort }}
+      max-turns: ${{ steps.config.outputs.max-turns }}
+      prompt-file: ${{ steps.config.outputs.prompt }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.base-branch }}
+          fetch-depth: 50
+          persist-credentials: false
+
+      - name: Resolve factory configuration
+        id: config
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: sweep
+
+      - name: Measure post-merge window and ready queue
+        id: window
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          BASE_BRANCH: ${{ inputs.base-branch }}
+          LOW_WATER: ${{ steps.config.outputs.conwip-low-water }}
+          HIGH_WATER: ${{ steps.config.outputs.conwip-high-water }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          CONWIP_FILE: ${{ runner.temp }}/sweep-conwip.json
+          CONTEXT_FILE: ${{ runner.temp }}/sweep-context.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            const commits = await github.rest.repos.listCommits({
+              ...context.repo,
+              sha: process.env.BASE_BRANCH || 'main',
+              per_page: 50,
+            });
+            const windowCommits = [];
+            for (const item of commits.data) {
+              const title = (item.commit?.message || '').split('\n')[0] || '';
+              if (/^chore\(sweep\):/u.test(title)) break;
+              windowCommits.push({ sha: item.sha, title });
+            }
+            const ready = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: 'open',
+              labels: 'agent-ready',
+              per_page: 100,
+            });
+            const readyCount = ready.data.filter((i) => !i.pull_request).length;
+            const openPrs = await github.rest.pulls.list({
+              ...context.repo,
+              state: 'open',
+              head: `${context.repo.owner}:chore/sweep-simplify`,
+              per_page: 1,
+            });
+            const hasOpenSweepPr = openPrs.data.length > 0;
+            core.setOutput('merges-since-sweep', String(windowCommits.length));
+            core.setOutput('open-sweep-pr', String(hasOpenSweepPr));
+            core.setOutput('context-artifact', `factory-sweep-context-${process.env.RUN_ATTEMPT}`);
+            fs.writeFileSync(
+              process.env.CONTEXT_FILE,
+              JSON.stringify(
+                {
+                  kind: 'sweep-simplify',
+                  base_branch: process.env.BASE_BRANCH || 'main',
+                  merges_since_sweep: windowCommits.length,
+                  commits: windowCommits,
+                },
+                null,
+                2,
+              ),
+              'utf8',
+            );
+            fs.writeFileSync(
+              process.env.CONWIP_FILE,
+              JSON.stringify({
+                readyCount,
+                lowWater: Number(process.env.LOW_WATER || 10),
+                highWater: Number(process.env.HIGH_WATER || 25),
+              }),
+              'utf8',
+            );
+
+      - name: Upload sweep context artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.window.outputs.context-artifact }}
+          path: ${{ runner.temp }}/sweep-context.json
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Evaluate CONWIP replenishment policy
+        id: conwip
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-conwip
+          payload-file: ${{ runner.temp }}/sweep-conwip.json
+
+      - name: Plan sweep execution
+        id: plan
+        shell: bash
+        env:
+          ENABLED: ${{ steps.config.outputs.stage-enabled }}
+          SWEEP_KIND: ${{ inputs.sweep-kind }}
+          MERGES: ${{ steps.window.outputs.merges-since-sweep }}
+          OPEN_SWEEP_PR: ${{ steps.window.outputs.open-sweep-pr }}
+          THRESHOLD: ${{ steps.config.outputs.post-merge-simplify-every }}
+          SHOULD_REPLENISH: ${{ steps.conwip.outputs.conwip-should-replenish }}
+        run: |
+          set -euo pipefail
+          run_simplify="false"
+          run_replenish="false"
+          if [[ "$ENABLED" == "true" ]]; then
+            if [[ "$SWEEP_KIND" == "simplify" || "$SWEEP_KIND" == "all" ]] && [[ "$OPEN_SWEEP_PR" != "true" ]] && (( MERGES >= THRESHOLD )); then
+              run_simplify="true"
+            fi
+            if [[ "$SWEEP_KIND" == "replenish" || "$SWEEP_KIND" == "all" ]] && [[ "$SHOULD_REPLENISH" == "true" ]]; then
+              run_replenish="true"
+            fi
+          fi
+          echo "run-simplify=$run_simplify" >>"$GITHUB_OUTPUT"
+          echo "run-replenish=$run_replenish" >>"$GITHUB_OUTPUT"
+
+  simplify-batch:
+    name: Simplify Batch
+    needs: select-sweep-window
+    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: sweep-simplify
+      role: ${{ inputs.role }}
+      leg-id: sweep-simplify
+      credential-kind: api-key
+      prompt-file: ${{ needs.select-sweep-window.outputs.prompt-file }}
+      json-schema-file: .github/prompts/sweep-simplify.schema.json
+      context-artifact: ${{ needs.select-sweep-window.outputs.context-artifact }}
+      trusted-prompts-only: true
+      export-patch: true
+      model: ${{ needs.select-sweep-window.outputs.model }}
+      effort: ${{ needs.select-sweep-window.outputs.effort }}
+      max-turns: ${{ needs.select-sweep-window.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.base-branch }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+    secrets:
+      API_KEY: ${{ secrets.API_KEY }}
+
+  publish-sweep:
+    name: Publish Sweep
+    needs: [select-sweep-window, simplify-batch]
+    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' && needs.simplify-batch.result == 'success' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      sweep-status: ${{ steps.open.outputs.sweep-status }}
+      pr-number: ${{ steps.open.outputs.pr-number }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.base-branch }}
+          persist-credentials: false
+
+      - name: Download sweep structured output
+        if: ${{ needs.simplify-batch.outputs.structured-output-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.simplify-batch.outputs.structured-output-artifact }}
+          path: ${{ runner.temp }}/factory-sweep
+
+      - name: Download sweep patch artifact
+        if: ${{ needs.simplify-batch.outputs.patch-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.simplify-batch.outputs.patch-artifact }}
+          path: ${{ runner.temp }}/factory-sweep-patch
+
+      - name: Apply sweep patch and push branch
+        id: push
+        if: ${{ needs.simplify-batch.outputs.patch-artifact != '' }}
+        shell: bash
+        env:
+          PATCH_FILE: ${{ runner.temp }}/factory-sweep-patch/${{ needs.simplify-batch.outputs.patch-artifact }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="chore/sweep-simplify"
+          if [[ ! -s "$PATCH_FILE" ]]; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          if ! git apply --check "$PATCH_FILE"; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git apply "$PATCH_FILE"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "chore(sweep): batch simplify recent merges"
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth_header" fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
+          git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$branch"
+          echo "branch=$branch" >>"$GITHUB_OUTPUT"
+          echo "pushed=true" >>"$GITHUB_OUTPUT"
+
+      - name: Open sweep pull request
+        id: open
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ARTIFACT_NAME: ${{ needs.simplify-batch.outputs.structured-output-artifact }}
+          OUTPUT_DIR: ${{ runner.temp }}/factory-sweep
+          PUSHED: ${{ steps.push.outputs.pushed }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            let status = 'clean';
+            let prNumber = '';
+            let summary = 'No simplifications needed';
+            if (process.env.ARTIFACT_NAME) {
+              const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
+              if (fs.existsSync(filePath)) {
+                const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                status = String(data.status || 'clean');
+                summary = String(data.summary || summary);
+              }
+            }
+            if (process.env.PUSHED === 'true' && process.env.BRANCH) {
+              const existing = await github.rest.pulls.list({
+                ...context.repo,
+                head: `${context.repo.owner}:${process.env.BRANCH}`,
+                state: 'open',
+              });
+              if (existing.data.length > 0) {
+                prNumber = String(existing.data[0].number);
+              } else {
+                const pr = await github.rest.pulls.create({
+                  ...context.repo,
+                  title: 'chore(sweep): batch simplify recent merges',
+                  head: process.env.BRANCH,
+                  base: process.env.BASE_BRANCH || 'main',
+                  body: `No related issue: periodic post-merge batch simplification sweep.\n\n## Summary\n\n${summary}\n\n## Fix\n\nApplies behavior-preserving batch simplifications produced by the sweep lane.\n\n## Verification\n\nVerified inside the isolated sweep leg prior to patch export.\n\n## Related\n\nPeriodic sweep triggered by Factory Sweep.\n`,
+                });
+                prNumber = String(pr.data.number);
+              }
+              status = 'changes-proposed';
+            }
+            core.setOutput('sweep-status', status);
+            core.setOutput('pr-number', prNumber);
+
+  promote-conwip:
+    name: Promote CONWIP
+    needs: select-sweep-window
+    if: ${{ needs.select-sweep-window.outputs.run-replenish == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      target-batch: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
+      findings-buffered: ${{ steps.aggregate.outputs.findings-buffered }}
+    steps:
+      - name: Aggregate buffered findings for replenishment
+        id: aggregate
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
+        with:
+          script: |
+            const openIssues = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const buffered = openIssues.data.filter(
+              (item) =>
+                !item.pull_request &&
+                item.labels.some((l) => {
+                  const name = typeof l === 'string' ? l : l.name || '';
+                  return name === 'findings-buffer' || name === 'admission-deferred';
+                }),
+            );
+            core.setOutput('findings-buffered', String(buffered.length));
+            await core.summary
+              .addHeading('Factory Sweep: CONWIP Replenishment & Findings Buffer', 3)
+              .addTable([
+                [{ data: 'Metric', header: true }, { data: 'Value', header: true }],
+                ['Target replenishment batch', process.env.TARGET_BATCH || '0'],
+                ['Buffered findings candidates', String(buffered.length)],
+              ])
+              .write();
+
+  report-sweep:
+    name: Report Sweep
+    needs: [select-sweep-window, simplify-batch, publish-sweep, promote-conwip]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Write sweep step summary
+        shell: bash
+        env:
+          ENABLED: ${{ needs.select-sweep-window.outputs.enabled }}
+          SWEEP_KIND: ${{ inputs.sweep-kind }}
+          MERGES: ${{ needs.select-sweep-window.outputs.merges-since-sweep }}
+          THRESHOLD: ${{ needs.select-sweep-window.outputs.threshold }}
+          SIMPLIFY_RAN: ${{ needs.select-sweep-window.outputs.run-simplify }}
+          SWEEP_STATUS: ${{ needs.publish-sweep.outputs.sweep-status }}
+          SWEEP_PR: ${{ needs.publish-sweep.outputs.pr-number }}
+          REPLENISH_RAN: ${{ needs.select-sweep-window.outputs.run-replenish }}
+          TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
+          BUFFERED: ${{ needs.promote-conwip.outputs.findings-buffered }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Factory Sweep (\`${SWEEP_KIND}\`)"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Stage enabled | \`${ENABLED:-false}\` |"
+            echo "| Merges since last sweep | \`${MERGES:-0}\` (threshold \`${THRESHOLD:-15}\`) |"
+            echo "| Tier-2 batch simplify triggered | \`${SIMPLIFY_RAN:-false}\` (status \`${SWEEP_STATUS:-skipped}\`, PR \`${SWEEP_PR:-none}\`) |"
+            echo "| CONWIP replenishment triggered | \`${REPLENISH_RAN:-false}\` (target batch \`${TARGET_BATCH:-0}\`) |"
+            echo "| Findings buffer candidates | \`${BUFFERED:-0}\` |"
+          } >>"$GITHUB_STEP_SUMMARY"

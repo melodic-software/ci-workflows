@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Work Resolve Output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "status",
+    "summary",
+    "changed_files",
+    "tdd_proof",
+    "tidy_diff_applied",
+    "verification_commands",
+    "pr_title",
+    "pr_body",
+    "escalation_reason"
+  ],
+  "properties": {
+    "status": { "enum": ["ready", "needs-human", "already-fixed"] },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
+    "changed_files": {
+      "type": "array",
+      "maxItems": 200,
+      "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+    },
+    "tdd_proof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["applicable", "test_command", "failed_before_fix", "passed_after_fix"],
+      "properties": {
+        "applicable": { "type": "boolean" },
+        "test_command": { "type": "string", "maxLength": 300 },
+        "failed_before_fix": { "type": "boolean" },
+        "passed_after_fix": { "type": "boolean" }
+      }
+    },
+    "tidy_diff_applied": { "type": "boolean" },
+    "verification_commands": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    },
+    "pr_title": { "type": "string", "maxLength": 120 },
+    "pr_body": { "type": "string", "maxLength": 6000 },
+    "escalation_reason": { "type": "string", "maxLength": 600 }
+  }
+}

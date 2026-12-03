@@ -1,0 +1,523 @@
+name: Factory Work
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for work jobs. Required with no default so private
+          callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      issue-number:
+        description: Optional explicit issue number; respects `max-concurrent` WIP saturation.
+        type: string
+        default: ''
+      max-concurrent:
+        description: Maximum concurrent dynamic WIP slots replacing static slot workflows.
+        type: number
+        default: 4
+      config-path:
+        description: Path to the repository's `.factory.json` configuration file.
+        type: string
+        default: .factory.json
+      role:
+        description: Funding role recorded on credential legs (for example `automations`).
+        type: string
+        default: automations
+      lane-transcript-public-key:
+        description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts.
+        type: string
+        default: ''
+      cli-version:
+        description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
+        type: string
+        default: latest
+    secrets:
+      API_KEY:
+        description: Console API key secret for the API-key credential leg.
+        required: false
+      SUBSCRIPTION_TOKEN:
+        description: Subscription OAuth token secret for the subscription leg.
+        required: false
+      FALLBACK_TOKEN:
+        description: Central fallback OAuth token secret for the fallback leg.
+        required: false
+    outputs:
+      selected-issue:
+        description: Issue number allocated for this run, or empty when saturated or idle.
+        value: ${{ jobs.select-wip-slot.outputs.selected-issue }}
+      slot-id:
+        description: Dynamic WIP slot identifier (`slot-1` .. `slot-N`).
+        value: ${{ jobs.select-wip-slot.outputs.slot-id }}
+      work-status:
+        description: Reported work status (`ready`, `needs-human`, `already-fixed`, or `skipped`).
+        value: ${{ jobs.publish-work.outputs.work-status }}
+      pr-number:
+        description: Pull request number opened or updated by `publish-work`, or empty.
+        value: ${{ jobs.publish-work.outputs.pr-number }}
+      tdd-verified:
+        description: '`true` when logic-slice TDD proof was recorded.'
+        value: ${{ jobs.publish-work.outputs.tdd-verified }}
+      tidy-diff-applied:
+        description: '`true` when inline pre-push `tidy-diff` ran before finalizing.'
+        value: ${{ jobs.publish-work.outputs.tidy-diff-applied }}
+
+permissions:
+  contents: read
+
+jobs:
+  select-wip-slot:
+    name: Select WIP Slot
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      enabled: ${{ steps.config.outputs.stage-enabled }}
+      selected-issue: ${{ steps.allocate.outputs.selected-issue }}
+      slot-id: ${{ steps.allocate.outputs.slot-id }}
+      conwip-state: ${{ steps.allocate.outputs.conwip-state }}
+      context-artifact: ${{ steps.stage.outputs.artifact-name }}
+      model: ${{ steps.config.outputs.model }}
+      effort: ${{ steps.config.outputs.effort }}
+      max-turns: ${{ steps.config.outputs.max-turns }}
+      prompt-file: ${{ steps.config.outputs.prompt }}
+      pre-push-simplify: ${{ steps.config.outputs.pre-push-simplify }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve factory configuration
+        id: config
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: work
+
+      - name: Fetch candidate queue with bounded retry
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          EXPLICIT_ISSUE: ${{ inputs.issue-number }}
+          MAX_CONCURRENT: ${{ inputs.max-concurrent }}
+          LOW_WATER: ${{ steps.config.outputs.conwip-low-water }}
+          HIGH_WATER: ${{ steps.config.outputs.conwip-high-water }}
+          BYPASS_LABELS: ${{ steps.config.outputs.conwip-bypass-labels }}
+          PAYLOAD_FILE: ${{ runner.temp }}/wip-candidates.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            async function withRetry(fn) {
+              for (let attempt = 1; attempt <= 4; attempt += 1) {
+                try {
+                  return await fn();
+                } catch (error) {
+                  const status = error.status;
+                  const headers = error.response?.headers || {};
+                  const rateLimited = status === 429 || (status === 403 && headers['x-ratelimit-remaining'] === '0');
+                  const retryable = rateLimited || (status >= 500 && status <= 599);
+                  if (!retryable || attempt === 4) throw error;
+                  const retryAfter = Number(headers['retry-after'] || 0);
+                  const resetSec = Number(headers['x-ratelimit-reset'] || 0);
+                  const waitMs = retryAfter > 0
+                    ? retryAfter * 1000
+                    : resetSec > 0
+                      ? Math.max(1000, resetSec * 1000 - Date.now() + 1000)
+                      : 1000 * (2 ** (attempt - 1));
+                  if (waitMs > 60000) throw error;
+                  await new Promise((r) => setTimeout(r, waitMs));
+                }
+              }
+            }
+            const explicitRaw = (process.env.EXPLICIT_ISSUE || '').trim();
+            if (explicitRaw !== '' && !/^[1-9][0-9]*$/u.test(explicitRaw)) {
+              throw new Error('issue-number must be a positive integer.');
+            }
+            const prs = await withRetry(() =>
+              github.rest.pulls.list({ ...context.repo, state: 'open', per_page: 50 }),
+            );
+            const activeWork = prs.data
+              .map((pr, index) => {
+                const m = /(?:closes|fixes|refs:?)\s+#(\d+)/iu.exec(pr.body || '');
+                return m ? { issueNumber: Number(m[1]), slotId: `slot-${index + 1}` } : null;
+              })
+              .filter(Boolean);
+            let candidates = [];
+            if (explicitRaw !== '') {
+              const issue = (await withRetry(() =>
+                github.rest.issues.get({ ...context.repo, issue_number: Number(explicitRaw) }),
+              )).data;
+              const labels = (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || ''));
+              candidates = [{ number: issue.number, priority: 'critical', labels, blockedByCount: 0 }];
+            } else {
+              const issues = await withRetry(() =>
+                github.rest.issues.listForRepo({ ...context.repo, state: 'open', labels: 'agent-ready', per_page: 50 }),
+              );
+              candidates = issues.data
+                .filter((item) => !item.pull_request)
+                .map((item) => {
+                  const labels = item.labels.map((l) => (typeof l === 'string' ? l : l.name || ''));
+                  const prio = labels.find((l) => l.startsWith('priority: '))?.slice(10) || 'none';
+                  return { number: item.number, priority: prio, labels, blockedByCount: 0 };
+                });
+            }
+            const payload = {
+              candidates,
+              activeWork,
+              maxConcurrent: Number(process.env.MAX_CONCURRENT || 4),
+              conwip: {
+                lowWater: Number(process.env.LOW_WATER || 10),
+                highWater: Number(process.env.HIGH_WATER || 25),
+                bypassLabels: JSON.parse(process.env.BYPASS_LABELS || '[]'),
+              },
+            };
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify(payload), 'utf8');
+
+      - name: Allocate dynamic WIP slot
+        id: allocate
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: allocate-wip-slots
+          payload-file: ${{ runner.temp }}/wip-candidates.json
+
+      - name: Stage assigned issue context
+        id: stage
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
+          SLOT_ID: ${{ steps.allocate.outputs.slot-id }}
+          PRE_PUSH_SIMPLIFY: ${{ steps.config.outputs.pre-push-simplify }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          CONTEXT_DIR: ${{ runner.temp }}/factory-work-context
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const issueNumber = Number(process.env.SELECTED_ISSUE);
+            const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
+            const payload = {
+              kind: 'work-resolve',
+              issue_number: issueNumber,
+              slot_id: process.env.SLOT_ID,
+              pre_push_simplify: process.env.PRE_PUSH_SIMPLIFY === 'true',
+              title: issue.title || '',
+              body: issue.body || '',
+              labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),
+            };
+            fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
+            fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
+            core.setOutput('artifact-name', `factory-work-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
+
+      - name: Upload work context artifact
+        if: ${{ steps.stage.outputs.artifact-name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.stage.outputs.artifact-name }}
+          path: ${{ runner.temp }}/factory-work-context/context.json
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+  resolve-api-key:
+    name: Resolve API Key
+    needs: select-wip-slot
+    if: ${{ needs.select-wip-slot.outputs.selected-issue != '' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: work-resolve
+      role: ${{ inputs.role }}
+      leg-id: api-key
+      credential-kind: api-key
+      prompt-file: ${{ needs.select-wip-slot.outputs.prompt-file }}
+      json-schema-file: .github/prompts/work-resolve.schema.json
+      context-artifact: ${{ needs.select-wip-slot.outputs.context-artifact }}
+      export-patch: true
+      model: ${{ needs.select-wip-slot.outputs.model }}
+      effort: ${{ needs.select-wip-slot.outputs.effort }}
+      max-turns: ${{ needs.select-wip-slot.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+    secrets:
+      API_KEY: ${{ secrets.API_KEY }}
+
+  resolve-subscription:
+    name: Resolve Subscription
+    needs: [select-wip-slot, resolve-api-key]
+    if: ${{ always() && needs.select-wip-slot.outputs.selected-issue != '' && needs.resolve-api-key.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: work-resolve
+      role: ${{ inputs.role }}
+      leg-id: subscription
+      credential-kind: subscription
+      fallback-reason: ${{ needs.resolve-api-key.outputs.handoff-reason }}
+      prompt-file: ${{ needs.select-wip-slot.outputs.prompt-file }}
+      json-schema-file: .github/prompts/work-resolve.schema.json
+      context-artifact: ${{ needs.select-wip-slot.outputs.context-artifact }}
+      export-patch: true
+      model: ${{ needs.select-wip-slot.outputs.model }}
+      effort: ${{ needs.select-wip-slot.outputs.effort }}
+      max-turns: ${{ needs.select-wip-slot.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      fallback-ready: next-leg
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+    secrets:
+      SUBSCRIPTION_TOKEN: ${{ secrets.SUBSCRIPTION_TOKEN }}
+
+  resolve-fallback:
+    name: Resolve Fallback
+    needs: [select-wip-slot, resolve-subscription]
+    if: ${{ always() && needs.select-wip-slot.outputs.selected-issue != '' && needs.resolve-subscription.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: work-resolve
+      role: ${{ inputs.role }}
+      leg-id: fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.resolve-subscription.outputs.handoff-reason }}
+      prompt-file: ${{ needs.select-wip-slot.outputs.prompt-file }}
+      json-schema-file: .github/prompts/work-resolve.schema.json
+      context-artifact: ${{ needs.select-wip-slot.outputs.context-artifact }}
+      export-patch: true
+      model: ${{ needs.select-wip-slot.outputs.model }}
+      effort: ${{ needs.select-wip-slot.outputs.effort }}
+      max-turns: ${{ needs.select-wip-slot.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+    secrets:
+      FALLBACK_TOKEN: ${{ secrets.FALLBACK_TOKEN }}
+
+  publish-work:
+    name: Publish Work
+    needs: [select-wip-slot, resolve-api-key, resolve-subscription, resolve-fallback]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      work-status: ${{ steps.publish.outputs.work-status }}
+      pr-number: ${{ steps.publish.outputs.pr-number }}
+      tdd-verified: ${{ steps.publish.outputs.tdd-verified }}
+      tidy-diff-applied: ${{ steps.publish.outputs.tidy-diff-applied }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select winning work artifacts
+        id: select
+        shell: bash
+        env:
+          FB_ART: ${{ needs.resolve-fallback.outputs.structured-output-artifact }}
+          SUB_ART: ${{ needs.resolve-subscription.outputs.structured-output-artifact }}
+          KEY_ART: ${{ needs.resolve-api-key.outputs.structured-output-artifact }}
+          FB_PATCH: ${{ needs.resolve-fallback.outputs.patch-artifact }}
+          SUB_PATCH: ${{ needs.resolve-subscription.outputs.patch-artifact }}
+          KEY_PATCH: ${{ needs.resolve-api-key.outputs.patch-artifact }}
+        run: |
+          set -euo pipefail
+          {
+            echo "artifact=${FB_ART:-${SUB_ART:-$KEY_ART}}"
+            echo "patch=${FB_PATCH:-${SUB_PATCH:-$KEY_PATCH}}"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Download structured work output
+        if: ${{ steps.select.outputs.artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.select.outputs.artifact }}
+          path: ${{ runner.temp }}/factory-work
+
+      - name: Download exported work patch
+        if: ${{ steps.select.outputs.patch != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.select.outputs.patch }}
+          path: ${{ runner.temp }}/factory-work-patch
+
+      - name: Apply exported patch and push branch
+        id: push
+        if: ${{ steps.select.outputs.patch != '' && needs.select-wip-slot.outputs.selected-issue != '' }}
+        shell: bash
+        env:
+          ISSUE_NUMBER: ${{ needs.select-wip-slot.outputs.selected-issue }}
+          PATCH_FILE: ${{ runner.temp }}/factory-work-patch/${{ steps.select.outputs.patch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="factory/issue-${ISSUE_NUMBER}"
+          if [[ ! -s "$PATCH_FILE" ]]; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          if ! git apply --check "$PATCH_FILE"; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git apply "$PATCH_FILE"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "feat(factory): resolve issue #${ISSUE_NUMBER}"
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth_header" fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
+          git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$branch"
+          echo "branch=$branch" >>"$GITHUB_OUTPUT"
+          echo "pushed=true" >>"$GITHUB_OUTPUT"
+
+      - name: Publish PR and write step summary
+        id: publish
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SELECTED_ISSUE: ${{ needs.select-wip-slot.outputs.selected-issue }}
+          SLOT_ID: ${{ needs.select-wip-slot.outputs.slot-id }}
+          ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
+          OUTPUT_DIR: ${{ runner.temp }}/factory-work
+          PUSHED: ${{ steps.push.outputs.pushed }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            let status = 'skipped';
+            let tddVerified = 'false';
+            let tidyDiff = 'false';
+            let prNumber = '';
+            let summary = 'No work executed';
+            if (process.env.ARTIFACT_NAME) {
+              const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
+              if (fs.existsSync(filePath)) {
+                const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                status = String(data.status || 'needs-human');
+                const tdd = data.tdd_proof || {};
+                tddVerified = String(!tdd.applicable || Boolean(tdd.failed_before_fix && tdd.passed_after_fix));
+                tidyDiff = String(Boolean(data.tidy_diff_applied));
+                summary = String(data.summary || '');
+                if (status === 'ready') {
+                  if (process.env.PUSHED !== 'true' || !process.env.BRANCH) {
+                    status = 'needs-human';
+                    summary = 'Work leg reported ready without an applicable exported patch';
+                  } else {
+                    const safeBody = String(data.pr_body || `Refs: #${process.env.SELECTED_ISSUE}`).replace(/^#(\d+)/gmu, 'Issue #$1');
+                    const existing = await github.rest.pulls.list({
+                      ...context.repo,
+                      head: `${context.repo.owner}:${process.env.BRANCH}`,
+                      state: 'open',
+                    });
+                    if (existing.data.length > 0) {
+                      prNumber = String(existing.data[0].number);
+                    } else {
+                      const created = await github.rest.pulls.create({
+                        ...context.repo,
+                        title: String(data.pr_title || `feat: resolve issue #${process.env.SELECTED_ISSUE}`),
+                        head: process.env.BRANCH,
+                        base: process.env.DEFAULT_BRANCH || 'main',
+                        body: safeBody,
+                        draft: true,
+                      });
+                      prNumber = String(created.data.number);
+                    }
+                  }
+                }
+              }
+            }
+            core.setOutput('work-status', status);
+            core.setOutput('pr-number', prNumber);
+            core.setOutput('tdd-verified', tddVerified);
+            core.setOutput('tidy-diff-applied', tidyDiff);
+            await core.summary
+              .addHeading(`Factory Work: ${process.env.SLOT_ID || 'idle'}`, 3)
+              .addTable([
+                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+                ['Issue', process.env.SELECTED_ISSUE ? `#${process.env.SELECTED_ISSUE}` : 'none'],
+                ['Slot', process.env.SLOT_ID || 'none'],
+                ['Status', status],
+                ['PR', prNumber ? `#${prNumber}` : 'none'],
+                ['TDD verified', tddVerified],
+                ['Pre-push tidy-diff', tidyDiff],
+                ['Summary', summary],
+              ])
+              .write();

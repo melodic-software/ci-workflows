@@ -1,5 +1,27 @@
 export * from "./config-resolver/index.js";
+export type * from "./policy-types.js";
 export type * from "./types.js";
+
+import type {
+  ActiveWipItem,
+  BotReviewThreadInput,
+  BotThreadTriageDecision,
+  BotTriageSummary,
+  ConwipReplenishmentPlan,
+  MergeRiskAssessment,
+  PaginatedPullCommits,
+  PaginatedPullFiles,
+  ProtectedTriageDomain,
+  PullCommitsCursorResult,
+  PullCommitsPageResult,
+  PullFileIR,
+  PullFilesPageResult,
+  RateLimitDelay,
+  RetrySuccess,
+  SpecVerifySkipDecision,
+  WipAllocationResult,
+  WipCandidateIssue,
+} from "./policy-types.js";
 
 import type {
   AgentAdapter,
@@ -211,3 +233,105 @@ export declare function resolveAgentAdapter(spec: {
   readonly runProcess?: ProcessRunner;
   readonly hasBwrap?: () => boolean;
 }): AgentAdapter;
+
+export declare const GITHUB_PR_FILES_CAP: 3000;
+export declare const GITHUB_PR_COMMITS_REST_CAP: 250;
+export declare function parseNextLink(
+  linkHeader: string | null | undefined,
+): string | null;
+export declare function paginatePullFiles(options: {
+  readonly fetchPage: (params: {
+    readonly page: number;
+    readonly perPage: number;
+    readonly nextUrl: string | null;
+  }) => Promise<PullFilesPageResult>;
+  readonly perPage?: number;
+  readonly maxFiles?: number;
+  readonly expectedTotalFiles?: number;
+}): Promise<PaginatedPullFiles>;
+export declare function paginatePullCommits(options: {
+  readonly fetchPage?: (params: {
+    readonly page: number;
+    readonly perPage: number;
+    readonly nextUrl: string | null;
+  }) => Promise<PullCommitsPageResult>;
+  readonly fetchCursorPage?: (
+    afterCursor: string | null,
+  ) => Promise<PullCommitsCursorResult>;
+  readonly perPage?: number;
+  readonly restCap?: number;
+  readonly expectedTotalCommits?: number;
+}): Promise<PaginatedPullCommits>;
+
+export declare const DEFAULT_MAX_RETRIES: 3;
+export declare const DEFAULT_BASE_DELAY_MS: 1000;
+export declare const DEFAULT_MAX_RETRY_DELAY_MS: 60000;
+export declare function isRetryableResponse(
+  status: number | undefined,
+  headers?: Readonly<Record<string, string | undefined>>,
+): boolean;
+export declare function parseRateLimitDelayMs(
+  headers: Readonly<Record<string, string | undefined>> | undefined,
+  options: {
+    readonly attempt: number;
+    readonly nowMs?: number;
+    readonly baseDelayMs?: number;
+    readonly maxDelayMs?: number;
+  },
+): RateLimitDelay;
+export declare function withBoundedRetry<T>(
+  operation: (attempt: number) => Promise<T>,
+  options?: {
+    readonly maxRetries?: number;
+    readonly baseDelayMs?: number;
+    readonly maxDelayMs?: number;
+    readonly now?: () => number;
+    readonly sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<Result<RetrySuccess<T>>>;
+
+export declare function evaluateConwipReplenishment(params: {
+  readonly readyCount: number;
+  readonly lowWater: number;
+  readonly highWater: number;
+}): ConwipReplenishmentPlan;
+export declare function allocateWipSlots(params: {
+  readonly candidates: readonly WipCandidateIssue[];
+  readonly activeWork: readonly ActiveWipItem[];
+  readonly maxConcurrent?: number;
+  readonly conwip?: {
+    readonly lowWater: number;
+    readonly highWater: number;
+    readonly bypassLabels: readonly string[];
+  };
+}): WipAllocationResult;
+
+export declare function scoreMergeRisk(params: {
+  readonly files: readonly Pick<
+    PullFileIR,
+    "filename" | "additions" | "deletions" | "changes"
+  >[];
+  readonly commitsCount?: number;
+  readonly filesTruncated?: boolean;
+  readonly commitsTruncated?: boolean;
+  readonly escalateOn?: readonly string[];
+}): MergeRiskAssessment;
+export declare function shouldSkipSpecVerify(params: {
+  readonly files: readonly Pick<PullFileIR, "filename">[];
+  readonly skipPaths?: readonly string[];
+  readonly filesTruncated?: boolean;
+}): SpecVerifySkipDecision;
+
+export declare const PROTECTED_TRIAGE_DOMAINS: readonly ProtectedTriageDomain[];
+export declare function detectProtectedDomains(
+  thread: Pick<BotReviewThreadInput, "body" | "path" | "category">,
+): readonly ProtectedTriageDomain[];
+export declare function assertSoundBotTriage(
+  decision: BotThreadTriageDecision,
+): BotThreadTriageDecision;
+export declare function classifyBotThread(
+  thread: BotReviewThreadInput,
+): BotThreadTriageDecision;
+export declare function triageBotThreads(
+  threads: readonly BotReviewThreadInput[],
+): BotTriageSummary;

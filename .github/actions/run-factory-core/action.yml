@@ -1,0 +1,145 @@
+name: Run Factory Core
+description: >-
+  Execute `@factory/core` config resolution, prompt fallback lookup, merge-risk
+  scoring, dynamic WIP slot allocation, bot-thread triage, CONWIP planning, and
+  structured `$GITHUB_STEP_SUMMARY` rendering.
+
+inputs:
+  command:
+    description: >-
+      Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
+      `allocate-wip-slots`, `triage-bot-threads`, `evaluate-conwip`, or `render-summary`).
+    required: true
+  config-path:
+    description: Repository-relative path to `.factory.json`.
+    required: false
+    default: .factory.json
+  stage:
+    description: Stage name used by `resolve-config` (for example `intake`, `work`, `code-review`).
+    required: false
+    default: ""
+  prompt-file:
+    description: Repository-relative prompt path for `resolve-prompt`.
+    required: false
+    default: ""
+  json-schema-file:
+    description: Optional repository-relative JSON schema path for `resolve-prompt`.
+    required: false
+    default: ""
+  allow-workspace-override:
+    description: >-
+      When `'false'`, `resolve-prompt` ignores workspace prompt/schema overrides
+      and loads strictly from trusted bundled defaults.
+    required: false
+    default: "true"
+  payload-file:
+    description: Path to a JSON input file for policy or summary subcommands.
+    required: false
+    default: ""
+  write-summary:
+    description: Write a structured Markdown table to `$GITHUB_STEP_SUMMARY` (`true` or `false`).
+    required: false
+    default: "true"
+
+outputs:
+  result-json:
+    description: Compact JSON payload produced by the subcommand.
+    value: ${{ steps.run.outputs.result-json }}
+  resolved-prompt-file:
+    description: Resolved absolute path to the lane prompt file.
+    value: ${{ steps.run.outputs.resolved-prompt-file }}
+  resolved-schema-file:
+    description: Resolved absolute path to the lane JSON schema file, or empty.
+    value: ${{ steps.run.outputs.resolved-schema-file }}
+  stage-enabled:
+    description: "`true` or `false` stage enablement from resolved `.factory.json`."
+    value: ${{ steps.run.outputs.stage-enabled }}
+  model:
+    description: Resolved model identifier for the stage.
+    value: ${{ steps.run.outputs.model }}
+  effort:
+    description: Resolved effort level for the stage.
+    value: ${{ steps.run.outputs.effort }}
+  max-turns:
+    description: Resolved positive integer turn cap for the stage.
+    value: ${{ steps.run.outputs.max-turns }}
+  prompt:
+    description: Resolved repository-relative prompt path for the stage.
+    value: ${{ steps.run.outputs.prompt }}
+  pre-push-simplify:
+    description: "`true` when pre-push `tidy-diff` simplification is enabled."
+    value: ${{ steps.run.outputs.pre-push-simplify }}
+  dossier-enabled:
+    description: "`true` when dossier conveyor handling is enabled."
+    value: ${{ steps.run.outputs.dossier-enabled }}
+  dossier-branch-prefix:
+    description: Configured dossier branch prefix (default `dossier/issue-`).
+    value: ${{ steps.run.outputs.dossier-branch-prefix }}
+  post-merge-simplify-every:
+    description: Merge count threshold for Tier-2 periodic post-merge batch simplification.
+    value: ${{ steps.run.outputs.post-merge-simplify-every }}
+  conwip-low-water:
+    description: Configured CONWIP low-water threshold.
+    value: ${{ steps.run.outputs.conwip-low-water }}
+  conwip-high-water:
+    description: Configured CONWIP high-water threshold.
+    value: ${{ steps.run.outputs.conwip-high-water }}
+  conwip-bypass-labels:
+    description: JSON array of configured CONWIP bypass labels.
+    value: ${{ steps.run.outputs.conwip-bypass-labels }}
+  merge-risk-tier:
+    description: Deterministic merge-risk tier (`low`, `medium`, `high`, or `critical`).
+    value: ${{ steps.run.outputs.merge-risk-tier }}
+  merge-risk-score:
+    description: Numeric deterministic merge-risk score (`0` to `100`).
+    value: ${{ steps.run.outputs.merge-risk-score }}
+  merge-risk-escalated:
+    description: "`true` when deterministic merge-risk requires LLM escalation."
+    value: ${{ steps.run.outputs.merge-risk-escalated }}
+  spec-verify-skip:
+    description: "`true` when tiered `spec-verify` cleanly skips."
+    value: ${{ steps.run.outputs.spec-verify-skip }}
+  selected-issue:
+    description: First allocated issue number, or empty when none allocated.
+    value: ${{ steps.run.outputs.selected-issue }}
+  slot-id:
+    description: Allocated dynamic WIP slot identifier (for example `slot-1`), or empty.
+    value: ${{ steps.run.outputs.slot-id }}
+  conwip-state:
+    description: CONWIP band (`below-low`, `in-band`, or `above-high`).
+    value: ${{ steps.run.outputs.conwip-state }}
+  conwip-should-replenish:
+    description: "`true` when ready queue is below CONWIP low-water mark."
+    value: ${{ steps.run.outputs.conwip-should-replenish }}
+  conwip-target-batch:
+    description: Target replenishment batch count.
+    value: ${{ steps.run.outputs.conwip-target-batch }}
+  auto-resolve-ids:
+    description: JSON array of bot thread IDs cleared for auto-resolution.
+    value: ${{ steps.run.outputs.auto-resolve-ids }}
+  fix-required-ids:
+    description: JSON array of thread IDs requiring a code fix.
+    value: ${{ steps.run.outputs.fix-required-ids }}
+  escalate-human-ids:
+    description: JSON array of thread IDs escalated to a human reviewer.
+    value: ${{ steps.run.outputs.escalate-human-ids }}
+  invariant-protected-count:
+    description: Count of threads shielded from auto-resolve by the protected-domain invariant.
+    value: ${{ steps.run.outputs.invariant-protected-count }}
+
+runs:
+  using: composite
+  steps:
+    - name: Execute factory core subcommand
+      id: run
+      shell: bash
+      env:
+        FACTORY_COMMAND: ${{ inputs.command }}
+        FACTORY_CONFIG_PATH: ${{ inputs.config-path }}
+        FACTORY_STAGE: ${{ inputs.stage }}
+        FACTORY_PROMPT_FILE: ${{ inputs.prompt-file }}
+        FACTORY_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
+        FACTORY_ALLOW_WORKSPACE_OVERRIDE: ${{ inputs.allow-workspace-override }}
+        FACTORY_PAYLOAD_FILE: ${{ inputs.payload-file }}
+        FACTORY_WRITE_SUMMARY: ${{ inputs.write-summary }}
+      run: node "$GITHUB_ACTION_PATH/cli.mjs"

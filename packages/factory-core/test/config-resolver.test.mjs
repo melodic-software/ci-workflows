@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   ConfigValidationError,
   DEFAULT_FACTORY_CONFIG,
+  DEFAULT_GRANTS_BY_EFFECT,
   loadConfig,
   Rejection,
   resolveGrant,
@@ -261,4 +262,38 @@ test("resolveGrant throws Rejection with all four closed broker rejection codes"
       error.name === "Rejection" &&
       error.code === "forbidden-by-lane",
   );
+});
+
+test("DEFAULT_GRANTS_BY_EFFECT keeps contents:write + pull-requests:write exclusively on merge", () => {
+  assert.deepEqual(DEFAULT_GRANTS_BY_EFFECT["mutate-branch"], {
+    contents: "write",
+    "pull-requests": "read",
+    issues: "read",
+  });
+  for (const [effect, grant] of Object.entries(DEFAULT_GRANTS_BY_EFFECT)) {
+    if (effect === "merge") {
+      assert.equal(grant.contents, "write");
+      assert.equal(grant["pull-requests"], "write");
+    } else {
+      assert.equal(
+        grant.contents === "write" && grant["pull-requests"] === "write",
+        false,
+        `non-merge effect "${effect}" must not combine contents:write with pull-requests:write`,
+      );
+    }
+  }
+  const workConfig = JSON.stringify({
+    schemaVersion: 1,
+    stages: { work: { enabled: true } },
+  });
+  const resolved = resolveGrant(
+    { ".factory.json": workConfig },
+    { lane: "factory-work", activity: "resolve-issue" },
+  );
+  assert.equal(resolved.effect, "mutate-branch");
+  assert.deepEqual(resolved.grant, {
+    contents: "write",
+    "pull-requests": "read",
+    issues: "read",
+  });
 });

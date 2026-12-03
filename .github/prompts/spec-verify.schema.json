@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Spec Verify Output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "head_sha", "summary", "criteria_checked"],
+  "properties": {
+    "verdict": { "enum": ["pass", "fail", "skip"] },
+    "head_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
+    "criteria_checked": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["criterion", "status", "proof_command", "exit_code", "evidence"],
+        "properties": {
+          "criterion": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "status": { "enum": ["pass", "fail", "unverifiable"] },
+          "proof_command": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "exit_code": { "type": "integer" },
+          "evidence": { "type": "string", "minLength": 1, "maxLength": 600 }
+        }
+      }
+    }
+  },
+  "if": { "properties": { "verdict": { "const": "pass" } } },
+  "then": { "properties": { "criteria_checked": { "minItems": 1 } } }
+}

@@ -1,0 +1,9 @@
+{
+  "$schema": "../../schemas/prompt-manifest.v1.schema.json",
+  "schemaVersion": 1,
+  "lane": "dossier-explore",
+  "effect": "read",
+  "outputSchema": ".github/prompts/dossier-explore.schema.json",
+  "maxBytes": 2560,
+  "requireRunProvenEvidence": false
+}
