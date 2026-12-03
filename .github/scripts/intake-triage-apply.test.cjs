@@ -342,38 +342,151 @@ test("an API error is an infrastructure failure, not an escalation", async () =>
   assert.deepEqual(removed, []);
 });
 
-test("an execution error or max turns escalates to a person", async () => {
-  for (const subtype of ["error_during_execution", "error_max_turns"]) {
-    const { labels, comments, removed } = await apply({
+test("an execution error or max turns defers with the floor label, asking no person", async () => {
+  for (const [subtype, reason] of [
+    ["error_during_execution", "error-subtype"],
+    ["error_max_turns", "max-turns"],
+  ]) {
+    const { labels, comments, removed, failed, outputs } = await apply({
       type: "result",
       subtype,
       is_error: true,
       num_turns: 16,
     });
-    assert.deepEqual(labels, [ESCALATION_LABEL, FLOOR_LABEL], subtype);
-    assert.equal(comments.length, 1, subtype);
-    assert.match(comments[0], /handed this issue to a maintainer/u, subtype);
+    assert.deepEqual(labels, [FLOOR_LABEL], subtype);
+    assert.deepEqual(comments, [], subtype);
     assert.deepEqual(removed, [], subtype);
+    assert.deepEqual(failed, [], subtype);
+    assert.equal(outputs.deferred, "true", subtype);
+    assert.equal(outputs["deferred-reason"], reason, subtype);
   }
 });
 
-test("any non-success subtype escalates even with a valid triage", async () => {
+test("any non-success subtype defers even with a valid triage", async () => {
   for (const subtype of ["unknown", "error_during_execution"]) {
-    const { labels, comments, removed, typeCalls, summary } = await apply(
-      { type: "result", subtype, num_turns: 3 },
-      { output: triaged() },
-    );
-    assert.deepEqual(labels, [ESCALATION_LABEL, FLOOR_LABEL], subtype);
-    assert.equal(comments.length, 1, subtype);
-    assert.match(comments[0], /handed this issue to a maintainer/u, subtype);
-    assert.doesNotMatch(comments[0], /bug in the parser/u, subtype);
+    const { labels, comments, removed, typeCalls, summary, outputs } =
+      await apply(
+        { type: "result", subtype, num_turns: 3 },
+        { output: triaged(), verdict: { ready: true } },
+      );
+    assert.deepEqual(labels, [FLOOR_LABEL], subtype);
+    assert.deepEqual(comments, [], subtype);
     assert.deepEqual(typeCalls, [], subtype);
     assert.deepEqual(removed, [], subtype);
+    assert.equal(outputs.deferred, "true", subtype);
+    assert.equal(outputs.verdict, undefined, subtype);
+    assert.match(summary, /Escalation: none/u, subtype);
     assert.match(
       summary,
-      new RegExp(`Escalation: the run ended with subtype ${subtype}`, "u"),
+      new RegExp(
+        `Deferred for a retry: the run ended with subtype ${subtype}`,
+        "u",
+      ),
       subtype,
     );
+    assert.match(summary, /Comment posted: no/u, subtype);
+  }
+});
+
+test("a failed run with a hold still escalates", async () => {
+  for (const [name, output] of [
+    ["needs_human", triaged({ needs_human: true })],
+    ["high severity", triaged({ security_severity: "high" })],
+    ["credential", triaged({ comment: "token sk-ant-abcdefghijkl" })],
+  ]) {
+    const { labels, comments, typeCalls, outputs } = await apply(
+      {
+        type: "result",
+        subtype: "error_max_turns",
+        is_error: true,
+        num_turns: 31,
+      },
+      { output },
+    );
+    assert.deepEqual(labels, [ESCALATION_LABEL, FLOOR_LABEL], name);
+    assert.match(comments[0], /handed this issue to a maintainer/u, name);
+    assert.deepEqual(typeCalls, [], name);
+    assert.equal(outputs.deferred, undefined, name);
+  }
+});
+
+test("a deferred run with no floor label applies nothing at all", async () => {
+  const { labels, comments, removed, outputs } = await apply(
+    {
+      type: "result",
+      subtype: "error_max_turns",
+      is_error: true,
+      num_turns: 31,
+    },
+    { floorLabel: "" },
+  );
+  assert.deepEqual(labels, []);
+  assert.deepEqual(comments, []);
+  assert.deepEqual(removed, []);
+  assert.equal(outputs.deferred, "true");
+});
+
+test("a high or critical security report escalates even when needs_human is false", async () => {
+  for (const severity of ["high", "critical"]) {
+    const { labels, comments, summary } = await apply(SUCCESS, {
+      output: triaged({ security_severity: severity }),
+    });
+    assert.deepEqual(labels, [ESCALATION_LABEL], severity);
+    assert.match(comments[0], /handed this issue to a maintainer/u, severity);
+    assert.doesNotMatch(comments[0], /bug in the parser/u, severity);
+    assert.match(
+      summary,
+      new RegExp(
+        `Escalation: the model rated a security report ${severity}`,
+        "u",
+      ),
+      severity,
+    );
+  }
+});
+
+test("a none, low or medium security report is ordinary work: no hold, and the floor comes off", async () => {
+  for (const severity of ["none", "low", "medium"]) {
+    const { labels, comments, typeCalls, removed, outputs } = await apply(
+      SUCCESS,
+      {
+        output: triaged({
+          labels: ["priority: high", "area: security"],
+          security_severity: severity,
+        }),
+        allowed: ["priority: high", "area: security"],
+      },
+    );
+    assert.deepEqual(labels, ["area: security", "priority: high"], severity);
+    assert.match(comments[0], /bug in the parser/u, severity);
+    assert.equal(typeCalls.length, 1, severity);
+    assert.deepEqual(removed, [FLOOR_LABEL], severity);
+    assert.equal(outputs.deferred, undefined, severity);
+  }
+});
+
+test("a missing or forged severity neither escalates nor lifts the security floor", async () => {
+  for (const severity of [undefined, "HIGH", "severe", 9]) {
+    const output = triaged({ labels: ["priority: high", "area: security"] });
+    if (severity !== undefined) output.security_severity = severity;
+    const run = await runApply(
+      {
+        KEY_SUBTYPE: "success",
+        KEY_ERROR: "false",
+        KEY_DENIALS: "0",
+        KEY_TRIAGE: JSON.stringify(output),
+      },
+      { allowed: ["priority: high", "area: security"] },
+    );
+    const name = String(severity);
+    assert.deepEqual(
+      run.labels,
+      ["area: security", "priority: high", FLOOR_LABEL],
+      name,
+    );
+    assert.deepEqual(run.removed, [], name);
+    assert.match(run.summary, /Escalation: none/u, name);
+    assert.match(run.summary, /Security severity: none given/u, name);
   }
 });
 
@@ -463,14 +576,15 @@ test("a run with no comment still writes the lane comment", async () => {
   assert.equal(comments[0].split("\n")[1], "");
 });
 
-test("a permission denial on an otherwise clean triage applies nothing, so a later run retries", async () => {
+test("a permission denial on an otherwise clean triage applies only the floor, so a later run retries", async () => {
   const { labels, comments, typeCalls, removed, failed, warnings, outputs } =
     await apply(
       { ...SUCCESS, permission_denials: [{ tool_name: "Bash" }] },
       { output: triaged() },
     );
   assert.equal(outputs.deferred, "true");
-  assert.deepEqual(labels, []);
+  assert.equal(outputs["deferred-reason"], "permission-denial");
+  assert.deepEqual(labels, [FLOOR_LABEL]);
   assert.deepEqual(comments, []);
   assert.deepEqual(typeCalls, []);
   assert.deepEqual(removed, []);
@@ -1196,28 +1310,32 @@ test("the apply job refuses a malformed issue number from the event or input", a
   }
 });
 
-test("a missing, unparsable or masked triage output escalates; a forged denial count escalates", async () => {
+test("a missing, unparsable or masked triage output defers; a forged denial count defers", async () => {
   // GitHub drops an output containing a secret, so an empty triage is unusable output:
   // https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idoutputs
-  for (const [name, env] of [
-    ["empty", { KEY_TRIAGE: "" }],
-    ["not JSON", { KEY_TRIAGE: "{labels" }],
+  for (const [name, env, reason] of [
+    ["empty", { KEY_TRIAGE: "" }, "no-output"],
+    ["not JSON", { KEY_TRIAGE: "{labels" }, "no-output"],
     [
       "wrong shape",
       { KEY_TRIAGE: JSON.stringify({ labels: "x", needs_human: false }) },
+      "no-output",
     ],
     [
       "bad denials",
       { KEY_TRIAGE: JSON.stringify(triaged()), KEY_DENIALS: "zero" },
+      "permission-denial",
     ],
   ]) {
     const run = await runApply({
       ...CLEAN_KEY,
       ...env,
     });
-    assert.deepEqual(run.labels, [ESCALATION_LABEL, FLOOR_LABEL], name);
-    assert.match(run.comments[0], /handed this issue to a maintainer/u, name);
+    assert.deepEqual(run.labels, [FLOOR_LABEL], name);
+    assert.deepEqual(run.comments, [], name);
     assert.deepEqual(run.typeCalls, [], name);
+    assert.equal(run.outputs.deferred, "true", name);
+    assert.equal(run.outputs["deferred-reason"], reason, name);
   }
 });
 
@@ -1248,6 +1366,7 @@ test("the extract step passes only checked fields and closed values", async () =
           type: "Exploit",
         }),
         issue_number: 999,
+        security_severity: "CRITICAL\n::error::x",
         comment: "x".repeat(5000),
       },
       allowed: ["priority: high"],
@@ -1261,8 +1380,10 @@ test("the extract step passes only checked fields and closed values", async () =
     "comment",
     "labels",
     "needs_human",
+    "security_severity",
     "type",
   ]);
+  assert.equal(triage.security_severity, "");
   assert.deepEqual(triage.labels, ["priority: high"]);
   assert.equal(triage.type, "");
   assert.equal(triage.comment.length, 3000);

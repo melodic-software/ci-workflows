@@ -1080,3 +1080,79 @@ test("the subscription and fallback steps match those generated from the claude 
     "Run: node .github/scripts/generate-model-legs.cjs",
   );
 });
+
+test("a deferred triage turns the status red with its reason, from closed values only", () => {
+  assert.equal(
+    apply.outputs["deferred-reason"],
+    `\${{ steps.apply.outputs.deferred-reason }}`,
+  );
+  assert.equal(
+    status.steps[0].env.APPLY_DEFERRED,
+    `\${{ needs.apply.outputs.deferred }}`,
+  );
+  assert.equal(
+    status.steps[0].env.DEFERRED_REASON,
+    `\${{ needs.apply.outputs.deferred-reason }}`,
+  );
+  for (const reason of [
+    "permission-denial",
+    "max-turns",
+    "error-subtype",
+    "no-output",
+  ]) {
+    const run = report({
+      KEY_FAILED: "false",
+      APPLY_DEFERRED: "true",
+      DEFERRED_REASON: reason,
+    });
+    assert.equal(run.code, 1, reason);
+    assert.match(
+      run.stdout,
+      new RegExp(
+        `^::error title=claude-intake-triage deferred::reason=${reason}: .*retries the issue`,
+        "mu",
+      ),
+      reason,
+    );
+    assert.deepEqual(
+      run.outputs,
+      { "triage-failed": "false", "failure-class": "" },
+      reason,
+    );
+  }
+  const both = report({
+    KEY_FAILED: "true",
+    KEY_CLASS: "max-turns",
+    APPLY_DEFERRED: "true",
+    DEFERRED_REASON: "max-turns",
+  });
+  assert.equal(both.code, 1);
+  assert.match(both.stdout, /deferred::reason=max-turns/u);
+  assert.match(both.stdout, /failed::failure-class=max-turns/u);
+  const forged = report({
+    KEY_FAILED: "false",
+    APPLY_DEFERRED: "true",
+    DEFERRED_REASON: "x\n::error::planted",
+  });
+  assert.equal(forged.code, 1);
+  assert.match(forged.stdout, /reason=unknown/u);
+  assert.equal(forged.stdout.includes("planted"), false);
+  for (const value of ["", "True", "1", "true\n"]) {
+    const run = report({
+      KEY_FAILED: "false",
+      APPLY_DEFERRED: value,
+      DEFERRED_REASON: "max-turns",
+    });
+    assert.equal(run.code, 0, JSON.stringify(value));
+    assert.doesNotMatch(run.stdout, /deferred/u, JSON.stringify(value));
+  }
+});
+
+test("every model job passes a preamble that names no label to apply", () => {
+  const preambles = [claude, subscription, fallback].map(
+    (job) => job.steps.find((step) => step.id === "claude").with.preamble,
+  );
+  assert.equal(new Set(preambles).size, 1);
+  assert.match(preambles[0], /needs_human/u);
+  assert.doesNotMatch(preambles[0], /label/u);
+});

@@ -185,8 +185,9 @@ on:
           help wanted
       escalation-label:
         description: >-
-          Label applied when the run asks for a human, hits a permission
-          denial, or stops at max turns. Must exist in the repository.
+          Label applied when the run asks for a person, rates a security
+          report high or critical, or writes a credential-like comment. A
+          failed run never gets it. Must exist in the repository.
         type: string
         default: needs-human
       priority-field-id:
@@ -216,7 +217,7 @@ on:
           Typed fields to add to the triage's output schema, as JSON:
           `{ "properties": { "<name>": <JSON Schema> }, "required": [...] }`.
           A name may not reuse a base field (labels, comment, needs_human,
-          reason, type). Each field must be bounded: a string needs maxLength
+          security_severity, reason, type). Each field must be bounded: a string needs maxLength
           (at most 1000) or an enum, an array maxItems (at most 20), a number
           or integer a minimum and maximum, and an object additionalProperties
           false. The prompt names the fields, and the checked values come back
@@ -324,9 +325,11 @@ on:
         value: ${{ jobs.report-triage-status.outputs.failure-class }}
       triage-deferred:
         description: >-
-          'true' when a permission denial on an otherwise clean triage left
-          the issue untouched for a later run to retry; else empty. A caller
-          step that reads the lane comment skips on it.
+          'true' when a failed run (a permission denial, max turns, another
+          error subtype or unusable output) that asked no person left the
+          issue untouched but for the floor label, for a later run to retry;
+          the run then fails. Else empty. A caller step that reads the lane
+          comment skips on it.
         value: ${{ jobs.apply.outputs.deferred }}
       verdict:
         description: >-
@@ -768,8 +771,10 @@ jobs:
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
           preamble: >-
-            You are running unattended in GitHub Actions: no person can answer
-            a question or approve a prompt during this run.
+            You are running unattended in GitHub Actions: no person can answer a
+            question or approve a prompt during this run. Return only the
+            structured output the prompt asks for; when a person must decide,
+            say so through its needs_human field instead of guessing.
           api-key: ${{ secrets.CLAUDE_API_KEY }}
           model: ${{ steps.compose.outputs.model }}
           effort: ${{ steps.compose.outputs.effort }}
@@ -893,6 +898,7 @@ jobs:
             // --json-schema puts the validated result in the result message.
             const allowed = new Set(JSON.parse(env.ALLOWED || "[]"));
             const types = JSON.parse(env.TYPES || "{}");
+            const SEVERITIES = new Set(["none", "low", "medium", "high", "critical"]);
             const raw = result.structured_output;
             const rejected = [];
             let triage = null;
@@ -908,6 +914,7 @@ jobs:
                 type: typeof raw.type === "string" && Object.hasOwn(types, raw.type) ? raw.type : "",
                 comment: typeof raw.comment === "string" ? raw.comment.trim().slice(0, 3000) : "",
                 needs_human: raw.needs_human,
+                security_severity: SEVERITIES.has(raw.security_severity) ? raw.security_severity : "",
               };
               // A verdict that does not parse is dropped; the triage stays.
               try {
@@ -947,6 +954,7 @@ jobs:
               `- Result: ${subtype || "none"} after ${result.num_turns ?? "?"} turn(s)`,
               `- Permission denials: ${denials.length}${denials.length > 0 ? ` (${[...new Set(denials.map((d) => d.tool_name))].join(", ")})` : ""}`,
               `- Structured output: ${triage ? "usable" : "none"}`,
+              `- Security severity: ${triage?.security_severity || "none given"}`,
               `- Labels rejected: ${rejected.join(", ") || "none"}`,
               `- Reason: ${typeof raw?.reason === "string" ? raw.reason.slice(0, 500) : "(none)"}`,
             ];
@@ -1304,8 +1312,10 @@ jobs:
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
           preamble: >-
-            You are running unattended in GitHub Actions: no person can answer
-            a question or approve a prompt during this run.
+            You are running unattended in GitHub Actions: no person can answer a
+            question or approve a prompt during this run. Return only the
+            structured output the prompt asks for; when a person must decide,
+            say so through its needs_human field instead of guessing.
           subscription-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           model: ${{ steps.compose.outputs.model }}
           effort: ${{ steps.compose.outputs.effort }}
@@ -1399,6 +1409,7 @@ jobs:
             // --json-schema puts the validated result in the result message.
             const allowed = new Set(JSON.parse(env.ALLOWED || "[]"));
             const types = JSON.parse(env.TYPES || "{}");
+            const SEVERITIES = new Set(["none", "low", "medium", "high", "critical"]);
             const raw = result.structured_output;
             const rejected = [];
             let triage = null;
@@ -1414,6 +1425,7 @@ jobs:
                 type: typeof raw.type === "string" && Object.hasOwn(types, raw.type) ? raw.type : "",
                 comment: typeof raw.comment === "string" ? raw.comment.trim().slice(0, 3000) : "",
                 needs_human: raw.needs_human,
+                security_severity: SEVERITIES.has(raw.security_severity) ? raw.security_severity : "",
               };
               // A verdict that does not parse is dropped; the triage stays.
               try {
@@ -1453,6 +1465,7 @@ jobs:
               `- Result: ${subtype || "none"} after ${result.num_turns ?? "?"} turn(s)`,
               `- Permission denials: ${denials.length}${denials.length > 0 ? ` (${[...new Set(denials.map((d) => d.tool_name))].join(", ")})` : ""}`,
               `- Structured output: ${triage ? "usable" : "none"}`,
+              `- Security severity: ${triage?.security_severity || "none given"}`,
               `- Labels rejected: ${rejected.join(", ") || "none"}`,
               `- Reason: ${typeof raw?.reason === "string" ? raw.reason.slice(0, 500) : "(none)"}`,
             ];
@@ -1812,8 +1825,10 @@ jobs:
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.compose.outputs.prompt-file }}
           preamble: >-
-            You are running unattended in GitHub Actions: no person can answer
-            a question or approve a prompt during this run.
+            You are running unattended in GitHub Actions: no person can answer a
+            question or approve a prompt during this run. Return only the
+            structured output the prompt asks for; when a person must decide,
+            say so through its needs_human field instead of guessing.
           fallback-token: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
           model: ${{ steps.compose.outputs.model }}
           effort: ${{ steps.compose.outputs.effort }}
@@ -1907,6 +1922,7 @@ jobs:
             // --json-schema puts the validated result in the result message.
             const allowed = new Set(JSON.parse(env.ALLOWED || "[]"));
             const types = JSON.parse(env.TYPES || "{}");
+            const SEVERITIES = new Set(["none", "low", "medium", "high", "critical"]);
             const raw = result.structured_output;
             const rejected = [];
             let triage = null;
@@ -1922,6 +1938,7 @@ jobs:
                 type: typeof raw.type === "string" && Object.hasOwn(types, raw.type) ? raw.type : "",
                 comment: typeof raw.comment === "string" ? raw.comment.trim().slice(0, 3000) : "",
                 needs_human: raw.needs_human,
+                security_severity: SEVERITIES.has(raw.security_severity) ? raw.security_severity : "",
               };
               // A verdict that does not parse is dropped; the triage stays.
               try {
@@ -1961,6 +1978,7 @@ jobs:
               `- Result: ${subtype || "none"} after ${result.num_turns ?? "?"} turn(s)`,
               `- Permission denials: ${denials.length}${denials.length > 0 ? ` (${[...new Set(denials.map((d) => d.tool_name))].join(", ")})` : ""}`,
               `- Structured output: ${triage ? "usable" : "none"}`,
+              `- Security severity: ${triage?.security_severity || "none given"}`,
               `- Labels rejected: ${rejected.join(", ") || "none"}`,
               `- Reason: ${typeof raw?.reason === "string" ? raw.reason.slice(0, 500) : "(none)"}`,
             ];
@@ -1994,6 +2012,7 @@ jobs:
       issues: write # apply labels, the Issue Type and the triage comment
     outputs:
       deferred: ${{ steps.apply.outputs.deferred }}
+      deferred-reason: ${{ steps.apply.outputs.deferred-reason }}
       verdict: ${{ steps.verdict.outputs.verdict }}
     steps:
       - name: Apply the triage
@@ -2147,20 +2166,25 @@ jobs:
               core.warning(`Issue Types unreadable, so the lane sets none: ${error.message}`);
             }
 
-            const escalate = [];
+            const failures = [];
             const denialText = pick("DENIALS");
             const denials = /^[0-9]{1,6}$/u.test(denialText) ? Number(denialText) : Number.NaN;
-            if (!(denials === 0)) escalate.push(`${Number.isNaN(denials) ? "an unreadable number of" : denials} permission denial(s)`);
-            if (subtype === "error_max_turns") escalate.push("the run stopped at max turns");
-            else if (subtype !== "success") escalate.push(`the run ended with subtype ${subtype}`);
+            if (!(denials === 0)) failures.push(["permission-denial", `${Number.isNaN(denials) ? "an unreadable number of" : denials} permission denial(s)`]);
+            if (subtype === "error_max_turns") failures.push(["max-turns", "the run stopped at max turns"]);
+            else if (subtype !== "success") failures.push(["error-subtype", `the run ended with subtype ${subtype}`]);
 
             let output = null;
             try {
               const parsed = JSON.parse(pick("TRIAGE"));
               if (Array.isArray(parsed?.labels) && typeof parsed?.needs_human === "boolean") output = parsed;
             } catch {}
-            if (!output) escalate.push("the run returned no usable structured output");
-            if (output?.needs_human) escalate.push("the model asked for a person");
+            if (!output) failures.push(["no-output", "the run returned no usable structured output"]);
+
+            const holds = [];
+            if (output?.needs_human) holds.push("the model asked for a person");
+            const SEVERITIES = ["none", "low", "medium", "high", "critical"];
+            const severity = SEVERITIES.includes(output?.security_severity) ? output.security_severity : "";
+            if (severity === "high" || severity === "critical") holds.push(`the model rated a security report ${severity}`);
 
             const labels = new Set();
             const rejected = [];
@@ -2171,21 +2195,16 @@ jobs:
 
             let comment = typeof output?.comment === "string" ? output.comment.trim().slice(0, 3000) : "";
             const CREDENTIAL = /(sk-ant-[A-Za-z0-9_-]{8,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/u;
-            if (CREDENTIAL.test(comment)) escalate.push("the comment looked like it carried a credential");
+            if (CREDENTIAL.test(comment)) holds.push("the comment looked like it carried a credential");
             comment = comment.replace(/@(?=[A-Za-z0-9])/gu, "@​");
 
-            // A permission denial on an otherwise clean run (success, a
-            // complete verdict, no person asked for, nothing else to escalate)
-            // applies nothing and escalates nothing: the caller's triage sweep
-            // runs the issue again within its own attempt bound. The denied
-            // tools are in the extract step's log.
-            if (escalate.length === 1 && denials > 0 && subtype === "success" && pick("ERROR") !== "true" && output && !output.needs_human) {
-              core.warning(`${denials} permission denial(s) on an otherwise clean triage: nothing applied, so a later triage run retries the issue.`);
+            const deferred = failures.length > 0 && holds.length === 0;
+            const escalate = deferred ? [] : [...failures.map(([, text]) => text), ...holds];
+            if (deferred) {
+              labels.clear();
+              core.warning(`The triage run failed (${failures.map(([, text]) => text).join("; ")}): nothing applied and no person asked, so a later triage run retries the issue.`);
               core.setOutput("deferred", "true");
-              await core.summary
-                .addRaw(["### claude-intake-triage", "", `- Leg: ${legName}`, `- Permission denials: ${denials}`, "- Applied: nothing (deferred for a retry)"].join("\n"))
-                .write();
-              return;
+              core.setOutput("deferred-reason", failures[0][0]);
             }
 
             // A usable triage is a clean run with no permission denial whose
@@ -2269,7 +2288,7 @@ jobs:
             };
             let priorityPick = "";
             let priorityLost = false;
-            try {
+            if (!deferred) try {
               const body = [MARKER, comment, "<sub>Automated triage. A maintainer reviews it.</sub>"].filter(Boolean).join("\n\n");
               const earlier = (
                 await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number, per_page: 100 })
@@ -2369,8 +2388,12 @@ jobs:
             // means a person still has to act, so the floor stays. An
             // escalated run is routed to a person by its escalation label,
             // which replaces the floor.
+            const ordinarySecurity = ["none", "low", "medium"].includes(severity);
             const personNeeded = [...labels].some(
-              (label) => label.startsWith("status:") || ["needs-owner-decision", "needs-reporter-info", "area: security"].includes(label),
+              (label) =>
+                label.startsWith("status:") ||
+                ["needs-owner-decision", "needs-reporter-info"].includes(label) ||
+                (label === "area: security" && !ordinarySecurity),
             );
             const routed = escalated || (priorities.length === 1 && !priorityLost && !personNeeded);
             const existingType = typeof issue.type?.name === "string" ? issue.type.name : "";
@@ -2443,8 +2466,10 @@ jobs:
               `- Priority: ${exclusive.join("; ") || "as applied"}`,
               `- Issue Type: ${typeSet || "not set"} (requested: ${Object.hasOwn(types, wanted) ? wanted : "none"})`,
               `- Floor label: ${floorCleared ? "removed" : floorAdded ? "added" : "unchanged"}`,
+              `- Security severity: ${severity || "none given"}`,
               `- Escalation: ${escalate.join("; ") || "none"}`,
-              "- Comment posted: yes",
+              `- Deferred for a retry: ${deferred ? failures.map(([, text]) => text).join("; ") : "no"}`,
+              `- Comment posted: ${deferred ? "no" : "yes"}`,
               `- Write error: ${failure?.message ?? "none"}`,
             ];
             await core.summary.addRaw(summary.join("\n")).write();
@@ -2452,7 +2477,7 @@ jobs:
             // escalated and whose writes all landed; the next step checks
             // them against verdict-schema.
             const landed = !failure && !priorityLost && !typeDropped;
-            if (!escalated && landed && output?.verdict !== undefined) core.setOutput("verdict", JSON.stringify(output.verdict));
+            if (!deferred && !escalated && landed && output?.verdict !== undefined) core.setOutput("verdict", JSON.stringify(output.verdict));
             if (failure) core.setFailed(`Applying the triage failed: ${failure.message}`);
 
       - name: Check the verdict
@@ -2503,6 +2528,8 @@ jobs:
           SUB_CREDENTIAL: ${{ needs.triage-subscription.outputs.credential }}
           FB_CREDENTIAL: ${{ needs.triage-fallback.outputs.credential }}
           APPLY_RESULT: ${{ needs.apply.result }}
+          APPLY_DEFERRED: ${{ needs.apply.outputs.deferred }}
+          DEFERRED_REASON: ${{ needs.apply.outputs.deferred-reason }}
         run: |
           # The last leg that ran. A triage-fallback job with no token did not
           # triage: the subscription leg's stop stands.
@@ -2553,7 +2580,12 @@ jobs:
             echo "triage-failed=$failed"
             echo "failure-class=$class"
           } >>"$GITHUB_OUTPUT"
+          if [ "$APPLY_DEFERRED" = true ]; then
+            case "$DEFERRED_REASON" in permission-denial | max-turns | error-subtype | no-output) ;; *) DEFERRED_REASON=unknown ;; esac
+            echo "::error title=claude-intake-triage deferred::reason=$DEFERRED_REASON: the triage run failed, so nothing from it was applied and no person was asked; a later triage run retries the issue. Read the job log."
+          fi
           if [ "$job" = success ] && [ "$failed" = false ] && [ "$class" != skipped-validation ]; then
+            if [ "$APPLY_DEFERRED" = true ]; then exit 1; fi
             exit 0
           fi
           echo "::error title=claude-intake-triage failed::failure-class=${class:-no-outcome} job=$job$credential_token; read the job log."
