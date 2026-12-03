@@ -408,7 +408,7 @@ jobs:
       name: ${{ inputs.environment }}
       deployment: false
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 15
     permissions:
       contents: read
     strategy:
@@ -484,13 +484,12 @@ jobs:
             --fetch-retries=8 --fetch-retry-mintimeout=1000 \
             --fetch-retry-maxtimeout=60000
 
-      - name: Wait for a queued sync PR to leave the merge queue
+      - name: Check whether a sync PR is in the merge queue
+        id: merge-queue
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           BRANCH: chore/standards-sync
-          MAX_POLLS: '60'
           OWNER: ${{ matrix.repo_owner }}
-          POLL_SECONDS: '30'
           REPO: ${{ matrix.repo_name }}
         with:
           github-token: ${{ steps.token.outputs.token }}
@@ -498,20 +497,16 @@ jobs:
             const owner = process.env.OWNER;
             const repo = process.env.REPO;
             const headRefName = process.env.BRANCH;
-            const maxPolls = Number(process.env.MAX_POLLS);
-            const pollSeconds = Number(process.env.POLL_SECONDS);
-            if (!Number.isInteger(maxPolls) || maxPolls < 1 || !(pollSeconds > 0)) {
-              core.setFailed(`MAX_POLLS (${process.env.MAX_POLLS}) and POLL_SECONDS (${process.env.POLL_SECONDS}) must be positive numbers.`);
-              return;
-            }
 
-            const queuedPulls = async () => {
+            let nodes;
+            try {
               const { repository } = await github.graphql(
                 `query($owner: String!, $repo: String!, $headRefName: String!) {
                   repository(owner: $owner, name: $repo) {
                     pullRequests(headRefName: $headRefName, states: [OPEN], first: 10) {
                       nodes {
                         number
+                        url
                         isInMergeQueue
                         headRepositoryOwner { login }
                         timelineItems(last: 1, itemTypes: [ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
@@ -523,42 +518,43 @@ jobs:
                 }`,
                 { owner, repo, headRefName },
               );
-              // The token holds no merge-queues permission, so the latest
-              // queue event backs up isInMergeQueue; pull-requests read covers it.
-              const queued = (pull) =>
-                pull.isInMergeQueue ||
-                pull.timelineItems?.nodes?.at(-1)?.__typename === 'AddedToMergeQueueEvent';
-              return (repository?.pullRequests?.nodes ?? [])
-                .filter((pull) => queued(pull) && pull.headRepositoryOwner?.login === owner)
-                .map((pull) => `#${pull.number}`);
-            };
-
-            for (let poll = 0; ; poll += 1) {
-              let queued;
-              try {
-                queued = await queuedPulls();
-              } catch (error) {
-                // An unreadable queue state must not block the sync it guards.
-                core.warning(`Could not read the merge-queue state of ${owner}/${repo}:${headRefName}: ${error.message}`);
-                return;
-              }
-              if (queued.length === 0) {
-                if (poll > 0) core.info(`${owner}/${repo}:${headRefName} left the merge queue.`);
-                return;
-              }
-              if (poll >= maxPolls) {
-                core.setFailed(
-                  `${owner}/${repo} ${queued.join(', ')} on ${headRefName} is still in the merge queue ` +
-                  `after ${maxPolls * pollSeconds}s. Re-run this failed job once it leaves the queue; otherwise ` +
-                  'the next push to standards main or the weekly reconciliation carries this target.',
-                );
-                return;
-              }
-              core.info(`${owner}/${repo} ${queued.join(', ')} is in the merge queue; checking again in ${pollSeconds}s.`);
-              await new Promise((resolve) => setTimeout(resolve, pollSeconds * 1000));
+              nodes = repository?.pullRequests?.nodes ?? [];
+            } catch (error) {
+              // An unreadable queue state must not block the sync it guards.
+              core.setOutput('queued', 'false');
+              core.setOutput('merge-queue-state', 'unknown');
+              core.warning(`Could not read the merge-queue state of ${owner}/${repo}:${headRefName}: ${error.message}`);
+              return;
             }
 
+            // The token holds no merge-queues permission, so the latest
+            // queue event backs up isInMergeQueue; pull-requests read covers it.
+            const isQueued = (pull) =>
+              pull.isInMergeQueue ||
+              pull.timelineItems?.nodes?.at(-1)?.__typename === 'AddedToMergeQueueEvent';
+            const queued = nodes.filter(
+              (pull) => isQueued(pull) && pull.headRepositoryOwner?.login === owner,
+            );
+            if (queued.length === 0) {
+              core.setOutput('queued', 'false');
+              core.setOutput('merge-queue-state', 'clear');
+              return;
+            }
+
+            core.setOutput('queued', 'true');
+            core.setOutput('merge-queue-state', 'queued');
+            core.setOutput('pr-number', queued.map((pull) => pull.number).join(','));
+            core.setOutput('pr-url', queued.map((pull) => pull.url).join(', '));
+            const prList = queued.map((pull) => `#${pull.number} (${pull.url})`).join(', ');
+            const message =
+              `Deferred sync for ${owner}/${repo}: ${prList} on ${headRefName} is already in the merge queue ` +
+              '(state: queued). Exiting without waiting so GitHub merges it asynchronously; the next push to ' +
+              'standards main or the weekly reconciliation carries any newer changes.';
+            core.info(message);
+            await core.summary.addRaw(`${message}\n`).write();
+
       - name: Check out target
+        if: steps.merge-queue.outputs.queued != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ matrix.repo }}
@@ -567,6 +563,7 @@ jobs:
           persist-credentials: false
 
       - name: Apply managed components
+        if: steps.merge-queue.outputs.queued != 'true'
         env:
           MANIFEST: ${{ inputs.manifest }}
           TARGET: ${{ matrix.repo }}
@@ -579,6 +576,7 @@ jobs:
             --target-root .target
 
       - name: Build reviewed sync PR body
+        if: steps.merge-queue.outputs.queued != 'true'
         env:
           MANIFEST: ${{ inputs.manifest }}
           PR_BODY: ${{ github.workspace }}/.standards-sync-pr-body.md
@@ -639,6 +637,7 @@ jobs:
 
       - name: Compute the prepared sync tree
         id: prepared
+        if: steps.merge-queue.outputs.queued != 'true'
         working-directory: .target
         env:
           GIT_INDEX_FILE: ${{ runner.temp }}/standards-sync-prepared.index
@@ -657,6 +656,7 @@ jobs:
 
       - name: Replace the sync branch when the target refuses its update
         id: replace
+        if: steps.merge-queue.outputs.queued != 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           BASE_SHA: ${{ steps.prepared.outputs.base-sha }}
@@ -752,6 +752,7 @@ jobs:
 
       - name: Open or update reviewed sync PR
         id: cpr
+        if: steps.merge-queue.outputs.queued != 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           path: .target
@@ -764,7 +765,7 @@ jobs:
           labels: standards-sync
 
       - name: Arm auto-merge on the sync PR
-        if: steps.cpr.outputs.pull-request-number != '' && matrix.automerge
+        if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != '' && matrix.automerge
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           HEAD_SHA: ${{ steps.cpr.outputs.pull-request-head-sha }}
@@ -880,3 +881,28 @@ jobs:
                 `Could not arm auto-merge on ${owner}/${repo}#${pull_number}: ${error.message}`,
               );
             }
+
+      - name: Record non-blocking sync handoff
+        id: handoff
+        if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != ''
+        env:
+          AUTOMERGE: ${{ matrix.automerge }}
+          OPERATION: ${{ steps.cpr.outputs.pull-request-operation }}
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+          PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
+          TARGET: ${{ matrix.repo }}
+        run: |
+          set -euo pipefail
+          if [[ "$AUTOMERGE" == 'true' ]]; then
+            queue_state='async-auto-merge'
+          else
+            queue_state='manual-review'
+          fi
+          {
+            echo "pr-number=$PR_NUMBER"
+            echo "pr-url=$PR_URL"
+            echo "operation=$OPERATION"
+            echo "merge-queue-state=$queue_state"
+          } >> "$GITHUB_OUTPUT"
+          printf 'Non-blocking sync handoff for %s: PR #%s (%s, operation: %s, merge-queue state: %s).\n' \
+            "$TARGET" "$PR_NUMBER" "$PR_URL" "$OPERATION" "$queue_state" >> "$GITHUB_STEP_SUMMARY"
