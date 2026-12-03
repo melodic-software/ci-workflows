@@ -1789,10 +1789,14 @@ creation means a PR opened while a target was opted out is armed once the
 opt-out lifts, while a PR someone deliberately disarmed is never overridden.
 A rejected arm attempt (for example an already-mergeable PR) is logged and
 does not fail the sync. GitHub refuses pushes to a branch whose PR is in a
-merge queue, so before checking a target out the workflow waits up to 30
-minutes for the previous sync PR to merge or leave the queue; past that
-budget the target fails: re-run it, or the next push to standards main or the
-weekly reconciliation carries it. When a ruleset on the target applies an
+merge queue, so before checking a target out the workflow runs one GraphQL
+check: if an open sync PR is already queued, it records that PR's URL and
+`queued` state in the step outputs and summary and exits immediately without
+waiting, leaving GitHub's merge queue to land it asynchronously while the next
+push to standards main or the weekly reconciliation carries any newer changes.
+Otherwise it proceeds immediately and records the created or updated PR URL and
+handoff state (`async-auto-merge`, `auto-merge-unarmed`, or `manual-review`) in
+the step outputs and summary without waiting for merge completion. When a ruleset on the target applies an
 `update` rule to the sync branch, the token cannot change that branch in
 place, so whenever the PR step would write it the workflow deletes the branch,
 which closes its open sync PR, and the PR step then creates both afresh for
