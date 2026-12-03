@@ -126,6 +126,22 @@ export declare class SecurityGuardError extends Error {
 export declare function protectGitMounts(
   workspaceDir: string,
 ): readonly string[];
+export declare function collectReadOnlyMounts(
+  policy: import("./types.js").SandboxPolicy,
+): readonly string[];
+export declare function buildSandboxCommand(
+  policy: import("./types.js").SandboxPolicy,
+  command: string,
+  args: readonly string[],
+  options?: {
+    readonly hasBwrap?: () => boolean;
+    readonly bwrapBinary?: string;
+  },
+): {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly readOnlyMounts: readonly string[];
+};
 export declare function assertSafeSyncOutPath(
   rootDir: string,
   relativePath: string,
@@ -181,14 +197,17 @@ export declare function buildClaudeArgs(
 export declare function createClaudeAdapter(options?: {
   readonly binary?: string;
   readonly runProcess?: ProcessRunner;
+  readonly hasBwrap?: () => boolean;
 }): AgentAdapter;
 export declare function createCustomCommandAdapter(options: {
   readonly command: readonly string[];
   readonly runProcess?: ProcessRunner;
+  readonly hasBwrap?: () => boolean;
 }): AgentAdapter;
 export declare function resolveAgentAdapter(spec: {
   readonly providerId: "claude" | "custom-command";
   readonly binary?: string;
   readonly command?: readonly string[];
   readonly runProcess?: ProcessRunner;
+  readonly hasBwrap?: () => boolean;
 }): AgentAdapter;

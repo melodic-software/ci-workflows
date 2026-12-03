@@ -92,7 +92,11 @@ export function parseAgentStream(ndjsonText) {
     const isSubagent =
       rec.parent_tool_use_id !== undefined && rec.parent_tool_use_id !== null;
 
-    if (rec.type === "error" || rec.is_error === true) {
+    if (
+      rec.type === "error" ||
+      rec.is_error === true ||
+      rec.subtype === "error_max_turns"
+    ) {
       const errObj =
         rec.error && typeof rec.error === "object"
           ? /** @type {Record<string, unknown>} */ (rec.error)
@@ -104,14 +108,24 @@ export function parseAgentStream(ndjsonText) {
             ? rec.result
             : typeof rec.message === "string"
               ? rec.message
-              : "agent stream reported an error";
+              : rec.subtype === "error_max_turns"
+                ? "error_max_turns"
+                : "agent stream reported an error";
       const status =
-        typeof errObj?.status === "number"
-          ? errObj.status
-          : typeof rec.status === "number"
-            ? rec.status
-            : undefined;
-      const classified = classifyStreamError(msg, status);
+        typeof rec.api_error_status === "number"
+          ? rec.api_error_status
+          : typeof errObj?.status === "number"
+            ? errObj.status
+            : typeof rec.status === "number"
+              ? rec.status
+              : undefined;
+      const classified =
+        rec.subtype === "error_max_turns"
+          ? Object.freeze({
+              code: /** @type {FailureClass} */ ("max-turns"),
+              retryable: false,
+            })
+          : classifyStreamError(msg, status);
       streamError = Object.freeze(
         status === undefined
           ? { message: msg, ...classified }

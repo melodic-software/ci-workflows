@@ -82,6 +82,26 @@ test("Stream parser detects stream-level errors and parses main-thread-only cont
   assert.equal(parsedErr.streamError?.code, "rate-limit");
   assert.equal(parsedErr.streamError?.retryable, true);
   assert.equal(parsedErr.streamError?.handoffReason, "limit-stop");
+
+  const apiErrStream = JSON.stringify({
+    type: "result",
+    is_error: true,
+    api_error_status: 401,
+    result: "unauthorized",
+  });
+  const parsedApiErr = parseAgentStream(apiErrStream);
+  assert.equal(parsedApiErr.streamError?.code, "auth");
+  assert.equal(parsedApiErr.streamError?.status, 401);
+  assert.equal(parsedApiErr.streamError?.handoffReason, "auth");
+
+  const maxTurnsStream = JSON.stringify({
+    type: "result",
+    subtype: "error_max_turns",
+    result: "stopped",
+  });
+  const parsedMaxTurns = parseAgentStream(maxTurnsStream);
+  assert.equal(parsedMaxTurns.streamError?.code, "max-turns");
+  assert.equal(parsedMaxTurns.streamError?.retryable, false);
 });
 
 test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub credentials", async () => {
@@ -89,6 +109,7 @@ test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub c
   try {
     mkdirSync(path.join(dir, ".git", "hooks"), { recursive: true });
     writeFileSync(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(path.join(dir, "locked.txt"), "immutable\n");
     const promptPath = path.join(dir, "prompt.md");
     const promptBody = "Review this diff carefully.\nLine 2.";
     writeFileSync(promptPath, promptBody, "utf8");
@@ -116,6 +137,7 @@ test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub c
     const claude = resolveAgentAdapter({
       providerId: "claude",
       runProcess: fakeRunner,
+      hasBwrap: () => true,
     });
     const baseRequest = {
       promptPath,
@@ -126,8 +148,8 @@ test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub c
       allowedTools: ["Read", "Grep"],
       sandbox: {
         workspaceDir: dir,
-        allowNetworkHosts: ["api.github.com"],
-        readOnlyPaths: [],
+        allowNetworkHosts: [],
+        readOnlyPaths: ["locked.txt"],
       },
       traceparent: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
       credential: {
@@ -138,25 +160,74 @@ test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub c
     };
     const res1 = await claude.invoke(baseRequest);
     assert.equal(res1.ok, true);
+    assert.equal(calls[0]?.command, "bwrap");
+    assert.equal(calls[0]?.args.includes("--unshare-net"), true);
+    assert.equal(calls[0]?.args.includes("--ro-bind"), true);
+    assert.equal(calls[0]?.args.includes(path.join(dir, ".git", "HEAD")), true);
+    assert.equal(calls[0]?.args.includes(path.join(dir, "locked.txt")), true);
     assert.equal(calls[0]?.stdinText, promptBody);
     assert.equal(calls[0]?.args.includes(promptBody), false);
     if (res1.ok) {
       assert.equal(res1.value.usage.contextWindowTokens, 4200);
+      assert.equal(res1.value.transcriptPath.startsWith(dir), false);
       const saved = readFileSync(res1.value.transcriptPath, "utf8");
       assert.equal(saved.includes(secretToken), false);
       assert.match(saved, /\[REDACTED\]/u);
+      rmSync(path.dirname(res1.value.transcriptPath), {
+        recursive: true,
+        force: true,
+      });
     }
 
     const custom = resolveAgentAdapter({
       providerId: "custom-command",
       command: ["my-agent", "--json"],
       runProcess: fakeRunner,
+      hasBwrap: () => true,
     });
     const res2 = await custom.invoke(baseRequest);
     assert.equal(res2.ok, true);
-    assert.equal(calls[1]?.command, "my-agent");
-    assert.deepEqual(calls[1]?.args, ["--json"]);
+    assert.equal(calls[1]?.command, "bwrap");
+    assert.equal(calls[1]?.args.includes("my-agent"), true);
+    assert.equal(calls[1]?.args.includes("--json"), true);
     assert.equal(calls[1]?.stdinText, promptBody);
+
+    const noBwrap = resolveAgentAdapter({
+      providerId: "custom-command",
+      command: ["my-agent"],
+      runProcess: fakeRunner,
+      hasBwrap: () => false,
+    });
+    const deniedNoBwrap = await noBwrap.invoke(baseRequest);
+    assert.equal(deniedNoBwrap.ok, false);
+    if (!deniedNoBwrap.ok) {
+      assert.equal(deniedNoBwrap.error.code, "policy-denied");
+    }
+
+    const deniedNet = await custom.invoke({
+      ...baseRequest,
+      sandbox: {
+        workspaceDir: dir,
+        allowNetworkHosts: ["api.github.com"],
+        readOnlyPaths: [],
+      },
+    });
+    assert.equal(deniedNet.ok, false);
+    if (!deniedNet.ok) {
+      assert.equal(deniedNet.error.code, "policy-denied");
+    }
+
+    const externalRes = await custom.invoke({
+      ...baseRequest,
+      sandbox: {
+        workspaceDir: dir,
+        allowNetworkHosts: ["api.github.com"],
+        readOnlyPaths: ["locked.txt"],
+        mode: "external",
+      },
+    });
+    assert.equal(externalRes.ok, true);
+    assert.equal(calls[2]?.command, "my-agent");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

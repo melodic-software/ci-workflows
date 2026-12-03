@@ -15,6 +15,18 @@ import {
 /** @typedef {import("../types.js").RejectionCode} RejectionCode */
 /** @typedef {import("../types.js").ResolvedGrant} ResolvedGrant */
 
+/** @type {Readonly<Record<string, string>>} */
+const LANE_TO_STAGE = Object.freeze({
+  "factory-checks": "checks",
+  "factory-intake": "intake",
+  "factory-dossier": "dossier",
+  "factory-work": "work",
+  "factory-sweep": "sweep",
+});
+
+/** @type {readonly ("contents" | "pull-requests" | "issues")[]} */
+const CORE_SCOPES = Object.freeze(["contents", "pull-requests", "issues"]);
+
 export class Rejection extends Error {
   /**
    * @param {RejectionCode} code
@@ -47,6 +59,20 @@ export function resolveGrant(files, request) {
   }
   if (lanePolicy.enabled === false) {
     throw new Rejection("slot-disabled", `lane "${lane}" is disabled`);
+  }
+
+  const mappedStage = Object.hasOwn(LANE_TO_STAGE, lane)
+    ? LANE_TO_STAGE[lane]
+    : undefined;
+  if (
+    mappedStage !== undefined &&
+    Object.hasOwn(config.stages, mappedStage) &&
+    config.stages[mappedStage]?.enabled === false
+  ) {
+    throw new Rejection(
+      "slot-disabled",
+      `stage "${mappedStage}" for lane "${lane}" is disabled in configuration`,
+    );
   }
 
   const activities = lanePolicy.activities ?? {};
@@ -88,12 +114,30 @@ export function resolveGrant(files, request) {
     );
   }
 
-  const rawGrant =
-    activityPolicy.grant ?? DEFAULT_GRANTS_BY_EFFECT[activityPolicy.effect];
+  const effectCeiling = DEFAULT_GRANTS_BY_EFFECT[activityPolicy.effect];
+  const rawGrant = activityPolicy.grant ?? effectCeiling;
   const grant = validateGrantSpec(
     rawGrant,
     `lanes.${lane}.activities.${activity}.grant`,
   );
+
+  for (const scope of CORE_SCOPES) {
+    if (grant[scope] === "write" && effectCeiling[scope] !== "write") {
+      throw new Rejection(
+        "forbidden-by-lane",
+        `grant scope "${scope}: write" exceeds effect "${activityPolicy.effect}" ceiling`,
+      );
+    }
+  }
+  if (
+    activityPolicy.effect === "read" &&
+    grant["actions-variables"] === "write"
+  ) {
+    throw new Rejection(
+      "forbidden-by-lane",
+      `grant scope "actions-variables: write" exceeds effect "read" ceiling`,
+    );
+  }
 
   return Object.freeze({
     effect: activityPolicy.effect,

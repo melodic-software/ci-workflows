@@ -149,6 +149,10 @@ jobs:
         timeout-minutes: 8
         uses: $/.github/actions/check-comment-lint
 
+      - name: Pre-warm standards checkout for parallel linters
+        if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline }}
+        uses: $/.github/actions/download-standards
+
       - parallel:
           - name: Spell-check
             id: typos

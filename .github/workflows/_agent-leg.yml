@@ -130,6 +130,15 @@ on:
       execution-file-clean:
         description: '`true` when the execution transcript passed credential scanning.'
         value: ${{ jobs.run-agent-leg.outputs.execution-file-clean }}
+      failure-class:
+        description: Classified failure class reported by `report-lane-outcome`; empty on success.
+        value: ${{ jobs.run-agent-leg.outputs.failure-class }}
+      review-ran:
+        description: '`true` when `report-lane-outcome` confirmed execution evidence.'
+        value: ${{ jobs.run-agent-leg.outputs.review-ran }}
+      structured-output-artifact:
+        description: Artifact name holding the credential-scanned structured output JSON, or empty when none was produced.
+        value: ${{ jobs.run-agent-leg.outputs.structured-output-artifact }}
 
 permissions:
   contents: read
@@ -139,7 +148,7 @@ jobs:
     name: Run Agent Leg
     runs-on: ${{ inputs.runner }}
     environment: ${{ inputs.environment }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     cache-mode: none
     permissions:
       contents: read
@@ -152,7 +161,20 @@ jobs:
       lane-models: ${{ steps.agent.outputs.lane-models }}
       credential: ${{ steps.agent.outputs.credential }}
       execution-file-clean: ${{ steps.agent.outputs.execution-file-clean }}
+      failure-class: ${{ steps.review-outcome.outputs.failure-class }}
+      review-ran: ${{ steps.review-outcome.outputs.review-ran }}
+      structured-output-artifact: ${{ steps.structured-output.outputs.artifact-name }}
     steps:
+      - name: Validate leg timeout budget
+        shell: bash
+        env:
+          LEG_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$LEG_TIMEOUT_MINUTES" =~ ^[1-9][0-9]*$ ]] || ((LEG_TIMEOUT_MINUTES > 45)); then
+            echo "leg-timeout-minutes must be an integer between 1 and 45 to preserve job headroom." >&2
+            exit 1
+          fi
       - name: Apply Claude managed settings
         uses: $/.github/actions/apply-claude-managed-settings
 
@@ -193,6 +215,34 @@ jobs:
           cli-version: ${{ inputs.cli-version }}
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
 
+      - name: Stage structured output artifact name
+        id: structured-output
+        if: ${{ steps.agent.outputs.structured-output-file != '' }}
+        shell: bash
+        env:
+          LANE: ${{ inputs.lane }}
+          LEG_ID: ${{ inputs.leg-id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          SRC_FILE: ${{ steps.agent.outputs.structured-output-file }}
+        run: |
+          set -euo pipefail
+          name="factory-structured-output-${LANE}-${LEG_ID}-${RUN_ATTEMPT}.json"
+          dest="$RUNNER_TEMP/$name"
+          cp -- "$SRC_FILE" "$dest"
+          echo "artifact-name=$name" >>"$GITHUB_OUTPUT"
+          echo "artifact-path=$dest" >>"$GITHUB_OUTPUT"
+
+      - name: Upload structured output artifact
+        if: ${{ steps.structured-output.outputs.artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.structured-output.outputs.artifact-name }}
+          path: ${{ steps.structured-output.outputs.artifact-path }}
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
       - name: Upload sealed transcript and telemetry
         if: ${{ always() && inputs.lane-transcript-public-key != '' && steps.agent.outputs.execution-file-clean == 'true' }}
         continue-on-error: true
@@ -204,7 +254,7 @@ jobs:
           job-id: ${{ inputs.lane }}-${{ inputs.leg-id }}
 
       - name: Report lane outcome
-        id: report
+        id: review-outcome
         if: ${{ !cancelled() }}
         uses: $/.github/actions/report-lane-outcome
         with:
@@ -226,7 +276,8 @@ jobs:
           LANE: ${{ inputs.lane }}
           LEG_ID: ${{ inputs.leg-id }}
           OUTCOME: ${{ steps.agent.outcome }}
-          LANE_CLASS: ${{ steps.agent.outputs.lane-class }}
+          LANE_CLASS: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
+          REVIEW_RAN: ${{ steps.review-outcome.outputs.review-ran }}
           HANDOFF: ${{ steps.agent.outputs.handoff }}
           HANDOFF_REASON: ${{ steps.agent.outputs.handoff-reason }}
           TURNS: ${{ steps.agent.outputs.lane-turns }}
@@ -240,6 +291,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Outcome | \`$OUTCOME\` |"
             echo "| Failure class | \`${LANE_CLASS:-none}\` |"
+            echo "| Review ran | \`${REVIEW_RAN:-false}\` |"
             echo "| Handoff | \`${HANDOFF:-false}\` (${HANDOFF_REASON:-none}) |"
             echo "| Turns | \`${TURNS:-0}\` |"
             echo "| Models | \`${MODELS:-none}\` |"

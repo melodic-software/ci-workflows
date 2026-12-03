@@ -7,7 +7,7 @@ import { createClaudeAdapter } from "./claude.mjs";
 import { createCustomCommandAdapter } from "./custom-command.mjs";
 
 /** @typedef {import("../types.js").AgentAdapter} AgentAdapter */
-/** @typedef {import("./claude.mjs").ProcessRunner} ProcessRunner */
+/** @typedef {import("../types.js").ProcessRunner} ProcessRunner */
 
 export const SUPPORTED_PROVIDERS = Object.freeze(["claude", "custom-command"]);
 
@@ -18,6 +18,7 @@ export const SUPPORTED_PROVIDERS = Object.freeze(["claude", "custom-command"]);
  *   readonly binary?: string;
  *   readonly command?: readonly string[];
  *   readonly runProcess?: ProcessRunner;
+ *   readonly hasBwrap?: () => boolean;
  * }} spec
  * @returns {AgentAdapter}
  */
@@ -26,6 +27,7 @@ export function resolveAgentAdapter(spec) {
     return createClaudeAdapter({
       ...(spec.binary !== undefined ? { binary: spec.binary } : {}),
       ...(spec.runProcess !== undefined ? { runProcess: spec.runProcess } : {}),
+      ...(spec.hasBwrap !== undefined ? { hasBwrap: spec.hasBwrap } : {}),
     });
   }
   if (spec.providerId === "custom-command") {
@@ -37,6 +39,7 @@ export function resolveAgentAdapter(spec) {
     return createCustomCommandAdapter({
       command: spec.command,
       ...(spec.runProcess !== undefined ? { runProcess: spec.runProcess } : {}),
+      ...(spec.hasBwrap !== undefined ? { hasBwrap: spec.hasBwrap } : {}),
     });
   }
   throw new RangeError(

@@ -42,14 +42,14 @@ export async function runPipeline({
     index = position;
     const middleware = middlewares[position];
     if (middleware === undefined) {
-      const outcome = await handler.execute(ctx);
-      if (outcome.ok) {
-        assertSoundStageReport(outcome.value, { requireRunProvenErrors });
-      }
-      return outcome;
+      return handler.execute(ctx);
     }
     return middleware(ctx, () => dispatch(position + 1));
   }
 
-  return dispatch(0);
+  const outcome = await dispatch(0);
+  if (outcome.ok) {
+    assertSoundStageReport(outcome.value, { requireRunProvenErrors });
+  }
+  return outcome;
 }

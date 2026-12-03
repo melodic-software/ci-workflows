@@ -4,11 +4,16 @@
  */
 
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { err, ok } from "../ir/result.mjs";
-import { protectGitMounts, scrubCredentials } from "./security.mjs";
+import {
+  buildSandboxCommand,
+  scrubCredentials,
+  writeIsolatedOutputFile,
+} from "./security.mjs";
 import { parseAgentStream } from "./stream-parser.mjs";
 
 /** @typedef {import("../types.js").AgentAdapter} AgentAdapter */
@@ -17,7 +22,7 @@ import { parseAgentStream } from "./stream-parser.mjs";
 /** @typedef {import("../types.js").Result<AgentOutcome>} InvokeResult */
 /** @typedef {import("../types.js").Result<void>} SandboxResult */
 /** @typedef {import("../types.js").SandboxPolicy} SandboxPolicy */
-/** @typedef {import("./claude.mjs").ProcessRunner} ProcessRunner */
+/** @typedef {import("../types.js").ProcessRunner} ProcessRunner */
 
 /** @type {ProcessRunner} */
 function defaultSpawnRunner(command, args, { cwd, env, stdinText }) {
@@ -48,7 +53,7 @@ function defaultSpawnRunner(command, args, { cwd, env, stdinText }) {
 
 /**
  * Create a CustomCommandAdapter backed by an explicit `[binary, ...args]` vector.
- * @param {{ readonly command: readonly string[]; readonly runProcess?: ProcessRunner }} options
+ * @param {{ readonly command: readonly string[]; readonly runProcess?: ProcessRunner; readonly hasBwrap?: () => boolean }} options
  * @returns {AgentAdapter}
  */
 export function createCustomCommandAdapter(options) {
@@ -64,6 +69,8 @@ export function createCustomCommandAdapter(options) {
   }
   const binary = /** @type {string} */ (command[0]);
   const fixedArgs = Object.freeze(command.slice(1));
+  const sandboxOptions =
+    options.hasBwrap === undefined ? {} : { hasBwrap: options.hasBwrap };
 
   return Object.freeze({
     providerId: "custom-command",
@@ -71,7 +78,7 @@ export function createCustomCommandAdapter(options) {
     /** @param {SandboxPolicy} policy @returns {Promise<SandboxResult>} */
     async prepareSandbox(policy) {
       try {
-        protectGitMounts(policy.workspaceDir);
+        buildSandboxCommand(policy, binary, fixedArgs, sandboxOptions);
         return ok(undefined);
       } catch (error) {
         return err({
@@ -84,8 +91,21 @@ export function createCustomCommandAdapter(options) {
 
     /** @param {AgentInvocation} request @returns {Promise<InvokeResult>} */
     async invoke(request) {
-      const prep = await this.prepareSandbox(request.sandbox);
-      if (!prep.ok) return prep;
+      let wrapped;
+      try {
+        wrapped = buildSandboxCommand(
+          request.sandbox,
+          binary,
+          fixedArgs,
+          sandboxOptions,
+        );
+      } catch (error) {
+        return err({
+          code: "policy-denied",
+          message: error instanceof Error ? error.message : String(error),
+          retryable: false,
+        });
+      }
 
       const promptText = readFileSync(request.promptPath, "utf8");
       /** @type {Record<string, string>} */
@@ -100,7 +120,7 @@ export function createCustomCommandAdapter(options) {
 
       let proc;
       try {
-        proc = await runProcess(binary, fixedArgs, {
+        proc = await runProcess(wrapped.command, wrapped.args, {
           cwd: request.workingDir,
           env,
           stdinText: promptText,
@@ -113,14 +133,15 @@ export function createCustomCommandAdapter(options) {
         });
       }
 
-      const transcriptPath = path.join(
-        request.workingDir,
-        ".factory-custom-transcript.jsonl",
-      );
+      const outDir = mkdtempSync(path.join(os.tmpdir(), "factory-custom-out-"));
       const scrubbedStdout = scrubCredentials(proc.stdout, [
         request.credential.value,
       ]);
-      writeFileSync(transcriptPath, scrubbedStdout, "utf8");
+      const transcriptPath = writeIsolatedOutputFile(
+        "transcript.jsonl",
+        scrubbedStdout,
+        outDir,
+      );
 
       const parsed = parseAgentStream(scrubbedStdout);
       if (parsed.streamError) {

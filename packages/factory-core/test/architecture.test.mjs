@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { builtinModules } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
 const MAX_MODULE_LINES = 400;
+const BUILTIN_SET = new Set(
+  builtinModules.map((name) => name.replace(/^node:/u, "")),
+);
 
 /** @param {string} dir @returns {string[]} */
 function walkFiles(dir) {
@@ -23,12 +27,20 @@ function walkFiles(dir) {
 
 /** @param {string} source @returns {string[]} */
 function extractImports(source) {
-  const matches = [
+  const staticMatches = [
     ...source.matchAll(
       /\b(?:import|export)\s+(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/gu,
     ),
-  ];
-  return matches.map((m) => /** @type {string} */ (m[1]));
+  ].map((m) => /** @type {string} */ (m[1]));
+  const dynamicMatches = [
+    ...source.matchAll(/\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/gu),
+  ].map((m) => /** @type {string} */ (m[1]));
+  return [...staticMatches, ...dynamicMatches];
+}
+
+/** @param {string} spec @returns {boolean} */
+function isNodeBuiltin(spec) {
+  return spec.startsWith("node:") || BUILTIN_SET.has(spec.split("/")[0] ?? "");
 }
 
 test("Rule 1: config-resolver is 100% pure JS (zero FS, child_process, or network imports)", () => {
@@ -37,11 +49,11 @@ test("Rule 1: config-resolver is 100% pure JS (zero FS, child_process, or networ
   for (const file of files) {
     const text = readFileSync(file, "utf8");
     const imports = extractImports(text);
-    const forbidden = imports.filter((spec) => spec.startsWith("node:"));
+    const forbidden = imports.filter(isNodeBuiltin);
     assert.deepEqual(
       forbidden,
       [],
-      `${path.relative(SRC_ROOT, file)} must not import node:* modules (got ${forbidden.join(", ")})`,
+      `${path.relative(SRC_ROOT, file)} must not import Node builtins (got ${forbidden.join(", ")})`,
     );
     assert.doesNotMatch(
       text,

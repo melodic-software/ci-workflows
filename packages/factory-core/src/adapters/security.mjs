@@ -6,8 +6,21 @@
  * - `scrubCredentials`: redacts secret values and token shapes from logs/outputs.
  */
 
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  closeSync,
+  existsSync,
+  constants as fsConstants,
+  lstatSync,
+  mkdtempSync,
+  openSync,
+  realpathSync,
+  writeSync,
+} from "node:fs";
+import os from "node:os";
 import path from "node:path";
+
+/** @typedef {import("../types.js").SandboxPolicy} SandboxPolicy */
 
 const GIT_CONTROL_ENTRIES = Object.freeze([
   ".git/hooks",
@@ -200,4 +213,135 @@ export function scrubCredentials(text, secretValues = []) {
     out = out.replaceAll(pattern, "[REDACTED]");
   }
   return out;
+}
+
+/**
+ * Probe whether `bwrap` is runnable on the host.
+ * @returns {boolean}
+ */
+function defaultHasBwrap() {
+  const probe = spawnSync("bwrap", ["--version"], { stdio: "ignore" });
+  return probe.error === undefined && probe.status === 0;
+}
+
+/**
+ * Resolve every read-only path enforced by a `SandboxPolicy`: `.git` control mounts
+ * plus validated `readOnlyPaths` entries. Rejects symlinks and traversal escapes.
+ * @param {SandboxPolicy} policy
+ * @returns {readonly string[]}
+ */
+export function collectReadOnlyMounts(policy) {
+  const root = realpathSync(path.resolve(policy.workspaceDir));
+  /** @type {Set<string>} */
+  const mounts = new Set(protectGitMounts(root));
+  for (const entry of policy.readOnlyPaths) {
+    if (typeof entry !== "string" || entry.trim() === "") {
+      throw new SecurityGuardError(
+        "invalid-readonly-path",
+        "sandbox readOnlyPaths entry must be a non-empty string",
+      );
+    }
+    const candidate = path.isAbsolute(entry)
+      ? path.resolve(entry)
+      : assertSafeSyncOutPath(root, entry);
+    if (!existsSync(candidate)) {
+      throw new SecurityGuardError(
+        "missing-readonly-path",
+        `sandbox readOnlyPath does not exist: ${entry}`,
+      );
+    }
+    if (lstatSync(candidate).isSymbolicLink()) {
+      throw new SecurityGuardError(
+        "symlink-blocked",
+        `sandbox readOnlyPath must not be a symbolic link: ${entry}`,
+      );
+    }
+    mounts.add(candidate);
+  }
+  return Object.freeze([...mounts]);
+}
+
+/**
+ * Wrap `[command, ...args]` inside a fail-closed bubblewrap sandbox enforcing
+ * `.git` control overlays, `readOnlyPaths`, and `--unshare-net`, or validate
+ * explicit `mode: "external"` policies when an outer harness owns isolation.
+ * @param {SandboxPolicy} policy
+ * @param {string} command
+ * @param {readonly string[]} args
+ * @param {{ readonly hasBwrap?: () => boolean; readonly bwrapBinary?: string }} [options]
+ * @returns {{ readonly command: string; readonly args: readonly string[]; readonly readOnlyMounts: readonly string[] }}
+ */
+export function buildSandboxCommand(policy, command, args, options = {}) {
+  const readOnlyMounts = collectReadOnlyMounts(policy);
+  const mode = policy.mode ?? "bwrap";
+  if (mode === "external") {
+    return Object.freeze({
+      command,
+      args: Object.freeze([...args]),
+      readOnlyMounts,
+    });
+  }
+  if (mode !== "bwrap") {
+    throw new SecurityGuardError(
+      "unsupported-sandbox-mode",
+      `unsupported sandbox mode "${String(mode)}"`,
+    );
+  }
+  if (policy.allowNetworkHosts.length > 0) {
+    throw new SecurityGuardError(
+      "network-policy-unenforceable",
+      "allowNetworkHosts requires an external domain-filtering proxy (mode: 'external'); raw bwrap only enforces empty allowNetworkHosts via --unshare-net",
+    );
+  }
+  const hasBwrap = options.hasBwrap ?? defaultHasBwrap;
+  if (!hasBwrap()) {
+    throw new SecurityGuardError(
+      "bwrap-unavailable",
+      "bwrap is unavailable; refusing to execute adapter unsandboxed",
+    );
+  }
+  /** @type {string[]} */
+  const bwrapArgs = [
+    "--unshare-pid",
+    "--unshare-net",
+    "--die-with-parent",
+    "--bind",
+    "/",
+    "/",
+  ];
+  for (const mountPath of readOnlyMounts) {
+    bwrapArgs.push("--ro-bind", mountPath, mountPath);
+  }
+  bwrapArgs.push("--", command, ...args);
+  return Object.freeze({
+    command: options.bwrapBinary ?? "bwrap",
+    args: Object.freeze(bwrapArgs),
+    readOnlyMounts,
+  });
+}
+
+/**
+ * Write a parent-owned output file inside a fresh temporary directory outside
+ * any agent-writable workspace using `O_CREAT | O_EXCL | O_NOFOLLOW` (mode 0600).
+ * @param {string} filename
+ * @param {string} content
+ * @param {string} [outputDir]
+ * @returns {string}
+ */
+export function writeIsolatedOutputFile(filename, content, outputDir) {
+  const dir =
+    outputDir ?? mkdtempSync(path.join(os.tmpdir(), "factory-leg-out-"));
+  const target = path.join(dir, path.basename(filename));
+  const flags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  const fd = openSync(target, flags, 0o600);
+  try {
+    writeSync(fd, content, undefined, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+  return target;
 }

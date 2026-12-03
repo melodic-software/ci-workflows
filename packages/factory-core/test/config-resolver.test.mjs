@@ -216,4 +216,49 @@ test("resolveGrant throws Rejection with all four closed broker rejection codes"
       error.name === "Rejection" &&
       error.code === "forbidden-by-lane",
   );
+
+  assert.throws(
+    () =>
+      resolveGrant(
+        { ".factory.json": TIER1 },
+        { lane: "factory-work", activity: "resolve-issue" },
+      ),
+    (error) =>
+      error instanceof Rejection &&
+      error.name === "Rejection" &&
+      error.code === "slot-disabled",
+  );
+
+  const escalated = JSON.stringify({
+    schemaVersion: 1,
+    stages: { checks: { enabled: true } },
+    lanes: {
+      "factory-checks": {
+        enabled: true,
+        allowedEffects: ["read"],
+        activities: {
+          "run-checks": {
+            enabled: true,
+            effect: "read",
+            grant: {
+              contents: "write",
+              "pull-requests": "read",
+              issues: "read",
+            },
+          },
+        },
+      },
+    },
+  });
+  assert.throws(
+    () =>
+      resolveGrant(
+        { ".factory.json": escalated },
+        { lane: "factory-checks", activity: "run-checks" },
+      ),
+    (error) =>
+      error instanceof Rejection &&
+      error.name === "Rejection" &&
+      error.code === "forbidden-by-lane",
+  );
 });

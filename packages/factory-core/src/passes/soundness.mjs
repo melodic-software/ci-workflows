@@ -64,10 +64,13 @@ export function assertSoundPrVerdict(snapshot, verdict) {
         `READY verdict cannot hide ${snapshot.unresolvedThreads.length} unresolved thread(s)`,
       );
     }
-    if (snapshot.reviewDecision === "CHANGES_REQUESTED") {
+    if (
+      snapshot.reviewDecision === "CHANGES_REQUESTED" ||
+      snapshot.reviewDecision === "REVIEW_REQUIRED"
+    ) {
       throw new SoundnessViolationError(
         "ready-review",
-        "READY verdict cannot hide CHANGES_REQUESTED",
+        `READY verdict cannot hide reviewDecision=${snapshot.reviewDecision}`,
       );
     }
     if (snapshot.ownerGatePending) {

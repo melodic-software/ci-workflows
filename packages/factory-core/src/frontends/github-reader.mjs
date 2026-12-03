@@ -119,7 +119,16 @@ export function parseGitHubPrSnapshot(raw) {
     throw new BoundaryParseError(`invalid mergeable state: ${mergeableRaw}`);
   }
 
-  const rawChecks = Array.isArray(obj.checks) ? obj.checks : [];
+  if (typeof obj.isDraft !== "boolean") {
+    throw new BoundaryParseError("PR payload missing boolean isDraft");
+  }
+  if (!Array.isArray(obj.checks)) {
+    throw new BoundaryParseError("PR payload missing checks array");
+  }
+  if (!Array.isArray(obj.reviewThreads)) {
+    throw new BoundaryParseError("PR payload missing reviewThreads array");
+  }
+  const rawChecks = obj.checks;
   /** @type {CheckRunIR[]} */
   const checks = [];
   let ownerGatePending = false;
@@ -151,7 +160,7 @@ export function parseGitHubPrSnapshot(raw) {
     );
   }
 
-  const rawThreads = Array.isArray(obj.reviewThreads) ? obj.reviewThreads : [];
+  const rawThreads = obj.reviewThreads;
   /** @type {ReviewThreadIR[]} */
   const unresolvedThreads = [];
   for (const item of rawThreads) {

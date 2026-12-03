@@ -102,7 +102,10 @@ export interface ReadyPrProof {
     readonly state: "OPEN";
     readonly isDraft: false;
     readonly ownerGatePending: false;
-    readonly reviewDecision: Exclude<ReviewDecision, "CHANGES_REQUESTED">;
+    readonly reviewDecision: Exclude<
+      ReviewDecision,
+      "CHANGES_REQUESTED" | "REVIEW_REQUIRED"
+    >;
   };
 }
 
@@ -146,6 +149,7 @@ export interface SandboxPolicy {
   readonly workspaceDir: string;
   readonly allowNetworkHosts: readonly string[];
   readonly readOnlyPaths: readonly string[];
+  readonly mode?: "bwrap" | "external";
 }
 
 export interface ScopedCredential {
@@ -181,6 +185,20 @@ export interface AgentOutcome {
   readonly turnsUsed: number;
   readonly handoffReason?: "credit-stop" | "limit-stop" | "auth";
 }
+
+export type ProcessRunner = (
+  command: string,
+  args: readonly string[],
+  options: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly stdinText: string;
+  },
+) => Promise<{
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+}>;
 
 export interface AgentAdapter {
   readonly providerId: "claude" | "custom-command";

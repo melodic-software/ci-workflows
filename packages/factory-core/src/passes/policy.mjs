@@ -110,6 +110,18 @@ export function evaluatePrReadiness(pr) {
     });
   }
 
+  if (pr.reviewDecision === "REVIEW_REQUIRED") {
+    return Object.freeze({
+      status: "BLOCKED",
+      exitCode: TIER_EXIT_CODE["merge-gate"],
+      number: pr.number,
+      headSha: pr.headSha,
+      tier: "merge-gate",
+      reasons: Object.freeze(["review approval required"]),
+      hadPreviousPassingCi: pr.hadPreviousPassingCi,
+    });
+  }
+
   const pendingChecks = pr.checks
     .filter((c) => c.kind === "check" && c.state === "PENDING")
     .map((c) => c.name);

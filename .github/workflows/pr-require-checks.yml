@@ -380,14 +380,14 @@ jobs:
       - name: Check workflow and action naming
         uses: $/.github/actions/check-workflow-naming
         with:
-          standards-ref: eef7cec74c88a30d287f9e15a28555126e74f9cd
+          standards-ref: 92ff591675d86baa7e0b21b0a261c0d297928929
       - name: Run a misnamed workflow fixture in enforcing mode
         id: bad-enforcing
         continue-on-error: true
         uses: $/.github/actions/check-workflow-naming
         with:
           root: fixtures/workflow-naming/bad
-          standards-ref: eef7cec74c88a30d287f9e15a28555126e74f9cd
+          standards-ref: 92ff591675d86baa7e0b21b0a261c0d297928929
       - name: Prove the misnamed workflow fixture failed
         env:
           OUTCOME: ${{ steps.bad-enforcing.outcome }}

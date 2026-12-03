@@ -5,27 +5,25 @@
  */
 
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { err, ok } from "../ir/result.mjs";
-import { protectGitMounts, scrubCredentials } from "./security.mjs";
+import {
+  buildSandboxCommand,
+  scrubCredentials,
+  writeIsolatedOutputFile,
+} from "./security.mjs";
 import { parseAgentStream } from "./stream-parser.mjs";
 
 /** @typedef {import("../types.js").AgentAdapter} AgentAdapter */
 /** @typedef {import("../types.js").AgentInvocation} AgentInvocation */
 /** @typedef {import("../types.js").AgentOutcome} AgentOutcome */
+/** @typedef {import("../types.js").ProcessRunner} ProcessRunner */
 /** @typedef {import("../types.js").Result<AgentOutcome>} InvokeResult */
 /** @typedef {import("../types.js").Result<void>} SandboxResult */
 /** @typedef {import("../types.js").SandboxPolicy} SandboxPolicy */
-
-/**
- * @typedef {(command: string, args: readonly string[], options: {
- *   readonly cwd: string;
- *   readonly env: Readonly<Record<string, string>>;
- *   readonly stdinText: string;
- * }) => Promise<{ readonly exitCode: number; readonly stdout: string; readonly stderr: string }>} ProcessRunner
- */
 
 /** @type {ProcessRunner} */
 function defaultSpawnRunner(command, args, { cwd, env, stdinText }) {
@@ -89,12 +87,14 @@ export function buildClaudeArgs(request) {
 
 /**
  * Create a ClaudeAdapter instance.
- * @param {{ readonly binary?: string; readonly runProcess?: ProcessRunner }} [options]
+ * @param {{ readonly binary?: string; readonly runProcess?: ProcessRunner; readonly hasBwrap?: () => boolean }} [options]
  * @returns {AgentAdapter}
  */
 export function createClaudeAdapter(options = {}) {
   const binary = options.binary ?? "claude";
   const runProcess = options.runProcess ?? defaultSpawnRunner;
+  const sandboxOptions =
+    options.hasBwrap === undefined ? {} : { hasBwrap: options.hasBwrap };
 
   return Object.freeze({
     providerId: "claude",
@@ -102,7 +102,7 @@ export function createClaudeAdapter(options = {}) {
     /** @param {SandboxPolicy} policy @returns {Promise<SandboxResult>} */
     async prepareSandbox(policy) {
       try {
-        protectGitMounts(policy.workspaceDir);
+        buildSandboxCommand(policy, binary, [], sandboxOptions);
         return ok(undefined);
       } catch (error) {
         return err({
@@ -115,11 +115,23 @@ export function createClaudeAdapter(options = {}) {
 
     /** @param {AgentInvocation} request @returns {Promise<InvokeResult>} */
     async invoke(request) {
-      const prep = await this.prepareSandbox(request.sandbox);
-      if (!prep.ok) return prep;
-
       const promptText = readFileSync(request.promptPath, "utf8");
-      const args = buildClaudeArgs(request);
+      const rawArgs = buildClaudeArgs(request);
+      let wrapped;
+      try {
+        wrapped = buildSandboxCommand(
+          request.sandbox,
+          binary,
+          rawArgs,
+          sandboxOptions,
+        );
+      } catch (error) {
+        return err({
+          code: "policy-denied",
+          message: error instanceof Error ? error.message : String(error),
+          retryable: false,
+        });
+      }
       /** @type {Record<string, string>} */
       const env = {
         PATH: process.env.PATH ?? "",
@@ -130,7 +142,7 @@ export function createClaudeAdapter(options = {}) {
 
       let proc;
       try {
-        proc = await runProcess(binary, args, {
+        proc = await runProcess(wrapped.command, wrapped.args, {
           cwd: request.workingDir,
           env,
           stdinText: promptText,
@@ -143,14 +155,15 @@ export function createClaudeAdapter(options = {}) {
         });
       }
 
-      const transcriptPath = path.join(
-        request.workingDir,
-        ".factory-transcript.jsonl",
-      );
+      const outDir = mkdtempSync(path.join(os.tmpdir(), "factory-claude-out-"));
       const scrubbedStdout = scrubCredentials(proc.stdout, [
         request.credential.value,
       ]);
-      writeFileSync(transcriptPath, scrubbedStdout, "utf8");
+      const transcriptPath = writeIsolatedOutputFile(
+        "transcript.jsonl",
+        scrubbedStdout,
+        outDir,
+      );
 
       const parsed = parseAgentStream(scrubbedStdout);
       if (parsed.streamError) {
@@ -176,16 +189,12 @@ export function createClaudeAdapter(options = {}) {
       /** @type {string | undefined} */
       let structuredOutputPath;
       if (parsed.structuredOutput !== undefined) {
-        structuredOutputPath = path.join(
-          request.workingDir,
-          ".factory-structured-output.json",
-        );
-        writeFileSync(
-          structuredOutputPath,
+        structuredOutputPath = writeIsolatedOutputFile(
+          "structured-output.json",
           scrubCredentials(JSON.stringify(parsed.structuredOutput, null, 2), [
             request.credential.value,
           ]),
-          "utf8",
+          outDir,
         );
       }
 

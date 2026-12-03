@@ -55,7 +55,7 @@ test("GitHub frontend normalizes empty reviewDecision, isolates owner approval g
   assert.deepEqual(verdict.pendingChecks, []);
 });
 
-test("GitHub frontend fails closed on malformed payloads", () => {
+test("GitHub frontend fails closed on malformed or missing required fields", () => {
   assert.throws(() => parseGitHubPrSnapshot(null), BoundaryParseError);
   assert.throws(
     () => parseGitHubPrSnapshot(basePr({ headSha: "not-a-sha" })),
@@ -64,6 +64,50 @@ test("GitHub frontend fails closed on malformed payloads", () => {
   assert.throws(
     () => parseGitHubPrSnapshot(basePr({ reviewDecision: "BOGUS" })),
     BoundaryParseError,
+  );
+  assert.throws(
+    () => parseGitHubPrSnapshot(basePr({ checks: undefined })),
+    BoundaryParseError,
+  );
+  assert.throws(
+    () => parseGitHubPrSnapshot(basePr({ reviewThreads: null })),
+    BoundaryParseError,
+  );
+  assert.throws(
+    () => parseGitHubPrSnapshot(basePr({ isDraft: "false" })),
+    BoundaryParseError,
+  );
+});
+
+test("Policy and soundness passes block REVIEW_REQUIRED from reaching READY", () => {
+  const ir = parseGitHubPrSnapshot(
+    basePr({ reviewDecision: "REVIEW_REQUIRED" }),
+  );
+  const verdict = evaluatePrReadiness(ir);
+  assert.equal(verdict.status, "BLOCKED");
+  assert.equal(verdict.tier, "merge-gate");
+  assert.equal(verdict.exitCode, 5);
+
+  const forged = {
+    status: "READY",
+    exitCode: 0,
+    number: ir.number,
+    headSha: ir.headSha,
+    proof: {
+      mergeability: "clear",
+      threads: [],
+      ci: { status: "clean", checks: [] },
+      gate: {
+        state: "OPEN",
+        isDraft: false,
+        ownerGatePending: false,
+        reviewDecision: null,
+      },
+    },
+  };
+  assert.throws(
+    () => assertSoundPrVerdict(ir, /** @type {any} */ (forged)),
+    SoundnessViolationError,
   );
 });
 
@@ -236,6 +280,36 @@ test("runPipeline executes ordered middlewares and enforces stage report soundne
         },
         { requireRunProvenErrors: true },
       ),
+    SoundnessViolationError,
+  );
+
+  await assert.rejects(
+    () =>
+      runPipeline({
+        handler: {
+          stageId: "spec-verify",
+          requiredEffect: "read",
+          async execute() {
+            return ok({
+              stageId: "spec-verify",
+              status: "pass",
+              summary: "handler ok",
+            });
+          },
+        },
+        middlewares: [
+          async () =>
+            ok({
+              stageId: "spec-verify",
+              status: "pass",
+              summary: "middleware forged pass",
+              findings: [
+                { severity: "error", message: "hidden by middleware" },
+              ],
+            }),
+        ],
+        ctx,
+      }),
     SoundnessViolationError,
   );
 });

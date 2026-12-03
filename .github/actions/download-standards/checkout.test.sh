@@ -118,6 +118,19 @@ rc=0
   _ "$action_directory" >/dev/null 2>&1) || rc=$?
 [[ $rc -eq 2 ]] || fail "unreachable standards in a reader's step: exit $rc"
 
+new_job 7
+STANDARDS_REF="$second" bash "$action_directory/checkout.sh" >"$temporary_directory/par1" 2>"$temporary_directory/par1.err" &
+pid1=$!
+STANDARDS_REF="$second" bash "$action_directory/checkout.sh" >"$temporary_directory/par2" 2>"$temporary_directory/par2.err" &
+pid2=$!
+rc1=0
+rc2=0
+wait "$pid1" || rc1=$?
+wait "$pid2" || rc2=$?
+[[ $rc1 -eq 0 && $rc2 -eq 0 ]] || fail "concurrent checkout failed: rc1=$rc1 rc2=$rc2"
+[[ "$(<"$temporary_directory/par1")" == "$RUNNER_TEMP/ci-workflows-standards/$second" && "$(<"$temporary_directory/par2")" == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
+  fail "concurrent checkout returned mismatched paths"
+
 if ((failures > 0)); then
   printf '%d download-standards test(s) failed\n' "$failures"
   exit 1

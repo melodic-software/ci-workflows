@@ -79,6 +79,18 @@ export const badReadyReviewDecision: ReadyPr = {
   },
 };
 
+export const badReadyReviewRequired: ReadyPr = {
+  ...validReady,
+  proof: {
+    ...validReady.proof,
+    gate: {
+      ...validReady.proof.gate,
+      // @ts-expect-error REVIEW_REQUIRED is excluded from ReadyPr proof
+      reviewDecision: "REVIEW_REQUIRED",
+    },
+  },
+};
+
 export const badReadyThreads: ReadyPr = {
   ...validReady,
   proof: {
