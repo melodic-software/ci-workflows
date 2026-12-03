@@ -12,6 +12,7 @@ VERSION="${VERSION:?run.sh: VERSION is required}"
 PATHS="${PATHS:-}"
 FAIL_ON_SEVERITY="${FAIL_ON_SEVERITY:?run.sh: FAIL_ON_SEVERITY is required}"
 CONFIG="${CONFIG:-}"
+PERSONA="${PERSONA:-regular}"
 DEGRADED_FAILS="${DEGRADED_FAILS:-false}"
 ANNOTATE_FILES="${ANNOTATE_FILES:-true}"
 ANNOTATE_REPOSITORY="${ANNOTATE_REPOSITORY:-}"
@@ -37,6 +38,10 @@ input_error() {
 case "$FAIL_ON_SEVERITY" in
   never | low | medium | high) ;;
   *) input_error "fail-on-severity must be never, low, medium or high, got '$FAIL_ON_SEVERITY'" ;;
+esac
+case "$PERSONA" in
+  regular | pedantic | auditor) ;;
+  *) input_error "persona must be regular, pedantic or auditor, got '$PERSONA'" ;;
 esac
 case "$DEGRADED_FAILS" in
   true | false) ;;
@@ -74,7 +79,7 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/zizmor.XXXXXX")
 trap 'rm -rf -- "$work"; summary' EXIT
 mkdir -- "$work/cache"
 
-args=(--format=json-v1 --strict-collection --persona=regular --color=never --no-progress
+args=(--format=json-v1 --strict-collection "--persona=$PERSONA" --color=never --no-progress
   "--cache-dir=$work/cache")
 if [[ -n "$CONFIG" ]]; then
   args+=("--config=$CONFIG")
