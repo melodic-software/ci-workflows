@@ -1,0 +1,23 @@
+name: Check Hosted Runners
+description: >-
+  Fail a private or internal repository's workflow job that would run on a
+  GitHub-hosted runner, since those minutes bill. Offline and read-only over
+  `.github/workflows` under `root`; skips a public repository. A job keyed
+  `<workflow path>#<job id>` under `exceptions` in `.github/runner-policy.json`
+  is exempt.
+
+inputs:
+  root:
+    description: Repository root directory to check.
+    required: false
+    default: "."
+  visibility:
+    description: >-
+      Repository visibility: `public` skips the check, `private` and
+      `internal` enforce it, and any other value fails the step.
+    required: false
+    default: ${{ github.event.repository.visibility }}
+
+runs:
+  using: node24
+  main: index.cjs

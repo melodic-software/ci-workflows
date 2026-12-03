@@ -1829,6 +1829,24 @@ When the caller checkout contains `.github/workflows/actions.lock`, the lane
 also runs `$/.github/actions/verify-actions-lock` in auto-detecting mode and
 blocks on stale, mismatched, or orphaned lockfile entries regardless of
 `fail-on-severity`; repositories without `actions.lock` skip that step.
+On a private or internal caller (read from `github.event.repository.visibility`,
+so no API call; a public caller skips it), the lane also runs
+`$/.github/actions/check-hosted-runners`, which fails every job that would run
+on a GitHub-hosted runner, since those minutes bill. A hosted label is one
+starting `ubuntu-`, `windows-`, `macos-` or `xcode-`, the prefixes of the
+[GitHub-hosted][gh-hosted-runners] and [macOS larger][gh-larger-runners] runner
+labels; a target that includes `self-hosted`, and a runner group with no
+labels, pass. `runs-on` is read as a string, a list or a `group`/`labels`
+object; `${{ matrix.<key> }}` and `${{ inputs.<name> }}` resolve to the
+matrix values and the input's defaults and choice options, and any other
+expression fails closed. A workflow whose only trigger is `workflow_call` is
+audited through each local caller with the inputs that caller passes; a call
+to a `melodic-software/ci-workflows` reusable is audited against this
+repository's copy of it, and a call to any other repository's reusable is
+checked only for a hosted `runner` input. A job keyed `<workflow path>#<job id>`
+under `exceptions` in `.github/runner-policy.json` (the standards runner-policy
+exception inventory) is exempt. Annotations read
+`::error file=<path>,line=<n>,title=private-hosted-runner::<message>`.
 Onboarded workflows and `$/` composites must stay within `workflow-yaml.cjs`'s
 YAML subset (a single leading `---` is accepted; YAML anchors, aliases, merge
 keys, and explicit tags fail closed). Inputs are documented inline.
@@ -2430,6 +2448,8 @@ its entry says which commit's `source-control.yaml` it reads and what failing
 closed means for it.
 
 [gh-actions-conventions]: https://github.com/melodic-software/standards/blob/main/components/github-actions-conventions/README.md
+[gh-hosted-runners]: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+[gh-larger-runners]: https://docs.github.com/en/actions/reference/runners/larger-runners
 [nested-pin-discussion]: https://github.com/orgs/community/discussions/70237
 [org-actions-policy]: https://docs.github.com/en/organizations/managing-organization-settings/disabling-or-limiting-github-actions-for-your-organization
 [osv-installation]: https://google.github.io/osv-scanner/installation/
