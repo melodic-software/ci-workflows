@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -74,6 +80,35 @@ test("resolve-prompt prefers consumer override, falls back to bundled default, a
       ".github/prompts/code-review.md",
     );
     assert.equal(overridden, overrideFile);
+
+    const trustedOnly = resolvePromptOrSchemaFile(
+      dir,
+      BUNDLED_ROOT,
+      ".github/prompts/code-review.md",
+      { allowWorkspaceOverride: false },
+    );
+    assert.equal(
+      trustedOnly,
+      path.join(BUNDLED_ROOT, ".github/prompts/code-review.md"),
+    );
+
+    const outsideDir = makeTempDir();
+    try {
+      const outsidePrompt = path.join(outsideDir, "evil.md");
+      writeFileSync(outsidePrompt, "# Evil\n");
+      symlinkSync(outsidePrompt, path.join(localDir, "symlink.md"));
+      assert.throws(
+        () =>
+          resolvePromptOrSchemaFile(
+            dir,
+            BUNDLED_ROOT,
+            ".github/prompts/symlink.md",
+          ),
+        /symlink path escapes root/u,
+      );
+    } finally {
+      rmSync(outsideDir, { recursive: true, force: true });
+    }
 
     assert.throws(
       () => resolvePromptOrSchemaFile(dir, BUNDLED_ROOT, "../secret.md"),

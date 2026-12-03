@@ -24,19 +24,19 @@ export const PROTECTED_TRIAGE_DOMAINS = Object.freeze([
 /** @type {Readonly<Record<ProtectedTriageDomain, RegExp>>} */
 const DOMAIN_PATTERNS = Object.freeze({
   security:
-    /\b(?:security|vuln(?:erability)?|xss|sqli|ssrf|csrf|injection|rce|traversal|sandbox|secret|credential|cwe-\d+|untrusted|sanitize|escape|privilege)\b/iu,
+    /\b(?:securit|vuln|xss\b|sqli\b|ssrf\b|csrf\b|inject|rce\b|travers|sandbox|secret|credential|cwe-\d+|untrusted|sanitiz|unsanitiz|escap|privileg)/iu,
   privacy:
-    /\b(?:privacy|pii|gdpr|ccpa|personal data|redaction|telemetry leak|data retention|anonymiz)/iu,
-  auth: /\b(?:auth(?:n|z|entication|orization)?|oauth|oidc|jwt|rbac|acl|permission|token|session|impersonat)/iu,
+    /\b(?:privac|pii\b|gdpr\b|ccpa\b|personal data|redact|telemetry leak|data retention|anonymiz)/iu,
+  auth: /\b(?:auth(?:n|z|entic|oriz)?|oauth|oidc\b|jwt\b|rbac\b|acl\b|permission|token|session|impersonat)/iu,
   migration:
-    /\b(?:migration|migrate|schema change|backfill|rollback|data loss|destructive alter|downtime|ddl)\b/iu,
+    /\b(?:migrat|schema changes?|backfill|rollback|data loss|destructive alter|downtime|ddl\b)/iu,
   concurrency:
-    /\b(?:concurrency|concurrent|race condition|deadlock|toctou|atomic(?:ity)?|mutex|lock(?:ing)?|reentrancy|idempoten)/iu,
+    /\b(?:concurren|race condition|deadlock|toctou\b|atomic|mutex|lock(?:ing|s)?\b|reentran|idempoten)/iu,
 });
 
 const LOW_SIGNAL_SEVERITIES = new Set(["info", "nit", "style"]);
-const LOW_SIGNAL_BODY_PATTERN =
-  /\b(?:nit(?:pick)?|formatting|whitespace|style only|typo|prefer const|minor style)\b/iu;
+const LOW_SIGNAL_PREFIX_PATTERN =
+  /^\s*(?:nit(?:pick)?|style(?:\s+only)?|formatting|typo)\s*:/iu;
 
 /**
  * Detect protected domains referenced by a thread's category, file path, or body.
@@ -105,11 +105,15 @@ export function classifyBotThread(thread) {
     );
   }
 
+  const isExplicitLowSignal =
+    thread.severity !== undefined
+      ? LOW_SIGNAL_SEVERITIES.has(thread.severity)
+      : LOW_SIGNAL_PREFIX_PATTERN.test(thread.body);
   const wouldOtherwiseAutoResolve =
-    thread.isOutdated ||
-    (thread.severity !== undefined &&
-      LOW_SIGNAL_SEVERITIES.has(thread.severity)) ||
-    LOW_SIGNAL_BODY_PATTERN.test(thread.body);
+    isExplicitLowSignal &&
+    (thread.isOutdated ||
+      (thread.severity !== undefined &&
+        LOW_SIGNAL_SEVERITIES.has(thread.severity)));
 
   if (protectedDomains.length > 0) {
     const disposition = thread.isOutdated ? "escalate-human" : "fix-required";
@@ -142,8 +146,21 @@ export function classifyBotThread(thread) {
         threadId: thread.id,
         disposition: "auto-resolve",
         reason: thread.isOutdated
-          ? "outdated non-protected bot thread"
+          ? "outdated low-signal non-protected bot thread"
           : "low-signal style/nit non-protected bot thread",
+        protectedDomains,
+        autoResolveBlockedByInvariant: false,
+      }),
+    );
+  }
+
+  if (thread.isOutdated) {
+    return assertSoundBotTriage(
+      Object.freeze({
+        threadId: thread.id,
+        disposition: "escalate-human",
+        reason:
+          "outdated non-nit bot finding requires confirmation before resolving",
         protectedDomains,
         autoResolveBlockedByInvariant: false,
       }),

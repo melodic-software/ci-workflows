@@ -22,7 +22,7 @@ on:
         type: string
         default: automations
       allowed-labels:
-        description: Comma-separated allowlist of labels the apply job may add.
+        description: Comma-separated allowlist of labels the apply job may add (empty applies none).
         type: string
         default: ''
       lane-transcript-public-key:
@@ -75,6 +75,7 @@ jobs:
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
+      context-artifact: ${{ steps.stage.outputs.artifact-name }}
       conwip-low-water: ${{ steps.config.outputs.conwip-low-water }}
       conwip-high-water: ${{ steps.config.outputs.conwip-high-water }}
     steps:
@@ -102,6 +103,49 @@ jobs:
           config-path: ${{ inputs.config-path }}
           stage: intake
 
+      - name: Stage untrusted issue context
+        id: stage
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          CONTEXT_DIR: ${{ runner.temp }}/factory-intake-context
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const issueNumber = Number(process.env.ISSUE_NUMBER);
+            const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
+            const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issueNumber, per_page: 100 });
+            const payload = {
+              kind: 'intake-triage',
+              issue_number: issueNumber,
+              title: issue.title || '',
+              body: issue.body || '',
+              author_login: issue.user?.login || '',
+              labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),
+              comments: comments.slice(0, 30).map((c) => ({
+                author_login: c.user?.login || '',
+                author_type: c.user?.type || 'User',
+                body: c.body || '',
+              })),
+            };
+            fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
+            fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
+            core.setOutput('artifact-name', `factory-intake-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
+
+      - name: Upload issue context artifact
+        if: ${{ steps.stage.outputs.artifact-name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.stage.outputs.artifact-name }}
+          path: ${{ runner.temp }}/factory-intake-context/context.json
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
   triage-api-key:
     name: Triage API Key
     needs: resolve-config
@@ -117,6 +161,8 @@ jobs:
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
       json-schema-file: .github/prompts/intake-triage.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
+      trusted-prompts-only: true
       model: ${{ needs.resolve-config.outputs.model }}
       effort: ${{ needs.resolve-config.outputs.effort }}
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
@@ -152,6 +198,8 @@ jobs:
       fallback-reason: ${{ needs.triage-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
       json-schema-file: .github/prompts/intake-triage.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
+      trusted-prompts-only: true
       model: ${{ needs.resolve-config.outputs.model }}
       effort: ${{ needs.resolve-config.outputs.effort }}
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
@@ -188,6 +236,8 @@ jobs:
       fallback-reason: ${{ needs.triage-subscription.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
       json-schema-file: .github/prompts/intake-triage.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
+      trusted-prompts-only: true
       model: ${{ needs.resolve-config.outputs.model }}
       effort: ${{ needs.resolve-config.outputs.effort }}
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
@@ -259,25 +309,34 @@ jobs:
           script: |
             const fs = require('node:fs');
             const path = require('node:path');
-            const forbidden = new Set(['agent-ready', 'provenance: untrusted']);
-            const out = { applied: 'false', needsHuman: 'false', conwipAdmitted: 'false', summary: 'skipped' };
+            const forbiddenExact = new Set(['agent-ready', 'provenance: untrusted', 'governance-managed']);
+            const forbiddenPrefixes = ['work-class:', 'status:', 'merge-path:', 'post-merge:'];
+            const isForbidden = (label) => {
+              const lower = label.toLowerCase();
+              return forbiddenExact.has(lower) || forbiddenPrefixes.some((p) => lower.startsWith(p));
+            };
+            const out = { applied: 'false', needsHuman: 'false', conwipAdmitted: 'false', summary: 'skipped', labelsApplied: 0 };
             if (process.env.ENABLED === 'true' && process.env.ARTIFACT_NAME) {
               const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
               if (fs.existsSync(filePath)) {
                 const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
                 const allow = new Set((process.env.ALLOWED_LABELS || '').split(',').map((s) => s.trim()).filter(Boolean));
-                const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 });
-                const existing = new Set(repoLabels.map((l) => l.name));
-                const labels = (Array.isArray(data.labels) ? data.labels : [])
-                  .filter((l) => typeof l === 'string' && !forbidden.has(l) && existing.has(l) && (allow.size === 0 || allow.has(l)));
+                let labels = [];
+                if (allow.size > 0) {
+                  const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 });
+                  const existing = new Set(repoLabels.map((l) => l.name));
+                  labels = (Array.isArray(data.labels) ? data.labels : [])
+                    .filter((l) => typeof l === 'string' && !isForbidden(l) && allow.has(l) && existing.has(l));
+                }
                 const issueNumber = Number(process.env.ISSUE_NUMBER);
                 if (labels.length > 0) {
                   await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
                 }
-                out.applied = 'true';
+                out.labelsApplied = labels.length;
+                out.applied = String(labels.length > 0);
                 out.needsHuman = String(Boolean(data.needs_human));
                 out.conwipAdmitted = String(Boolean(data.conwip_eligible && !data.needs_human));
-                out.summary = String(data.triage_summary || 'triage applied').replaceAll('@', '@\u200b');
+                out.summary = String(data.triage_summary || 'triage completed').replaceAll('@', '@\u200b');
               }
             }
             core.setOutput('triage-applied', out.applied);
@@ -288,7 +347,7 @@ jobs:
               .addTable([
                 [{ data: 'Field', header: true }, { data: 'Value', header: true }],
                 ['Enabled', process.env.ENABLED || 'false'],
-                ['Applied', out.applied],
+                ['Labels applied', String(out.labelsApplied)],
                 ['Needs human', out.needsHuman],
                 ['CONWIP admitted', out.conwipAdmitted],
                 ['Summary', out.summary],

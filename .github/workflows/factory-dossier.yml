@@ -70,12 +70,14 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
+      issues: read
     outputs:
       enabled: ${{ steps.plan.outputs.enabled }}
       dossier-branch: ${{ steps.plan.outputs.dossier-branch }}
       run-explore: ${{ steps.plan.outputs.run-explore }}
       run-research: ${{ steps.plan.outputs.run-research }}
       run-prune: ${{ steps.plan.outputs.run-prune }}
+      context-artifact: ${{ steps.stage.outputs.artifact-name }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -135,6 +137,46 @@ jobs:
             echo "run-prune=$run_prune"
           } >>"$GITHUB_OUTPUT"
 
+      - name: Stage issue context for dossier legs
+        id: stage
+        if: ${{ steps.plan.outputs.run-explore == 'true' || steps.plan.outputs.run-research == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          DOSSIER_BRANCH: ${{ steps.plan.outputs.dossier-branch }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          CONTEXT_DIR: ${{ runner.temp }}/factory-dossier-context
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const issueNumber = Number(process.env.ISSUE_NUMBER);
+            const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
+            const payload = {
+              kind: 'dossier',
+              issue_number: issueNumber,
+              command_label: process.env.COMMAND_LABEL,
+              dossier_branch: process.env.DOSSIER_BRANCH,
+              title: issue.title || '',
+              body: issue.body || '',
+              labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),
+            };
+            fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
+            fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
+            core.setOutput('artifact-name', `factory-dossier-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
+
+      - name: Upload dossier context artifact
+        if: ${{ steps.stage.outputs.artifact-name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.stage.outputs.artifact-name }}
+          path: ${{ runner.temp }}/factory-dossier-context/context.json
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
   collect-exploration:
     name: Collect Exploration
     needs: resolve-config
@@ -150,6 +192,7 @@ jobs:
       credential-kind: api-key
       prompt-file: .github/prompts/dossier-explore.md
       json-schema-file: .github/prompts/dossier-explore.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
       model: ${{ needs.resolve-config.outputs.model }}
       effort: ${{ needs.resolve-config.outputs.effort }}
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
@@ -184,6 +227,7 @@ jobs:
       credential-kind: api-key
       prompt-file: .github/prompts/dossier-research.md
       json-schema-file: .github/prompts/dossier-research.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
       model: ${{ needs.resolve-config.outputs.model }}
       effort: ${{ needs.resolve-config.outputs.effort }}
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}

@@ -17,6 +17,10 @@ on:
         description: Exact 40-hex commit SHA under review (binds verdicts and `verifyHold`).
         type: string
         required: true
+      base-ref:
+        description: Trusted base branch ref for resolving `.factory.json`; empty uses default branch.
+        type: string
+        default: ''
       stage:
         description: >-
           Composable stage selector (`all`, `code-review`, `security-review`,
@@ -59,6 +63,12 @@ on:
       merge-risk-escalated:
         description: '`true` when deterministic merge-risk triggered LLM escalation.'
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-escalated }}
+      code-review-verdict:
+        description: SHA-bound `code-review` verdict (`pass`, `changes-requested`, `escalate`, `fail`, or `skip`).
+        value: ${{ jobs.publish-pipeline-verdict.outputs.code-review-verdict }}
+      security-review-verdict:
+        description: SHA-bound `security-review` verdict (`pass`, `fail`, `escalate`, or `skip`).
+        value: ${{ jobs.publish-pipeline-verdict.outputs.security-review-verdict }}
       spec-verify-status:
         description: SHA-bound `spec-verify` outcome (`pass`, `fail`, `skip`, or `hold`).
         value: ${{ jobs.publish-pipeline-verdict.outputs.spec-verify-status }}
@@ -66,7 +76,7 @@ on:
         description: Fail-closed `verifyHold` gate (`true` blocks merge until verified at `head-sha`).
         value: ${{ jobs.publish-pipeline-verdict.outputs.verify-hold }}
       auto-resolved-threads:
-        description: Count of non-protected bot review threads auto-resolved.
+        description: Count of non-protected bot review threads actually auto-resolved via GraphQL.
         value: ${{ jobs.publish-pipeline-verdict.outputs.auto-resolved-threads }}
       pipeline-outcome:
         description: Consolidated pipeline outcome (`pass`, `hold`, or `fail`).
@@ -94,6 +104,7 @@ jobs:
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated }}
+      context-artifact: ${{ steps.fetch.outputs.context-artifact }}
       code-model: ${{ steps.cfg-code.outputs.model }}
       code-effort: ${{ steps.cfg-code.outputs.effort }}
       code-max-turns: ${{ steps.cfg-code.outputs.max-turns }}
@@ -107,10 +118,10 @@ jobs:
       spec-max-turns: ${{ steps.cfg-spec.outputs.max-turns }}
       spec-prompt: ${{ steps.cfg-spec.outputs.prompt }}
     steps:
-      - name: Check out repository
+      - name: Check out trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.head-sha }}
+          ref: ${{ inputs.base-ref }}
           persist-credentials: false
 
       - name: Validate PR inputs
@@ -156,12 +167,16 @@ jobs:
           stage: spec-verify
           write-summary: 'false'
 
-      - name: Fetch paginated PR files and review threads
+      - name: Fetch paginated PR files and GraphQL review threads
+        id: fetch
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           RISK_FILE: ${{ runner.temp }}/pr-risk-input.json
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
+          CONTEXT_FILE: ${{ runner.temp }}/pr-context.json
         with:
           script: |
             const fs = require('node:fs');
@@ -178,17 +193,66 @@ jobs:
             const filesTruncated = pr.changed_files > files.length || files.length >= 3000;
             const commitsTruncated = pr.commits > 250;
             fs.writeFileSync(process.env.RISK_FILE, JSON.stringify({ files, commitsCount: pr.commits, filesTruncated, commitsTruncated }), 'utf8');
+            fs.writeFileSync(
+              process.env.CONTEXT_FILE,
+              JSON.stringify(
+                {
+                  kind: 'pr-pipeline',
+                  pr_number: pullNumber,
+                  head_sha: process.env.HEAD_SHA,
+                  base_ref: pr.base?.ref || 'main',
+                  title: pr.title || '',
+                  body: pr.body || '',
+                  files,
+                  files_truncated: filesTruncated,
+                  commits_truncated: commitsTruncated,
+                },
+                null,
+                2,
+              ),
+              'utf8',
+            );
+            core.setOutput('context-artifact', `factory-pr-context-${pullNumber}-${process.env.RUN_ATTEMPT}`);
 
-            const comments = await github.paginate(github.rest.pulls.listReviewComments, { ...context.repo, pull_number: pullNumber, per_page: 100 });
-            const threads = comments.map((c) => ({
-              id: String(c.node_id || c.id),
-              authorLogin: c.user?.login || '',
-              authorType: c.user?.type || 'User',
-              body: c.body || '',
-              path: c.path || '',
-              isOutdated: c.position === null,
-              resolved: false,
-            }));
+            const query = `
+              query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    reviewThreads(first: 100) {
+                      nodes {
+                        id
+                        isResolved
+                        isOutdated
+                        path
+                        comments(first: 1) {
+                          nodes {
+                            body
+                            author {
+                              __typename
+                              login
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            `;
+            const gql = await github.graphql(query, { owner: context.repo.owner, repo: context.repo.repo, number: pullNumber });
+            const rawThreads = gql?.repository?.pullRequest?.reviewThreads?.nodes || [];
+            const threads = rawThreads.map((t) => {
+              const first = t.comments?.nodes?.[0] || {};
+              return {
+                id: String(t.id),
+                authorLogin: first.author?.login || '',
+                authorType: first.author?.__typename || 'User',
+                body: first.body || '',
+                path: t.path || '',
+                isOutdated: Boolean(t.isOutdated),
+                resolved: Boolean(t.isResolved),
+              };
+            });
             fs.writeFileSync(process.env.THREADS_FILE, JSON.stringify({ threads }), 'utf8');
 
       - name: Score deterministic merge risk
@@ -203,6 +267,16 @@ jobs:
         with:
           name: factory-pr-threads-${{ inputs.pr-number }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pr-threads-input.json
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload PR context artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.fetch.outputs.context-artifact }}
+          path: ${{ runner.temp }}/pr-context.json
           archive: false
           retention-days: 1
           if-no-files-found: error
@@ -257,6 +331,8 @@ jobs:
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
       json-schema-file: .github/prompts/code-review.schema.json
+      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+      trusted-prompts-only: true
       model: ${{ needs.resolve-pr-context.outputs.code-model }}
       effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
       max-turns: ${{ needs.resolve-pr-context.outputs.code-max-turns }}
@@ -292,6 +368,8 @@ jobs:
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
       json-schema-file: .github/prompts/security-review.schema.json
+      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+      trusted-prompts-only: true
       model: ${{ needs.resolve-pr-context.outputs.sec-model }}
       effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
       max-turns: ${{ needs.resolve-pr-context.outputs.sec-max-turns }}
@@ -327,10 +405,27 @@ jobs:
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-pr-context.outputs.spec-prompt }}
       json-schema-file: .github/prompts/spec-verify.schema.json
+      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+      trusted-prompts-only: true
       model: ${{ needs.resolve-pr-context.outputs.spec-model }}
       effort: ${{ needs.resolve-pr-context.outputs.spec-effort }}
       max-turns: ${{ needs.resolve-pr-context.outputs.spec-max-turns }}
       permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Bash
+      disallowed-tools: |
+        Edit
+        Write
+        WebFetch
+        WebSearch
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -380,11 +475,27 @@ jobs:
       pull-requests: write
       issues: write
     outputs:
+      code-review-verdict: ${{ steps.verdict.outputs.code-review-verdict }}
+      security-review-verdict: ${{ steps.verdict.outputs.security-review-verdict }}
       spec-verify-status: ${{ steps.verdict.outputs.spec-verify-status }}
       verify-hold: ${{ steps.verdict.outputs.verify-hold }}
       auto-resolved-threads: ${{ steps.verdict.outputs.auto-resolved-threads }}
       pipeline-outcome: ${{ steps.verdict.outputs.pipeline-outcome }}
     steps:
+      - name: Download code review structured output
+        if: ${{ needs.review-code.outputs.structured-output-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.review-code.outputs.structured-output-artifact }}
+          path: ${{ runner.temp }}/code-review
+
+      - name: Download security review structured output
+        if: ${{ needs.review-security.outputs.structured-output-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.review-security.outputs.structured-output-artifact }}
+          path: ${{ runner.temp }}/security-review
+
       - name: Download spec verify structured output
         if: ${{ needs.verify-spec.outputs.structured-output-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -392,16 +503,28 @@ jobs:
           name: ${{ needs.verify-spec.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/spec-verify
 
-      - name: Enforce fail-closed verify hold and write step summary
+      - name: Enforce fail-closed gates and write step summary
         id: verdict
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ inputs.head-sha }}
+          STAGE: ${{ inputs.stage }}
+          CTX_RESULT: ${{ needs.resolve-pr-context.result }}
+          RUN_CODE: ${{ needs.resolve-pr-context.outputs.run-code-review }}
+          RUN_SEC: ${{ needs.resolve-pr-context.outputs.run-security-review }}
+          RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
+          CODE_RESULT: ${{ needs.review-code.result }}
+          SEC_RESULT: ${{ needs.review-security.result }}
+          SPEC_RESULT: ${{ needs.verify-spec.result }}
+          CODE_ARTIFACT: ${{ needs.review-code.outputs.structured-output-artifact }}
+          SEC_ARTIFACT: ${{ needs.review-security.outputs.structured-output-artifact }}
+          SPEC_ARTIFACT: ${{ needs.verify-spec.outputs.structured-output-artifact }}
+          CODE_DIR: ${{ runner.temp }}/code-review
+          SEC_DIR: ${{ runner.temp }}/security-review
+          SPEC_DIR: ${{ runner.temp }}/spec-verify
           SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
           SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
-          SPEC_ARTIFACT: ${{ needs.verify-spec.outputs.structured-output-artifact }}
-          SPEC_DIR: ${{ runner.temp }}/spec-verify
           RISK_TIER: ${{ needs.resolve-pr-context.outputs.merge-risk-tier }}
           RISK_SCORE: ${{ needs.resolve-pr-context.outputs.merge-risk-score }}
           RISK_ESC: ${{ needs.resolve-pr-context.outputs.merge-risk-escalated }}
@@ -411,38 +534,106 @@ jobs:
           script: |
             const fs = require('node:fs');
             const path = require('node:path');
+            const readJson = (dir, name) => {
+              if (!name) return null;
+              const filePath = path.join(dir, name);
+              return fs.existsSync(filePath) ? JSON.parse(fs.readFileSync(filePath, 'utf8')) : null;
+            };
+            let codeVerdict = 'skip';
+            let secVerdict = 'skip';
             let specStatus = 'skip';
             let verifyHold = false;
-            if (process.env.SPEC_ENABLED === 'true') {
-              if (process.env.SPEC_SKIP === 'true') {
-                specStatus = 'skip';
-                verifyHold = false;
-              } else {
-                verifyHold = true;
-                specStatus = 'hold';
-                if (process.env.SPEC_ARTIFACT) {
-                  const filePath = path.join(process.env.SPEC_DIR, process.env.SPEC_ARTIFACT);
-                  if (fs.existsSync(filePath)) {
-                    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-                    const shaMatch = data.head_sha === process.env.HEAD_SHA;
+            let resolvedCount = 0;
+
+            if (process.env.CTX_RESULT !== 'success') {
+              verifyHold = true;
+              specStatus = 'hold';
+            } else {
+              if (process.env.RUN_CODE === 'true') {
+                const data = readJson(process.env.CODE_DIR, process.env.CODE_ARTIFACT);
+                if (process.env.CODE_RESULT !== 'success' || !data || data.head_sha !== process.env.HEAD_SHA) {
+                  codeVerdict = 'fail';
+                } else {
+                  codeVerdict = String(data.verdict || 'fail');
+                }
+              }
+              if (process.env.RUN_SEC === 'true') {
+                const data = readJson(process.env.SEC_DIR, process.env.SEC_ARTIFACT);
+                if (process.env.SEC_RESULT !== 'success' || !data || data.head_sha !== process.env.HEAD_SHA) {
+                  secVerdict = 'fail';
+                } else {
+                  secVerdict = String(data.verdict || 'fail');
+                }
+              }
+              const specRequested = process.env.STAGE === 'all' || process.env.STAGE === 'spec-verify';
+              if (specRequested && process.env.SPEC_ENABLED === 'true') {
+                if (process.env.SPEC_SKIP === 'true' && process.env.RUN_SPEC !== 'true') {
+                  specStatus = 'skip';
+                  verifyHold = false;
+                } else {
+                  verifyHold = true;
+                  specStatus = 'hold';
+                  const data = readJson(process.env.SPEC_DIR, process.env.SPEC_ARTIFACT);
+                  if (process.env.SPEC_RESULT === 'success' && data && data.head_sha === process.env.HEAD_SHA) {
                     const criteria = Array.isArray(data.criteria_checked) ? data.criteria_checked : [];
-                    const runProven = criteria.every((c) => typeof c.proof_command === 'string' && c.proof_command.trim() !== '');
-                    if (shaMatch && runProven && data.verdict === 'pass') {
+                    const allPassed =
+                      criteria.length > 0 &&
+                      criteria.every(
+                        (c) =>
+                          c.status === 'pass' &&
+                          c.exit_code === 0 &&
+                          typeof c.proof_command === 'string' &&
+                          c.proof_command.trim() !== '',
+                      );
+                    if (allPassed && data.verdict === 'pass') {
                       specStatus = 'pass';
                       verifyHold = false;
-                    } else if (data.verdict === 'fail') {
+                    } else if (data.verdict === 'fail' || criteria.some((c) => c.status === 'fail')) {
                       specStatus = 'fail';
                       verifyHold = true;
                     }
                   }
                 }
               }
+              const autoIds = JSON.parse(process.env.AUTO_RESOLVE_IDS || '[]');
+              const resolveMutation = `
+                mutation($threadId: ID!) {
+                  resolveReviewThread(input: { threadId: $threadId }) {
+                    thread {
+                      id
+                      isResolved
+                    }
+                  }
+                }
+              `;
+              for (const threadId of autoIds) {
+                if (typeof threadId !== 'string' || threadId === '') continue;
+                try {
+                  const res = await github.graphql(resolveMutation, { threadId });
+                  if (res?.resolveReviewThread?.thread?.isResolved) {
+                    resolvedCount += 1;
+                  }
+                } catch (error) {
+                  core.info(`Could not resolve thread ${threadId}: ${error.message}`);
+                }
+              }
             }
-            const autoIds = JSON.parse(process.env.AUTO_RESOLVE_IDS || '[]');
-            const outcome = specStatus === 'fail' ? 'fail' : verifyHold ? 'hold' : 'pass';
+
+            const hasFail =
+              process.env.CTX_RESULT !== 'success' ||
+              codeVerdict === 'changes-requested' ||
+              codeVerdict === 'fail' ||
+              secVerdict === 'fail' ||
+              specStatus === 'fail';
+            const hasHold =
+              verifyHold || codeVerdict === 'escalate' || secVerdict === 'escalate';
+            const outcome = hasFail ? 'fail' : hasHold ? 'hold' : 'pass';
+
+            core.setOutput('code-review-verdict', codeVerdict);
+            core.setOutput('security-review-verdict', secVerdict);
             core.setOutput('spec-verify-status', specStatus);
             core.setOutput('verify-hold', String(verifyHold));
-            core.setOutput('auto-resolved-threads', String(autoIds.length));
+            core.setOutput('auto-resolved-threads', String(resolvedCount));
             core.setOutput('pipeline-outcome', outcome);
             await core.summary
               .addHeading(`Factory PR Pipeline: PR #${process.env.PR_NUMBER}`, 3)
@@ -450,8 +641,10 @@ jobs:
                 [{ data: 'Stage / Gate', header: true }, { data: 'Result', header: true }],
                 ['Head SHA', `\`${(process.env.HEAD_SHA || '').slice(0, 7)}\``],
                 ['Merge risk', `\`${process.env.RISK_TIER || 'unknown'}\` (${process.env.RISK_SCORE || '0'}/100, escalated=${process.env.RISK_ESC || 'false'})`],
+                ['Code review', `\`${codeVerdict}\``],
+                ['Security review', `\`${secVerdict}\``],
                 ['Spec verify', `\`${specStatus}\` (verifyHold=${verifyHold})`],
-                ['Bot threads auto-resolvable', `${autoIds.length} (invariant-protected: ${process.env.INVARIANT_COUNT || '0'})`],
+                ['Bot threads auto-resolved', `${resolvedCount} (invariant-protected: ${process.env.INVARIANT_COUNT || '0'})`],
                 ['Pipeline outcome', `\`${outcome}\``],
               ])
               .write();

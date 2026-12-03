@@ -26,6 +26,12 @@ inputs:
     description: Optional repository-relative JSON schema path for `resolve-prompt`.
     required: false
     default: ""
+  allow-workspace-override:
+    description: >-
+      When `'false'`, `resolve-prompt` ignores workspace prompt/schema overrides
+      and loads strictly from trusted bundled defaults.
+    required: false
+    default: "true"
   payload-file:
     description: Path to a JSON input file for policy or summary subcommands.
     required: false
@@ -133,6 +139,7 @@ runs:
         FACTORY_STAGE: ${{ inputs.stage }}
         FACTORY_PROMPT_FILE: ${{ inputs.prompt-file }}
         FACTORY_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
+        FACTORY_ALLOW_WORKSPACE_OVERRIDE: ${{ inputs.allow-workspace-override }}
         FACTORY_PAYLOAD_FILE: ${{ inputs.payload-file }}
         FACTORY_WRITE_SUMMARY: ${{ inputs.write-summary }}
       run: node "$GITHUB_ACTION_PATH/cli.mjs"

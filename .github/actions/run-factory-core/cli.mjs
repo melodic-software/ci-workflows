@@ -3,7 +3,12 @@
  * Delegates all configuration, policy, soundness, and summary rendering to `@factory/core`.
  */
 
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -91,7 +96,8 @@ function writeOutputs(outputs, outputFile) {
 }
 
 /**
- * Resolve a safe relative path under `rootDir`, blocking path traversal.
+ * Resolve a safe relative path under `rootDir`, blocking path traversal and
+ * symlink escapes via `realpathSync` on the target or its deepest existing ancestor.
  * @param {string} rootDir
  * @param {string} relativePath
  * @returns {string}
@@ -100,30 +106,46 @@ function safeResolveWithin(rootDir, relativePath) {
   if (path.isAbsolute(relativePath)) {
     throw new Error(`path must be repository-relative: ${relativePath}`);
   }
-  const base = path.resolve(rootDir);
+  const base = realpathSync(path.resolve(rootDir));
   const target = path.resolve(base, relativePath);
   if (target !== base && !target.startsWith(`${base}${path.sep}`)) {
     throw new Error(`path escapes root directory: ${relativePath}`);
+  }
+  let probe = target;
+  while (!existsSync(probe)) {
+    const parent = path.dirname(probe);
+    if (parent === probe) break;
+    probe = parent;
+  }
+  if (existsSync(probe)) {
+    const realProbe = realpathSync(probe);
+    if (realProbe !== base && !realProbe.startsWith(`${base}${path.sep}`)) {
+      throw new Error(`symlink path escapes root directory: ${relativePath}`);
+    }
   }
   return target;
 }
 
 /**
- * Resolve a prompt or schema file from the consumer workspace, falling back to
- * the bundled `ci-workflows` repository default when no consumer override exists.
+ * Resolve a prompt or schema file from the consumer workspace (when permitted),
+ * falling back to the bundled `ci-workflows` repository default.
  * @param {string} workspaceDir
  * @param {string} bundledRoot
  * @param {string} relativePath
+ * @param {{ readonly allowWorkspaceOverride?: boolean }} [options]
  * @returns {string}
  */
 export function resolvePromptOrSchemaFile(
   workspaceDir,
   bundledRoot,
   relativePath,
+  { allowWorkspaceOverride = true } = {},
 ) {
-  const consumerPath = safeResolveWithin(workspaceDir, relativePath);
-  if (existsSync(consumerPath)) {
-    return consumerPath;
+  if (allowWorkspaceOverride) {
+    const consumerPath = safeResolveWithin(workspaceDir, relativePath);
+    if (existsSync(consumerPath)) {
+      return consumerPath;
+    }
   }
   const bundledPath = safeResolveWithin(bundledRoot, relativePath);
   if (existsSync(bundledPath)) {
@@ -178,6 +200,7 @@ function readPayload(payloadFile) {
  *   readonly stage?: string;
  *   readonly promptFile?: string;
  *   readonly jsonSchemaFile?: string;
+ *   readonly allowWorkspaceOverride?: boolean;
  *   readonly payloadFile?: string;
  * }} params
  */
@@ -189,6 +212,7 @@ export function executeCommand({
   stage = "",
   promptFile = "",
   jsonSchemaFile = "",
+  allowWorkspaceOverride = true,
   payloadFile = "",
 }) {
   if (command === "resolve-config") {
@@ -255,9 +279,12 @@ export function executeCommand({
       workspaceDir,
       bundledRoot,
       promptFile,
+      { allowWorkspaceOverride },
     );
     const resolvedSchema = jsonSchemaFile
-      ? resolvePromptOrSchemaFile(workspaceDir, bundledRoot, jsonSchemaFile)
+      ? resolvePromptOrSchemaFile(workspaceDir, bundledRoot, jsonSchemaFile, {
+          allowWorkspaceOverride,
+        })
       : "";
     return {
       outputs: {
@@ -414,6 +441,8 @@ if (
     stage: process.env.FACTORY_STAGE || "",
     promptFile: process.env.FACTORY_PROMPT_FILE || "",
     jsonSchemaFile: process.env.FACTORY_JSON_SCHEMA_FILE || "",
+    allowWorkspaceOverride:
+      process.env.FACTORY_ALLOW_WORKSPACE_OVERRIDE !== "false",
     payloadFile: process.env.FACTORY_PAYLOAD_FILE || "",
   });
   writeOutputs(result.outputs, process.env.GITHUB_OUTPUT);

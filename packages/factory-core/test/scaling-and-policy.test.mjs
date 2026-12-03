@@ -341,6 +341,23 @@ test("scoreMergeRisk and shouldSkipSpecVerify stay deterministic by default and 
     shouldSkipSpecVerify({ files: docsOnly, filesTruncated: true }).skip,
     false,
   );
+
+  for (const sensitiveDoc of [
+    ".github/prompts/spec-verify.md",
+    "CLAUDE.md",
+    "AGENTS.md",
+    ".claude/rules/security.md",
+    "plugins/review/SKILL.md",
+  ]) {
+    const decision = shouldSkipSpecVerify({
+      files: [{ filename: sensitiveDoc }],
+    });
+    assert.equal(
+      decision.skip,
+      false,
+      `${sensitiveDoc} must never skip spec-verify`,
+    );
+  }
 });
 
 test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, auth, migration, or concurrency threads", () => {
@@ -379,6 +396,18 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
       path: "src/queue.mjs",
       body: "nit: potential race condition on mutex lock",
       domain: "concurrency",
+    },
+    {
+      id: "t-plurals-sec",
+      path: "src/cfg.mjs",
+      body: "nit: leaks secrets, credentials, vulnerabilities, privileges, and unsanitized input",
+      domain: "security",
+    },
+    {
+      id: "t-plurals-mig",
+      path: "src/db.mjs",
+      body: "nit: breaks migrations and rollbacks",
+      domain: "migration",
     },
   ];
 
@@ -444,11 +473,33 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
       resolved: false,
       severity: "warning",
     },
+    {
+      id: "t-bug-formatting-word",
+      authorLogin: "bugbot[bot]",
+      authorType: "Bot",
+      body: "Date formatting crashes on leap day inputs",
+      path: "src/date.mjs",
+      isOutdated: false,
+      resolved: false,
+    },
+    {
+      id: "t-outdated-bug",
+      authorLogin: "bugbot[bot]",
+      authorType: "Bot",
+      body: "Buffer offset overflows when header length exceeds 4096",
+      path: "src/net.mjs",
+      isOutdated: true,
+      resolved: false,
+    },
   ]);
 
   assert.deepEqual(summary.autoResolveIds, ["t-nit"]);
-  assert.deepEqual(summary.fixRequiredIds, ["t-bug", "t-sec-active"]);
-  assert.deepEqual(summary.escalateHumanIds, ["t-human"]);
+  assert.deepEqual(summary.fixRequiredIds, [
+    "t-bug",
+    "t-sec-active",
+    "t-bug-formatting-word",
+  ]);
+  assert.deepEqual(summary.escalateHumanIds, ["t-human", "t-outdated-bug"]);
 
   assert.throws(
     () =>

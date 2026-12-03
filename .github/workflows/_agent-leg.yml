@@ -91,6 +91,18 @@ on:
         description: Optional git ref or commit SHA to check out; empty checks out the workflow ref.
         type: string
         default: ''
+      context-artifact:
+        description: Optional artifact name staged into `.factory-context/` inside the workspace before running the agent.
+        type: string
+        default: ''
+      trusted-prompts-only:
+        description: When `true`, ignore workspace prompt/schema overrides and load strictly from trusted bundled defaults.
+        type: boolean
+        default: false
+      export-patch:
+        description: When `true`, export non-empty workspace diffs (excluding `.factory-context/`) as a patch artifact for a trusted writer job.
+        type: boolean
+        default: false
       lane-transcript-public-key:
         description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts and telemetry.
         type: string
@@ -139,6 +151,9 @@ on:
       structured-output-artifact:
         description: Artifact name holding the credential-scanned structured output JSON, or empty when none was produced.
         value: ${{ jobs.run-agent-leg.outputs.structured-output-artifact }}
+      patch-artifact:
+        description: Artifact name holding the exported git patch when `export-patch` is enabled and edits exist.
+        value: ${{ jobs.run-agent-leg.outputs.patch-artifact }}
 
 permissions:
   contents: read
@@ -164,6 +179,7 @@ jobs:
       failure-class: ${{ steps.review-outcome.outputs.failure-class }}
       review-ran: ${{ steps.review-outcome.outputs.review-ran }}
       structured-output-artifact: ${{ steps.structured-output.outputs.artifact-name }}
+      patch-artifact: ${{ steps.export-patch.outputs.artifact-name }}
     steps:
       - name: Validate leg timeout budget
         shell: bash
@@ -190,6 +206,13 @@ jobs:
           ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
 
+      - name: Stage lane context artifact
+        if: ${{ inputs.context-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.context-artifact }}
+          path: .factory-context
+
       - name: Resolve lane prompt and schema
         id: resolve-prompt
         uses: $/.github/actions/run-factory-core
@@ -197,6 +220,7 @@ jobs:
           command: resolve-prompt
           prompt-file: ${{ inputs.prompt-file }}
           json-schema-file: ${{ inputs.json-schema-file }}
+          allow-workspace-override: ${{ inputs.trusted-prompts-only && 'false' || 'true' }}
           write-summary: 'false'
 
       - name: Run headless agent leg
@@ -247,6 +271,40 @@ jobs:
         with:
           name: ${{ steps.structured-output.outputs.artifact-name }}
           path: ${{ steps.structured-output.outputs.artifact-path }}
+          archive: false
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Export workspace patch for trusted publisher
+        id: export-patch
+        if: ${{ inputs.export-patch && steps.agent.outcome == 'success' && steps.agent.outputs.execution-file-clean == 'true' }}
+        shell: bash
+        env:
+          LANE: ${{ inputs.lane }}
+          LEG_ID: ${{ inputs.leg-id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          rm -rf .factory-context
+          tmp_index="$RUNNER_TEMP/factory-index-${LANE}-${LEG_ID}-${RUN_ATTEMPT}"
+          cp .git/index "$tmp_index"
+          GIT_INDEX_FILE="$tmp_index" git add -A
+          patch_name="factory-patch-${LANE}-${LEG_ID}-${RUN_ATTEMPT}.patch"
+          patch_path="$RUNNER_TEMP/$patch_name"
+          GIT_INDEX_FILE="$tmp_index" git diff --cached --binary HEAD >"$patch_path"
+          rm -f "$tmp_index"
+          if [[ -s "$patch_path" ]]; then
+            echo "artifact-name=$patch_name" >>"$GITHUB_OUTPUT"
+            echo "artifact-path=$patch_path" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload workspace patch artifact
+        if: ${{ steps.export-patch.outputs.artifact-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.export-patch.outputs.artifact-name }}
+          path: ${{ steps.export-patch.outputs.artifact-path }}
           archive: false
           retention-days: 1
           if-no-files-found: error

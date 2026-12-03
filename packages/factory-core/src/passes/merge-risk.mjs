@@ -196,9 +196,17 @@ export function scoreMergeRisk({
   });
 }
 
+const NEVER_SKIP_SPEC_PATTERNS = Object.freeze([
+  /^\.github\/prompts\//u,
+  /^\.github\/(?:workflows|actions)\//u,
+  /^\.claude\//u,
+  /(?:^|\/)(?:AGENTS|CLAUDE|SKILL)\.md$/u,
+]);
+
 /**
  * Evaluate whether tiered `spec-verify` can cleanly skip (for example docs-only diffs).
- * Fails closed (`skip: false`) when file listing is truncated or empty.
+ * Fails closed (`skip: false`) when file listing is truncated, empty, or touches
+ * agent prompt/instruction/workflow files even when broad Markdown globs are in `skipPaths`.
  * @param {{
  *   readonly files: readonly Pick<PullFileIR, "filename">[];
  *   readonly skipPaths?: readonly string[];
@@ -229,7 +237,11 @@ export function shouldSkipSpecVerify({
   const matchers = skipPaths.map(globToRegExp);
   const unskippedPaths = files
     .map((f) => f.filename)
-    .filter((filename) => !matchers.some((re) => re.test(filename)));
+    .filter(
+      (filename) =>
+        NEVER_SKIP_SPEC_PATTERNS.some((re) => re.test(filename)) ||
+        !matchers.some((re) => re.test(filename)),
+    );
 
   if (unskippedPaths.length === 0) {
     return Object.freeze({

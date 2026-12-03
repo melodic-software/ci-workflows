@@ -232,6 +232,29 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
   assert.equal(prDoc.jobs["review-code"].concurrency, undefined);
   assert.equal(prDoc.jobs["review-security"].concurrency, undefined);
   assert.equal(prDoc.jobs["verify-spec"].concurrency, undefined);
+  assert.equal(prDoc.jobs["review-code"].with["trusted-prompts-only"], true);
+  assert.equal(
+    prDoc.jobs["review-security"].with["trusted-prompts-only"],
+    true,
+  );
+  assert.equal(prDoc.jobs["verify-spec"].with["trusted-prompts-only"], true);
+  assert.match(String(prDoc.jobs["verify-spec"].with.tools), /\bBash\b/u);
+  assert.equal(
+    prDoc.jobs["resolve-pr-context"].steps[0].with.ref,
+    `\${{ inputs.base-ref }}`,
+  );
+
+  const intakeText = readWorkflow("factory-intake.yml").text;
+  assert.match(intakeText, /allow\.size > 0/u);
+  assert.match(intakeText, /work-class:/u);
+
+  const workDoc = readWorkflow("factory-work.yml").doc;
+  assert.equal(workDoc.jobs["resolve-api-key"].with["export-patch"], true);
+  assert.match(String(workDoc.jobs["resolve-api-key"].with.tools), /\bBash\b/u);
+
+  const sweepDoc = readWorkflow("factory-sweep.yml").doc;
+  assert.equal(sweepDoc.jobs["simplify-batch"].with["export-patch"], true);
+  assert.match(String(sweepDoc.jobs["simplify-batch"].with.tools), /\bBash\b/u);
 
   const dossierDoc = readWorkflow("factory-dossier.yml").doc;
   assert.equal(
