@@ -141,6 +141,9 @@ Standards' `.markdownlint-cli2.jsonc` at `standards-ref` (see
 `download-standards`) is always the `--config` base, and markdownlint-cli2
 reads a caller's own in-tree `.markdownlint-cli2.jsonc` over it: each rule
 and top-level option the caller sets wins, and standards' others still apply.
+When both standards and the caller's root config declare `overrides`, the
+action appends standards' `overrides` after the caller's so standards'
+per-path exemptions are preserved while caller overrides still match first.
 A non-default `config` path replaces standards' as the base.
 
 ### `shellcheck`

@@ -16,7 +16,9 @@ inputs:
       `standards-ref` is always the --config base, and markdownlint-cli2
       reads the caller's in-tree .markdownlint-cli2.jsonc, when present, over
       it natively: each rule and top-level option the caller sets replaces
-      standards', and the rest of standards' still applies. Any other path is
+      standards', except `overrides`, where standards' entries are appended
+      after the caller's root `overrides` so standards exemptions are not
+      dropped (caller entries still match first). Any other path is
       the base instead of standards' (in-tree configs still apply over it).
     default: .markdownlint-cli2.jsonc
   standards-ref:
