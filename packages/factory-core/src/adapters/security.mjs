@@ -55,8 +55,9 @@ export class SecurityGuardError extends Error {
 }
 
 /**
- * Return existing `.git` control paths under `workspaceDir` that must be mounted read-only.
- * Rejects workspaces where `.git` itself is a symlink escaping `workspaceDir`.
+ * Return `.git` under `workspaceDir` to bind read-only as a single mount point,
+ * preventing both `.git/commondir` injection and `rename(.git, ...)` takeover.
+ * Rejects workspaces where `.git` or its control entries are symbolic links.
  * @param {string} workspaceDir
  * @returns {readonly string[]}
  */
@@ -73,24 +74,19 @@ export function protectGitMounts(workspaceDir) {
       `.git inside ${root} must not be a symbolic link`,
     );
   }
-  if (!gitStat.isDirectory()) {
-    return Object.freeze([gitPath]);
-  }
-  /** @type {string[]} */
-  const mounts = [];
-  for (const rel of GIT_CONTROL_ENTRIES) {
-    const candidate = path.join(root, rel);
-    if (!existsSync(candidate)) continue;
-    const stat = lstatSync(candidate);
-    if (stat.isSymbolicLink()) {
-      throw new SecurityGuardError(
-        "git-control-symlink",
-        `${rel} inside ${root} must not be a symbolic link`,
-      );
+  if (gitStat.isDirectory()) {
+    for (const rel of GIT_CONTROL_ENTRIES) {
+      const candidate = path.join(root, rel);
+      if (!existsSync(candidate)) continue;
+      if (lstatSync(candidate).isSymbolicLink()) {
+        throw new SecurityGuardError(
+          "git-control-symlink",
+          `${rel} inside ${root} must not be a symbolic link`,
+        );
+      }
     }
-    mounts.push(candidate);
   }
-  return Object.freeze(mounts);
+  return Object.freeze([gitPath]);
 }
 
 /**

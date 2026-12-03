@@ -158,13 +158,28 @@ test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub c
         value: secretToken,
       },
     };
-    const res1 = await claude.invoke(baseRequest);
+    const deniedClaudeBwrap = await claude.invoke(baseRequest);
+    assert.equal(deniedClaudeBwrap.ok, false);
+    if (!deniedClaudeBwrap.ok) {
+      assert.equal(deniedClaudeBwrap.error.code, "policy-denied");
+      assert.match(deniedClaudeBwrap.error.message, /external/u);
+    }
+    const deniedClaudePrepare = await claude.prepareSandbox(
+      baseRequest.sandbox,
+    );
+    assert.equal(deniedClaudePrepare.ok, false);
+
+    const claudeExternalRequest = {
+      ...baseRequest,
+      sandbox: {
+        ...baseRequest.sandbox,
+        allowNetworkHosts: ["api.anthropic.com"],
+        mode: /** @type {const} */ ("external"),
+      },
+    };
+    const res1 = await claude.invoke(claudeExternalRequest);
     assert.equal(res1.ok, true);
-    assert.equal(calls[0]?.command, "bwrap");
-    assert.equal(calls[0]?.args.includes("--unshare-net"), true);
-    assert.equal(calls[0]?.args.includes("--ro-bind"), true);
-    assert.equal(calls[0]?.args.includes(path.join(dir, ".git", "HEAD")), true);
-    assert.equal(calls[0]?.args.includes(path.join(dir, "locked.txt")), true);
+    assert.equal(calls[0]?.command, "claude");
     assert.equal(calls[0]?.stdinText, promptBody);
     assert.equal(calls[0]?.args.includes(promptBody), false);
     if (res1.ok) {
@@ -188,9 +203,19 @@ test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub c
     const res2 = await custom.invoke(baseRequest);
     assert.equal(res2.ok, true);
     assert.equal(calls[1]?.command, "bwrap");
+    assert.equal(calls[1]?.args.includes("--unshare-net"), true);
+    assert.equal(calls[1]?.args.includes("--ro-bind"), true);
+    assert.equal(calls[1]?.args.includes(path.join(dir, ".git")), true);
+    assert.equal(calls[1]?.args.includes(path.join(dir, "locked.txt")), true);
     assert.equal(calls[1]?.args.includes("my-agent"), true);
     assert.equal(calls[1]?.args.includes("--json"), true);
     assert.equal(calls[1]?.stdinText, promptBody);
+    if (res2.ok) {
+      rmSync(path.dirname(res2.value.transcriptPath), {
+        recursive: true,
+        force: true,
+      });
+    }
 
     const noBwrap = resolveAgentAdapter({
       providerId: "custom-command",
@@ -241,7 +266,20 @@ test("Security guards protect .git mounts, block syncOut symlink/traversal escap
     writeFileSync(path.join(dir, ".git", "config"), "[core]\n");
     writeFileSync(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
     const mounts = protectGitMounts(dir);
-    assert.equal(mounts.length, 3);
+    assert.deepEqual(mounts, [path.join(dir, ".git")]);
+
+    const badGitDir = mkdtempSync(path.join(os.tmpdir(), "factory-badgit-"));
+    try {
+      mkdirSync(path.join(badGitDir, ".git"), { recursive: true });
+      symlinkSync(outside, path.join(badGitDir, ".git", "hooks"));
+      assert.throws(
+        () => protectGitMounts(badGitDir),
+        (e) =>
+          e instanceof SecurityGuardError && e.code === "git-control-symlink",
+      );
+    } finally {
+      rmSync(badGitDir, { recursive: true, force: true });
+    }
 
     assert.ok(assertSafeSyncOutPath(dir, "reports/out.json").startsWith(dir));
     assert.throws(

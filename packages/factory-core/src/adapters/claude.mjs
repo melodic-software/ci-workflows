@@ -1,7 +1,9 @@
 /**
  * ClaudeAdapter: concrete `AgentAdapter` for headless `claude -p`.
  * Pipes the prompt strictly over `stdin` (eliminating argv length / ENAMETOOLONG bugs),
- * enforces `.git` read-only control mounts, scrubs credentials, and detects stream-level errors.
+ * requires `sandbox.mode === "external"` (outer container/runner firewall governs Anthropic
+ * API egress because offline `bwrap --unshare-net` blocks API access), validates `.git` and
+ * `readOnlyPaths` invariants, scrubs credentials, and detects stream-level errors.
  */
 
 import { spawn } from "node:child_process";
@@ -12,6 +14,7 @@ import path from "node:path";
 import { err, ok } from "../ir/result.mjs";
 import {
   buildSandboxCommand,
+  SecurityGuardError,
   scrubCredentials,
   writeIsolatedOutputFile,
 } from "./security.mjs";
@@ -86,7 +89,23 @@ export function buildClaudeArgs(request) {
 }
 
 /**
+ * Ensure `ClaudeAdapter` runs only under an explicit external sandbox/firewall (`mode: "external"`).
+ * Offline `bwrap --unshare-net` blocks Anthropic API egress and cannot filter hostnames.
+ * @param {SandboxPolicy} policy
+ */
+function assertClaudeExternalSandbox(policy) {
+  const mode = policy.mode ?? "bwrap";
+  if (mode !== "external") {
+    throw new SecurityGuardError(
+      "claude-requires-external-sandbox",
+      `ClaudeAdapter requires sandbox.mode === "external" (got "${String(mode)}"): offline bwrap (--unshare-net) blocks Anthropic API egress`,
+    );
+  }
+}
+
+/**
  * Create a ClaudeAdapter instance.
+ * Requires `sandbox.mode === "external"` so an outer container/runner firewall governs API egress.
  * @param {{ readonly binary?: string; readonly runProcess?: ProcessRunner; readonly hasBwrap?: () => boolean }} [options]
  * @returns {AgentAdapter}
  */
@@ -102,6 +121,7 @@ export function createClaudeAdapter(options = {}) {
     /** @param {SandboxPolicy} policy @returns {Promise<SandboxResult>} */
     async prepareSandbox(policy) {
       try {
+        assertClaudeExternalSandbox(policy);
         buildSandboxCommand(policy, binary, [], sandboxOptions);
         return ok(undefined);
       } catch (error) {
@@ -119,6 +139,7 @@ export function createClaudeAdapter(options = {}) {
       const rawArgs = buildClaudeArgs(request);
       let wrapped;
       try {
+        assertClaudeExternalSandbox(request.sandbox);
         wrapped = buildSandboxCommand(
           request.sandbox,
           binary,
