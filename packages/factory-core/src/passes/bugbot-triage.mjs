@@ -24,14 +24,14 @@ export const PROTECTED_TRIAGE_DOMAINS = Object.freeze([
 /** @type {Readonly<Record<ProtectedTriageDomain, RegExp>>} */
 const DOMAIN_PATTERNS = Object.freeze({
   security:
-    /\b(?:securit|vuln|xss\b|sqli\b|ssrf\b|csrf\b|inject|rce\b|travers|sandbox|secret|credential|cwe-\d+|untrusted|sanitiz|unsanitiz|escap|privileg)/iu,
+    /\b(?:security|securities|secure[ds]?|vulnerability|vulnerabilities|vulnerable|xss|sqli|ssrf|csrf|inject(?:ed|ing|ion|ions|s)?|rce|traversal[s]?|traverse[ds]?|sandbox(?:ed|es|ing)?|secret[s]?|credential[s]?|cwe-\d+|untrusted|sanitize[ds]?|sanitizing|sanitization|unsanitized|escape[ds]?|escaping|privilege[ds]?)\b/iu,
   privacy:
-    /\b(?:privac|pii\b|gdpr\b|ccpa\b|personal data|redact|telemetry leak|data retention|anonymiz)/iu,
-  auth: /\b(?:auth(?:n|z|entic|oriz)?|oauth|oidc\b|jwt\b|rbac\b|acl\b|permission|token|session|impersonat)/iu,
+    /\b(?:privacy|private|pii|gdpr|ccpa|personal data|redact(?:ed|ing|ion|ions|s)?|telemetry leak[s]?|data retention|anonymize[ds]?|anonymizing|anonymization)\b/iu,
+  auth: /\b(?:auth|authn|authz|authenticate[ds]?|authentication|authorize[ds]?|authorization|oauth|oidc|jwt|rbac|acl|permission[s]?|token[s]?|session[s]?|impersonate[ds]?|impersonation)\b/iu,
   migration:
-    /\b(?:migrat|schema changes?|backfill|rollback|data loss|destructive alter|downtime|ddl\b)/iu,
+    /\b(?:migrate[ds]?|migrating|migration[s]?|schema changes?|backfill(?:ed|ing|s)?|rollback[s]?|data loss|destructive alter|downtime[s]?|ddl)\b/iu,
   concurrency:
-    /\b(?:concurren|race condition|deadlock|toctou\b|atomic|mutex|lock(?:ing|s)?\b|reentran|idempoten)/iu,
+    /\b(?:concurrency|concurrent|race condition[s]?|deadlock(?:ed|ing|s)?|toctou|atomic(?:ity)?|mutex(?:es)?|lock(?:ed|ing|s)?|reentrancy|reentrant|idempotency|idempotent)\b/iu,
 });
 
 const LOW_SIGNAL_SEVERITIES = new Set(["info", "nit", "style"]);
