@@ -766,7 +766,7 @@ the one zizmor implementation, behind
 moves them after checking the release's build attestation. It downloads the
 release, verifies its committed SHA-256 before extraction, runs it natively
 without Docker or a container, checks the reported version, and runs one
-`--format=json-v1` audit (persona `regular`, online audits on, the token
+`--format=json-v1` audit (`persona`, default `regular`, also accepting `pedantic` or `auditor`; online audits on, the token
 passed to zizmor alone). Every finding at any severity prints as
 `::error file=<path>,line=<n>,title=zizmor <rule> (<severity>)::<description> <docs link>`,
 so it reaches the job log even past the runner's ten-annotation cap, and

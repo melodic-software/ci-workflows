@@ -209,6 +209,15 @@ written error 'an input error writes result=error' FAIL_ON_SEVERITY=critical
 reset
 run_lane FAIL_ON_SEVERITY=critical
 [[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'an unknown threshold fails before zizmor runs'
+run_lane PERSONA=strict
+[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'an unknown persona fails before zizmor runs'
+reset
+run_lane PERSONA=pedantic
+[[ $rc -eq 0 && "$(cat "$scenario/calls")" == *"--persona=pedantic"* ]] || fail 'persona=pedantic reaches zizmor as --persona=pedantic'
+reset
+run_lane PERSONA=auditor
+[[ $rc -eq 0 && "$(cat "$scenario/calls")" == *"--persona=auditor"* ]] || fail 'persona=auditor reaches zizmor as --persona=auditor'
+reset
 run_lane FAKE_VERSION=1.0.0
 [[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'a binary other than the pinned version fails before it audits'
 run_lane CONFIG=/nonexistent/zizmor.yml
