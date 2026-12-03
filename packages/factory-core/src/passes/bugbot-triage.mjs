@@ -24,14 +24,14 @@ export const PROTECTED_TRIAGE_DOMAINS = Object.freeze([
 /** @type {Readonly<Record<ProtectedTriageDomain, RegExp>>} */
 const DOMAIN_PATTERNS = Object.freeze({
   security:
-    /\b(?:security|securities|secure[ds]?|vulnerability|vulnerabilities|vulnerable|xss|sqli|ssrf|csrf|inject(?:ed|ing|ion|ions|s)?|rce|traversal[s]?|traverse[ds]?|sandbox(?:ed|es|ing)?|secret[s]?|credential[s]?|cwe-\d+|untrusted|sanitize[ds]?|sanitizing|sanitization|unsanitized|escape[ds]?|escaping|privilege[ds]?)\b/iu,
+    /\b(?:secure|security|securities|securing|vuln|xss\b|sqli\b|ssrf\b|csrf\b|inject|rce\b|traverse|traversal|traversing|sandbox|secret|credential|cwe-\d+|untrusted|sanitize|sanitizer|sanitizing|sanitization|unsanitized|escape|escaping|privilege|privileging)/iu,
   privacy:
-    /\b(?:privacy|private|pii|gdpr|ccpa|personal data|redact(?:ed|ing|ion|ions|s)?|telemetry leak[s]?|data retention|anonymize[ds]?|anonymizing|anonymization)\b/iu,
-  auth: /\b(?:auth|authn|authz|authenticate[ds]?|authentication|authorize[ds]?|authorization|oauth|oidc|jwt|rbac|acl|permission[s]?|token[s]?|session[s]?|impersonate[ds]?|impersonation)\b/iu,
+    /\b(?:privacy|private|pii\b|gdpr\b|ccpa\b|personal data|redact|telemetry leak|data retention|anonymize|anonymizer|anonymizing|anonymization)/iu,
+  auth: /\b(?:auth(?!or(?:s|ed|ing)?\b)|authn\b|authz\b|authenticate|authenticating|authentication|authenticator|authorize|authorizing|authorization|authorizer|oauth|oidc\b|jwt\b|rbac\b|acl\b|permission|token|session|impersonate|impersonating|impersonation)/iu,
   migration:
-    /\b(?:migrate[ds]?|migrating|migration[s]?|schema changes?|backfill(?:ed|ing|s)?|rollback[s]?|data loss|destructive alter|downtime[s]?|ddl)\b/iu,
+    /\b(?:migrate|migrating|migration|migrator|schema change|backfill|rollback|data loss|destructive alter|downtime|ddl\b)/iu,
   concurrency:
-    /\b(?:concurrency|concurrent|race condition[s]?|deadlock(?:ed|ing|s)?|toctou|atomic(?:ity)?|mutex(?:es)?|lock(?:ed|ing|s)?|reentrancy|reentrant|idempotency|idempotent)\b/iu,
+    /\b(?:concurrent|concurrency|race condition|deadlock|toctou\b|atomic|mutex|lock|reentrant|reentrancy|reentrance|idempotent|idempotency|idempotence)/iu,
 });
 
 const LOW_SIGNAL_SEVERITIES = new Set(["info", "nit", "style"]);
@@ -39,16 +39,24 @@ const LOW_SIGNAL_PREFIX_PATTERN =
   /^\s*(?:nit(?:pick)?|style(?:\s+only)?|formatting|typo)\s*:/iu;
 
 /**
+ * Split camelCase, PascalCase, snake_case, and path separators so identifier
+ * names such as `SessionStore.ts`, `session_id`, and `MutexGuard` tokenize cleanly.
+ * @param {string} text
+ * @returns {string}
+ */
+function normalizeHaystack(text) {
+  return text.replace(/([a-z0-9])([A-Z])/gu, "$1 $2").replace(/[/_.-]+/gu, " ");
+}
+
+/**
  * Detect protected domains referenced by a thread's category, file path, or body.
  * @param {Pick<BotReviewThreadInput, "body" | "path" | "category">} thread
  * @returns {readonly ProtectedTriageDomain[]}
  */
 export function detectProtectedDomains(thread) {
-  const haystack = [
-    thread.category ?? "",
-    thread.path ?? "",
-    thread.body ?? "",
-  ].join(" ");
+  const haystack = normalizeHaystack(
+    [thread.category ?? "", thread.path ?? "", thread.body ?? ""].join(" "),
+  );
   /** @type {ProtectedTriageDomain[]} */
   const matched = [];
   for (const domain of PROTECTED_TRIAGE_DOMAINS) {

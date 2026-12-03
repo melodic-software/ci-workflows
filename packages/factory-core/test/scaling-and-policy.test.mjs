@@ -406,8 +406,32 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
     {
       id: "t-plurals-mig",
       path: "src/db.mjs",
-      body: "nit: breaks migrations and rollbacks",
+      body: "nit: breaks migrations, migrator, and rollbacks",
       domain: "migration",
+    },
+    {
+      id: "t-inflected-sec",
+      path: "src/SecurityConfig.ts",
+      body: "nit: securing injectable vulns in sanitizer while traversing securely",
+      domain: "security",
+    },
+    {
+      id: "t-inflected-priv",
+      path: "src/anonymizer.ts",
+      body: "nit: redactor skips anonymizing field",
+      domain: "privacy",
+    },
+    {
+      id: "t-inflected-auth",
+      path: "src/SessionStore.ts",
+      body: "nit: AuthService and TokenProvider authenticating session_id via authenticator",
+      domain: "auth",
+    },
+    {
+      id: "t-inflected-conc",
+      path: "src/MutexGuard.ts",
+      body: "nit: lockfile updated concurrently and atomically without idempotence or reentrance",
+      domain: "concurrency",
     },
   ];
 
@@ -431,6 +455,34 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
     assert.equal(outdatedDecision.disposition, "escalate-human");
     assert.equal(outdatedDecision.autoResolveBlockedByInvariant, true);
   }
+
+  for (const [text, expectedDomain] of [
+    ["SessionStore.ts", "auth"],
+    ["session_id", "auth"],
+    ["AuthService", "auth"],
+    ["TokenProvider", "auth"],
+    ["tokenize", "auth"],
+    ["authorizer", "auth"],
+    ["impersonating", "auth"],
+    ["SecurityConfig", "security"],
+    ["privileging", "security"],
+    ["injector", "security"],
+    ["MutexGuard", "concurrency"],
+    ["lockfile", "concurrency"],
+    ["locker", "concurrency"],
+  ]) {
+    assert.ok(
+      detectProtectedDomains({ path: text, body: "" }).includes(expectedDomain),
+      `expected ${text} to match protected domain ${expectedDomain}`,
+    );
+  }
+  assert.deepEqual(
+    detectProtectedDomains({
+      path: "src/post.ts",
+      body: "nit: rename author and authors variables",
+    }),
+    [],
+  );
 
   const summary = triageBotThreads([
     {
