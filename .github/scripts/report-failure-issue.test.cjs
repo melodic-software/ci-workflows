@@ -124,15 +124,56 @@ test("two open issues with the key: the first is tracked, with a warning", async
   assert.ok(f.calls.some(([n]) => n === "warning"));
 });
 
-test("a bad key or failed value fails before any API call", async () => {
+test("a bad key, title, marker, or failed value fails before any API call", async () => {
   for (const over of [
     { ISSUE_KEY: "" },
     { ISSUE_KEY: "a\nb" },
     { ISSUE_KEY: "x".repeat(257) },
+    { ISSUE_TITLE: "a\nb" },
+    { ISSUE_MARKER: "bad --> marker" },
+    { ISSUE_KEY: "bad --> key" },
     { FAILED: "yes" },
   ]) {
     const f = fake([]);
     await assert.rejects(run({ ...f, context, env: env(over) }));
     assert.equal(f.calls.length, 0);
   }
+});
+
+test("embeds a hidden HTML-comment marker and matches it even after the issue is retitled", async () => {
+  const f1 = fake([]);
+  await run({
+    ...f1,
+    context,
+    env: env({
+      ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
+      ISSUE_MARKER: "parity:uv/astral-sh.uv",
+      LABELS: "recurring, package-sync",
+    }),
+  });
+  const [, created] = f1.calls.find(([n]) => n === "create");
+  assert.equal(created.title, "Reconcile Windows and WSL pins for uv");
+  assert.ok(
+    created.body.includes(
+      "<!-- report-failure-issue: parity:uv/astral-sh.uv -->",
+    ),
+  );
+
+  const f2 = fake([
+    {
+      number: 11,
+      title: "Completely edited title",
+      body: "Earlier report\n\n<!-- report-failure-issue: parity:uv/astral-sh.uv -->",
+    },
+  ]);
+  const res = await run({
+    ...f2,
+    context,
+    env: env({
+      ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
+      ISSUE_MARKER: "parity:uv/astral-sh.uv",
+      FAILED: "false",
+    }),
+  });
+  assert.deepEqual(res, { action: "closed", issue: 11 });
 });

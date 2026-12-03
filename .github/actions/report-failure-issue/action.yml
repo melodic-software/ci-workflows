@@ -1,20 +1,35 @@
 name: Report Failure Issue
 description: >-
-  Keeps one open issue per failing thing. The issue's title is the `key`
-  input and is its identity: on a failed run the action opens that issue
-  (with `labels`), or comments on it when it is already open; on a passing
-  run it comments the run link on the open issue and closes it as
-  completed. A passing run with no open issue does nothing. The caller's
-  job needs `issues: write`. Give a key only the runs that judge the whole
-  thing it names: a partial run that passes would close an issue about a
-  part it never ran.
+  Keeps one open issue per failing thing, matched by a hidden HTML-comment body
+  marker derived from `marker` (defaulting to `key`) with fallback to an
+  already-open legacy issue matching `title`: on a failed run the action opens
+  that issue (with `labels`), or comments on it when it is already open; on a
+  passing run it comments the run link on the open issue and closes it as
+  completed. A passing run with no open issue does nothing. The caller's job
+  needs `issues: write`. Give a marker only to runs that judge the whole thing
+  it names: a partial run that passes would close an issue about a part it never
+  ran.
 
 inputs:
   key:
     description: >-
-      The issue title, one line, at most 256 characters, e.g.
-      `Version bump failed` or `[parity] uv/astral-sh.uv`.
+      Default issue title and marker identifier when `title` or `marker` is
+      omitted, one line, at most 256 characters, e.g. `Version bump failed` or
+      `Reconcile Windows and WSL pins for uv`.
     required: true
+  title:
+    description: >-
+      Display title for a newly opened issue (defaults to `key`). Titles follow
+      standards/process/issue-tracker.md and are display-only once the hidden
+      body marker is present.
+    required: false
+    default: ""
+  marker:
+    description: >-
+      Stable identity string embedded as `<!-- report-failure-issue: <id> -->`
+      in the issue body (defaults to `key`; must be one line without `-->`).
+    required: false
+    default: ""
   failed:
     description: '`true` when the tracked thing failed in this run, `false` when it passed.'
     required: true
@@ -50,6 +65,8 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         ISSUE_KEY: ${{ inputs.key }}
+        ISSUE_TITLE: ${{ inputs.title }}
+        ISSUE_MARKER: ${{ inputs.marker }}
         FAILED: ${{ inputs.failed }}
         BODY: ${{ inputs.body }}
         LABELS: ${{ inputs.labels }}

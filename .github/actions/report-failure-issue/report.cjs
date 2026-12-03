@@ -10,30 +10,47 @@ function labelsOf(text) {
   return [...new Set(text.split(",").map((l) => l.trim()).filter(Boolean))];
 }
 
-async function findOpen(github, repo, title, labels) {
+function validateOneLine(value, name) {
+  if (!value || value.length > MAX_TITLE || /[\r\n]/u.test(value))
+    throw new Error(`${name} must be one line of 1-${MAX_TITLE} characters`);
+}
+
+function markerFor(id) {
+  if (id.includes("-->")) throw new Error('marker must not contain "-->"');
+  return `<!-- report-failure-issue: ${id} -->`;
+}
+
+async function findOpen(github, repo, marker, title, labels) {
   const issues = await github.paginate(github.rest.issues.listForRepo, {
     ...repo,
     state: "open",
     per_page: 100,
     ...(labels.length ? { labels: labels[0] } : {}),
   });
-  return issues.filter((i) => !i.pull_request && i.title === title);
+  const realIssues = issues.filter((i) => !i.pull_request);
+  const byMarker = realIssues.filter((i) => String(i.body ?? "").includes(marker));
+  if (byMarker.length > 0) return byMarker;
+  return realIssues.filter((i) => i.title === title);
 }
 
 async function run({ github, context, core, env = process.env }) {
-  const title = input(env, "ISSUE_KEY");
-  if (!title || title.length > MAX_TITLE || /[\r\n]/u.test(title))
-    throw new Error(`key must be one line of 1-${MAX_TITLE} characters`);
+  const key = input(env, "ISSUE_KEY");
+  validateOneLine(key, "key");
+  const title = input(env, "ISSUE_TITLE") || key;
+  validateOneLine(title, "title");
+  const markerId = input(env, "ISSUE_MARKER") || key;
+  validateOneLine(markerId, "marker");
+  const marker = markerFor(markerId);
   const failed = input(env, "FAILED");
   if (failed !== "true" && failed !== "false")
     throw new Error(`failed must be "true" or "false", not "${failed}"`);
   const labels = labelsOf(input(env, "LABELS"));
   const repo = context.repo;
   const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
-  const open = await findOpen(github, repo, title, labels);
+  const open = await findOpen(github, repo, marker, title, labels);
   const [issue] = open;
   if (open.length > 1)
-    core.warning(`${open.length} open issues are titled "${title}"; tracking #${issue.number}.`);
+    core.warning(`${open.length} open issues match "${markerId}"; tracking #${issue.number}.`);
 
   let action = "none";
   let number = issue?.number;
@@ -46,7 +63,7 @@ async function run({ github, context, core, env = process.env }) {
       const created = await github.rest.issues.create({
         ...repo,
         title,
-        body: `${body}\n\nThis issue closes itself when the next run passes.`,
+        body: `${body}\n\nThis issue closes itself when the next run passes.\n\n${marker}`,
         ...(labels.length ? { labels } : {}),
       });
       number = created.data.number;
