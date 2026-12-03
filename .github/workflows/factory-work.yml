@@ -442,6 +442,7 @@ jobs:
           fi
           git commit -m "feat(factory): resolve issue #${ISSUE_NUMBER}"
           auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth_header" fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
           git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$branch"
           echo "branch=$branch" >>"$GITHUB_OUTPUT"
           echo "pushed=true" >>"$GITHUB_OUTPUT"

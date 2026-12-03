@@ -133,7 +133,16 @@ jobs:
               per_page: 100,
             });
             const readyCount = ready.data.filter((i) => !i.pull_request).length;
+            const openPrs = await github.rest.pulls.list({
+              ...context.repo,
+              state: 'open',
+              per_page: 50,
+            });
+            const hasOpenSweepPr = openPrs.data.some((pr) =>
+              (pr.head?.ref || '').startsWith('chore/sweep-simplify'),
+            );
             core.setOutput('merges-since-sweep', String(windowCommits.length));
+            core.setOutput('open-sweep-pr', String(hasOpenSweepPr));
             core.setOutput('context-artifact', `factory-sweep-context-${process.env.RUN_ATTEMPT}`);
             fs.writeFileSync(
               process.env.CONTEXT_FILE,
@@ -183,6 +192,7 @@ jobs:
           ENABLED: ${{ steps.config.outputs.stage-enabled }}
           SWEEP_KIND: ${{ inputs.sweep-kind }}
           MERGES: ${{ steps.window.outputs.merges-since-sweep }}
+          OPEN_SWEEP_PR: ${{ steps.window.outputs.open-sweep-pr }}
           THRESHOLD: ${{ steps.config.outputs.post-merge-simplify-every }}
           SHOULD_REPLENISH: ${{ steps.conwip.outputs.conwip-should-replenish }}
         run: |
@@ -190,7 +200,7 @@ jobs:
           run_simplify="false"
           run_replenish="false"
           if [[ "$ENABLED" == "true" ]]; then
-            if [[ "$SWEEP_KIND" == "simplify" || "$SWEEP_KIND" == "all" ]] && (( MERGES >= THRESHOLD )); then
+            if [[ "$SWEEP_KIND" == "simplify" || "$SWEEP_KIND" == "all" ]] && [[ "$OPEN_SWEEP_PR" != "true" ]] && (( MERGES >= THRESHOLD )); then
               run_simplify="true"
             fi
             if [[ "$SWEEP_KIND" == "replenish" || "$SWEEP_KIND" == "all" ]] && [[ "$SHOULD_REPLENISH" == "true" ]]; then
@@ -283,12 +293,11 @@ jobs:
         if: ${{ needs.simplify-batch.outputs.patch-artifact != '' }}
         shell: bash
         env:
-          RUN_ID: ${{ github.run_id }}
           PATCH_FILE: ${{ runner.temp }}/factory-sweep-patch/${{ needs.simplify-batch.outputs.patch-artifact }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          branch="chore/sweep-simplify-${RUN_ID}"
+          branch="chore/sweep-simplify"
           if [[ ! -s "$PATCH_FILE" ]]; then
             echo "pushed=false" >>"$GITHUB_OUTPUT"
             exit 0
@@ -308,7 +317,8 @@ jobs:
           fi
           git commit -m "chore(sweep): batch simplify recent merges"
           auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=$auth_header" push origin "HEAD:refs/heads/$branch"
+          git -c "http.https://github.com/.extraheader=$auth_header" fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
+          git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$branch"
           echo "branch=$branch" >>"$GITHUB_OUTPUT"
           echo "pushed=true" >>"$GITHUB_OUTPUT"
 
@@ -337,14 +347,23 @@ jobs:
               }
             }
             if (process.env.PUSHED === 'true' && process.env.BRANCH) {
-              const pr = await github.rest.pulls.create({
+              const existing = await github.rest.pulls.list({
                 ...context.repo,
-                title: 'chore(sweep): batch simplify recent merges',
-                head: process.env.BRANCH,
-                base: process.env.BASE_BRANCH || 'main',
-                body: `No related issue: periodic post-merge batch simplification sweep.\n\n## Summary\n\n${summary}\n\n## Fix\n\nApplies behavior-preserving batch simplifications produced by the sweep lane.\n\n## Verification\n\nVerified inside the isolated sweep leg prior to patch export.\n\n## Related\n\nPeriodic sweep triggered by Factory Sweep.\n`,
+                head: `${context.repo.owner}:${process.env.BRANCH}`,
+                state: 'open',
               });
-              prNumber = String(pr.data.number);
+              if (existing.data.length > 0) {
+                prNumber = String(existing.data[0].number);
+              } else {
+                const pr = await github.rest.pulls.create({
+                  ...context.repo,
+                  title: 'chore(sweep): batch simplify recent merges',
+                  head: process.env.BRANCH,
+                  base: process.env.BASE_BRANCH || 'main',
+                  body: `No related issue: periodic post-merge batch simplification sweep.\n\n## Summary\n\n${summary}\n\n## Fix\n\nApplies behavior-preserving batch simplifications produced by the sweep lane.\n\n## Verification\n\nVerified inside the isolated sweep leg prior to patch export.\n\n## Related\n\nPeriodic sweep triggered by Factory Sweep.\n`,
+                });
+                prNumber = String(pr.data.number);
+              }
               status = 'changes-proposed';
             }
             core.setOutput('sweep-status', status);

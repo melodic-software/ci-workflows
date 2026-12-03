@@ -121,7 +121,7 @@ jobs:
       - name: Check out trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.base-ref }}
+          ref: ${{ inputs.base-ref || github.event.pull_request.base.ref || github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Validate PR inputs
@@ -137,6 +137,11 @@ jobs:
           fi
           if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo "head-sha must be a 40-hex commit SHA." >&2
+            exit 1
+          fi
+          checked_out_sha="$(git rev-parse HEAD)"
+          if [[ "$checked_out_sha" == "$HEAD_SHA" ]]; then
+            echo "Trusted base checkout unexpectedly matches PR head-sha." >&2
             exit 1
           fi
 

@@ -241,7 +241,7 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
   assert.match(String(prDoc.jobs["verify-spec"].with.tools), /\bBash\b/u);
   assert.equal(
     prDoc.jobs["resolve-pr-context"].steps[0].with.ref,
-    `\${{ inputs.base-ref }}`,
+    `\${{ inputs.base-ref || github.event.pull_request.base.ref || github.event.repository.default_branch }}`,
   );
 
   const intakeText = readWorkflow("factory-intake.yml").text;
