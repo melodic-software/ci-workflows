@@ -1890,7 +1890,8 @@ still reads both), with no model, posts them through
 `.github/actions/publish-review`. `publish: comments` posts one COMMENT
 review as `github-actions[bot]`, the lane's marker comment and the
 `claude-lane-review-complete` notice, and goes red when no review
-happened. Any other `publish` value is summary mode, for a shadow run: no
+happened; so does the leg whose review did not finish, unless it handed
+off, so a re-run of failed jobs runs that leg again. Any other `publish` value is summary mode, for a shadow run: no
 comment, review, marker or notice, a job summary and a
 credential-scanned JSON artifact instead, lane records under a `-shadow`
 lane id, and no job ever red. The caller grants `contents: read` and

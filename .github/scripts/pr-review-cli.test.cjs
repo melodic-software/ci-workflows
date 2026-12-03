@@ -296,8 +296,8 @@ test("the fallback job starts only after the subscription job succeeded and hand
       JSON.stringify(handoff),
     );
   }
-  assert.equal(subscription.steps.at(-2).id, "next");
-  assert.equal(subscription.steps.at(-2).if, undefined);
+  assert.equal(subscription.steps.at(-3).id, "next");
+  assert.equal(subscription.steps.at(-3).if, undefined);
   assert.equal(starts({}), false);
   assert.equal(
     starts(handedOn("subscription", { credentialSet: "false", ...ready })),
@@ -1098,8 +1098,8 @@ test("the subscription job starts only on an exact handoff, a key job with no ke
     );
   assert.equal(starts({}, "skipped", true), true);
   assert.equal(starts({}, "skipped", false), false);
-  assert.equal(key.steps.at(-2).id, "next");
-  assert.equal(key.steps.at(-2).if, undefined);
+  assert.equal(key.steps.at(-3).id, "next");
+  assert.equal(key.steps.at(-3).if, undefined);
   for (const result of ["failure", "cancelled"]) {
     assert.equal(starts({}, result), false, result);
   }
@@ -8436,4 +8436,133 @@ test("compose schema and extract support optional uncovered_rules without counti
   });
   assert.equal(bad.verdict, "the review's uncovered_rules is malformed");
   assert.equal(bad.review, undefined);
+});
+
+test("a leg whose review did not finish fails its job, so a re-run of failed jobs runs the leg again", () => {
+  const review = JSON.stringify({
+    findings: 0,
+    summary: "ok",
+    comments: [],
+    coverage: { changed: 1, read: 1 },
+  });
+  const leg = (o) => ({
+    credential: { outputs: { present: o.present ?? "true" } },
+    claude: {
+      outputs: { handoff: o.handoff ?? "", "lane-class": o.laneClass ?? "" },
+    },
+    chunks: {
+      outputs: {
+        handoff: o.chunksHandoff ?? "",
+        "lane-class": o.chunksClass ?? "",
+      },
+    },
+    reads: { outputs: { verdict: o.verdict ?? "" } },
+    "review-outcome": {
+      outputs: {
+        "review-failed": o.failed ?? "",
+        "failure-class": o.failureClass ?? "",
+      },
+    },
+  });
+  const cases = [
+    ["auth", { laneClass: "auth", failed: "true", failureClass: "auth" }, true],
+    ["rate limit", { failed: "true", failureClass: "rate-limit" }, true],
+    [
+      "limit stop with no fallback token",
+      { laneClass: "rate-limit", handoff: "false", failed: "true" },
+      true,
+    ],
+    [
+      "later chunk timeout",
+      { chunksClass: "timeout", failed: "true", failureClass: "timeout" },
+      true,
+    ],
+    [
+      "later chunk class without outcome failure",
+      { chunksClass: "other", failed: "false", verdict: "complete" },
+      true,
+    ],
+    [
+      "incomplete",
+      { failed: "false", verdict: "the leg wrote no structured output" },
+      true,
+    ],
+    ["no outcome", { verdict: "complete" }, true],
+    ["complete", { failed: "false", verdict: "complete" }, false],
+    [
+      "credit-stop handoff",
+      { handoff: "true", laneClass: "credit-stop", failed: "false" },
+      false,
+    ],
+    [
+      "401 or 402 handoff",
+      { handoff: "true", laneClass: "auth", failed: "false" },
+      false,
+    ],
+    [
+      "limit-stop handoff",
+      { handoff: "true", laneClass: "rate-limit", failed: "false" },
+      false,
+    ],
+    [
+      "later chunk handoff",
+      { chunksHandoff: "true", chunksClass: "credit-stop", failed: "false" },
+      false,
+    ],
+    ["no credential", { present: "false" }, false],
+    [
+      "a scope skip or diff hold leaves no credential output",
+      { present: "" },
+      false,
+    ],
+  ];
+  const { judge } = require("../actions/publish-review/publish.cjs");
+  for (const job of [key, subscription, fallback]) {
+    const s = step(job, "unfinished");
+    assert.ok(s, `${job.name} has no step that fails an unfinished review`);
+    assert.equal(
+      job.steps.at(-2),
+      s,
+      `${job.name}: it runs after every step that sets an output`,
+    );
+    assert.equal(continues(s, "comments"), false, job.name);
+    assert.equal(continues(s, "summary"), true, job.name);
+    const result = require("node:child_process").spawnSync(
+      "bash",
+      ["-c", s.run],
+      { encoding: "utf8" },
+    );
+    assert.notEqual(result.status, 0, job.name);
+    for (const [name, outputs, fails] of cases) {
+      const steps = leg(outputs);
+      assert.equal(
+        Boolean(evaluate(s.if, { steps })),
+        fails,
+        `${job.name}: ${name}`,
+      );
+      if (
+        outputs.handoff === "true" ||
+        outputs.chunksHandoff === "true" ||
+        outputs.present !== undefined
+      ) {
+        continue;
+      }
+      const judged = judge({
+        SUB_RESULT: "success",
+        SUB_PRESENT: steps.credential.outputs.present,
+        SUB_FAILED: steps["review-outcome"].outputs["review-failed"],
+        SUB_CLASS:
+          steps.chunks.outputs["lane-class"] ||
+          steps.claude.outputs["lane-class"] ||
+          steps["review-outcome"].outputs["failure-class"],
+        SUB_VERDICT: steps.reads.outputs.verdict,
+        SUB_REVIEW: review,
+      });
+      assert.equal(
+        !judged.ok,
+        fails,
+        `${job.name}: ${name} as judge() reads it`,
+      );
+    }
+  }
 });

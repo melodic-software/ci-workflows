@@ -783,7 +783,7 @@ jobs:
       name: ${{ inputs.environment }}
       deployment: false
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ inputs.lane == 'security' && 358 || 318 }}
+    timeout-minutes: ${{ inputs.lane == 'security' && 359 || 319 }}
     if: >-
       needs.check-key-credit.result != 'skipped'
       && needs.check-key-credit.outputs.next-leg != 'subscription'
@@ -1782,6 +1782,22 @@ jobs:
           handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
           handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
 
+      - name: Fail the job when the review did not finish
+        id: unfinished
+        if: >-
+          always() && steps.credential.outputs.present == 'true'
+          && steps.claude.outputs.handoff != 'true' && steps.chunks.outputs.handoff != 'true'
+          && !(steps.review-outcome.outputs.review-failed == 'false'
+               && steps.claude.outputs.lane-class == ''
+               && steps.chunks.outputs.lane-class == ''
+               && steps.review-outcome.outputs.failure-class == ''
+               && steps.reads.outputs.verdict == 'complete')
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          echo "::error::this leg did not finish its review; the status job names the class. Re-run failed jobs to run this leg again."
+          exit 1
+
       - name: Log the API budget
         if: always()
         continue-on-error: true
@@ -1800,7 +1816,7 @@ jobs:
       name: ${{ inputs.environment }}
       deployment: false
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ inputs.lane == 'security' && 358 || 318 }}
+    timeout-minutes: ${{ inputs.lane == 'security' && 359 || 319 }}
     if: >-
       (needs.review-key.outputs.next-leg == 'subscription' || needs.check-key-credit.outputs.next-leg == 'subscription' || needs.check-key-credit.result == 'skipped')
       && !cancelled()
@@ -2768,6 +2784,22 @@ jobs:
           handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
           handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
 
+      - name: Fail the job when the review did not finish
+        id: unfinished
+        if: >-
+          always() && steps.credential.outputs.present == 'true'
+          && steps.claude.outputs.handoff != 'true' && steps.chunks.outputs.handoff != 'true'
+          && !(steps.review-outcome.outputs.review-failed == 'false'
+               && steps.claude.outputs.lane-class == ''
+               && steps.chunks.outputs.lane-class == ''
+               && steps.review-outcome.outputs.failure-class == ''
+               && steps.reads.outputs.verdict == 'complete')
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          echo "::error::this leg did not finish its review; the status job names the class. Re-run failed jobs to run this leg again."
+          exit 1
+
       - name: Log the API budget
         if: always()
         continue-on-error: true
@@ -2787,7 +2819,7 @@ jobs:
       name: ${{ inputs.environment }}
       deployment: false
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ inputs.lane == 'security' && 358 || 318 }}
+    timeout-minutes: ${{ inputs.lane == 'security' && 359 || 319 }}
     if: >-
       needs.review-subscription.outputs.next-leg == 'fallback'
       && !cancelled()
@@ -3754,6 +3786,22 @@ jobs:
           state: ${{ steps.credential.outputs.state }}
           handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
           handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
+
+      - name: Fail the job when the review did not finish
+        id: unfinished
+        if: >-
+          always() && steps.credential.outputs.present == 'true'
+          && steps.claude.outputs.handoff != 'true' && steps.chunks.outputs.handoff != 'true'
+          && !(steps.review-outcome.outputs.review-failed == 'false'
+               && steps.claude.outputs.lane-class == ''
+               && steps.chunks.outputs.lane-class == ''
+               && steps.review-outcome.outputs.failure-class == ''
+               && steps.reads.outputs.verdict == 'complete')
+        continue-on-error: ${{ inputs.publish != 'comments' }}
+        timeout-minutes: 1
+        run: |
+          echo "::error::this leg did not finish its review; the status job names the class. Re-run failed jobs to run this leg again."
+          exit 1
 
       - name: Log the API budget
         if: always()
