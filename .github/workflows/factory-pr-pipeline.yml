@@ -48,13 +48,13 @@ on:
         type: string
         default: ''
     secrets:
-      API_KEY:
+      CLAUDE_API_KEY:
         description: Console API key secret for read-only review/verify legs.
         required: false
-      SUBSCRIPTION_TOKEN:
+      CLAUDE_CODE_OAUTH_TOKEN:
         description: Subscription OAuth token secret (optional fallback).
         required: false
-      FALLBACK_TOKEN:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
     outputs:
@@ -374,7 +374,7 @@ jobs:
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
-      API_KEY: ${{ secrets.API_KEY }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
   review-security:
     name: Review Security
@@ -412,7 +412,7 @@ jobs:
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
-      API_KEY: ${{ secrets.API_KEY }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
   verify-spec:
     name: Verify Spec
@@ -455,7 +455,7 @@ jobs:
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
-      API_KEY: ${{ secrets.API_KEY }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
   triage-bot-threads:
     name: Triage Bot Threads

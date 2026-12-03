@@ -38,13 +38,13 @@ on:
         type: string
         default: ''
     secrets:
-      API_KEY:
+      CLAUDE_API_KEY:
         description: Console API key secret for batch simplify legs.
         required: false
-      SUBSCRIPTION_TOKEN:
+      CLAUDE_CODE_OAUTH_TOKEN:
         description: Subscription OAuth token secret (optional fallback).
         required: false
-      FALLBACK_TOKEN:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
     outputs:
@@ -277,7 +277,7 @@ jobs:
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       traceparent: ${{ needs.select-sweep-window.outputs.traceparent }}
     secrets:
-      API_KEY: ${{ secrets.API_KEY }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
   publish-sweep:
     name: Publish Sweep

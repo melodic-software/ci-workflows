@@ -112,13 +112,13 @@ on:
         type: string
         default: ''
     secrets:
-      API_KEY:
+      CLAUDE_API_KEY:
         description: Console API key secret for an API-key leg.
         required: false
-      SUBSCRIPTION_TOKEN:
+      CLAUDE_CODE_OAUTH_TOKEN:
         description: Subscription OAuth token secret for a subscription leg.
         required: false
-      FALLBACK_TOKEN:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret for a fallback leg.
         required: false
     outputs:
@@ -253,9 +253,9 @@ jobs:
           role: ${{ inputs.role }}
           prompt-file: ${{ steps.resolve-prompt.outputs.resolved-prompt-file || inputs.prompt-file }}
           json-schema-file: ${{ steps.resolve-prompt.outputs.resolved-schema-file || inputs.json-schema-file }}
-          api-key: ${{ inputs.credential-kind == 'api-key' && secrets.API_KEY || '' }}
-          subscription-token: ${{ inputs.credential-kind == 'subscription' && secrets.SUBSCRIPTION_TOKEN || '' }}
-          fallback-token: ${{ inputs.credential-kind == 'fallback' && secrets.FALLBACK_TOKEN || '' }}
+          api-key: ${{ inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
+          subscription-token: ${{ inputs.credential-kind == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
+          fallback-token: ${{ inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
           fallback-ready: ${{ inputs.fallback-ready == 'next-leg' && 'true' || inputs.fallback-ready }}
           model: ${{ inputs.model }}
           effort: ${{ inputs.effort }}
