@@ -229,25 +229,24 @@ test("policy subcommands evaluate merge-risk, wip-slots, bugbot-triage, and conw
         findings: [
           {
             id: "f1",
-            rootCauseKey: "missing-null-guard",
-            title: "Guard null input",
-            file: "src/a.mjs",
-            severity: "warning",
+            ruleId: "missing-null-guard",
+            category: "correctness",
+            path: "src/a.mjs",
+            message: "Guard null input",
           },
           {
             id: "f2",
-            rootCauseKey: "missing-null-guard",
-            title: "Guard null input in b",
-            file: "src/b.mjs",
-            severity: "warning",
+            ruleId: "missing-null-guard",
+            category: "correctness",
+            path: "src/b.mjs",
+            message: "Guard null input in b",
           },
           {
             id: "f3",
-            rootCauseKey: "legacy-parser",
             ruleId: "legacy-parser",
-            title: "Legacy parser warning",
-            file: "src/old.mjs",
-            severity: "note",
+            category: "correctness",
+            path: "src/old.mjs",
+            message: "Legacy parser warning",
           },
         ],
       }),
@@ -259,6 +258,8 @@ test("policy subcommands evaluate merge-risk, wip-slots, bugbot-triage, and conw
     });
     const parsedFindings = JSON.parse(aggregated.outputs["result-json"]);
     assert.equal(parsedFindings.proposals.length, 1);
+    assert.equal(parsedFindings.proposals[0].ruleId, "missing-null-guard");
+    assert.equal(parsedFindings.proposals[0].occurrenceCount, 2);
     assert.deepEqual(parsedFindings.suppressedOutOfScopeIds, ["f3"]);
 
     const disabledKbFile = path.join(dir, "findings-empty-kb.json");
@@ -273,11 +274,10 @@ test("policy subcommands evaluate merge-risk, wip-slots, bugbot-triage, and conw
         findings: [
           {
             id: "f3",
-            rootCauseKey: "legacy-parser",
             ruleId: "legacy-parser",
-            title: "Legacy parser warning",
-            file: "src/old.mjs",
-            severity: "note",
+            category: "correctness",
+            path: "src/old.mjs",
+            message: "Legacy parser warning",
           },
         ],
       }),

@@ -49,7 +49,7 @@ test("planDossierPhases runs explore and research into disjoint paths, chains pr
 test("transitionDossierLabels, planAtomicDossierPush, and planDossierCompensation enforce Wave 3.2 semantics", () => {
   const transition = transitionDossierLabels({
     commandLabel: "needs-prototype",
-    completedPhases: ["explore", "research"],
+    completedPhases: ["explore", "research", "prototype"],
     existingRepoLabels: ["explored", "researched", "prototyped"],
   });
   assert.deepEqual(transition.labelsToAdd, [
@@ -58,6 +58,22 @@ test("transitionDossierLabels, planAtomicDossierPush, and planDossierCompensatio
     "prototyped",
   ]);
   assert.deepEqual(transition.labelsToRemove, ["needs-prototype"]);
+
+  const partial = transitionDossierLabels({
+    commandLabel: "needs-prototype",
+    completedPhases: ["explore"],
+    existingRepoLabels: ["explored", "researched", "prototyped"],
+  });
+  assert.deepEqual(partial.labelsToAdd, ["explored"]);
+  assert.deepEqual(partial.labelsToRemove, []);
+
+  const failed = transitionDossierLabels({
+    commandLabel: "needs-exploration",
+    completedPhases: [],
+    existingRepoLabels: ["explored"],
+  });
+  assert.deepEqual(failed.labelsToAdd, []);
+  assert.deepEqual(failed.labelsToRemove, []);
 
   const retryPush = planAtomicDossierPush({
     dossierBranch: "dossier/issue-42",

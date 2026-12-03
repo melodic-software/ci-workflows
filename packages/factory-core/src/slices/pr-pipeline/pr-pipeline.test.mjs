@@ -126,6 +126,38 @@ test("Clean PR produces proof-carrying READY verdict and stack frontier attribut
   const verdict = assertSoundPrVerdict(ir, evaluatePrReadiness(ir));
   assert.equal(verdict.status, "READY");
   assert.equal(verdict.exitCode, 0);
+  assert.equal(verdict.proof.mergeability, "clear");
+  assert.deepEqual(verdict.proof.threads, []);
+  assert.equal(verdict.proof.ci.status, "clean");
+
+  const failingIr = parseGitHubPrSnapshot(
+    basePr({
+      checks: [
+        { name: "CI Status", status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    }),
+  );
+  const forged = {
+    status: "READY",
+    exitCode: 0,
+    number: failingIr.number,
+    headSha: failingIr.headSha,
+    proof: {
+      mergeability: "clear",
+      threads: [],
+      ci: { status: "clean", checks: [] },
+      gate: {
+        state: "OPEN",
+        isDraft: false,
+        ownerGatePending: false,
+        reviewDecision: null,
+      },
+    },
+  };
+  assert.throws(
+    () => assertSoundPrVerdict(failingIr, /** @type {any} */ (forged)),
+    (error) => error instanceof SoundnessViolationError && error.exitCode === 2,
+  );
 
   const bottom = parseGitHubPrSnapshot(basePr({ number: 10, headSha: SHA_A }));
   const middle = parseGitHubPrSnapshot(
@@ -205,6 +237,36 @@ test("runPipeline executes ordered middlewares and enforces stage report soundne
         },
         { requireRunProvenErrors: true },
       ),
+    SoundnessViolationError,
+  );
+
+  await assert.rejects(
+    () =>
+      runPipeline({
+        handler: {
+          stageId: "spec-verify",
+          requiredEffect: "read",
+          async execute() {
+            return ok({
+              stageId: "spec-verify",
+              status: "pass",
+              summary: "handler ok",
+            });
+          },
+        },
+        middlewares: [
+          async () =>
+            ok({
+              stageId: "spec-verify",
+              status: "pass",
+              summary: "middleware forged pass",
+              findings: [
+                { severity: "error", message: "hidden by middleware" },
+              ],
+            }),
+        ],
+        ctx,
+      }),
     SoundnessViolationError,
   );
 });
@@ -310,6 +372,36 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
       body: "nit: potential race condition on mutex lock",
       domain: /** @type {const} */ ("concurrency"),
     },
+    {
+      id: "t-inflected-sec",
+      path: "src/Sanitizer.ts",
+      body: "nit: securing injectable vulns in sanitizer while traversing securely",
+      domain: /** @type {const} */ ("security"),
+    },
+    {
+      id: "t-inflected-priv",
+      path: "src/anonymizer.ts",
+      body: "nit: redactor skips anonymizing field",
+      domain: /** @type {const} */ ("privacy"),
+    },
+    {
+      id: "t-inflected-auth",
+      path: "src/SessionStore.ts",
+      body: "nit: AuthService and TokenProvider authenticating session_id via authenticator",
+      domain: /** @type {const} */ ("auth"),
+    },
+    {
+      id: "t-inflected-conc",
+      path: "src/MutexGuard.ts",
+      body: "nit: lockfile updated concurrently and atomically without idempotence or reentrance",
+      domain: /** @type {const} */ ("concurrency"),
+    },
+    {
+      id: "t-cwe-only",
+      path: "src/view.ts",
+      body: "nit: CWE-79 finding",
+      domain: /** @type {const} */ ("security"),
+    },
   ];
 
   for (const item of protectedCases) {
@@ -332,6 +424,54 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
     assert.equal(outdatedDecision.disposition, "escalate-human");
     assert.equal(outdatedDecision.autoResolveBlockedByInvariant, true);
   }
+
+  /** @type {readonly [string, "security" | "privacy" | "auth" | "migration" | "concurrency"][]} */
+  const tokenChecks = [
+    ["SessionStore.ts", "auth"],
+    ["session_id", "auth"],
+    ["AuthService", "auth"],
+    ["TokenProvider", "auth"],
+    ["tokenize", "auth"],
+    ["authorizer", "auth"],
+    ["impersonating", "auth"],
+    ["SecurityConfig", "security"],
+    ["privileging", "security"],
+    ["injector", "security"],
+    ["CWE-79", "security"],
+    ["CWE 89", "security"],
+    ["MutexGuard", "concurrency"],
+    ["lockfile", "concurrency"],
+    ["locker", "concurrency"],
+  ];
+  for (const [text, expectedDomain] of tokenChecks) {
+    assert.ok(
+      detectProtectedDomains({ path: text, body: "" }).includes(expectedDomain),
+      `expected ${text} to match protected domain ${expectedDomain}`,
+    );
+  }
+  assert.deepEqual(
+    detectProtectedDomains({
+      path: "src/post.ts",
+      body: "nit: rename author and authors variables",
+    }),
+    [],
+  );
+
+  const activeCweDecision = classifyBotThread({
+    id: "t-cwe-active",
+    authorLogin: "review-bot[bot]",
+    authorType: "Bot",
+    isBot: true,
+    category: "CWE-79",
+    path: "src/view.ts",
+    body: "nit: see CWE-79",
+    isOutdated: false,
+    resolved: false,
+    severity: "info",
+  });
+  assert.equal(activeCweDecision.disposition, "fix-required");
+  assert.deepEqual(activeCweDecision.protectedDomains, ["security"]);
+  assert.equal(activeCweDecision.autoResolveBlockedByInvariant, true);
 
   const summary = triageBotThreads([
     {
@@ -364,11 +504,43 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
       resolved: false,
       severity: "nit",
     },
+    {
+      id: "t-sec-active",
+      authorLogin: "bugbot[bot]",
+      authorType: "Bot",
+      body: "Missing CSRF token verification",
+      path: "src/http.mjs",
+      isOutdated: false,
+      resolved: false,
+      severity: "warning",
+    },
+    {
+      id: "t-bug-formatting-word",
+      authorLogin: "bugbot[bot]",
+      authorType: "Bot",
+      body: "Date formatting crashes on leap day inputs",
+      path: "src/date.mjs",
+      isOutdated: false,
+      resolved: false,
+    },
+    {
+      id: "t-outdated-bug",
+      authorLogin: "bugbot[bot]",
+      authorType: "Bot",
+      body: "Buffer offset overflows when header length exceeds 4096",
+      path: "src/net.mjs",
+      isOutdated: true,
+      resolved: false,
+    },
   ]);
 
   assert.deepEqual(summary.autoResolveIds, ["t-nit"]);
-  assert.deepEqual(summary.fixRequiredIds, ["t-bug"]);
-  assert.deepEqual(summary.escalateHumanIds, ["t-human"]);
+  assert.deepEqual(summary.fixRequiredIds, [
+    "t-bug",
+    "t-sec-active",
+    "t-bug-formatting-word",
+  ]);
+  assert.deepEqual(summary.escalateHumanIds, ["t-human", "t-outdated-bug"]);
 
   assert.throws(
     () =>

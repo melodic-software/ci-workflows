@@ -111,6 +111,7 @@ export function transitionDossierLabels({
   existingRepoLabels,
 }) {
   const existingSet = new Set(existingRepoLabels);
+  const completedSet = new Set(completedPhases);
   /** @type {string[]} */
   const labelsToAdd = [];
   for (const phase of completedPhases) {
@@ -123,28 +124,21 @@ export function transitionDossierLabels({
       labelsToAdd.push(eventLabel);
     }
   }
-  if (
-    commandLabel === "needs-prototype" &&
-    completedPhases.length > 0 &&
-    existingSet.has("prototyped") &&
-    !labelsToAdd.includes("prototyped")
-  ) {
-    labelsToAdd.push("prototyped");
-  }
 
+  /** @type {readonly (readonly [string, "explore" | "research" | "prototype"])[]} */
+  const commandToPhase = [
+    ["needs-exploration", "explore"],
+    ["needs-research", "research"],
+    ["needs-prototype", "prototype"],
+  ];
   /** @type {string[]} */
   const labelsToRemove = [];
-  if (DOSSIER_COMMAND_LABELS.includes(commandLabel)) {
-    labelsToRemove.push(commandLabel);
-  } else if (commandLabel === "all") {
-    for (const cmd of DOSSIER_COMMAND_LABELS) {
-      if (
-        (cmd === "needs-exploration" && completedPhases.includes("explore")) ||
-        (cmd === "needs-research" && completedPhases.includes("research")) ||
-        (cmd === "needs-prototype" && completedPhases.includes("prototype"))
-      ) {
-        labelsToRemove.push(cmd);
-      }
+  for (const [cmd, phase] of commandToPhase) {
+    if (
+      (commandLabel === cmd || commandLabel === "all") &&
+      completedSet.has(phase)
+    ) {
+      labelsToRemove.push(cmd);
     }
   }
 

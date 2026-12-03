@@ -362,7 +362,14 @@ jobs:
             git commit -m "docs(dossier): update issue #${ISSUE_NUMBER} dossier"
             if git rev-parse --verify "origin/$DOSSIER_BRANCH" >/dev/null 2>&1; then
               git -c "http.https://github.com/.extraheader=$auth_header" fetch origin "$DOSSIER_BRANCH" 2>/dev/null || true
-              git rebase "origin/$DOSSIER_BRANCH"
+              if ! git rebase "origin/$DOSSIER_BRANCH"; then
+                git rebase --abort || true
+                if [[ "$attempt" -eq 3 ]]; then
+                  echo "Atomic dossier rebase conflicted across 3 attempts." >&2
+                  exit 1
+                fi
+                continue
+              fi
             fi
             if git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$DOSSIER_BRANCH"; then
               break

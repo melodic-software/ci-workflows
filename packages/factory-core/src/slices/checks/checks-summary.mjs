@@ -2,7 +2,7 @@
  * Pure checks orchestration and `$GITHUB_STEP_SUMMARY` summary helpers for `factory-checks.yml`.
  */
 
-import { renderStageStepSummary } from "../observability/index.mjs";
+import { renderStageStepSummary } from "../../shared/step-summary-format.mjs";
 
 /** @typedef {import("../../shared/types.js").StageReport} StageReport */
 

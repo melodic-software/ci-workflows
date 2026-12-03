@@ -121,7 +121,9 @@ test("Rule 2: shared/ never imports from slices/, and pure slices stay zero-I/O"
     }
   }
 
+  const ioSlices = new Set(["adapters", "observability"]);
   for (const pureSlice of [
+    "config",
     "checks",
     "intake",
     "dossier",
@@ -137,6 +139,18 @@ test("Rule 2: shared/ never imports from slices/, and pure slices stay zero-I/O"
           false,
           `${path.relative(SRC_ROOT, file)} must remain zero-I/O (imported ${spec})`,
         );
+        const resolved = resolveRelativeImport(file, spec);
+        if (resolved !== null) {
+          const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
+          if (rel.startsWith("slices/")) {
+            const targetSlice = rel.split("/")[1] ?? "";
+            assert.equal(
+              ioSlices.has(targetSlice),
+              false,
+              `${path.relative(SRC_ROOT, file)} must remain zero-I/O and must not import I/O slice ${targetSlice} (${spec})`,
+            );
+          }
+        }
       }
     }
   }

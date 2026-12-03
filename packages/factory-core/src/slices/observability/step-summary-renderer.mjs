@@ -4,50 +4,16 @@
  */
 
 import { appendFileSync } from "node:fs";
+import {
+  escapeMarkdownTableCell as escapeCell,
+  renderStageStepSummary,
+} from "../../shared/step-summary-format.mjs";
+
+export { renderStageStepSummary };
 
 /** @typedef {import("../../shared/types.js").PrVerdict} PrVerdict */
 /** @typedef {import("../../shared/types.js").StackFrontierVerdict} StackFrontierVerdict */
 /** @typedef {import("../../shared/types.js").StageReport} StageReport */
-
-/** @param {unknown} value @returns {string} */
-function escapeCell(value) {
-  return String(value ?? "")
-    .replaceAll("\r\n", " ")
-    .replaceAll("\n", " ")
-    .replaceAll("|", "\\|")
-    .trim();
-}
-
-/**
- * Render a StageReport as a Markdown section for `$GITHUB_STEP_SUMMARY`.
- * @param {StageReport} report
- * @returns {string}
- */
-export function renderStageStepSummary(report) {
-  const lines = [
-    `### Factory Stage: \`${escapeCell(report.stageId)}\``,
-    "",
-    `| Field | Value |`,
-    `| --- | --- |`,
-    `| Status | \`${escapeCell(report.status)}\` |`,
-    `| Summary | ${escapeCell(report.summary)} |`,
-  ];
-  if (report.metrics) {
-    for (const [key, value] of Object.entries(report.metrics)) {
-      lines.push(`| ${escapeCell(key)} | \`${escapeCell(value)}\` |`);
-    }
-  }
-  const findings = report.findings ?? [];
-  if (findings.length > 0) {
-    lines.push("", "| Severity | Finding | Proof |", "| --- | --- | --- |");
-    for (const item of findings) {
-      lines.push(
-        `| \`${escapeCell(item.severity)}\` | ${escapeCell(item.message)} | ${item.proofCommand ? `\`${escapeCell(item.proofCommand)}\`` : "—"} |`,
-      );
-    }
-  }
-  return `${lines.join("\n")}\n`;
-}
 
 /**
  * Render a StackFrontierVerdict as a Markdown table for `$GITHUB_STEP_SUMMARY`.

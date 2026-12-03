@@ -1,6 +1,9 @@
 export type * from "./shared/policy-types.js";
 export type * from "./shared/types.js";
+export * from "./slices/checks/index.js";
 export * from "./slices/config/index.js";
+export * from "./slices/dossier/index.js";
+export * from "./slices/intake/index.js";
 
 import type {
   ActiveWipItem,
@@ -327,6 +330,7 @@ export declare function evaluateConwipReplenishment(params: {
 }): ConwipReplenishmentPlan;
 export declare function parseScopeKnowledgeBase(
   files: Readonly<Record<string, string>> | ReadonlyMap<string, string>,
+  scopeMemoryPaths?: readonly string[],
 ): readonly ScopeExclusionEntry[];
 export declare function matchOutOfScopeProposal(
   candidate: {
