@@ -100,8 +100,32 @@ test("splitUnifiedDiffByFile and splitPatchIntoLineBoundedChunks split giant hun
   const hugeLinePatch = makePatch("src/min.js", 1, 220 * 1024);
   const bounded = splitPatchIntoLineBoundedChunks(hugeLinePatch, 64 * 1024);
   assert.equal(bounded.length, 1);
-  assert.ok(utf8ByteLength(bounded[0].text) <= 64 * 1024);
-  assert.match(bounded[0].text, /\[truncated line:/u);
+  const chunk0 = bounded[0];
+  assert.ok(chunk0);
+  assert.ok(utf8ByteLength(chunk0.text) <= 64 * 1024);
+  assert.match(chunk0.text, /\[truncated line:/u);
+});
+
+test("splitUnifiedDiffByFile decodes spaces with trailing tabs and Git octal UTF-8 escapes", () => {
+  const spacedAndEscaped = [
+    "diff --git a/src/foo bar.js b/src/foo bar.js",
+    "index 1111..2222 100644",
+    "--- a/src/foo bar.js\t",
+    "+++ b/src/foo bar.js\t",
+    "@@ -1 +1 @@",
+    "+const ok = 1;",
+    'diff --git "a/docs/caf\\303\\251.js" "b/docs/caf\\303\\251.js"',
+    "index 1111..2222 100644",
+    '--- "a/docs/caf\\303\\251.js"',
+    '+++ "b/docs/caf\\303\\251.js"',
+    "@@ -1 +1 @@",
+    "+const coffee = true;",
+    "",
+  ].join("\n");
+
+  const parsed = splitUnifiedDiffByFile(spacedAndEscaped);
+  assert.ok(parsed.has("src/foo bar.js"));
+  assert.ok(parsed.has("docs/café.js"));
 });
 
 test("Tier 1 (<=150 KB and <=30 files) produces single pr.diff shard with dynamic maxTurns", () => {
@@ -143,12 +167,14 @@ test("Tier 1 (<=150 KB and <=30 files) produces single pr.diff shard with dynami
   assert.equal(plan.tier, 1);
   assert.equal(plan.coverageMode, "full");
   assert.equal(plan.shards.length, 1);
-  assert.equal(plan.shards[0].diffFile, "pr.diff");
-  assert.equal(plan.shards[0].maxTurns, 20);
-  assert.deepEqual(plan.shards[0].requiredFilesReviewed, ["src/a.mjs"]);
+  const shard0 = plan.shards[0];
+  assert.ok(shard0);
+  assert.equal(shard0.diffFile, "pr.diff");
+  assert.equal(shard0.maxTurns, 20);
+  assert.deepEqual(shard0.requiredFilesReviewed, ["src/a.mjs"]);
   assert.equal(plan.dedupedSummary.pure_renames.length, 1);
   assert.equal(plan.dedupedSummary.generated_or_media.length, 1);
-  assert.match(plan.shards[0].diffText, /diff --git a\/src\/a\.mjs/u);
+  assert.match(shard0.diffText, /diff --git a\/src\/a\.mjs/u);
 });
 
 test("Tier 2 (150 KB - 1.8 MB or 31 - 300 files) shards by directory with <=12 shards, <=150 KB, <=25 files each, splitting giant hunks", () => {
@@ -373,4 +399,74 @@ test("reducePrPipelineVerdicts fails closed on credit-stop/missing shard, head_s
   });
   assert.equal(validTier3.pipelineOutcome, "pass");
   assert.equal(validTier3.shouldSetFailed, false);
+});
+
+test("Tier 3 reserves shard 12 when Tier A alone overflows and never drops partially packed multi-chunk Tier B files", () => {
+  const tierAOverflowFiles = [];
+  const tierAOverflowPatches = new Map();
+  for (let i = 0; i < 16; i += 1) {
+    const filename = `.github/workflows/wf-${String(i).padStart(2, "0")}.yml`;
+    tierAOverflowFiles.push({
+      filename,
+      status: "M",
+      additions: 1500,
+      deletions: 0,
+    });
+    tierAOverflowPatches.set(filename, makePatch(filename, 1400, 90));
+  }
+  const tierAPlan = partitionPrDiff({
+    files: tierAOverflowFiles,
+    patchesByPath: tierAOverflowPatches,
+    prNumber: 700,
+    headSha: SHA_A,
+  });
+  assert.equal(tierAPlan.tier, 3);
+  assert.ok(
+    tierAPlan.shards.length <= MAX_SHARDS,
+    `got ${tierAPlan.shards.length}`,
+  );
+  assert.equal(
+    tierAPlan.shards[tierAPlan.shards.length - 1]?.shardMode,
+    "stat-sampled",
+  );
+
+  const files = [];
+  const patches = new Map();
+  for (let i = 0; i < 10; i += 1) {
+    const filename = `.github/workflows/sec-${String(i).padStart(2, "0")}.yml`;
+    files.push({ filename, status: "M", additions: 1500, deletions: 0 });
+    patches.set(filename, makePatch(filename, 1450, 95));
+  }
+  const giantTierB = "src/core/split-across-cutoff.mjs";
+  files.push({
+    filename: giantTierB,
+    status: "M",
+    additions: 3000,
+    deletions: 0,
+  });
+  patches.set(giantTierB, makePatch(giantTierB, 3000, 80));
+  files.push({
+    filename: "docs/note.md",
+    status: "M",
+    additions: 1500,
+    deletions: 0,
+  });
+  patches.set("docs/note.md", makePatch("docs/note.md", 1500, 95));
+
+  const mixedPlan = partitionPrDiff({
+    files,
+    patchesByPath: patches,
+    prNumber: 701,
+    headSha: SHA_A,
+  });
+  assert.equal(mixedPlan.tier, 3);
+  assert.ok(mixedPlan.shards.length <= MAX_SHARDS);
+  const summaryShard = mixedPlan.shards.find(
+    (s) => s.shardMode === "stat-sampled",
+  );
+  assert.ok(summaryShard);
+  assert.ok(
+    summaryShard.manifest.files.some((f) => f.filename === giantTierB),
+    "partially packed multi-chunk Tier B file must move completely into overflow summary",
+  );
 });

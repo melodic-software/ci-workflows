@@ -8,11 +8,13 @@ import { classifyDiffFile } from "./diff-classify.mjs";
 import { utf8ByteLength } from "./diff-parser.mjs";
 import {
   buildStatSampledText,
+  expandPieces,
   finalizeShard,
+  packPiecesIntoShards,
   SHARD_MAX_BYTES,
   SHARD_MAX_FILES,
+  takeCompleteShards,
 } from "./diff-summary.mjs";
-import { splitPatchIntoLineBoundedChunks } from "./hunk-splitter.mjs";
 
 export const TIER1_MAX_BYTES = 150 * 1024;
 export const TIER1_MAX_FILES = 30;
@@ -20,78 +22,6 @@ export const TIER2_MAX_BYTES = 1800 * 1024;
 export const TIER2_MAX_FILES = 300;
 export const MAX_SHARDS = 12;
 export { SHARD_MAX_BYTES, SHARD_MAX_FILES };
-
-/**
- * Pack file-chunk pieces into shards respecting byte & unique-file limits.
- * @param {readonly { filename: string; riskTier: "A" | "B" | "C"; directoryGroup: string; status: string; additions: number; deletions: number; text: string; bytes: number; partIndex: number; partTotal: number; lineStart: number | null; lineEnd: number | null }[]} pieces
- */
-function packPiecesIntoShards(pieces) {
-  /** @type {{ pieces: any[]; files: Set<string>; bytes: number; dirs: Set<string> }[]} */
-  const shards = [];
-  const tierOrder = { A: 0, B: 1, C: 2 };
-  const sorted = [...pieces].sort((a, b) => {
-    if (tierOrder[a.riskTier] !== tierOrder[b.riskTier]) {
-      return tierOrder[a.riskTier] - tierOrder[b.riskTier];
-    }
-    if (a.directoryGroup !== b.directoryGroup) {
-      return a.directoryGroup.localeCompare(b.directoryGroup);
-    }
-    if (a.filename !== b.filename) return a.filename.localeCompare(b.filename);
-    return a.partIndex - b.partIndex;
-  });
-
-  for (const piece of sorted) {
-    const last = shards[shards.length - 1];
-    const wouldAddFile = last ? !last.files.has(piece.filename) : true;
-    if (
-      last &&
-      last.bytes + piece.bytes <= SHARD_MAX_BYTES &&
-      last.files.size + (wouldAddFile ? 1 : 0) <= SHARD_MAX_FILES
-    ) {
-      last.pieces.push(piece);
-      last.files.add(piece.filename);
-      last.dirs.add(piece.directoryGroup);
-      last.bytes += piece.bytes;
-    } else {
-      shards.push({
-        pieces: [piece],
-        files: new Set([piece.filename]),
-        dirs: new Set([piece.directoryGroup]),
-        bytes: piece.bytes,
-      });
-    }
-  }
-  return shards;
-}
-
-/** @param {readonly any[]} list */
-function expandPieces(list) {
-  const out = [];
-  for (const f of list) {
-    if (!f.patchText) continue;
-    const chunks = splitPatchIntoLineBoundedChunks(
-      f.patchText,
-      SHARD_MAX_BYTES - 256,
-    );
-    for (const c of chunks) {
-      out.push({
-        filename: f.filename,
-        riskTier: f.riskTier,
-        directoryGroup: f.directoryGroup,
-        status: f.status,
-        additions: f.additions,
-        deletions: f.deletions,
-        text: c.text,
-        bytes: utf8ByteLength(c.text),
-        partIndex: c.partIndex,
-        partTotal: c.partTotal,
-        lineStart: c.lineStart,
-        lineEnd: c.lineEnd,
-      });
-    }
-  }
-  return out;
-}
 
 /**
  * Build an adaptive 3-tier partition plan for a pull request diff.
@@ -116,10 +46,15 @@ export function partitionPrDiff({
   title = "",
   body = "",
 }) {
-  const getPatch = (/** @type {string} */ p) =>
-    patchesByPath instanceof Map
-      ? (patchesByPath.get(p) ?? "")
-      : (patchesByPath[p] ?? "");
+  const getPatch = (/** @type {string} */ p) => {
+    if (patchesByPath instanceof Map) {
+      return patchesByPath.get(p) ?? "";
+    }
+    const record = /** @type {Readonly<Record<string, string>>} */ (
+      patchesByPath
+    );
+    return record[p] ?? "";
+  };
 
   /** @type {Map<string, any>} */
   const deduped = new Map();
@@ -270,38 +205,19 @@ export function partitionPrDiff({
   const tierAFiles = reviewable.filter((f) => f.riskTier === "A");
   const tierBFiles = reviewable.filter((f) => f.riskTier === "B");
   const tierCFiles = reviewable.filter((f) => f.riskTier === "C");
-  const hasLowerPriority =
-    tierBFiles.length > 0 ||
-    tierCFiles.length > 0 ||
-    dedupedSummary.generated_or_media.length > 0;
-  const maxFullShards = hasLowerPriority ? MAX_SHARDS - 1 : MAX_SHARDS;
+  const packedACount = packPiecesIntoShards(expandPieces(tierAFiles)).length;
+  const packedBCount = packPiecesIntoShards(expandPieces(tierBFiles)).length;
+  const needsSummary =
+    tierCFiles.length > 0 || packedACount + packedBCount > MAX_SHARDS;
+  const maxFullShards = needsSummary ? MAX_SHARDS - 1 : MAX_SHARDS;
 
-  const fullShardsRaw = /** @type {any[]} */ ([]);
-  const overflowForSummary = /** @type {any[]} */ ([]);
-  for (const s of packPiecesIntoShards(expandPieces(tierAFiles))) {
-    if (fullShardsRaw.length < maxFullShards) {
-      fullShardsRaw.push(s);
-    } else {
-      for (const fn of s.files) {
-        const fObj = tierAFiles.find((x) => x.filename === fn);
-        if (fObj && !overflowForSummary.includes(fObj)) {
-          overflowForSummary.push(fObj);
-        }
-      }
-    }
-  }
-  const includedB = new Set();
-  for (const s of packPiecesIntoShards(expandPieces(tierBFiles))) {
-    if (fullShardsRaw.length < maxFullShards) {
-      fullShardsRaw.push(s);
-      for (const fn of s.files) includedB.add(fn);
-    }
-  }
-  for (const f of tierBFiles) {
-    if (!includedB.has(f.filename)) overflowForSummary.push(f);
-  }
-
-  const summaryPool = [...overflowForSummary, ...tierCFiles];
+  const resA = takeCompleteShards(tierAFiles, maxFullShards);
+  const resB = takeCompleteShards(
+    tierBFiles,
+    Math.max(0, maxFullShards - resA.kept.length),
+  );
+  const fullShardsRaw = [...resA.kept, ...resB.kept];
+  const summaryPool = [...resA.overflow, ...resB.overflow, ...tierCFiles];
   const summarySlots = Math.max(1, MAX_SHARDS - fullShardsRaw.length);
   const summaryGroups = /** @type {any[][]} */ ([]);
   if (summaryPool.length > 0) {

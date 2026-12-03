@@ -4,6 +4,7 @@
  */
 
 const TEXT_ENCODER = new TextEncoder();
+const TEXT_DECODER = new TextDecoder("utf-8");
 
 /**
  * @typedef {{
@@ -182,13 +183,43 @@ export function parseGitDiffNumstat(numstatText) {
 
 /** @param {string} raw @returns {string} */
 function unquoteGitPath(raw) {
-  if (!raw.startsWith('"') || !raw.endsWith('"')) return raw;
-  return raw.slice(1, -1).replace(/\\([\\abfnrtv"])/gu, (_, ch) => {
-    if (ch === "n") return "\n";
-    if (ch === "r") return "\r";
-    if (ch === "t") return "\t";
-    return ch;
-  });
+  if (!raw.startsWith('"') || !raw.endsWith('"')) {
+    return raw.replace(/\t+$/u, "");
+  }
+  const inner = raw.slice(1, -1);
+  /** @type {number[]} */
+  const bytes = [];
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i] ?? "";
+    if (ch === "\\" && i + 1 < inner.length) {
+      const rest = inner.slice(i + 1);
+      const oct = /^([0-7]{3})/u.exec(rest);
+      if (oct) {
+        bytes.push(Number.parseInt(oct[1] ?? "0", 8));
+        i += 3;
+        continue;
+      }
+      const next = inner[i + 1] ?? "";
+      i += 1;
+      const escapeMap = /** @type {Record<string, number>} */ ({
+        a: 7,
+        b: 8,
+        t: 9,
+        n: 10,
+        v: 11,
+        f: 12,
+        r: 13,
+      });
+      if (Object.hasOwn(escapeMap, next)) {
+        bytes.push(escapeMap[next] ?? 0);
+      } else {
+        bytes.push(...TEXT_ENCODER.encode(next));
+      }
+      continue;
+    }
+    bytes.push(...TEXT_ENCODER.encode(ch));
+  }
+  return TEXT_DECODER.decode(Uint8Array.from(bytes));
 }
 
 /**
@@ -198,25 +229,34 @@ function unquoteGitPath(raw) {
  */
 function extractTargetPathFromDiffBlock(headerLine, blockLines) {
   for (let i = 1; i < Math.min(blockLines.length, 10); i += 1) {
-    const line = blockLines[i] ?? "";
+    const line = (blockLines[i] ?? "").replace(/\t+$/u, "");
     if (line.startsWith("+++ b/")) return unquoteGitPath(line.slice(6));
     if (line.startsWith('+++ "b/')) return unquoteGitPath(`"${line.slice(7)}`);
     if (line.startsWith("rename to ")) return unquoteGitPath(line.slice(10));
     if (line.startsWith("copy to ")) return unquoteGitPath(line.slice(8));
-    if (line.startsWith("--- a/") && blockLines[i + 1] === "+++ /dev/null") {
+    if (
+      line.startsWith("--- a/") &&
+      (blockLines[i + 1] ?? "").replace(/\t+$/u, "") === "+++ /dev/null"
+    ) {
       return unquoteGitPath(line.slice(6));
     }
-    if (line.startsWith('--- "a/') && blockLines[i + 1] === "+++ /dev/null") {
+    if (
+      line.startsWith('--- "a/') &&
+      (blockLines[i + 1] ?? "").replace(/\t+$/u, "") === "+++ /dev/null"
+    ) {
       return unquoteGitPath(`"${line.slice(7)}`);
     }
     if (line.startsWith("@@ ")) break;
   }
   const match =
-    /^diff --git (?:"a\/([^"]+)"|a\/(\S+)) (?:"b\/([^"]+)"|b\/(\S+))$/u.exec(
+    /^diff --git (?:"a\/((?:[^"\\]|\\.)+)"|a\/(\S+)) (?:"b\/((?:[^"\\]|\\.)+)"|b\/(\S+))$/u.exec(
       headerLine,
     );
   if (match) {
-    return unquoteGitPath(match[3] ?? match[4] ?? match[1] ?? match[2] ?? "");
+    if (match[3] !== undefined) return unquoteGitPath(`"${match[3]}"`);
+    if (match[4] !== undefined) return unquoteGitPath(match[4]);
+    if (match[1] !== undefined) return unquoteGitPath(`"${match[1]}"`);
+    if (match[2] !== undefined) return unquoteGitPath(match[2]);
   }
   return "";
 }
