@@ -9,6 +9,7 @@ const { test } = require("node:test");
 const {
   checkHostedRunners,
   hostedLabel,
+  main,
 } = require("./check-hosted-runners.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -226,6 +227,178 @@ test("the CLI skips a public repository, fails a private one, and refuses an unk
     );
   }
   assert.equal(run("").status, 2, "a missing visibility fails closed");
+});
+
+function strip(list) {
+  return list.map((message) => message.split(". A private")[0]);
+}
+
+test("an input with no default or options, and an unresolved runner passed to another repository, fail closed", () => {
+  const other = "someone/else/.github/workflows/build.yml@main";
+  const root = makeRepository({
+    ".github/workflows/ci.yml": workflow(
+      [
+        `  typed:\n    runs-on: \${{ inputs.runner }}\n    steps: []`,
+        `  variable:\n    uses: ${other}\n    with:\n      runner: \${{ vars.RUNNER }}`,
+        `  matrix:\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n    uses: ${other}\n    with:\n      runner: \${{ matrix.os }}`,
+      ],
+      "workflow_dispatch:\n    inputs:\n      runner:\n        type: string\n        required: true",
+    ),
+  });
+  assert.deepEqual(strip(messages(root)), [
+    `job 'typed' runs-on '\${{ inputs.runner }}' cannot be resolved offline, so it cannot be shown to avoid GitHub-hosted runners`,
+    `job 'variable' passes ${other} runner '\${{ vars.RUNNER }}' cannot be resolved offline, so it cannot be shown to avoid GitHub-hosted runners`,
+    `job 'matrix' passes GitHub-hosted runner 'ubuntu-latest' to ${other}`,
+  ]);
+});
+
+test("matrix exclude removes a combination before its runner is checked", () => {
+  const root = makeRepository({
+    ".github/workflows/ci.yml": workflow([
+      `  build:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, ${MANAGED}]\n        node: [22, 24]\n        exclude:\n          - os: ubuntu-latest\n    runs-on: \${{ matrix.os }}\n    steps: []`,
+      `  partial:\n    strategy:\n      matrix:\n        os: [ubuntu-latest, ${MANAGED}]\n        node: [22, 24]\n        exclude:\n          - os: ubuntu-latest\n            node: 22\n    runs-on: \${{ matrix.os }}\n    steps: []`,
+    ]),
+  });
+  assert.deepEqual(strip(messages(root)), [
+    "job 'partial' runs on GitHub-hosted runner 'ubuntu-latest'",
+  ]);
+});
+
+test("an unresolved expression inside a runs-on list or labels object fails closed", () => {
+  const root = makeRepository({
+    ".github/workflows/ci.yml": workflow([
+      `  list:\n    strategy:\n      matrix:\n        os: ["\${{ vars.RUNNER }}"]\n    runs-on: ["\${{ matrix.os }}"]\n    steps: []`,
+      `  labels:\n    runs-on:\n      group: fleet\n      labels: ["\${{ vars.RUNNER }}"]\n    steps: []`,
+    ]),
+  });
+  assert.deepEqual(strip(messages(root)), [
+    `job 'list' runs-on '\${{ vars.RUNNER }}' cannot be resolved offline, so it cannot be shown to avoid GitHub-hosted runners`,
+    `job 'labels' runs-on '\${{ vars.RUNNER }}' cannot be resolved offline, so it cannot be shown to avoid GitHub-hosted runners`,
+  ]);
+});
+
+function runMain(env, gh) {
+  const calls = [];
+  const lines = [];
+  const status = main(env, {
+    run: (command, args, childEnv) => {
+      if (command !== "gh")
+        return spawnSync(command, args, { encoding: "utf8", env: childEnv });
+      calls.push({ args, token: childEnv.GH_TOKEN });
+      return gh(args);
+    },
+    log: (line) => lines.push(line),
+  });
+  return { status, calls, output: lines.join("\n") };
+}
+
+test("an event with no repository visibility reads it once from the API", () => {
+  const root = makeRepository({
+    ".github/workflows/ci.yml": workflow([
+      "  build:\n    runs-on: ubuntu-24.04\n    steps: []",
+    ]),
+  });
+  const env = {
+    INPUT_ROOT: root,
+    INPUT_VISIBILITY: "",
+    INPUT_TOKEN: "t0ken",
+    GITHUB_REPOSITORY: "owner/name",
+  };
+  const answered = (visibility) => () => ({
+    status: 0,
+    stdout: `${visibility}\n`,
+    stderr: "",
+  });
+
+  const publicRun = runMain(env, answered("public"));
+  assert.equal(
+    publicRun.status,
+    0,
+    "a public repository found by the API skips",
+  );
+  assert.deepEqual(publicRun.calls, [
+    {
+      args: ["api", "repos/owner/name", "--jq", ".visibility"],
+      token: "t0ken",
+    },
+  ]);
+  assert.equal(runMain(env, answered("private")).status, 1);
+  const failed = runMain(env, () => ({
+    status: 1,
+    stdout: "",
+    stderr: "HTTP 500",
+  }));
+  assert.equal(failed.status, 2, "a failed visibility read fails closed");
+  assert.equal(
+    runMain({ ...env, INPUT_VISIBILITY: "public" }, answered("private")).calls
+      .length,
+    0,
+    "the event's visibility needs no API read",
+  );
+});
+
+test("an exception needs a reason and justification, and is read from the base commit", () => {
+  const exceptionFor = (entry) =>
+    JSON.stringify({ exceptions: { ".github/workflows/ci.yml#build": entry } });
+  const job = workflow(["  build:\n    runs-on: ubuntu-24.04\n    steps: []"]);
+
+  const unjustified = makeRepository({
+    ".github/workflows/ci.yml": job,
+    ".github/runner-policy.json": exceptionFor({ reason: "docker-socket" }),
+  });
+  assert.deepEqual(
+    checkHostedRunners({
+      root: unjustified,
+      selfRoot: unjustified,
+    }).findings.map(
+      (finding) =>
+        `${finding.file}: ${finding.message.split(". A private")[0]}`,
+    ),
+    [
+      ".github/runner-policy.json: exception '.github/workflows/ci.yml#build' in .github/runner-policy.json has no justification, so it exempts nothing",
+      ".github/workflows/ci.yml: job 'build' runs on GitHub-hosted runner 'ubuntu-24.04'",
+    ],
+  );
+
+  const root = makeRepository({ ".github/workflows/ci.yml": job });
+  const git = (...args) =>
+    assert.equal(
+      spawnSync("git", ["-C", root, ...args], { encoding: "utf8" }).status,
+      0,
+      `git ${args.join(" ")}`,
+    );
+  git("init", "-q");
+  git("add", ".");
+  git(
+    "-c",
+    "user.name=t",
+    "-c",
+    "user.email=t@t",
+    "commit",
+    "-q",
+    "-m",
+    "base",
+  );
+  const base = spawnSync("git", ["-C", root, "rev-parse", "HEAD"], {
+    encoding: "utf8",
+  }).stdout.trim();
+  fs.writeFileSync(
+    path.join(root, ".github/runner-policy.json"),
+    exceptionFor({
+      reason: "docker-socket",
+      justification: "added by the head",
+    }),
+  );
+  const env = { INPUT_ROOT: root, INPUT_VISIBILITY: "private" };
+  const noGh = () => assert.fail("a local base commit needs no API read");
+  assert.equal(
+    runMain(env, noGh).status,
+    0,
+    "without a base, the checkout's exception applies",
+  );
+  const pr = runMain({ ...env, "INPUT_BASE-SHA": base }, noGh);
+  assert.equal(pr.status, 1, "the head cannot exempt its own job");
+  assert.match(pr.output, /job 'build' runs on GitHub-hosted runner/u);
 });
 
 test("pr-audit-workflows runs the check after checkout, fed the event's visibility", () => {
