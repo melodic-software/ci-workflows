@@ -2,8 +2,8 @@ name: Report Failure Issue
 description: >-
   Keeps one open issue per failing thing, matched by a hidden HTML-comment body
   marker derived from `marker` (defaulting to `key`) with fallback to an
-  already-open legacy issue matching `title`: on a failed run the action opens
-  that issue (with `labels`), or comments on it when it is already open; on a
+  already-open unmarked legacy issue titled `key`: on a failed run the action
+  opens that issue (with `labels`), or comments on it when it is already open; on a
   passing run it comments the run link on the open issue and closes it as
   completed. A passing run with no open issue does nothing. The caller's job
   needs `issues: write`. Give a marker only to runs that judge the whole thing

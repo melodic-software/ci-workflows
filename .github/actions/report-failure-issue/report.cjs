@@ -1,6 +1,7 @@
 "use strict";
 
 const MAX_TITLE = 256;
+const MARKER_PREFIX = "<!-- report-failure-issue:";
 
 function input(env, name) {
   return String(env[name] ?? "").trim();
@@ -17,10 +18,10 @@ function validateOneLine(value, name) {
 
 function markerFor(id) {
   if (id.includes("-->")) throw new Error('marker must not contain "-->"');
-  return `<!-- report-failure-issue: ${id} -->`;
+  return `${MARKER_PREFIX} ${id} -->`;
 }
 
-async function findOpen(github, repo, marker, title, labels) {
+async function findOpen(github, repo, marker, key, labels) {
   const issues = await github.paginate(github.rest.issues.listForRepo, {
     ...repo,
     state: "open",
@@ -30,7 +31,9 @@ async function findOpen(github, repo, marker, title, labels) {
   const realIssues = issues.filter((i) => !i.pull_request);
   const byMarker = realIssues.filter((i) => String(i.body ?? "").includes(marker));
   if (byMarker.length > 0) return byMarker;
-  return realIssues.filter((i) => i.title === title);
+  return realIssues.filter(
+    (i) => !String(i.body ?? "").includes(MARKER_PREFIX) && i.title === key,
+  );
 }
 
 async function run({ github, context, core, env = process.env }) {
@@ -47,7 +50,7 @@ async function run({ github, context, core, env = process.env }) {
   const labels = labelsOf(input(env, "LABELS"));
   const repo = context.repo;
   const runUrl = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
-  const open = await findOpen(github, repo, marker, title, labels);
+  const open = await findOpen(github, repo, marker, key, labels);
   const [issue] = open;
   if (open.length > 1)
     core.warning(`${open.length} open issues match "${markerId}"; tracking #${issue.number}.`);

@@ -177,3 +177,47 @@ test("embeds a hidden HTML-comment marker and matches it even after the issue is
   });
   assert.deepEqual(res, { action: "closed", issue: 11 });
 });
+
+test("legacy fallback matches an unmarked issue titled key and ignores differently marked issues", async () => {
+  const f1 = fake([
+    {
+      number: 10,
+      title: "[parity] uv/astral-sh.uv",
+      body: "Other stream\n\n<!-- report-failure-issue: other-stream -->",
+    },
+    {
+      number: 12,
+      title: "[parity] uv/astral-sh.uv",
+      body: "Legacy unmarked body",
+    },
+  ]);
+  const res1 = await run({
+    ...f1,
+    context,
+    env: env({
+      ISSUE_KEY: "[parity] uv/astral-sh.uv",
+      ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
+      ISSUE_MARKER: "parity:uv/astral-sh.uv",
+      FAILED: "false",
+    }),
+  });
+  assert.deepEqual(res1, { action: "closed", issue: 12 });
+
+  const f2 = fake([
+    {
+      number: 10,
+      title: "[parity] uv/astral-sh.uv",
+      body: "Other stream\n\n<!-- report-failure-issue: other-stream -->",
+    },
+  ]);
+  const res2 = await run({
+    ...f2,
+    context,
+    env: env({
+      ISSUE_KEY: "[parity] uv/astral-sh.uv",
+      ISSUE_TITLE: "Reconcile Windows and WSL pins for uv",
+      ISSUE_MARKER: "parity:uv/astral-sh.uv",
+    }),
+  });
+  assert.deepEqual(res2, { action: "opened", issue: 7 });
+});
