@@ -83,6 +83,7 @@ jobs:
       conwip-should-replenish: ${{ steps.conwip.outputs.conwip-should-replenish }}
       conwip-target-batch: ${{ steps.conwip.outputs.conwip-target-batch }}
       findings-threshold: ${{ steps.config.outputs.conwip-findings-threshold }}
+      scope-memory-paths: ${{ steps.config.outputs.conwip-scope-memory-paths }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -177,7 +178,6 @@ jobs:
         with:
           name: ${{ steps.window.outputs.context-artifact }}
           path: ${{ runner.temp }}/sweep-context.json
-          archive: false
           retention-days: 1
           if-no-files-found: error
           overwrite: false
@@ -398,6 +398,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           THRESHOLD: ${{ needs.select-sweep-window.outputs.findings-threshold }}
+          SCOPE_MEMORY_PATHS: ${{ needs.select-sweep-window.outputs.scope-memory-paths }}
           PAYLOAD_FILE: ${{ runner.temp }}/sweep-findings-input.json
         with:
           script: |
@@ -423,14 +424,30 @@ jobs:
               path: 'repo',
               message: item.title || '',
             }));
+            const rawScopePaths = JSON.parse(process.env.SCOPE_MEMORY_PATHS || '[".out-of-scope","SCOPE.md"]');
+            const scopeMemoryPaths = Array.isArray(rawScopePaths)
+              ? rawScopePaths.filter((p) => typeof p === 'string' && p.trim() !== '')
+              : [];
+            const workspaceRoot = fs.realpathSync(process.cwd());
             const scopeFiles = {};
-            if (fs.existsSync('SCOPE.md')) {
-              scopeFiles['SCOPE.md'] = fs.readFileSync('SCOPE.md', 'utf8');
-            }
-            if (fs.existsSync('.out-of-scope')) {
-              for (const entry of fs.readdirSync('.out-of-scope')) {
-                if (entry.endsWith('.md')) {
-                  scopeFiles[`.out-of-scope/${entry}`] = fs.readFileSync(path.join('.out-of-scope', entry), 'utf8');
+            for (const rawEntry of scopeMemoryPaths) {
+              const candidate = path.resolve(workspaceRoot, rawEntry);
+              if (!fs.existsSync(candidate)) continue;
+              const realCandidate = fs.realpathSync(candidate);
+              const relCandidate = path.relative(workspaceRoot, realCandidate);
+              if (!relCandidate || relCandidate.startsWith('..') || path.isAbsolute(relCandidate)) continue;
+              const stat = fs.statSync(realCandidate);
+              if (stat.isFile()) {
+                scopeFiles[relCandidate.split(path.sep).join('/')] = fs.readFileSync(realCandidate, 'utf8');
+              } else if (stat.isDirectory()) {
+                for (const entry of fs.readdirSync(realCandidate)) {
+                  if (!entry.endsWith('.md')) continue;
+                  const child = fs.realpathSync(path.join(realCandidate, entry));
+                  const relChild = path.relative(workspaceRoot, child);
+                  if (!relChild || relChild.startsWith('..') || path.isAbsolute(relChild)) continue;
+                  if (fs.statSync(child).isFile()) {
+                    scopeFiles[relChild.split(path.sep).join('/')] = fs.readFileSync(child, 'utf8');
+                  }
                 }
               }
             }
@@ -439,6 +456,7 @@ jobs:
               JSON.stringify({
                 findings,
                 threshold: Number(process.env.THRESHOLD || 3),
+                scopeMemoryPaths,
                 scopeFiles,
               }),
               'utf8',

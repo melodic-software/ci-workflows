@@ -262,6 +262,9 @@ export function executeCommand({
         "conwip-findings-threshold": String(
           config.conveyor.conwip.findingsBufferThreshold,
         ),
+        "conwip-scope-memory-paths": JSON.stringify(
+          config.conveyor.conwip.scopeMemoryPaths,
+        ),
       },
       summaryMarkdown: renderStageStepSummary({
         stageId: stage || "resolve-config",
@@ -430,7 +433,10 @@ export function executeCommand({
       payload.scopeFiles && typeof payload.scopeFiles === "object"
         ? /** @type {Record<string, string>} */ (payload.scopeFiles)
         : {};
-    const scopeEntries = parseScopeKnowledgeBase(scopeFiles);
+    const scopeMemoryPaths = Array.isArray(payload.scopeMemoryPaths)
+      ? payload.scopeMemoryPaths.filter((p) => typeof p === "string")
+      : undefined;
+    const scopeEntries = parseScopeKnowledgeBase(scopeFiles, scopeMemoryPaths);
     const result = aggregateBufferedFindings({
       findings: /** @type {any} */ (payload.findings ?? []),
       ...(typeof payload.threshold === "number"

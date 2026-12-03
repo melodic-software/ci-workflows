@@ -217,9 +217,47 @@ test("resolveGrant matches broker contract and rejects invalid/disabled lanes or
       }),
     (error) => error instanceof Rejection && error.code === "forbidden-by-lane",
   );
+
+  const escalated = JSON.stringify({
+    schemaVersion: 1,
+    stages: { checks: { enabled: true } },
+    lanes: {
+      "factory-checks": {
+        enabled: true,
+        allowedEffects: ["read"],
+        activities: {
+          "run-checks": {
+            enabled: true,
+            effect: "read",
+            grant: {
+              contents: "write",
+              "pull-requests": "read",
+              issues: "read",
+            },
+          },
+        },
+      },
+    },
+  });
+  assert.throws(
+    () =>
+      resolveGrant(
+        { ".factory.json": escalated },
+        { lane: "factory-checks", activity: "run-checks" },
+      ),
+    (error) =>
+      error instanceof Rejection &&
+      error.name === "Rejection" &&
+      error.code === "forbidden-by-lane",
+  );
 });
 
 test("DEFAULT_GRANTS_BY_EFFECT keeps contents:write + pull-requests:write exclusively on merge", () => {
+  assert.deepEqual(DEFAULT_GRANTS_BY_EFFECT["mutate-branch"], {
+    contents: "write",
+    "pull-requests": "read",
+    issues: "read",
+  });
   for (const [effect, grant] of Object.entries(DEFAULT_GRANTS_BY_EFFECT)) {
     if (effect === "merge") {
       assert.equal(grant.contents, "write");
@@ -228,7 +266,22 @@ test("DEFAULT_GRANTS_BY_EFFECT keeps contents:write + pull-requests:write exclus
       assert.equal(
         grant.contents === "write" && grant["pull-requests"] === "write",
         false,
+        `non-merge effect "${effect}" must not combine contents:write with pull-requests:write`,
       );
     }
   }
+  const workConfig = JSON.stringify({
+    schemaVersion: 1,
+    stages: { work: { enabled: true } },
+  });
+  const resolved = resolveGrant(
+    { ".factory.json": workConfig },
+    { lane: "factory-work", activity: "resolve-issue" },
+  );
+  assert.equal(resolved.effect, "mutate-branch");
+  assert.deepEqual(resolved.grant, {
+    contents: "write",
+    "pull-requests": "read",
+    issues: "read",
+  });
 });

@@ -102,28 +102,58 @@ function parseScopeMarkdown(source, content) {
 }
 
 /**
- * Parse `.out-of-scope/*.md` and `SCOPE.md` entries from an in-memory file map/record.
+ * Normalize a relative scope knowledge-base path (no leading `./`, no trailing `/`).
+ * @param {string} rawPath
+ * @returns {string}
+ */
+function normalizeScopePath(rawPath) {
+  return rawPath
+    .trim()
+    .replace(/^\.?\//u, "")
+    .replace(/\/+$/u, "");
+}
+
+/**
+ * Parse `.out-of-scope/*.md` and `SCOPE.md` entries from an in-memory file map/record,
+ * constrained to `scopeMemoryPaths` when provided (empty array disables KB filtering).
  * @param {Readonly<Record<string, string>> | ReadonlyMap<string, string>} files
+ * @param {readonly string[]} [scopeMemoryPaths]
  * @returns {readonly ScopeExclusionEntry[]}
  */
-export function parseScopeKnowledgeBase(files) {
+export function parseScopeKnowledgeBase(
+  files,
+  scopeMemoryPaths = [".out-of-scope", "SCOPE.md"],
+) {
+  const configuredPaths = scopeMemoryPaths
+    .map(normalizeScopePath)
+    .filter(Boolean);
+  if (configuredPaths.length === 0) {
+    return Object.freeze([]);
+  }
+
   /** @type {readonly [string, string][]} */
   const pairs =
     files instanceof Map ? [...files.entries()] : Object.entries(files ?? {});
   /** @type {ScopeExclusionEntry[]} */
   const entries = [];
 
-  for (const [filePath, content] of pairs) {
+  for (const [rawPath, content] of pairs) {
     if (typeof content !== "string" || content.trim() === "") continue;
-    if (
-      filePath.startsWith(".out-of-scope/") &&
-      filePath.endsWith(".md") &&
-      !filePath.endsWith("/README.md")
-    ) {
-      const rec = parseOutOfScopeRecord(filePath, content);
-      if (rec) entries.push(rec);
-    } else if (filePath === "SCOPE.md" || filePath.endsWith("/SCOPE.md")) {
+    const filePath = normalizeScopePath(rawPath);
+    const matchesConfigured = configuredPaths.some(
+      (cfg) => filePath === cfg || filePath.startsWith(`${cfg}/`),
+    );
+    if (!matchesConfigured) continue;
+
+    if (filePath === "SCOPE.md" || filePath.endsWith("/SCOPE.md")) {
       entries.push(...parseScopeMarkdown(filePath, content));
+    } else if (filePath.endsWith(".md") && !filePath.endsWith("/README.md")) {
+      const rec = parseOutOfScopeRecord(filePath, content);
+      if (rec) {
+        entries.push(rec);
+      } else if (configuredPaths.includes(filePath)) {
+        entries.push(...parseScopeMarkdown(filePath, content));
+      }
     }
   }
   return Object.freeze(entries);

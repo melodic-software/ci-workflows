@@ -260,6 +260,37 @@ test("policy subcommands evaluate merge-risk, wip-slots, bugbot-triage, and conw
     const parsedFindings = JSON.parse(aggregated.outputs["result-json"]);
     assert.equal(parsedFindings.proposals.length, 1);
     assert.deepEqual(parsedFindings.suppressedOutOfScopeIds, ["f3"]);
+
+    const disabledKbFile = path.join(dir, "findings-empty-kb.json");
+    writeFileSync(
+      disabledKbFile,
+      JSON.stringify({
+        threshold: 2,
+        scopeMemoryPaths: [],
+        scopeFiles: {
+          ".out-of-scope/legacy.md": "ruleId: legacy-parser\n",
+        },
+        findings: [
+          {
+            id: "f3",
+            rootCauseKey: "legacy-parser",
+            ruleId: "legacy-parser",
+            title: "Legacy parser warning",
+            file: "src/old.mjs",
+            severity: "note",
+          },
+        ],
+      }),
+    );
+    const disabledKb = executeCommand({
+      command: "aggregate-findings",
+      workspaceDir: dir,
+      payloadFile: disabledKbFile,
+    });
+    assert.deepEqual(
+      JSON.parse(disabledKb.outputs["result-json"]).suppressedOutOfScopeIds,
+      [],
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

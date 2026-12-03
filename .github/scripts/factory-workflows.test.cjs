@@ -291,3 +291,30 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     false,
   );
 });
+
+test("no workflow combines actions/upload-artifact name: with archive: false", () => {
+  const workflowsDir = path.join(REPO_ROOT, ".github", "workflows");
+  const files = fs
+    .readdirSync(workflowsDir)
+    .filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"));
+  assert.ok(files.includes("_agent-leg.yml"));
+  for (const file of files) {
+    const { doc } = readWorkflow(file);
+    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+      const steps = Array.isArray(job?.steps) ? flattenSteps(job.steps) : [];
+      for (const step of steps) {
+        if (
+          typeof step?.uses === "string" &&
+          step.uses.startsWith("actions/upload-artifact@") &&
+          step.with?.name !== undefined
+        ) {
+          assert.notEqual(
+            step.with.archive,
+            false,
+            `${file} job ${jobId} step "${step.name ?? "<unnamed>"}" sets both name: and archive: false (v7 ignores name when archive: false)`,
+          );
+        }
+      }
+    }
+  }
+});

@@ -272,7 +272,6 @@ jobs:
         with:
           name: factory-pr-threads-${{ inputs.pr-number }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pr-threads-input.json
-          archive: false
           retention-days: 1
           if-no-files-found: error
           overwrite: false
@@ -282,7 +281,6 @@ jobs:
         with:
           name: ${{ steps.fetch.outputs.context-artifact }}
           path: ${{ runner.temp }}/pr-context.json
-          archive: false
           retention-days: 1
           if-no-files-found: error
           overwrite: false

@@ -225,7 +225,6 @@ jobs:
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
           path: ${{ runner.temp }}/factory-work-context/context.json
-          archive: false
           retention-days: 1
           if-no-files-found: error
           overwrite: false

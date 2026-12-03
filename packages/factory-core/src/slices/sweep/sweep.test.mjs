@@ -150,4 +150,25 @@ test("Poteto findings-buffer aggregates recurring smells into 1 root-cause propo
   assert.deepEqual(aggregated.suppressedOutOfScopeIds, ["f5"]);
   assert.equal(aggregated.bufferedGroups.length, 1);
   assert.equal(aggregated.bufferedGroups[0]?.remainingToThreshold, 2);
+
+  assert.deepEqual(
+    parseScopeKnowledgeBase(
+      {
+        "docs/declined-kb/rule.md": "ruleId: custom-declined-rule\n",
+        ".out-of-scope/ignored.md": "ruleId: default-path-rule\n",
+      },
+      ["docs/declined-kb"],
+    ).map((entry) => entry.source),
+    ["docs/declined-kb/rule.md"],
+  );
+  assert.deepEqual(
+    parseScopeKnowledgeBase(
+      {
+        ".out-of-scope/ignored.md": "ruleId: default-path-rule\n",
+        "SCOPE.md": "## Out of Scope\n- `bar`\n",
+      },
+      [],
+    ),
+    [],
+  );
 });
