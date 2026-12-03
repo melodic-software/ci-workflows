@@ -296,8 +296,8 @@ test("the fallback job starts only after the subscription job succeeded and hand
       JSON.stringify(handoff),
     );
   }
-  assert.equal(subscription.steps.at(-3).id, "next");
-  assert.equal(subscription.steps.at(-3).if, undefined);
+  assert.equal(subscription.steps.at(-2).id, "next");
+  assert.equal(subscription.steps.at(-2).if, undefined);
   assert.equal(starts({}), false);
   assert.equal(
     starts(handedOn("subscription", { credentialSet: "false", ...ready })),
@@ -1098,8 +1098,8 @@ test("the subscription job starts only on an exact handoff, a key job with no ke
     );
   assert.equal(starts({}, "skipped", true), true);
   assert.equal(starts({}, "skipped", false), false);
-  assert.equal(key.steps.at(-3).id, "next");
-  assert.equal(key.steps.at(-3).if, undefined);
+  assert.equal(key.steps.at(-2).id, "next");
+  assert.equal(key.steps.at(-2).if, undefined);
   for (const result of ["failure", "cancelled"]) {
     assert.equal(starts({}, result), false, result);
   }
@@ -8521,9 +8521,9 @@ test("a leg whose review did not finish fails its job, so a re-run of failed job
     const s = step(job, "unfinished");
     assert.ok(s, `${job.name} has no step that fails an unfinished review`);
     assert.equal(
-      job.steps.at(-2),
+      job.steps.at(-3),
       s,
-      `${job.name}: it runs after every step that sets an output`,
+      `${job.name}: it runs after every review step and before next`,
     );
     assert.equal(continues(s, "comments"), false, job.name);
     assert.equal(continues(s, "summary"), true, job.name);

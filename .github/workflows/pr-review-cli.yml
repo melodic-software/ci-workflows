@@ -1821,18 +1821,6 @@ jobs:
           public-key: ${{ inputs.lane-transcript-public-key }}
           job-id: ${{ inputs.lane }}-${{ github.job }}-chunks
 
-      - name: Pick the next leg
-        id: next
-        continue-on-error: ${{ env.PUBLISH != 'comments' }}
-        timeout-minutes: 1
-        uses: $/.github/actions/select-model-credential
-        env:
-          PUBLISH: ${{ inputs.publish }}
-        with:
-          state: ${{ steps.credential.outputs.state }}
-          handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
-          handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
-
       - name: Fail the job when the review did not finish
         id: unfinished
         if: >-
@@ -1848,6 +1836,18 @@ jobs:
         run: |
           echo "::error::this leg did not finish its review; the status job names the class. Re-run failed jobs to run this leg again."
           exit 1
+
+      - name: Pick the next leg
+        id: next
+        continue-on-error: ${{ env.PUBLISH != 'comments' }}
+        timeout-minutes: 1
+        uses: $/.github/actions/select-model-credential
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        with:
+          state: ${{ steps.credential.outputs.state }}
+          handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
+          handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
 
       - name: Log the API budget
         if: always()
@@ -2865,18 +2865,6 @@ jobs:
           public-key: ${{ inputs.lane-transcript-public-key }}
           job-id: ${{ inputs.lane }}-${{ github.job }}-chunks
 
-      - name: Pick the next leg
-        id: next
-        continue-on-error: ${{ env.PUBLISH != 'comments' }}
-        timeout-minutes: 1
-        uses: $/.github/actions/select-model-credential
-        env:
-          PUBLISH: ${{ inputs.publish }}
-        with:
-          state: ${{ steps.credential.outputs.state }}
-          handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
-          handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
-
       - name: Fail the job when the review did not finish
         id: unfinished
         if: >-
@@ -2892,6 +2880,18 @@ jobs:
         run: |
           echo "::error::this leg did not finish its review; the status job names the class. Re-run failed jobs to run this leg again."
           exit 1
+
+      - name: Pick the next leg
+        id: next
+        continue-on-error: ${{ env.PUBLISH != 'comments' }}
+        timeout-minutes: 1
+        uses: $/.github/actions/select-model-credential
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        with:
+          state: ${{ steps.credential.outputs.state }}
+          handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
+          handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
 
       - name: Log the API budget
         if: always()
@@ -3910,18 +3910,6 @@ jobs:
           public-key: ${{ inputs.lane-transcript-public-key }}
           job-id: ${{ inputs.lane }}-${{ github.job }}-chunks
 
-      - name: Pick the next leg
-        id: next
-        continue-on-error: ${{ env.PUBLISH != 'comments' }}
-        timeout-minutes: 1
-        uses: $/.github/actions/select-model-credential
-        env:
-          PUBLISH: ${{ inputs.publish }}
-        with:
-          state: ${{ steps.credential.outputs.state }}
-          handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
-          handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
-
       - name: Fail the job when the review did not finish
         id: unfinished
         if: >-
@@ -3937,6 +3925,18 @@ jobs:
         run: |
           echo "::error::this leg did not finish its review; the status job names the class. Re-run failed jobs to run this leg again."
           exit 1
+
+      - name: Pick the next leg
+        id: next
+        continue-on-error: ${{ env.PUBLISH != 'comments' }}
+        timeout-minutes: 1
+        uses: $/.github/actions/select-model-credential
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        with:
+          state: ${{ steps.credential.outputs.state }}
+          handoff: ${{ steps.chunks.outputs.handoff || steps.claude.outputs.handoff }}
+          handoff-reason: ${{ steps.chunks.outputs.handoff-reason || steps.claude.outputs.handoff-reason }}
 
       - name: Log the API budget
         if: always()
