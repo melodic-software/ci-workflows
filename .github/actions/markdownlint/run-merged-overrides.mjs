@@ -18,6 +18,51 @@ function writeStderr(message) {
   process.stderr.write(`${message}\n`);
 }
 
+function isJsonSafe(value) {
+  if (
+    value === null ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return true;
+  }
+  if (Array.isArray(value)) {
+    return value.every(isJsonSafe);
+  }
+  if (typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return false;
+    return Object.values(value).every(isJsonSafe);
+  }
+  return false;
+}
+
+function makeVirtualRootFs(cwd, targetPath, mergedContent, synthesizeAccess) {
+  return {
+    ...fsNode,
+    promises: {
+      ...fsNode.promises,
+      ...(synthesizeAccess
+        ? {
+            access(filePath, ...rest) {
+              if (typeof filePath === "string" && path.resolve(cwd, filePath) === targetPath) {
+                return Promise.resolve();
+              }
+              return fsNode.promises.access(filePath, ...rest);
+            },
+          }
+        : {}),
+      readFile(filePath, ...rest) {
+        if (typeof filePath === "string" && path.resolve(cwd, filePath) === targetPath) {
+          return Promise.resolve(mergedContent);
+        }
+        return fsNode.promises.readFile(filePath, ...rest);
+      },
+    },
+  };
+}
+
 /**
  * Resolve the markdownlint-cli2 package directory from an explicit override or PATH.
  * @param {{ env?: NodeJS.ProcessEnv, fs?: typeof fsNode }} [opts]
@@ -97,7 +142,6 @@ export async function runMergedOverrides({
     : [];
 
   let customFs;
-  let optionsOverride;
 
   if (standardsOverrides.length > 0) {
     const rootName = ROOT_OPTIONS_FILES.find((name) => fsNode.existsSync(path.join(cwd, name)));
@@ -113,21 +157,7 @@ export async function runMergedOverrides({
             ...parsed,
             overrides: [...parsed.overrides, ...standardsOverrides],
           });
-          customFs = {
-            ...fsNode,
-            promises: {
-              ...fsNode.promises,
-              readFile(filePath, ...rest) {
-                if (
-                  typeof filePath === "string" &&
-                  path.resolve(cwd, filePath) === rootConfigPath
-                ) {
-                  return Promise.resolve(mergedContent);
-                }
-                return fsNode.promises.readFile(filePath, ...rest);
-              },
-            },
-          };
+          customFs = makeVirtualRootFs(cwd, rootConfigPath, mergedContent, false);
         }
       } else {
         const mod = await import(pathToFileURL(rootConfigPath).href);
@@ -137,9 +167,23 @@ export async function runMergedOverrides({
           typeof rootOptions === "object" &&
           Array.isArray(rootOptions.overrides)
         ) {
-          optionsOverride = {
+          if (!isJsonSafe(rootOptions)) {
+            throw new Error(
+              `cannot merge standards overrides into root ${rootName} because it exports non-JSON values; move overrides to .markdownlint-cli2.jsonc or repeat standards overrides explicitly`,
+            );
+          }
+          // markdownlint-cli2 probes .markdownlint-cli2.jsonc before .cjs/.mjs, scoping the merge to root:
+          // https://github.com/DavidAnson/markdownlint-cli2#configuration
+          const mergedContent = JSON.stringify({
+            ...rootOptions,
             overrides: [...rootOptions.overrides, ...standardsOverrides],
-          };
+          });
+          customFs = makeVirtualRootFs(
+            cwd,
+            path.resolve(cwd, ".markdownlint-cli2.jsonc"),
+            mergedContent,
+            true,
+          );
         }
       }
     }
@@ -152,7 +196,6 @@ export async function runMergedOverrides({
     logError,
     allowStdin: true,
     ...(customFs ? { fs: customFs } : {}),
-    ...(optionsOverride ? { optionsOverride } : {}),
   });
 }
 

@@ -38,7 +38,8 @@ export async function main(params) {
   const rootYaml = path.join(params.directory, ".markdownlint-cli2.yaml");
   const subJsonc = path.join(params.directory, "sub", ".markdownlint-cli2.jsonc");
   let rootContent = null;
-  if (fsNode.existsSync(rootJsonc)) {
+  const hasRootJsonc = await fsApi.promises.access(rootJsonc).then(() => true, () => false);
+  if (hasRootJsonc) {
     rootContent = await fsApi.promises.readFile(rootJsonc, "utf8");
   } else if (fsNode.existsSync(rootYaml)) {
     rootContent = await fsApi.promises.readFile(rootYaml, "utf8");
@@ -194,8 +195,60 @@ test("leaves root config untouched when root config has no overrides", async () 
   }
 });
 
-test("merges standards overrides with .markdownlint-cli2.mjs via optionsOverride", async () => {
+test("merges standards overrides with .markdownlint-cli2.mjs at root only, preserving subdir overrides", async () => {
   const tmp = makeTempDir("ml-mjs-");
+  try {
+    const pkgDir = path.join(tmp, "pkg");
+    makeFakePkg(pkgDir);
+    const stdPath = path.join(tmp, "standards.jsonc");
+    fs.writeFileSync(
+      stdPath,
+      JSON.stringify({
+        overrides: [{ filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" }],
+      }),
+    );
+    const callerDir = path.join(tmp, "caller");
+    fs.mkdirSync(path.join(callerDir, "sub"), { recursive: true });
+    fs.writeFileSync(
+      path.join(callerDir, ".markdownlint-cli2.mjs"),
+      `export default {
+  overrides: [{ filter: ["custom.md"], config: { MD041: false }, combine: "merge" }]
+};
+`,
+    );
+    fs.writeFileSync(
+      path.join(callerDir, "sub", ".markdownlint-cli2.jsonc"),
+      JSON.stringify({
+        overrides: [{ filter: ["sub-only.md"], config: { MD041: false }, combine: "merge" }],
+      }),
+    );
+
+    const messages = [];
+    const rc = await runMergedOverrides({
+      configPath: stdPath,
+      globs: ["**/*.md"],
+      cwd: callerDir,
+      pkgDir,
+      logMessage: (m) => messages.push(m),
+      logError: (m) => messages.push(m),
+    });
+    assert.equal(rc, 0);
+    const report = JSON.parse(messages[0]);
+    assert.equal(report.optionsOverride, null);
+    assert.deepEqual(report.root.overrides, [
+      { filter: ["custom.md"], config: { MD041: false }, combine: "merge" },
+      { filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" },
+    ]);
+    assert.deepEqual(report.sub.overrides, [
+      { filter: ["sub-only.md"], config: { MD041: false }, combine: "merge" },
+    ]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("fails loud when .markdownlint-cli2.mjs exports non-JSON values with overrides", async () => {
+  const tmp = makeTempDir("ml-mjs-fn-");
   try {
     const pkgDir = path.join(tmp, "pkg");
     makeFakePkg(pkgDir);
@@ -211,28 +264,23 @@ test("merges standards overrides with .markdownlint-cli2.mjs via optionsOverride
     fs.writeFileSync(
       path.join(callerDir, ".markdownlint-cli2.mjs"),
       `export default {
+  customRules: [{ names: ["custom"], function: () => {} }],
   overrides: [{ filter: ["custom.md"], config: { MD041: false }, combine: "merge" }]
 };
 `,
     );
 
-    const messages = [];
-    const rc = await runMergedOverrides({
-      configPath: stdPath,
-      globs: ["**/*.md"],
-      cwd: callerDir,
-      pkgDir,
-      logMessage: (m) => messages.push(m),
-      logError: (m) => messages.push(m),
-    });
-    assert.equal(rc, 0);
-    const report = JSON.parse(messages[0]);
-    assert.deepEqual(report.optionsOverride, {
-      overrides: [
-        { filter: ["custom.md"], config: { MD041: false }, combine: "merge" },
-        { filter: ["CLAUDE.md"], config: { MD041: false }, combine: "merge" },
-      ],
-    });
+    await assert.rejects(
+      runMergedOverrides({
+        configPath: stdPath,
+        globs: ["**/*.md"],
+        cwd: callerDir,
+        pkgDir,
+        logMessage: () => {},
+        logError: () => {},
+      }),
+      /non-JSON values/u,
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -325,6 +373,35 @@ test("live markdownlint-cli2 preserves standards overrides behind repo overrides
     assert.equal(precRc, 1);
     assert.match(precErrors.join("\n"), /^CLAUDE\.md:1.*MD041/mu);
     assert.doesNotMatch(precErrors.join("\n"), /nested\/CLAUDE\.md/u);
+
+    const mjsDir = path.join(tmp, "mjs-caller");
+    fs.mkdirSync(path.join(mjsDir, "sub"), { recursive: true });
+    fs.writeFileSync(
+      path.join(mjsDir, ".markdownlint-cli2.mjs"),
+      `export default {
+  overrides: [{ filter: ["root-exempt.md"], config: { MD041: false }, combine: "merge" }]
+};
+`,
+    );
+    fs.writeFileSync(
+      path.join(mjsDir, "sub", ".markdownlint-cli2.jsonc"),
+      JSON.stringify({
+        overrides: [{ filter: ["sub-exempt.md"], config: { MD041: false }, combine: "merge" }],
+      }),
+    );
+    fs.writeFileSync(path.join(mjsDir, "CLAUDE.md"), "@AGENTS.md\n");
+    fs.writeFileSync(path.join(mjsDir, "root-exempt.md"), "No heading.\n");
+    fs.writeFileSync(path.join(mjsDir, "sub", "sub-exempt.md"), "No heading.\n");
+    const mjsErrors = [];
+    const mjsRc = await runMergedOverrides({
+      configPath: stdPath,
+      globs: ["**/*.md"],
+      cwd: mjsDir,
+      pkgDir,
+      logMessage: () => {},
+      logError: (m) => mjsErrors.push(m),
+    });
+    assert.equal(mjsRc, 0, mjsErrors.join("\n"));
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
