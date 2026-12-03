@@ -8731,7 +8731,9 @@ test("engine native runs the bundled /code-review on the scope's diff, never pos
     /^- PR CONTEXT: /mu,
     /^- REVIEW CRITERIA: /mu,
     /^- SETTLED THREADS: .*`lines changed since resolution: no`/mu,
+    /unless it is a security finding, a loosened-check finding or a manifest flag line\.$/mu,
     /^- PRIOR FINDINGS: .*`lines changed since posted: no`/mu,
+    /^ {2}hold as the posted finding would\.$/mu,
     /`blocking only: yes`, return only blocking findings/u,
   ]) {
     assert.match(whole.prompt, rule);
