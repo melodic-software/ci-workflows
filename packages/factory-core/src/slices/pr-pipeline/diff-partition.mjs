@@ -34,6 +34,7 @@ export { SHARD_MAX_BYTES, SHARD_MAX_FILES };
  *   readonly mergeBase?: string;
  *   readonly title?: string;
  *   readonly body?: string;
+ *   readonly requireFullPatches?: boolean;
  * }} params
  */
 export function partitionPrDiff({
@@ -45,6 +46,7 @@ export function partitionPrDiff({
   mergeBase = "",
   title = "",
   body = "",
+  requireFullPatches = false,
 }) {
   const getPatch = (/** @type {string} */ p) => {
     if (patchesByPath instanceof Map) {
@@ -81,6 +83,20 @@ export function partitionPrDiff({
 
   const allFiles = [...deduped.values()];
   const reviewable = allFiles.filter((f) => f.category === "reviewable");
+  if (requireFullPatches) {
+    const mustHavePatch =
+      reviewable.length <= TIER2_MAX_FILES
+        ? reviewable
+        : reviewable.filter((f) => f.riskTier === "A");
+    const missingPatch = mustHavePatch.find(
+      (f) => f.changes > 0 && !f.patchText,
+    );
+    if (missingPatch) {
+      throw new Error(
+        `missing unified diff patch for reviewable file '${missingPatch.filename}'`,
+      );
+    }
+  }
   const dedupedSummary = {
     pure_renames: allFiles
       .filter((f) => f.category === "pure_rename")
@@ -205,17 +221,32 @@ export function partitionPrDiff({
   const tierAFiles = reviewable.filter((f) => f.riskTier === "A");
   const tierBFiles = reviewable.filter((f) => f.riskTier === "B");
   const tierCFiles = reviewable.filter((f) => f.riskTier === "C");
-  const packedACount = packPiecesIntoShards(expandPieces(tierAFiles)).length;
-  const packedBCount = packPiecesIntoShards(expandPieces(tierBFiles)).length;
-  const needsSummary =
-    tierCFiles.length > 0 || packedACount + packedBCount > MAX_SHARDS;
-  const maxFullShards = needsSummary ? MAX_SHARDS - 1 : MAX_SHARDS;
-
-  const resA = takeCompleteShards(tierAFiles, maxFullShards);
-  const resB = takeCompleteShards(
+  const resAInitial = takeCompleteShards(tierAFiles, MAX_SHARDS);
+  const resBInitial = takeCompleteShards(
     tierBFiles,
-    Math.max(0, maxFullShards - resA.kept.length),
+    Math.max(0, MAX_SHARDS - resAInitial.kept.length),
   );
+  const initialSummaryCount =
+    resAInitial.overflow.length +
+    resBInitial.overflow.length +
+    tierCFiles.length;
+  const maxFullShards =
+    initialSummaryCount > 0 &&
+    resAInitial.kept.length + resBInitial.kept.length >= MAX_SHARDS
+      ? MAX_SHARDS - 1
+      : MAX_SHARDS;
+
+  const resA =
+    maxFullShards === MAX_SHARDS
+      ? resAInitial
+      : takeCompleteShards(tierAFiles, maxFullShards);
+  const resB =
+    maxFullShards === MAX_SHARDS
+      ? resBInitial
+      : takeCompleteShards(
+          tierBFiles,
+          Math.max(0, maxFullShards - resA.kept.length),
+        );
   const fullShardsRaw = [...resA.kept, ...resB.kept];
   const summaryPool = [...resA.overflow, ...resB.overflow, ...tierCFiles];
   const summarySlots = Math.max(1, MAX_SHARDS - fullShardsRaw.length);

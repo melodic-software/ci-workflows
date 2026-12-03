@@ -7,6 +7,7 @@ import {
   appendFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -615,6 +616,11 @@ export function executeCommand({
       payload.shardArtifactPrefix ?? `factory-pr-shard-${prNumber}`,
     );
 
+    const { config } = loadWorkspaceConfig(workspaceDir, configPath);
+    const codeConfiguredTurns = config.routing.stages["code-review"]?.maxTurns;
+    const secConfiguredTurns =
+      config.routing.stages["security-review"]?.maxTurns;
+
     const plan = partitionPrDiff({
       files: merged,
       patchesByPath,
@@ -624,6 +630,7 @@ export function executeCommand({
       mergeBase,
       title,
       body,
+      requireFullPatches: payload.requireFullPatches !== false,
     });
 
     const prContextPayload = {
@@ -651,6 +658,8 @@ export function executeCommand({
           ? contextArtifactName
           : `${shardArtifactPrefix}-${s.id}`,
       max_turns: String(s.maxTurns),
+      code_max_turns: String(codeConfiguredTurns ?? s.maxTurns),
+      sec_max_turns: String(secConfiguredTurns ?? s.maxTurns),
     }));
 
     const partitionSummary = {
@@ -773,21 +782,43 @@ export function executeCommand({
       ? partitionSummary.shards
       : [];
 
+    const outputFiles =
+      outputsDir && existsSync(outputsDir) ? readdirSync(outputsDir) : [];
+    const maxAttempt =
+      Number.parseInt(runAttempt, 10) || Number.MAX_SAFE_INTEGER;
+    const legPriority = /** @type {Record<string, number>} */ ({
+      fallback: 3,
+      subscription: 2,
+      "api-key": 1,
+    });
+
     /** @param {string} lane @param {string} id */
     const pickWinningShardLeg = (lane, id) => {
-      if (!outputsDir) return null;
-      for (const leg of ["fallback", "subscription", "api-key"]) {
-        const candidate = path.join(
-          outputsDir,
-          `factory-structured-output-${lane}-s${id}-${leg}-${runAttempt}.json`,
-        );
-        if (existsSync(candidate)) {
-          try {
-            return { leg, data: JSON.parse(readFileSync(candidate, "utf8")) };
-          } catch {
-            return null;
-          }
-        }
+      const escapedLane = lane.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+      const escapedId = String(id).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+      const pattern = new RegExp(
+        `^factory-structured-output-${escapedLane}-s${escapedId}-(fallback|subscription|api-key)-(\\d+)\\.json$`,
+        "u",
+      );
+      const matches = [];
+      for (const file of outputFiles) {
+        const m = pattern.exec(file);
+        if (!m) continue;
+        const attempt = Number.parseInt(m[2] ?? "0", 10);
+        if (attempt > maxAttempt) continue;
+        const leg = m[1] ?? "api-key";
+        matches.push({ file, leg, attempt, prio: legPriority[leg] ?? 0 });
+      }
+      matches.sort((a, b) => b.attempt - a.attempt || b.prio - a.prio);
+      for (const match of matches) {
+        try {
+          return {
+            leg: match.leg,
+            data: JSON.parse(
+              readFileSync(path.join(outputsDir, match.file), "utf8"),
+            ),
+          };
+        } catch {}
       }
       return null;
     };
@@ -805,24 +836,36 @@ export function executeCommand({
     }
 
     let specArtifactData = null;
-    if (outputsDir) {
-      for (const specLeg of [
-        "spec-verify-fallback",
-        "spec-verify-subscription",
-        "spec-verify",
-      ]) {
-        const candidate = path.join(
-          outputsDir,
-          `factory-structured-output-spec-verify-${specLeg}-${runAttempt}.json`,
+    const specLegPriority = /** @type {Record<string, number>} */ ({
+      "spec-verify-fallback": 3,
+      "spec-verify-subscription": 2,
+      "spec-verify": 1,
+    });
+    const specMatches = [];
+    for (const file of outputFiles) {
+      const m =
+        /^factory-structured-output-spec-verify-(spec-verify-fallback|spec-verify-subscription|spec-verify)-(\d+)\.json$/u.exec(
+          file,
         );
-        if (existsSync(candidate)) {
-          try {
-            specArtifactData = JSON.parse(readFileSync(candidate, "utf8"));
-            break;
-          } catch {
-            specArtifactData = null;
-          }
-        }
+      if (!m) continue;
+      const attempt = Number.parseInt(m[2] ?? "0", 10);
+      if (attempt > maxAttempt) continue;
+      const specLeg = m[1] ?? "spec-verify";
+      specMatches.push({
+        file,
+        attempt,
+        prio: specLegPriority[specLeg] ?? 0,
+      });
+    }
+    specMatches.sort((a, b) => b.attempt - a.attempt || b.prio - a.prio);
+    for (const match of specMatches) {
+      try {
+        specArtifactData = JSON.parse(
+          readFileSync(path.join(outputsDir, match.file), "utf8"),
+        );
+        break;
+      } catch {
+        specArtifactData = null;
       }
     }
 

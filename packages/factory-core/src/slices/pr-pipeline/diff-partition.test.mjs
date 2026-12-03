@@ -397,8 +397,26 @@ test("reducePrPipelineVerdicts fails closed on credit-stop/missing shard, head_s
       },
     },
   });
-  assert.equal(validTier3.pipelineOutcome, "pass");
+  assert.equal(validTier3.pipelineOutcome, "hold");
+  assert.equal(validTier3.verifyHold, true);
   assert.equal(validTier3.shouldSetFailed, false);
+
+  assert.throws(
+    () =>
+      partitionPrDiff({
+        files: [
+          {
+            filename: "src/missing.mjs",
+            status: "M",
+            additions: 5,
+            deletions: 1,
+          },
+        ],
+        patchesByPath: new Map(),
+        requireFullPatches: true,
+      }),
+    /missing unified diff patch/u,
+  );
 });
 
 test("Tier 3 reserves shard 12 when Tier A alone overflows and never drops partially packed multi-chunk Tier B files", () => {
@@ -469,4 +487,28 @@ test("Tier 3 reserves shard 12 when Tier A alone overflows and never drops parti
     summaryShard.manifest.files.some((f) => f.filename === giantTierB),
     "partially packed multi-chunk Tier B file must move completely into overflow summary",
   );
+
+  const tierB320Files = [];
+  const tierB320Patches = new Map();
+  for (let i = 0; i < 320; i += 1) {
+    const filename = `src/mod-${String(Math.floor(i / 25)).padStart(2, "0")}/f-${String(i).padStart(3, "0")}.mjs`;
+    tierB320Files.push({ filename, status: "M", additions: 60, deletions: 0 });
+    if (i < 300) {
+      tierB320Patches.set(filename, makePatch(filename, 60, 80));
+    }
+  }
+  const tierB320Plan = partitionPrDiff({
+    files: tierB320Files,
+    patchesByPath: tierB320Patches,
+    prNumber: 702,
+    headSha: SHA_A,
+  });
+  assert.equal(tierB320Plan.tier, 3);
+  assert.ok(
+    tierB320Plan.shards.length <= MAX_SHARDS,
+    `expected <=${MAX_SHARDS} shards, got ${tierB320Plan.shards.length}`,
+  );
+  const summary320 = tierB320Plan.shards[tierB320Plan.shards.length - 1];
+  assert.ok(summary320);
+  assert.equal(summary320.shardMode, "stat-sampled");
 });

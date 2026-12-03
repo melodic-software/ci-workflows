@@ -158,6 +158,8 @@ export function reducePrPipelineVerdicts({
 }) {
   /** @type {string[]} */
   const failureReasons = [];
+  /** @type {string[]} */
+  const holdReasons = [];
   let codeVerdict = "skip";
   let securityVerdict = "skip";
   let specStatus = "skip";
@@ -288,6 +290,13 @@ export function reducePrPipelineVerdicts({
     }
   }
 
+  if (expectedCoverageMode === "risk-prioritized") {
+    verifyHold = true;
+    holdReasons.push(
+      "risk-prioritized coverage mode inspected bulk files via stat/sampled hunks",
+    );
+  }
+
   const hasFail =
     ctxResult !== "success" ||
     codeVerdict === "changes-requested" ||
@@ -306,6 +315,7 @@ export function reducePrPipelineVerdicts({
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome === "fail",
     failureReasons,
+    holdReasons,
     codeFindingsCount: codeFindings.length,
     securityFindingsCount: securityFindings.length,
     shardsEvaluated: shards.length,

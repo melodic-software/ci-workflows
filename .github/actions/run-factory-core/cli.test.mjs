@@ -469,6 +469,18 @@ test("select-diff-paths, partition-pr-diff, and reduce-pr-verdicts stage shards 
         contextArtifactName: "factory-pr-context-101-1",
       }),
     );
+    writeFileSync(
+      path.join(dir, ".factory.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        routing: {
+          stages: {
+            "code-review": { maxTurns: 42 },
+          },
+        },
+      }),
+    );
+
     const part = executeCommand({
       command: "partition-pr-diff",
       workspaceDir: dir,
@@ -476,6 +488,9 @@ test("select-diff-paths, partition-pr-diff, and reduce-pr-verdicts stage shards 
     });
     assert.equal(part.outputs["shard-count"], "1");
     assert.equal(part.outputs["coverage-mode"], "full");
+    const matrix = JSON.parse(part.outputs["shard-matrix"]);
+    assert.equal(matrix.shard[0].code_max_turns, "42");
+    assert.equal(matrix.shard[0].sec_max_turns, "20");
     assert.ok(existsSync(path.join(contextOutDir, "pr.diff")));
     assert.ok(existsSync(path.join(contextOutDir, "manifest.json")));
 
@@ -544,6 +559,36 @@ test("select-diff-paths, partition-pr-diff, and reduce-pr-verdicts stage shards 
     const passedParsed = JSON.parse(passed.outputs["result-json"]);
     assert.equal(passedParsed.pipelineOutcome, "pass");
     assert.equal(passedParsed.shouldSetFailed, false);
+
+    const rerunPayload = path.join(dir, "reduce-rerun.json");
+    writeFileSync(
+      rerunPayload,
+      JSON.stringify({
+        headSha,
+        ctxResult: "success",
+        stage: "all",
+        runCodeReview: true,
+        runSecurityReview: true,
+        runSpecVerify: false,
+        specEnabled: true,
+        specSkip: true,
+        runAttempt: "2",
+        partitionSummaryFile: path.join(
+          contextOutDir,
+          "partition-summary.json",
+        ),
+        structuredOutputsDir: outputsDir,
+      }),
+    );
+    const rerun = executeCommand({
+      command: "reduce-pr-verdicts",
+      workspaceDir: dir,
+      payloadFile: rerunPayload,
+    });
+    assert.equal(
+      JSON.parse(rerun.outputs["result-json"]).pipelineOutcome,
+      "pass",
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
