@@ -210,9 +210,11 @@ read the bump from `VERSION_BUMP_READY`.
 ### `report-failure-issue`
 
 keeps one open issue per failing
-thing, identified by its title (`key`): a failed run opens it or comments on it,
+thing, identified by a hidden HTML-comment body marker (`<!-- report-failure-issue: <id> -->`,
+from `marker`, defaulting to `key`, with fallback to an already-open unmarked legacy issue titled `key`):
+a failed run opens it (using `title`, defaulting to `key`) or comments on it,
 and the next passing run closes it. Callers pass `failed` from the job they
-judge and grant `issues: write`; a key belongs only to runs that judge the
+judge and grant `issues: write`; a marker belongs only to runs that judge the
 whole thing it names.
 
 ### `check-dependabot-policy`
