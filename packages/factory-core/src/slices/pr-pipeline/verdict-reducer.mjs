@@ -307,6 +307,10 @@ export function reducePrPipelineVerdicts({
     verifyHold || codeVerdict === "escalate" || securityVerdict === "escalate";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
 
+  /**
+   * @param {"security" | "code"} lane
+   * @param {any} finding
+   */
   const summarizeFinding = (lane, finding) => ({
     lane,
     severity: String(finding?.severity ?? "info"),
