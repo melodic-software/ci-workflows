@@ -237,6 +237,7 @@ test("buildUnblockPrompt stays strictly under 3 KB and names failing checks, fin
 test("validateUnblockPatch rejects renames from restricted paths using git diff --cached --no-renames", () => {
   const dir = mkdtempSync(join(tmpdir(), "unblock-patch-test-"));
   try {
+    /** @param {...string} args */
     const git = (...args) =>
       execFileSync(
         "git",
