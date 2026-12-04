@@ -577,19 +577,42 @@ jobs:
             echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          numstat_file="$(mktemp)"
+          names_file="$(mktemp)"
           summary_file="$(mktemp)"
           err_file="$(mktemp)"
-          trap 'rm -f "$numstat_file" "$summary_file" "$err_file"' EXIT
-          if ! git apply --numstat -z "$PATCH_FILE" >"$numstat_file" \
-            || ! git apply --summary "$PATCH_FILE" >"$summary_file"; then
+          trap 'rm -f "$names_file" "$summary_file" "$err_file"' EXIT
+          if ! git apply --summary "$PATCH_FILE" >"$summary_file"; then
             echo "pushed=false" >>"$GITHUB_OUTPUT"
             echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          if ! NUMSTAT_FILE="$numstat_file" SUMMARY_FILE="$summary_file" node -e '
+          if grep -Eq '(^|[^0-9])120000([^0-9]|$)' "$summary_file"; then
+            {
+              echo "pushed=false"
+              echo "rejected-reason=patch contains symlink mode 120000"
+              echo "head-sha=$HEAD_SHA"
+            } >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git apply --check "$PATCH_FILE"; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git apply "$PATCH_FILE"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git diff --cached --name-only -z --no-renames >"$names_file"
+          git diff --cached --summary --no-renames >"$summary_file"
+          if ! NAMES_FILE="$names_file" SUMMARY_FILE="$summary_file" node -e '
             const fs = require("node:fs");
-            const numstat = fs.readFileSync(process.env.NUMSTAT_FILE, "utf8");
+            const rawNames = fs.readFileSync(process.env.NAMES_FILE, "utf8");
             const summary = fs.readFileSync(process.env.SUMMARY_FILE, "utf8");
             if (/\b120000\b/.test(summary)) {
               console.error("patch contains symlink mode 120000");
@@ -602,22 +625,7 @@ jobs:
               "lefthook.yml",
               ".lefthook.yml",
             ]);
-            const tokens = numstat.split("\0");
-            const paths = [];
-            for (let i = 0; i < tokens.length; i++) {
-              const entry = tokens[i];
-              if (!entry) continue;
-              const parts = entry.split("\t");
-              if (parts.length < 3) continue;
-              if (parts[2] === "") {
-                if (i + 2 < tokens.length) {
-                  paths.push(tokens[i + 1], tokens[i + 2]);
-                  i += 2;
-                }
-              } else {
-                paths.push(parts[2]);
-              }
-            }
+            const paths = rawNames.split("\0").filter(Boolean);
             if (paths.length === 0) {
               console.error("patch contains no valid file entries");
               process.exit(1);
@@ -642,25 +650,13 @@ jobs:
             }
           ' 2>"$err_file"; then
             reject_reason="$(tr '\n' ' ' <"$err_file" | cut -c1-240)"
+            git reset --hard HEAD >/dev/null
+            git clean -fd >/dev/null
             {
               echo "pushed=false"
               echo "rejected-reason=${reject_reason:-patch rejected by path policy}"
               echo "head-sha=$HEAD_SHA"
             } >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git apply --check "$PATCH_FILE"; then
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
-            echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git apply "$PATCH_FILE"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
-            echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
             exit 0
           fi
           git commit -m "fix(unblock): remediate PR #${PR_NUMBER} failures"

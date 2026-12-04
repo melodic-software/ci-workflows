@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 
 import {
@@ -7,6 +11,7 @@ import {
   evaluateUnblockEligibility,
   formatUnblockRoundMarker,
   parseUnblockRoundMarkers,
+  validateUnblockPatch,
 } from "./unblock.mjs";
 
 const HEAD_A = "a".repeat(40);
@@ -227,4 +232,77 @@ test("buildUnblockPrompt stays strictly under 3 KB and names failing checks, fin
   assert.match(prompt, /Missing null check/u);
   assert.match(prompt, /Handle empty array input cleanly/u);
   assert.match(prompt, /Do not weaken tests or security checks/u);
+});
+
+test("validateUnblockPatch rejects renames from restricted paths using git diff --cached --no-renames", () => {
+  const dir = mkdtempSync(join(tmpdir(), "unblock-patch-test-"));
+  try {
+    const git = (...args) =>
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "core.hooksPath=/dev/null",
+          ...args,
+        ],
+        { cwd: dir, encoding: "utf8" },
+      );
+    git("init", "-q");
+    git("config", "user.name", "test");
+    git("config", "user.email", "test@example.com");
+    mkdirSync(join(dir, ".githooks"), { recursive: true });
+    mkdirSync(join(dir, "scripts"), { recursive: true });
+    writeFileSync(join(dir, ".githooks/pre-commit"), "#!/bin/sh\nexit 0\n");
+    writeFileSync(join(dir, "scripts/ok.sh"), "#!/bin/sh\nexit 0\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "init");
+
+    git("mv", ".githooks/pre-commit", "scripts/pre-commit");
+    const renamePatch = git("diff", "--cached", "-M");
+    git("reset", "--hard", "HEAD");
+
+    const patchFile = join(dir, "rename.patch");
+    writeFileSync(patchFile, renamePatch);
+    git("apply", patchFile);
+    rmSync(patchFile);
+    git("add", "-A");
+
+    const stagedPaths = git(
+      "diff",
+      "--cached",
+      "--name-only",
+      "-z",
+      "--no-renames",
+    )
+      .split("\0")
+      .filter(Boolean);
+    const summary = git("diff", "--cached", "--summary", "--no-renames");
+    const verdict = validateUnblockPatch({ stagedPaths, summary });
+    assert.equal(verdict.allowed, false);
+    assert.deepEqual(verdict.blockedPaths, [".githooks/pre-commit"]);
+    assert.match(verdict.reason, /\.githooks\/pre-commit/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("validateUnblockPatch rejects symlinks and restricted files while allowing normal code", () => {
+  assert.equal(
+    validateUnblockPatch({ stagedPaths: ["src/app.mjs", "src/app.test.mjs"] })
+      .allowed,
+    true,
+  );
+  assert.equal(
+    validateUnblockPatch({
+      stagedPaths: ["src/link"],
+      summary: " create mode 120000 src/link\n",
+    }).allowed,
+    false,
+  );
+  assert.equal(
+    validateUnblockPatch({ stagedPaths: [".factory.json"] }).allowed,
+    false,
+  );
 });
