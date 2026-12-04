@@ -31,11 +31,6 @@ const WORKFLOW_TEXT = fs.readFileSync(
   "utf8",
 );
 const WORKFLOW = parseWorkflow(WORKFLOW_TEXT);
-const INTAKE_TEXT = fs.readFileSync(
-  path.join(ROOT, ".github", "workflows", "intake-triage.yml"),
-  "utf8",
-);
-const INTAKE = parseWorkflow(INTAKE_TEXT);
 const FLOOR = parseWorkflow(
   fs.readFileSync(
     path.join(ROOT, ".github", "workflows", "intake-label-needs-triage.yml"),
@@ -372,7 +367,6 @@ test("nothing in the action or the workflow reads GET /rate_limit", () => {
     fs.readFileSync(LIB, "utf8"),
     fs.readFileSync(path.join(ACTION_DIR, "api-budget.cjs"), "utf8"),
     WORKFLOW_TEXT,
-    INTAKE_TEXT,
   ].join("\n");
   assert.doesNotMatch(
     sources,
@@ -408,34 +402,6 @@ test("every pr-review-cli job ends by logging the job token's budget", () => {
   }
 });
 
-test("every intake-triage job that calls the API ends by logging the job token's budget", () => {
-  const callers = [
-    "check-key-credit",
-    "claude",
-    "triage-subscription",
-    "triage-fallback",
-    "apply",
-    "report-skip",
-  ];
-  assert.deepEqual(
-    Object.keys(INTAKE.jobs).sort(),
-    [...callers, "report-triage-status"].sort(),
-  );
-  for (const name of callers) {
-    const last = INTAKE.jobs[name].steps.at(-1);
-    assert.equal(last.name, "Log the API budget", name);
-    assertLogsBudget(last, name);
-    assert.equal(last.with.responses, undefined, name);
-  }
-  const status = INTAKE.jobs["report-triage-status"];
-  assert.deepEqual(status.permissions, {});
-  assert.equal(
-    status.steps.some((s) => s.uses || s.with),
-    false,
-    "the report-triage-status job runs only a shell step",
-  );
-});
-
 const API_CALL = /github\.(rest|graphql|paginate|request)\b/u;
 const recordersOf = (workflow) =>
   Object.entries(workflow.jobs).flatMap(([job, { steps }]) =>
@@ -453,15 +419,12 @@ const recordersOf = (workflow) =>
         };
       }),
   );
-const intakeRecorders = recordersOf(INTAKE);
 const floorRecorders = recordersOf(FLOOR);
 
-test("every intake-triage and floor-labeler API step opens with one shared recorder", () => {
-  assert.equal(intakeRecorders.length, 8);
+test("every floor-labeler API step opens with the shared recorder", () => {
   assert.equal(floorRecorders.length, 1);
-  for (const { where, recorder } of [...intakeRecorders, ...floorRecorders]) {
+  for (const { where, recorder } of floorRecorders) {
     assert.match(recorder, /^\/\/ Each response's rate-limit reading/u, where);
-    assert.equal(recorder, intakeRecorders[0].recorder, where);
   }
 });
 
@@ -469,10 +432,10 @@ test("the floor labeler ends by logging the job token's budget", () => {
   assertLogsBudget(FLOOR.jobs["apply-label"].steps.at(-1), "apply-label");
 });
 
-test("the intake recorder records each response and refusal as api-budget.cjs does", async () => {
-  const dir = makeTemporaryDirectory("api-budget-intake-");
+test("the floor-labeler recorder records each response and refusal as api-budget.cjs does", async () => {
+  const dir = makeTemporaryDirectory("api-budget-floor-");
   const { hooks, github } = hookedClient();
-  await new AsyncFunction("require", "github", intakeRecorders[0].recorder)(
+  await new AsyncFunction("require", "github", floorRecorders[0].recorder)(
     require,
     github,
   );
@@ -518,7 +481,6 @@ for (const action of [
   "publish-review",
   "apply-review-hold",
   "resolve-review-scope",
-  "build-intake-triage-prompt",
 ]) {
   test(`${action} watches its Octokit client before it runs`, () => {
     const script = parseWorkflow(
@@ -575,7 +537,7 @@ repos/o/r/merge-async	repos/{repo}/{x}	merge-async`
     .concat([["", "other", []]]);
 
 const inlineRecorders = [
-  ...[...intakeRecorders, ...floorRecorders].map(({ where, recorder }) => ({
+  ...floorRecorders.map(({ where, recorder }) => ({
     where,
     script: recorder,
   })),
@@ -596,7 +558,7 @@ test("routeOf, the shell's api_route and every inline recorder template each req
     input: `${urls.join("\n")}\n`,
   });
   assert.deepEqual(shell.stdout.split("\n").slice(0, -1), routes, shell.stderr);
-  assert.equal(inlineRecorders.length, 8 + 1);
+  assert.equal(inlineRecorders.length, 1);
   for (const { where, budget } of inlineRecorders) {
     const out = makeTemporaryDirectory("api-budget-inline-");
     await withRunnerTemp(out, () => {

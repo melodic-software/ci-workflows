@@ -106,9 +106,6 @@ test("the check detects exactly the lanes in the real workflows", () => {
   );
   assert.deepEqual(lanes.sort(), [
     "_agent-leg.yml:run-agent-leg",
-    "intake-triage.yml:claude",
-    "intake-triage.yml:triage-fallback",
-    "intake-triage.yml:triage-subscription",
     "pr-review-cli.yml:review-fallback",
     "pr-review-cli.yml:review-key",
     "pr-review-cli.yml:review-subscription",

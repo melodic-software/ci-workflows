@@ -1160,15 +1160,8 @@ passes it to the action; job C declares `needs` on job B,
 and passes `fallback-reason` from job B's `handoff-reason` through fixed
 compares. The status and write jobs read job C's outputs when it ran,
 else job B's, else job A's. With the fallback secret empty, job B never
-hands off and job C never runs. `intake-triage.yml` is the reference
+hands off and job C never runs. `pr-review-cli.yml` is the reference
 implementation.
-
-### `setup-lane-plugins`
-
-stages trusted plugin directories
-read-only (`.lane/plugins` by default) for `run-claude-cli`'s `plugin-dirs`,
-failing closed ([its README](.github/actions/setup-lane-plugins/README.md)
-states the behavior).
 
 ### `apply-claude-managed-settings`
 
@@ -1337,24 +1330,7 @@ which the credit history cannot; every key leg passes the org variable
 lane to the subscription; unset or `false` keeps the key), and
 pr-review-cli also
 `REVIEWS_KEY_EXHAUSTED` (its `action.yml` describes the inputs; `select.cjs` the
-rules). `pr-review-cli.yml` and `intake-triage.yml` call it.
-
-### `build-intake-triage-prompt`
-
-`intake-triage.yml`'s compose
-step, with no model: validates `claude-args` and `cli-version`, resolves
-allowed and floor labels against the repository's live labels, reads enabled
-Issue Types, writes the triage prompt file, and emits the resolved outputs
-(its `action.yml` and `compose.cjs` describe what it reads).
-
-### `check-intake-triage-verdict`
-
-`intake-triage.yml`'s output
-schema and its caller's `verdict-schema` fields, shared by the three leg
-jobs and the apply job: builds the schema file (failing the leg before any
-model call on a field that reuses a base name, is unbounded or leaves an
-object open), then checks each returned value against its type and bounds
-again (its `action.yml` and `verdict.cjs` state the rules and caps).
+rules). `pr-review-cli.yml` calls it.
 
 ### `check-review-reads`
 
@@ -1366,7 +1342,7 @@ states the rule).
 ### `upload-lane-transcript`
 
 the step after each model leg in
-`pr-review-cli.yml` and `intake-triage.yml`: scans the leg's execution file,
+`pr-review-cli.yml`: scans the leg's execution file,
 seals it to the caller's `lane-transcript-public-key` input and uploads only
 the sealed file for 7 days, for claude-code-plugins' transcript puller. An
 empty key skips with a notice (its `action.yml` describes the record and
@@ -1997,102 +1973,8 @@ wants a hold enforced reads the label in its own required check.
 review plugin skill; `native`, with `lane: code` only, has the prompt run
 the bundled Claude Code `/code-review` on the diff file, never with
 `--comment` or `--fix`, and return its findings as the same structured
-output, so the extract step, the credential scan and the publish gate
-handle them as they do the skill's. `run-claude-cli` reads the first
-leg's init message: when its `slash_commands` lists no `code-review`, it
-stops that CLI there and runs the leg, and any later chunks, on the skill's
-prompts, so the model never picks the engine. The `Name the review engine`
-step names the engine that ran in a notice and the job summary.
-
-### `intake-triage.yml`
-
-the intake-triage lane. On
-`issues: [opened]`, a script step fetches the issue, its trusted comments and the
-newest 200 open issues into the checkout; a read-only Claude run
-(`--permission-mode dontAsk`, Read, Grep and Glob only, no GitHub token,
-`contents: read` and `issues: read`, `cache-mode: none`, JSON output)
-proposes labels and a comment; the `Apply` job, with
-no model and the triage's only `issues: write` grant, re-validates it and
-applies only labels in the caller's `allowed-labels` that exist in the
-repository. A failed run (a permission denial, a max-turns stop, another
-error subtype or unusable output) asks no person: it applies nothing but
-`floor-label`, sets `triage-deferred`, and the status job fails naming the
-reason, so the caller's triage sweep dispatches it again. On a
-credential-like comment, a request for a person, or a security report the
-model rated high or critical (a low or medium one is ordinary work), failed
-run or not, it applies only
-`escalation-label` (default `needs-human`) and a fixed note, dropping the
-run's own labels and text. A triage is usable when the run was clean, had
-no permission denial and named one of the repository's enabled Issue Types.
-The lane then sets that type and reads it back. When the type took, it
-removes `floor-label` (default `needs-triage`; empty or missing turns floor
-handling off) if the run
-escalated or picked exactly one `priority:` label and no `status:`,
-`needs-owner-decision`, `needs-reporter-info` or `area: security` label (one
-the run rated none, low or medium aside).
-A `priority:` pick sets the org Priority issue field (`priority-field-id`,
-empty keeps labels), reading the field first and a `priority:` label only
-when the field has no value; a field the job token cannot read or write
-falls back to the label.
-`priority:` is exclusive: a field value or label last set by a person in
-`allowed-author-ids` stands over the pick, any other is replaced by it,
-and two picks apply neither. The lane never applies a
-`work-class:` label, `provenance: untrusted` or `agent-ready`. After any other run the lane adds the floor if it
-is missing, so the result does not depend on whether
-`intake-label-needs-triage` ran first. It runs through
-`.github/actions/run-claude-cli` (lane `intake`, funding `role` default
-`automations`), which installs the newest Claude Code CLI at run time
-(`cli-version`, else the `CLAUDE_LANE_CLI_VERSION` variable, else `latest`).
-`claude-args` may set only `--model`, `--effort` and `--max-turns`. The
-caller grants `contents: read` and `issues: write` and passes the role's
-`CLAUDE_API_KEY` and `CLAUDE_CODE_OAUTH_TOKEN` (at least one), and
-optionally the org secret `FALLBACK_CLAUDE_CODE_OAUTH_TOKEN`, which the
-`Triage Fallback` job runs after the `Triage Subscription` job hands
-off (the third job of the pattern above). The key
-runs in the `Claude` job; after it hands off (a credit stop
-or a rejected key), or with no key, the token runs in the `Triage Subscription` job on
-`ubuntu-24.04` (the two-job pattern above);
-`Apply` writes whichever job triaged, and
-`Report Triage Status` reports the one outcome; its check,
-`<caller job name> / Report Triage Status`, is advisory
-([Claude lanes](#claude-lanes--shared-consumption-contract)). Rerunning only the `Triage Subscription` job triages again
-without the key-credit job's author gate running again: it reuses that
-run's gate result and outputs, accepted because a rerun needs write access
-to the repository. A rerun of `Apply` alone reapplies the same triage,
-editing the lane's earlier comment. The workflow
-header carries the canonical caller and the security model. Runs only for issues opened by
-their author when that author's user id is in `allowed-author-ids` (a
-person) or `allowed-bot-sender-ids` (a bot); other issues wait for a
-person, and the `Report Skip` job names the reason and
-applies `skipped-label` when set. A caller can also run it on
-`workflow_dispatch` with `issue-number`, for issues a `GITHUB_TOKEN`
-created (those start no `issues` run); the dispatching actor's id must be
-in the same lists, and the lane reads the issue from the API. On every
-run the model sees only comments by a user whose id is in
-`allowed-author-ids` or a bot whose id is in `allowed-bot-sender-ids`
-(an empty or malformed list trusts no one), never the lane's own triage
-comment. The issue title and body always reach it and stay untrusted.
-`verdict-schema` (default empty, which changes nothing) adds typed fields
-to the triage's output schema, such as a size enum or a bounded score; it
-can only add bounded fields, never loosen the base ones, and the
-`verdict` output, at most 16384 bytes, returns the checked values from a
-run that was not escalated and whose writes landed
-(`.github/actions/check-intake-triage-verdict` states the rules).
-Its string values are untrusted model text: pass them to a step through
-`env:`, never into a `run:` script, and branch only on enum fields.
-
-## Claude lanes — shared consumption contract
-
-The lane-outcome record in `report-lane-outcome`'s annotations is a public
-contract: [docs/lane-outcome.md](docs/lane-outcome.md).
-
-`pr-review-cli.yml` is the single reusable workflow for both PR review lanes
-(`lane: code` and `lane: security`), running on GitHub-hosted `ubuntu-24.04`
-(default) or a governed self-hosted fleet runner passed through `runner:`.
-Each workflow header states its canonical caller and security model.
-
 **Advisory checks.** Every Claude lane check (`Publish Review` in both review
-lanes, intake's `Report Triage Status`) is advisory: github-iac ADR 0011 keeps
+lanes) is advisory: github-iac ADR 0011 keeps
 agentic review advisory, and `CI Status` is the only required check. Never make
 one required; a caller that wants a lane's hold enforced reads the label in its
 own required check.
