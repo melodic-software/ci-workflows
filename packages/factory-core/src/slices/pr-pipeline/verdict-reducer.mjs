@@ -307,6 +307,22 @@ export function reducePrPipelineVerdicts({
     verifyHold || codeVerdict === "escalate" || securityVerdict === "escalate";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
 
+  const summarizeFinding = (lane, finding) => ({
+    lane,
+    severity: String(finding?.severity ?? "info"),
+    path: String(finding?.path ?? ""),
+    line: Number.isFinite(finding?.line) ? finding.line : 0,
+    message: String(finding?.message ?? "").slice(0, 280),
+    action: String(finding?.remediation ?? finding?.suggestion ?? "").slice(
+      0,
+      200,
+    ),
+  });
+  const findingsSummary = [
+    ...securityFindings.map((f) => summarizeFinding("security", f)),
+    ...codeFindings.map((f) => summarizeFinding("code", f)),
+  ].slice(0, 25);
+
   return {
     codeVerdict,
     securityVerdict,
@@ -318,6 +334,7 @@ export function reducePrPipelineVerdicts({
     holdReasons,
     codeFindingsCount: codeFindings.length,
     securityFindingsCount: securityFindings.length,
+    findingsSummary,
     shardsEvaluated: shards.length,
   };
 }
