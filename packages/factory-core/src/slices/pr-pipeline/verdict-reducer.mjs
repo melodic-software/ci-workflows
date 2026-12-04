@@ -290,7 +290,10 @@ export function reducePrPipelineVerdicts({
     }
   }
 
-  if (expectedCoverageMode === "risk-prioritized") {
+  if (
+    (runCodeReview || runSecurityReview) &&
+    expectedCoverageMode === "risk-prioritized"
+  ) {
     verifyHold = true;
     holdReasons.push(
       "risk-prioritized coverage mode inspected bulk files via stat/sampled hunks",

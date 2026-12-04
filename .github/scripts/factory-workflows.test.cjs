@@ -709,3 +709,17 @@ test("run-factory-core and factory workflows ensure node before running node com
     );
   }
 });
+
+test("factory-pr-pipeline.yml classifies Dependabot policy tier and exposes dependabot-tier output", () => {
+  const { text, doc } = readWorkflow("factory-pr-pipeline.yml");
+  assert.equal(
+    doc.on.workflow_call.outputs["dependabot-tier"]?.value,
+    `\${{ jobs.resolve-pr-context.outputs.dependabot-tier || 'not-dependabot' }}`,
+  );
+  const steps = doc.jobs["resolve-pr-context"].steps;
+  const classifyStep = steps.find((step) => step.id === "dependabot");
+  assert.equal(classifyStep?.uses, "$/.github/actions/run-factory-core");
+  assert.equal(classifyStep?.with?.command, "classify-dependabot-tier");
+  assert.match(text, /"\$DEPENDABOT_TIER" == "auto"/u);
+  assert.match(text, /"\$DEPENDABOT_TIER" == "review"/u);
+});

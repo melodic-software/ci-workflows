@@ -25,6 +25,7 @@ import {
   buildLaneOutcomeEvent,
   buildOtlpSpanRecord,
   buildUnblockPrompt,
+  classifyDependabotPr,
   computeKpiRollup,
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
@@ -1025,6 +1026,98 @@ export function executeCommand({
               matchedHoldLabels: decision.matchedHoldLabels.join(",") || "none",
             },
           }),
+    };
+  }
+
+  if (command === "classify-dependabot-tier") {
+    const payload = readPayload(payloadFile);
+    const { config } = loadWorkspaceConfig(workspaceDir, configPath);
+    let policy = payload.policy;
+    let policyError =
+      typeof payload.policyError === "string" ? payload.policyError : "";
+    if (
+      !policyError &&
+      policy === undefined &&
+      typeof payload.policyFile === "string" &&
+      payload.policyFile !== ""
+    ) {
+      try {
+        policy = JSON.parse(readFileSync(payload.policyFile, "utf8"));
+      } catch (error) {
+        policyError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    const rawOverrides =
+      payload.overrides &&
+      typeof payload.overrides === "object" &&
+      !Array.isArray(payload.overrides)
+        ? /** @type {Record<string, unknown>} */ (payload.overrides)
+        : {};
+    const mergedOverrides = {
+      autoTierEnabled:
+        typeof rawOverrides.autoTierEnabled === "boolean"
+          ? rawOverrides.autoTierEnabled
+          : config.dependabot.autoTierEnabled,
+      reviewOnlyDependencies: [
+        ...config.dependabot.reviewOnlyDependencies,
+        ...(Array.isArray(rawOverrides.reviewOnlyDependencies)
+          ? rawOverrides.reviewOnlyDependencies.filter(
+              (v) => typeof v === "string" && v !== "",
+            )
+          : []),
+      ],
+      protectedPathPrefixes: [
+        ...config.dependabot.protectedPathPrefixes,
+        ...(Array.isArray(rawOverrides.protectedPathPrefixes)
+          ? rawOverrides.protectedPathPrefixes.filter(
+              (v) => typeof v === "string" && v !== "",
+            )
+          : []),
+      ],
+    };
+    let files = Array.isArray(payload.files) ? payload.files : [];
+    let filesTruncated = Boolean(payload.filesTruncated);
+    if (
+      files.length === 0 &&
+      typeof payload.rawFile === "string" &&
+      payload.rawFile !== "" &&
+      existsSync(payload.rawFile)
+    ) {
+      const rawEntries = parseGitDiffRaw(readFileSync(payload.rawFile, "utf8"));
+      files = rawEntries.map((entry) => ({
+        filename: entry.path,
+        previousFilename: entry.previousPath ?? "",
+      }));
+      filesTruncated = false;
+    }
+    const decision = classifyDependabotPr({
+      repository: String(payload.repository ?? ""),
+      pr: /** @type {any} */ (payload.pr ?? {}),
+      commits: Array.isArray(payload.commits) ? payload.commits : [],
+      commitsTruncated: Boolean(payload.commitsTruncated),
+      files,
+      filesTruncated,
+      policy,
+      ...(policyError ? { policyError } : {}),
+      overrides: mergedOverrides,
+      ...(typeof payload.dependabotLogin === "string" && payload.dependabotLogin
+        ? { dependabotLogin: payload.dependabotLogin }
+        : {}),
+      ...(typeof payload.expectedDependabotId === "number"
+        ? { expectedDependabotId: payload.expectedDependabotId }
+        : {}),
+      ...(typeof payload.expectedWebFlowId === "number"
+        ? { expectedWebFlowId: payload.expectedWebFlowId }
+        : {}),
+    });
+    return {
+      outputs: {
+        "result-json": JSON.stringify(decision),
+        "dependabot-tier": decision.tier,
+        "dependabot-skip-ai-review": String(decision.skipAiReview),
+        "dependabot-reasons": decision.reasons.join(","),
+      },
+      summaryMarkdown: "",
     };
   }
 

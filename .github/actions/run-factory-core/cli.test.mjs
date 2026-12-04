@@ -964,3 +964,96 @@ test("evaluate-unblock checks bounded round budget, same-head guard, and renders
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("classify-dependabot-tier reads policyFile and honors .factory.json dependabot overrides", () => {
+  const dir = makeTempDir();
+  try {
+    const headSha = "c".repeat(40);
+    const policyFile = path.join(dir, "policy.json");
+    writeFileSync(
+      policyFile,
+      JSON.stringify({
+        autoMerge: {
+          ecosystems: ["npm", "pip"],
+          publishers: { "actions/*": { tier: "auto" } },
+          reviewOnly: [],
+          excludeSemverMajor: true,
+        },
+        fastTrack: { own: [], "github-actions": [] },
+      }),
+    );
+    const commitMsg = [
+      "chore(deps): Bump mermaid from 12.4.0 to 12.4.1",
+      "",
+      "Bumps [mermaid](https://example.invalid/mermaid) from 12.4.0 to 12.4.1.",
+      "",
+      "---",
+      "updated-dependencies:",
+      "- dependency-name: mermaid",
+      "  dependency-version: 12.4.1",
+      "  update-type: version-update:semver-patch",
+      "...",
+    ].join("\n");
+    const payloadFile = path.join(dir, "dependabot.json");
+    writeFileSync(
+      payloadFile,
+      JSON.stringify({
+        repository: "acme/repo",
+        pr: {
+          authorLogin: "dependabot[bot]",
+          authorId: 49699333,
+          title: "chore(deps): Bump mermaid from 12.4.0 to 12.4.1",
+          body: "",
+          headSha,
+          headRef: "dependabot/npm_and_yarn/mermaid-12.4.1",
+        },
+        commits: [
+          {
+            sha: headSha,
+            authorId: 49699333,
+            authorLogin: "dependabot[bot]",
+            committerId: 19864447,
+            verified: true,
+            verificationReason: "valid",
+            message: commitMsg,
+          },
+        ],
+        commitsTruncated: false,
+        files: [{ filename: "package.json" }],
+        filesTruncated: false,
+        policyFile,
+        expectedDependabotId: 49699333,
+        expectedWebFlowId: 19864447,
+      }),
+    );
+
+    const autoRes = executeCommand({
+      command: "classify-dependabot-tier",
+      workspaceDir: dir,
+      payloadFile,
+    });
+    assert.equal(autoRes.outputs["dependabot-tier"], "auto");
+    assert.equal(autoRes.outputs["dependabot-skip-ai-review"], "true");
+
+    writeFileSync(
+      path.join(dir, ".factory.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        dependabot: { reviewOnlyDependencies: ["mermaid"] },
+      }),
+    );
+    const overrideRes = executeCommand({
+      command: "classify-dependabot-tier",
+      workspaceDir: dir,
+      payloadFile,
+    });
+    assert.equal(overrideRes.outputs["dependabot-tier"], "review");
+    assert.equal(overrideRes.outputs["dependabot-skip-ai-review"], "false");
+    assert.match(
+      overrideRes.outputs["dependabot-reasons"],
+      /review-only-override:mermaid/u,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
