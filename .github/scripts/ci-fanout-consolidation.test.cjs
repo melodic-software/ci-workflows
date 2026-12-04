@@ -182,7 +182,7 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
 });
 
 test("on merge_group the advisory lanes stay off and no run shares a group", () => {
-  for (const name of ["pr-review", "pr-review-security", ISSUE_JOB]) {
+  for (const name of ["pr-pipeline", ISSUE_JOB]) {
     assert.equal(
       evaluate(jobCondition(jobBlock(name)), mergeGroupContext),
       false,
@@ -196,7 +196,7 @@ test("on merge_group the advisory lanes stay off and no run shares a group", () 
 
 test("the advisory lanes and issue labeler stay out of ci-status", () => {
   assert.ok(ciStatusNeeds !== undefined, "ci-status has no needs list");
-  for (const job of ["pr-review", "pr-review-security", ISSUE_JOB]) {
+  for (const job of ["pr-pipeline", ISSUE_JOB]) {
     assert.match(ciWorkflow, new RegExp(`^ {2}${job}:$`, "mu"));
     assert.ok(!ciStatusNeeds.includes(job), `ci-status waits on ${job}`);
     assert.doesNotMatch(ciWorkflow, new RegExp(`needs\\.${job}\\.result`, "u"));
@@ -507,7 +507,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(ciWorkflow, /^ {2}pr-run-checks:$/mu);
   assert.match(
     ciWorkflow,
-    /^ {4}uses: \$\/\.github\/workflows\/pr-run-checks\.yml$/mu,
+    /^ {4}uses: \$\/\.github\/workflows\/factory-checks\.yml$/mu,
   );
 
   // A called workflow cannot elevate permissions, so the caller grants pull-requests: read
