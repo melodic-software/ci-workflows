@@ -719,7 +719,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: s${{ matrix.shard.id }}-subscription
       credential-kind: subscription
-      fallback-reason: ${{ needs.review-code.outputs.handoff == 'true' && (needs.review-code.outputs.handoff-reason || 'credit-stop') || (needs.review-code.result == 'failure' && 'leg-failure' || 'credit-stop') }}
+      fallback-reason: ${{ needs.review-code.outputs.handoff == 'true' && (needs.review-code.outputs.handoff-reason || 'credit-stop') || '' }}
       fallback-ready: next-leg
       prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/code-review.schema.json
@@ -814,7 +814,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: s${{ matrix.shard.id }}-fallback
       credential-kind: fallback
-      fallback-reason: ${{ needs.review-code-subscription.outputs.handoff == 'true' && (needs.review-code-subscription.outputs.handoff-reason || 'limit-stop') || (needs.review-code-subscription.result == 'failure' && 'leg-failure' || 'limit-stop') }}
+      fallback-reason: ${{ needs.review-code-subscription.outputs.handoff == 'true' && (needs.review-code-subscription.outputs.handoff-reason || 'limit-stop') || '' }}
       prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/code-review.schema.json
       context-artifact: ${{ matrix.shard.artifact }}
@@ -955,7 +955,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: s${{ matrix.shard.id }}-subscription
       credential-kind: subscription
-      fallback-reason: ${{ needs.review-security.outputs.handoff == 'true' && (needs.review-security.outputs.handoff-reason || 'credit-stop') || (needs.review-security.result == 'failure' && 'leg-failure' || 'credit-stop') }}
+      fallback-reason: ${{ needs.review-security.outputs.handoff == 'true' && (needs.review-security.outputs.handoff-reason || 'credit-stop') || '' }}
       fallback-ready: next-leg
       prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
@@ -1050,7 +1050,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: s${{ matrix.shard.id }}-fallback
       credential-kind: fallback
-      fallback-reason: ${{ needs.review-security-subscription.outputs.handoff == 'true' && (needs.review-security-subscription.outputs.handoff-reason || 'limit-stop') || (needs.review-security-subscription.result == 'failure' && 'leg-failure' || 'limit-stop') }}
+      fallback-reason: ${{ needs.review-security-subscription.outputs.handoff == 'true' && (needs.review-security-subscription.outputs.handoff-reason || 'limit-stop') || '' }}
       prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
       context-artifact: ${{ matrix.shard.artifact }}
