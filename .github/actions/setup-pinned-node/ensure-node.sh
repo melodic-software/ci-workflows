@@ -3,15 +3,29 @@ set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 version_file=${1:-$script_dir/../../../.node-version}
+pinned=""
+if [[ -r $version_file ]]; then
+  pinned=$(tr -d '[:space:]' <"$version_file")
+  pinned=${pinned#v}
+fi
 
 node_is_supported=0
 node_checked_version=""
 check_node() {
-  local bin=$1 ver major minor
+  local bin=$1 real_bin real_ws ver major minor
   node_is_supported=0
   node_checked_version=""
-  [[ -x $bin ]] || return 0
-  ver=$("$bin" --version 2>/dev/null || true)
+  [[ -x $bin && $bin != */mise/shims/* ]] || return 0
+  real_bin=$(readlink -f "$bin" 2>/dev/null || true)
+  [[ -n $real_bin && -x $real_bin && ${real_bin##*/} != mise ]] || return 0
+  if [[ -n ${GITHUB_WORKSPACE:-} ]]; then
+    real_ws=$(readlink -f "$GITHUB_WORKSPACE" 2>/dev/null || printf '%s' "$GITHUB_WORKSPACE")
+    real_ws=${real_ws%/}
+    if [[ -n $real_ws && ($real_bin == "$real_ws" || $real_bin == "$real_ws"/*) ]]; then
+      return 0
+    fi
+  fi
+  ver=$(cd "${RUNNER_TEMP:-/tmp}" && "$real_bin" --version 2>/dev/null || true)
   ver=${ver#v}
   if [[ $ver =~ ^([0-9]+)\.([0-9]+)\.[0-9]+([+-].*)?$ ]]; then
     major=${BASH_REMATCH[1]}
@@ -23,7 +37,7 @@ check_node() {
   fi
 }
 
-if current=$(command -v node 2>/dev/null); then
+if current=$(command -v node 2>/dev/null) && [[ $current != */mise/shims/node ]]; then
   check_node "$current"
   if ((node_is_supported == 1)); then
     exit 0
@@ -31,20 +45,34 @@ if current=$(command -v node 2>/dev/null); then
 fi
 
 declare -a candidate_dirs=()
-if [[ -n ${RUNNER_TOOL_CACHE:-} && -r $version_file ]]; then
-  pinned=$(tr -d '[:space:]' <"$version_file")
-  pinned=${pinned#v}
-  if [[ -n $pinned && -f "$RUNNER_TOOL_CACHE/node/$pinned/x64.complete" ]]; then
-    candidate_dirs+=("$RUNNER_TOOL_CACHE/node/$pinned/x64/bin")
-  fi
+if [[ -n ${RUNNER_TOOL_CACHE:-} && -n $pinned && -f "$RUNNER_TOOL_CACHE/node/$pinned/x64.complete" ]]; then
+  candidate_dirs+=("$RUNNER_TOOL_CACHE/node/$pinned/x64/bin")
 fi
+
+declare -a mise_bases=()
 if [[ -n ${XDG_DATA_HOME:-} ]]; then
-  candidate_dirs+=("$XDG_DATA_HOME/mise/shims")
+  mise_bases+=("$XDG_DATA_HOME")
 fi
 if [[ -n ${HOME:-} ]]; then
-  candidate_dirs+=("$HOME/.local/share/mise/shims" "$HOME/.local/bin")
+  mise_bases+=("$HOME/.local/share")
 fi
-candidate_dirs+=("/usr/local/share/mise/shims" "/usr/local/bin")
+mise_bases+=("/usr/local/share")
+
+shopt -s nullglob
+for mise_base in "${mise_bases[@]}"; do
+  mise_node_root="$mise_base/mise/installs/node"
+  [[ -d $mise_node_root ]] || continue
+  if [[ -n $pinned && -d "$mise_node_root/$pinned/bin" ]]; then
+    candidate_dirs+=("$mise_node_root/$pinned/bin")
+  fi
+  version_bins=("$mise_node_root"/*/bin)
+  for ((i = ${#version_bins[@]} - 1; i >= 0; i--)); do
+    candidate_dirs+=("${version_bins[$i]}")
+  done
+done
+shopt -u nullglob
+
+candidate_dirs+=("/usr/local/bin")
 
 for dir in "${candidate_dirs[@]}"; do
   check_node "$dir/node"
