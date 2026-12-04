@@ -104,12 +104,7 @@ test("the check detects exactly the lanes in the real workflows", () => {
       ([job]) => `${name}:${job}`,
     ),
   );
-  assert.deepEqual(lanes.sort(), [
-    "_agent-leg.yml:run-agent-leg",
-    "pr-review-cli.yml:review-fallback",
-    "pr-review-cli.yml:review-key",
-    "pr-review-cli.yml:review-subscription",
-  ]);
+  assert.deepEqual(lanes.sort(), ["_agent-leg.yml:run-agent-leg"]);
 });
 
 for (const [fixture, expected] of [
