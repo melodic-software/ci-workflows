@@ -259,12 +259,16 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
       /\bsecrets\.(?:API_KEY|SUBSCRIPTION_TOKEN|FALLBACK_TOKEN)\b/u,
       `${name} must not reference legacy secret names`,
     );
+    const expectedSecrets =
+      name === "factory-pr-pipeline.yml"
+        ? [...CANONICAL_CLAUDE_SECRETS, "AUTO_MERGE_TOKEN"].sort()
+        : CANONICAL_CLAUDE_SECRETS;
     assert.deepEqual(
       Object.keys(doc.on.workflow_call.secrets ?? {}).sort(),
-      CANONICAL_CLAUDE_SECRETS,
+      expectedSecrets,
       `${name} must declare canonical workflow_call.secrets keys`,
     );
-    for (const secretName of CANONICAL_CLAUDE_SECRETS) {
+    for (const secretName of expectedSecrets) {
       assert.equal(
         doc.on.workflow_call.secrets[secretName]?.required,
         false,
@@ -346,6 +350,82 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     prDoc.jobs["resolve-pr-context"].steps[0].with.ref,
     `\${{ inputs.base-ref || github.event.pull_request.base.ref || github.event.repository.default_branch }}`,
   );
+  const autoMergeJob = prDoc.jobs["enable-auto-merge"];
+  assert.ok(
+    autoMergeJob !== undefined,
+    "factory-pr-pipeline.yml must define enable-auto-merge job",
+  );
+  assert.deepEqual(autoMergeJob.needs, [
+    "resolve-pr-context",
+    "publish-pipeline-verdict",
+  ]);
+  assert.equal(
+    prDoc.on.workflow_call.secrets.AUTO_MERGE_TOKEN?.required,
+    false,
+  );
+  assert.deepEqual(autoMergeJob.permissions, {
+    contents: "read",
+  });
+  assert.match(autoMergeJob.if, /run-auto-merge == 'true'/u);
+  assert.match(
+    autoMergeJob.if,
+    /publish-pipeline-verdict\.result == 'success'/u,
+  );
+  assert.match(
+    autoMergeJob.if,
+    /publish-pipeline-verdict\.result == 'failure'/u,
+  );
+  assert.match(
+    autoMergeJob.if,
+    /head\.repo\.full_name == github\.event\.pull_request\.base\.repo\.full_name/u,
+  );
+  assert.ok(
+    autoMergeJob.steps.some(
+      (step) =>
+        step.id === "token" &&
+        step.env?.GH_TOKEN === `\${{ secrets.AUTO_MERGE_TOKEN }}`,
+    ),
+    "enable-auto-merge must check optional AUTO_MERGE_TOKEN cleanly",
+  );
+  assert.ok(
+    autoMergeJob.steps.some(
+      (step) =>
+        step.uses === "$/.github/actions/run-factory-core" &&
+        step.with?.command === "evaluate-auto-merge",
+    ),
+  );
+  const armStep = autoMergeJob.steps.find((step) => step.id === "arm");
+  assert.ok(armStep !== undefined, "enable-auto-merge must define arm step");
+  assert.match(String(armStep.if), /should-enable == 'true'/u);
+  assert.match(String(armStep.with?.script), /enablePullRequestAutoMerge/u);
+  const enqueueStep = autoMergeJob.steps.find((step) => step.id === "enqueue");
+  assert.ok(
+    enqueueStep !== undefined,
+    "enable-auto-merge must define enqueue step",
+  );
+  assert.match(String(enqueueStep.if), /should-enqueue == 'true'/u);
+  assert.match(String(enqueueStep.with?.script), /enqueuePullRequest/u);
+  const mergeStep = autoMergeJob.steps.find((step) => step.id === "merge");
+  assert.ok(
+    mergeStep !== undefined,
+    "enable-auto-merge must define merge step",
+  );
+  assert.match(String(mergeStep.if), /should-merge == 'true'/u);
+  assert.match(String(mergeStep.with?.script), /mergePullRequest/u);
+  const dequeueStep = autoMergeJob.steps.find((step) => step.id === "dequeue");
+  assert.ok(
+    dequeueStep !== undefined,
+    "enable-auto-merge must define dequeue step",
+  );
+  assert.match(String(dequeueStep.if), /should-dequeue == 'true'/u);
+  assert.match(String(dequeueStep.with?.script), /dequeuePullRequest/u);
+  const disarmStep = autoMergeJob.steps.find((step) => step.id === "disarm");
+  assert.ok(
+    disarmStep !== undefined,
+    "enable-auto-merge must define disarm step",
+  );
+  assert.match(String(disarmStep.if), /should-disable == 'true'/u);
+  assert.match(String(disarmStep.with?.script), /disablePullRequestAutoMerge/u);
 
   const intakeText = readWorkflow("factory-intake.yml").text;
   assert.match(intakeText, /allow\.size > 0/u);

@@ -593,3 +593,303 @@ test("select-diff-paths, partition-pr-diff, and reduce-pr-verdicts stage shards 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("evaluate-auto-merge outputs mutation variables when eligible and writes step summary when skipped or already armed", () => {
+  const dir = makeTempDir();
+  try {
+    const headSha = "c".repeat(40);
+    const eligibleFile = path.join(dir, "am-eligible.json");
+    writeFileSync(
+      eligibleFile,
+      JSON.stringify({
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: {
+          id: "PR_kwDO_eligible",
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: headSha,
+          headRepository: { nameWithOwner: "example-org/demo" },
+          baseRepository: { nameWithOwner: "example-org/demo" },
+          autoMergeRequest: null,
+          labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+          reviewThreads: {
+            totalCount: 0,
+            pageInfo: { hasNextPage: false },
+            nodes: [],
+          },
+        },
+      }),
+    );
+    const eligible = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: dir,
+      payloadFile: eligibleFile,
+    });
+    assert.equal(eligible.outputs["auto-merge-status"], "eligible");
+    assert.equal(eligible.outputs["should-enable"], "true");
+    assert.equal(eligible.outputs["should-disable"], "false");
+    assert.deepEqual(JSON.parse(eligible.outputs["mutation-input-json"]), {
+      pullRequestId: "PR_kwDO_eligible",
+      expectedHeadOid: headSha,
+    });
+    assert.equal(eligible.summaryMarkdown, "");
+
+    const armedFile = path.join(dir, "am-armed.json");
+    writeFileSync(
+      armedFile,
+      JSON.stringify({
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: {
+          id: "PR_kwDO_armed",
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: headSha,
+          headRepository: { nameWithOwner: "example-org/demo" },
+          baseRepository: { nameWithOwner: "example-org/demo" },
+          autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+          labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+          reviewThreads: {
+            totalCount: 0,
+            pageInfo: { hasNextPage: false },
+            nodes: [],
+          },
+        },
+      }),
+    );
+    const armed = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: dir,
+      payloadFile: armedFile,
+    });
+    assert.equal(armed.outputs["auto-merge-status"], "already-armed");
+    assert.equal(armed.outputs["should-enable"], "false");
+    assert.equal(armed.outputs["should-disable"], "false");
+    assert.equal(armed.outputs["mutation-input-json"], "");
+    assert.match(armed.summaryMarkdown, /already-armed/u);
+
+    const holdFile = path.join(dir, "am-hold.json");
+    writeFileSync(
+      holdFile,
+      JSON.stringify({
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: {
+          id: "PR_kwDO_hold",
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: headSha,
+          headRepository: { nameWithOwner: "example-org/demo" },
+          baseRepository: { nameWithOwner: "example-org/demo" },
+          autoMergeRequest: null,
+          labels: {
+            pageInfo: { hasNextPage: false },
+            nodes: [{ name: "do-not-merge" }],
+          },
+          reviewThreads: {
+            totalCount: 1,
+            pageInfo: { hasNextPage: false },
+            nodes: [{ isResolved: false }],
+          },
+        },
+      }),
+    );
+    const held = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: dir,
+      payloadFile: holdFile,
+    });
+    assert.equal(held.outputs["auto-merge-status"], "skipped");
+    assert.equal(held.outputs["should-enable"], "false");
+    assert.equal(held.outputs["should-disable"], "false");
+    assert.equal(held.outputs["mutation-input-json"], "");
+    assert.match(held.summaryMarkdown, /do-not-merge/u);
+    assert.match(held.summaryMarkdown, /1 unresolved review thread/u);
+
+    const disarmFile = path.join(dir, "am-disarm.json");
+    writeFileSync(
+      disarmFile,
+      JSON.stringify({
+        mergeEnabled: true,
+        pipelineOutcome: "hold",
+        verifyHold: true,
+        headSha,
+        pullRequest: {
+          id: "PR_kwDO_disarm",
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: headSha,
+          headRepository: { nameWithOwner: "example-org/demo" },
+          baseRepository: { nameWithOwner: "example-org/demo" },
+          autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+          labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+          reviewThreads: {
+            totalCount: 0,
+            pageInfo: { hasNextPage: false },
+            nodes: [],
+          },
+        },
+      }),
+    );
+    const disarm = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: dir,
+      payloadFile: disarmFile,
+    });
+    assert.equal(disarm.outputs["auto-merge-status"], "disarm");
+    assert.equal(disarm.outputs["should-enable"], "false");
+    assert.equal(disarm.outputs["should-disable"], "true");
+    assert.equal(disarm.outputs["should-enqueue"], "false");
+    assert.equal(disarm.outputs["should-merge"], "false");
+    assert.deepEqual(JSON.parse(disarm.outputs["mutation-input-json"]), {
+      pullRequestId: "PR_kwDO_disarm",
+    });
+    assert.match(
+      disarm.outputs["auto-merge-reason"],
+      /pipeline-outcome is 'hold'/u,
+    );
+    assert.equal(disarm.summaryMarkdown, "");
+
+    const enqueueFile = path.join(dir, "am-enqueue.json");
+    writeFileSync(
+      enqueueFile,
+      JSON.stringify({
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: {
+          id: "PR_kwDO_enqueue",
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: headSha,
+          mergeStateStatus: "CLEAN",
+          isInMergeQueue: false,
+          mergeQueue: { id: "MQ_1" },
+          headRepository: { nameWithOwner: "example-org/demo" },
+          baseRepository: { nameWithOwner: "example-org/demo" },
+          autoMergeRequest: null,
+          labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+          reviewThreads: {
+            totalCount: 0,
+            pageInfo: { hasNextPage: false },
+            nodes: [],
+          },
+        },
+      }),
+    );
+    const enqueue = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: dir,
+      payloadFile: enqueueFile,
+    });
+    assert.equal(enqueue.outputs["auto-merge-status"], "enqueue");
+    assert.equal(enqueue.outputs["should-enqueue"], "true");
+    assert.equal(enqueue.outputs["should-merge"], "false");
+    assert.deepEqual(JSON.parse(enqueue.outputs["mutation-input-json"]), {
+      pullRequestId: "PR_kwDO_enqueue",
+      expectedHeadOid: headSha,
+    });
+    assert.equal(enqueue.summaryMarkdown, "");
+
+    const mergeFile = path.join(dir, "am-merge.json");
+    writeFileSync(
+      mergeFile,
+      JSON.stringify({
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: {
+          id: "PR_kwDO_merge",
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: headSha,
+          mergeStateStatus: "CLEAN",
+          isInMergeQueue: false,
+          mergeQueue: null,
+          headRepository: { nameWithOwner: "example-org/demo" },
+          baseRepository: { nameWithOwner: "example-org/demo" },
+          autoMergeRequest: null,
+          labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+          reviewThreads: {
+            totalCount: 0,
+            pageInfo: { hasNextPage: false },
+            nodes: [],
+          },
+        },
+      }),
+    );
+    const merge = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: dir,
+      payloadFile: mergeFile,
+    });
+    assert.equal(merge.outputs["auto-merge-status"], "merge");
+    assert.equal(merge.outputs["should-merge"], "true");
+    assert.equal(merge.outputs["should-enqueue"], "false");
+    assert.equal(merge.outputs["should-dequeue"], "false");
+    assert.deepEqual(JSON.parse(merge.outputs["mutation-input-json"]), {
+      pullRequestId: "PR_kwDO_merge",
+      expectedHeadOid: headSha,
+    });
+    assert.equal(merge.summaryMarkdown, "");
+
+    const dequeueFile = path.join(dir, "auto-merge-dequeue.json");
+    writeFileSync(
+      dequeueFile,
+      JSON.stringify({
+        mergeEnabled: true,
+        pipelineOutcome: "hold",
+        verifyHold: false,
+        headSha,
+        pullRequest: {
+          id: "PR_kwDO_dequeue",
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: headSha,
+          mergeStateStatus: "BLOCKED",
+          isInMergeQueue: true,
+          mergeQueue: { id: "MQ_1" },
+          headRepository: { nameWithOwner: "example-org/demo" },
+          baseRepository: { nameWithOwner: "example-org/demo" },
+          autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+          labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+          reviewThreads: {
+            totalCount: 0,
+            pageInfo: { hasNextPage: false },
+            nodes: [],
+          },
+        },
+      }),
+    );
+    const dequeue = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: dir,
+      payloadFile: dequeueFile,
+    });
+    assert.equal(dequeue.outputs["auto-merge-status"], "dequeue");
+    assert.equal(dequeue.outputs["should-dequeue"], "true");
+    assert.equal(dequeue.outputs["should-disable"], "true");
+    assert.deepEqual(JSON.parse(dequeue.outputs["mutation-input-json"]), {
+      pullRequestId: "PR_kwDO_dequeue",
+    });
+    assert.equal(dequeue.summaryMarkdown, "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

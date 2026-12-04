@@ -57,6 +57,12 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
+      AUTO_MERGE_TOKEN:
+        description: >-
+          Optional GitHub App installation token with contents:write and
+          pull-requests:write for arming/disarming/enqueueing auto-merge so
+          merged commits trigger on:push release and post-merge workflows.
+        required: false
     outputs:
       merge-risk-tier:
         description: Deterministic merge-risk tier (`low`, `medium`, `high`, or `critical`).
@@ -85,6 +91,9 @@ on:
       pipeline-outcome:
         description: Consolidated pipeline outcome (`pass`, `hold`, or `fail`).
         value: ${{ jobs.publish-pipeline-verdict.outputs.pipeline-outcome }}
+      auto-merge-status:
+        description: Native squash auto-merge outcome (`armed`, `already-armed`, `enqueued`, `already-queued`, `merged`, `dequeued`, `disarmed`, or `skipped`).
+        value: ${{ jobs.enable-auto-merge.outputs.auto-merge-status || 'skipped' }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream merge/post-merge telemetry.
         value: ${{ jobs.publish-pipeline-verdict.outputs.traceparent }}
@@ -106,6 +115,8 @@ jobs:
       run-security-review: ${{ steps.plan.outputs.run-security-review }}
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-bugbot-triage: ${{ steps.plan.outputs.run-bugbot-triage }}
+      run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
+      merge-enabled: ${{ steps.cfg-merge.outputs.stage-enabled }}
       use-api-key: ${{ steps.cred.outputs.use-api-key || 'false' }}
       spec-verify-enabled: ${{ steps.cfg-spec.outputs.stage-enabled }}
       spec-verify-skip: ${{ steps.risk.outputs.spec-verify-skip }}
@@ -197,6 +208,15 @@ jobs:
           command: resolve-config
           config-path: ${{ inputs.config-path }}
           stage: spec-verify
+          write-summary: 'false'
+
+      - name: Resolve merge config
+        id: cfg-merge
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: merge
           write-summary: 'false'
 
       - name: Fetch PR metadata and GraphQL review threads
@@ -578,6 +598,7 @@ jobs:
           CODE_EN: ${{ steps.cfg-code.outputs.stage-enabled }}
           SEC_EN: ${{ steps.cfg-sec.outputs.stage-enabled }}
           SPEC_EN: ${{ steps.cfg-spec.outputs.stage-enabled }}
+          MERGE_EN: ${{ steps.cfg-merge.outputs.stage-enabled }}
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
         run: |
           set -euo pipefail
@@ -585,6 +606,7 @@ jobs:
           run_sec="false"
           run_spec="false"
           run_triage="false"
+          run_auto_merge="false"
           if [[ "$STAGE" == "all" || "$STAGE" == "code-review" ]] && [[ "$CODE_EN" == "true" ]]; then
             run_code="true"
           fi
@@ -597,11 +619,15 @@ jobs:
           if [[ "$STAGE" == "all" || "$STAGE" == "bugbot-triage" ]]; then
             run_triage="true"
           fi
+          if [[ "$STAGE" == "all" ]] && [[ "$MERGE_EN" == "true" ]]; then
+            run_auto_merge="true"
+          fi
           {
             echo "run-code-review=$run_code"
             echo "run-security-review=$run_sec"
             echo "run-spec-verify=$run_spec"
             echo "run-bugbot-triage=$run_triage"
+            echo "run-auto-merge=$run_auto_merge"
           } >>"$GITHUB_OUTPUT"
 
   review-code:
@@ -1551,3 +1577,268 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           overwrite: false
+
+  enable-auto-merge:
+    name: Enable Auto-Merge
+    needs: [resolve-pr-context, publish-pipeline-verdict]
+    if: >-
+      ${{ always() && !cancelled()
+      && needs.resolve-pr-context.result == 'success'
+      && needs.resolve-pr-context.outputs.run-auto-merge == 'true'
+      && (needs.publish-pipeline-verdict.result == 'success' || needs.publish-pipeline-verdict.result == 'failure')
+      && (github.event.pull_request == null || (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name)) }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    concurrency:
+      group: pr-pipeline-automerge-${{ inputs.pr-number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    outputs:
+      auto-merge-status: ${{ steps.arm.outputs.auto-merge-status || steps.enqueue.outputs.auto-merge-status || steps.merge.outputs.auto-merge-status || steps.dequeue.outputs.auto-merge-status || steps.disarm.outputs.auto-merge-status || steps.eval.outputs.auto-merge-status || steps.token.outputs.auto-merge-status || 'skipped' }}
+    steps:
+      - name: Check auto-merge token
+        id: token
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GH_TOKEN:-}" ]]; then
+            echo "has-token=false" >>"$GITHUB_OUTPUT"
+            echo "auto-merge-status=skipped" >>"$GITHUB_OUTPUT"
+            {
+              echo "#### Auto-Merge: PR #${PR_NUMBER}"
+              echo ""
+              echo "- Status: \`skipped\` (\`no-auto-merge-token\`)"
+            } >>"$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "has-token=true" >>"$GITHUB_OUTPUT"
+
+      - name: Fetch PR auto-merge state via GraphQL
+        if: ${{ steps.token.outputs.has-token == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          PIPELINE_OUTCOME: ${{ needs.publish-pipeline-verdict.outputs.pipeline-outcome }}
+          VERIFY_HOLD: ${{ needs.publish-pipeline-verdict.outputs.verify-hold }}
+          MERGE_ENABLED: ${{ needs.resolve-pr-context.outputs.merge-enabled }}
+          PAYLOAD_FILE: ${{ runner.temp }}/auto-merge-payload.json
+        with:
+          github-token: ${{ secrets.AUTO_MERGE_TOKEN }}
+          script: |
+            const fs = require('node:fs');
+            const query = `
+              query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    id state isDraft isCrossRepository headRefOid
+                    mergeStateStatus isInMergeQueue
+                    mergeQueue { id }
+                    headRepository { nameWithOwner }
+                    baseRepository { nameWithOwner }
+                    autoMergeRequest { enabledAt }
+                    labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
+                    reviewThreads(first: 100) { totalCount pageInfo { hasNextPage } nodes { isResolved } }
+                  }
+                }
+              }
+            `;
+            const gql = await github.graphql(query, { owner: context.repo.owner, repo: context.repo.repo, number: Number(process.env.PR_NUMBER) });
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              mergeEnabled: process.env.MERGE_ENABLED === 'true',
+              pipelineOutcome: process.env.PIPELINE_OUTCOME || '',
+              verifyHold: process.env.VERIFY_HOLD === 'true',
+              headSha: process.env.HEAD_SHA || '',
+              pullRequest: gql?.repository?.pullRequest || null,
+            }), 'utf8');
+
+      - name: Evaluate auto-merge eligibility
+        id: eval
+        if: ${{ steps.token.outputs.has-token == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-auto-merge
+          payload-file: ${{ runner.temp }}/auto-merge-payload.json
+
+      - name: Arm native squash auto-merge
+        id: arm
+        if: ${{ steps.token.outputs.has-token == 'true' && steps.eval.outputs.should-enable == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          github-token: ${{ secrets.AUTO_MERGE_TOKEN }}
+          script: |
+            const mutation = `
+              mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+                enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: SQUASH, expectedHeadOid: $expectedHeadOid }) {
+                  pullRequest { id autoMergeRequest { enabledAt } }
+                }
+              }
+            `;
+            const clean = (v) => String(v ?? '').replaceAll(/[\r\n|]+/g, ' ').trim();
+            let status = 'armed';
+            let detail = '';
+            try {
+              const res = await github.graphql(mutation, JSON.parse(process.env.MUTATION_INPUT));
+              detail = res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest?.enabledAt || 'pending';
+            } catch (error) {
+              if (!/is in (clean|unstable) status/iu.test(error.message)) {
+                await core.summary.addHeading(`Auto-Merge Failed: PR #${process.env.PR_NUMBER}`, 4)
+                  .addTable([[{ data: 'Status', header: true }, { data: 'Error', header: true }], ['`failed`', clean(error.message)]]).write();
+                throw error;
+              }
+              status = 'skipped';
+              detail = clean(error.message);
+              core.info(`Auto-merge skipped on #${process.env.PR_NUMBER}: ${detail}`);
+            }
+            core.setOutput('auto-merge-status', status);
+            await core.summary.addHeading(`Auto-Merge: PR #${process.env.PR_NUMBER}`, 4).addTable([
+              [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+              ['Status', `\`${status}\``], ['Merge method', '`SQUASH`'],
+              ['Head SHA', `\`${process.env.HEAD_SHA}\``], ['Detail', detail],
+            ]).write();
+
+      - name: Enqueue clean PR into merge queue
+        id: enqueue
+        if: ${{ steps.token.outputs.has-token == 'true' && steps.eval.outputs.should-enqueue == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          github-token: ${{ secrets.AUTO_MERGE_TOKEN }}
+          script: |
+            const mutation = `
+              mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+                enqueuePullRequest(input: { pullRequestId: $pullRequestId, expectedHeadOid: $expectedHeadOid }) {
+                  mergeQueueEntry { id }
+                }
+              }
+            `;
+            const clean = (v) => String(v ?? '').replaceAll(/[\r\n|]+/g, ' ').trim();
+            let detail = '';
+            try {
+              const res = await github.graphql(mutation, JSON.parse(process.env.MUTATION_INPUT));
+              detail = res?.enqueuePullRequest?.mergeQueueEntry?.id || 'enqueued';
+            } catch (error) {
+              await core.summary.addHeading(`Merge Queue Enqueue Failed: PR #${process.env.PR_NUMBER}`, 4)
+                .addTable([[{ data: 'Status', header: true }, { data: 'Error', header: true }], ['`failed`', clean(error.message)]]).write();
+              throw error;
+            }
+            core.setOutput('auto-merge-status', 'enqueued');
+            await core.summary.addHeading(`Merge Queue Enqueued: PR #${process.env.PR_NUMBER}`, 4).addTable([
+              [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+              ['Status', '`enqueued`'], ['Head SHA', `\`${process.env.HEAD_SHA}\``], ['Entry', detail],
+            ]).write();
+
+      - name: Squash-merge clean PR
+        id: merge
+        if: ${{ steps.token.outputs.has-token == 'true' && steps.eval.outputs.should-merge == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          github-token: ${{ secrets.AUTO_MERGE_TOKEN }}
+          script: |
+            const mutation = `
+              mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+                mergePullRequest(input: { pullRequestId: $pullRequestId, mergeMethod: SQUASH, expectedHeadOid: $expectedHeadOid }) {
+                  pullRequest { id merged }
+                }
+              }
+            `;
+            const clean = (v) => String(v ?? '').replaceAll(/[\r\n|]+/g, ' ').trim();
+            try {
+              await github.graphql(mutation, JSON.parse(process.env.MUTATION_INPUT));
+            } catch (error) {
+              await core.summary.addHeading(`Squash-Merge Failed: PR #${process.env.PR_NUMBER}`, 4)
+                .addTable([[{ data: 'Status', header: true }, { data: 'Error', header: true }], ['`failed`', clean(error.message)]]).write();
+              throw error;
+            }
+            core.setOutput('auto-merge-status', 'merged');
+            await core.summary.addHeading(`Squash-Merged: PR #${process.env.PR_NUMBER}`, 4).addTable([
+              [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+              ['Status', '`merged`'], ['Merge method', '`SQUASH`'], ['Head SHA', `\`${process.env.HEAD_SHA}\``],
+            ]).write();
+
+      - name: Dequeue PR from merge queue
+        id: dequeue
+        if: ${{ steps.token.outputs.has-token == 'true' && steps.eval.outputs.should-dequeue == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
+          AUTO_MERGE_REASON: ${{ steps.eval.outputs.auto-merge-reason }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          github-token: ${{ secrets.AUTO_MERGE_TOKEN }}
+          script: |
+            const mutation = `
+              mutation($pullRequestId: ID!) {
+                dequeuePullRequest(input: { id: $pullRequestId }) {
+                  mergeQueueEntry { id }
+                }
+              }
+            `;
+            const clean = (v) => String(v ?? '').replaceAll(/[\r\n|]+/g, ' ').trim();
+            try {
+              await github.graphql(mutation, JSON.parse(process.env.MUTATION_INPUT));
+            } catch (error) {
+              await core.summary.addHeading(`Merge Queue Dequeue Failed: PR #${process.env.PR_NUMBER}`, 4)
+                .addTable([[{ data: 'Status', header: true }, { data: 'Error', header: true }], ['`failed`', clean(error.message)]]).write();
+              throw error;
+            }
+            core.setOutput('auto-merge-status', 'dequeued');
+            await core.summary.addHeading(`Merge Queue Dequeued: PR #${process.env.PR_NUMBER}`, 4).addTable([
+              [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+              ['Status', '`dequeued`'], ['Head SHA', `\`${process.env.HEAD_SHA}\``],
+              ['Reason', clean(process.env.AUTO_MERGE_REASON)],
+            ]).write();
+
+      - name: Disarm native squash auto-merge
+        id: disarm
+        if: ${{ steps.token.outputs.has-token == 'true' && steps.eval.outputs.should-disable == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
+          AUTO_MERGE_REASON: ${{ steps.eval.outputs.auto-merge-reason }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          github-token: ${{ secrets.AUTO_MERGE_TOKEN }}
+          script: |
+            const mutation = `
+              mutation($pullRequestId: ID!) {
+                disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) {
+                  pullRequest {
+                    number
+                  }
+                }
+              }
+            `;
+            const clean = (v) => String(v ?? '').replaceAll(/[\r\n|]+/g, ' ').trim();
+            try {
+              await github.graphql(mutation, JSON.parse(process.env.MUTATION_INPUT));
+            } catch (error) {
+              await core.summary.addHeading(`Auto-Merge Disarm Failed: PR #${process.env.PR_NUMBER}`, 4)
+                .addTable([[{ data: 'Status', header: true }, { data: 'Error', header: true }], ['`failed`', clean(error.message)]]).write();
+              throw error;
+            }
+            core.setOutput('auto-merge-status', 'disarmed');
+            await core.summary.addHeading(`Auto-Merge Disarmed: PR #${process.env.PR_NUMBER}`, 4).addTable([
+              [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+              ['Status', '`disarmed`'],
+              ['Head SHA', `\`${process.env.HEAD_SHA}\``],
+              ['Reason', clean(process.env.AUTO_MERGE_REASON)],
+            ]).write();

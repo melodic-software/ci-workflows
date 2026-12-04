@@ -8,6 +8,9 @@ export * from "./slices/observability/index.js";
 
 import type {
   ActiveWipItem,
+  AutoMergeEligibilityResult,
+  AutoMergeMutationSpec,
+  AutoMergePrInput,
   BotReviewThreadInput,
   BotThreadTriageDecision,
   BotTriageSummary,
@@ -340,3 +343,40 @@ export declare function classifyBotThread(
 export declare function triageBotThreads(
   threads: readonly BotReviewThreadInput[],
 ): BotTriageSummary;
+
+export declare const MERGE_HOLD_LABELS: readonly string[];
+export declare const AUTO_MERGE_QUERY: string;
+export declare const DEQUEUE_PULL_REQUEST_MUTATION: string;
+export declare const DISABLE_AUTO_MERGE_MUTATION: string;
+export declare const ENABLE_AUTO_MERGE_MUTATION: string;
+export declare const ENQUEUE_PULL_REQUEST_MUTATION: string;
+export declare const MERGE_PULL_REQUEST_MUTATION: string;
+export declare function buildDequeuePullRequestMutation(params: {
+  readonly pullRequestId: string;
+}): AutoMergeMutationSpec;
+export declare function buildDisableAutoMergeMutation(params: {
+  readonly pullRequestId: string;
+}): AutoMergeMutationSpec;
+export declare function buildEnableAutoMergeMutation(params: {
+  readonly pullRequestId: string;
+  readonly expectedHeadOid: string;
+}): AutoMergeMutationSpec;
+export declare function buildEnqueuePullRequestMutation(params: {
+  readonly pullRequestId: string;
+  readonly expectedHeadOid: string;
+}): AutoMergeMutationSpec;
+export declare function buildMergePullRequestMutation(params: {
+  readonly pullRequestId: string;
+  readonly expectedHeadOid: string;
+}): AutoMergeMutationSpec;
+export declare function normalizeAutoMergePrNode(
+  node: Record<string, unknown> | null | undefined,
+): AutoMergePrInput | null;
+export declare function evaluateAutoMergeEligibility(params: {
+  readonly mergeEnabled: boolean;
+  readonly pipelineOutcome: string;
+  readonly verifyHold: boolean;
+  readonly headSha: string;
+  readonly pr?: AutoMergePrInput | null;
+  readonly pullRequest?: Record<string, unknown> | null;
+}): AutoMergeEligibilityResult;
