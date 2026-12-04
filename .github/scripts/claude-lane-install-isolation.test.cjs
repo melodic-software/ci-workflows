@@ -29,7 +29,6 @@ const isolationSteps = (file) =>
   steps(file).filter((step) => step.uses === COMPOSITE);
 
 const LANES = {
-  "intake-triage.yml": [3, "true"],
   "pr-review-cli.yml": [3, "true"],
 };
 

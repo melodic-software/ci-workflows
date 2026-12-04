@@ -8,7 +8,7 @@ const test = require("node:test");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflowsDir = path.join(__dirname, "..", "workflows");
-const REUSABLES = ["pr-review-cli.yml", "intake-triage.yml"];
+const REUSABLES = ["pr-review-cli.yml"];
 const CLAUDE_SECRET = /secrets\.\w*(?:CLAUDE|OAUTH)/i;
 const CALLER_ENVIRONMENT = ["$", "{{ inputs.environment }}"].join("");
 

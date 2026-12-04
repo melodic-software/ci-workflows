@@ -23,12 +23,12 @@ const LANES = fs
 
 test("lane discovery finds the outcome composite's consumers", () => {
   assert.ok(
-    LANES.length >= 2,
-    `expected at least the intake and review lanes, found: ${LANES.join(", ")}`,
+    LANES.length >= 1,
+    `expected at least the review lane, found: ${LANES.join(", ")}`,
   );
   assert.ok(
-    LANES.includes("intake-triage.yml") && LANES.includes("pr-review-cli.yml"),
-    `known consumers missing from discovery: ${LANES.join(", ")}`,
+    LANES.includes("pr-review-cli.yml"),
+    `known consumer missing from discovery: ${LANES.join(", ")}`,
   );
 });
 

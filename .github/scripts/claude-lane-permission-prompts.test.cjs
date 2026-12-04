@@ -43,7 +43,6 @@ function calls() {
 test("every run-claude-cli call in every workflow runs the CLI with --permission-prompts none", () => {
   const found = calls();
   const perFile = Object.groupBy(found, (c) => c.file);
-  assert.equal(perFile["intake-triage.yml"]?.length, 3);
   assert.equal(perFile["pr-review-cli.yml"]?.length, 3);
 
   const workspace = makeTemporaryDirectory("permission-prompts-");
