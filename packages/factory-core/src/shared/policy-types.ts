@@ -234,7 +234,14 @@ export interface FindingsAggregationResult {
   readonly totalInputCount: number;
 }
 
-export type AutoMergeStatus = "eligible" | "already-armed" | "skipped";
+export type AutoMergeStatus =
+  | "eligible"
+  | "already-armed"
+  | "already-queued"
+  | "enqueue"
+  | "merge"
+  | "disarm"
+  | "skipped";
 
 export interface AutoMergePrInput {
   readonly id?: string;
@@ -244,6 +251,9 @@ export interface AutoMergePrInput {
   readonly headRepoFullName?: string;
   readonly baseRepoFullName?: string;
   readonly headRefOid?: string;
+  readonly mergeStateStatus?: string;
+  readonly isInMergeQueue?: boolean;
+  readonly hasMergeQueue?: boolean;
   readonly autoMergeEnabled?: boolean;
   readonly labels?: readonly (string | { readonly name?: string })[];
   readonly labelsTruncated?: boolean;
@@ -255,13 +265,16 @@ export interface AutoMergeMutationSpec {
   readonly query: string;
   readonly variables: {
     readonly pullRequestId: string;
-    readonly expectedHeadOid: string;
+    readonly expectedHeadOid?: string;
   };
 }
 
 export interface AutoMergeEligibilityResult {
   readonly status: AutoMergeStatus;
   readonly shouldEnable: boolean;
+  readonly shouldDisable: boolean;
+  readonly shouldEnqueue: boolean;
+  readonly shouldMerge: boolean;
   readonly reason: string;
   readonly blockingReasons: readonly string[];
   readonly matchedHoldLabels: readonly string[];

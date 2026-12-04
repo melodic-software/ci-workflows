@@ -1,10 +1,18 @@
 /**
- * Pure Policy Pass: evaluates whether a pull request that passed the factory PR pipeline
- * is eligible to arm GitHub's native squash auto-merge (`enablePullRequestAutoMerge`),
- * and constructs the SHA-bound GraphQL mutation payload.
- * Zero Node builtins, zero I/O.
+ * Pure Policy Pass: evaluates whether a pull request from the factory PR pipeline
+ * should arm auto-merge, enqueue into a merge queue, squash-merge directly (when CLEAN),
+ * disarm an existing auto-merge request, or skip. Zero Node builtins, zero I/O.
  */
 
+import {
+  buildDisableAutoMergeMutation,
+  buildEnableAutoMergeMutation,
+  buildEnqueuePullRequestMutation,
+  buildMergePullRequestMutation,
+  SHA_PATTERN,
+} from "./auto-merge-graphql.mjs";
+
+/** @typedef {import("../../shared/policy-types.js").AutoMergeStatus} AutoMergeStatus */
 /** @typedef {import("../../shared/policy-types.js").AutoMergeEligibilityResult} AutoMergeEligibilityResult */
 /** @typedef {import("../../shared/policy-types.js").AutoMergeMutationSpec} AutoMergeMutationSpec */
 /** @typedef {import("../../shared/policy-types.js").AutoMergePrInput} AutoMergePrInput */
@@ -20,88 +28,6 @@ export const MERGE_HOLD_LABELS = Object.freeze([
 const HOLD_LABEL_SET = new Set(
   MERGE_HOLD_LABELS.map((label) => label.toLowerCase()),
 );
-const SHA_PATTERN = /^[0-9a-f]{40}$/iu;
-
-export const AUTO_MERGE_QUERY = `
-  query($owner: String!, $repo: String!, $number: Int!) {
-    repository(owner: $owner, name: $repo) {
-      pullRequest(number: $number) {
-        id
-        state
-        isDraft
-        isCrossRepository
-        headRefOid
-        headRepository {
-          nameWithOwner
-        }
-        baseRepository {
-          nameWithOwner
-        }
-        autoMergeRequest {
-          enabledAt
-        }
-        labels(first: 100) {
-          pageInfo {
-            hasNextPage
-          }
-          nodes {
-            name
-          }
-        }
-        reviewThreads(first: 100) {
-          totalCount
-          pageInfo {
-            hasNextPage
-          }
-          nodes {
-            isResolved
-          }
-        }
-      }
-    }
-  }
-`.trim();
-
-export const ENABLE_AUTO_MERGE_MUTATION = `
-  mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
-    enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: SQUASH, expectedHeadOid: $expectedHeadOid }) {
-      pullRequest {
-        id
-        autoMergeRequest {
-          enabledAt
-        }
-      }
-    }
-  }
-`.trim();
-
-/**
- * Construct a SHA-bound `enablePullRequestAutoMerge` (`mergeMethod: SQUASH`) GraphQL mutation spec.
- * Fails closed when `pullRequestId` or a 40-hex `expectedHeadOid` is missing.
- * @param {{ readonly pullRequestId: string; readonly expectedHeadOid: string }} params
- * @returns {AutoMergeMutationSpec}
- */
-export function buildEnableAutoMergeMutation({
-  pullRequestId,
-  expectedHeadOid,
-}) {
-  const id = typeof pullRequestId === "string" ? pullRequestId.trim() : "";
-  if (id === "") {
-    throw new Error("pullRequestId must be a non-empty string");
-  }
-  const headOid =
-    typeof expectedHeadOid === "string" ? expectedHeadOid.trim() : "";
-  if (!SHA_PATTERN.test(headOid)) {
-    throw new Error("expectedHeadOid must be a 40-hex commit SHA");
-  }
-  return Object.freeze({
-    query: ENABLE_AUTO_MERGE_MUTATION,
-    variables: Object.freeze({
-      pullRequestId: id,
-      expectedHeadOid: headOid,
-    }),
-  });
-}
 
 /**
  * Normalize a raw GraphQL `repository.pullRequest` node into an `AutoMergePrInput`.
@@ -125,7 +51,6 @@ export function normalizeAutoMergePrNode(node) {
           : "";
     if (name !== "") labels.push(name);
   }
-
   const hasThreadNodes = Array.isArray(node.reviewThreads?.nodes);
   const threadNodes = hasThreadNodes ? node.reviewThreads.nodes : [];
   const unresolvedThreadCount = threadNodes.filter(
@@ -146,6 +71,10 @@ export function normalizeAutoMergePrNode(node) {
         ? node.baseRepository.nameWithOwner
         : "",
     headRefOid: typeof node.headRefOid === "string" ? node.headRefOid : "",
+    mergeStateStatus:
+      typeof node.mergeStateStatus === "string" ? node.mergeStateStatus : "",
+    isInMergeQueue: Boolean(node.isInMergeQueue),
+    hasMergeQueue: node.mergeQueue !== null && node.mergeQueue !== undefined,
     autoMergeEnabled:
       node.autoMergeRequest !== null && node.autoMergeRequest !== undefined,
     labels: Object.freeze(labels),
@@ -178,7 +107,34 @@ function extractLabelNames(labels) {
 }
 
 /**
- * Evaluate whether native squash auto-merge should be armed on a PR.
+ * Build an immutable `AutoMergeEligibilityResult`.
+ * @param {AutoMergeStatus} status
+ * @param {string} reason
+ * @param {{
+ *   readonly blockingReasons?: readonly string[];
+ *   readonly matchedHoldLabels?: readonly string[];
+ *   readonly unresolvedThreadCount?: number;
+ *   readonly mutation?: AutoMergeMutationSpec | null;
+ * }} [extra]
+ * @returns {AutoMergeEligibilityResult}
+ */
+function makeResult(status, reason, extra = {}) {
+  return Object.freeze({
+    status,
+    shouldEnable: status === "eligible",
+    shouldDisable: status === "disarm",
+    shouldEnqueue: status === "enqueue",
+    shouldMerge: status === "merge",
+    reason,
+    blockingReasons: Object.freeze(extra.blockingReasons ?? []),
+    matchedHoldLabels: Object.freeze(extra.matchedHoldLabels ?? []),
+    unresolvedThreadCount: extra.unresolvedThreadCount ?? 0,
+    mutation: extra.mutation ?? null,
+  });
+}
+
+/**
+ * Evaluate whether a PR should arm auto-merge, enqueue, squash-merge, disarm, or skip.
  * Fails closed on any missing signal, hold label, fork, draft, unresolved thread,
  * head SHA mismatch, or incomplete GraphQL pagination.
  * @param {{
@@ -219,20 +175,12 @@ export function evaluateAutoMergeEligibility({
   if (!SHA_PATTERN.test(normalizedHeadSha)) {
     blockingReasons.push("head-sha is missing or not a 40-hex commit SHA");
   }
-
   if (resolvedPr === null || typeof resolvedPr !== "object") {
     blockingReasons.push("pull request metadata is unavailable");
-    return Object.freeze({
-      status: "skipped",
-      shouldEnable: false,
-      reason: blockingReasons.join("; "),
-      blockingReasons: Object.freeze(blockingReasons),
-      matchedHoldLabels: Object.freeze([]),
-      unresolvedThreadCount: 0,
-      mutation: null,
+    return makeResult("skipped", blockingReasons.join("; "), {
+      blockingReasons,
     });
   }
-
   if (resolvedPr.state && resolvedPr.state !== "OPEN") {
     blockingReasons.push(
       `pull request state is '${resolvedPr.state}' (expected OPEN)`,
@@ -298,56 +246,82 @@ export function evaluateAutoMergeEligibility({
     );
   }
 
+  const prId = typeof resolvedPr.id === "string" ? resolvedPr.id.trim() : "";
   if (blockingReasons.length > 0) {
-    return Object.freeze({
-      status: "skipped",
-      shouldEnable: false,
-      reason: blockingReasons.join("; "),
-      blockingReasons: Object.freeze(blockingReasons),
-      matchedHoldLabels: Object.freeze(matchedHoldLabels),
-      unresolvedThreadCount: Math.max(0, unresolvedThreadCount),
-      mutation: null,
+    const canDisarm =
+      mergeEnabled === true &&
+      resolvedPr.autoMergeEnabled === true &&
+      (!resolvedPr.state || resolvedPr.state === "OPEN") &&
+      prId !== "";
+    return makeResult(
+      canDisarm ? "disarm" : "skipped",
+      blockingReasons.join("; "),
+      {
+        blockingReasons,
+        matchedHoldLabels,
+        unresolvedThreadCount: Math.max(0, unresolvedThreadCount),
+        mutation: canDisarm
+          ? buildDisableAutoMergeMutation({ pullRequestId: prId })
+          : null,
+      },
+    );
+  }
+
+  if (resolvedPr.isInMergeQueue === true) {
+    return makeResult(
+      "already-queued",
+      "pull request is already in the merge queue",
+      { unresolvedThreadCount },
+    );
+  }
+
+  if (prId === "") {
+    const missingId = "pull request GraphQL node id is missing";
+    return makeResult("skipped", missingId, {
+      blockingReasons: [missingId],
+      unresolvedThreadCount,
+    });
+  }
+
+  const mergeState = String(resolvedPr.mergeStateStatus ?? "")
+    .trim()
+    .toUpperCase();
+  if (mergeState === "CLEAN") {
+    if (resolvedPr.hasMergeQueue === true) {
+      return makeResult(
+        "enqueue",
+        "pull request is CLEAN with a merge queue configured",
+        {
+          unresolvedThreadCount,
+          mutation: buildEnqueuePullRequestMutation({
+            pullRequestId: prId,
+            expectedHeadOid: normalizedHeadSha,
+          }),
+        },
+      );
+    }
+    return makeResult("merge", "pull request is CLEAN without a merge queue", {
+      unresolvedThreadCount,
+      mutation: buildMergePullRequestMutation({
+        pullRequestId: prId,
+        expectedHeadOid: normalizedHeadSha,
+      }),
     });
   }
 
   if (resolvedPr.autoMergeEnabled === true) {
-    return Object.freeze({
-      status: "already-armed",
-      shouldEnable: false,
-      reason: "auto-merge is already enabled on this pull request",
-      blockingReasons: Object.freeze([]),
-      matchedHoldLabels: Object.freeze([]),
-      unresolvedThreadCount,
-      mutation: null,
-    });
+    return makeResult(
+      "already-armed",
+      "auto-merge is already enabled on this pull request",
+      { unresolvedThreadCount },
+    );
   }
 
-  const prId = typeof resolvedPr.id === "string" ? resolvedPr.id.trim() : "";
-  if (prId === "") {
-    const missingId = "pull request GraphQL node id is missing";
-    return Object.freeze({
-      status: "skipped",
-      shouldEnable: false,
-      reason: missingId,
-      blockingReasons: Object.freeze([missingId]),
-      matchedHoldLabels: Object.freeze([]),
-      unresolvedThreadCount,
-      mutation: null,
-    });
-  }
-
-  const mutation = buildEnableAutoMergeMutation({
-    pullRequestId: prId,
-    expectedHeadOid: normalizedHeadSha,
-  });
-
-  return Object.freeze({
-    status: "eligible",
-    shouldEnable: true,
-    reason: "all auto-merge eligibility gates passed",
-    blockingReasons: Object.freeze([]),
-    matchedHoldLabels: Object.freeze([]),
+  return makeResult("eligible", "all auto-merge eligibility gates passed", {
     unresolvedThreadCount,
-    mutation,
+    mutation: buildEnableAutoMergeMutation({
+      pullRequestId: prId,
+      expectedHeadOid: normalizedHeadSha,
+    }),
   });
 }

@@ -214,16 +214,25 @@ outputs:
     description: Directory path for shard 12 when multi-shard, else empty.
     value: ${{ steps.run.outputs.shard-12-dir }}
   auto-merge-status:
-    description: Auto-merge eligibility outcome (`eligible`, `already-armed`, or `skipped`).
+    description: Auto-merge eligibility outcome (`eligible`, `already-armed`, `already-queued`, `enqueue`, `merge`, `disarm`, or `skipped`).
     value: ${{ steps.run.outputs.auto-merge-status }}
   should-enable:
     description: "`true` when `enablePullRequestAutoMerge` should be invoked."
     value: ${{ steps.run.outputs.should-enable }}
+  should-disable:
+    description: "`true` when `disablePullRequestAutoMerge` should be invoked."
+    value: ${{ steps.run.outputs.should-disable }}
+  should-enqueue:
+    description: "`true` when `enqueuePullRequest` should be invoked."
+    value: ${{ steps.run.outputs.should-enqueue }}
+  should-merge:
+    description: "`true` when `mergePullRequest` should be invoked."
+    value: ${{ steps.run.outputs.should-merge }}
   auto-merge-reason:
     description: Human-readable reason for the auto-merge eligibility outcome.
     value: ${{ steps.run.outputs.auto-merge-reason }}
   mutation-input-json:
-    description: JSON variables object for `enablePullRequestAutoMerge`, or empty when skipped.
+    description: JSON variables object for the selected GraphQL mutation, or empty when skipped/already-armed/already-queued.
     value: ${{ steps.run.outputs.mutation-input-json }}
 
 runs:

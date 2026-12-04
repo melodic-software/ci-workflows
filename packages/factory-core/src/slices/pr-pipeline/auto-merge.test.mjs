@@ -3,10 +3,16 @@ import { test } from "node:test";
 
 import {
   AUTO_MERGE_QUERY,
+  buildDisableAutoMergeMutation,
   buildEnableAutoMergeMutation,
+  buildEnqueuePullRequestMutation,
+  buildMergePullRequestMutation,
+  DISABLE_AUTO_MERGE_MUTATION,
   ENABLE_AUTO_MERGE_MUTATION,
+  ENQUEUE_PULL_REQUEST_MUTATION,
   evaluateAutoMergeEligibility,
   MERGE_HOLD_LABELS,
+  MERGE_PULL_REQUEST_MUTATION,
   normalizeAutoMergePrNode,
 } from "./index.mjs";
 
@@ -48,6 +54,9 @@ test("evaluateAutoMergeEligibility returns eligible with SHA-bound SQUASH mutati
 
   assert.equal(result.status, "eligible");
   assert.equal(result.shouldEnable, true);
+  assert.equal(result.shouldDisable, false);
+  assert.equal(result.shouldEnqueue, false);
+  assert.equal(result.shouldMerge, false);
   assert.deepEqual(result.blockingReasons, []);
   assert.deepEqual(result.matchedHoldLabels, []);
   assert.equal(result.unresolvedThreadCount, 0);
@@ -76,6 +85,7 @@ test("evaluateAutoMergeEligibility is idempotent when autoMergeRequest is alread
 
   assert.equal(result.status, "already-armed");
   assert.equal(result.shouldEnable, false);
+  assert.equal(result.shouldDisable, false);
   assert.equal(result.mutation, null);
   assert.match(result.reason, /already enabled/u);
 });
@@ -302,5 +312,267 @@ test("buildEnableAutoMergeMutation and normalizeAutoMergePrNode fail closed on i
       }),
     /40-hex/u,
   );
+  assert.throws(
+    () => buildDisableAutoMergeMutation({ pullRequestId: "" }),
+    /pullRequestId/u,
+  );
   assert.equal(normalizeAutoMergePrNode(null), null);
+});
+
+test("evaluateAutoMergeEligibility returns disarm with disablePullRequestAutoMerge mutation when already armed and any gate fails", () => {
+  const armedPr = (overrides = {}) =>
+    makeGraphQlPullRequest({
+      autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+      ...overrides,
+    });
+
+  const cases = [
+    {
+      name: "hold outcome",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "hold",
+        verifyHold: false,
+        headSha: SHA_A,
+        pullRequest: armedPr(),
+      },
+      pattern: /pipeline-outcome is 'hold'/u,
+    },
+    {
+      name: "escalate outcome",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "escalate",
+        verifyHold: false,
+        headSha: SHA_A,
+        pullRequest: armedPr(),
+      },
+      pattern: /pipeline-outcome is 'escalate'/u,
+    },
+    {
+      name: "fail outcome",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "fail",
+        verifyHold: false,
+        headSha: SHA_A,
+        pullRequest: armedPr(),
+      },
+      pattern: /pipeline-outcome is 'fail'/u,
+    },
+    {
+      name: "verifyHold true",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: true,
+        headSha: SHA_A,
+        pullRequest: armedPr(),
+      },
+      pattern: /verify-hold is true/u,
+    },
+    {
+      name: "hold label",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha: SHA_A,
+        pullRequest: armedPr({
+          labels: {
+            pageInfo: { hasNextPage: false },
+            nodes: [{ name: "do-not-merge" }],
+          },
+        }),
+      },
+      pattern: /merge-hold label/u,
+    },
+    {
+      name: "unresolved review thread",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha: SHA_A,
+        pullRequest: armedPr({
+          reviewThreads: {
+            totalCount: 1,
+            pageInfo: { hasNextPage: false },
+            nodes: [{ isResolved: false }],
+          },
+        }),
+      },
+      pattern: /1 unresolved review thread/u,
+    },
+    {
+      name: "draft PR",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha: SHA_A,
+        pullRequest: armedPr({ isDraft: true }),
+      },
+      pattern: /draft/u,
+    },
+    {
+      name: "fork PR",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha: SHA_A,
+        pullRequest: armedPr({ isCrossRepository: true }),
+      },
+      pattern: /fork/u,
+    },
+    {
+      name: "stale head SHA",
+      input: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha: SHA_A,
+        pullRequest: armedPr({ headRefOid: SHA_B }),
+      },
+      pattern: /headRefOid .* does not match/u,
+    },
+  ];
+
+  for (const tc of cases) {
+    const res = evaluateAutoMergeEligibility(tc.input);
+    assert.equal(res.status, "disarm", tc.name);
+    assert.equal(res.shouldEnable, false, tc.name);
+    assert.equal(res.shouldDisable, true, tc.name);
+    assert.equal(res.shouldEnqueue, false, tc.name);
+    assert.equal(res.shouldMerge, false, tc.name);
+    assert.match(res.reason, tc.pattern, tc.name);
+    assert.ok(res.mutation !== null, tc.name);
+    assert.equal(res.mutation.query, DISABLE_AUTO_MERGE_MUTATION, tc.name);
+    assert.match(res.mutation.query, /disablePullRequestAutoMerge/u, tc.name);
+    assert.deepEqual(
+      res.mutation.variables,
+      { pullRequestId: "PR_kwDOA12345" },
+      tc.name,
+    );
+  }
+});
+
+test("evaluateAutoMergeEligibility skips disarm when stage disabled, PR not OPEN, or node id missing", () => {
+  for (const input of [
+    {
+      mergeEnabled: false,
+      pipelineOutcome: "hold",
+      verifyHold: false,
+      headSha: SHA_A,
+      pullRequest: makeGraphQlPullRequest({
+        autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+      }),
+    },
+    {
+      mergeEnabled: true,
+      pipelineOutcome: "hold",
+      verifyHold: false,
+      headSha: SHA_A,
+      pullRequest: makeGraphQlPullRequest({
+        state: "MERGED",
+        autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+      }),
+    },
+    {
+      mergeEnabled: true,
+      pipelineOutcome: "hold",
+      verifyHold: false,
+      headSha: SHA_A,
+      pullRequest: makeGraphQlPullRequest({
+        id: "",
+        autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+      }),
+    },
+  ]) {
+    const res = evaluateAutoMergeEligibility(input);
+    assert.equal(res.status, "skipped");
+    assert.equal(res.shouldEnable, false);
+    assert.equal(res.shouldDisable, false);
+    assert.equal(res.mutation, null);
+  }
+});
+
+test("evaluateAutoMergeEligibility handles already-queued and CLEAN PRs for merge-queue and non-merge-queue repos", () => {
+  const queued = evaluateAutoMergeEligibility({
+    mergeEnabled: true,
+    pipelineOutcome: "pass",
+    verifyHold: false,
+    headSha: SHA_A,
+    pullRequest: makeGraphQlPullRequest({
+      isInMergeQueue: true,
+      mergeStateStatus: "CLEAN",
+      mergeQueue: { id: "MQ_1" },
+    }),
+  });
+  assert.equal(queued.status, "already-queued");
+  assert.equal(queued.shouldEnable, false);
+  assert.equal(queued.shouldDisable, false);
+  assert.equal(queued.shouldEnqueue, false);
+  assert.equal(queued.shouldMerge, false);
+  assert.equal(queued.mutation, null);
+
+  const enqueue = evaluateAutoMergeEligibility({
+    mergeEnabled: true,
+    pipelineOutcome: "pass",
+    verifyHold: false,
+    headSha: SHA_A,
+    pullRequest: makeGraphQlPullRequest({
+      isInMergeQueue: false,
+      mergeStateStatus: "CLEAN",
+      mergeQueue: { id: "MQ_1" },
+    }),
+  });
+  assert.equal(enqueue.status, "enqueue");
+  assert.equal(enqueue.shouldEnqueue, true);
+  assert.equal(enqueue.shouldEnable, false);
+  assert.equal(enqueue.shouldMerge, false);
+  assert.equal(enqueue.mutation?.query, ENQUEUE_PULL_REQUEST_MUTATION);
+  assert.deepEqual(enqueue.mutation?.variables, {
+    pullRequestId: "PR_kwDOA12345",
+    expectedHeadOid: SHA_A,
+  });
+
+  const directMerge = evaluateAutoMergeEligibility({
+    mergeEnabled: true,
+    pipelineOutcome: "pass",
+    verifyHold: false,
+    headSha: SHA_A,
+    pullRequest: makeGraphQlPullRequest({
+      isInMergeQueue: false,
+      mergeStateStatus: "CLEAN",
+      mergeQueue: null,
+    }),
+  });
+  assert.equal(directMerge.status, "merge");
+  assert.equal(directMerge.shouldMerge, true);
+  assert.equal(directMerge.shouldEnable, false);
+  assert.equal(directMerge.shouldEnqueue, false);
+  assert.equal(directMerge.mutation?.query, MERGE_PULL_REQUEST_MUTATION);
+  assert.deepEqual(directMerge.mutation?.variables, {
+    pullRequestId: "PR_kwDOA12345",
+    expectedHeadOid: SHA_A,
+  });
+
+  assert.throws(
+    () =>
+      buildEnqueuePullRequestMutation({
+        pullRequestId: "",
+        expectedHeadOid: SHA_A,
+      }),
+    /pullRequestId/u,
+  );
+  assert.throws(
+    () =>
+      buildMergePullRequestMutation({
+        pullRequestId: "PR_1",
+        expectedHeadOid: "bad",
+      }),
+    /40-hex/u,
+  );
 });

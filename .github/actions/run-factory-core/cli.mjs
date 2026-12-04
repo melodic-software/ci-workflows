@@ -909,30 +909,36 @@ export function executeCommand({
         ? { pullRequest: /** @type {any} */ (payload.pullRequest) }
         : {}),
     });
+    const hasMutationStep =
+      decision.shouldEnable ||
+      decision.shouldDisable ||
+      decision.shouldEnqueue ||
+      decision.shouldMerge;
     return {
       outputs: {
         "result-json": JSON.stringify(decision),
         "auto-merge-status": decision.status,
         "should-enable": String(decision.shouldEnable),
+        "should-disable": String(decision.shouldDisable),
+        "should-enqueue": String(decision.shouldEnqueue),
+        "should-merge": String(decision.shouldMerge),
         "auto-merge-reason": decision.reason,
         "mutation-input-json": decision.mutation
           ? JSON.stringify(decision.mutation.variables)
           : "",
       },
-      summaryMarkdown:
-        decision.status === "eligible"
-          ? ""
-          : renderStageStepSummary({
-              stageId: "auto-merge",
-              status: "skip",
-              summary: `${decision.status}: ${decision.reason}`,
-              metrics: {
-                status: decision.status,
-                unresolvedThreads: decision.unresolvedThreadCount,
-                matchedHoldLabels:
-                  decision.matchedHoldLabels.join(",") || "none",
-              },
-            }),
+      summaryMarkdown: hasMutationStep
+        ? ""
+        : renderStageStepSummary({
+            stageId: "auto-merge",
+            status: "skip",
+            summary: `${decision.status}: ${decision.reason}`,
+            metrics: {
+              status: decision.status,
+              unresolvedThreads: decision.unresolvedThreadCount,
+              matchedHoldLabels: decision.matchedHoldLabels.join(",") || "none",
+            },
+          }),
     };
   }
 

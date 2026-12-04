@@ -1,11 +1,19 @@
 export {
-  AUTO_MERGE_QUERY,
-  buildEnableAutoMergeMutation,
-  ENABLE_AUTO_MERGE_MUTATION,
   evaluateAutoMergeEligibility,
   MERGE_HOLD_LABELS,
   normalizeAutoMergePrNode,
 } from "./auto-merge.mjs";
+export {
+  AUTO_MERGE_QUERY,
+  buildDisableAutoMergeMutation,
+  buildEnableAutoMergeMutation,
+  buildEnqueuePullRequestMutation,
+  buildMergePullRequestMutation,
+  DISABLE_AUTO_MERGE_MUTATION,
+  ENABLE_AUTO_MERGE_MUTATION,
+  ENQUEUE_PULL_REQUEST_MUTATION,
+  MERGE_PULL_REQUEST_MUTATION,
+} from "./auto-merge-graphql.mjs";
 export {
   assertSoundBotTriage,
   classifyBotThread,

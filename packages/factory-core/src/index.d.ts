@@ -346,8 +346,22 @@ export declare function triageBotThreads(
 
 export declare const MERGE_HOLD_LABELS: readonly string[];
 export declare const AUTO_MERGE_QUERY: string;
+export declare const DISABLE_AUTO_MERGE_MUTATION: string;
 export declare const ENABLE_AUTO_MERGE_MUTATION: string;
+export declare const ENQUEUE_PULL_REQUEST_MUTATION: string;
+export declare const MERGE_PULL_REQUEST_MUTATION: string;
+export declare function buildDisableAutoMergeMutation(params: {
+  readonly pullRequestId: string;
+}): AutoMergeMutationSpec;
 export declare function buildEnableAutoMergeMutation(params: {
+  readonly pullRequestId: string;
+  readonly expectedHeadOid: string;
+}): AutoMergeMutationSpec;
+export declare function buildEnqueuePullRequestMutation(params: {
+  readonly pullRequestId: string;
+  readonly expectedHeadOid: string;
+}): AutoMergeMutationSpec;
+export declare function buildMergePullRequestMutation(params: {
   readonly pullRequestId: string;
   readonly expectedHeadOid: string;
 }): AutoMergeMutationSpec;
