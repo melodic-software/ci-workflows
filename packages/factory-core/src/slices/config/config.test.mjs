@@ -284,4 +284,19 @@ test("DEFAULT_GRANTS_BY_EFFECT keeps contents:write + pull-requests:write exclus
     "pull-requests": "read",
     issues: "read",
   });
+
+  const mergeConfig = JSON.stringify({
+    schemaVersion: 1,
+    stages: { merge: { enabled: true } },
+  });
+  const mergeResolved = resolveGrant(
+    { ".factory.json": mergeConfig },
+    { lane: "factory-pr-pipeline-merge", activity: "merge" },
+  );
+  assert.equal(mergeResolved.effect, "merge");
+  assert.deepEqual(mergeResolved.grant, {
+    contents: "write",
+    "pull-requests": "write",
+    issues: "write",
+  });
 });

@@ -599,3 +599,54 @@ test("all seven factory facades and _agent-leg.yml wire W3C traceparent propagat
     assert.match(text, /emit-telemetry/u, `${name} must emit OTel telemetry`);
   }
 });
+
+test("factory-pr-pipeline-merge.yml enforces workflow_call, id-token OIDC mint, and reconcile-auto-merge delegation", () => {
+  const { text, doc } = readWorkflow("factory-pr-pipeline-merge.yml");
+  assert.deepEqual(Object.keys(doc.on), ["workflow_call"]);
+  assert.equal(doc.on.workflow_call.inputs.runner.required, true);
+  assert.equal(doc.on.workflow_call.inputs.runner.default, undefined);
+  assert.equal(doc.on.workflow_call.inputs["pr-number"].required, true);
+  assert.equal(doc.on.workflow_call.inputs["head-sha"].required, true);
+  assert.equal(doc.on.workflow_call.inputs["pipeline-outcome"].required, true);
+  assert.deepEqual(Object.keys(doc.on.workflow_call.secrets ?? {}), [
+    "AUTO_MERGE_TOKEN",
+  ]);
+  assert.equal(doc.on.workflow_call.secrets.AUTO_MERGE_TOKEN.required, false);
+  assert.deepEqual(doc.permissions, {
+    contents: "read",
+    "id-token": "write",
+  });
+  assert.doesNotMatch(text, /\bsecrets:\s*inherit\b/u);
+  assert.doesNotMatch(text, /::(?:error|warning|notice)::/u);
+
+  const job = doc.jobs["reconcile-merge"];
+  assert.ok(job !== undefined, "must define reconcile-merge job");
+  assert.equal(job["cache-mode"], "none");
+  assert.deepEqual(job.permissions, {
+    contents: "read",
+    "id-token": "write",
+  });
+  const mintStep = job.steps.find((step) => step.id === "mint");
+  assert.ok(mintStep !== undefined, "must define mint step");
+  assert.match(mintStep.run, /::add-mask::\$tok/u);
+  assert.match(
+    mintStep.run,
+    /lane:\s*"factory-pr-pipeline-merge".*activity:\s*"merge"/u,
+  );
+  assert.doesNotMatch(mintStep.run, /pr_number/u);
+
+  const reconcileStep = job.steps.find((step) => step.id === "reconcile");
+  assert.equal(reconcileStep?.uses, "$/.github/actions/reconcile-auto-merge");
+  assert.equal(
+    reconcileStep?.with?.token,
+    `\${{ secrets.AUTO_MERGE_TOKEN || steps.mint.outputs.token }}`,
+  );
+  assert.equal(
+    doc.on.workflow_call.outputs["auto-merge-status"]?.value,
+    `\${{ jobs.reconcile-merge.outputs.auto-merge-status || 'skipped' }}`,
+  );
+  assert.equal(
+    doc.on.workflow_call.outputs["auto-merge-reason"]?.value,
+    `\${{ jobs.reconcile-merge.outputs.auto-merge-reason || '' }}`,
+  );
+});
