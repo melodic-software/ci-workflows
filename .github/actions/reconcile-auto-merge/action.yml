@@ -1,4 +1,4 @@
-name: Reconcile Auto-Merge
+name: Reconcile Auto Merge
 description: >-
   Shared composite action for stages.merge: fetches live PR auto-merge,
   merge-queue, label, and review-thread state via GraphQL, evaluates pure
@@ -86,9 +86,11 @@ runs:
           skip_reason="fork-pr"
         fi
         if [[ -n "$skip_reason" ]]; then
-          echo "proceed=false" >>"$GITHUB_OUTPUT"
-          echo "auto-merge-status=skipped" >>"$GITHUB_OUTPUT"
-          echo "auto-merge-reason=$skip_reason" >>"$GITHUB_OUTPUT"
+          {
+            echo "proceed=false"
+            echo "auto-merge-status=skipped"
+            echo "auto-merge-reason=$skip_reason"
+          } >>"$GITHUB_OUTPUT"
           {
             echo "#### Auto-Merge: PR #${PR_NUMBER}"
             echo ""
