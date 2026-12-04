@@ -322,10 +322,18 @@ export function reducePrPipelineVerdicts({
       200,
     ),
   });
+  /** @type {Record<string, number>} */
+  const sevRank = { error: 0, warning: 1, info: 2 };
   const findingsSummary = [
     ...securityFindings.map((f) => summarizeFinding("security", f)),
     ...codeFindings.map((f) => summarizeFinding("code", f)),
-  ].slice(0, 25);
+  ]
+    .sort((a, b) => {
+      const sDiff = (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3);
+      if (sDiff !== 0) return sDiff;
+      return a.lane === b.lane ? 0 : a.lane === "security" ? -1 : 1;
+    })
+    .slice(0, 25);
 
   return {
     codeVerdict,

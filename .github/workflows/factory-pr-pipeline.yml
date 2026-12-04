@@ -1450,11 +1450,19 @@ jobs:
                     lines.push(`- **Hold reasons:** ${holdReasons.join('; ')}`);
                   }
                   if (summaryFindings.length > 0) {
+                    const clean = (v) =>
+                      String(v ?? '')
+                        .replaceAll(/[\r\n]+/g, ' ')
+                        .replaceAll('`', "'")
+                        .replaceAll(/@([a-zA-Z0-9-]+)/g, '@\u200b$1')
+                        .trim();
                     lines.push('', '#### Findings', '');
                     for (const f of summaryFindings) {
-                      const loc = f.path ? `\`${f.path}${f.line ? `:${f.line}` : ''}\`` : '(general)';
-                      const act = f.action ? ` — *Fix:* ${f.action}` : '';
-                      lines.push(`- **[${f.lane}/${f.severity}]** ${loc}: ${f.message}${act}`);
+                      const safePath = clean(f.path);
+                      const loc = safePath ? `\`${safePath}${f.line ? `:${f.line}` : ''}\`` : '(general)';
+                      const safeAct = clean(f.action);
+                      const act = safeAct ? ` — *Fix:* ${safeAct}` : '';
+                      lines.push(`- **[${clean(f.lane)}/${clean(f.severity)}]** ${loc}: ${clean(f.message)}${act}`);
                     }
                   }
                   const body = lines.join('\n').slice(0, 60000);
