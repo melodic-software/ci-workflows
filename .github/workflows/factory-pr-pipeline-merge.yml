@@ -1,0 +1,134 @@
+name: Factory PR Pipeline Merge
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for the merge reconciliation job. Required with no default so
+          private callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      pr-number:
+        description: Positive integer pull request number.
+        type: string
+        required: true
+      head-sha:
+        description: Exact 40-hex commit SHA under merge evaluation.
+        type: string
+        required: true
+      base-ref:
+        description: Optional base branch ref recorded in the auto-merge step summary.
+        type: string
+        default: ''
+      pipeline-outcome:
+        description: Consolidated PR pipeline outcome (`pass`, `hold`, or `fail`).
+        type: string
+        required: true
+      verify-hold:
+        description: Fail-closed `verifyHold` gate (`true` blocks merge until verified at `head-sha`).
+        type: string
+        default: 'false'
+      merge-enabled:
+        description: Whether `.factory.json` enables `stages.merge`.
+        type: string
+        default: 'true'
+      is-fork:
+        description: '`true` when the pull request originates from a fork repository.'
+        type: string
+        default: 'false'
+      is-draft:
+        description: '`true` when the pull request is in draft state.'
+        type: string
+        default: 'false'
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL for OIDC auto-merge minting.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
+    secrets:
+      AUTO_MERGE_TOKEN:
+        description: >-
+          Optional GitHub App installation token with contents:write and
+          pull-requests:write. When omitted and broker inputs are provided,
+          a short-lived token is minted via OIDC.
+        required: false
+    outputs:
+      auto-merge-status:
+        description: Native auto-merge outcome (`armed`, `already-armed`, `enqueued`, `already-queued`, `merged`, `dequeued`, `disarmed`, or `skipped`).
+        value: ${{ jobs.reconcile-merge.outputs.auto-merge-status || 'skipped' }}
+      auto-merge-reason:
+        description: Machine-readable reason when auto-merge was skipped, dequeued, or disarmed.
+        value: ${{ jobs.reconcile-merge.outputs.auto-merge-reason || '' }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  reconcile-merge:
+    name: Reconcile Merge
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    concurrency:
+      group: pr-pipeline-automerge-${{ inputs.pr-number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      auto-merge-status: ${{ steps.reconcile.outputs.status || 'skipped' }}
+      auto-merge-reason: ${{ steps.reconcile.outputs.reason || '' }}
+    steps:
+      - name: Mint OIDC merge token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        shell: bash
+        env:
+          AUTO_MERGE_TOKEN: ${{ secrets.AUTO_MERGE_TOKEN }}
+          BROKER_URL: ${{ inputs.broker-url }}
+          BROKER_AUDIENCE: ${{ inputs.broker-audience }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -z "${AUTO_MERGE_TOKEN:-}" ]] || exit 0
+          [[ $BROKER_URL =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$ ]] || { echo "Invalid broker-url" >&2; exit 1; }
+          [[ $BROKER_AUDIENCE =~ ^[A-Za-z0-9._:-]+$ ]] || { echo "Invalid broker-audience" >&2; exit 1; }
+          [[ -n ${ACTIONS_ID_TOKEN_REQUEST_URL:-} && -n ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-} ]] || { echo "Missing OIDC env" >&2; exit 1; }
+          oidc_json=$(printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" | curl -fsS --max-time 30 -H @- "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$BROKER_AUDIENCE")
+          oidc=$(jq -r 'if type == "object" and (.value | type) == "string" then .value else "" end' <<<"$oidc_json")
+          [[ -n "$oidc" ]] || { echo "Empty OIDC token response" >&2; exit 1; }
+          echo "::add-mask::$oidc"
+          resp="$RUNNER_TEMP/merge-broker-response.json"
+          trap 'rm -f "$resp"' EXIT
+          body=$(jq -cn '{lane: "factory-pr-pipeline-merge", activity: "merge"}')
+          status=$(printf 'Authorization: Bearer %s\n' "$oidc" | curl -sS --proto '=https' --max-time 60 -o "$resp" -w '%{http_code}' -X POST -H @- -H 'Content-Type: application/json' --data-binary "$body" "$BROKER_URL") || status=000
+          unset oidc oidc_json
+          if [[ "$status" != 200 ]]; then
+            reason=$(jq -r '(.reason // "unknown") | tostring | .[0:80]' "$resp" 2>/dev/null || echo "unknown")
+            printf -- '- Auto-merge OIDC token mint failed (HTTP %s, reason: %s)\n' "$status" "$reason" >>"$GITHUB_STEP_SUMMARY"
+            echo "Broker refused merge token (HTTP $status, reason: $reason)" >&2
+            exit 1
+          fi
+          tok=$(jq -r 'if type == "object" and (.token | type) == "string" then .token else "" end' "$resp")
+          [[ -n "$tok" ]] || { echo "Broker returned 200 without token" >&2; exit 1; }
+          echo "::add-mask::$tok"
+          printf 'token=%s\n' "$tok" >>"$GITHUB_OUTPUT"
+
+      - name: Reconcile auto-merge state
+        id: reconcile
+        uses: $/.github/actions/reconcile-auto-merge
+        with:
+          token: ${{ secrets.AUTO_MERGE_TOKEN || steps.mint.outputs.token }}
+          pr-number: ${{ inputs.pr-number }}
+          head-sha: ${{ inputs.head-sha }}
+          base-ref: ${{ inputs.base-ref }}
+          pipeline-outcome: ${{ inputs.pipeline-outcome }}
+          verify-hold: ${{ inputs.verify-hold }}
+          merge-enabled: ${{ inputs.merge-enabled }}
+          is-fork: ${{ inputs.is-fork }}
+          is-draft: ${{ inputs.is-draft }}
