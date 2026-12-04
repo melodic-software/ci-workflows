@@ -404,13 +404,15 @@ jobs:
           SHARDS_DIR: ${{ runner.temp }}/pr-shards-dir
         run: |
           set -euo pipefail
-          if [[ -f docs/review/owner-threat-model.md && ! -L docs/review/owner-threat-model.md ]]; then
-            for dir in "$SHARDS_DIR"/*; do
-              if [[ -d "$dir" ]]; then
+          for dir in "$SHARDS_DIR"/*; do
+            if [[ -d "$dir" ]]; then
+              if [[ -f docs/review/owner-threat-model.md && ! -L docs/review/owner-threat-model.md ]]; then
                 cp docs/review/owner-threat-model.md "$dir/owner-threat-model.md"
+              else
+                printf 'No owner threat model is defined on the base branch.\n' >"$dir/owner-threat-model.md"
               fi
-            done
-          fi
+            fi
+          done
 
       - name: Score deterministic merge risk
         id: risk
