@@ -376,6 +376,12 @@ jobs:
               ])
               .write();
 
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
       - name: Stage intake telemetry payload
         if: ${{ !cancelled() }}
         continue-on-error: true

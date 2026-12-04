@@ -159,4 +159,46 @@ else
   bad "a non-Linux runner is refused" "rc=$rc out=$out"
 fi
 
+ENSURE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ensure-node.sh"
+if [[ -x $ENSURE ]]; then
+  ok "ensure-node.sh is executable"
+else
+  bad "ensure-node.sh is executable" "missing +x on $ENSURE"
+fi
+
+mkdir -p "$T/ensure-mise/home/.local/share/mise/shims" "$T/ensure-mise/bin"
+for tool in bash sh dirname tr; do
+  ln -s "$(command -v "$tool")" "$T/ensure-mise/bin/$tool"
+done
+printf '#!/bin/sh\necho v24.14.0\n' >"$T/ensure-mise/home/.local/share/mise/shims/node"
+chmod +x "$T/ensure-mise/home/.local/share/mise/shims/node"
+: >"$T/ensure-mise/path"
+printf '24.21.0\n' >"$T/ensure-mise/.node-version"
+out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/ensure-mise/home" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/cache-empty" GITHUB_PATH="$T/ensure-mise/path" \
+  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
+rc=$?
+if [[ $rc -eq 0 && $(cat "$T/ensure-mise/path") == "$T/ensure-mise/home/.local/share/mise/shims" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
+  ok "ensure-node resolves preinstalled mise shims onto GITHUB_PATH without downloading"
+else
+  bad "ensure-node resolves mise shims" "rc=$rc path=$(cat "$T/ensure-mise/path") out=$out"
+fi
+
+mkdir -p "$T/ensure-old/bin" "$T/ensure-old/cache/node/24.21.0/x64/bin"
+printf '#!/bin/sh\necho v18.19.1\n' >"$T/ensure-old/bin/node"
+chmod +x "$T/ensure-old/bin/node"
+printf '#!/bin/sh\necho v24.21.0\n' >"$T/ensure-old/cache/node/24.21.0/x64/bin/node"
+chmod +x "$T/ensure-old/cache/node/24.21.0/x64/bin/node"
+touch "$T/ensure-old/cache/node/24.21.0/x64.complete"
+: >"$T/ensure-old/path"
+out=$(env -i PATH="$T/ensure-old/bin:$T/ensure-mise/bin" HOME="$T/ensure-old/empty" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/ensure-old/cache" GITHUB_PATH="$T/ensure-old/path" \
+  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
+rc=$?
+if [[ $rc -eq 0 && $(cat "$T/ensure-old/path") == "$T/ensure-old/cache/node/24.21.0/x64/bin" ]]; then
+  ok "ensure-node rejects preinstalled node < 20.11 and selects tool-cache node"
+else
+  bad "ensure-node rejects node < 20.11" "rc=$rc path=$(cat "$T/ensure-old/path") out=$out"
+fi
+
 report

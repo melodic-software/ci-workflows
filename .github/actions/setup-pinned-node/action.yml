@@ -16,6 +16,13 @@ inputs:
       own .node-version so checkout-free reusable workflow jobs share one pin.
     required: false
     default: ""
+  allow-preinstalled:
+    description: >-
+      When `'true'`, accept a compatible preinstalled Node binary on PATH or in
+      mise/tool-cache directories before falling back to installing the exact
+      pinned release.
+    required: false
+    default: "false"
 
 runs:
   using: composite
@@ -24,6 +31,11 @@ runs:
       shell: bash
       env:
         VERSION_FILE: ${{ inputs.node-version-file }}
+        ALLOW_PREINSTALLED: ${{ inputs.allow-preinstalled }}
       run: |
         file="${VERSION_FILE:-$GITHUB_ACTION_PATH/../../../.node-version}"
-        bash "$GITHUB_ACTION_PATH/install-node.sh" "$file"
+        if [[ "$ALLOW_PREINSTALLED" == "true" ]]; then
+          bash "$GITHUB_ACTION_PATH/ensure-node.sh" "$file"
+        else
+          bash "$GITHUB_ACTION_PATH/install-node.sh" "$file"
+        fi
