@@ -893,3 +893,74 @@ test("evaluate-auto-merge outputs mutation variables when eligible and writes st
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("evaluate-unblock checks bounded round budget, same-head guard, and renders <3KB prompt", () => {
+  const dir = makeTempDir();
+  try {
+    const headSha = "e".repeat(40);
+    const eligibleFile = path.join(dir, "unblock-eligible.json");
+    writeFileSync(
+      eligibleFile,
+      JSON.stringify({
+        unblockEnabled: true,
+        prNumber: 77,
+        headSha,
+        baseRef: "main",
+        headRef: "feat/unblock-demo",
+        prState: "OPEN",
+        isDraft: false,
+        isFork: false,
+        labels: [],
+        ciStatusFailed: true,
+        pipelineOutcome: "fail",
+        unresolvedThreadCount: 1,
+        failingChecks: [
+          { name: "Test Bash", conclusion: "failure", excerpt: "exit 1" },
+        ],
+        unresolvedThreads: [
+          { authorLogin: "claude[bot]", path: "a.sh", line: 4, body: "fix" },
+        ],
+        comments: [],
+      }),
+    );
+    const eligible = executeCommand({
+      command: "evaluate-unblock",
+      workspaceDir: dir,
+      payloadFile: eligibleFile,
+    });
+    assert.equal(eligible.outputs["unblock-status"], "eligible");
+    assert.equal(eligible.outputs["unblock-eligible"], "true");
+    assert.equal(eligible.outputs["unblock-round"], "1");
+    assert.equal(
+      eligible.outputs["unblock-marker"],
+      `<!-- factory-unblock-round: 1 head=${headSha} -->`,
+    );
+    assert.match(eligible.outputs["unblock-prompt"], /PR #77/u);
+    assert.ok(
+      Buffer.byteLength(eligible.outputs["unblock-prompt"], "utf8") < 3072,
+    );
+
+    const sameHeadFile = path.join(dir, "unblock-same-head.json");
+    writeFileSync(
+      sameHeadFile,
+      JSON.stringify({
+        unblockEnabled: true,
+        prNumber: 77,
+        headSha,
+        prState: "OPEN",
+        ciStatusFailed: true,
+        comments: [{ body: eligible.outputs["unblock-marker"] }],
+      }),
+    );
+    const sameHead = executeCommand({
+      command: "evaluate-unblock",
+      workspaceDir: dir,
+      payloadFile: sameHeadFile,
+    });
+    assert.equal(sameHead.outputs["unblock-status"], "already-attempted-head");
+    assert.equal(sameHead.outputs["unblock-eligible"], "false");
+    assert.match(sameHead.summaryMarkdown, /already-attempted-head/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -5,6 +5,7 @@ export * from "./slices/config/index.js";
 export * from "./slices/dossier/index.js";
 export * from "./slices/intake/index.js";
 export * from "./slices/observability/index.js";
+export * from "./slices/pr-pipeline/unblock.js";
 
 import type {
   ActiveWipItem,

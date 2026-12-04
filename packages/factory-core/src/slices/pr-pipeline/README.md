@@ -11,4 +11,5 @@ Pure pull-request evaluation, soundness invariants, deterministic risk scoring, 
 - `verdict-reducer.mjs`: Fail-closed per-shard JSON verdict validator (`head_sha`, `coverage_mode`, `files_reviewed`) and multi-leg aggregator.
 - `bugbot-triage.mjs`: 3-way rubric (`auto-resolve`, `fix-required`, `escalate-human`) protecting `security`, `privacy`, `auth`, `migration`, and `concurrency`.
 - `auto-merge.mjs` & `auto-merge-graphql.mjs`: Pure fail-closed eligibility evaluator and SHA-bound GraphQL mutation builders (`enablePullRequestAutoMerge`, `enqueuePullRequest`, `mergePullRequest`, `disablePullRequestAutoMerge`) for `stages.merge`.
-- Co-located `code-review.*`, `security-review.*`, and `spec-verify.*`.
+- `unblock.mjs`: Pure bounded event-driven eligibility evaluator (`evaluateUnblockEligibility`), round-marker parser (`<!-- factory-unblock-round: N head=<sha> -->`), and `<3 KB` remediation prompt builder (`buildUnblockPrompt`) for `stages.unblock`.
+- Co-located `code-review.*`, `security-review.*`, `spec-verify.*`, and `unblock-fix.*`.

@@ -283,3 +283,54 @@ export interface AutoMergeEligibilityResult {
   readonly unresolvedThreadCount: number;
   readonly mutation: AutoMergeMutationSpec | null;
 }
+
+export type UnblockStatus =
+  | "eligible"
+  | "skipped"
+  | "already-attempted-head"
+  | "escalate-max-rounds";
+
+export interface UnblockRoundMarkerParseResult {
+  readonly totalRounds: number;
+  readonly highestRound: number;
+  readonly attemptedHeads: readonly string[];
+  readonly lastHeadSha: string | null;
+}
+
+export interface UnblockEligibilityResult {
+  readonly status: UnblockStatus;
+  readonly eligible: boolean;
+  readonly shouldEscalate: boolean;
+  readonly reason: string;
+  readonly nextRound: number;
+  readonly priorRounds: number;
+  readonly maxRounds: number;
+  readonly matchedHoldLabels: readonly string[];
+  readonly marker: string;
+}
+
+export interface UnblockPromptContext {
+  readonly prNumber: number | string;
+  readonly headSha: string;
+  readonly baseRef?: string;
+  readonly headRef?: string;
+  readonly round: number;
+  readonly maxRounds?: number;
+  readonly failingChecks?: readonly {
+    readonly name?: string;
+    readonly conclusion?: string;
+    readonly excerpt?: string;
+  }[];
+  readonly reviewFindings?: readonly {
+    readonly severity?: string;
+    readonly path?: string;
+    readonly line?: number;
+    readonly message?: string;
+  }[];
+  readonly unresolvedThreads?: readonly {
+    readonly authorLogin?: string;
+    readonly path?: string;
+    readonly line?: number;
+    readonly body?: string;
+  }[];
+}

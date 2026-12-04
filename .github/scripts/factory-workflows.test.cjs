@@ -169,7 +169,7 @@ test("validate-prompts.mjs validates co-located slice prompts and rejects BiDi/o
     encoding: "utf8",
   });
   assert.equal(validator.status, 0, validator.stderr);
-  assert.match(validator.stdout, /8 prompt\(s\) valid under budget/u);
+  assert.match(validator.stdout, /9 prompt\(s\) valid under budget/u);
 
   const { validatePrompts } = await import(validatorPath);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-prompts-"));
@@ -224,12 +224,13 @@ test("validate-prompts.mjs validates co-located slice prompts and rejects BiDi/o
   }
 });
 
-test("all five public factory workflow facades enforce workflow_call, least-privilege, _agent-leg, and step-summary contracts", () => {
+test("all six public factory workflow facades enforce workflow_call, least-privilege, _agent-leg, and step-summary contracts", () => {
   const facades = [
     "factory-intake.yml",
     "factory-dossier.yml",
     "factory-work.yml",
     "factory-pr-pipeline.yml",
+    "factory-pr-pipeline-unblock.yml",
     "factory-sweep.yml",
   ];
   for (const name of facades) {
@@ -262,7 +263,9 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     const expectedSecrets =
       name === "factory-pr-pipeline.yml"
         ? [...CANONICAL_CLAUDE_SECRETS, "AUTO_MERGE_TOKEN"].sort()
-        : CANONICAL_CLAUDE_SECRETS;
+        : name === "factory-pr-pipeline-unblock.yml"
+          ? [...CANONICAL_CLAUDE_SECRETS, "PUSH_TOKEN"].sort()
+          : CANONICAL_CLAUDE_SECRETS;
     assert.deepEqual(
       Object.keys(doc.on.workflow_call.secrets ?? {}).sort(),
       expectedSecrets,
@@ -489,6 +492,43 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     dossierDoc.jobs["publish-dossier"].concurrency["cancel-in-progress"],
     false,
   );
+
+  const unblockWorkflow = readWorkflow("factory-pr-pipeline-unblock.yml");
+  const unblockDoc = unblockWorkflow.doc;
+  assert.equal(
+    unblockDoc.concurrency.group,
+    `factory-pr-pipeline-unblock-\${{ inputs.pr-number }}`,
+  );
+  assert.equal(unblockDoc.concurrency["cancel-in-progress"], false);
+  assert.equal(unblockDoc.jobs["unblock-api-key"].with["export-patch"], true);
+  assert.equal(
+    unblockDoc.jobs["unblock-api-key"].with["trusted-prompts-only"],
+    true,
+  );
+  assert.ok(unblockDoc.on.workflow_call.secrets?.PUSH_TOKEN !== undefined);
+  assert.equal(
+    unblockDoc.on.workflow_call.secrets?.PUSH_TOKEN?.required,
+    false,
+  );
+  assert.ok(
+    unblockDoc.jobs["resolve-unblock"].steps.some(
+      (step) =>
+        step.uses === "$/.github/actions/run-factory-core" &&
+        step.with?.command === "evaluate-unblock",
+    ),
+  );
+  const pushStep = unblockDoc.jobs["publish-unblock"].steps.find(
+    (s) => s.id === "push",
+  );
+  const publishStep = unblockDoc.jobs["publish-unblock"].steps.find(
+    (s) => s.id === "publish",
+  );
+  assert.ok(pushStep, "expected push step");
+  assert.match(String(pushStep.run), /verification_passed !== true/u);
+  assert.match(String(pushStep.env?.GH_TOKEN), /secrets\.PUSH_TOKEN/u);
+  assert.equal(publishStep?.if, `\${{ !cancelled() }}`);
+  assert.match(unblockWorkflow.text, /force-with-lease=/u);
+  assert.match(unblockWorkflow.text, /needs-human/u);
 });
 
 test("no workflow combines actions/upload-artifact name: with archive: false", () => {
@@ -518,7 +558,7 @@ test("no workflow combines actions/upload-artifact name: with archive: false", (
   }
 });
 
-test("all six factory facades and _agent-leg.yml wire W3C traceparent propagation and OTel telemetry", () => {
+test("all seven factory facades and _agent-leg.yml wire W3C traceparent propagation and OTel telemetry", () => {
   const agentLeg = readWorkflow("_agent-leg.yml").doc;
   assert.equal(
     agentLeg.on.workflow_call.inputs["otel-receiver"].default,
@@ -534,6 +574,7 @@ test("all six factory facades and _agent-leg.yml wire W3C traceparent propagatio
     "factory-dossier.yml",
     "factory-work.yml",
     "factory-pr-pipeline.yml",
+    "factory-pr-pipeline-unblock.yml",
     "factory-sweep.yml",
   ]) {
     const { text, doc } = readWorkflow(name);

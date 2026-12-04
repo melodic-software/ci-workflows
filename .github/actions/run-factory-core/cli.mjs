@@ -24,12 +24,14 @@ import {
   buildFactorySpanAttributes,
   buildLaneOutcomeEvent,
   buildOtlpSpanRecord,
+  buildUnblockPrompt,
   computeKpiRollup,
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
   deriveTraceContext,
   evaluateAutoMergeEligibility,
   evaluateConwipReplenishment,
+  evaluateUnblockEligibility,
   exportOtlpPayload,
   formatKpiRollupNdjson,
   loadConfig,
@@ -89,6 +91,12 @@ const DEFAULT_STAGE_ROUTING = Object.freeze({
     effort: "high",
     maxTurns: 30,
     prompt: "packages/factory-core/src/slices/pr-pipeline/spec-verify.md",
+  }),
+  unblock: Object.freeze({
+    model: "opus",
+    effort: "high",
+    maxTurns: 40,
+    prompt: "packages/factory-core/src/slices/pr-pipeline/unblock-fix.md",
   }),
   sweep: Object.freeze({
     model: "sonnet",
@@ -938,6 +946,82 @@ export function executeCommand({
             metrics: {
               status: decision.status,
               unresolvedThreads: decision.unresolvedThreadCount,
+              matchedHoldLabels: decision.matchedHoldLabels.join(",") || "none",
+            },
+          }),
+    };
+  }
+
+  if (command === "evaluate-unblock") {
+    const payload = readPayload(payloadFile);
+    const decision = evaluateUnblockEligibility({
+      unblockEnabled: Boolean(payload.unblockEnabled),
+      ...(typeof payload.maxRounds === "number"
+        ? { maxRounds: payload.maxRounds }
+        : {}),
+      headSha: String(payload.headSha ?? ""),
+      prState: String(payload.prState ?? ""),
+      isDraft: Boolean(payload.isDraft),
+      isFork: Boolean(payload.isFork),
+      isCrossRepository: Boolean(payload.isCrossRepository),
+      headRepoFullName: String(payload.headRepoFullName ?? ""),
+      baseRepoFullName: String(payload.baseRepoFullName ?? ""),
+      labels: Array.isArray(payload.labels) ? payload.labels : [],
+      labelsTruncated: Boolean(payload.labelsTruncated),
+      ciStatusFailed: Boolean(payload.ciStatusFailed),
+      pipelineOutcome: String(payload.pipelineOutcome ?? ""),
+      unresolvedThreadCount:
+        typeof payload.unresolvedThreadCount === "number"
+          ? payload.unresolvedThreadCount
+          : 0,
+      ...(typeof payload.priorUnblockRounds === "number"
+        ? { priorUnblockRounds: payload.priorUnblockRounds }
+        : {}),
+      ...(Array.isArray(payload.attemptedHeadShas)
+        ? { attemptedHeadShas: payload.attemptedHeadShas }
+        : {}),
+      comments: Array.isArray(payload.comments) ? payload.comments : [],
+    });
+    const unblockPrompt = decision.eligible
+      ? buildUnblockPrompt({
+          prNumber: /** @type {string | number} */ (payload.prNumber ?? ""),
+          headSha: String(payload.headSha ?? ""),
+          baseRef: String(payload.baseRef ?? ""),
+          headRef: String(payload.headRef ?? ""),
+          round: decision.nextRound,
+          maxRounds: decision.maxRounds,
+          failingChecks: Array.isArray(payload.failingChecks)
+            ? payload.failingChecks
+            : [],
+          reviewFindings: Array.isArray(payload.reviewFindings)
+            ? payload.reviewFindings
+            : [],
+          unresolvedThreads: Array.isArray(payload.unresolvedThreads)
+            ? payload.unresolvedThreads
+            : [],
+        })
+      : "";
+    return {
+      outputs: {
+        "result-json": JSON.stringify({ ...decision, prompt: unblockPrompt }),
+        "unblock-status": decision.status,
+        "unblock-eligible": String(decision.eligible),
+        "unblock-should-escalate": String(decision.shouldEscalate),
+        "unblock-round": String(decision.nextRound),
+        "unblock-max-rounds": String(decision.maxRounds),
+        "unblock-reason": decision.reason,
+        "unblock-marker": decision.marker,
+        "unblock-prompt": unblockPrompt,
+      },
+      summaryMarkdown: decision.eligible
+        ? ""
+        : renderStageStepSummary({
+            stageId: "unblock",
+            status: decision.shouldEscalate ? "hold" : "skip",
+            summary: `${decision.status}: ${decision.reason}`,
+            metrics: {
+              status: decision.status,
+              rounds: `${decision.priorRounds}/${decision.maxRounds}`,
               matchedHoldLabels: decision.matchedHoldLabels.join(",") || "none",
             },
           }),

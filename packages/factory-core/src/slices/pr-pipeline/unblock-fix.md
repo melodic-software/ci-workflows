@@ -1,0 +1,21 @@
+# Unblock Fix Lane
+
+## Objective
+
+Fix actionable CI check failures, review findings, and unresolved review threads on an open pull request in a bounded remediation pass.
+
+## Inputs
+
+- `.factory-context/context.json` and `.factory-context/unblock-context.md` (failing checks, review findings, and unresolved review threads for the exact PR head SHA).
+
+## Rules
+
+1. Focus strictly on the named CI failures, review findings, and unresolved review threads in `.factory-context/`.
+2. Never perform blind retries, suppress failures, skip or relax test assertions, or weaken security controls.
+3. Run the narrowest affected tests and linters after applying your fixes and verify every reported check passes.
+4. Keep edits minimal and scoped to the pull request branch; if root-cause fixes are blocked by missing credentials, impossible requirements, or design ambiguity, return `status: "needs-human"`.
+5. Emit one JSON object matching `packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json`.
+
+## Output
+
+Emit one JSON object conforming to `packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json`.
