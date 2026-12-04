@@ -194,17 +194,18 @@ mkdir -p "$T/ensure-ws/workspace/bin" \
   "$T/ensure-ws/cache/node/24.21.0/x64/bin"
 printf '#!/bin/sh\necho v24.99.0\n' >"$T/ensure-ws/workspace/bin/node"
 chmod +x "$T/ensure-ws/workspace/bin/node"
-ln -s "$T/ensure-ws/workspace/bin/node" "$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin/node"
-printf '#!/bin/sh\necho v24.21.0\n' >"$T/ensure-ws/cache/node/24.21.0/x64/bin/node"
-chmod +x "$T/ensure-ws/cache/node/24.21.0/x64/bin/node"
+ln -s "$T/ensure-ws/workspace/bin/node" "$T/ensure-ws/cache/node/24.21.0/x64/bin/node"
 touch "$T/ensure-ws/cache/node/24.21.0/x64.complete"
+printf '#!/bin/sh\necho v24.14.0\n' >"$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin/node"
+chmod +x "$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin/node"
 : >"$T/ensure-ws/path"
 out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/ensure-ws/home" RUNNER_OS=Linux RUNNER_ARCH=X64 \
   RUNNER_TOOL_CACHE="$T/ensure-ws/cache" GITHUB_WORKSPACE="$T/ensure-ws/workspace" \
   GITHUB_PATH="$T/ensure-ws/path" RUNNER_TEMP="$T" \
   bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
 rc=$?
-if [[ $rc -eq 0 && $(cat "$T/ensure-ws/path") == "$T/ensure-ws/cache/node/24.21.0/x64/bin" ]]; then
+want_ws_fallback="$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin"
+if [[ $rc -eq 0 && $(cat "$T/ensure-ws/path") == "$want_ws_fallback" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
   ok "ensure-node rejects binaries resolving inside GITHUB_WORKSPACE"
 else
   bad "ensure-node rejects workspace binaries" "rc=$rc path=$(cat "$T/ensure-ws/path") out=$out"

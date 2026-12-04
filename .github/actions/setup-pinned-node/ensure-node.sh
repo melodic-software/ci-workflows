@@ -66,9 +66,24 @@ for mise_base in "${mise_bases[@]}"; do
     candidate_dirs+=("$mise_node_root/$pinned/bin")
   fi
   version_bins=("$mise_node_root"/*/bin)
-  for ((i = ${#version_bins[@]} - 1; i >= 0; i--)); do
-    candidate_dirs+=("${version_bins[$i]}")
-  done
+  if ((${#version_bins[@]} > 0)); then
+    sort_cmd=""
+    if command -v sort >/dev/null 2>&1; then
+      sort_cmd="sort"
+    elif [[ -x /usr/bin/sort ]]; then
+      sort_cmd="/usr/bin/sort"
+    fi
+    if [[ -n $sort_cmd ]]; then
+      mapfile -t sorted_bins < <(printf '%s\n' "${version_bins[@]}" | "$sort_cmd" -rV)
+      for dir in "${sorted_bins[@]}"; do
+        candidate_dirs+=("$dir")
+      done
+    else
+      for ((i = ${#version_bins[@]} - 1; i >= 0; i--)); do
+        candidate_dirs+=("${version_bins[$i]}")
+      done
+    fi
+  fi
 done
 shopt -u nullglob
 
