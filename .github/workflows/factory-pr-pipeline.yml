@@ -649,7 +649,7 @@ jobs:
   gate-code-subscription:
     name: Gate Code Subscription
     needs: [resolve-pr-context, review-code]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-code-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-code-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code.outputs.handoff == 'true' || needs.review-code.result == 'failure') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -660,7 +660,7 @@ jobs:
       pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
     steps:
       - name: Download completed code API-key outputs
-        if: ${{ needs.review-code.result == 'success' }}
+        if: ${{ needs.review-code.result == 'success' || needs.review-code.result == 'failure' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -690,7 +690,7 @@ jobs:
             let pending = [];
             if (!useKey && keyRes === "skipped") {
               pending = allShards;
-            } else if (keyRes === "success") {
+            } else if (keyRes === "success" || keyRes === "failure") {
               pending = allShards.filter((s) => {
                 const re = new RegExp("^factory-structured-output-code-review-s" + s.id + "-api-key-(\\d+)\\.json$");
                 return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
@@ -719,7 +719,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: s${{ matrix.shard.id }}-subscription
       credential-kind: subscription
-      fallback-reason: ${{ needs.review-code.outputs.handoff-reason || 'credit-stop' }}
+      fallback-reason: ${{ needs.review-code.outputs.handoff == 'true' && (needs.review-code.outputs.handoff-reason || 'credit-stop') || '' }}
       fallback-ready: next-leg
       prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/code-review.schema.json
@@ -749,7 +749,7 @@ jobs:
   gate-code-fallback:
     name: Gate Code Fallback
     needs: [resolve-pr-context, gate-code-subscription, review-code-subscription]
-    if: ${{ always() && !cancelled() && needs.gate-code-subscription.outputs.run == 'true' && (needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code-subscription.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.gate-code-subscription.outputs.run == 'true' && (needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code-subscription.outputs.handoff == 'true' || needs.review-code-subscription.result == 'failure') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -760,7 +760,7 @@ jobs:
       pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
     steps:
       - name: Download completed code subscription outputs
-        if: ${{ needs.review-code-subscription.result == 'success' }}
+        if: ${{ needs.review-code-subscription.result == 'success' || needs.review-code-subscription.result == 'failure' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -785,7 +785,7 @@ jobs:
             const files = fs.existsSync(process.env.OUT_DIR) ? fs.readdirSync(process.env.OUT_DIR) : [];
             const parsed = JSON.parse(process.env.PENDING_MATRIX || "{\"shard\":[]}");
             const candidateShards = Array.isArray(parsed.shard) ? parsed.shard : [];
-            const pending = subRes === "success"
+            const pending = (subRes === "success" || subRes === "failure")
               ? candidateShards.filter((s) => {
                   const re = new RegExp("^factory-structured-output-code-review-s" + s.id + "-subscription-(\\d+)\\.json$");
                   return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
@@ -814,7 +814,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: s${{ matrix.shard.id }}-fallback
       credential-kind: fallback
-      fallback-reason: ${{ needs.review-code-subscription.outputs.handoff-reason || 'limit-stop' }}
+      fallback-reason: ${{ needs.review-code-subscription.outputs.handoff == 'true' && (needs.review-code-subscription.outputs.handoff-reason || 'limit-stop') || '' }}
       prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/code-review.schema.json
       context-artifact: ${{ matrix.shard.artifact }}
@@ -885,7 +885,7 @@ jobs:
   gate-security-subscription:
     name: Gate Security Subscription
     needs: [resolve-pr-context, review-security]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-security-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-security-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security.outputs.handoff == 'true' || needs.review-security.result == 'failure') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -896,7 +896,7 @@ jobs:
       pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
     steps:
       - name: Download completed security API-key outputs
-        if: ${{ needs.review-security.result == 'success' }}
+        if: ${{ needs.review-security.result == 'success' || needs.review-security.result == 'failure' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -926,7 +926,7 @@ jobs:
             let pending = [];
             if (!useKey && keyRes === "skipped") {
               pending = allShards;
-            } else if (keyRes === "success") {
+            } else if (keyRes === "success" || keyRes === "failure") {
               pending = allShards.filter((s) => {
                 const re = new RegExp("^factory-structured-output-security-review-s" + s.id + "-api-key-(\\d+)\\.json$");
                 return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
@@ -955,7 +955,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: s${{ matrix.shard.id }}-subscription
       credential-kind: subscription
-      fallback-reason: ${{ needs.review-security.outputs.handoff-reason || 'credit-stop' }}
+      fallback-reason: ${{ needs.review-security.outputs.handoff == 'true' && (needs.review-security.outputs.handoff-reason || 'credit-stop') || '' }}
       fallback-ready: next-leg
       prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
@@ -985,7 +985,7 @@ jobs:
   gate-security-fallback:
     name: Gate Security Fallback
     needs: [resolve-pr-context, gate-security-subscription, review-security-subscription]
-    if: ${{ always() && !cancelled() && needs.gate-security-subscription.outputs.run == 'true' && (needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security-subscription.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.gate-security-subscription.outputs.run == 'true' && (needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security-subscription.outputs.handoff == 'true' || needs.review-security-subscription.result == 'failure') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -996,7 +996,7 @@ jobs:
       pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
     steps:
       - name: Download completed security subscription outputs
-        if: ${{ needs.review-security-subscription.result == 'success' }}
+        if: ${{ needs.review-security-subscription.result == 'success' || needs.review-security-subscription.result == 'failure' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1021,7 +1021,7 @@ jobs:
             const files = fs.existsSync(process.env.OUT_DIR) ? fs.readdirSync(process.env.OUT_DIR) : [];
             const parsed = JSON.parse(process.env.PENDING_MATRIX || "{\"shard\":[]}");
             const candidateShards = Array.isArray(parsed.shard) ? parsed.shard : [];
-            const pending = subRes === "success"
+            const pending = (subRes === "success" || subRes === "failure")
               ? candidateShards.filter((s) => {
                   const re = new RegExp("^factory-structured-output-security-review-s" + s.id + "-subscription-(\\d+)\\.json$");
                   return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
@@ -1050,7 +1050,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: s${{ matrix.shard.id }}-fallback
       credential-kind: fallback
-      fallback-reason: ${{ needs.review-security-subscription.outputs.handoff-reason || 'limit-stop' }}
+      fallback-reason: ${{ needs.review-security-subscription.outputs.handoff == 'true' && (needs.review-security-subscription.outputs.handoff-reason || 'limit-stop') || '' }}
       prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
       context-artifact: ${{ matrix.shard.artifact }}
