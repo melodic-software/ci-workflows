@@ -265,6 +265,10 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Execute factory core subcommand
       id: run
       shell: bash

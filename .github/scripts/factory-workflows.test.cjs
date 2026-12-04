@@ -650,3 +650,62 @@ test("factory-pr-pipeline-merge.yml enforces workflow_call, id-token OIDC mint, 
     `\${{ jobs.reconcile-merge.outputs.auto-merge-reason || '' }}`,
   );
 });
+
+test("run-factory-core and factory workflows ensure node before running node commands on self-hosted runners", () => {
+  const rfcAction = parseWorkflow(
+    fs.readFileSync(
+      path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "run-factory-core",
+        "action.yml",
+      ),
+      "utf8",
+    ),
+  );
+  const ensureIdx = rfcAction.runs.steps.findIndex((s) =>
+    String(s.run ?? "").includes("setup-pinned-node/ensure-node.sh"),
+  );
+  const cliIdx = rfcAction.runs.steps.findIndex((s) =>
+    String(s.run ?? "").includes("cli.mjs"),
+  );
+  assert.ok(
+    ensureIdx >= 0 && ensureIdx < cliIdx,
+    "run-factory-core must run ensure-node.sh before cli.mjs",
+  );
+
+  const jobsNeedingSetup = [
+    ["_agent-leg.yml", "run-agent-leg", "apply-claude-managed-settings"],
+    ["factory-checks.yml", "run-checks", "run-factory-core"],
+    ["factory-pr-pipeline.yml", "resolve-pr-context", "run-factory-core"],
+    ["factory-pr-pipeline.yml", "gate-code-subscription", "node -e"],
+    ["factory-pr-pipeline.yml", "gate-code-fallback", "node -e"],
+    ["factory-pr-pipeline.yml", "gate-security-subscription", "node -e"],
+    ["factory-pr-pipeline.yml", "gate-security-fallback", "node -e"],
+    ["factory-pr-pipeline.yml", "publish-pipeline-verdict", "node -e"],
+    ["factory-pr-pipeline-unblock.yml", "publish-unblock", "node -e"],
+    ["factory-dossier.yml", "publish-dossier", "node -e"],
+    ["factory-intake.yml", "apply-triage", "node -e"],
+    ["factory-work.yml", "publish-work", "node -e"],
+    ["factory-sweep.yml", "report-sweep", "node -e"],
+  ];
+
+  for (const [workflowFile, jobId, marker] of jobsNeedingSetup) {
+    const steps = readWorkflow(workflowFile).doc.jobs[jobId].steps;
+    const setupIdx = steps.findIndex(
+      (s) =>
+        s.uses === "$/.github/actions/setup-pinned-node" &&
+        s.with?.["allow-preinstalled"] === "true",
+    );
+    const firstUseIdx = steps.findIndex(
+      (s) =>
+        String(s.uses ?? "").includes(marker) ||
+        String(s.run ?? "").includes(marker),
+    );
+    assert.ok(
+      setupIdx >= 0 && setupIdx < firstUseIdx,
+      `${workflowFile}:${jobId} must set up node with allow-preinstalled before ${marker}`,
+    );
+  }
+});

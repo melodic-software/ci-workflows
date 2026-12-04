@@ -517,6 +517,12 @@ jobs:
           ref: ${{ needs.resolve-unblock.outputs.head-sha || github.sha }}
           persist-credentials: false
 
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
       - name: Select winning unblock leg artifacts
         id: select
         shell: bash

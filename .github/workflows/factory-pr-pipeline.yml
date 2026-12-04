@@ -174,6 +174,12 @@ jobs:
           fi
           echo "base-sha=$checked_out_sha" >>"$GITHUB_OUTPUT"
 
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
       - name: Check configured API key availability
         id: cred
         if: ${{ vars.CLAUDE_API_KEYS_DISABLED != 'true' && vars.REVIEWS_KEY_EXHAUSTED != 'true' }}
@@ -697,6 +703,12 @@ jobs:
           path: ${{ runner.temp }}/code-key-outputs
           merge-multiple: true
 
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
       - name: Compute pending code shards for subscription leg
         id: plan
         shell: bash
@@ -796,6 +808,12 @@ jobs:
           pattern: factory-structured-output-code-review-*-subscription-*.json
           path: ${{ runner.temp }}/code-sub-outputs
           merge-multiple: true
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
 
       - name: Compute pending code shards for fallback leg
         id: plan
@@ -933,6 +951,12 @@ jobs:
           path: ${{ runner.temp }}/sec-key-outputs
           merge-multiple: true
 
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
       - name: Compute pending security shards for subscription leg
         id: plan
         shell: bash
@@ -1032,6 +1056,12 @@ jobs:
           pattern: factory-structured-output-security-review-*-subscription-*.json
           path: ${{ runner.temp }}/sec-sub-outputs
           merge-multiple: true
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
 
       - name: Compute pending security shards for fallback leg
         id: plan
@@ -1318,6 +1348,12 @@ jobs:
           pattern: factory-structured-output-*.json
           path: ${{ runner.temp }}/structured-outputs
           merge-multiple: true
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
 
       - name: Stage verdict reducer payload
         shell: bash

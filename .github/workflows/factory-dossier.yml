@@ -290,6 +290,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
       - name: Prune closed dossier branch
         id: prune
         if: ${{ needs.resolve-config.outputs.run-prune == 'true' }}

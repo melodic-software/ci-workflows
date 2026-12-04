@@ -203,6 +203,12 @@ jobs:
             echo "leg-timeout-minutes must be an integer between 1 and 45 to preserve job headroom." >&2
             exit 1
           fi
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
       - name: Apply Claude managed settings
         uses: $/.github/actions/apply-claude-managed-settings
 

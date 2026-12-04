@@ -546,6 +546,12 @@ jobs:
             echo "| Findings buffer candidates | \`${BUFFERED:-0}\` |"
           } >>"$GITHUB_STEP_SUMMARY"
 
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
       - name: Stage sweep telemetry payload
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
