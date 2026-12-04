@@ -85,6 +85,9 @@ on:
       pipeline-outcome:
         description: Consolidated pipeline outcome (`pass`, `hold`, or `fail`).
         value: ${{ jobs.publish-pipeline-verdict.outputs.pipeline-outcome }}
+      auto-merge-status:
+        description: Native squash auto-merge outcome (`armed`, `already-armed`, or `skipped`).
+        value: ${{ jobs.enable-auto-merge.outputs.auto-merge-status || 'skipped' }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream merge/post-merge telemetry.
         value: ${{ jobs.publish-pipeline-verdict.outputs.traceparent }}
@@ -106,6 +109,8 @@ jobs:
       run-security-review: ${{ steps.plan.outputs.run-security-review }}
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-bugbot-triage: ${{ steps.plan.outputs.run-bugbot-triage }}
+      run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
+      merge-enabled: ${{ steps.cfg-merge.outputs.stage-enabled }}
       use-api-key: ${{ steps.cred.outputs.use-api-key || 'false' }}
       spec-verify-enabled: ${{ steps.cfg-spec.outputs.stage-enabled }}
       spec-verify-skip: ${{ steps.risk.outputs.spec-verify-skip }}
@@ -197,6 +202,15 @@ jobs:
           command: resolve-config
           config-path: ${{ inputs.config-path }}
           stage: spec-verify
+          write-summary: 'false'
+
+      - name: Resolve merge config
+        id: cfg-merge
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: merge
           write-summary: 'false'
 
       - name: Fetch PR metadata and GraphQL review threads
@@ -578,6 +592,7 @@ jobs:
           CODE_EN: ${{ steps.cfg-code.outputs.stage-enabled }}
           SEC_EN: ${{ steps.cfg-sec.outputs.stage-enabled }}
           SPEC_EN: ${{ steps.cfg-spec.outputs.stage-enabled }}
+          MERGE_EN: ${{ steps.cfg-merge.outputs.stage-enabled }}
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
         run: |
           set -euo pipefail
@@ -585,6 +600,7 @@ jobs:
           run_sec="false"
           run_spec="false"
           run_triage="false"
+          run_auto_merge="false"
           if [[ "$STAGE" == "all" || "$STAGE" == "code-review" ]] && [[ "$CODE_EN" == "true" ]]; then
             run_code="true"
           fi
@@ -597,11 +613,15 @@ jobs:
           if [[ "$STAGE" == "all" || "$STAGE" == "bugbot-triage" ]]; then
             run_triage="true"
           fi
+          if [[ "$STAGE" == "all" ]] && [[ "$MERGE_EN" == "true" ]]; then
+            run_auto_merge="true"
+          fi
           {
             echo "run-code-review=$run_code"
             echo "run-security-review=$run_sec"
             echo "run-spec-verify=$run_spec"
             echo "run-bugbot-triage=$run_triage"
+            echo "run-auto-merge=$run_auto_merge"
           } >>"$GITHUB_OUTPUT"
 
   review-code:
@@ -1551,3 +1571,109 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
           overwrite: false
+
+  enable-auto-merge:
+    name: Enable Auto-Merge
+    needs: [resolve-pr-context, publish-pipeline-verdict]
+    if: >-
+      ${{ !cancelled()
+      && needs.resolve-pr-context.result == 'success'
+      && needs.resolve-pr-context.outputs.run-auto-merge == 'true'
+      && needs.publish-pipeline-verdict.result == 'success'
+      && needs.publish-pipeline-verdict.outputs.pipeline-outcome == 'pass'
+      && needs.publish-pipeline-verdict.outputs.verify-hold != 'true'
+      && github.event.pull_request.draft != true
+      && (github.event.pull_request == null || (github.event.pull_request.head.repo.full_name != '' && github.event.pull_request.head.repo.full_name == github.event.pull_request.base.repo.full_name)) }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    concurrency:
+      group: pr-pipeline-automerge-${{ inputs.pr-number }}
+      cancel-in-progress: false
+    permissions:
+      contents: write # enablePullRequestAutoMerge requires it.
+      pull-requests: write
+    outputs:
+      auto-merge-status: ${{ steps.arm.outputs.auto-merge-status || steps.eval.outputs.auto-merge-status || 'skipped' }}
+    steps:
+      - name: Fetch PR auto-merge state via GraphQL
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          PIPELINE_OUTCOME: ${{ needs.publish-pipeline-verdict.outputs.pipeline-outcome }}
+          VERIFY_HOLD: ${{ needs.publish-pipeline-verdict.outputs.verify-hold }}
+          MERGE_ENABLED: ${{ needs.resolve-pr-context.outputs.merge-enabled }}
+          PAYLOAD_FILE: ${{ runner.temp }}/auto-merge-payload.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            const query = `
+              query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    id state isDraft isCrossRepository headRefOid
+                    headRepository { nameWithOwner }
+                    baseRepository { nameWithOwner }
+                    autoMergeRequest { enabledAt }
+                    labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
+                    reviewThreads(first: 100) { totalCount pageInfo { hasNextPage } nodes { isResolved } }
+                  }
+                }
+              }
+            `;
+            const gql = await github.graphql(query, { owner: context.repo.owner, repo: context.repo.repo, number: Number(process.env.PR_NUMBER) });
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              mergeEnabled: process.env.MERGE_ENABLED === 'true',
+              pipelineOutcome: process.env.PIPELINE_OUTCOME || '',
+              verifyHold: process.env.VERIFY_HOLD === 'true',
+              headSha: process.env.HEAD_SHA || '',
+              pullRequest: gql?.repository?.pullRequest || null,
+            }), 'utf8');
+
+      - name: Evaluate auto-merge eligibility
+        id: eval
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-auto-merge
+          payload-file: ${{ runner.temp }}/auto-merge-payload.json
+
+      - name: Arm native squash auto-merge
+        id: arm
+        if: ${{ steps.eval.outputs.should-enable == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          script: |
+            const mutation = `
+              mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+                enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: SQUASH, expectedHeadOid: $expectedHeadOid }) {
+                  pullRequest { id autoMergeRequest { enabledAt } }
+                }
+              }
+            `;
+            const clean = (v) => String(v ?? '').replaceAll(/[\r\n|]+/g, ' ').trim();
+            let status = 'armed';
+            let detail = '';
+            try {
+              const res = await github.graphql(mutation, JSON.parse(process.env.MUTATION_INPUT));
+              detail = res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest?.enabledAt || 'pending';
+            } catch (error) {
+              if (!/is in (clean|unstable) status/iu.test(error.message)) {
+                await core.summary.addHeading(`Auto-Merge Failed: PR #${process.env.PR_NUMBER}`, 4)
+                  .addTable([[{ data: 'Status', header: true }, { data: 'Error', header: true }], ['`failed`', clean(error.message)]]).write();
+                throw error;
+              }
+              status = 'skipped';
+              detail = clean(error.message);
+              core.info(`Auto-merge skipped on #${process.env.PR_NUMBER}: ${detail}`);
+            }
+            core.setOutput('auto-merge-status', status);
+            await core.summary.addHeading(`Auto-Merge: PR #${process.env.PR_NUMBER}`, 4).addTable([
+              [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+              ['Status', `\`${status}\``], ['Merge method', '`SQUASH`'],
+              ['Head SHA', `\`${process.env.HEAD_SHA}\``], ['Detail', detail],
+            ]).write();

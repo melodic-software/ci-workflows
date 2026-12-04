@@ -10,4 +10,5 @@ Pure pull-request evaluation, soundness invariants, deterministic risk scoring, 
 - `diff-classify.mjs` & `diff-partition.mjs`: Risk-tier classifier, rename/copy/generated deduplicator, and 3-tier (`full` / `sharded` / `risk-prioritized`) map-reduce partitioner (`<=12` shards, `<=150 KB`, `<=25` files/shard).
 - `verdict-reducer.mjs`: Fail-closed per-shard JSON verdict validator (`head_sha`, `coverage_mode`, `files_reviewed`) and multi-leg aggregator.
 - `bugbot-triage.mjs`: 3-way rubric (`auto-resolve`, `fix-required`, `escalate-human`) protecting `security`, `privacy`, `auth`, `migration`, and `concurrency`.
+- `auto-merge.mjs`: Pure fail-closed eligibility evaluator and SHA-bound GraphQL `enablePullRequestAutoMerge` (`SQUASH`) mutation builder for `stages.merge`.
 - Co-located `code-review.*`, `security-review.*`, and `spec-verify.*`.

@@ -9,8 +9,9 @@ inputs:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
       `select-diff-paths`, `partition-pr-diff`, `reduce-pr-verdicts`,
-      `allocate-wip-slots`, `triage-bot-threads`, `evaluate-conwip`,
-      `aggregate-findings`, `render-summary`, `derive-trace-context`, or `emit-telemetry`).
+      `evaluate-auto-merge`, `allocate-wip-slots`, `triage-bot-threads`,
+      `evaluate-conwip`, `aggregate-findings`, `render-summary`,
+      `derive-trace-context`, or `emit-telemetry`).
     required: true
   config-path:
     description: Repository-relative path to `.factory.json`.
@@ -212,6 +213,18 @@ outputs:
   shard-12-dir:
     description: Directory path for shard 12 when multi-shard, else empty.
     value: ${{ steps.run.outputs.shard-12-dir }}
+  auto-merge-status:
+    description: Auto-merge eligibility outcome (`eligible`, `already-armed`, or `skipped`).
+    value: ${{ steps.run.outputs.auto-merge-status }}
+  should-enable:
+    description: "`true` when `enablePullRequestAutoMerge` should be invoked."
+    value: ${{ steps.run.outputs.should-enable }}
+  auto-merge-reason:
+    description: Human-readable reason for the auto-merge eligibility outcome.
+    value: ${{ steps.run.outputs.auto-merge-reason }}
+  mutation-input-json:
+    description: JSON variables object for `enablePullRequestAutoMerge`, or empty when skipped.
+    value: ${{ steps.run.outputs.mutation-input-json }}
 
 runs:
   using: composite

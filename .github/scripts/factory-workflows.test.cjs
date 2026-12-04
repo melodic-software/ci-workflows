@@ -346,6 +346,34 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     prDoc.jobs["resolve-pr-context"].steps[0].with.ref,
     `\${{ inputs.base-ref || github.event.pull_request.base.ref || github.event.repository.default_branch }}`,
   );
+  const autoMergeJob = prDoc.jobs["enable-auto-merge"];
+  assert.ok(
+    autoMergeJob !== undefined,
+    "factory-pr-pipeline.yml must define enable-auto-merge job",
+  );
+  assert.deepEqual(autoMergeJob.needs, [
+    "resolve-pr-context",
+    "publish-pipeline-verdict",
+  ]);
+  assert.deepEqual(autoMergeJob.permissions, {
+    contents: "write",
+    "pull-requests": "write",
+  });
+  assert.match(autoMergeJob.if, /run-auto-merge == 'true'/u);
+  assert.match(autoMergeJob.if, /pipeline-outcome == 'pass'/u);
+  assert.match(autoMergeJob.if, /verify-hold != 'true'/u);
+  assert.match(autoMergeJob.if, /pull_request\.draft != true/u);
+  assert.match(
+    autoMergeJob.if,
+    /head\.repo\.full_name == github\.event\.pull_request\.base\.repo\.full_name/u,
+  );
+  assert.ok(
+    autoMergeJob.steps.some(
+      (step) =>
+        step.uses === "$/.github/actions/run-factory-core" &&
+        step.with?.command === "evaluate-auto-merge",
+    ),
+  );
 
   const intakeText = readWorkflow("factory-intake.yml").text;
   assert.match(intakeText, /allow\.size > 0/u);

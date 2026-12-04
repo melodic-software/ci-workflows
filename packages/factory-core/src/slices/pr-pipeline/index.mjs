@@ -1,4 +1,12 @@
 export {
+  AUTO_MERGE_QUERY,
+  buildEnableAutoMergeMutation,
+  ENABLE_AUTO_MERGE_MUTATION,
+  evaluateAutoMergeEligibility,
+  MERGE_HOLD_LABELS,
+  normalizeAutoMergePrNode,
+} from "./auto-merge.mjs";
+export {
   assertSoundBotTriage,
   classifyBotThread,
   detectProtectedDomains,

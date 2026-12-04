@@ -28,6 +28,7 @@ import {
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
   deriveTraceContext,
+  evaluateAutoMergeEligibility,
   evaluateConwipReplenishment,
   exportOtlpPayload,
   formatKpiRollupNdjson,
@@ -891,6 +892,47 @@ export function executeCommand({
         "result-json": JSON.stringify(reduced),
       },
       summaryMarkdown: "",
+    };
+  }
+
+  if (command === "evaluate-auto-merge") {
+    const payload = readPayload(payloadFile);
+    const decision = evaluateAutoMergeEligibility({
+      mergeEnabled: Boolean(payload.mergeEnabled),
+      pipelineOutcome: String(payload.pipelineOutcome ?? ""),
+      verifyHold: Boolean(payload.verifyHold),
+      headSha: String(payload.headSha ?? ""),
+      ...(payload.pr !== undefined
+        ? { pr: /** @type {any} */ (payload.pr) }
+        : {}),
+      ...(payload.pullRequest !== undefined
+        ? { pullRequest: /** @type {any} */ (payload.pullRequest) }
+        : {}),
+    });
+    return {
+      outputs: {
+        "result-json": JSON.stringify(decision),
+        "auto-merge-status": decision.status,
+        "should-enable": String(decision.shouldEnable),
+        "auto-merge-reason": decision.reason,
+        "mutation-input-json": decision.mutation
+          ? JSON.stringify(decision.mutation.variables)
+          : "",
+      },
+      summaryMarkdown:
+        decision.status === "eligible"
+          ? ""
+          : renderStageStepSummary({
+              stageId: "auto-merge",
+              status: "skip",
+              summary: `${decision.status}: ${decision.reason}`,
+              metrics: {
+                status: decision.status,
+                unresolvedThreads: decision.unresolvedThreadCount,
+                matchedHoldLabels:
+                  decision.matchedHoldLabels.join(",") || "none",
+              },
+            }),
     };
   }
 
