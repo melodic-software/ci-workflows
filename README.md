@@ -1877,9 +1877,16 @@ and tag verification, and a verification run in a consuming repository. See
 the [official installation and SLSA
 guidance][osv-installation]. Native OSV requires a governed `runner`.
 
+## Claude lanes — shared consumption contract
+
+The lane-outcome record in `report-lane-outcome`'s annotations is a public
+contract: [docs/lane-outcome.md](docs/lane-outcome.md).
+
 ### `pr-review-cli.yml`
 
-one Claude review lane, `lane:
+`pr-review-cli.yml` is the single reusable workflow for both PR review lanes
+(`lane: code` and `lane: security`), running on GitHub-hosted `ubuntu-24.04`
+with one Claude review lane, `lane:
 code` (`/review:code-review`) or `lane: security`
 (`/review:security-review`), on `.github/actions/run-claude-cli` with the
 two-job pattern above: the funding `role` (default `reviews`) API key in
