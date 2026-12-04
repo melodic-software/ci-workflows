@@ -51,6 +51,23 @@ test("formatUnblockRoundMarker and parseUnblockRoundMarkers round-trip strictly"
   assert.equal(parsed.highestRound, 2);
   assert.deepEqual(parsed.attemptedHeads, [HEAD_A, HEAD_B]);
   assert.equal(parsed.lastHeadSha, HEAD_B);
+
+  const filtered = parseUnblockRoundMarkers([
+    { body: m1, user: { login: "github-actions[bot]", type: "Bot" } },
+    { body: m2, user: { login: "spoof-user", type: "User" } },
+    {
+      body: formatUnblockRoundMarker({ round: 9, headSha: HEAD_C }),
+      user: { login: "github-actions[bot]", type: "User" },
+    },
+    {
+      body: formatUnblockRoundMarker({ round: 2, headSha: HEAD_D }),
+      authorLogin: "melodic-automation-lanes[bot]",
+      authorType: "Bot",
+    },
+  ]);
+  assert.equal(filtered.totalRounds, 2);
+  assert.equal(filtered.highestRound, 2);
+  assert.deepEqual(filtered.attemptedHeads, [HEAD_A, HEAD_D]);
 });
 
 test("evaluateUnblockEligibility admits first actionable failure round", () => {

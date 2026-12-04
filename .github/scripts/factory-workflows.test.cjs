@@ -230,7 +230,7 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     "factory-dossier.yml",
     "factory-work.yml",
     "factory-pr-pipeline.yml",
-    "factory-unblock.yml",
+    "factory-pr-pipeline-unblock.yml",
     "factory-sweep.yml",
   ];
   for (const name of facades) {
@@ -263,7 +263,9 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     const expectedSecrets =
       name === "factory-pr-pipeline.yml"
         ? [...CANONICAL_CLAUDE_SECRETS, "AUTO_MERGE_TOKEN"].sort()
-        : CANONICAL_CLAUDE_SECRETS;
+        : name === "factory-pr-pipeline-unblock.yml"
+          ? [...CANONICAL_CLAUDE_SECRETS, "PUSH_TOKEN"].sort()
+          : CANONICAL_CLAUDE_SECRETS;
     assert.deepEqual(
       Object.keys(doc.on.workflow_call.secrets ?? {}).sort(),
       expectedSecrets,
@@ -450,11 +452,11 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     false,
   );
 
-  const unblockWorkflow = readWorkflow("factory-unblock.yml");
+  const unblockWorkflow = readWorkflow("factory-pr-pipeline-unblock.yml");
   const unblockDoc = unblockWorkflow.doc;
   assert.equal(
     unblockDoc.concurrency.group,
-    `factory-unblock-\${{ inputs.pr-number }}`,
+    `factory-pr-pipeline-unblock-\${{ inputs.pr-number }}`,
   );
   assert.equal(unblockDoc.concurrency["cancel-in-progress"], false);
   assert.equal(unblockDoc.jobs["unblock-api-key"].with["export-patch"], true);
@@ -462,13 +464,28 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     unblockDoc.jobs["unblock-api-key"].with["trusted-prompts-only"],
     true,
   );
+  assert.ok(unblockDoc.on.workflow_call.secrets?.PUSH_TOKEN !== undefined);
+  assert.equal(
+    unblockDoc.on.workflow_call.secrets?.PUSH_TOKEN?.required,
+    false,
+  );
   assert.ok(
-    unblockDoc.jobs["prepare-unblock"].steps.some(
+    unblockDoc.jobs["resolve-unblock"].steps.some(
       (step) =>
         step.uses === "$/.github/actions/run-factory-core" &&
         step.with?.command === "evaluate-unblock",
     ),
   );
+  const pushStep = unblockDoc.jobs["publish-unblock"].steps.find(
+    (s) => s.id === "push",
+  );
+  const publishStep = unblockDoc.jobs["publish-unblock"].steps.find(
+    (s) => s.id === "publish",
+  );
+  assert.ok(pushStep, "expected push step");
+  assert.match(String(pushStep.run), /verification_passed !== true/u);
+  assert.match(String(pushStep.env?.GH_TOKEN), /secrets\.PUSH_TOKEN/u);
+  assert.equal(publishStep?.if, `\${{ !cancelled() }}`);
   assert.match(unblockWorkflow.text, /force-with-lease=/u);
   assert.match(unblockWorkflow.text, /needs-human/u);
 });
@@ -516,7 +533,7 @@ test("all seven factory facades and _agent-leg.yml wire W3C traceparent propagat
     "factory-dossier.yml",
     "factory-work.yml",
     "factory-pr-pipeline.yml",
-    "factory-unblock.yml",
+    "factory-pr-pipeline-unblock.yml",
     "factory-sweep.yml",
   ]) {
     const { text, doc } = readWorkflow(name);

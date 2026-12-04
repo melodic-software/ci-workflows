@@ -7,6 +7,14 @@
 import { MERGE_HOLD_LABELS } from "./auto-merge.mjs";
 import { SHA_PATTERN } from "./auto-merge-graphql.mjs";
 import { truncateUtf8ToBytes, utf8ByteLength } from "./diff-parser.mjs";
+import {
+  formatUnblockRoundMarker,
+  parseUnblockRoundMarkers,
+} from "./unblock-markers.mjs";
+
+export { formatUnblockRoundMarker, parseUnblockRoundMarkers };
+
+/** @typedef {import("./unblock-markers.mjs").UnblockComment} UnblockComment */
 
 export const DEFAULT_UNBLOCK_MAX_ROUNDS = 3;
 export const UNBLOCK_PROMPT_MAX_BYTES = 2800;
@@ -14,84 +22,6 @@ export const UNBLOCK_PROMPT_MAX_BYTES = 2800;
 const HOLD_LABEL_SET = new Set(
   MERGE_HOLD_LABELS.map((label) => label.toLowerCase()),
 );
-const ROUND_MARKER_REGEX =
-  /<!--\s*factory-unblock-round:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
-
-/**
- * Format the HTML marker embedded in PR comments after each unblock attempt.
- * @param {{ readonly round: number; readonly headSha: string }} params
- * @returns {string}
- */
-export function formatUnblockRoundMarker({ round, headSha }) {
-  const safeRound =
-    typeof round === "number" && Number.isInteger(round) && round > 0
-      ? round
-      : 1;
-  const sha = String(headSha ?? "")
-    .trim()
-    .toLowerCase();
-  return `<!-- factory-unblock-round: ${safeRound} head=${sha} -->`;
-}
-
-/**
- * Parse prior unblock attempt markers from PR comment strings or `{ body }` objects.
- * @param {readonly (string | { readonly body?: unknown })[] | undefined} comments
- * @returns {{
- *   readonly totalRounds: number;
- *   readonly highestRound: number;
- *   readonly attemptedHeads: readonly string[];
- *   readonly lastHeadSha: string | null;
- * }}
- */
-export function parseUnblockRoundMarkers(comments) {
-  if (!Array.isArray(comments)) {
-    return Object.freeze({
-      totalRounds: 0,
-      highestRound: 0,
-      attemptedHeads: Object.freeze([]),
-      lastHeadSha: null,
-    });
-  }
-  let totalRounds = 0;
-  let highestRound = 0;
-  /** @type {string[]} */
-  const attemptedHeads = [];
-  const seenHeads = new Set();
-  /** @type {string | null} */
-  let lastHeadSha = null;
-
-  for (const item of comments) {
-    const body =
-      typeof item === "string"
-        ? item
-        : item && typeof item === "object" && "body" in item
-          ? String(item.body ?? "")
-          : "";
-    if (body === "") continue;
-    for (const match of body.matchAll(ROUND_MARKER_REGEX)) {
-      const round = Number.parseInt(match[1] ?? "0", 10);
-      const sha = String(match[2] ?? "").toLowerCase();
-      totalRounds += 1;
-      if (Number.isInteger(round) && round > highestRound) {
-        highestRound = round;
-      }
-      if (SHA_PATTERN.test(sha)) {
-        lastHeadSha = sha;
-        if (!seenHeads.has(sha)) {
-          seenHeads.add(sha);
-          attemptedHeads.push(sha);
-        }
-      }
-    }
-  }
-
-  return Object.freeze({
-    totalRounds,
-    highestRound,
-    attemptedHeads: Object.freeze(attemptedHeads),
-    lastHeadSha,
-  });
-}
 
 /**
  * Normalize label strings cleanly from string or `{ name }` items.
@@ -135,7 +65,7 @@ function extractLabels(labels) {
  *   readonly unresolvedThreadCount?: number;
  *   readonly priorUnblockRounds?: number;
  *   readonly attemptedHeadShas?: readonly string[];
- *   readonly comments?: readonly (string | { readonly body?: unknown })[];
+ *   readonly comments?: readonly (string | UnblockComment)[];
  * }} input
  */
 export function evaluateUnblockEligibility(input) {
@@ -282,6 +212,15 @@ export function evaluateUnblockEligibility(input) {
 }
 
 /**
+ * Format an optional `path:line` reference.
+ * @param {string | undefined} path
+ * @param {number | undefined} line
+ */
+function formatLocation(path, line) {
+  return path ? `${path}${line ? `:${line}` : ""}` : "";
+}
+
+/**
  * Format bounded sections into a strictly <3 KB prompt focused exclusively on
  * root-cause remediation of failing checks, review findings, and unresolved threads.
  * @param {{
@@ -319,8 +258,10 @@ export function buildUnblockPrompt(context) {
       [
         "## Review Findings",
         ...findings.map((f) => {
-          const loc = f.path ? `${f.path}${f.line ? `:${f.line}` : ""}` : "";
-          const prefix = [f.severity || "finding", loc]
+          const prefix = [
+            f.severity || "finding",
+            formatLocation(f.path, f.line),
+          ]
             .filter(Boolean)
             .join(" ");
           return `- [${prefix}] ${truncateUtf8ToBytes(String(f.message ?? "").replace(/\s+/gu, " "), 220)}`;
@@ -328,7 +269,6 @@ export function buildUnblockPrompt(context) {
       ].join("\n"),
     );
   }
-
   const threads = Array.isArray(context.unresolvedThreads)
     ? context.unresolvedThreads.slice(0, 8)
     : [];
@@ -337,14 +277,13 @@ export function buildUnblockPrompt(context) {
       [
         "## Unresolved Review Threads",
         ...threads.map((t) => {
-          const loc = t.path ? `${t.path}${t.line ? `:${t.line}` : ""}` : "";
+          const loc = formatLocation(t.path, t.line);
           const who = t.authorLogin ? `@${t.authorLogin}` : "reviewer";
           return `- ${who}${loc ? ` (${loc})` : ""}: ${truncateUtf8ToBytes(String(t.body ?? "").replace(/\s+/gu, " "), 220)}`;
         }),
       ].join("\n"),
     );
   }
-
   const checks = Array.isArray(context.failingChecks)
     ? context.failingChecks.slice(0, 8)
     : [];

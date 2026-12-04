@@ -1,4 +1,4 @@
-name: Factory Unblock
+name: Factory PR Pipeline Unblock
 
 on:
   workflow_call:
@@ -55,13 +55,19 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret for the fallback leg.
         required: false
+      PUSH_TOKEN:
+        description: >-
+          Optional GitHub App installation token with contents:write for pushing
+          unblock fix commits so downstream CI and workflow_run triggers fire
+          automatically. Falls back to github.token when unset.
+        required: false
     outputs:
       unblock-status:
         description: Final unblock outcome (`unblocked`, `no-changes`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
         value: ${{ jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.
-        value: ${{ jobs.prepare-unblock.outputs.round }}
+        value: ${{ jobs.resolve-unblock.outputs.round }}
       pushed:
         description: '`true` when a verified remediation patch was pushed to the PR branch.'
         value: ${{ jobs.publish-unblock.outputs.pushed }}
@@ -76,12 +82,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: factory-unblock-${{ inputs.pr-number }}
+  group: factory-pr-pipeline-unblock-${{ inputs.pr-number }}
   cancel-in-progress: false
 
 jobs:
-  prepare-unblock:
-    name: Prepare Unblock
+  resolve-unblock:
+    name: Resolve Unblock
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -175,7 +181,7 @@ jobs:
                         isResolved
                         path
                         line
-                        comments(first: 1) { nodes { author { login } body } }
+                        comments(first: 1) { nodes { author { __typename login } authorAssociation body } }
                       }
                     }
                   }
@@ -191,17 +197,34 @@ jobs:
             core.setOutput('head-ref', headRef);
             core.setOutput('base-ref', baseRef);
 
-            const comments = await github.paginate(
+            const FEEDBACK_ASSOC = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+            const FEEDBACK_BOTS = new Set(['claude', 'chatgpt-codex-connector', 'github-actions', 'melodic-automation-lanes']);
+            const MARKER_BOTS = new Set(['github-actions', 'melodic-automation-lanes']);
+            const baseBotLogin = (login) => String(login || '').replace(/\[bot\]$/iu, '').toLowerCase();
+            const isTrustedFeedback = ({ login, isBot, association }) =>
+              FEEDBACK_ASSOC.has(String(association || '').toUpperCase()) ||
+              (isBot && FEEDBACK_BOTS.has(baseBotLogin(login)));
+            const isTrustedMarker = (c) =>
+              c?.user?.type === 'Bot' && MARKER_BOTS.has(baseBotLogin(c?.user?.login));
+
+            const allComments = await github.paginate(
               github.rest.issues.listComments,
               { ...context.repo, issue_number: prNumber, per_page: 100 },
-              (res, done) => {
-                if (res.data.length < 100) done();
-                return res.data;
-              },
             );
+            const comments = allComments
+              .filter(isTrustedMarker)
+              .map((c) => ({ body: c.body || '' }));
 
             const unresolvedThreads = (pr?.reviewThreads?.nodes || [])
-              .filter((t) => !t?.isResolved)
+              .filter((t) => {
+                if (!t || t.isResolved) return false;
+                const first = t.comments?.nodes?.[0];
+                return isTrustedFeedback({
+                  login: first?.author?.login,
+                  isBot: first?.author?.__typename === 'Bot',
+                  association: first?.authorAssociation,
+                });
+              })
               .map((t) => ({
                 id: t.id,
                 path: t.path || '',
@@ -225,12 +248,28 @@ jobs:
                   conclusion: c.conclusion || 'failure',
                   excerpt: c.output?.summary || c.output?.title || '',
                 }));
-              const reviewsRes = await github.rest.pulls.listReviews({
-                ...context.repo,
-                pull_number: prNumber,
-                per_page: 50,
-              });
-              reviewFindings = (reviewsRes.data || [])
+              const allReviews = await github.paginate(
+                github.rest.pulls.listReviews,
+                { ...context.repo, pull_number: prNumber, per_page: 100 },
+              );
+              const latestByReviewer = new Map();
+              for (const r of allReviews) {
+                if (
+                  !isTrustedFeedback({
+                    login: r.user?.login,
+                    isBot: r.user?.type === 'Bot',
+                    association: r.author_association,
+                  })
+                ) {
+                  continue;
+                }
+                const reviewerKey = String(r.user?.id ?? r.user?.login ?? '');
+                if (!reviewerKey) continue;
+                if (r.state === 'CHANGES_REQUESTED' || r.state === 'APPROVED' || r.state === 'DISMISSED') {
+                  latestByReviewer.set(reviewerKey, r);
+                }
+              }
+              reviewFindings = [...latestByReviewer.values()]
                 .filter((r) => r.state === 'CHANGES_REQUESTED' && String(r.body || '').trim() !== '')
                 .slice(-5)
                 .map((r) => ({
@@ -273,7 +312,7 @@ jobs:
                 failingChecks,
                 reviewFindings,
                 unresolvedThreads,
-                comments: comments.slice(-100).map((c) => ({ body: c.body || '' })),
+                comments,
               }),
               'utf8',
             );
@@ -314,8 +353,8 @@ jobs:
 
   unblock-api-key:
     name: Unblock API Key
-    needs: prepare-unblock
-    if: ${{ needs.prepare-unblock.outputs.eligible == 'true' }}
+    needs: resolve-unblock
+    if: ${{ needs.resolve-unblock.outputs.eligible == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -325,15 +364,15 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: api-key
       credential-kind: api-key
-      prompt-file: ${{ needs.prepare-unblock.outputs.prompt-file }}
+      prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
-      context-artifact: ${{ needs.prepare-unblock.outputs.context-artifact }}
+      context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
       trusted-prompts-only: true
       export-patch: true
-      checkout-ref: ${{ needs.prepare-unblock.outputs.head-sha }}
-      model: ${{ needs.prepare-unblock.outputs.model }}
-      effort: ${{ needs.prepare-unblock.outputs.effort }}
-      max-turns: ${{ needs.prepare-unblock.outputs.max-turns }}
+      checkout-ref: ${{ needs.resolve-unblock.outputs.head-sha }}
+      model: ${{ needs.resolve-unblock.outputs.model }}
+      effort: ${{ needs.resolve-unblock.outputs.effort }}
+      max-turns: ${{ needs.resolve-unblock.outputs.max-turns }}
       permission-mode: acceptEdits
       tools: |
         Read
@@ -355,14 +394,14 @@ jobs:
       fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
-      traceparent: ${{ needs.prepare-unblock.outputs.traceparent }}
+      traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
 
   unblock-subscription:
     name: Unblock Subscription
-    needs: [prepare-unblock, unblock-api-key]
-    if: ${{ always() && needs.prepare-unblock.outputs.eligible == 'true' && needs.unblock-api-key.outputs.handoff == 'true' }}
+    needs: [resolve-unblock, unblock-api-key]
+    if: ${{ always() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-api-key.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -373,15 +412,15 @@ jobs:
       leg-id: subscription
       credential-kind: subscription
       fallback-reason: ${{ needs.unblock-api-key.outputs.handoff-reason }}
-      prompt-file: ${{ needs.prepare-unblock.outputs.prompt-file }}
+      prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
-      context-artifact: ${{ needs.prepare-unblock.outputs.context-artifact }}
+      context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
       trusted-prompts-only: true
       export-patch: true
-      checkout-ref: ${{ needs.prepare-unblock.outputs.head-sha }}
-      model: ${{ needs.prepare-unblock.outputs.model }}
-      effort: ${{ needs.prepare-unblock.outputs.effort }}
-      max-turns: ${{ needs.prepare-unblock.outputs.max-turns }}
+      checkout-ref: ${{ needs.resolve-unblock.outputs.head-sha }}
+      model: ${{ needs.resolve-unblock.outputs.model }}
+      effort: ${{ needs.resolve-unblock.outputs.effort }}
+      max-turns: ${{ needs.resolve-unblock.outputs.max-turns }}
       permission-mode: acceptEdits
       tools: |
         Read
@@ -403,14 +442,14 @@ jobs:
       fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
-      traceparent: ${{ needs.prepare-unblock.outputs.traceparent }}
+      traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 
   unblock-fallback:
     name: Unblock Fallback
-    needs: [prepare-unblock, unblock-subscription]
-    if: ${{ always() && needs.prepare-unblock.outputs.eligible == 'true' && needs.unblock-subscription.outputs.handoff == 'true' }}
+    needs: [resolve-unblock, unblock-subscription]
+    if: ${{ always() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-subscription.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -421,15 +460,15 @@ jobs:
       leg-id: fallback
       credential-kind: fallback
       fallback-reason: ${{ needs.unblock-subscription.outputs.handoff-reason }}
-      prompt-file: ${{ needs.prepare-unblock.outputs.prompt-file }}
+      prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
-      context-artifact: ${{ needs.prepare-unblock.outputs.context-artifact }}
+      context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
       trusted-prompts-only: true
       export-patch: true
-      checkout-ref: ${{ needs.prepare-unblock.outputs.head-sha }}
-      model: ${{ needs.prepare-unblock.outputs.model }}
-      effort: ${{ needs.prepare-unblock.outputs.effort }}
-      max-turns: ${{ needs.prepare-unblock.outputs.max-turns }}
+      checkout-ref: ${{ needs.resolve-unblock.outputs.head-sha }}
+      model: ${{ needs.resolve-unblock.outputs.model }}
+      effort: ${{ needs.resolve-unblock.outputs.effort }}
+      max-turns: ${{ needs.resolve-unblock.outputs.max-turns }}
       permission-mode: acceptEdits
       tools: |
         Read
@@ -450,13 +489,13 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
-      traceparent: ${{ needs.prepare-unblock.outputs.traceparent }}
+      traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
 
   publish-unblock:
     name: Publish Unblock
-    needs: [prepare-unblock, unblock-api-key, unblock-subscription, unblock-fallback]
+    needs: [resolve-unblock, unblock-api-key, unblock-subscription, unblock-fallback]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
@@ -468,13 +507,13 @@ jobs:
     outputs:
       unblock-status: ${{ steps.publish.outputs.unblock-status }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
-      head-sha: ${{ steps.push.outputs.head-sha || needs.prepare-unblock.outputs.head-sha }}
-      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.prepare-unblock.outputs.traceparent }}
+      head-sha: ${{ steps.push.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-unblock.outputs.traceparent }}
     steps:
       - name: Check out PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.prepare-unblock.outputs.head-sha || github.sha }}
+          ref: ${{ needs.resolve-unblock.outputs.head-sha || github.sha }}
           persist-credentials: false
 
       - name: Select winning unblock leg artifacts
@@ -510,16 +549,28 @@ jobs:
 
       - name: Apply exported patch and push PR branch
         id: push
-        if: ${{ needs.prepare-unblock.outputs.eligible == 'true' && steps.select.outputs.patch != '' && needs.prepare-unblock.outputs.head-ref != '' }}
+        if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.select.outputs.patch != '' && needs.resolve-unblock.outputs.head-ref != '' }}
         shell: bash
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
-          HEAD_REF: ${{ needs.prepare-unblock.outputs.head-ref }}
-          HEAD_SHA: ${{ needs.prepare-unblock.outputs.head-sha }}
+          HEAD_REF: ${{ needs.resolve-unblock.outputs.head-ref }}
+          HEAD_SHA: ${{ needs.resolve-unblock.outputs.head-sha }}
+          STRUCTURED_OUTPUT_FILE: ${{ runner.temp }}/factory-unblock/${{ steps.select.outputs.artifact }}
           PATCH_FILE: ${{ runner.temp }}/factory-unblock-patch/${{ steps.select.outputs.patch }}
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PUSH_TOKEN || github.token }}
         run: |
           set -euo pipefail
+          if ! node -e '
+            const fs = require("node:fs");
+            const file = process.env.STRUCTURED_OUTPUT_FILE || "";
+            if (!file || !fs.existsSync(file)) process.exit(1);
+            const data = JSON.parse(fs.readFileSync(file, "utf8"));
+            if (data.status !== "fixed" || data.verification_passed !== true) process.exit(1);
+          '; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ ! -s "$PATCH_FILE" ]]; then
             echo "pushed=false" >>"$GITHUB_OUTPUT"
             echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
@@ -555,21 +606,23 @@ jobs:
 
       - name: Post PR round comment, escalate if exhausted, and write step summary
         id: publish
+        if: ${{ !cancelled() }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
-          ELIGIBLE: ${{ needs.prepare-unblock.outputs.eligible }}
-          EVAL_STATUS: ${{ needs.prepare-unblock.outputs.eval-status }}
-          SHOULD_ESCALATE: ${{ needs.prepare-unblock.outputs.should-escalate }}
-          ROUND: ${{ needs.prepare-unblock.outputs.round }}
-          MAX_ROUNDS: ${{ needs.prepare-unblock.outputs.max-rounds }}
-          REASON: ${{ needs.prepare-unblock.outputs.reason }}
-          MARKER: ${{ needs.prepare-unblock.outputs.marker }}
+          ELIGIBLE: ${{ needs.resolve-unblock.outputs.eligible }}
+          EVAL_STATUS: ${{ needs.resolve-unblock.outputs.eval-status }}
+          SHOULD_ESCALATE: ${{ needs.resolve-unblock.outputs.should-escalate }}
+          ROUND: ${{ needs.resolve-unblock.outputs.round }}
+          MAX_ROUNDS: ${{ needs.resolve-unblock.outputs.max-rounds }}
+          REASON: ${{ needs.resolve-unblock.outputs.reason }}
+          MARKER: ${{ needs.resolve-unblock.outputs.marker }}
           ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-unblock
           PUSHED: ${{ steps.push.outputs.pushed }}
+          PUSH_OUTCOME: ${{ steps.push.outcome }}
           NEW_HEAD_SHA: ${{ steps.push.outputs.head-sha }}
-          OLD_HEAD_SHA: ${{ needs.prepare-unblock.outputs.head-sha }}
+          OLD_HEAD_SHA: ${{ needs.resolve-unblock.outputs.head-sha }}
         with:
           script: |
             const fs = require('node:fs');
@@ -609,6 +662,8 @@ jobs:
                 if (verificationCommand) lines.push('', `- **Verification:** \`${verificationCommand}\``);
                 if (process.env.PUSHED === 'true' && process.env.NEW_HEAD_SHA) {
                   lines.push(`- **New head:** \`${process.env.NEW_HEAD_SHA.slice(0, 7)}\``);
+                } else if (process.env.PUSH_OUTCOME === 'failure') {
+                  lines.push('- **Push:** failed (`git push --force-with-lease` rejected or errored)');
                 }
                 if (escalationReason) lines.push(`- **Escalation:** ${escalationReason}`);
                 lines.push('', process.env.MARKER);
@@ -658,7 +713,7 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           UNBLOCK_STATUS: ${{ steps.publish.outputs.unblock-status }}
-          PARENT_TRACEPARENT: ${{ needs.prepare-unblock.outputs.traceparent }}
+          PARENT_TRACEPARENT: ${{ needs.resolve-unblock.outputs.traceparent }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           JOB_ID: ${{ github.job }}
@@ -677,7 +732,7 @@ jobs:
                   ? "success"
                   : "failure";
             fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-unblock",
+              pipelineName: "factory-pr-pipeline-unblock",
               taskName: "unblock-fix",
               stage: "unblock",
               lane: "unblock-fix",
