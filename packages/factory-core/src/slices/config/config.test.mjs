@@ -285,9 +285,23 @@ test("DEFAULT_GRANTS_BY_EFFECT keeps contents:write + pull-requests:write exclus
     issues: "read",
   });
 
+  const defaultMergeConfig = JSON.stringify({
+    schemaVersion: 1,
+    stages: { merge: { enabled: true } },
+  });
+  assert.throws(
+    () =>
+      resolveGrant(
+        { ".factory.json": defaultMergeConfig },
+        { lane: "factory-pr-pipeline-merge", activity: "merge" },
+      ),
+    /lane "factory-pr-pipeline-merge" is disabled/u,
+  );
+
   const mergeConfig = JSON.stringify({
     schemaVersion: 1,
     stages: { merge: { enabled: true } },
+    lanes: { "factory-pr-pipeline-merge": { enabled: true } },
   });
   const mergeResolved = resolveGrant(
     { ".factory.json": mergeConfig },

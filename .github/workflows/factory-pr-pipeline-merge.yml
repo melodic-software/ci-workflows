@@ -18,7 +18,7 @@ on:
         type: string
         required: true
       base-ref:
-        description: Trusted base branch ref for resolving `.factory.json`; empty uses default branch.
+        description: Optional base branch ref recorded in the auto-merge step summary.
         type: string
         default: ''
       pipeline-outcome:
@@ -47,14 +47,6 @@ on:
         default: ''
       broker-audience:
         description: Optional lanes token broker OIDC audience.
-        type: string
-        default: ''
-      config-path:
-        description: Path to the repository's `.factory.json` configuration file.
-        type: string
-        default: .factory.json
-      traceparent:
-        description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from pipeline context.
         type: string
         default: ''
     secrets:

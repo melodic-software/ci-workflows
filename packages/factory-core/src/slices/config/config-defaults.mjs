@@ -89,17 +89,10 @@ export const DEFAULT_LANES = Object.freeze({
     }),
   }),
   "factory-pr-pipeline-merge": Object.freeze({
-    enabled: true,
+    enabled: false,
     allowedEffects: effects(["merge"]),
     activities: Object.freeze({
       merge: Object.freeze({ enabled: true, effect: "merge" }),
-    }),
-  }),
-  "factory-pr-pipeline-unblock": Object.freeze({
-    enabled: true,
-    allowedEffects: effects(["read", "mutate-issue", "mutate-branch"]),
-    activities: Object.freeze({
-      unblock: Object.freeze({ enabled: true, effect: "mutate-branch" }),
     }),
   }),
   "factory-sweep": Object.freeze({
