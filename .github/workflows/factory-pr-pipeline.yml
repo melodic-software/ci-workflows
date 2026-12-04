@@ -398,6 +398,22 @@ jobs:
           config-path: ${{ inputs.config-path }}
           payload-file: ${{ runner.temp }}/partition-payload.json
 
+      - name: Stage trusted base owner threat model into shards
+        shell: bash
+        env:
+          SHARDS_DIR: ${{ runner.temp }}/pr-shards-dir
+        run: |
+          set -euo pipefail
+          for dir in "$SHARDS_DIR"/*; do
+            if [[ -d "$dir" ]]; then
+              if [[ -f docs/review/owner-threat-model.md && ! -L docs/review/owner-threat-model.md ]]; then
+                cp docs/review/owner-threat-model.md "$dir/owner-threat-model.md"
+              else
+                printf 'No owner threat model is defined on the base branch.\n' >"$dir/owner-threat-model.md"
+              fi
+            fi
+          done
+
       - name: Score deterministic merge risk
         id: risk
         uses: $/.github/actions/run-factory-core
@@ -1401,6 +1417,77 @@ jobs:
                 ['Failure reasons', reasons.length > 0 ? reasons.join('; ') : 'none'],
               ])
               .write();
+
+            const prNum = Number(process.env.PR_NUMBER || '0');
+            const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
+            if (Number.isInteger(prNum) && prNum > 0) {
+              try {
+                const marker = '<!-- factory-pr-pipeline-verdict -->';
+                const comments = await github.paginate(github.rest.issues.listComments, {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: prNum,
+                  per_page: 100,
+                });
+                const existing = comments.find(
+                  (c) =>
+                    c.user?.type === 'Bot' &&
+                    c.user?.login === 'github-actions[bot]' &&
+                    typeof c.body === 'string' &&
+                    c.body.includes(marker),
+                );
+                if (existing || outcome !== 'pass' || summaryFindings.length > 0) {
+                  const lines = [
+                    marker,
+                    `### Factory PR Pipeline — \`${outcome}\` (\`${(process.env.HEAD_SHA || '').slice(0, 7)}\`)`,
+                    '',
+                    `- **Code review:** \`${codeVerdict}\` (${reduced.codeFindingsCount ?? 0} finding(s))`,
+                    `- **Security review:** \`${secVerdict}\` (${reduced.securityFindingsCount ?? 0} finding(s))`,
+                    `- **Coverage:** \`${process.env.COVERAGE_MODE || 'full'}\` (${process.env.SHARD_COUNT || '1'} shard(s)) · **Risk:** \`${process.env.RISK_TIER || 'unknown'}\` (${process.env.RISK_SCORE || '0'}/100)`,
+                  ];
+                  if (reasons.length > 0) {
+                    lines.push(`- **Failure reasons:** ${reasons.join('; ')}`);
+                  }
+                  if (holdReasons.length > 0) {
+                    lines.push(`- **Hold reasons:** ${holdReasons.join('; ')}`);
+                  }
+                  if (summaryFindings.length > 0) {
+                    const clean = (v) =>
+                      String(v ?? '')
+                        .replaceAll(/[\r\n]+/g, ' ')
+                        .replaceAll('`', "'")
+                        .replaceAll(/@([a-zA-Z0-9-]+)/g, '@\u200b$1')
+                        .trim();
+                    lines.push('', '#### Findings', '');
+                    for (const f of summaryFindings) {
+                      const safePath = clean(f.path);
+                      const loc = safePath ? `\`${safePath}${f.line ? `:${f.line}` : ''}\`` : '(general)';
+                      const safeAct = clean(f.action);
+                      const act = safeAct ? ` — *Fix:* ${safeAct}` : '';
+                      lines.push(`- **[${clean(f.lane)}/${clean(f.severity)}]** ${loc}: ${clean(f.message)}${act}`);
+                    }
+                  }
+                  const body = lines.join('\n').slice(0, 60000);
+                  if (existing) {
+                    await github.rest.issues.updateComment({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      comment_id: existing.id,
+                      body,
+                    });
+                  } else {
+                    await github.rest.issues.createComment({
+                      owner: context.repo.owner,
+                      repo: context.repo.repo,
+                      issue_number: prNum,
+                      body,
+                    });
+                  }
+                }
+              } catch (error) {
+                core.warning(`Could not publish verdict PR comment: ${error.message}`);
+              }
+            }
 
             if (reduced.shouldSetFailed || outcome === 'fail') {
               core.setFailed(

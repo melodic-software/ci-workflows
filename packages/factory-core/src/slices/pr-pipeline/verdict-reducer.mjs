@@ -307,6 +307,34 @@ export function reducePrPipelineVerdicts({
     verifyHold || codeVerdict === "escalate" || securityVerdict === "escalate";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
 
+  /**
+   * @param {"security" | "code"} lane
+   * @param {any} finding
+   */
+  const summarizeFinding = (lane, finding) => ({
+    lane,
+    severity: String(finding?.severity ?? "info"),
+    path: String(finding?.path ?? ""),
+    line: Number.isFinite(finding?.line) ? finding.line : 0,
+    message: String(finding?.message ?? "").slice(0, 280),
+    action: String(finding?.remediation ?? finding?.suggestion ?? "").slice(
+      0,
+      200,
+    ),
+  });
+  /** @type {Record<string, number>} */
+  const sevRank = { error: 0, warning: 1, info: 2 };
+  const findingsSummary = [
+    ...securityFindings.map((f) => summarizeFinding("security", f)),
+    ...codeFindings.map((f) => summarizeFinding("code", f)),
+  ]
+    .sort((a, b) => {
+      const sDiff = (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3);
+      if (sDiff !== 0) return sDiff;
+      return a.lane === b.lane ? 0 : a.lane === "security" ? -1 : 1;
+    })
+    .slice(0, 25);
+
   return {
     codeVerdict,
     securityVerdict,
@@ -318,6 +346,7 @@ export function reducePrPipelineVerdicts({
     holdReasons,
     codeFindingsCount: codeFindings.length,
     securityFindingsCount: securityFindings.length,
+    findingsSummary,
     shardsEvaluated: shards.length,
   };
 }
