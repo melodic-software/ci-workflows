@@ -9,7 +9,7 @@ inputs:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
       `select-diff-paths`, `partition-pr-diff`, `reduce-pr-verdicts`,
-      `evaluate-auto-merge`, `allocate-wip-slots`, `triage-bot-threads`,
+      `evaluate-auto-merge`, `evaluate-unblock`, `allocate-wip-slots`, `triage-bot-threads`,
       `evaluate-conwip`, `aggregate-findings`, `render-summary`,
       `derive-trace-context`, or `emit-telemetry`).
     required: true
@@ -237,6 +237,30 @@ outputs:
   mutation-input-json:
     description: JSON variables object for the selected GraphQL mutation, or empty when skipped/already-armed/already-queued.
     value: ${{ steps.run.outputs.mutation-input-json }}
+  unblock-status:
+    description: Unblock eligibility outcome (`eligible`, `skipped`, `already-attempted-head`, or `escalate-max-rounds`).
+    value: ${{ steps.run.outputs.unblock-status }}
+  unblock-eligible:
+    description: "`true` when the pull request is admitted for an unblock fix round."
+    value: ${{ steps.run.outputs.unblock-eligible }}
+  unblock-should-escalate:
+    description: "`true` when the unblock round budget is exhausted and human escalation is needed."
+    value: ${{ steps.run.outputs.unblock-should-escalate }}
+  unblock-round:
+    description: Current or next unblock round number.
+    value: ${{ steps.run.outputs.unblock-round }}
+  unblock-max-rounds:
+    description: Configured maximum bounded unblock rounds.
+    value: ${{ steps.run.outputs.unblock-max-rounds }}
+  unblock-reason:
+    description: Human-readable reason for the unblock eligibility outcome.
+    value: ${{ steps.run.outputs.unblock-reason }}
+  unblock-marker:
+    description: Round marker HTML comment for the admitted attempt, or empty.
+    value: ${{ steps.run.outputs.unblock-marker }}
+  unblock-prompt:
+    description: Rendered `<3 KB` remediation prompt for the unblock fix leg, or empty.
+    value: ${{ steps.run.outputs.unblock-prompt }}
 
 runs:
   using: composite

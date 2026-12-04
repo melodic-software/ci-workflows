@@ -59,6 +59,14 @@ export {
 } from "./soundness-guards.mjs";
 export { runPipeline } from "./stage-pipeline.mjs";
 export {
+  buildUnblockPrompt,
+  DEFAULT_UNBLOCK_MAX_ROUNDS,
+  evaluateUnblockEligibility,
+  formatUnblockRoundMarker,
+  parseUnblockRoundMarkers,
+  UNBLOCK_PROMPT_MAX_BYTES,
+} from "./unblock.mjs";
+export {
   normalizeReviewedPath,
   reducePrPipelineVerdicts,
   validateShardReviewOutput,

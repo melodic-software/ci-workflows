@@ -1,0 +1,717 @@
+name: Factory Unblock
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for unblock jobs. Required with no default so private
+          callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      pr-number:
+        description: Positive integer pull request number to inspect and remediate.
+        type: string
+        required: true
+      max-rounds:
+        description: Maximum bounded unblock attempts before escalating to needs-human.
+        type: number
+        default: 3
+      trigger-event:
+        description: Optional originating event label (`workflow_run`, `pull_request_review`, or `workflow_dispatch`).
+        type: string
+        default: ''
+      pipeline-outcome:
+        description: Optional Factory PR Pipeline outcome (`pass`, `fail`, `hold`, or empty to infer from checks).
+        type: string
+        default: ''
+      config-path:
+        description: Path to the repository's `.factory.json` configuration file.
+        type: string
+        default: .factory.json
+      role:
+        description: Funding role recorded on credential legs (for example `automations`).
+        type: string
+        default: automations
+      lane-transcript-public-key:
+        description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts.
+        type: string
+        default: ''
+      cli-version:
+        description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
+        type: string
+        default: latest
+      traceparent:
+        description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the triggering run.
+        type: string
+        default: ''
+    secrets:
+      CLAUDE_API_KEY:
+        description: Console API key secret for the API-key credential leg.
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Subscription OAuth token secret for the subscription leg.
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        description: Central fallback OAuth token secret for the fallback leg.
+        required: false
+    outputs:
+      unblock-status:
+        description: Final unblock outcome (`unblocked`, `no-changes`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
+        value: ${{ jobs.publish-unblock.outputs.unblock-status }}
+      rounds-attempted:
+        description: Current or next unblock round count.
+        value: ${{ jobs.prepare-unblock.outputs.round }}
+      pushed:
+        description: '`true` when a verified remediation patch was pushed to the PR branch.'
+        value: ${{ jobs.publish-unblock.outputs.pushed }}
+      head-sha:
+        description: PR head commit SHA after the unblock run.
+        value: ${{ jobs.publish-unblock.outputs.head-sha }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream pipeline telemetry.
+        value: ${{ jobs.publish-unblock.outputs.traceparent }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: factory-unblock-${{ inputs.pr-number }}
+  cancel-in-progress: false
+
+jobs:
+  prepare-unblock:
+    name: Prepare Unblock
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      enabled: ${{ steps.config.outputs.stage-enabled }}
+      eligible: ${{ steps.eval.outputs.unblock-eligible }}
+      eval-status: ${{ steps.eval.outputs.unblock-status }}
+      should-escalate: ${{ steps.eval.outputs.unblock-should-escalate }}
+      round: ${{ steps.eval.outputs.unblock-round }}
+      max-rounds: ${{ steps.eval.outputs.unblock-max-rounds }}
+      reason: ${{ steps.eval.outputs.unblock-reason }}
+      marker: ${{ steps.eval.outputs.unblock-marker }}
+      head-sha: ${{ steps.fetch.outputs.head-sha }}
+      head-ref: ${{ steps.fetch.outputs.head-ref }}
+      base-ref: ${{ steps.fetch.outputs.base-ref }}
+      context-artifact: ${{ steps.stage.outputs.artifact-name }}
+      model: ${{ steps.config.outputs.model }}
+      effort: ${{ steps.config.outputs.effort }}
+      max-turns: ${{ steps.config.outputs.max-turns }}
+      prompt-file: ${{ steps.config.outputs.prompt }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Derive W3C trace context
+        id: trace
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: derive-trace-context
+          stage: unblock
+          entity-kind: pr
+          entity-id: ${{ inputs.pr-number }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Resolve factory configuration
+        id: config
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: unblock
+
+      - name: Fetch PR failures, review threads, and round markers
+        id: fetch
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          UNBLOCK_ENABLED: ${{ steps.config.outputs.stage-enabled }}
+          MAX_ROUNDS: ${{ inputs.max-rounds }}
+          INPUT_PIPELINE_OUTCOME: ${{ inputs.pipeline-outcome }}
+          TRIGGER_EVENT: ${{ inputs.trigger-event }}
+          EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            const prNumber = Number.parseInt(process.env.PR_NUMBER || '', 10);
+            const maxRounds = Number.parseInt(process.env.MAX_ROUNDS || '3', 10);
+            const payloadFile = process.env.EVAL_PAYLOAD_FILE;
+            if (!Number.isInteger(prNumber) || prNumber <= 0) {
+              fs.writeFileSync(payloadFile, JSON.stringify({ unblockEnabled: false }), 'utf8');
+              core.setOutput('head-sha', '');
+              core.setOutput('head-ref', '');
+              core.setOutput('base-ref', '');
+              return;
+            }
+            const gql = await github.graphql(
+              `query($owner: String!, $repo: String!, $number: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  pullRequest(number: $number) {
+                    state
+                    isDraft
+                    isCrossRepository
+                    headRefOid
+                    headRefName
+                    baseRefName
+                    headRepository { nameWithOwner }
+                    baseRepository { nameWithOwner }
+                    labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
+                    reviewThreads(first: 100) {
+                      pageInfo { hasNextPage }
+                      nodes {
+                        id
+                        isResolved
+                        path
+                        line
+                        comments(first: 1) { nodes { author { login } body } }
+                      }
+                    }
+                  }
+                }
+              }`,
+              { owner: context.repo.owner, repo: context.repo.repo, number: prNumber },
+            );
+            const pr = gql.repository?.pullRequest;
+            const headSha = pr?.headRefOid || '';
+            const headRef = pr?.headRefName || '';
+            const baseRef = pr?.baseRefName || '';
+            core.setOutput('head-sha', headSha);
+            core.setOutput('head-ref', headRef);
+            core.setOutput('base-ref', baseRef);
+
+            const comments = await github.paginate(
+              github.rest.issues.listComments,
+              { ...context.repo, issue_number: prNumber, per_page: 100 },
+              (res, done) => {
+                if (res.data.length < 100) done();
+                return res.data;
+              },
+            );
+
+            const unresolvedThreads = (pr?.reviewThreads?.nodes || [])
+              .filter((t) => !t?.isResolved)
+              .map((t) => ({
+                id: t.id,
+                path: t.path || '',
+                line: t.line || undefined,
+                authorLogin: t.comments?.nodes?.[0]?.author?.login || '',
+                body: t.comments?.nodes?.[0]?.body || '',
+              }));
+
+            let failingChecks = [];
+            let reviewFindings = [];
+            if (headSha) {
+              const checksRes = await github.rest.checks.listForRef({
+                ...context.repo,
+                ref: headSha,
+                per_page: 100,
+              });
+              failingChecks = (checksRes.data.check_runs || [])
+                .filter((c) => ['failure', 'timed_out', 'action_required'].includes(String(c.conclusion || '')))
+                .map((c) => ({
+                  name: c.name || 'check',
+                  conclusion: c.conclusion || 'failure',
+                  excerpt: c.output?.summary || c.output?.title || '',
+                }));
+              const reviewsRes = await github.rest.pulls.listReviews({
+                ...context.repo,
+                pull_number: prNumber,
+                per_page: 50,
+              });
+              reviewFindings = (reviewsRes.data || [])
+                .filter((r) => r.state === 'CHANGES_REQUESTED' && String(r.body || '').trim() !== '')
+                .slice(-5)
+                .map((r) => ({
+                  severity: 'changes-requested',
+                  message: r.body || '',
+                }));
+            }
+
+            let pipelineOutcome = String(process.env.INPUT_PIPELINE_OUTCOME || '').trim().toLowerCase();
+            if (!pipelineOutcome) {
+              if (failingChecks.some((c) => /pipeline/iu.test(c.name))) {
+                pipelineOutcome = 'fail';
+              } else if (reviewFindings.length > 0) {
+                pipelineOutcome = 'hold';
+              } else {
+                pipelineOutcome = 'pass';
+              }
+            }
+
+            fs.writeFileSync(
+              payloadFile,
+              JSON.stringify({
+                unblockEnabled: process.env.UNBLOCK_ENABLED === 'true',
+                maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
+                prNumber,
+                headSha,
+                headRef,
+                baseRef,
+                triggerEvent: process.env.TRIGGER_EVENT || '',
+                prState: pr?.state || '',
+                isDraft: Boolean(pr?.isDraft),
+                isCrossRepository: Boolean(pr?.isCrossRepository),
+                headRepoFullName: pr?.headRepository?.nameWithOwner || '',
+                baseRepoFullName: pr?.baseRepository?.nameWithOwner || '',
+                labels: (pr?.labels?.nodes || []).map((l) => l?.name || '').filter(Boolean),
+                labelsTruncated: Boolean(pr?.labels?.pageInfo?.hasNextPage),
+                ciStatusFailed: failingChecks.length > 0,
+                pipelineOutcome,
+                unresolvedThreadCount: unresolvedThreads.length,
+                failingChecks,
+                reviewFindings,
+                unresolvedThreads,
+                comments: comments.slice(-100).map((c) => ({ body: c.body || '' })),
+              }),
+              'utf8',
+            );
+
+      - name: Evaluate unblock eligibility and build prompt
+        id: eval
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-unblock
+          payload-file: ${{ runner.temp }}/unblock-eval.json
+
+      - name: Stage unblock context artifact
+        id: stage
+        if: ${{ steps.eval.outputs.unblock-eligible == 'true' }}
+        shell: bash
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval.json
+          UNBLOCK_PROMPT: ${{ steps.eval.outputs.unblock-prompt }}
+          CONTEXT_DIR: ${{ runner.temp }}/factory-unblock-context
+        run: |
+          set -euo pipefail
+          mkdir -p "$CONTEXT_DIR"
+          cp "$EVAL_PAYLOAD_FILE" "$CONTEXT_DIR/context.json"
+          printf '%s\n' "$UNBLOCK_PROMPT" >"$CONTEXT_DIR/unblock-context.md"
+          echo "artifact-name=factory-unblock-context-${PR_NUMBER}-${RUN_ATTEMPT}" >>"$GITHUB_OUTPUT"
+
+      - name: Upload unblock context artifact
+        if: ${{ steps.stage.outputs.artifact-name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.stage.outputs.artifact-name }}
+          path: ${{ runner.temp }}/factory-unblock-context
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false
+
+  unblock-api-key:
+    name: Unblock API Key
+    needs: prepare-unblock
+    if: ${{ needs.prepare-unblock.outputs.eligible == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: unblock-fix
+      role: ${{ inputs.role }}
+      leg-id: api-key
+      credential-kind: api-key
+      prompt-file: ${{ needs.prepare-unblock.outputs.prompt-file }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
+      context-artifact: ${{ needs.prepare-unblock.outputs.context-artifact }}
+      trusted-prompts-only: true
+      export-patch: true
+      checkout-ref: ${{ needs.prepare-unblock.outputs.head-sha }}
+      model: ${{ needs.prepare-unblock.outputs.model }}
+      effort: ${{ needs.prepare-unblock.outputs.effort }}
+      max-turns: ${{ needs.prepare-unblock.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      fallback-ready: next-leg
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.prepare-unblock.outputs.traceparent }}
+    secrets:
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+
+  unblock-subscription:
+    name: Unblock Subscription
+    needs: [prepare-unblock, unblock-api-key]
+    if: ${{ always() && needs.prepare-unblock.outputs.eligible == 'true' && needs.unblock-api-key.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: unblock-fix
+      role: ${{ inputs.role }}
+      leg-id: subscription
+      credential-kind: subscription
+      fallback-reason: ${{ needs.unblock-api-key.outputs.handoff-reason }}
+      prompt-file: ${{ needs.prepare-unblock.outputs.prompt-file }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
+      context-artifact: ${{ needs.prepare-unblock.outputs.context-artifact }}
+      trusted-prompts-only: true
+      export-patch: true
+      checkout-ref: ${{ needs.prepare-unblock.outputs.head-sha }}
+      model: ${{ needs.prepare-unblock.outputs.model }}
+      effort: ${{ needs.prepare-unblock.outputs.effort }}
+      max-turns: ${{ needs.prepare-unblock.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      fallback-ready: next-leg
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.prepare-unblock.outputs.traceparent }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  unblock-fallback:
+    name: Unblock Fallback
+    needs: [prepare-unblock, unblock-subscription]
+    if: ${{ always() && needs.prepare-unblock.outputs.eligible == 'true' && needs.unblock-subscription.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: unblock-fix
+      role: ${{ inputs.role }}
+      leg-id: fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.unblock-subscription.outputs.handoff-reason }}
+      prompt-file: ${{ needs.prepare-unblock.outputs.prompt-file }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
+      context-artifact: ${{ needs.prepare-unblock.outputs.context-artifact }}
+      trusted-prompts-only: true
+      export-patch: true
+      checkout-ref: ${{ needs.prepare-unblock.outputs.head-sha }}
+      model: ${{ needs.prepare-unblock.outputs.model }}
+      effort: ${{ needs.prepare-unblock.outputs.effort }}
+      max-turns: ${{ needs.prepare-unblock.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.prepare-unblock.outputs.traceparent }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
+  publish-unblock:
+    name: Publish Unblock
+    needs: [prepare-unblock, unblock-api-key, unblock-subscription, unblock-fallback]
+    if: ${{ always() && !cancelled() }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      unblock-status: ${{ steps.publish.outputs.unblock-status }}
+      pushed: ${{ steps.push.outputs.pushed || 'false' }}
+      head-sha: ${{ steps.push.outputs.head-sha || needs.prepare-unblock.outputs.head-sha }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.prepare-unblock.outputs.traceparent }}
+    steps:
+      - name: Check out PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare-unblock.outputs.head-sha || github.sha }}
+          persist-credentials: false
+
+      - name: Select winning unblock leg artifacts
+        id: select
+        shell: bash
+        env:
+          KEY_ART: ${{ needs.unblock-api-key.outputs.structured-output-artifact }}
+          SUB_ART: ${{ needs.unblock-subscription.outputs.structured-output-artifact }}
+          FB_ART: ${{ needs.unblock-fallback.outputs.structured-output-artifact }}
+          KEY_PATCH: ${{ needs.unblock-api-key.outputs.patch-artifact }}
+          SUB_PATCH: ${{ needs.unblock-subscription.outputs.patch-artifact }}
+          FB_PATCH: ${{ needs.unblock-fallback.outputs.patch-artifact }}
+        run: |
+          set -euo pipefail
+          {
+            echo "artifact=${FB_ART:-${SUB_ART:-$KEY_ART}}"
+            echo "patch=${FB_PATCH:-${SUB_PATCH:-$KEY_PATCH}}"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Download structured unblock output
+        if: ${{ steps.select.outputs.artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.select.outputs.artifact }}
+          path: ${{ runner.temp }}/factory-unblock
+
+      - name: Download exported unblock patch
+        if: ${{ steps.select.outputs.patch != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ steps.select.outputs.patch }}
+          path: ${{ runner.temp }}/factory-unblock-patch
+
+      - name: Apply exported patch and push PR branch
+        id: push
+        if: ${{ needs.prepare-unblock.outputs.eligible == 'true' && steps.select.outputs.patch != '' && needs.prepare-unblock.outputs.head-ref != '' }}
+        shell: bash
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_REF: ${{ needs.prepare-unblock.outputs.head-ref }}
+          HEAD_SHA: ${{ needs.prepare-unblock.outputs.head-sha }}
+          PATCH_FILE: ${{ runner.temp }}/factory-unblock-patch/${{ steps.select.outputs.patch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! -s "$PATCH_FILE" ]]; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git apply --check "$PATCH_FILE"; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git apply "$PATCH_FILE"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            echo "head-sha=$HEAD_SHA" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "fix(unblock): remediate PR #${PR_NUMBER} failures"
+          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=$auth_header" fetch --no-tags origin "+refs/heads/$HEAD_REF:refs/remotes/origin/$HEAD_REF"
+          remote_sha="$(git rev-parse "refs/remotes/origin/$HEAD_REF")"
+          if [[ "$remote_sha" != "$HEAD_SHA" ]]; then
+            echo "pushed=false" >>"$GITHUB_OUTPUT"
+            echo "head-sha=$remote_sha" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease="refs/heads/$HEAD_REF:$HEAD_SHA" origin "HEAD:refs/heads/$HEAD_REF"
+          new_sha="$(git rev-parse HEAD)"
+          echo "pushed=true" >>"$GITHUB_OUTPUT"
+          echo "head-sha=$new_sha" >>"$GITHUB_OUTPUT"
+
+      - name: Post PR round comment, escalate if exhausted, and write step summary
+        id: publish
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          ELIGIBLE: ${{ needs.prepare-unblock.outputs.eligible }}
+          EVAL_STATUS: ${{ needs.prepare-unblock.outputs.eval-status }}
+          SHOULD_ESCALATE: ${{ needs.prepare-unblock.outputs.should-escalate }}
+          ROUND: ${{ needs.prepare-unblock.outputs.round }}
+          MAX_ROUNDS: ${{ needs.prepare-unblock.outputs.max-rounds }}
+          REASON: ${{ needs.prepare-unblock.outputs.reason }}
+          MARKER: ${{ needs.prepare-unblock.outputs.marker }}
+          ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
+          OUTPUT_DIR: ${{ runner.temp }}/factory-unblock
+          PUSHED: ${{ steps.push.outputs.pushed }}
+          NEW_HEAD_SHA: ${{ steps.push.outputs.head-sha }}
+          OLD_HEAD_SHA: ${{ needs.prepare-unblock.outputs.head-sha }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const prNumber = Number.parseInt(process.env.PR_NUMBER || '', 10);
+            let status = process.env.EVAL_STATUS || 'skipped';
+            let summary = process.env.REASON || 'Skipped unblock run';
+            let verificationCommand = '';
+            let escalationReason = '';
+
+            if (process.env.ARTIFACT_NAME) {
+              const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
+              if (fs.existsSync(filePath)) {
+                const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                summary = String(data.summary || summary);
+                verificationCommand = String(data.verification_command || '');
+                escalationReason = String(data.escalation_reason || '');
+                if (data.status === 'needs-human') {
+                  status = 'needs-human';
+                } else if (process.env.PUSHED === 'true') {
+                  status = 'unblocked';
+                } else {
+                  status = 'no-changes';
+                }
+              }
+            } else if (process.env.ELIGIBLE === 'true') {
+              status = process.env.PUSHED === 'true' ? 'unblocked' : 'no-changes';
+            }
+
+            if (Number.isInteger(prNumber) && prNumber > 0) {
+              if (process.env.ELIGIBLE === 'true' && process.env.MARKER) {
+                const lines = [
+                  `### Factory Unblock — Round ${process.env.ROUND}/${process.env.MAX_ROUNDS} (\`${status}\`)`,
+                  '',
+                  summary,
+                ];
+                if (verificationCommand) lines.push('', `- **Verification:** \`${verificationCommand}\``);
+                if (process.env.PUSHED === 'true' && process.env.NEW_HEAD_SHA) {
+                  lines.push(`- **New head:** \`${process.env.NEW_HEAD_SHA.slice(0, 7)}\``);
+                }
+                if (escalationReason) lines.push(`- **Escalation:** ${escalationReason}`);
+                lines.push('', process.env.MARKER);
+                await github.rest.issues.createComment({
+                  ...context.repo,
+                  issue_number: prNumber,
+                  body: lines.join('\n'),
+                });
+                if (status === 'needs-human') {
+                  await github.rest.issues.addLabels({
+                    ...context.repo,
+                    issue_number: prNumber,
+                    labels: ['needs-human'],
+                  });
+                }
+              } else if (process.env.SHOULD_ESCALATE === 'true') {
+                await github.rest.issues.createComment({
+                  ...context.repo,
+                  issue_number: prNumber,
+                  body: `### Factory Unblock — Escalated (\`${status}\`)\n\n${summary}\n\nAdded \`needs-human\` after ${process.env.MAX_ROUNDS} bounded unblock round(s).`,
+                });
+                await github.rest.issues.addLabels({
+                  ...context.repo,
+                  issue_number: prNumber,
+                  labels: ['needs-human'],
+                });
+              }
+            }
+
+            core.setOutput('unblock-status', status);
+            await core.summary
+              .addHeading(`Factory Unblock: PR #${process.env.PR_NUMBER || 'none'}`, 3)
+              .addTable([
+                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+                ['Status', status],
+                ['Round', `${process.env.ROUND || '0'}/${process.env.MAX_ROUNDS || '3'}`],
+                ['Pushed', process.env.PUSHED || 'false'],
+                ['Head SHA', (process.env.NEW_HEAD_SHA || process.env.OLD_HEAD_SHA || '').slice(0, 12) || 'none'],
+                ['Summary', summary],
+              ])
+              .write();
+
+      - name: Stage unblock telemetry payload
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          UNBLOCK_STATUS: ${{ steps.publish.outputs.unblock-status }}
+          PARENT_TRACEPARENT: ${{ needs.prepare-unblock.outputs.traceparent }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          JOB_ID: ${{ github.job }}
+          PAYLOAD_FILE: ${{ runner.temp }}/factory-unblock-telemetry-payload.json
+          OTEL_FILE: ${{ runner.temp }}/factory-unblock-telemetry.jsonl
+          ROLLUP_FILE: ${{ runner.temp }}/factory-unblock-rollup.jsonl
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const st = process.env.UNBLOCK_STATUS || "skipped";
+            const taskResult =
+              st === "skipped" || st === "already-attempted-head"
+                ? "skipped"
+                : st === "unblocked"
+                  ? "success"
+                  : "failure";
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              pipelineName: "factory-unblock",
+              taskName: "unblock-fix",
+              stage: "unblock",
+              lane: "unblock-fix",
+              taskResult,
+              entityKind: "pr",
+              entityId: process.env.PR_NUMBER || process.env.RUN_ID,
+              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
+              runId: process.env.RUN_ID,
+              runAttempt: process.env.RUN_ATTEMPT,
+              job: process.env.JOB_ID,
+              otelOutputFile: process.env.OTEL_FILE,
+              rollupOutputFile: process.env.ROLLUP_FILE,
+            }));
+          '
+
+      - name: Emit unblock trace telemetry
+        id: emit-telemetry
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: emit-telemetry
+          payload-file: ${{ runner.temp }}/factory-unblock-telemetry-payload.json
+          write-summary: 'false'
+
+      - name: Upload unblock telemetry artifact
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-telemetry-unblock-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/factory-unblock-telemetry.jsonl
+            ${{ runner.temp }}/factory-unblock-rollup.jsonl
+          retention-days: 7
+          if-no-files-found: ignore
+          overwrite: false

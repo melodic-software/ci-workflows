@@ -42,7 +42,7 @@ function createPromptFixture(schemaContent) {
 test("repository slice prompts and outputSchemas validate cleanly under Draft-07", () => {
   const result = validatePrompts({ repoRoot: REPO_ROOT });
   assert.equal(result.ok, true, result.errors.join("\n"));
-  assert.equal(result.checked, 8);
+  assert.equal(result.checked, 9);
   assert.deepEqual(result.errors, []);
 });
 
