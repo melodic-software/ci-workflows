@@ -139,10 +139,7 @@ runs:
             repo: context.repo.repo,
             number: Number(process.env.PR_NUMBER),
           });
-          const rawPr = gql?.repository?.pullRequest || null;
-          const pullRequest = rawPr && process.env.IS_DRAFT === 'true'
-            ? { ...rawPr, isDraft: true }
-            : rawPr;
+          const pullRequest = gql?.repository?.pullRequest || null;
           fs.writeFileSync(
             process.env.PAYLOAD_FILE,
             JSON.stringify({
