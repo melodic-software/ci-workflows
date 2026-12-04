@@ -99,6 +99,16 @@ export const DISABLE_AUTO_MERGE_MUTATION = `
   }
 `.trim();
 
+export const DEQUEUE_PULL_REQUEST_MUTATION = `
+  mutation($pullRequestId: ID!) {
+    dequeuePullRequest(input: { id: $pullRequestId }) {
+      mergeQueueEntry {
+        id
+      }
+    }
+  }
+`.trim();
+
 /**
  * Construct a SHA-bound pull-request GraphQL mutation spec.
  * @param {string} query
@@ -149,17 +159,36 @@ export function buildMergePullRequestMutation(params) {
 }
 
 /**
- * Construct a `disablePullRequestAutoMerge` GraphQL mutation spec.
+ * Construct a pull-request-ID-bound GraphQL mutation spec.
+ * @param {string} query
  * @param {{ readonly pullRequestId: string }} params
  * @returns {AutoMergeMutationSpec}
  */
-export function buildDisableAutoMergeMutation({ pullRequestId }) {
+function buildPrIdMutation(query, { pullRequestId }) {
   const id = typeof pullRequestId === "string" ? pullRequestId.trim() : "";
   if (id === "") {
     throw new Error("pullRequestId must be a non-empty string");
   }
   return Object.freeze({
-    query: DISABLE_AUTO_MERGE_MUTATION,
+    query,
     variables: Object.freeze({ pullRequestId: id }),
   });
+}
+
+/**
+ * Construct a `disablePullRequestAutoMerge` GraphQL mutation spec.
+ * @param {{ readonly pullRequestId: string }} params
+ * @returns {AutoMergeMutationSpec}
+ */
+export function buildDisableAutoMergeMutation(params) {
+  return buildPrIdMutation(DISABLE_AUTO_MERGE_MUTATION, params);
+}
+
+/**
+ * Construct a `dequeuePullRequest` GraphQL mutation spec.
+ * @param {{ readonly pullRequestId: string }} params
+ * @returns {AutoMergeMutationSpec}
+ */
+export function buildDequeuePullRequestMutation(params) {
+  return buildPrIdMutation(DEQUEUE_PULL_REQUEST_MUTATION, params);
 }

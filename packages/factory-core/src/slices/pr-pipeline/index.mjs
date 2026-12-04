@@ -5,10 +5,12 @@ export {
 } from "./auto-merge.mjs";
 export {
   AUTO_MERGE_QUERY,
+  buildDequeuePullRequestMutation,
   buildDisableAutoMergeMutation,
   buildEnableAutoMergeMutation,
   buildEnqueuePullRequestMutation,
   buildMergePullRequestMutation,
+  DEQUEUE_PULL_REQUEST_MUTATION,
   DISABLE_AUTO_MERGE_MUTATION,
   ENABLE_AUTO_MERGE_MUTATION,
   ENQUEUE_PULL_REQUEST_MUTATION,

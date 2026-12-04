@@ -912,6 +912,7 @@ export function executeCommand({
     const hasMutationStep =
       decision.shouldEnable ||
       decision.shouldDisable ||
+      decision.shouldDequeue ||
       decision.shouldEnqueue ||
       decision.shouldMerge;
     return {
@@ -920,6 +921,7 @@ export function executeCommand({
         "auto-merge-status": decision.status,
         "should-enable": String(decision.shouldEnable),
         "should-disable": String(decision.shouldDisable),
+        "should-dequeue": String(decision.shouldDequeue),
         "should-enqueue": String(decision.shouldEnqueue),
         "should-merge": String(decision.shouldMerge),
         "auto-merge-reason": decision.reason,

@@ -3,10 +3,12 @@ import { test } from "node:test";
 
 import {
   AUTO_MERGE_QUERY,
+  buildDequeuePullRequestMutation,
   buildDisableAutoMergeMutation,
   buildEnableAutoMergeMutation,
   buildEnqueuePullRequestMutation,
   buildMergePullRequestMutation,
+  DEQUEUE_PULL_REQUEST_MUTATION,
   DISABLE_AUTO_MERGE_MUTATION,
   ENABLE_AUTO_MERGE_MUTATION,
   ENQUEUE_PULL_REQUEST_MUTATION,
@@ -575,4 +577,83 @@ test("evaluateAutoMergeEligibility handles already-queued and CLEAN PRs for merg
       }),
     /40-hex/u,
   );
+  assert.throws(
+    () => buildDequeuePullRequestMutation({ pullRequestId: "" }),
+    /pullRequestId/u,
+  );
+});
+
+test("evaluateAutoMergeEligibility treats UNSTABLE and HAS_HOOKS like CLEAN for enqueue and direct merge", () => {
+  for (const mergeStateStatus of ["UNSTABLE", "HAS_HOOKS"]) {
+    const enq = evaluateAutoMergeEligibility({
+      mergeEnabled: true,
+      pipelineOutcome: "pass",
+      verifyHold: false,
+      headSha: SHA_A,
+      pullRequest: makeGraphQlPullRequest({
+        isInMergeQueue: false,
+        mergeStateStatus,
+        mergeQueue: { id: "MQ_1" },
+      }),
+    });
+    assert.equal(enq.status, "enqueue", `${mergeStateStatus} enqueue`);
+    assert.equal(enq.shouldEnqueue, true);
+    assert.equal(enq.mutation?.query, ENQUEUE_PULL_REQUEST_MUTATION);
+
+    const direct = evaluateAutoMergeEligibility({
+      mergeEnabled: true,
+      pipelineOutcome: "pass",
+      verifyHold: false,
+      headSha: SHA_A,
+      pullRequest: makeGraphQlPullRequest({
+        isInMergeQueue: false,
+        mergeStateStatus,
+        mergeQueue: null,
+      }),
+    });
+    assert.equal(direct.status, "merge", `${mergeStateStatus} merge`);
+    assert.equal(direct.shouldMerge, true);
+    assert.equal(direct.mutation?.query, MERGE_PULL_REQUEST_MUTATION);
+  }
+});
+
+test("evaluateAutoMergeEligibility returns dequeue when blocked and in merge queue (with optional disarm)", () => {
+  const queuedOnly = evaluateAutoMergeEligibility({
+    mergeEnabled: true,
+    pipelineOutcome: "hold",
+    verifyHold: false,
+    headSha: SHA_A,
+    pullRequest: makeGraphQlPullRequest({
+      isInMergeQueue: true,
+      autoMergeRequest: null,
+      mergeQueue: { id: "MQ_1" },
+    }),
+  });
+  assert.equal(queuedOnly.status, "dequeue");
+  assert.equal(queuedOnly.shouldDequeue, true);
+  assert.equal(queuedOnly.shouldDisable, false);
+  assert.equal(queuedOnly.shouldEnable, false);
+  assert.equal(queuedOnly.mutation?.query, DEQUEUE_PULL_REQUEST_MUTATION);
+  assert.deepEqual(queuedOnly.mutation?.variables, {
+    pullRequestId: "PR_kwDOA12345",
+  });
+
+  const queuedAndArmed = evaluateAutoMergeEligibility({
+    mergeEnabled: true,
+    pipelineOutcome: "pass",
+    verifyHold: true,
+    headSha: SHA_A,
+    pullRequest: makeGraphQlPullRequest({
+      isInMergeQueue: true,
+      autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+      mergeQueue: { id: "MQ_1" },
+    }),
+  });
+  assert.equal(queuedAndArmed.status, "dequeue");
+  assert.equal(queuedAndArmed.shouldDequeue, true);
+  assert.equal(queuedAndArmed.shouldDisable, true);
+  assert.equal(queuedAndArmed.mutation?.query, DEQUEUE_PULL_REQUEST_MUTATION);
+  assert.deepEqual(queuedAndArmed.mutation?.variables, {
+    pullRequestId: "PR_kwDOA12345",
+  });
 });

@@ -92,7 +92,7 @@ on:
         description: Consolidated pipeline outcome (`pass`, `hold`, or `fail`).
         value: ${{ jobs.publish-pipeline-verdict.outputs.pipeline-outcome }}
       auto-merge-status:
-        description: Native squash auto-merge outcome (`armed`, `already-armed`, `enqueued`, `already-queued`, `merged`, `disarmed`, or `skipped`).
+        description: Native squash auto-merge outcome (`armed`, `already-armed`, `enqueued`, `already-queued`, `merged`, `dequeued`, `disarmed`, or `skipped`).
         value: ${{ jobs.enable-auto-merge.outputs.auto-merge-status || 'skipped' }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream merge/post-merge telemetry.
@@ -1596,7 +1596,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      auto-merge-status: ${{ steps.arm.outputs.auto-merge-status || steps.enqueue.outputs.auto-merge-status || steps.merge.outputs.auto-merge-status || steps.disarm.outputs.auto-merge-status || steps.eval.outputs.auto-merge-status || steps.token.outputs.auto-merge-status || 'skipped' }}
+      auto-merge-status: ${{ steps.arm.outputs.auto-merge-status || steps.enqueue.outputs.auto-merge-status || steps.merge.outputs.auto-merge-status || steps.dequeue.outputs.auto-merge-status || steps.disarm.outputs.auto-merge-status || steps.eval.outputs.auto-merge-status || steps.token.outputs.auto-merge-status || 'skipped' }}
     steps:
       - name: Check auto-merge token
         id: token
@@ -1770,6 +1770,40 @@ jobs:
             await core.summary.addHeading(`Squash-Merged: PR #${process.env.PR_NUMBER}`, 4).addTable([
               [{ data: 'Field', header: true }, { data: 'Value', header: true }],
               ['Status', '`merged`'], ['Merge method', '`SQUASH`'], ['Head SHA', `\`${process.env.HEAD_SHA}\``],
+            ]).write();
+
+      - name: Dequeue PR from merge queue
+        id: dequeue
+        if: ${{ steps.token.outputs.has-token == 'true' && steps.eval.outputs.should-dequeue == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
+          AUTO_MERGE_REASON: ${{ steps.eval.outputs.auto-merge-reason }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+        with:
+          github-token: ${{ secrets.AUTO_MERGE_TOKEN }}
+          script: |
+            const mutation = `
+              mutation($pullRequestId: ID!) {
+                dequeuePullRequest(input: { id: $pullRequestId }) {
+                  mergeQueueEntry { id }
+                }
+              }
+            `;
+            const clean = (v) => String(v ?? '').replaceAll(/[\r\n|]+/g, ' ').trim();
+            try {
+              await github.graphql(mutation, JSON.parse(process.env.MUTATION_INPUT));
+            } catch (error) {
+              await core.summary.addHeading(`Merge Queue Dequeue Failed: PR #${process.env.PR_NUMBER}`, 4)
+                .addTable([[{ data: 'Status', header: true }, { data: 'Error', header: true }], ['`failed`', clean(error.message)]]).write();
+              throw error;
+            }
+            core.setOutput('auto-merge-status', 'dequeued');
+            await core.summary.addHeading(`Merge Queue Dequeued: PR #${process.env.PR_NUMBER}`, 4).addTable([
+              [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+              ['Status', '`dequeued`'], ['Head SHA', `\`${process.env.HEAD_SHA}\``],
+              ['Reason', clean(process.env.AUTO_MERGE_REASON)],
             ]).write();
 
       - name: Disarm native squash auto-merge

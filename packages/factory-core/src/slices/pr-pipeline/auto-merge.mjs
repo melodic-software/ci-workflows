@@ -5,6 +5,7 @@
  */
 
 import {
+  buildDequeuePullRequestMutation,
   buildDisableAutoMergeMutation,
   buildEnableAutoMergeMutation,
   buildEnqueuePullRequestMutation,
@@ -28,6 +29,8 @@ export const MERGE_HOLD_LABELS = Object.freeze([
 const HOLD_LABEL_SET = new Set(
   MERGE_HOLD_LABELS.map((label) => label.toLowerCase()),
 );
+
+const READY_MERGE_STATES = new Set(["CLEAN", "UNSTABLE", "HAS_HOOKS"]);
 
 /**
  * Normalize a raw GraphQL `repository.pullRequest` node into an `AutoMergePrInput`.
@@ -111,6 +114,8 @@ function extractLabelNames(labels) {
  * @param {AutoMergeStatus} status
  * @param {string} reason
  * @param {{
+ *   readonly shouldDisable?: boolean;
+ *   readonly shouldDequeue?: boolean;
  *   readonly blockingReasons?: readonly string[];
  *   readonly matchedHoldLabels?: readonly string[];
  *   readonly unresolvedThreadCount?: number;
@@ -122,7 +127,8 @@ function makeResult(status, reason, extra = {}) {
   return Object.freeze({
     status,
     shouldEnable: status === "eligible",
-    shouldDisable: status === "disarm",
+    shouldDisable: extra.shouldDisable ?? status === "disarm",
+    shouldDequeue: extra.shouldDequeue ?? status === "dequeue",
     shouldEnqueue: status === "enqueue",
     shouldMerge: status === "merge",
     reason,
@@ -248,23 +254,30 @@ export function evaluateAutoMergeEligibility({
 
   const prId = typeof resolvedPr.id === "string" ? resolvedPr.id.trim() : "";
   if (blockingReasons.length > 0) {
-    const canDisarm =
+    const canMutate =
       mergeEnabled === true &&
-      resolvedPr.autoMergeEnabled === true &&
       (!resolvedPr.state || resolvedPr.state === "OPEN") &&
       prId !== "";
-    return makeResult(
-      canDisarm ? "disarm" : "skipped",
-      blockingReasons.join("; "),
-      {
-        blockingReasons,
-        matchedHoldLabels,
-        unresolvedThreadCount: Math.max(0, unresolvedThreadCount),
-        mutation: canDisarm
-          ? buildDisableAutoMergeMutation({ pullRequestId: prId })
-          : null,
-      },
-    );
+    const shouldDequeue = canMutate && resolvedPr.isInMergeQueue === true;
+    const shouldDisable = canMutate && resolvedPr.autoMergeEnabled === true;
+    const status = shouldDequeue
+      ? "dequeue"
+      : shouldDisable
+        ? "disarm"
+        : "skipped";
+    const mutation = shouldDequeue
+      ? buildDequeuePullRequestMutation({ pullRequestId: prId })
+      : shouldDisable
+        ? buildDisableAutoMergeMutation({ pullRequestId: prId })
+        : null;
+    return makeResult(status, blockingReasons.join("; "), {
+      shouldDisable,
+      shouldDequeue,
+      blockingReasons,
+      matchedHoldLabels,
+      unresolvedThreadCount: Math.max(0, unresolvedThreadCount),
+      mutation,
+    });
   }
 
   if (resolvedPr.isInMergeQueue === true) {
@@ -286,11 +299,11 @@ export function evaluateAutoMergeEligibility({
   const mergeState = String(resolvedPr.mergeStateStatus ?? "")
     .trim()
     .toUpperCase();
-  if (mergeState === "CLEAN") {
+  if (READY_MERGE_STATES.has(mergeState)) {
     if (resolvedPr.hasMergeQueue === true) {
       return makeResult(
         "enqueue",
-        "pull request is CLEAN with a merge queue configured",
+        `pull request is ${mergeState} with a merge queue configured`,
         {
           unresolvedThreadCount,
           mutation: buildEnqueuePullRequestMutation({
@@ -300,13 +313,17 @@ export function evaluateAutoMergeEligibility({
         },
       );
     }
-    return makeResult("merge", "pull request is CLEAN without a merge queue", {
-      unresolvedThreadCount,
-      mutation: buildMergePullRequestMutation({
-        pullRequestId: prId,
-        expectedHeadOid: normalizedHeadSha,
-      }),
-    });
+    return makeResult(
+      "merge",
+      `pull request is ${mergeState} without a merge queue`,
+      {
+        unresolvedThreadCount,
+        mutation: buildMergePullRequestMutation({
+          pullRequestId: prId,
+          expectedHeadOid: normalizedHeadSha,
+        }),
+      },
+    );
   }
 
   if (resolvedPr.autoMergeEnabled === true) {

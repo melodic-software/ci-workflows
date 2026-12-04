@@ -412,6 +412,13 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
   );
   assert.match(String(mergeStep.if), /should-merge == 'true'/u);
   assert.match(String(mergeStep.with?.script), /mergePullRequest/u);
+  const dequeueStep = autoMergeJob.steps.find((step) => step.id === "dequeue");
+  assert.ok(
+    dequeueStep !== undefined,
+    "enable-auto-merge must define dequeue step",
+  );
+  assert.match(String(dequeueStep.if), /should-dequeue == 'true'/u);
+  assert.match(String(dequeueStep.with?.script), /dequeuePullRequest/u);
   const disarmStep = autoMergeJob.steps.find((step) => step.id === "disarm");
   assert.ok(
     disarmStep !== undefined,

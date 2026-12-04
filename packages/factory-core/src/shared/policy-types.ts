@@ -241,6 +241,7 @@ export type AutoMergeStatus =
   | "enqueue"
   | "merge"
   | "disarm"
+  | "dequeue"
   | "skipped";
 
 export interface AutoMergePrInput {
@@ -273,6 +274,7 @@ export interface AutoMergeEligibilityResult {
   readonly status: AutoMergeStatus;
   readonly shouldEnable: boolean;
   readonly shouldDisable: boolean;
+  readonly shouldDequeue: boolean;
   readonly shouldEnqueue: boolean;
   readonly shouldMerge: boolean;
   readonly reason: string;

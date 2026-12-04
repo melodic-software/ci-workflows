@@ -841,11 +841,54 @@ test("evaluate-auto-merge outputs mutation variables when eligible and writes st
     assert.equal(merge.outputs["auto-merge-status"], "merge");
     assert.equal(merge.outputs["should-merge"], "true");
     assert.equal(merge.outputs["should-enqueue"], "false");
+    assert.equal(merge.outputs["should-dequeue"], "false");
     assert.deepEqual(JSON.parse(merge.outputs["mutation-input-json"]), {
       pullRequestId: "PR_kwDO_merge",
       expectedHeadOid: headSha,
     });
     assert.equal(merge.summaryMarkdown, "");
+
+    const dequeueFile = path.join(dir, "auto-merge-dequeue.json");
+    writeFileSync(
+      dequeueFile,
+      JSON.stringify({
+        mergeEnabled: true,
+        pipelineOutcome: "hold",
+        verifyHold: false,
+        headSha,
+        pullRequest: {
+          id: "PR_kwDO_dequeue",
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: headSha,
+          mergeStateStatus: "BLOCKED",
+          isInMergeQueue: true,
+          mergeQueue: { id: "MQ_1" },
+          headRepository: { nameWithOwner: "example-org/demo" },
+          baseRepository: { nameWithOwner: "example-org/demo" },
+          autoMergeRequest: { enabledAt: "2026-12-04T12:00:00Z" },
+          labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+          reviewThreads: {
+            totalCount: 0,
+            pageInfo: { hasNextPage: false },
+            nodes: [],
+          },
+        },
+      }),
+    );
+    const dequeue = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: dir,
+      payloadFile: dequeueFile,
+    });
+    assert.equal(dequeue.outputs["auto-merge-status"], "dequeue");
+    assert.equal(dequeue.outputs["should-dequeue"], "true");
+    assert.equal(dequeue.outputs["should-disable"], "true");
+    assert.deepEqual(JSON.parse(dequeue.outputs["mutation-input-json"]), {
+      pullRequestId: "PR_kwDO_dequeue",
+    });
+    assert.equal(dequeue.summaryMarkdown, "");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

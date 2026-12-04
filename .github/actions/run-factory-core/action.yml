@@ -214,7 +214,7 @@ outputs:
     description: Directory path for shard 12 when multi-shard, else empty.
     value: ${{ steps.run.outputs.shard-12-dir }}
   auto-merge-status:
-    description: Auto-merge eligibility outcome (`eligible`, `already-armed`, `already-queued`, `enqueue`, `merge`, `disarm`, or `skipped`).
+    description: Auto-merge eligibility outcome (`eligible`, `already-armed`, `already-queued`, `enqueue`, `merge`, `disarm`, `dequeue`, or `skipped`).
     value: ${{ steps.run.outputs.auto-merge-status }}
   should-enable:
     description: "`true` when `enablePullRequestAutoMerge` should be invoked."
@@ -222,6 +222,9 @@ outputs:
   should-disable:
     description: "`true` when `disablePullRequestAutoMerge` should be invoked."
     value: ${{ steps.run.outputs.should-disable }}
+  should-dequeue:
+    description: "`true` when `dequeuePullRequest` should be invoked."
+    value: ${{ steps.run.outputs.should-dequeue }}
   should-enqueue:
     description: "`true` when `enqueuePullRequest` should be invoked."
     value: ${{ steps.run.outputs.should-enqueue }}
