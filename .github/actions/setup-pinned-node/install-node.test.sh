@@ -166,22 +166,49 @@ else
   bad "ensure-node.sh is executable" "missing +x on $ENSURE"
 fi
 
-mkdir -p "$T/ensure-mise/home/.local/share/mise/shims" "$T/ensure-mise/bin"
-for tool in bash sh dirname tr; do
+mkdir -p "$T/ensure-mise/home/.local/share/mise/shims" \
+  "$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin" \
+  "$T/ensure-mise/bin"
+for tool in bash sh dirname tr readlink; do
   ln -s "$(command -v "$tool")" "$T/ensure-mise/bin/$tool"
 done
-printf '#!/bin/sh\necho v24.14.0\n' >"$T/ensure-mise/home/.local/share/mise/shims/node"
+printf '#!/bin/sh\necho v24.99.0\n' >"$T/ensure-mise/home/.local/share/mise/shims/node"
 chmod +x "$T/ensure-mise/home/.local/share/mise/shims/node"
+printf '#!/bin/sh\necho v24.14.0\n' >"$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin/node"
+chmod +x "$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin/node"
 : >"$T/ensure-mise/path"
 printf '24.21.0\n' >"$T/ensure-mise/.node-version"
-out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/ensure-mise/home" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/cache-empty" GITHUB_PATH="$T/ensure-mise/path" \
+out=$(env -i PATH="$T/ensure-mise/home/.local/share/mise/shims:$T/ensure-mise/bin" HOME="$T/ensure-mise/home" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/cache-empty" GITHUB_PATH="$T/ensure-mise/path" RUNNER_TEMP="$T" \
   bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
 rc=$?
-if [[ $rc -eq 0 && $(cat "$T/ensure-mise/path") == "$T/ensure-mise/home/.local/share/mise/shims" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
-  ok "ensure-node resolves preinstalled mise shims onto GITHUB_PATH without downloading"
+want_mise_bin="$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin"
+if [[ $rc -eq 0 && $(cat "$T/ensure-mise/path") == "$want_mise_bin" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
+  ok "ensure-node ignores mise/shims and exports immutable mise/installs bin onto GITHUB_PATH"
 else
-  bad "ensure-node resolves mise shims" "rc=$rc path=$(cat "$T/ensure-mise/path") out=$out"
+  bad "ensure-node ignores mise/shims and exports immutable mise/installs bin" "rc=$rc path=$(cat "$T/ensure-mise/path") out=$out"
+fi
+
+mkdir -p "$T/ensure-ws/workspace/bin" \
+  "$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin" \
+  "$T/ensure-ws/cache/node/24.21.0/x64/bin"
+printf '#!/bin/sh\necho v24.99.0\n' >"$T/ensure-ws/workspace/bin/node"
+chmod +x "$T/ensure-ws/workspace/bin/node"
+ln -s "$T/ensure-ws/workspace/bin/node" "$T/ensure-ws/cache/node/24.21.0/x64/bin/node"
+touch "$T/ensure-ws/cache/node/24.21.0/x64.complete"
+printf '#!/bin/sh\necho v24.14.0\n' >"$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin/node"
+chmod +x "$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin/node"
+: >"$T/ensure-ws/path"
+out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/ensure-ws/home" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/ensure-ws/cache" GITHUB_WORKSPACE="$T/ensure-ws/workspace" \
+  GITHUB_PATH="$T/ensure-ws/path" RUNNER_TEMP="$T" \
+  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
+rc=$?
+want_ws_fallback="$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin"
+if [[ $rc -eq 0 && $(cat "$T/ensure-ws/path") == "$want_ws_fallback" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
+  ok "ensure-node rejects binaries resolving inside GITHUB_WORKSPACE"
+else
+  bad "ensure-node rejects workspace binaries" "rc=$rc path=$(cat "$T/ensure-ws/path") out=$out"
 fi
 
 mkdir -p "$T/ensure-old/bin" "$T/ensure-old/cache/node/24.21.0/x64/bin"
