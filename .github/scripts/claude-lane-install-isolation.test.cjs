@@ -29,7 +29,7 @@ const isolationSteps = (file) =>
   steps(file).filter((step) => step.uses === COMPOSITE);
 
 const LANES = {
-  "pr-review-cli.yml": [3, "true"],
+  "_agent-leg.yml": [1, "true"],
 };
 
 test("every lane job installs through the composite", () => {

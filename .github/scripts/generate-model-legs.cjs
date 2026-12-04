@@ -102,11 +102,13 @@ function check(workflowText, spec) {
 }
 
 const specs = () =>
-  fs
-    .readdirSync(specDir)
-    .filter((file) => file.endsWith(".cjs"))
-    .sort()
-    .map((file) => require(path.join(specDir, file)));
+  fs.existsSync(specDir)
+    ? fs
+        .readdirSync(specDir)
+        .filter((file) => file.endsWith(".cjs"))
+        .sort()
+        .map((file) => require(path.join(specDir, file)))
+    : [];
 
 function main(argv, specList = specs(), rootDir = root) {
   const checkOnly = argv.includes("--check");

@@ -249,15 +249,6 @@ authentication and before minting a broad deployment credential.
 [Its README](.github/actions/verify-pulumi-deploy-policy/README.md) states the
 contract rules and how to change a repository's emitted subject.
 
-### `check-author-trust`
-
-the Claude lanes' author trust rule, defined
-once: a `User` whose numeric id is in `allowed-author-ids` or a `Bot` whose
-id is in `allowed-bot-sender-ids`. Takes a JSON array of `{type, id}` and
-returns the trusted `"<type>:<id>"` keys. An empty or malformed list trusts
-no one. pr-review uses it to decide which closing issues the code review
-reads in full.
-
 ### `editorconfig-checker`
 
 editorconfig-checker validation of tracked
@@ -842,7 +833,7 @@ held it.
 `comment-lint-ci.sh --level` reads the repository's own `comment_lint` at the
 merge base: `off` ends the step in seconds, and `report` or `block` installs
 the hash-pinned pygments into a virtual environment and runs the lint.
-`pr-run-checks.yml` and `pr-run-checks-go.yml` run it behind a `comment-lint`
+`factory-checks.yml` and `pr-run-checks-go.yml` run it behind a `comment-lint`
 input, default `true`, before any step that runs the pull request's code;
 the repository's comment settings stay the switch.
 Needs a Linux runner with python3 and its venv module; pygments installs
@@ -869,8 +860,8 @@ synced from standards fall back to the standards file through this action's
 caller's copy when it has one: `gitleaks` (`.gitleaks.toml`),
 `editorconfig-checker` (`.editorconfig-checker.json`), `shellcheck`
 (`.shellcheckrc`) and `actionlint` (`.github/actionlint.yaml`).
-`check-dependabot-policy`, `bump-versions`, `automerge-dependabot`'s gate and
-queue, and `collect-settled-threads` read standards-owned policy files from
+`check-dependabot-policy`, `bump-versions`, and `automerge-dependabot`'s gate and
+queue read standards-owned policy files from
 this action's checkout under the rule in
 [Policy ownership](#policy-ownership-and-action-inputs). `lychee-offline`
 (`lychee.toml`), `typos` (`_typos.toml`) and `markdownlint`
@@ -1034,8 +1025,7 @@ output between), which ends as the limit stop above. `tools`,
 the CLI flags of the same names. `disallow-mcp` (`true` by default) appends
 `mcp__*` to `--disallowedTools` (deduplicated when `disallowed-tools`
 already lists it), so MCP tools stay blocked alongside `--strict-mcp-config`
-unless a lane explicitly sets `disallow-mcp: false`; `run-review-chunks`
-forwards the same input to every chunk's leg. `plugin-dirs` passes each directory to
+unless a lane explicitly sets `disallow-mcp: false`. `plugin-dirs` passes each directory to
 `--plugin-dir` and `--add-dir`, so a plugin's skills can read their own
 files under `--restricted`; `add-dirs` passes more `--add-dir` directories.
 Each entry must resolve, with no `..` part, to an existing directory inside
@@ -1075,8 +1065,7 @@ newlines collapsed. Tool results, thinking, system and user messages, the
 final result text and an assistant message the CLI wrote as an error never
 print, and a line holding the leg's credential or an Anthropic key shape
 prints as `[line withheld: it matched the credential check]`. A lane whose
-agent reads private content sets `live-log: false`; run-review-chunks
-passes the same input to every chunk's leg.
+agent reads private content sets `live-log: false`.
 
 **Telemetry receiver.** `otel-receiver` (`false` by default) keeps the leg's
 OpenTelemetry traces and logs. Left off, the action starts nothing and the
@@ -1095,7 +1084,6 @@ upload it, which scans and seals it. The receiver stops when the leg ends,
 however it ends, and a receiver failure adds a warning without changing the
 leg's outcome. A leg's tool processes share the runner's loopback, so they
 can send the receiver data too; the receiver keeps at most 60 MiB.
-`run-review-chunks` runs no receiver.
 
 **Loopback key proxy.** By default the managed settings must pin
 `env.ANTHROPIC_BASE_URL` to `https://api.anthropic.com`. A caller that
@@ -1160,8 +1148,7 @@ passes it to the action; job C declares `needs` on job B,
 and passes `fallback-reason` from job B's `handoff-reason` through fixed
 compares. The status and write jobs read job C's outputs when it ran,
 else job B's, else job A's. With the fallback secret empty, job B never
-hands off and job C never runs. `pr-review-cli.yml` is the reference
-implementation.
+hands off and job C never runs.
 
 ### `apply-claude-managed-settings`
 
@@ -1189,66 +1176,9 @@ without either tool. `remove-sudo: "true"` then removes sudo and docker
 access in the same step. Uses no Actions cache, since the cache unpacks
 while sudo still works (its `action.yml` says why).
 
-### `pr-review-cli.yml` internal steps
-
-Each runs with no model; the workflow passes each one everything through env,
-and each one's `action.yml` describes what it does:
-
-- `.github/actions/resolve-review-scope` — the scope step.
-- `.github/actions/build-review-diff` — the full-diff step.
-- `.github/actions/generate-review-chunks` — the diff-split step.
-- `.github/actions/build-review-prompt` — the compose step.
-- `.github/actions/collect-review-result` — the extract step.
-- `.github/actions/publish-review` — the publish step.
-- `.github/actions/apply-review-hold` — the add-only hold step.
-
-### `build-review-criteria`
-
-the criteria step of `pr-review-cli.yml`,
-with no model: for a head whose `docs/conventions/source-control.yaml`
-names `melodic-software/standards`, runs claude-code-plugins'
-`org-standards.sh review` over the standards checkout `download-standards`
-made, so the review reads the organization's `REVIEW.md` with the
-repository's appended, or the repository's alone behind
-`<!-- review-base: replace -->` (the standards contract's "Review criteria:
-`REVIEW.md`"); otherwise the review reads the repository's own `REVIEW.md`
-(its `action.yml` describes what it does).
-
-### `collect-settled-threads`
-
-`pr-review-cli.yml`'s
-settled-threads step, with no model: the pull request's review threads a
-listed account resolved or a listed person answered, text kept only through claude-code-plugins'
-`select-trusted-text`, each with whether its lines changed since it was
-settled, so the review does not re-raise a settled point. The trusted-actor
-list is standards' own at `standards-ref`, gated on the base commit's
-`docs/conventions/source-control.yaml` (see
-[Policy ownership](#policy-ownership-and-action-inputs)); failing closed, the
-step fails and writes nothing (its `action.yml` describes what it does).
-
-### `collect-prior-findings`
-
-`pr-review-cli.yml`'s
-prior-findings step, with no model: runs claude-code-plugins'
-`prior-findings.mjs` for the lane's own earlier findings and its rounds
-against `loop.review-rounds`, read from the default branch's
-`docs/conventions/pr-pipeline.yaml`, so the review does not repeat a finding
-on unchanged lines (its `action.yml` describes what it does).
-
-### `resolve-pull-request`
-
-`pr-review-cli.yml`'s
-`resolve-pull-request` job, for a `workflow_run` or `workflow_dispatch`
-caller that sets `pr-number`: one
-`pulls.get`, whose state, draft flag, head repository, author, head and
-base the lane's gates read in place of the `pull_request` event's, and a
-skip with a notice when the head is no longer `head-sha` (its `action.yml`
-describes what it does).
-
 ### `report-api-budget`
 
-each `pr-review-cli.yml` job's last
-step: the `api-calls` notice (`github-token=N not-modified=M graphql=K`),
+a lane job's last step: the `api-calls` notice (`github-token=N not-modified=M graphql=K`),
 the `api-routes` notice (`github-token <route>=<count> ... rest=<count>`)
 and the `api-budget` notice (`token=github-token ... cost=N`) the hub
 collector reads, built from the `x-ratelimit-*` headers and URLs of the
@@ -1276,47 +1206,26 @@ in place of `actions/setup-node` (its `README.md` says why).
 
 ### `check-key-credit`
 
-`pr-review-cli.yml`'s `check-key-credit`
-job: skips the key job while the key's credit stop in any job of the
-repository on the same key is inside `key-credit-window-hours` (default 1),
-reading one artifact name, `key-credit-stop-<SECRET_NAME>`, with the job
-token (one call), and runs the key on any failure. Past the window, while
-that marker is still kept, a second call reads the probing marker
-`key-credit-probing-<SECRET_NAME>`: the first gate to pass the key
-uploads it (kept 7 days), and later gates skip while it is newer than the
-action's `probe-minutes` input (default 15). A gate that reads before the
-probe is listed still passes the key. The window backs off from those same
-reads: each consecutive credit stop doubles it, capped at 24 hours, and
-`key-credit-reset-at` (the rotation tool's `vars.KEY_CREDIT_RESET_AT`)
+skips the key job while the key's credit stop in any job of the repository on
+the same key is inside `key-credit-window-hours` (default 1), reading one
+artifact name, `key-credit-stop-<SECRET_NAME>`, with the job token (one call),
+and runs the key on any failure. Past the window, while that marker is still
+kept, a second call reads the probing marker `key-credit-probing-<SECRET_NAME>`:
+the first gate to pass the key uploads it (kept 7 days), and later gates skip
+while it is newer than the action's `probe-minutes` input (default 15). A gate
+that reads before the probe is listed still passes the key. The window backs off
+from those same reads: each consecutive credit stop doubles it, capped at 24
+hours, and `key-credit-reset-at` (the rotation tool's `vars.KEY_CREDIT_RESET_AT`)
 starts it over. A key whose credit returns on its monthly cycle, or one set
 by hand with `gh secret set`, writes no reset, so it waits out the current
 step, at most 24 hours; the action's `action.yml` gives the one-line manual
-reset. An empty `window-hours` or `probe-minutes` is the default, so
-callers pass an unset `vars.KEY_CREDIT_WINDOW_HOURS` as it is. Lanes call
-it through `select-model-credential` (below), not directly.
-
-### `check-kill-switch`
-
-`pr-review-cli.yml`'s
-`check-kill-switch` job, run only when the caller sets `kill-switch`: the
-org switch (`vars.CLAUDE_LANES_DISABLED`) and the repository switch
-(`vars.CLAUDE_LANES_REPO_DISABLED`) each let the lane proceed only on
-exactly `false`, so unset stops it. Always exits 0; its `proceed` output
-gates the lane (its `action.yml` describes the inputs).
-
-### `review-levels`
-
-the review levels `pr-review-cli.yml`'s
-compose step reads: `levels.json`, the one built-in table (quick, standard,
-deep), and `levels.cjs`, which merges the caller's `CLAUDE_REVIEW_LEVELS`
-over it, falls back to the built-in default with an `::error::` annotation
-when a level variable is unusable, refuses a `review-level` input that
-names no level, and fills the run's model, effort and turn budget the
-inputs leave empty.
+reset. An empty `window-hours` or `probe-minutes` is the default, so callers
+pass an unset `vars.KEY_CREDIT_WINDOW_HOURS` as it is. Lanes call it through
+`select-model-credential` (below), not directly.
 
 ### `select-model-credential`
 
-the one place every Claude
+the one place a legacy Claude
 model lane picks its credential: the role's API key, then its subscription
 token, then the central fallback token, each leg its own job. A `start`
 call reads the key's credit history (`check-key-credit`, its calls only)
@@ -1327,22 +1236,12 @@ next job's leg from the launcher's handoff. Each job's `if:` compares that
 `next-leg` output to its own leg. `key-off` holds the key off by hand,
 which the credit history cannot; every key leg passes the org variable
 `CLAUDE_API_KEYS_DISABLED` (`true` in any letter case sends every keyed
-lane to the subscription; unset or `false` keeps the key), and
-pr-review-cli also
-`REVIEWS_KEY_EXHAUSTED` (its `action.yml` describes the inputs; `select.cjs` the
-rules). `pr-review-cli.yml` calls it.
-
-### `check-review-reads`
-
-`pr-review-cli.yml`'s step after
-the extract step: holds the review's read count to the files the leg's own
-transcript shows read, before the review leaves the job (its `action.yml`
-states the rule).
+lane to the subscription; unset or `false` keeps the key) (its `action.yml`
+describes the inputs; `select.cjs` the rules).
 
 ### `upload-lane-transcript`
 
-the step after each model leg in
-`pr-review-cli.yml`: scans the leg's execution file,
+scans a leg's execution file,
 seals it to the caller's `lane-transcript-public-key` input and uploads only
 the sealed file for 7 days, for claude-code-plugins' transcript puller. An
 empty key skips with a notice (its `action.yml` describes the record and
@@ -1468,66 +1367,22 @@ Hosted workflow defaults use explicit GA operating-system generations
 keeps hosted/self-hosted parity reviews tied to a declared image contract while
 GitHub continues the normal weekly patching of each hosted image generation.
 
-### `pr-run-checks.yml`
+### `factory-checks.yml`
 
-the consolidated hygiene lane: **one job, one
-runner spin-up**, `detect-changes` once, then every content-agnostic
-composite as a step, so a caller pays one runner start instead of one per
-tool. It never calls a per-tool reusable workflow — composites are the unit of
-reuse. Required inputs: `runner` (no default; a
-hosted default would silently bill a private caller's pool) and `filters`
-(`detect-changes` filter groups). `timeout-minutes` defaults to `15`.
-Thirteen boolean toggles — `typos`, `gitleaks`, `editorconfig`, `markdown`,
-`shellcheck`, `actionlint`, `exec-bit`, `machine-specific-paths`,
-`eol-renormalize`, `comment-hygiene`, `comment-lint`, `lychee-offline`,
-`check-jsonschema` —
-turn composites off; all default `true` except `check-jsonschema`, whose
-`files` input is required and has no universal default (pass
-`check-jsonschema-files` and `check-jsonschema-builtin-schema`; one call
-carries one schema family). Enabling it with no `check-jsonschema-files`
-**fails the job** rather than skipping the validation: a gate that disappears
-on a typo is the failure mode this lane exists to prevent.
-`machine-specific-paths-exclude` and
-`comment-hygiene-exclude` pass a Git pathspec exclusion to those two scans;
-`lychee-offline-exclude` passes space-separated path regexes to lychee.
-`markdown-extra-globs` (default empty) appends extra markdownlint-cli2 glob
-arguments after the composite default `**/*.md`. The value is space-separated:
-the markdown composite word-splits `globs` with `read -a` on IFS whitespace,
-and each word is one glob argument. With the input empty, the step forwards
-`**/*.md` only. With it set, the step forwards that default followed by the
-caller value, because passing `globs` replaces the composite default. A path
-containing a space cannot be expressed. This workflow does not forward the
-shellcheck composite's `extra-globs` input; that input exists only when a
-caller uses the shellcheck action directly, and its value is a
-newline-delimited Git pathspec list rather than these space-separated
-globs. A caller whose markdown does not end
-in `.md` passes the extra paths on `with:`:
+the consolidated factory checks workflow: **one job, one runner spin-up**,
+`detect-changes` once, then every content-agnostic composite as a step, configured
+by `.factory.json` (`config-path`, default `.factory.json`) and caller `filters`.
+Required inputs: `runner` (no default; a hosted default would silently bill a
+private caller's pool) and `filters` (`detect-changes` filter groups). Supports
+the check toggles (`typos`, `gitleaks`, `editorconfig`, `markdown`, `shellcheck`,
+`actionlint`, `exec-bit`, `machine-specific-paths`, `eol-renormalize`,
+`comment-hygiene`, `comment-lint`, `lychee-offline`, `check-jsonschema`),
+exclude inputs, and `markdown-extra-globs` (default empty; appends extra
+markdownlint-cli2 globs after `**/*.md` via `read -a`):
 
 ```yaml
 markdown-extra-globs: dot_claude/CLAUDE.md.tmpl dot_codex/AGENTS.md.tmpl .chezmoitemplates/agent-instructions-shared
 ```
-
-Every other composite input keeps its composite-side default. **Skipping is
-by filter group name**: a composite step is skipped when the caller declares
-a group named exactly after its toggle and that group evaluated `false`; an
-undeclared group leaves the composite ungated, because fail-open is the
-detection contract. Outputs: `results` (the detection JSON, verbatim) and
-`outcome` (`success` or `failure`). Every composite runs under
-`continue-on-error: true` and one join step names the first failure and fails
-the job, so one failing tool never hides the rest. Gate downstream lanes with
-`fromJSON(needs.pr-run-checks.outputs.results || '{}')['<group>'] != 'false'`: a
-reusable workflow publishes no outputs when its job fails, so
-`needs.pr-run-checks.result` stays the authoritative verdict. The caller's job block
-must grant `contents: read` and `pull-requests: read` — a called workflow
-cannot elevate, and the detection pass reads the pull request's file listing.
-`zizmor` is not among the toggles: callers run it through the
-`pr-audit-workflows.yml` reusable below in a separate job.
-
-The composites run through `$/.github/actions/<x>`, which resolves against
-the repository and commit that host the called workflow, not the caller's
-checkout. A consumer therefore runs the composite bodies at the ref it
-calls (`@main` or a SHA), and this repository's own `./` call runs them at the commit under
-test.
 
 ```yaml
 jobs:
@@ -1535,7 +1390,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-    uses: melodic-software/ci-workflows/.github/workflows/pr-run-checks.yml@main
+    uses: melodic-software/ci-workflows/.github/workflows/factory-checks.yml@main
     with:
       runner: ubuntu-24.04
       filters: |
@@ -1882,424 +1737,15 @@ guidance][osv-installation]. Native OSV requires a governed `runner`.
 The lane-outcome record in `report-lane-outcome`'s annotations is a public
 contract: [docs/lane-outcome.md](docs/lane-outcome.md).
 
-### `pr-review-cli.yml`
+### `factory-pr-pipeline.yml`
 
-`pr-review-cli.yml` is the single reusable workflow for both PR review lanes
-(`lane: code` and `lane: security`), running on GitHub-hosted `ubuntu-24.04`
-with one Claude review lane, `lane:
-code` (`/review:code-review`) or `lane: security`
-(`/review:security-review`), on `.github/actions/run-claude-cli` with the
-two-job pattern above: the funding `role` (default `reviews`) API key in
-the `review-key` job, its subscription token in `review-subscription`
-after a handoff, with no key, or when the caller's
-`CLAUDE_API_KEYS_DISABLED` or `REVIEWS_KEY_EXHAUSTED` variable is `true`,
-and the optional `FALLBACK_CLAUDE_CODE_OAUTH_TOKEN` secret in `review-fallback` after the
-subscription job hands off, each choice made by
-`.github/actions/select-model-credential`. The model jobs are read-only
-(`actions: read`, `contents: read`, `issues: read`, `pull-requests: read`,
-`cache-mode: none`, no `id-token`), and the model gets Read, Grep, Glob,
-Skill and Agent under
-`--permission-mode dontAsk`, the review plugin from claude-code-plugins'
-default-branch tip, and the diff and pull request context as files whose
-`FULL DIFF:`, `REVIEW SCOPE: incremental` and `PR CONTEXT:` prompt lines
-name them. It returns its findings, summary and inline comments as
-structured output. The `publish-review` job (`Publish Review` in both
-lanes, so its check is `<caller job name> / Publish Review`; runs from
-before the rename show `Status` or `review-status`, and the hold step
-still reads both), with no model, posts them through
-`.github/actions/publish-review`. `publish: comments` posts one COMMENT
-review as `github-actions[bot]`, the lane's marker comment and the
-`claude-lane-review-complete` notice, and goes red when no review
-happened; so does the leg whose review did not finish, unless it handed
-off, so a re-run of failed jobs runs that leg again. Any other `publish` value is summary mode, for a shadow run: no
-comment, review, marker or notice, a job summary and a
-credential-scanned JSON artifact instead, lane records under a `-shadow`
-lane id, and no job ever red. The caller grants `contents: read` and
-`pull-requests: write` in both modes and, in summary mode, does not cancel
-in-progress runs, and grants `actions: read` for the `check-key-credit` job,
-which skips the key job for `key-credit-window-hours` after the key's
-credit stop and, like the key job, does not run while either variable
-above is `true`, and `actions: read` with `checks: read` for the status job,
-which reads its earlier runs' cost hold notices. GitHub fails the run at
-startup when the caller does not grant both. The workflow header carries the canonical caller and
-the security model. `kill-switch: true` (default `false`) runs the
-`check-kill-switch` job first, which stops the lane with a notice on the
-caller's `CLAUDE_LANES_DISABLED` or `CLAUDE_LANES_REPO_DISABLED` variable
-unless exactly `false`, or on the lane's own switch set to `true`:
-`CLAUDE_REVIEW_DISABLED` for `lane: code`, `CLAUDE_SECURITY_REVIEW_DISABLED`
-for `lane: security`, neither stopping the other lane. The switches are
-read once, when the run starts, so a run already past that job keeps going
-until it is cancelled, and the org and repository switches stop only
-callers that pass `kill-switch: true`. The `model`, `effort` and
-`max-turns` inputs default to empty, and an empty value, passed or not,
-takes them from a review level: `review-level`, else the caller's
-`CLAUDE_REVIEW_LEVEL` variable, else `standard` (opus), with the caller's
-`CLAUDE_REVIEW_LEVELS` JSON merged over the built-in levels
-(`.github/actions/review-levels`). A `review-level` input that names no
-level fails the compose step, which turns the run red under
-`publish: comments`; a `CLAUDE_REVIEW_LEVEL` or `CLAUDE_REVIEW_LEVELS` the
-lane cannot use logs an `::error::` annotation naming the field and runs
-the built-in default. `model-args` wins over both; one without `--model`
-or `--effort` takes that value from the input, else the level, and one
-with all three flags reads neither the `review-level` input nor a level
-variable. A `workflow_run` caller, such as review after another
-workflow finishes on the pull request, sets `pr-number` and `head-sha`
-(optionally `base-sha` and `event-action`): the `resolve-pull-request` job reads
-the pull request once, the gates check its state, draft flag, head
-repository and author from that read, and the lane skips with a notice
-when the head moved. A `workflow_dispatch` caller sets the same inputs.
-When its own workflow dispatches with `GITHUB_TOKEN`, the actor is
-`github-actions[bot]`, so it also sets `dispatcher-actor-ids` (`41898282`).
-That id lets the bot start the model jobs on a `workflow_dispatch` run with
-`pr-number` and nothing else. Unlike `allowed-bot-sender-ids`, it never
-trusts a closing issue's author. The lane cannot see which workflow
-dispatched the run, so the calling repository proves the dispatch came
-from its trusted workflow. A `pull_request` caller leaves `pr-number` unset; the
-lane reads the pull request from the event. With `hold-label` set, comments mode also holds the
-pull request for a person: when the review returns a `hold` with criterion
-`cost` (only a change that can cause a real charge, as the compose step's
-prompt lists) or `critical-security`, and a reason, or when a changed
-executable or archive is not on the `binary-allowlist` file the merge base
-holds (path and SHA-256; criterion `binary-artifact`, added by the job,
-never the model), the status job adds
-that label and one
-`<!-- claude-lane-hold lane=<lane> sha=<head> criteria=<list> -->`
-comment through `.github/actions/apply-review-hold`. It never removes a
-label, and a failed write turns the check red. The workflow outputs
-`hold` and `hold-criteria`. The hold writes with `pull-requests: write`;
-create the label in the repository first. A cost hold is not added again
-when a trusted person's recorded cost decision covers the head; the head
-it decided comes from this lane's own `claude-lane-hold` check-run notices
-in earlier runs, never from a comment, which any workflow on
-`GITHUB_TOKEN` can post as `github-actions[bot]`. A
-`hold-paths` glob never holds: the prompt asks the review to give a
-matching changed file extra security scrutiny. The checks stay advisory
-([Claude lanes](#claude-lanes--shared-consumption-contract)): a caller that
-wants a hold enforced reads the label in its own required check.
-`engine` (default `skill`) picks what reviews: `skill` runs the lane's
-review plugin skill; `native`, with `lane: code` only, has the prompt run
-the bundled Claude Code `/code-review` on the diff file, never with
-`--comment` or `--fix`, and return its findings as the same structured
-**Advisory checks.** Every Claude lane check (`Publish Review` in both review
-lanes) is advisory: github-iac ADR 0011 keeps
-agentic review advisory, and `CI Status` is the only required check. Never make
-one required; a caller that wants a lane's hold enforced reads the label in its
-own required check.
-
-**Skips.** The workflow skips draft PRs, fork PRs (no secrets reach them; review
-fork changes by hand), Dependabot, and every bot actor whose event sender id is
-not in `allowed-bot-sender-ids`. It accepts `pull_request`, or `workflow_run` /
-`workflow_dispatch` callers that set `pr-number`.
-
-**Cadence.** `opened`, `reopened` and `ready_for_review` review the whole pull
-request; the lane writes its whole diff to `.claude-lane/pr.diff`.
-A later push reviews only the pull request's files that changed since
-the lane's last completed review; the prompt names them and the job writes
-their diff to `.claude-lane/incremental.diff`. A push
-reviews the whole pull request instead when no earlier review is recorded, the
-recorded head is not an ancestor of the new head (force push or rebase), 300
-or more files changed since, a base-branch merge since then changed a file the
-pull request also changes (or 300 or more files, too many to check), or the
-API returns no patch for a changed text file (too large to show). A push that
-changes no file of the pull request is not reviewed again, and neither is a
-rebase or restack onto the same base branch that leaves the pull request's
-files, their statuses, and every one of those paths' mode, type and content
-as reviewed. The marker comment's second line records the base branch,
-merge base, and caller workflow each review used.
-The lane reads only a marker naming its own caller, so another caller's or an
-earlier retired-lane marker never narrows or skips its review. A skip is taken
-only while the pull request's live head is still the run's head.
-
-**The lane's comment.** Each lane posts one pull request comment of its own,
-written with the job token (author `github-actions[bot]`), created once and
-edited in place after each completed review and each designed skip, whatever
-`incremental-review` says. Its first line is the hidden marker
-`<!-- claude-lane-reviewed-head lane=<id> sha=<head> -->` that the scope step
-and other repositories' tooling parse; its visible body names the head it
-covers, the findings count and the review summary (a skip keeps the last
-summary).
-
-**Status check, red means no review.** `publish-review` (`<caller job name> /
-Publish Review`) stays advisory and goes red, naming the cause, whenever no
-review happened (`auth`, `rate-limit`, `overloaded`, `max-turns`, `timeout`,
-`install-failed`, `no-execution`, `other`, `incomplete`, `partial`, or
-`no-outcome`). A review that was not needed (nothing changed, or docs only)
-stays green and says why in the job summary.
-
-**Coverage.** In `pr-review-cli.yml` the model also returns `files_read`, how
-many of the changed files in scope it read whole; the job counts the files in
-scope and the diff's bytes itself. A review that read fewer files than it
-changed, whose diff is over one review's 300000-byte read budget, or that was
-one review of more than 40 files that are not identical copies or verified
-renames, is
-`partial`: red, no completion notice, and its comment's first visible line
-states `read <n> of <m> changed file(s)` and, for a diff over the read budget
-or the file cap, its bytes or files before the findings count, as the failure
-line does, with the
-hidden marker at `sha=none` so the next push reviews the whole pull request
-and no merge gate reads the head as reviewed. A review with no `files_read`
-is `incomplete`. The job also checks the count against its own evidence
-(`.github/actions/check-review-reads`). The `reads-check-mode` input, else
-the `REVIEW_READS_CHECK_MODE` variable, else `report`, sets what it does.
-`report` (the default) logs `pr-review-cli reads` notices (`listed`,
-`unread`, `mode`) and a warning naming unread files, and changes no verdict,
-count or status line. `enforce` holds the read count to the evidence; turn
-it on for every caller by setting the organization variable
-`REVIEW_READS_CHECK_MODE=enforce`. Any other value enforces, with a warning.
-Under `enforce`, a file of the scope's list (or of
-`.claude-lane/to-read.txt` when copies or verified renames count as read) is
-read only when the transcript of the review that holds it, its subagents
-included, shows Read results giving the line number of every non-empty line
-of each of its sections in a diff file the job wrote. It compares line
-numbers, not text, so a line the tool truncates still counts; for a file on
-the job's binary-files list only the lines before its first hunk count. Each
-file without that evidence lowers the count, so the review is `partial`, and
-is named after `no read evidence for` on the status line when its path is
-plain. A missing or unparsable transcript or diff leaves its files unread.
-The check is skipped, with the model's count standing as before and the status
-line saying `per-file read check skipped`, only when no Read result of a job
-diff file is recognized and at least one is unrecognized. Recognized means it
-carries the CLI's structured line range (even of 0 lines) or at least one
-numbered line. Unrecognized means it has no structured range, came from a Read
-with no limit and no offset other than 1, of a job diff file of n > 0 lines,
-and holds at least min(n, 5) non-empty lines that are not tool notices, none
-of them numbered. Any other result, such as a Read past the end of the file,
-is no evidence and leaves its files unread.
-
-**Identical copies.** Changed files whose whole change is
-identical (modifications with the same content and mode before and after, or
-additions of the same content and mode) are grouped in
-`.claude-lane/identical.txt`; a hold-paths match never groups, nor an
-executable file, nor the root `lefthook.yml`, nor a file under the root
-`.github/` or `.husky/`, under a `.claude/` or `hooks/` directory, or named
-`package.json`, `.mcp.json`, `action.yml`, `action.yaml`, `*.sh`, `*.bash`,
-`*.zsh`, `*.ps1` or `*.psm1`, which is
-reviewed at its own path. The one exception is the `generated-copies` input:
-a repository path to a file of `<source> <copy>` lines, read at the merge base.
-A copy only the head's file declares counts only when its bytes and mode at the
-head are what its source at the head generates, the comparison
-`scripts/sync-shared-copies.sh --check` makes in claude-code-plugins, so a pull
-request can register a new copy but cannot declare any other file one; a
-one-byte difference and the file is read. A copy only the head declares at one
-of those paths is read in full; only a merge-base declaration, reviewed in an
-earlier pull request, lets a copy there group. Copies it declares of one
-source group with each other, executable or (declared at the merge base) at one
-of those paths, but never with any other file or past a hold-paths match. An incremental review groups
-only the files in its scope whose change since the last reviewed head is
-identical too; when the job cannot compare that head, nothing groups. The
-review reads each group's first path, and the job counts the copies as read.
-
-**Verified renames.** Only documentation and static media moves outside held
-paths are discounted; everything else is read. On a whole review, such a file
-the pull request moves without changing it is listed in
-`.claude-lane/renames.txt` (old path, a tab, the new path) and counted as
-read, as an identical copy is. Both paths must end in an extension of
-RENAME_INERT_EXTENSIONS, matched without case: `md`, `mdx`, `txt`, `rst`,
-`adoc`, `png`, `jpg`, `jpeg`, `gif`, `webp`, `ico`, `pdf`, `woff`, `woff2`,
-`ttf` (not `svg`, which can carry script); a name with no extension is never
-discounted. Only a rename git
-pairs at 100% similarity (`git diff --find-renames`, passed explicitly so a
-runner's `diff.renames` cannot change it) whose blob is the same on both sides
-and whose mode is a non-executable regular file's on both counts. A rename
-whose old or new path matches `hold-paths` or SENSITIVE_PATHS (the paths
-listed under identical copies above), or whose new path is under
-`.github/workflows/`, an executable, a symlink, or a rename with any content
-or mode change, is an ordinary changed file and is read. So is a rename whose
-old or new path is quoted or not a plain path of letters, digits and
-`._/@+-`, or is over 500 characters, and one from or into a path where a file
-is run, loaded or published by where it sits (RENAME_HELD_PATHS: `SKILL.md`,
-`skills/`, `agents/`, `commands/`, `hooks/`, `.claude-plugin/`, `.claude/`,
-`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `GEMINI.md`,
-`copilot-instructions.md`, `rules/`, `instructions/`, `prompts/`,
-`output-styles/`, `requirements*.txt`, `constraints*.txt`, `CMakeLists.txt`,
-`conftest.py`, `*.config.{js,mjs,cjs,ts}`, the root
-`.devcontainer/` and `.vscode/`, `.npmrc`, `Makefile`, `Dockerfile*`,
-`CODEOWNERS`, `package.json`, `pyproject.toml`), which wins over the
-extension. With an empty
-SENSITIVE_PATHS list no rename is verified. The number of verified renames is
-not capped. The prompt names every listed rename and asks the review to check
-each new path for what still names the old one and to read a file whose new
-path makes it run, load or publish differently. When copies or renames count
-as read, `.claude-lane/to-read.txt` lists the other files in scope and the
-prompt states the exact `files_read` a complete review returns. The review's
-summary ends with `Verified renames: <n> of <m> changed file(s) ...` and its
-coverage carries `renames`, so the read count shows why. An incremental review
-lists none.
-
-**Generated data files.** The `generated-data` input is a repository path to a
-file of paths or globs, one per line (globbed as `hold-paths`; blank lines and
-`#` comments skipped), read at the merge base so a pull request cannot declare
-its own files; a file missing there warns and declares none. A changed file it
-declares leaves the diff, the file list and the file total, on a whole and an
-incremental review alike, so a large generated file no review can read whole
-does not make every review `partial`. Only a modification or addition of a
-non-executable regular file at a path of letters, digits and `._/@+-`, whose
-diff section is over 7500 bytes (one review's 300000-byte read budget over the
-40 files it reads whole), is left out; a smaller edit, an executable file, a
-symlink, a rename, or a `hold-paths` or SENSITIVE_PATHS match is still
-reviewed. The comment's first visible line names the first 10 files left out
-(`; <n> data file(s) not reviewed: <path>, ... and <m> more`), and the
-coverage in the shadow report lists them as `data_files`. A push that changes
-only data files needs no new review. Gitleaks and every other check still scan
-the file.
-
-```yaml
-with:
-  generated-data: scripts/generated-data.txt
-```
-
-**Media files.** The `media-paths` input is a repository path to a file of
-globs naming where audio, image, video and font files live, read at the merge
-base like `generated-data`, so a pull request cannot choose which of its own
-files skip text review. A changed file under one of them, whose extension and
-magic bytes name the same type, that is a non-executable regular file outside
-`hold-paths` and SENSITIVE_PATHS, keeps git's header-only section instead of
-its bytes under `--text`, followed by its runs of 10 or more printable bytes
-behind `|`; a file with 16384 or more bytes of such runs, and every other
-file, keeps its `--text` section. A moved file under the globs at both paths
-is one rename section. `.claude-lane/media-files.txt` names each one's type,
-size and blob. A recording or image then no longer puts a pull request over
-the read budget.
-
-```yaml
-with:
-  media-paths: scripts/review-media-paths.txt
-```
-
-**Executables and archives.** Every changed regular file whose first bytes
-name an executable or archive (ELF, PE, Mach-O, Java class, WebAssembly, DEX,
-Lua bytecode, zip, gzip, xz, bzip2, 7z, zstd, rar, lz4, lzip, compress, ar,
-cpio, tar, CAB, xar, OLE), that ends in a zip directory, that appends a gzip,
-tar, xz or bzip2 archive after a shell prologue (`#!`, `.sh`, `.bash`, `.zsh` or
-`.ksh`), that is a Git LFS pointer, or whose extension
-[OpenSSF Scorecard's Binary-Artifacts check](https://github.com/ossf/scorecard/blob/main/docs/checks.md#binary-artifacts)
-lists — as well as every new or changed submodule (gitlink, mode `160000`) —
-holds the pull request for a person with `hold-label`, criterion
-`binary-artifact`. The check runs on every run that scopes the pull request,
-docs-only and no-change skips included, and the hold applies whatever the
-review returns or whether it completes. The `binary-allowlist` input is a
-repository path to a file in `sha256sum` format, read at both the merge base
-and the base branch tip (`BASE_SHA`): a file passes only when a
-`<sha256>  <path>` line names its path and the SHA-256 of its bytes at the head
-on both commits, so removing a line from the base branch revokes it even for a
-stale branch. A pull request cannot list its own file; a separate one adds the
-line first. The hold comment names up to 10 held files with their SHA-256
-(`unread` for unreadable blobs and submodules, which cannot be allowlisted).
-
-```yaml
-with:
-  binary-allowlist: scripts/review-binary-allowlist.txt
-```
-
-**Binary files.** A whole review names the files in scope that
-`git diff --numstat` counts no lines for (`-<TAB>-`), at a path of letters,
-digits and `._/@+-`, as `binary_files` in its coverage. They stay in the diff,
-the file list and the file total, so a review that leaves them unread is still
-`partial`; its reason names the first 10
-(`; <n> binary file(s) not reviewable as text: <path>, ... and <m> more`).
-
-**Chunks.** Three limits in the workflow's `env`, each defined there once and
-read by every leg's shell and script steps, size a review: `READ_BUDGET`
-(300000 bytes), `MAX_CHUNK_FILES` (40 files) and the chunk ceiling
-`MAX_CHUNKS` (75, which is 3000 files at 40 a chunk, GitHub's own PR file cap). A diff in scope over the read budget, or with more than 40 files,
-is split at file boundaries, each file whole, into at most 75 chunks of at most
-300000 bytes and 40 files by claude-code-plugins'
-`.github/scripts/diff-chunking/diff_chunking.py split`, read from that repository's default-branch tip. Each leg reviews the first chunk in its review step
-and the rest in one step (`.github/actions/run-review-chunks`), `CHUNK_PARALLELISM`
-(8) at once, which installs the CLI once and runs run-claude-cli's launcher per
-chunk with the same credential, tool rules and protections; the later chunks
-start once the first succeeded and handed nothing on, and no chunk starts after
-one failed or handed off. That step's limit is 3 minutes plus, for each round of
-`CHUNK_PARALLELISM` later chunks, the leg's per-chunk cap and a minute (12 or 14 a
-round for the code or security lane), so a review of one chunk keeps the
-first step's 14 or 16 minutes and only a review that needs more chunks gets
-more. GitHub Actions takes a job's `timeout-minutes` only from contexts known
-before the job starts, never its own steps, so each leg's job limit is sized
-for the ceiling (313 or 353 minutes, under the 6-hour job limit) and every
-step keeps its own limit. The later chunks' transcripts are sealed as one,
-under the job id ending `-chunks`. The identical copies and verified renames in scope are left out first:
-when the whole diff fits the read budget and the rest fits 40 files it is one
-review; when only the rest fits both caps it is one review of the rest,
-written to `.claude-lane/chunks/distinct.diff`, whose size is the one checked
-against the read budget; when the rest alone is over either cap only the rest
-is split; in both the copies and renames count as read. Otherwise the whole
-diff is split, copies and renames included.
-Each chunk returns at most `CHUNK_COMMENTS` (12) comments and a summary
-of its share of one review's 20000 characters, at least
-`CHUNK_SUMMARY_CHARS` (1500); past 20 chunks both caps shrink so all chunks
-together keep at most `CHUNK_SUMMARY_TOTAL` (30000) characters and
-`CHUNK_COMMENTS_TOTAL` (240) comments, never below 400 characters and 3
-comments a chunk, all in the workflow's `env`; one review of the whole diff
-keeps 25 and 20000. Over its comment cap a chunk posts its most severe findings
-first and lists the rest in its summary. A summary over its cap is never cut: the
-review is `incomplete`. The extract step merges the chunks:
-
-- A comment another chunk made at the same line with the same text
-  (whitespace and case aside) is dropped. Any other comment is its own
-  finding, two on one line included.
-- At most 25 stay inline, ranked CRITICAL, IMPORTANT, SUGGESTION by
-  publish-review's reading of the body's severity line. The rest are listed in
-  the summary under "Findings not posted inline", whole.
-- The chunks' `critical-findings:` lines merge into one line at the end of the
-  summary: each chunk's count (its one line, else its summary-only findings,
-  which publish-review would count as CRITICAL), plus the listed CRITICAL
-  comments. The merge gates read only a summary with exactly one such line.
-- publish-review keeps 60000 characters of a summary and, after one bad inline
-  anchor, posts every inline comment in it. The merged summary plus every
-  inline and malformed comment as publish-review would list it must fit that
-  limit, and the review must stay under 100 KB. To fit, the list's entries
-  shorten to 300, then 120 characters, then locations grouped by path; then
-  the least severe inline comment joins the list and the steps repeat. A
-  review that still does not fit is `incomplete`, naming the findings and
-  the characters they need.
-
-The findings are the chunks' sums less the dropped duplicates,
-the files read their sum, each chunk's capped at the files the job counted
-in it. A chunk whose step failed, did not run, handed off or returned no
-well-formed review leaves no verdict, so the review is `incomplete`; a handoff
-sends the next leg to review every chunk again. A diff the split refuses (a
-file over the budget, more than 20 chunks, so more than 800 files that are not
-copies or verified renames, or a chunk over 40 files) is reviewed whole and stays `partial`;
-when the refusal is the ceiling, the step's warning and the review's summary
-name the chunk count the diff needs and the ceiling.
-
-**Completion record.** The status step leaves one notice titled
-`claude-lane-review-complete` on the lane's check run, for a merge gate to
-read through the check-run annotations API:
-
-| Outcome | Notice message |
-|---|---|
-| Completed review | `claude-lane-review-complete lane=<id> sha=<head> findings=<N> inline=<K> scope=whole` |
-| Completed incremental review | `... findings=<N> inline=<K> scope=incremental since=<last reviewed head>` |
-| Either, reviewed on the fallback token | the same message with a last field `account=fallback` |
-| Nothing changed since the last review | `claude-lane-review-complete lane=<id> sha=<head> skip=no-change through=<last reviewed head>` |
-| Every file in scope is documentation | `claude-lane-review-complete lane=<id> sha=<head> skip=docs-only` |
-
-`<id>` is `claude-review` or `claude-security-review`. `N` is the model's own
-count, so text in the diff can talk it down; `N` below `K` is `incomplete`,
-which bounds that only when inline comments exist. A count below the summary's
-`manifest <field>: flag` lines (bulleted or backticked included) is raised to
-their number, with a log line. A failed, skipped or
-incomplete review leaves no notice.
-A `rate-limit` failure stays red but reads "AI review skipped: usage limit
-reached; re-run after it resets".
-A `max-turns` failure stays red but reads "`<lane>` stopped: turn budget used",
-a sizing stop rather than an infrastructure error.
-Every outcome annotation, and a notice on a run that completed, also carries
-the lane-outcome record ([docs/lane-outcome.md](docs/lane-outcome.md)): the
-class, the credential, the fallback reason, turns and the turn cap, the
-models and, on `rate-limit`, the reset time and window from the run's newest
-`rejected` `rate_limit_event` (none without one), the time also exposed as
-the composite's `resets-at` output.
-Re-run a failed review with `gh run rerun --failed`.
-Both lanes also expose `review-failed` and `failure-class` as workflow
-outputs; `incomplete` sets `review-failed` to `true`.
-
-**Adoption.** Callers are distributed through the org's sync-managed
-components in
-[`melodic-software/standards`](https://github.com/melodic-software/standards).
-Where a repo's caller is sync-managed, change it at the component source and
-let the sync carry it to every target.
+`factory-pr-pipeline.yml` is the unified reusable PR pipeline (`code-review`,
+`security-review`, `merge-risk`, optional `spec-verify` and `unblock`, plus
+optional `merge` via `factory-pr-pipeline-merge.yml`), configured declaratively
+per repository through `.factory.json` (`schemas/factory.v1.schema.json`).
+Every Claude lane runs isolated under `_agent-leg.yml` / `run-claude-cli` with
+explicit caller `runner` routing, skips draft and fork PRs, and stays advisory
+to required `CI Status` per org ADR 0011.
 
 ## Triage: fleet-wide single-workflow failure spikes
 
@@ -2335,13 +1781,13 @@ mirrors of the standards catalog.
 
 **Standards-owned policy files.** `check-dependabot-policy`, `bump-versions`,
 `pr-automerge-dependabot.yml` and its queue (`automerge-dependabot`'s gate),
-`maintenance-bump-pinned-versions.yml` and `collect-settled-threads` read
+and `maintenance-bump-pinned-versions.yml` read
 `components/dependabot-policy/policy.json` or
 `components/trusted-actors/trusted-actors.json` only from
 `melodic-software/standards` at the one commit `download-standards` resolves,
 and only when the repository's `docs/conventions/source-control.yaml` names
-`melodic-software/standards` as its `standards_repository` (`named.sh`;
-`build-review-criteria` applies the same rule). A synced copy is never read.
+`melodic-software/standards` as its `standards_repository` (`named.sh`).
+A synced copy is never read.
 With no standards repository named, or the file unreadable, each fails closed;
 its entry says which commit's `source-control.yaml` it reads and what failing
 closed means for it.

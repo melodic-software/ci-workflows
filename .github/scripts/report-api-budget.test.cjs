@@ -27,10 +27,9 @@ const {
   watch,
 } = require(path.join(ACTION_DIR, "api-budget.cjs"));
 const WORKFLOW_TEXT = fs.readFileSync(
-  path.join(ROOT, ".github", "workflows", "pr-review-cli.yml"),
+  path.join(ROOT, ".github", "workflows", "factory-pr-pipeline.yml"),
   "utf8",
 );
-const WORKFLOW = parseWorkflow(WORKFLOW_TEXT);
 const FLOOR = parseWorkflow(
   fs.readFileSync(
     path.join(ROOT, ".github", "workflows", "intake-label-needs-triage.yml"),
@@ -40,13 +39,13 @@ const FLOOR = parseWorkflow(
 
 const RUNNER = {
   GITHUB_WORKFLOW_REF:
-    "melodic-software/ci-workflows/.github/workflows/pr-review-cli.yml@refs/tags/v0.65.2",
-  GITHUB_JOB: "publish-review",
+    "melodic-software/ci-workflows/.github/workflows/factory-pr-pipeline.yml@refs/tags/v0.65.2",
+  GITHUB_JOB: "publish-pipeline-verdict",
   GITHUB_RUN_ID: "39931677333",
   GITHUB_RUN_ATTEMPT: "2",
 };
 const WHERE =
-  "workflow=.github/workflows/pr-review-cli.yml job=publish-review run=39931677333 attempt=2";
+  "workflow=.github/workflows/factory-pr-pipeline.yml job=publish-pipeline-verdict run=39931677333 attempt=2";
 const NOTICE = "::notice title=api-budget::";
 const CALLS = "::notice title=api-calls::";
 const ROUTES = "::notice title=api-routes::";
@@ -380,28 +379,6 @@ const URLS = {
   bare: "https://api.github.com/graphql",
 };
 
-for (const job of ["review-key", "review-subscription", "review-fallback"]) {
-  test(`${job}: the scope step runs through resolve-review-scope`, () => {
-    assert.equal(
-      WORKFLOW.jobs[job].steps.find((s) => s.id === "scope").uses,
-      "$/.github/actions/resolve-review-scope",
-    );
-  });
-}
-
-test("every pr-review-cli job ends by logging the job token's budget", () => {
-  for (const [name, job] of Object.entries(WORKFLOW.jobs)) {
-    assertLogsBudget(job.steps.at(-1), name);
-  }
-  for (const job of ["review-key", "review-subscription"]) {
-    assert.equal(
-      WORKFLOW.jobs[job].steps.at(-1).with.responses,
-      `\${{ runner.temp }}/compare.http\n\${{ runner.temp }}/pr-context.json.http\n`,
-      job,
-    );
-  }
-});
-
 const API_CALL = /github\.(rest|graphql|paginate|request)\b/u;
 const recordersOf = (workflow) =>
   Object.entries(workflow.jobs).flatMap(([job, { steps }]) =>
@@ -476,25 +453,6 @@ test("the floor-labeler recorder records each response and refusal as api-budget
       readingLine(404, bare.response.headers, routeOf(URLS.bare)),
   );
 });
-
-for (const action of [
-  "publish-review",
-  "apply-review-hold",
-  "resolve-review-scope",
-]) {
-  test(`${action} watches its Octokit client before it runs`, () => {
-    const script = parseWorkflow(
-      fs.readFileSync(
-        path.join(ROOT, ".github", "actions", action, "action.yml"),
-        "utf8",
-      ),
-    ).runs.steps[0].with.script;
-    assert.match(
-      script,
-      /require\(path\.join\(process\.env\.ACTION_PATH, "\.\.", "report-api-budget", "api-budget\.cjs"\)\)\.watch\(github, "github-token"\);\n[^\n]*\nawait run\(/u,
-    );
-  });
-}
 
 const ROUTE_VECTORS =
   `https://api.github.com/repos/melodic-software/claude-code-plugins/issues/42/comments?per_page=100&page=2	repos/{repo}/issues/{n}/comments	melodic,claude-code-plugins,per_page,page=2

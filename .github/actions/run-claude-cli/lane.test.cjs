@@ -2142,20 +2142,11 @@ test("disallow-mcp appends mcp__* by default, deduplicates, opts out with false,
   }
 });
 
-test("the disallow-mcp input defaults to true and reaches run-claude-cli and run-review-chunks", async () => {
-  for (const [actionName, stepId] of [
-    ["run-claude-cli", "run"],
-    ["run-review-chunks", "loop"],
-  ]) {
-    const action = readAction(actionName);
-    assert.equal(action.inputs["disallow-mcp"].default, "true", actionName);
-    const step = action.runs.steps.find((s) => s.id === stepId);
-    assert.equal(
-      step.env.LANE_DISALLOW_MCP,
-      `\${{ inputs.disallow-mcp }}`,
-      actionName,
-    );
-  }
+test("the disallow-mcp input defaults to true and reaches run-claude-cli", async () => {
+  const action = readAction("run-claude-cli");
+  assert.equal(action.inputs["disallow-mcp"].default, "true");
+  const step = action.runs.steps.find((s) => s.id === "run");
+  assert.equal(step.env.LANE_DISALLOW_MCP, `\${{ inputs.disallow-mcp }}`);
 });
 
 test("plugin-dirs pass as --plugin-dir and --add-dir, add-dirs as --add-dir, resolved in the workspace", async () => {
@@ -3936,15 +3927,11 @@ test("readConfig turns the live view on by default, off with false, and refuses 
   }
 });
 
-test("the live-log input defaults to true and reaches the run step of both actions", async () => {
+test("the live-log input defaults to true and reaches the run step of run-claude-cli", async () => {
   const cli = readAction("run-claude-cli");
   assert.equal(cli.inputs["live-log"].default, "true");
   const step = cli.runs.steps.find((s) => s.id === "run");
   assert.equal(step.env.LANE_LIVE_LOG, `\${{ inputs.live-log }}`);
-  const chunks = readAction("run-review-chunks");
-  assert.equal(chunks.inputs["live-log"].default, "true");
-  const loop = chunks.runs.steps.find((s) => s.id === "loop");
-  assert.equal(loop.env.LANE_LIVE_LOG, `\${{ inputs.live-log }}`);
 });
 
 test("lane.cjs exports judgeLeg and linesToMessages for the plugin-eval handoff", () => {
