@@ -379,53 +379,94 @@ test("all five public factory workflow facades enforce workflow_call, least-priv
     autoMergeJob.if,
     /head\.repo\.full_name == github\.event\.pull_request\.base\.repo\.full_name/u,
   );
-  assert.ok(
-    autoMergeJob.steps.some(
-      (step) =>
-        step.id === "token" &&
-        step.env?.GH_TOKEN === `\${{ secrets.AUTO_MERGE_TOKEN }}`,
-    ),
-    "enable-auto-merge must check optional AUTO_MERGE_TOKEN cleanly",
+  assert.equal(
+    prDoc.on.workflow_call.outputs["merge-enabled"]?.value,
+    `\${{ jobs.resolve-pr-context.outputs.merge-enabled || 'false' }}`,
+  );
+  const reconcileStep = autoMergeJob.steps.find(
+    (step) =>
+      step.id === "reconcile" &&
+      step.uses === "$/.github/actions/reconcile-auto-merge",
   );
   assert.ok(
-    autoMergeJob.steps.some(
+    reconcileStep !== undefined,
+    "enable-auto-merge must delegate to $/.github/actions/reconcile-auto-merge",
+  );
+  assert.equal(reconcileStep.with?.token, `\${{ secrets.AUTO_MERGE_TOKEN }}`);
+  assert.deepEqual(Object.keys(reconcileStep.with ?? {}).sort(), [
+    "base-ref",
+    "head-sha",
+    "is-draft",
+    "is-fork",
+    "merge-enabled",
+    "pipeline-outcome",
+    "pr-number",
+    "token",
+    "verify-hold",
+  ]);
+  assert.equal(
+    autoMergeJob.outputs["auto-merge-status"],
+    `\${{ steps.reconcile.outputs.status || 'skipped' }}`,
+  );
+
+  const actionText = fs.readFileSync(
+    path.join(
+      REPO_ROOT,
+      ".github",
+      "actions",
+      "reconcile-auto-merge",
+      "action.yml",
+    ),
+    "utf8",
+  );
+  const actionDoc = parseWorkflow(actionText);
+  assert.deepEqual(Object.keys(actionDoc.inputs ?? {}).sort(), [
+    "base-ref",
+    "head-sha",
+    "is-draft",
+    "is-fork",
+    "merge-enabled",
+    "pipeline-outcome",
+    "pr-number",
+    "token",
+    "verify-hold",
+  ]);
+  assert.deepEqual(Object.keys(actionDoc.outputs ?? {}).sort(), [
+    "reason",
+    "status",
+  ]);
+  assert.doesNotMatch(actionText, /::(?:error|warning|notice)::/u);
+  const actionSteps = actionDoc.runs.steps;
+  const preflightStep = actionSteps.find((step) => step.id === "preflight");
+  assert.ok(
+    preflightStep !== undefined,
+    "reconcile-auto-merge must define preflight step",
+  );
+  assert.match(String(preflightStep.run), /no-auto-merge-token/u);
+  assert.match(String(preflightStep.run), /fork-pr/u);
+  assert.ok(
+    actionSteps.some(
       (step) =>
+        step.id === "eval" &&
         step.uses === "$/.github/actions/run-factory-core" &&
         step.with?.command === "evaluate-auto-merge",
     ),
   );
-  const armStep = autoMergeJob.steps.find((step) => step.id === "arm");
-  assert.ok(armStep !== undefined, "enable-auto-merge must define arm step");
-  assert.match(String(armStep.if), /should-enable == 'true'/u);
-  assert.match(String(armStep.with?.script), /enablePullRequestAutoMerge/u);
-  const enqueueStep = autoMergeJob.steps.find((step) => step.id === "enqueue");
-  assert.ok(
-    enqueueStep !== undefined,
-    "enable-auto-merge must define enqueue step",
-  );
-  assert.match(String(enqueueStep.if), /should-enqueue == 'true'/u);
-  assert.match(String(enqueueStep.with?.script), /enqueuePullRequest/u);
-  const mergeStep = autoMergeJob.steps.find((step) => step.id === "merge");
-  assert.ok(
-    mergeStep !== undefined,
-    "enable-auto-merge must define merge step",
-  );
-  assert.match(String(mergeStep.if), /should-merge == 'true'/u);
-  assert.match(String(mergeStep.with?.script), /mergePullRequest/u);
-  const dequeueStep = autoMergeJob.steps.find((step) => step.id === "dequeue");
-  assert.ok(
-    dequeueStep !== undefined,
-    "enable-auto-merge must define dequeue step",
-  );
-  assert.match(String(dequeueStep.if), /should-dequeue == 'true'/u);
-  assert.match(String(dequeueStep.with?.script), /dequeuePullRequest/u);
-  const disarmStep = autoMergeJob.steps.find((step) => step.id === "disarm");
-  assert.ok(
-    disarmStep !== undefined,
-    "enable-auto-merge must define disarm step",
-  );
-  assert.match(String(disarmStep.if), /should-disable == 'true'/u);
-  assert.match(String(disarmStep.with?.script), /disablePullRequestAutoMerge/u);
+  for (const [id, flag, mutation] of [
+    ["arm", "should-enable", "enablePullRequestAutoMerge"],
+    ["enqueue", "should-enqueue", "enqueuePullRequest"],
+    ["merge", "should-merge", "mergePullRequest"],
+    ["dequeue", "should-dequeue", "dequeuePullRequest"],
+    ["disarm", "should-disable", "disablePullRequestAutoMerge"],
+  ]) {
+    const step = actionSteps.find((item) => item.id === id);
+    assert.ok(
+      step !== undefined,
+      `reconcile-auto-merge must define ${id} step`,
+    );
+    assert.match(String(step.if), new RegExp(`${flag} == 'true'`, "u"));
+    assert.match(String(step.with?.script), new RegExp(mutation, "u"));
+  }
 
   const intakeText = readWorkflow("factory-intake.yml").text;
   assert.match(intakeText, /allow\.size > 0/u);
