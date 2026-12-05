@@ -384,52 +384,19 @@ jobs:
             core.setOutput('pivot', String(pivot));
             core.setOutput('events', events.join(','));
 
-      - name: Rebase and push dossier branch atomically
+      - name: Create verified dossier branch commit atomically
+        id: push
         if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
-        shell: bash
-        env:
-          DOSSIER_BRANCH: ${{ needs.resolve-config.outputs.dossier-branch }}
-          ISSUE_NUMBER: ${{ inputs.issue-number }}
-          STAGE_DIR: ${{ runner.temp }}/dossier-staged
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for attempt in 1 2 3; do
-            git -c "http.https://github.com/.extraheader=$auth_header" fetch origin "$DOSSIER_BRANCH" 2>/dev/null || true
-            if git rev-parse --verify "origin/$DOSSIER_BRANCH" >/dev/null 2>&1; then
-              git checkout -B "$DOSSIER_BRANCH" "origin/$DOSSIER_BRANCH"
-            else
-              git checkout -B "$DOSSIER_BRANCH"
-            fi
-            mkdir -p dossier
-            cp "$STAGE_DIR"/*.md dossier/
-            git add dossier/*.md
-            if git diff --cached --quiet; then
-              break
-            fi
-            git commit -m "docs(dossier): update issue #${ISSUE_NUMBER} dossier"
-            if git rev-parse --verify "origin/$DOSSIER_BRANCH" >/dev/null 2>&1; then
-              git -c "http.https://github.com/.extraheader=$auth_header" fetch origin "$DOSSIER_BRANCH" 2>/dev/null || true
-              if ! git rebase "origin/$DOSSIER_BRANCH"; then
-                git rebase --abort || true
-                if [[ "$attempt" -eq 3 ]]; then
-                  echo "Atomic dossier rebase conflicted across 3 attempts." >&2
-                  exit 1
-                fi
-                continue
-              fi
-            fi
-            if git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$DOSSIER_BRANCH"; then
-              break
-            fi
-            if [[ "$attempt" -eq 3 ]]; then
-              echo "Atomic dossier push exhausted 3 rebase attempts." >&2
-              exit 1
-            fi
-          done
+        uses: $/.github/actions/publish-verified-commit
+        with:
+          branch: ${{ needs.resolve-config.outputs.dossier-branch }}
+          commit-headline: 'docs(dossier): update issue #${{ inputs.issue-number }} dossier'
+          token: ${{ github.token }}
+          create-branch: 'true'
+          max-attempts: '3'
+          stage-dir: ${{ runner.temp }}/dossier-staged
+          stage-subdir: dossier
+          enforce-restricted-paths: 'true'
 
       - name: Emit past-tense events and stage step summary
         id: emit

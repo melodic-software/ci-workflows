@@ -492,40 +492,18 @@ jobs:
           name: ${{ steps.select.outputs.patch }}
           path: ${{ runner.temp }}/factory-work-patch
 
-      - name: Apply exported patch and push branch
+      - name: Apply exported patch and create verified branch commit
         id: push
         if: ${{ steps.select.outputs.patch != '' && needs.select-wip-slot.outputs.selected-issue != '' }}
-        shell: bash
-        env:
-          ISSUE_NUMBER: ${{ needs.select-wip-slot.outputs.selected-issue }}
-          PATCH_FILE: ${{ runner.temp }}/factory-work-patch/${{ steps.select.outputs.patch }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          branch="factory/issue-${ISSUE_NUMBER}"
-          if [[ ! -s "$PATCH_FILE" ]]; then
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$branch"
-          if ! git apply --check "$PATCH_FILE"; then
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git apply "$PATCH_FILE"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git commit -m "feat(factory): resolve issue #${ISSUE_NUMBER}"
-          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=$auth_header" fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
-          git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$branch"
-          echo "branch=$branch" >>"$GITHUB_OUTPUT"
-          echo "pushed=true" >>"$GITHUB_OUTPUT"
+        uses: $/.github/actions/publish-verified-commit
+        with:
+          branch: factory/issue-${{ needs.select-wip-slot.outputs.selected-issue }}
+          commit-headline: 'feat(factory): resolve issue #${{ needs.select-wip-slot.outputs.selected-issue }}'
+          token: ${{ github.token }}
+          create-branch: 'true'
+          reset-to-base: 'true'
+          patch-file: ${{ runner.temp }}/factory-work-patch/${{ steps.select.outputs.patch }}
+          enforce-restricted-paths: 'true'
 
       - name: Publish PR and stage step summary
         id: publish

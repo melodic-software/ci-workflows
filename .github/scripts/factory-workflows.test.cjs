@@ -589,14 +589,38 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     (s) => s.id === "publish",
   );
   assert.ok(pushStep, "expected push step");
-  assert.match(String(pushStep.run), /verification_passed !== true/u);
-  assert.match(String(pushStep.env?.GH_TOKEN), /secrets\.PUSH_TOKEN/u);
+  assert.equal(pushStep.uses, "$/.github/actions/publish-verified-commit");
+  assert.match(String(pushStep.with?.token), /secrets\.PUSH_TOKEN/u);
+  assert.equal(
+    pushStep.with?.["expected-head-oid"],
+    `\${{ needs.resolve-unblock.outputs.head-sha }}`,
+  );
   assert.equal(publishStep?.if, `\${{ !cancelled() }}`);
-  assert.match(unblockWorkflow.text, /force-with-lease=/u);
   assert.match(unblockWorkflow.text, /needs-human/u);
   assert.match(unblockWorkflow.text, /<!-- factory-pr-pipeline-unblock -->/u);
   assert.match(unblockWorkflow.text, /command:\s*render-unblock-comment/u);
   assert.match(unblockWorkflow.text, /updateComment/u);
+
+  for (const [wfFile, jobId] of [
+    ["factory-pr-pipeline-unblock.yml", "publish-unblock"],
+    ["factory-work.yml", "publish-work"],
+    ["factory-sweep.yml", "publish-sweep"],
+    ["factory-dossier.yml", "publish-dossier"],
+  ]) {
+    const wf = readWorkflow(wfFile);
+    const commitStep = wf.doc.jobs[jobId].steps.find(
+      (s) => s.uses === "$/.github/actions/publish-verified-commit",
+    );
+    assert.ok(
+      commitStep,
+      `${wfFile} (${jobId}) must push via $/.github/actions/publish-verified-commit`,
+    );
+    assert.doesNotMatch(
+      wf.text,
+      /\bgit\s+(?:commit|push)\b/u,
+      `${wfFile} must not run raw unsigned git commit/push`,
+    );
+  }
 });
 
 test("no workflow combines actions/upload-artifact name: with archive: false", () => {

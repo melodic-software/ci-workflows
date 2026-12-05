@@ -1,0 +1,103 @@
+name: Publish Verified Commit
+description: >-
+  Apply a staged patch or directory changes, enforce symlink and restricted-path
+  policy, and push a GitHub-verified signed commit via GraphQL createCommitOnBranch.
+
+inputs:
+  branch:
+    description: Target branch name (without `refs/heads/`).
+    required: true
+  commit-headline:
+    description: Commit message headline (first line).
+    required: true
+  commit-body:
+    description: Optional commit message body.
+    required: false
+    default: ''
+  token:
+    description: GitHub token with `contents:write` (`PUSH_TOKEN || github.token`).
+    required: true
+  expected-head-oid:
+    description: Expected remote branch tip SHA for optimistic concurrency on existing branches.
+    required: false
+    default: ''
+  base-sha:
+    description: Base commit SHA used when creating or resetting a branch. Defaults to local `HEAD`.
+    required: false
+    default: ''
+  create-branch:
+    description: Create the target branch ref at `base-sha` when it does not exist (`true` or `false`).
+    required: false
+    default: 'false'
+  reset-to-base:
+    description: Reset an existing branch ref to `base-sha` before committing (`true` or `false`).
+    required: false
+    default: 'false'
+  max-attempts:
+    description: Maximum optimistic-concurrency retry attempts (default `1`, use `3` for dossier).
+    required: false
+    default: '1'
+  patch-file:
+    description: Optional unified diff patch file to validate, apply, and stage.
+    required: false
+    default: ''
+  structured-output-file:
+    description: Optional JSON output file requiring `status === "fixed"` and `verification_passed === true`.
+    required: false
+    default: ''
+  stage-dir:
+    description: Optional directory of files to copy into `stage-subdir` and stage.
+    required: false
+    default: ''
+  stage-subdir:
+    description: Repository-relative target directory for `stage-dir` files (for example `dossier`).
+    required: false
+    default: ''
+  enforce-restricted-paths:
+    description: Enforce restricted CI/config path denylist (`true` or `false`).
+    required: false
+    default: 'true'
+
+outputs:
+  pushed:
+    description: '`true` when a verified commit was created on the remote branch.'
+    value: ${{ steps.commit.outputs.pushed }}
+  branch:
+    description: Target branch name.
+    value: ${{ steps.commit.outputs.branch }}
+  head-sha:
+    description: Resulting remote branch head commit SHA.
+    value: ${{ steps.commit.outputs.head-sha }}
+  rejected-reason:
+    description: Non-empty policy rejection reason when a patch is blocked.
+    value: ${{ steps.commit.outputs.rejected-reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Create verified commit on branch
+      id: commit
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+        GITHUB_API_URL: ${{ github.api_url }}
+        GITHUB_GRAPHQL_URL: ${{ github.graphql_url }}
+        BRANCH: ${{ inputs.branch }}
+        COMMIT_HEADLINE: ${{ inputs.commit-headline }}
+        COMMIT_BODY: ${{ inputs.commit-body }}
+        EXPECTED_HEAD_OID: ${{ inputs.expected-head-oid }}
+        BASE_SHA: ${{ inputs.base-sha }}
+        CREATE_BRANCH: ${{ inputs.create-branch }}
+        RESET_TO_BASE: ${{ inputs.reset-to-base }}
+        MAX_ATTEMPTS: ${{ inputs.max-attempts }}
+        PATCH_FILE: ${{ inputs.patch-file }}
+        STRUCTURED_OUTPUT_FILE: ${{ inputs.structured-output-file }}
+        STAGE_DIR: ${{ inputs.stage-dir }}
+        STAGE_SUBDIR: ${{ inputs.stage-subdir }}
+        ENFORCE_RESTRICTED_PATHS: ${{ inputs.enforce-restricted-paths }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

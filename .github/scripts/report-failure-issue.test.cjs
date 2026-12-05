@@ -64,7 +64,7 @@ test("a failure with no open issue opens one with the labels and run link", asyn
   assert.deepEqual(args.labels, ["package-sync", "ci"]);
   assert.match(
     args.body,
-    /^Bump failed\.\n\nFailed run: https:\/\/github\.com\/o\/r\/actions\/runs\/42\n\n/u,
+    /^## Summary\n\nBump failed\.\n\n## Evidence\n\nFailed run: https:\/\/github\.com\/o\/r\/actions\/runs\/42\n\n/u,
   );
   assert.equal(f.calls.find(([n]) => n === "list")[1].labels, "package-sync");
   assert.deepEqual(f.outputs, { issue: "7", action: "opened" });
@@ -219,5 +219,32 @@ test("legacy fallback matches an unmarked issue titled key and ignores different
       ISSUE_MARKER: "parity:uv/astral-sh.uv",
     }),
   });
-  assert.deepEqual(res2, { action: "opened", issue: 7 });
+  assert.equal(res2.action, "opened");
+  assert.equal(res2.issue, 7);
+});
+
+test("sanitizes col-0 bare issue refs and preserves caller-supplied ## headings", async () => {
+  const f1 = fake([]);
+  await run({
+    ...f1,
+    context,
+    env: env({ BODY: "#42 failed during sync." }),
+  });
+  const [, created1] = f1.calls.find(([n]) => n === "create");
+  assert.match(created1.body, /^## Summary\n\nIssue #42 failed during sync\./u);
+  assert.match(created1.body, /\n## Evidence\n\nFailed run: /u);
+  assert.doesNotMatch(created1.body, /^#42\b/mu);
+
+  const f2 = fake([]);
+  await run({
+    ...f2,
+    context,
+    env: env({
+      BODY: "## Summary\n\nCustom structured report.\n\n#99 details.",
+    }),
+  });
+  const [, created2] = f2.calls.find(([n]) => n === "create");
+  assert.equal((created2.body.match(/^## Summary$/gmu) || []).length, 1);
+  assert.match(created2.body, /Issue #99 details\./u);
+  assert.match(created2.body, /\n## Evidence\n\nFailed run: /u);
 });
