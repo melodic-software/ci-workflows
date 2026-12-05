@@ -1,0 +1,52 @@
+name: Check Factory Ratchets
+description: >-
+  Evaluate `.factory.json` `checks.ratchets` (`bidiUnicode`, `contextBudgetsKb`,
+  `maxInlineRunLines`, and `maxParams`) via `@factory/core` using shrinking-ratchet
+  semantics against the PR base ref.
+
+inputs:
+  config-path:
+    description: Repository-relative path to `.factory.json`.
+    required: false
+    default: .factory.json
+  mode:
+    description: >-
+      Enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
+      `bidiUnicode` and `contextBudgetsKb` always block while `maxInlineRunLines`
+      and `maxParams` fail closed on new or regressed violations vs `base-ref`.
+    required: false
+    default: auto
+  base-ref:
+    description: PR base branch ref used for ratchet regression comparison; empty skips base diffing.
+    required: false
+    default: ${{ github.base_ref }}
+  token:
+    description: >-
+      Token used strictly in the isolated base-ref fetch step for private
+      repositories. Never exposed to the checker step.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Fetch PR base ref for ratchet comparison
+      if: ${{ inputs.base-ref != '' }}
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        GIT_TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+      run: bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch
+
+    - name: Evaluate factory ratchets
+      shell: bash
+      env:
+        FACTORY_CONFIG_PATH: ${{ inputs.config-path }}
+        FACTORY_RATCHETS_MODE: ${{ inputs.mode }}
+        BASE_REF: ${{ inputs.base-ref }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

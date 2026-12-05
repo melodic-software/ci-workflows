@@ -19,6 +19,8 @@ export const DEFAULT_PARALLEL_CHECK_IDS = Object.freeze([
   "comment-hygiene",
   "lychee-offline",
   "check-jsonschema",
+  "max-file-lines",
+  "factory-ratchets",
 ]);
 
 /**

@@ -99,6 +99,26 @@ on:
         description: Space-separated path-exclude regexes for `lychee-offline`.
         type: string
         default: ''
+      max-file-lines:
+        description: Run the `check-max-file-lines` composite backed by `standards/components/max-file-lines/`.
+        type: boolean
+        default: true
+      max-file-lines-mode:
+        description: Enforcement mode for `check-max-file-lines` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
+      max-file-lines-strict-ratchet:
+        description: Fail when a ratcheted file shrinks without lowering its recorded ceiling.
+        type: boolean
+        default: false
+      factory-ratchets:
+        description: Run the `check-factory-ratchets` composite enforcing `.factory.json` `checks.ratchets`.
+        type: boolean
+        default: true
+      factory-ratchets-mode:
+        description: Enforcement mode for `check-factory-ratchets` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
       traceparent:
         description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
         type: string
@@ -175,7 +195,7 @@ jobs:
         uses: $/.github/actions/check-comment-lint
 
       - name: Pre-warm standards checkout for parallel linters
-        if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline }}
+        if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline || inputs.max-file-lines }}
         uses: $/.github/actions/download-standards
 
       - parallel:
@@ -270,6 +290,26 @@ jobs:
               files: ${{ inputs.check-jsonschema-files }}
               builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
 
+          - name: Check max file lines policy
+            id: max_file_lines
+            if: ${{ inputs.max-file-lines && fromJSON(steps.detect.outputs.results || '{}')['max-file-lines'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-max-file-lines
+            with:
+              mode: ${{ inputs.max-file-lines-mode }}
+              strict-ratchet: ${{ inputs.max-file-lines-strict-ratchet && 'true' || 'false' }}
+
+          - name: Check factory.json ratchets
+            id: factory_ratchets
+            if: ${{ inputs.factory-ratchets && fromJSON(steps.detect.outputs.results || '{}')['factory-ratchets'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-factory-ratchets
+            with:
+              config-path: ${{ inputs.config-path }}
+              mode: ${{ inputs.factory-ratchets-mode }}
+
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
@@ -291,29 +331,24 @@ jobs:
           COMMENT_HYGIENE: ${{ steps.comment_hygiene.outcome }}
           LYCHEE_OFFLINE: ${{ steps.lychee_offline.outcome }}
           CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
+          MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
+          FACTORY_RATCHETS: ${{ steps.factory_ratchets.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/factory-checks-outcome.json
         run: |
           set -euo pipefail
           node -e '
             const fs = require("node:fs");
-            fs.writeFileSync(process.env.OUTCOME_PAYLOAD, JSON.stringify({
-              configPath: process.env.CONFIG_PATH || ".factory.json",
+            const e = process.env;
+            fs.writeFileSync(e.OUTCOME_PAYLOAD, JSON.stringify({
+              configPath: e.CONFIG_PATH || ".factory.json",
               outcomes: {
-                "change-detection": process.env.DETECT,
-                configuration: process.env.CONFIGURATION,
-                "comment-lint": process.env.COMMENT_LINT,
-                typos: process.env.TYPOS,
-                gitleaks: process.env.GITLEAKS,
-                editorconfig: process.env.EDITORCONFIG,
-                markdown: process.env.MARKDOWN,
-                shellcheck: process.env.SHELLCHECK,
-                actionlint: process.env.ACTIONLINT,
-                "exec-bit": process.env.EXEC_BIT,
-                "machine-specific-paths": process.env.MACHINE_SPECIFIC_PATHS,
-                "eol-renormalize": process.env.EOL_RENORMALIZE,
-                "comment-hygiene": process.env.COMMENT_HYGIENE,
-                "lychee-offline": process.env.LYCHEE_OFFLINE,
-                "check-jsonschema": process.env.CHECK_JSONSCHEMA,
+                "change-detection": e.DETECT, configuration: e.CONFIGURATION, "comment-lint": e.COMMENT_LINT,
+                typos: e.TYPOS, gitleaks: e.GITLEAKS, editorconfig: e.EDITORCONFIG, markdown: e.MARKDOWN,
+                shellcheck: e.SHELLCHECK, actionlint: e.ACTIONLINT, "exec-bit": e.EXEC_BIT,
+                "machine-specific-paths": e.MACHINE_SPECIFIC_PATHS, "eol-renormalize": e.EOL_RENORMALIZE,
+                "comment-hygiene": e.COMMENT_HYGIENE, "lychee-offline": e.LYCHEE_OFFLINE,
+                "check-jsonschema": e.CHECK_JSONSCHEMA, "max-file-lines": e.MAX_FILE_LINES,
+                "factory-ratchets": e.FACTORY_RATCHETS,
               },
             }));
           '
