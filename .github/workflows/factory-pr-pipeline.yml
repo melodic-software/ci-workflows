@@ -1528,7 +1528,54 @@ jobs:
           payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
           write-summary: 'false'
 
-      - name: Enforce fail-closed gates and write step summary
+      - name: Stage PR verdict comment payload
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          HEAD_SHA: ${{ inputs.head-sha }}
+          REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
+          COVERAGE_MODE: ${{ needs.resolve-pr-context.outputs.coverage-mode }}
+          SHARD_COUNT: ${{ needs.resolve-pr-context.outputs.shard-count }}
+          RISK_TIER: ${{ needs.resolve-pr-context.outputs.merge-risk-tier }}
+          RISK_SCORE: ${{ needs.resolve-pr-context.outputs.merge-risk-score }}
+          DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
+          COMMENT_PAYLOAD: ${{ runner.temp }}/factory-pr-verdict-comment-payload.json
+          COMMENT_OUT: ${{ runner.temp }}/factory-pr-verdict-comment.md
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const reduced = JSON.parse(process.env.REDUCED_JSON || "{}");
+            fs.writeFileSync(process.env.COMMENT_PAYLOAD, JSON.stringify({
+              outcome: String(reduced.pipelineOutcome || "fail"),
+              headSha: process.env.HEAD_SHA || "",
+              codeVerdict: String(reduced.codeVerdict || "fail"),
+              codeFindingsCount: Number(reduced.codeFindingsCount ?? 0),
+              securityVerdict: String(reduced.securityVerdict || "fail"),
+              securityFindingsCount: Number(reduced.securityFindingsCount ?? 0),
+              specStatus: String(reduced.specStatus || "hold"),
+              verifyHold: Boolean(reduced.verifyHold),
+              coverageMode: process.env.COVERAGE_MODE || "full",
+              shardCount: process.env.SHARD_COUNT || "1",
+              riskTier: process.env.RISK_TIER || "unknown",
+              riskScore: process.env.RISK_SCORE || "0",
+              dependabotTier: process.env.DEPENDABOT_TIER || "not-dependabot",
+              failureReasons: Array.isArray(reduced.failureReasons) ? reduced.failureReasons : [],
+              holdReasons: Array.isArray(reduced.holdReasons) ? reduced.holdReasons : [],
+              findings: Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [],
+              outputFile: process.env.COMMENT_OUT,
+            }));
+          '
+
+      - name: Render PR verdict comment
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-verdict-comment
+          payload-file: ${{ runner.temp }}/factory-pr-verdict-comment-payload.json
+          write-summary: 'false'
+
+      - name: Enforce fail-closed gates and publish sticky verdict comment
         id: verdict
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -1545,8 +1592,11 @@ jobs:
           INVARIANT_COUNT: ${{ needs.triage-bot-threads.outputs.invariant-protected-count }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           DEPENDABOT_REASONS: ${{ needs.resolve-pr-context.outputs.dependabot-reasons }}
+          COMMENT_OUT: ${{ runner.temp }}/factory-pr-verdict-comment.md
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-pr-pipeline-summary.json
         with:
           script: |
+            const fs = require('node:fs');
             const reduced = JSON.parse(process.env.REDUCED_JSON || '{}');
             let resolvedCount = 0;
 
@@ -1589,27 +1639,40 @@ jobs:
             core.setOutput('verify-hold', String(verifyHold));
             core.setOutput('auto-resolved-threads', String(resolvedCount));
             core.setOutput('pipeline-outcome', outcome);
-            await core.summary
-              .addHeading(`Factory PR Pipeline: PR #${process.env.PR_NUMBER}`, 3)
-              .addTable([
-                [{ data: 'Stage / Gate', header: true }, { data: 'Result', header: true }],
-                ['Head SHA', `\`${(process.env.HEAD_SHA || '').slice(0, 7)}\``],
-                ['Diff coverage', `\`${process.env.COVERAGE_MODE || 'full'}\` (${process.env.SHARD_COUNT || '1'} shard(s))`],
-                ['Merge risk', `\`${process.env.RISK_TIER || 'unknown'}\` (${process.env.RISK_SCORE || '0'}/100, escalated=${process.env.RISK_ESC || 'false'})`],
-                ['Dependabot tier', process.env.DEPENDABOT_TIER && process.env.DEPENDABOT_TIER !== 'not-dependabot' ? `\`${process.env.DEPENDABOT_TIER}\`${process.env.DEPENDABOT_REASONS ? ` (${process.env.DEPENDABOT_REASONS})` : ''}` : 'n/a'],
-                ['Code review', `\`${codeVerdict}\` (findings: ${reduced.codeFindingsCount ?? 0})`],
-                ['Security review', `\`${secVerdict}\` (findings: ${reduced.securityFindingsCount ?? 0})`],
-                ['Spec verify', `\`${specStatus}\` (verifyHold=${verifyHold})`],
-                ['Bot threads auto-resolved', `${resolvedCount} (invariant-protected: ${process.env.INVARIANT_COUNT || '0'})`],
-                ['Pipeline outcome', `\`${outcome}\``],
-                ['Hold reasons', holdReasons.length > 0 ? holdReasons.join('; ') : 'none'],
-                ['Failure reasons', reasons.length > 0 ? reasons.join('; ') : 'none'],
-              ])
-              .write();
+
+            const stageStatus = outcome === 'pass' ? 'pass' : outcome === 'hold' ? 'hold' : 'fail';
+            const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
+            fs.writeFileSync(
+              process.env.SUMMARY_PAYLOAD,
+              JSON.stringify({
+                stageId: `factory-pr-pipeline (PR #${process.env.PR_NUMBER})`,
+                status: stageStatus,
+                summary:
+                  reasons.length > 0
+                    ? reasons.join('; ')
+                    : holdReasons.length > 0
+                      ? holdReasons.join('; ')
+                      : `Pipeline ${outcome} at ${(process.env.HEAD_SHA || '').slice(0, 7)}`,
+                metrics: {
+                  headSha: (process.env.HEAD_SHA || '').slice(0, 7),
+                  diffCoverage: `${process.env.COVERAGE_MODE || 'full'} (${process.env.SHARD_COUNT || '1'} shard(s))`,
+                  mergeRisk: `${process.env.RISK_TIER || 'unknown'} (${process.env.RISK_SCORE || '0'}/100, escalated=${process.env.RISK_ESC || 'false'})`,
+                  dependabotTier:
+                    process.env.DEPENDABOT_TIER && process.env.DEPENDABOT_TIER !== 'not-dependabot'
+                      ? `${process.env.DEPENDABOT_TIER}${process.env.DEPENDABOT_REASONS ? ` (${process.env.DEPENDABOT_REASONS})` : ''}`
+                      : 'n/a',
+                  codeReview: `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s))`,
+                  securityReview: `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s))`,
+                  specVerify: `${specStatus} (verifyHold=${verifyHold})`,
+                  botThreadsResolved: `${resolvedCount} (invariant-protected: ${process.env.INVARIANT_COUNT || '0'})`,
+                  pipelineOutcome: outcome,
+                },
+              }),
+              'utf8',
+            );
 
             const prNum = Number(process.env.PR_NUMBER || '0');
-            const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
-            if (Number.isInteger(prNum) && prNum > 0) {
+            if (Number.isInteger(prNum) && prNum > 0 && fs.existsSync(process.env.COMMENT_OUT)) {
               try {
                 const marker = '<!-- factory-pr-pipeline-verdict -->';
                 const comments = await github.paginate(github.rest.issues.listComments, {
@@ -1626,37 +1689,7 @@ jobs:
                     c.body.includes(marker),
                 );
                 if (existing || outcome !== 'pass' || summaryFindings.length > 0) {
-                  const lines = [
-                    marker,
-                    `### Factory PR Pipeline — \`${outcome}\` (\`${(process.env.HEAD_SHA || '').slice(0, 7)}\`)`,
-                    '',
-                    `- **Code review:** \`${codeVerdict}\` (${reduced.codeFindingsCount ?? 0} finding(s))`,
-                    `- **Security review:** \`${secVerdict}\` (${reduced.securityFindingsCount ?? 0} finding(s))`,
-                    `- **Coverage:** \`${process.env.COVERAGE_MODE || 'full'}\` (${process.env.SHARD_COUNT || '1'} shard(s)) · **Risk:** \`${process.env.RISK_TIER || 'unknown'}\` (${process.env.RISK_SCORE || '0'}/100)`,
-                  ];
-                  if (reasons.length > 0) {
-                    lines.push(`- **Failure reasons:** ${reasons.join('; ')}`);
-                  }
-                  if (holdReasons.length > 0) {
-                    lines.push(`- **Hold reasons:** ${holdReasons.join('; ')}`);
-                  }
-                  if (summaryFindings.length > 0) {
-                    const clean = (v) =>
-                      String(v ?? '')
-                        .replaceAll(/[\r\n]+/g, ' ')
-                        .replaceAll('`', "'")
-                        .replaceAll(/@([a-zA-Z0-9-]+)/g, '@\u200b$1')
-                        .trim();
-                    lines.push('', '#### Findings', '');
-                    for (const f of summaryFindings) {
-                      const safePath = clean(f.path);
-                      const loc = safePath ? `\`${safePath}${f.line ? `:${f.line}` : ''}\`` : '(general)';
-                      const safeAct = clean(f.action);
-                      const act = safeAct ? ` — *Fix:* ${safeAct}` : '';
-                      lines.push(`- **[${clean(f.lane)}/${clean(f.severity)}]** ${loc}: ${clean(f.message)}${act}`);
-                    }
-                  }
-                  const body = lines.join('\n').slice(0, 60000);
+                  const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
                   if (existing) {
                     await github.rest.issues.updateComment({
                       owner: context.repo.owner,
@@ -1685,6 +1718,13 @@ jobs:
                   : 'Factory PR Pipeline failed (fail-closed gate triggered).',
               );
             }
+
+      - name: Write pipeline step summary
+        if: ${{ always() && !cancelled() }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-summary
+          payload-file: ${{ runner.temp }}/factory-pr-pipeline-summary.json
 
       - name: Stage pipeline telemetry payload
         if: ${{ !cancelled() }}

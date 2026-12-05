@@ -477,7 +477,7 @@ jobs:
           echo "branch=$branch" >>"$GITHUB_OUTPUT"
           echo "pushed=true" >>"$GITHUB_OUTPUT"
 
-      - name: Publish PR and write step summary
+      - name: Publish PR and stage step summary
         id: publish
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -488,6 +488,7 @@ jobs:
           PUSHED: ${{ steps.push.outputs.pushed }}
           BRANCH: ${{ steps.push.outputs.branch }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-work-summary.json
         with:
           script: |
             const fs = require('node:fs');
@@ -538,19 +539,30 @@ jobs:
             core.setOutput('pr-number', prNumber);
             core.setOutput('tdd-verified', tddVerified);
             core.setOutput('tidy-diff-applied', tidyDiff);
-            await core.summary
-              .addHeading(`Factory Work: ${process.env.SLOT_ID || 'idle'}`, 3)
-              .addTable([
-                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
-                ['Issue', process.env.SELECTED_ISSUE ? `#${process.env.SELECTED_ISSUE}` : 'none'],
-                ['Slot', process.env.SLOT_ID || 'none'],
-                ['Status', status],
-                ['PR', prNumber ? `#${prNumber}` : 'none'],
-                ['TDD verified', tddVerified],
-                ['Pre-push tidy-diff', tidyDiff],
-                ['Summary', summary],
-              ])
-              .write();
+            fs.writeFileSync(
+              process.env.SUMMARY_PAYLOAD,
+              JSON.stringify({
+                stageId: `factory-work (${process.env.SLOT_ID || 'idle'})`,
+                status: status === 'skipped' ? 'skip' : status === 'ready' || status === 'already-fixed' ? 'pass' : 'hold',
+                summary: summary || 'Work completed',
+                metrics: {
+                  issue: process.env.SELECTED_ISSUE ? `#${process.env.SELECTED_ISSUE}` : 'none',
+                  slot: process.env.SLOT_ID || 'none',
+                  workStatus: status,
+                  pr: prNumber ? `#${prNumber}` : 'none',
+                  tddVerified: tddVerified === 'true',
+                  prePushTidyDiff: tidyDiff === 'true',
+                },
+              }),
+              'utf8',
+            );
+
+      - name: Write work step summary
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-summary
+          payload-file: ${{ runner.temp }}/factory-work-summary.json
 
       - name: Stage work telemetry payload
         if: ${{ !cancelled() }}

@@ -327,6 +327,7 @@ jobs:
           ALLOWED_LABELS: ${{ inputs.allowed-labels }}
           ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-intake
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-intake-summary.json
         with:
           script: |
             const fs = require('node:fs');
@@ -337,7 +338,7 @@ jobs:
               const lower = label.toLowerCase();
               return forbiddenExact.has(lower) || forbiddenPrefixes.some((p) => lower.startsWith(p));
             };
-            const out = { applied: 'false', needsHuman: 'false', conwipAdmitted: 'false', summary: 'skipped', labelsApplied: 0 };
+            const out = { applied: 'false', needsHuman: 'false', conwipAdmitted: 'false', issueType: 'unknown', summary: 'skipped', labelsApplied: 0 };
             if (process.env.ENABLED === 'true' && process.env.ARTIFACT_NAME) {
               const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
               if (fs.existsSync(filePath)) {
@@ -354,33 +355,49 @@ jobs:
                 if (labels.length > 0) {
                   await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
                 }
+                const isFeature = data.issue_type === 'Feature';
+                const needsHuman = isFeature || Boolean(data.needs_human);
+                const conwipAdmitted = !isFeature && Boolean(data.conwip_eligible && !needsHuman);
+                out.issueType = String(data.issue_type || 'unknown');
                 out.labelsApplied = labels.length;
                 out.applied = String(labels.length > 0);
-                out.needsHuman = String(Boolean(data.needs_human));
-                out.conwipAdmitted = String(Boolean(data.conwip_eligible && !data.needs_human));
+                out.needsHuman = String(needsHuman);
+                out.conwipAdmitted = String(conwipAdmitted);
                 out.summary = String(data.triage_summary || 'triage completed').replaceAll('@', '@\u200b');
               }
             }
             core.setOutput('triage-applied', out.applied);
             core.setOutput('needs-human', out.needsHuman);
             core.setOutput('conwip-admitted', out.conwipAdmitted);
-            await core.summary
-              .addHeading(`Factory Intake: Issue #${process.env.ISSUE_NUMBER}`, 3)
-              .addTable([
-                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
-                ['Enabled', process.env.ENABLED || 'false'],
-                ['Labels applied', String(out.labelsApplied)],
-                ['Needs human', out.needsHuman],
-                ['CONWIP admitted', out.conwipAdmitted],
-                ['Summary', out.summary],
-              ])
-              .write();
+            fs.writeFileSync(
+              process.env.SUMMARY_PAYLOAD,
+              JSON.stringify({
+                stageId: `factory-intake (#${process.env.ISSUE_NUMBER})`,
+                status: process.env.ENABLED !== 'true' ? 'skip' : out.needsHuman === 'true' ? 'hold' : 'pass',
+                summary: out.summary,
+                metrics: {
+                  enabled: process.env.ENABLED === 'true',
+                  issueType: out.issueType,
+                  labelsApplied: out.labelsApplied,
+                  needsHuman: out.needsHuman === 'true',
+                  conwipAdmitted: out.conwipAdmitted === 'true',
+                },
+              }),
+              'utf8',
+            );
 
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+
+      - name: Write intake step summary
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-summary
+          payload-file: ${{ runner.temp }}/factory-intake-summary.json
 
       - name: Stage intake telemetry payload
         if: ${{ !cancelled() }}

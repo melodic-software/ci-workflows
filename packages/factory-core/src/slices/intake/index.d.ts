@@ -13,6 +13,7 @@ export declare function filterAllowedTriageLabels(
 export declare function evaluateIntakeAdmission(params: {
   readonly title?: string;
   readonly body?: string;
+  readonly issueType?: "Bug" | "Feature" | "Task";
   readonly labels: readonly string[];
   readonly needsHuman: boolean;
   readonly isHumanAuthor?: boolean;

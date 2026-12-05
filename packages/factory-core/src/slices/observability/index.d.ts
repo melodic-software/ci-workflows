@@ -192,6 +192,48 @@ export declare function renderFrontierOutput(params: {
   readonly pretty?: boolean;
   readonly startSequence?: number;
 }): string;
+export declare const PR_VERDICT_COMMENT_MARKER: string;
+export declare const UNBLOCK_STICKY_COMMENT_MARKER: string;
+export declare function formatSeverityBadge(severity: unknown): string;
+export declare function renderPrVerdictComment(input: {
+  readonly outcome: string;
+  readonly headSha: string;
+  readonly codeVerdict: string;
+  readonly codeFindingsCount?: number;
+  readonly securityVerdict: string;
+  readonly securityFindingsCount?: number;
+  readonly specStatus?: string;
+  readonly verifyHold?: boolean;
+  readonly coverageMode?: string;
+  readonly shardCount?: number | string;
+  readonly riskTier?: string;
+  readonly riskScore?: number | string;
+  readonly dependabotTier?: string;
+  readonly failureReasons?: readonly string[];
+  readonly holdReasons?: readonly string[];
+  readonly findings?: readonly {
+    readonly lane?: string;
+    readonly severity?: string;
+    readonly path?: string;
+    readonly line?: number;
+    readonly message?: string;
+    readonly action?: string;
+  }[];
+}): string;
+export declare function renderUnblockStickyComment(input: {
+  readonly status: string;
+  readonly round: number | string;
+  readonly maxRounds: number | string;
+  readonly summary: string;
+  readonly verificationCommand?: string;
+  readonly pushed?: boolean;
+  readonly newHeadSha?: string;
+  readonly pushOutcome?: string;
+  readonly escalationReason?: string;
+  readonly escalated?: boolean;
+  readonly marker?: string;
+  readonly previousBody?: string;
+}): string;
 export declare function renderStageStepSummary(
   report: import("../../shared/types.js").StageReport,
 ): string;

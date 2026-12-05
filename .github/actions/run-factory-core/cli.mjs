@@ -31,6 +31,7 @@ import {
   DEFAULT_FACTORY_CONFIG,
   deriveTraceContext,
   evaluateAutoMergeEligibility,
+  evaluateChecksOutcome,
   evaluateConwipReplenishment,
   evaluateUnblockEligibility,
   exportOtlpPayload,
@@ -44,7 +45,9 @@ import {
   partitionPrDiff,
   reducePrPipelineVerdicts,
   renderKpiRollupMarkdown,
+  renderPrVerdictComment,
   renderStageStepSummary,
+  renderUnblockStickyComment,
   scoreMergeRisk,
   selectPathsForPatchFetch,
   shouldSkipSpecVerify,
@@ -551,6 +554,67 @@ export function executeCommand({
     return {
       outputs: { "result-json": JSON.stringify(report) },
       summaryMarkdown: markdown,
+    };
+  }
+
+  if (command === "evaluate-checks") {
+    const payload = readPayload(payloadFile);
+    const evaluated = evaluateChecksOutcome({
+      configPath:
+        typeof payload.configPath === "string" && payload.configPath !== ""
+          ? payload.configPath
+          : ".factory.json",
+      outcomes:
+        payload.outcomes &&
+        typeof payload.outcomes === "object" &&
+        !Array.isArray(payload.outcomes)
+          ? /** @type {Record<string, string | undefined>} */ (payload.outcomes)
+          : {},
+    });
+    return {
+      outputs: {
+        "result-json": JSON.stringify(evaluated),
+        outcome: evaluated.outcome,
+      },
+      summaryMarkdown: evaluated.summaryMarkdown,
+    };
+  }
+
+  if (command === "render-verdict-comment") {
+    const payload = readPayload(payloadFile);
+    const body = renderPrVerdictComment(/** @type {any} */ (payload));
+    if (
+      typeof payload.outputFile === "string" &&
+      payload.outputFile.trim() !== ""
+    ) {
+      mkdirSync(path.dirname(payload.outputFile), { recursive: true });
+      writeFileSync(payload.outputFile, body, "utf8");
+    }
+    return {
+      outputs: {
+        "result-json": JSON.stringify({ length: body.length }),
+        "comment-body": body,
+      },
+      summaryMarkdown: "",
+    };
+  }
+
+  if (command === "render-unblock-comment") {
+    const payload = readPayload(payloadFile);
+    const body = renderUnblockStickyComment(/** @type {any} */ (payload));
+    if (
+      typeof payload.outputFile === "string" &&
+      payload.outputFile.trim() !== ""
+    ) {
+      mkdirSync(path.dirname(payload.outputFile), { recursive: true });
+      writeFileSync(payload.outputFile, body, "utf8");
+    }
+    return {
+      outputs: {
+        "result-json": JSON.stringify({ length: body.length }),
+        "comment-body": body,
+      },
+      summaryMarkdown: "",
     };
   }
 

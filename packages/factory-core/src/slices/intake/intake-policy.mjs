@@ -68,10 +68,12 @@ export function filterAllowedTriageLabels(
 }
 
 /**
- * Evaluate whether a triaged issue can enter the ready queue under CONWIP & scope memory.
+ * Evaluate whether a triaged issue can enter the ready queue under Q2 fail-closed rules,
+ * CONWIP backpressure, and scope memory.
  * @param {{
  *   readonly title?: string;
  *   readonly body?: string;
+ *   readonly issueType?: "Bug" | "Feature" | "Task";
  *   readonly labels: readonly string[];
  *   readonly needsHuman: boolean;
  *   readonly isHumanAuthor?: boolean;
@@ -87,6 +89,7 @@ export function filterAllowedTriageLabels(
 export function evaluateIntakeAdmission({
   title = "",
   body = "",
+  issueType,
   labels,
   needsHuman,
   isHumanAuthor = false,
@@ -98,6 +101,14 @@ export function evaluateIntakeAdmission({
   bypassLabels = ["main-red", "upstream-changelog", "changelog"],
   scopeEntries = [],
 }) {
+  if (issueType === "Feature") {
+    return Object.freeze({
+      admitted: false,
+      bypassedBackpressure: false,
+      reason: "feature-requires-human-approval",
+    });
+  }
+
   if (needsHuman) {
     return Object.freeze({
       admitted: false,

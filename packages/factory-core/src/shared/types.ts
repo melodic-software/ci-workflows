@@ -208,7 +208,7 @@ export interface AgentAdapter {
 
 export interface StageReport {
   readonly stageId: string;
-  readonly status: "pass" | "fail" | "skip";
+  readonly status: "pass" | "fail" | "skip" | "hold";
   readonly summary: string;
   readonly metrics?: Readonly<Record<string, number | string | boolean>>;
   readonly findings?: readonly {

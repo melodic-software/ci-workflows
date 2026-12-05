@@ -144,11 +144,29 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Restore self-hosted Node tool cache
+        id: node-cache
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.tool_cache }}/node
+          key: factory-checks-node-${{ runner.os }}-${{ runner.arch }}
+
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+
+      - name: Save self-hosted Node tool cache
+        if: >-
+          !cancelled() && runner.environment == 'self-hosted'
+          && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+          && steps.node-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.tool_cache }}/node
+          key: ${{ steps.node-cache.outputs.cache-primary-key }}
 
       - name: Derive trace context
         id: trace
@@ -270,8 +288,8 @@ jobs:
               files: ${{ inputs.check-jsonschema-files }}
               builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
 
-      - name: Join check outcomes and write step summary
-        id: outcome
+      - name: Stage check outcomes payload
+        id: stage-outcome
         if: ${{ !cancelled() }}
         shell: bash
         env:
@@ -291,34 +309,46 @@ jobs:
           COMMENT_HYGIENE: ${{ steps.comment_hygiene.outcome }}
           LYCHEE_OFFLINE: ${{ steps.lychee_offline.outcome }}
           CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
+          OUTCOME_PAYLOAD: ${{ runner.temp }}/factory-checks-outcome.json
         run: |
           set -euo pipefail
-          failures=0
-          {
-            echo "### Factory Checks (\`$CONFIG_PATH\`)"
-            echo ""
-            echo "| Check | Outcome |"
-            echo "| --- | --- |"
-            for pair in \
-              "change-detection:$DETECT" "configuration:$CONFIGURATION" "comment-lint:$COMMENT_LINT" \
-              "typos:$TYPOS" "gitleaks:$GITLEAKS" "editorconfig:$EDITORCONFIG" \
-              "markdown:$MARKDOWN" "shellcheck:$SHELLCHECK" "actionlint:$ACTIONLINT" \
-              "exec-bit:$EXEC_BIT" "machine-specific-paths:$MACHINE_SPECIFIC_PATHS" \
-              "eol-renormalize:$EOL_RENORMALIZE" "comment-hygiene:$COMMENT_HYGIENE" \
-              "lychee-offline:$LYCHEE_OFFLINE" "check-jsonschema:$CHECK_JSONSCHEMA"; do
-              name="${pair%%:*}"
-              result="${pair#*:}"
-              [[ -n "$result" ]] || result="not-run"
-              echo "| \`$name\` | \`$result\` |"
-              [[ "$result" != failure ]] || failures=$((failures + 1))
-            done
-          } >>"$GITHUB_STEP_SUMMARY"
-          if [[ "$failures" -eq 0 ]]; then
-            echo "outcome=success" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "outcome=failure" >>"$GITHUB_OUTPUT"
-          echo "Factory checks failed ($failures check(s)); inspect the step summary table." >&2
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(process.env.OUTCOME_PAYLOAD, JSON.stringify({
+              configPath: process.env.CONFIG_PATH || ".factory.json",
+              outcomes: {
+                "change-detection": process.env.DETECT,
+                configuration: process.env.CONFIGURATION,
+                "comment-lint": process.env.COMMENT_LINT,
+                typos: process.env.TYPOS,
+                gitleaks: process.env.GITLEAKS,
+                editorconfig: process.env.EDITORCONFIG,
+                markdown: process.env.MARKDOWN,
+                shellcheck: process.env.SHELLCHECK,
+                actionlint: process.env.ACTIONLINT,
+                "exec-bit": process.env.EXEC_BIT,
+                "machine-specific-paths": process.env.MACHINE_SPECIFIC_PATHS,
+                "eol-renormalize": process.env.EOL_RENORMALIZE,
+                "comment-hygiene": process.env.COMMENT_HYGIENE,
+                "lychee-offline": process.env.LYCHEE_OFFLINE,
+                "check-jsonschema": process.env.CHECK_JSONSCHEMA,
+              },
+            }));
+          '
+
+      - name: Join check outcomes and write step summary
+        id: outcome
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-checks
+          payload-file: ${{ runner.temp }}/factory-checks-outcome.json
+
+      - name: Enforce checks outcome
+        if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
+        shell: bash
+        run: |
+          echo "Factory checks failed; inspect the step summary table." >&2
           exit 1
 
       - name: Stage checks telemetry payload

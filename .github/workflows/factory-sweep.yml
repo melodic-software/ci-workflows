@@ -490,23 +490,36 @@ jobs:
           command: aggregate-findings
           payload-file: ${{ runner.temp }}/sweep-findings-input.json
 
-      - name: Record replenishment summary
+      - name: Stage replenishment summary payload
         id: record
         shell: bash
         env:
           BUFFERED_COUNT: ${{ steps.collect.outputs.buffered-count }}
           TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-sweep-conwip-summary.json
         run: |
           set -euo pipefail
           echo "findings-buffered=${BUFFERED_COUNT:-0}" >>"$GITHUB_OUTPUT"
-          {
-            echo "### Factory Sweep: CONWIP Replenishment & Findings Buffer"
-            echo ""
-            echo "| Metric | Value |"
-            echo "| --- | --- |"
-            echo "| Target replenishment batch | \`${TARGET_BATCH:-0}\` |"
-            echo "| Buffered findings candidates | \`${BUFFERED_COUNT:-0}\` |"
-          } >>"$GITHUB_STEP_SUMMARY"
+          node -e '
+            const fs = require("node:fs");
+            const batch = process.env.TARGET_BATCH || "0";
+            const buffered = process.env.BUFFERED_COUNT || "0";
+            fs.writeFileSync(process.env.SUMMARY_PAYLOAD, JSON.stringify({
+              stageId: "factory-sweep (conwip-replenishment)",
+              status: "pass",
+              summary: "Target replenishment batch " + batch + " with " + buffered + " buffered finding(s)",
+              metrics: {
+                targetReplenishmentBatch: Number(batch),
+                bufferedFindingsCandidates: Number(buffered),
+              },
+            }));
+          '
+
+      - name: Write replenishment step summary
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-summary
+          payload-file: ${{ runner.temp }}/factory-sweep-conwip-summary.json
 
   report-sweep:
     name: Report Sweep
@@ -519,7 +532,13 @@ jobs:
     outputs:
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.select-sweep-window.outputs.traceparent }}
     steps:
-      - name: Write sweep step summary
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Stage sweep step summary payload
         shell: bash
         env:
           ENABLED: ${{ needs.select-sweep-window.outputs.enabled }}
@@ -532,25 +551,39 @@ jobs:
           REPLENISH_RAN: ${{ needs.select-sweep-window.outputs.run-replenish }}
           TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
           BUFFERED: ${{ needs.promote-conwip.outputs.findings-buffered }}
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-sweep-summary.json
         run: |
           set -euo pipefail
-          {
-            echo "### Factory Sweep (\`${SWEEP_KIND}\`)"
-            echo ""
-            echo "| Field | Value |"
-            echo "| --- | --- |"
-            echo "| Stage enabled | \`${ENABLED:-false}\` |"
-            echo "| Merges since last sweep | \`${MERGES:-0}\` (threshold \`${THRESHOLD:-15}\`) |"
-            echo "| Tier-2 batch simplify triggered | \`${SIMPLIFY_RAN:-false}\` (status \`${SWEEP_STATUS:-skipped}\`, PR \`${SWEEP_PR:-none}\`) |"
-            echo "| CONWIP replenishment triggered | \`${REPLENISH_RAN:-false}\` (target batch \`${TARGET_BATCH:-0}\`) |"
-            echo "| Findings buffer candidates | \`${BUFFERED:-0}\` |"
-          } >>"$GITHUB_STEP_SUMMARY"
+          node -e '
+            const fs = require("node:fs");
+            const enabled = process.env.ENABLED === "true";
+            const kind = process.env.SWEEP_KIND || "simplify";
+            const merges = process.env.MERGES || "0";
+            const threshold = process.env.THRESHOLD || "15";
+            const simplifyRan = process.env.SIMPLIFY_RAN || "false";
+            const sweepStatus = process.env.SWEEP_STATUS || "skipped";
+            const sweepPr = process.env.SWEEP_PR || "none";
+            const replenishRan = process.env.REPLENISH_RAN || "false";
+            const targetBatch = process.env.TARGET_BATCH || "0";
+            fs.writeFileSync(process.env.SUMMARY_PAYLOAD, JSON.stringify({
+              stageId: "factory-sweep (" + kind + ")",
+              status: enabled ? "pass" : "skip",
+              summary: "Merges since sweep: " + merges + "/" + threshold,
+              metrics: {
+                stageEnabled: enabled,
+                mergesSinceSweep: merges + " (threshold " + threshold + ")",
+                batchSimplifyTriggered: simplifyRan + " (status " + sweepStatus + ", PR " + sweepPr + ")",
+                conwipReplenishmentTriggered: replenishRan + " (target batch " + targetBatch + ")",
+                findingsBufferCandidates: Number(process.env.BUFFERED || 0),
+              },
+            }));
+          '
 
-      - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        uses: $/.github/actions/setup-pinned-node
+      - name: Write sweep step summary
+        uses: $/.github/actions/run-factory-core
         with:
-          allow-preinstalled: 'true'
+          command: render-summary
+          payload-file: ${{ runner.temp }}/factory-sweep-summary.json
 
       - name: Stage sweep telemetry payload
         if: ${{ always() && !cancelled() }}

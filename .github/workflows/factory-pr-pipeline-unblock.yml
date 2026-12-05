@@ -679,8 +679,8 @@ jobs:
           echo "pushed=true" >>"$GITHUB_OUTPUT"
           echo "head-sha=$new_sha" >>"$GITHUB_OUTPUT"
 
-      - name: Post PR round comment, escalate if exhausted, and write step summary
-        id: publish
+      - name: Stage sticky unblock comment and summary payloads
+        id: stage-publish
         if: ${{ !cancelled() }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -699,6 +699,9 @@ jobs:
           PUSH_OUTCOME: ${{ steps.push.outcome }}
           NEW_HEAD_SHA: ${{ steps.push.outputs.head-sha }}
           OLD_HEAD_SHA: ${{ needs.resolve-unblock.outputs.head-sha }}
+          COMMENT_PAYLOAD: ${{ runner.temp }}/factory-unblock-comment-payload.json
+          COMMENT_OUT: ${{ runner.temp }}/factory-unblock-comment.md
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-unblock-summary.json
         with:
           script: |
             const fs = require('node:fs');
@@ -731,39 +734,122 @@ jobs:
               status = process.env.PUSHED === 'true' ? 'unblocked' : 'no-changes';
             }
 
-            if (Number.isInteger(prNumber) && prNumber > 0) {
-              if (process.env.ELIGIBLE === 'true' && process.env.MARKER) {
-                const lines = [
-                  `### Factory Unblock — Round ${process.env.ROUND}/${process.env.MAX_ROUNDS} (\`${status}\`)`,
-                  '',
+            const isRoundPost = process.env.ELIGIBLE === 'true' && Boolean(process.env.MARKER);
+            const isEscalatePost = !isRoundPost && process.env.SHOULD_ESCALATE === 'true';
+            const shouldPost = Number.isInteger(prNumber) && prNumber > 0 && (isRoundPost || isEscalatePost);
+            const needsHumanLabel = (isRoundPost && status === 'needs-human') || isEscalatePost;
+
+            let existingId = '';
+            let previousBody = '';
+            if (shouldPost) {
+              const STICKY_MARKER = '<!-- factory-pr-pipeline-unblock -->';
+              const TRUSTED_BOTS = new Set(['github-actions', 'melodic-automation-lanes']);
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                ...context.repo,
+                issue_number: prNumber,
+                per_page: 100,
+              });
+              const existing = comments.find((c) => {
+                const baseLogin = String(c.user?.login || '').replace(/\[bot\]$/iu, '').toLowerCase();
+                return (
+                  c.user?.type === 'Bot' &&
+                  TRUSTED_BOTS.has(baseLogin) &&
+                  typeof c.body === 'string' &&
+                  c.body.includes(STICKY_MARKER)
+                );
+              });
+              if (existing) {
+                existingId = String(existing.id);
+                previousBody = existing.body || '';
+              }
+              fs.writeFileSync(
+                process.env.COMMENT_PAYLOAD,
+                JSON.stringify({
+                  status,
+                  round: process.env.ROUND || '0',
+                  maxRounds: process.env.MAX_ROUNDS || '3',
                   summary,
-                ];
-                if (verificationCommand) lines.push('', `- **Verification:** \`${verificationCommand}\``);
-                if (process.env.PUSHED === 'true' && process.env.NEW_HEAD_SHA) {
-                  lines.push(`- **New head:** \`${process.env.NEW_HEAD_SHA.slice(0, 7)}\``);
-                } else if (process.env.PUSH_OUTCOME === 'failure') {
-                  lines.push('- **Push:** failed (`git push --force-with-lease` rejected or errored)');
-                }
-                if (escalationReason) lines.push(`- **Escalation:** ${escalationReason}`);
-                lines.push('', process.env.MARKER);
+                  verificationCommand,
+                  pushed: process.env.PUSHED === 'true',
+                  newHeadSha: process.env.NEW_HEAD_SHA || '',
+                  pushOutcome: process.env.PUSH_OUTCOME || '',
+                  escalationReason,
+                  escalated: isEscalatePost,
+                  marker: isRoundPost ? process.env.MARKER : '',
+                  previousBody,
+                  outputFile: process.env.COMMENT_OUT,
+                }),
+                'utf8',
+              );
+            }
+
+            const stageStatus =
+              status === 'unblocked'
+                ? 'pass'
+                : status === 'needs-human' || status === 'escalate-max-rounds'
+                  ? 'hold'
+                  : 'skip';
+            fs.writeFileSync(
+              process.env.SUMMARY_PAYLOAD,
+              JSON.stringify({
+                stageId: `factory-unblock (PR #${process.env.PR_NUMBER || 'none'})`,
+                status: stageStatus,
+                summary,
+                metrics: {
+                  unblockStatus: status,
+                  round: `${process.env.ROUND || '0'}/${process.env.MAX_ROUNDS || '3'}`,
+                  pushed: process.env.PUSHED === 'true',
+                  headSha: (process.env.NEW_HEAD_SHA || process.env.OLD_HEAD_SHA || '').slice(0, 12) || 'none',
+                },
+              }),
+              'utf8',
+            );
+
+            core.setOutput('unblock-status', status);
+            core.setOutput('should-post', String(shouldPost));
+            core.setOutput('existing-comment-id', existingId);
+            core.setOutput('needs-human-label', String(needsHumanLabel));
+
+      - name: Render sticky unblock comment
+        if: ${{ !cancelled() && steps.stage-publish.outputs.should-post == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-unblock-comment
+          payload-file: ${{ runner.temp }}/factory-unblock-comment-payload.json
+          write-summary: 'false'
+
+      - name: Update sticky unblock comment and escalate if exhausted
+        id: publish
+        if: ${{ !cancelled() }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          UNBLOCK_STATUS: ${{ steps.stage-publish.outputs.unblock-status }}
+          SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
+          EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
+          NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}
+          COMMENT_OUT: ${{ runner.temp }}/factory-unblock-comment.md
+        with:
+          script: |
+            const fs = require('node:fs');
+            const prNumber = Number.parseInt(process.env.PR_NUMBER || '', 10);
+            if (process.env.SHOULD_POST === 'true' && Number.isInteger(prNumber) && prNumber > 0 && fs.existsSync(process.env.COMMENT_OUT)) {
+              const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
+              const existingId = Number.parseInt(process.env.EXISTING_COMMENT_ID || '', 10);
+              if (Number.isInteger(existingId) && existingId > 0) {
+                await github.rest.issues.updateComment({
+                  ...context.repo,
+                  comment_id: existingId,
+                  body,
+                });
+              } else {
                 await github.rest.issues.createComment({
                   ...context.repo,
                   issue_number: prNumber,
-                  body: lines.join('\n'),
+                  body,
                 });
-                if (status === 'needs-human') {
-                  await github.rest.issues.addLabels({
-                    ...context.repo,
-                    issue_number: prNumber,
-                    labels: ['needs-human'],
-                  });
-                }
-              } else if (process.env.SHOULD_ESCALATE === 'true') {
-                await github.rest.issues.createComment({
-                  ...context.repo,
-                  issue_number: prNumber,
-                  body: `### Factory Unblock — Escalated (\`${status}\`)\n\n${summary}\n\nAdded \`needs-human\` after ${process.env.MAX_ROUNDS} bounded unblock round(s).`,
-                });
+              }
+              if (process.env.NEEDS_HUMAN_LABEL === 'true') {
                 await github.rest.issues.addLabels({
                   ...context.repo,
                   issue_number: prNumber,
@@ -771,19 +857,14 @@ jobs:
                 });
               }
             }
+            core.setOutput('unblock-status', process.env.UNBLOCK_STATUS || 'skipped');
 
-            core.setOutput('unblock-status', status);
-            await core.summary
-              .addHeading(`Factory Unblock: PR #${process.env.PR_NUMBER || 'none'}`, 3)
-              .addTable([
-                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
-                ['Status', status],
-                ['Round', `${process.env.ROUND || '0'}/${process.env.MAX_ROUNDS || '3'}`],
-                ['Pushed', process.env.PUSHED || 'false'],
-                ['Head SHA', (process.env.NEW_HEAD_SHA || process.env.OLD_HEAD_SHA || '').slice(0, 12) || 'none'],
-                ['Summary', summary],
-              ])
-              .write();
+      - name: Write unblock step summary
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-summary
+          payload-file: ${{ runner.temp }}/factory-unblock-summary.json
 
       - name: Stage unblock telemetry payload
         if: ${{ !cancelled() }}
