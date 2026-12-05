@@ -368,39 +368,18 @@ jobs:
           name: ${{ needs.simplify-batch.outputs.patch-artifact }}
           path: ${{ runner.temp }}/factory-sweep-patch
 
-      - name: Apply sweep patch and push branch
+      - name: Apply sweep patch and create verified branch commit
         id: push
         if: ${{ needs.simplify-batch.outputs.patch-artifact != '' }}
-        shell: bash
-        env:
-          PATCH_FILE: ${{ runner.temp }}/factory-sweep-patch/${{ needs.simplify-batch.outputs.patch-artifact }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          branch="chore/sweep-simplify"
-          if [[ ! -s "$PATCH_FILE" ]]; then
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -B "$branch"
-          if ! git apply --check "$PATCH_FILE"; then
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git apply "$PATCH_FILE"
-          git add -A
-          if git diff --cached --quiet; then
-            echo "pushed=false" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git commit -m "chore(sweep): batch simplify recent merges"
-          auth_header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=$auth_header" fetch --no-tags origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
-          git -c "http.https://github.com/.extraheader=$auth_header" push --force-with-lease origin "HEAD:refs/heads/$branch"
-          echo "branch=$branch" >>"$GITHUB_OUTPUT"
-          echo "pushed=true" >>"$GITHUB_OUTPUT"
+        uses: $/.github/actions/publish-verified-commit
+        with:
+          branch: chore/sweep-simplify
+          commit-headline: 'chore(sweep): batch simplify recent merges'
+          token: ${{ github.token }}
+          create-branch: 'true'
+          reset-to-base: 'true'
+          patch-file: ${{ runner.temp }}/factory-sweep-patch/${{ needs.simplify-batch.outputs.patch-artifact }}
+          enforce-restricted-paths: 'true'
 
       - name: Open sweep pull request
         id: open

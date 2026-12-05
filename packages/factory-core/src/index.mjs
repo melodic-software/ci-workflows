@@ -41,6 +41,19 @@ export {
   withBoundedRetry,
 } from "./shared/retry.mjs";
 export {
+  buildCreateCommitOnBranchVariables,
+  CREATE_COMMIT_ON_BRANCH_MUTATION,
+  EXECUTABLE_MODE,
+  GITLINK_MODE,
+  isExpectedHeadMismatchError,
+  parseGitRawCachedDiff,
+  REGULAR_MODE,
+  RESTRICTED_EXACT_PATHS,
+  RESTRICTED_PATH_PREFIX_REGEX,
+  SYMLINK_MODE,
+  validateStagedEntries,
+} from "./shared/verified-commit.mjs";
+export {
   assertNoOwnedConfigKeys,
   assertSafeSyncOutPath,
   buildClaudeArgs,
