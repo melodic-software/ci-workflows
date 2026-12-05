@@ -92,7 +92,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: factory-pr-pipeline-unblock-${{ inputs.pr-number }}
+  group: factory-unblock-exec-${{ inputs.pr-number }}
   cancel-in-progress: false
 
 jobs:
@@ -460,6 +460,7 @@ jobs:
       fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -507,6 +508,7 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}

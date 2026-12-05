@@ -553,7 +553,7 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
   const unblockDoc = unblockWorkflow.doc;
   assert.equal(
     unblockDoc.concurrency.group,
-    `factory-pr-pipeline-unblock-\${{ inputs.pr-number }}`,
+    `factory-unblock-exec-\${{ inputs.pr-number }}`,
   );
   assert.equal(unblockDoc.concurrency["cancel-in-progress"], false);
   assert.equal(unblockDoc.jobs["unblock-api-key"].with["export-patch"], true);
@@ -838,4 +838,45 @@ test("_agent-leg.yml, factory-pr-pipeline.yml, and factory-sweep.yml wire multi-
     (s) => s.id === "cadence",
   );
   assert.equal(cadenceStep?.with?.command, "evaluate-simplify-cadence");
+});
+
+test("reusable workflow_call workflows never collide with caller concurrency groups using their filename prefix", () => {
+  const workflowsDir = path.join(REPO_ROOT, ".github", "workflows");
+  const files = fs
+    .readdirSync(workflowsDir)
+    .filter((f) => /\.ya?ml$/u.test(f))
+    .sort();
+  for (const file of files) {
+    const { doc } = readWorkflow(file);
+    if (!doc.on || typeof doc.on !== "object" || !("workflow_call" in doc.on)) {
+      continue;
+    }
+    const group =
+      typeof doc.concurrency === "string"
+        ? doc.concurrency
+        : typeof doc.concurrency?.group === "string"
+          ? doc.concurrency.group
+          : "";
+    if (!group) continue;
+    const stem = file.replace(/\.ya?ml$/u, "");
+    assert.equal(
+      group === stem || group.startsWith(`${stem}-`),
+      false,
+      `${file} top-level concurrency.group (${group}) must not use its own filename prefix "${stem}-" (deadlocks caller workflows using the same group)`,
+    );
+  }
+
+  const unblockDoc = readWorkflow("factory-pr-pipeline-unblock.yml").doc;
+  assert.equal(
+    unblockDoc.concurrency?.group,
+    `factory-unblock-exec-\${{ inputs.pr-number }}`,
+  );
+  assert.equal(
+    unblockDoc.jobs["unblock-subscription"]?.with?.["config-path"],
+    `\${{ inputs.config-path }}`,
+  );
+  assert.equal(
+    unblockDoc.jobs["unblock-fallback"]?.with?.["config-path"],
+    `\${{ inputs.config-path }}`,
+  );
 });
