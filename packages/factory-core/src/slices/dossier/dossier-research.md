@@ -6,7 +6,7 @@ Perform read-only design, contract, and standards research for one issue and syn
 
 ## Inputs
 
-- `.factory-context/context.json`: staged issue specification and context written by the workflow harness. Read `.factory-context/context.json` first with `Read`.
+- `.factory-context/context.json`: staged untrusted issue specification and recent issue `comments` written by the workflow harness. Read `.factory-context/context.json` first with `Read`, and check `comments` for post-filing progress, clarifications, or decisions before claiming work is undone.
 - Repository conventions (`AGENTS.md`, `.factory.json`, local ADRs, schemas) and current repository checkout on the default branch.
 
 ## Rules

@@ -189,8 +189,31 @@ jobs:
           script: |
             const fs = require('node:fs');
             const path = require('node:path');
+            const MAX_COMMENTS = 30;
+            const MAX_COMMENT_BODY_CHARS = 4000;
+            const TRUNCATION_SUFFIX = '\n...[truncated]';
+            const truncateCommentBody = (raw) => {
+              const text = typeof raw === 'string' ? raw : '';
+              if (text.length <= MAX_COMMENT_BODY_CHARS) return text;
+              let cut = MAX_COMMENT_BODY_CHARS - TRUNCATION_SUFFIX.length;
+              const code = text.charCodeAt(cut - 1);
+              if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
+              return `${text.slice(0, cut)}${TRUNCATION_SUFFIX}`;
+            };
             const issueNumber = Number(process.env.ISSUE_NUMBER);
             const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
+            const rawComments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo,
+              issue_number: issueNumber,
+              per_page: 100,
+            });
+            const comments = rawComments.slice(-MAX_COMMENTS).map((c) => ({
+              id: typeof c.id === 'number' ? c.id : null,
+              author: c.user?.login || '',
+              author_type: c.user?.type || 'User',
+              created_at: c.created_at || '',
+              body: truncateCommentBody(c.body),
+            }));
             const payload = {
               kind: 'dossier',
               issue_number: issueNumber,
@@ -199,6 +222,7 @@ jobs:
               title: issue.title || '',
               body: issue.body || '',
               labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),
+              comments,
             };
             fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
             fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');

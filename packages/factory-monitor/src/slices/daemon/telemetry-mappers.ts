@@ -50,7 +50,7 @@ function parseIsoMs(raw: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-function extractWorkflowStem(run: Record<string, unknown>): string {
+export function extractWorkflowStem(run: Record<string, unknown>): string {
   if (typeof run.path === "string" && run.path.trim() !== "") {
     const base = run.path.trim().split("/").pop() ?? "";
     const stem = base.replace(/\.ya?ml$/iu, "").toLowerCase();

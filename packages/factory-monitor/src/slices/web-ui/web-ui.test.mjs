@@ -258,3 +258,39 @@ test("web-ui serves live updates across /, /lane-factory-trends.html, /api/state
     await server.close();
   }
 });
+
+test("web-ui renders Initializing cycle #1... and /healthz reports initializing: true while cycleCount === 0", async () => {
+  const observedAt = "2026-12-05T16:00:00Z";
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status: computeFleetStatus([], { observedAt }),
+      bottlenecks: analyzeBottlenecks({ observedAt }),
+      traces: queryTraces([], { observedAt }),
+      collector: {
+        discoveryMode: "org",
+        org: "acme",
+        pollIntervalMs: 60_000,
+        tokenSource: "gh-token-exec",
+        cycleCount: 0,
+        errors: [],
+      },
+    }),
+    renderOptions: { refreshIntervalSec: 60 },
+  });
+  try {
+    const healthRes = await fetch(`${server.url}/healthz`);
+    assert.equal(healthRes.status, 200);
+    const health = await healthRes.json();
+    assert.equal(health.ok, true);
+    assert.equal(health.initializing, true);
+    assert.equal(health.cycleCount, 0);
+
+    const htmlRes = await fetch(`${server.url}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /Initializing cycle #1\.\.\./u);
+    assert.doesNotMatch(html, /\u2014/u);
+  } finally {
+    await server.close();
+  }
+});

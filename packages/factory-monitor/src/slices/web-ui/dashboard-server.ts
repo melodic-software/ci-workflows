@@ -200,6 +200,12 @@ export function startDashboardServer(
       return;
     }
     if (url.pathname === "/healthz" || url.pathname === "/api/health") {
+      const cycleCount = snap.collector?.cycleCount ?? 0;
+      const initializing =
+        snap.collector !== null &&
+        snap.collector !== undefined &&
+        snap.collector.discoveryMode !== "offline" &&
+        cycleCount === 0;
       sendResponse(
         res,
         200,
@@ -207,6 +213,8 @@ export function startDashboardServer(
         JSON.stringify({
           schemaVersion: 1,
           ok: true,
+          initializing,
+          cycleCount,
           host,
           port: listeningPort,
           observedAt: snap.status.observedAt,

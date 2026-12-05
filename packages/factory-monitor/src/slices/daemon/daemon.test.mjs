@@ -853,3 +853,48 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
   assert.ok(c3.errors.some((e) => e.repository === "acme/alpha"));
   daemon.stop();
 });
+
+test("createMonitorDaemon fetches repo snapshots with bounded concurrency (default 4) and preserves deterministic repo order", async () => {
+  const repos = Array.from({ length: 8 }, (_, idx) => ({
+    owner: "acme",
+    repo: `svc-${idx + 1}`,
+  }));
+  let inFlight = 0;
+  let maxInFlight = 0;
+
+  const daemon = createMonitorDaemon({
+    repos,
+    token: null,
+    enableLiveTelemetry: false,
+    fetchRepo: async (target, observedAt) => {
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await new Promise((r) => setTimeout(r, 25));
+      inFlight -= 1;
+      return {
+        owner: target.owner,
+        repo: target.repo,
+        observedAt,
+        prs: [],
+      };
+    },
+  });
+
+  const cyclePromise = daemon.runCycle();
+  assert.equal(
+    daemon.getState().collector.cycleCount,
+    0,
+    "cycleCount must remain 0 while cycle #1 is still in flight",
+  );
+  const state = await cyclePromise;
+  assert.equal(state.collector.cycleCount, 1);
+  assert.ok(
+    maxInFlight > 1 && maxInFlight <= 4,
+    `expected bounded concurrency in (1..4], observed peak ${maxInFlight}`,
+  );
+  assert.deepEqual(
+    state.snapshots.map((s) => `${s.owner}/${s.repo}`),
+    repos.map((r) => `${r.owner}/${r.repo}`),
+  );
+  daemon.stop();
+});

@@ -598,13 +598,19 @@ test("factory-monitor dashboard --serve --org continuously refreshes live state 
     assert.equal(meta.org, "acme");
     assert.equal(meta.pollIntervalMs, 1000);
 
-    const state1 = await (await fetch(`${meta.url}/api/state`)).json();
+    let state1 = await (await fetch(`${meta.url}/api/state`)).json();
+    for (let i = 0; i < 40; i += 1) {
+      if ((state1.snapshot.collector?.cycleCount ?? 0) >= 1) break;
+      await new Promise((r) => setTimeout(r, 25));
+      state1 = await (await fetch(`${meta.url}/api/state`)).json();
+    }
     assert.equal(state1.snapshot.status.summary.totalPrs, 1);
     assert.equal(state1.repoConventions[0]?.repository, "acme/live-app");
     assert.equal(state1.repoConventions[0]?.conwipHighWater, 6);
 
     const health1 = await (await fetch(`${meta.url}/healthz`)).json();
     assert.equal(health1.ok, true);
+    assert.equal(health1.initializing, false);
     assert.ok((health1.collector.cycleCount ?? 0) >= 1);
 
     const legacyRes = await fetch(`${meta.url}/lane-factory-trends.html`);
@@ -706,7 +712,12 @@ test("factory-monitor dashboard --serve --repos-root serves live local worktree 
     try {
       assert.equal(serveRes.exitCode, 0);
       const meta = JSON.parse(serveRes.stdout);
-      const apiState = await (await fetch(`${meta.url}/api/state`)).json();
+      let apiState = await (await fetch(`${meta.url}/api/state`)).json();
+      for (let i = 0; i < 40; i += 1) {
+        if ((apiState.snapshot.collector?.cycleCount ?? 0) >= 1) break;
+        await new Promise((r) => setTimeout(r, 25));
+        apiState = await (await fetch(`${meta.url}/api/state`)).json();
+      }
       assert.equal(apiState.snapshot.worktrees.totalWorktrees, 1);
       assert.equal(apiState.snapshot.worktrees.dirtyCount, 1);
 
@@ -719,4 +730,96 @@ test("factory-monitor dashboard --serve --repos-root serves live local worktree 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("factory-monitor dashboard --serve binds HTTP instantly while cycle #1 runs in background, while --once awaits cycle #1", async () => {
+  /** @type {() => void} */
+  let releaseCycle1 = () => {};
+  const gate = new Promise((resolve) => {
+    releaseCycle1 = () => resolve(undefined);
+  });
+
+  const startedAt = Date.now();
+  const liveServe = await runCli(
+    [
+      "dashboard",
+      "--serve",
+      "--repo",
+      "acme/slow-repo",
+      "--port",
+      "0",
+      "--json",
+    ],
+    {
+      token: null,
+      fetchImpl: async () => {
+        await gate;
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+    },
+  );
+  const bindElapsedMs = Date.now() - startedAt;
+
+  try {
+    assert.equal(liveServe.exitCode, 0);
+    assert.ok(
+      bindElapsedMs < 500,
+      `expected instant HTTP bind before cycle #1 finished (took ${bindElapsedMs}ms)`,
+    );
+    const meta = JSON.parse(liveServe.stdout);
+    assert.equal(meta.kind, "dashboard-serve");
+    assert.equal(meta.live, true);
+    assert.equal(meta.initializing, true);
+    assert.equal(meta.cycleCount, 0);
+
+    const healthInit = await (await fetch(`${meta.url}/healthz`)).json();
+    assert.equal(healthInit.ok, true);
+    assert.equal(healthInit.initializing, true);
+    assert.equal(healthInit.cycleCount, 0);
+    assert.equal(healthInit.collector.cycleCount, 0);
+
+    const htmlInit = await (await fetch(`${meta.url}/`)).text();
+    assert.match(htmlInit, /Initializing cycle #1\.\.\./u);
+
+    releaseCycle1();
+
+    let healthReady = healthInit;
+    for (let i = 0; i < 40; i += 1) {
+      await new Promise((r) => setTimeout(r, 25));
+      healthReady = await (await fetch(`${meta.url}/healthz`)).json();
+      if (healthReady.cycleCount >= 1) break;
+    }
+    assert.equal(healthReady.ok, true);
+    assert.equal(healthReady.initializing, false);
+    assert.equal(healthReady.cycleCount, 1);
+    assert.equal(healthReady.repoCount, 1);
+  } finally {
+    releaseCycle1();
+    await liveServe.close?.();
+  }
+
+  const onceServe = await runCli(
+    [
+      "dashboard",
+      "--serve",
+      "--once",
+      "--repo",
+      "acme/once-repo",
+      "--port",
+      "0",
+      "--json",
+    ],
+    {
+      token: null,
+      fetchImpl: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        return new Response(JSON.stringify([]), { status: 200 });
+      },
+    },
+  );
+  assert.equal(onceServe.exitCode, 0);
+  const onceMeta = JSON.parse(onceServe.stdout);
+  assert.equal(onceMeta.initializing, false);
+  assert.equal(onceMeta.cycleCount, 1);
+  assert.equal(onceMeta.repoCount, 1);
 });

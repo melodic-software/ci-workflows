@@ -5,24 +5,24 @@
 
 import type {
   MonitoredRepoConfig,
+  RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
+import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import {
-  asRecord,
   buildSnapshotPrCiHoldEvents,
   mapClosedPrsToEvents,
   mapWorkflowRunsToEvents,
 } from "./telemetry-mappers.ts";
-import {
-  collectRunIdsFromRecords,
-  extractZipEntries,
-  normalizeArtifactRecord,
-  parseJsonlText,
-} from "./zip-extractor.ts";
+import { collectRepoWorkflowRuns } from "./telemetry-workflow-runs.ts";
+import { parseTelemetryArtifactZip } from "./zip-extractor.ts";
 
-const MAX_ARTIFACT_CACHE_SIZE = 200;
+const MAX_ARTIFACT_CACHE_SIZE = 400;
 const MAX_CONCURRENCY_HISTORY = 24;
+const DEFAULT_REPO_CONCURRENCY = 4;
+const DEFAULT_ARTIFACT_CONCURRENCY = 4;
+const DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO = 20;
 
 interface CachedArtifact {
   readonly records: readonly Record<string, unknown>[];
@@ -33,12 +33,16 @@ interface CachedArtifact {
 export interface TelemetryCollectorOptions {
   readonly client: GitHubEtagClient;
   readonly maxArtifactCacheSize?: number;
+  readonly repoConcurrency?: number;
+  readonly artifactConcurrency?: number;
+  readonly maxColdArtifactsPerRepo?: number;
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
 export interface CollectCycleInput {
   readonly targets: readonly MonitoredRepoConfig[];
   readonly snapshots: readonly RepoSnapshotInput[];
+  readonly conventions?: ReadonlyMap<string, RepoConventionSummary>;
   readonly fileEvents?: readonly Record<string, unknown>[];
   readonly observedAt: string;
 }
@@ -57,7 +61,8 @@ export {
 };
 
 /**
- * Create a live GitHub telemetry collector with ETag caching and bounded artifact LRU cache.
+ * Create a live GitHub telemetry collector with ETag caching, bounded concurrency,
+ * cold-start artifact capping, and dedicated Intake/Dossier workflow stage coverage.
  */
 export function createTelemetryCollector(
   options: TelemetryCollectorOptions,
@@ -66,6 +71,18 @@ export function createTelemetryCollector(
   const maxCacheSize = Math.max(
     1,
     options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE,
+  );
+  const repoConcurrency = Math.max(
+    1,
+    options.repoConcurrency ?? DEFAULT_REPO_CONCURRENCY,
+  );
+  const artifactConcurrency = Math.max(
+    1,
+    options.artifactConcurrency ?? DEFAULT_ARTIFACT_CONCURRENCY,
+  );
+  const maxColdArtifactsPerRepo = Math.max(
+    1,
+    options.maxColdArtifactsPerRepo ?? DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
   );
   const artifactCache = new Map<number, CachedArtifact>();
   const concurrencyHistory: Record<string, unknown>[] = [];
@@ -85,6 +102,39 @@ export function createTelemetryCollector(
       const oldestKey = artifactCache.keys().next().value;
       if (oldestKey === undefined) break;
       artifactCache.delete(oldestKey);
+    }
+  }
+
+  async function downloadSingleArtifact(
+    owner: string,
+    repo: string,
+    repoKey: string,
+    art: Record<string, unknown>,
+    id: number,
+  ): Promise<CachedArtifact | null> {
+    try {
+      const zipBytes = await client.downloadBinary?.(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${id}/zip`,
+      );
+      if (!zipBytes) return null;
+      const parsed = parseTelemetryArtifactZip(zipBytes, art, repoKey);
+      setCachedArtifact(id, parsed);
+      return parsed;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes("HTTP 404") || msg.includes("HTTP 410")) {
+        setCachedArtifact(
+          id,
+          Object.freeze({
+            records: Object.freeze([]),
+            spanRunIds: Object.freeze([]),
+            laneOutcomeRunIds: Object.freeze([]),
+          }),
+        );
+      } else if (!msg.includes("HTTP 403")) {
+        onWarning?.(repoKey, `artifact ${id} download failed: ${msg}`);
+      }
+      return null;
     }
   }
 
@@ -119,7 +169,10 @@ export function createTelemetryCollector(
       return { records, spanRunIds, laneOutcomeRunIds };
     }
 
-    const decoder = new TextDecoder("utf-8", { fatal: false });
+    const eligible: {
+      readonly id: number;
+      readonly art: Record<string, unknown>;
+    }[] = [];
     for (const art of rawArtifacts) {
       if (art?.expired === true) continue;
       const id = typeof art?.id === "number" ? art.id : null;
@@ -131,109 +184,56 @@ export function createTelemetryCollector(
       ) {
         continue;
       }
+      eligible.push({ id, art });
+      if (eligible.length >= maxColdArtifactsPerRepo) break;
+    }
 
-      let cached = getCachedArtifact(id);
-      if (!cached) {
-        if (!client.hasToken || typeof client.downloadBinary !== "function") {
-          continue;
-        }
-        try {
-          const zipBytes = await client.downloadBinary(
-            `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${id}/zip`,
-          );
-          const parsedRecords: Record<string, unknown>[] = [];
-          for (const entry of extractZipEntries(zipBytes)) {
-            if (!entry.name.toLowerCase().endsWith(".jsonl")) continue;
-            for (const rec of parseJsonlText(decoder.decode(entry.data))) {
-              if (rec.kind === "kpi-rollup") continue;
-              const normalized = normalizeArtifactRecord(rec);
-              if (
-                normalized.kind === "pr-ci-hold" &&
-                typeof normalized.repository !== "string"
-              ) {
-                parsedRecords.push(
-                  Object.freeze({ ...normalized, repository: repoKey }),
-                );
-              } else {
-                parsedRecords.push(normalized);
-              }
-            }
-          }
-          const wfRun = asRecord(art.workflow_run);
-          const fallbackRunId =
-            typeof wfRun?.id === "number" ? String(wfRun.id) : null;
-          const runIds = collectRunIdsFromRecords(parsedRecords, fallbackRunId);
-          cached = Object.freeze({
-            records: Object.freeze(parsedRecords),
-            spanRunIds: Object.freeze(runIds.spanRunIds),
-            laneOutcomeRunIds: Object.freeze(runIds.laneOutcomeRunIds),
-          });
-          setCachedArtifact(id, cached);
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          if (msg.includes("HTTP 404") || msg.includes("HTTP 410")) {
-            setCachedArtifact(
-              id,
-              Object.freeze({
-                records: Object.freeze([]),
-                spanRunIds: Object.freeze([]),
-                laneOutcomeRunIds: Object.freeze([]),
-              }),
-            );
-          } else if (!msg.includes("HTTP 403")) {
-            onWarning?.(repoKey, `artifact ${id} download failed: ${msg}`);
-          }
-          continue;
-        }
+    const resolvedById = new Map<number, CachedArtifact>();
+    const unseen: {
+      readonly id: number;
+      readonly art: Record<string, unknown>;
+    }[] = [];
+    for (const item of eligible) {
+      const cached = getCachedArtifact(item.id);
+      if (cached) {
+        resolvedById.set(item.id, cached);
+      } else if (
+        client.hasToken &&
+        typeof client.downloadBinary === "function"
+      ) {
+        unseen.push(item);
       }
+    }
 
-      records.push(...cached.records);
-      for (const rid of cached.spanRunIds) spanRunIds.add(rid);
-      for (const rid of cached.laneOutcomeRunIds) laneOutcomeRunIds.add(rid);
+    if (unseen.length > 0) {
+      const downloaded = await runWithConcurrency(
+        unseen,
+        artifactConcurrency,
+        async (item) => ({
+          id: item.id,
+          entry: await downloadSingleArtifact(
+            owner,
+            repo,
+            repoKey,
+            item.art,
+            item.id,
+          ),
+        }),
+      );
+      for (const item of downloaded) {
+        if (item.entry) resolvedById.set(item.id, item.entry);
+      }
+    }
+
+    for (const item of eligible) {
+      const entry = resolvedById.get(item.id);
+      if (!entry) continue;
+      records.push(...entry.records);
+      for (const rid of entry.spanRunIds) spanRunIds.add(rid);
+      for (const rid of entry.laneOutcomeRunIds) laneOutcomeRunIds.add(rid);
     }
 
     return { records, spanRunIds, laneOutcomeRunIds };
-  }
-
-  async function collectRepoWorkflowRuns(params: {
-    readonly owner: string;
-    readonly repo: string;
-    readonly repoKey: string;
-    readonly artifactSpanRunIds: ReadonlySet<string>;
-    readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
-    readonly observedAt: string;
-  }): Promise<Record<string, unknown>[]> {
-    const {
-      owner,
-      repo,
-      repoKey,
-      artifactSpanRunIds,
-      artifactLaneOutcomeRunIds,
-      observedAt,
-    } = params;
-    try {
-      const res = await client.getJson<{
-        workflow_runs?: Record<string, unknown>[];
-      }>(
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=50`,
-      );
-      const runs = Array.isArray(res.data?.workflow_runs)
-        ? res.data.workflow_runs
-        : [];
-      return mapWorkflowRunsToEvents(
-        runs,
-        repoKey,
-        artifactSpanRunIds,
-        artifactLaneOutcomeRunIds,
-        observedAt,
-      );
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (!msg.includes("HTTP 404")) {
-        onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
-      }
-      return [];
-    }
   }
 
   async function collectRepoClosedPrs(
@@ -260,32 +260,44 @@ export function createTelemetryCollector(
     input: CollectCycleInput,
   ): Promise<readonly Record<string, unknown>[]> {
     const combined: Record<string, unknown>[] = [...(input.fileEvents ?? [])];
+    const snapshotByRepo = new Map<string, RepoSnapshotInput>();
+    for (const snap of input.snapshots) {
+      snapshotByRepo.set(`${snap.owner}/${snap.repo}`, snap);
+    }
 
-    for (const target of input.targets) {
-      const repoKey = `${target.owner}/${target.repo}`;
-      const artifactData = await collectRepoArtifacts(
-        target.owner,
-        target.repo,
-        repoKey,
-      );
-      combined.push(...artifactData.records);
+    const perRepoRecords = await runWithConcurrency(
+      input.targets,
+      repoConcurrency,
+      async (target) => {
+        const repoKey = `${target.owner}/${target.repo}`;
+        const snapshot = snapshotByRepo.get(repoKey);
+        const convention =
+          input.conventions?.get(repoKey) ?? snapshot?.convention;
 
-      const runEvents = await collectRepoWorkflowRuns({
-        owner: target.owner,
-        repo: target.repo,
-        repoKey,
-        artifactSpanRunIds: artifactData.spanRunIds,
-        artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
-        observedAt: input.observedAt,
-      });
-      combined.push(...runEvents);
+        const [artifactData, prEvents] = await Promise.all([
+          collectRepoArtifacts(target.owner, target.repo, repoKey),
+          collectRepoClosedPrs(target.owner, target.repo, repoKey),
+        ]);
 
-      const prEvents = await collectRepoClosedPrs(
-        target.owner,
-        target.repo,
-        repoKey,
-      );
-      combined.push(...prEvents);
+        const runEvents = await collectRepoWorkflowRuns({
+          client,
+          owner: target.owner,
+          repo: target.repo,
+          repoKey,
+          ...(snapshot ? { snapshot } : {}),
+          ...(convention ? { convention } : {}),
+          artifactSpanRunIds: artifactData.spanRunIds,
+          artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
+          observedAt: input.observedAt,
+          ...(onWarning ? { onWarning } : {}),
+        });
+
+        return [...artifactData.records, ...runEvents, ...prEvents];
+      },
+    );
+
+    for (const batch of perRepoRecords) {
+      combined.push(...batch);
     }
 
     const coveredCiHoldKeys = new Set<string>();
@@ -316,9 +328,7 @@ export function createTelemetryCollector(
           coveredCiHoldKeys,
         ),
       );
-    }
 
-    if (input.snapshots.length > 0) {
       const activeSlots = input.snapshots.reduce(
         (sum, s) => sum + (s.activeWipSlots ?? s.prs.length),
         0,

@@ -272,3 +272,44 @@ export function collectRunIdsFromRecords(
   }
   return { spanRunIds: [...spanIds], laneOutcomeRunIds: [...outcomeIds] };
 }
+
+/**
+ * Unpack a downloaded telemetry artifact ZIP into normalized JSONL records and covered run IDs.
+ */
+export function parseTelemetryArtifactZip(
+  zipBytes: Uint8Array,
+  art: Record<string, unknown>,
+  repoKey: string,
+): {
+  readonly records: readonly Record<string, unknown>[];
+  readonly spanRunIds: readonly string[];
+  readonly laneOutcomeRunIds: readonly string[];
+} {
+  const decoder = new TextDecoder("utf-8", { fatal: false });
+  const parsedRecords: Record<string, unknown>[] = [];
+  for (const entry of extractZipEntries(zipBytes)) {
+    if (!entry.name.toLowerCase().endsWith(".jsonl")) continue;
+    for (const rec of parseJsonlText(decoder.decode(entry.data))) {
+      if (rec.kind === "kpi-rollup") continue;
+      const normalized = normalizeArtifactRecord(rec);
+      if (
+        normalized.kind === "pr-ci-hold" &&
+        typeof normalized.repository !== "string"
+      ) {
+        parsedRecords.push(
+          Object.freeze({ ...normalized, repository: repoKey }),
+        );
+      } else {
+        parsedRecords.push(normalized);
+      }
+    }
+  }
+  const wfRun = asObj(art.workflow_run);
+  const fallbackRunId = typeof wfRun?.id === "number" ? String(wfRun.id) : null;
+  const runIds = collectRunIdsFromRecords(parsedRecords, fallbackRunId);
+  return Object.freeze({
+    records: Object.freeze(parsedRecords),
+    spanRunIds: Object.freeze(runIds.spanRunIds),
+    laneOutcomeRunIds: Object.freeze(runIds.laneOutcomeRunIds),
+  });
+}

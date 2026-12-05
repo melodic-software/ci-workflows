@@ -5,6 +5,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import process from "node:process";
 import { readJsonlRecords } from "@melodic-software/factory-core";
 import {
   loadDashboardInputPayload,
@@ -94,7 +95,9 @@ export async function runDashboardCommand(
       ...(opts.runGit ? { runGit: opts.runGit } : {}),
     });
 
-    await daemon.start();
+    if (opts.once) {
+      await daemon.start();
+    }
     const liveRenderOptions: FactoryDashboardOptions = {
       ...(opts.title ? { title: opts.title } : {}),
       ...(theme ? { theme } : {}),
@@ -127,6 +130,15 @@ export async function runDashboardCommand(
       throw error;
     }
 
+    if (!opts.once) {
+      void daemon.start().catch((error: unknown) => {
+        const message = daemon.recordError(error);
+        process.stderr.write(
+          `factory-monitor daemon startup error: ${message}\n`,
+        );
+      });
+    }
+
     let closed = false;
     const close = async (): Promise<void> => {
       if (closed) return;
@@ -136,9 +148,12 @@ export async function runDashboardCommand(
     };
 
     const initialState = daemon.getState();
+    const initialCycleCount = initialState.collector.cycleCount ?? 0;
     const payload = {
       kind: "dashboard-serve",
       live: true,
+      initializing: initialCycleCount === 0,
+      cycleCount: initialCycleCount,
       url: server.url,
       host: server.host,
       port: server.port,
