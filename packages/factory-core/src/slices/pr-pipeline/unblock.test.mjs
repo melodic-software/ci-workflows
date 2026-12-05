@@ -12,7 +12,7 @@ import {
   formatUnblockRoundMarker,
   parseUnblockRoundMarkers,
   validateUnblockPatch,
-} from "./unblock.mjs";
+} from "./unblock.ts";
 
 const HEAD_A = "a".repeat(40);
 const HEAD_B = "b".repeat(40);

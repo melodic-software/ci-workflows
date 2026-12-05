@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { err, FAILURE_CLASSES, ok } from "../src/shared/result.ts";
+import { sha256Hex } from "../src/shared/sha256.ts";
 import {
   escapeMarkdownTableCell,
   renderStageStepSummary,
@@ -88,4 +90,17 @@ test("Native TypeScript pure policy slices preserve deterministic contracts", ()
   assert.equal(pivot.shouldPivot, true);
   assert.equal(pivot.mode, "verify-existing-fix");
   assert.equal(pivot.candidatePrNumber, 99);
+});
+
+test("Pure shared sha256Hex matches node:crypto SHA-256 bit-for-bit", () => {
+  for (const sample of [
+    "",
+    "abc",
+    "lane-outcome:123456:1",
+    "factory-trace:pr:42:unicode-λ-🚀",
+    "a".repeat(200),
+  ]) {
+    const expected = createHash("sha256").update(sample).digest("hex");
+    assert.equal(sha256Hex(sample), expected);
+  }
 });

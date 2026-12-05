@@ -1,6 +1,9 @@
 {
   "name": "ci-workflows",
   "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
   "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {
     "@types/node": "26.6.11",

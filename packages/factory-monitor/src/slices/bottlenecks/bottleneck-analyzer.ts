@@ -6,7 +6,7 @@
 import {
   computeKpiRollup,
   renderKpiRollupMarkdown,
-} from "../../../../factory-core/src/index.mjs";
+} from "@melodic-software/factory-core";
 import {
   escapeTableCell,
   formatSchemaJson,

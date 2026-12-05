@@ -5,11 +5,9 @@
  *   changelogs always bypass backpressure).
  */
 
+import { isConwipBypassEligible } from "../../shared/conwip.ts";
 import type { ScopeExclusionEntry } from "../../shared/policy-types.ts";
-import {
-  isConwipBypassEligible,
-  matchOutOfScopeProposal,
-} from "../sweep/index.mjs";
+import { matchOutOfScopeProposal } from "../../shared/scope-filter.ts";
 
 export const FORBIDDEN_GOVERNANCE_LABELS = Object.freeze([
   "agent-ready",

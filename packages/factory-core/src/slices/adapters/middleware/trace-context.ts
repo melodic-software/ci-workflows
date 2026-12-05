@@ -4,7 +4,7 @@
  * and records high-resolution span timing.
  */
 
-import { deriveTraceContext } from "../../observability/index.mjs";
+import { deriveTraceContext } from "../../../shared/otel-telemetry.ts";
 import type { AgentMiddleware } from "../pipeline-types.ts";
 
 export interface TraceContextMiddlewareOptions {

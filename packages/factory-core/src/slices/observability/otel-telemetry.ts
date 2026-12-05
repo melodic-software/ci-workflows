@@ -1,0 +1,15 @@
+export {
+  buildFactorySpanAttributes,
+  buildLaneOutcomeEvent,
+  buildOtlpSpanRecord,
+  buildTraceContext,
+  type DerivedTraceContext,
+  type DeriveTraceContextInput,
+  deriveTraceContext,
+  type FactorySpanAttributesInput,
+  isValidTraceparent,
+  type LaneOutcomeEventInput,
+  type ParsedTraceparent,
+  parseTraceparent,
+  type TraceContext,
+} from "../../shared/otel-telemetry.ts";

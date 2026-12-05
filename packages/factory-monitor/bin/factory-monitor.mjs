@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import process from "node:process";
-import { runCli } from "../src/cli.mjs";
+import { runCli } from "../src/cli.ts";
 
 try {
   const result = await runCli(process.argv.slice(2));

@@ -69,11 +69,13 @@ test("parseGitDiffRaw and parseGitDiffNumstat handle normal, rename/copy NUL rec
 
   const merged = mergeRawAndNumstat(parsedRaw, parsedNum);
   assert.equal(merged.length, 5);
-  assert.equal(classifyDiffFile(merged[0]).category, "reviewable");
-  assert.equal(classifyDiffFile(merged[1]).category, "pure_rename");
-  assert.equal(classifyDiffFile(merged[2]).category, "copy_unchanged");
-  assert.equal(classifyDiffFile(merged[3]).category, "submodule");
-  assert.equal(classifyDiffFile(merged[4]).category, "binary");
+  const [m0, m1, m2, m3, m4] = merged;
+  assert.ok(m0 && m1 && m2 && m3 && m4);
+  assert.equal(classifyDiffFile(m0).category, "reviewable");
+  assert.equal(classifyDiffFile(m1).category, "pure_rename");
+  assert.equal(classifyDiffFile(m2).category, "copy_unchanged");
+  assert.equal(classifyDiffFile(m3).category, "submodule");
+  assert.equal(classifyDiffFile(m4).category, "binary");
 });
 
 test("splitUnifiedDiffByFile and splitPatchIntoLineBoundedChunks split giant hunks and ultra-long lines without unsplit fallback", () => {

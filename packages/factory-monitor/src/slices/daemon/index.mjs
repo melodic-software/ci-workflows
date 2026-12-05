@@ -1,7 +1,7 @@
-export { createGitHubEtagClient } from "./github-etag-client.mjs";
+export { createGitHubEtagClient } from "./github-etag-client.ts";
 export {
   createMonitorDaemon,
   fetchRepoSnapshot,
   loadMonitoredRepos,
-} from "./monitor-daemon.mjs";
-export { resolveGitHubToken, scrubToken } from "./token-provider.mjs";
+} from "./monitor-daemon.ts";
+export { resolveGitHubToken, scrubToken } from "./token-provider.ts";

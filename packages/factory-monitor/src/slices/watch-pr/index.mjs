@@ -3,4 +3,4 @@ export {
   isOwnerGateIsolated,
   normalizePrSnapshots,
   reduceWatchPrState,
-} from "./watch-pr.mjs";
+} from "./watch-pr.ts";

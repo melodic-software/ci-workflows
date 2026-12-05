@@ -2,7 +2,7 @@ export {
   evaluateAutoMergeEligibility,
   MERGE_HOLD_LABELS,
   normalizeAutoMergePrNode,
-} from "./auto-merge.mjs";
+} from "./auto-merge.ts";
 export {
   AUTO_MERGE_QUERY,
   buildDequeuePullRequestMutation,
@@ -15,33 +15,33 @@ export {
   ENABLE_AUTO_MERGE_MUTATION,
   ENQUEUE_PULL_REQUEST_MUTATION,
   MERGE_PULL_REQUEST_MUTATION,
-} from "./auto-merge-graphql.mjs";
+} from "./auto-merge-graphql.ts";
 export {
   assertSoundBotTriage,
   classifyBotThread,
   detectProtectedDomains,
   PROTECTED_TRIAGE_DOMAINS,
   triageBotThreads,
-} from "./bugbot-triage.mjs";
+} from "./bugbot-triage.ts";
 export {
   classifyDependabotPr,
   DEPENDABOT_PROTECTED_PATH_PATTERNS,
   findDependabotProtectedPaths,
   parseDependabotCommitMetadata,
-} from "./dependabot-tier.mjs";
+} from "./dependabot-tier.ts";
 export {
   classifyDiffFile,
   computeDynamicMaxTurns,
   mergeRawAndNumstat,
   selectPathsForPatchFetch,
-} from "./diff-classify.mjs";
+} from "./diff-classify.ts";
 export {
   parseGitDiffNumstat,
   parseGitDiffRaw,
   splitUnifiedDiffByFile,
   truncateUtf8ToBytes,
   utf8ByteLength,
-} from "./diff-parser.mjs";
+} from "./diff-parser.ts";
 export {
   MAX_SHARDS,
   partitionPrDiff,
@@ -51,23 +51,23 @@ export {
   TIER1_MAX_FILES,
   TIER2_MAX_BYTES,
   TIER2_MAX_FILES,
-} from "./diff-partition.mjs";
-export { splitPatchIntoLineBoundedChunks } from "./hunk-splitter.mjs";
-export { scoreMergeRisk, shouldSkipSpecVerify } from "./merge-risk.mjs";
+} from "./diff-partition.ts";
+export { splitPatchIntoLineBoundedChunks } from "./hunk-splitter.ts";
+export { scoreMergeRisk, shouldSkipSpecVerify } from "./merge-risk.ts";
 export {
   evaluatePrReadiness,
   evaluateStackFrontier,
-} from "./pr-readiness.mjs";
+} from "./pr-readiness.ts";
 export {
   assertSoundPrVerdict,
   assertSoundStageReport,
   SoundnessViolationError,
-} from "./soundness-guards.mjs";
+} from "./soundness-guards.ts";
 export {
   DEFAULT_PR_STAGE_ORDER,
   planStageExecution,
-} from "./stage-dag.mjs";
-export { runPipeline } from "./stage-pipeline.mjs";
+} from "./stage-dag.ts";
+export { runPipeline } from "./stage-pipeline.ts";
 export {
   buildUnblockPrompt,
   DEFAULT_UNBLOCK_MAX_ROUNDS,
@@ -75,9 +75,9 @@ export {
   formatUnblockRoundMarker,
   parseUnblockRoundMarkers,
   UNBLOCK_PROMPT_MAX_BYTES,
-} from "./unblock.mjs";
+} from "./unblock.ts";
 export {
   normalizeReviewedPath,
   reducePrPipelineVerdicts,
   validateShardReviewOutput,
-} from "./verdict-reducer.mjs";
+} from "./verdict-reducer.ts";

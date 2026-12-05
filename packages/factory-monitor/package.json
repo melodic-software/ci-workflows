@@ -7,11 +7,14 @@
   "engines": {
     "node": ">=24.0.0"
   },
+  "dependencies": {
+    "@melodic-software/factory-core": "0.1.0"
+  },
   "bin": {
     "factory-monitor": "./bin/factory-monitor.mjs"
   },
   "exports": {
-    ".": "./src/cli.mjs",
+    ".": "./src/cli.ts",
     "./watch-pr": "./src/slices/watch-pr/index.mjs",
     "./status": "./src/slices/status/index.mjs",
     "./bottlenecks": "./src/slices/bottlenecks/index.mjs",

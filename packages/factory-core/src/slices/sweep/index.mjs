@@ -4,13 +4,13 @@ export {
   DEFAULT_CONWIP_LOW_WATER,
   evaluateConwipReplenishment,
   isConwipBypassEligible,
-} from "./conwip-replenishment.mjs";
-export {
-  aggregateBufferedFindings,
-  DEFAULT_FINDINGS_BUFFER_THRESHOLD,
-} from "./findings-buffer.mjs";
+} from "../../shared/conwip.ts";
 export {
   matchOutOfScopeProposal,
   parseScopeKnowledgeBase,
-} from "./scope-filter.mjs";
-export { evaluateSimplifyCadence } from "./simplify-cadence.mjs";
+} from "../../shared/scope-filter.ts";
+export {
+  aggregateBufferedFindings,
+  DEFAULT_FINDINGS_BUFFER_THRESHOLD,
+} from "./findings-buffer.ts";
+export { evaluateSimplifyCadence } from "./simplify-cadence.ts";

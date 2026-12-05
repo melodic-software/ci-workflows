@@ -1,5 +1,5 @@
 export {
   assertLoopbackHost,
   startDashboardServer,
-} from "./dashboard-server.mjs";
-export { escapeHtml, renderDashboardHtml } from "./html-renderer.mjs";
+} from "./dashboard-server.ts";
+export { escapeHtml, renderDashboardHtml } from "./html-renderer.ts";

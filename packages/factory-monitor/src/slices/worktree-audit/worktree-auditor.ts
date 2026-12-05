@@ -1,0 +1,218 @@
+/**
+ * Strictly read-only git worktree auditor.
+ * Inspects `git worktree list --porcelain` and `git status --porcelain` without modifying any files or git state.
+ */
+
+import { execFileSync } from "node:child_process";
+import { existsSync, statSync } from "node:fs";
+import {
+  escapeTableCell,
+  formatSchemaJson,
+} from "../../shared/ndjson-format.ts";
+import type {
+  WorktreeAuditEntry,
+  WorktreeAuditReport,
+} from "../../shared/types.ts";
+
+const DEFAULT_STALE_DAYS = 7;
+const MS_PER_DAY = 86_400_000;
+
+export interface RawWorktreeRecord {
+  path: string;
+  headSha: string;
+  branch: string;
+  detached: boolean;
+  locked: boolean;
+  prunable: boolean;
+  bare: boolean;
+}
+
+/**
+ * Parse `git worktree list --porcelain` output into raw worktree records.
+ */
+export function parseWorktreeListPorcelain(
+  porcelainText: string,
+): RawWorktreeRecord[] {
+  const entries: RawWorktreeRecord[] = [];
+  let current: RawWorktreeRecord | null = null;
+
+  const flush = (): void => {
+    if (current?.path && !current.bare) {
+      entries.push(current);
+    }
+    current = null;
+  };
+
+  for (const rawLine of porcelainText.split("\n")) {
+    const line = rawLine.trimEnd();
+    if (line === "") {
+      flush();
+      continue;
+    }
+    if (line.startsWith("worktree ")) {
+      flush();
+      current = {
+        path: line.slice("worktree ".length).trim(),
+        headSha: "",
+        branch: "",
+        detached: false,
+        locked: false,
+        prunable: false,
+        bare: false,
+      };
+    } else if (current) {
+      if (line.startsWith("HEAD ")) {
+        current.headSha = line.slice("HEAD ".length).trim();
+      } else if (line.startsWith("branch ")) {
+        current.branch = line
+          .slice("branch ".length)
+          .trim()
+          .replace(/^refs\/heads\//u, "");
+      } else if (line === "detached") {
+        current.detached = true;
+      } else if (line === "locked" || line.startsWith("locked ")) {
+        current.locked = true;
+      } else if (line === "prunable" || line.startsWith("prunable ")) {
+        current.prunable = true;
+      } else if (line === "bare") {
+        current.bare = true;
+      }
+    }
+  }
+  flush();
+  return entries;
+}
+
+function defaultGitRunner(cwd: string, args: readonly string[]): string {
+  return execFileSync("git", ["--no-optional-locks", "-C", cwd, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+export interface AuditWorktreesOptions {
+  readonly repoDir: string;
+  readonly staleDays?: number;
+  readonly nowMs?: number;
+  readonly observedAt?: string;
+  readonly runGit?: (cwd: string, args: readonly string[]) => string;
+  readonly getMtimeMs?: (targetPath: string) => number | null;
+}
+
+/**
+ * Audit worktrees in read-only mode (`readOnly: true`). Never mutates git state or disk.
+ */
+export function auditWorktrees(
+  options: AuditWorktreesOptions,
+): WorktreeAuditReport {
+  const staleDays = Math.max(1, options.staleDays ?? DEFAULT_STALE_DAYS);
+  const nowMs = options.nowMs ?? Date.now();
+  const observedAt = options.observedAt ?? new Date(nowMs).toISOString();
+  const runGit = options.runGit ?? defaultGitRunner;
+  const getMtimeMs =
+    options.getMtimeMs ??
+    ((targetPath: string) => {
+      try {
+        return existsSync(targetPath) ? statSync(targetPath).mtimeMs : null;
+      } catch {
+        return null;
+      }
+    });
+
+  const rawPorcelain = runGit(options.repoDir, [
+    "worktree",
+    "list",
+    "--porcelain",
+  ]);
+  const parsed = parseWorktreeListPorcelain(rawPorcelain);
+
+  const entries: WorktreeAuditEntry[] = [];
+  let dirtyCount = 0;
+  let staleCount = 0;
+  let lockedCount = 0;
+
+  for (const item of parsed) {
+    const reasons: string[] = [];
+    let dirty = false;
+    const exists = existsSync(item.path) || getMtimeMs(item.path) !== null;
+    if (!exists || item.prunable) {
+      reasons.push("missing or prunable worktree directory");
+    } else {
+      try {
+        const statusOut = runGit(item.path, ["status", "--porcelain"]);
+        dirty = statusOut.trim() !== "";
+        if (dirty) reasons.push("uncommitted changes");
+      } catch {
+        reasons.push("git status unreadable");
+      }
+    }
+
+    const mtimeMs = getMtimeMs(item.path);
+    const ageDays =
+      mtimeMs !== null ? Math.floor((nowMs - mtimeMs) / MS_PER_DAY) : 0;
+    const stale = item.prunable || !exists || ageDays >= staleDays;
+    if (stale) reasons.push(`stale (>=${staleDays}d or missing)`);
+    if (item.detached) reasons.push("detached HEAD");
+    if (item.locked) reasons.push("locked");
+
+    if (dirty) dirtyCount += 1;
+    if (stale) staleCount += 1;
+    if (item.locked) lockedCount += 1;
+
+    entries.push(
+      Object.freeze({
+        path: item.path,
+        branch: item.branch || "(detached)",
+        headSha: item.headSha,
+        dirty,
+        detached: item.detached,
+        locked: item.locked,
+        stale,
+        reasons: Object.freeze(reasons),
+      }),
+    );
+  }
+
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    observedAt,
+    readOnly: true as const,
+    totalWorktrees: entries.length,
+    dirtyCount,
+    staleCount,
+    lockedCount,
+    entries: Object.freeze(entries),
+  });
+}
+
+/**
+ * Render `WorktreeAuditReport` as schema-versioned JSON/NDJSON or `--pretty` Markdown.
+ */
+export function renderWorktreeAuditOutput(
+  report: WorktreeAuditReport,
+  options: { readonly pretty?: boolean; readonly ndjson?: boolean } = {},
+): string {
+  if (!options.pretty) {
+    return formatSchemaJson(
+      { kind: "worktree-audit", ...report },
+      { ndjson: Boolean(options.ndjson) },
+    );
+  }
+  const lines = [
+    "### Read-Only Worktree Audit",
+    "",
+    `Observed: \`${report.observedAt}\` | Total: \`${report.totalWorktrees}\` | Dirty: \`${report.dirtyCount}\` | Stale: \`${report.staleCount}\` | Locked: \`${report.lockedCount}\``,
+    "",
+    "| Path | Branch | Dirty | Detached | Locked | Stale | Notes |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
+  ];
+  for (const entry of report.entries) {
+    lines.push(
+      `| \`${escapeTableCell(entry.path)}\` | \`${escapeTableCell(entry.branch)}\` | ${entry.dirty} | ${entry.detached} | ${entry.locked} | ${entry.stale} | ${escapeTableCell(entry.reasons.join("; ") || "clean")} |`,
+    );
+  }
+  if (report.entries.length === 0) {
+    lines.push("| _none_ | - | false | false | false | false | none |");
+  }
+  return `${lines.join("\n")}\n`;
+}

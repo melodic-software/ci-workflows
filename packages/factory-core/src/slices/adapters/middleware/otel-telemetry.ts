@@ -4,17 +4,18 @@
  * across ALL 4 providers (`claude`, `codex`, `gemini`, `custom-command`).
  */
 
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import {
+  buildFactorySpanAttributes,
+  buildLaneOutcomeEvent,
+  buildOtlpSpanRecord,
+} from "../../../shared/otel-telemetry.ts";
 import type {
   AgentProviderId,
   AgentUsage,
   FailureClass,
 } from "../../../shared/types.ts";
-import {
-  appendJsonlRecord,
-  buildFactorySpanAttributes,
-  buildLaneOutcomeEvent,
-  buildOtlpSpanRecord,
-} from "../../observability/index.mjs";
 import type {
   AgentMiddleware,
   AgentTelemetryRecord,
@@ -148,8 +149,12 @@ export function withOtelTelemetry(
       options.otelOutputFile ?? process.env.FACTORY_ADAPTER_OTEL_FILE ?? "";
     if (outputFile !== "") {
       try {
-        appendJsonlRecord(outputFile, spanRecord);
-        appendJsonlRecord(outputFile, laneOutcomeEvent);
+        mkdirSync(path.dirname(outputFile), { recursive: true });
+        appendFileSync(
+          outputFile,
+          `${JSON.stringify(spanRecord)}\n${JSON.stringify(laneOutcomeEvent)}\n`,
+          "utf8",
+        );
       } catch {
         void 0;
       }

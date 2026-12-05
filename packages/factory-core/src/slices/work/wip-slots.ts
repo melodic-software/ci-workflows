@@ -3,6 +3,10 @@
  * workflow copies). Uses Wave 3.1 CONWIP replenishment and bypass rules via `slices/sweep`.
  */
 
+import {
+  evaluateConwipReplenishment,
+  isConwipBypassEligible,
+} from "../../shared/conwip.ts";
 import type {
   ActiveWipItem,
   IssuePriority,
@@ -10,10 +14,6 @@ import type {
   WipCandidateIssue,
   WipSlotAssignment,
 } from "../../shared/policy-types.ts";
-import {
-  evaluateConwipReplenishment,
-  isConwipBypassEligible,
-} from "../sweep/index.mjs";
 
 const PRIORITY_RANK: Readonly<Record<IssuePriority, number>> = Object.freeze({
   critical: 0,
