@@ -841,21 +841,30 @@ jobs:
             const prNumber = Number.parseInt(process.env.PR_NUMBER || '', 10);
             if (Number.isInteger(prNumber) && prNumber > 0) {
               if (process.env.SHOULD_POST === 'true') {
-                const status = process.env.UNBLOCK_STATUS || 'skipped';
-                const fallbackLines = [
-                  '<!-- factory-pr-pipeline-unblock -->',
-                  `### Factory Unblock — Round ${process.env.ROUND || '0'}/${process.env.MAX_ROUNDS || '3'} (\`${status}\`)`,
-                  '',
-                  process.env.UNBLOCK_SUMMARY || 'Unblock update',
-                ];
+                const renderedExists = fs.existsSync(process.env.COMMENT_OUT);
+                const sanitizeFallback = (value, maxLen) =>
+                  String(value || '')
+                    .replace(/[\r\n]+/gu, ' ')
+                    .replace(/`/gu, "'")
+                    .replace(/@/gu, '@\u200B')
+                    .replace(/<!--|-->/gu, '')
+                    .trim()
+                    .slice(0, maxLen);
+                const status = sanitizeFallback(process.env.UNBLOCK_STATUS || 'skipped', 64) || 'skipped';
+                const safeSummary = sanitizeFallback(process.env.UNBLOCK_SUMMARY || 'Unblock update', 500) || 'Unblock update';
+                const safeHeading =
+                  status === 'escalate-max-rounds'
+                    ? `### Factory Unblock — Escalated (\`${status}\`)`
+                    : `### Factory Unblock — Round ${sanitizeFallback(process.env.ROUND || '0', 16)}/${sanitizeFallback(process.env.MAX_ROUNDS || '3', 16)} (\`${status}\`)`;
+                const fallbackLines = [safeHeading, '', safeSummary];
                 if (process.env.MARKER) {
                   fallbackLines.push('', process.env.MARKER);
                 }
-                const body = fs.existsSync(process.env.COMMENT_OUT)
+                const body = renderedExists
                   ? fs.readFileSync(process.env.COMMENT_OUT, 'utf8')
                   : `${fallbackLines.join('\n')}\n`;
                 const existingId = Number.parseInt(process.env.EXISTING_COMMENT_ID || '', 10);
-                if (Number.isInteger(existingId) && existingId > 0) {
+                if (renderedExists && Number.isInteger(existingId) && existingId > 0) {
                   await github.rest.issues.updateComment({
                     ...context.repo,
                     comment_id: existingId,
