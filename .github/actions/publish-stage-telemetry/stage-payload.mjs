@@ -65,7 +65,11 @@ export function buildTelemetryPayload(env) {
   if (Number.isFinite(maxTurns)) {
     payload.maxTurns = maxTurns;
   }
-  if (env.VERIFY_HOLD === "true" || env.VERIFY_HOLD === "false") {
+  if (
+    env.ENTITY_KIND === "pr" ||
+    env.VERIFY_HOLD === "true" ||
+    env.VERIFY_HOLD === "false"
+  ) {
     payload.kpiEvents = [
       {
         kind: "pr-ci-hold",

@@ -66,11 +66,10 @@ const EMPTY_USAGE: AgentUsage = Object.freeze({
   contextWindowTokens: null,
 });
 
-/**
- * Race a process execution promise against an optional wall-clock timeout.
- */
+const TIMEOUT_KILL_GRACE_MS = 300;
+
 async function runWithOptionalTimeout(
-  executionPromise: Promise<AgentRawExecution>,
+  runWithSignal: (signal?: AbortSignal) => Promise<AgentRawExecution>,
   timeoutMs: number | undefined,
 ): Promise<AgentRawExecution> {
   if (
@@ -78,19 +77,35 @@ async function runWithOptionalTimeout(
     !Number.isFinite(timeoutMs) ||
     timeoutMs <= 0
   ) {
-    return executionPromise;
+    return runWithSignal(undefined);
   }
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  const controller = new AbortController();
+  const executionPromise = runWithSignal(controller.signal);
+  let mainTimer: ReturnType<typeof setTimeout> | undefined;
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
+
   const timeoutPromise = new Promise<AgentRawExecution>((resolve) => {
-    timer = setTimeout(() => {
-      resolve({ exitCode: 124, stdout: "", stderr: "", timedOut: true });
+    mainTimer = setTimeout(() => {
+      controller.abort();
+      graceTimer = setTimeout(() => {
+        resolve({ exitCode: 124, stdout: "", stderr: "", timedOut: true });
+      }, TIMEOUT_KILL_GRACE_MS);
+      graceTimer.unref?.();
     }, timeoutMs);
+    mainTimer.unref?.();
   });
+
   try {
-    return await Promise.race([executionPromise, timeoutPromise]);
+    const result = await Promise.race([executionPromise, timeoutPromise]);
+    return controller.signal.aborted
+      ? { ...result, exitCode: 124, timedOut: true }
+      : result;
   } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
+    if (mainTimer !== undefined) {
+      clearTimeout(mainTimer);
+    }
+    if (graceTimer !== undefined) {
+      clearTimeout(graceTimer);
     }
   }
 }
@@ -229,11 +244,16 @@ export function createProcessTerminalAdapter(
 
     try {
       const proc = await runWithOptionalTimeout(
-        runProcess(target.command, target.args, {
-          cwd: ctx.request.workingDir,
-          env,
-          stdinText: promptText,
-        }),
+        (signal) =>
+          runProcess(target.command, target.args, {
+            cwd: ctx.request.workingDir,
+            env,
+            stdinText: promptText,
+            ...(signal !== undefined ? { signal } : {}),
+            ...(options.timeoutMs !== undefined
+              ? { timeoutMs: options.timeoutMs }
+              : {}),
+          }),
         options.timeoutMs,
       );
       ctx.rawExecution = Object.freeze(proc);

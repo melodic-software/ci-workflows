@@ -58,4 +58,19 @@ test("buildTelemetryPayload builds pr-pipeline telemetry payload with verifyHold
     { kind: "pr-ci-hold", holdCount: 1, recheckCount: 0 },
   ]);
   assert.equal(payload.rollupOutputFile, "/tmp/telemetry/rollup.jsonl");
+
+  const emptyHoldPayload = buildTelemetryPayload({
+    PIPELINE_NAME: "factory-pr-pipeline",
+    TASK_NAME: "publish-pipeline-verdict",
+    STAGE: "pr-pipeline",
+    LANE: "pr-pipeline",
+    TASK_RESULT: "success",
+    ENTITY_KIND: "pr",
+    ENTITY_ID: "43",
+    VERIFY_HOLD: "",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+  assert.deepEqual(emptyHoldPayload.kpiEvents, [
+    { kind: "pr-ci-hold", holdCount: 0, recheckCount: 0 },
+  ]);
 });

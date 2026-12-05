@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -42,6 +49,12 @@ import {
   isValidTraceparent,
   readJsonlRecords,
 } from "../src/slices/observability/index.mjs";
+
+function readPidIfExists(pidFile: string): number | null {
+  if (!existsSync(pidFile)) return null;
+  const parsed = Number.parseInt(readFileSync(pidFile, "utf8").trim(), 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
 
 function makeTempWorkspace(): {
   readonly dir: string;
@@ -264,13 +277,43 @@ test("Canonical capability vocabulary decouples Codex, Gemini, and Claude from l
         disallowedTools: ["shell", "web"],
       }),
     );
+    assert.equal(claudeCanonicalArgs.includes("--restricted"), true);
+    assert.equal(
+      claudeCanonicalArgs[
+        claudeCanonicalArgs.indexOf("--permission-prompts") + 1
+      ],
+      "none",
+    );
+    assert.equal(
+      claudeCanonicalArgs.includes("--no-session-persistence"),
+      true,
+    );
+    assert.equal(claudeCanonicalArgs.includes("--strict-mcp-config"), true);
+    assert.equal(claudeCanonicalArgs.includes("--settings"), true);
     assert.equal(
       claudeCanonicalArgs[claudeCanonicalArgs.indexOf("--allowedTools") + 1],
       "Read,Grep,Glob",
     );
     assert.equal(
       claudeCanonicalArgs[claudeCanonicalArgs.indexOf("--disallowedTools") + 1],
-      "Bash,WebFetch,WebSearch",
+      "Bash,WebFetch,WebSearch,mcp__*",
+    );
+
+    const scopedEditReq = makeInvocation(ws.dir, ws.promptPath, {
+      model: "gpt-5.3-codex",
+      allowedTools: ["Read", "Edit(docs/**)", "WebFetch(domain:example.com)"],
+    });
+    assert.equal(canEditWorkspace(scopedEditReq), false);
+    assert.equal(canUseWeb(scopedEditReq), false);
+    const codexScopedArgs = buildCodexArgs(scopedEditReq);
+    assert.equal(
+      codexScopedArgs[codexScopedArgs.indexOf("--sandbox") + 1],
+      "read-only",
+    );
+    const geminiScopedArgs = buildGeminiArgs(scopedEditReq);
+    assert.equal(
+      geminiScopedArgs[geminiScopedArgs.indexOf("--approval-mode") + 1],
+      "plan",
     );
   } finally {
     ws.cleanup();
@@ -494,6 +537,59 @@ test("Uniform OTel telemetry, W3C traceparent derivation, secret scrubbing, and 
       assert.match(failed.error.message, /\[REDACTED\]/u);
     }
     assert.equal(errTelemetry[0]?.handoffReason, "credit-stop");
+    const incomingTraceId = "a".repeat(32);
+    const incomingSpanId = "b".repeat(16);
+    const incomingTraceparent = `00-${incomingTraceId}-${incomingSpanId}-01`;
+    const childRecords: AgentTelemetryRecord[] = [];
+    const childAdapter = resolveAgentAdapter({
+      providerId: "claude",
+      now,
+      onTelemetry: (r) => childRecords.push(r),
+      runProcess: async () => ({
+        exitCode: 0,
+        stdout: JSON.stringify({ type: "result", num_turns: 1 }),
+        stderr: "",
+      }),
+    });
+    const childRes = await childAdapter.invoke(
+      makeInvocation(ws.dir, ws.promptPath, {
+        traceparent: incomingTraceparent,
+      }),
+    );
+    assert.equal(childRes.ok, true);
+    if (childRes.ok) {
+      rmSync(path.dirname(childRes.value.transcriptPath), {
+        recursive: true,
+        force: true,
+      });
+    }
+    assert.equal(childRecords[0]?.traceId, incomingTraceId);
+    assert.equal(childRecords[0]?.parentSpanId, incomingSpanId);
+    assert.notEqual(childRecords[0]?.spanId, incomingSpanId);
+
+    const pidFile = path.join(ws.dir, "child.pid");
+    const realTimeoutAdapter = resolveAgentAdapter({
+      providerId: "custom-command",
+      command: [
+        process.execPath,
+        "-e",
+        `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`,
+      ],
+      timeoutMs: 80,
+    });
+    const realTimedOut = await realTimeoutAdapter.invoke(
+      makeInvocation(ws.dir, ws.promptPath),
+    );
+    assert.equal(realTimedOut.ok, false);
+    if (!realTimedOut.ok) {
+      assert.equal(realTimedOut.error.code, "timeout");
+      assert.equal(realTimedOut.error.retryable, true);
+    }
+    const rawPid = readPidIfExists(pidFile);
+    if (rawPid !== null) {
+      assert.throws(() => process.kill(rawPid, 0));
+    }
+
     assert.equal(handoffReasonForFailureClass("rate-limit"), "limit-stop");
     assert.equal(handoffReasonForFailureClass("auth"), "auth");
     assert.equal(handoffReasonForFailureClass("other"), undefined);

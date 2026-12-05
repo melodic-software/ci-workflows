@@ -132,9 +132,9 @@ on:
         type: string
         default: 0.72.0
       claude-runner:
-        description: Execution runner for `claude` adapter (`auto`, `adapter`, or `legacy`). `auto` uses `run-claude-cli` when OTel receiver or transcript sealing is enabled, and routes through `invoke-agent-adapter` otherwise.
+        description: Execution runner for `claude` adapter (`legacy` or `adapter`). Defaults to `legacy` (`run-claude-cli`) to preserve GPG-verified CLI install, local OTLP receiver, and transcript sealing; set `adapter` to opt into `invoke-agent-adapter`.
         type: string
-        default: auto
+        default: legacy
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for an API-key leg.
@@ -234,10 +234,15 @@ jobs:
         shell: bash
         env:
           LEG_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}
+          CLAUDE_RUNNER: ${{ inputs.claude-runner }}
         run: |
           set -euo pipefail
           if [[ ! "$LEG_TIMEOUT_MINUTES" =~ ^[1-9][0-9]*$ ]] || ((LEG_TIMEOUT_MINUTES > 45)); then
             echo "leg-timeout-minutes must be an integer between 1 and 45 to preserve job headroom." >&2
+            exit 1
+          fi
+          if [[ "$CLAUDE_RUNNER" != "legacy" && "$CLAUDE_RUNNER" != "adapter" ]]; then
+            echo "claude-runner must be 'legacy' or 'adapter' (got '$CLAUDE_RUNNER')." >&2
             exit 1
           fi
       - name: Set up Node
@@ -319,7 +324,7 @@ jobs:
 
       - name: Run headless agent leg
         id: agent-claude
-        if: ${{ steps.resolve-adapter.outputs.adapter == 'claude' && (inputs.claude-runner == 'legacy' || (inputs.claude-runner == 'auto' && (inputs.otel-receiver == 'true' || inputs.lane-transcript-public-key != ''))) }}
+        if: ${{ steps.resolve-adapter.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' }}
         continue-on-error: true
         uses: $/.github/actions/run-claude-cli
         with:
@@ -344,12 +349,14 @@ jobs:
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
 
       - name: Ensure provider CLI and credential
-        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' }}
+        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' }}
         uses: $/.github/actions/run-factory-core
         env:
           ADAPTER: ${{ steps.resolve-adapter.outputs.adapter }}
+          CLAUDE_CLI_VERSION: ${{ inputs.cli-version }}
           CODEX_CLI_VERSION: ${{ inputs.codex-cli-version }}
           GEMINI_CLI_VERSION: ${{ inputs.gemini-cli-version }}
+          HAS_CLAUDE_CREDENTIAL: ${{ (inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY != '') || (inputs.credential-kind == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN != '') || (inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '') }}
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
         with:
@@ -357,7 +364,7 @@ jobs:
           write-summary: 'false'
 
       - name: Stage adapter invocation payload
-        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' || (inputs.claude-runner == 'auto' && inputs.otel-receiver != 'true' && inputs.lane-transcript-public-key == '') }}
+        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' }}
         shell: bash
         env:
           PROVIDER_ID: ${{ steps.resolve-adapter.outputs.adapter }}
@@ -369,6 +376,7 @@ jobs:
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max-turns }}
+          LEG_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}
           PERMISSION_MODE: ${{ inputs.permission-mode }}
           ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
           DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
@@ -382,7 +390,7 @@ jobs:
           node -e '
             const fs = require("node:fs"), e = process.env;
             const lines = (v) => (v || "").split(/\r?\n/u).map((s) => s.trim()).filter(Boolean);
-            const maxTurns = Number.parseInt(e.MAX_TURNS || "25", 10);
+            const maxTurns = Number.parseInt(e.MAX_TURNS || "25", 10), timeoutMin = Number.parseInt(e.LEG_TIMEOUT_MINUTES || "30", 10);
             const claudeCred = e.CREDENTIAL_KIND === "subscription"
               ? ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]
               : e.CREDENTIAL_KIND === "fallback" ? ["CLAUDE_CODE_OAUTH_TOKEN", "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN"]
@@ -394,6 +402,7 @@ jobs:
               promptPath: e.PROMPT_PATH, jsonSchemaPath: e.SCHEMA_PATH || "", workingDir: process.cwd(),
               model: e.MODEL || "", effort: e.EFFORT || "",
               maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
+              timeoutMs: Number.isFinite(timeoutMin) && timeoutMin >= 1 ? timeoutMin * 60000 : 1800000,
               permissionMode: e.PERMISSION_MODE || "dontAsk",
               allowedTools: lines(e.ALLOWED_TOOLS || e.TOOLS), disallowedTools: lines(e.DISALLOWED_TOOLS),
               trustedPromptsOnly: e.TRUSTED_PROMPTS_ONLY === "true",
@@ -405,7 +414,7 @@ jobs:
 
       - name: Run headless agent leg via factory-core adapter
         id: agent-adapter
-        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' || (inputs.claude-runner == 'auto' && inputs.otel-receiver != 'true' && inputs.lane-transcript-public-key == '') }}
+        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' }}
         continue-on-error: true
         uses: $/.github/actions/run-factory-core
         env:

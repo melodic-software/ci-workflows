@@ -86,6 +86,10 @@ function extractBaseToolName(raw: string): string {
   return parenIndex >= 0 ? trimmed.slice(0, parenIndex).trim() : trimmed;
 }
 
+function isScopedToolRule(raw: string): boolean {
+  return raw.includes("(");
+}
+
 /**
  * Map a single canonical capability, Claude tool rule, or native Gemini tool name
  * to its canonical capability, or `null` when unrecognized.
@@ -123,6 +127,8 @@ export function normalizeCapabilities(
 /**
  * Compute effective allowed canonical capabilities after subtracting `disallowedTools`
  * and enforcing read-only `permissionMode === "plan"`.
+ * Path- or domain-scoped allow rules (for example `Edit(docs/**)`) fail closed and never
+ * grant unrestricted workspace edit/write or web capabilities.
  */
 export function resolveEffectiveCapabilities(
   request: Pick<
@@ -130,8 +136,11 @@ export function resolveEffectiveCapabilities(
     "allowedTools" | "disallowedTools" | "permissionMode"
   >,
 ): ReadonlySet<CanonicalCapability> {
+  const unscopedAllowed = request.allowedTools.filter(
+    (tool) => !isScopedToolRule(tool),
+  );
   const allowed = new Set<CanonicalCapability>(
-    normalizeCapabilities(request.allowedTools),
+    normalizeCapabilities(unscopedAllowed),
   );
   for (const disallowed of normalizeCapabilities(request.disallowedTools)) {
     allowed.delete(disallowed);

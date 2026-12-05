@@ -128,12 +128,19 @@ async function handleInvokeAgentAdapter(ctx) {
   ) {
     assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
   }
+  const timeoutMs =
+    typeof payload.timeoutMs === "number" &&
+    Number.isFinite(payload.timeoutMs) &&
+    payload.timeoutMs > 0
+      ? payload.timeoutMs
+      : undefined;
   const adapter = resolveAgentAdapter({
     providerId,
     ...(command && command.length > 0 ? { command } : {}),
     ...(typeof payload.binary === "string" && payload.binary !== ""
       ? { binary: payload.binary }
       : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(ctx.runProcess !== undefined ? { runProcess: ctx.runProcess } : {}),
   });
 

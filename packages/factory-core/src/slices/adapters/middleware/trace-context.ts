@@ -1,12 +1,10 @@
 /**
  * Trace context middleware (`withTraceContext`):
- * Propagates or derives a W3C `TRACEPARENT` header and records high-resolution span timing.
+ * Derives a child W3C `TRACEPARENT` preserving incoming `traceId`/`parentSpanId`
+ * and records high-resolution span timing.
  */
 
-import {
-  deriveTraceContext,
-  parseTraceparent,
-} from "../../observability/index.mjs";
+import { deriveTraceContext } from "../../observability/index.mjs";
 import type { AgentMiddleware } from "../pipeline-types.ts";
 
 export interface TraceContextMiddlewareOptions {
@@ -15,8 +13,8 @@ export interface TraceContextMiddlewareOptions {
 
 /**
  * Compose W3C `traceparent` propagation and span timing around an adapter invocation.
- * Preserves an already-valid `request.traceparent` verbatim (deriving a fresh W3C header
- * only when the caller passed an empty or malformed value) and populates `ctx.trace`.
+ * Always derives a fresh child `spanId` via `deriveTraceContext`, preserving incoming
+ * `traceId` and `parentSpanId` when `request.traceparent` is valid.
  */
 export function withTraceContext(
   options: TraceContextMiddlewareOptions = {},
@@ -25,31 +23,19 @@ export function withTraceContext(
 
   return async function traceContextMiddleware(ctx, next) {
     const startTimeMs = now();
-    const rawTraceparent = ctx.request.traceparent ?? "";
-    const parsed = parseTraceparent(rawTraceparent);
-
-    if (parsed !== null) {
-      ctx.trace = {
-        traceparent: rawTraceparent.trim(),
-        traceId: parsed.traceId,
-        spanId: parsed.parentSpanId,
-        parentSpanId: null,
-        startTimeMs,
-      };
-    } else {
-      const derived = deriveTraceContext({
-        lane: ctx.providerId,
-        stage: "agent-adapter",
-        credentialSecretName: ctx.request.credential.secretName,
-      });
-      ctx.trace = {
-        traceparent: derived.traceparent,
-        traceId: derived.traceId,
-        spanId: derived.spanId,
-        parentSpanId: derived.parentSpanId,
-        startTimeMs,
-      };
-    }
+    const derived = deriveTraceContext({
+      parentTraceparent: ctx.request.traceparent ?? "",
+      lane: ctx.providerId,
+      stage: "agent-adapter",
+      credentialSecretName: ctx.request.credential.secretName,
+    });
+    ctx.trace = {
+      traceparent: derived.traceparent,
+      traceId: derived.traceId,
+      spanId: derived.spanId,
+      parentSpanId: derived.parentSpanId,
+      startTimeMs,
+    };
 
     ctx.envOverrides.TRACEPARENT = ctx.trace.traceparent;
 

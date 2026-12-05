@@ -41,8 +41,20 @@ export function resolveClaudeCredentialEnvVar(envVar) {
   return trimmed;
 }
 
+const CLAUDE_SANDBOX_SETTINGS_JSON = JSON.stringify({
+  sandbox: {
+    enabled: true,
+    allowUnsandboxedCommands: false,
+    network: {
+      allowedDomains: ["github.com", "api.github.com"],
+    },
+  },
+});
+
 /**
- * Build CLI arguments for `claude -p` without putting prompt text on argv.
+ * Build CLI arguments for `claude -p` without putting prompt text on argv,
+ * matching `run-claude-cli` headless security flags (`--restricted`, `--permission-prompts none`,
+ * `--no-session-persistence`, `--strict-mcp-config`, `mcp__*` disallow, and sandbox settings).
  * @param {AgentInvocation} request
  * @returns {readonly string[]}
  */
@@ -55,7 +67,16 @@ export function buildClaudeArgs(request) {
     );
   }
   /** @type {string[]} */
-  const args = ["-p", "--output-format", "stream-json", "--verbose"];
+  const args = [
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--verbose",
+    "--restricted",
+    "--permission-prompts",
+    "none",
+    "--no-session-persistence",
+  ];
   const model = typeof request.model === "string" ? request.model.trim() : "";
   if (model !== "" && model !== "default") {
     args.push("--model", model);
@@ -66,6 +87,8 @@ export function buildClaudeArgs(request) {
     "--permission-mode",
     permissionMode,
     "--strict-mcp-config",
+    "--settings",
+    CLAUDE_SANDBOX_SETTINGS_JSON,
   );
   if (request.effort) {
     args.push("--effort", request.effort);
@@ -74,10 +97,10 @@ export function buildClaudeArgs(request) {
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));
   }
-  const disallowedTools = mapToolsToClaude(request.disallowedTools);
-  if (disallowedTools.length > 0) {
-    args.push("--disallowedTools", disallowedTools.join(","));
-  }
+  const disallowedTools = [
+    ...new Set([...mapToolsToClaude(request.disallowedTools), "mcp__*"]),
+  ];
+  args.push("--disallowedTools", disallowedTools.join(","));
   if (request.jsonSchemaPath) {
     const schemaText = readFileSync(request.jsonSchemaPath, "utf8");
     args.push("--json-schema", schemaText);
