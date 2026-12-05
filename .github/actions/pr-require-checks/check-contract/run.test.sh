@@ -1203,12 +1203,12 @@ clear_queue
 
 echo 'case: action.yml still wires every input this harness exercises'
 action_metadata="$script_directory/action.yml"
-for input_name in token repository pr-number types require-scope do-not-merge-label enforce-hold-label hold-label exempt-authors linkage-label linkage-mode issue-ref-pattern rate-limit-wait-seconds; do
+for input_name in token repository pr-number types require-scope do-not-merge-label enforce-hold-label hold-label exempt-authors linkage-label linkage-mode issue-ref-pattern pr-template-path rate-limit-wait-seconds; do
   if ! grep -qE "^  ${input_name}:" "$action_metadata"; then
     fail_case "action.yml declares no '${input_name}' input"
   fi
 done
-for environment_name in GH_TOKEN REPOSITORY PR_NUMBER TYPES REQUIRE_SCOPE DO_NOT_MERGE_LABEL ENFORCE_HOLD_LABEL HOLD_LABEL EXEMPT_AUTHORS LINKAGE_LABEL LINKAGE_MODE ISSUE_REF_PATTERN RATE_LIMIT_WAIT_SECONDS EVENT_NAME MERGE_GROUP_HEAD_REF; do
+for environment_name in GH_TOKEN REPOSITORY PR_NUMBER TYPES REQUIRE_SCOPE DO_NOT_MERGE_LABEL ENFORCE_HOLD_LABEL HOLD_LABEL EXEMPT_AUTHORS LINKAGE_LABEL LINKAGE_MODE ISSUE_REF_PATTERN PR_TEMPLATE_PATH RATE_LIMIT_WAIT_SECONDS EVENT_NAME MERGE_GROUP_HEAD_REF; do
   if ! grep -qF "        ${environment_name}: " "$action_metadata"; then
     fail_case "action.yml does not pass '${environment_name}' to run.sh"
   fi
@@ -1270,7 +1270,7 @@ set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0 GITHUB_STEP_SUMMARY="$temporary_directory"
 expect_log '::notice title=api-calls::github-token=1 not-modified=0 graphql=1'
 expect_no_log 'Is a directory'
-
+bash "$script_directory/pr-template.test.sh" || failures=$((failures + 1))
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures test(s) failed."
   exit 1

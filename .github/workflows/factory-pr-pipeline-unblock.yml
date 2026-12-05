@@ -783,8 +783,8 @@ jobs:
                 const safeSummary = sanitizeFallback(process.env.UNBLOCK_SUMMARY || 'Unblock update', 500) || 'Unblock update';
                 const safeHeading =
                   status === 'escalate-max-rounds'
-                    ? `### Factory Unblock — Escalated (\`${status}\`)`
-                    : `### Factory Unblock — Round ${sanitizeFallback(process.env.ROUND || '0', 16)}/${sanitizeFallback(process.env.MAX_ROUNDS || '3', 16)} (\`${status}\`)`;
+                    ? `### Factory Unblock: Escalated (\`${status}\`)`
+                    : `### Factory Unblock: Round ${sanitizeFallback(process.env.ROUND || '0', 16)}/${sanitizeFallback(process.env.MAX_ROUNDS || '3', 16)} (\`${status}\`)`;
                 const fallbackLines = [safeHeading, '', safeSummary];
                 if (process.env.MARKER) {
                   fallbackLines.push('', process.env.MARKER);

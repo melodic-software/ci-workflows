@@ -14,6 +14,7 @@ inputs:
       `evaluate-checks`, `evaluate-unblock`, `allocate-wip-slots`,
       `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
       `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
+      `resolve-pr-template`, `normalize-pr-body`,
       `derive-trace-context`, `emit-telemetry`, or `batch`).
     required: true
   config-path:
@@ -342,6 +343,18 @@ outputs:
   structured-output-file:
     description: Path to extracted structured output JSON from `invoke-agent-adapter`, or empty.
     value: ${{ steps.run.outputs.structured-output-file }}
+  pr-template-source:
+    description: Active PR template source (`repo`, `org`, or `default`) emitted by `resolve-pr-template`.
+    value: ${{ steps.run.outputs.pr-template-source }}
+  pr-template-markdown:
+    description: Active PR template Markdown emitted by `resolve-pr-template`.
+    value: ${{ steps.run.outputs.pr-template-markdown }}
+  required-sections:
+    description: JSON array of required PR body `##` section headings emitted by `resolve-pr-template`.
+    value: ${{ steps.run.outputs.required-sections }}
+  pr-body:
+    description: Normalized PR body Markdown emitted by `normalize-pr-body`.
+    value: ${{ steps.run.outputs.pr-body }}
 
 runs:
   using: composite

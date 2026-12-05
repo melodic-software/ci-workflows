@@ -6,14 +6,14 @@ Implement one agent-ready issue inside the isolated sandbox with explicit TDD fo
 
 ## Inputs
 
-- Assigned issue specification, optional dossier files (`dossier/explore.md`, `dossier/research.md`), and `.factory.json`.
+- Assigned issue specification and staged PR template (`pr_template` and `required_sections` in `.factory-context/context.json`), optional dossier files (`dossier/explore.md`, `dossier/research.md`), and `.factory.json`.
 
 ## Rules
 
 1. Follow strict TDD for every logic slice: write or update a failing unit test first, run it to observe the failure, implement the minimal change to make it pass, and re-run the test suite. Record the command and outcomes in `tdd_proof`.
 2. Before finalizing, run an inline pre-push `tidy-diff` pass (Tier-1 simplify) scoped strictly to your changed hunks: remove dead code, zero-info comments, and generated-code residue without expanding scope.
 3. Run the repository's configured affected tests and linters and record exact command outputs.
-4. Draft `pr_title` using Conventional Commits and `pr_body` without placing a bare `#<n>` issue number at column 0 of any line (never render an issue number as a Markdown H1).
+4. Draft `pr_title` using Conventional Commits and `pr_body` filling every required `##` section from the staged PR template (`required_sections` / `pr_template` in `.factory-context/context.json`) with a closing keyword (`Closes #<issue_number>`) and without placing a bare `#<n>` issue number at column 0 of any line (never render an issue number as a Markdown H1).
 5. Escalate (`status: "needs-human"`) if requirements are contradictory, security boundaries would loosen, or acceptance criteria cannot be met.
 6. Return valid JSON matching `packages/factory-core/src/slices/work/work-resolve.schema.json`.
 
