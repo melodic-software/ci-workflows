@@ -87,69 +87,91 @@ export function evaluateFactoryRatchets(input) {
     }
   }
 
-  /** @param {readonly { readonly file: string }[]} list */
-  const countByFile = (list) => {
-    /** @type {Map<string, number>} */
-    const counts = new Map();
+  /**
+   * @template {{ readonly file: string; readonly actual: number; readonly name?: string }} T
+   * @param {readonly T[]} list
+   */
+  const groupByFile = (list) => {
+    /** @type {Map<string, T[]>} */
+    const grouped = new Map();
     for (const item of list) {
-      counts.set(item.file, (counts.get(item.file) ?? 0) + 1);
+      const bucket = grouped.get(item.file) ?? [];
+      bucket.push(item);
+      grouped.set(item.file, bucket);
     }
-    return counts;
+    return grouped;
   };
 
   const hasBase = Array.isArray(input.baseFiles);
-  const baseRunCounts = hasBase
-    ? countByFile(
-        evaluateInlineRunLines(
-          input.baseFiles ?? [],
-          ratchets.maxInlineRunLines,
-        ),
-      )
+  const baseRunFindings = hasBase
+    ? evaluateInlineRunLines(input.baseFiles ?? [], ratchets.maxInlineRunLines)
     : null;
-  const baseParamCounts = hasBase
-    ? countByFile(
-        evaluateFunctionParams(input.baseFiles ?? [], ratchets.maxParams),
-      )
+  const baseParamFindings = hasBase
+    ? evaluateFunctionParams(input.baseFiles ?? [], ratchets.maxParams)
     : null;
 
   /**
-   * @param {readonly { readonly rule: string; readonly file: string; readonly line: number; readonly message: string }[]} items
-   * @param {Map<string, number> | null} baseCounts
+   * Compare head violations against base violations per file using measured sizes (sorted descending)
+   * and per-function name ceilings so neither violation count nor existing violation size can grow.
+   * @param {readonly { readonly rule: string; readonly file: string; readonly line: number; readonly actual: number; readonly name?: string; readonly message: string }[]} items
+   * @param {readonly { readonly file: string; readonly actual: number; readonly name?: string }[] | null} baseItems
    */
-  const classifyRatchetFindings = (items, baseCounts) => {
-    const headCounts = countByFile(items);
-    for (const item of items) {
-      const baseCount = baseCounts?.get(item.file) ?? 0;
-      const headCount = headCounts.get(item.file) ?? 0;
-      const isBlocking =
-        mode === "enforcing" ||
-        (mode === "auto" && baseCounts !== null && headCount > baseCount);
-      if (isBlocking) {
-        blockingFindings.push(
-          Object.freeze({
-            rule: item.rule,
-            severity: "error",
-            file: item.file,
-            line: item.line,
-            message: item.message,
-          }),
-        );
-      } else {
-        advisoryFindings.push(
-          Object.freeze({
-            rule: item.rule,
-            severity: "warning",
-            file: item.file,
-            line: item.line,
-            message: item.message,
-          }),
-        );
+  const classifyRatchetFindings = (items, baseItems) => {
+    const baseByFile = baseItems ? groupByFile(baseItems) : null;
+    const headByFile = groupByFile(items);
+    for (const [file, headList] of headByFile.entries()) {
+      const baseList = baseByFile?.get(file) ?? [];
+      const baseSizes = baseList.map((b) => b.actual).sort((a, b) => b - a);
+      /** @type {Map<string, number>} */
+      const baseMaxByName = new Map();
+      for (const b of baseList) {
+        if (b.name !== undefined) {
+          const prev = baseMaxByName.get(b.name) ?? 0;
+          if (b.actual > prev) baseMaxByName.set(b.name, b.actual);
+        }
+      }
+      const rankedHead = [...headList].sort((a, b) => b.actual - a.actual);
+      for (let idx = 0; idx < rankedHead.length; idx += 1) {
+        const item = rankedHead[idx];
+        if (!item) continue;
+        const baseSlotSize = baseSizes[idx] ?? 0;
+        const grewBySlot = item.actual > baseSlotSize;
+        const baseNamedSize =
+          item.name !== undefined ? baseMaxByName.get(item.name) : undefined;
+        const grewByName =
+          baseNamedSize !== undefined && item.actual > baseNamedSize;
+        const isBlocking =
+          mode === "enforcing" ||
+          (mode === "auto" &&
+            baseByFile !== null &&
+            (grewBySlot || grewByName));
+        if (isBlocking) {
+          blockingFindings.push(
+            Object.freeze({
+              rule: item.rule,
+              severity: "error",
+              file: item.file,
+              line: item.line,
+              message: item.message,
+            }),
+          );
+        } else {
+          advisoryFindings.push(
+            Object.freeze({
+              rule: item.rule,
+              severity: "warning",
+              file: item.file,
+              line: item.line,
+              message: item.message,
+            }),
+          );
+        }
       }
     }
   };
 
-  classifyRatchetFindings(runFindings, baseRunCounts);
-  classifyRatchetFindings(paramFindings, baseParamCounts);
+  classifyRatchetFindings(runFindings, baseRunFindings);
+  classifyRatchetFindings(paramFindings, baseParamFindings);
 
   const ok = blockingFindings.length === 0;
   /** @type {StageReport} */

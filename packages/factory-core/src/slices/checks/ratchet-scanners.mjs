@@ -230,7 +230,81 @@ function countParameters(paramText, isPython) {
 }
 
 /**
- * Scan JS/TS/Python/Go source files for function declarations exceeding `maxParams`.
+ * Collect the complete parameter list text starting just after an opening `(` across line boundaries.
+ * Returns `null` if no matching `)` is found within `maxSpanLines`.
+ * @param {readonly string[]} lines
+ * @param {number} startLineIndex
+ * @param {number} afterOpenIndex
+ * @param {boolean} isPython
+ * @param {number} [maxSpanLines]
+ * @returns {{ readonly paramText: string; readonly endLineIndex: number } | null}
+ */
+function collectBalancedParamList(
+  lines,
+  startLineIndex,
+  afterOpenIndex,
+  isPython,
+  maxSpanLines = 40,
+) {
+  let depth = 1;
+  let quote = "";
+  let inBlockComment = false;
+  let collected = "";
+  const lastLine = Math.min(lines.length - 1, startLineIndex + maxSpanLines);
+
+  for (let lineIdx = startLineIndex; lineIdx <= lastLine; lineIdx += 1) {
+    const line = lines[lineIdx] ?? "";
+    const startCol = lineIdx === startLineIndex ? afterOpenIndex : 0;
+    if (lineIdx > startLineIndex) collected += "\n";
+    for (let col = startCol; col < line.length; col += 1) {
+      const ch = line[col] ?? "";
+      const next = line[col + 1] ?? "";
+      if (inBlockComment) {
+        if (ch === "*" && next === "/") {
+          inBlockComment = false;
+          col += 1;
+        }
+        continue;
+      }
+      if (quote !== "") {
+        collected += ch;
+        if (ch === "\\" && col + 1 < line.length) {
+          collected += next;
+          col += 1;
+        } else if (ch === quote) {
+          quote = "";
+        }
+        continue;
+      }
+      if (isPython && ch === "#") break;
+      if (!isPython && ch === "/" && next === "/") break;
+      if (!isPython && ch === "/" && next === "*") {
+        inBlockComment = true;
+        col += 1;
+        continue;
+      }
+      if (ch === "'" || ch === '"' || ch === "`") {
+        quote = ch;
+        collected += ch;
+      } else if (ch === "(") {
+        depth += 1;
+        collected += ch;
+      } else if (ch === ")") {
+        depth -= 1;
+        if (depth === 0) {
+          return { paramText: collected, endLineIndex: lineIdx };
+        }
+        collected += ch;
+      } else {
+        collected += ch;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Scan JS/TS/Python/Go source files for single-line and multi-line function declarations exceeding `maxParams`.
  * @param {readonly { readonly path: string; readonly content: string }[]} files
  * @param {number} [maxParams]
  */
@@ -245,15 +319,23 @@ export function evaluateFunctionParams(files, maxParams = 5) {
     if (!isJsTs && !isPy && !isGo) continue;
     const lines = file.content.split(/\r?\n/u);
     const pattern = isPy
-      ? /^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)/u
+      ? /^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/u
       : isGo
-        ? /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(([^)]*)\)/u
-        : /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*\(([^)]*)\)/u;
+        ? /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\s*\(/u
+        : /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][A-Za-z0-9_$]*)(?:\s*<[^>{}()]*>)?\s*\(/u;
     for (let i = 0; i < lines.length; i += 1) {
-      const match = pattern.exec(lines[i] ?? "");
+      const line = lines[i] ?? "";
+      const match = pattern.exec(line);
       if (!match) continue;
       const fnName = match[1] ?? "anonymous";
-      const count = countParameters(match[2] ?? "", isPy);
+      const collected = collectBalancedParamList(
+        lines,
+        i,
+        match[0].length,
+        isPy,
+      );
+      if (!collected) continue;
+      const count = countParameters(collected.paramText, isPy);
       if (count > maxParams) {
         findings.push(
           Object.freeze({
@@ -267,6 +349,7 @@ export function evaluateFunctionParams(files, maxParams = 5) {
           }),
         );
       }
+      i = collected.endLineIndex;
     }
   }
   return Object.freeze(findings);

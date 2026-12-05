@@ -43,11 +43,11 @@
       "reason": "Legacy Claude CLI test suite pending split"
     },
     ".github/actions/run-factory-core/cli.mjs": {
-      "maxLines": 1820,
+      "maxLines": 1840,
       "reason": "Factory-core CLI subcommand router pending per-domain split"
     },
     ".github/actions/run-factory-core/cli.test.mjs": {
-      "maxLines": 1390,
+      "maxLines": 1370,
       "reason": "Factory-core CLI test suite pending per-domain split"
     },
     ".github/scripts/check-managed-files-sync.test.cjs": {

@@ -127,3 +127,119 @@ test("evaluateFactoryRatchets enforces bidiUnicode, contextBudgetsKb, maxInlineR
   assert.equal(regressed.ok, false);
   assert.equal(regressed.blockingFindings.length, 1);
 });
+
+test("evaluateFactoryRatchets detects multi-line signatures and blocks growth of existing oversized violations in auto mode", () => {
+  const multiLineJs = [
+    "export function multiLine(",
+    "  a,",
+    "  b,",
+    "  c,",
+    "  d,",
+    "  e,",
+    "  f,",
+    ") {}",
+  ].join("\n");
+  const multiLinePy = [
+    "async def py_multi(",
+    "    self,",
+    "    a: dict[str, int],",
+    "    b: int,",
+    "    c: int,",
+    "    d: int,",
+    "    e: int,",
+    "    f: int,",
+    ") -> None:",
+    "    pass",
+  ].join("\n");
+  const multiLineGo = [
+    "func (s *Srv) Handle(",
+    "  a int,",
+    "  b int,",
+    "  c int,",
+    "  d int,",
+    "  e int,",
+    "  f int,",
+    ") error {",
+    "  return nil",
+    "}",
+  ].join("\n");
+
+  const multiFindings = evaluateFunctionParams(
+    [
+      { path: "src/a.mjs", content: multiLineJs },
+      { path: "scripts/b.py", content: multiLinePy },
+      { path: "cmd/c.go", content: multiLineGo },
+    ],
+    5,
+  );
+  assert.equal(multiFindings.length, 3);
+  assert.deepEqual(
+    multiFindings.map((f) => ({ name: f.name, actual: f.actual })),
+    [
+      { name: "multiLine", actual: 6 },
+      { name: "py_multi", actual: 6 },
+      { name: "Handle", actual: 6 },
+    ],
+  );
+
+  const grownParams = evaluateFactoryRatchets({
+    files: [
+      {
+        path: "src/a.mjs",
+        content: "export function legacy(a, b, c, d, e, f, g, h, i, j) {}\n",
+      },
+    ],
+    baseFiles: [
+      {
+        path: "src/a.mjs",
+        content: "export function legacy(a, b, c, d, e, f) {}\n",
+      },
+    ],
+    ratchets: { maxParams: 5 },
+    mode: "auto",
+  });
+  assert.equal(grownParams.ok, false);
+  assert.equal(grownParams.blockingFindings.length, 1);
+
+  const shrankParams = evaluateFactoryRatchets({
+    files: [
+      {
+        path: "src/a.mjs",
+        content: "export function legacy(a, b, c, d, e, f, g) {}\n",
+      },
+    ],
+    baseFiles: [
+      {
+        path: "src/a.mjs",
+        content: "export function legacy(a, b, c, d, e, f, g, h, i, j) {}\n",
+      },
+    ],
+    ratchets: { maxParams: 5 },
+    mode: "auto",
+  });
+  assert.equal(shrankParams.ok, true);
+  assert.equal(shrankParams.advisoryFindings.length, 1);
+
+  const baseRunYaml = [
+    "jobs:",
+    "  a:",
+    "    steps:",
+    "      - run: |",
+    ...Array.from({ length: 6 }, (_, i) => `          echo line-${i}`),
+  ].join("\n");
+  const grownRunYaml = [
+    "jobs:",
+    "  a:",
+    "    steps:",
+    "      - run: |",
+    ...Array.from({ length: 8 }, (_, i) => `          echo line-${i}`),
+  ].join("\n");
+  const grownRun = evaluateFactoryRatchets({
+    files: [{ path: ".github/workflows/ci.yml", content: grownRunYaml }],
+    baseFiles: [{ path: ".github/workflows/ci.yml", content: baseRunYaml }],
+    ratchets: { maxInlineRunLines: 5 },
+    mode: "auto",
+  });
+  assert.equal(grownRun.ok, false);
+  assert.equal(grownRun.blockingFindings.length, 1);
+});
