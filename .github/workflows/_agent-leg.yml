@@ -131,6 +131,10 @@ on:
         description: Pinned `@google/gemini-cli` version installed into `$RUNNER_TEMP` when `gemini` is selected and absent from `PATH`.
         type: string
         default: 0.72.0
+      claude-runner:
+        description: Execution runner for `claude` adapter (`auto`, `adapter`, or `legacy`). `auto` uses `run-claude-cli` when OTel receiver or transcript sealing is enabled, and routes through `invoke-agent-adapter` otherwise.
+        type: string
+        default: auto
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for an API-key leg.
@@ -224,7 +228,7 @@ jobs:
       structured-output-artifact: ${{ steps.structured-output.outputs.artifact-name }}
       patch-artifact: ${{ steps.export-patch.outputs.artifact-name }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
-      otel-artifact: ${{ steps.stage-telemetry.outputs.artifact-name }}
+      otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
     steps:
       - name: Validate leg timeout budget
         shell: bash
@@ -315,7 +319,7 @@ jobs:
 
       - name: Run headless agent leg
         id: agent-claude
-        if: ${{ steps.resolve-adapter.outputs.adapter == 'claude' }}
+        if: ${{ steps.resolve-adapter.outputs.adapter == 'claude' && (inputs.claude-runner == 'legacy' || (inputs.claude-runner == 'auto' && (inputs.otel-receiver == 'true' || inputs.lane-transcript-public-key != ''))) }}
         continue-on-error: true
         uses: $/.github/actions/run-claude-cli
         with:
@@ -353,12 +357,13 @@ jobs:
           write-summary: 'false'
 
       - name: Stage adapter invocation payload
-        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' }}
+        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' || (inputs.claude-runner == 'auto' && inputs.otel-receiver != 'true' && inputs.lane-transcript-public-key == '') }}
         shell: bash
         env:
           PROVIDER_ID: ${{ steps.resolve-adapter.outputs.adapter }}
           ADAPTER_COMMAND: ${{ steps.resolve-adapter.outputs.adapter-command }}
           CREDENTIAL_ENV: ${{ steps.resolve-adapter.outputs.adapter-credential-env }}
+          CREDENTIAL_KIND: ${{ inputs.credential-kind }}
           PROMPT_PATH: ${{ steps.resolve-prompt.outputs.resolved-prompt-file || inputs.prompt-file }}
           SCHEMA_PATH: ${{ steps.resolve-prompt.outputs.resolved-schema-file || inputs.json-schema-file }}
           MODEL: ${{ inputs.model }}
@@ -375,40 +380,36 @@ jobs:
         run: |
           set -euo pipefail
           node -e '
-            const fs = require("node:fs");
-            const splitLines = (v) => (v || "").split(/\r?\n/u).map((s) => s.trim()).filter(Boolean);
-            const allowedTools = splitLines(process.env.ALLOWED_TOOLS || process.env.TOOLS);
-            const disallowedTools = splitLines(process.env.DISALLOWED_TOOLS);
-            const command = process.env.ADAPTER_COMMAND ? JSON.parse(process.env.ADAPTER_COMMAND) : undefined;
-            const maxTurns = Number.parseInt(process.env.MAX_TURNS || "25", 10);
-            const sandboxMode = process.env.PROVIDER_ID === "custom-command" ? "bwrap" : "external";
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              providerId: process.env.PROVIDER_ID,
-              command,
-              promptPath: process.env.PROMPT_PATH,
-              jsonSchemaPath: process.env.SCHEMA_PATH || "",
-              workingDir: process.cwd(),
-              model: process.env.MODEL || "",
-              effort: process.env.EFFORT || "",
+            const fs = require("node:fs"), e = process.env;
+            const lines = (v) => (v || "").split(/\r?\n/u).map((s) => s.trim()).filter(Boolean);
+            const maxTurns = Number.parseInt(e.MAX_TURNS || "25", 10);
+            const claudeCred = e.CREDENTIAL_KIND === "subscription"
+              ? ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]
+              : e.CREDENTIAL_KIND === "fallback" ? ["CLAUDE_CODE_OAUTH_TOKEN", "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN"]
+              : ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"];
+            const [credentialEnvVar, secretName] = e.PROVIDER_ID === "claude"
+              ? claudeCred : [e.CREDENTIAL_ENV || "", e.CREDENTIAL_ENV || ""];
+            fs.writeFileSync(e.PAYLOAD_FILE, JSON.stringify({
+              providerId: e.PROVIDER_ID, command: e.ADAPTER_COMMAND ? JSON.parse(e.ADAPTER_COMMAND) : undefined,
+              promptPath: e.PROMPT_PATH, jsonSchemaPath: e.SCHEMA_PATH || "", workingDir: process.cwd(),
+              model: e.MODEL || "", effort: e.EFFORT || "",
               maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
-              permissionMode: process.env.PERMISSION_MODE || "dontAsk",
-              allowedTools,
-              disallowedTools,
-              trustedPromptsOnly: process.env.TRUSTED_PROMPTS_ONLY === "true",
-              sandboxMode,
-              traceparent: process.env.TRACEPARENT || "",
-              credentialEnvVar: process.env.CREDENTIAL_ENV || "",
-              secretName: process.env.CREDENTIAL_ENV || "",
-              fallbackReady: process.env.FALLBACK_READY === "next-leg" || process.env.FALLBACK_READY === "true",
+              permissionMode: e.PERMISSION_MODE || "dontAsk",
+              allowedTools: lines(e.ALLOWED_TOOLS || e.TOOLS), disallowedTools: lines(e.DISALLOWED_TOOLS),
+              trustedPromptsOnly: e.TRUSTED_PROMPTS_ONLY === "true",
+              sandboxMode: e.PROVIDER_ID === "custom-command" ? "bwrap" : "external",
+              traceparent: e.TRACEPARENT || "", credentialEnvVar, secretName,
+              fallbackReady: e.FALLBACK_READY === "next-leg" || e.FALLBACK_READY === "true",
             }));
           '
 
       - name: Run headless agent leg via factory-core adapter
         id: agent-adapter
-        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' }}
+        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' || (inputs.claude-runner == 'auto' && inputs.otel-receiver != 'true' && inputs.lane-transcript-public-key == '') }}
         continue-on-error: true
         uses: $/.github/actions/run-factory-core
         env:
+          FACTORY_CLAUDE_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'claude' && (inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || (inputs.credential-kind == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || (inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || ''))) || '' }}
           FACTORY_OPENAI_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'codex' && secrets.OPENAI_API_KEY || '' }}
           FACTORY_GEMINI_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'gemini' && secrets.GEMINI_API_KEY || '' }}
           FACTORY_CUSTOM_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'custom-command' && secrets.CUSTOM_AGENT_TOKEN || '' }}
@@ -450,7 +451,7 @@ jobs:
           ADAPTER_STRUCTURED: ${{ steps.agent-adapter.outputs.structured-output-file }}
         run: |
           set -euo pipefail
-          if [[ "$ADAPTER" == "claude" ]]; then
+          if [[ -n "$CLAUDE_OUTCOME" && "$CLAUDE_OUTCOME" != "skipped" ]]; then
             {
               echo "outcome=${CLAUDE_OUTCOME:-failure}"
               echo "lane-class=${CLAUDE_CLASS:-}"
@@ -575,64 +576,26 @@ jobs:
           known-failure-class: ${{ steps.agent.outputs.lane-class }}
           parent-traceparent: ${{ steps.trace.outputs.traceparent }}
 
-      - name: Stage leg telemetry payload
-        id: stage-telemetry
-        if: ${{ !cancelled() && inputs.otel-receiver == 'true' }}
-        shell: bash
-        env:
-          LANE: ${{ inputs.lane }}
-          LEG_ID: ${{ inputs.leg-id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          RUN_ID: ${{ github.run_id }}
-          JOB_ID: ${{ github.job }}
-          OUTCOME: ${{ steps.agent.outputs.outcome }}
-          FAILURE_CLASS: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
-          MODELS: ${{ steps.agent.outputs.lane-models }}
-          TURNS: ${{ steps.agent.outputs.lane-turns }}
-          MAX_TURNS: ${{ inputs.max-turns }}
-          CREDENTIAL: ${{ steps.agent.outputs.credential }}
-          PARENT_TRACEPARENT: ${{ steps.trace.outputs.traceparent }}
-          PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
-          OTEL_FILE: ${{ runner.temp }}/factory-otel-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.jsonl
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const models = (process.env.MODELS || "").split(",").map((s) => s.trim()).filter(Boolean);
-            const turns = Number.parseInt(process.env.TURNS || "", 10);
-            const maxTurns = Number.parseInt(process.env.MAX_TURNS || "", 10);
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "agent-leg", taskName: process.env.LANE, stage: "agent-leg", lane: process.env.LANE,
-              taskResult: process.env.OUTCOME === "success" ? "success" : "failure",
-              failureClass: process.env.FAILURE_CLASS || null, parentTraceparent: process.env.PARENT_TRACEPARENT || "",
-              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
-              credentialSecretName: process.env.CREDENTIAL || "", models,
-              turns: Number.isFinite(turns) ? turns : null, maxTurns: Number.isFinite(maxTurns) ? maxTurns : null,
-              otelOutputFile: process.env.OTEL_FILE,
-            }));
-          '
-          echo "artifact-name=factory-otel-${LANE}-${LEG_ID}-${RUN_ATTEMPT}" >>"$GITHUB_OUTPUT"
-
-      - name: Emit leg trace telemetry
+      - name: Publish leg trace telemetry
         id: emit-telemetry
         if: ${{ !cancelled() && inputs.otel-receiver == 'true' }}
         continue-on-error: true
-        uses: $/.github/actions/run-factory-core
+        uses: $/.github/actions/publish-stage-telemetry
         with:
-          command: emit-telemetry
-          payload-file: ${{ runner.temp }}/telemetry-payload-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
-          write-summary: 'false'
-
-      - name: Upload leg telemetry artifact
-        if: ${{ !cancelled() && inputs.otel-receiver == 'true' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.stage-telemetry.outputs.artifact-name }}
-          path: ${{ runner.temp }}/factory-otel-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.jsonl
-          retention-days: 1
-          if-no-files-found: ignore
-          overwrite: false
+          pipeline-name: agent-leg
+          task-name: ${{ inputs.lane }}
+          stage: agent-leg
+          lane: ${{ inputs.lane }}
+          task-result: ${{ steps.agent.outputs.outcome == 'success' && 'success' || 'failure' }}
+          failure-class: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
+          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          credential: ${{ steps.agent.outputs.credential }}
+          models: ${{ steps.agent.outputs.lane-models }}
+          turns: ${{ steps.agent.outputs.lane-turns }}
+          max-turns: ${{ inputs.max-turns }}
+          artifact-name: factory-otel-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
+          file-stem: ${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
+          retention-days: '1'
 
       - name: Write leg step summary
         if: ${{ !cancelled() }}

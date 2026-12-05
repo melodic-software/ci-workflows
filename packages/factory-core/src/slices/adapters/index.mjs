@@ -10,7 +10,24 @@ export {
   SecurityGuardError,
   scrubCredentials,
 } from "./adapter-security.mjs";
-export { buildClaudeArgs, createClaudeAdapter } from "./claude-adapter.mjs";
+export {
+  CANONICAL_CAPABILITIES,
+  canEditWorkspace,
+  canUseWeb,
+  capabilitiesToClaudeTools,
+  capabilitiesToGeminiTools,
+  mapDisallowedToolsToGemini,
+  mapToolsToClaude,
+  normalizeCapabilities,
+  resolveEffectiveCapabilities,
+  toCanonicalCapability,
+} from "./capabilities.ts";
+export {
+  buildClaudeArgs,
+  CLAUDE_DEFAULT_CREDENTIAL_ENV,
+  createClaudeAdapter,
+  resolveClaudeCredentialEnvVar,
+} from "./claude-adapter.mjs";
 export {
   buildCodexArgs,
   CODEX_DEFAULT_CREDENTIAL_ENV,
@@ -24,8 +41,22 @@ export {
   buildGeminiArgs,
   createGeminiAdapter,
   GEMINI_DEFAULT_CREDENTIAL_ENV,
-  mapDisallowedToolsToGemini,
 } from "./gemini-adapter.mjs";
+export {
+  assertExternalSandbox,
+  classifyExecutionFailure,
+  createAgentPipeline,
+  createProcessTerminalAdapter,
+  createStandardAgentAdapter,
+  handoffReasonForFailureClass,
+  PROVIDER_GEN_AI_SYSTEM,
+  withErrorClassifier,
+  withExternalSandbox,
+  withOtelTelemetry,
+  withSecretScrub,
+  withStreamParser,
+  withTraceContext,
+} from "./pipeline.ts";
 export {
   buildSandboxCommand,
   collectReadOnlyMounts,

@@ -1,36 +1,45 @@
 /**
- * ClaudeAdapter: concrete `AgentAdapter` for headless `claude -p`.
- * Pipes the prompt strictly over `stdin` (eliminating argv length / ENAMETOOLONG bugs),
- * requires `sandbox.mode === "external"` (outer container/runner firewall governs Anthropic
- * API egress because offline `bwrap --unshare-net` blocks API access), validates `.git` and
- * `readOnlyPaths` invariants, scrubs credentials, and detects stream-level errors.
+ * ClaudeAdapter: thin single-responsibility `AgentAdapter` for headless `claude -p`.
+ * Supports Console API keys (`ANTHROPIC_API_KEY` / `CLAUDE_API_KEY`) and OAuth tokens
+ * (`CLAUDE_CODE_OAUTH_TOKEN` / `FALLBACK_CLAUDE_CODE_OAUTH_TOKEN`), delegating
+ * tracing, external sandbox enforcement, scrubbing, stream parsing, and OTel to `createStandardAgentAdapter`.
  */
 
-import { mkdtempSync, readFileSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { readFileSync } from "node:fs";
 
-import { err, ok } from "../../shared/result.ts";
-import {
-  ADAPTER_ERROR_CODES,
-  ADAPTER_OUTPUT_FILES,
-} from "./adapter-constants.mjs";
-import {
-  SecurityGuardError,
-  scrubCredentials,
-  writeIsolatedOutputFile,
-} from "./adapter-security.mjs";
-import { runChildProcess } from "./process-runner.mjs";
-import { buildSandboxCommand } from "./sandbox-command.mjs";
-import { parseAgentStream } from "./stream-parser.mjs";
+import { SecurityGuardError } from "./adapter-security.mjs";
+import { mapToolsToClaude } from "./capabilities.ts";
+import { createStandardAgentAdapter } from "./pipeline.ts";
 
 /** @typedef {import("../../shared/types.js").AgentAdapter} AgentAdapter */
 /** @typedef {import("../../shared/types.js").AgentInvocation} AgentInvocation */
-/** @typedef {import("../../shared/types.js").AgentOutcome} AgentOutcome */
-/** @typedef {import("../../shared/types.js").ProcessRunner} ProcessRunner */
-/** @typedef {import("../../shared/types.js").Result<AgentOutcome>} InvokeResult */
-/** @typedef {import("../../shared/types.js").Result<void>} SandboxResult */
-/** @typedef {import("../../shared/types.js").SandboxPolicy} SandboxPolicy */
+/** @typedef {import("./pipeline-types.ts").StandardAdapterOptions} StandardAdapterOptions */
+
+export const CLAUDE_DEFAULT_CREDENTIAL_ENV = "ANTHROPIC_API_KEY";
+
+const CLAUDE_CREDENTIAL_ENV_ALIASES = Object.freeze({
+  CLAUDE_API_KEY: "ANTHROPIC_API_KEY",
+  ANTHROPIC_API_KEY: "ANTHROPIC_API_KEY",
+  CLAUDE_CODE_OAUTH_TOKEN: "CLAUDE_CODE_OAUTH_TOKEN",
+  FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: "CLAUDE_CODE_OAUTH_TOKEN",
+});
+
+/**
+ * Resolve the Claude CLI environment variable name for a secret/env alias.
+ * Maps `CLAUDE_API_KEY` -> `ANTHROPIC_API_KEY` and `FALLBACK_CLAUDE_CODE_OAUTH_TOKEN` -> `CLAUDE_CODE_OAUTH_TOKEN`.
+ * @param {string | undefined} envVar
+ * @returns {string}
+ */
+export function resolveClaudeCredentialEnvVar(envVar) {
+  const trimmed = typeof envVar === "string" ? envVar.trim() : "";
+  if (trimmed === "") return CLAUDE_DEFAULT_CREDENTIAL_ENV;
+  if (Object.hasOwn(CLAUDE_CREDENTIAL_ENV_ALIASES, trimmed)) {
+    return CLAUDE_CREDENTIAL_ENV_ALIASES[
+      /** @type {keyof typeof CLAUDE_CREDENTIAL_ENV_ALIASES} */ (trimmed)
+    ];
+  }
+  return trimmed;
+}
 
 /**
  * Build CLI arguments for `claude -p` without putting prompt text on argv.
@@ -38,25 +47,36 @@ import { parseAgentStream } from "./stream-parser.mjs";
  * @returns {readonly string[]}
  */
 export function buildClaudeArgs(request) {
+  const permissionMode = request.permissionMode ?? "dontAsk";
+  if (permissionMode === "bypassPermissions") {
+    throw new SecurityGuardError(
+      "claude-bypass-permissions-forbidden",
+      "ClaudeAdapter refuses permissionMode=bypassPermissions in unattended execution",
+    );
+  }
   /** @type {string[]} */
-  const args = [
-    "-p",
-    "--output-format",
-    "stream-json",
-    "--verbose",
-    "--model",
-    request.model,
+  const args = ["-p", "--output-format", "stream-json", "--verbose"];
+  const model = typeof request.model === "string" ? request.model.trim() : "";
+  if (model !== "" && model !== "default") {
+    args.push("--model", model);
+  }
+  args.push(
     "--max-turns",
     String(request.maxTurns),
     "--permission-mode",
-    "dontAsk",
+    permissionMode,
     "--strict-mcp-config",
-  ];
+  );
   if (request.effort) {
     args.push("--effort", request.effort);
   }
-  if (request.allowedTools.length > 0) {
-    args.push("--allowedTools", request.allowedTools.join(","));
+  const allowedTools = mapToolsToClaude(request.allowedTools);
+  if (allowedTools.length > 0) {
+    args.push("--allowedTools", allowedTools.join(","));
+  }
+  const disallowedTools = mapToolsToClaude(request.disallowedTools);
+  if (disallowedTools.length > 0) {
+    args.push("--disallowedTools", disallowedTools.join(","));
   }
   if (request.jsonSchemaPath) {
     const schemaText = readFileSync(request.jsonSchemaPath, "utf8");
@@ -66,152 +86,34 @@ export function buildClaudeArgs(request) {
 }
 
 /**
- * Ensure `ClaudeAdapter` runs only under an explicit external sandbox/firewall (`mode: "external"`).
- * Offline `bwrap --unshare-net` blocks Anthropic API egress and cannot filter hostnames.
- * @param {SandboxPolicy} policy
- */
-function assertClaudeExternalSandbox(policy) {
-  const mode = policy.mode ?? "bwrap";
-  if (mode !== "external") {
-    throw new SecurityGuardError(
-      "claude-requires-external-sandbox",
-      `ClaudeAdapter requires sandbox.mode === "external" (got "${String(mode)}"): offline bwrap (--unshare-net) blocks Anthropic API egress`,
-    );
-  }
-}
-
-/**
- * Create a ClaudeAdapter instance.
- * Requires `sandbox.mode === "external"` so an outer container/runner firewall governs API egress.
- * @param {{ readonly binary?: string; readonly runProcess?: ProcessRunner; readonly hasBwrap?: () => boolean }} [options]
+ * Create a ClaudeAdapter instance wrapped in the standard GoF middleware pipeline.
+ * @param {StandardAdapterOptions} [options]
  * @returns {AgentAdapter}
  */
 export function createClaudeAdapter(options = {}) {
-  const binary = options.binary ?? "claude";
-  const runProcess = options.runProcess ?? runChildProcess;
-  const sandboxOptions =
-    options.hasBwrap === undefined ? {} : { hasBwrap: options.hasBwrap };
-
-  return Object.freeze({
-    providerId: "claude",
-
-    /** @param {SandboxPolicy} policy @returns {Promise<SandboxResult>} */
-    async prepareSandbox(policy) {
-      try {
-        assertClaudeExternalSandbox(policy);
-        buildSandboxCommand(policy, binary, [], sandboxOptions);
-        return ok(undefined);
-      } catch (error) {
-        return err({
-          code: "policy-denied",
-          message: error instanceof Error ? error.message : String(error),
-          retryable: false,
-        });
-      }
-    },
-
-    /** @param {AgentInvocation} request @returns {Promise<InvokeResult>} */
-    async invoke(request) {
-      const promptText = readFileSync(request.promptPath, "utf8");
-      const rawArgs = buildClaudeArgs(request);
-      let wrapped;
-      try {
-        assertClaudeExternalSandbox(request.sandbox);
-        wrapped = buildSandboxCommand(
-          request.sandbox,
-          binary,
-          rawArgs,
-          sandboxOptions,
+  return createStandardAgentAdapter(
+    {
+      providerId: "claude",
+      providerLabel: "ClaudeAdapter",
+      defaultBinary: "claude",
+      outDirPrefix: "factory-claude-out-",
+      requireExternalSandbox: true,
+      egressDescription: "Anthropic API egress",
+      buildArgs: buildClaudeArgs,
+      prepareEnvironment(request, traceparent) {
+        const credEnvVar = resolveClaudeCredentialEnvVar(
+          request.credential.envVar,
         );
-      } catch (error) {
-        return err({
-          code: ADAPTER_ERROR_CODES.POLICY_DENIED,
-          message: error instanceof Error ? error.message : String(error),
-          retryable: false,
-        });
-      }
-      /** @type {Record<string, string>} */
-      const env = {
-        PATH: process.env.PATH ?? "",
-        HOME: process.env.HOME ?? "",
-        TRACEPARENT: request.traceparent,
-        [request.credential.envVar]: request.credential.value,
-      };
-
-      let proc;
-      try {
-        proc = await runProcess(wrapped.command, wrapped.args, {
-          cwd: request.workingDir,
-          env,
-          stdinText: promptText,
-        });
-      } catch (error) {
-        return err({
-          code: ADAPTER_ERROR_CODES.INFRA,
-          message: error instanceof Error ? error.message : String(error),
-          retryable: true,
-        });
-      }
-
-      const outDir = mkdtempSync(path.join(os.tmpdir(), "factory-claude-out-"));
-      const scrubbedStdout = scrubCredentials(proc.stdout, [
-        request.credential.value,
-      ]);
-      const transcriptPath = writeIsolatedOutputFile(
-        ADAPTER_OUTPUT_FILES.TRANSCRIPT,
-        scrubbedStdout,
-        outDir,
-      );
-
-      const parsed = parseAgentStream(scrubbedStdout);
-      if (parsed.streamError) {
-        return err({
-          code: parsed.streamError.code,
-          message: parsed.streamError.message,
-          retryable: parsed.streamError.retryable,
-        });
-      }
-      if (proc.exitCode !== 0) {
-        const scrubbedStderr = scrubCredentials(proc.stderr, [
-          request.credential.value,
-        ]).trim();
-        return err({
-          code: ADAPTER_ERROR_CODES.OTHER,
-          message:
-            scrubbedStderr ||
-            `claude exited with code ${String(proc.exitCode)}`,
-          retryable: false,
-        });
-      }
-
-      /** @type {string | undefined} */
-      let structuredOutputPath;
-      if (parsed.structuredOutput !== undefined) {
-        structuredOutputPath = writeIsolatedOutputFile(
-          ADAPTER_OUTPUT_FILES.STRUCTURED_OUTPUT,
-          scrubCredentials(JSON.stringify(parsed.structuredOutput, null, 2), [
-            request.credential.value,
-          ]),
-          outDir,
-        );
-      }
-
-      return ok(
-        Object.freeze(
-          structuredOutputPath === undefined
-            ? {
-                transcriptPath,
-                usage: parsed.usage,
-                turnsUsed: parsed.turnsUsed,
-              }
-            : {
-                structuredOutputPath,
-                transcriptPath,
-                usage: parsed.usage,
-                turnsUsed: parsed.turnsUsed,
-              },
-        ),
-      );
+        return {
+          env: {
+            PATH: process.env.PATH ?? "",
+            HOME: process.env.HOME ?? "",
+            TRACEPARENT: traceparent,
+            [credEnvVar]: request.credential.value,
+          },
+        };
+      },
     },
-  });
+    options,
+  );
 }
