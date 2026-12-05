@@ -5,6 +5,8 @@
 import { parseGitHubPrSnapshot } from "@melodic-software/factory-core";
 import type {
   MonitoredRepoConfig,
+  PrTimestampInput,
+  RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
@@ -85,6 +87,7 @@ export async function fetchRepoSnapshot(
   client: GitHubEtagClient,
   target: MonitoredRepoConfig,
   observedAt: string,
+  convention?: RepoConventionSummary,
 ): Promise<RepoSnapshotInput> {
   const { owner, repo } = target;
   const pullsRes = await client.getJson<Record<string, unknown>[]>(
@@ -116,11 +119,28 @@ export async function fetchRepoSnapshot(
   }
 
   const prs = [];
+  const prTimestamps: PrTimestampInput[] = [];
   for (const pr of rawPulls) {
     const head = pr?.head as Record<string, unknown> | undefined;
     const base = pr?.base as Record<string, unknown> | undefined;
     const sha = head?.sha;
     if (typeof pr?.number !== "number" || typeof sha !== "string") continue;
+    if (
+      typeof pr.created_at === "string" ||
+      typeof pr.updated_at === "string"
+    ) {
+      prTimestamps.push(
+        Object.freeze({
+          number: pr.number,
+          ...(typeof pr.created_at === "string"
+            ? { createdAt: pr.created_at }
+            : {}),
+          ...(typeof pr.updated_at === "string"
+            ? { updatedAt: pr.updated_at }
+            : {}),
+        }),
+      );
+    }
     const checksRes = await client.getJson<{
       check_runs?: Record<string, unknown>[];
     }>(
@@ -185,14 +205,39 @@ export async function fetchRepoSnapshot(
     );
   }
 
-  const maxConcurrent = target.maxConcurrent ?? 4;
+  let openReadyIssues = 0;
+  try {
+    const issuesRes = await client.getJson<Record<string, unknown>[]>(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&labels=agent-ready&per_page=100`,
+    );
+    if (Array.isArray(issuesRes.data)) {
+      openReadyIssues = issuesRes.data.filter(
+        (item) => item && typeof item === "object" && !("pull_request" in item),
+      ).length;
+    }
+  } catch {
+    openReadyIssues = 0;
+  }
+
+  const maxConcurrent =
+    target.maxConcurrent ??
+    (convention?.conwipHighWater !== null &&
+    convention?.conwipHighWater !== undefined &&
+    convention.conwipHighWater > 0
+      ? convention.conwipHighWater
+      : 4);
 
   return Object.freeze({
     owner,
     repo,
     observedAt,
     prs: Object.freeze(prs),
+    ...(prTimestamps.length > 0
+      ? { prTimestamps: Object.freeze(prTimestamps) }
+      : {}),
+    openReadyIssues,
     activeWipSlots: prs.length,
     maxConcurrent,
+    ...(convention ? { convention } : {}),
   });
 }

@@ -1,0 +1,256 @@
+/**
+ * Pure live validation and collector health check builder for the dashboard slice.
+ * Zero I/O. Surfaces auth source, discovery status, rate-limit budget, cycle health,
+ * `.factory.json` convention validity, and PR staleness checks.
+ */
+
+import {
+  formatDurationMs,
+  formatPercent,
+  type MetricTone,
+  type NormalizedDashboardSnapshot,
+  type ValidationCheckItem,
+} from "./formatters.ts";
+
+const PR_AGE_WARN_MS = 86_400_000;
+const PR_AGE_FAIL_MS = 259_200_000;
+
+function checkTone(status: ValidationCheckItem["status"]): MetricTone {
+  if (status === "pass") return "ok";
+  if (status === "warn") return "warn";
+  if (status === "fail") return "danger";
+  return "neutral";
+}
+
+function makeCheck(
+  id: string,
+  label: string,
+  status: ValidationCheckItem["status"],
+  value: string,
+  detail: string,
+): ValidationCheckItem {
+  return Object.freeze({
+    id,
+    label,
+    status,
+    tone: checkTone(status),
+    value,
+    detail,
+  });
+}
+
+/**
+ * Build deterministic validation and health checks from the normalized dashboard snapshot.
+ */
+export function buildValidationChecks(
+  snapshot: NormalizedDashboardSnapshot,
+): readonly ValidationCheckItem[] {
+  const { status, budget, collector, repoConventions } = snapshot;
+
+  const tokenSource = collector?.tokenSource ?? null;
+  const authCheck =
+    tokenSource === null
+      ? makeCheck(
+          "auth-token",
+          "GitHub Auth",
+          "info",
+          "offline",
+          "Static snapshot input (no live API polling)",
+        )
+      : tokenSource === "unauthenticated"
+        ? makeCheck(
+            "auth-token",
+            "GitHub Auth",
+            "warn",
+            "unauthenticated",
+            "Unauthenticated mode (60 req/hr limit); configure --token-cmd or GH_TOKEN",
+          )
+        : makeCheck(
+            "auth-token",
+            "GitHub Auth",
+            "pass",
+            tokenSource,
+            "Authenticated via credential provider seam (token redacted)",
+          );
+
+  const discoveryMode = collector?.discoveryMode ?? "offline";
+  const orgLabel = collector?.org ? `org:${collector.org}` : discoveryMode;
+  const withConfig = repoConventions.filter((c) => c.hasFactoryConfig).length;
+  const discoveryStatus: ValidationCheckItem["status"] =
+    status.summary.repoCount > 0 ? "pass" : "info";
+  const discoveryCheck = makeCheck(
+    "repo-discovery",
+    "Repo Discovery",
+    discoveryStatus,
+    `${status.summary.repoCount} repos (${orgLabel})`,
+    withConfig > 0
+      ? `${withConfig} repo(s) with .factory.json conventions loaded`
+      : status.summary.repoCount > 0
+        ? "Repositories monitored (no .factory.json conventions attached)"
+        : "No repositories discovered or configured yet",
+  );
+
+  let rateCheck: ValidationCheckItem;
+  if (!budget) {
+    rateCheck = makeCheck(
+      "rate-limit",
+      "Rate-Limit Budget",
+      "info",
+      "offline",
+      "No live GitHub API budget telemetry attached",
+    );
+  } else if (
+    budget.limit !== null &&
+    budget.limit > 0 &&
+    budget.remaining !== null
+  ) {
+    const headroom = Math.max(0, Math.min(1, budget.remaining / budget.limit));
+    const totalCalls = budget.requestsSent + budget.notModifiedHits;
+    const cacheRate = totalCalls > 0 ? budget.notModifiedHits / totalCalls : 0;
+    const rateStatus: ValidationCheckItem["status"] =
+      headroom < 0.15 ? "fail" : headroom < 0.35 ? "warn" : "pass";
+    rateCheck = makeCheck(
+      "rate-limit",
+      "Rate-Limit Budget",
+      rateStatus,
+      `${budget.remaining}/${budget.limit} (${formatPercent(headroom)})`,
+      `ETag 304 hit rate ${formatPercent(cacheRate)} (${budget.notModifiedHits}/${totalCalls} calls), reset ${budget.resetAtIso ?? "n/a"}`,
+    );
+  } else {
+    rateCheck = makeCheck(
+      "rate-limit",
+      "Rate-Limit Budget",
+      "info",
+      `${budget.requestsSent} reqs / ${budget.notModifiedHits} 304s`,
+      "Live client active; awaiting x-ratelimit headers from GitHub API",
+    );
+  }
+
+  const errorCount = collector?.errors.length ?? 0;
+  const cycleCount = collector?.cycleCount ?? 0;
+  const collectorCheck =
+    errorCount > 0
+      ? makeCheck(
+          "collector-health",
+          "Collector Cycle",
+          "fail",
+          `${errorCount} error(s)`,
+          collector?.errors
+            .slice(0, 2)
+            .map((e) => `${e.repository}: ${e.message}`)
+            .join("; ") ?? "Cycle error",
+        )
+      : cycleCount > 0
+        ? makeCheck(
+            "collector-health",
+            "Collector Cycle",
+            "pass",
+            `cycle #${cycleCount}`,
+            collector?.pollIntervalMs
+              ? `Polling every ${Math.round(collector.pollIntervalMs / 1000)}s with zero errors`
+              : "Zero collector errors",
+          )
+        : makeCheck(
+            "collector-health",
+            "Collector Cycle",
+            "info",
+            "static",
+            "Rendered from static input snapshot",
+          );
+
+  const invalidConventions = repoConventions.filter(
+    (c) => c.hasFactoryConfig && !c.configValid,
+  );
+  const validConventions = repoConventions.filter(
+    (c) => c.hasFactoryConfig && c.configValid,
+  );
+  const configCheck =
+    repoConventions.length === 0
+      ? makeCheck(
+          "config-conventions",
+          ".factory.json Schema",
+          "info",
+          "No data yet",
+          "No repository convention files inspected yet",
+        )
+      : withConfig === 0
+        ? makeCheck(
+            "config-conventions",
+            ".factory.json Schema",
+            "info",
+            `0/${repoConventions.length} configured`,
+            "No .factory.json files present in monitored repositories",
+          )
+        : invalidConventions.length > 0
+          ? makeCheck(
+              "config-conventions",
+              ".factory.json Schema",
+              "warn",
+              `${validConventions.length}/${withConfig} valid`,
+              `${invalidConventions.length} divergent/invalid config(s) loaded via lenient fallback`,
+            )
+          : makeCheck(
+              "config-conventions",
+              ".factory.json Schema",
+              "pass",
+              `${validConventions.length}/${withConfig} valid`,
+              `All ${validConventions.length} discovered .factory.json config(s) passed schema validation`,
+            );
+
+  let oldestAgeMs: number | null = null;
+  let totalStalePrs = 0;
+  for (const repo of status.repositories) {
+    if (
+      typeof repo.oldestPrAgeMs === "number" &&
+      Number.isFinite(repo.oldestPrAgeMs)
+    ) {
+      if (oldestAgeMs === null || repo.oldestPrAgeMs > oldestAgeMs) {
+        oldestAgeMs = repo.oldestPrAgeMs;
+      }
+    }
+    totalStalePrs += repo.stalePrCount ?? 0;
+  }
+  const prAgeCheck =
+    oldestAgeMs === null
+      ? makeCheck(
+          "pr-age",
+          "Open PR Age",
+          status.summary.totalPrs === 0 ? "pass" : "info",
+          status.summary.totalPrs === 0 ? "0 open PRs" : "No timestamps",
+          status.summary.totalPrs === 0
+            ? "No aging pull requests in queue"
+            : "PR timestamps not attached to snapshot",
+        )
+      : oldestAgeMs >= PR_AGE_FAIL_MS
+        ? makeCheck(
+            "pr-age",
+            "Open PR Age",
+            "fail",
+            `oldest ${formatDurationMs(oldestAgeMs)}`,
+            `${totalStalePrs} stale PR(s) open over 24h (critical threshold 72h exceeded)`,
+          )
+        : oldestAgeMs >= PR_AGE_WARN_MS
+          ? makeCheck(
+              "pr-age",
+              "Open PR Age",
+              "warn",
+              `oldest ${formatDurationMs(oldestAgeMs)}`,
+              `${totalStalePrs} stale PR(s) open over 24h`,
+            )
+          : makeCheck(
+              "pr-age",
+              "Open PR Age",
+              "pass",
+              `oldest ${formatDurationMs(oldestAgeMs)}`,
+              `All ${status.summary.totalPrs} open PR(s) within 24h age threshold`,
+            );
+
+  return Object.freeze([
+    authCheck,
+    discoveryCheck,
+    rateCheck,
+    collectorCheck,
+    configCheck,
+    prAgeCheck,
+  ]);
+}

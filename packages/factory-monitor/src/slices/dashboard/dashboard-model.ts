@@ -6,12 +6,14 @@
 import type { KpiRollup } from "@melodic-software/factory-core";
 import type {
   BottlenecksReport,
+  CollectorMetadata,
   DashboardTheme,
   FactoryDashboardInput,
   FactoryDashboardOptions,
   FactoryDashboardSnapshotInput,
   FleetStatusReport,
   RateLimitBudgetState,
+  RepoConventionSummary,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -25,6 +27,7 @@ import {
   type KpiCardViewModel,
   type MetricTone,
   type NormalizedDashboardSnapshot,
+  type ValidationCheckItem,
 } from "./formatters.ts";
 import { buildKpiCards } from "./kpi-cards.ts";
 import {
@@ -36,9 +39,14 @@ import {
   sanitizeWorktreeReport,
 } from "./sanitize.ts";
 import {
+  sanitizeCollectorMetadata,
+  sanitizeRepoConventions,
+} from "./sanitize-conventions.ts";
+import {
   type StageMetricsSummary,
   summarizeLifecycleStages,
 } from "./stage-taxonomy.ts";
+import { buildValidationChecks } from "./validation-checks.ts";
 
 export type {
   DashboardTheme,
@@ -48,19 +56,25 @@ export type {
   KpiCardViewModel,
   MetricTone,
   NormalizedDashboardSnapshot,
+  ValidationCheckItem,
 };
 export { formatCompactCount, formatDurationMs, formatPercent };
 
 export interface DashboardViewModel {
+  readonly schemaVersion: 1;
   readonly title: string;
   readonly subtitle: string;
   readonly theme: DashboardTheme;
   readonly observedAt: string;
   readonly overallTone: MetricTone;
   readonly overallLabel: string;
+  readonly refreshIntervalSec: number | null;
+  readonly apiStateUrl: string | null;
   readonly snapshot: NormalizedDashboardSnapshot;
   readonly stages: readonly StageMetricsSummary[];
   readonly kpiCards: readonly KpiCardViewModel[];
+  readonly validationChecks: readonly ValidationCheckItem[];
+  readonly repoConventions: readonly RepoConventionSummary[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -108,6 +122,8 @@ export function normalizeDashboardSnapshot(
   let worktrees: WorktreeAuditReport | null = null;
   let budget: RateLimitBudgetState | null = null;
   let history: readonly KpiRollup[] = [];
+  let repoConventions: readonly RepoConventionSummary[] = [];
+  let collector: CollectorMetadata | null = null;
 
   if (isRecord(input)) {
     if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
@@ -157,6 +173,12 @@ export function normalizeDashboardSnapshot(
       if (Array.isArray(snap.history)) {
         history = snap.history.filter(isKpiRollup);
       }
+      if (Array.isArray(snap.repoConventions)) {
+        repoConventions = snap.repoConventions;
+      }
+      if (isRecord(snap.collector)) {
+        collector = snap.collector as CollectorMetadata;
+      }
     }
   }
 
@@ -194,6 +216,10 @@ export function normalizeDashboardSnapshot(
     history.length > 0
       ? history.map((item) => sanitizeKpiRollup(item, observedAt))
       : [resolvedBottlenecks.kpiRollup];
+  const resolvedConventions = sanitizeRepoConventions(repoConventions);
+  const resolvedCollector = collector
+    ? sanitizeCollectorMetadata(collector)
+    : null;
 
   return Object.freeze({
     observedAt,
@@ -203,11 +229,13 @@ export function normalizeDashboardSnapshot(
     worktrees: resolvedWorktrees,
     budget: resolvedBudget,
     history: Object.freeze([...resolvedHistory]),
+    repoConventions: resolvedConventions,
+    collector: resolvedCollector,
   });
 }
 
 /**
- * Build the complete deterministic view model for the self-contained HTML dashboard.
+ * Build the complete deterministic view model for the self-contained HTML dashboard and `/api/state`.
  */
 export function buildDashboardViewModel(
   input: FactoryDashboardInput,
@@ -218,19 +246,24 @@ export function buildDashboardViewModel(
     snapshot.traces,
     snapshot.status,
     snapshot.bottlenecks.kpiRollup,
+    snapshot.repoConventions,
   );
   const kpiCards = buildKpiCards(snapshot);
+  const validationChecks = buildValidationChecks(snapshot);
 
   const hasHigh =
     snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "high") ||
     snapshot.status.summary.ciRegressions > 0 ||
-    stages.some((s) => s.failureCount > 0);
+    stages.some((s) => s.failureCount > 0) ||
+    validationChecks.some((c) => c.status === "fail");
   const hasWarn =
     snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "medium") ||
     snapshot.status.summary.blockedPrs > 0 ||
-    stages.some((s) => s.tone === "warn");
+    stages.some((s) => s.tone === "warn") ||
+    validationChecks.some((c) => c.status === "warn");
   const hasAnyActivity =
     snapshot.status.summary.repoCount > 0 ||
+    snapshot.repoConventions.length > 0 ||
     snapshot.traces.traces.length > 0 ||
     snapshot.bottlenecks.kpiRollup.workflowSkipRepeat.totalRuns > 0 ||
     snapshot.bottlenecks.kpiRollup.e2eLeadTime.count > 0 ||
@@ -251,7 +284,15 @@ export function buildDashboardViewModel(
         ? "Healthy"
         : "Idle / Empty";
 
+  const refreshIntervalSec =
+    typeof options.refreshIntervalSec === "number" &&
+    Number.isFinite(options.refreshIntervalSec) &&
+    options.refreshIntervalSec >= 1
+      ? Math.round(options.refreshIntervalSec)
+      : null;
+
   return Object.freeze({
+    schemaVersion: 1 as const,
     title: options.title ?? "Factory Monitor Dashboard",
     subtitle:
       options.subtitle ??
@@ -260,8 +301,12 @@ export function buildDashboardViewModel(
     observedAt: snapshot.observedAt,
     overallTone,
     overallLabel,
+    refreshIntervalSec,
+    apiStateUrl: options.apiStateUrl ?? null,
     snapshot,
     stages,
     kpiCards,
+    validationChecks,
+    repoConventions: snapshot.repoConventions,
   });
 }

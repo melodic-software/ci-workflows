@@ -6,8 +6,10 @@
 import type { KpiRollup } from "@melodic-software/factory-core";
 import type {
   BottlenecksReport,
+  CollectorMetadata,
   FleetStatusReport,
   RateLimitBudgetState,
+  RepoConventionSummary,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -22,6 +24,8 @@ export interface NormalizedDashboardSnapshot {
   readonly worktrees: WorktreeAuditReport | null;
   readonly budget: RateLimitBudgetState | null;
   readonly history: readonly KpiRollup[];
+  readonly repoConventions: readonly RepoConventionSummary[];
+  readonly collector: CollectorMetadata | null;
 }
 
 export interface KpiCardViewModel {
@@ -37,6 +41,15 @@ export interface KpiCardViewModel {
     readonly value: number;
     readonly tone: MetricTone;
   }[];
+}
+
+export interface ValidationCheckItem {
+  readonly id: string;
+  readonly label: string;
+  readonly status: "pass" | "warn" | "fail" | "info";
+  readonly tone: MetricTone;
+  readonly value: string;
+  readonly detail: string;
 }
 
 export function toFiniteNumber(value: unknown, fallback = 0): number {
@@ -55,7 +68,9 @@ export function formatDurationMs(ms: number | null): string {
   const minutes = seconds / 60;
   if (minutes < 60) return `${minutes.toFixed(1)}m`;
   const hours = minutes / 60;
-  return `${hours.toFixed(1)}h`;
+  if (hours < 48) return `${hours.toFixed(1)}h`;
+  const days = hours / 24;
+  return `${days.toFixed(1)}d`;
 }
 
 export function formatPercent(ratio: number): string {

@@ -32,14 +32,52 @@ export interface WatchPrState {
   readonly terminal: boolean;
 }
 
+export interface PrTimestampInput {
+  readonly number: number;
+  readonly createdAt?: string;
+  readonly updatedAt?: string;
+}
+
+export interface RepoConventionSummary {
+  readonly repository: string;
+  readonly hasFactoryConfig: boolean;
+  readonly configValid: boolean;
+  readonly configError: string | null;
+  readonly enabledStages: readonly string[];
+  readonly disabledStages: readonly string[];
+  readonly conwipEnabled: boolean;
+  readonly conwipLowWater: number | null;
+  readonly conwipHighWater: number | null;
+  readonly defaultAdapter: string;
+  readonly configuredReviewers: readonly string[];
+  readonly executionMode: string;
+  readonly runnerDefault: string;
+}
+
+export interface CollectorErrorEntry {
+  readonly repository: string;
+  readonly message: string;
+}
+
+export interface CollectorMetadata {
+  readonly discoveryMode: "org" | "configured" | "offline";
+  readonly org?: string;
+  readonly pollIntervalMs?: number;
+  readonly tokenSource?: string;
+  readonly cycleCount?: number;
+  readonly errors: readonly CollectorErrorEntry[];
+}
+
 export interface RepoSnapshotInput {
   readonly owner: string;
   readonly repo: string;
   readonly observedAt: string;
   readonly prs: readonly PrSnapshotIR[];
+  readonly prTimestamps?: readonly PrTimestampInput[];
   readonly openReadyIssues?: number;
   readonly activeWipSlots?: number;
   readonly maxConcurrent?: number;
+  readonly convention?: RepoConventionSummary;
 }
 
 export interface RepoFleetStatus {
@@ -55,6 +93,8 @@ export interface RepoFleetStatus {
   readonly openReadyIssues: number;
   readonly activeWipSlots: number;
   readonly maxConcurrent: number;
+  readonly oldestPrAgeMs?: number | null;
+  readonly stalePrCount?: number;
   readonly verdicts: readonly PrVerdict[];
 }
 
@@ -84,7 +124,8 @@ export interface BottleneckFinding {
     | "tokens"
     | "revert-rate"
     | "perf-budget"
-    | "pr-blocker";
+    | "pr-blocker"
+    | "pr-age";
   readonly severity: "high" | "medium" | "low";
   readonly summary: string;
   readonly metricValue: number;
@@ -163,6 +204,8 @@ export interface FactoryDashboardOptions {
   readonly subtitle?: string;
   readonly theme?: DashboardTheme;
   readonly generatedAt?: string;
+  readonly refreshIntervalSec?: number;
+  readonly apiStateUrl?: string;
 }
 
 export interface FactoryDashboardSnapshotInput {
@@ -173,6 +216,8 @@ export interface FactoryDashboardSnapshotInput {
   readonly budget?: RateLimitBudgetState | null;
   readonly kpiRollup?: KpiRollup;
   readonly history?: readonly KpiRollup[];
+  readonly repoConventions?: readonly RepoConventionSummary[];
+  readonly collector?: CollectorMetadata | null;
 }
 
 export type FactoryDashboardInput =

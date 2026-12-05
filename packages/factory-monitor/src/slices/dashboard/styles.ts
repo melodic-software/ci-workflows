@@ -88,6 +88,46 @@ h2 { margin: 1.75rem 0 0.75rem; font-size: 1.15rem; color: var(--text-primary); 
 .pill-warn { color: var(--tone-warn); border-color: var(--tone-warn); }
 .pill-danger { color: var(--tone-danger); border-color: var(--tone-danger); }
 .pill-neutral { color: var(--text-muted); }
+.live-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.65rem;
+}
+.action-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.65rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  text-decoration: none;
+}
+.action-link:hover { border-color: var(--accent); }
+.checks-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+.check-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--tone-neutral);
+  border-radius: 8px;
+  padding: 0.75rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.check-card.tone-ok { border-left-color: var(--tone-ok); }
+.check-card.tone-warn { border-left-color: var(--tone-warn); }
+.check-card.tone-danger { border-left-color: var(--tone-danger); }
+.check-value { font-size: 1rem; font-weight: 700; color: var(--text-primary); }
 .stage-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));

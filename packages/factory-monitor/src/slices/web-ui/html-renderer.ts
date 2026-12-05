@@ -6,15 +6,21 @@
 import type { KpiRollup } from "@melodic-software/factory-core";
 import type {
   BottlenecksReport,
+  CollectorMetadata,
   FactoryDashboardOptions,
   FleetStatusReport,
   RateLimitBudgetState,
+  RepoConventionSummary,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
-import { escapeHtml, renderFactoryDashboardHtml } from "../dashboard/index.mjs";
+import {
+  buildDashboardViewModel,
+  escapeHtml,
+  renderFactoryDashboardHtml,
+} from "../dashboard/index.mjs";
 
-export { escapeHtml, renderFactoryDashboardHtml };
+export { buildDashboardViewModel, escapeHtml, renderFactoryDashboardHtml };
 
 export interface DashboardRenderData {
   readonly status: FleetStatusReport;
@@ -23,6 +29,8 @@ export interface DashboardRenderData {
   readonly worktrees?: WorktreeAuditReport | null;
   readonly budget?: RateLimitBudgetState | null;
   readonly history?: readonly KpiRollup[];
+  readonly repoConventions?: readonly RepoConventionSummary[];
+  readonly collector?: CollectorMetadata | null;
 }
 
 /**

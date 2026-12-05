@@ -3,9 +3,13 @@ import { test } from "node:test";
 
 import {
   createGitHubEtagClient,
+  createGitHubRepoConfigProvider,
   createMonitorDaemon,
+  discoverOrgRepositories,
+  parseTokenCommand,
   resolveGitHubToken,
   scrubToken,
+  summarizeFactoryConfig,
 } from "./index.mjs";
 
 const SHA = "c".repeat(40);
@@ -332,5 +336,332 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
   const state = await daemon.runCycle();
   assert.equal(state.status.summary.readyPrs, 0);
   assert.equal(state.status.summary.waitingPrs, 1);
+  daemon.stop();
+});
+
+test("resolveGitHubToken supports --token-cmd and direct gh auth token fallback", () => {
+  assert.deepEqual(parseTokenCommand('gh auth "token"'), [
+    "gh",
+    "auth",
+    "token",
+  ]);
+  assert.throws(() => parseTokenCommand('gh "unterminated'), RangeError);
+
+  const fromCmd = resolveGitHubToken({
+    env: {},
+    tokenCmd: "custom-vault read github-token",
+    execFile: (file, args) => {
+      assert.equal(file, "custom-vault");
+      assert.deepEqual(args, ["read", "github-token"]);
+      return "ghs_fromcmdtoken1234567890\n";
+    },
+  });
+  assert.equal(fromCmd.source, "token-cmd");
+  assert.equal(fromCmd.token, "ghs_fromcmdtoken1234567890");
+
+  const fromGhFallback = resolveGitHubToken({
+    env: {},
+    execFile: (file, args) => {
+      if (file === "gh-token-exec") {
+        throw new Error("ENOENT");
+      }
+      assert.equal(file, "gh");
+      assert.deepEqual(args, ["auth", "token"]);
+      return "gho_directcli1234567890\n";
+    },
+  });
+  assert.equal(fromGhFallback.source, "gh-auth-token");
+  assert.equal(fromGhFallback.token, "gho_directcli1234567890");
+});
+
+test("summarizeFactoryConfig and discoverOrgRepositories adapt to valid, divergent, and missing .factory.json with ETag caching", async () => {
+  const validConfig = JSON.stringify({
+    schemaVersion: 1,
+    runner: { default: "ubuntu-24.04" },
+    stages: {
+      intake: { enabled: true },
+      work: { enabled: true },
+      "code-review": { enabled: true },
+      "security-review": { enabled: true },
+      "merge-risk": { enabled: false },
+    },
+    routing: {
+      defaultAdapter: "claude",
+      stages: {
+        "security-review": { adapter: "codex", model: "gpt-5" },
+      },
+    },
+    conveyor: {
+      conwip: { enabled: true, lowWater: 2, highWater: 6 },
+    },
+  });
+  const divergentConfig = JSON.stringify({
+    schemaVersion: 1,
+    reviewers: ["platform-team", "sec-bot"],
+    stages: {
+      work: { enabled: true },
+      "code-review": { enabled: true },
+    },
+    routing: { defaultAdapter: "gemini" },
+    conveyor: { conwip: { enabled: true, lowWater: 1, highWater: 3 } },
+  });
+
+  const validSummary = summarizeFactoryConfig(
+    "acme/alpha",
+    validConfig,
+  ).summary;
+  assert.equal(validSummary.hasFactoryConfig, true);
+  assert.equal(validSummary.configValid, true);
+  assert.equal(validSummary.conwipEnabled, true);
+  assert.equal(validSummary.conwipLowWater, 2);
+  assert.equal(validSummary.conwipHighWater, 6);
+  assert.equal(validSummary.defaultAdapter, "claude");
+  assert.ok(validSummary.enabledStages.includes("work"));
+  assert.ok(
+    validSummary.configuredReviewers.includes("security-review:codex/gpt-5"),
+  );
+
+  const divergentSummary = summarizeFactoryConfig(
+    "acme/beta",
+    divergentConfig,
+  ).summary;
+  assert.equal(divergentSummary.hasFactoryConfig, true);
+  assert.equal(divergentSummary.configValid, false);
+  assert.ok(divergentSummary.configError !== null);
+  assert.equal(divergentSummary.conwipHighWater, 3);
+  assert.equal(divergentSummary.defaultAdapter, "gemini");
+  assert.ok(divergentSummary.configuredReviewers.includes("platform-team"));
+
+  let inFlight = 0;
+  let maxInFlight = 0;
+  let orgCalls = 0;
+
+  const client = createGitHubEtagClient({
+    token: "test-token",
+    fetchImpl: async (url, init) => {
+      const target = String(url);
+      const headers = /** @type {Record<string, string>} */ (
+        init?.headers ?? {}
+      );
+      inFlight += 1;
+      if (inFlight > maxInFlight) maxInFlight = inFlight;
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight -= 1;
+
+      if (target.includes("/orgs/acme/repos")) {
+        orgCalls += 1;
+        if (headers["if-none-match"] === '"org-v1"') {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              etag: '"org-v1"',
+              "x-ratelimit-limit": "5000",
+              "x-ratelimit-remaining": "4995",
+            },
+          });
+        }
+        return new Response(
+          JSON.stringify([
+            {
+              name: "alpha",
+              owner: { login: "acme" },
+              archived: false,
+              disabled: false,
+              default_branch: "main",
+            },
+            {
+              name: "beta",
+              owner: { login: "acme" },
+              archived: false,
+              disabled: false,
+              default_branch: "main",
+            },
+            {
+              name: "no-factory",
+              owner: { login: "acme" },
+              archived: false,
+              disabled: false,
+              default_branch: "main",
+            },
+            {
+              name: "legacy-archived",
+              owner: { login: "acme" },
+              archived: true,
+              disabled: false,
+              default_branch: "main",
+            },
+          ]),
+          {
+            status: 200,
+            headers: {
+              etag: '"org-v1"',
+              "x-ratelimit-limit": "5000",
+              "x-ratelimit-remaining": "4995",
+            },
+          },
+        );
+      }
+      if (target.endsWith("/repos/acme/alpha/contents/.factory.json")) {
+        return new Response(
+          JSON.stringify({
+            encoding: "base64",
+            content: Buffer.from(validConfig, "utf8").toString("base64"),
+          }),
+          { status: 200, headers: { etag: '"alpha-cfg"' } },
+        );
+      }
+      if (target.endsWith("/repos/acme/beta/contents/.factory.json")) {
+        return new Response(
+          JSON.stringify({
+            encoding: "base64",
+            content: Buffer.from(divergentConfig, "utf8").toString("base64"),
+          }),
+          { status: 200, headers: { etag: '"beta-cfg"' } },
+        );
+      }
+      return new Response(JSON.stringify({ message: "Not Found" }), {
+        status: 404,
+      });
+    },
+  });
+
+  const provider = createGitHubRepoConfigProvider(client);
+  const first = await discoverOrgRepositories({
+    client,
+    org: "acme",
+    configProvider: provider,
+    concurrency: 2,
+  });
+
+  assert.equal(first.scannedRepoCount, 4);
+  assert.equal(first.activeRepoCount, 3);
+  assert.equal(first.skippedWithoutConfig, 1);
+  assert.deepEqual(
+    first.repositories.map((r) => `${r.owner}/${r.repo}`),
+    ["acme/alpha", "acme/beta"],
+  );
+  assert.equal(first.repositories[0]?.maxConcurrent, 6);
+  assert.equal(first.repositories[1]?.maxConcurrent, 3);
+  assert.equal(first.conventions.length, 2);
+  assert.ok(maxInFlight <= 2);
+
+  const second = await discoverOrgRepositories({
+    client,
+    org: "acme",
+    configProvider: provider,
+    concurrency: 2,
+  });
+  assert.equal(orgCalls, 2);
+  assert.equal(second.repositories.length, 2);
+  assert.ok(client.getBudgetState().notModifiedHits >= 1);
+});
+
+test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and conventions", async () => {
+  const cfg = JSON.stringify({
+    schemaVersion: 1,
+    stages: {
+      intake: { enabled: true },
+      work: { enabled: true },
+      "code-review": { enabled: true },
+    },
+    conveyor: { conwip: { enabled: true, lowWater: 2, highWater: 5 } },
+  });
+
+  const daemon = createMonitorDaemon({
+    repos: [],
+    org: "acme",
+    token: null,
+    nowMs: () => Date.parse("2026-12-05T12:00:00Z"),
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/orgs/acme/repos")) {
+        return new Response(
+          JSON.stringify([
+            {
+              name: "svc",
+              owner: { login: "acme" },
+              archived: false,
+              default_branch: "main",
+            },
+          ]),
+          {
+            status: 200,
+            headers: {
+              "x-ratelimit-limit": "5000",
+              "x-ratelimit-remaining": "4900",
+            },
+          },
+        );
+      }
+      if (target.endsWith("/repos/acme/svc/contents/.factory.json")) {
+        return new Response(
+          JSON.stringify({
+            encoding: "base64",
+            content: Buffer.from(cfg, "utf8").toString("base64"),
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/pulls?state=open&per_page=50")) {
+        return new Response(
+          JSON.stringify([
+            {
+              number: 101,
+              created_at: "2026-12-01T12:00:00Z",
+              updated_at: "2026-12-05T10:00:00Z",
+              head: { sha: SHA },
+              base: { ref: "main" },
+              draft: false,
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/pulls/101")) {
+        return new Response(JSON.stringify({ number: 101, mergeable: true }), {
+          status: 200,
+        });
+      }
+      if (target.endsWith("/pulls/101/reviews?per_page=100")) {
+        return new Response(
+          JSON.stringify([{ user: { login: "dev" }, state: "APPROVED" }]),
+          { status: 200 },
+        );
+      }
+      if (target.includes("/issues?state=open&labels=agent-ready")) {
+        return new Response(
+          JSON.stringify([
+            { number: 1 },
+            { number: 2 },
+            { number: 101, pull_request: {} },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          check_runs: [
+            { name: "CI Status", status: "completed", conclusion: "success" },
+          ],
+        }),
+        { status: 200 },
+      );
+    },
+  });
+
+  const state = await daemon.runCycle();
+  assert.equal(state.status.summary.repoCount, 1);
+  assert.equal(state.status.repositories[0]?.openReadyIssues, 2);
+  assert.equal(state.status.repositories[0]?.maxConcurrent, 5);
+  assert.equal(state.status.repositories[0]?.oldestPrAgeMs, 4 * 86_400_000);
+  assert.equal(state.repoConventions.length, 1);
+  assert.equal(state.collector.discoveryMode, "org");
+  assert.equal(state.collector.org, "acme");
+  assert.equal(
+    state.bottlenecks.bottlenecks.some(
+      (b) => b.category === "pr-age" && b.severity === "high",
+    ),
+    true,
+  );
   daemon.stop();
 });

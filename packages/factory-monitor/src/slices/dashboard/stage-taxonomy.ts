@@ -11,6 +11,7 @@ import {
 } from "@melodic-software/factory-core";
 import type {
   FleetStatusReport,
+  RepoConventionSummary,
   TraceQueryReport,
 } from "../../shared/types.ts";
 
@@ -177,10 +178,35 @@ export interface StageMetricsSummary {
   readonly tone: "ok" | "warn" | "danger" | "neutral";
 }
 
+function countReposEnablingStage(
+  stageId: FactoryLifecycleStageId,
+  conventions: readonly RepoConventionSummary[],
+): number {
+  let count = 0;
+  for (const repo of conventions) {
+    if (!repo.hasFactoryConfig) continue;
+    const enabled = new Set(repo.enabledStages);
+    if (stageId === "pr-pipeline") {
+      if (
+        enabled.has("code-review") ||
+        enabled.has("security-review") ||
+        enabled.has("merge-risk") ||
+        enabled.has("spec-verify")
+      ) {
+        count += 1;
+      }
+    } else if (enabled.has(stageId)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 function buildFleetSignal(
   stageId: FactoryLifecycleStageId,
   status: FleetStatusReport,
   kpiRollup: KpiRollup,
+  conventions: readonly RepoConventionSummary[] = [],
 ): string {
   const totalOpenReadyIssues = status.repositories.reduce(
     (sum, r) => sum + r.openReadyIssues,
@@ -194,22 +220,29 @@ function buildFleetSignal(
     (sum, r) => sum + r.maxConcurrent,
     0,
   );
+  const configuredCount = conventions.filter((c) => c.hasFactoryConfig).length;
+  const coverage =
+    configuredCount > 0
+      ? ` (${countReposEnablingStage(stageId, conventions)}/${configuredCount} repos)`
+      : "";
 
   switch (stageId) {
     case "intake":
-      return `${totalOpenReadyIssues} ready issues`;
+      return `${totalOpenReadyIssues} ready issues${coverage}`;
     case "dossier":
-      return `${status.summary.repoCount} repos tracked`;
+      return `${status.summary.repoCount} repos tracked${coverage}`;
     case "work":
-      return maxWip > 0 ? `${activeWip}/${maxWip} WIP slots` : "0 WIP slots";
+      return maxWip > 0
+        ? `${activeWip}/${maxWip} WIP slots${coverage}`
+        : `0 WIP slots${coverage}`;
     case "pr-pipeline":
-      return `${status.summary.totalPrs} open PRs`;
+      return `${status.summary.totalPrs} open PRs${coverage}`;
     case "unblock":
-      return `${status.summary.blockedPrs} blocked, ${status.summary.ciRegressions} CI reg`;
+      return `${status.summary.blockedPrs} blocked, ${status.summary.ciRegressions} CI reg${coverage}`;
     case "merge":
-      return `${status.summary.readyPrs} ready, ${kpiRollup.autonomousMerge.totalMerges} merged`;
+      return `${status.summary.readyPrs} ready, ${kpiRollup.autonomousMerge.totalMerges} merged${coverage}`;
     case "sweep":
-      return `${kpiRollup.workflowSkipRepeat.totalRuns} total runs`;
+      return `${kpiRollup.workflowSkipRepeat.totalRuns} total runs${coverage}`;
   }
 }
 
@@ -220,6 +253,7 @@ export function summarizeLifecycleStages(
   traces: TraceQueryReport,
   status: FleetStatusReport,
   kpiRollup: KpiRollup,
+  repoConventions: readonly RepoConventionSummary[] = [],
 ): readonly StageMetricsSummary[] {
   const buckets = new Map<
     FactoryLifecycleStageId,
@@ -322,7 +356,12 @@ export function summarizeLifecycleStages(
         avgDurationMs,
         p90DurationMs,
         durationsMs: Object.freeze([...durations]),
-        fleetSignal: buildFleetSignal(def.id, status, kpiRollup),
+        fleetSignal: buildFleetSignal(
+          def.id,
+          status,
+          kpiRollup,
+          repoConventions,
+        ),
         tone,
       });
     }),

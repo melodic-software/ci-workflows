@@ -12,6 +12,7 @@ import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
 import { computeFleetStatus } from "../status/index.mjs";
 import { queryTraces } from "../trace/index.mjs";
 import {
+  buildDashboardViewModel,
   escapeHtml,
   FACTORY_LIFECYCLE_STAGES,
   renderFactoryDashboardHtml,
@@ -466,4 +467,171 @@ test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, erro
   });
   assert.match(cancelHtml, /Degraded/u);
   assert.doesNotMatch(cancelHtml, />Healthy</u);
+});
+
+test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and decoupled repo conventions render cleanly with zero NaN/undefined", () => {
+  const observedAt = "2026-12-05T15:00:00Z";
+  const snapshots = [
+    {
+      owner: "acme",
+      repo: "alpha",
+      observedAt,
+      openReadyIssues: 5,
+      activeWipSlots: 2,
+      maxConcurrent: 6,
+      prTimestamps: [
+        { number: 42, createdAt: "2026-12-01T15:00:00Z" },
+        { number: 43, createdAt: "2026-12-05T12:00:00Z" },
+      ],
+      prs: [
+        {
+          number: 42,
+          headSha: SHA,
+          baseRef: "main",
+          state: /** @type {"OPEN"} */ ("OPEN"),
+          isDraft: false,
+          mergeable: /** @type {"MERGEABLE"} */ ("MERGEABLE"),
+          reviewDecision: /** @type {"APPROVED"} */ ("APPROVED"),
+          checks: [
+            {
+              name: "CI Status",
+              kind: /** @type {"check"} */ ("check"),
+              state: /** @type {"SUCCESS"} */ ("SUCCESS"),
+            },
+          ],
+          unresolvedThreads: [],
+          hadPreviousPassingCi: false,
+          ownerGatePending: false,
+        },
+        {
+          number: 43,
+          headSha: SHA,
+          baseRef: "main",
+          state: /** @type {"OPEN"} */ ("OPEN"),
+          isDraft: false,
+          mergeable: /** @type {"UNKNOWN"} */ ("UNKNOWN"),
+          reviewDecision: null,
+          checks: [
+            {
+              name: "CI Status",
+              kind: /** @type {"check"} */ ("check"),
+              state: /** @type {"PENDING"} */ ("PENDING"),
+            },
+          ],
+          unresolvedThreads: [],
+          hadPreviousPassingCi: false,
+          ownerGatePending: false,
+        },
+      ],
+    },
+  ];
+
+  const status = computeFleetStatus(snapshots, { observedAt });
+  const bottlenecks = analyzeBottlenecks({
+    repoSnapshots: snapshots,
+    observedAt,
+  });
+  const traces = queryTraces([], { observedAt });
+  const xssPayload = '<script>alert("conv")</script>';
+
+  const vm = buildDashboardViewModel(
+    {
+      status,
+      bottlenecks,
+      traces,
+      budget: {
+        requestsSent: 15,
+        notModifiedHits: 10,
+        remaining: 4500,
+        limit: 5000,
+        resetAtIso: "2026-12-05T16:00:00Z",
+        peakUtilizationRatio: 0.1,
+      },
+      repoConventions: [
+        {
+          repository: "acme/alpha",
+          hasFactoryConfig: true,
+          configValid: true,
+          configError: null,
+          enabledStages: ["intake", "work", "code-review", "security-review"],
+          disabledStages: ["merge"],
+          conwipEnabled: true,
+          conwipLowWater: 2,
+          conwipHighWater: 6,
+          defaultAdapter: "claude",
+          configuredReviewers: ["code-review:claude", "security-review:codex"],
+          executionMode: "parallel",
+          runnerDefault: "ubuntu-24.04",
+        },
+        {
+          repository: `acme/${xssPayload}`,
+          hasFactoryConfig: true,
+          configValid: false,
+          configError: xssPayload,
+          enabledStages: ["work"],
+          disabledStages: [],
+          conwipEnabled: false,
+          conwipLowWater: 1,
+          conwipHighWater: 3,
+          defaultAdapter: "gemini",
+          configuredReviewers: [xssPayload],
+          executionMode: "sync",
+          runnerDefault: "ubuntu-24.04",
+        },
+      ],
+      collector: {
+        discoveryMode: "org",
+        org: "acme",
+        pollIntervalMs: 60_000,
+        tokenSource: "token-cmd",
+        cycleCount: 3,
+        errors: [],
+      },
+    },
+    { refreshIntervalSec: 60, apiStateUrl: "/api/state" },
+  );
+
+  assert.equal(vm.kpiCards.length, 10);
+  const byId = new Map(vm.kpiCards.map((c) => [c.id, c]));
+  assert.equal(byId.get("e2e-lead-time")?.primaryValue, "No data yet");
+  assert.equal(byId.get("autonomous-merge")?.primaryValue, "No data yet");
+  assert.equal(byId.get("wip-conwip")?.primaryValue, "33.3%");
+  assert.equal(byId.get("ci-hold-churn")?.primaryValue, "No data yet");
+  assert.equal(byId.get("ci-hold-churn")?.tone, "neutral");
+  assert.equal(byId.get("merge-queue")?.primaryValue, "No data yet");
+  assert.equal(byId.get("token-usage")?.primaryValue, "No data yet");
+  assert.equal(byId.get("perf-budget")?.primaryValue, "No data yet");
+  assert.match(
+    byId.get("open-prs-blockers")?.primaryValue ?? "",
+    /2 PRs \/ 1 findings/u,
+  );
+  assert.match(byId.get("open-prs-blockers")?.detail ?? "", /oldest 4\.0d/u);
+  assert.equal(
+    byId.get("rate-limit-headroom")?.primaryValue,
+    "90.0% (4500/5000)",
+  );
+  assert.equal(byId.get("skip-repeat")?.primaryValue, "No data yet");
+
+  const checksById = new Map(vm.validationChecks.map((c) => [c.id, c]));
+  assert.equal(checksById.get("auth-token")?.status, "pass");
+  assert.equal(checksById.get("auth-token")?.value, "token-cmd");
+  assert.equal(checksById.get("config-conventions")?.status, "warn");
+  assert.equal(checksById.get("pr-age")?.status, "fail");
+  assert.equal(checksById.get("pr-age")?.value, "oldest 4.0d");
+
+  const html = renderFactoryDashboardHtml(vm.snapshot, {
+    refreshIntervalSec: 60,
+    apiStateUrl: "/api/state",
+  });
+  assert.doesNotMatch(html, /\bNaN\b/u);
+  assert.doesNotMatch(html, /\bundefined\b/u);
+  assert.doesNotMatch(html, /<script\b/iu);
+  assert.doesNotMatch(html, /\u2014/u);
+  assert.match(html, /data-section="repo-conventions"/u);
+  assert.match(html, /security-review:codex/u);
+  assert.match(html, /on: 2 \/ 6/u);
+  assert.match(html, /PR #42 has been open for 4\.0d/u);
+  assert.match(html, /data-validation-check="pr-age"/u);
+  assert.match(html, /<meta http-equiv="refresh" content="60">/u);
+  assert.match(html, /href="\/api\/state"/u);
 });

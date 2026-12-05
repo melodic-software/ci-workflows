@@ -17,3 +17,4 @@ export {
   renderStackedBarSvg,
   renderStagePipelineSvg,
 } from "./svg-charts.ts";
+export { buildValidationChecks } from "./validation-checks.ts";
