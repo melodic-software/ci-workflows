@@ -693,3 +693,148 @@ test("_agent-leg.yml defaults otel-receiver to true and forwards real token/cost
   assert.equal(rollup.tokenUsage.totalCostUsd, 0.1842);
   assert.equal(rollup.perfBudget.maxDurationMs, 42350);
 });
+
+test("factory-dossier.yml stages latest 30 issue comments with 4000-char truncation into .factory-context/context.json", async () => {
+  const { doc } = readWorkflow("factory-dossier.yml");
+  const stageStep = doc.jobs["resolve-config"].steps.find(
+    (s) => s.id === "stage",
+  );
+  assert.ok(stageStep?.with?.script, "resolve-config must define stage step");
+
+  const tmpDir = makeTemporaryDirectory("dossier-stage-comments-");
+  const allComments = Array.from({ length: 45 }, (_, idx) => ({
+    id: 5000 + idx,
+    user: {
+      login: idx % 5 === 0 ? "github-actions[bot]" : `contributor-${idx}`,
+      type: idx % 5 === 0 ? "Bot" : "User",
+    },
+    created_at: `2026-12-05T10:${String(idx).padStart(2, "0")}:00Z`,
+    body:
+      idx === 44
+        ? `${"Z".repeat(3984)}\u{1F680}${"Y".repeat(500)}`
+        : `Progress note #${idx}`,
+  }));
+
+  const paginateCalls = [];
+  const outputs = {};
+  await runGithubScript(stageStep.with.script, {
+    github: {
+      paginate: async (fn, params) => {
+        paginateCalls.push({ fn, params });
+        return allComments;
+      },
+      rest: {
+        issues: {
+          get: async ({ issue_number }) => ({
+            data: {
+              number: issue_number,
+              title: "Track post-filing progress",
+              body: "Original issue description",
+              labels: [{ name: "needs-exploration" }, "bug"],
+            },
+          }),
+          listComments: () => {},
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: {
+      setOutput: (k, v) => {
+        outputs[k] = String(v);
+      },
+    },
+    env: {
+      ISSUE_NUMBER: "21111",
+      COMMAND_LABEL: "needs-exploration",
+      DOSSIER_BRANCH: "dossier/issue-21111",
+      RUN_ATTEMPT: "2",
+      CONTEXT_DIR: tmpDir,
+    },
+  });
+
+  assert.deepEqual(
+    Object.keys(outputs),
+    ["artifact-name"],
+    "stage step must only emit artifact-name output to preserve untrusted data boundary",
+  );
+  assert.equal(outputs["artifact-name"], "factory-dossier-context-21111-2");
+  assert.equal(paginateCalls.length, 1);
+  assert.deepEqual(paginateCalls[0].params, {
+    owner: "acme",
+    repo: "demo",
+    issue_number: 21111,
+    per_page: 100,
+  });
+
+  const staged = JSON.parse(
+    fs.readFileSync(path.join(tmpDir, "context.json"), "utf8"),
+  );
+  assert.equal(staged.kind, "dossier");
+  assert.equal(staged.issue_number, 21111);
+  assert.equal(staged.title, "Track post-filing progress");
+  assert.deepEqual(staged.labels, ["needs-exploration", "bug"]);
+  assert.equal(
+    staged.comments.length,
+    30,
+    "must cap staged comments at latest 30",
+  );
+  assert.equal(
+    staged.comments[0].id,
+    5015,
+    "must retain the latest 30 comments in chronological order",
+  );
+  assert.equal(staged.comments[29].id, 5044);
+  assert.deepEqual(
+    Object.keys(staged.comments[0]).sort(),
+    ["author", "author_type", "body", "created_at", "id"],
+    "each comment must carry exact expected schema keys",
+  );
+  assert.equal(staged.comments[0].author, "github-actions[bot]");
+  assert.equal(staged.comments[0].author_type, "Bot");
+  assert.equal(staged.comments[0].created_at, "2026-12-05T10:15:00Z");
+  assert.equal(staged.comments[0].body, "Progress note #15");
+
+  const truncated = staged.comments[29].body;
+  assert.ok(
+    truncated.length <= 4000,
+    `truncated comment must be <= 4000 chars (got ${truncated.length})`,
+  );
+  assert.ok(
+    truncated.endsWith("\n...[truncated]"),
+    "oversized comment must end with clean truncation suffix",
+  );
+  assert.equal(
+    truncated.isWellFormed(),
+    true,
+    "truncated UTF-16 string must not split a surrogate pair",
+  );
+
+  for (const name of ["dossier-explore", "dossier-research"]) {
+    const dir = path.join(
+      REPO_ROOT,
+      "packages",
+      "factory-core",
+      "src",
+      "slices",
+      "dossier",
+    );
+    const prompt = fs.readFileSync(path.join(dir, `${name}.md`), "utf8");
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(dir, `${name}.manifest.json`), "utf8"),
+    );
+    assert.match(
+      prompt,
+      /comments/iu,
+      `${name}.md must document staged issue comments in Inputs`,
+    );
+    assert.doesNotMatch(
+      prompt,
+      /\u2014/u,
+      `${name}.md must have zero em-dashes`,
+    );
+    assert.ok(
+      Buffer.byteLength(prompt, "utf8") <= manifest.maxBytes,
+      `${name}.md must stay within manifest maxBytes (${manifest.maxBytes})`,
+    );
+  }
+});

@@ -8,6 +8,7 @@ import type {
   MonitoredRepoConfig,
   RepoConventionSummary,
 } from "../../shared/types.ts";
+import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
 import { scrubToken } from "./token-provider.ts";
@@ -42,30 +43,6 @@ export interface OrgDiscoveryResult {
   readonly conventions: readonly RepoConventionSummary[];
   readonly skippedWithoutConfig: number;
   readonly errors: readonly CollectorErrorEntry[];
-}
-
-async function runWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let nextIndex = 0;
-
-  async function runWorker(): Promise<void> {
-    while (nextIndex < items.length) {
-      const idx = nextIndex;
-      nextIndex += 1;
-      const item = items[idx];
-      if (item !== undefined) {
-        results[idx] = await worker(item);
-      }
-    }
-  }
-
-  const workerCount = Math.min(Math.max(1, limit), items.length);
-  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-  return results;
 }
 
 /**

@@ -269,6 +269,10 @@ export function buildDashboardViewModel(
     snapshot.bottlenecks.kpiRollup.e2eLeadTime.count > 0 ||
     snapshot.bottlenecks.kpiRollup.autonomousMerge.totalMerges > 0;
 
+  const isInitializing =
+    snapshot.collector !== null &&
+    snapshot.collector.discoveryMode !== "offline" &&
+    (snapshot.collector.cycleCount ?? 0) === 0;
   const overallTone: MetricTone = hasHigh
     ? "danger"
     : hasWarn
@@ -282,7 +286,9 @@ export function buildDashboardViewModel(
       ? "Degraded"
       : hasAnyActivity
         ? "Healthy"
-        : "Idle / Empty";
+        : isInitializing
+          ? "Initializing cycle #1..."
+          : "Idle / Empty";
 
   const refreshIntervalSec =
     typeof options.refreshIntervalSec === "number" &&

@@ -40,6 +40,7 @@ import {
   createGitHubRepoConfigProvider,
   type RepoConfigProvider,
 } from "./repo-config-provider.ts";
+import { collectRepoSnapshotsBatch } from "./repo-snapshot-batch.ts";
 import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
 import { createTelemetryCollector } from "./telemetry-collector.ts";
 import { resolveGitHubToken, scrubToken } from "./token-provider.ts";
@@ -47,6 +48,7 @@ import { resolveGitHubToken, scrubToken } from "./token-provider.ts";
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const DEFAULT_DISCOVERY_INTERVAL_CYCLES = 5;
 const DEFAULT_WORKTREE_INTERVAL_CYCLES = 5;
+const DEFAULT_REPO_FETCH_CONCURRENCY = 4;
 const MAX_HISTORY_ROLLUPS = 24;
 
 export {
@@ -68,6 +70,7 @@ export interface MonitorDaemonOptions {
   readonly tokenCmd?: string;
   readonly configProvider?: RepoConfigProvider;
   readonly discoveryConcurrency?: number;
+  readonly repoFetchConcurrency?: number;
   readonly discoveryIntervalCycles?: number;
   readonly reposRoot?: string;
   readonly staleDays?: number;
@@ -114,6 +117,10 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const worktreeIntervalCycles = Math.max(
     1,
     options.worktreeAuditIntervalCycles ?? DEFAULT_WORKTREE_INTERVAL_CYCLES,
+  );
+  const repoFetchConcurrency = Math.max(
+    1,
+    options.repoFetchConcurrency ?? DEFAULT_REPO_FETCH_CONCURRENCY,
   );
   const resolved =
     options.token !== undefined
@@ -187,14 +194,14 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let timer: ReturnType<typeof setInterval> | null = null;
   let watcher: ReturnType<typeof watch> | null = null;
   let running = false;
+  let stopped = false;
 
   async function runCycle(): Promise<MonitorDaemonState> {
     if (running) return getState();
     running = true;
     try {
-      cycleCount += 1;
+      const nextCycle = cycleCount + 1;
       const observedAt = new Date(nowMs()).toISOString();
-      const snapshots: RepoSnapshotInput[] = [];
       const cycleErrors: CollectorErrorEntry[] = [];
       activeCycleErrors = cycleErrors;
 
@@ -205,7 +212,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         explicitRepos: options.repos,
         conventionByRepo,
         state: discoveryState,
-        cycleCount,
+        cycleCount: nextCycle,
         discoveryIntervalCycles,
         ...(options.discoveryConcurrency !== undefined
           ? { discoveryConcurrency: options.discoveryConcurrency }
@@ -217,37 +224,17 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         cycleErrors,
       });
 
-      for (const target of targets) {
-        const repoKey = `${target.owner}/${target.repo}`;
-        const convention = conventionByRepo.get(repoKey);
-        try {
-          const snap = options.fetchRepo
-            ? await options.fetchRepo(target, observedAt)
-            : await fetchRepoSnapshot(
-                client,
-                target,
-                observedAt,
-                convention,
-                (warning) =>
-                  cycleErrors.push(
-                    Object.freeze({
-                      repository: repoKey,
-                      message: scrubToken(warning, resolved.token),
-                    }),
-                  ),
-              );
-          snapshotByRepo.set(repoKey, snap);
-          snapshots.push(snap);
-        } catch (error) {
-          const message = scrubToken(
-            error instanceof Error ? error.message : String(error),
-            resolved.token,
-          );
-          cycleErrors.push(Object.freeze({ repository: repoKey, message }));
-          const previous = snapshotByRepo.get(repoKey);
-          if (previous) snapshots.push(previous);
-        }
-      }
+      const snapshots = await collectRepoSnapshotsBatch({
+        targets,
+        client,
+        observedAt,
+        concurrency: repoFetchConcurrency,
+        conventionByRepo,
+        snapshotByRepo,
+        token: resolved.token,
+        ...(options.fetchRepo ? { fetchRepo: options.fetchRepo } : {}),
+        cycleErrors,
+      });
 
       const fileTelemetryRecords =
         options.telemetryFile && existsSync(options.telemetryFile)
@@ -257,6 +244,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         ? await telemetryCollector.collectCycle({
             targets,
             snapshots,
+            conventions: conventionByRepo,
             fileEvents: fileTelemetryRecords,
             observedAt,
           })
@@ -264,9 +252,10 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
 
       lastWorktrees = worktreeCollector.auditIfDue({
         targets,
-        cycleCount,
+        cycleCount: nextCycle,
         observedAt,
       });
+      cycleCount = nextCycle;
       lastSnapshots = Object.freeze(snapshots);
       lastConventions = Object.freeze(
         targets
@@ -306,19 +295,24 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     }
   }
 
+  function recordError(error: unknown): string {
+    const message = scrubToken(
+      error instanceof Error ? error.message : String(error),
+      resolved.token,
+    );
+    lastError = message;
+    lastErrors = Object.freeze([Object.freeze({ repository: "*", message })]);
+    events.emit("cycle-error", {
+      message,
+      errors: lastErrors,
+      observedAt: new Date(nowMs()).toISOString(),
+    });
+    return message;
+  }
+
   function scheduleBackgroundCycle(): void {
     runCycle().catch((error: unknown) => {
-      const message = scrubToken(
-        error instanceof Error ? error.message : String(error),
-        resolved.token,
-      );
-      lastError = message;
-      lastErrors = Object.freeze([Object.freeze({ repository: "*", message })]);
-      events.emit("cycle-error", {
-        message,
-        errors: lastErrors,
-        observedAt: new Date(nowMs()).toISOString(),
-      });
+      recordError(error);
     });
   }
 
@@ -348,7 +342,9 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   }
 
   async function start(): Promise<MonitorDaemonState> {
+    stopped = false;
     await runCycle();
+    if (stopped) return getState();
     if (options.telemetryFile && existsSync(options.telemetryFile)) {
       watcher = watch(options.telemetryFile, () => {
         scheduleBackgroundCycle();
@@ -369,6 +365,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   }
 
   function stop(): void {
+    stopped = true;
     if (timer) {
       clearInterval(timer);
       timer = null;
@@ -384,6 +381,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     events,
     runCycle,
     triggerEvent,
+    recordError,
     start,
     stop,
     getState,

@@ -83,6 +83,10 @@ export function buildValidationChecks(
             );
 
   const discoveryMode = collector?.discoveryMode ?? "offline";
+  const errorCount = collector?.errors.length ?? 0;
+  const cycleCount = collector?.cycleCount ?? 0;
+  const isInitializing =
+    collector !== null && discoveryMode !== "offline" && cycleCount === 0;
   const orgLabel = collector?.org ? `org:${collector.org}` : discoveryMode;
   const withConfig = repoConventions.filter((c) => c.hasFactoryConfig).length;
   const discoveryStatus: ValidationCheckItem["status"] =
@@ -96,7 +100,9 @@ export function buildValidationChecks(
       ? `${withConfig} repo(s) with .factory.json conventions loaded`
       : status.summary.repoCount > 0
         ? "Repositories monitored (no .factory.json conventions attached)"
-        : "No repositories discovered or configured yet",
+        : isInitializing
+          ? "Initializing cycle #1... discovering monitored repositories"
+          : "No repositories discovered or configured yet",
   );
 
   let rateCheck: ValidationCheckItem;
@@ -135,8 +141,6 @@ export function buildValidationChecks(
     );
   }
 
-  const errorCount = collector?.errors.length ?? 0;
-  const cycleCount = collector?.cycleCount ?? 0;
   const collectorCheck =
     errorCount > 0
       ? makeCheck(
@@ -159,13 +163,21 @@ export function buildValidationChecks(
               ? `Polling every ${Math.round(collector.pollIntervalMs / 1000)}s with zero errors`
               : "Zero collector errors",
           )
-        : makeCheck(
-            "collector-health",
-            "Collector Cycle",
-            "info",
-            "static",
-            "Rendered from static input snapshot",
-          );
+        : isInitializing
+          ? makeCheck(
+              "collector-health",
+              "Collector Cycle",
+              "info",
+              "Initializing cycle #1...",
+              "Cold start in progress; live fleet status and telemetry will populate automatically",
+            )
+          : makeCheck(
+              "collector-health",
+              "Collector Cycle",
+              "info",
+              "static",
+              "Rendered from static input snapshot",
+            );
 
   const invalidConventions = repoConventions.filter(
     (c) => c.hasFactoryConfig && !c.configValid,
