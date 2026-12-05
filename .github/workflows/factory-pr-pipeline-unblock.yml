@@ -806,12 +806,14 @@ jobs:
             );
 
             core.setOutput('unblock-status', status);
+            core.setOutput('unblock-summary', summary);
             core.setOutput('should-post', String(shouldPost));
             core.setOutput('existing-comment-id', existingId);
             core.setOutput('needs-human-label', String(needsHumanLabel));
 
       - name: Render sticky unblock comment
         if: ${{ !cancelled() && steps.stage-publish.outputs.should-post == 'true' }}
+        continue-on-error: true
         uses: $/.github/actions/run-factory-core
         with:
           command: render-unblock-comment
@@ -825,6 +827,10 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           UNBLOCK_STATUS: ${{ steps.stage-publish.outputs.unblock-status }}
+          UNBLOCK_SUMMARY: ${{ steps.stage-publish.outputs.unblock-summary }}
+          ROUND: ${{ needs.resolve-unblock.outputs.round }}
+          MAX_ROUNDS: ${{ needs.resolve-unblock.outputs.max-rounds }}
+          MARKER: ${{ needs.resolve-unblock.outputs.marker }}
           SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
           EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
           NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}
@@ -833,21 +839,44 @@ jobs:
           script: |
             const fs = require('node:fs');
             const prNumber = Number.parseInt(process.env.PR_NUMBER || '', 10);
-            if (process.env.SHOULD_POST === 'true' && Number.isInteger(prNumber) && prNumber > 0 && fs.existsSync(process.env.COMMENT_OUT)) {
-              const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
-              const existingId = Number.parseInt(process.env.EXISTING_COMMENT_ID || '', 10);
-              if (Number.isInteger(existingId) && existingId > 0) {
-                await github.rest.issues.updateComment({
-                  ...context.repo,
-                  comment_id: existingId,
-                  body,
-                });
-              } else {
-                await github.rest.issues.createComment({
-                  ...context.repo,
-                  issue_number: prNumber,
-                  body,
-                });
+            if (Number.isInteger(prNumber) && prNumber > 0) {
+              if (process.env.SHOULD_POST === 'true') {
+                const renderedExists = fs.existsSync(process.env.COMMENT_OUT);
+                const sanitizeFallback = (value, maxLen) =>
+                  String(value || '')
+                    .replace(/[\r\n]+/gu, ' ')
+                    .replace(/`/gu, "'")
+                    .replace(/@/gu, '@\u200B')
+                    .replace(/<!--|-->/gu, '')
+                    .trim()
+                    .slice(0, maxLen);
+                const status = sanitizeFallback(process.env.UNBLOCK_STATUS || 'skipped', 64) || 'skipped';
+                const safeSummary = sanitizeFallback(process.env.UNBLOCK_SUMMARY || 'Unblock update', 500) || 'Unblock update';
+                const safeHeading =
+                  status === 'escalate-max-rounds'
+                    ? `### Factory Unblock — Escalated (\`${status}\`)`
+                    : `### Factory Unblock — Round ${sanitizeFallback(process.env.ROUND || '0', 16)}/${sanitizeFallback(process.env.MAX_ROUNDS || '3', 16)} (\`${status}\`)`;
+                const fallbackLines = [safeHeading, '', safeSummary];
+                if (process.env.MARKER) {
+                  fallbackLines.push('', process.env.MARKER);
+                }
+                const body = renderedExists
+                  ? fs.readFileSync(process.env.COMMENT_OUT, 'utf8')
+                  : `${fallbackLines.join('\n')}\n`;
+                const existingId = Number.parseInt(process.env.EXISTING_COMMENT_ID || '', 10);
+                if (renderedExists && Number.isInteger(existingId) && existingId > 0) {
+                  await github.rest.issues.updateComment({
+                    ...context.repo,
+                    comment_id: existingId,
+                    body,
+                  });
+                } else {
+                  await github.rest.issues.createComment({
+                    ...context.repo,
+                    issue_number: prNumber,
+                    body,
+                  });
+                }
               }
               if (process.env.NEEDS_HUMAN_LABEL === 'true') {
                 await github.rest.issues.addLabels({

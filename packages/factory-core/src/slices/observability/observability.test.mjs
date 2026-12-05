@@ -506,8 +506,32 @@ test("renderUnblockStickyComment preserves prior round markers and folds history
   });
   assert.ok(escalated.startsWith(UNBLOCK_STICKY_COMMENT_MARKER));
   assert.match(escalated, /Escalated/u);
+  assert.match(escalated, /- \*\*Escalated\*\* \(/u);
   assert.match(escalated, /Unblock round history \(3 update\(s\)\)/u);
   const parsedAfterEscalate = parseUnblockRoundMarkers([{ body: escalated }]);
   assert.equal(parsedAfterEscalate.totalRounds, 2);
   assert.deepEqual(parsedAfterEscalate.attemptedHeads, [sha1, sha2]);
+
+  const hugeHistoryBody = [
+    UNBLOCK_STICKY_COMMENT_MARKER,
+    "<!-- factory-unblock-history:start -->",
+    ...Array.from(
+      { length: 200 },
+      (_, i) => `- **Round ${i + 1}/200**: ${"x".repeat(400)}`,
+    ),
+    "<!-- factory-unblock-history:end -->",
+    m1,
+  ].join("\n");
+  const truncated = renderUnblockStickyComment({
+    status: "unblocked",
+    round: 2,
+    maxRounds: 3,
+    summary: "Truncated history test",
+    marker: m2,
+    previousBody: hugeHistoryBody,
+  });
+  assert.ok(truncated.length <= 60000);
+  const parsedTruncated = parseUnblockRoundMarkers([{ body: truncated }]);
+  assert.equal(parsedTruncated.totalRounds, 2);
+  assert.deepEqual(parsedTruncated.attemptedHeads, [sha1, sha2]);
 });

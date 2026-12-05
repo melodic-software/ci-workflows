@@ -124,20 +124,16 @@ test("factory-checks.yml uses native parallel: block after comment_lint and writ
   assert.equal(joinStep.uses, "$/.github/actions/run-factory-core");
   assert.equal(joinStep.with?.command, "evaluate-checks");
 
-  const nodeRestore = allFlat.find(
+  const nodeCacheStep = allFlat.find(
     (step) =>
-      step.id === "node-cache" &&
-      String(step.uses ?? "").startsWith("actions/cache/restore@"),
+      String(step.uses ?? "").startsWith("actions/cache/") &&
+      String(step.with?.path ?? "").includes("runner.tool_cache"),
   );
-  const nodeSave = allFlat.find((step) =>
-    String(step.uses ?? "").startsWith("actions/cache/save@"),
+  assert.equal(
+    nodeCacheStep,
+    undefined,
+    "factory-checks.yml must not restore or save unverified executables in runner.tool_cache",
   );
-  assert.ok(nodeRestore !== undefined, "factory-checks.yml must restore cache");
-  assert.ok(
-    nodeSave !== undefined,
-    "factory-checks.yml must save cache on default branch",
-  );
-  assert.match(String(nodeSave.if ?? ""), /default_branch/u);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-checks-join-"));
   try {
