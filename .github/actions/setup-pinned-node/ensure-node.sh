@@ -12,7 +12,7 @@ fi
 node_is_supported=0
 node_checked_version=""
 check_node() {
-  local bin=$1 real_bin real_ws ver major minor
+  local bin=$1 real_bin real_ws ver major
   node_is_supported=0
   node_checked_version=""
   [[ -x $bin && $bin != */mise/shims/* ]] || return 0
@@ -27,10 +27,9 @@ check_node() {
   fi
   ver=$(cd "${RUNNER_TEMP:-/tmp}" && "$real_bin" --version 2>/dev/null || true)
   ver=${ver#v}
-  if [[ $ver =~ ^([0-9]+)\.([0-9]+)\.[0-9]+([+-].*)?$ ]]; then
+  if [[ $ver =~ ^([0-9]+)\.[0-9]+\.[0-9]+([+-].*)?$ ]]; then
     major=${BASH_REMATCH[1]}
-    minor=${BASH_REMATCH[2]}
-    if ((major > 20 || (major == 20 && minor >= 11))); then
+    if ((major >= 24)); then
       node_is_supported=1
       node_checked_version=$ver
     fi
