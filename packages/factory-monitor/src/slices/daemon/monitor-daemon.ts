@@ -1,6 +1,7 @@
 /**
  * Unattended, multi-repo, event-driven monitor daemon with conditional ETag fallback,
- * dynamic `--org` repository discovery, and decoupled per-repo `.factory.json` convention tracking.
+ * dynamic `--org` repository discovery, live GitHub telemetry/OTel artifact collection,
+ * read-only local worktree auditing, and per-repo `.factory.json` convention tracking.
  */
 
 import { EventEmitter } from "node:events";
@@ -19,30 +20,33 @@ import type {
   RepoConventionSummary,
   RepoSnapshotInput,
   TraceQueryReport,
+  WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
 import { computeFleetStatus } from "../status/index.mjs";
 import { queryTraces } from "../trace/index.mjs";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
+import { createLocalWorktreeCollector } from "./local-worktree-collector.ts";
 import {
   type LoadedMonitorConfig,
   loadMonitorConfig,
   loadMonitoredRepos,
 } from "./monitor-config.ts";
 import {
-  discoverOrgRepositories,
-  mergeRediscoveredRepos,
-  mergeRepoTargets,
+  type RefreshTargetsState,
+  refreshMonitoredTargets,
 } from "./org-discovery.ts";
 import {
   createGitHubRepoConfigProvider,
   type RepoConfigProvider,
 } from "./repo-config-provider.ts";
 import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
+import { createTelemetryCollector } from "./telemetry-collector.ts";
 import { resolveGitHubToken, scrubToken } from "./token-provider.ts";
 
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const DEFAULT_DISCOVERY_INTERVAL_CYCLES = 5;
+const DEFAULT_WORKTREE_INTERVAL_CYCLES = 5;
 const MAX_HISTORY_ROLLUPS = 24;
 
 export {
@@ -65,6 +69,12 @@ export interface MonitorDaemonOptions {
   readonly configProvider?: RepoConfigProvider;
   readonly discoveryConcurrency?: number;
   readonly discoveryIntervalCycles?: number;
+  readonly reposRoot?: string;
+  readonly staleDays?: number;
+  readonly worktreeAuditIntervalCycles?: number;
+  readonly runGit?: (cwd: string, args: readonly string[]) => string;
+  readonly resolveGhqRoot?: () => string | null;
+  readonly enableLiveTelemetry?: boolean;
   readonly fetchRepo?: (
     target: MonitoredRepoConfig,
     observedAt: string,
@@ -76,6 +86,7 @@ export interface MonitorDaemonState {
   readonly status: FleetStatusReport;
   readonly bottlenecks: BottlenecksReport;
   readonly traces: TraceQueryReport;
+  readonly worktrees: WorktreeAuditReport | null;
   readonly budget: RateLimitBudgetState;
   readonly repoConventions: readonly RepoConventionSummary[];
   readonly history: readonly KpiRollup[];
@@ -86,7 +97,8 @@ export interface MonitorDaemonState {
 }
 
 /**
- * Create an event-driven multi-repo monitor daemon with conditional ETag fallback.
+ * Create an event-driven multi-repo monitor daemon with conditional ETag fallback,
+ * live GitHub telemetry collection, and read-only local worktree auditing.
  */
 export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const events = new EventEmitter();
@@ -98,6 +110,10 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const discoveryIntervalCycles = Math.max(
     1,
     options.discoveryIntervalCycles ?? DEFAULT_DISCOVERY_INTERVAL_CYCLES,
+  );
+  const worktreeIntervalCycles = Math.max(
+    1,
+    options.worktreeAuditIntervalCycles ?? DEFAULT_WORKTREE_INTERVAL_CYCLES,
   );
   const resolved =
     options.token !== undefined
@@ -112,17 +128,48 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   });
   const configProvider =
     options.configProvider ?? createGitHubRepoConfigProvider(client);
+  const enableLiveTelemetry =
+    options.enableLiveTelemetry !== false && options.fetchRepo === undefined;
+  const worktreeCollector = createLocalWorktreeCollector({
+    ...(options.reposRoot ? { reposRoot: options.reposRoot } : {}),
+    ...(options.staleDays !== undefined
+      ? { staleDays: options.staleDays }
+      : {}),
+    auditIntervalCycles: worktreeIntervalCycles,
+    nowMs,
+    ...(options.runGit ? { runGit: options.runGit } : {}),
+    ...(options.resolveGhqRoot
+      ? { resolveGhqRoot: options.resolveGhqRoot }
+      : {}),
+  });
 
   const snapshotByRepo = new Map<string, RepoSnapshotInput>();
   const conventionByRepo = new Map<string, RepoConventionSummary>();
-  let discoveredRepos: readonly MonitoredRepoConfig[] = Object.freeze([]);
-  let lastDiscoverySucceeded = false;
+  const discoveryState: RefreshTargetsState = {
+    discoveredRepos: Object.freeze([]),
+    lastDiscoverySucceeded: false,
+  };
   let lastSnapshots: readonly RepoSnapshotInput[] = Object.freeze([]);
   let lastConventions: readonly RepoConventionSummary[] = Object.freeze([]);
   let lastErrors: readonly CollectorErrorEntry[] = Object.freeze([]);
   let lastError: string | null = null;
+  let lastWorktrees: WorktreeAuditReport | null = null;
   let cycleCount = 0;
+  let activeCycleErrors: CollectorErrorEntry[] = [];
   const rollupHistory: KpiRollup[] = [];
+
+  const telemetryCollector = createTelemetryCollector({
+    client,
+    onWarning: (repository, message) => {
+      activeCycleErrors.push(
+        Object.freeze({
+          repository,
+          message: scrubToken(message, resolved.token),
+        }),
+      );
+    },
+  });
+
   const initObservedAt = new Date(nowMs()).toISOString();
   let statusReport: FleetStatusReport = computeFleetStatus([], {
     observedAt: initObservedAt,
@@ -141,79 +188,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let watcher: ReturnType<typeof watch> | null = null;
   let running = false;
 
-  async function refreshTargets(
-    cycleErrors: CollectorErrorEntry[],
-  ): Promise<readonly MonitoredRepoConfig[]> {
-    const isPeriodicCadence =
-      cycleCount === 1 || (cycleCount - 1) % discoveryIntervalCycles === 0;
-    const shouldDiscover =
-      Boolean(options.org) &&
-      (isPeriodicCadence ||
-        !lastDiscoverySucceeded ||
-        discoveredRepos.length === 0);
-    if (options.org && shouldDiscover) {
-      try {
-        const discovered = await discoverOrgRepositories({
-          client,
-          org: options.org,
-          configProvider,
-          ...(options.discoveryConcurrency !== undefined
-            ? { concurrency: options.discoveryConcurrency }
-            : {}),
-        });
-        lastDiscoverySucceeded = true;
-        discoveredRepos = mergeRediscoveredRepos(
-          discoveredRepos,
-          discovered.repositories,
-          discovered.errors,
-        );
-        for (const summary of discovered.conventions) {
-          conventionByRepo.set(summary.repository, summary);
-        }
-        for (const err of discovered.errors) {
-          cycleErrors.push(
-            Object.freeze({
-              repository: err.repository,
-              message: scrubToken(err.message, resolved.token),
-            }),
-          );
-        }
-      } catch (error) {
-        lastDiscoverySucceeded = false;
-        const msg = error instanceof Error ? error.message : String(error);
-        cycleErrors.push(
-          Object.freeze({
-            repository: `org:${options.org}`,
-            message: scrubToken(msg, resolved.token),
-          }),
-        );
-      }
-    }
-
-    const targets = mergeRepoTargets(discoveredRepos, options.repos);
-    const shouldLoadExplicitConfig =
-      options.configProvider !== undefined || options.fetchRepo === undefined;
-    if (shouldLoadExplicitConfig) {
-      for (const target of options.repos) {
-        const key = `${target.owner}/${target.repo}`;
-        if (!isPeriodicCadence && conventionByRepo.has(key)) continue;
-        try {
-          const cfg = await configProvider.loadRepoConfig(target);
-          conventionByRepo.set(key, cfg.summary);
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          cycleErrors.push(
-            Object.freeze({
-              repository: key,
-              message: `.factory.json convention load failed: ${scrubToken(msg, resolved.token)}`,
-            }),
-          );
-        }
-      }
-    }
-    return targets;
-  }
-
   async function runCycle(): Promise<MonitorDaemonState> {
     if (running) return getState();
     running = true;
@@ -222,24 +196,36 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       const observedAt = new Date(nowMs()).toISOString();
       const snapshots: RepoSnapshotInput[] = [];
       const cycleErrors: CollectorErrorEntry[] = [];
-      const targets = await refreshTargets(cycleErrors);
+      activeCycleErrors = cycleErrors;
+
+      const targets = await refreshMonitoredTargets({
+        client,
+        configProvider,
+        ...(options.org ? { org: options.org } : {}),
+        explicitRepos: options.repos,
+        conventionByRepo,
+        state: discoveryState,
+        cycleCount,
+        discoveryIntervalCycles,
+        ...(options.discoveryConcurrency !== undefined
+          ? { discoveryConcurrency: options.discoveryConcurrency }
+          : {}),
+        shouldLoadExplicitConfig:
+          options.configProvider !== undefined ||
+          options.fetchRepo === undefined,
+        token: resolved.token,
+        cycleErrors,
+      });
 
       for (const target of targets) {
         const repoKey = `${target.owner}/${target.repo}`;
         const convention = conventionByRepo.get(repoKey);
-        const conwipHigh = convention?.conwipHighWater ?? null;
-        const enrichedTarget: MonitoredRepoConfig =
-          target.maxConcurrent === undefined &&
-          conwipHigh !== null &&
-          conwipHigh > 0
-            ? Object.freeze({ ...target, maxConcurrent: conwipHigh })
-            : target;
         try {
           const snap = options.fetchRepo
-            ? await options.fetchRepo(enrichedTarget, observedAt)
+            ? await options.fetchRepo(target, observedAt)
             : await fetchRepoSnapshot(
                 client,
-                enrichedTarget,
+                target,
                 observedAt,
                 convention,
                 (warning) =>
@@ -263,10 +249,24 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         }
       }
 
-      const telemetryRecords =
+      const fileTelemetryRecords =
         options.telemetryFile && existsSync(options.telemetryFile)
           ? readJsonlRecords(options.telemetryFile)
           : [];
+      const telemetryRecords = enableLiveTelemetry
+        ? await telemetryCollector.collectCycle({
+            targets,
+            snapshots,
+            fileEvents: fileTelemetryRecords,
+            observedAt,
+          })
+        : fileTelemetryRecords;
+
+      lastWorktrees = worktreeCollector.auditIfDue({
+        targets,
+        cycleCount,
+        observedAt,
+      });
       lastSnapshots = Object.freeze(snapshots);
       lastConventions = Object.freeze(
         targets
@@ -336,6 +336,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       status: statusReport,
       bottlenecks: bottlenecksReport,
       traces: traceReport,
+      worktrees: lastWorktrees,
       budget: client.getBudgetState(),
       repoConventions: lastConventions,
       history: Object.freeze([...rollupHistory]),

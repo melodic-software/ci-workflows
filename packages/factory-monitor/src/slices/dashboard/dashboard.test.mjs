@@ -653,3 +653,102 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
   assert.equal(failedAuthCheck?.value, "token-cmd-failed");
   assert.equal(failedTokenVm.overallTone, "danger");
 });
+
+test("html-renderer displays section badges, caps traces at 60 newest spans, caps worktrees at 50 actionable-first entries, and states KPI units/stats", () => {
+  const manySpanRecords = Array.from({ length: 65 }, (_, idx) => {
+    const num = idx + 1;
+    const ctx = deriveTraceContext({
+      entityKind: "pr",
+      entityId: num,
+      stage: "work",
+      runId: 2000 + num,
+      runAttempt: 1,
+    });
+    const startSec = 1_700_000_000 + num * 60;
+    return buildOtlpSpanRecord({
+      traceId: ctx.traceId,
+      spanId: ctx.spanId,
+      name: `factory.work.span-${String(num).padStart(2, "0")}`,
+      startTimeUnixNano: String(BigInt(startSec) * 1_000_000_000n),
+      endTimeUnixNano: String(BigInt(startSec + 10) * 1_000_000_000n),
+      status: "ok",
+      attributes: buildFactorySpanAttributes({
+        pipelineName: "factory-work",
+        taskName: "factory-work",
+        runId: 2000 + num,
+        taskResult: "success",
+        stage: "work",
+        entityKind: "pr",
+        entityId: num,
+      }),
+    });
+  });
+  const traces = queryTraces(manySpanRecords, {
+    observedAt: "2026-12-05T15:00:00Z",
+  });
+
+  const manyWorktrees = {
+    schemaVersion: /** @type {const} */ (1),
+    observedAt: "2026-12-05T15:00:00Z",
+    readOnly: /** @type {const} */ (true),
+    totalWorktrees: 55,
+    dirtyCount: 1,
+    staleCount: 1,
+    lockedCount: 1,
+    entries: Array.from({ length: 55 }, (_, idx) => ({
+      path: `/tmp/wt-${String(idx + 1).padStart(2, "0")}`,
+      branch: `feat/wt-${idx + 1}`,
+      headSha: SHA,
+      dirty: idx === 54,
+      detached: false,
+      locked: idx === 53,
+      stale: idx === 52,
+      reasons:
+        idx === 54
+          ? ["uncommitted changes"]
+          : idx === 53
+            ? ["locked"]
+            : idx === 52
+              ? ["stale (>=7d or missing)"]
+              : [],
+    })),
+  };
+
+  const vm = buildDashboardViewModel(
+    { traces, worktrees: manyWorktrees },
+    { generatedAt: "2026-12-05T15:00:00Z", apiStateUrl: "/api/state" },
+  );
+  const telemetryCheck = vm.validationChecks.find(
+    (c) => c.id === "telemetry-freshness",
+  );
+  assert.equal(telemetryCheck?.status, "pass");
+  assert.equal(telemetryCheck?.value, "65 traces / 65 spans");
+
+  const cardById = new Map(vm.kpiCards.map((c) => [c.id, c]));
+  assert.match(cardById.get("e2e-lead-time")?.detail ?? "", /ms\/s\/m\/h/u);
+  assert.match(cardById.get("autonomous-merge")?.detail ?? "", /%/u);
+  assert.match(cardById.get("wip-conwip")?.detail ?? "", /slots/u);
+  assert.match(cardById.get("ci-hold-churn")?.detail ?? "", /holds\/PR/u);
+  assert.match(cardById.get("token-usage")?.detail ?? "", /tokens \/ USD/u);
+  assert.match(cardById.get("perf-budget")?.detail ?? "", /p95/u);
+  assert.match(cardById.get("rate-limit-headroom")?.detail ?? "", /req/u);
+
+  const html = renderFactoryDashboardHtml(vm.snapshot, {
+    generatedAt: "2026-12-05T15:00:00Z",
+    apiStateUrl: "/api/state",
+  });
+  assert.match(html, /65 traces \/ 65 spans/u);
+  assert.match(html, /Showing newest 60 of 65 spans/u);
+  assert.match(html, /factory\.work\.span-65/u);
+  assert.doesNotMatch(html, /factory\.work\.span-01/u);
+  assert.match(html, /Total: 55/u);
+  assert.match(html, /Dirty: 1/u);
+  assert.match(html, /Stale: 1/u);
+  assert.match(html, /Locked: 1/u);
+  assert.match(html, /Showing top 50 of 55 worktrees/u);
+  assert.match(html, /\/tmp\/wt-55/u);
+  assert.match(html, /\/tmp\/wt-54/u);
+  assert.doesNotMatch(html, /<script\b/iu);
+  assert.doesNotMatch(html, /https?:\/\//iu);
+  assert.doesNotMatch(html, /\u2014/u);
+});

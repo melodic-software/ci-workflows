@@ -34,6 +34,75 @@ query MonitorOpenPrs($owner: String!, $repo: String!) {
   }
 }`;
 
+const GRAPHQL_OPEN_READY_ISSUES_QUERY = `
+query MonitorOpenReadyIssues($owner: String!, $repo: String!) {
+  repository(owner: $owner, name: $repo) {
+    issues(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      nodes {
+        number
+        labels(first: 25) {
+          nodes {
+            name
+          }
+        }
+        issueFieldValues(first: 10) {
+          nodes {
+            ... on IssueFieldSingleSelectValue {
+              name
+              field {
+                ... on IssueFieldSingleSelect {
+                  name
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+interface GraphqlIssueNode {
+  readonly number?: unknown;
+  readonly labels?: {
+    readonly nodes?: readonly ({ readonly name?: unknown } | null)[];
+  } | null;
+  readonly issueFieldValues?: {
+    readonly nodes?: readonly ({
+      readonly name?: unknown;
+      readonly field?: { readonly name?: unknown } | null;
+    } | null)[];
+  } | null;
+}
+
+function isGraphqlIssueAgentReady(node: GraphqlIssueNode | null): boolean {
+  if (!node || typeof node !== "object") return false;
+  const labels = node.labels?.nodes ?? [];
+  for (const label of labels) {
+    if (
+      typeof label?.name === "string" &&
+      label.name.trim().toLowerCase() === "agent-ready"
+    ) {
+      return true;
+    }
+  }
+  const fields = node.issueFieldValues?.nodes ?? [];
+  for (const fieldVal of fields) {
+    const fieldName =
+      typeof fieldVal?.field?.name === "string"
+        ? fieldVal.field.name.trim().toLowerCase()
+        : "";
+    const optionName =
+      typeof fieldVal?.name === "string"
+        ? fieldVal.name.trim().toLowerCase()
+        : "";
+    if (fieldName === "work status" && optionName === "agent-ready") {
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeRestMergeable(
   prDetail: Record<string, unknown> | null | undefined,
 ): "MERGEABLE" | "CONFLICTING" | "UNKNOWN" {
@@ -209,28 +278,45 @@ export async function fetchRepoSnapshot(
   }
 
   let openReadyIssues = 0;
-  try {
-    const issuesRes = await client.getJson<Record<string, unknown>[]>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&labels=agent-ready&per_page=${MAX_READY_ISSUES_PER_PAGE}`,
-    );
-    if (Array.isArray(issuesRes.data)) {
-      openReadyIssues = issuesRes.data.filter(
-        (item) => item && typeof item === "object" && !("pull_request" in item),
-      ).length;
+  let countedViaGraphql = false;
+  if (client.hasToken && typeof client.postGraphql === "function") {
+    try {
+      const gqlIssues = await client.postGraphql<{
+        repository?: {
+          issues?: { nodes?: (GraphqlIssueNode | null)[] };
+        };
+      }>(GRAPHQL_OPEN_READY_ISSUES_QUERY, { owner, repo });
+      const nodes = gqlIssues?.repository?.issues?.nodes;
+      if (Array.isArray(nodes)) {
+        openReadyIssues = nodes.filter((node) =>
+          isGraphqlIssueAgentReady(node),
+        ).length;
+        countedViaGraphql = true;
+      }
+    } catch {
+      countedViaGraphql = false;
     }
-  } catch (error) {
-    openReadyIssues = 0;
-    const msg = error instanceof Error ? error.message : String(error);
-    onWarning?.(`agent-ready issues fetch failed: ${msg}`);
   }
 
-  const maxConcurrent =
-    target.maxConcurrent ??
-    (convention?.conwipHighWater !== null &&
-    convention?.conwipHighWater !== undefined &&
-    convention.conwipHighWater > 0
-      ? convention.conwipHighWater
-      : 4);
+  if (!countedViaGraphql) {
+    try {
+      const issuesRes = await client.getJson<Record<string, unknown>[]>(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&labels=agent-ready&per_page=${MAX_READY_ISSUES_PER_PAGE}`,
+      );
+      if (Array.isArray(issuesRes.data)) {
+        openReadyIssues = issuesRes.data.filter(
+          (item) =>
+            item && typeof item === "object" && !("pull_request" in item),
+        ).length;
+      }
+    } catch (error) {
+      openReadyIssues = 0;
+      const msg = error instanceof Error ? error.message : String(error);
+      onWarning?.(`agent-ready issues fetch failed: ${msg}`);
+    }
+  }
+
+  const maxConcurrent = target.maxConcurrent ?? 4;
 
   return Object.freeze({
     owner,

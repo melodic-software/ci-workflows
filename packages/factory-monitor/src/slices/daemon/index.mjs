@@ -1,5 +1,9 @@
 export { createGitHubEtagClient } from "./github-etag-client.ts";
 export {
+  createLocalWorktreeCollector,
+  resolveLocalRepoCloneDir,
+} from "./local-worktree-collector.ts";
+export {
   createMonitorDaemon,
   fetchRepoSnapshot,
   loadMonitorConfig,
@@ -11,7 +15,14 @@ export {
   summarizeFactoryConfig,
 } from "./repo-config-provider.ts";
 export {
+  buildSnapshotPrCiHoldEvents,
+  createTelemetryCollector,
+  mapClosedPrsToEvents,
+  mapWorkflowRunsToEvents,
+} from "./telemetry-collector.ts";
+export {
   parseTokenCommand,
   resolveGitHubToken,
   scrubToken,
 } from "./token-provider.ts";
+export { extractZipEntries, parseJsonlText } from "./zip-extractor.ts";

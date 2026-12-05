@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -659,6 +660,62 @@ test("bin/factory-monitor.mjs resolves @melodic-software/factory-core without no
       encoding: "utf8",
     });
     assert.equal(stdout.trim(), VERSION);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("factory-monitor dashboard --serve --repos-root serves live local worktree audit on / and /api/state", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "factory-monitor-cli-wt-"));
+  try {
+    const repoDir = path.join(dir, "github.com", "acme", "local-svc");
+    mkdirSync(repoDir, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
+    execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
+    execFileSync("git", [
+      "-C",
+      repoDir,
+      "config",
+      "user.email",
+      "test@example.invalid",
+    ]);
+    execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
+    writeFileSync(path.join(repoDir, "README.md"), "# local\n");
+    execFileSync("git", ["-C", repoDir, "add", "README.md"]);
+    execFileSync("git", ["-C", repoDir, "commit", "-q", "-m", "init"]);
+    writeFileSync(path.join(repoDir, "dirty.txt"), "uncommitted\n");
+
+    const serveRes = await runCli(
+      [
+        "dashboard",
+        "--serve",
+        "--repo",
+        "acme/local-svc",
+        "--repos-root",
+        dir,
+        "--port",
+        "0",
+        "--json",
+      ],
+      {
+        token: null,
+        fetchImpl: async () =>
+          new Response(JSON.stringify([]), { status: 200 }),
+      },
+    );
+    try {
+      assert.equal(serveRes.exitCode, 0);
+      const meta = JSON.parse(serveRes.stdout);
+      const apiState = await (await fetch(`${meta.url}/api/state`)).json();
+      assert.equal(apiState.snapshot.worktrees.totalWorktrees, 1);
+      assert.equal(apiState.snapshot.worktrees.dirtyCount, 1);
+
+      const html = await (await fetch(`${meta.url}/`)).text();
+      assert.match(html, /Total: 1/u);
+      assert.match(html, /Dirty: 1/u);
+    } finally {
+      await serveRes.close?.();
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

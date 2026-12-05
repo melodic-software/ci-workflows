@@ -23,6 +23,7 @@ const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> =
 
 const LEAD_TIME_MEDIUM_MS = 14_400_000;
 const LEAD_TIME_HIGH_MS = 86_400_000;
+const PR_AGE_LOW_MS = 14_400_000;
 const PR_AGE_MEDIUM_MS = 86_400_000;
 const PR_AGE_HIGH_MS = 259_200_000;
 const MS_PER_MINUTE = 60_000;
@@ -158,16 +159,21 @@ export function analyzeBottlenecks(
       const createdMs = Date.parse(createdRaw);
       if (!Number.isFinite(createdMs)) continue;
       const ageMs = Math.max(0, refMs - createdMs);
-      if (ageMs >= PR_AGE_MEDIUM_MS) {
+      if (ageMs >= PR_AGE_LOW_MS) {
         const hours = Math.round(ageMs / MS_PER_HOUR);
         const ageText =
           hours >= 48 ? `${(hours / 24).toFixed(1)}d` : `${hours}h`;
+        const severity: BottleneckFinding["severity"] =
+          ageMs >= PR_AGE_HIGH_MS
+            ? "high"
+            : ageMs >= PR_AGE_MEDIUM_MS
+              ? "medium"
+              : "low";
         findings.push(
           Object.freeze({
             id: `pr-age-${repoKey}-${ts.number}`,
             category: "pr-age" as const,
-            severity:
-              ageMs >= PR_AGE_HIGH_MS ? ("high" as const) : ("medium" as const),
+            severity,
             repository: repoKey,
             summary: `PR #${ts.number} has been open for ${ageText}`,
             metricValue: ageMs,
