@@ -24,6 +24,8 @@ import { parseAgentStream } from "./stream-parser.mjs";
 /** @typedef {import("../../shared/types.js").SandboxPolicy} SandboxPolicy */
 /** @typedef {import("../../shared/types.js").ProcessRunner} ProcessRunner */
 
+export const CUSTOM_COMMAND_DEFAULT_CREDENTIAL_ENV = "CUSTOM_AGENT_TOKEN";
+
 /**
  * Create a CustomCommandAdapter backed by an explicit `[binary, ...args]` vector.
  * @param {{ readonly command: readonly string[]; readonly runProcess?: ProcessRunner; readonly hasBwrap?: () => boolean }} options
@@ -81,6 +83,8 @@ export function createCustomCommandAdapter(options) {
       }
 
       const promptText = readFileSync(request.promptPath, "utf8");
+      const credEnvVar =
+        request.credential.envVar || CUSTOM_COMMAND_DEFAULT_CREDENTIAL_ENV;
       /** @type {Record<string, string>} */
       const env = {
         PATH: process.env.PATH ?? "",
@@ -88,7 +92,10 @@ export function createCustomCommandAdapter(options) {
         TRACEPARENT: request.traceparent,
         FACTORY_MODEL: request.model,
         FACTORY_MAX_TURNS: String(request.maxTurns),
-        [request.credential.envVar]: request.credential.value,
+        ...(request.jsonSchemaPath
+          ? { FACTORY_JSON_SCHEMA_PATH: request.jsonSchemaPath }
+          : {}),
+        [credEnvVar]: request.credential.value,
       };
 
       let proc;
@@ -137,12 +144,33 @@ export function createCustomCommandAdapter(options) {
         });
       }
 
+      /** @type {string | undefined} */
+      let structuredOutputPath;
+      if (parsed.structuredOutput !== undefined) {
+        structuredOutputPath = writeIsolatedOutputFile(
+          "structured-output.json",
+          scrubCredentials(JSON.stringify(parsed.structuredOutput, null, 2), [
+            request.credential.value,
+          ]),
+          outDir,
+        );
+      }
+
       return ok(
-        Object.freeze({
-          transcriptPath,
-          usage: parsed.usage,
-          turnsUsed: parsed.turnsUsed,
-        }),
+        Object.freeze(
+          structuredOutputPath === undefined
+            ? {
+                transcriptPath,
+                usage: parsed.usage,
+                turnsUsed: parsed.turnsUsed,
+              }
+            : {
+                structuredOutputPath,
+                transcriptPath,
+                usage: parsed.usage,
+                turnsUsed: parsed.turnsUsed,
+              },
+        ),
       );
     },
   });

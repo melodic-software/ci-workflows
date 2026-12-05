@@ -13,6 +13,7 @@ import {
   evaluatePrReadiness,
   evaluateStackFrontier,
   PROTECTED_TRIAGE_DOMAINS,
+  planStageExecution,
   runPipeline,
   SoundnessViolationError,
   scoreMergeRisk,
@@ -553,4 +554,30 @@ test("bugbot-triage 3-way classifier never auto-dismisses security, privacy, aut
       }),
     SoundnessViolationError,
   );
+});
+
+test("planStageExecution builds parallel fan-out or sync sequential waves honoring configured stageOrder", () => {
+  const parallelPlan = planStageExecution({
+    executionMode: "parallel",
+    stageOrder: ["security-review", "code-review", "spec-verify"],
+    enabledStages: ["code-review", "security-review", "spec-verify"],
+  });
+  assert.equal(parallelPlan.executionMode, "parallel");
+  assert.deepEqual(parallelPlan.orderedStages, [
+    "security-review",
+    "code-review",
+    "spec-verify",
+  ]);
+  assert.deepEqual(parallelPlan.waves, [
+    ["security-review", "code-review", "spec-verify"],
+  ]);
+
+  const syncPlan = planStageExecution({
+    executionMode: "sync",
+    stageOrder: ["code-review", "security-review", "spec-verify"],
+    enabledStages: ["code-review", "spec-verify"],
+  });
+  assert.equal(syncPlan.executionMode, "sync");
+  assert.deepEqual(syncPlan.orderedStages, ["code-review", "spec-verify"]);
+  assert.deepEqual(syncPlan.waves, [["code-review"], ["spec-verify"]]);
 });

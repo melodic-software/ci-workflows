@@ -62,6 +62,15 @@ on:
           fix commits so downstream CI and workflow_run triggers fire
           automatically. Falls back to github.token when unset.
         required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret for `codex` adapter legs.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret for `gemini` adapter legs.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Optional bearer/API token secret for `custom-command` adapter legs.
+        required: false
     outputs:
       unblock-status:
         description: Final unblock outcome (`unblocked`, `no-changes`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
@@ -109,6 +118,8 @@ jobs:
       head-ref: ${{ steps.fetch.outputs.head-ref }}
       base-ref: ${{ steps.fetch.outputs.base-ref }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
+      adapter: ${{ steps.config.outputs.adapter }}
+      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -395,9 +406,15 @@ jobs:
       fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-unblock.outputs.adapter }}
+      adapter-command: ${{ needs.resolve-unblock.outputs.adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   unblock-subscription:
     name: Unblock Subscription

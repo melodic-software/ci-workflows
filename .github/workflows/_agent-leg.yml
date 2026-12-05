@@ -111,6 +111,18 @@ on:
         description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts and telemetry.
         type: string
         default: ''
+      adapter:
+        description: Optional agent adapter override (`claude`, `codex`, `gemini`, or `custom-command`); empty resolves from `.factory.json` (default `claude`).
+        type: string
+        default: ''
+      adapter-command:
+        description: Optional JSON argv array for `custom-command` adapter overrides.
+        type: string
+        default: ''
+      config-path:
+        description: Repository-relative path to `.factory.json` used when resolving default adapter routing.
+        type: string
+        default: .factory.json
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for an API-key leg.
@@ -121,7 +133,19 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret for a fallback leg.
         required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret for `codex` adapter legs.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret for `gemini` adapter legs.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Optional bearer/API token secret for `custom-command` adapter legs.
+        required: false
     outputs:
+      adapter:
+        description: Effective agent adapter provider (`claude`, `codex`, `gemini`, or `custom-command`).
+        value: ${{ jobs.run-agent-leg.outputs.adapter }}
       lane-class:
         description: Closed failure class from `run-claude-cli`; empty on success.
         value: ${{ jobs.run-agent-leg.outputs.lane-class }}
@@ -178,6 +202,7 @@ jobs:
     permissions:
       contents: read
     outputs:
+      adapter: ${{ steps.resolve-adapter.outputs.adapter }}
       lane-class: ${{ steps.agent.outputs.lane-class }}
       handoff: ${{ steps.agent.outputs.handoff }}
       handoff-reason: ${{ steps.agent.outputs.handoff-reason }}
@@ -210,6 +235,7 @@ jobs:
           allow-preinstalled: 'true'
 
       - name: Apply Claude managed settings
+        if: ${{ inputs.adapter == '' || inputs.adapter == 'claude' }}
         uses: $/.github/actions/apply-claude-managed-settings
 
       - name: Install subprocess isolation and drop sudo
@@ -250,8 +276,38 @@ jobs:
           traceparent: ${{ inputs.traceparent }}
           write-summary: 'false'
 
+      - name: Stage adapter resolution payload
+        shell: bash
+        env:
+          LANE: ${{ inputs.lane }}
+          ADAPTER: ${{ inputs.adapter }}
+          ADAPTER_COMMAND: ${{ inputs.adapter-command }}
+          PAYLOAD_FILE: ${{ runner.temp }}/resolve-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              stage: process.env.LANE || "",
+              adapter: process.env.ADAPTER || "",
+              adapterCommand: process.env.ADAPTER_COMMAND || "",
+            }));
+          '
+
+      - name: Resolve agent adapter
+        id: resolve-adapter
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-adapter
+          config-path: ${{ inputs.config-path }}
+          stage: ${{ inputs.lane }}
+          allow-workspace-override: ${{ inputs.trusted-prompts-only && 'false' || 'true' }}
+          payload-file: ${{ runner.temp }}/resolve-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
+          write-summary: 'false'
+
       - name: Run headless agent leg
-        id: agent
+        id: agent-claude
+        if: ${{ steps.resolve-adapter.outputs.adapter == 'claude' }}
         continue-on-error: true
         uses: $/.github/actions/run-claude-cli
         with:
@@ -274,6 +330,129 @@ jobs:
           otel-receiver: ${{ inputs.otel-receiver }}
           cli-version: ${{ inputs.cli-version }}
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
+
+      - name: Stage adapter invocation payload
+        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' }}
+        shell: bash
+        env:
+          PROVIDER_ID: ${{ steps.resolve-adapter.outputs.adapter }}
+          ADAPTER_COMMAND: ${{ steps.resolve-adapter.outputs.adapter-command }}
+          CREDENTIAL_ENV: ${{ steps.resolve-adapter.outputs.adapter-credential-env }}
+          PROMPT_PATH: ${{ steps.resolve-prompt.outputs.resolved-prompt-file || inputs.prompt-file }}
+          SCHEMA_PATH: ${{ steps.resolve-prompt.outputs.resolved-schema-file || inputs.json-schema-file }}
+          MODEL: ${{ inputs.model }}
+          EFFORT: ${{ inputs.effort }}
+          MAX_TURNS: ${{ inputs.max-turns }}
+          ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
+          TOOLS: ${{ inputs.tools }}
+          FALLBACK_READY: ${{ inputs.fallback-ready }}
+          TRACEPARENT: ${{ steps.trace.outputs.traceparent }}
+          PAYLOAD_FILE: ${{ runner.temp }}/invoke-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const rawTools = (process.env.ALLOWED_TOOLS || process.env.TOOLS || "").split(/\r?\n/u).map((s) => s.trim()).filter(Boolean);
+            const command = process.env.ADAPTER_COMMAND ? JSON.parse(process.env.ADAPTER_COMMAND) : undefined;
+            const maxTurns = Number.parseInt(process.env.MAX_TURNS || "25", 10);
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
+              providerId: process.env.PROVIDER_ID,
+              command,
+              promptPath: process.env.PROMPT_PATH,
+              jsonSchemaPath: process.env.SCHEMA_PATH || "",
+              workingDir: process.cwd(),
+              model: process.env.MODEL || "default",
+              effort: process.env.EFFORT || "",
+              maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
+              allowedTools: rawTools,
+              traceparent: process.env.TRACEPARENT || "",
+              credentialEnvVar: process.env.CREDENTIAL_ENV || "",
+              secretName: process.env.CREDENTIAL_ENV || "",
+              fallbackReady: process.env.FALLBACK_READY === "next-leg" || process.env.FALLBACK_READY === "true",
+            }));
+          '
+
+      - name: Run headless agent leg via factory-core adapter
+        id: agent-adapter
+        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-factory-core
+        env:
+          FACTORY_AGENT_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'codex' && secrets.OPENAI_API_KEY || (steps.resolve-adapter.outputs.adapter == 'gemini' && secrets.GEMINI_API_KEY || secrets.CUSTOM_AGENT_TOKEN) }}
+        with:
+          command: invoke-agent-adapter
+          payload-file: ${{ runner.temp }}/invoke-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
+          write-summary: 'false'
+
+      - name: Normalize agent leg outputs
+        id: agent
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          ADAPTER: ${{ steps.resolve-adapter.outputs.adapter }}
+          CLAUDE_OUTCOME: ${{ steps.agent-claude.outcome }}
+          CLAUDE_CLASS: ${{ steps.agent-claude.outputs.lane-class }}
+          CLAUDE_HANDOFF: ${{ steps.agent-claude.outputs.handoff }}
+          CLAUDE_HANDOFF_REASON: ${{ steps.agent-claude.outputs.handoff-reason }}
+          CLAUDE_RESETS: ${{ steps.agent-claude.outputs.lane-resets }}
+          CLAUDE_TURNS: ${{ steps.agent-claude.outputs.lane-turns }}
+          CLAUDE_MODELS: ${{ steps.agent-claude.outputs.lane-models }}
+          CLAUDE_CRED: ${{ steps.agent-claude.outputs.credential }}
+          CLAUDE_EXEC_FILE: ${{ steps.agent-claude.outputs.execution-file }}
+          CLAUDE_EXEC_CLEAN: ${{ steps.agent-claude.outputs.execution-file-clean }}
+          CLAUDE_OTEL_FILE: ${{ steps.agent-claude.outputs.otel-file }}
+          CLAUDE_LOG_FILE: ${{ steps.agent-claude.outputs.log-file }}
+          CLAUDE_STRUCTURED: ${{ steps.agent-claude.outputs.structured-output-file }}
+          ADAPTER_STEP_OUTCOME: ${{ steps.agent-adapter.outcome }}
+          ADAPTER_OUTCOME: ${{ steps.agent-adapter.outputs.outcome }}
+          ADAPTER_CLASS: ${{ steps.agent-adapter.outputs.lane-class }}
+          ADAPTER_HANDOFF: ${{ steps.agent-adapter.outputs.handoff }}
+          ADAPTER_HANDOFF_REASON: ${{ steps.agent-adapter.outputs.handoff-reason }}
+          ADAPTER_TURNS: ${{ steps.agent-adapter.outputs.lane-turns }}
+          ADAPTER_MODELS: ${{ steps.agent-adapter.outputs.lane-models }}
+          ADAPTER_CRED: ${{ steps.agent-adapter.outputs.credential }}
+          ADAPTER_EXEC_FILE: ${{ steps.agent-adapter.outputs.execution-file }}
+          ADAPTER_EXEC_CLEAN: ${{ steps.agent-adapter.outputs.execution-file-clean }}
+          ADAPTER_STRUCTURED: ${{ steps.agent-adapter.outputs.structured-output-file }}
+        run: |
+          set -euo pipefail
+          if [[ "$ADAPTER" == "claude" ]]; then
+            {
+              echo "outcome=${CLAUDE_OUTCOME:-failure}"
+              echo "lane-class=${CLAUDE_CLASS:-}"
+              echo "handoff=${CLAUDE_HANDOFF:-false}"
+              echo "handoff-reason=${CLAUDE_HANDOFF_REASON:-}"
+              echo "lane-resets=${CLAUDE_RESETS:-}"
+              echo "lane-turns=${CLAUDE_TURNS:-0}"
+              echo "lane-models=${CLAUDE_MODELS:-}"
+              echo "credential=${CLAUDE_CRED:-}"
+              echo "execution-file=${CLAUDE_EXEC_FILE:-}"
+              echo "execution-file-clean=${CLAUDE_EXEC_CLEAN:-false}"
+              echo "otel-file=${CLAUDE_OTEL_FILE:-}"
+              echo "log-file=${CLAUDE_LOG_FILE:-}"
+              echo "structured-output-file=${CLAUDE_STRUCTURED:-}"
+            } >>"$GITHUB_OUTPUT"
+          else
+            effective_outcome="$ADAPTER_OUTCOME"
+            if [[ "$ADAPTER_STEP_OUTCOME" != "success" || "$effective_outcome" != "success" ]]; then
+              effective_outcome="failure"
+            fi
+            {
+              echo "outcome=$effective_outcome"
+              echo "lane-class=${ADAPTER_CLASS:-}"
+              echo "handoff=${ADAPTER_HANDOFF:-false}"
+              echo "handoff-reason=${ADAPTER_HANDOFF_REASON:-}"
+              echo "lane-resets="
+              echo "lane-turns=${ADAPTER_TURNS:-0}"
+              echo "lane-models=${ADAPTER_MODELS:-}"
+              echo "credential=${ADAPTER_CRED:-}"
+              echo "execution-file=${ADAPTER_EXEC_FILE:-}"
+              echo "execution-file-clean=${ADAPTER_EXEC_CLEAN:-false}"
+              echo "otel-file="
+              echo "log-file="
+              echo "structured-output-file=${ADAPTER_STRUCTURED:-}"
+            } >>"$GITHUB_OUTPUT"
+          fi
 
       - name: Stage structured output artifact name
         id: structured-output
@@ -304,7 +483,7 @@ jobs:
 
       - name: Export workspace patch for trusted publisher
         id: export-patch
-        if: ${{ inputs.export-patch && steps.agent.outcome == 'success' && steps.agent.outputs.execution-file-clean == 'true' }}
+        if: ${{ inputs.export-patch && steps.agent.outputs.outcome == 'success' && steps.agent.outputs.execution-file-clean == 'true' }}
         shell: bash
         env:
           LANE: ${{ inputs.lane }}
@@ -350,7 +529,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: $/.github/actions/report-lane-outcome
         with:
-          outcome: ${{ steps.agent.outcome }}
+          outcome: ${{ steps.agent.outputs.outcome }}
           execution-file: ${{ steps.agent.outputs.execution-file }}
           log-file: ${{ steps.agent.outputs.log-file }}
           lane: ${{ inputs.lane }}
@@ -372,7 +551,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           RUN_ID: ${{ github.run_id }}
           JOB_ID: ${{ github.job }}
-          OUTCOME: ${{ steps.agent.outcome }}
+          OUTCOME: ${{ steps.agent.outputs.outcome }}
           FAILURE_CLASS: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
           MODELS: ${{ steps.agent.outputs.lane-models }}
           TURNS: ${{ steps.agent.outputs.lane-turns }}
@@ -427,7 +606,8 @@ jobs:
         env:
           LANE: ${{ inputs.lane }}
           LEG_ID: ${{ inputs.leg-id }}
-          OUTCOME: ${{ steps.agent.outcome }}
+          ADAPTER: ${{ steps.resolve-adapter.outputs.adapter }}
+          OUTCOME: ${{ steps.agent.outputs.outcome }}
           LANE_CLASS: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
           REVIEW_RAN: ${{ steps.review-outcome.outputs.review-ran }}
           HANDOFF: ${{ steps.agent.outputs.handoff }}
@@ -441,6 +621,7 @@ jobs:
             echo ""
             echo "| Field | Value |"
             echo "| --- | --- |"
+            echo "| Adapter | \`${ADAPTER:-claude}\` |"
             echo "| Outcome | \`$OUTCOME\` |"
             echo "| Failure class | \`${LANE_CLASS:-none}\` |"
             echo "| Review ran | \`${REVIEW_RAN:-false}\` |"

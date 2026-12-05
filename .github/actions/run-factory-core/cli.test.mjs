@@ -1104,3 +1104,187 @@ test("classify-dependabot-tier reads policyFile and honors .factory.json dependa
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simplify-cadence work from .factory.json", async () => {
+  const dir = makeTempDir();
+  const prevCred = process.env.FACTORY_AGENT_CREDENTIAL;
+  try {
+    mkdirSync(path.join(dir, ".git", "hooks"), { recursive: true });
+    writeFileSync(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+    const promptPath = path.join(dir, "prompt.md");
+    const schemaPath = path.join(dir, "schema.json");
+    writeFileSync(promptPath, "Review diff and return JSON.", "utf8");
+    writeFileSync(schemaPath, JSON.stringify({ type: "object" }), "utf8");
+
+    writeFileSync(
+      path.join(dir, ".factory.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        stages: {
+          "code-review": { enabled: true },
+          "security-review": { enabled: true },
+          "spec-verify": { enabled: true },
+          sweep: { enabled: true },
+        },
+        routing: {
+          defaultAdapter: "claude",
+          stages: {
+            "code-review": { adapter: "codex", model: "gpt-5.3-codex" },
+            "security-review": { adapter: "gemini", model: "gemini-2.5-pro" },
+            sweep: {
+              adapter: "custom-command",
+              command: ["my-sweep", "--json"],
+            },
+          },
+        },
+        pipeline: {
+          executionMode: "sync",
+          stageOrder: ["security-review", "code-review", "spec-verify"],
+        },
+        conveyor: {
+          simplify: {
+            trigger: "post-merge-interval",
+            everyMerges: 10,
+            intervalHours: 6,
+          },
+        },
+      }),
+    );
+
+    const cfgCode = executeCommand({
+      command: "resolve-config",
+      workspaceDir: dir,
+      stage: "code-review",
+    });
+    assert.equal(cfgCode.outputs.adapter, "codex");
+    assert.equal(cfgCode.outputs["adapter-credential-env"], "OPENAI_API_KEY");
+    assert.equal(cfgCode.outputs["pipeline-execution-mode"], "sync");
+    assert.equal(cfgCode.outputs["simplify-trigger"], "post-merge-interval");
+    assert.equal(cfgCode.outputs["simplify-interval-hours"], "6");
+
+    const resolvedSweep = executeCommand({
+      command: "resolve-adapter",
+      workspaceDir: dir,
+      stage: "sweep",
+    });
+    assert.equal(resolvedSweep.outputs.adapter, "custom-command");
+    assert.equal(
+      resolvedSweep.outputs["adapter-command"],
+      '["my-sweep","--json"]',
+    );
+    assert.equal(
+      resolvedSweep.outputs["adapter-credential-env"],
+      "CUSTOM_AGENT_TOKEN",
+    );
+
+    const trustedSweep = executeCommand({
+      command: "resolve-adapter",
+      workspaceDir: dir,
+      stage: "sweep",
+      allowWorkspaceOverride: false,
+    });
+    assert.equal(trustedSweep.outputs.adapter, "claude");
+    assert.equal(trustedSweep.outputs["adapter-command"], "");
+
+    const dagPayload = path.join(dir, "dag.json");
+    writeFileSync(
+      dagPayload,
+      JSON.stringify({
+        enabledStages: ["code-review", "security-review", "spec-verify"],
+      }),
+    );
+    const dagRes = executeCommand({
+      command: "plan-stage-dag",
+      workspaceDir: dir,
+      payloadFile: dagPayload,
+    });
+    assert.equal(dagRes.outputs["pipeline-execution-mode"], "sync");
+    assert.deepEqual(JSON.parse(dagRes.outputs["pipeline-waves"]), [
+      ["security-review"],
+      ["code-review"],
+      ["spec-verify"],
+    ]);
+
+    const cadencePayload = path.join(dir, "cadence.json");
+    writeFileSync(
+      cadencePayload,
+      JSON.stringify({
+        mergesSinceSweep: 2,
+        lastSweepTimestampIso: "2026-12-04T00:00:00Z",
+        nowIso: "2026-12-04T08:00:00Z",
+      }),
+    );
+    const cadenceRes = executeCommand({
+      command: "evaluate-simplify-cadence",
+      workspaceDir: dir,
+      payloadFile: cadencePayload,
+    });
+    assert.equal(cadenceRes.outputs["simplify-should-run"], "true");
+    assert.equal(cadenceRes.outputs["simplify-trigger"], "post-merge-interval");
+
+    process.env.FACTORY_AGENT_CREDENTIAL = "sk-openai-cli-test-123";
+    const invokePayload = path.join(dir, "invoke.json");
+    writeFileSync(
+      invokePayload,
+      JSON.stringify({
+        providerId: "codex",
+        promptPath,
+        jsonSchemaPath: schemaPath,
+        workingDir: dir,
+        model: "gpt-5.3-codex",
+        maxTurns: 8,
+        allowedTools: ["Read", "Grep"],
+        credentialEnvVar: "OPENAI_API_KEY",
+        secretName: "OPENAI_API_KEY",
+      }),
+    );
+    /** @type {{ command: string; args: readonly string[]; env: Readonly<Record<string, string>> } | null} */
+    let captured = null;
+    const invokeRes = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: dir,
+      payloadFile: invokePayload,
+      runProcess: async (command, args, opts) => {
+        captured = { command, args, env: opts.env };
+        return {
+          exitCode: 0,
+          stdout: [
+            JSON.stringify({
+              type: "item.completed",
+              item: {
+                type: "agent_message",
+                text: JSON.stringify({ verdict: "pass", findings: [] }),
+              },
+            }),
+            JSON.stringify({
+              type: "turn.completed",
+              usage: { input_tokens: 100, output_tokens: 40 },
+            }),
+          ].join("\n"),
+          stderr: "",
+        };
+      },
+    });
+    assert.equal(invokeRes.outputs.outcome, "success");
+    assert.equal(invokeRes.outputs["lane-turns"], "1");
+    assert.equal(invokeRes.outputs["execution-file-clean"], "true");
+    assert.ok(invokeRes.outputs["structured-output-file"]);
+    assert.equal(captured?.command, "codex");
+    assert.equal(captured?.env.OPENAI_API_KEY, "sk-openai-cli-test-123");
+    const structured = JSON.parse(
+      readFileSync(invokeRes.outputs["structured-output-file"], "utf8"),
+    );
+    assert.deepEqual(structured, { verdict: "pass", findings: [] });
+    rmSync(path.dirname(invokeRes.outputs["execution-file"]), {
+      recursive: true,
+      force: true,
+    });
+  } finally {
+    if (prevCred === undefined) {
+      delete process.env.FACTORY_AGENT_CREDENTIAL;
+    } else {
+      process.env.FACTORY_AGENT_CREDENTIAL = prevCred;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

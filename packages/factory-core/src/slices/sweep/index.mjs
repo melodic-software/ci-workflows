@@ -13,3 +13,4 @@ export {
   matchOutOfScopeProposal,
   parseScopeKnowledgeBase,
 } from "./scope-filter.mjs";
+export { evaluateSimplifyCadence } from "./simplify-cadence.mjs";

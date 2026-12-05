@@ -28,6 +28,8 @@ const DEFAULT_OWNED_CONFIG_KEYS = Object.freeze([
 
 const TOKEN_SHAPES = Object.freeze([
   /sk-ant-[A-Za-z0-9_-]{8,}/gu,
+  /sk-proj-[A-Za-z0-9_-]{16,}/gu,
+  /AIza[0-9A-Za-z_-]{30,}/gu,
   /(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/gu,
   /github_pat_[A-Za-z0-9_]{20,}/gu,
 ]);

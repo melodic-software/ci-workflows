@@ -47,6 +47,15 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret for the fallback leg.
         required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret for `codex` adapter legs.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret for `gemini` adapter legs.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Optional bearer/API token secret for `custom-command` adapter legs.
+        required: false
     outputs:
       selected-issue:
         description: Issue number allocated for this run, or empty when saturated or idle.
@@ -89,6 +98,8 @@ jobs:
       slot-id: ${{ steps.allocate.outputs.slot-id }}
       conwip-state: ${{ steps.allocate.outputs.conwip-state }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
+      adapter: ${{ steps.config.outputs.adapter }}
+      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -288,9 +299,15 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.select-wip-slot.outputs.adapter }}
+      adapter-command: ${{ needs.select-wip-slot.outputs.adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.select-wip-slot.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   resolve-subscription:
     name: Resolve Subscription

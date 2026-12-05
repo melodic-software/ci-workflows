@@ -7,12 +7,13 @@ description: >-
 inputs:
   command:
     description: >-
-      Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
-      `select-diff-paths`, `partition-pr-diff`, `reduce-pr-verdicts`,
-      `classify-dependabot-tier`, `evaluate-auto-merge`, `evaluate-checks`,
-      `evaluate-unblock`, `allocate-wip-slots`, `triage-bot-threads`,
-      `evaluate-conwip`, `aggregate-findings`, `render-summary`,
-      `render-verdict-comment`, `render-unblock-comment`,
+      Subcommand to execute (`resolve-config`, `resolve-prompt`, `resolve-adapter`,
+      `invoke-agent-adapter`, `plan-stage-dag`, `evaluate-simplify-cadence`,
+      `score-merge-risk`, `select-diff-paths`, `partition-pr-diff`,
+      `reduce-pr-verdicts`, `classify-dependabot-tier`, `evaluate-auto-merge`,
+      `evaluate-checks`, `evaluate-unblock`, `allocate-wip-slots`,
+      `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
+      `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
       `derive-trace-context`, or `emit-telemetry`).
     required: true
   config-path:
@@ -278,6 +279,69 @@ outputs:
   comment-body:
     description: Rendered PR comment Markdown produced by `render-verdict-comment` or `render-unblock-comment`.
     value: ${{ steps.run.outputs.comment-body }}
+  adapter:
+    description: Resolved agent adapter provider (`claude`, `codex`, `gemini`, or `custom-command`).
+    value: ${{ steps.run.outputs.adapter }}
+  adapter-command:
+    description: JSON argv array for `custom-command` adapter, or empty.
+    value: ${{ steps.run.outputs.adapter-command }}
+  adapter-credential-env:
+    description: Canonical credential environment variable name for the resolved adapter.
+    value: ${{ steps.run.outputs.adapter-credential-env }}
+  pipeline-execution-mode:
+    description: Resolved PR pipeline execution mode (`parallel` or `sync`).
+    value: ${{ steps.run.outputs.pipeline-execution-mode }}
+  pipeline-stage-order:
+    description: JSON array of ordered PR pipeline stage identifiers.
+    value: ${{ steps.run.outputs.pipeline-stage-order }}
+  pipeline-waves:
+    description: JSON array of execution waves computed by `plan-stage-dag`.
+    value: ${{ steps.run.outputs.pipeline-waves }}
+  simplify-trigger:
+    description: Configured `/simplify` cadence trigger (`pre-review`, `post-merge-count`, or `post-merge-interval`).
+    value: ${{ steps.run.outputs.simplify-trigger }}
+  simplify-every-merges:
+    description: Configured merge threshold for `post-merge-count` `/simplify` sweeps.
+    value: ${{ steps.run.outputs.simplify-every-merges }}
+  simplify-interval-hours:
+    description: Configured elapsed-hour threshold for `post-merge-interval` `/simplify` sweeps.
+    value: ${{ steps.run.outputs.simplify-interval-hours }}
+  simplify-should-run:
+    description: "`true` when `evaluate-simplify-cadence` triggers a post-merge `/simplify` sweep."
+    value: ${{ steps.run.outputs.simplify-should-run }}
+  simplify-pre-review:
+    description: "`true` when `pre-review` `/simplify` trigger is active."
+    value: ${{ steps.run.outputs.simplify-pre-review }}
+  simplify-reason:
+    description: Machine-readable reason returned by `evaluate-simplify-cadence`.
+    value: ${{ steps.run.outputs.simplify-reason }}
+  lane-class:
+    description: Failure class from `invoke-agent-adapter`; empty on success.
+    value: ${{ steps.run.outputs.lane-class }}
+  handoff:
+    description: "`true` when `invoke-agent-adapter` requests credential handoff."
+    value: ${{ steps.run.outputs.handoff }}
+  handoff-reason:
+    description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`), or empty.
+    value: ${{ steps.run.outputs.handoff-reason }}
+  lane-turns:
+    description: Turn count reported by `invoke-agent-adapter`.
+    value: ${{ steps.run.outputs.lane-turns }}
+  lane-models:
+    description: Model identifier reported by `invoke-agent-adapter`.
+    value: ${{ steps.run.outputs.lane-models }}
+  credential:
+    description: Secret name reported by `invoke-agent-adapter`.
+    value: ${{ steps.run.outputs.credential }}
+  execution-file:
+    description: Path to scrubbed transcript emitted by `invoke-agent-adapter`.
+    value: ${{ steps.run.outputs.execution-file }}
+  execution-file-clean:
+    description: "`true` when `invoke-agent-adapter` transcript was scrubbed cleanly."
+    value: ${{ steps.run.outputs.execution-file-clean }}
+  structured-output-file:
+    description: Path to extracted structured output JSON from `invoke-agent-adapter`, or empty.
+    value: ${{ steps.run.outputs.structured-output-file }}
 
 runs:
   using: composite

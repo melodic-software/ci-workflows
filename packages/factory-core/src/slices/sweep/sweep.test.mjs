@@ -6,6 +6,7 @@ import {
   DEFAULT_CONWIP_HIGH_WATER,
   DEFAULT_CONWIP_LOW_WATER,
   evaluateConwipReplenishment,
+  evaluateSimplifyCadence,
   isConwipBypassEligible,
   matchOutOfScopeProposal,
   parseScopeKnowledgeBase,
@@ -171,4 +172,58 @@ test("Poteto findings-buffer aggregates recurring smells into 1 root-cause propo
     ),
     [],
   );
+});
+
+test("evaluateSimplifyCadence supports pre-review, post-merge-count, and post-merge-interval triggers", () => {
+  const preReview = evaluateSimplifyCadence({
+    trigger: "pre-review",
+    mergesSinceSweep: 20,
+  });
+  assert.equal(preReview.shouldRunPostMerge, false);
+  assert.equal(preReview.preReviewEnabled, true);
+
+  const countDue = evaluateSimplifyCadence({
+    trigger: "post-merge-count",
+    everyMerges: 10,
+    mergesSinceSweep: 10,
+  });
+  assert.equal(countDue.shouldRunPostMerge, true);
+  assert.match(countDue.reason, /merge-count-reached:10\/10/u);
+
+  const countWait = evaluateSimplifyCadence({
+    trigger: "post-merge-count",
+    everyMerges: 10,
+    mergesSinceSweep: 4,
+  });
+  assert.equal(countWait.shouldRunPostMerge, false);
+
+  const intervalDue = evaluateSimplifyCadence({
+    trigger: "post-merge-interval",
+    intervalHours: 12,
+    mergesSinceSweep: 2,
+    lastSweepTimestampIso: "2026-12-04T00:00:00Z",
+    nowIso: "2026-12-04T13:30:00Z",
+  });
+  assert.equal(intervalDue.shouldRunPostMerge, true);
+  assert.equal(intervalDue.elapsedHours, 13.5);
+
+  const intervalWait = evaluateSimplifyCadence({
+    trigger: "post-merge-interval",
+    intervalHours: 12,
+    mergesSinceSweep: 2,
+    lastSweepTimestampIso: "2026-12-04T06:00:00Z",
+    nowIso: "2026-12-04T13:30:00Z",
+  });
+  assert.equal(intervalWait.shouldRunPostMerge, false);
+
+  const openPrBlocks = evaluateSimplifyCadence({
+    trigger: "post-merge-interval",
+    intervalHours: 1,
+    mergesSinceSweep: 5,
+    lastSweepTimestampIso: "2026-12-01T00:00:00Z",
+    nowIso: "2026-12-04T13:30:00Z",
+    hasOpenSweepPr: true,
+  });
+  assert.equal(openPrBlocks.shouldRunPostMerge, false);
+  assert.equal(openPrBlocks.reason, "open-sweep-pr-exists");
 });

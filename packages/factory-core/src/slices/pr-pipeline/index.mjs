@@ -63,6 +63,10 @@ export {
   assertSoundStageReport,
   SoundnessViolationError,
 } from "./soundness-guards.mjs";
+export {
+  DEFAULT_PR_STAGE_ORDER,
+  planStageExecution,
+} from "./stage-dag.mjs";
 export { runPipeline } from "./stage-pipeline.mjs";
 export {
   buildUnblockPrompt,

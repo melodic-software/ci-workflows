@@ -5,6 +5,7 @@
 
 import { DEFAULT_FACTORY_CONFIG } from "./config-defaults.mjs";
 
+/** @typedef {import("../../shared/types.js").AgentProviderId} AgentProviderId */
 /** @typedef {import("../../shared/types.js").ResolvedFactoryConfig} ResolvedFactoryConfig */
 /** @typedef {import("../../shared/types.js").StageRoutingConfig} StageRoutingConfig */
 
@@ -19,7 +20,12 @@ const ALLOWED_LANGUAGES = new Set([
   "markdown",
   "yaml",
 ]);
-const ALLOWED_ADAPTERS = new Set(["claude", "custom-command"]);
+const ALLOWED_ADAPTERS = new Set([
+  "claude",
+  "codex",
+  "gemini",
+  "custom-command",
+]);
 const ALLOWED_EFFORTS = new Set(["low", "medium", "high", "max"]);
 const ALLOWED_MODES = new Set(["deterministic", "tiered", "llm"]);
 const ALLOWED_BIDI = new Set(["off", "warn", "error"]);
@@ -219,7 +225,7 @@ export function parseRouting(raw) {
     !ALLOWED_ADAPTERS.has(defaultAdapter)
   ) {
     throw new ConfigValidationError(
-      'routing.defaultAdapter must be "claude" or "custom-command"',
+      'routing.defaultAdapter must be "claude", "codex", "gemini", or "custom-command"',
     );
   }
   /** @type {Record<string, StageRoutingConfig>} */
@@ -246,7 +252,7 @@ export function parseRouting(raw) {
         assertEnum(
           stageCfg.adapter,
           ALLOWED_ADAPTERS,
-          `routing.stages.${stageName}.adapter must be "claude" or "custom-command"`,
+          `routing.stages.${stageName}.adapter must be "claude", "codex", "gemini", or "custom-command"`,
         );
       }
       if (stageCfg.effort !== undefined) {
@@ -290,7 +296,7 @@ export function parseRouting(raw) {
     }
   }
   return Object.freeze({
-    defaultAdapter: /** @type {"claude" | "custom-command"} */ (defaultAdapter),
+    defaultAdapter: /** @type {AgentProviderId} */ (defaultAdapter),
     stages: Object.freeze(stages),
   });
 }

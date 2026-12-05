@@ -21,7 +21,9 @@ export function classifyStreamError(message, status) {
     status === 402 ||
     status === 403 ||
     lower.includes("authentication_error") ||
-    lower.includes("invalid x-api-key")
+    lower.includes("invalid x-api-key") ||
+    lower.includes("invalid_api_key") ||
+    lower.includes("api_key_invalid")
   ) {
     const handoff = status === 401 || status === 402 ? "auth" : undefined;
     return Object.freeze(
@@ -33,6 +35,7 @@ export function classifyStreamError(message, status) {
   if (
     lower.includes("credit balance is too low") ||
     lower.includes("insufficient credits") ||
+    lower.includes("insufficient_quota") ||
     lower.includes("credit_stop")
   ) {
     return Object.freeze({
@@ -44,7 +47,8 @@ export function classifyStreamError(message, status) {
   if (
     status === 429 ||
     lower.includes("rate_limit") ||
-    lower.includes("rate limit")
+    lower.includes("rate limit") ||
+    lower.includes("resource_exhausted")
   ) {
     return Object.freeze({
       code: "rate-limit",
@@ -59,7 +63,37 @@ export function classifyStreamError(message, status) {
 }
 
 /**
- * Parse NDJSON lines from a streaming agent CLI (e.g. `claude --output-format stream-json`).
+ * Attempt to parse a structured JSON object/array from raw text or a fenced JSON code block.
+ * @param {string} text
+ * @returns {unknown}
+ */
+function parseJsonStructuredCandidate(text) {
+  const trimmed = text.trim();
+  if (trimmed === "") return undefined;
+  /** @param {string} raw */
+  const tryParse = (raw) => {
+    try {
+      const value = JSON.parse(raw);
+      if (value !== null && typeof value === "object") {
+        return value;
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  };
+  const direct = tryParse(trimmed);
+  if (direct !== undefined) return direct;
+  const fenced = trimmed.match(/```(?:json)?\s*\n([\s\S]*?)\n```/u);
+  if (fenced && typeof fenced[1] === "string") {
+    return tryParse(fenced[1].trim());
+  }
+  return undefined;
+}
+
+/**
+ * Parse NDJSON lines or single-JSON output from streaming agent CLIs
+ * (`claude`, `codex exec --json`, `gemini --output-format stream-json`, or `custom-command`).
  * Tracks main-thread usage/context_window exclusively and detects stream-level errors.
  * @param {string} ndjsonText
  */
@@ -74,6 +108,8 @@ export function parseAgentStream(ndjsonText) {
   let streamError = null;
   /** @type {unknown} */
   let structuredOutput;
+  let sawTypedEvent = false;
+  let geminiAssistantChunks = "";
 
   for (const rawLine of ndjsonText.split(/\r?\n/u)) {
     const line = rawLine.trim();
@@ -89,13 +125,18 @@ export function parseAgentStream(ndjsonText) {
       continue;
     }
     const rec = /** @type {Record<string, unknown>} */ (event);
+    if (typeof rec.type === "string") {
+      sawTypedEvent = true;
+    }
     const isSubagent =
       rec.parent_tool_use_id !== undefined && rec.parent_tool_use_id !== null;
 
     if (
       rec.type === "error" ||
+      rec.type === "turn.failed" ||
       rec.is_error === true ||
-      rec.subtype === "error_max_turns"
+      rec.subtype === "error_max_turns" ||
+      (rec.type === "result" && rec.status === "error")
     ) {
       const errObj =
         rec.error && typeof rec.error === "object"
@@ -116,9 +157,11 @@ export function parseAgentStream(ndjsonText) {
           ? rec.api_error_status
           : typeof errObj?.status === "number"
             ? errObj.status
-            : typeof rec.status === "number"
-              ? rec.status
-              : undefined;
+            : typeof errObj?.code === "number"
+              ? errObj.code
+              : typeof rec.status === "number"
+                ? rec.status
+                : undefined;
       const classified =
         rec.subtype === "error_max_turns"
           ? Object.freeze({
@@ -136,6 +179,10 @@ export function parseAgentStream(ndjsonText) {
 
     if (isSubagent) {
       continue;
+    }
+
+    if (rec.structured_output !== undefined) {
+      structuredOutput = rec.structured_output;
     }
 
     if (rec.type === "assistant") {
@@ -173,9 +220,111 @@ export function parseAgentStream(ndjsonText) {
       if (typeof rec.num_turns === "number") {
         turnsUsed = rec.num_turns;
       }
-      if (rec.structured_output !== undefined) {
-        structuredOutput = rec.structured_output;
+      const stats =
+        rec.stats && typeof rec.stats === "object"
+          ? /** @type {Record<string, unknown>} */ (rec.stats)
+          : undefined;
+      if (stats) {
+        if (typeof stats.input_tokens === "number") {
+          inputTokens += stats.input_tokens;
+        }
+        if (typeof stats.output_tokens === "number") {
+          outputTokens += stats.output_tokens;
+        }
+        if (typeof stats.cached === "number") {
+          cacheReadTokens += stats.cached;
+        }
       }
+      if (typeof rec.response === "string" && structuredOutput === undefined) {
+        const candidate = parseJsonStructuredCandidate(rec.response);
+        if (candidate !== undefined) {
+          structuredOutput = candidate;
+        }
+      }
+    } else if (rec.type === "turn.completed") {
+      turnsUsed += 1;
+      const usage =
+        rec.usage && typeof rec.usage === "object"
+          ? /** @type {Record<string, unknown>} */ (rec.usage)
+          : undefined;
+      if (usage) {
+        const inp =
+          typeof usage.input_tokens === "number" ? usage.input_tokens : 0;
+        const out =
+          typeof usage.output_tokens === "number" ? usage.output_tokens : 0;
+        const cached =
+          typeof usage.cached_input_tokens === "number"
+            ? usage.cached_input_tokens
+            : 0;
+        inputTokens += inp;
+        outputTokens += out;
+        cacheReadTokens += cached;
+      }
+    } else if (rec.type === "item.completed") {
+      const item =
+        rec.item && typeof rec.item === "object"
+          ? /** @type {Record<string, unknown>} */ (rec.item)
+          : undefined;
+      if (
+        item &&
+        (item.type === "agent_message" || item.type === "message") &&
+        typeof item.text === "string"
+      ) {
+        const candidate = parseJsonStructuredCandidate(item.text);
+        if (candidate !== undefined) {
+          structuredOutput = candidate;
+        }
+      }
+    } else if (rec.type === "response.completed") {
+      turnsUsed += 1;
+      const resp =
+        rec.response && typeof rec.response === "object"
+          ? /** @type {Record<string, unknown>} */ (rec.response)
+          : undefined;
+      const usage =
+        resp?.usage && typeof resp.usage === "object"
+          ? /** @type {Record<string, unknown>} */ (resp.usage)
+          : undefined;
+      if (usage) {
+        if (typeof usage.input_tokens === "number") {
+          inputTokens += usage.input_tokens;
+        }
+        if (typeof usage.output_tokens === "number") {
+          outputTokens += usage.output_tokens;
+        }
+      }
+      if (typeof resp?.output_text === "string") {
+        const candidate = parseJsonStructuredCandidate(resp.output_text);
+        if (candidate !== undefined) {
+          structuredOutput = candidate;
+        }
+      }
+    } else if (rec.type === "message" && rec.role === "assistant") {
+      if (rec.delta !== true) {
+        turnsUsed += 1;
+      }
+      if (typeof rec.content === "string") {
+        geminiAssistantChunks =
+          rec.delta === true
+            ? geminiAssistantChunks + rec.content
+            : rec.content;
+        const candidate = parseJsonStructuredCandidate(geminiAssistantChunks);
+        if (candidate !== undefined) {
+          structuredOutput = candidate;
+        }
+      }
+    } else if (rec.type === undefined && typeof rec.response === "string") {
+      const candidate = parseJsonStructuredCandidate(rec.response);
+      if (candidate !== undefined) {
+        structuredOutput = candidate;
+      }
+    }
+  }
+
+  if (structuredOutput === undefined && !sawTypedEvent && !streamError) {
+    const candidate = parseJsonStructuredCandidate(ndjsonText);
+    if (candidate !== undefined) {
+      structuredOutput = candidate;
     }
   }
 
