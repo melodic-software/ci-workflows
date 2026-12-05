@@ -3,11 +3,12 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { BYTES_PER_KB } from "../../shared/constants.mjs";
 import { computeDynamicMaxTurns } from "./diff-classify.mjs";
 import { truncateUtf8ToBytes, utf8ByteLength } from "./diff-parser.mjs";
 import { splitPatchIntoLineBoundedChunks } from "./hunk-splitter.mjs";
 
-export const SHARD_MAX_BYTES = 150 * 1024;
+export const SHARD_MAX_BYTES = 150 * BYTES_PER_KB;
 export const SHARD_MAX_FILES = 25;
 
 /**

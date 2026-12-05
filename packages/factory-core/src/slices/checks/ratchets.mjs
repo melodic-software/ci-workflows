@@ -3,6 +3,7 @@
  * Zero filesystem, process, or network imports.
  */
 
+import { DEFAULT_FACTORY_CONFIG_PATH } from "../../shared/constants.mjs";
 import { renderStageStepSummary } from "../../shared/step-summary-format.mjs";
 import {
   BIDI_UNICODE_REGEX,
@@ -42,7 +43,7 @@ export function evaluateFactoryRatchets(input) {
     input.mode === "enforcing" || input.mode === "advisory"
       ? input.mode
       : "auto";
-  const configPath = input.configPath ?? ".factory.json";
+  const configPath = input.configPath ?? DEFAULT_FACTORY_CONFIG_PATH;
   const ratchets = {
     maxInlineRunLines:
       input.ratchets?.maxInlineRunLines ?? DEFAULT_RATCHETS.maxInlineRunLines,

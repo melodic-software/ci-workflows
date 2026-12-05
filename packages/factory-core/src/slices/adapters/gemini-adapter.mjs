@@ -17,6 +17,12 @@ import path from "node:path";
 
 import { err, ok } from "../../shared/result.mjs";
 import {
+  ADAPTER_ERROR_CODES,
+  ADAPTER_OUTPUT_FILES,
+  PRIVATE_DIR_MODE,
+  PRIVATE_FILE_MODE,
+} from "./adapter-constants.mjs";
+import {
   SecurityGuardError,
   scrubCredentials,
   writeIsolatedOutputFile,
@@ -178,8 +184,8 @@ export function createGeminiAdapter(options = {}) {
         isolatedHome,
         "system-settings.json",
       );
-      mkdirSync(geminiConfigDir, { recursive: true, mode: 0o700 });
-      mkdirSync(xdgConfig, { recursive: true, mode: 0o700 });
+      mkdirSync(geminiConfigDir, { recursive: true, mode: PRIVATE_DIR_MODE });
+      mkdirSync(xdgConfig, { recursive: true, mode: PRIVATE_DIR_MODE });
       const excludedTools = mapDisallowedToolsToGemini(request.disallowedTools);
       const lockedSettings = JSON.stringify(
         {
@@ -217,7 +223,7 @@ export function createGeminiAdapter(options = {}) {
         lockedSettings,
         {
           encoding: "utf8",
-          mode: 0o600,
+          mode: PRIVATE_FILE_MODE,
         },
       );
       writeFileSync(
@@ -225,12 +231,12 @@ export function createGeminiAdapter(options = {}) {
         `${JSON.stringify(trustedFolders, null, 2)}\n`,
         {
           encoding: "utf8",
-          mode: 0o600,
+          mode: PRIVATE_FILE_MODE,
         },
       );
       writeFileSync(systemSettingsPath, lockedSettings, {
         encoding: "utf8",
-        mode: 0o600,
+        mode: PRIVATE_FILE_MODE,
       });
       /** @type {Record<string, string>} */
       const env = {
@@ -257,7 +263,7 @@ export function createGeminiAdapter(options = {}) {
         });
       } catch (error) {
         return err({
-          code: "infra",
+          code: ADAPTER_ERROR_CODES.INFRA,
           message: error instanceof Error ? error.message : String(error),
           retryable: true,
         });
@@ -270,7 +276,7 @@ export function createGeminiAdapter(options = {}) {
         request.credential.value,
       ]);
       const transcriptPath = writeIsolatedOutputFile(
-        "transcript.jsonl",
+        ADAPTER_OUTPUT_FILES.TRANSCRIPT,
         scrubbedStdout,
         outDir,
       );
@@ -288,7 +294,7 @@ export function createGeminiAdapter(options = {}) {
           request.credential.value,
         ]).trim();
         return err({
-          code: "other",
+          code: ADAPTER_ERROR_CODES.OTHER,
           message:
             scrubbedStderr ||
             `gemini exited with code ${String(proc.exitCode)}`,
@@ -300,7 +306,7 @@ export function createGeminiAdapter(options = {}) {
       let structuredOutputPath;
       if (parsed.structuredOutput !== undefined) {
         structuredOutputPath = writeIsolatedOutputFile(
-          "structured-output.json",
+          ADAPTER_OUTPUT_FILES.STRUCTURED_OUTPUT,
           scrubCredentials(JSON.stringify(parsed.structuredOutput, null, 2), [
             request.credential.value,
           ]),

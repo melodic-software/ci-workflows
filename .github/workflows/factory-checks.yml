@@ -119,6 +119,50 @@ on:
         description: Enforcement mode for `check-factory-ratchets` (`auto`, `enforcing`, or `advisory`).
         type: string
         default: auto
+      osv-scanner:
+        description: Run `osv-scanner` supply-chain vulnerability check (auto-activates when lockfiles exist).
+        type: boolean
+        default: true
+      osv-scanner-mode:
+        description: Enforcement mode for `osv-scanner` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
+      biome:
+        description: Run `biome` JS/TS lint and format ratchet (auto-activates when JS/TS files exist, including `plugins/`).
+        type: boolean
+        default: true
+      biome-mode:
+        description: Enforcement mode for `biome` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
+      biome-include-plugins:
+        description: Include `plugins/` when JS/TS files exist under `plugins/`.
+        type: boolean
+        default: true
+      ruff:
+        description: Run 22-family `ruff` Python lint ratchet (auto-activates when `.py` files exist).
+        type: boolean
+        default: true
+      ruff-mode:
+        description: Enforcement mode for `ruff` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
+      knip:
+        description: Run `knip` JS/TS dead-code ratchet (auto-activates when `package.json` and JS/TS files exist).
+        type: boolean
+        default: true
+      knip-mode:
+        description: Enforcement mode for `knip` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
+      vulture:
+        description: Run `vulture` Python dead-code ratchet (auto-activates when `.py` files exist).
+        type: boolean
+        default: true
+      vulture-mode:
+        description: Enforcement mode for `vulture` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
       traceparent:
         description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
         type: string
@@ -195,7 +239,7 @@ jobs:
         uses: $/.github/actions/check-comment-lint
 
       - name: Pre-warm standards checkout for parallel linters
-        if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline || inputs.max-file-lines }}
+        if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline || inputs.max-file-lines || inputs.biome || inputs.ruff }}
         uses: $/.github/actions/download-standards
 
       - parallel:
@@ -310,6 +354,57 @@ jobs:
               config-path: ${{ inputs.config-path }}
               mode: ${{ inputs.factory-ratchets-mode }}
 
+          - name: Scan dependencies with OSV-Scanner
+            id: osv_scanner
+            if: ${{ inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-static-analysis
+            with:
+              tool: osv-scanner
+              mode: ${{ inputs.osv-scanner-mode }}
+
+          - name: Check JS/TS with Biome ratchet
+            id: biome
+            if: ${{ inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-static-analysis
+            with:
+              tool: biome
+              mode: ${{ inputs.biome-mode }}
+              include-plugins: ${{ inputs.biome-include-plugins && 'true' || 'false' }}
+
+          - name: Check Python with 22-family Ruff ratchet
+            id: ruff
+            if: ${{ inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-static-analysis
+            with:
+              tool: ruff
+              mode: ${{ inputs.ruff-mode }}
+
+          - name: Check JS/TS dead code with Knip ratchet
+            id: knip
+            if: ${{ inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-static-analysis
+            with:
+              tool: knip
+              mode: ${{ inputs.knip-mode }}
+
+          - name: Check Python dead code with Vulture ratchet
+            id: vulture
+            if: ${{ inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-static-analysis
+            with:
+              tool: vulture
+              mode: ${{ inputs.vulture-mode }}
+
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
@@ -333,6 +428,11 @@ jobs:
           CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
           MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
           FACTORY_RATCHETS: ${{ steps.factory_ratchets.outcome }}
+          OSV_SCANNER: ${{ steps.osv_scanner.outcome }}
+          BIOME: ${{ steps.biome.outcome }}
+          RUFF: ${{ steps.ruff.outcome }}
+          KNIP: ${{ steps.knip.outcome }}
+          VULTURE: ${{ steps.vulture.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/factory-checks-outcome.json
         run: |
           set -euo pipefail
@@ -348,7 +448,8 @@ jobs:
                 "machine-specific-paths": e.MACHINE_SPECIFIC_PATHS, "eol-renormalize": e.EOL_RENORMALIZE,
                 "comment-hygiene": e.COMMENT_HYGIENE, "lychee-offline": e.LYCHEE_OFFLINE,
                 "check-jsonschema": e.CHECK_JSONSCHEMA, "max-file-lines": e.MAX_FILE_LINES,
-                "factory-ratchets": e.FACTORY_RATCHETS,
+                "factory-ratchets": e.FACTORY_RATCHETS, "osv-scanner": e.OSV_SCANNER, biome: e.BIOME,
+                ruff: e.RUFF, knip: e.KNIP, vulture: e.VULTURE,
               },
             }));
           '

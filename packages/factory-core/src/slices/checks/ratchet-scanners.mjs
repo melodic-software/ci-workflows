@@ -7,6 +7,8 @@
  * Zero filesystem, process, or network imports.
  */
 
+import { BYTES_PER_KB, CHECK_SEVERITIES } from "../../shared/constants.mjs";
+
 export const BIDI_UNICODE_REGEX =
   /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/u;
 
@@ -106,13 +108,13 @@ export function evaluateContextBudgets(
       category = "prompts";
     }
     if (typeof limitKb !== "number" || limitKb < 1) continue;
-    const maxBytes = limitKb * 1024;
+    const maxBytes = limitKb * BYTES_PER_KB;
     const actualBytes = utf8Bytes(file.content);
     if (actualBytes > maxBytes) {
       findings.push(
         Object.freeze({
           rule: "context-budget",
-          severity: "error",
+          severity: CHECK_SEVERITIES.ERROR,
           file: normalized,
           actualBytes,
           maxBytes,

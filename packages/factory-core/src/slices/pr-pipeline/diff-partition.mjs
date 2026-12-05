@@ -4,6 +4,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { BYTES_PER_KB } from "../../shared/constants.mjs";
 import { classifyDiffFile } from "./diff-classify.mjs";
 import { utf8ByteLength } from "./diff-parser.mjs";
 import {
@@ -16,9 +17,9 @@ import {
   takeCompleteShards,
 } from "./diff-summary.mjs";
 
-export const TIER1_MAX_BYTES = 150 * 1024;
+export const TIER1_MAX_BYTES = 150 * BYTES_PER_KB;
 export const TIER1_MAX_FILES = 30;
-export const TIER2_MAX_BYTES = 1800 * 1024;
+export const TIER2_MAX_BYTES = 1800 * BYTES_PER_KB;
 export const TIER2_MAX_FILES = 300;
 export const MAX_SHARDS = 12;
 export { SHARD_MAX_BYTES, SHARD_MAX_FILES };

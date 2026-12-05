@@ -3,14 +3,11 @@
  * Pure JS, zero filesystem or network I/O.
  */
 
+import { DEFAULT_PR_PIPELINE_STAGE_ORDER } from "../../shared/constants.mjs";
+
 /** @typedef {import("../../shared/types.js").PipelineExecutionMode} PipelineExecutionMode */
 
-export const DEFAULT_PR_STAGE_ORDER = Object.freeze([
-  "code-review",
-  "security-review",
-  "spec-verify",
-  "bugbot-triage",
-]);
+export const DEFAULT_PR_STAGE_ORDER = DEFAULT_PR_PIPELINE_STAGE_ORDER;
 
 /**
  * Plan ordered execution waves for enabled PR pipeline stages.

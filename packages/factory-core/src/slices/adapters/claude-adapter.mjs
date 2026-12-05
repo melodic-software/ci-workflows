@@ -12,6 +12,10 @@ import path from "node:path";
 
 import { err, ok } from "../../shared/result.mjs";
 import {
+  ADAPTER_ERROR_CODES,
+  ADAPTER_OUTPUT_FILES,
+} from "./adapter-constants.mjs";
+import {
   SecurityGuardError,
   scrubCredentials,
   writeIsolatedOutputFile,
@@ -121,7 +125,7 @@ export function createClaudeAdapter(options = {}) {
         );
       } catch (error) {
         return err({
-          code: "policy-denied",
+          code: ADAPTER_ERROR_CODES.POLICY_DENIED,
           message: error instanceof Error ? error.message : String(error),
           retryable: false,
         });
@@ -143,7 +147,7 @@ export function createClaudeAdapter(options = {}) {
         });
       } catch (error) {
         return err({
-          code: "infra",
+          code: ADAPTER_ERROR_CODES.INFRA,
           message: error instanceof Error ? error.message : String(error),
           retryable: true,
         });
@@ -154,7 +158,7 @@ export function createClaudeAdapter(options = {}) {
         request.credential.value,
       ]);
       const transcriptPath = writeIsolatedOutputFile(
-        "transcript.jsonl",
+        ADAPTER_OUTPUT_FILES.TRANSCRIPT,
         scrubbedStdout,
         outDir,
       );
@@ -172,7 +176,7 @@ export function createClaudeAdapter(options = {}) {
           request.credential.value,
         ]).trim();
         return err({
-          code: "other",
+          code: ADAPTER_ERROR_CODES.OTHER,
           message:
             scrubbedStderr ||
             `claude exited with code ${String(proc.exitCode)}`,
@@ -184,7 +188,7 @@ export function createClaudeAdapter(options = {}) {
       let structuredOutputPath;
       if (parsed.structuredOutput !== undefined) {
         structuredOutputPath = writeIsolatedOutputFile(
-          "structured-output.json",
+          ADAPTER_OUTPUT_FILES.STRUCTURED_OUTPUT,
           scrubCredentials(JSON.stringify(parsed.structuredOutput, null, 2), [
             request.credential.value,
           ]),

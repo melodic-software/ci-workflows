@@ -1,0 +1,87 @@
+name: Check Static Analysis Ratchets
+description: >-
+  Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
+  `knip`, or `vulture`) with fleet-safe auto-activation and shrinking-ratchet
+  enforcement via `@factory/core`.
+
+inputs:
+  tool:
+    description: Static-analysis tool to run (`osv-scanner`, `biome`, `ruff`, `knip`, or `vulture`).
+    required: true
+  mode:
+    description: >-
+      Enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
+      each tool activates only when matching files exist and blocks regressions
+      against PR `base-ref` or recorded ceilings in `ratchet-config`.
+    required: false
+    default: auto
+  include-plugins:
+    description: Include `plugins/` when running `biome` if JS/TS files exist under `plugins/`.
+    required: false
+    default: 'true'
+  ratchet-config:
+    description: Optional repository-relative path to static-analysis ratchet ceilings JSON.
+    required: false
+    default: .github/static-analysis-ratchets.json
+  base-ref:
+    description: PR base branch ref used for shrinking-ratchet comparison; empty skips base diffing.
+    required: false
+    default: ${{ github.base_ref }}
+  token:
+    description: >-
+      Token used strictly in the isolated base-ref fetch step for private
+      repositories. Never exposed to the checker step.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Resolve standards checkout for shared linter configs
+      id: standards
+      if: ${{ inputs.tool == 'biome' || inputs.tool == 'ruff' }}
+      uses: $/.github/actions/download-standards
+
+    - name: Probe preinstalled Python static-analysis tool
+      id: probe
+      if: ${{ inputs.tool == 'ruff' || inputs.tool == 'vulture' }}
+      shell: bash
+      env:
+        TOOL: ${{ inputs.tool }}
+      run: |
+        set -euo pipefail
+        if command -v "$TOOL" >/dev/null 2>&1; then
+          echo "has-tool=true" >>"$GITHUB_OUTPUT"
+        else
+          echo "has-tool=false" >>"$GITHUB_OUTPUT"
+        fi
+
+    - name: Set up uv for Python tool fallback
+      if: ${{ (inputs.tool == 'ruff' || inputs.tool == 'vulture') && steps.probe.outputs.has-tool != 'true' }}
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      with:
+        python-version: '3.14.10'
+
+    - name: Fetch PR base ref for ratchet comparison
+      if: ${{ inputs.base-ref != '' && inputs.tool != 'osv-scanner' }}
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        GIT_TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+      run: bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch
+
+    - name: Run static-analysis ratchet check
+      shell: bash
+      env:
+        STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
+        STATIC_ANALYSIS_MODE: ${{ inputs.mode }}
+        INCLUDE_PLUGINS: ${{ inputs.include-plugins }}
+        RATCHET_CONFIG: ${{ inputs.ratchet-config }}
+        BASE_REF: ${{ inputs.base-ref }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"
