@@ -26,9 +26,9 @@ check-cmd: >-
 fix-cmd: "shfmt -w <files>"
 code-fix-cmd: null
 opt-in: "shellcheck and shfmt always apply to shell files"
-install-hint: "shellcheck 0.11.0 and shfmt 3.14.1 (the versions CI pins): winget install ShellCheck.ShellCheck mvdan.shfmt | brew install shellcheck shfmt. The tests also call jq, yq (mikefarah), git, lychee and gitleaks."
+install-hint: "shellcheck 0.11.0 and shfmt 3.15.0 (the versions CI pins): winget install ShellCheck.ShellCheck mvdan.shfmt | brew install shellcheck shfmt. The tests also call jq, yq (mikefarah), git, lychee and gitleaks."
 tool-pin:
   shellcheck: "0.11.0"
-  shfmt: "3.14.1"
+  shfmt: "3.15.0"
 gates: []
 notes: "Pins: .github/actions/shellcheck/action.yml, .github/actions/shfmt/action.yml. CI lints and format-checks every tracked *.sh and *.bash; check-cmd lints only the changed ones and format-checks every tracked one. The check-cmd stops at the first failing tool; CI runs the two lanes as separate jobs. Skips that still exit 0: check-workflow-naming/run.test.sh skips its real-analyzer cases without REAL_STANDARDS_ROOT (run.test.sh), which CI sets only in its check-workflow-naming job (pr-require-checks.yml, a clone of melodic-software/standards); gitleaks/scan.test.sh skips its symlink cases on a filesystem without symlinks. Left out because they need a GitHub token: verify-actionlint-attestation.sh and its test (pr-require-checks.yml). Glob gaps: CI's shell filter also fires on any .github/** change, fixtures/shell/**, **/.editorconfig and .shellcheckrc (pr-require-checks.yml), and its test-contracts tests on any .github/** change; these globs select only *.sh and *.bash."
