@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -185,7 +186,11 @@ export function createGeminiAdapter(options = {}) {
           mcpServers: {},
           mcp: { allowed: [] },
           hooks: { enabled: false },
-          security: { folderTrust: { enabled: true } },
+          security: {
+            folderTrust: { enabled: true },
+            blockGitExtensions: true,
+            allowedExtensions: [],
+          },
           tools: {
             discoveryCommand: "",
             callCommand: "",
@@ -195,6 +200,18 @@ export function createGeminiAdapter(options = {}) {
         null,
         2,
       );
+      const resolvedWorkingDir = path.resolve(request.workingDir);
+      /** @type {Record<string, string>} */
+      const trustedFolders = { [resolvedWorkingDir]: "TRUST_FOLDER" };
+      try {
+        trustedFolders[realpathSync(resolvedWorkingDir)] = "TRUST_FOLDER";
+      } catch {
+        trustedFolders[resolvedWorkingDir] = "TRUST_FOLDER";
+      }
+      const trustedFoldersPath = path.join(
+        geminiConfigDir,
+        "trustedFolders.json",
+      );
       writeFileSync(
         path.join(geminiConfigDir, "settings.json"),
         lockedSettings,
@@ -203,10 +220,14 @@ export function createGeminiAdapter(options = {}) {
           mode: 0o600,
         },
       );
-      writeFileSync(path.join(geminiConfigDir, "trustedFolders.json"), "{}\n", {
-        encoding: "utf8",
-        mode: 0o600,
-      });
+      writeFileSync(
+        trustedFoldersPath,
+        `${JSON.stringify(trustedFolders, null, 2)}\n`,
+        {
+          encoding: "utf8",
+          mode: 0o600,
+        },
+      );
       writeFileSync(systemSettingsPath, lockedSettings, {
         encoding: "utf8",
         mode: 0o600,
@@ -219,6 +240,7 @@ export function createGeminiAdapter(options = {}) {
         GEMINI_CLI_HOME: isolatedHome,
         GEMINI_CLI_SYSTEM_SETTINGS_PATH: systemSettingsPath,
         GEMINI_CLI_SYSTEM_DEFAULTS_PATH: systemSettingsPath,
+        GEMINI_CLI_TRUSTED_FOLDERS_PATH: trustedFoldersPath,
         TRACEPARENT: request.traceparent,
         ...(request.jsonSchemaPath
           ? { FACTORY_JSON_SCHEMA_PATH: request.jsonSchemaPath }
