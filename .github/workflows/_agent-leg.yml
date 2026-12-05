@@ -136,7 +136,7 @@ on:
         type: string
         default: legacy
       tools-to-install:
-        description: Optional JSON array or comma-separated allowlist of check tools to install when missing on PATH (`shfmt`, `typos`, `ruff`, `shellcheck`).
+        description: Optional JSON array or comma-separated allowlist of check tools to install when missing or below minimum version on PATH (`shfmt`, `typos`, `ruff`, `shellcheck`, `zip`).
         type: string
         default: ''
     secrets:

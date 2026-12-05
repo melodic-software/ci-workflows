@@ -486,7 +486,7 @@ test("Config loader resolves reviewers.trustedBots and checks.tools with strict 
     ".factory.json": JSON.stringify({
       schemaVersion: 1,
       checks: {
-        tools: ["shfmt", "typos", "ruff", "shellcheck", "shfmt"],
+        tools: ["shfmt", "typos", "ruff", "shellcheck", "zip", "shfmt"],
       },
       reviewers: {
         trustedBots: [
@@ -503,6 +503,7 @@ test("Config loader resolves reviewers.trustedBots and checks.tools with strict 
     "typos",
     "ruff",
     "shellcheck",
+    "zip",
   ]);
   assert.deepEqual(custom.reviewers.trustedBots, [
     "cursor-bugbot",

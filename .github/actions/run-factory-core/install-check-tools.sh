@@ -29,6 +29,57 @@ read_action_default() {
   ' "$file"
 }
 
+version_ge() {
+  local have="${1#v}"
+  local want="${2#v}"
+  have="${have%%[^0-9.]*}"
+  want="${want%%[^0-9.]*}"
+  local h1 h2 h3 w1 w2 w3
+  IFS=. read -r h1 h2 h3 <<<"$have"
+  IFS=. read -r w1 w2 w3 <<<"$want"
+  h1="${h1:-0}"
+  h2="${h2:-0}"
+  h3="${h3:-0}"
+  w1="${w1:-0}"
+  w2="${w2:-0}"
+  w3="${w3:-0}"
+  if [[ ! "$h1" =~ ^[0-9]+$ || ! "$h2" =~ ^[0-9]+$ || ! "$h3" =~ ^[0-9]+$ ]]; then
+    return 1
+  fi
+  if ((10#$h1 != 10#$w1)); then
+    ((10#$h1 > 10#$w1))
+    return
+  fi
+  if ((10#$h2 != 10#$w2)); then
+    ((10#$h2 > 10#$w2))
+    return
+  fi
+  ((10#$h3 >= 10#$w3))
+}
+
+tool_satisfies_floor() {
+  local tool="$1"
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    return 1
+  fi
+  local have=""
+  case "$tool" in
+    shellcheck)
+      have="$(shellcheck --version 2>/dev/null | awk '/^version:[[:space:]]*/ { print $2; exit }' || true)"
+      version_ge "$have" "0.10.0"
+      return
+      ;;
+    shfmt)
+      have="$(shfmt --version 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
+      version_ge "$have" "3.14.1"
+      return
+      ;;
+    *)
+      return 0
+      ;;
+  esac
+}
+
 append_github_path() {
   local dir="$1"
   if [[ -n "${GITHUB_PATH:-}" ]] &&
@@ -99,6 +150,28 @@ install_ruff_tool() {
   return 1
 }
 
+install_zip_tool() {
+  if ! command -v apt-get >/dev/null 2>&1 || ! command -v dpkg-deb >/dev/null 2>&1; then
+    echo "Warning: apt-get/dpkg-deb unavailable to install zip without root" >&2
+    return 1
+  fi
+  install -d -m 0755 -- "$bin_dir"
+  local work
+  work="$(mktemp -d "$runtime_root/install-zip.XXXXXXXX")"
+  trap 'rm -rf -- "${work:-}"' RETURN
+  (
+    cd "$work"
+    apt-get download -qq zip
+    dpkg-deb -x zip_*.deb "$work/extract"
+  )
+  if [[ ! -x "$work/extract/usr/bin/zip" ]]; then
+    echo "Warning: zip package did not provide usr/bin/zip" >&2
+    return 1
+  fi
+  install -m 0755 -- "$work/extract/usr/bin/zip" "$bin_dir/zip"
+  append_github_path "$bin_dir"
+}
+
 cleaned="${raw_tools//[\[\]\"\']/ }"
 cleaned="${cleaned//,/ }"
 
@@ -111,7 +184,11 @@ for tool in $cleaned; do
 
   case "$tool" in
     shfmt | typos | shellcheck)
-      if command -v "$tool" >/dev/null 2>&1; then
+      set +e
+      tool_satisfies_floor "$tool"
+      sat=$?
+      set -e
+      if ((sat == 0)); then
         continue
       fi
       set +e
@@ -138,6 +215,21 @@ for tool in $cleaned; do
       set -e
       if ((rc != 0)); then
         echo "Warning: failed to install optional check tool 'ruff'; continuing without it." >&2
+      fi
+      ;;
+    zip)
+      if command -v zip >/dev/null 2>&1; then
+        continue
+      fi
+      set +e
+      (
+        set -euo pipefail
+        install_zip_tool
+      )
+      rc=$?
+      set -e
+      if ((rc != 0)); then
+        echo "Warning: failed to install optional check tool 'zip'; continuing without it." >&2
       fi
       ;;
     *)

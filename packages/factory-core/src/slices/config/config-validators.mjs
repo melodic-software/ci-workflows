@@ -21,7 +21,13 @@ const ALLOWED_LANGUAGES = new Set([
   "markdown",
   "yaml",
 ]);
-const ALLOWED_CHECK_TOOLS = new Set(["shfmt", "typos", "ruff", "shellcheck"]);
+const ALLOWED_CHECK_TOOLS = new Set([
+  "shfmt",
+  "typos",
+  "ruff",
+  "shellcheck",
+  "zip",
+]);
 const BOT_LOGIN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\[bot\])?$/u;
 const ALLOWED_ADAPTERS = new Set([
   "claude",

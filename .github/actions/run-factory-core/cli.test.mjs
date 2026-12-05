@@ -1419,7 +1419,14 @@ test("validate-resolved-threads and install-check-tools.sh enforce strict allowl
     }
     writeFileSync(
       path.join(fakeBin, "shfmt"),
-      "#!/usr/bin/env bash\nexit 0\n",
+      "#!/usr/bin/env bash\necho v3.14.1\n",
+      {
+        mode: 0o755,
+      },
+    );
+    writeFileSync(
+      path.join(fakeBin, "shellcheck"),
+      "#!/usr/bin/env bash\necho 'ShellCheck - shell script analysis tool'\necho 'version: 0.9.0'\n",
       {
         mode: 0o755,
       },
@@ -1440,14 +1447,22 @@ test("validate-resolved-threads and install-check-tools.sh enforce strict allowl
         RUNNER_OS: "UnsupportedOS",
         RUNNER_ARCH: "X64",
         GITHUB_PATH: ghPath,
-        FACTORY_CHECK_TOOLS: '["shfmt","typos","evil-tool"]',
+        FACTORY_CHECK_TOOLS: '["shfmt","shellcheck","typos","zip","evil-tool"]',
       },
     });
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stderr, /ignoring unallowlisted check tool 'evil-tool'/u);
     assert.match(
       run.stderr,
+      /failed to install optional check tool 'shellcheck'; continuing without it/u,
+    );
+    assert.match(
+      run.stderr,
       /failed to install optional check tool 'typos'; continuing without it/u,
+    );
+    assert.match(
+      run.stderr,
+      /failed to install optional check tool 'zip'; continuing without it/u,
     );
     assert.doesNotMatch(
       run.stderr,

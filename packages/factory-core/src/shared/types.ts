@@ -212,7 +212,7 @@ export type ProcessRunner = (
 
 export type AgentProviderId = "claude" | "codex" | "gemini" | "custom-command";
 
-export type CheckTool = "shfmt" | "typos" | "ruff" | "shellcheck";
+export type CheckTool = "shfmt" | "typos" | "ruff" | "shellcheck" | "zip";
 
 export type PipelineExecutionMode = "parallel" | "sync";
 

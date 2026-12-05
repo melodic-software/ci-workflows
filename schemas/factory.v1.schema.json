@@ -56,7 +56,7 @@
           "uniqueItems": true,
           "default": [],
           "items": {
-            "enum": ["shfmt", "typos", "ruff", "shellcheck"]
+            "enum": ["shfmt", "typos", "ruff", "shellcheck", "zip"]
           }
         },
         "affectedTestCommand": {
