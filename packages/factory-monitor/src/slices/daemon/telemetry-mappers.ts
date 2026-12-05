@@ -118,15 +118,18 @@ function extractEntityFromRun(
   };
 }
 
-function buildSyntheticRunSpan(
-  run: Record<string, unknown>,
-  mapped: { readonly stage: string; readonly lane: string },
-  repoKey: string,
-  result: ReturnType<typeof mapConclusion>,
-  startMs: number | null,
-  endMs: number | null,
-  observedAt: string,
-) {
+interface SyntheticRunSpanInput {
+  readonly run: Record<string, unknown>;
+  readonly mapped: { readonly stage: string; readonly lane: string };
+  readonly repoKey: string;
+  readonly result: ReturnType<typeof mapConclusion>;
+  readonly startMs: number | null;
+  readonly endMs: number | null;
+  readonly observedAt: string;
+}
+
+function buildSyntheticRunSpan(input: SyntheticRunSpanInput) {
+  const { run, mapped, repoKey, result, startMs, endMs, observedAt } = input;
   const runId = run.id as number;
   const entity = extractEntityFromRun(run, mapped.stage, repoKey);
   const attempt =
@@ -254,7 +257,7 @@ export function mapWorkflowRunsToEvents(
     }
     if (!artifactSpanRunIds.has(runIdStr)) {
       out.push(
-        buildSyntheticRunSpan(
+        buildSyntheticRunSpan({
           run,
           mapped,
           repoKey,
@@ -262,7 +265,7 @@ export function mapWorkflowRunsToEvents(
           startMs,
           endMs,
           observedAt,
-        ),
+        }),
       );
     }
   }

@@ -185,14 +185,22 @@ export function createTelemetryCollector(
     return { records, spanRunIds, laneOutcomeRunIds };
   }
 
-  async function collectRepoWorkflowRuns(
-    owner: string,
-    repo: string,
-    repoKey: string,
-    artifactSpanRunIds: ReadonlySet<string>,
-    artifactLaneOutcomeRunIds: ReadonlySet<string>,
-    observedAt: string,
-  ): Promise<Record<string, unknown>[]> {
+  async function collectRepoWorkflowRuns(params: {
+    readonly owner: string;
+    readonly repo: string;
+    readonly repoKey: string;
+    readonly artifactSpanRunIds: ReadonlySet<string>;
+    readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
+    readonly observedAt: string;
+  }): Promise<Record<string, unknown>[]> {
+    const {
+      owner,
+      repo,
+      repoKey,
+      artifactSpanRunIds,
+      artifactLaneOutcomeRunIds,
+      observedAt,
+    } = params;
     try {
       const res = await client.getJson<{
         workflow_runs?: Record<string, unknown>[];
@@ -252,14 +260,14 @@ export function createTelemetryCollector(
       );
       combined.push(...artifactData.records);
 
-      const runEvents = await collectRepoWorkflowRuns(
-        target.owner,
-        target.repo,
+      const runEvents = await collectRepoWorkflowRuns({
+        owner: target.owner,
+        repo: target.repo,
         repoKey,
-        artifactData.spanRunIds,
-        artifactData.laneOutcomeRunIds,
-        input.observedAt,
-      );
+        artifactSpanRunIds: artifactData.spanRunIds,
+        artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
+        observedAt: input.observedAt,
+      });
       combined.push(...runEvents);
 
       const prEvents = await collectRepoClosedPrs(
