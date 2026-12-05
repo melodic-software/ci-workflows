@@ -408,7 +408,7 @@ jobs:
             fi
           done
 
-      - name: Emit past-tense events and step summary
+      - name: Emit past-tense events and stage step summary
         id: emit
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
@@ -418,8 +418,10 @@ jobs:
           EVENTS: ${{ steps.stage.outputs.events }}
           PIVOT: ${{ steps.stage.outputs.pivot }}
           PRUNED: ${{ steps.prune.outputs.pruned }}
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-dossier-summary.json
         with:
           script: |
+            const fs = require('node:fs');
             const issueNumber = Number(process.env.ISSUE_NUMBER);
             const rawEvents = (process.env.EVENTS || '').split(',').filter(Boolean);
             if (process.env.COMMAND_LABEL === 'needs-prototype' && rawEvents.length > 0 && !rawEvents.includes('prototyped')) {
@@ -439,17 +441,29 @@ jobs:
               }
             }
             core.setOutput('emitted-events', toAdd.join(','));
-            await core.summary
-              .addHeading(`Factory Dossier: Issue #${issueNumber}`, 3)
-              .addTable([
-                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
-                ['Branch', `\`${process.env.DOSSIER_BRANCH}\``],
-                ['Command', `\`${process.env.COMMAND_LABEL}\``],
-                ['Events emitted', toAdd.join(', ') || 'none'],
-                ['Verify-existing-fix pivot', process.env.PIVOT || 'false'],
-                ['Pruned', process.env.PRUNED || 'false'],
-              ])
-              .write();
+            fs.writeFileSync(
+              process.env.SUMMARY_PAYLOAD,
+              JSON.stringify({
+                stageId: `factory-dossier (#${issueNumber})`,
+                status: 'pass',
+                summary: `Dossier command '${process.env.COMMAND_LABEL}' completed (${toAdd.join(', ') || 'no events'})`,
+                metrics: {
+                  branch: process.env.DOSSIER_BRANCH || 'none',
+                  command: process.env.COMMAND_LABEL || 'none',
+                  eventsEmitted: toAdd.join(', ') || 'none',
+                  verifyExistingFixPivot: process.env.PIVOT === 'true',
+                  pruned: process.env.PRUNED === 'true',
+                },
+              }),
+              'utf8',
+            );
+
+      - name: Write dossier step summary
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-summary
+          payload-file: ${{ runner.temp }}/factory-dossier-summary.json
 
       - name: Stage dossier telemetry payload
         if: ${{ always() && !cancelled() }}

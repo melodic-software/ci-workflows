@@ -111,46 +111,98 @@ test("factory-checks.yml uses native parallel: block after comment_lint and writ
   }
 
   const allFlat = flattenSteps(steps);
+  const stageStep = allFlat.find((step) => step.id === "stage-outcome");
   const joinStep = allFlat.find((step) => step.id === "outcome");
+  assert.ok(
+    stageStep !== undefined,
+    "factory-checks.yml must stage check outcomes payload",
+  );
   assert.ok(
     joinStep !== undefined,
     "factory-checks.yml must have outcome step",
   );
+  assert.equal(joinStep.uses, "$/.github/actions/run-factory-core");
+  assert.equal(joinStep.with?.command, "evaluate-checks");
+
+  const nodeRestore = allFlat.find(
+    (step) =>
+      step.id === "node-cache" &&
+      String(step.uses ?? "").startsWith("actions/cache/restore@"),
+  );
+  const nodeSave = allFlat.find((step) =>
+    String(step.uses ?? "").startsWith("actions/cache/save@"),
+  );
+  assert.ok(nodeRestore !== undefined, "factory-checks.yml must restore cache");
+  assert.ok(
+    nodeSave !== undefined,
+    "factory-checks.yml must save cache on default branch",
+  );
+  assert.match(String(nodeSave.if ?? ""), /default_branch/u);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-checks-join-"));
   try {
     const outFile = path.join(tmp, "out");
     const summaryFile = path.join(tmp, "summary");
+    const payloadFile = path.join(tmp, "outcome-payload.json");
     fs.writeFileSync(outFile, "");
     fs.writeFileSync(summaryFile, "");
 
-    const env = {
+    const cliPath = path.join(
+      REPO_ROOT,
+      ".github",
+      "actions",
+      "run-factory-core",
+      "cli.mjs",
+    );
+    const baseEnv = {
       ...process.env,
       CONFIG_PATH: ".factory.json",
-      GITHUB_OUTPUT: outFile,
-      GITHUB_STEP_SUMMARY: summaryFile,
+      OUTCOME_PAYLOAD: payloadFile,
       ...Object.fromEntries(
-        Object.keys(joinStep.env)
-          .filter((k) => k !== "CONFIG_PATH")
+        Object.keys(stageStep.env)
+          .filter((k) => k !== "CONFIG_PATH" && k !== "OUTCOME_PAYLOAD")
           .map((k) => [k, "success"]),
       ),
     };
-    const pass = spawnSync("bash", ["-c", joinStep.run], {
+    const stagePass = spawnSync("bash", ["-c", stageStep.run], {
       encoding: "utf8",
-      env,
+      env: baseEnv,
     });
-    assert.equal(pass.status, 0, pass.stderr);
+    assert.equal(stagePass.status, 0, stagePass.stderr);
+    const evalPass = spawnSync(process.execPath, [cliPath], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        FACTORY_COMMAND: "evaluate-checks",
+        FACTORY_PAYLOAD_FILE: payloadFile,
+        GITHUB_OUTPUT: outFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
+      },
+    });
+    assert.equal(evalPass.status, 0, evalPass.stderr);
     assert.match(fs.readFileSync(outFile, "utf8"), /^outcome=success$/mu);
     assert.match(
       fs.readFileSync(summaryFile, "utf8"),
-      /### Factory Checks \(`\.factory\.json`\)/u,
+      /### Factory Stage: `factory-checks \(\.factory\.json\)`/u,
     );
 
-    const fail = spawnSync("bash", ["-c", joinStep.run], {
+    fs.writeFileSync(outFile, "");
+    const stageFail = spawnSync("bash", ["-c", stageStep.run], {
       encoding: "utf8",
-      env: { ...env, MARKDOWN: "failure" },
+      env: { ...baseEnv, MARKDOWN: "failure" },
     });
-    assert.equal(fail.status, 1);
+    assert.equal(stageFail.status, 0, stageFail.stderr);
+    const evalFail = spawnSync(process.execPath, [cliPath], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        FACTORY_COMMAND: "evaluate-checks",
+        FACTORY_PAYLOAD_FILE: payloadFile,
+        GITHUB_OUTPUT: outFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
+      },
+    });
+    assert.equal(evalFail.status, 0, evalFail.stderr);
     assert.match(fs.readFileSync(outFile, "utf8"), /^outcome=failure$/mu);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -285,8 +337,8 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     );
     assert.match(
       text,
-      /(?:\$GITHUB_STEP_SUMMARY|core\.summary)/u,
-      `${name} must write structured step summaries`,
+      /command:\s*(?:render-summary|evaluate-checks)/u,
+      `${name} must route step summaries through factory-core step-summary-renderer`,
     );
     const agentLegJobs = Object.entries(doc.jobs).filter(
       ([, job]) => job.uses === "$/.github/workflows/_agent-leg.yml",
@@ -474,6 +526,8 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
   const intakeText = readWorkflow("factory-intake.yml").text;
   assert.match(intakeText, /allow\.size > 0/u);
   assert.match(intakeText, /work-class:/u);
+  assert.match(intakeText, /issue_type === 'Feature'/u);
+  assert.match(prText, /command:\s*render-verdict-comment/u);
 
   const workDoc = readWorkflow("factory-work.yml").doc;
   assert.equal(workDoc.jobs["resolve-api-key"].with["export-patch"], true);
@@ -529,6 +583,9 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
   assert.equal(publishStep?.if, `\${{ !cancelled() }}`);
   assert.match(unblockWorkflow.text, /force-with-lease=/u);
   assert.match(unblockWorkflow.text, /needs-human/u);
+  assert.match(unblockWorkflow.text, /<!-- factory-pr-pipeline-unblock -->/u);
+  assert.match(unblockWorkflow.text, /command:\s*render-unblock-comment/u);
+  assert.match(unblockWorkflow.text, /updateComment/u);
 });
 
 test("no workflow combines actions/upload-artifact name: with archive: false", () => {

@@ -9,10 +9,11 @@ inputs:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
       `select-diff-paths`, `partition-pr-diff`, `reduce-pr-verdicts`,
-      `classify-dependabot-tier`, `evaluate-auto-merge`, `evaluate-unblock`,
-      `allocate-wip-slots`, `triage-bot-threads`, `evaluate-conwip`,
-      `aggregate-findings`, `render-summary`, `derive-trace-context`, or
-      `emit-telemetry`).
+      `classify-dependabot-tier`, `evaluate-auto-merge`, `evaluate-checks`,
+      `evaluate-unblock`, `allocate-wip-slots`, `triage-bot-threads`,
+      `evaluate-conwip`, `aggregate-findings`, `render-summary`,
+      `render-verdict-comment`, `render-unblock-comment`,
+      `derive-trace-context`, or `emit-telemetry`).
     required: true
   config-path:
     description: Repository-relative path to `.factory.json`.
@@ -271,6 +272,12 @@ outputs:
   dependabot-reasons:
     description: Comma-separated machine-readable reasons when Dependabot tier is `review`, or empty.
     value: ${{ steps.run.outputs.dependabot-reasons }}
+  outcome:
+    description: Aggregated check outcome (`success` or `failure`) emitted by `evaluate-checks`.
+    value: ${{ steps.run.outputs.outcome }}
+  comment-body:
+    description: Rendered PR comment Markdown produced by `render-verdict-comment` or `render-unblock-comment`.
+    value: ${{ steps.run.outputs.comment-body }}
 
 runs:
   using: composite

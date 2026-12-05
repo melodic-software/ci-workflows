@@ -5,6 +5,10 @@ import path from "node:path";
 import { test } from "node:test";
 
 import {
+  formatUnblockRoundMarker,
+  parseUnblockRoundMarkers,
+} from "../pr-pipeline/index.mjs";
+import {
   appendJsonlRecord,
   buildFactorySpanAttributes,
   buildLaneOutcomeEvent,
@@ -14,14 +18,19 @@ import {
   deriveTraceContext,
   exportOtlpPayload,
   formatKpiRollupNdjson,
+  formatSeverityBadge,
   formatVerdictNdjson,
   isValidTraceparent,
   OtlpEndpointError,
+  PR_VERDICT_COMMENT_MARKER,
   parseTraceparent,
   readJsonlRecords,
   renderFrontierOutput,
   renderKpiRollupMarkdown,
+  renderPrVerdictComment,
   renderStageStepSummary,
+  renderUnblockStickyComment,
+  UNBLOCK_STICKY_COMMENT_MARKER,
   validateOtlpEndpoint,
   writeStepSummary,
 } from "./index.mjs";
@@ -393,4 +402,112 @@ test("OTLP exporter enforces URL guard and fails open when endpoint is unset or 
   );
   assert.equal(okRes.exported, true);
   assert.equal(okRes.status, 200);
+});
+
+test("renderPrVerdictComment emits sticky marker, severity badges, and collapsible details", () => {
+  assert.match(formatSeverityBadge("critical"), /CRITICAL/u);
+  assert.match(formatSeverityBadge("high"), /HIGH/u);
+  assert.match(formatSeverityBadge("medium"), /MEDIUM/u);
+  assert.match(formatSeverityBadge("low"), /LOW/u);
+  assert.match(formatSeverityBadge("info"), /INFO/u);
+
+  const body = renderPrVerdictComment({
+    outcome: "fail",
+    headSha: SHA,
+    codeVerdict: "changes-requested",
+    codeFindingsCount: 1,
+    securityVerdict: "fail",
+    securityFindingsCount: 1,
+    specStatus: "pass",
+    verifyHold: false,
+    coverageMode: "full",
+    shardCount: 1,
+    riskTier: "high",
+    riskScore: 72,
+    failureReasons: ["security-review failed on @owner mention"],
+    holdReasons: [],
+    findings: [
+      {
+        lane: "security-review",
+        severity: "critical",
+        path: "src/auth.mjs",
+        line: 42,
+        message: "Token leaked to @reviewer",
+        action: "Use env secret",
+      },
+      {
+        lane: "code-review",
+        severity: "medium",
+        path: "src/app.mjs",
+        line: 10,
+        message: "Missing guard",
+      },
+    ],
+  });
+
+  assert.ok(body.startsWith(PR_VERDICT_COMMENT_MARKER));
+  assert.match(body, /<details open>/u);
+  assert.match(body, /<summary>Findings \(2\)<\/summary>/u);
+  assert.match(body, /🔴 \*\*CRITICAL\*\*/u);
+  assert.match(body, /🟡 \*\*MEDIUM\*\*/u);
+  assert.match(body, /`src\/auth\.mjs:42`/u);
+  assert.doesNotMatch(body, /@reviewer\b/u);
+  assert.doesNotMatch(body, /@owner\b/u);
+});
+
+test("renderUnblockStickyComment preserves prior round markers and folds history into collapsible details", () => {
+  const sha1 = "1".repeat(40);
+  const sha2 = "2".repeat(40);
+  const m1 = formatUnblockRoundMarker({ round: 1, headSha: sha1 });
+  const m2 = formatUnblockRoundMarker({ round: 2, headSha: sha2 });
+
+  const round1 = renderUnblockStickyComment({
+    status: "unblocked",
+    round: 1,
+    maxRounds: 3,
+    summary: "Fixed lint issue",
+    verificationCommand: "npm test",
+    pushed: true,
+    newHeadSha: sha2,
+    marker: m1,
+  });
+  assert.ok(round1.startsWith(UNBLOCK_STICKY_COMMENT_MARKER));
+  assert.match(round1, /Round 1\/3/u);
+  assert.match(round1, /<details>/u);
+
+  const round2 = renderUnblockStickyComment({
+    status: "needs-human",
+    round: 2,
+    maxRounds: 3,
+    summary: "Remaining flaky test",
+    escalationReason: "Requires architecture decision",
+    marker: m2,
+    previousBody: round1,
+  });
+  assert.ok(round2.startsWith(UNBLOCK_STICKY_COMMENT_MARKER));
+  assert.match(round2, /Round 2\/3/u);
+  assert.match(round2, /Unblock round history \(2 update\(s\)\)/u);
+  assert.match(round2, /Fixed lint issue/u);
+  assert.match(round2, /Remaining flaky test/u);
+
+  const parsed = parseUnblockRoundMarkers([{ body: round2 }]);
+  assert.equal(parsed.totalRounds, 2);
+  assert.equal(parsed.highestRound, 2);
+  assert.deepEqual(parsed.attemptedHeads, [sha1, sha2]);
+  assert.equal(parsed.lastHeadSha, sha2);
+
+  const escalated = renderUnblockStickyComment({
+    status: "escalate-max-rounds",
+    round: 3,
+    maxRounds: 3,
+    summary: "Budget exhausted",
+    escalated: true,
+    previousBody: round2,
+  });
+  assert.ok(escalated.startsWith(UNBLOCK_STICKY_COMMENT_MARKER));
+  assert.match(escalated, /Escalated/u);
+  assert.match(escalated, /Unblock round history \(3 update\(s\)\)/u);
+  const parsedAfterEscalate = parseUnblockRoundMarkers([{ body: escalated }]);
+  assert.equal(parsedAfterEscalate.totalRounds, 2);
+  assert.deepEqual(parsedAfterEscalate.attemptedHeads, [sha1, sha2]);
 });

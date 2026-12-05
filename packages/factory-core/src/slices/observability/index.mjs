@@ -25,7 +25,12 @@ export {
   validateOtlpEndpoint,
 } from "./otlp-exporter.mjs";
 export {
+  formatSeverityBadge,
+  PR_VERDICT_COMMENT_MARKER,
   renderFrontierStepSummary,
+  renderPrVerdictComment,
   renderStageStepSummary,
+  renderUnblockStickyComment,
+  UNBLOCK_STICKY_COMMENT_MARKER,
   writeStepSummary,
 } from "./step-summary-renderer.mjs";
