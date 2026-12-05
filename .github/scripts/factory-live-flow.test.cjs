@@ -193,6 +193,24 @@ test("all five non-pr-pipeline factory workflows scope vars.CLAUDE_API_KEYS_DISA
       evalExpr(subJob.with?.["fallback-reason"], claudeEnabledHandoff),
       "credit-stop",
     );
+
+    if (workflowFile === "factory-intake.yml") {
+      const dupCtx = {
+        vars: { CLAUDE_API_KEYS_DISABLED: "false" },
+        needs: {
+          [prepJobId]: {
+            outputs: {
+              [prepFlag]: prepActiveVal,
+              adapter: "claude",
+              "already-triaged": "true",
+            },
+          },
+          [apiKeyJobId]: { outputs: { handoff: "true", "handoff-reason": "" } },
+        },
+      };
+      assert.equal(evalExpr(apiJob.if, dupCtx), false);
+      assert.equal(evalExpr(subJob.if, dupCtx), false);
+    }
   }
 });
 

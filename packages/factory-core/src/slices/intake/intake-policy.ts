@@ -43,9 +43,11 @@ export function filterAllowedTriageLabels(
   {
     allowedLabels,
     existingRepoLabels,
+    needsHuman = false,
   }: {
     readonly allowedLabels: readonly string[];
     readonly existingRepoLabels: readonly string[];
+    readonly needsHuman?: boolean;
   },
 ): readonly string[] {
   const allowSet = new Set(allowedLabels.map((s) => s.trim()).filter(Boolean));
@@ -57,6 +59,15 @@ export function filterAllowedTriageLabels(
     if (isForbiddenGovernanceLabel(candidate)) continue;
     if (!allowSet.has(candidate) || !existingSet.has(candidate)) continue;
     if (!accepted.includes(candidate)) accepted.push(candidate);
+  }
+  if (
+    needsHuman &&
+    allowSet.has("needs-human") &&
+    existingSet.has("needs-human") &&
+    !isForbiddenGovernanceLabel("needs-human") &&
+    !accepted.includes("needs-human")
+  ) {
+    accepted.push("needs-human");
   }
   return Object.freeze(accepted);
 }

@@ -5,8 +5,14 @@ import { test } from "node:test";
 
 import { parseScopeKnowledgeBase } from "../../shared/scope-filter.ts";
 import {
+  computeIntakeBodySha256,
   evaluateIntakeAdmission,
+  evaluateIntakeDeduplication,
+  extractIntakeBodySha256,
   filterAllowedTriageLabels,
+  formatIntakeBodySha256Marker,
+  INTAKE_TRIAGE_COMMENT_MARKER,
+  renderIntakeTriageComment,
 } from "./index.mjs";
 
 test("filterAllowedTriageLabels blocks governance labels and unallowlisted labels", () => {
@@ -122,4 +128,148 @@ test("bundled intake-triage prompt encodes strict fail-closed Q2 rules and stays
   assert.match(prompt, /Work status/u);
   assert.match(prompt, /Sub-issues/u);
   assert.match(prompt, /blockedBy/u);
+});
+
+test("filterAllowedTriageLabels enforces needs-human when allowlisted while keeping agent-ready forbidden", () => {
+  const withHuman = filterAllowedTriageLabels(["bug", "agent-ready"], {
+    allowedLabels: ["bug", "needs-human", "agent-ready"],
+    existingRepoLabels: ["bug", "needs-human", "agent-ready"],
+    needsHuman: true,
+  });
+  assert.deepEqual(withHuman, ["bug", "needs-human"]);
+
+  const notAllowlisted = filterAllowedTriageLabels(["bug"], {
+    allowedLabels: ["bug"],
+    existingRepoLabels: ["bug", "needs-human"],
+    needsHuman: true,
+  });
+  assert.deepEqual(notAllowlisted, ["bug"]);
+});
+
+test("evaluateIntakeDeduplication suppresses duplicates, ignores forged comments, and allows manual re-triage", () => {
+  const title = "Parser crashes on empty input";
+  const body = "Steps to reproduce:\r\n1. Pass empty string";
+  const sha = computeIntakeBodySha256(title, body);
+  assert.equal(
+    sha,
+    computeIntakeBodySha256(title, body.replaceAll("\r\n", "\n")),
+  );
+  assert.match(sha, /^[0-9a-f]{64}$/u);
+
+  const trustedComment = {
+    id: 4242,
+    authorLogin: "github-actions[bot]",
+    authorType: "Bot",
+    body: `${INTAKE_TRIAGE_COMMENT_MARKER}\n### Factory Intake: Bug (triaged)\n\n${formatIntakeBodySha256Marker(sha)}\n`,
+    createdAt: "2026-12-05T12:00:00Z",
+    updatedAt: "2026-12-05T12:00:00Z",
+  };
+  assert.equal(extractIntakeBodySha256(trustedComment.body), sha);
+
+  const fresh = evaluateIntakeDeduplication({
+    title,
+    body,
+    labels: ["needs-triage"],
+    comments: [],
+  });
+  assert.equal(fresh.alreadyTriaged, false);
+  assert.equal(fresh.existingCommentId, null);
+
+  const forged = evaluateIntakeDeduplication({
+    title,
+    body,
+    labels: [],
+    comments: [
+      {
+        ...trustedComment,
+        id: 99,
+        authorLogin: "attacker",
+        authorType: "User",
+      },
+      {
+        ...trustedComment,
+        id: 100,
+        authorLogin: "evil-bot[bot]",
+        authorType: "Bot",
+      },
+    ],
+  });
+  assert.equal(forged.alreadyTriaged, false);
+  assert.equal(forged.existingCommentId, null);
+
+  const dupNoLabel = evaluateIntakeDeduplication({
+    title,
+    body,
+    labels: ["bug"],
+    comments: [trustedComment],
+    nowMs: Date.parse("2026-12-05T13:00:00Z"),
+  });
+  assert.equal(dupNoLabel.alreadyTriaged, true);
+  assert.equal(dupNoLabel.existingCommentId, 4242);
+
+  const dupWithinCooldown = evaluateIntakeDeduplication({
+    title,
+    body,
+    labels: ["needs-triage"],
+    comments: [trustedComment],
+    nowMs: Date.parse("2026-12-05T12:03:00Z"),
+  });
+  assert.equal(dupWithinCooldown.alreadyTriaged, true);
+  assert.equal(dupWithinCooldown.reason, "already-triaged-within-cooldown");
+
+  const manualAfterCooldown = evaluateIntakeDeduplication({
+    title,
+    body,
+    labels: ["needs-triage"],
+    comments: [trustedComment],
+    nowMs: Date.parse("2026-12-05T12:06:00Z"),
+  });
+  assert.equal(manualAfterCooldown.alreadyTriaged, false);
+  assert.equal(manualAfterCooldown.reason, "manual-retriage-after-cooldown");
+  assert.equal(manualAfterCooldown.existingCommentId, 4242);
+
+  const bodyChanged = evaluateIntakeDeduplication({
+    title,
+    body: `${body}\nExtra detail`,
+    labels: ["needs-triage"],
+    comments: [trustedComment],
+    nowMs: Date.parse("2026-12-05T12:01:00Z"),
+  });
+  assert.equal(bodyChanged.alreadyTriaged, false);
+  assert.equal(bodyChanged.reason, "issue-content-changed");
+  assert.equal(bodyChanged.existingCommentId, 4242);
+});
+
+test("renderIntakeTriageComment outputs concise sticky comment with zero em-dashes and neutralized mentions", () => {
+  const sha = computeIntakeBodySha256("Feature request", "Add dark mode");
+  const rendered = renderIntakeTriageComment({
+    issueType: "Feature",
+    labelsApplied: ["enhancement", "needs-human"],
+    needsHuman: true,
+    conwipEligible: false,
+    summary:
+      "Feature request by @octocat \u2014 requires owner design decision <!-- fake -->.",
+    bodySha256: sha,
+    escalationReason: "Features require human approval \u2014 see Q2",
+    duplicateOf: 17,
+    detailComment: "Detailed notes for @team \u2014 checked scope.",
+  });
+
+  assert.equal(rendered.includes(INTAKE_TRIAGE_COMMENT_MARKER), true);
+  assert.match(rendered, /^### Factory Intake: Feature \(needs-human\)$/mu);
+  assert.match(
+    rendered,
+    /\| Type \| Labels applied \| Needs human \| CONWIP eligible \|/u,
+  );
+  assert.match(
+    rendered,
+    /\| `Feature` \| `enhancement`, `needs-human` \| `true` \| `false` \|/u,
+  );
+  assert.equal(rendered.includes("\u2014"), false);
+  assert.equal(rendered.includes("@octocat"), false);
+  assert.equal(rendered.includes("@\u200boctocat"), true);
+  assert.equal(rendered.includes("<!-- fake -->"), false);
+  assert.match(rendered, /<details>\n<summary>Triage details<\/summary>/u);
+  assert.match(rendered, /Possible duplicate:\*\* #17/u);
+  assert.equal(extractIntakeBodySha256(rendered), sha);
 });

@@ -13,6 +13,7 @@ inputs:
       `reduce-pr-verdicts`, `classify-dependabot-tier`, `evaluate-auto-merge`,
       `evaluate-checks`, `evaluate-unblock`, `validate-resolved-threads`, `allocate-wip-slots`,
       `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
+      `evaluate-intake-dedup`, `render-intake-comment`,
       `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
       `resolve-pr-template`, `normalize-pr-body`,
       `derive-trace-context`, `emit-telemetry`, or `batch`).
@@ -278,7 +279,7 @@ outputs:
     description: Aggregated check outcome (`success` or `failure`) emitted by `evaluate-checks`.
     value: ${{ steps.run.outputs.outcome }}
   comment-body:
-    description: Rendered PR comment Markdown produced by `render-verdict-comment` or `render-unblock-comment`.
+    description: Rendered issue/PR comment Markdown produced by `render-verdict-comment`, `render-unblock-comment`, or `render-intake-comment`.
     value: ${{ steps.run.outputs.comment-body }}
   adapter:
     description: Resolved agent adapter provider (`claude`, `codex`, `gemini`, or `custom-command`).
@@ -370,6 +371,18 @@ outputs:
   skipped-reason:
     description: Reason review thread resolution was skipped, or empty when evaluated.
     value: ${{ steps.run.outputs.skipped-reason }}
+  already-triaged:
+    description: "`true` when `evaluate-intake-dedup` finds a matching trusted triage comment."
+    value: ${{ steps.run.outputs.already-triaged }}
+  body-sha256:
+    description: Deterministic 64-hex SHA-256 digest of normalized issue title and body.
+    value: ${{ steps.run.outputs.body-sha256 }}
+  existing-comment-id:
+    description: Numeric ID of an existing trusted sticky triage comment, or empty.
+    value: ${{ steps.run.outputs.existing-comment-id }}
+  dedup-reason:
+    description: Machine-readable intake deduplication reason emitted by `evaluate-intake-dedup`.
+    value: ${{ steps.run.outputs.dedup-reason }}
 
 runs:
   using: composite
