@@ -37,6 +37,14 @@ on:
         description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
         type: string
         default: ''
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL for OIDC branch-push and PR-open minting.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for batch simplify legs.
@@ -335,18 +343,19 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
-  publish-sweep:
-    name: Publish Sweep
+  push-sweep:
+    name: Push Sweep Branch
     needs: [select-sweep-window, simplify-batch]
-    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' && needs.simplify-batch.result == 'success' }}
+    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' && needs.simplify-batch.result == 'success' && needs.simplify-batch.outputs.patch-artifact != '' }}
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: write
-      pull-requests: write
+      id-token: write
     outputs:
-      sweep-status: ${{ steps.open.outputs.sweep-status }}
-      pr-number: ${{ steps.open.outputs.pr-number }}
+      pushed: ${{ steps.push.outputs.pushed || 'false' }}
+      branch: ${{ steps.push.outputs.branch || '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -354,6 +363,49 @@ jobs:
           ref: ${{ inputs.base-branch }}
           persist-credentials: false
 
+      - name: Download sweep patch artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.simplify-batch.outputs.patch-artifact }}
+          path: ${{ runner.temp }}/factory-sweep-patch
+
+      - name: Mint OIDC branch push token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: factory-sweep
+          activity: simplify
+
+      - name: Apply sweep patch and create verified branch commit
+        id: push
+        uses: $/.github/actions/publish-verified-commit
+        with:
+          branch: chore/sweep-simplify
+          commit-headline: 'chore(sweep): batch simplify recent merges'
+          token: ${{ steps.mint.outputs.token || github.token }}
+          create-branch: 'true'
+          reset-to-base: 'true'
+          patch-file: ${{ runner.temp }}/factory-sweep-patch/${{ needs.simplify-batch.outputs.patch-artifact }}
+          enforce-restricted-paths: 'true'
+
+  publish-sweep:
+    name: Publish Sweep
+    needs: [select-sweep-window, simplify-batch, push-sweep]
+    if: ${{ always() && !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && needs.simplify-batch.result == 'success' && (needs.push-sweep.result == 'success' || needs.push-sweep.result == 'skipped') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    outputs:
+      sweep-status: ${{ steps.open.outputs.sweep-status }}
+      pr-number: ${{ steps.open.outputs.pr-number }}
+    steps:
       - name: Download sweep structured output
         if: ${{ needs.simplify-batch.outputs.structured-output-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -361,25 +413,15 @@ jobs:
           name: ${{ needs.simplify-batch.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/factory-sweep
 
-      - name: Download sweep patch artifact
-        if: ${{ needs.simplify-batch.outputs.patch-artifact != '' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Mint OIDC pull-request token
+        id: mint
+        if: ${{ needs.push-sweep.outputs.pushed == 'true' && needs.push-sweep.outputs.branch != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
         with:
-          name: ${{ needs.simplify-batch.outputs.patch-artifact }}
-          path: ${{ runner.temp }}/factory-sweep-patch
-
-      - name: Apply sweep patch and create verified branch commit
-        id: push
-        if: ${{ needs.simplify-batch.outputs.patch-artifact != '' }}
-        uses: $/.github/actions/publish-verified-commit
-        with:
-          branch: chore/sweep-simplify
-          commit-headline: 'chore(sweep): batch simplify recent merges'
-          token: ${{ github.token }}
-          create-branch: 'true'
-          reset-to-base: 'true'
-          patch-file: ${{ runner.temp }}/factory-sweep-patch/${{ needs.simplify-batch.outputs.patch-artifact }}
-          enforce-restricted-paths: 'true'
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: factory-sweep
+          activity: open-pr
 
       - name: Open sweep pull request
         id: open
@@ -387,10 +429,11 @@ jobs:
         env:
           ARTIFACT_NAME: ${{ needs.simplify-batch.outputs.structured-output-artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-sweep
-          PUSHED: ${{ steps.push.outputs.pushed }}
-          BRANCH: ${{ steps.push.outputs.branch }}
+          PUSHED: ${{ needs.push-sweep.outputs.pushed }}
+          BRANCH: ${{ needs.push-sweep.outputs.branch }}
           BASE_BRANCH: ${{ inputs.base-branch }}
         with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
           script: |
             const fs = require('node:fs');
             const path = require('node:path');
@@ -558,7 +601,7 @@ jobs:
 
   report-sweep:
     name: Report Sweep
-    needs: [select-sweep-window, simplify-batch, publish-sweep, promote-conwip]
+    needs: [select-sweep-window, simplify-batch, push-sweep, publish-sweep, promote-conwip]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
@@ -627,7 +670,7 @@ jobs:
         env:
           ENABLED: ${{ needs.select-sweep-window.outputs.enabled }}
           JOB_STATUS: ${{ job.status }}
-          NEEDS_RESULTS: ${{ needs.select-sweep-window.result }},${{ needs.simplify-batch.result }},${{ needs.publish-sweep.result }},${{ needs.promote-conwip.result }}
+          NEEDS_RESULTS: ${{ needs.select-sweep-window.result }},${{ needs.simplify-batch.result }},${{ needs.push-sweep.result }},${{ needs.publish-sweep.result }},${{ needs.promote-conwip.result }}
           SWEEP_KIND: ${{ inputs.sweep-kind }}
           SIMPLIFY_RAN: ${{ needs.select-sweep-window.outputs.run-simplify }}
           PARENT_TRACEPARENT: ${{ needs.select-sweep-window.outputs.traceparent }}

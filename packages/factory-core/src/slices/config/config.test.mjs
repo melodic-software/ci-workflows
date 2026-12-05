@@ -313,6 +313,56 @@ test("DEFAULT_GRANTS_BY_EFFECT keeps contents:write + pull-requests:write exclus
     "pull-requests": "write",
     issues: "write",
   });
+
+  assert.deepEqual(DEFAULT_GRANTS_BY_EFFECT["publish-pr"], {
+    contents: "read",
+    "pull-requests": "write",
+    issues: "write",
+  });
+  const writerConfig = JSON.stringify({
+    schemaVersion: 1,
+    stages: {
+      work: { enabled: true },
+      sweep: { enabled: true },
+      unblock: { enabled: true },
+    },
+    lanes: { "factory-pr-pipeline-unblock": { enabled: true } },
+  });
+  for (const lane of ["factory-work", "factory-sweep"]) {
+    const openPrResolved = resolveGrant(
+      { ".factory.json": writerConfig },
+      { lane, activity: "open-pr" },
+    );
+    assert.equal(openPrResolved.effect, "publish-pr");
+    assert.deepEqual(openPrResolved.grant, {
+      contents: "read",
+      "pull-requests": "write",
+      issues: "write",
+    });
+  }
+  const unblockResolved = resolveGrant(
+    { ".factory.json": writerConfig },
+    { lane: "factory-pr-pipeline-unblock", activity: "unblock" },
+  );
+  assert.equal(unblockResolved.effect, "mutate-branch");
+  assert.deepEqual(unblockResolved.grant, {
+    contents: "write",
+    "pull-requests": "read",
+    issues: "read",
+  });
+  assert.throws(
+    () =>
+      resolveGrant(
+        {
+          ".factory.json": JSON.stringify({
+            schemaVersion: 1,
+            stages: { unblock: { enabled: true } },
+          }),
+        },
+        { lane: "factory-pr-pipeline-unblock", activity: "unblock" },
+      ),
+    /lane "factory-pr-pipeline-unblock" is disabled/u,
+  );
 });
 
 test("Config loader supports multi-agent presets, pipeline executionMode/stageOrder, and conveyor.simplify cadence", () => {

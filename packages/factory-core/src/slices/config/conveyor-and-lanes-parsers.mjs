@@ -20,6 +20,7 @@ const ALLOWED_EFFECTS = new Set([
   "read",
   "mutate-issue",
   "mutate-branch",
+  "publish-pr",
   "merge",
 ]);
 const ALLOWED_LEVELS = new Set(["read", "write"]);
