@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
 import {
@@ -6,6 +9,7 @@ import {
   createGitHubRepoConfigProvider,
   createMonitorDaemon,
   discoverOrgRepositories,
+  loadMonitorConfig,
   parseTokenCommand,
   resolveGitHubToken,
   scrubToken,
@@ -339,7 +343,7 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
   daemon.stop();
 });
 
-test("resolveGitHubToken supports --token-cmd and direct gh auth token fallback", () => {
+test("resolveGitHubToken enforces --token-cmd failure, gh-token-exec policy refusal, ENOENT/opt-in gh fallback, and config-file tokenCmd rejection", () => {
   assert.deepEqual(parseTokenCommand('gh auth "token"'), [
     "gh",
     "auth",
@@ -347,31 +351,86 @@ test("resolveGitHubToken supports --token-cmd and direct gh auth token fallback"
   ]);
   assert.throws(() => parseTokenCommand('gh "unterminated'), RangeError);
 
+  const cmdToken = ["ghs", "fromcmdtoken1234567890"].join("_");
   const fromCmd = resolveGitHubToken({
     env: {},
     tokenCmd: "custom-vault read github-token",
     execFile: (file, args) => {
       assert.equal(file, "custom-vault");
       assert.deepEqual(args, ["read", "github-token"]);
-      return "ghs_fromcmdtoken1234567890\n";
+      return `${cmdToken}\n`;
     },
   });
   assert.equal(fromCmd.source, "token-cmd");
-  assert.equal(fromCmd.token, "ghs_fromcmdtoken1234567890");
+  assert.equal(fromCmd.token, cmdToken);
+
+  const envFallbackToken = ["ghp", "shouldnotuse9999999999"].join("_");
+  const cmdFailed = resolveGitHubToken({
+    env: { GH_TOKEN: envFallbackToken },
+    tokenCmd: "custom-vault read github-token",
+    execFile: () => {
+      throw new Error("vault exit 1");
+    },
+  });
+  assert.equal(cmdFailed.source, "token-cmd-failed");
+  assert.equal(cmdFailed.token, null);
+
+  let ghCalledOnPolicyRefusal = false;
+  const refusedByBroker = resolveGitHubToken({
+    env: {},
+    execFile: (file) => {
+      if (file === "gh-token-exec") return "";
+      ghCalledOnPolicyRefusal = true;
+      return ["gho", "unexpected9999999999"].join("_");
+    },
+  });
+  assert.equal(ghCalledOnPolicyRefusal, false);
+  assert.equal(refusedByBroker.source, "unauthenticated");
+  assert.equal(refusedByBroker.token, null);
+
+  const cliToken = ["gho", "directcli1234567890"].join("_");
+  const fromGhOptIn = resolveGitHubToken({
+    env: { FACTORY_MONITOR_ALLOW_GH_AUTH_FALLBACK: "1" },
+    execFile: (file, args) => {
+      if (file === "gh-token-exec") return "";
+      assert.equal(file, "gh");
+      assert.deepEqual(args, ["auth", "token"]);
+      return `${cliToken}\n`;
+    },
+  });
+  assert.equal(fromGhOptIn.source, "gh-auth-token");
+  assert.equal(fromGhOptIn.token, cliToken);
 
   const fromGhFallback = resolveGitHubToken({
     env: {},
     execFile: (file, args) => {
       if (file === "gh-token-exec") {
-        throw new Error("ENOENT");
+        const err = new Error("spawn gh-token-exec ENOENT");
+        Object.assign(err, { code: "ENOENT" });
+        throw err;
       }
       assert.equal(file, "gh");
       assert.deepEqual(args, ["auth", "token"]);
-      return "gho_directcli1234567890\n";
+      return `${cliToken}\n`;
     },
   });
   assert.equal(fromGhFallback.source, "gh-auth-token");
-  assert.equal(fromGhFallback.token, "gho_directcli1234567890");
+  assert.equal(fromGhFallback.token, cliToken);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), "factory-monitor-cfg-"));
+  try {
+    const badCfgPath = path.join(dir, "monitor.json");
+    writeFileSync(
+      badCfgPath,
+      JSON.stringify({ org: "acme", tokenCmd: "echo nope" }),
+    );
+    assert.throws(
+      () => loadMonitorConfig(badCfgPath),
+      /tokenCmd is not allowed in monitor config files/u,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("summarizeFactoryConfig and discoverOrgRepositories adapt to valid, divergent, and missing .factory.json with ETag caching", async () => {
@@ -663,5 +722,121 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
     ),
     true,
   );
+  daemon.stop();
+});
+
+test("createMonitorDaemon retries failed org discovery next cycle, preserves errored repos on rediscovery, refreshes explicit conventions, and records issue-fetch errors", async () => {
+  let orgCalls = 0;
+  let orgDown = true;
+  let alphaConfigBroken = false;
+  let prunedArchived = false;
+  let explicitConfigReads = 0;
+  /** @param {number} highWater */
+  const baseCfg = (highWater) =>
+    JSON.stringify({
+      schemaVersion: 1,
+      stages: { work: { enabled: true }, "code-review": { enabled: true } },
+      conveyor: { conwip: { enabled: true, lowWater: 1, highWater } },
+    });
+
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "pinned" }],
+    org: "acme",
+    token: null,
+    discoveryIntervalCycles: 2,
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/orgs/acme/repos")) {
+        orgCalls += 1;
+        if (orgDown) {
+          return new Response("upstream rejected", { status: 422 });
+        }
+        return new Response(
+          JSON.stringify([
+            { name: "alpha", owner: { login: "acme" }, archived: false },
+            {
+              name: "pruned",
+              owner: { login: "acme" },
+              archived: prunedArchived,
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/repos/acme/alpha/contents/.factory.json")) {
+        if (alphaConfigBroken) {
+          return new Response("transient failure", { status: 422 });
+        }
+        return new Response(
+          JSON.stringify({
+            encoding: "base64",
+            content: Buffer.from(baseCfg(5), "utf8").toString("base64"),
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/repos/acme/pruned/contents/.factory.json")) {
+        return new Response(
+          JSON.stringify({
+            encoding: "base64",
+            content: Buffer.from(baseCfg(4), "utf8").toString("base64"),
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/repos/acme/pinned/contents/.factory.json")) {
+        explicitConfigReads += 1;
+        return new Response(
+          JSON.stringify({
+            encoding: "base64",
+            content: Buffer.from(
+              baseCfg(explicitConfigReads === 1 ? 3 : 7),
+              "utf8",
+            ).toString("base64"),
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.includes("/repos/acme/pinned/issues?")) {
+        return new Response("issues unavailable", { status: 422 });
+      }
+      if (target.includes("/issues?")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    },
+  });
+
+  const c1 = await daemon.runCycle();
+  assert.equal(orgCalls, 1);
+  assert.equal(c1.status.summary.repoCount, 1);
+  assert.equal(c1.status.repositories[0]?.maxConcurrent, 3);
+  assert.ok(
+    c1.errors.some((e) =>
+      e.message.includes("agent-ready issues fetch failed"),
+    ),
+  );
+
+  orgDown = false;
+  const c2 = await daemon.runCycle();
+  assert.equal(orgCalls, 2);
+  assert.deepEqual(
+    c2.status.repositories.map((r) => r.repository),
+    ["acme/alpha", "acme/pinned", "acme/pruned"],
+  );
+
+  alphaConfigBroken = true;
+  prunedArchived = true;
+  const c3 = await daemon.runCycle();
+  assert.equal(orgCalls, 3);
+  assert.deepEqual(
+    c3.status.repositories.map((r) => r.repository),
+    ["acme/alpha", "acme/pinned"],
+  );
+  const pinnedRepo = c3.status.repositories.find(
+    (r) => r.repository === "acme/pinned",
+  );
+  assert.equal(pinnedRepo?.maxConcurrent, 7);
+  assert.ok(c3.errors.some((e) => e.repository === "acme/alpha"));
   daemon.stop();
 });

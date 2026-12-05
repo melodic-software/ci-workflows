@@ -82,12 +82,13 @@ export async function runCli(
     ...parseRepoFlags(values.repo),
   ];
   const org = values.org?.trim() || fileConfig.org;
-  const tokenCmd = values["token-cmd"]?.trim() || fileConfig.tokenCmd;
-  const pollIntervalMs = parsePollIntervalMs(
-    values.interval,
-    values["interval-ms"],
-    fileConfig.pollIntervalMs,
-  );
+  const tokenCmd = values["token-cmd"]?.trim() || undefined;
+  const resolvePollIntervalMs = () =>
+    parsePollIntervalMs(
+      values.interval,
+      values["interval-ms"],
+      fileConfig.pollIntervalMs,
+    );
 
   if (command === "status") {
     if (values.snapshot) {
@@ -205,6 +206,7 @@ export async function runCli(
   }
 
   if (command === "dashboard") {
+    const pollIntervalMs = resolvePollIntervalMs();
     return runDashboardCommand({
       ...(values.input ? { inputPath: values.input } : {}),
       ...(values.snapshot ? { snapshotPath: values.snapshot } : {}),
@@ -233,6 +235,7 @@ export async function runCli(
   }
 
   if (command === "serve" || command === "daemon") {
+    const pollIntervalMs = resolvePollIntervalMs();
     const port = Number.parseInt(values.port ?? "0", 10);
     const host = values.bind ?? values.host ?? "127.0.0.1";
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();

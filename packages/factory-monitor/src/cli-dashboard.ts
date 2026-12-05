@@ -185,12 +185,16 @@ export async function runDashboardCommand(
       traces: queryTraces(events, { observedAt: opts.observedAt }),
     };
   } else if (hasLiveTarget) {
+    const parsedObservedAtMs = Date.parse(opts.observedAt);
     const daemon = createMonitorDaemon({
       repos: opts.configuredRepos,
       ...(opts.org ? { org: opts.org } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
       ...(opts.perfBudgetMs !== undefined
         ? { perfBudgetMs: opts.perfBudgetMs }
+        : {}),
+      ...(Number.isFinite(parsedObservedAtMs)
+        ? { nowMs: () => parsedObservedAtMs }
         : {}),
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       ...(opts.token !== undefined ? { token: opts.token } : {}),

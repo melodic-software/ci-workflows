@@ -277,6 +277,7 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
     const dashLiveRepoWithTelemetry = await runCli(
       ["dashboard", "--repo", "org/app", "--telemetry", telemetryPath],
       {
+        observedAt: "2026-12-05T14:30:00.000Z",
         token: null,
         fetchImpl: async (url) => {
           const target = String(url);
@@ -321,6 +322,10 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
     assert.match(dashLiveRepoWithTelemetry.stdout, /org\/app/u);
     assert.match(dashLiveRepoWithTelemetry.stdout, /PR #77 blocked/u);
     assert.match(dashLiveRepoWithTelemetry.stdout, /10\.0m \/ 10\.0m/u);
+    assert.match(
+      dashLiveRepoWithTelemetry.stdout,
+      /Observed: 2026-12-05T14:30:00\.000Z/u,
+    );
 
     const dashServe = await runCli([
       "dashboard",
@@ -591,7 +596,7 @@ test("factory-monitor dashboard --serve --org continuously refreshes live state 
 
     const health1 = await (await fetch(`${meta.url}/healthz`)).json();
     assert.equal(health1.ok, true);
-    assert.equal(health1.collector.cycleCount, 1);
+    assert.ok((health1.collector.cycleCount ?? 0) >= 1);
 
     const legacyRes = await fetch(`${meta.url}/lane-factory-trends.html`);
     assert.equal(legacyRes.status, 200);

@@ -1,6 +1,7 @@
 /**
  * Credential provider seam for `factory-monitor`:
- * Honors explicit `--token-cmd`, `GH_TOKEN`, `GITHUB_TOKEN`, `gh-token-exec`, or `gh auth token`.
+ * Honors explicit `--token-cmd`, `GH_TOKEN`, `GITHUB_TOKEN`, `gh-token-exec`, or
+ * `gh auth token` (only when `gh-token-exec` is absent or explicitly opted in).
  * Never logs or exposes token values and never invokes a shell for `--token-cmd`.
  */
 
@@ -80,6 +81,20 @@ export interface ResolvedGitHubToken {
   readonly source: string;
 }
 
+interface ExecTokenAttempt {
+  readonly token: string | null;
+  readonly missingBinary: boolean;
+}
+
+function isMissingBinaryError(error: unknown): boolean {
+  if (error && typeof error === "object") {
+    const code = (error as { code?: unknown }).code;
+    if (code === "ENOENT") return true;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /\bENOENT\b/u.test(message);
+}
+
 function tryExecToken(
   runExec: (
     file: string,
@@ -88,7 +103,7 @@ function tryExecToken(
   ) => string,
   file: string,
   args: readonly string[],
-): string | null {
+): ExecTokenAttempt {
   try {
     const out = String(
       runExec(file, args, {
@@ -98,17 +113,17 @@ function tryExecToken(
       }),
     ).trim();
     if (out !== "" && !/\s/u.test(out)) {
-      return out;
+      return { token: out, missingBinary: false };
     }
-  } catch {
-    return null;
+    return { token: null, missingBinary: false };
+  } catch (error) {
+    return { token: null, missingBinary: isMissingBinaryError(error) };
   }
-  return null;
 }
 
 /**
  * Resolve an optional GitHub token using `--token-cmd`, `GH_TOKEN` / `GITHUB_TOKEN`,
- * `gh-token-exec`, or `gh auth token`.
+ * `gh-token-exec`, or `gh auth token` (when `gh-token-exec` is missing or explicitly allowed).
  */
 export function resolveGitHubToken(
   options: ResolveGitHubTokenOptions = {},
@@ -126,10 +141,11 @@ export function resolveGitHubToken(
     if (!bin) {
       throw new RangeError("--token-cmd must not be empty");
     }
-    const token = tryExecToken(runExec, bin, parts.slice(1));
-    if (token !== null) {
-      return Object.freeze({ token, source: "token-cmd" });
+    const attempt = tryExecToken(runExec, bin, parts.slice(1));
+    if (attempt.token !== null) {
+      return Object.freeze({ token: attempt.token, source: "token-cmd" });
     }
+    return Object.freeze({ token: null, source: "token-cmd-failed" });
   }
 
   const direct = (env.GH_TOKEN ?? env.GITHUB_TOKEN ?? "").trim();
@@ -143,13 +159,18 @@ export function resolveGitHubToken(
       ? ["--provider", providerMode, "--optional", "--", "gh", "auth", "token"]
       : ["--optional", "--", "gh", "auth", "token"];
   const fromBroker = tryExecToken(runExec, "gh-token-exec", brokerArgs);
-  if (fromBroker !== null) {
-    return Object.freeze({ token: fromBroker, source: "gh-token-exec" });
+  if (fromBroker.token !== null) {
+    return Object.freeze({ token: fromBroker.token, source: "gh-token-exec" });
   }
 
-  const fromGhCli = tryExecToken(runExec, "gh", ["auth", "token"]);
-  if (fromGhCli !== null) {
-    return Object.freeze({ token: fromGhCli, source: "gh-auth-token" });
+  const allowGhFallback =
+    fromBroker.missingBinary ||
+    env.FACTORY_MONITOR_ALLOW_GH_AUTH_FALLBACK === "1";
+  if (allowGhFallback) {
+    const fromGhCli = tryExecToken(runExec, "gh", ["auth", "token"]);
+    if (fromGhCli.token !== null) {
+      return Object.freeze({ token: fromGhCli.token, source: "gh-auth-token" });
+    }
   }
 
   return Object.freeze({ token: null, source: "unauthenticated" });

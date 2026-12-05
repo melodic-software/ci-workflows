@@ -634,4 +634,22 @@ test("dashboard audit: all 10 KPI cards, validation checks, PR-age alerts, and d
   assert.match(html, /data-validation-check="pr-age"/u);
   assert.match(html, /<meta http-equiv="refresh" content="60">/u);
   assert.match(html, /href="\/api\/state"/u);
+
+  const failedTokenVm = buildDashboardViewModel({
+    status,
+    bottlenecks,
+    traces,
+    collector: {
+      discoveryMode: "configured",
+      tokenSource: "token-cmd-failed",
+      cycleCount: 1,
+      errors: [],
+    },
+  });
+  const failedAuthCheck = failedTokenVm.validationChecks.find(
+    (c) => c.id === "auth-token",
+  );
+  assert.equal(failedAuthCheck?.status, "fail");
+  assert.equal(failedAuthCheck?.value, "token-cmd-failed");
+  assert.equal(failedTokenVm.overallTone, "danger");
 });

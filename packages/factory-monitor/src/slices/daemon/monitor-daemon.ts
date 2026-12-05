@@ -29,7 +29,11 @@ import {
   loadMonitorConfig,
   loadMonitoredRepos,
 } from "./monitor-config.ts";
-import { discoverOrgRepositories } from "./org-discovery.ts";
+import {
+  discoverOrgRepositories,
+  mergeRediscoveredRepos,
+  mergeRepoTargets,
+} from "./org-discovery.ts";
 import {
   createGitHubRepoConfigProvider,
   type RepoConfigProvider,
@@ -81,26 +85,6 @@ export interface MonitorDaemonState {
   readonly lastError: string | null;
 }
 
-function mergeRepoTargets(
-  discovered: readonly MonitoredRepoConfig[],
-  explicit: readonly MonitoredRepoConfig[],
-): readonly MonitoredRepoConfig[] {
-  const byKey = new Map<string, MonitoredRepoConfig>();
-  for (const repo of discovered) {
-    byKey.set(`${repo.owner}/${repo.repo}`, repo);
-  }
-  for (const repo of explicit) {
-    const key = `${repo.owner}/${repo.repo}`;
-    const existing = byKey.get(key);
-    byKey.set(key, existing ? Object.freeze({ ...existing, ...repo }) : repo);
-  }
-  return Object.freeze(
-    [...byKey.values()].sort((a, b) =>
-      `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`),
-    ),
-  );
-}
-
 /**
  * Create an event-driven multi-repo monitor daemon with conditional ETag fallback.
  */
@@ -132,6 +116,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const snapshotByRepo = new Map<string, RepoSnapshotInput>();
   const conventionByRepo = new Map<string, RepoConventionSummary>();
   let discoveredRepos: readonly MonitoredRepoConfig[] = Object.freeze([]);
+  let lastDiscoverySucceeded = false;
   let lastSnapshots: readonly RepoSnapshotInput[] = Object.freeze([]);
   let lastConventions: readonly RepoConventionSummary[] = Object.freeze([]);
   let lastErrors: readonly CollectorErrorEntry[] = Object.freeze([]);
@@ -159,9 +144,13 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   async function refreshTargets(
     cycleErrors: CollectorErrorEntry[],
   ): Promise<readonly MonitoredRepoConfig[]> {
+    const isPeriodicCadence =
+      cycleCount === 1 || (cycleCount - 1) % discoveryIntervalCycles === 0;
     const shouldDiscover =
       Boolean(options.org) &&
-      (cycleCount === 1 || (cycleCount - 1) % discoveryIntervalCycles === 0);
+      (isPeriodicCadence ||
+        !lastDiscoverySucceeded ||
+        discoveredRepos.length === 0);
     if (options.org && shouldDiscover) {
       try {
         const discovered = await discoverOrgRepositories({
@@ -172,7 +161,12 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
             ? { concurrency: options.discoveryConcurrency }
             : {}),
         });
-        discoveredRepos = discovered.repositories;
+        lastDiscoverySucceeded = true;
+        discoveredRepos = mergeRediscoveredRepos(
+          discoveredRepos,
+          discovered.repositories,
+          discovered.errors,
+        );
         for (const summary of discovered.conventions) {
           conventionByRepo.set(summary.repository, summary);
         }
@@ -185,13 +179,12 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
           );
         }
       } catch (error) {
+        lastDiscoverySucceeded = false;
+        const msg = error instanceof Error ? error.message : String(error);
         cycleErrors.push(
           Object.freeze({
             repository: `org:${options.org}`,
-            message: scrubToken(
-              error instanceof Error ? error.message : String(error),
-              resolved.token,
-            ),
+            message: scrubToken(msg, resolved.token),
           }),
         );
       }
@@ -203,13 +196,17 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     if (shouldLoadExplicitConfig) {
       for (const target of options.repos) {
         const key = `${target.owner}/${target.repo}`;
-        if (conventionByRepo.has(key) && cycleCount > 1) continue;
+        if (!isPeriodicCadence && conventionByRepo.has(key)) continue;
         try {
           const cfg = await configProvider.loadRepoConfig(target);
           conventionByRepo.set(key, cfg.summary);
         } catch (error) {
-          logger.warn(
-            `factory-monitor: skipping .factory.json convention load for ${key}: ${error instanceof Error ? error.message : String(error)}`,
+          const msg = error instanceof Error ? error.message : String(error);
+          cycleErrors.push(
+            Object.freeze({
+              repository: key,
+              message: `.factory.json convention load failed: ${scrubToken(msg, resolved.token)}`,
+            }),
           );
         }
       }
@@ -230,15 +227,12 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       for (const target of targets) {
         const repoKey = `${target.owner}/${target.repo}`;
         const convention = conventionByRepo.get(repoKey);
+        const conwipHigh = convention?.conwipHighWater ?? null;
         const enrichedTarget: MonitoredRepoConfig =
           target.maxConcurrent === undefined &&
-          convention?.conwipHighWater !== null &&
-          convention?.conwipHighWater !== undefined &&
-          convention.conwipHighWater > 0
-            ? Object.freeze({
-                ...target,
-                maxConcurrent: convention.conwipHighWater,
-              })
+          conwipHigh !== null &&
+          conwipHigh > 0
+            ? Object.freeze({ ...target, maxConcurrent: conwipHigh })
             : target;
         try {
           const snap = options.fetchRepo
@@ -248,6 +242,13 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
                 enrichedTarget,
                 observedAt,
                 convention,
+                (warning) =>
+                  cycleErrors.push(
+                    Object.freeze({
+                      repository: repoKey,
+                      message: scrubToken(warning, resolved.token),
+                    }),
+                  ),
               );
           snapshotByRepo.set(repoKey, snap);
           snapshots.push(snap);

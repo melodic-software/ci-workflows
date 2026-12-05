@@ -23,7 +23,7 @@ Options:
   --json                 Schema-versioned JSON output (default)
   --ndjson               Schema-versioned single-line NDJSON output
   --pretty               Human-readable Markdown table output
-  --config <path>        Monitor config JSON ({ org?, repositories?, tokenCmd?, pollIntervalMs? })
+  --config <path>        Monitor config JSON ({ org?, repositories?, pollIntervalMs? })
   --org <org>            Discover active non-archived repos with .factory.json in GitHub org
   --token-cmd <cmd>      Command returning a GitHub token on stdout (no shell interpolation)
   --input <path>         Canonical snapshot, KPI rollup, or JSONL input for dashboard

@@ -57,21 +57,29 @@ export function buildValidationChecks(
           "offline",
           "Static snapshot input (no live API polling)",
         )
-      : tokenSource === "unauthenticated"
+      : tokenSource === "token-cmd-failed"
         ? makeCheck(
             "auth-token",
             "GitHub Auth",
-            "warn",
-            "unauthenticated",
-            "Unauthenticated mode (60 req/hr limit); configure --token-cmd or GH_TOKEN",
+            "fail",
+            "token-cmd-failed",
+            "Explicit --token-cmd failed to produce a valid token",
           )
-        : makeCheck(
-            "auth-token",
-            "GitHub Auth",
-            "pass",
-            tokenSource,
-            "Authenticated via credential provider seam (token redacted)",
-          );
+        : tokenSource === "unauthenticated"
+          ? makeCheck(
+              "auth-token",
+              "GitHub Auth",
+              "warn",
+              "unauthenticated",
+              "Unauthenticated mode (60 req/hr limit); configure --token-cmd or GH_TOKEN",
+            )
+          : makeCheck(
+              "auth-token",
+              "GitHub Auth",
+              "pass",
+              tokenSource,
+              "Authenticated via credential provider seam (token redacted)",
+            );
 
   const discoveryMode = collector?.discoveryMode ?? "offline";
   const orgLabel = collector?.org ? `org:${collector.org}` : discoveryMode;

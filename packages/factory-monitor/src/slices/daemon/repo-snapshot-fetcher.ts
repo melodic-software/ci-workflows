@@ -11,6 +11,8 @@ import type {
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
+const MAX_READY_ISSUES_PER_PAGE = 100;
+
 const GRAPHQL_OPEN_PRS_QUERY = `
 query MonitorOpenPrs($owner: String!, $repo: String!) {
   repository(owner: $owner, name: $repo) {
@@ -88,6 +90,7 @@ export async function fetchRepoSnapshot(
   target: MonitoredRepoConfig,
   observedAt: string,
   convention?: RepoConventionSummary,
+  onWarning?: (message: string) => void,
 ): Promise<RepoSnapshotInput> {
   const { owner, repo } = target;
   const pullsRes = await client.getJson<Record<string, unknown>[]>(
@@ -208,15 +211,17 @@ export async function fetchRepoSnapshot(
   let openReadyIssues = 0;
   try {
     const issuesRes = await client.getJson<Record<string, unknown>[]>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&labels=agent-ready&per_page=100`,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&labels=agent-ready&per_page=${MAX_READY_ISSUES_PER_PAGE}`,
     );
     if (Array.isArray(issuesRes.data)) {
       openReadyIssues = issuesRes.data.filter(
         (item) => item && typeof item === "object" && !("pull_request" in item),
       ).length;
     }
-  } catch {
+  } catch (error) {
     openReadyIssues = 0;
+    const msg = error instanceof Error ? error.message : String(error);
+    onWarning?.(`agent-ready issues fetch failed: ${msg}`);
   }
 
   const maxConcurrent =

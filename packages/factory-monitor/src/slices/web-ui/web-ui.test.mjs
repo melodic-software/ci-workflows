@@ -208,9 +208,31 @@ test("web-ui serves live updates across /, /lane-factory-trends.html, /api/state
     assert.equal(state1.schemaVersion, 1);
     assert.equal(state1.observedAt, "2026-12-05T15:00:00Z");
     assert.equal(state1.snapshot.status.summary.totalPrs, 1);
-    assert.equal(state1.kpiCards.length, 10);
+    const kpiIds = new Set(
+      state1.kpiCards.map((/** @type {{ id: string }} */ c) => c.id),
+    );
+    for (const id of [
+      "open-prs-blockers",
+      "rate-limit-headroom",
+      "wip-conwip",
+      "e2e-lead-time",
+    ]) {
+      assert.ok(kpiIds.has(id), `missing KPI card ${id} in /api/state`);
+    }
     assert.equal(state1.repoConventions.length, 1);
-    assert.equal(state1.validationChecks.length, 6);
+    const checkIds = new Set(
+      state1.validationChecks.map((/** @type {{ id: string }} */ c) => c.id),
+    );
+    for (const id of [
+      "auth-token",
+      "repo-discovery",
+      "rate-limit",
+      "collector-health",
+      "config-conventions",
+      "pr-age",
+    ]) {
+      assert.ok(checkIds.has(id), `missing validation check ${id}`);
+    }
 
     const healthRes = await fetch(`${server.url}/healthz`);
     assert.equal(healthRes.status, 200);

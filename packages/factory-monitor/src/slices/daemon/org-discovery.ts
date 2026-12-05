@@ -188,3 +188,44 @@ export async function discoverOrgRepositories(
     errors: Object.freeze(errors),
   });
 }
+
+/**
+ * Merge discovered and explicitly configured repositories, deduplicating by `owner/repo`.
+ */
+export function mergeRepoTargets(
+  discovered: readonly MonitoredRepoConfig[],
+  explicit: readonly MonitoredRepoConfig[],
+): readonly MonitoredRepoConfig[] {
+  const byKey = new Map<string, MonitoredRepoConfig>();
+  for (const repo of discovered) {
+    byKey.set(`${repo.owner}/${repo.repo}`, repo);
+  }
+  for (const repo of explicit) {
+    const key = `${repo.owner}/${repo.repo}`;
+    const existing = byKey.get(key);
+    byKey.set(key, existing ? Object.freeze({ ...existing, ...repo }) : repo);
+  }
+  return Object.freeze(
+    [...byKey.values()].sort((a, b) =>
+      `${a.owner}/${a.repo}`.localeCompare(`${b.owner}/${b.repo}`),
+    ),
+  );
+}
+
+/**
+ * Retain previously discovered repositories whose config lookup transiently errored during rediscovery,
+ * while pruning repositories confirmed absent, archived, or ineligible.
+ */
+export function mergeRediscoveredRepos(
+  previous: readonly MonitoredRepoConfig[],
+  discovered: readonly MonitoredRepoConfig[],
+  errors: readonly CollectorErrorEntry[],
+): readonly MonitoredRepoConfig[] {
+  if (previous.length === 0 || errors.length === 0) return discovered;
+  const erroredKeys = new Set(errors.map((e) => e.repository));
+  const preserved = previous.filter((repo) =>
+    erroredKeys.has(`${repo.owner}/${repo.repo}`),
+  );
+  if (preserved.length === 0) return discovered;
+  return mergeRepoTargets(preserved, discovered);
+}

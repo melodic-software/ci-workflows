@@ -1,5 +1,6 @@
 /**
  * JSON monitor configuration loader for `slices/daemon`.
+ * Never accepts executable commands (like `tokenCmd`) from config files.
  */
 
 import { existsSync, readFileSync } from "node:fs";
@@ -8,12 +9,11 @@ import type { MonitoredRepoConfig } from "../../shared/types.ts";
 export interface LoadedMonitorConfig {
   readonly org?: string;
   readonly repositories: readonly MonitoredRepoConfig[];
-  readonly tokenCmd?: string;
   readonly pollIntervalMs?: number;
 }
 
 /**
- * Load monitor configuration JSON (`{ org?, repositories?, tokenCmd?, pollIntervalMs? }`).
+ * Load monitor configuration JSON (`{ org?, repositories?, pollIntervalMs? }`).
  */
 export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   if (!configPath || !existsSync(configPath)) {
@@ -23,6 +23,11 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
     string,
     unknown
   >;
+  if (raw && typeof raw === "object" && "tokenCmd" in raw) {
+    throw new RangeError(
+      "tokenCmd is not allowed in monitor config files; pass --token-cmd on the CLI",
+    );
+  }
   const repositories: MonitoredRepoConfig[] = [];
   if (Array.isArray(raw?.repositories)) {
     for (const entry of raw.repositories as Record<string, unknown>[]) {
@@ -55,10 +60,6 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
     typeof raw?.org === "string" && raw.org.trim() !== ""
       ? raw.org.trim()
       : undefined;
-  const tokenCmd =
-    typeof raw?.tokenCmd === "string" && raw.tokenCmd.trim() !== ""
-      ? raw.tokenCmd.trim()
-      : undefined;
   const pollIntervalMs =
     typeof raw?.pollIntervalMs === "number" &&
     Number.isFinite(raw.pollIntervalMs)
@@ -68,7 +69,6 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   return Object.freeze({
     ...(org ? { org } : {}),
     repositories: Object.freeze(repositories),
-    ...(tokenCmd ? { tokenCmd } : {}),
     ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
   });
 }
