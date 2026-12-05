@@ -81,7 +81,7 @@ on:
         required: false
     outputs:
       unblock-status:
-        description: Final unblock outcome (`unblocked`, `no-changes`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
+        description: Final unblock outcome (`unblocked`, `no-changes`, `push-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
         value: ${{ jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.
@@ -664,7 +664,7 @@ jobs:
 
       - name: Validate allowlisted review threads
         id: validate-threads
-        if: ${{ !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.push.outputs.rejected-reason == '' && steps.push.outcome != 'failure' }}
+        if: ${{ !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.mint.outcome != 'failure' && steps.push.outputs.rejected-reason == '' && steps.push.outcome != 'failure' }}
         uses: $/.github/actions/run-factory-core
         env:
           FACTORY_UNBLOCK_OUTPUT_FILE: ${{ runner.temp }}/factory-unblock/${{ steps.select.outputs.artifact }}
@@ -725,7 +725,9 @@ jobs:
           REASON: ${{ needs.resolve-unblock.outputs.reason }}
           MARKER: ${{ needs.resolve-unblock.outputs.marker }}
           ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
+          PATCH_NAME: ${{ steps.select.outputs.patch }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-unblock
+          MINT_OUTCOME: ${{ steps.mint.outcome }}
           PUSHED: ${{ steps.push.outputs.pushed }}
           PUSH_REJECTED_REASON: ${{ steps.push.outputs.rejected-reason }}
           PUSH_OUTCOME: ${{ steps.push.outcome }}
@@ -741,6 +743,8 @@ jobs:
             const path = require('node:path');
             const prNumber = Number.parseInt(process.env.PR_NUMBER || '', 10);
             const resolvedThreadCount = Number.parseInt(process.env.RESOLVED_THREAD_COUNT || '0', 10) || 0;
+            const hasPatch = Boolean(process.env.PATCH_NAME);
+            const pushFailed = process.env.MINT_OUTCOME === 'failure' || process.env.PUSH_OUTCOME === 'failure' || (hasPatch && process.env.PUSHED !== 'true');
             let status = process.env.EVAL_STATUS || 'skipped';
             let summary = process.env.REASON || 'Skipped unblock run';
             let verificationCommand = '';
@@ -758,6 +762,8 @@ jobs:
                   escalationReason = process.env.PUSH_REJECTED_REASON;
                 } else if (data.status === 'needs-human') {
                   status = 'needs-human';
+                } else if (pushFailed) {
+                  status = 'push-failed';
                 } else if (process.env.PUSHED === 'true' || resolvedThreadCount > 0) {
                   status = 'unblocked';
                 } else {
@@ -765,10 +771,16 @@ jobs:
                 }
               }
             } else if (process.env.ELIGIBLE === 'true') {
-              status = process.env.PUSHED === 'true' ? 'unblocked' : 'no-changes';
+              status = process.env.PUSHED === 'true' ? 'unblocked' : pushFailed ? 'push-failed' : 'no-changes';
+            }
+
+            if (status === 'push-failed') {
+              const pushNote = process.env.MINT_OUTCOME === 'failure' ? 'OIDC push token mint failed' : 'exported patch was not pushed';
+              summary = `${summary} (${pushNote}; round marker omitted for retry)`;
             }
 
             const isRoundPost = process.env.ELIGIBLE === 'true' && Boolean(process.env.MARKER);
+            const roundMarker = isRoundPost && !pushFailed ? process.env.MARKER : '';
             const isEscalatePost = !isRoundPost && process.env.SHOULD_ESCALATE === 'true';
             const shouldPost = Number.isInteger(prNumber) && prNumber > 0 && (isRoundPost || isEscalatePost);
             const needsHumanLabel = (isRoundPost && status === 'needs-human') || isEscalatePost;
@@ -810,7 +822,7 @@ jobs:
                   resolvedThreadCount,
                   escalationReason,
                   escalated: isEscalatePost,
-                  marker: isRoundPost ? process.env.MARKER : '',
+                  marker: roundMarker,
                   previousBody,
                   outputFile: process.env.COMMENT_OUT,
                 }),
@@ -818,12 +830,7 @@ jobs:
               );
             }
 
-            const stageStatus =
-              status === 'unblocked'
-                ? 'pass'
-                : status === 'needs-human' || status === 'escalate-max-rounds'
-                  ? 'hold'
-                  : 'skip';
+            const stageStatus = status === 'unblocked' ? 'pass' : status === 'push-failed' ? 'fail' : status === 'needs-human' || status === 'escalate-max-rounds' ? 'hold' : 'skip';
             fs.writeFileSync(
               process.env.SUMMARY_PAYLOAD,
               JSON.stringify({
@@ -844,6 +851,7 @@ jobs:
             core.setOutput('unblock-status', status);
             core.setOutput('unblock-summary', summary);
             core.setOutput('should-post', String(shouldPost));
+            core.setOutput('round-marker', roundMarker);
             core.setOutput('existing-comment-id', existingId);
             core.setOutput('needs-human-label', String(needsHumanLabel));
 
@@ -866,7 +874,7 @@ jobs:
           UNBLOCK_SUMMARY: ${{ steps.stage-publish.outputs.unblock-summary }}
           ROUND: ${{ needs.resolve-unblock.outputs.round }}
           MAX_ROUNDS: ${{ needs.resolve-unblock.outputs.max-rounds }}
-          MARKER: ${{ needs.resolve-unblock.outputs.marker }}
+          MARKER: ${{ steps.stage-publish.outputs.round-marker }}
           SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
           EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
           NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}
