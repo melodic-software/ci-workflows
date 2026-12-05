@@ -34,8 +34,45 @@ import { parseAgentStream } from "./stream-parser.mjs";
 
 export const GEMINI_DEFAULT_CREDENTIAL_ENV = "GEMINI_API_KEY";
 
+const CLAUDE_TO_GEMINI_TOOL_MAP = Object.freeze({
+  Bash: "run_shell_command",
+  Edit: "replace",
+  Write: "write_file",
+  WebFetch: "web_fetch",
+  WebSearch: "google_web_search",
+  Read: "read_file",
+  Glob: "glob",
+  Grep: "search_file_content",
+});
+
 /**
- * Determine whether edit/shell tools are permitted after applying `permissionMode` and `disallowedTools`.
+ * Map Claude-style tool identifiers to native Gemini CLI tool names while preserving native names.
+ * @param {readonly string[] | undefined} tools
+ * @returns {readonly string[]}
+ */
+export function mapDisallowedToolsToGemini(tools) {
+  /** @type {Set<string>} */
+  const mapped = new Set();
+  for (const raw of tools ?? []) {
+    const trimmed = raw.trim();
+    if (trimmed === "") continue;
+    const baseName = trimmed.split("(")[0]?.trim() ?? trimmed;
+    if (Object.hasOwn(CLAUDE_TO_GEMINI_TOOL_MAP, baseName)) {
+      mapped.add(
+        CLAUDE_TO_GEMINI_TOOL_MAP[
+          /** @type {keyof typeof CLAUDE_TO_GEMINI_TOOL_MAP} */ (baseName)
+        ],
+      );
+    } else {
+      mapped.add(trimmed);
+    }
+  }
+  return Object.freeze([...mapped]);
+}
+
+/**
+ * Determine whether workspace edits are permitted after applying `permissionMode` and `disallowedTools`.
+ * Never grants `auto_edit` when `Edit` and `Write` are disallowed (for example `spec-verify`).
  * @param {AgentInvocation} request
  * @returns {boolean}
  */
@@ -43,18 +80,23 @@ function canGeminiEditWorkspace(request) {
   if (request.permissionMode === "plan") return false;
   const disallowed = new Set(request.disallowedTools ?? []);
   return request.allowedTools.some(
-    (tool) => !disallowed.has(tool) && /^(?:Edit|Write|Bash)$/u.test(tool),
+    (tool) => !disallowed.has(tool) && /^(?:Edit|Write)$/u.test(tool),
   );
 }
 
 /**
  * Build CLI arguments for headless `gemini` reading prompt text over stdin.
+ * Omits `--model` when model is unset or `"default"` so Gemini CLI uses its own default model.
  * @param {AgentInvocation} request
  * @returns {readonly string[]}
  */
 export function buildGeminiArgs(request) {
   /** @type {string[]} */
-  const args = ["--output-format", "stream-json", "--model", request.model];
+  const args = ["--output-format", "stream-json"];
+  const model = typeof request.model === "string" ? request.model.trim() : "";
+  if (model !== "" && model !== "default") {
+    args.push("--model", model);
+  }
   const canEdit = canGeminiEditWorkspace(request);
   args.push("--approval-mode", canEdit ? "auto_edit" : "plan");
   return Object.freeze(args);
@@ -131,29 +173,52 @@ export function createGeminiAdapter(options = {}) {
       );
       const geminiConfigDir = path.join(isolatedHome, ".gemini");
       const xdgConfig = path.join(isolatedHome, ".config");
+      const systemSettingsPath = path.join(
+        isolatedHome,
+        "system-settings.json",
+      );
       mkdirSync(geminiConfigDir, { recursive: true, mode: 0o700 });
       mkdirSync(xdgConfig, { recursive: true, mode: 0o700 });
+      const excludedTools = mapDisallowedToolsToGemini(request.disallowedTools);
+      const lockedSettings = JSON.stringify(
+        {
+          mcpServers: {},
+          mcp: { allowed: [] },
+          hooks: { enabled: false },
+          security: { folderTrust: { enabled: true } },
+          tools: {
+            discoveryCommand: "",
+            callCommand: "",
+            exclude: [...excludedTools],
+          },
+        },
+        null,
+        2,
+      );
       writeFileSync(
         path.join(geminiConfigDir, "settings.json"),
-        JSON.stringify(
-          {
-            mcpServers: {},
-            security: { folderTrust: { enabled: false } },
-            tools: {
-              exclude: [...(request.disallowedTools ?? [])],
-            },
-          },
-          null,
-          2,
-        ),
-        { encoding: "utf8", mode: 0o600 },
+        lockedSettings,
+        {
+          encoding: "utf8",
+          mode: 0o600,
+        },
       );
+      writeFileSync(path.join(geminiConfigDir, "trustedFolders.json"), "{}\n", {
+        encoding: "utf8",
+        mode: 0o600,
+      });
+      writeFileSync(systemSettingsPath, lockedSettings, {
+        encoding: "utf8",
+        mode: 0o600,
+      });
       /** @type {Record<string, string>} */
       const env = {
         PATH: process.env.PATH ?? "",
         HOME: isolatedHome,
         XDG_CONFIG_HOME: xdgConfig,
         GEMINI_CLI_HOME: isolatedHome,
+        GEMINI_CLI_SYSTEM_SETTINGS_PATH: systemSettingsPath,
+        GEMINI_CLI_SYSTEM_DEFAULTS_PATH: systemSettingsPath,
         TRACEPARENT: request.traceparent,
         ...(request.jsonSchemaPath
           ? { FACTORY_JSON_SCHEMA_PATH: request.jsonSchemaPath }

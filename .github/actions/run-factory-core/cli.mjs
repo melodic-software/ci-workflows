@@ -232,6 +232,46 @@ function readPayload(payloadFile) {
 }
 
 /**
+ * Validate `custom-command` argv[0] when running under trusted-only mode (`allowWorkspaceOverride === false`):
+ * must be an absolute path outside `workspaceDir` so an untrusted PR checkout cannot execute a workspace binary.
+ * @param {readonly string[]} command
+ * @param {string} workspaceDir
+ */
+function assertTrustedCustomCommandBinary(command, workspaceDir) {
+  const binary = command[0];
+  if (
+    typeof binary !== "string" ||
+    binary.trim() === "" ||
+    binary.includes("\0") ||
+    !path.isAbsolute(binary)
+  ) {
+    throw new Error(
+      `trusted-only custom-command argv[0] must be an absolute path outside workspace (got "${String(binary)}")`,
+    );
+  }
+  const normalizedSegments = binary.replaceAll("\\", "/").split("/");
+  if (normalizedSegments.includes("..")) {
+    throw new Error(
+      `trusted-only custom-command argv[0] must not contain '..' segments: ${binary}`,
+    );
+  }
+  const baseWorkspace = existsSync(workspaceDir)
+    ? realpathSync(path.resolve(workspaceDir))
+    : path.resolve(workspaceDir);
+  const resolvedBinary = existsSync(binary)
+    ? realpathSync(path.resolve(binary))
+    : path.resolve(binary);
+  if (
+    resolvedBinary === baseWorkspace ||
+    resolvedBinary.startsWith(`${baseWorkspace}${path.sep}`)
+  ) {
+    throw new Error(
+      `trusted-only custom-command argv[0] must lie outside workspace: ${binary}`,
+    );
+  }
+}
+
+/**
  * Execute one `run-factory-core` subcommand and return outputs + optional summary.
  * @param {{
  *   readonly command: string;
@@ -268,7 +308,9 @@ export function executeCommand({
         : { model: "sonnet", effort: "medium", maxTurns: 25, prompt: "" };
     const enabled =
       stageRouting?.enabled ?? stageToggle?.enabled ?? stage === "";
-    const model = stageRouting?.model ?? defaults.model;
+    const adapter = stageRouting?.adapter ?? config.routing.defaultAdapter;
+    const model =
+      stageRouting?.model ?? (adapter === "claude" ? defaults.model : "");
     const effort = stageRouting?.effort ?? defaults.effort;
     const maxTurns = stageRouting?.maxTurns ?? defaults.maxTurns;
     const prompt = stageRouting?.prompt ?? defaults.prompt;
@@ -279,7 +321,6 @@ export function executeCommand({
         : "prePushSimplify" in defaults
           ? Boolean(defaults.prePushSimplify)
           : false);
-    const adapter = stageRouting?.adapter ?? config.routing.defaultAdapter;
     const adapterCommand =
       stageRouting?.command && stageRouting.command.length > 0
         ? JSON.stringify(stageRouting.command)
@@ -1279,6 +1320,14 @@ export function executeCommand({
       }
     }
 
+    if (
+      !allowWorkspaceOverride &&
+      resolved.providerId === "custom-command" &&
+      resolved.command
+    ) {
+      assertTrustedCustomCommandBinary(resolved.command, workspaceDir);
+    }
+
     return {
       outputs: {
         "result-json": JSON.stringify(resolved),
@@ -1381,6 +1430,15 @@ export async function executeCommandAsync(params) {
     const command = Array.isArray(payload.command)
       ? payload.command.filter((p) => typeof p === "string" && p.trim() !== "")
       : undefined;
+    if (
+      providerId === "custom-command" &&
+      command &&
+      command.length > 0 &&
+      (payload.trustedPromptsOnly === true ||
+        params.allowWorkspaceOverride === false)
+    ) {
+      assertTrustedCustomCommandBinary(command, params.workspaceDir);
+    }
     const adapter = resolveAgentAdapter({
       providerId,
       ...(command && command.length > 0 ? { command } : {}),
@@ -1418,7 +1476,10 @@ export async function executeCommandAsync(params) {
               process.env.FACTORY_AGENT_CREDENTIAL ??
               "");
 
-    const model = String(payload.model ?? "default");
+    const model =
+      typeof payload.model === "string" && payload.model.trim() !== ""
+        ? payload.model.trim()
+        : "";
     if (providerId !== "custom-command" && credentialValue.trim() === "") {
       return {
         outputs: {

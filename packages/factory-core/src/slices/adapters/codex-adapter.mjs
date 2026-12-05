@@ -35,7 +35,8 @@ import { parseAgentStream } from "./stream-parser.mjs";
 export const CODEX_DEFAULT_CREDENTIAL_ENV = "OPENAI_API_KEY";
 
 /**
- * Determine whether edit/shell tools are permitted after applying `permissionMode` and `disallowedTools`.
+ * Determine whether workspace edits are permitted after applying `permissionMode` and `disallowedTools`.
+ * Never grants `workspace-write` when `Edit` and `Write` are disallowed (for example `spec-verify` with `Bash` only).
  * @param {AgentInvocation} request
  * @returns {boolean}
  */
@@ -43,25 +44,24 @@ function canCodexEditWorkspace(request) {
   if (request.permissionMode === "plan") return false;
   const disallowed = new Set(request.disallowedTools ?? []);
   return request.allowedTools.some(
-    (tool) => !disallowed.has(tool) && /^(?:Edit|Write|Bash)$/u.test(tool),
+    (tool) => !disallowed.has(tool) && /^(?:Edit|Write)$/u.test(tool),
   );
 }
 
 /**
  * Build CLI arguments for headless `codex exec --json` reading the prompt from stdin (`-`).
+ * Omits `--model` when model is unset or `"default"` so Codex uses its own default model.
  * @param {AgentInvocation} request
  * @returns {readonly string[]}
  */
 export function buildCodexArgs(request) {
   /** @type {string[]} */
-  const args = [
-    "exec",
-    "--json",
-    "--model",
-    request.model,
-    "-c",
-    'approval_policy="never"',
-  ];
+  const args = ["exec", "--json"];
+  const model = typeof request.model === "string" ? request.model.trim() : "";
+  if (model !== "" && model !== "default") {
+    args.push("--model", model);
+  }
+  args.push("-c", 'approval_policy="never"');
   const canEdit = canCodexEditWorkspace(request);
   args.push("--sandbox", canEdit ? "workspace-write" : "read-only");
   if (request.jsonSchemaPath) {
@@ -144,9 +144,24 @@ export function createCodexAdapter(options = {}) {
       const xdgConfig = path.join(isolatedHome, ".config");
       mkdirSync(codexHome, { recursive: true, mode: 0o700 });
       mkdirSync(xdgConfig, { recursive: true, mode: 0o700 });
+      const disallowedSet = new Set(request.disallowedTools ?? []);
+      const allowWebSearch =
+        !disallowedSet.has("WebSearch") &&
+        !disallowedSet.has("WebFetch") &&
+        request.allowedTools.some((t) => /^(?:WebSearch|WebFetch)$/u.test(t));
+      const sandboxModeValue = canCodexEditWorkspace(request)
+        ? "workspace-write"
+        : "read-only";
       writeFileSync(
         path.join(codexHome, "config.toml"),
-        'approval_policy = "never"\n\n[mcp_servers]\n',
+        [
+          'approval_policy = "never"',
+          `sandbox_mode = "${sandboxModeValue}"`,
+          `web_search_request = ${String(allowWebSearch)}`,
+          "",
+          "[mcp_servers]",
+          "",
+        ].join("\n"),
         { encoding: "utf8", mode: 0o600 },
       );
       /** @type {Record<string, string>} */

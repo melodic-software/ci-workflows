@@ -1157,10 +1157,19 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
       stage: "code-review",
     });
     assert.equal(cfgCode.outputs.adapter, "codex");
+    assert.equal(cfgCode.outputs.model, "gpt-5.3-codex");
     assert.equal(cfgCode.outputs["adapter-credential-env"], "OPENAI_API_KEY");
     assert.equal(cfgCode.outputs["pipeline-execution-mode"], "sync");
     assert.equal(cfgCode.outputs["simplify-trigger"], "post-merge-interval");
     assert.equal(cfgCode.outputs["simplify-interval-hours"], "6");
+
+    const cfgSweep = executeCommand({
+      command: "resolve-config",
+      workspaceDir: dir,
+      stage: "sweep",
+    });
+    assert.equal(cfgSweep.outputs.adapter, "custom-command");
+    assert.equal(cfgSweep.outputs.model, "");
 
     const resolvedSweep = executeCommand({
       command: "resolve-adapter",
@@ -1185,6 +1194,63 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
     });
     assert.equal(trustedSweep.outputs.adapter, "claude");
     assert.equal(trustedSweep.outputs["adapter-command"], "");
+
+    const badRelPayload = path.join(dir, "bad-rel-cmd.json");
+    writeFileSync(
+      badRelPayload,
+      JSON.stringify({
+        adapter: "custom-command",
+        adapterCommand: ["./tools/evil.sh"],
+      }),
+    );
+    assert.throws(
+      () =>
+        executeCommand({
+          command: "resolve-adapter",
+          workspaceDir: dir,
+          stage: "code-review",
+          allowWorkspaceOverride: false,
+          payloadFile: badRelPayload,
+        }),
+      /must be an absolute path outside workspace/u,
+    );
+
+    const badWsPayload = path.join(dir, "bad-ws-cmd.json");
+    writeFileSync(
+      badWsPayload,
+      JSON.stringify({
+        adapter: "custom-command",
+        adapterCommand: [path.join(dir, "evil.sh")],
+      }),
+    );
+    assert.throws(
+      () =>
+        executeCommand({
+          command: "resolve-adapter",
+          workspaceDir: dir,
+          stage: "code-review",
+          allowWorkspaceOverride: false,
+          payloadFile: badWsPayload,
+        }),
+      /must lie outside workspace/u,
+    );
+
+    const goodTrustedPayload = path.join(dir, "good-trusted-cmd.json");
+    writeFileSync(
+      goodTrustedPayload,
+      JSON.stringify({
+        adapter: "custom-command",
+        adapterCommand: ["/usr/local/bin/trusted-agent", "--json"],
+      }),
+    );
+    const goodTrusted = executeCommand({
+      command: "resolve-adapter",
+      workspaceDir: dir,
+      stage: "code-review",
+      allowWorkspaceOverride: false,
+      payloadFile: goodTrustedPayload,
+    });
+    assert.equal(goodTrusted.outputs.adapter, "custom-command");
 
     const dagPayload = path.join(dir, "dag.json");
     writeFileSync(

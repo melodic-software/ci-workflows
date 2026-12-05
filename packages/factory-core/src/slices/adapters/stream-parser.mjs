@@ -84,11 +84,16 @@ function parseJsonStructuredCandidate(text) {
   };
   const direct = tryParse(trimmed);
   if (direct !== undefined) return direct;
-  const fenced = trimmed.match(/```(?:json)?\s*\n([\s\S]*?)\n```/u);
-  if (fenced && typeof fenced[1] === "string") {
-    return tryParse(fenced[1].trim());
+  let lastParsed;
+  for (const match of trimmed.matchAll(/```(?:json)?\s*\n([\s\S]*?)\n```/gu)) {
+    if (typeof match[1] === "string") {
+      const candidate = tryParse(match[1].trim());
+      if (candidate !== undefined) {
+        lastParsed = candidate;
+      }
+    }
   }
-  return undefined;
+  return lastParsed;
 }
 
 /**
@@ -110,6 +115,7 @@ export function parseAgentStream(ndjsonText) {
   let structuredOutput;
   let sawTypedEvent = false;
   let geminiAssistantChunks = "";
+  let geminiDeltaActive = false;
   let sawGeminiDelta = false;
 
   for (const rawLine of ndjsonText.split(/\r?\n/u)) {
@@ -302,8 +308,15 @@ export function parseAgentStream(ndjsonText) {
       }
     } else if (rec.type === "message" && rec.role === "assistant") {
       if (rec.delta === true) {
+        if (!geminiDeltaActive) {
+          geminiAssistantChunks = "";
+          geminiDeltaActive = true;
+          turnsUsed += 1;
+        }
         sawGeminiDelta = true;
       } else {
+        geminiDeltaActive = false;
+        geminiAssistantChunks = "";
         turnsUsed += 1;
       }
       if (typeof rec.content === "string") {
@@ -312,6 +325,13 @@ export function parseAgentStream(ndjsonText) {
             ? geminiAssistantChunks + rec.content
             : rec.content;
       }
+    } else if (
+      (rec.type === "message" && rec.role !== "assistant") ||
+      rec.type === "tool_use" ||
+      rec.type === "tool_result"
+    ) {
+      geminiDeltaActive = false;
+      geminiAssistantChunks = "";
     } else if (rec.type === undefined && typeof rec.response === "string") {
       const candidate = parseJsonStructuredCandidate(rec.response);
       if (candidate !== undefined) {

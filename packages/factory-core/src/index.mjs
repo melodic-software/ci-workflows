@@ -47,6 +47,7 @@ export {
   createCustomCommandAdapter,
   createGeminiAdapter,
   GEMINI_DEFAULT_CREDENTIAL_ENV,
+  mapDisallowedToolsToGemini,
   PROVIDER_CREDENTIAL_ENV,
   parseAgentStream,
   protectGitMounts,

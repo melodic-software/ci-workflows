@@ -368,6 +368,7 @@ jobs:
           ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
           DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
           TOOLS: ${{ inputs.tools }}
+          TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}
           FALLBACK_READY: ${{ inputs.fallback-ready }}
           TRACEPARENT: ${{ steps.trace.outputs.traceparent }}
           PAYLOAD_FILE: ${{ runner.temp }}/invoke-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
@@ -387,12 +388,13 @@ jobs:
               promptPath: process.env.PROMPT_PATH,
               jsonSchemaPath: process.env.SCHEMA_PATH || "",
               workingDir: process.cwd(),
-              model: process.env.MODEL || "default",
+              model: process.env.MODEL || "",
               effort: process.env.EFFORT || "",
               maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
               permissionMode: process.env.PERMISSION_MODE || "dontAsk",
               allowedTools,
               disallowedTools,
+              trustedPromptsOnly: process.env.TRUSTED_PROMPTS_ONLY === "true",
               sandboxMode,
               traceparent: process.env.TRACEPARENT || "",
               credentialEnvVar: process.env.CREDENTIAL_ENV || "",
@@ -412,6 +414,7 @@ jobs:
           FACTORY_CUSTOM_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'custom-command' && secrets.CUSTOM_AGENT_TOKEN || '' }}
         with:
           command: invoke-agent-adapter
+          allow-workspace-override: ${{ inputs.trusted-prompts-only && 'false' || 'true' }}
           payload-file: ${{ runner.temp }}/invoke-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
           write-summary: 'false'
 
