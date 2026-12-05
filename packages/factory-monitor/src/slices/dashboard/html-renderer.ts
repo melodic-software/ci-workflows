@@ -13,6 +13,13 @@ import {
   type MetricTone,
   type ValidationCheckItem,
 } from "./dashboard-model.ts";
+import {
+  escapeHtml,
+  renderBottlenecksSection,
+  renderTracesSection,
+  renderWorktreesSection,
+  tonePillClass,
+} from "./section-renderers.ts";
 import type { StageMetricsSummary } from "./stage-taxonomy.ts";
 import { DASHBOARD_CSS } from "./styles.ts";
 import {
@@ -22,21 +29,7 @@ import {
   renderStagePipelineSvg,
 } from "./svg-charts.ts";
 
-/**
- * Escape HTML special characters (`&`, `<`, `>`, `"`, `'`) to neutralize XSS payloads.
- */
-export function escapeHtml(value: unknown): string {
-  return String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
-}
-
-function tonePillClass(tone: MetricTone): string {
-  return `pill pill-${tone}`;
-}
+export { escapeHtml };
 
 function sanitizeRelativeHref(url: string | null): string | null {
   if (!url?.startsWith("/") || url.startsWith("//")) return null;
@@ -201,39 +194,6 @@ export function renderFactoryDashboardHtml(
     })
     .join("");
 
-  const bottleneckRows = bottlenecks.bottlenecks
-    .map((item) => {
-      const sevTone: MetricTone =
-        item.severity === "high"
-          ? "danger"
-          : item.severity === "medium"
-            ? "warn"
-            : "neutral";
-      return `<tr><td><span class="${tonePillClass(sevTone)}">${escapeHtml(item.severity)}</span></td><td><code>${escapeHtml(item.category)}</code></td><td>${escapeHtml(item.repository ?? "fleet")}</td><td>${escapeHtml(item.summary)}</td></tr>`;
-    })
-    .join("");
-
-  const traceRows = traces.traces
-    .flatMap((tr) =>
-      tr.spans.map((sp) => {
-        const entity =
-          tr.entityKind && tr.entityId
-            ? `${tr.entityKind}#${tr.entityId}`
-            : "n/a";
-        const dur =
-          sp.durationMs === null ? "n/a" : formatDurationMs(sp.durationMs);
-        return `<tr><td><code>${escapeHtml(tr.traceId.slice(0, 12))}</code></td><td>${escapeHtml(entity)}</td><td><code>${escapeHtml(sp.stage || "-")}</code></td><td>${escapeHtml(sp.name)}</td><td>${escapeHtml(sp.status)}</td><td>${escapeHtml(dur)}</td></tr>`;
-      }),
-    )
-    .join("");
-
-  const worktreeRows = (worktrees?.entries ?? [])
-    .map(
-      (wt) =>
-        `<tr><td><code>${escapeHtml(wt.path)}</code></td><td>${escapeHtml(wt.branch)}</td><td>${wt.dirty ? "yes" : "no"}</td><td>${wt.stale ? "yes" : "no"}</td><td>${escapeHtml(wt.reasons.join("; ") || "clean")}</td></tr>`,
-    )
-    .join("");
-
   const refreshMeta =
     vm.refreshIntervalSec !== null
       ? `\n  <meta http-equiv="refresh" content="${escapeHtml(vm.refreshIntervalSec)}">`
@@ -243,6 +203,10 @@ export function renderFactoryDashboardHtml(
     vm.refreshIntervalSec !== null || safeApiUrl !== null
       ? `<div class="live-bar" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${vm.refreshIntervalSec !== null ? `<span class="pill pill-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span>` : ""}<a class="action-link" href="/">Refresh now</a>${safeApiUrl ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>` : ""}<a class="action-link" href="/healthz">Health</a></div>`
       : "";
+
+  const bottlenecksSectionHtml = renderBottlenecksSection(bottlenecks);
+  const tracesSectionHtml = renderTracesSection(traces, safeApiUrl);
+  const worktreesSectionHtml = renderWorktreesSection(worktrees, safeApiUrl);
 
   return `<!doctype html>
 <html lang="en" data-theme="${escapeHtml(vm.theme)}">
@@ -308,35 +272,11 @@ export function renderFactoryDashboardHtml(
       </div>
     </section>
 
-    <section aria-labelledby="bottlenecks-heading">
-      <h2 id="bottlenecks-heading">Active Bottlenecks &amp; PR-Age Alerts</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Severity</th><th>Category</th><th>Scope</th><th>Detail</th></tr></thead>
-          <tbody>${bottleneckRows || '<tr><td colspan="4" class="empty">No active bottlenecks</td></tr>'}</tbody>
-        </table>
-      </div>
-    </section>
+    ${bottlenecksSectionHtml}
 
-    <section aria-labelledby="traces-heading">
-      <h2 id="traces-heading">Correlated Traces</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Trace</th><th>Entity</th><th>Stage</th><th>Span</th><th>Status</th><th>Duration</th></tr></thead>
-          <tbody>${traceRows || '<tr><td colspan="6" class="empty">No trace spans</td></tr>'}</tbody>
-        </table>
-      </div>
-    </section>
+    ${tracesSectionHtml}
 
-    <section aria-labelledby="worktrees-heading">
-      <h2 id="worktrees-heading">Worktree Audit (Read-Only)</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Path</th><th>Branch</th><th>Dirty</th><th>Stale</th><th>Notes</th></tr></thead>
-          <tbody>${worktreeRows || '<tr><td colspan="5" class="empty">No worktrees audited</td></tr>'}</tbody>
-        </table>
-      </div>
-    </section>
+    ${worktreesSectionHtml}
 
     <footer>
       Generated by factory-monitor (read-only, zero external dependencies, strict CSP compatible).

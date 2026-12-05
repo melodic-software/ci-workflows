@@ -36,6 +36,7 @@ Options:
   --telemetry <path>     OTel spans / lane-outcome JSONL file
   --repo <owner/repo>    Target repository (repeatable)
   --repo-dir <path>      Git repository root for worktree-audit (default: cwd)
+  --repos-root <dir>     Root directory of local repo clones for live worktree audit (default: ghq.root)
   --stale-days <n>       Stale threshold in days for worktree-audit (default: 7)
   --trace-id <hex>       Filter trace command by 32-hex traceId
   --entity-kind <kind>   Filter trace command by entity kind (issue, pr, repo, sweep)
@@ -73,6 +74,7 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       telemetry: { type: "string" },
       repo: { type: "string", multiple: true },
       "repo-dir": { type: "string" },
+      "repos-root": { type: "string" },
       "stale-days": { type: "string" },
       "trace-id": { type: "string" },
       "entity-kind": { type: "string" },

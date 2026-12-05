@@ -226,6 +226,26 @@ code {
   color: var(--accent);
 }
 .empty { color: var(--text-muted); font-style: italic; }
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 1.75rem 0 0.75rem;
+}
+.section-head h2 { margin: 0; }
+.badge-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.section-note {
+  margin: 0 0 0.6rem;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
 footer {
   margin-top: 2rem;
   padding-top: 0.85rem;

@@ -10,6 +10,7 @@ import type {
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
+import { scrubToken } from "./token-provider.ts";
 
 const DEFAULT_CONCURRENCY = 6;
 const MAX_CONCURRENCY = 16;
@@ -159,17 +160,7 @@ export async function discoverOrgRepositories(
       if (!includeWithoutConfig) continue;
     }
 
-    const maxConcurrent =
-      summary.conwipHighWater !== null && summary.conwipHighWater > 0
-        ? summary.conwipHighWater
-        : outcome.target.maxConcurrent;
-
-    repositories.push(
-      Object.freeze({
-        ...outcome.target,
-        ...(maxConcurrent !== undefined ? { maxConcurrent } : {}),
-      }),
-    );
+    repositories.push(Object.freeze({ ...outcome.target }));
     conventions.push(summary);
   }
 
@@ -228,4 +219,103 @@ export function mergeRediscoveredRepos(
   );
   if (preserved.length === 0) return discovered;
   return mergeRepoTargets(preserved, discovered);
+}
+
+export interface RefreshTargetsState {
+  discoveredRepos: readonly MonitoredRepoConfig[];
+  lastDiscoverySucceeded: boolean;
+}
+
+export interface RefreshTargetsInput {
+  readonly client: GitHubEtagClient;
+  readonly configProvider: RepoConfigProvider;
+  readonly org?: string;
+  readonly explicitRepos: readonly MonitoredRepoConfig[];
+  readonly conventionByRepo: Map<string, RepoConventionSummary>;
+  readonly state: RefreshTargetsState;
+  readonly cycleCount: number;
+  readonly discoveryIntervalCycles: number;
+  readonly discoveryConcurrency?: number;
+  readonly shouldLoadExplicitConfig: boolean;
+  readonly token: string | null;
+  readonly cycleErrors: CollectorErrorEntry[];
+}
+
+/**
+ * Refresh org-discovered and explicitly configured targets and their `.factory.json` conventions.
+ */
+export async function refreshMonitoredTargets(
+  input: RefreshTargetsInput,
+): Promise<readonly MonitoredRepoConfig[]> {
+  const isPeriodicCadence =
+    input.cycleCount === 1 ||
+    (input.cycleCount - 1) % input.discoveryIntervalCycles === 0;
+  const shouldDiscover =
+    Boolean(input.org) &&
+    (isPeriodicCadence ||
+      !input.state.lastDiscoverySucceeded ||
+      input.state.discoveredRepos.length === 0);
+
+  if (input.org && shouldDiscover) {
+    try {
+      const discovered = await discoverOrgRepositories({
+        client: input.client,
+        org: input.org,
+        configProvider: input.configProvider,
+        ...(input.discoveryConcurrency !== undefined
+          ? { concurrency: input.discoveryConcurrency }
+          : {}),
+      });
+      input.state.lastDiscoverySucceeded = true;
+      input.state.discoveredRepos = mergeRediscoveredRepos(
+        input.state.discoveredRepos,
+        discovered.repositories,
+        discovered.errors,
+      );
+      for (const summary of discovered.conventions) {
+        input.conventionByRepo.set(summary.repository, summary);
+      }
+      for (const err of discovered.errors) {
+        input.cycleErrors.push(
+          Object.freeze({
+            repository: err.repository,
+            message: scrubToken(err.message, input.token),
+          }),
+        );
+      }
+    } catch (error) {
+      input.state.lastDiscoverySucceeded = false;
+      const msg = error instanceof Error ? error.message : String(error);
+      input.cycleErrors.push(
+        Object.freeze({
+          repository: `org:${input.org}`,
+          message: scrubToken(msg, input.token),
+        }),
+      );
+    }
+  }
+
+  const targets = mergeRepoTargets(
+    input.state.discoveredRepos,
+    input.explicitRepos,
+  );
+  if (input.shouldLoadExplicitConfig) {
+    for (const target of input.explicitRepos) {
+      const key = `${target.owner}/${target.repo}`;
+      if (!isPeriodicCadence && input.conventionByRepo.has(key)) continue;
+      try {
+        const cfg = await input.configProvider.loadRepoConfig(target);
+        input.conventionByRepo.set(key, cfg.summary);
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        input.cycleErrors.push(
+          Object.freeze({
+            repository: key,
+            message: `.factory.json convention load failed: ${scrubToken(msg, input.token)}`,
+          }),
+        );
+      }
+    }
+  }
+  return targets;
 }

@@ -599,8 +599,10 @@ test("summarizeFactoryConfig and discoverOrgRepositories adapt to valid, diverge
     first.repositories.map((r) => `${r.owner}/${r.repo}`),
     ["acme/alpha", "acme/beta"],
   );
-  assert.equal(first.repositories[0]?.maxConcurrent, 6);
-  assert.equal(first.repositories[1]?.maxConcurrent, 3);
+  assert.equal(first.repositories[0]?.maxConcurrent, undefined);
+  assert.equal(first.repositories[1]?.maxConcurrent, undefined);
+  assert.equal(first.conventions[0]?.conwipHighWater, 6);
+  assert.equal(first.conventions[1]?.conwipHighWater, 3);
   assert.equal(first.conventions.length, 2);
   assert.ok(maxInFlight <= 2);
 
@@ -711,7 +713,8 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
   const state = await daemon.runCycle();
   assert.equal(state.status.summary.repoCount, 1);
   assert.equal(state.status.repositories[0]?.openReadyIssues, 2);
-  assert.equal(state.status.repositories[0]?.maxConcurrent, 5);
+  assert.equal(state.status.repositories[0]?.maxConcurrent, 4);
+  assert.equal(state.repoConventions[0]?.conwipHighWater, 5);
   assert.equal(state.status.repositories[0]?.oldestPrAgeMs, 4 * 86_400_000);
   assert.equal(state.repoConventions.length, 1);
   assert.equal(state.collector.discoveryMode, "org");
@@ -810,7 +813,12 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
   const c1 = await daemon.runCycle();
   assert.equal(orgCalls, 1);
   assert.equal(c1.status.summary.repoCount, 1);
-  assert.equal(c1.status.repositories[0]?.maxConcurrent, 3);
+  assert.equal(c1.status.repositories[0]?.maxConcurrent, 4);
+  assert.equal(
+    c1.repoConventions.find((c) => c.repository === "acme/pinned")
+      ?.conwipHighWater,
+    3,
+  );
   assert.ok(
     c1.errors.some((e) =>
       e.message.includes("agent-ready issues fetch failed"),
@@ -836,7 +844,12 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
   const pinnedRepo = c3.status.repositories.find(
     (r) => r.repository === "acme/pinned",
   );
-  assert.equal(pinnedRepo?.maxConcurrent, 7);
+  assert.equal(pinnedRepo?.maxConcurrent, 4);
+  assert.equal(
+    c3.repoConventions.find((c) => c.repository === "acme/pinned")
+      ?.conwipHighWater,
+    7,
+  );
   assert.ok(c3.errors.some((e) => e.repository === "acme/alpha"));
   daemon.stop();
 });

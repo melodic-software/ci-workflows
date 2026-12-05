@@ -45,7 +45,8 @@ function makeCheck(
 export function buildValidationChecks(
   snapshot: NormalizedDashboardSnapshot,
 ): readonly ValidationCheckItem[] {
-  const { status, budget, collector, repoConventions } = snapshot;
+  const { status, bottlenecks, traces, budget, collector, repoConventions } =
+    snapshot;
 
   const tokenSource = collector?.tokenSource ?? null;
   const authCheck =
@@ -253,6 +254,37 @@ export function buildValidationChecks(
               `All ${status.summary.totalPrs} open PR(s) within 24h age threshold`,
             );
 
+  const totalSpans = traces.traces.reduce(
+    (sum, tr) => sum + tr.spans.length,
+    0,
+  );
+  const totalRuns = bottlenecks.kpiRollup.workflowSkipRepeat.totalRuns;
+  const totalMerges = bottlenecks.kpiRollup.autonomousMerge.totalMerges;
+  const telemetryCheck =
+    totalSpans > 0
+      ? makeCheck(
+          "telemetry-freshness",
+          "Telemetry & Spans",
+          "pass",
+          `${traces.traces.length} traces / ${totalSpans} spans`,
+          `${totalRuns} workflow runs, ${totalMerges} merged PRs tracked`,
+        )
+      : totalRuns > 0 || totalMerges > 0
+        ? makeCheck(
+            "telemetry-freshness",
+            "Telemetry & Spans",
+            "pass",
+            `${totalRuns} runs / ${totalMerges} merges`,
+            "Live KPI telemetry active (0 correlated trace spans yet)",
+          )
+        : makeCheck(
+            "telemetry-freshness",
+            "Telemetry & Spans",
+            "info",
+            "No spans yet",
+            "Awaiting workflow runs, OTel artifacts, or --telemetry JSONL",
+          );
+
   return Object.freeze([
     authCheck,
     discoveryCheck,
@@ -260,5 +292,6 @@ export function buildValidationChecks(
     collectorCheck,
     configCheck,
     prAgeCheck,
+    telemetryCheck,
   ]);
 }

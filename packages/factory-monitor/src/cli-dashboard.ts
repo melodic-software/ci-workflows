@@ -47,6 +47,9 @@ export interface RunDashboardCliOptions {
   readonly observedAt: string;
   readonly org?: string;
   readonly tokenCmd?: string;
+  readonly reposRoot?: string;
+  readonly staleDays?: number;
+  readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly configuredRepos: readonly MonitoredRepoConfig[];
   readonly loadSnapshotFile: (
     snapshotPath: string | undefined,
@@ -86,6 +89,9 @@ export async function runDashboardCommand(
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       ...(opts.token !== undefined ? { token: opts.token } : {}),
       ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
+      ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
+      ...(opts.staleDays !== undefined ? { staleDays: opts.staleDays } : {}),
+      ...(opts.runGit ? { runGit: opts.runGit } : {}),
     });
 
     await daemon.start();
@@ -107,6 +113,7 @@ export async function runDashboardCommand(
             status: live.status,
             bottlenecks: live.bottlenecks,
             traces: live.traces,
+            worktrees: live.worktrees,
             budget: live.budget,
             history: live.history,
             repoConventions: live.repoConventions,
@@ -199,6 +206,9 @@ export async function runDashboardCommand(
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       ...(opts.token !== undefined ? { token: opts.token } : {}),
       ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
+      ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
+      ...(opts.staleDays !== undefined ? { staleDays: opts.staleDays } : {}),
+      ...(opts.runGit ? { runGit: opts.runGit } : {}),
     });
     const state = await daemon.runCycle();
     daemon.stop();
@@ -206,6 +216,7 @@ export async function runDashboardCommand(
       status: state.status,
       bottlenecks: state.bottlenecks,
       traces: state.traces,
+      worktrees: state.worktrees,
       budget: state.budget,
       history: state.history,
       repoConventions: state.repoConventions,
