@@ -14,7 +14,7 @@ inputs:
       `evaluate-checks`, `evaluate-unblock`, `allocate-wip-slots`,
       `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
       `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
-      `derive-trace-context`, or `emit-telemetry`).
+      `derive-trace-context`, `emit-telemetry`, or `batch`).
     required: true
   config-path:
     description: Repository-relative path to `.factory.json`.

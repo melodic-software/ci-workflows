@@ -5,7 +5,12 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { resolveGitBaseRef, runStaticAnalysisCheck } from "./run.mjs";
+import {
+  parseRequestedTools,
+  resolveGitBaseRef,
+  runStaticAnalysisBatch,
+  runStaticAnalysisCheck,
+} from "./run.mjs";
 
 /**
  * Initialize a minimal git repo with one base commit and return its directory path.
@@ -319,5 +324,81 @@ fs.writeFileSync(binPath, "#!/usr/bin/env bash\\nprintf '{\\"diagnostics\\":[]}\
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(fakeBinDir, { recursive: true, force: true });
     fs.rmSync(fakeRunnerTemp, { recursive: true, force: true });
+  }
+});
+
+test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot across multiple tools", () => {
+  assert.deepEqual(
+    parseRequestedTools(["--tools=osv-scanner,biome,ruff,knip,vulture"], {}),
+    ["osv-scanner", "biome", "ruff", "knip", "vulture"],
+  );
+  assert.deepEqual(parseRequestedTools([], { STATIC_ANALYSIS_TOOL: "biome" }), [
+    "biome",
+  ]);
+  assert.throws(
+    () => parseRequestedTools(["--tools=biome,unknown-tool"], {}),
+    /unsupported tool "unknown-tool"/u,
+  );
+
+  const { dir, gitEnv } = createGitFixture({
+    "package.json": JSON.stringify({ name: "batch-fixture", type: "module" }),
+    "biome.json": JSON.stringify({
+      linter: { enabled: true, rules: { recommended: true } },
+    }),
+    "src/app.mjs": "export const ok = 1;\n",
+    "scripts/legacy.py": "def keep():\n    return 1\n",
+  });
+  const outFile = path.join(dir, ".gh-output");
+  const summaryFile = path.join(dir, ".gh-summary");
+  try {
+    fs.writeFileSync(outFile, "", "utf8");
+    fs.writeFileSync(summaryFile, "", "utf8");
+    const batch = runStaticAnalysisBatch({
+      tools: ["osv-scanner", "biome", "ruff", "knip", "vulture"],
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+      env: gitEnv,
+    });
+    assert.equal(batch.ok, true);
+    assert.deepEqual(batch.orderedTools, [
+      "osv-scanner",
+      "biome",
+      "ruff",
+      "knip",
+      "vulture",
+    ]);
+    assert.equal(batch.resultsByTool["osv-scanner"].skipped, true);
+    assert.equal(batch.resultsByTool.knip.skipped, true);
+    assert.equal(batch.resultsByTool.biome.ok, true);
+    assert.equal(batch.resultsByTool.ruff.ok, true);
+    assert.equal(batch.resultsByTool.vulture.ok, true);
+    assert.equal(batch.snapshot?.resolvedBaseRef, "HEAD");
+
+    const cliPath = path.join(import.meta.dirname, "run.mjs");
+    execFileSync(
+      process.execPath,
+      [cliPath, "--tools=osv-scanner,biome,ruff,knip,vulture"],
+      {
+        cwd: dir,
+        env: {
+          ...gitEnv,
+          ROOT_DIR: dir,
+          BASE_REF: "HEAD",
+          STATIC_ANALYSIS_ENABLED_KNIP: "false",
+          GITHUB_OUTPUT: outFile,
+          GITHUB_STEP_SUMMARY: summaryFile,
+        },
+        encoding: "utf8",
+      },
+    );
+    const ghOutput = fs.readFileSync(outFile, "utf8");
+    assert.match(ghOutput, /^osv-scanner-outcome=success$/mu);
+    assert.match(ghOutput, /^biome-outcome=success$/mu);
+    assert.match(ghOutput, /^ruff-outcome=success$/mu);
+    assert.match(ghOutput, /^knip-outcome=skipped$/mu);
+    assert.match(ghOutput, /^vulture-outcome=success$/mu);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
