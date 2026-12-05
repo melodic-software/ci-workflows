@@ -75,6 +75,11 @@ on:
       already-triaged:
         description: '`true` when triage was skipped because a matching trusted triage comment already exists.'
         value: ${{ jobs.resolve-config.outputs.already-triaged }}
+      dossier-command:
+        description: >-
+          Dossier command label applied during triage (`needs-exploration`,
+          `needs-research`, `needs-prototype`, `all` when multiple matched, or empty).
+        value: ${{ jobs.apply-triage.outputs.dossier-command }}
 
 permissions:
   contents: read
@@ -362,6 +367,7 @@ jobs:
       conwip-admitted: ${{ steps.apply.outputs.conwip-admitted }}
       failure-class: ${{ steps.select.outputs.failure-class }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
+      dossier-command: ${{ steps.apply.outputs.dossier-command }}
     steps:
       - name: Select winning leg output
         id: select
@@ -407,6 +413,7 @@ jobs:
             const path = require('node:path');
             const forbiddenExact = new Set(['agent-ready', 'provenance: untrusted', 'governance-managed']);
             const forbiddenPrefixes = ['work-class:', 'status:', 'merge-path:', 'post-merge:'];
+            const dossierCommandLabels = new Set(['needs-exploration', 'needs-research', 'needs-prototype']);
             const isForbidden = (label) => {
               const lower = label.toLowerCase();
               return forbiddenExact.has(lower) || forbiddenPrefixes.some((p) => lower.startsWith(p));
@@ -416,6 +423,7 @@ jobs:
               applied: 'false',
               needsHuman: 'false',
               conwipAdmitted: 'false',
+              dossierCommand: '',
               issueType: 'unknown',
               summary: alreadyTriaged ? 'already triaged for current issue content' : 'skipped',
               labelsApplied: 0,
@@ -446,6 +454,13 @@ jobs:
                 if (labels.length > 0) {
                   await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
                 }
+                const matchedDossier = labels.filter((l) => dossierCommandLabels.has(l));
+                out.dossierCommand =
+                  matchedDossier.length === 0
+                    ? ''
+                    : matchedDossier.length === 1
+                      ? matchedDossier[0]
+                      : 'all';
                 const sanitizedSummary = String(data.triage_summary || 'triage completed')
                   .replace(/\s*\u2014\s*/gu, ' - ')
                   .replaceAll(/@(?!\u200b)/gu, '@\u200b');
@@ -477,6 +492,7 @@ jobs:
             core.setOutput('triage-applied', out.applied);
             core.setOutput('needs-human', out.needsHuman);
             core.setOutput('conwip-admitted', out.conwipAdmitted);
+            core.setOutput('dossier-command', out.dossierCommand);
             core.setOutput('should-comment', out.shouldComment);
             fs.writeFileSync(
               process.env.SUMMARY_PAYLOAD,

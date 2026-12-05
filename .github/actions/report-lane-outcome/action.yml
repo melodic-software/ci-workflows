@@ -223,6 +223,31 @@ outputs:
       marker, as the same one JSON object without the marker
       (docs/lane-outcome.md); empty when no record was written.
     value: ${{ steps.outcome.outputs.record }}
+  duration-ms:
+    description: >-
+      Non-negative integer wall-clock duration in milliseconds parsed from the
+      execution result, or empty when unavailable.
+    value: ${{ steps.outcome.outputs.duration_ms }}
+  input-tokens:
+    description: >-
+      Non-negative integer input token count parsed from the leg log or
+      execution result, or empty when unavailable.
+    value: ${{ steps.outcome.outputs.input_tokens }}
+  output-tokens:
+    description: >-
+      Non-negative integer output token count parsed from the leg log or
+      execution result, or empty when unavailable.
+    value: ${{ steps.outcome.outputs.output_tokens }}
+  cache-read-tokens:
+    description: >-
+      Non-negative integer cache-read input token count parsed from the leg
+      log or execution result, or empty when unavailable.
+    value: ${{ steps.outcome.outputs.cache_read_tokens }}
+  cost-usd:
+    description: >-
+      Non-negative USD cost parsed from the execution result, or empty when
+      unavailable.
+    value: ${{ steps.outcome.outputs.cost_usd }}
 
 runs:
   using: composite
@@ -265,6 +290,7 @@ runs:
             failedShellCalls,
             FALLBACK_REASONS,
             laneReport,
+            readExecutionUsage,
             readLegLog,
             readMessages,
             readRunRecord,
@@ -306,6 +332,27 @@ runs:
           // runner's 4,096-character cut does not reach it.
           const laneId = process.env.LANE_ID ?? "";
           const credential = process.env.CREDENTIAL ?? "";
+          const telemetryUsage =
+            runRecord.usage ??
+            (laneId !== "" ? readExecutionUsage(executionFile) : null);
+          if (runRecord.durationMs !== null) {
+            core.setOutput("duration_ms", String(runRecord.durationMs));
+          }
+          if (runRecord.costUsd !== null) {
+            core.setOutput("cost_usd", String(runRecord.costUsd));
+          }
+          if (telemetryUsage?.input !== undefined) {
+            core.setOutput("input_tokens", String(telemetryUsage.input));
+          }
+          if (telemetryUsage?.output !== undefined) {
+            core.setOutput("output_tokens", String(telemetryUsage.output));
+          }
+          if (telemetryUsage?.cacheRead !== undefined) {
+            core.setOutput(
+              "cache_read_tokens",
+              String(telemetryUsage.cacheRead),
+            );
+          }
           // The run id, attempt, trace and span ids, and the job's GitHub
           // API calls so far, from the runner's context; record only.
           const runCtx = runContext({
