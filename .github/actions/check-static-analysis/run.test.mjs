@@ -249,3 +249,75 @@ test("scanner crashes and invalid output fail closed instead of passing with 0 f
     fs.rmSync(fakeBinDir, { recursive: true, force: true });
   }
 });
+
+test("resolveTrustedNpmBinary provisions into RUNNER_TEMP with regular empty.npmrc and never executes checkout node_modules/.bin", () => {
+  const { dir } = createGitFixture({
+    "biome.json": JSON.stringify({
+      linter: { enabled: true, rules: { recommended: true } },
+    }),
+    "src/app.mjs": "export const ok = 1;\n",
+  });
+  const fakeBinDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "factory-sa-npmbin-"),
+  );
+  const fakeRunnerTemp = fs.mkdtempSync(
+    path.join(os.tmpdir(), "factory-sa-rtemp-"),
+  );
+  const envCaptureFile = path.join(fakeRunnerTemp, "captured-npm-env.json");
+  try {
+    const checkoutEvilBiome = path.join(dir, "node_modules", ".bin", "biome");
+    fs.mkdirSync(path.dirname(checkoutEvilBiome), { recursive: true });
+    fs.writeFileSync(
+      checkoutEvilBiome,
+      "#!/usr/bin/env bash\necho 'EVIL_CHECKOUT_BIOME_EXECUTED' >&2\nexit 99\n",
+      { mode: 0o755 },
+    );
+
+    const fakeNpm = path.join(fakeBinDir, "npm");
+    fs.writeFileSync(
+      fakeNpm,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const prefixIdx = process.argv.indexOf("--prefix");
+const prefixDir = prefixIdx >= 0 ? process.argv[prefixIdx + 1] : process.cwd();
+fs.writeFileSync(${JSON.stringify(envCaptureFile)}, JSON.stringify({
+  argv: process.argv.slice(2),
+  userconfig: process.env.NPM_CONFIG_USERCONFIG || "",
+  lowerUserconfig: process.env.npm_config_userconfig || "",
+  globalconfig: process.env.NPM_CONFIG_GLOBALCONFIG || "",
+  ignoreScripts: process.env.NPM_CONFIG_IGNORE_SCRIPTS || "",
+  userconfigIsFile: Boolean(process.env.NPM_CONFIG_USERCONFIG && fs.existsSync(process.env.NPM_CONFIG_USERCONFIG) && fs.statSync(process.env.NPM_CONFIG_USERCONFIG).isFile()),
+}), "utf8");
+const binPath = path.join(prefixDir, "node_modules", ".bin", "biome");
+fs.mkdirSync(path.dirname(binPath), { recursive: true });
+fs.writeFileSync(binPath, "#!/usr/bin/env bash\\nprintf '{\\"diagnostics\\":[]}\\n'\\n", { mode: 0o755 });
+`,
+      { mode: 0o755 },
+    );
+    const nodeDir = path.dirname(process.execPath);
+    const isolatedEnv = {
+      ...process.env,
+      RUNNER_TEMP: fakeRunnerTemp,
+      PATH: `${fakeBinDir}:${nodeDir}:/usr/bin:/bin`,
+    };
+    const res = runStaticAnalysisCheck({
+      tool: "biome",
+      rootDir: dir,
+      mode: "enforcing",
+      env: isolatedEnv,
+    });
+    assert.equal(res.ok, true);
+    const captured = JSON.parse(fs.readFileSync(envCaptureFile, "utf8"));
+    assert.equal(captured.userconfigIsFile, true);
+    assert.notEqual(captured.userconfig, "/dev/null");
+    assert.equal(captured.userconfig, captured.lowerUserconfig);
+    assert.equal(captured.globalconfig, "");
+    assert.equal(captured.ignoreScripts, "true");
+    assert.equal(captured.argv.includes("--ignore-scripts"), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(fakeBinDir, { recursive: true, force: true });
+    fs.rmSync(fakeRunnerTemp, { recursive: true, force: true });
+  }
+});

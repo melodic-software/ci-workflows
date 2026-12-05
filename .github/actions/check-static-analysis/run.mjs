@@ -150,13 +150,16 @@ function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
   const binPath = path.join(baseCache, "node_modules", ".bin", binName);
   if (fs.existsSync(binPath)) return [binPath];
   fs.mkdirSync(baseCache, { recursive: true, mode: 0o700 });
-  const installEnv = {
-    ...env,
-    NPM_CONFIG_USERCONFIG: "/dev/null",
-    NPM_CONFIG_GLOBALCONFIG: "/dev/null",
-    NPM_CONFIG_IGNORE_SCRIPTS: "true",
-    npm_config_ignore_scripts: "true",
-  };
+  const emptyNpmrc = path.join(baseCache, "empty.npmrc");
+  fs.writeFileSync(emptyNpmrc, "", { encoding: "utf8", mode: 0o600 });
+  /** @type {NodeJS.ProcessEnv} */
+  const installEnv = { ...env };
+  delete installEnv.NPM_CONFIG_GLOBALCONFIG;
+  delete installEnv.npm_config_globalconfig;
+  installEnv.NPM_CONFIG_USERCONFIG = emptyNpmrc;
+  installEnv.npm_config_userconfig = emptyNpmrc;
+  installEnv.NPM_CONFIG_IGNORE_SCRIPTS = "true";
+  installEnv.npm_config_ignore_scripts = "true";
   const installRes = spawnSync(
     "npm",
     [
@@ -457,16 +460,25 @@ function runKnip(cwd, env) {
 }
 
 /**
- * Execute `osv-scanner scan source --format=json` using preinstalled or checksum+SLSA-verified binary.
+ * Resolve preinstalled or checksum+SLSA-verified `osv-scanner` binary path once per run.
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string}
+ */
+function resolveOsvBinary(env) {
+  return execFileSync("bash", [path.join(ACTION_DIR, "install-osv.sh")], {
+    env,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  }).trim();
+}
+
+/**
+ * Execute `osv-scanner scan source --format=json` using the resolved binary.
  * @param {string} cwd
  * @param {NodeJS.ProcessEnv} env
+ * @param {string} binary
  */
-function runOsvScanner(cwd, env) {
-  const binary = execFileSync(
-    "bash",
-    [path.join(ACTION_DIR, "install-osv.sh")],
-    { env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
-  ).trim();
+function runOsvScanner(cwd, env, binary) {
   const outFile = path.join(
     os.tmpdir(),
     `factory-osv-${String(process.pid)}-${String(Date.now())}.json`,
@@ -577,7 +589,8 @@ export function runStaticAnalysisCheck(opts) {
         skippedReason: "No dependency lockfiles or manifests found",
       });
     }
-    const findings = runOsvScanner(rootDir, env);
+    const osvBinary = resolveOsvBinary(env);
+    const findings = runOsvScanner(rootDir, env, osvBinary);
     let baseFindings;
     const changedLocks = changedAll
       ? changedAll.filter((p) => LOCKFILE_PATTERN.test(p))
@@ -595,7 +608,8 @@ export function runStaticAnalysisCheck(opts) {
           baseLockfiles,
         );
         try {
-          baseFindings = staged.length > 0 ? runOsvScanner(tmpDir, env) : [];
+          baseFindings =
+            staged.length > 0 ? runOsvScanner(tmpDir, env, osvBinary) : [];
         } finally {
           fs.rmSync(tmpDir, { recursive: true, force: true });
         }
@@ -706,12 +720,9 @@ export function runStaticAnalysisCheck(opts) {
 
   let headTargets = useDiffScopedScan ? changedMatching : matchingFiles;
   if (tool === "biome" && !useDiffScopedScan) {
-    const pluginsDir = path.join(rootDir, "plugins");
-    const hasPluginsJs =
-      includePlugins &&
-      fs.existsSync(pluginsDir) &&
-      matchingFiles.some((p) => p.startsWith("plugins/"));
-    headTargets = hasPluginsJs ? [".", "plugins"] : ["."];
+    headTargets = includePlugins
+      ? ["."]
+      : matchingFiles.filter((p) => !p.startsWith("plugins/"));
   }
 
   const biomeInv =
