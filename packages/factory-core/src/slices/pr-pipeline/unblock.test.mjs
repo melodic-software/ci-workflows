@@ -20,9 +20,12 @@ import {
   validateUnblockPatch,
 } from "./unblock.ts";
 import {
+  evaluateAutoResolvableThreads,
   extractCiLogFailureExcerpt,
   formatCheckAnnotationsExcerpt,
   MAX_CHECK_EXCERPT_CHARS,
+  normalizeFailingChecks,
+  redactSensitiveTokens,
   resolveCheckRunJobId,
   validateResolvedThreads,
 } from "./unblock-helpers.ts";
@@ -419,4 +422,104 @@ test("validateResolvedThreads enforces fail-closed allowlist, reply sanitization
     schema.properties.resolved_threads.items.properties.reply.maxLength,
     400,
   );
+});
+
+test("redactSensitiveTokens and normalizeFailingChecks scrub token patterns before context output", () => {
+  const tokGhs = ["ghs", "AbCdEfGhIjKlMnOpQrSt"].join("_");
+  const tokGhp = ["ghp", "1234567890abcdef1234"].join("_");
+  const tokGho = ["gho", "ZzYyXxWwVvUuTtSsRrQq"].join("_");
+  const tokPat = ["github", "pat", "11AA22BB33CC44DD"].join("_");
+  const tokSk = ["sk", "proj", "abcdefghijklmnopqrstuvwxyz"].join("-");
+  const tokBearer = ["Bearer", "eyJhbGciOiJIUzI1NiJ9.payload.sig"].join(" ");
+  const tokAws = ["AKIA", "0123456789ABCDEF"].join("");
+
+  const sample = [
+    `Error: leak ${tokGhs} and ${tokGhp}`,
+    `FAIL: ${tokGho} ${tokPat}`,
+    `##[error]${tokSk} ${tokBearer} ${tokAws}`,
+  ].join("\n");
+  const redacted = redactSensitiveTokens(sample);
+  for (const raw of [tokGhs, tokGhp, tokGho, tokPat, tokSk, tokAws]) {
+    assert.equal(redacted.includes(raw), false);
+  }
+  assert.equal(redacted.includes("eyJhbGciOiJIUzI1NiJ9"), false);
+  assert.match(redacted, /Bearer \[REDACTED\]/u);
+
+  const normalized = normalizeFailingChecks([
+    {
+      name: "Check Skills",
+      conclusion: "failure",
+      excerpt: "",
+      rawLog: sample,
+    },
+  ]);
+  assert.equal(normalized.length, 1);
+  assert.equal(normalized[0]?.excerpt.includes(tokGhs), false);
+  assert.match(normalized[0]?.excerpt ?? "", /\[REDACTED\]/u);
+});
+
+test("evaluateAutoResolvableThreads never resolves human threads and requires verification_passed", () => {
+  const threads = [
+    { id: "PRRT_bot", authorLogin: "cursor-bugbot[bot]", authorIsBot: true },
+    { id: "PRRT_other_bot", authorLogin: "other-bot[bot]", authorIsBot: true },
+    { id: "PRRT_human", authorLogin: "maintainer", authorIsBot: false },
+  ];
+  const configuredTrustedBots = ["claude", "cursor-bugbot"];
+
+  const okRes = evaluateAutoResolvableThreads({
+    output: {
+      status: "no-changes",
+      verification_passed: true,
+      resolved_threads: [
+        { id: "PRRT_bot", reply: "Verified at HEAD in src/a.ts" },
+        { id: "PRRT_other_bot", reply: "Not configured" },
+        { id: "PRRT_human", reply: "Human thread must not auto-resolve" },
+        { id: "PRRT_forged", reply: "Unknown" },
+      ],
+    },
+    unresolvedThreads: threads,
+    configuredTrustedBots,
+    hasPatch: false,
+    pushed: false,
+  });
+  assert.equal(okRes.skippedReason, "");
+  assert.deepEqual(okRes.accepted, [
+    { id: "PRRT_bot", reply: "Verified at HEAD in src/a.ts" },
+  ]);
+  assert.deepEqual(
+    okRes.rejected.map((r) => [r.id, r.reason]),
+    [
+      ["PRRT_other_bot", "human-or-unconfigured-author"],
+      ["PRRT_human", "human-or-unconfigured-author"],
+      ["PRRT_forged", "untrusted-thread-id"],
+    ],
+  );
+
+  const unverifiedNoChanges = evaluateAutoResolvableThreads({
+    output: {
+      status: "no-changes",
+      verification_passed: false,
+      resolved_threads: [{ id: "PRRT_bot", reply: "Claimed fixed" }],
+    },
+    unresolvedThreads: threads,
+    configuredTrustedBots,
+    hasPatch: false,
+    pushed: false,
+  });
+  assert.equal(unverifiedNoChanges.accepted.length, 0);
+  assert.equal(unverifiedNoChanges.skippedReason, "verification-not-passed");
+
+  const unpushedPatch = evaluateAutoResolvableThreads({
+    output: {
+      status: "fixed",
+      verification_passed: true,
+      resolved_threads: [{ id: "PRRT_bot", reply: "Fixed" }],
+    },
+    unresolvedThreads: threads,
+    configuredTrustedBots,
+    hasPatch: true,
+    pushed: false,
+  });
+  assert.equal(unpushedPatch.accepted.length, 0);
+  assert.equal(unpushedPatch.skippedReason, "patch-not-pushed");
 });

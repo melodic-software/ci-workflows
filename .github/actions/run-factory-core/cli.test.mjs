@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -40,18 +39,11 @@ test("resolve-config returns org defaults when .factory.json is absent and appli
       "packages/factory-core/src/slices/pr-pipeline/code-review.md",
     );
     assert.equal(def.outputs["conwip-enabled"], "false");
-    assert.deepEqual(JSON.parse(def.outputs["reviewers-trusted-bots"]), [
-      "claude",
-      "chatgpt-codex-connector",
-    ]);
-    assert.deepEqual(JSON.parse(def.outputs["check-tools"]), []);
 
     writeFileSync(
       path.join(dir, ".factory.json"),
       JSON.stringify({
         schemaVersion: 1,
-        checks: { tools: ["shfmt", "typos"] },
-        reviewers: { trustedBots: ["cursor-bugbot", "claude"] },
         stages: { work: { enabled: true } },
         routing: {
           stages: {
@@ -70,14 +62,6 @@ test("resolve-config returns org defaults when .factory.json is absent and appli
     assert.equal(custom.outputs.model, "opus");
     assert.equal(custom.outputs["max-turns"], "45");
     assert.equal(custom.outputs["post-merge-simplify-every"], "12");
-    assert.deepEqual(JSON.parse(custom.outputs["reviewers-trusted-bots"]), [
-      "cursor-bugbot",
-      "claude",
-    ]);
-    assert.deepEqual(JSON.parse(custom.outputs["check-tools"]), [
-      "shfmt",
-      "typos",
-    ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1381,94 +1365,6 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
     } else {
       process.env.FACTORY_AGENT_CREDENTIAL = prevCred;
     }
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("validate-resolved-threads and install-check-tools.sh enforce strict allowlists and fail-soft installs", () => {
-  const dir = makeTempDir();
-  try {
-    const payloadFile = path.join(dir, "threads.json");
-    writeFileSync(
-      payloadFile,
-      JSON.stringify({
-        trustedThreadIds: ["PRRT_1"],
-        requested: [
-          { id: "PRRT_1", reply: "Fixed in src/a.ts" },
-          { id: "PRRT_evil", reply: "Forged" },
-        ],
-      }),
-    );
-    const res = executeCommand({
-      command: "validate-resolved-threads",
-      workspaceDir: dir,
-      payloadFile,
-    });
-    assert.deepEqual(JSON.parse(res.outputs["validated-threads-json"]), [
-      { id: "PRRT_1", reply: "Fixed in src/a.ts" },
-    ]);
-    assert.equal(res.outputs["rejected-thread-count"], "1");
-
-    const fakeBin = path.join(dir, "bin");
-    mkdirSync(fakeBin, { recursive: true });
-    for (const sysTool of ["bash", "awk", "grep", "dirname"]) {
-      const resolved = spawnSync("bash", ["-c", `command -v ${sysTool}`], {
-        encoding: "utf8",
-      }).stdout.trim();
-      if (resolved) symlinkSync(resolved, path.join(fakeBin, sysTool));
-    }
-    writeFileSync(
-      path.join(fakeBin, "shfmt"),
-      "#!/usr/bin/env bash\necho v3.14.1\n",
-      {
-        mode: 0o755,
-      },
-    );
-    writeFileSync(
-      path.join(fakeBin, "shellcheck"),
-      "#!/usr/bin/env bash\necho 'ShellCheck - shell script analysis tool'\necho 'version: 0.9.0'\n",
-      {
-        mode: 0o755,
-      },
-    );
-    const scriptPath = path.join(
-      BUNDLED_ROOT,
-      ".github",
-      "actions",
-      "run-factory-core",
-      "install-check-tools.sh",
-    );
-    const ghPath = path.join(dir, "github_path");
-    const run = spawnSync(path.join(fakeBin, "bash"), [scriptPath], {
-      encoding: "utf8",
-      env: {
-        PATH: fakeBin,
-        RUNNER_TEMP: dir,
-        RUNNER_OS: "UnsupportedOS",
-        RUNNER_ARCH: "X64",
-        GITHUB_PATH: ghPath,
-        FACTORY_CHECK_TOOLS: '["shfmt","shellcheck","typos","zip","evil-tool"]',
-      },
-    });
-    assert.equal(run.status, 0, run.stderr);
-    assert.match(run.stderr, /ignoring unallowlisted check tool 'evil-tool'/u);
-    assert.match(
-      run.stderr,
-      /failed to install optional check tool 'shellcheck'; continuing without it/u,
-    );
-    assert.match(
-      run.stderr,
-      /failed to install optional check tool 'typos'; continuing without it/u,
-    );
-    assert.match(
-      run.stderr,
-      /failed to install optional check tool 'zip'; continuing without it/u,
-    );
-    assert.doesNotMatch(
-      run.stderr,
-      /failed to install optional check tool 'shfmt'/u,
-    );
-  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -16,6 +16,15 @@ const LOG_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+/u;
 const HIGH_SIGNAL_LINE_RE =
   /(?:##\[error\]|::error\b|ABOVE |VIOLATION:|\b(?:FAIL|FAILED|FAILURE)\b|Error:)/u;
 const JOB_ID_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
+const SENSITIVE_TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
+  [
+    /\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})\b/gu,
+    "[REDACTED]",
+  ],
+  [/\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}\b/gu, "[REDACTED]"],
+  [/\bBearer[ \t]+[A-Za-z0-9._~+/=-]{8,}/gu, "Bearer [REDACTED]"],
+  [/\bAKIA[0-9A-Z]{16}\b/gu, "[REDACTED]"],
+];
 
 export interface CheckRunRef {
   readonly id?: unknown;
@@ -44,6 +53,50 @@ export interface RejectedResolvedThread {
 export interface ResolvedThreadsValidation {
   readonly accepted: readonly ValidatedResolvedThread[];
   readonly rejected: readonly RejectedResolvedThread[];
+}
+
+export interface UnresolvedThreadMeta {
+  readonly id?: unknown;
+  readonly authorLogin?: unknown;
+  readonly authorIsBot?: unknown;
+}
+
+export interface EvaluateAutoResolvableThreadsInput {
+  readonly output:
+    | {
+        readonly status?: unknown;
+        readonly verification_passed?: unknown;
+        readonly resolved_threads?: unknown;
+      }
+    | null
+    | undefined;
+  readonly unresolvedThreads?: readonly UnresolvedThreadMeta[];
+  readonly configuredTrustedBots?: readonly string[];
+  readonly hasPatch?: boolean;
+  readonly pushed?: boolean;
+}
+
+export interface AutoResolvableThreadsResult extends ResolvedThreadsValidation {
+  readonly skippedReason: string;
+}
+
+/**
+ * Redact token-like secrets (`ghs_`, `ghp_`, `gho_`, `github_pat_`, `sk-`,
+ * `Bearer `, `AKIA`) before writing CI log or annotation excerpts to artifacts.
+ */
+export function redactSensitiveTokens(text: string): string {
+  let out = String(text ?? "");
+  for (const [pattern, replacement] of SENSITIVE_TOKEN_PATTERNS) {
+    out = out.replaceAll(pattern, replacement);
+  }
+  return out;
+}
+
+function normalizeBotLogin(login: unknown): string {
+  return String(login ?? "")
+    .trim()
+    .replace(/\[bot\]$/iu, "")
+    .toLowerCase();
 }
 
 function stripAnsi(text: string): string {
@@ -111,7 +164,7 @@ export function formatCheckAnnotationsExcerpt(
       .join(" ");
     lines.push(prefix && msg ? `${prefix}: ${msg}` : prefix || msg);
   }
-  return capChars(lines.join("\n"), maxChars);
+  return capChars(redactSensitiveTokens(lines.join("\n")), maxChars);
 }
 
 /**
@@ -144,7 +197,54 @@ export function extractCiLogFailureExcerpt(
 
   const chosen =
     signalLines.length > 0 ? signalLines : cleanedLines.slice(-tailLines);
-  return capChars(chosen.join("\n"), maxChars);
+  return capChars(redactSensitiveTokens(chosen.join("\n")), maxChars);
+}
+
+export interface RawFailingCheckLike {
+  readonly name?: unknown;
+  readonly conclusion?: unknown;
+  readonly excerpt?: unknown;
+  readonly annotations?: readonly CheckAnnotationLike[];
+  readonly rawLog?: unknown;
+}
+
+export interface NormalizedFailingCheck {
+  readonly name: string;
+  readonly conclusion: string;
+  readonly excerpt: string;
+}
+
+/**
+ * Normalize raw failing checks into compact, token-redacted excerpts capped at `maxChars`.
+ */
+export function normalizeFailingChecks(
+  checks: readonly RawFailingCheckLike[] | undefined,
+  maxChars = MAX_CHECK_EXCERPT_CHARS,
+): readonly NormalizedFailingCheck[] {
+  if (!Array.isArray(checks)) return Object.freeze([]);
+  return Object.freeze(
+    checks.map((check) => {
+      const existing = String(check?.excerpt ?? "").trim();
+      let combined = existing;
+      if (combined === "") {
+        const parts: string[] = [];
+        const ann = formatCheckAnnotationsExcerpt(check?.annotations, maxChars);
+        if (ann !== "") parts.push(ann);
+        if (typeof check?.rawLog === "string" && check.rawLog.trim() !== "") {
+          const logExcerpt = extractCiLogFailureExcerpt(check.rawLog, {
+            maxChars,
+          });
+          if (logExcerpt !== "") parts.push(logExcerpt);
+        }
+        combined = parts.join("\n");
+      }
+      return Object.freeze({
+        name: String(check?.name || "check"),
+        conclusion: String(check?.conclusion || "failure"),
+        excerpt: capChars(redactSensitiveTokens(combined), maxChars),
+      });
+    }),
+  );
 }
 
 function sanitizeThreadReply(raw: unknown): string {
@@ -214,5 +314,68 @@ export function validateResolvedThreads(
   return Object.freeze({
     accepted: Object.freeze(accepted),
     rejected: Object.freeze(rejected),
+  });
+}
+
+/**
+ * Fail-closed gate for automated review thread resolution:
+ * - Requires `output.verification_passed === true` (even on `no-changes` rounds).
+ * - Blocks resolution when `status === "needs-human"` or a patch was not pushed.
+ * - Never auto-resolves human threads: strictly restricts allowlisted IDs to
+ *   threads authored by a bot (`authorIsBot === true`) listed in `configuredTrustedBots`.
+ */
+export function evaluateAutoResolvableThreads(
+  input: EvaluateAutoResolvableThreadsInput,
+): AutoResolvableThreadsResult {
+  const empty = (skippedReason: string): AutoResolvableThreadsResult =>
+    Object.freeze({
+      accepted: Object.freeze([]),
+      rejected: Object.freeze([]),
+      skippedReason,
+    });
+
+  const output = input.output;
+  if (!output || typeof output !== "object") return empty("missing-output");
+  if (output.status === "needs-human") return empty("needs-human");
+  if (output.verification_passed !== true) {
+    return empty("verification-not-passed");
+  }
+  if (input.hasPatch === true && input.pushed !== true) {
+    return empty("patch-not-pushed");
+  }
+
+  const configuredBotSet = new Set<string>();
+  if (Array.isArray(input.configuredTrustedBots)) {
+    for (const bot of input.configuredTrustedBots) {
+      const normalized = normalizeBotLogin(bot);
+      if (normalized !== "") configuredBotSet.add(normalized);
+    }
+  }
+
+  const botThreadIds: string[] = [];
+  const nonBotThreadIds = new Set<string>();
+  if (Array.isArray(input.unresolvedThreads)) {
+    for (const thread of input.unresolvedThreads) {
+      const id = typeof thread?.id === "string" ? thread.id.trim() : "";
+      if (id === "") continue;
+      const login = normalizeBotLogin(thread?.authorLogin);
+      if (thread?.authorIsBot === true && configuredBotSet.has(login)) {
+        botThreadIds.push(id);
+      } else {
+        nonBotThreadIds.add(id);
+      }
+    }
+  }
+
+  const base = validateResolvedThreads(output.resolved_threads, botThreadIds);
+  const rejected = base.rejected.map((item) =>
+    item.reason === "untrusted-thread-id" && nonBotThreadIds.has(item.id)
+      ? Object.freeze({ id: item.id, reason: "human-or-unconfigured-author" })
+      : item,
+  );
+  return Object.freeze({
+    accepted: base.accepted,
+    rejected: Object.freeze(rejected),
+    skippedReason: "",
   });
 }

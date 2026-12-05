@@ -132,14 +132,23 @@ install_ruff_tool() {
     return 1
   fi
   install -d -m 0755 -- "$bin_dir"
+  local work
+  work="$(mktemp -d "$runtime_root/install-ruff.XXXXXXXX")"
+  trap 'rm -rf -- "${work:-}"' RETURN
   if command -v uv >/dev/null 2>&1; then
-    UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "ruff==${version}"
+    (
+      cd "$work"
+      UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "ruff==${version}"
+    )
     append_github_path "$bin_dir"
     return 0
   fi
   if command -v python3 >/dev/null 2>&1; then
     local py_dir="$runtime_root/py-ruff"
-    python3 -m pip install --quiet --disable-pip-version-check --target "$py_dir" "ruff==${version}"
+    (
+      cd "$work"
+      PYTHONSAFEPATH=1 python3 -I -m pip install --quiet --disable-pip-version-check --target "$py_dir" "ruff==${version}"
+    )
     if [[ -x "$py_dir/bin/ruff" ]]; then
       install -m 0755 -- "$py_dir/bin/ruff" "$bin_dir/ruff"
       append_github_path "$bin_dir"

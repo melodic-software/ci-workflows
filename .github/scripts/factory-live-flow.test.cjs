@@ -580,8 +580,11 @@ test("factory-work.yml select-wip-slot counts earlier in-progress runs for CONWI
   }
 });
 
-test("factory-pr-pipeline-unblock.yml fetch enriches failing checks from annotations/logs and respects configurable reviewer registry", async () => {
+test("factory-pr-pipeline-unblock.yml fetch enriches only github-actions logs, redacts tokens, and classifies human vs bot threads", async () => {
   const { doc } = readWorkflow("factory-pr-pipeline-unblock.yml");
+  const { executeCommand } = await import(
+    path.join(REPO_ROOT, ".github", "actions", "run-factory-core", "cli.mjs")
+  );
   const fetchStep = doc.jobs["resolve-unblock"].steps.find(
     (s) => s.id === "fetch",
   );
@@ -594,6 +597,7 @@ test("factory-pr-pipeline-unblock.yml fetch enriches failing checks from annotat
     const annotationCalls = [];
     const outputs = {};
     const headSha = "a".repeat(40);
+    const dynamicToken = ["ghs", "SecretValueForRedactionTest"].join("_");
     const github = {
       graphql: async () => ({
         repository: {
@@ -629,6 +633,21 @@ test("factory-pr-pipeline-unblock.yml fetch enriches failing checks from annotat
                   },
                 },
                 {
+                  id: "PRRT_human_1",
+                  isResolved: false,
+                  path: "src/app.ts",
+                  line: 15,
+                  comments: {
+                    nodes: [
+                      {
+                        author: { __typename: "User", login: "owner-user" },
+                        authorAssociation: "OWNER",
+                        body: "Human review comment",
+                      },
+                    ],
+                  },
+                },
+                {
                   id: "PRRT_unknown_bot",
                   isResolved: false,
                   path: "src/app.ts",
@@ -658,13 +677,33 @@ test("factory-pr-pipeline-unblock.yml fetch enriches failing checks from annotat
         checks: {
           listForRef: async () => ({
             data: {
-              check_runs: Array.from({ length: 6 }, (_, i) => ({
-                id: 1000 + i,
-                name: `Check ${i + 1}`,
-                conclusion: "failure",
-                details_url: `https://github.com/acme/demo/actions/runs/50/job/${2000 + i}`,
-                output: { title: "", summary: "" },
-              })),
+              check_runs: [
+                {
+                  id: 1000,
+                  name: "Check 1",
+                  conclusion: "failure",
+                  app: { slug: "github-actions" },
+                  details_url:
+                    "https://github.com/acme/demo/actions/runs/50/job/2000",
+                  output: { title: "", summary: "" },
+                },
+                {
+                  id: 1001,
+                  name: "Third Party Check",
+                  conclusion: "failure",
+                  app: { slug: "third-party-ci" },
+                  details_url: "https://ci.example.com/job/2001",
+                  output: { title: "", summary: "" },
+                },
+                ...Array.from({ length: 4 }, (_, i) => ({
+                  id: 1002 + i,
+                  name: `Check ${i + 3}`,
+                  conclusion: "failure",
+                  app: { slug: "github-actions" },
+                  details_url: `https://github.com/acme/demo/actions/runs/50/job/${2002 + i}`,
+                  output: { title: "", summary: "" },
+                })),
+              ],
             },
           }),
           listAnnotations: async ({ check_run_id }) => {
@@ -691,7 +730,7 @@ test("factory-pr-pipeline-unblock.yml fetch enriches failing checks from annotat
             return {
               data: [
                 "2026-12-05T10:00:00Z normal info line",
-                `2026-12-05T10:00:01Z ##[error]Job ${job_id} failed`,
+                `2026-12-05T10:00:01Z ##[error]Job ${job_id} failed token=${dynamicToken}`,
                 "2026-12-05T10:00:02Z VIOLATION: missing test",
               ].join("\n"),
             };
@@ -720,29 +759,39 @@ test("factory-pr-pipeline-unblock.yml fetch enriches failing checks from annotat
       },
     });
 
+    executeCommand({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payloadFile,
+    });
+
     const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
     assert.deepEqual(
-      payload.unresolvedThreads.map((t) => t.id),
-      ["PRRT_cursor_1"],
+      payload.unresolvedThreads.map((t) => [
+        t.id,
+        t.authorIsBot,
+        t.autoResolvable,
+      ]),
+      [
+        ["PRRT_cursor_1", true, true],
+        ["PRRT_human_1", false, false],
+      ],
     );
-    assert.equal(
-      annotationCalls.length,
-      5,
-      "should cap check enrichment at 5 failing checks",
-    );
-    assert.equal(logDownloadCalls.length, 5);
-    assert.equal(
-      logDownloadCalls[0],
-      2000,
-      "should prefer job_id parsed from details_url",
-    );
+    assert.equal(annotationCalls.length, 5);
+    assert.equal(logDownloadCalls.length, 4);
+    assert.equal(logDownloadCalls.includes(2001), false);
+    assert.equal(logDownloadCalls[0], 2000);
     assert.match(
       payload.failingChecks[0].excerpt,
       /README\.md:3 \[failure\] Lint: Line too long/u,
     );
     assert.match(
       payload.failingChecks[0].excerpt,
-      /##\[error\]Job 2000 failed/u,
+      /##\[error\]Job 2000 failed token=\[REDACTED\]/u,
+    );
+    assert.equal(
+      payload.failingChecks[0].excerpt.includes(dynamicToken),
+      false,
     );
     assert.match(payload.failingChecks[0].excerpt, /VIOLATION: missing test/u);
     assert.equal(payload.failingChecks[5].excerpt, "");
@@ -751,12 +800,22 @@ test("factory-pr-pipeline-unblock.yml fetch enriches failing checks from annotat
   }
 });
 
-test("factory-pr-pipeline-unblock.yml resolve-threads enforces fail-closed allowlist and falls back from OIDC token", async () => {
+test("factory-pr-pipeline-unblock.yml validate-threads + resolve-threads enforces bot-only allowlist, verification_passed, and github.token only", async () => {
   const { doc } = readWorkflow("factory-pr-pipeline-unblock.yml");
+  const { executeCommand } = await import(
+    path.join(REPO_ROOT, ".github", "actions", "run-factory-core", "cli.mjs")
+  );
+  const validateStep = doc.jobs["publish-unblock"].steps.find(
+    (s) => s.id === "validate-threads",
+  );
   const resolveStep = doc.jobs["publish-unblock"].steps.find(
     (s) => s.id === "resolve-threads",
   );
+  assert.equal(validateStep?.uses, "$/.github/actions/run-factory-core");
+  assert.equal(validateStep?.with?.command, "validate-resolved-threads");
   assert.ok(resolveStep?.with?.script);
+  assert.equal(resolveStep?.env?.MINT_TOKEN, undefined);
+  assert.doesNotMatch(resolveStep.with.script, /\bgetOctokit\b/u);
 
   const tmp = fs.mkdtempSync(
     path.join(os.tmpdir(), "factory-unblock-threads-"),
@@ -767,7 +826,15 @@ test("factory-pr-pipeline-unblock.yml resolve-threads enforces fail-closed allow
     fs.writeFileSync(
       contextFile,
       JSON.stringify({
-        unresolvedThreads: [{ id: "PRRT_trusted_1" }, { id: "PRRT_trusted_2" }],
+        configuredReviewerBots: ["claude", "cursor-bugbot"],
+        unresolvedThreads: [
+          {
+            id: "PRRT_bot_1",
+            authorLogin: "cursor-bugbot[bot]",
+            authorIsBot: true,
+          },
+          { id: "PRRT_human_1", authorLogin: "repo-owner", authorIsBot: false },
+        ],
       }),
       "utf8",
     );
@@ -782,94 +849,73 @@ test("factory-pr-pipeline-unblock.yml resolve-threads enforces fail-closed allow
         escalation_reason: "",
         resolved_threads: [
           {
-            id: "PRRT_trusted_1",
+            id: "PRRT_bot_1",
             reply: "Verified at HEAD in src/a.ts \u2014 fixed.",
           },
+          { id: "PRRT_human_1", reply: "Human thread must not auto-resolve" },
           { id: "PRRT_forged_999", reply: "Should never resolve" },
         ],
       }),
       "utf8",
     );
 
+    const validated = executeCommand({
+      command: "validate-resolved-threads",
+      workspaceDir: tmp,
+      payload: { outputFile, contextFile, hasPatch: false, pushed: false },
+    });
+    assert.equal(validated.outputs["rejected-thread-count"], "2");
+
     const calls = [];
-    const oidcClient = {
-      graphql: async (query, vars) => {
-        calls.push({ client: "oidc", query, vars });
-        if (query.includes("resolveReviewThread")) {
-          throw new Error("Resource not accessible by integration");
-        }
-        return {};
-      },
-    };
-    const fallbackGithub = {
-      graphql: async (query, vars) => {
-        calls.push({ client: "github", query, vars });
-        return {};
-      },
-    };
     const outputs = {};
-    const infoLogs = [];
     await runGithubScript(resolveStep.with.script, {
-      github: fallbackGithub,
-      getOctokit: () => oidcClient,
+      github: {
+        graphql: async (query, vars) => {
+          calls.push({ query, vars });
+          return {};
+        },
+      },
       context: { repo: { owner: "acme", repo: "demo" } },
       core: {
         setOutput: (k, v) => {
           outputs[k] = v;
         },
-        info: (m) => infoLogs.push(m),
+        info: () => {},
       },
       env: {
-        ARTIFACT_NAME: "out.json",
-        OUTPUT_DIR: tmp,
-        CONTEXT_FILE: contextFile,
-        PATCH_NAME: "",
-        PUSHED: "false",
-        MINT_TOKEN: "ghs_minted",
+        VALIDATED_THREADS_JSON: validated.outputs["validated-threads-json"],
+        REJECTED_THREAD_COUNT: validated.outputs["rejected-thread-count"],
       },
     });
 
     assert.equal(outputs["resolved-thread-count"], "1");
-    assert.equal(
-      calls.length,
-      3,
-      "reply once on oidc, resolve fails on oidc, resolve retries on github without duplicate reply",
-    );
-    assert.equal(calls[0].client, "oidc");
+    assert.equal(calls.length, 2);
     assert.match(calls[0].query, /addPullRequestReviewThreadReply/u);
-    assert.equal(calls[0].vars.threadId, "PRRT_trusted_1");
+    assert.equal(calls[0].vars.threadId, "PRRT_bot_1");
     assert.doesNotMatch(calls[0].vars.body, /\u2014/u);
-    assert.equal(calls[1].client, "oidc");
     assert.match(calls[1].query, /resolveReviewThread/u);
-    assert.equal(calls[2].client, "github");
-    assert.match(calls[2].query, /resolveReviewThread/u);
-    assert.ok(
-      calls.every((c) => c.vars.threadId !== "PRRT_forged_999"),
-      "forged thread ID must never trigger GraphQL calls",
-    );
+    assert.equal(calls[1].vars.threadId, "PRRT_bot_1");
 
-    const skippedOutputs = {};
-    const skippedCalls = [];
-    await runGithubScript(resolveStep.with.script, {
-      github: { graphql: async (q, v) => skippedCalls.push({ q, v }) },
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        setOutput: (k, v) => {
-          skippedOutputs[k] = v;
-        },
-        info: () => {},
-      },
-      env: {
-        ARTIFACT_NAME: "out.json",
-        OUTPUT_DIR: tmp,
-        CONTEXT_FILE: contextFile,
-        PATCH_NAME: "patch.diff",
-        PUSHED: "false",
-        MINT_TOKEN: "",
-      },
+    fs.writeFileSync(
+      outputFile,
+      JSON.stringify({
+        status: "no-changes",
+        summary: "Could not run tests",
+        changed_files: [],
+        verification_command: "",
+        verification_passed: false,
+        escalation_reason: "",
+        resolved_threads: [{ id: "PRRT_bot_1", reply: "Claimed fixed" }],
+      }),
+      "utf8",
+    );
+    const blocked = executeCommand({
+      command: "validate-resolved-threads",
+      workspaceDir: tmp,
+      payload: { outputFile, contextFile, hasPatch: false, pushed: false },
     });
-    assert.equal(skippedOutputs["resolved-thread-count"], "0");
-    assert.equal(skippedCalls.length, 0);
+    assert.equal(blocked.outputs["validated-threads-json"], "[]");
+    assert.equal(blocked.outputs["skipped-reason"], "verification-not-passed");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

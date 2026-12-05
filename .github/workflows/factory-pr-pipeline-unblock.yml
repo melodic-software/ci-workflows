@@ -191,22 +191,14 @@ jobs:
               `query($owner: String!, $repo: String!, $number: Int!) {
                 repository(owner: $owner, name: $repo) {
                   pullRequest(number: $number) {
-                    state
-                    isDraft
-                    isCrossRepository
-                    headRefOid
-                    headRefName
-                    baseRefName
+                    state isDraft isCrossRepository headRefOid headRefName baseRefName
                     headRepository { nameWithOwner }
                     baseRepository { nameWithOwner }
                     labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
                     reviewThreads(first: 100) {
                       pageInfo { hasNextPage }
                       nodes {
-                        id
-                        isResolved
-                        path
-                        line
+                        id isResolved path line
                         comments(first: 1) { nodes { author { __typename login } authorAssociation body } }
                       }
                     }
@@ -231,10 +223,8 @@ jobs:
               const parsedBots = JSON.parse(process.env.REVIEWERS_TRUSTED_BOTS || '[]');
               if (Array.isArray(parsedBots)) configuredBots = parsedBots;
             } catch {}
-            const FEEDBACK_BOTS = new Set([
-              ...MARKER_BOTS,
-              ...configuredBots.map(baseBotLogin).filter(Boolean),
-            ]);
+            const CONFIGURED_BOTS = new Set(configuredBots.map(baseBotLogin).filter(Boolean));
+            const FEEDBACK_BOTS = new Set([...MARKER_BOTS, ...CONFIGURED_BOTS]);
             const isTrustedFeedback = ({ login, isBot, association }) =>
               FEEDBACK_ASSOC.has(String(association || '').toUpperCase()) ||
               (isBot && FEEDBACK_BOTS.has(baseBotLogin(login)));
@@ -259,13 +249,20 @@ jobs:
                   association: first?.authorAssociation,
                 });
               })
-              .map((t) => ({
-                id: t.id,
-                path: t.path || '',
-                line: t.line || undefined,
-                authorLogin: t.comments?.nodes?.[0]?.author?.login || '',
-                body: t.comments?.nodes?.[0]?.body || '',
-              }));
+              .map((t) => {
+                const first = t.comments?.nodes?.[0];
+                const authorLogin = first?.author?.login || '';
+                const authorIsBot = first?.author?.__typename === 'Bot';
+                return {
+                  id: t.id,
+                  path: t.path || '',
+                  line: t.line || undefined,
+                  authorLogin,
+                  authorIsBot,
+                  autoResolvable: authorIsBot && CONFIGURED_BOTS.has(baseBotLogin(authorLogin)),
+                  body: first?.body || '',
+                };
+              });
 
             let failingChecks = [];
             let reviewFindings = [];
@@ -275,44 +272,23 @@ jobs:
                 ref: headSha,
                 per_page: 100,
               });
-              const MAX_EXCERPT_CHARS = 2000;
-              const MAX_ENRICHED_CHECKS = 5;
-              const ANSI_RE = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu;
-              const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+/u;
-              const SIGNAL_RE = /(?:##\[error\]|:{2}error\b|ABOVE |VIOLATION:|\b(?:FAIL|FAILED|FAILURE)\b|Error:)/u;
               const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
-              const capExcerpt = (text) =>
-                text.length <= MAX_EXCERPT_CHARS ? text : `${text.slice(0, MAX_EXCERPT_CHARS - 3)}...`;
-              const extractLogSignals = (rawText) => {
-                const cleaned = [];
-                const signals = [];
-                let prev = '';
-                for (const line of String(rawText || '').split(/\r?\n/u)) {
-                  const text = line.replace(ANSI_RE, '').replace(TS_RE, '').trim();
-                  if (!text) continue;
-                  cleaned.push(text);
-                  if (SIGNAL_RE.test(text) && text !== prev) {
-                    signals.push(text);
-                    prev = text;
-                  }
-                }
-                const picked = signals.length > 0 ? signals : cleaned.slice(-15);
-                return capExcerpt(picked.join('\n'));
-              };
               const rawFailed = (checksRes.data.check_runs || []).filter((c) =>
                 ['failure', 'timed_out', 'action_required'].includes(String(c.conclusion || '')),
               );
               let enrichedCount = 0;
               failingChecks = [];
               for (const c of rawFailed) {
-                let excerpt = String(c.output?.summary || c.output?.title || '').trim();
-                if (!excerpt && enrichedCount < MAX_ENRICHED_CHECKS) {
+                const excerpt = String(c.output?.summary || c.output?.title || '').trim();
+                let annotations = [];
+                let rawLog = '';
+                if (!excerpt && enrichedCount < 5) {
                   const urlMatch = JOB_URL_RE.exec(String(c.details_url || ''));
                   const numericId = Number.isSafeInteger(Number(c.id)) && Number(c.id) > 0 ? Number(c.id) : null;
                   const jobId = urlMatch ? Number.parseInt(urlMatch[1], 10) : numericId;
-                  if (numericId || jobId) {
+                  const isActionsCheck = String(c.app?.slug || '').toLowerCase() === 'github-actions';
+                  if (numericId || (isActionsCheck && jobId)) {
                     enrichedCount += 1;
-                    const parts = [];
                     if (numericId) {
                       try {
                         const annRes = await github.rest.checks.listAnnotations({
@@ -320,29 +296,19 @@ jobs:
                           check_run_id: numericId,
                           per_page: 25,
                         });
-                        const annLines = (annRes.data || [])
-                          .map((a) => {
-                            const msg = String(a?.message || '').replace(ANSI_RE, '').replace(/\s+/gu, ' ').trim();
-                            const title = String(a?.title || '').replace(ANSI_RE, '').replace(/\s+/gu, ' ').trim();
-                            if (!msg && !title) return '';
-                            const loc = a?.path ? `${a.path}${a.start_line ? `:${a.start_line}` : ''}` : '';
-                            const lvl = a?.annotation_level ? `[${a.annotation_level}]` : '';
-                            const pfx = [loc, lvl, title].filter(Boolean).join(' ');
-                            return pfx && msg ? `${pfx}: ${msg}` : pfx || msg;
-                          })
-                          .filter(Boolean);
-                        if (annLines.length > 0) parts.push(annLines.join('\n'));
+                        annotations = Array.isArray(annRes.data) ? annRes.data : [];
                       } catch (err) {
                         core.info(`Check annotations fetch skipped for ${c.name}: ${err.message || err}`);
                       }
                     }
-                    if (parts.join('\n').length < 200 && jobId && github.rest.actions?.downloadJobLogsForWorkflowRun) {
+                    const annChars = annotations.reduce((sum, a) => sum + String(a?.message || '').length, 0);
+                    if (isActionsCheck && annChars < 200 && jobId && github.rest.actions?.downloadJobLogsForWorkflowRun) {
                       try {
                         const logRes = await github.rest.actions.downloadJobLogsForWorkflowRun({
                           ...context.repo,
                           job_id: jobId,
                         });
-                        const rawLog =
+                        const text =
                           typeof logRes.data === 'string'
                             ? logRes.data
                             : Buffer.isBuffer(logRes.data)
@@ -350,60 +316,45 @@ jobs:
                               : logRes.data instanceof ArrayBuffer
                                 ? Buffer.from(logRes.data).toString('utf8')
                                 : '';
-                        const logExcerpt = extractLogSignals(rawLog);
-                        if (logExcerpt) parts.push(logExcerpt);
+                        rawLog = text.slice(-65536);
                       } catch (err) {
                         core.info(`Job log fetch skipped for ${c.name} (job ${jobId}): ${err.message || err}`);
                       }
                     }
-                    excerpt = capExcerpt(parts.filter(Boolean).join('\n'));
                   }
                 }
                 failingChecks.push({
                   name: c.name || 'check',
                   conclusion: c.conclusion || 'failure',
-                  excerpt: capExcerpt(excerpt),
+                  excerpt,
+                  ...(annotations.length > 0 ? { annotations } : {}),
+                  ...(rawLog ? { rawLog } : {}),
                 });
               }
-              const allReviews = await github.paginate(
-                github.rest.pulls.listReviews,
-                { ...context.repo, pull_number: prNumber, per_page: 100 },
-              );
+              const allReviews = await github.paginate(github.rest.pulls.listReviews, {
+                ...context.repo, pull_number: prNumber, per_page: 100,
+              });
               const latestByReviewer = new Map();
               for (const r of allReviews) {
-                if (
-                  !isTrustedFeedback({
-                    login: r.user?.login,
-                    isBot: r.user?.type === 'Bot',
-                    association: r.author_association,
-                  })
-                ) {
+                if (!isTrustedFeedback({ login: r.user?.login, isBot: r.user?.type === 'Bot', association: r.author_association })) {
                   continue;
                 }
                 const reviewerKey = String(r.user?.id ?? r.user?.login ?? '');
-                if (!reviewerKey) continue;
-                if (r.state === 'CHANGES_REQUESTED' || r.state === 'APPROVED' || r.state === 'DISMISSED') {
+                if (reviewerKey && (r.state === 'CHANGES_REQUESTED' || r.state === 'APPROVED' || r.state === 'DISMISSED')) {
                   latestByReviewer.set(reviewerKey, r);
                 }
               }
               reviewFindings = [...latestByReviewer.values()]
                 .filter((r) => r.state === 'CHANGES_REQUESTED' && String(r.body || '').trim() !== '')
                 .slice(-5)
-                .map((r) => ({
-                  severity: 'changes-requested',
-                  message: r.body || '',
-                }));
+                .map((r) => ({ severity: 'changes-requested', message: r.body || '' }));
             }
 
             let pipelineOutcome = String(process.env.INPUT_PIPELINE_OUTCOME || '').trim().toLowerCase();
             if (!pipelineOutcome) {
-              if (failingChecks.some((c) => /pipeline/iu.test(c.name))) {
-                pipelineOutcome = 'fail';
-              } else if (reviewFindings.length > 0) {
-                pipelineOutcome = 'hold';
-              } else {
-                pipelineOutcome = 'pass';
-              }
+              pipelineOutcome = failingChecks.some((c) => /pipeline/iu.test(c.name))
+                ? 'fail'
+                : reviewFindings.length > 0 ? 'hold' : 'pass';
             }
 
             fs.writeFileSync(
@@ -411,10 +362,7 @@ jobs:
               JSON.stringify({
                 unblockEnabled: process.env.UNBLOCK_ENABLED === 'true',
                 maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
-                prNumber,
-                headSha,
-                headRef,
-                baseRef,
+                prNumber, headSha, headRef, baseRef,
                 triggerEvent: process.env.TRIGGER_EVENT || '',
                 prState: pr?.state || '',
                 isDraft: Boolean(pr?.isDraft),
@@ -426,10 +374,8 @@ jobs:
                 ciStatusFailed: failingChecks.length > 0,
                 pipelineOutcome,
                 unresolvedThreadCount: unresolvedThreads.length,
-                failingChecks,
-                reviewFindings,
-                unresolvedThreads,
-                comments,
+                configuredReviewerBots: [...CONFIGURED_BOTS],
+                failingChecks, reviewFindings, unresolvedThreads, comments,
               }),
               'utf8',
             );
@@ -716,66 +662,32 @@ jobs:
           structured-output-file: ${{ runner.temp }}/factory-unblock/${{ steps.select.outputs.artifact }}
           enforce-restricted-paths: 'true'
 
+      - name: Validate allowlisted review threads
+        id: validate-threads
+        if: ${{ !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.push.outputs.rejected-reason == '' && steps.push.outcome != 'failure' }}
+        uses: $/.github/actions/run-factory-core
+        env:
+          FACTORY_UNBLOCK_OUTPUT_FILE: ${{ runner.temp }}/factory-unblock/${{ steps.select.outputs.artifact }}
+          FACTORY_UNBLOCK_CONTEXT_FILE: ${{ runner.temp }}/factory-unblock-context/context.json
+          FACTORY_UNBLOCK_HAS_PATCH: ${{ steps.select.outputs.patch != '' }}
+          FACTORY_UNBLOCK_PUSHED: ${{ steps.push.outputs.pushed == 'true' }}
+        with:
+          command: validate-resolved-threads
+          write-summary: 'false'
+
       - name: Resolve allowlisted review threads
         id: resolve-threads
-        if: ${{ !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.push.outputs.rejected-reason == '' && steps.push.outcome != 'failure' }}
+        if: ${{ !cancelled() && steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
-          OUTPUT_DIR: ${{ runner.temp }}/factory-unblock
-          CONTEXT_FILE: ${{ runner.temp }}/factory-unblock-context/context.json
-          PATCH_NAME: ${{ steps.select.outputs.patch }}
-          PUSHED: ${{ steps.push.outputs.pushed }}
-          MINT_TOKEN: ${{ steps.mint.outputs.token }}
+          VALIDATED_THREADS_JSON: ${{ steps.validate-threads.outputs.validated-threads-json }}
+          REJECTED_THREAD_COUNT: ${{ steps.validate-threads.outputs.rejected-thread-count }}
         with:
           script: |
-            const fs = require('node:fs');
-            const path = require('node:path');
-            const outputPath = path.join(process.env.OUTPUT_DIR || '', process.env.ARTIFACT_NAME || '');
-            const contextPath = process.env.CONTEXT_FILE || '';
-            if (!fs.existsSync(outputPath) || !fs.existsSync(contextPath)) {
-              core.setOutput('resolved-thread-count', '0');
-              return;
-            }
-            const data = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
-            if (data.status === 'needs-human' || (process.env.PATCH_NAME && process.env.PUSHED !== 'true')) {
-              core.setOutput('resolved-thread-count', '0');
-              return;
-            }
-            const requested = Array.isArray(data.resolved_threads) ? data.resolved_threads : [];
-            if (requested.length === 0) {
-              core.setOutput('resolved-thread-count', '0');
-              return;
-            }
-            const ctx = JSON.parse(fs.readFileSync(contextPath, 'utf8'));
-            const trustedIds = new Set(
-              (Array.isArray(ctx.unresolvedThreads) ? ctx.unresolvedThreads : [])
-                .map((t) => String(t?.id || '').trim())
-                .filter(Boolean),
-            );
-            const sanitizeReply = (value) =>
-              String(value || '')
-                .replace(/[\r\n]+/gu, ' ')
-                .replace(/\u2014/gu, ' - ')
-                .replace(/<!--|-->/gu, '')
-                .replace(/@([a-zA-Z0-9-]+)/gu, '@\u200B$1')
-                .trim()
-                .slice(0, 400);
-            const accepted = [];
-            const seen = new Set();
-            let rejectedCount = 0;
-            for (const item of requested) {
-              const id = typeof item?.id === 'string' ? item.id.trim() : '';
-              const reply = sanitizeReply(item?.reply);
-              if (!id || !trustedIds.has(id) || seen.has(id) || accepted.length >= 25 || !reply) {
-                rejectedCount += 1;
-                continue;
-              }
-              seen.add(id);
-              accepted.push({ id, reply });
-            }
+            const accepted = JSON.parse(process.env.VALIDATED_THREADS_JSON || '[]');
+            const rejectedCount = Number.parseInt(process.env.REJECTED_THREAD_COUNT || '0', 10) || 0;
             if (rejectedCount > 0) {
-              core.info(`Rejected ${rejectedCount} untrusted or invalid review thread resolution request(s).`);
+              core.info(`Rejected ${rejectedCount} untrusted, human, or invalid review thread resolution request(s).`);
             }
             const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
               addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
@@ -787,32 +699,15 @@ jobs:
                 thread { id isResolved }
               }
             }`;
-            const clients = [];
-            if (process.env.MINT_TOKEN) clients.push(getOctokit(process.env.MINT_TOKEN));
-            clients.push(github);
             let resolvedCount = 0;
             for (const item of accepted) {
-              let replied = false;
-              let resolved = false;
-              for (let i = 0; i < clients.length; i += 1) {
-                const client = clients[i];
-                try {
-                  if (!replied) {
-                    await client.graphql(REPLY_MUTATION, { threadId: item.id, body: item.reply });
-                    replied = true;
-                  }
-                  await client.graphql(RESOLVE_MUTATION, { threadId: item.id });
-                  resolved = true;
-                  break;
-                } catch (err) {
-                  if (i + 1 < clients.length) {
-                    core.info(`Retrying thread resolution for ${item.id} with fallback token: ${err.message || err}`);
-                    continue;
-                  }
-                  core.info(`Failed to resolve thread ${item.id}: ${err.message || err}`);
-                }
+              try {
+                await github.graphql(REPLY_MUTATION, { threadId: item.id, body: item.reply });
+                await github.graphql(RESOLVE_MUTATION, { threadId: item.id });
+                resolvedCount += 1;
+              } catch (err) {
+                core.info(`Failed to resolve thread ${item.id}: ${err.message || err}`);
               }
-              if (resolved) resolvedCount += 1;
             }
             core.setOutput('resolved-thread-count', String(resolvedCount));
 
@@ -1053,28 +948,15 @@ jobs:
         run: |
           set -euo pipefail
           node -e '
-            const fs = require("node:fs");
-            const st = process.env.UNBLOCK_STATUS || "skipped";
-            const taskResult =
-              st === "skipped" || st === "already-attempted-head"
-                ? "skipped"
-                : st === "unblocked"
-                  ? "success"
-                  : "failure";
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-pr-pipeline-unblock",
-              taskName: "unblock-fix",
-              stage: "unblock",
-              lane: "unblock-fix",
-              taskResult,
-              entityKind: "pr",
-              entityId: process.env.PR_NUMBER || process.env.RUN_ID,
-              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
-              runId: process.env.RUN_ID,
-              runAttempt: process.env.RUN_ATTEMPT,
-              job: process.env.JOB_ID,
-              otelOutputFile: process.env.OTEL_FILE,
-              rollupOutputFile: process.env.ROLLUP_FILE,
+            const fs = require("node:fs"), e = process.env;
+            const st = e.UNBLOCK_STATUS || "skipped";
+            const taskResult = st === "skipped" || st === "already-attempted-head" ? "skipped" : st === "unblocked" ? "success" : "failure";
+            fs.writeFileSync(e.PAYLOAD_FILE, JSON.stringify({
+              pipelineName: "factory-pr-pipeline-unblock", taskName: "unblock-fix",
+              stage: "unblock", lane: "unblock-fix", taskResult, entityKind: "pr",
+              entityId: e.PR_NUMBER || e.RUN_ID, parentTraceparent: e.PARENT_TRACEPARENT || "",
+              runId: e.RUN_ID, runAttempt: e.RUN_ATTEMPT, job: e.JOB_ID,
+              otelOutputFile: e.OTEL_FILE, rollupOutputFile: e.ROLLUP_FILE,
             }));
           '
 

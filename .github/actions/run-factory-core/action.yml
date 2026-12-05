@@ -367,6 +367,9 @@ outputs:
   rejected-thread-count:
     description: Count of agent-proposed review thread resolutions rejected by the allowlist.
     value: ${{ steps.run.outputs.rejected-thread-count }}
+  skipped-reason:
+    description: Reason review thread resolution was skipped, or empty when evaluated.
+    value: ${{ steps.run.outputs.skipped-reason }}
 
 runs:
   using: composite
