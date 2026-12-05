@@ -294,7 +294,7 @@ jobs:
   simplify-batch:
     name: Simplify Batch
     needs: select-sweep-window
-    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' }}
+    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' && vars.CLAUDE_API_KEYS_DISABLED != 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -330,6 +330,7 @@ jobs:
       disallowed-tools: |
         WebFetch
         WebSearch
+      fallback-ready: next-leg
       checkout-ref: ${{ inputs.base-branch }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -343,10 +344,105 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
+  simplify-batch-subscription:
+    name: Simplify Batch Subscription
+    needs: [select-sweep-window, simplify-batch]
+    if: ${{ always() && !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && (vars.CLAUDE_API_KEYS_DISABLED == 'true' || needs.simplify-batch.outputs.handoff == 'true') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: sweep-simplify
+      role: ${{ inputs.role }}
+      leg-id: subscription
+      credential-kind: subscription
+      fallback-reason: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.simplify-batch.outputs.handoff-reason }}
+      prompt-file: ${{ needs.select-sweep-window.outputs.prompt-file }}
+      json-schema-file: packages/factory-core/src/slices/sweep/sweep-simplify.schema.json
+      context-artifact: ${{ needs.select-sweep-window.outputs.context-artifact }}
+      trusted-prompts-only: true
+      export-patch: true
+      model: ${{ needs.select-sweep-window.outputs.model }}
+      effort: ${{ needs.select-sweep-window.outputs.effort }}
+      max-turns: ${{ needs.select-sweep-window.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      fallback-ready: next-leg
+      checkout-ref: ${{ inputs.base-branch }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.select-sweep-window.outputs.traceparent }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  simplify-batch-fallback:
+    name: Simplify Batch Fallback
+    needs: [select-sweep-window, simplify-batch-subscription]
+    if: ${{ always() && !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && needs.simplify-batch-subscription.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: sweep-simplify
+      role: ${{ inputs.role }}
+      leg-id: fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.simplify-batch-subscription.outputs.handoff-reason }}
+      prompt-file: ${{ needs.select-sweep-window.outputs.prompt-file }}
+      json-schema-file: packages/factory-core/src/slices/sweep/sweep-simplify.schema.json
+      context-artifact: ${{ needs.select-sweep-window.outputs.context-artifact }}
+      trusted-prompts-only: true
+      export-patch: true
+      model: ${{ needs.select-sweep-window.outputs.model }}
+      effort: ${{ needs.select-sweep-window.outputs.effort }}
+      max-turns: ${{ needs.select-sweep-window.outputs.max-turns }}
+      permission-mode: acceptEdits
+      tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Edit
+        Write
+        Bash
+      disallowed-tools: |
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.base-branch }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.select-sweep-window.outputs.traceparent }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
   push-sweep:
     name: Push Sweep Branch
-    needs: [select-sweep-window, simplify-batch]
-    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' && needs.simplify-batch.result == 'success' && needs.simplify-batch.outputs.patch-artifact != '' }}
+    needs: [select-sweep-window, simplify-batch, simplify-batch-subscription, simplify-batch-fallback]
+    if: ${{ always() && !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && (needs.simplify-batch.outputs.patch-artifact != '' || needs.simplify-batch-subscription.outputs.patch-artifact != '' || needs.simplify-batch-fallback.outputs.patch-artifact != '') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -354,6 +450,7 @@ jobs:
       contents: write
       id-token: write
     outputs:
+      artifact: ${{ steps.select.outputs.artifact }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch || '' }}
     steps:
@@ -363,10 +460,27 @@ jobs:
           ref: ${{ inputs.base-branch }}
           persist-credentials: false
 
+      - name: Select winning sweep artifacts
+        id: select
+        shell: bash
+        env:
+          FB_ART: ${{ needs.simplify-batch-fallback.outputs.structured-output-artifact }}
+          SUB_ART: ${{ needs.simplify-batch-subscription.outputs.structured-output-artifact }}
+          KEY_ART: ${{ needs.simplify-batch.outputs.structured-output-artifact }}
+          FB_PATCH: ${{ needs.simplify-batch-fallback.outputs.patch-artifact }}
+          SUB_PATCH: ${{ needs.simplify-batch-subscription.outputs.patch-artifact }}
+          KEY_PATCH: ${{ needs.simplify-batch.outputs.patch-artifact }}
+        run: |
+          set -euo pipefail
+          {
+            echo "artifact=${FB_ART:-${SUB_ART:-$KEY_ART}}"
+            echo "patch=${FB_PATCH:-${SUB_PATCH:-$KEY_PATCH}}"
+          } >>"$GITHUB_OUTPUT"
+
       - name: Download sweep patch artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.simplify-batch.outputs.patch-artifact }}
+          name: ${{ steps.select.outputs.patch }}
           path: ${{ runner.temp }}/factory-sweep-patch
 
       - name: Mint OIDC branch push token
@@ -388,13 +502,13 @@ jobs:
           token: ${{ steps.mint.outputs.token || github.token }}
           create-branch: 'true'
           reset-to-base: 'true'
-          patch-file: ${{ runner.temp }}/factory-sweep-patch/${{ needs.simplify-batch.outputs.patch-artifact }}
+          patch-file: ${{ runner.temp }}/factory-sweep-patch/${{ steps.select.outputs.patch }}
           enforce-restricted-paths: 'true'
 
   publish-sweep:
     name: Publish Sweep
-    needs: [select-sweep-window, simplify-batch, push-sweep]
-    if: ${{ always() && !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && needs.simplify-batch.result == 'success' && (needs.push-sweep.result == 'success' || needs.push-sweep.result == 'skipped') }}
+    needs: [select-sweep-window, simplify-batch, simplify-batch-subscription, simplify-batch-fallback, push-sweep]
+    if: ${{ always() && !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && (needs.simplify-batch.result == 'success' || needs.simplify-batch-subscription.result == 'success' || needs.simplify-batch-fallback.result == 'success') && (needs.push-sweep.result == 'success' || needs.push-sweep.result == 'skipped') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -406,11 +520,22 @@ jobs:
       sweep-status: ${{ steps.open.outputs.sweep-status }}
       pr-number: ${{ steps.open.outputs.pr-number }}
     steps:
+      - name: Select winning sweep output artifact
+        id: select
+        shell: bash
+        env:
+          FB_ART: ${{ needs.simplify-batch-fallback.outputs.structured-output-artifact }}
+          SUB_ART: ${{ needs.simplify-batch-subscription.outputs.structured-output-artifact }}
+          KEY_ART: ${{ needs.simplify-batch.outputs.structured-output-artifact }}
+        run: |
+          set -euo pipefail
+          echo "artifact=${FB_ART:-${SUB_ART:-$KEY_ART}}" >>"$GITHUB_OUTPUT"
+
       - name: Download sweep structured output
-        if: ${{ needs.simplify-batch.outputs.structured-output-artifact != '' }}
+        if: ${{ steps.select.outputs.artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.simplify-batch.outputs.structured-output-artifact }}
+          name: ${{ steps.select.outputs.artifact }}
           path: ${{ runner.temp }}/factory-sweep
 
       - name: Mint OIDC pull-request token
@@ -427,7 +552,7 @@ jobs:
         id: open
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          ARTIFACT_NAME: ${{ needs.simplify-batch.outputs.structured-output-artifact }}
+          ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-sweep
           PUSHED: ${{ needs.push-sweep.outputs.pushed }}
           BRANCH: ${{ needs.push-sweep.outputs.branch }}
@@ -601,7 +726,7 @@ jobs:
 
   report-sweep:
     name: Report Sweep
-    needs: [select-sweep-window, simplify-batch, push-sweep, publish-sweep, promote-conwip]
+    needs: [select-sweep-window, simplify-batch, simplify-batch-subscription, simplify-batch-fallback, push-sweep, publish-sweep, promote-conwip]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
@@ -670,7 +795,7 @@ jobs:
         env:
           ENABLED: ${{ needs.select-sweep-window.outputs.enabled }}
           JOB_STATUS: ${{ job.status }}
-          NEEDS_RESULTS: ${{ needs.select-sweep-window.result }},${{ needs.simplify-batch.result }},${{ needs.push-sweep.result }},${{ needs.publish-sweep.result }},${{ needs.promote-conwip.result }}
+          NEEDS_RESULTS: ${{ needs.select-sweep-window.result }},${{ needs.simplify-batch.result }},${{ needs.simplify-batch-subscription.result }},${{ needs.simplify-batch-fallback.result }},${{ needs.push-sweep.result }},${{ needs.publish-sweep.result }},${{ needs.promote-conwip.result }}
           SWEEP_KIND: ${{ inputs.sweep-kind }}
           SIMPLIFY_RAN: ${{ needs.select-sweep-window.outputs.run-simplify }}
           PARENT_TRACEPARENT: ${{ needs.select-sweep-window.outputs.traceparent }}

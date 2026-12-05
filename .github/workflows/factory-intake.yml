@@ -178,7 +178,7 @@ jobs:
   triage-api-key:
     name: Triage API Key
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.enabled == 'true' }}
+    if: ${{ needs.resolve-config.outputs.enabled == 'true' && vars.CLAUDE_API_KEYS_DISABLED != 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -206,6 +206,7 @@ jobs:
         Write
         WebFetch
         WebSearch
+      fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       adapter: ${{ needs.resolve-config.outputs.adapter }}
@@ -221,7 +222,7 @@ jobs:
   triage-subscription:
     name: Triage Subscription
     needs: [resolve-config, triage-api-key]
-    if: ${{ always() && needs.resolve-config.outputs.enabled == 'true' && needs.triage-api-key.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && (vars.CLAUDE_API_KEYS_DISABLED == 'true' || needs.triage-api-key.outputs.handoff == 'true') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -231,7 +232,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: subscription
       credential-kind: subscription
-      fallback-reason: ${{ needs.triage-api-key.outputs.handoff-reason }}
+      fallback-reason: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.triage-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
@@ -260,7 +261,7 @@ jobs:
   triage-fallback:
     name: Triage Fallback
     needs: [resolve-config, triage-subscription]
-    if: ${{ always() && needs.resolve-config.outputs.enabled == 'true' && needs.triage-subscription.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.triage-subscription.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml

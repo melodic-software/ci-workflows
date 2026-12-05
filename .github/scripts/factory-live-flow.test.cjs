@@ -1,0 +1,292 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPO_ROOT = path.join(__dirname, "..", "..");
+
+function readWorkflow(name) {
+  const file = path.join(REPO_ROOT, ".github", "workflows", name);
+  const text = fs.readFileSync(file, "utf8");
+  return { text, doc: parseWorkflow(text) };
+}
+
+function runGithubScript(script, { github, context, core, env }) {
+  const prev = {};
+  for (const [k, v] of Object.entries(env)) {
+    prev[k] = process.env[k];
+    process.env[k] = v;
+  }
+  const fn = new Function(
+    "require",
+    "github",
+    "context",
+    "core",
+    `return (async () => {\n${script}\n})();`,
+  );
+  return Promise.resolve(fn(require, github, context, core)).finally(() => {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+}
+
+test("all five non-pr-pipeline factory workflows honor vars.CLAUDE_API_KEYS_DISABLED with subscription fallback", () => {
+  const pairs = [
+    ["factory-work.yml", "resolve-api-key", "resolve-subscription"],
+    ["factory-intake.yml", "triage-api-key", "triage-subscription"],
+    [
+      "factory-pr-pipeline-unblock.yml",
+      "unblock-api-key",
+      "unblock-subscription",
+    ],
+    ["factory-sweep.yml", "simplify-batch", "simplify-batch-subscription"],
+    [
+      "factory-dossier.yml",
+      "collect-exploration",
+      "collect-exploration-subscription",
+    ],
+    [
+      "factory-dossier.yml",
+      "collect-research",
+      "collect-research-subscription",
+    ],
+  ];
+
+  for (const [workflowFile, apiKeyJobId, subscriptionJobId] of pairs) {
+    const { doc } = readWorkflow(workflowFile);
+    const apiJob = doc.jobs[apiKeyJobId];
+    const subJob = doc.jobs[subscriptionJobId];
+    assert.ok(apiJob, `${workflowFile} missing ${apiKeyJobId}`);
+    assert.ok(subJob, `${workflowFile} missing ${subscriptionJobId}`);
+    assert.match(
+      String(apiJob.if),
+      /vars\.CLAUDE_API_KEYS_DISABLED != 'true'/u,
+      `${workflowFile}:${apiKeyJobId} must skip when CLAUDE_API_KEYS_DISABLED == 'true'`,
+    );
+    assert.equal(
+      apiJob.with?.["fallback-ready"],
+      "next-leg",
+      `${workflowFile}:${apiKeyJobId} must advertise fallback-ready: next-leg`,
+    );
+    assert.match(
+      String(subJob.if),
+      new RegExp(
+        `vars\\.CLAUDE_API_KEYS_DISABLED == 'true' \\|\\| needs\\.${apiKeyJobId}\\.outputs\\.handoff == 'true'`,
+        "u",
+      ),
+      `${workflowFile}:${subscriptionJobId} must run when API keys are disabled or api-key leg handed off`,
+    );
+    assert.equal(
+      subJob.with?.["fallback-reason"],
+      `\${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.${apiKeyJobId}.outputs.handoff-reason }}`,
+      `${workflowFile}:${subscriptionJobId} must propagate api-keys-disabled fallback-reason`,
+    );
+    assert.equal(subJob.with?.["credential-kind"], "subscription");
+    assert.equal(
+      subJob.secrets?.CLAUDE_CODE_OAUTH_TOKEN,
+      `\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}`,
+    );
+  }
+});
+
+test("factory-work.yml publish-work opens ready PRs (draft: false) and enforces PR linkage contract", async () => {
+  const { doc } = readWorkflow("factory-work.yml");
+  const publishStep = doc.jobs["publish-work"].steps.find(
+    (s) => s.id === "publish",
+  );
+  assert.ok(publishStep?.with?.script);
+  assert.doesNotMatch(publishStep.with.script, /draft:\s*true/u);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-work-publish-"));
+  try {
+    const runCase = async (data) => {
+      const artifactName = "work-output.json";
+      fs.writeFileSync(
+        path.join(tmp, artifactName),
+        JSON.stringify(data),
+        "utf8",
+      );
+      let createdPayload = null;
+      const outputs = {};
+      const github = {
+        rest: {
+          pulls: {
+            list: async () => ({ data: [] }),
+            create: async (params) => {
+              createdPayload = params;
+              return { data: { number: 999 } };
+            },
+          },
+        },
+      };
+      const core = {
+        setOutput: (k, v) => {
+          outputs[k] = v;
+        },
+      };
+      await runGithubScript(publishStep.with.script, {
+        github,
+        context: { repo: { owner: "acme", repo: "demo" } },
+        core,
+        env: {
+          SELECTED_ISSUE: "42",
+          SLOT_ID: "slot-1",
+          ARTIFACT_NAME: artifactName,
+          OUTPUT_DIR: tmp,
+          PUSHED: "true",
+          BRANCH: "factory/issue-42",
+          DEFAULT_BRANCH: "main",
+          SUMMARY_PAYLOAD: path.join(tmp, "summary.json"),
+        },
+      });
+      return { createdPayload, outputs };
+    };
+
+    const missingHeadingsCase = await runCase({
+      status: "ready",
+      summary: "Fixes null dereference in parser",
+      pr_title: "fix: guard null parser input",
+      pr_body: "Resolves issue #42 by checking for null input.",
+      tdd_proof: {
+        applicable: true,
+        failed_before_fix: true,
+        passed_after_fix: true,
+        proof_command: "npm test",
+      },
+      tidy_diff_applied: true,
+    });
+    assert.equal(missingHeadingsCase.createdPayload.draft, false);
+    assert.match(missingHeadingsCase.createdPayload.body, /^## Summary$/mu);
+    assert.match(missingHeadingsCase.createdPayload.body, /^## Fix$/mu);
+    assert.match(
+      missingHeadingsCase.createdPayload.body,
+      /^## Verification$/mu,
+    );
+    assert.match(missingHeadingsCase.createdPayload.body, /^## Related$/mu);
+    assert.match(missingHeadingsCase.createdPayload.body, /^Closes #42$/mu);
+    assert.match(
+      missingHeadingsCase.createdPayload.body,
+      /Resolves issue #42/u,
+    );
+    assert.match(missingHeadingsCase.createdPayload.body, /npm test/u);
+
+    const emptyRelatedCase = await runCase({
+      status: "ready",
+      summary: "Adds retry jitter",
+      pr_body:
+        "## Summary\n\nAdds jitter (`Closes #42`).\n\n## Fix\n\nUpdated backoff.\n\n## Verification\n\nUnit tests pass.\n\n## Related\n",
+    });
+    assert.equal(emptyRelatedCase.createdPayload.draft, false);
+    assert.match(
+      emptyRelatedCase.createdPayload.body,
+      /^## Related\n\nCloses #42$/mu,
+    );
+
+    const conforming =
+      "## Summary\n\nFixes race.\n\n## Fix\n\nAdded lock.\n\n## Verification\n\n`node --test` green.\n\n## Related\n\nCloses #42";
+    const conformingCase = await runCase({
+      status: "ready",
+      summary: "Fixes race",
+      pr_body: conforming,
+    });
+    assert.equal(conformingCase.createdPayload.draft, false);
+    assert.equal(conformingCase.createdPayload.body, `${conforming}\n`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("factory-work.yml select-wip-slot counts earlier in-progress runs for CONWIP without mutual starvation", async () => {
+  const { doc } = readWorkflow("factory-work.yml");
+  const selectJob = doc.jobs["select-wip-slot"];
+  assert.equal(selectJob.permissions?.actions, "read");
+  const fetchStep = selectJob.steps.find(
+    (s) => s.name === "Fetch candidate queue with bounded retry",
+  );
+  assert.ok(fetchStep?.with?.script);
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-work-conwip-"));
+  try {
+    const payloadFile = path.join(tmp, "wip-candidates.json");
+    const runFetch = async ({ runId, inProgressIds, actionsError = null }) => {
+      const infoLogs = [];
+      const github = {
+        rest: {
+          pulls: { list: async () => ({ data: [] }) },
+          issues: {
+            get: async ({ issue_number }) => ({
+              data: { number: issue_number, labels: [{ name: "agent-ready" }] },
+            }),
+          },
+          actions: {
+            getWorkflowRun: async () => {
+              if (actionsError) throw actionsError;
+              return { data: { workflow_id: 777 } };
+            },
+            listWorkflowRuns: async ({ workflow_id, status }) => {
+              assert.equal(workflow_id, 777);
+              assert.equal(status, "in_progress");
+              return {
+                data: { workflow_runs: inProgressIds.map((id) => ({ id })) },
+              };
+            },
+          },
+        },
+      };
+      await runGithubScript(fetchStep.with.script, {
+        github,
+        context: { repo: { owner: "acme", repo: "demo" }, runId },
+        core: { info: (msg) => infoLogs.push(msg) },
+        env: {
+          EXPLICIT_ISSUE: "55",
+          MAX_CONCURRENT: "4",
+          CONWIP_ENABLED: "true",
+          LOW_WATER: "10",
+          HIGH_WATER: "25",
+          BYPASS_LABELS: "[]",
+          PAYLOAD_FILE: payloadFile,
+        },
+      });
+      return {
+        payload: JSON.parse(fs.readFileSync(payloadFile, "utf8")),
+        infoLogs,
+      };
+    };
+
+    const saturated = await runFetch({
+      runId: 150,
+      inProgressIds: [101, 102, 103, 104, 150, 200],
+    });
+    assert.equal(saturated.payload.activeWork.length, 4);
+    assert.deepEqual(
+      saturated.payload.activeWork.map((w) => w.issueNumber),
+      [-101, -102, -103, -104],
+    );
+
+    const earliestInBurst = await runFetch({
+      runId: 101,
+      inProgressIds: [101, 102, 103, 104, 105],
+    });
+    assert.equal(earliestInBurst.payload.activeWork.length, 0);
+
+    const err403 = Object.assign(new Error("Resource not accessible"), {
+      status: 403,
+    });
+    const fallbackOnMissingActionsRead = await runFetch({
+      runId: 150,
+      inProgressIds: [],
+      actionsError: err403,
+    });
+    assert.equal(fallbackOnMissingActionsRead.payload.activeWork.length, 0);
+    assert.equal(fallbackOnMissingActionsRead.infoLogs.length, 1);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
