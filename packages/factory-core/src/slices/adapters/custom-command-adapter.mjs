@@ -9,6 +9,10 @@ import path from "node:path";
 
 import { err, ok } from "../../shared/result.mjs";
 import {
+  ADAPTER_ERROR_CODES,
+  ADAPTER_OUTPUT_FILES,
+} from "./adapter-constants.mjs";
+import {
   scrubCredentials,
   writeIsolatedOutputFile,
 } from "./adapter-security.mjs";
@@ -107,7 +111,7 @@ export function createCustomCommandAdapter(options) {
         });
       } catch (error) {
         return err({
-          code: "infra",
+          code: ADAPTER_ERROR_CODES.INFRA,
           message: error instanceof Error ? error.message : String(error),
           retryable: true,
         });
@@ -118,7 +122,7 @@ export function createCustomCommandAdapter(options) {
         request.credential.value,
       ]);
       const transcriptPath = writeIsolatedOutputFile(
-        "transcript.jsonl",
+        ADAPTER_OUTPUT_FILES.TRANSCRIPT,
         scrubbedStdout,
         outDir,
       );
@@ -136,7 +140,7 @@ export function createCustomCommandAdapter(options) {
           request.credential.value,
         ]).trim();
         return err({
-          code: "other",
+          code: ADAPTER_ERROR_CODES.OTHER,
           message:
             scrubbedStderr ||
             `custom command exited with code ${String(proc.exitCode)}`,
@@ -148,7 +152,7 @@ export function createCustomCommandAdapter(options) {
       let structuredOutputPath;
       if (parsed.structuredOutput !== undefined) {
         structuredOutputPath = writeIsolatedOutputFile(
-          "structured-output.json",
+          ADAPTER_OUTPUT_FILES.STRUCTURED_OUTPUT,
           scrubCredentials(JSON.stringify(parsed.structuredOutput, null, 2), [
             request.credential.value,
           ]),

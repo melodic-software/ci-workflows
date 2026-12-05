@@ -16,6 +16,12 @@ import path from "node:path";
 
 import { err, ok } from "../../shared/result.mjs";
 import {
+  ADAPTER_ERROR_CODES,
+  ADAPTER_OUTPUT_FILES,
+  PRIVATE_DIR_MODE,
+  PRIVATE_FILE_MODE,
+} from "./adapter-constants.mjs";
+import {
   SecurityGuardError,
   scrubCredentials,
   writeIsolatedOutputFile,
@@ -142,8 +148,8 @@ export function createCodexAdapter(options = {}) {
       );
       const codexHome = path.join(isolatedHome, ".codex");
       const xdgConfig = path.join(isolatedHome, ".config");
-      mkdirSync(codexHome, { recursive: true, mode: 0o700 });
-      mkdirSync(xdgConfig, { recursive: true, mode: 0o700 });
+      mkdirSync(codexHome, { recursive: true, mode: PRIVATE_DIR_MODE });
+      mkdirSync(xdgConfig, { recursive: true, mode: PRIVATE_DIR_MODE });
       const disallowedSet = new Set(request.disallowedTools ?? []);
       const allowWebSearch =
         !disallowedSet.has("WebSearch") &&
@@ -162,7 +168,7 @@ export function createCodexAdapter(options = {}) {
           "[mcp_servers]",
           "",
         ].join("\n"),
-        { encoding: "utf8", mode: 0o600 },
+        { encoding: "utf8", mode: PRIVATE_FILE_MODE },
       );
       /** @type {Record<string, string>} */
       const env = {
@@ -183,7 +189,7 @@ export function createCodexAdapter(options = {}) {
         });
       } catch (error) {
         return err({
-          code: "infra",
+          code: ADAPTER_ERROR_CODES.INFRA,
           message: error instanceof Error ? error.message : String(error),
           retryable: true,
         });
@@ -196,7 +202,7 @@ export function createCodexAdapter(options = {}) {
         request.credential.value,
       ]);
       const transcriptPath = writeIsolatedOutputFile(
-        "transcript.jsonl",
+        ADAPTER_OUTPUT_FILES.TRANSCRIPT,
         scrubbedStdout,
         outDir,
       );
@@ -214,7 +220,7 @@ export function createCodexAdapter(options = {}) {
           request.credential.value,
         ]).trim();
         return err({
-          code: "other",
+          code: ADAPTER_ERROR_CODES.OTHER,
           message:
             scrubbedStderr || `codex exited with code ${String(proc.exitCode)}`,
           retryable: false,
@@ -225,7 +231,7 @@ export function createCodexAdapter(options = {}) {
       let structuredOutputPath;
       if (parsed.structuredOutput !== undefined) {
         structuredOutputPath = writeIsolatedOutputFile(
-          "structured-output.json",
+          ADAPTER_OUTPUT_FILES.STRUCTURED_OUTPUT,
           scrubCredentials(JSON.stringify(parsed.structuredOutput, null, 2), [
             request.credential.value,
           ]),

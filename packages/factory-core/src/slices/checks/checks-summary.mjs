@@ -2,6 +2,10 @@
  * Pure checks orchestration and `$GITHUB_STEP_SUMMARY` summary helpers for `factory-checks.yml`.
  */
 
+import {
+  CHECK_SEVERITIES,
+  DEFAULT_FACTORY_CONFIG_PATH,
+} from "../../shared/constants.mjs";
 import { renderStageStepSummary } from "../../shared/step-summary-format.mjs";
 
 /** @typedef {import("../../shared/types.js").StageReport} StageReport */
@@ -21,6 +25,11 @@ export const DEFAULT_PARALLEL_CHECK_IDS = Object.freeze([
   "check-jsonschema",
   "max-file-lines",
   "factory-ratchets",
+  "osv-scanner",
+  "biome",
+  "ruff",
+  "knip",
+  "vulture",
 ]);
 
 /**
@@ -31,7 +40,7 @@ export const DEFAULT_PARALLEL_CHECK_IDS = Object.freeze([
  * }} params
  */
 export function evaluateChecksOutcome({
-  configPath = ".factory.json",
+  configPath = DEFAULT_FACTORY_CONFIG_PATH,
   outcomes,
 }) {
   const entries = Object.entries(outcomes);
@@ -74,7 +83,7 @@ export function evaluateChecksOutcome({
           findings: Object.freeze(
             failedChecks.map((name) =>
               Object.freeze({
-                severity: /** @type {const} */ ("error"),
+                severity: CHECK_SEVERITIES.ERROR,
                 message: `check '${name}' failed`,
               }),
             ),

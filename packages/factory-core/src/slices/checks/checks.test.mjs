@@ -9,12 +9,22 @@ import {
   evaluateFactoryRatchets,
   evaluateFunctionParams,
   evaluateInlineRunLines,
+  evaluateStaticAnalysisRatchet,
+  parseBiomeJsonFindings,
+  parseKnipJsonFindings,
+  parseOsvJsonFindings,
+  parseRuffJsonFindings,
+  parseVultureTextFindings,
+  STATIC_ANALYSIS_TOOLS,
 } from "./index.mjs";
 
-test("DEFAULT_PARALLEL_CHECK_IDS lists the 14 concurrent read-only checks", () => {
-  assert.equal(DEFAULT_PARALLEL_CHECK_IDS.length, 14);
+test("DEFAULT_PARALLEL_CHECK_IDS lists the 19 concurrent read-only checks", () => {
+  assert.equal(DEFAULT_PARALLEL_CHECK_IDS.length, 19);
   assert.equal(DEFAULT_PARALLEL_CHECK_IDS.includes("max-file-lines"), true);
   assert.equal(DEFAULT_PARALLEL_CHECK_IDS.includes("factory-ratchets"), true);
+  for (const tool of STATIC_ANALYSIS_TOOLS) {
+    assert.equal(DEFAULT_PARALLEL_CHECK_IDS.includes(tool), true);
+  }
 });
 
 test("evaluateChecksOutcome passes when all checks succeed or skip and fails closed on failure", () => {
@@ -242,4 +252,123 @@ test("evaluateFactoryRatchets detects multi-line signatures and blocks growth of
   });
   assert.equal(grownRun.ok, false);
   assert.equal(grownRun.blockingFindings.length, 1);
+});
+
+test("static analysis parsers and evaluateStaticAnalysisRatchet enforce shrinking ratchets across all 5 tools", () => {
+  const osv = parseOsvJsonFindings(
+    JSON.stringify({
+      results: [
+        {
+          source: { path: "/repo/package-lock.json" },
+          packages: [
+            {
+              package: { name: "lodash" },
+              vulnerabilities: [
+                { id: "GHSA-1234", summary: "prototype pollution" },
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+    "/repo",
+  );
+  assert.equal(osv.length, 1);
+  assert.equal(osv[0]?.file, "package-lock.json");
+  assert.equal(osv[0]?.code, "GHSA-1234");
+
+  const biome = parseBiomeJsonFindings(
+    `Experimental reporter warning\n${JSON.stringify({
+      diagnostics: [
+        {
+          severity: "error",
+          category: "lint/suspicious/noConsole",
+          description: "Don't use console",
+          location: { path: { file: "plugins/a/index.mjs" } },
+        },
+      ],
+    })}`,
+  );
+  assert.equal(biome.length, 1);
+  assert.equal(biome[0]?.file, "plugins/a/index.mjs");
+
+  const ruff = parseRuffJsonFindings(
+    JSON.stringify([
+      {
+        filename: "/repo/scripts/app.py",
+        code: "S105",
+        message: "Possible hardcoded password",
+        location: { row: 12 },
+      },
+    ]),
+    "/repo",
+  );
+  assert.equal(ruff.length, 1);
+  assert.equal(ruff[0]?.file, "scripts/app.py");
+  assert.equal(ruff[0]?.line, 12);
+
+  const knip = parseKnipJsonFindings(
+    JSON.stringify({
+      files: ["src/dead.mjs"],
+      issues: [
+        { file: "src/used.mjs", exports: [{ name: "unusedFn", line: 4 }] },
+      ],
+    }),
+  );
+  assert.equal(knip.length, 2);
+
+  const vulture = parseVultureTextFindings(
+    "/repo/scripts/app.py:42: unused function 'dead_helper' (90% confidence)\n",
+    "/repo",
+  );
+  assert.equal(vulture.length, 1);
+  assert.equal(vulture[0]?.file, "scripts/app.py");
+  assert.equal(vulture[0]?.line, 42);
+
+  const skipped = evaluateStaticAnalysisRatchet({
+    tool: "ruff",
+    findings: [],
+    skippedReason: "No Python files found",
+  });
+  assert.equal(skipped.ok, true);
+  assert.equal(skipped.skipped, true);
+  assert.equal(skipped.report.status, "skip");
+
+  const unchanged = evaluateStaticAnalysisRatchet({
+    tool: "ruff",
+    findings: ruff,
+    baseFindings: ruff,
+    changedFiles: ["scripts/app.py"],
+    mode: "auto",
+  });
+  assert.equal(unchanged.ok, true);
+  assert.equal(unchanged.advisoryFindings.length, 1);
+
+  const regressed = evaluateStaticAnalysisRatchet({
+    tool: "ruff",
+    findings: [
+      ...ruff,
+      {
+        tool: "ruff",
+        file: "scripts/app.py",
+        line: 20,
+        code: "F401",
+        message: "unused import",
+      },
+    ],
+    baseFindings: ruff,
+    changedFiles: ["scripts/app.py"],
+    mode: "auto",
+  });
+  assert.equal(regressed.ok, false);
+  assert.equal(regressed.blockingFindings.length, 2);
+
+  const ceilingBreach = evaluateStaticAnalysisRatchet({
+    tool: "osv-scanner",
+    findings: osv,
+    maxFindings: 0,
+    mode: "auto",
+  });
+  assert.equal(ceilingBreach.ok, false);
+  assert.equal(ceilingBreach.blockingFindings.length, 1);
 });

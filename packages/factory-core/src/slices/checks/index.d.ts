@@ -88,3 +88,65 @@ export declare function evaluateFactoryRatchets(input: {
   readonly report: StageReport;
   readonly summaryMarkdown: string;
 };
+
+export type StaticAnalysisTool =
+  | "osv-scanner"
+  | "biome"
+  | "ruff"
+  | "knip"
+  | "vulture";
+
+export interface StaticAnalysisFinding {
+  readonly tool: StaticAnalysisTool;
+  readonly file: string;
+  readonly line?: number;
+  readonly code: string;
+  readonly message: string;
+}
+
+export declare const STATIC_ANALYSIS_TOOLS: readonly StaticAnalysisTool[];
+export declare function normalizeFindingPath(
+  rawPath: string,
+  rootDir?: string,
+): string;
+export declare function parseOsvJsonFindings(
+  jsonText: string,
+  rootDir?: string,
+): readonly StaticAnalysisFinding[];
+export declare function parseBiomeJsonFindings(
+  jsonText: string,
+  rootDir?: string,
+): readonly StaticAnalysisFinding[];
+export declare function parseRuffJsonFindings(
+  jsonText: string,
+  rootDir?: string,
+): readonly StaticAnalysisFinding[];
+export declare function parseKnipJsonFindings(
+  jsonText: string,
+  rootDir?: string,
+): readonly StaticAnalysisFinding[];
+export declare function parseVultureTextFindings(
+  text: string,
+  rootDir?: string,
+): readonly StaticAnalysisFinding[];
+export declare function evaluateStaticAnalysisRatchet(input: {
+  readonly tool: StaticAnalysisTool;
+  readonly findings: readonly StaticAnalysisFinding[];
+  readonly baseFindings?: readonly StaticAnalysisFinding[];
+  readonly changedFiles?: readonly string[];
+  readonly maxFindings?: number;
+  readonly mode?: "auto" | "enforcing" | "advisory";
+  readonly skippedReason?: string;
+}): {
+  readonly ok: boolean;
+  readonly mode: "auto" | "enforcing" | "advisory";
+  readonly skipped: boolean;
+  readonly blockingFindings: readonly (StaticAnalysisFinding & {
+    readonly severity: "error";
+  })[];
+  readonly advisoryFindings: readonly (StaticAnalysisFinding & {
+    readonly severity: "warning";
+  })[];
+  readonly report: StageReport;
+  readonly summaryMarkdown: string;
+};

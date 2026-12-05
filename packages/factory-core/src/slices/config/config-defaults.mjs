@@ -3,12 +3,18 @@
  * Pure JS, zero FS/network imports.
  */
 
+import {
+  CONWIP_DEFAULTS,
+  DEFAULT_FACTORY_CONFIG_PATH,
+  DEFAULT_PR_PIPELINE_STAGE_ORDER,
+} from "../../shared/constants.mjs";
+
 /** @typedef {import("../../shared/types.js").BrokerGrant} BrokerGrant */
 /** @typedef {import("../../shared/types.js").EffectKind} EffectKind */
 /** @typedef {import("../../shared/types.js").LaneGrantPolicyConfig} LaneGrantPolicyConfig */
 /** @typedef {import("../../shared/types.js").ResolvedFactoryConfig} ResolvedFactoryConfig */
 
-export const DEFAULT_CONFIG_PATH = ".factory.json";
+export const DEFAULT_CONFIG_PATH = DEFAULT_FACTORY_CONFIG_PATH;
 
 /** @type {Readonly<Record<EffectKind, BrokerGrant>>} */
 export const DEFAULT_GRANTS_BY_EFFECT = Object.freeze({
@@ -144,19 +150,14 @@ export const DEFAULT_FACTORY_CONFIG = Object.freeze({
   }),
   pipeline: Object.freeze({
     executionMode: "parallel",
-    stageOrder: Object.freeze([
-      "code-review",
-      "security-review",
-      "spec-verify",
-      "bugbot-triage",
-    ]),
+    stageOrder: DEFAULT_PR_PIPELINE_STAGE_ORDER,
   }),
   lanes: DEFAULT_LANES,
   conveyor: Object.freeze({
     conwip: Object.freeze({
       enabled: false,
-      lowWater: 10,
-      highWater: 25,
+      lowWater: CONWIP_DEFAULTS.LOW_WATER,
+      highWater: CONWIP_DEFAULTS.HIGH_WATER,
       bypassLabels: Object.freeze([
         "main-red",
         "upstream-changelog",
