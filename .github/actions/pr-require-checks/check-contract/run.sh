@@ -138,7 +138,7 @@ pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -F n
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#node-limit
 if [[ "$ENFORCE_HOLD_LABEL" == true && "${EVENT_NAME:-}" == merge_group ]]; then
   # shellcheck disable=SC2016 # `$owner`, `$name`, `$number` and `$branch` are GraphQL variables.
-  pr_query='query($owner: String!, $name: String!, $number: Int!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number labels(first: 100) { totalCount nodes { name } } } } } } } }'
+  pr_query='query($owner: String!, $name: String!, $number: Int!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number labels(first: 100) { totalCount nodes { name } } } } } } } }'
   pr_query_variables+=(-f branch="$merge_group_branch")
 fi
 hold_unreadable() {

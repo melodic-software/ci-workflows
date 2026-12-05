@@ -220,6 +220,43 @@ set_pull_with_templates $'Closes #7\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Veri
 run_case 0 "$comment_only"
 expect_output 'linkage=pass'
 
+echo 'case: merge_group with enforce-hold-label also queries pullRequestTemplates'
+jq -n \
+  --argjson number "$pr_number" \
+  '{
+    data: {
+      repository: {
+        pullRequest: {
+          title: "feat: test merge group template query",
+          body: "Closes #7\n\n## Overview\n\nok\n",
+          author: {__typename: "User", login: "someone"},
+          labels: {totalCount: 0, nodes: []},
+          comments: {totalCount: 0, nodes: []}
+        },
+        pullRequestTemplates: [{filename: "PULL_REQUEST_TEMPLATE.md", body: "## Overview\n"}],
+        mergeQueue: {
+          entries: {
+            totalCount: 1,
+            nodes: [{position: 1, pullRequest: {number: $number, labels: {totalCount: 0, nodes: []}}}]
+          }
+        }
+      }
+    }
+  }' >"$fixtures/${pull_key}.json"
+run_case 0 "$empty_dir" \
+  PR_NUMBER='' \
+  EVENT_NAME=merge_group \
+  MERGE_GROUP_HEAD_REF="refs/heads/gh-readonly-queue/main/pr-${pr_number}-0123456789abcdef0123456789abcdef01234567" \
+  ENFORCE_HOLD_LABEL=true
+expect_output 'hold=pass'
+if ! grep -qF 'pullRequestTemplates { filename body }' "$gh_log"; then
+  fail_case 'expected merge_group query to include pullRequestTemplates { filename body }' "$gh_log"
+fi
+# shellcheck disable=SC2016 # `$branch` is the GraphQL variable the query names.
+if ! grep -qF 'mergeQueue(branch: $branch)' "$gh_log"; then
+  fail_case 'expected merge_group query to include mergeQueue' "$gh_log"
+fi
+
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures pr-template test(s) failed."
   exit 1

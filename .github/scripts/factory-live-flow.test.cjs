@@ -302,10 +302,16 @@ test("factory-work.yml publish-work opens ready PRs (draft: false) and enforces 
 
 test("factory-work.yml resolves PR template in select-wip-slot and normalizes publish-work dynamically", async () => {
   const { doc } = readWorkflow("factory-work.yml");
+  const { executeCommand } = await import(
+    path.join(REPO_ROOT, ".github", "actions", "run-factory-core", "cli.mjs")
+  );
   const selectJob = doc.jobs["select-wip-slot"];
   assert.equal(
     selectJob.outputs?.["required-sections"],
-    `\${{ steps.pr-template.outputs.required-sections }}`,
+    `\${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}`,
+  );
+  const localTplStep = selectJob.steps.find(
+    (s) => s.id === "local-pr-template",
   );
   const fetchTplStep = selectJob.steps.find(
     (s) => s.id === "fetch-pr-template",
@@ -315,9 +321,19 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
   const publishStep = doc.jobs["publish-work"].steps.find(
     (s) => s.id === "publish",
   );
+  assert.equal(localTplStep?.uses, "$/.github/actions/run-factory-core");
+  assert.equal(localTplStep?.with?.command, "resolve-pr-template");
   assert.ok(fetchTplStep?.with?.script);
+  assert.match(
+    String(fetchTplStep?.if),
+    /steps\.local-pr-template\.outputs\.pr-template-source != 'repo'/u,
+  );
   assert.equal(resolveTplStep?.uses, "$/.github/actions/run-factory-core");
   assert.equal(resolveTplStep?.with?.command, "resolve-pr-template");
+  assert.match(
+    String(resolveTplStep?.if),
+    /steps\.local-pr-template\.outputs\.pr-template-source != 'repo'/u,
+  );
   assert.ok(stageStep?.with?.script);
   assert.equal(
     publishStep?.env?.REQUIRED_SECTIONS,
@@ -328,6 +344,18 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
   const origCwd = process.cwd();
   try {
     process.chdir(tmp);
+    fs.mkdirSync(path.join(tmp, ".github"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, ".github", "PULL_REQUEST_TEMPLATE.md"),
+      "<!--\n## Inactive\n-->\n```markdown\n## Fenced\n```\n",
+      "utf8",
+    );
+    const localInactive = executeCommand({
+      command: "resolve-pr-template",
+      workspaceDir: tmp,
+    });
+    assert.equal(localInactive.outputs["pr-template-source"], "default");
+
     const tplPayloadFile = path.join(tmp, "pr-template-input.json");
     const orgTemplateMd =
       "<!-- ## Ignored -->\n## Motivation\n\n## Testing (unit + e2e)\n\n## Rollout\n";
@@ -357,6 +385,17 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
     const stagedInput = JSON.parse(fs.readFileSync(tplPayloadFile, "utf8"));
     assert.equal(stagedInput.orgTemplate, orgTemplateMd);
 
+    const resolvedFallback = executeCommand({
+      command: "resolve-pr-template",
+      workspaceDir: tmp,
+      payloadFile: tplPayloadFile,
+    });
+    assert.equal(resolvedFallback.outputs["pr-template-source"], "org");
+    assert.deepEqual(
+      JSON.parse(resolvedFallback.outputs["required-sections"]),
+      ["Motivation", "Testing (unit + e2e)", "Rollout"],
+    );
+
     const contextDir = path.join(tmp, "ctx");
     const stageOutputs = {};
     await runGithubScript(stageStep.with.script, {
@@ -379,12 +418,8 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
         SELECTED_ISSUE: "42",
         SLOT_ID: "slot-1",
         PRE_PUSH_SIMPLIFY: "true",
-        PR_TEMPLATE: orgTemplateMd,
-        REQUIRED_SECTIONS: JSON.stringify([
-          "Motivation",
-          "Testing (unit + e2e)",
-          "Rollout",
-        ]),
+        PR_TEMPLATE: resolvedFallback.outputs["pr-template-markdown"],
+        REQUIRED_SECTIONS: resolvedFallback.outputs["required-sections"],
         RUN_ATTEMPT: "1",
         CONTEXT_DIR: contextDir,
       },
@@ -434,11 +469,7 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
       env: {
         SELECTED_ISSUE: "42",
         SLOT_ID: "slot-1",
-        REQUIRED_SECTIONS: JSON.stringify([
-          "Motivation",
-          "Testing (unit + e2e)",
-          "Rollout",
-        ]),
+        REQUIRED_SECTIONS: resolvedFallback.outputs["required-sections"],
         ARTIFACT_NAME: artifactName,
         OUTPUT_DIR: tmp,
         PUSHED: "true",

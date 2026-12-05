@@ -107,7 +107,7 @@ jobs:
       slot-id: ${{ steps.allocate.outputs.slot-id }}
       conwip-state: ${{ steps.allocate.outputs.conwip-state }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
-      required-sections: ${{ steps.pr-template.outputs.required-sections }}
+      required-sections: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
       adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
@@ -286,58 +286,46 @@ jobs:
           traceparent: ${{ inputs.traceparent }}
           write-summary: 'false'
 
+      - name: Resolve local PR template
+        id: local-pr-template
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-pr-template
+          write-summary: 'false'
+
       - name: Fetch org PR template fallback
         id: fetch-pr-template
-        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           TEMPLATE_PAYLOAD: ${{ runner.temp }}/pr-template-input.json
         with:
           script: |
             const fs = require('node:fs');
-            const localPaths = [
-              '.github/PULL_REQUEST_TEMPLATE.md',
-              '.github/pull_request_template.md',
-              'PULL_REQUEST_TEMPLATE.md',
-              'pull_request_template.md',
-              'docs/PULL_REQUEST_TEMPLATE.md',
-              'docs/pull_request_template.md',
-            ];
-            let hasLocal = false;
-            for (const p of localPaths) {
-              if (fs.existsSync(p) && fs.statSync(p).isFile()) {
-                const text = fs.readFileSync(p, 'utf8');
-                if (/^##[ \t]+\S/mu.test(text)) {
-                  hasLocal = true;
+            let orgTemplate = null;
+            for (const orgPath of ['.github/PULL_REQUEST_TEMPLATE.md', 'PULL_REQUEST_TEMPLATE.md']) {
+              try {
+                const res = await github.rest.repos.getContent({
+                  owner: context.repo.owner,
+                  repo: '.github',
+                  path: orgPath,
+                });
+                if (res?.data && !Array.isArray(res.data) && typeof res.data.content === 'string') {
+                  orgTemplate = Buffer.from(res.data.content, 'base64').toString('utf8');
                   break;
                 }
-              }
-            }
-            let orgTemplate = null;
-            if (!hasLocal) {
-              for (const orgPath of ['.github/PULL_REQUEST_TEMPLATE.md', 'PULL_REQUEST_TEMPLATE.md']) {
-                try {
-                  const res = await github.rest.repos.getContent({
-                    owner: context.repo.owner,
-                    repo: '.github',
-                    path: orgPath,
-                  });
-                  if (res?.data && !Array.isArray(res.data) && typeof res.data.content === 'string') {
-                    orgTemplate = Buffer.from(res.data.content, 'base64').toString('utf8');
-                    break;
-                  }
-                } catch (error) {
-                  if (error?.status !== 404) {
-                    core.info(`Org PR template lookup (${orgPath}) skipped: ${error?.message || error}`);
-                  }
+              } catch (error) {
+                if (error?.status !== 404) {
+                  core.info(`Org PR template lookup (${orgPath}) skipped: ${error?.message || error}`);
                 }
               }
             }
             fs.writeFileSync(process.env.TEMPLATE_PAYLOAD, JSON.stringify({ orgTemplate }), 'utf8');
 
-      - name: Resolve PR template
+      - name: Resolve org PR template fallback
         id: pr-template
-        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
         uses: $/.github/actions/run-factory-core
         with:
           command: resolve-pr-template
@@ -352,8 +340,8 @@ jobs:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           SLOT_ID: ${{ steps.allocate.outputs.slot-id }}
           PRE_PUSH_SIMPLIFY: ${{ steps.config.outputs.pre-push-simplify }}
-          PR_TEMPLATE: ${{ steps.pr-template.outputs.pr-template-markdown }}
-          REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections }}
+          PR_TEMPLATE: ${{ steps.pr-template.outputs.pr-template-markdown || steps.local-pr-template.outputs.pr-template-markdown }}
+          REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/factory-work-context
         with:
