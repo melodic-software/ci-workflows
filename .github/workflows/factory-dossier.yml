@@ -621,6 +621,7 @@ jobs:
       - name: Post or update sticky dossier comment
         id: comment
         if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
@@ -637,27 +638,29 @@ jobs:
             const TRUSTED_BOTS = new Set(['github-actions', 'melodic-automation-lanes']);
             const BIDI_RE = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/gu;
             const MAX_EXCERPT_CHARS = 1200;
+            const escapeHtmlAngles = (value) =>
+              value.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
             const sanitizeInline = (value) =>
-              String(value ?? '')
-                .replaceAll(BIDI_RE, '')
-                .replaceAll(/[\r\n]+/gu, ' ')
-                .replaceAll(/\s*\u2014\s*/gu, ' - ')
-                .replaceAll('<!--', '')
-                .replaceAll('-->', '')
-                .replaceAll(/@(?!\u200b)/gu, '@\u200b')
-                .trim();
+              escapeHtmlAngles(
+                String(value ?? '')
+                  .replaceAll(BIDI_RE, '')
+                  .replaceAll(/[\r\n]+/gu, ' ')
+                  .replaceAll(/\s*\u2014\s*/gu, ' - ')
+                  .replaceAll('|', '\\|')
+                  .replaceAll(/@(?!\u200b)/gu, '@\u200b')
+                  .trim(),
+              );
             const sanitizeExcerpt = (value) => {
-              const cleaned = String(value ?? '')
-                .replaceAll(BIDI_RE, '')
-                .replaceAll('\r\n', '\n')
-                .replaceAll(/\s*\u2014\s*/gu, ' - ')
-                .replaceAll('<!--', '')
-                .replaceAll('-->', '')
-                .replaceAll(/<\/details>/giu, '&lt;/details&gt;')
-                .replaceAll(/@(?!\u200b)/gu, '@\u200b')
-                .trim();
+              const cleaned = escapeHtmlAngles(
+                String(value ?? '')
+                  .replaceAll(BIDI_RE, '')
+                  .replaceAll('\r\n', '\n')
+                  .replaceAll(/\s*\u2014\s*/gu, ' - ')
+                  .replaceAll(/@(?!\u200b)/gu, '@\u200b')
+                  .trim(),
+              );
               if (cleaned.length <= MAX_EXCERPT_CHARS) return cleaned;
-              return `${cleaned.slice(0, MAX_EXCERPT_CHARS - 3).replace(/@$/u, '').trimEnd()}...`;
+              return `${cleaned.slice(0, MAX_EXCERPT_CHARS - 3).replace(/(?:&(?:l|lt|g|gt)?|@)$/u, '').trimEnd()}...`;
             };
 
             const issueNumber = Number(process.env.ISSUE_NUMBER);

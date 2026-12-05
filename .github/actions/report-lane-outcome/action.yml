@@ -332,9 +332,17 @@ runs:
           // runner's 4,096-character cut does not reach it.
           const laneId = process.env.LANE_ID ?? "";
           const credential = process.env.CREDENTIAL ?? "";
+          const executionUsage =
+            laneId !== "" ? readExecutionUsage(executionFile) : null;
           const telemetryUsage =
-            runRecord.usage ??
-            (laneId !== "" ? readExecutionUsage(executionFile) : null);
+            runRecord.usage || executionUsage
+              ? {
+                  input: runRecord.usage?.input ?? executionUsage?.input,
+                  output: runRecord.usage?.output ?? executionUsage?.output,
+                  cacheRead:
+                    runRecord.usage?.cacheRead ?? executionUsage?.cacheRead,
+                }
+              : null;
           if (runRecord.durationMs !== null) {
             core.setOutput("duration_ms", String(runRecord.durationMs));
           }
