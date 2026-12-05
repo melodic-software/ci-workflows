@@ -28,6 +28,14 @@ import {
 } from "./formatters.ts";
 import { buildKpiCards } from "./kpi-cards.ts";
 import {
+  sanitizeBottlenecksReport,
+  sanitizeBudgetState,
+  sanitizeFleetStatus,
+  sanitizeKpiRollup,
+  sanitizeTraceReport,
+  sanitizeWorktreeReport,
+} from "./sanitize.ts";
+import {
   type StageMetricsSummary,
   summarizeLifecycleStages,
 } from "./stage-taxonomy.ts";
@@ -154,30 +162,46 @@ export function normalizeDashboardSnapshot(
 
   const observedAt =
     options.generatedAt ??
-    status?.observedAt ??
-    bottlenecks?.observedAt ??
-    traces?.observedAt ??
+    (typeof status?.observedAt === "string" && status.observedAt
+      ? status.observedAt
+      : undefined) ??
+    (typeof bottlenecks?.observedAt === "string" && bottlenecks.observedAt
+      ? bottlenecks.observedAt
+      : undefined) ??
+    (typeof traces?.observedAt === "string" && traces.observedAt
+      ? traces.observedAt
+      : undefined) ??
     fallbackNow;
 
-  const resolvedStatus = status ?? computeFleetStatus([], { observedAt });
-  const resolvedBottlenecks =
-    bottlenecks ??
-    analyzeBottlenecks({
-      events: [],
-      repoSnapshots: [],
-      observedAt,
-    });
-  const resolvedTraces = traces ?? queryTraces([], { observedAt });
+  const resolvedStatus = status
+    ? sanitizeFleetStatus(status, observedAt)
+    : computeFleetStatus([], { observedAt });
+  const resolvedBottlenecks = bottlenecks
+    ? sanitizeBottlenecksReport(bottlenecks, observedAt)
+    : analyzeBottlenecks({
+        events: [],
+        repoSnapshots: [],
+        observedAt,
+      });
+  const resolvedTraces = traces
+    ? sanitizeTraceReport(traces, observedAt)
+    : queryTraces([], { observedAt });
+  const resolvedWorktrees = worktrees
+    ? sanitizeWorktreeReport(worktrees, observedAt)
+    : null;
+  const resolvedBudget = budget ? sanitizeBudgetState(budget) : null;
   const resolvedHistory =
-    history.length > 0 ? history : [resolvedBottlenecks.kpiRollup];
+    history.length > 0
+      ? history.map((item) => sanitizeKpiRollup(item, observedAt))
+      : [resolvedBottlenecks.kpiRollup];
 
   return Object.freeze({
     observedAt,
     status: resolvedStatus,
     bottlenecks: resolvedBottlenecks,
     traces: resolvedTraces,
-    worktrees,
-    budget,
+    worktrees: resolvedWorktrees,
+    budget: resolvedBudget,
     history: Object.freeze([...resolvedHistory]),
   });
 }

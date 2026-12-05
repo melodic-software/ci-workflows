@@ -29,6 +29,7 @@ import { queryTraces } from "./slices/trace/index.mjs";
 import { startDashboardServer } from "./slices/web-ui/index.mjs";
 
 const DEFAULT_DASHBOARD_SERVE_PORT = 8775;
+const MAX_TCP_PORT = 65535;
 const VALID_THEMES = new Set<DashboardTheme>(["auto", "dark", "light"]);
 const TELEMETRY_EVENT_KINDS = new Set([
   "lane-outcome",
@@ -117,6 +118,22 @@ function parseDashboardTheme(
   return raw as DashboardTheme;
 }
 
+function parseDashboardPort(raw: string | undefined): number {
+  if (raw === undefined) return DEFAULT_DASHBOARD_SERVE_PORT;
+  if (!/^\d+$/u.test(raw)) {
+    throw new RangeError(
+      `--port must be an integer between 0 and ${MAX_TCP_PORT} (got "${raw}")`,
+    );
+  }
+  const port = Number(raw);
+  if (!Number.isSafeInteger(port) || port < 0 || port > MAX_TCP_PORT) {
+    throw new RangeError(
+      `--port must be an integer between 0 and ${MAX_TCP_PORT} (got "${raw}")`,
+    );
+  }
+  return port;
+}
+
 function loadInputPayload(
   inputPath: string,
   observedAt: string,
@@ -128,63 +145,68 @@ function loadInputPayload(
   const raw = readFileSync(inputPath, "utf8").trim();
   if (!raw) return null;
 
+  let parsed: unknown;
+  let parsedAsJson = false;
   try {
-    const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) {
-      if (parsed.length > 0 && parsed.every(isKpiRollupRecord)) {
-        const latest = parsed[parsed.length - 1];
-        return {
-          ...(latest ? { kpiRollup: latest } : {}),
-          history: parsed,
-        };
-      }
-      if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {
-        return buildTelemetryDashboardInput(
-          parsed.filter(isRecord),
-          observedAt,
-          perfBudgetMs,
-        );
-      }
-      if (isRepoSnapshotArray(parsed)) {
-        return {
-          status: computeFleetStatus(parsed, { observedAt }),
-          bottlenecks: analyzeBottlenecks({
-            repoSnapshots: parsed,
-            observedAt,
-            ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
-          }),
-          traces: queryTraces([], { observedAt }),
-        };
-      }
-      throw new Error("unsupported JSON array in --input file");
-    }
-    if (
-      isRecord(parsed) &&
-      Array.isArray(parsed.repositories) &&
-      !isRecord(parsed.summary)
-    ) {
-      const repos = parsed.repositories as RepoSnapshotInput[];
+    parsed = JSON.parse(raw) as unknown;
+    parsedAsJson = true;
+  } catch {
+    parsedAsJson = false;
+  }
+
+  if (!parsedAsJson) {
+    const records = readJsonlRecords(inputPath);
+    return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs);
+  }
+
+  if (Array.isArray(parsed)) {
+    if (parsed.length > 0 && parsed.every(isKpiRollupRecord)) {
+      const latest = parsed[parsed.length - 1];
       return {
-        status: computeFleetStatus(repos, { observedAt }),
+        ...(latest ? { kpiRollup: latest } : {}),
+        history: parsed,
+      };
+    }
+    if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {
+      return buildTelemetryDashboardInput(
+        parsed.filter(isRecord),
+        observedAt,
+        perfBudgetMs,
+      );
+    }
+    if (isRepoSnapshotArray(parsed)) {
+      return {
+        status: computeFleetStatus(parsed, { observedAt }),
         bottlenecks: analyzeBottlenecks({
-          repoSnapshots: repos,
+          repoSnapshots: parsed,
           observedAt,
           ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
         }),
         traces: queryTraces([], { observedAt }),
       };
     }
-    if (isTelemetryRecord(parsed)) {
-      return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs);
-    }
-    return parsed as FactoryDashboardInput;
-  } catch (err) {
-    if (err instanceof Error && err.message.startsWith("unsupported")) {
-      throw err;
-    }
-    const records = readJsonlRecords(inputPath);
-    return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs);
+    throw new Error("unsupported JSON array in --input file");
   }
+  if (
+    isRecord(parsed) &&
+    Array.isArray(parsed.repositories) &&
+    !isRecord(parsed.summary)
+  ) {
+    const repos = parsed.repositories as RepoSnapshotInput[];
+    return {
+      status: computeFleetStatus(repos, { observedAt }),
+      bottlenecks: analyzeBottlenecks({
+        repoSnapshots: repos,
+        observedAt,
+        ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
+      }),
+      traces: queryTraces([], { observedAt }),
+    };
+  }
+  if (isTelemetryRecord(parsed)) {
+    return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs);
+  }
+  return parsed as FactoryDashboardInput;
 }
 
 export interface RunDashboardCliOptions {
@@ -304,15 +326,10 @@ export async function runDashboardCommand(
   const normalized = normalizeDashboardSnapshot(dashboardInput, renderOptions);
 
   if (opts.serve) {
-    const parsedPort =
-      opts.portRaw !== undefined
-        ? Number.parseInt(opts.portRaw, 10)
-        : DEFAULT_DASHBOARD_SERVE_PORT;
+    const port = parseDashboardPort(opts.portRaw);
     const server = await startDashboardServer({
       host: opts.host,
-      port: Number.isFinite(parsedPort)
-        ? parsedPort
-        : DEFAULT_DASHBOARD_SERVE_PORT,
+      port,
       getSnapshot: () => ({
         status: normalized.status,
         bottlenecks: normalized.bottlenecks,

@@ -3,7 +3,7 @@
  * Zero external assets, zero scripts, strict CSP compliant.
  */
 
-import type { MetricTone } from "./formatters.ts";
+import { type MetricTone, toFiniteNumber } from "./formatters.ts";
 import type { StageMetricsSummary } from "./stage-taxonomy.ts";
 
 const TONE_COLOR_VAR: Readonly<Record<MetricTone, string>> = Object.freeze({
@@ -124,7 +124,10 @@ export function renderStackedBarSvg(
   const width = options.width ?? 160;
   const height = options.height ?? 10;
   const label = escapeAttr(options.ariaLabel);
-  const total = segments.reduce((sum, s) => sum + Math.max(0, s.value), 0);
+  const total = segments.reduce(
+    (sum, s) => sum + Math.max(0, toFiniteNumber(s.value)),
+    0,
+  );
 
   if (total <= 0) {
     return `<svg class="meter-bar" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}"><rect x="0" y="0" width="${width}" height="${height}" rx="5" fill="var(--surface-track)" /></svg>`;
@@ -133,7 +136,7 @@ export function renderStackedBarSvg(
   let cursor = 0;
   const rects: string[] = [];
   for (const seg of segments) {
-    const cleanVal = Math.max(0, seg.value);
+    const cleanVal = Math.max(0, toFiniteNumber(seg.value));
     if (cleanVal === 0) continue;
     const segW = (cleanVal / total) * width;
     const color = TONE_COLOR_VAR[seg.tone];
@@ -160,16 +163,20 @@ export function renderStagePipelineSvg(
   const width = labelW + barMaxW + countW + 16;
   const height = topPad * 2 + stages.length * rowHeight;
 
-  const maxSpans = Math.max(1, ...stages.map((s) => s.spanCount));
+  const maxSpans = Math.max(
+    1,
+    ...stages.map((s) => Math.max(0, toFiniteNumber(s.spanCount))),
+  );
   const rows = stages.map((stage, idx) => {
     const y = topPad + idx * rowHeight;
+    const spanCount = Math.max(0, toFiniteNumber(stage.spanCount));
     const barW =
-      stage.spanCount > 0
-        ? Math.max(6, Math.round((stage.spanCount / maxSpans) * barMaxW))
+      spanCount > 0
+        ? Math.max(6, Math.round((spanCount / maxSpans) * barMaxW))
         : 0;
     const color = TONE_COLOR_VAR[stage.tone];
     const stageLabel = escapeAttr(stage.id);
-    const countLabel = escapeAttr(`${stage.spanCount} spans`);
+    const countLabel = escapeAttr(`${spanCount} spans`);
     return `<g transform="translate(0, ${y})"><text x="${labelW - 10}" y="15" text-anchor="end" font-size="12" fill="var(--text-muted)">${stageLabel}</text><rect x="${labelW}" y="4" width="${barMaxW}" height="14" rx="4" fill="var(--surface-track)" />${barW > 0 ? `<rect x="${labelW}" y="4" width="${barW}" height="14" rx="4" fill="${color}" />` : ""}<text x="${labelW + barMaxW + 10}" y="15" font-size="11" fill="var(--text-primary)">${countLabel}</text></g>`;
   });
 
