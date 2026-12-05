@@ -5,7 +5,7 @@
  */
 
 import { CHECK_SEVERITIES } from "../../shared/constants.mjs";
-import { renderStageStepSummary } from "../../shared/step-summary-format.mjs";
+import { renderStageStepSummary } from "../../shared/step-summary-format.ts";
 import {
   normalizeFindingPath,
   parseBiomeJsonFindings,

@@ -112,6 +112,7 @@ jobs:
               package.json
               package-lock.json
               packages/factory-core/**
+              packages/factory-monitor/**
               schemas/**
             go:
               .github/**
@@ -244,10 +245,10 @@ jobs:
         with:
           paths: fixtures/typescript/good
           config: fixtures/typescript/good/biome.json
-      - name: Lint and format-check repo scripts, actions, prompts, and factory-core
+      - name: Lint and format-check repo scripts, actions, prompts, and factory packages
         uses: $/.github/actions/biome
         with:
-          paths: .github/scripts .github/actions packages/factory-core
+          paths: .github/scripts .github/actions packages/factory-core packages/factory-monitor
 
   dotnet-build:
     name: .NET Build
@@ -489,9 +490,13 @@ jobs:
           - name: Test selector and generated workflow contracts
             run: node --test .github/scripts/*.test.cjs
           - name: Test factory-core unit and architecture suites
-            run: node --test packages/factory-core/test/*.test.mjs packages/factory-core/src/shared/*.test.mjs packages/factory-core/src/slices/*/*.test.mjs
+            run: node --test packages/factory-core/test/*.test.mjs packages/factory-core/test/*.test.ts packages/factory-core/src/shared/*.test.mjs packages/factory-core/src/slices/*/*.test.mjs
           - name: Type-check factory-core and proof-carrying types
             run: npx --no-install tsc --noEmit -p packages/factory-core/tsconfig.json
+          - name: Test factory-monitor unit and architecture suites
+            run: node --test packages/factory-monitor/test/*.test.mjs packages/factory-monitor/test/*.test.ts packages/factory-monitor/src/*.test.mjs packages/factory-monitor/src/slices/*/*.test.mjs
+          - name: Type-check factory-monitor native TypeScript modules
+            run: npx --no-install tsc --noEmit -p packages/factory-monitor/tsconfig.json
           - name: Validate factory lane prompts and manifests
             run: node packages/factory-core/scripts/validate-prompts.mjs
           - name: Test change-detection matcher

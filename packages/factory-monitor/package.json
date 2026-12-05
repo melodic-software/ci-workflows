@@ -21,7 +21,7 @@
     "./web-ui": "./src/slices/web-ui/index.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs src/*.test.mjs src/slices/*/*.test.mjs",
+    "test": "node --test test/*.test.mjs test/*.test.ts src/*.test.mjs src/slices/*/*.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   }
 }

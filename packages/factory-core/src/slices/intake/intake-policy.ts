@@ -5,34 +5,31 @@
  *   changelogs always bypass backpressure).
  */
 
+import type { ScopeExclusionEntry } from "../../shared/policy-types.ts";
 import {
   isConwipBypassEligible,
   matchOutOfScopeProposal,
 } from "../sweep/index.mjs";
 
-/** @typedef {import("../../shared/policy-types.js").ScopeExclusionEntry} ScopeExclusionEntry */
-
 export const FORBIDDEN_GOVERNANCE_LABELS = Object.freeze([
   "agent-ready",
   "provenance: untrusted",
   "governance-managed",
-]);
+] as const);
 
 export const FORBIDDEN_GOVERNANCE_PREFIXES = Object.freeze([
   "work-class:",
   "status:",
   "merge-path:",
   "post-merge:",
-]);
+] as const);
 
-const FORBIDDEN_EXACT_SET = new Set(FORBIDDEN_GOVERNANCE_LABELS);
+const FORBIDDEN_EXACT_SET = new Set<string>(FORBIDDEN_GOVERNANCE_LABELS);
 
 /**
  * Determine whether a label name is reserved for governance/trusted state machines.
- * @param {string} label
- * @returns {boolean}
  */
-export function isForbiddenGovernanceLabel(label) {
+export function isForbiddenGovernanceLabel(label: string): boolean {
   const lower = label.toLowerCase();
   return (
     FORBIDDEN_EXACT_SET.has(lower) ||
@@ -42,22 +39,21 @@ export function isForbiddenGovernanceLabel(label) {
 
 /**
  * Filter proposed triage labels through governance bans, allowlist, and existing repo labels.
- * @param {readonly unknown[]} proposedLabels
- * @param {{
- *   readonly allowedLabels: readonly string[];
- *   readonly existingRepoLabels: readonly string[];
- * }} options
- * @returns {readonly string[]}
  */
 export function filterAllowedTriageLabels(
-  proposedLabels,
-  { allowedLabels, existingRepoLabels },
-) {
+  proposedLabels: readonly unknown[],
+  {
+    allowedLabels,
+    existingRepoLabels,
+  }: {
+    readonly allowedLabels: readonly string[];
+    readonly existingRepoLabels: readonly string[];
+  },
+): readonly string[] {
   const allowSet = new Set(allowedLabels.map((s) => s.trim()).filter(Boolean));
   if (allowSet.size === 0) return Object.freeze([]);
   const existingSet = new Set(existingRepoLabels);
-  /** @type {string[]} */
-  const accepted = [];
+  const accepted: string[] = [];
   for (const candidate of proposedLabels) {
     if (typeof candidate !== "string") continue;
     if (isForbiddenGovernanceLabel(candidate)) continue;
@@ -67,24 +63,31 @@ export function filterAllowedTriageLabels(
   return Object.freeze(accepted);
 }
 
+export interface IntakeAdmissionParams {
+  readonly title?: string;
+  readonly body?: string;
+  readonly issueType?: "Bug" | "Feature" | "Task";
+  readonly labels: readonly string[];
+  readonly needsHuman: boolean;
+  readonly isHumanAuthor?: boolean;
+  readonly isMainRed?: boolean;
+  readonly isChangelog?: boolean;
+  readonly conwipEnabled?: boolean;
+  readonly readyQueueCount?: number;
+  readonly conwipHighWater?: number;
+  readonly bypassLabels?: readonly string[];
+  readonly scopeEntries?: readonly ScopeExclusionEntry[];
+}
+
+export interface IntakeAdmissionDecision {
+  readonly admitted: boolean;
+  readonly bypassedBackpressure: boolean;
+  readonly reason: string;
+}
+
 /**
  * Evaluate whether a triaged issue can enter the ready queue under Q2 fail-closed rules,
  * CONWIP backpressure, and scope memory.
- * @param {{
- *   readonly title?: string;
- *   readonly body?: string;
- *   readonly issueType?: "Bug" | "Feature" | "Task";
- *   readonly labels: readonly string[];
- *   readonly needsHuman: boolean;
- *   readonly isHumanAuthor?: boolean;
- *   readonly isMainRed?: boolean;
- *   readonly isChangelog?: boolean;
- *   readonly conwipEnabled?: boolean;
- *   readonly readyQueueCount?: number;
- *   readonly conwipHighWater?: number;
- *   readonly bypassLabels?: readonly string[];
- *   readonly scopeEntries?: readonly ScopeExclusionEntry[];
- * }} params
  */
 export function evaluateIntakeAdmission({
   title = "",
@@ -100,7 +103,7 @@ export function evaluateIntakeAdmission({
   conwipHighWater = 25,
   bypassLabels = ["main-red", "upstream-changelog", "changelog"],
   scopeEntries = [],
-}) {
+}: IntakeAdmissionParams): IntakeAdmissionDecision {
   if (issueType === "Feature") {
     return Object.freeze({
       admitted: false,

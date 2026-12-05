@@ -10,26 +10,39 @@ import {
 import {
   escapeTableCell,
   formatSchemaJson,
-} from "../../shared/ndjson-format.mjs";
+} from "../../shared/ndjson-format.ts";
+import type {
+  BottleneckFinding,
+  BottlenecksReport,
+  RepoSnapshotInput,
+} from "../../shared/types.ts";
 import { computeFleetStatus } from "../status/index.mjs";
 
-/** @typedef {import("../../shared/types.js").BottleneckFinding} BottleneckFinding */
-/** @typedef {import("../../shared/types.js").BottlenecksReport} BottlenecksReport */
-/** @typedef {import("../../shared/types.js").RepoSnapshotInput} RepoSnapshotInput */
+const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> =
+  Object.freeze({ high: 3, medium: 2, low: 1 });
 
-const SEVERITY_RANK = { high: 3, medium: 2, low: 1 };
+const LEAD_TIME_MEDIUM_MS = 14_400_000;
+const LEAD_TIME_HIGH_MS = 86_400_000;
+const MS_PER_MINUTE = 60_000;
+
+export interface AnalyzeBottlenecksInput {
+  readonly events?: readonly Record<string, unknown>[];
+  readonly repoSnapshots?: readonly RepoSnapshotInput[];
+  readonly observedAt?: string;
+  readonly perfBudgetMs?: number;
+}
+
+export interface RenderBottlenecksOptions {
+  readonly pretty?: boolean;
+  readonly ndjson?: boolean;
+}
 
 /**
  * Analyze telemetry events and repository snapshots into ranked bottlenecks + KPI rollup.
- * @param {{
- *   readonly events?: readonly Record<string, unknown>[];
- *   readonly repoSnapshots?: readonly RepoSnapshotInput[];
- *   readonly observedAt?: string;
- *   readonly perfBudgetMs?: number;
- * }} input
- * @returns {BottlenecksReport}
  */
-export function analyzeBottlenecks(input = {}) {
+export function analyzeBottlenecks(
+  input: AnalyzeBottlenecksInput = {},
+): BottlenecksReport {
   const observedAt = input.observedAt ?? new Date().toISOString();
   const events = input.events ?? [];
   const kpiRollup = computeKpiRollup(events, {
@@ -40,19 +53,21 @@ export function analyzeBottlenecks(input = {}) {
   });
   const fleet = computeFleetStatus(input.repoSnapshots ?? [], { observedAt });
 
-  /** @type {BottleneckFinding[]} */
-  const findings = [];
+  const findings: BottleneckFinding[] = [];
 
   if (
     kpiRollup.e2eLeadTime.p90Ms !== null &&
-    kpiRollup.e2eLeadTime.p90Ms > 14_400_000
+    kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_MEDIUM_MS
   ) {
     findings.push(
       Object.freeze({
         id: "kpi-e2e-lead-time",
-        category: "lead-time",
-        severity: kpiRollup.e2eLeadTime.p90Ms > 86_400_000 ? "high" : "medium",
-        summary: `E2E lead time p90 is ${Math.round(kpiRollup.e2eLeadTime.p90Ms / 60_000)}m`,
+        category: "lead-time" as const,
+        severity:
+          kpiRollup.e2eLeadTime.p90Ms > LEAD_TIME_HIGH_MS
+            ? ("high" as const)
+            : ("medium" as const),
+        summary: `E2E lead time p90 is ${Math.round(kpiRollup.e2eLeadTime.p90Ms / MS_PER_MINUTE)}m`,
         metricValue: kpiRollup.e2eLeadTime.p90Ms,
       }),
     );
@@ -61,8 +76,8 @@ export function analyzeBottlenecks(input = {}) {
     findings.push(
       Object.freeze({
         id: "kpi-skip-rate",
-        category: "skip-repeat",
-        severity: "medium",
+        category: "skip-repeat" as const,
+        severity: "medium" as const,
         summary: `Workflow skip rate ${(kpiRollup.workflowSkipRepeat.skipRate * 100).toFixed(1)}%`,
         metricValue: kpiRollup.workflowSkipRepeat.skipRate,
       }),
@@ -72,8 +87,11 @@ export function analyzeBottlenecks(input = {}) {
     findings.push(
       Object.freeze({
         id: "kpi-ci-hold-churn",
-        category: "ci-hold-churn",
-        severity: kpiRollup.prCiHoldChurn.churnRate >= 1 ? "high" : "medium",
+        category: "ci-hold-churn" as const,
+        severity:
+          kpiRollup.prCiHoldChurn.churnRate >= 1
+            ? ("high" as const)
+            : ("medium" as const),
         summary: `${kpiRollup.prCiHoldChurn.ciHoldEvents} CI hold(s), ${kpiRollup.prCiHoldChurn.rechecksAfterHold} recheck(s)`,
         metricValue: kpiRollup.prCiHoldChurn.churnRate,
       }),
@@ -83,8 +101,11 @@ export function analyzeBottlenecks(input = {}) {
     findings.push(
       Object.freeze({
         id: "kpi-mq-evictions",
-        category: "merge-queue",
-        severity: kpiRollup.mergeQueue.evictionRate > 0.25 ? "high" : "medium",
+        category: "merge-queue" as const,
+        severity:
+          kpiRollup.mergeQueue.evictionRate > 0.25
+            ? ("high" as const)
+            : ("medium" as const),
         summary: `Merge queue evictions ${(kpiRollup.mergeQueue.evictionRate * 100).toFixed(1)}%`,
         metricValue: kpiRollup.mergeQueue.evictionRate,
       }),
@@ -94,8 +115,8 @@ export function analyzeBottlenecks(input = {}) {
     findings.push(
       Object.freeze({
         id: "kpi-concurrency-saturation",
-        category: "concurrency",
-        severity: "high",
+        category: "concurrency" as const,
+        severity: "high" as const,
         summary: `Concurrency saturated ${(kpiRollup.concurrencySaturation.saturationRate * 100).toFixed(1)}% of samples`,
         metricValue: kpiRollup.concurrencySaturation.saturationRate,
       }),
@@ -105,8 +126,8 @@ export function analyzeBottlenecks(input = {}) {
     findings.push(
       Object.freeze({
         id: "kpi-post-merge-revert",
-        category: "revert-rate",
-        severity: "high",
+        category: "revert-rate" as const,
+        severity: "high" as const,
         summary: `${kpiRollup.postMergeRevert.revertedMerges} post-merge revert(s)`,
         metricValue: kpiRollup.postMergeRevert.revertRate,
       }),
@@ -116,8 +137,8 @@ export function analyzeBottlenecks(input = {}) {
     findings.push(
       Object.freeze({
         id: "kpi-perf-budget",
-        category: "perf-budget",
-        severity: "medium",
+        category: "perf-budget" as const,
+        severity: "medium" as const,
         summary: `${kpiRollup.perfBudget.budgetBreaches} perf budget breach(es)`,
         metricValue: kpiRollup.perfBudget.budgetBreaches,
       }),
@@ -130,11 +151,11 @@ export function analyzeBottlenecks(input = {}) {
         findings.push(
           Object.freeze({
             id: `pr-blocked-${repo.repository}-${verdict.number}`,
-            category: "pr-blocker",
+            category: "pr-blocker" as const,
             severity:
               verdict.tier === "conflicts" || verdict.tier === "ci"
-                ? "high"
-                : "medium",
+                ? ("high" as const)
+                : ("medium" as const),
             repository: repo.repository,
             summary: `PR #${verdict.number} blocked on ${verdict.tier}: ${verdict.reasons.join("; ")}`,
             metricValue: verdict.exitCode,
@@ -152,7 +173,7 @@ export function analyzeBottlenecks(input = {}) {
   );
 
   return Object.freeze({
-    schemaVersion: 1,
+    schemaVersion: 1 as const,
     observedAt,
     kpiRollup,
     bottlenecks: Object.freeze(findings),
@@ -161,11 +182,11 @@ export function analyzeBottlenecks(input = {}) {
 
 /**
  * Render `BottlenecksReport` as schema-versioned JSON/NDJSON or `--pretty` Markdown.
- * @param {BottlenecksReport} report
- * @param {{ readonly pretty?: boolean; readonly ndjson?: boolean }} [options]
- * @returns {string}
  */
-export function renderBottlenecksOutput(report, options = {}) {
+export function renderBottlenecksOutput(
+  report: BottlenecksReport,
+  options: RenderBottlenecksOptions = {},
+): string {
   if (!options.pretty) {
     return formatSchemaJson(
       { kind: "bottlenecks", ...report },

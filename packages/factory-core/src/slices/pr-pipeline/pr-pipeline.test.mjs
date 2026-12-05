@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { parseGitHubPrSnapshot } from "../../shared/github-reader.mjs";
-import { ok } from "../../shared/result.mjs";
+import { ok } from "../../shared/result.ts";
 import { DEFAULT_FACTORY_CONFIG } from "../config/index.mjs";
 import {
   assertSoundBotTriage,

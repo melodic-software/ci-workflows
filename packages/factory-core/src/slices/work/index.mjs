@@ -1,1 +1,1 @@
-export { allocateWipSlots } from "./wip-slots.mjs";
+export { allocateWipSlots } from "./wip-slots.ts";

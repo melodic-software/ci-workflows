@@ -8,7 +8,7 @@ import { appendFileSync } from "node:fs";
 import {
   escapeMarkdownTableCell as escapeCell,
   renderStageStepSummary,
-} from "../../shared/step-summary-format.mjs";
+} from "../../shared/step-summary-format.ts";
 
 export { renderStageStepSummary };
 

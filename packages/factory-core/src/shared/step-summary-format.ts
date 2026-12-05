@@ -3,10 +3,9 @@
  * Zero filesystem, process, or network imports so domain slices stay I/O-free.
  */
 
-/** @typedef {import("./types.js").StageReport} StageReport */
+import type { StageReport } from "./types.ts";
 
-/** @param {unknown} value @returns {string} */
-export function escapeMarkdownTableCell(value) {
+export function escapeMarkdownTableCell(value: unknown): string {
   return String(value ?? "")
     .replaceAll("\r\n", " ")
     .replaceAll("\n", " ")
@@ -16,15 +15,13 @@ export function escapeMarkdownTableCell(value) {
 
 /**
  * Render a StageReport as a Markdown section for `$GITHUB_STEP_SUMMARY`.
- * @param {StageReport} report
- * @returns {string}
  */
-export function renderStageStepSummary(report) {
+export function renderStageStepSummary(report: StageReport): string {
   const lines = [
     `### Factory Stage: \`${escapeMarkdownTableCell(report.stageId)}\``,
     "",
-    `| Field | Value |`,
-    `| --- | --- |`,
+    "| Field | Value |",
+    "| --- | --- |",
     `| Status | \`${escapeMarkdownTableCell(report.status)}\` |`,
     `| Summary | ${escapeMarkdownTableCell(report.summary)} |`,
   ];

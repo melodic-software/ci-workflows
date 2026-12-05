@@ -2,13 +2,17 @@
  * Schema-versioned NDJSON/JSON and Markdown output helpers (zero Node builtins).
  */
 
+export interface FormatSchemaJsonOptions {
+  readonly ndjson?: boolean;
+}
+
 /**
  * Serialize a schema-versioned record as compact JSON or single-line NDJSON.
- * @param {Record<string, unknown>} payload
- * @param {{ readonly ndjson?: boolean }} [options]
- * @returns {string}
  */
-export function formatSchemaJson(payload, options = {}) {
+export function formatSchemaJson(
+  payload: Record<string, unknown>,
+  options: FormatSchemaJsonOptions = {},
+): string {
   const stamped = { schemaVersion: 1, ...payload };
   return options.ndjson
     ? `${JSON.stringify(stamped)}\n`
@@ -17,10 +21,8 @@ export function formatSchemaJson(payload, options = {}) {
 
 /**
  * Escape Markdown table pipe/newline characters.
- * @param {unknown} value
- * @returns {string}
  */
-export function escapeTableCell(value) {
+export function escapeTableCell(value: unknown): string {
   return String(value ?? "")
     .replaceAll("|", "\\|")
     .replaceAll("\r\n", " ")

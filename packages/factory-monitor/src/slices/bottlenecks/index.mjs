@@ -1,4 +1,4 @@
 export {
   analyzeBottlenecks,
   renderBottlenecksOutput,
-} from "./bottleneck-analyzer.mjs";
+} from "./bottleneck-analyzer.ts";

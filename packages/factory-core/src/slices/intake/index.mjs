@@ -4,4 +4,4 @@ export {
   FORBIDDEN_GOVERNANCE_PREFIXES,
   filterAllowedTriageLabels,
   isForbiddenGovernanceLabel,
-} from "./intake-policy.mjs";
+} from "./intake-policy.ts";

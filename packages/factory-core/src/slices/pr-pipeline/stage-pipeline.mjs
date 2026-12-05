@@ -3,7 +3,7 @@
  * Executes handlers directly without mediator or command-calling-command indirection.
  */
 
-import { err } from "../../shared/result.mjs";
+import { err } from "../../shared/result.ts";
 import { assertSoundStageReport } from "./soundness-guards.mjs";
 
 /** @typedef {import("../../shared/types.js").Result<import("../../shared/types.js").StageReport>} StageResult */

@@ -4,7 +4,7 @@
  */
 
 import { DEFAULT_FACTORY_CONFIG_PATH } from "../../shared/constants.mjs";
-import { renderStageStepSummary } from "../../shared/step-summary-format.mjs";
+import { renderStageStepSummary } from "../../shared/step-summary-format.ts";
 import {
   BIDI_UNICODE_REGEX,
   DEFAULT_RATCHETS,

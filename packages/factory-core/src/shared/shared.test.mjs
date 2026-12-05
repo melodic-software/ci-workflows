@@ -9,7 +9,7 @@ import {
   parseNextLink,
 } from "./github-pagination.mjs";
 import { BoundaryParseError, parseGitHubPrSnapshot } from "./github-reader.mjs";
-import { err, FAILURE_CLASSES, ok } from "./result.mjs";
+import { err, FAILURE_CLASSES, ok } from "./result.ts";
 import {
   DEFAULT_MAX_RETRIES,
   isRetryableResponse,

@@ -6,27 +6,38 @@
 import {
   escapeTableCell,
   formatSchemaJson,
-} from "../../shared/ndjson-format.mjs";
+} from "../../shared/ndjson-format.ts";
+import type {
+  FleetStatusReport,
+  RepoFleetStatus,
+  RepoSnapshotInput,
+} from "../../shared/types.ts";
 import { reduceWatchPrState } from "../watch-pr/index.mjs";
 
-/** @typedef {import("../../shared/types.js").FleetStatusReport} FleetStatusReport */
-/** @typedef {import("../../shared/types.js").RepoFleetStatus} RepoFleetStatus */
-/** @typedef {import("../../shared/types.js").RepoSnapshotInput} RepoSnapshotInput */
+const DEFAULT_MAX_CONCURRENT = 4;
+
+export interface ComputeFleetStatusOptions {
+  readonly observedAt?: string;
+}
+
+export interface RenderStatusOptions {
+  readonly pretty?: boolean;
+  readonly ndjson?: boolean;
+}
 
 /**
  * Project multi-repo snapshots into a deterministic `FleetStatusReport`.
- * @param {readonly RepoSnapshotInput[]} repoSnapshots
- * @param {{ readonly observedAt?: string }} [options]
- * @returns {FleetStatusReport}
  */
-export function computeFleetStatus(repoSnapshots, options = {}) {
+export function computeFleetStatus(
+  repoSnapshots: readonly RepoSnapshotInput[],
+  options: ComputeFleetStatusOptions = {},
+): FleetStatusReport {
   const observedAt =
     options.observedAt ??
     repoSnapshots[0]?.observedAt ??
     new Date().toISOString();
 
-  /** @type {RepoFleetStatus[]} */
-  const repositories = [];
+  const repositories: RepoFleetStatus[] = [];
   let totalPrs = 0;
   let readyPrs = 0;
   let waitingPrs = 0;
@@ -64,14 +75,14 @@ export function computeFleetStatus(repoSnapshots, options = {}) {
         ownerGatePendingPrs: state.ownerGatePendingPrs,
         openReadyIssues: snap.openReadyIssues ?? 0,
         activeWipSlots: snap.activeWipSlots ?? 0,
-        maxConcurrent: snap.maxConcurrent ?? 4,
+        maxConcurrent: snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,
         verdicts,
       }),
     );
   }
 
   return Object.freeze({
-    schemaVersion: 1,
+    schemaVersion: 1 as const,
     observedAt,
     summary: Object.freeze({
       repoCount: repositories.length,
@@ -88,11 +99,11 @@ export function computeFleetStatus(repoSnapshots, options = {}) {
 
 /**
  * Render `FleetStatusReport` as schema-versioned JSON/NDJSON or `--pretty` Markdown.
- * @param {FleetStatusReport} report
- * @param {{ readonly pretty?: boolean; readonly ndjson?: boolean }} [options]
- * @returns {string}
  */
-export function renderStatusOutput(report, options = {}) {
+export function renderStatusOutput(
+  report: FleetStatusReport,
+  options: RenderStatusOptions = {},
+): string {
   if (!options.pretty) {
     return formatSchemaJson(
       { kind: "status", ...report },

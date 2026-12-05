@@ -38,7 +38,7 @@ function walkFiles(dir, { includeTests = false } = {}) {
     if (entry.isDirectory()) {
       out.push(...walkFiles(full, { includeTests }));
     } else if (/\.(?:mjs|ts)$/u.test(entry.name)) {
-      if (!includeTests && /\.test\.mjs$/u.test(entry.name)) continue;
+      if (!includeTests && /\.test\.(?:mjs|ts)$/u.test(entry.name)) continue;
       out.push(full);
     }
   }
@@ -176,8 +176,10 @@ test("Rule 3: vertical slice isolation — slices/<A> may only import shared/ or
           if (targetSlice !== sliceName) {
             const targetLeaf = parts.slice(2).join("/");
             assert.ok(
-              targetLeaf === "index.mjs" || targetLeaf === "index.js",
-              `${path.relative(SRC_ROOT, file)} imported internal file ${rel}; cross-slice imports must target slices/${targetSlice}/index.mjs`,
+              targetLeaf === "index.mjs" ||
+                targetLeaf === "index.ts" ||
+                targetLeaf === "index.js",
+              `${path.relative(SRC_ROOT, file)} imported internal file ${rel}; cross-slice imports must target slices/${targetSlice}/index.mjs or index.ts`,
             );
           }
         } else {
@@ -302,8 +304,9 @@ test("Rule 6: every vertical slice provides index.mjs, short README.md (<5KB), a
   for (const sliceName of actualSlices) {
     const sliceDir = path.join(SLICES_ROOT, sliceName);
     assert.ok(
-      existsSync(path.join(sliceDir, "index.mjs")),
-      `slices/${sliceName} missing index.mjs barrel`,
+      existsSync(path.join(sliceDir, "index.mjs")) ||
+        existsSync(path.join(sliceDir, "index.ts")),
+      `slices/${sliceName} missing index.mjs or index.ts barrel`,
     );
     const readmePath = path.join(sliceDir, "README.md");
     assert.ok(existsSync(readmePath), `slices/${sliceName} missing README.md`);
@@ -311,10 +314,12 @@ test("Rule 6: every vertical slice provides index.mjs, short README.md (<5KB), a
       statSync(readmePath).size < MAX_README_BYTES,
       `slices/${sliceName}/README.md exceeds 5KB budget`,
     );
-    const tests = readdirSync(sliceDir).filter((f) => f.endsWith(".test.mjs"));
+    const tests = readdirSync(sliceDir).filter((f) =>
+      /\.test\.(?:mjs|ts)$/u.test(f),
+    );
     assert.ok(
       tests.length > 0,
-      `slices/${sliceName} must co-locate at least one *.test.mjs file`,
+      `slices/${sliceName} must co-locate at least one *.test.mjs or *.test.ts file`,
     );
   }
 });
