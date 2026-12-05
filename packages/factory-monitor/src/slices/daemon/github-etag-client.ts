@@ -262,9 +262,20 @@ export function createGitHubEtagClient(
 
   async function downloadBinary(routePath: string): Promise<Uint8Array> {
     const MAX_BINARY_BYTES = 10 * 1024 * 1024;
-    const url = routePath.startsWith("https://")
-      ? routePath
-      : `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`;
+    const baseOrigin = new URL(apiBaseUrl).origin;
+    const isAbsolute =
+      /^[a-z][a-z0-9+.-]*:/iu.test(routePath) || routePath.startsWith("//");
+    const resolvedUrl = isAbsolute
+      ? new URL(routePath, `${apiBaseUrl}/`)
+      : new URL(
+          `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`,
+        );
+    if (resolvedUrl.origin !== baseOrigin) {
+      throw new Error(
+        `Refused binary download for untrusted origin "${resolvedUrl.origin}"`,
+      );
+    }
+    const url = resolvedUrl.toString();
     const reqHeaders: Record<string, string> = {
       accept: "application/vnd.github+json",
       "user-agent": "factory-monitor/0.1.0",

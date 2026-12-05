@@ -146,7 +146,17 @@ export function createTelemetryCollector(
             if (!entry.name.toLowerCase().endsWith(".jsonl")) continue;
             for (const rec of parseJsonlText(decoder.decode(entry.data))) {
               if (rec.kind === "kpi-rollup") continue;
-              parsedRecords.push(normalizeArtifactRecord(rec));
+              const normalized = normalizeArtifactRecord(rec);
+              if (
+                normalized.kind === "pr-ci-hold" &&
+                typeof normalized.repository !== "string"
+              ) {
+                parsedRecords.push(
+                  Object.freeze({ ...normalized, repository: repoKey }),
+                );
+              } else {
+                parsedRecords.push(normalized);
+              }
             }
           }
           const wfRun = asRecord(art.workflow_run);
@@ -278,12 +288,33 @@ export function createTelemetryCollector(
       combined.push(...prEvents);
     }
 
-    const hasExistingCiHolds = combined.some(
-      (ev) => ev && typeof ev === "object" && ev.kind === "pr-ci-hold",
-    );
-    if (!hasExistingCiHolds && input.snapshots.length > 0) {
+    const coveredCiHoldKeys = new Set<string>();
+    for (const ev of combined) {
+      if (!ev || typeof ev !== "object" || ev.kind !== "pr-ci-hold") continue;
+      const rawPr =
+        ev.prNumber ??
+        (ev.entityKind === "pr" ? ev.entityId : undefined) ??
+        ev.pr;
+      const prNum =
+        typeof rawPr === "number"
+          ? rawPr
+          : typeof rawPr === "string" && /^\d+$/u.test(rawPr.trim())
+            ? Number(rawPr.trim())
+            : null;
+      if (prNum === null || !Number.isFinite(prNum)) continue;
+      const repoName =
+        typeof ev.repository === "string" && ev.repository.trim() !== ""
+          ? ev.repository.trim()
+          : "*";
+      coveredCiHoldKeys.add(`${repoName}#${prNum}`);
+    }
+    if (input.snapshots.length > 0) {
       combined.push(
-        ...buildSnapshotPrCiHoldEvents(input.snapshots, input.observedAt),
+        ...buildSnapshotPrCiHoldEvents(
+          input.snapshots,
+          input.observedAt,
+          coveredCiHoldKeys,
+        ),
       );
     }
 

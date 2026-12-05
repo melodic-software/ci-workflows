@@ -137,12 +137,15 @@ function buildSyntheticRunSpan(input: SyntheticRunSpanInput) {
       ? run.run_attempt
       : 1;
   const ctx = deriveTraceContext({
-    runId,
+    runId: `${repoKey}:${runId}`,
     runAttempt: attempt,
     stage: mapped.stage,
     lane: mapped.lane,
     ...(entity.correlateEntity
-      ? { entityKind: entity.entityKind, entityId: entity.entityId }
+      ? {
+          entityKind: entity.entityKind,
+          entityId: `${repoKey}#${entity.entityId}`,
+        }
       : {}),
   });
   const effEndMs = endMs ?? Date.parse(observedAt);
@@ -331,11 +334,18 @@ export function mapClosedPrsToEvents(
 export function buildSnapshotPrCiHoldEvents(
   snapshots: readonly RepoSnapshotInput[],
   observedAt: string,
+  coveredKeys?: ReadonlySet<string>,
 ): Record<string, unknown>[] {
   const out: Record<string, unknown>[] = [];
   for (const snap of snapshots) {
     const repoKey = `${snap.owner}/${snap.repo}`;
     for (const pr of snap.prs) {
+      if (
+        coveredKeys?.has(`${repoKey}#${pr.number}`) ||
+        coveredKeys?.has(`*#${pr.number}`)
+      ) {
+        continue;
+      }
       const failingChecks = pr.checks.filter(
         (c) => c.state === "FAILURE",
       ).length;

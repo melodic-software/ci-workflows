@@ -17,6 +17,7 @@ import {
   createTelemetryCollector,
   extractZipEntries,
   fetchRepoSnapshot,
+  mapWorkflowRunsToEvents,
   parseJsonlText,
 } from "./index.mjs";
 
@@ -163,6 +164,26 @@ test("GitHubEtagClient.downloadBinary follows 302 redirect WITHOUT leaking Autho
   );
   assert.equal(calls[1]?.headers.authorization, undefined);
   assert.equal(extractZipEntries(downloaded).length, 1);
+
+  let untrustedFetchCalled = false;
+  const guardedClient = createGitHubEtagClient({
+    token: "ghs_secret_guard_token_123",
+    fetchImpl: async () => {
+      untrustedFetchCalled = true;
+      return new Response("", { status: 200 });
+    },
+  });
+  for (const badTarget of [
+    "https://attacker.example.test/repos/acme/app/actions/artifacts/1/zip",
+    "http://api.github.com/repos/acme/app/actions/artifacts/1/zip",
+    "//attacker.example.test/leak.zip",
+  ]) {
+    await assert.rejects(
+      () => guardedClient.downloadBinary?.(badTarget) ?? Promise.resolve(),
+      /Refused binary download for untrusted origin/u,
+    );
+  }
+  assert.equal(untrustedFetchCalled, false);
 });
 
 test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs with LRU/ETag dedup, merged PRs, CI-hold churn, and concurrency", async () => {
@@ -638,4 +659,180 @@ test("fetchRepoSnapshot counts native Work status = agent-ready via GraphQL, fal
     "2026-12-05T12:00:00Z",
   );
   assert.equal(explicitCapSnap.maxConcurrent, 6);
+});
+
+test("mapWorkflowRunsToEvents scopes synthetic traceId by repository so identical PR/issue numbers across repos never collide", () => {
+  const empty = new Set();
+  const observedAt = "2026-12-05T12:00:00Z";
+  const repoAEvents = mapWorkflowRunsToEvents(
+    [
+      {
+        id: 2001,
+        path: ".github/workflows/factory-work.yml",
+        status: "completed",
+        conclusion: "success",
+        run_started_at: "2026-12-05T11:00:00Z",
+        updated_at: "2026-12-05T11:01:00Z",
+        pull_requests: [{ number: 42 }],
+      },
+      {
+        id: 2002,
+        path: ".github/workflows/factory-pr-pipeline.yml",
+        status: "completed",
+        conclusion: "success",
+        run_started_at: "2026-12-05T11:02:00Z",
+        updated_at: "2026-12-05T11:03:00Z",
+        pull_requests: [{ number: 42 }],
+      },
+    ],
+    "acme/alpha",
+    empty,
+    empty,
+    observedAt,
+  );
+  const repoBEvents = mapWorkflowRunsToEvents(
+    [
+      {
+        id: 3001,
+        path: ".github/workflows/factory-work.yml",
+        status: "completed",
+        conclusion: "success",
+        run_started_at: "2026-12-05T11:00:00Z",
+        updated_at: "2026-12-05T11:01:00Z",
+        pull_requests: [{ number: 42 }],
+      },
+    ],
+    "acme/beta",
+    empty,
+    empty,
+    observedAt,
+  );
+
+  const report = queryTraces([...repoAEvents, ...repoBEvents], { observedAt });
+  assert.equal(report.traces.length, 2);
+  const alphaTrace = report.traces.find((t) =>
+    t.spans.some((s) => s.name.includes("acme/alpha")),
+  );
+  const betaTrace = report.traces.find((t) =>
+    t.spans.some((s) => s.name.includes("acme/beta")),
+  );
+  assert.ok(alphaTrace && betaTrace);
+  assert.notEqual(alphaTrace.traceId, betaTrace.traceId);
+  assert.equal(alphaTrace.spanCount, 2);
+  assert.equal(betaTrace.spanCount, 1);
+});
+
+test("createTelemetryCollector applies snapshot pr-ci-hold fallback per (repository, prNumber) without suppressing other PRs or repos", async () => {
+  const repoAArtifactZip = buildTestZip([
+    {
+      name: "telemetry.jsonl",
+      content: `${JSON.stringify({
+        kind: "pr-ci-hold",
+        prNumber: 42,
+        held: true,
+        holdCount: 2,
+        recheckCount: 1,
+      })}\n`,
+      method: 8,
+    },
+  ]);
+
+  const client = createGitHubEtagClient({
+    token: "ghs_mixed_ci_hold_token",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/repos/acme/alpha/actions/artifacts?")) {
+        return new Response(
+          JSON.stringify({
+            artifacts: [
+              {
+                id: 901,
+                name: "factory-telemetry-pr-pipeline-42-1",
+                expired: false,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/repos/acme/alpha/actions/artifacts/901/zip")) {
+        return new Response(Buffer.from(repoAArtifactZip), { status: 200 });
+      }
+      if (target.includes("/actions/artifacts?")) {
+        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
+      }
+      if (target.includes("/actions/runs?")) {
+        return new Response(JSON.stringify({ workflow_runs: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    },
+  });
+
+  const makePr = (
+    /** @type {number} */ number,
+    /** @type {boolean} */ fail,
+  ) => ({
+    number,
+    headSha: SHA,
+    baseRef: "main",
+    state: /** @type {"OPEN"} */ ("OPEN"),
+    isDraft: false,
+    mergeable: /** @type {"MERGEABLE"} */ ("MERGEABLE"),
+    reviewDecision: /** @type {"APPROVED"} */ ("APPROVED"),
+    checks: [
+      {
+        name: "CI Status",
+        kind: /** @type {"check"} */ ("check"),
+        state: /** @type {"FAILURE" | "SUCCESS"} */ (
+          fail ? "FAILURE" : "SUCCESS"
+        ),
+      },
+    ],
+    unresolvedThreads: [],
+    hadPreviousPassingCi: false,
+    ownerGatePending: false,
+  });
+
+  const collector = createTelemetryCollector({ client });
+  const events = await collector.collectCycle({
+    targets: [
+      { owner: "acme", repo: "alpha" },
+      { owner: "acme", repo: "beta" },
+    ],
+    snapshots: [
+      {
+        owner: "acme",
+        repo: "alpha",
+        observedAt: "2026-12-05T12:00:00Z",
+        prs: [makePr(42, true), makePr(43, true)],
+      },
+      {
+        owner: "acme",
+        repo: "beta",
+        observedAt: "2026-12-05T12:00:00Z",
+        prs: [makePr(42, true)],
+      },
+    ],
+    observedAt: "2026-12-05T12:00:00Z",
+  });
+
+  const ciHolds = events.filter((e) => e.kind === "pr-ci-hold");
+  assert.equal(ciHolds.length, 3);
+  const alpha42 = ciHolds.filter(
+    (e) => e.repository === "acme/alpha" && e.prNumber === 42,
+  );
+  const alpha43 = ciHolds.filter(
+    (e) => e.repository === "acme/alpha" && e.prNumber === 43,
+  );
+  const beta42 = ciHolds.filter(
+    (e) => e.repository === "acme/beta" && e.prNumber === 42,
+  );
+  assert.equal(alpha42.length, 1);
+  assert.equal(alpha42[0]?.holdCount, 2);
+  assert.equal(alpha43.length, 1);
+  assert.equal(alpha43[0]?.holdCount, 1);
+  assert.equal(beta42.length, 1);
+  assert.equal(beta42[0]?.holdCount, 1);
 });
