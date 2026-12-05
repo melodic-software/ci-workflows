@@ -7,15 +7,33 @@
 
 const UTILITY_BOT_SUFFIX = "[bot]";
 
+export interface ExistingFixPivotParams {
+  readonly exploreExistingFixDetected?: boolean;
+  readonly researchExistingFixDetected?: boolean;
+  readonly evidence?: readonly string[];
+  readonly openPullRequests?: readonly {
+    readonly number: number;
+    readonly authorLogin: string;
+    readonly isDraft?: boolean;
+    readonly matchesIssue?: boolean;
+  }[];
+  readonly mergedCommits?: readonly {
+    readonly sha: string;
+    readonly subject: string;
+    readonly matchesIssue?: boolean;
+  }[];
+}
+
+export interface ExistingFixPivotResult {
+  readonly shouldPivot: boolean;
+  readonly mode: "verify-existing-fix" | "author-fix";
+  readonly candidatePrNumber: number | null;
+  readonly candidateCommitSha: string | null;
+  readonly evidenceSources: readonly string[];
+}
+
 /**
  * Evaluate whether an issue should pivot from authoring a new patch to verifying an existing fix.
- * @param {{
- *   readonly exploreExistingFixDetected?: boolean;
- *   readonly researchExistingFixDetected?: boolean;
- *   readonly evidence?: readonly string[];
- *   readonly openPullRequests?: readonly { readonly number: number; readonly authorLogin: string; readonly isDraft?: boolean; readonly matchesIssue?: boolean }[];
- *   readonly mergedCommits?: readonly { readonly sha: string; readonly subject: string; readonly matchesIssue?: boolean }[];
- * }} params
  */
 export function evaluateExistingFixPivot({
   exploreExistingFixDetected = false,
@@ -23,7 +41,7 @@ export function evaluateExistingFixPivot({
   evidence = [],
   openPullRequests = [],
   mergedCommits = [],
-}) {
+}: ExistingFixPivotParams): ExistingFixPivotResult {
   const matchingOpenPr = openPullRequests.find(
     (pr) =>
       pr.matchesIssue !== false &&
@@ -38,8 +56,7 @@ export function evaluateExistingFixPivot({
       matchingCommit,
   );
 
-  /** @type {string[]} */
-  const evidenceSources = [...evidence];
+  const evidenceSources: string[] = [...evidence];
   if (exploreExistingFixDetected) evidenceSources.push("dossier:explore");
   if (researchExistingFixDetected) evidenceSources.push("dossier:research");
   if (matchingOpenPr) {
@@ -51,9 +68,7 @@ export function evaluateExistingFixPivot({
 
   return Object.freeze({
     shouldPivot,
-    mode: /** @type {"verify-existing-fix" | "author-fix"} */ (
-      shouldPivot ? "verify-existing-fix" : "author-fix"
-    ),
+    mode: shouldPivot ? "verify-existing-fix" : "author-fix",
     candidatePrNumber: matchingOpenPr?.number ?? null,
     candidateCommitSha: matchingCommit?.sha ?? null,
     evidenceSources: Object.freeze([...new Set(evidenceSources)]),

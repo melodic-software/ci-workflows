@@ -6,28 +6,46 @@
 import {
   escapeTableCell,
   formatSchemaJson,
-} from "../../shared/ndjson-format.mjs";
+} from "../../shared/ndjson-format.ts";
+import type {
+  CorrelatedTraceTimeline,
+  TraceQueryReport,
+  TraceSpanNode,
+} from "../../shared/types.ts";
 
-/** @typedef {import("../../shared/types.js").CorrelatedTraceTimeline} CorrelatedTraceTimeline */
-/** @typedef {import("../../shared/types.js").TraceQueryReport} TraceQueryReport */
-/** @typedef {import("../../shared/types.js").TraceSpanNode} TraceSpanNode */
+const NANOS_PER_MS = 1_000_000n;
+const OTLP_ERROR_STATUS_CODE = 2;
+
+export interface QueryTracesOptions {
+  readonly traceId?: string;
+  readonly entityKind?: string;
+  readonly entityId?: string | number;
+  readonly observedAt?: string;
+}
+
+export interface RenderTraceOptions {
+  readonly pretty?: boolean;
+  readonly ndjson?: boolean;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object"
+    ? (value as Record<string, unknown>)
+    : null;
+}
 
 /**
  * Extract string/int attribute value from an OTLP attribute array.
- * @param {unknown} attrs
- * @returns {Record<string, string>}
  */
-function readOtlpAttributes(attrs) {
-  /** @type {Record<string, string>} */
-  const out = {};
+function readOtlpAttributes(attrs: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
   if (!Array.isArray(attrs)) return out;
   for (const entry of attrs) {
-    if (!entry || typeof entry !== "object") continue;
-    const key = typeof entry.key === "string" ? entry.key : "";
-    const val = /** @type {Record<string, unknown> | undefined} */ (
-      entry.value
-    );
-    if (!key || !val || typeof val !== "object") continue;
+    const rec = asRecord(entry);
+    if (!rec) continue;
+    const key = typeof rec.key === "string" ? rec.key : "";
+    const val = asRecord(rec.value);
+    if (!key || !val) continue;
     if (typeof val.stringValue === "string") out[key] = val.stringValue;
     else if (val.intValue !== undefined) out[key] = String(val.intValue);
     else if (val.doubleValue !== undefined) out[key] = String(val.doubleValue);
@@ -38,17 +56,13 @@ function readOtlpAttributes(attrs) {
 
 /**
  * Extract normalized `TraceSpanNode` records from OTLP `resourceSpans` or `lane-outcome` JSONL records.
- * @param {readonly Record<string, unknown>[]} records
- * @returns {Map<string, TraceSpanNode[]>}
  */
-function collectSpansByTrace(records) {
-  /** @type {Map<string, TraceSpanNode[]>} */
-  const byTrace = new Map();
+function collectSpansByTrace(
+  records: readonly Record<string, unknown>[],
+): Map<string, TraceSpanNode[]> {
+  const byTrace = new Map<string, TraceSpanNode[]>();
 
-  const pushSpan = (
-    /** @type {string} */ traceId,
-    /** @type {TraceSpanNode} */ node,
-  ) => {
+  const pushSpan = (traceId: string, node: TraceSpanNode): void => {
     const existing = byTrace.get(traceId) ?? [];
     existing.push(node);
     byTrace.set(traceId, existing);
@@ -57,28 +71,33 @@ function collectSpansByTrace(records) {
   for (const rec of records) {
     if (!rec || typeof rec !== "object") continue;
     if (Array.isArray(rec.resourceSpans)) {
-      for (const rs of rec.resourceSpans) {
+      for (const rsEntry of rec.resourceSpans) {
+        const rs = asRecord(rsEntry);
         const scopes = Array.isArray(rs?.scopeSpans) ? rs.scopeSpans : [];
-        for (const ss of scopes) {
+        for (const ssEntry of scopes) {
+          const ss = asRecord(ssEntry);
           const spans = Array.isArray(ss?.spans) ? ss.spans : [];
-          for (const sp of spans) {
+          for (const spEntry of spans) {
+            const sp = asRecord(spEntry);
             if (
-              typeof sp?.traceId !== "string" ||
-              typeof sp?.spanId !== "string"
+              !sp ||
+              typeof sp.traceId !== "string" ||
+              typeof sp.spanId !== "string"
             ) {
               continue;
             }
             const attrs = readOtlpAttributes(sp.attributes);
             const startMs = sp.startTimeUnixNano
-              ? Number(BigInt(String(sp.startTimeUnixNano)) / 1_000_000n)
+              ? Number(BigInt(String(sp.startTimeUnixNano)) / NANOS_PER_MS)
               : null;
             const endMs = sp.endTimeUnixNano
-              ? Number(BigInt(String(sp.endTimeUnixNano)) / 1_000_000n)
+              ? Number(BigInt(String(sp.endTimeUnixNano)) / NANOS_PER_MS)
               : null;
             const durationMs =
               startMs !== null && endMs !== null && endMs >= startMs
                 ? endMs - startMs
                 : null;
+            const spStatus = asRecord(sp.status);
             pushSpan(
               sp.traceId,
               Object.freeze({
@@ -92,7 +111,9 @@ function collectSpansByTrace(records) {
                 lane: attrs["cicd.pipeline.task.name"] ?? "",
                 status:
                   attrs["cicd.pipeline.task.run.result"] ??
-                  (sp.status?.code === 2 ? "failure" : "success"),
+                  (spStatus?.code === OTLP_ERROR_STATUS_CODE
+                    ? "failure"
+                    : "success"),
                 durationMs,
                 recordedAt:
                   endMs !== null && Number.isFinite(endMs)
@@ -147,20 +168,14 @@ function collectSpansByTrace(records) {
 
 /**
  * Reconstruct correlated trace timelines, optionally filtered by `traceId`, `entityKind`, or `entityId`.
- * @param {readonly Record<string, unknown>[]} records
- * @param {{
- *   readonly traceId?: string;
- *   readonly entityKind?: string;
- *   readonly entityId?: string | number;
- *   readonly observedAt?: string;
- * }} [options]
- * @returns {TraceQueryReport}
  */
-export function queryTraces(records, options = {}) {
+export function queryTraces(
+  records: readonly Record<string, unknown>[],
+  options: QueryTracesOptions = {},
+): TraceQueryReport {
   const observedAt = options.observedAt ?? new Date().toISOString();
   const byTrace = collectSpansByTrace(records);
-  /** @type {CorrelatedTraceTimeline[]} */
-  const traces = [];
+  const traces: CorrelatedTraceTimeline[] = [];
 
   for (const [traceId, rawSpans] of [...byTrace.entries()].sort((a, b) =>
     a[0].localeCompare(b[0]),
@@ -205,7 +220,7 @@ export function queryTraces(records, options = {}) {
   }
 
   return Object.freeze({
-    schemaVersion: 1,
+    schemaVersion: 1 as const,
     observedAt,
     traces: Object.freeze(traces),
   });
@@ -213,11 +228,11 @@ export function queryTraces(records, options = {}) {
 
 /**
  * Render `TraceQueryReport` as schema-versioned JSON/NDJSON or `--pretty` Markdown.
- * @param {TraceQueryReport} report
- * @param {{ readonly pretty?: boolean; readonly ndjson?: boolean }} [options]
- * @returns {string}
  */
-export function renderTraceOutput(report, options = {}) {
+export function renderTraceOutput(
+  report: TraceQueryReport,
+  options: RenderTraceOptions = {},
+): string {
   if (!options.pretty) {
     return formatSchemaJson(
       { kind: "trace", ...report },

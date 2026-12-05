@@ -31,7 +31,7 @@ export {
   createPrSnapshotIR,
   createReviewThreadIR,
 } from "./shared/ir/pipeline-ir.mjs";
-export { err, FAILURE_CLASSES, ok } from "./shared/result.mjs";
+export { err, FAILURE_CLASSES, ok } from "./shared/result.ts";
 export {
   DEFAULT_BASE_DELAY_MS,
   DEFAULT_MAX_RETRIES,

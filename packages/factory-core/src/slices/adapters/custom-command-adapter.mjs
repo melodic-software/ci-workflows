@@ -7,7 +7,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { err, ok } from "../../shared/result.mjs";
+import { err, ok } from "../../shared/result.ts";
 import {
   ADAPTER_ERROR_CODES,
   ADAPTER_OUTPUT_FILES,

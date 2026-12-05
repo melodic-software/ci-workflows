@@ -1,1 +1,1 @@
-export { queryTraces, renderTraceOutput } from "./trace-correlator.mjs";
+export { queryTraces, renderTraceOutput } from "./trace-correlator.ts";

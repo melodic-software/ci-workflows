@@ -7,4 +7,4 @@ export {
   planDossierPhases,
   transitionDossierLabels,
 } from "./dossier-state-machine.mjs";
-export { evaluateExistingFixPivot } from "./verify-existing-fix.mjs";
+export { evaluateExistingFixPivot } from "./verify-existing-fix.ts";

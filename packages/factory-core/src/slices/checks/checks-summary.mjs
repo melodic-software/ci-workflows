@@ -6,7 +6,7 @@ import {
   CHECK_SEVERITIES,
   DEFAULT_FACTORY_CONFIG_PATH,
 } from "../../shared/constants.mjs";
-import { renderStageStepSummary } from "../../shared/step-summary-format.mjs";
+import { renderStageStepSummary } from "../../shared/step-summary-format.ts";
 
 /** @typedef {import("../../shared/types.js").StageReport} StageReport */
 

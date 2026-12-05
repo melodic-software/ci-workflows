@@ -3,7 +3,7 @@
  * Never retries non-transient 4xx errors and fails closed when a reset window exceeds budget.
  */
 
-import { err, ok } from "./result.mjs";
+import { err, ok } from "./result.ts";
 
 /** @typedef {import("./policy-types.js").RateLimitDelay} RateLimitDelay */
 /** @typedef {import("./policy-types.js").RetryAttemptError} RetryAttemptError */

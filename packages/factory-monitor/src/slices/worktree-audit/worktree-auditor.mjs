@@ -8,7 +8,7 @@ import { existsSync, statSync } from "node:fs";
 import {
   escapeTableCell,
   formatSchemaJson,
-} from "../../shared/ndjson-format.mjs";
+} from "../../shared/ndjson-format.ts";
 
 /** @typedef {import("../../shared/types.js").WorktreeAuditEntry} WorktreeAuditEntry */
 /** @typedef {import("../../shared/types.js").WorktreeAuditReport} WorktreeAuditReport */

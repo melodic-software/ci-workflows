@@ -5,6 +5,9 @@
     "moduleResolution": "NodeNext",
     "allowJs": true,
     "checkJs": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "exactOptionalPropertyTypes": true,
@@ -14,5 +17,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.mjs"]
+  "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.mjs", "test/**/*.ts"]
 }

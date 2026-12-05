@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { readJsonlRecords } from "../../factory-core/src/index.mjs";
-import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.mjs";
+import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import {
   analyzeBottlenecks,
   renderBottlenecksOutput,

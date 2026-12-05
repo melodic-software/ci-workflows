@@ -1,4 +1,4 @@
 export {
   computeFleetStatus,
   renderStatusOutput,
-} from "./status-projection.mjs";
+} from "./status-projection.ts";

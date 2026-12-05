@@ -212,7 +212,7 @@ else
 fi
 
 mkdir -p "$T/ensure-old/bin" "$T/ensure-old/cache/node/24.21.0/x64/bin"
-printf '#!/bin/sh\necho v18.19.1\n' >"$T/ensure-old/bin/node"
+printf '#!/bin/sh\necho v20.19.0\n' >"$T/ensure-old/bin/node"
 chmod +x "$T/ensure-old/bin/node"
 printf '#!/bin/sh\necho v24.21.0\n' >"$T/ensure-old/cache/node/24.21.0/x64/bin/node"
 chmod +x "$T/ensure-old/cache/node/24.21.0/x64/bin/node"
@@ -223,9 +223,23 @@ out=$(env -i PATH="$T/ensure-old/bin:$T/ensure-mise/bin" HOME="$T/ensure-old/emp
   bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
 rc=$?
 if [[ $rc -eq 0 && $(cat "$T/ensure-old/path") == "$T/ensure-old/cache/node/24.21.0/x64/bin" ]]; then
-  ok "ensure-node rejects preinstalled node < 20.11 and selects tool-cache node"
+  ok "ensure-node rejects preinstalled node < 24.0 and selects tool-cache node"
 else
-  bad "ensure-node rejects node < 20.11" "rc=$rc path=$(cat "$T/ensure-old/path") out=$out"
+  bad "ensure-node rejects node < 24.0" "rc=$rc path=$(cat "$T/ensure-old/path") out=$out"
+fi
+
+mkdir -p "$T/ensure-node22/bin"
+printf '#!/bin/sh\necho v22.14.0\n' >"$T/ensure-node22/bin/node"
+chmod +x "$T/ensure-node22/bin/node"
+: >"$T/ensure-node22/path"
+out=$(env -i PATH="$T/ensure-node22/bin:$T/ensure-mise/bin" HOME="$T/ensure-old/empty" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/ensure-old/cache" GITHUB_PATH="$T/ensure-node22/path" \
+  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
+rc=$?
+if [[ $rc -eq 0 && $(cat "$T/ensure-node22/path") == "$T/ensure-old/cache/node/24.21.0/x64/bin" ]]; then
+  ok "ensure-node rejects preinstalled node 22 without native TS type-stripping parity"
+else
+  bad "ensure-node rejects preinstalled node 22" "rc=$rc path=$(cat "$T/ensure-node22/path") out=$out"
 fi
 
 mkdir -p "$T/preinstalled-path/bin"
