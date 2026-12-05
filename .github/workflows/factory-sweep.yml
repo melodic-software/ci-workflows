@@ -162,13 +162,21 @@ jobs:
               }
               windowCommits.push({ sha: item.sha, title });
             }
-            const ready = await github.rest.issues.listForRepo({
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
               ...context.repo,
               state: 'open',
-              labels: 'agent-ready',
               per_page: 100,
             });
-            const readyCount = ready.data.filter((i) => !i.pull_request).length;
+            const readyCount = openIssues.filter((i) => {
+              if (i.pull_request) return false;
+              const labels = (i.labels || []).map((l) => (typeof l === 'string' ? l : l.name || ''));
+              if (labels.some((l) => l.toLowerCase() === 'agent-ready')) return true;
+              return (i.issue_field_values || []).some(
+                (f) =>
+                  f?.issue_field_name === 'Work status' &&
+                  String(f?.single_select_option?.name || '').toLowerCase() === 'agent-ready',
+              );
+            }).length;
             const openPrs = await github.rest.pulls.list({
               ...context.repo,
               state: 'open',
