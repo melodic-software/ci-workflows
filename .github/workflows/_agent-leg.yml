@@ -616,6 +616,11 @@ jobs:
           models: ${{ steps.agent.outputs.lane-models }}
           turns: ${{ steps.agent.outputs.lane-turns }}
           max-turns: ${{ inputs.max-turns }}
+          duration-ms: ${{ steps.review-outcome.outputs.duration-ms }}
+          input-tokens: ${{ steps.review-outcome.outputs.input-tokens }}
+          output-tokens: ${{ steps.review-outcome.outputs.output-tokens }}
+          cache-read-tokens: ${{ steps.review-outcome.outputs.cache-read-tokens }}
+          cost-usd: ${{ steps.review-outcome.outputs.cost-usd }}
           artifact-name: factory-otel-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           file-stem: ${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           retention-days: '1'

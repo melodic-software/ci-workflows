@@ -618,6 +618,115 @@ jobs:
           stage-subdir: dossier
           enforce-restricted-paths: 'true'
 
+      - name: Post or update sticky dossier comment
+        id: comment
+        if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          DOSSIER_BRANCH: ${{ needs.resolve-config.outputs.dossier-branch }}
+          EVENTS: ${{ steps.stage.outputs.events }}
+          PIVOT: ${{ steps.stage.outputs.pivot }}
+          STAGE_DIR: ${{ runner.temp }}/dossier-staged
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const MARKER = '<!-- factory-dossier-summary -->';
+            const TRUSTED_BOTS = new Set(['github-actions', 'melodic-automation-lanes']);
+            const BIDI_RE = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/gu;
+            const MAX_EXCERPT_CHARS = 1200;
+            const sanitizeInline = (value) =>
+              String(value ?? '')
+                .replaceAll(BIDI_RE, '')
+                .replaceAll(/[\r\n]+/gu, ' ')
+                .replaceAll(/\s*\u2014\s*/gu, ' - ')
+                .replaceAll('<!--', '')
+                .replaceAll('-->', '')
+                .replaceAll(/@(?!\u200b)/gu, '@\u200b')
+                .trim();
+            const sanitizeExcerpt = (value) => {
+              const cleaned = String(value ?? '')
+                .replaceAll(BIDI_RE, '')
+                .replaceAll('\r\n', '\n')
+                .replaceAll(/\s*\u2014\s*/gu, ' - ')
+                .replaceAll('<!--', '')
+                .replaceAll('-->', '')
+                .replaceAll(/<\/details>/giu, '&lt;/details&gt;')
+                .replaceAll(/@(?!\u200b)/gu, '@\u200b')
+                .trim();
+              if (cleaned.length <= MAX_EXCERPT_CHARS) return cleaned;
+              return `${cleaned.slice(0, MAX_EXCERPT_CHARS - 3).replace(/@$/u, '').trimEnd()}...`;
+            };
+
+            const issueNumber = Number(process.env.ISSUE_NUMBER);
+            const rawBranch = String(process.env.DOSSIER_BRANCH || '').trim();
+            const safeBranch = sanitizeInline(rawBranch);
+            const encodedBranch = rawBranch.split('/').map(encodeURIComponent).join('/');
+            const pivot = process.env.PIVOT === 'true';
+            const events = (process.env.EVENTS || '').split(',').filter(Boolean);
+            if (process.env.COMMAND_LABEL === 'needs-prototype' && events.length > 0 && !events.includes('prototyped')) {
+              events.push('prototyped');
+            }
+            const published = [];
+            for (const fileName of ['explore.md', 'research.md']) {
+              const fullPath = path.join(process.env.STAGE_DIR || '', fileName);
+              if (!fs.existsSync(fullPath)) continue;
+              const relPath = `dossier/${fileName}`;
+              const url = `https://github.com/${context.repo.owner}/${context.repo.repo}/blob/${encodedBranch}/${relPath}`;
+              published.push({
+                relPath,
+                link: `[${relPath}](${url})`,
+                excerpt: sanitizeExcerpt(fs.readFileSync(fullPath, 'utf8')),
+              });
+            }
+            const linksCell = published.length > 0 ? published.map((f) => f.link).join(', ') : 'none';
+            const eventsCell = events.length > 0 ? events.map((e) => `\`${sanitizeInline(e)}\``).join(', ') : 'none';
+            const lines = [
+              MARKER,
+              `### Factory Dossier: ${safeBranch}`,
+              '',
+              '| Published files | Events | `existing_fix_detected` |',
+              '| --- | --- | --- |',
+              `| ${linksCell} | ${eventsCell} | \`${String(pivot)}\` |`,
+            ];
+            if (published.length > 0) {
+              lines.push('', '<details>', '<summary>Dossier preview</summary>', '');
+              for (const item of published) {
+                lines.push(`#### \`${item.relPath}\``, '', item.excerpt, '');
+              }
+              lines.push('</details>');
+            }
+            const body = `${lines.join('\n')}\n`;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              ...context.repo,
+              issue_number: issueNumber,
+              per_page: 100,
+            });
+            const existing = comments.findLast((c) => {
+              const baseLogin = String(c.user?.login || '').replace(/\[bot\]$/iu, '').toLowerCase();
+              return (
+                c.user?.type === 'Bot' &&
+                TRUSTED_BOTS.has(baseLogin) &&
+                typeof c.body === 'string' &&
+                c.body.includes(MARKER)
+              );
+            });
+            let persisted = false;
+            if (existing && Number.isInteger(existing.id) && existing.id > 0) {
+              try {
+                await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
+                persisted = true;
+              } catch (err) {
+                if (err?.status !== 404 && err?.response?.status !== 404) throw err;
+              }
+            }
+            if (!persisted) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
+            }
+
       - name: Emit past-tense events and stage step summary
         id: emit
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0

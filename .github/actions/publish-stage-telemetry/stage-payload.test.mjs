@@ -74,3 +74,63 @@ test("buildTelemetryPayload builds pr-pipeline telemetry payload with verifyHold
     { kind: "pr-ci-hold", holdCount: 0, recheckCount: 0 },
   ]);
 });
+
+test("buildTelemetryPayload parses real token, cost, and duration metrics and ignores invalid values", () => {
+  const payload = buildTelemetryPayload({
+    PIPELINE_NAME: "agent-leg",
+    TASK_NAME: "dossier-explore",
+    STAGE: "agent-leg",
+    LANE: "dossier-explore",
+    TASK_RESULT: "success",
+    DURATION_MS: "18420",
+    INPUT_TOKENS: "4500",
+    OUTPUT_TOKENS: "920",
+    CACHE_READ_TOKENS: "31000",
+    COST_USD: "0.0425",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+
+  assert.equal(payload.durationMs, 18420);
+  assert.equal(payload.inputTokens, 4500);
+  assert.equal(payload.outputTokens, 920);
+  assert.equal(payload.cacheReadTokens, 31000);
+  assert.equal(payload.costUsd, 0.0425);
+
+  const zeroPayload = buildTelemetryPayload({
+    PIPELINE_NAME: "agent-leg",
+    TASK_NAME: "dossier-explore",
+    STAGE: "agent-leg",
+    LANE: "dossier-explore",
+    TASK_RESULT: "success",
+    DURATION_MS: "0",
+    INPUT_TOKENS: "0",
+    OUTPUT_TOKENS: "0",
+    CACHE_READ_TOKENS: "0",
+    COST_USD: "0",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+  assert.equal(zeroPayload.durationMs, 0);
+  assert.equal(zeroPayload.inputTokens, 0);
+  assert.equal(zeroPayload.outputTokens, 0);
+  assert.equal(zeroPayload.cacheReadTokens, 0);
+  assert.equal(zeroPayload.costUsd, 0);
+
+  const invalidPayload = buildTelemetryPayload({
+    PIPELINE_NAME: "agent-leg",
+    TASK_NAME: "dossier-explore",
+    STAGE: "agent-leg",
+    LANE: "dossier-explore",
+    TASK_RESULT: "success",
+    DURATION_MS: "-5",
+    INPUT_TOKENS: "12.5",
+    OUTPUT_TOKENS: "10abc",
+    CACHE_READ_TOKENS: "NaN",
+    COST_USD: "-0.1",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+  assert.equal(invalidPayload.durationMs, undefined);
+  assert.equal(invalidPayload.inputTokens, undefined);
+  assert.equal(invalidPayload.outputTokens, undefined);
+  assert.equal(invalidPayload.cacheReadTokens, undefined);
+  assert.equal(invalidPayload.costUsd, undefined);
+});

@@ -51,6 +51,26 @@ inputs:
     description: Optional integer turn cap.
     required: false
     default: ''
+  duration-ms:
+    description: Optional non-negative integer run duration in milliseconds.
+    required: false
+    default: ''
+  input-tokens:
+    description: Optional non-negative integer input token count.
+    required: false
+    default: ''
+  output-tokens:
+    description: Optional non-negative integer output token count.
+    required: false
+    default: ''
+  cache-read-tokens:
+    description: Optional non-negative integer cache-read input token count.
+    required: false
+    default: ''
+  cost-usd:
+    description: Optional non-negative USD cost.
+    required: false
+    default: ''
   verify-hold:
     description: Optional PR pipeline `verifyHold` boolean (`true` or `false`) for `pr-ci-hold` KPI rollup.
     required: false
@@ -110,6 +130,11 @@ runs:
         MODELS: ${{ inputs.models }}
         TURNS: ${{ inputs.turns }}
         MAX_TURNS: ${{ inputs.max-turns }}
+        DURATION_MS: ${{ inputs.duration-ms }}
+        INPUT_TOKENS: ${{ inputs.input-tokens }}
+        OUTPUT_TOKENS: ${{ inputs.output-tokens }}
+        CACHE_READ_TOKENS: ${{ inputs.cache-read-tokens }}
+        COST_USD: ${{ inputs.cost-usd }}
         VERIFY_HOLD: ${{ inputs.verify-hold }}
         PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
         OTEL_FILE: ${{ runner.temp }}/factory-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
