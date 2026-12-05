@@ -239,6 +239,10 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: |
+        Read
+        Grep
+        Glob
       disallowed-tools: |
         Bash
         Edit
@@ -284,6 +288,10 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: |
+        Read
+        Grep
+        Glob
       disallowed-tools: |
         Bash
         Edit
@@ -320,6 +328,10 @@ jobs:
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
       permission-mode: dontAsk
       tools: |
+        Read
+        Grep
+        Glob
+      allowed-tools: |
         Read
         Grep
         Glob

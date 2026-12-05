@@ -6,7 +6,7 @@ Perform read-only codebase exploration for one issue to map relevant files, symb
 
 ## Inputs
 
-- Issue specification and context staged by the workflow harness.
+- `.factory-context/context.json`: staged issue specification and context written by the workflow harness. Read `.factory-context/context.json` first with `Read`.
 - Current repository checkout on the default branch.
 
 ## Rules

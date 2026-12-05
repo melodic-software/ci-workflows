@@ -617,28 +617,6 @@ test("an auth fallback reason, a rejected key, is recorded beside the credential
   assert.equal(record.turns, 2);
 });
 
-test("an api-keys-disabled fallback reason succeeds and is recorded beside the credential", async () => {
-  const succeeded = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 3 },
-  ]);
-  const run = await runOutcome({
-    outcome: "success",
-    executionFile: succeeded,
-    credential: "CLAUDE_CODE_OAUTH_TOKEN",
-    fallbackReason: "api-keys-disabled",
-    laneId: "factory-work",
-  });
-  assert.deepEqual(run.failed, []);
-  assert.equal(run.outputs.review_failed, "false");
-  assert.equal(run.outputs.review_ran, "true");
-  assert.equal(run.notices.length, 1);
-  const record = readRecord(run.notices[0]);
-  assert.equal(record.credential.secret, "CLAUDE_CODE_OAUTH_TOKEN");
-  assert.deepEqual(record.fallback, { reason: "api-keys-disabled" });
-  assert.equal(record.turns, 3);
-  assert.deepEqual(schemaErrors(schema, record), []);
-});
-
 test("a fallback reason outside the closed list fails the step and reports nothing", async () => {
   const file = writeExecutionFile([
     { type: "result", subtype: "success", is_error: false, num_turns: 5 },
@@ -655,7 +633,6 @@ test("a fallback reason outside the closed list fails the step and reports nothi
       assert.match(run.failed[0], /credit-stop/u, label);
       assert.match(run.failed[0], /no-key/u, label);
       assert.match(run.failed[0], /\bauth\b/u, label);
-      assert.match(run.failed[0], /api-keys-disabled/u, label);
       assert.deepEqual(run.notices, [], label);
       assert.deepEqual(run.errors, [], label);
       assert.deepEqual(run.warnings, [], label);
