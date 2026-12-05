@@ -39,15 +39,10 @@ function runGithubScript(script, { github, context, core, env }) {
 }
 
 function readOutcomeScript() {
-  const { text } = readAction("report-lane-outcome");
-  const marker = "        script: |\n";
-  const start = text.indexOf(marker);
-  assert.notEqual(start, -1, "report-lane-outcome must carry a literal script");
-  return text
-    .slice(start + marker.length)
-    .split("\n")
-    .map((line) => (line.trim() === "" ? "" : line.slice(10)))
-    .join("\n");
+  const { doc } = readAction("report-lane-outcome");
+  const step = doc.runs?.steps?.find((s) => s.id === "outcome");
+  assert.ok(step?.with?.script, "report-lane-outcome must carry a script");
+  return step.with.script;
 }
 
 test("factory-dossier.yml posts and updates a sanitized sticky summary comment right after commit push", async () => {
@@ -76,16 +71,21 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
     commentStep.if,
     `\${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}`,
   );
+  assert.equal(
+    commentStep["continue-on-error"],
+    true,
+    "sticky dossier comment step must set continue-on-error: true so transient API errors cannot block event label emission",
+  );
   assert.ok(commentStep.with?.script);
 
   const tmpDir = makeTemporaryDirectory("dossier-comment-");
   const longExplore = [
     "# Exploration",
-    "Found root cause by @alice \u2014 check <!-- secret-marker --> and </details> breakout.",
+    "Found root cause by @alice \u2014 check <!<!---- factory-intake-triage ---->>, </details >, </details\n>, and <img src=x>.",
     "A".repeat(1400),
   ].join("\n\n");
   const shortResearch =
-    "Research notes from @bob \u2014 confirmed existing fix.";
+    "Research notes from @bob \u2014 confirmed existing fix with <!-- marker -->.";
   fs.writeFileSync(path.join(tmpDir, "explore.md"), longExplore, "utf8");
   fs.writeFileSync(path.join(tmpDir, "research.md"), shortResearch, "utf8");
 
@@ -154,12 +154,27 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
   assert.equal(body.includes("@bob"), false, "mentions must be neutralized");
   assert.ok(body.includes("@\u200balice"));
   assert.ok(body.includes("@\u200bbob"));
-  assert.equal(body.includes("secret-marker -->"), false);
-  assert.ok(body.includes("&lt;/details&gt;"));
+  assert.equal(
+    body.includes("<!-- factory-intake-triage -->"),
+    false,
+    "nested comment reconstruction must be impossible",
+  );
+  assert.equal(body.includes("<!-- marker -->"), false);
+  assert.equal(body.includes("</details >"), false);
+  assert.equal(body.includes("</details\n>"), false);
+  assert.equal(body.includes("<img src=x>"), false);
+  assert.ok(body.includes("&lt;/details &gt;"));
+  assert.ok(body.includes("&lt;/details\n&gt;"));
+  assert.ok(body.includes("&lt;img src=x&gt;"));
 
   const exploreSection = body
     .split("#### `dossier/explore.md`\n\n")[1]
     .split("\n\n#### `dossier/research.md`")[0];
+  assert.equal(
+    /[<>]/u.test(exploreSection),
+    false,
+    "explore excerpt must contain zero unescaped angle brackets",
+  );
   assert.ok(
     exploreSection.length <= 1200,
     `explore excerpt must be <= 1200 chars (got ${exploreSection.length})`,
@@ -536,6 +551,46 @@ test("_agent-leg.yml defaults otel-receiver to true and forwards real token/cost
     false,
     "annotation lane-outcome record must keep reading usage from log-file alone",
   );
+
+  const partialLogFile = path.join(tmpDir, "leg-partial.jsonl");
+  fs.writeFileSync(
+    partialLogFile,
+    `${JSON.stringify({
+      usage: {
+        input_tokens: 7777,
+      },
+    })}\n`,
+    "utf8",
+  );
+  const outputsWithPartialLog = {};
+  await runGithubScript(outcomeScript, {
+    github: {},
+    context: {},
+    core: {
+      setOutput: (k, v) => {
+        outputsWithPartialLog[k] = String(v);
+      },
+      notice: () => {},
+      warning: () => {},
+      error: () => {},
+      setFailed: (msg) => {
+        throw new Error(`unexpected setFailed: ${msg}`);
+      },
+    },
+    env: {
+      ACTION_PATH: actionDir,
+      LANE_OUTCOME: "success",
+      EXECUTION_FILE: executionFile,
+      LOG_FILE: partialLogFile,
+      LANE_NAME: "dossier-explore",
+      LANE_ID: "dossier-explore",
+      CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
+      MAX_TURNS: "25",
+    },
+  });
+  assert.equal(outputsWithPartialLog.input_tokens, "7777");
+  assert.equal(outputsWithPartialLog.output_tokens, "111");
+  assert.equal(outputsWithPartialLog.cache_read_tokens, "222");
 
   const { buildTelemetryPayload } = await import(
     path.join(
