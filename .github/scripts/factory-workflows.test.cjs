@@ -103,7 +103,10 @@ test("factory-checks.yml uses native parallel: block after comment_lint and writ
   );
 
   const parallelSteps = steps[parallelIndex].parallel;
-  assert.equal(parallelSteps.length, 12);
+  assert.equal(parallelSteps.length, 14);
+  const parallelIds = parallelSteps.map((step) => step.id);
+  assert.equal(parallelIds.includes("max_file_lines"), true);
+  assert.equal(parallelIds.includes("factory_ratchets"), true);
   for (const step of parallelSteps) {
     assert.equal(String(step["continue-on-error"]), "true");
     assert.ok(

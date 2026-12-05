@@ -58,8 +58,14 @@ export {
   scrubCredentials,
 } from "./slices/adapters/index.mjs";
 export {
+  BIDI_UNICODE_REGEX,
   DEFAULT_PARALLEL_CHECK_IDS,
+  evaluateBidiUnicode,
   evaluateChecksOutcome,
+  evaluateContextBudgets,
+  evaluateFactoryRatchets,
+  evaluateFunctionParams,
+  evaluateInlineRunLines,
 } from "./slices/checks/index.mjs";
 export {
   ConfigValidationError,

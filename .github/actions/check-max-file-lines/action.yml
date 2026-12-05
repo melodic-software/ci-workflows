@@ -1,0 +1,65 @@
+name: Check Max File Lines
+description: >-
+  Enforce the organization-wide max-file-lines policy from melodic-software/standards
+  (<= 1000 line default cap, tighter repo/path overrides, generated-file exclusions,
+  and shrinking ratchet baselines in .github/max-file-lines.json).
+
+inputs:
+  standards-ref:
+    description: >-
+      Branch or full commit SHA of melodic-software/standards holding
+      components/max-file-lines/.
+    required: false
+    default: main
+  mode:
+    description: >-
+      Enforcement mode (`auto`, `enforcing`, or `advisory`). `auto` enforces
+      when `.github/max-file-lines.json` exists and runs advisory otherwise.
+    required: false
+    default: auto
+  base-ref:
+    description: PR base branch ref used for shrinking-ratchet monotonicity checks; empty skips base comparison.
+    required: false
+    default: ${{ github.base_ref }}
+  strict-ratchet:
+    description: Fail when a ratcheted file shrinks without lowering its recorded ceiling (`true` or `false`).
+    required: false
+    default: 'false'
+  token:
+    description: >-
+      Token used strictly in the isolated base-ref fetch step for private
+      repositories. Never exposed to the checker step.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve standards max-file-lines policy
+      id: standards
+      uses: $/.github/actions/download-standards
+      with:
+        ref: ${{ inputs.standards-ref }}
+
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Fetch PR base ref for ratchet monotonicity
+      if: ${{ inputs.base-ref != '' }}
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        GIT_TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh" fetch
+
+    - name: Run standards max-file-lines check
+      shell: bash
+      env:
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        MODE: ${{ inputs.mode }}
+        BASE_REF: ${{ inputs.base-ref }}
+        STRICT_RATCHET: ${{ inputs.strict-ratchet }}
+        REPO: ${{ github.repository }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh" check
