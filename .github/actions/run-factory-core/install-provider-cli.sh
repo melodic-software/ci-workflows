@@ -13,8 +13,8 @@ cli_dir="${RUNNER_TEMP:-/tmp}/factory-provider-cli"
 case "$adapter" in
   codex)
     if [[ "$has_openai_key" != "true" ]]; then
-      echo "OPENAI_API_KEY secret is required when adapter=codex." >&2
-      exit 1
+      echo "OPENAI_API_KEY secret is unset for adapter=codex; skipping CLI install so invoke-agent-adapter reports lane-class=auth." >&2
+      exit 0
     fi
     if ! command -v codex >/dev/null 2>&1; then
       if [[ ! "$codex_version" =~ $semver_re ]]; then
@@ -30,8 +30,8 @@ case "$adapter" in
     ;;
   gemini)
     if [[ "$has_gemini_key" != "true" ]]; then
-      echo "GEMINI_API_KEY secret is required when adapter=gemini." >&2
-      exit 1
+      echo "GEMINI_API_KEY secret is unset for adapter=gemini; skipping CLI install so invoke-agent-adapter reports lane-class=auth." >&2
+      exit 0
     fi
     if ! command -v gemini >/dev/null 2>&1; then
       if [[ ! "$gemini_version" =~ $semver_re ]]; then

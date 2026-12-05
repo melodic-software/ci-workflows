@@ -84,6 +84,9 @@ export declare function buildCodexArgs(
 export declare function buildGeminiArgs(
   request: AgentInvocation,
 ): readonly string[];
+export declare function mapDisallowedToolsToGemini(
+  tools: readonly string[] | undefined,
+): readonly string[];
 
 export declare function createClaudeAdapter(options?: {
   readonly binary?: string;

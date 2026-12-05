@@ -24,6 +24,7 @@ export {
   buildGeminiArgs,
   createGeminiAdapter,
   GEMINI_DEFAULT_CREDENTIAL_ENV,
+  mapDisallowedToolsToGemini,
 } from "./gemini-adapter.mjs";
 export {
   buildSandboxCommand,
