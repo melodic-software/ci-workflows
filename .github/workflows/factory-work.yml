@@ -178,15 +178,48 @@ jobs:
               candidates = [{ number: issue.number, priority: 'critical', labels, blockedByCount: 0 }];
             } else {
               const issues = await withRetry(() =>
-                github.rest.issues.listForRepo({ ...context.repo, state: 'open', labels: 'agent-ready', per_page: 50 }),
+                github.paginate(github.rest.issues.listForRepo, {
+                  ...context.repo,
+                  state: 'open',
+                  per_page: 100,
+                }),
               );
-              candidates = issues.data
+              const validPrios = new Set(['critical', 'high', 'medium', 'low']);
+              const isAgentReady = (item, labels) =>
+                labels.some((l) => l.toLowerCase() === 'agent-ready') ||
+                (item.issue_field_values || []).some(
+                  (f) =>
+                    f?.issue_field_name === 'Work status' &&
+                    String(f?.single_select_option?.name || '').toLowerCase() === 'agent-ready',
+                );
+              const readPriority = (item, labels) => {
+                const labelVal = labels
+                  .find((l) => /^priority:\s*/iu.test(l))
+                  ?.replace(/^priority:\s*/iu, '')
+                  .trim()
+                  .toLowerCase();
+                if (labelVal && validPrios.has(labelVal)) return labelVal;
+                const fieldVal = String(
+                  (item.issue_field_values || []).find((f) => f?.issue_field_name === 'Priority')?.single_select_option
+                    ?.name || '',
+                )
+                  .trim()
+                  .toLowerCase();
+                return validPrios.has(fieldVal) ? fieldVal : 'none';
+              };
+              candidates = issues
                 .filter((item) => !item.pull_request)
                 .map((item) => {
-                  const labels = item.labels.map((l) => (typeof l === 'string' ? l : l.name || ''));
-                  const prio = labels.find((l) => l.startsWith('priority: '))?.slice(10) || 'none';
-                  return { number: item.number, priority: prio, labels, blockedByCount: 0 };
-                });
+                  const labels = (item.labels || []).map((l) => (typeof l === 'string' ? l : l.name || ''));
+                  return { item, labels };
+                })
+                .filter(({ item, labels }) => isAgentReady(item, labels))
+                .map(({ item, labels }) => ({
+                  number: item.number,
+                  priority: readPriority(item, labels),
+                  labels,
+                  blockedByCount: 0,
+                }));
             }
             const payload = {
               candidates,

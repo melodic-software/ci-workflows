@@ -879,4 +879,23 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     unblockDoc.jobs["unblock-fallback"]?.with?.["config-path"],
     `\${{ inputs.config-path }}`,
   );
+
+  for (const wfName of ["factory-work.yml", "factory-sweep.yml"]) {
+    const wfText = readWorkflow(wfName).text;
+    assert.doesNotMatch(
+      wfText,
+      /labels:\s*'agent-ready'/u,
+      `${wfName} must not filter issues exclusively by label 'agent-ready' (misses native Work status Issue Field)`,
+    );
+    assert.match(
+      wfText,
+      /github\.paginate\(\s*github\.rest\.issues\.listForRepo/u,
+    );
+    assert.match(wfText, /issue_field_values/u);
+    assert.match(wfText, /Work status/u);
+  }
+  assert.match(
+    readWorkflow("factory-work.yml").text,
+    /issue_field_name === 'Priority'/u,
+  );
 });
