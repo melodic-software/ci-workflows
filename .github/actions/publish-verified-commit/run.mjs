@@ -129,7 +129,8 @@ async function executeCreateCommitOnBranch({ graphqlUrl, token, variables }) {
 }
 
 /**
- * Fallback verified commit via GitHub REST Git Data API when staged changes introduce mode `100755`.
+ * Verified commit via GitHub REST Git Data API when staged changes introduce mode `100755`
+ * or when atomically replacing a branch ref on top of `baseSha` without pre-resetting it.
  * Omits `author` and `committer` so GitHub signs the commit with its web-flow key (`verified: true`).
  * @param {{
  *   readonly apiUrl: string;
@@ -142,6 +143,7 @@ async function executeCreateCommitOnBranch({ graphqlUrl, token, variables }) {
  *   readonly body: string;
  *   readonly additions: readonly { readonly path: string; readonly contents: string; readonly mode: string }[];
  *   readonly deletions: readonly { readonly path: string }[];
+ *   readonly force?: boolean;
  * }} params
  * @returns {Promise<string>}
  */
@@ -221,7 +223,7 @@ async function executeVerifiedRestCommit(params) {
     token: params.token,
     method: "PATCH",
     endpoint: `repos/${params.owner}/${params.repo}/git/refs/heads/${encodeRefPath(params.branch)}`,
-    body: { sha: newSha, force: false },
+    body: { sha: newSha, force: Boolean(params.force) },
   });
   if (!patchRes.ok) {
     throw new Error(
@@ -424,6 +426,7 @@ export async function createVerifiedCommit(opts) {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     let remoteSha = await readRemoteBranchSha(apiCtx);
     let targetHeadOid = "";
+    let useAtomicResetCommit = false;
     if (remoteSha === null) {
       if (!createBranch) {
         return {
@@ -447,7 +450,20 @@ export async function createVerifiedCommit(opts) {
         if (!remoteSha) {
           throw new Error(`Failed to create or read refs/heads/${branch}`);
         }
-        targetHeadOid = remoteSha;
+        if (resetToBase && remoteSha !== baseSha) {
+          if (expectedHeadOid && remoteSha !== expectedHeadOid) {
+            return {
+              pushed: false,
+              branch,
+              headSha: remoteSha,
+              rejectedReason: "",
+            };
+          }
+          targetHeadOid = baseSha;
+          useAtomicResetCommit = true;
+        } else {
+          targetHeadOid = remoteSha;
+        }
       } else {
         throw new Error(
           `Failed to create refs/heads/${branch} (${String(createRes.status)}): ${String(createRes.data?.message || "")}`,
@@ -464,53 +480,52 @@ export async function createVerifiedCommit(opts) {
       }
       targetHeadOid = remoteSha;
     } else if (resetToBase && remoteSha !== baseSha) {
-      const resetRes = await restRequest({
-        apiUrl,
-        token: opts.token,
-        method: "PATCH",
-        endpoint: `repos/${owner}/${repo}/git/refs/heads/${encodeRefPath(branch)}`,
-        body: { sha: baseSha, force: true },
-      });
-      if (!resetRes.ok) {
-        throw new Error(
-          `Failed to reset refs/heads/${branch} (${String(resetRes.status)}): ${String(resetRes.data?.message || "")}`,
-        );
+      if (expectedHeadOid && remoteSha !== expectedHeadOid) {
+        return {
+          pushed: false,
+          branch,
+          headSha: remoteSha,
+          rejectedReason: "",
+        };
       }
       targetHeadOid = baseSha;
+      useAtomicResetCommit = true;
     } else {
       targetHeadOid = remoteSha;
     }
 
     try {
-      const newOid = validation.hasExecutableModeChange
-        ? await executeVerifiedRestCommit({
-            apiUrl,
-            token: opts.token,
-            owner,
-            repo,
-            branch,
-            parentSha: targetHeadOid,
-            headline: opts.headline,
-            body: opts.body || "",
-            additions,
-            deletions,
-          })
-        : await executeCreateCommitOnBranch({
-            graphqlUrl,
-            token: opts.token,
-            variables: buildCreateCommitOnBranchVariables({
-              repositoryNameWithOwner: opts.repository,
-              branchName: branch,
-              expectedHeadOid: targetHeadOid,
+      const newOid =
+        validation.hasExecutableModeChange || useAtomicResetCommit
+          ? await executeVerifiedRestCommit({
+              apiUrl,
+              token: opts.token,
+              owner,
+              repo,
+              branch,
+              parentSha: targetHeadOid,
               headline: opts.headline,
               body: opts.body || "",
-              additions: additions.map(({ path: p, contents }) => ({
-                path: p,
-                contents,
-              })),
+              additions,
               deletions,
-            }),
-          });
+              force: useAtomicResetCommit,
+            })
+          : await executeCreateCommitOnBranch({
+              graphqlUrl,
+              token: opts.token,
+              variables: buildCreateCommitOnBranchVariables({
+                repositoryNameWithOwner: opts.repository,
+                branchName: branch,
+                expectedHeadOid: targetHeadOid,
+                headline: opts.headline,
+                body: opts.body || "",
+                additions: additions.map(({ path: p, contents }) => ({
+                  path: p,
+                  contents,
+                })),
+                deletions,
+              }),
+            });
       return { pushed: true, branch, headSha: newOid, rejectedReason: "" };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

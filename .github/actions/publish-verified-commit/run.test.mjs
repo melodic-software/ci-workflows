@@ -352,3 +352,132 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("createVerifiedCommit with resetToBase builds verified replacement commit before one atomic ref PATCH", async () => {
+  const { dir, gitEnv, headSha } = createGitRepo({
+    "src/app.mjs": "export const v = 1;\n",
+  });
+  const oldBranchSha = "9".repeat(40);
+  const newSha = "a".repeat(40);
+  const mock = await startMockGitHub((method, url) => {
+    if (
+      method === "GET" &&
+      url === "/repos/o/r/git/ref/heads/factory/issue-42"
+    ) {
+      return { status: 200, body: { object: { sha: oldBranchSha } } };
+    }
+    if (method === "GET" && url === `/repos/o/r/git/commits/${headSha}`) {
+      return { status: 200, body: { tree: { sha: "1".repeat(40) } } };
+    }
+    if (method === "POST" && url === "/repos/o/r/git/blobs") {
+      return { status: 201, body: { sha: "2".repeat(40) } };
+    }
+    if (method === "POST" && url === "/repos/o/r/git/trees") {
+      return { status: 201, body: { sha: "3".repeat(40) } };
+    }
+    if (method === "POST" && url === "/repos/o/r/git/commits") {
+      return { status: 201, body: { sha: newSha } };
+    }
+    if (
+      method === "PATCH" &&
+      url === "/repos/o/r/git/refs/heads/factory/issue-42"
+    ) {
+      return { status: 200, body: { object: { sha: newSha } } };
+    }
+    return { status: 404, body: { message: `unhandled ${method} ${url}` } };
+  });
+
+  try {
+    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
+    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+
+    const res = await createVerifiedCommit({
+      cwd: dir,
+      token: "ghs_test",
+      repository: "o/r",
+      apiUrl: mock.baseUrl,
+      graphqlUrl: `${mock.baseUrl}/graphql`,
+      branch: "factory/issue-42",
+      baseSha: headSha,
+      createBranch: true,
+      resetToBase: true,
+      headline: "feat(factory): resolve issue #42",
+    });
+
+    assert.equal(res.pushed, true);
+    assert.equal(res.headSha, newSha);
+    const patches = mock.requests.filter((r) => r.method === "PATCH");
+    assert.equal(patches.length, 1);
+    assert.deepEqual(patches[0].body, { sha: newSha, force: true });
+    const commitIdx = mock.requests.findIndex(
+      (r) => r.method === "POST" && r.url === "/repos/o/r/git/commits",
+    );
+    const patchIdx = mock.requests.findIndex((r) => r.method === "PATCH");
+    assert.ok(commitIdx > 0 && patchIdx > commitIdx);
+    const commitReq = mock.requests[commitIdx];
+    assert.deepEqual(commitReq.body.parents, [headSha]);
+    assert.equal("author" in commitReq.body, false);
+    assert.equal("committer" in commitReq.body, false);
+  } finally {
+    await mock.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("createVerifiedCommit with resetToBase never mutates live branch ref when commit creation fails", async () => {
+  const { dir, gitEnv, headSha } = createGitRepo({
+    "src/app.mjs": "export const v = 1;\n",
+  });
+  const oldBranchSha = "8".repeat(40);
+  const mock = await startMockGitHub((method, url) => {
+    if (
+      method === "GET" &&
+      url === "/repos/o/r/git/ref/heads/factory/issue-43"
+    ) {
+      return { status: 200, body: { object: { sha: oldBranchSha } } };
+    }
+    if (method === "GET" && url === `/repos/o/r/git/commits/${headSha}`) {
+      return { status: 200, body: { tree: { sha: "1".repeat(40) } } };
+    }
+    if (method === "POST" && url === "/repos/o/r/git/blobs") {
+      return { status: 201, body: { sha: "2".repeat(40) } };
+    }
+    if (method === "POST" && url === "/repos/o/r/git/trees") {
+      return { status: 201, body: { sha: "3".repeat(40) } };
+    }
+    if (method === "POST" && url === "/repos/o/r/git/commits") {
+      return { status: 500, body: { message: "transient GitHub error" } };
+    }
+    return { status: 404, body: { message: `unhandled ${method} ${url}` } };
+  });
+
+  try {
+    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
+    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+
+    await assert.rejects(
+      () =>
+        createVerifiedCommit({
+          cwd: dir,
+          token: "ghs_test",
+          repository: "o/r",
+          apiUrl: mock.baseUrl,
+          graphqlUrl: `${mock.baseUrl}/graphql`,
+          branch: "factory/issue-43",
+          baseSha: headSha,
+          createBranch: true,
+          resetToBase: true,
+          headline: "feat(factory): resolve issue #43",
+        }),
+      /Failed to create commit/u,
+    );
+
+    assert.equal(
+      mock.requests.some((r) => r.method === "PATCH"),
+      false,
+    );
+  } finally {
+    await mock.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
