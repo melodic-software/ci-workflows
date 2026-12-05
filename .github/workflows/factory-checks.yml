@@ -385,7 +385,7 @@ jobs:
               tool: ruff
               mode: ${{ inputs.ruff-mode }}
 
-          - name: Check JS/TS dead code with Knip ratchet
+          - name: Check JS/TS dead code with knip ratchet
             id: knip
             if: ${{ inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false' }}
             continue-on-error: true
@@ -395,7 +395,7 @@ jobs:
               tool: knip
               mode: ${{ inputs.knip-mode }}
 
-          - name: Check Python dead code with Vulture ratchet
+          - name: Check Python dead code with vulture ratchet
             id: vulture
             if: ${{ inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false' }}
             continue-on-error: true
