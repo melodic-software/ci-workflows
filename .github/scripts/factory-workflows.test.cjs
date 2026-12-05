@@ -103,19 +103,18 @@ test("factory-checks.yml uses native parallel: block after comment_lint and writ
   );
 
   const parallelSteps = steps[parallelIndex].parallel;
-  assert.equal(parallelSteps.length, 19);
+  assert.equal(parallelSteps.length, 15);
   const parallelIds = parallelSteps.map((step) => step.id);
-  for (const id of [
-    "max_file_lines",
-    "factory_ratchets",
-    "osv_scanner",
-    "biome",
-    "ruff",
-    "knip",
-    "vulture",
-  ]) {
+  for (const id of ["max_file_lines", "factory_ratchets", "static_analysis"]) {
     assert.equal(parallelIds.includes(id), true, `missing parallel step ${id}`);
   }
+  const staticAnalysisStep = parallelSteps.find(
+    (step) => step.id === "static_analysis",
+  );
+  assert.equal(
+    staticAnalysisStep?.with?.tools,
+    "osv-scanner,biome,ruff,knip,vulture",
+  );
   for (const step of parallelSteps) {
     assert.equal(String(step["continue-on-error"]), "true");
     assert.ok(

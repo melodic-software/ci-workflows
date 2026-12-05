@@ -323,3 +323,30 @@ test("Rule 6: every vertical slice provides index.mjs, short README.md (<5KB), a
     );
   }
 });
+
+test("Rule 7: factory composite action scripts under .github/actions stay strictly <400 LOC", () => {
+  const repoRoot = path.resolve(SRC_ROOT, "..", "..", "..");
+  const guardedActions = [
+    ".github/actions/run-factory-core",
+    ".github/actions/check-static-analysis",
+    ".github/actions/publish-verified-commit",
+  ];
+  for (const relDir of guardedActions) {
+    const absDir = path.join(repoRoot, relDir);
+    const files = walkFiles(absDir, { includeTests: false }).filter((f) =>
+      f.endsWith(".mjs"),
+    );
+    assert.ok(
+      files.length > 0,
+      `${relDir} must contain at least one non-test .mjs module`,
+    );
+    for (const file of files) {
+      const rel = path.relative(repoRoot, file).replaceAll("\\", "/");
+      const lineCount = readFileSync(file, "utf8").split("\n").length;
+      assert.ok(
+        lineCount < MAX_MODULE_LINES,
+        `${rel} is ${lineCount} lines, must stay strictly < ${MAX_MODULE_LINES} LOC`,
+      );
+    }
+  }
+});
