@@ -1,0 +1,136 @@
+name: Publish Stage Telemetry
+description: >-
+  Stage redacted OTel telemetry payload, emit OTLP span and lane-outcome JSONL
+  records through `run-factory-core`, and upload the telemetry artifact.
+
+inputs:
+  pipeline-name:
+    description: Logical pipeline name (for example `agent-leg` or `factory-pr-pipeline`).
+    required: true
+  task-name:
+    description: Task name within the pipeline (for example lane name or `publish-pipeline-verdict`).
+    required: true
+  stage:
+    description: Factory stage identifier (for example `agent-leg` or `pr-pipeline`).
+    required: true
+  lane:
+    description: Lane identifier associated with the telemetry event.
+    required: true
+  task-result:
+    description: Task outcome (`success`, `failure`, `skipped`, `cancelled`, or non-success token mapped to `failure`).
+    required: true
+  failure-class:
+    description: Optional closed failure class token.
+    required: false
+    default: ''
+  entity-kind:
+    description: Optional factory entity kind (`pr`, `issue`, `repo`, `sweep`).
+    required: false
+    default: ''
+  entity-id:
+    description: Optional factory entity identifier.
+    required: false
+    default: ''
+  parent-traceparent:
+    description: Optional upstream W3C `traceparent` for trace correlation.
+    required: false
+    default: ''
+  credential:
+    description: Optional credential secret name (never its value).
+    required: false
+    default: ''
+  models:
+    description: Optional comma-separated model identifiers.
+    required: false
+    default: ''
+  turns:
+    description: Optional integer turn count.
+    required: false
+    default: ''
+  max-turns:
+    description: Optional integer turn cap.
+    required: false
+    default: ''
+  verify-hold:
+    description: Optional PR pipeline `verifyHold` boolean (`true` or `false`) for `pr-ci-hold` KPI rollup.
+    required: false
+    default: ''
+  artifact-name:
+    description: Name of the uploaded GitHub Actions telemetry artifact.
+    required: true
+  file-stem:
+    description: Unique filename stem under `$RUNNER_TEMP` for staging telemetry files.
+    required: true
+  include-rollup:
+    description: When `'true'`, also write and upload a KPI rollup JSONL file.
+    required: false
+    default: 'false'
+  retention-days:
+    description: Artifact retention window in whole days.
+    required: false
+    default: '1'
+
+outputs:
+  traceparent:
+    description: Emitted W3C `traceparent` from `run-factory-core emit-telemetry`.
+    value: ${{ steps.emit.outputs.traceparent }}
+  trace-id:
+    description: 32-hex W3C trace identifier.
+    value: ${{ steps.emit.outputs.trace-id }}
+  span-id:
+    description: 16-hex W3C span identifier.
+    value: ${{ steps.emit.outputs.span-id }}
+  artifact-name:
+    description: Uploaded telemetry artifact name.
+    value: ${{ inputs.artifact-name }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Stage telemetry payload
+      shell: bash
+      env:
+        PIPELINE_NAME: ${{ inputs.pipeline-name }}
+        TASK_NAME: ${{ inputs.task-name }}
+        STAGE: ${{ inputs.stage }}
+        LANE: ${{ inputs.lane }}
+        TASK_RESULT: ${{ inputs.task-result }}
+        FAILURE_CLASS: ${{ inputs.failure-class }}
+        ENTITY_KIND: ${{ inputs.entity-kind }}
+        ENTITY_ID: ${{ inputs.entity-id }}
+        PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
+        RUN_ID: ${{ github.run_id }}
+        RUN_ATTEMPT: ${{ github.run_attempt }}
+        JOB_ID: ${{ github.job }}
+        CREDENTIAL: ${{ inputs.credential }}
+        MODELS: ${{ inputs.models }}
+        TURNS: ${{ inputs.turns }}
+        MAX_TURNS: ${{ inputs.max-turns }}
+        VERIFY_HOLD: ${{ inputs.verify-hold }}
+        PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
+        OTEL_FILE: ${{ runner.temp }}/factory-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
+        ROLLUP_FILE: ${{ inputs.include-rollup == 'true' && format('{0}/factory-telemetry-{1}/rollup.jsonl', runner.temp, inputs.file-stem) || '' }}
+      run: node "$GITHUB_ACTION_PATH/stage-payload.mjs"
+
+    - name: Emit trace telemetry
+      id: emit
+      continue-on-error: true
+      uses: $/.github/actions/run-factory-core
+      with:
+        command: emit-telemetry
+        payload-file: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
+        write-summary: 'false'
+
+    - name: Upload telemetry artifact
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ runner.temp }}/factory-telemetry-${{ inputs.file-stem }}/
+        retention-days: ${{ inputs.retention-days }}
+        if-no-files-found: ignore
+        overwrite: false

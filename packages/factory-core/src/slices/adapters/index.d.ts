@@ -8,14 +8,70 @@ import type {
   ResolvedFactoryConfig,
   SandboxPolicy,
 } from "../../shared/types.js";
+import type { CanonicalCapability } from "./capabilities.ts";
+import type {
+  ClassifiedExecutionFailure,
+  ErrorClassifierMiddlewareOptions,
+  HandoffReason,
+} from "./middleware/error-classifier.ts";
+import type { ExternalSandboxMiddlewareOptions } from "./middleware/external-sandbox.ts";
+import type { OtelTelemetryMiddlewareOptions } from "./middleware/otel-telemetry.ts";
+import type { SecretScrubMiddlewareOptions } from "./middleware/secret-scrub.ts";
+import type { StreamParserMiddlewareOptions } from "./middleware/stream-parser.ts";
+import type { TraceContextMiddlewareOptions } from "./middleware/trace-context.ts";
+import type {
+  AgentCommandSpec,
+  AgentEnvironmentSetup,
+  AgentMiddleware,
+  AgentNext,
+  AgentPipelineContext,
+  AgentRawExecution,
+  AgentSandboxCommand,
+  AgentTelemetryRecord,
+  AgentTraceState,
+  PrepareSandboxNext,
+  StandardAdapterDefinition,
+  StandardAdapterOptions,
+  TerminalAgentAdapter,
+} from "./pipeline-types.ts";
+
+export type {
+  AgentCommandSpec,
+  AgentEnvironmentSetup,
+  AgentMiddleware,
+  AgentNext,
+  AgentPipelineContext,
+  AgentRawExecution,
+  AgentSandboxCommand,
+  AgentTelemetryRecord,
+  AgentTraceState,
+  CanonicalCapability,
+  ClassifiedExecutionFailure,
+  ErrorClassifierMiddlewareOptions,
+  ExternalSandboxMiddlewareOptions,
+  HandoffReason,
+  OtelTelemetryMiddlewareOptions,
+  PrepareSandboxNext,
+  SecretScrubMiddlewareOptions,
+  StandardAdapterDefinition,
+  StandardAdapterOptions,
+  StreamParserMiddlewareOptions,
+  TerminalAgentAdapter,
+  TraceContextMiddlewareOptions,
+};
 
 export declare const SUPPORTED_PROVIDERS: readonly AgentProviderId[];
+export declare const CLAUDE_DEFAULT_CREDENTIAL_ENV: "ANTHROPIC_API_KEY";
 export declare const CODEX_DEFAULT_CREDENTIAL_ENV: "OPENAI_API_KEY";
 export declare const GEMINI_DEFAULT_CREDENTIAL_ENV: "GEMINI_API_KEY";
 export declare const CUSTOM_COMMAND_DEFAULT_CREDENTIAL_ENV: "CUSTOM_AGENT_TOKEN";
 export declare const PROVIDER_CREDENTIAL_ENV: Readonly<
   Record<AgentProviderId, string>
 >;
+export declare const PROVIDER_GEN_AI_SYSTEM: Readonly<
+  Record<AgentProviderId, string>
+>;
+export declare const CANONICAL_CAPABILITIES: readonly CanonicalCapability[];
 
 export declare class SecurityGuardError extends Error {
   readonly code: string;
@@ -75,6 +131,46 @@ export declare function parseAgentStream(ndjsonText: string): {
   readonly structuredOutput: unknown;
 };
 
+export declare function toCanonicalCapability(
+  raw: string,
+): CanonicalCapability | null;
+export declare function normalizeCapabilities(
+  tools: readonly string[] | undefined,
+): readonly CanonicalCapability[];
+export declare function resolveEffectiveCapabilities(
+  request: Pick<
+    AgentInvocation,
+    "allowedTools" | "disallowedTools" | "permissionMode"
+  >,
+): ReadonlySet<CanonicalCapability>;
+export declare function canEditWorkspace(
+  request: Pick<
+    AgentInvocation,
+    "allowedTools" | "disallowedTools" | "permissionMode"
+  >,
+): boolean;
+export declare function canUseWeb(
+  request: Pick<
+    AgentInvocation,
+    "allowedTools" | "disallowedTools" | "permissionMode"
+  >,
+): boolean;
+export declare function capabilitiesToClaudeTools(
+  capabilities: readonly CanonicalCapability[],
+): readonly string[];
+export declare function capabilitiesToGeminiTools(
+  capabilities: readonly CanonicalCapability[],
+): readonly string[];
+export declare function mapToolsToClaude(
+  tools: readonly string[] | undefined,
+): readonly string[];
+export declare function mapDisallowedToolsToGemini(
+  tools: readonly string[] | undefined,
+): readonly string[];
+
+export declare function resolveClaudeCredentialEnvVar(
+  envVar: string | undefined,
+): string;
 export declare function buildClaudeArgs(
   request: AgentInvocation,
 ): readonly string[];
@@ -84,30 +180,65 @@ export declare function buildCodexArgs(
 export declare function buildGeminiArgs(
   request: AgentInvocation,
 ): readonly string[];
-export declare function mapDisallowedToolsToGemini(
-  tools: readonly string[] | undefined,
-): readonly string[];
 
-export declare function createClaudeAdapter(options?: {
-  readonly binary?: string;
-  readonly runProcess?: ProcessRunner;
-  readonly hasBwrap?: () => boolean;
-}): AgentAdapter;
-export declare function createCodexAdapter(options?: {
-  readonly binary?: string;
-  readonly runProcess?: ProcessRunner;
-  readonly hasBwrap?: () => boolean;
-}): AgentAdapter;
-export declare function createGeminiAdapter(options?: {
-  readonly binary?: string;
-  readonly runProcess?: ProcessRunner;
-  readonly hasBwrap?: () => boolean;
-}): AgentAdapter;
-export declare function createCustomCommandAdapter(options: {
-  readonly command: readonly string[];
-  readonly runProcess?: ProcessRunner;
-  readonly hasBwrap?: () => boolean;
-}): AgentAdapter;
+export declare function assertExternalSandbox(
+  policy: SandboxPolicy,
+  options: Pick<
+    ExternalSandboxMiddlewareOptions,
+    "providerId" | "providerLabel" | "egressDescription"
+  >,
+): void;
+export declare function handoffReasonForFailureClass(
+  code: FailureClass,
+): HandoffReason | undefined;
+export declare function classifyExecutionFailure(params: {
+  readonly providerLabel: string;
+  readonly rawExecution: AgentRawExecution;
+  readonly parsedStream?: ReturnType<typeof parseAgentStream>;
+}): ClassifiedExecutionFailure | null;
+export declare function withTraceContext(
+  options?: TraceContextMiddlewareOptions,
+): AgentMiddleware;
+export declare function withExternalSandbox(
+  options: ExternalSandboxMiddlewareOptions,
+): AgentMiddleware;
+export declare function withSecretScrub(
+  options?: SecretScrubMiddlewareOptions,
+): AgentMiddleware;
+export declare function withErrorClassifier(
+  options?: ErrorClassifierMiddlewareOptions,
+): AgentMiddleware;
+export declare function withStreamParser(
+  options?: StreamParserMiddlewareOptions,
+): AgentMiddleware;
+export declare function withOtelTelemetry(
+  options?: OtelTelemetryMiddlewareOptions,
+): AgentMiddleware;
+export declare function createAgentPipeline(
+  middlewares: readonly AgentMiddleware[],
+  terminalAdapter: TerminalAgentAdapter,
+): AgentAdapter;
+export declare function createProcessTerminalAdapter(
+  definition: StandardAdapterDefinition,
+  options?: StandardAdapterOptions,
+): TerminalAgentAdapter;
+export declare function createStandardAgentAdapter(
+  definition: StandardAdapterDefinition,
+  options?: StandardAdapterOptions,
+): AgentAdapter;
+
+export declare function createClaudeAdapter(
+  options?: StandardAdapterOptions,
+): AgentAdapter;
+export declare function createCodexAdapter(
+  options?: StandardAdapterOptions,
+): AgentAdapter;
+export declare function createGeminiAdapter(
+  options?: StandardAdapterOptions,
+): AgentAdapter;
+export declare function createCustomCommandAdapter(
+  options: StandardAdapterOptions & { readonly command: readonly string[] },
+): AgentAdapter;
 
 export declare function resolveStageAdapterConfig(
   config: Pick<ResolvedFactoryConfig, "routing">,
@@ -126,4 +257,9 @@ export declare function resolveAgentAdapter(spec: {
   readonly command?: readonly string[];
   readonly runProcess?: ProcessRunner;
   readonly hasBwrap?: () => boolean;
+  readonly timeoutMs?: number;
+  readonly onTelemetry?: StandardAdapterOptions["onTelemetry"];
+  readonly otelOutputFile?: string;
+  readonly middlewares?: readonly AgentMiddleware[];
+  readonly now?: () => number;
 }): AgentAdapter;

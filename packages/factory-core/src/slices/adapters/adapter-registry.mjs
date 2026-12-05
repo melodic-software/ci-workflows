@@ -81,6 +81,11 @@ export function resolveStageAdapterConfig(config, stageName) {
  *   readonly command?: readonly string[];
  *   readonly runProcess?: ProcessRunner;
  *   readonly hasBwrap?: () => boolean;
+ *   readonly timeoutMs?: number;
+ *   readonly onTelemetry?: import("./pipeline-types.ts").StandardAdapterOptions["onTelemetry"];
+ *   readonly otelOutputFile?: string;
+ *   readonly middlewares?: readonly import("./pipeline-types.ts").AgentMiddleware[];
+ *   readonly now?: () => number;
  * }} spec
  * @returns {AgentAdapter}
  */
@@ -89,6 +94,17 @@ export function resolveAgentAdapter(spec) {
     ...(spec.binary !== undefined ? { binary: spec.binary } : {}),
     ...(spec.runProcess !== undefined ? { runProcess: spec.runProcess } : {}),
     ...(spec.hasBwrap !== undefined ? { hasBwrap: spec.hasBwrap } : {}),
+    ...(spec.timeoutMs !== undefined ? { timeoutMs: spec.timeoutMs } : {}),
+    ...(spec.onTelemetry !== undefined
+      ? { onTelemetry: spec.onTelemetry }
+      : {}),
+    ...(spec.otelOutputFile !== undefined
+      ? { otelOutputFile: spec.otelOutputFile }
+      : {}),
+    ...(spec.middlewares !== undefined
+      ? { middlewares: spec.middlewares }
+      : {}),
+    ...(spec.now !== undefined ? { now: spec.now } : {}),
   };
   if (spec.providerId === "claude") {
     return createClaudeAdapter(common);
@@ -105,10 +121,10 @@ export function resolveAgentAdapter(spec) {
         'custom-command adapter requires a non-empty "command" argv array',
       );
     }
+    const { binary: _ignoredBinary, ...customCommon } = common;
     return createCustomCommandAdapter({
       command: spec.command,
-      ...(spec.runProcess !== undefined ? { runProcess: spec.runProcess } : {}),
-      ...(spec.hasBwrap !== undefined ? { hasBwrap: spec.hasBwrap } : {}),
+      ...customCommon,
     });
   }
   throw new RangeError(

@@ -200,11 +200,14 @@ export type ProcessRunner = (
     readonly cwd: string;
     readonly env: Readonly<Record<string, string>>;
     readonly stdinText: string;
+    readonly signal?: AbortSignal;
+    readonly timeoutMs?: number;
   },
 ) => Promise<{
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
+  readonly timedOut?: boolean;
 }>;
 
 export type AgentProviderId = "claude" | "codex" | "gemini" | "custom-command";

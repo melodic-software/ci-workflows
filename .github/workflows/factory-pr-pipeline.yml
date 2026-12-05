@@ -977,9 +977,15 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.code-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.code-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   gate-code-fallback:
     name: Gate Code Fallback
@@ -1077,9 +1083,15 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.code-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.code-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   review-security:
     name: Review Security
@@ -1280,9 +1292,15 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.sec-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.sec-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   gate-security-fallback:
     name: Gate Security Fallback
@@ -1380,9 +1398,15 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.sec-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.sec-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   verify-spec:
     name: Verify Spec
@@ -1524,9 +1548,15 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.spec-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.spec-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   verify-spec-fallback:
     name: Verify Spec Fallback
@@ -1568,9 +1598,15 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.spec-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.spec-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   triage-bot-threads:
     name: Triage Bot Threads
@@ -1691,21 +1727,13 @@ jobs:
             spec_res="failure"
           fi
           SPEC_RES="$spec_res" node -e '
-            const fs = require("node:fs");
-            fs.writeFileSync(process.env.REDUCE_PAYLOAD, JSON.stringify({
-              headSha: process.env.HEAD_SHA,
-              ctxResult: process.env.CTX_RESULT,
-              stage: process.env.STAGE,
-              runCodeReview: process.env.RUN_CODE === "true",
-              runSecurityReview: process.env.RUN_SEC === "true",
-              runSpecVerify: process.env.RUN_SPEC === "true",
-              specEnabled: process.env.SPEC_ENABLED === "true",
-              specSkip: process.env.SPEC_SKIP === "true",
-              specResult: process.env.SPEC_RES,
-              dependabotTier: process.env.DEPENDABOT_TIER || "not-dependabot",
-              runAttempt: process.env.RUN_ATTEMPT,
-              partitionSummaryFile: process.env.SUMMARY_FILE,
-              structuredOutputsDir: process.env.OUTPUTS_DIR,
+            const fs = require("node:fs"), e = process.env;
+            fs.writeFileSync(e.REDUCE_PAYLOAD, JSON.stringify({
+              headSha: e.HEAD_SHA, ctxResult: e.CTX_RESULT, stage: e.STAGE,
+              runCodeReview: e.RUN_CODE === "true", runSecurityReview: e.RUN_SEC === "true", runSpecVerify: e.RUN_SPEC === "true",
+              specEnabled: e.SPEC_ENABLED === "true", specSkip: e.SPEC_SKIP === "true", specResult: e.SPEC_RES,
+              dependabotTier: e.DEPENDABOT_TIER || "not-dependabot", runAttempt: e.RUN_ATTEMPT,
+              partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR,
             }));
           '
 
@@ -1733,26 +1761,19 @@ jobs:
         run: |
           set -euo pipefail
           node -e '
-            const fs = require("node:fs");
-            const reduced = JSON.parse(process.env.REDUCED_JSON || "{}");
-            fs.writeFileSync(process.env.COMMENT_PAYLOAD, JSON.stringify({
-              outcome: String(reduced.pipelineOutcome || "fail"),
-              headSha: process.env.HEAD_SHA || "",
-              codeVerdict: String(reduced.codeVerdict || "fail"),
-              codeFindingsCount: Number(reduced.codeFindingsCount ?? 0),
-              securityVerdict: String(reduced.securityVerdict || "fail"),
-              securityFindingsCount: Number(reduced.securityFindingsCount ?? 0),
-              specStatus: String(reduced.specStatus || "hold"),
-              verifyHold: Boolean(reduced.verifyHold),
-              coverageMode: process.env.COVERAGE_MODE || "full",
-              shardCount: process.env.SHARD_COUNT || "1",
-              riskTier: process.env.RISK_TIER || "unknown",
-              riskScore: process.env.RISK_SCORE || "0",
-              dependabotTier: process.env.DEPENDABOT_TIER || "not-dependabot",
-              failureReasons: Array.isArray(reduced.failureReasons) ? reduced.failureReasons : [],
-              holdReasons: Array.isArray(reduced.holdReasons) ? reduced.holdReasons : [],
-              findings: Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [],
-              outputFile: process.env.COMMENT_OUT,
+            const fs = require("node:fs"), e = process.env, r = JSON.parse(e.REDUCED_JSON || "{}");
+            fs.writeFileSync(e.COMMENT_PAYLOAD, JSON.stringify({
+              outcome: String(r.pipelineOutcome || "fail"), headSha: e.HEAD_SHA || "",
+              codeVerdict: String(r.codeVerdict || "fail"), codeFindingsCount: Number(r.codeFindingsCount ?? 0),
+              securityVerdict: String(r.securityVerdict || "fail"), securityFindingsCount: Number(r.securityFindingsCount ?? 0),
+              specStatus: String(r.specStatus || "hold"), verifyHold: Boolean(r.verifyHold),
+              coverageMode: e.COVERAGE_MODE || "full", shardCount: e.SHARD_COUNT || "1",
+              riskTier: e.RISK_TIER || "unknown", riskScore: e.RISK_SCORE || "0",
+              dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
+              failureReasons: Array.isArray(r.failureReasons) ? r.failureReasons : [],
+              holdReasons: Array.isArray(r.holdReasons) ? r.holdReasons : [],
+              findings: Array.isArray(r.findingsSummary) ? r.findingsSummary : [],
+              outputFile: e.COMMENT_OUT,
             }));
           '
 
@@ -1915,60 +1936,25 @@ jobs:
           command: render-summary
           payload-file: ${{ runner.temp }}/factory-pr-pipeline-summary.json
 
-      - name: Stage pipeline telemetry payload
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        env:
-          PR_NUMBER: ${{ inputs.pr-number }}
-          PIPELINE_OUTCOME: ${{ steps.verdict.outputs.pipeline-outcome }}
-          VERIFY_HOLD: ${{ steps.verdict.outputs.verify-hold }}
-          PARENT_TRACEPARENT: ${{ needs.resolve-pr-context.outputs.traceparent }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          JOB_ID: ${{ github.job }}
-          PAYLOAD_FILE: ${{ runner.temp }}/factory-pr-pipeline-telemetry-payload.json
-          OTEL_FILE: ${{ runner.temp }}/factory-pr-pipeline-telemetry.jsonl
-          ROLLUP_FILE: ${{ runner.temp }}/factory-pr-pipeline-rollup.jsonl
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const out = process.env.PIPELINE_OUTCOME || "fail";
-            const kpiEvents = process.env.VERIFY_HOLD === "true" ? [{ kind: "pr-ci-hold", holdCount: 1, recheckCount: 0 }] : [{ kind: "pr-ci-hold", holdCount: 0, recheckCount: 0 }];
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-pr-pipeline", taskName: "publish-pipeline-verdict",
-              stage: "pr-pipeline", lane: "pr-pipeline",
-              taskResult: out === "pass" ? "success" : "failure",
-              entityKind: "pr", entityId: process.env.PR_NUMBER,
-              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
-              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
-              kpiEvents, otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
-            }));
-          '
-
-      - name: Emit pipeline trace telemetry
+      - name: Publish pipeline trace telemetry
         id: emit-telemetry
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: $/.github/actions/run-factory-core
+        uses: $/.github/actions/publish-stage-telemetry
         with:
-          command: emit-telemetry
-          payload-file: ${{ runner.temp }}/factory-pr-pipeline-telemetry-payload.json
-          write-summary: 'false'
-
-      - name: Upload pipeline telemetry artifact
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: factory-telemetry-pr-pipeline-${{ inputs.pr-number }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/factory-pr-pipeline-telemetry.jsonl
-            ${{ runner.temp }}/factory-pr-pipeline-rollup.jsonl
-          retention-days: 7
-          if-no-files-found: ignore
-          overwrite: false
+          pipeline-name: factory-pr-pipeline
+          task-name: publish-pipeline-verdict
+          stage: pr-pipeline
+          lane: pr-pipeline
+          task-result: ${{ steps.verdict.outputs.pipeline-outcome == 'pass' && 'success' || 'failure' }}
+          entity-kind: pr
+          entity-id: ${{ inputs.pr-number }}
+          parent-traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+          verify-hold: ${{ steps.verdict.outputs.verify-hold }}
+          artifact-name: factory-telemetry-pr-pipeline-${{ inputs.pr-number }}-${{ github.run_attempt }}
+          file-stem: pr-pipeline-${{ inputs.pr-number }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          retention-days: '7'
 
   enable-auto-merge:
     name: Enable Auto-Merge
