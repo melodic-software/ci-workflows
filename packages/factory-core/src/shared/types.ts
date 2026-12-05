@@ -212,6 +212,8 @@ export type ProcessRunner = (
 
 export type AgentProviderId = "claude" | "codex" | "gemini" | "custom-command";
 
+export type CheckTool = "shfmt" | "typos" | "ruff" | "shellcheck";
+
 export type PipelineExecutionMode = "parallel" | "sync";
 
 export type SimplifyTrigger =
@@ -272,6 +274,7 @@ export interface ResolvedFactoryConfig {
   };
   readonly checks: {
     readonly languages: readonly string[];
+    readonly tools: readonly CheckTool[];
     readonly affectedTestCommand?: string;
     readonly ratchets: {
       readonly maxInlineRunLines: number;
@@ -319,6 +322,9 @@ export interface ResolvedFactoryConfig {
     readonly autoTierEnabled: boolean;
     readonly reviewOnlyDependencies: readonly string[];
     readonly protectedPathPrefixes: readonly string[];
+  };
+  readonly reviewers: {
+    readonly trustedBots: readonly string[];
   };
 }
 

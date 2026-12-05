@@ -8,10 +8,10 @@ inputs:
   command:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `resolve-adapter`,
-      `ensure-provider-cli`, `invoke-agent-adapter`, `plan-stage-dag`,
+      `ensure-provider-cli`, `ensure-check-tools`, `invoke-agent-adapter`, `plan-stage-dag`,
       `evaluate-simplify-cadence`, `score-merge-risk`, `select-diff-paths`, `partition-pr-diff`,
       `reduce-pr-verdicts`, `classify-dependabot-tier`, `evaluate-auto-merge`,
-      `evaluate-checks`, `evaluate-unblock`, `allocate-wip-slots`,
+      `evaluate-checks`, `evaluate-unblock`, `validate-resolved-threads`, `allocate-wip-slots`,
       `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
       `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
       `resolve-pr-template`, `normalize-pr-body`,
@@ -355,11 +355,24 @@ outputs:
   pr-body:
     description: Normalized PR body Markdown emitted by `normalize-pr-body`.
     value: ${{ steps.run.outputs.pr-body }}
+  reviewers-trusted-bots:
+    description: JSON array of configured trusted reviewer bot logins from `.factory.json`.
+    value: ${{ steps.run.outputs.reviewers-trusted-bots }}
+  check-tools:
+    description: JSON array of configured allowlisted check tools (`checks.tools`) from `.factory.json`.
+    value: ${{ steps.run.outputs.check-tools }}
+  validated-threads-json:
+    description: JSON array of allowlist-validated `{ id, reply }` review thread resolutions.
+    value: ${{ steps.run.outputs.validated-threads-json }}
+  rejected-thread-count:
+    description: Count of agent-proposed review thread resolutions rejected by the allowlist.
+    value: ${{ steps.run.outputs.rejected-thread-count }}
 
 runs:
   using: composite
   steps:
     - name: Ensure Node is available
+      if: ${{ inputs.command != 'ensure-check-tools' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
@@ -368,9 +381,14 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/install-provider-cli.sh"
 
+    - name: Ensure requested check tools
+      if: ${{ inputs.command == 'ensure-check-tools' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-check-tools.sh"
+
     - name: Execute factory core subcommand
       id: run
-      if: ${{ inputs.command != 'ensure-provider-cli' }}
+      if: ${{ inputs.command != 'ensure-provider-cli' && inputs.command != 'ensure-check-tools' }}
       shell: bash
       env:
         FACTORY_COMMAND: ${{ inputs.command }}

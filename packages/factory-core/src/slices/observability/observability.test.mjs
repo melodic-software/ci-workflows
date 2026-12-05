@@ -470,10 +470,12 @@ test("renderUnblockStickyComment preserves prior round markers and folds history
     verificationCommand: "npm test",
     pushed: true,
     newHeadSha: sha2,
+    resolvedThreadCount: 2,
     marker: m1,
   });
   assert.ok(round1.startsWith(UNBLOCK_STICKY_COMMENT_MARKER));
   assert.match(round1, /Round 1\/3/u);
+  assert.match(round1, /- \*\*Resolved threads:\*\* 2/u);
   assert.match(round1, /<details>/u);
   assert.doesNotMatch(round1, /—/u);
 

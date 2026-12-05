@@ -33,6 +33,7 @@ export * from "./slices/pr-pipeline/soundness-guards.js";
 export * from "./slices/pr-pipeline/stage-dag.js";
 export * from "./slices/pr-pipeline/stage-pipeline.js";
 export * from "./slices/pr-pipeline/unblock.js";
+export * from "./slices/pr-pipeline/unblock-helpers.js";
 export * from "./slices/pr-pipeline/verdict-reducer.js";
 export * from "./slices/sweep/findings-buffer.js";
 export * from "./slices/sweep/simplify-cadence.js";

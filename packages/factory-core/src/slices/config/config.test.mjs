@@ -473,3 +473,79 @@ test("Config loader supports multi-agent presets, pipeline executionMode/stageOr
     ConfigValidationError,
   );
 });
+
+test("Config loader resolves reviewers.trustedBots and checks.tools with strict allowlist validation", () => {
+  const defaults = loadConfig({ ".factory.json": TIER1 });
+  assert.deepEqual(defaults.reviewers.trustedBots, [
+    "claude",
+    "chatgpt-codex-connector",
+  ]);
+  assert.deepEqual(defaults.checks.tools, []);
+
+  const custom = loadConfig({
+    ".factory.json": JSON.stringify({
+      schemaVersion: 1,
+      checks: {
+        tools: ["shfmt", "typos", "ruff", "shellcheck", "shfmt"],
+      },
+      reviewers: {
+        trustedBots: [
+          "cursor-bugbot[bot]",
+          "Claude",
+          "cursor-bugbot",
+          "chatgpt-codex-connector",
+        ],
+      },
+    }),
+  });
+  assert.deepEqual(custom.checks.tools, [
+    "shfmt",
+    "typos",
+    "ruff",
+    "shellcheck",
+  ]);
+  assert.deepEqual(custom.reviewers.trustedBots, [
+    "cursor-bugbot",
+    "claude",
+    "chatgpt-codex-connector",
+  ]);
+
+  const emptyBots = loadConfig({
+    ".factory.json": JSON.stringify({
+      schemaVersion: 1,
+      reviewers: { trustedBots: [] },
+    }),
+  });
+  assert.deepEqual(emptyBots.reviewers.trustedBots, []);
+
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          checks: { tools: ["shfmt", "arbitrary-binary"] },
+        }),
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          reviewers: { trustedBots: ["bad bot!"] },
+        }),
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          reviewers: { unknownKey: true },
+        }),
+      }),
+    ConfigValidationError,
+  );
+});

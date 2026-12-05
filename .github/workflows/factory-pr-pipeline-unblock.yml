@@ -92,6 +92,9 @@ on:
       head-sha:
         description: PR head commit SHA after the unblock run.
         value: ${{ jobs.publish-unblock.outputs.head-sha }}
+      resolved-thread-count:
+        description: Number of allowlist-validated review threads replied to and resolved during this unblock run.
+        value: ${{ jobs.publish-unblock.outputs.resolved-thread-count }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream pipeline telemetry.
         value: ${{ jobs.publish-unblock.outputs.traceparent }}
@@ -110,6 +113,7 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     permissions:
+      actions: read
       contents: read
       pull-requests: read
       checks: read
@@ -132,6 +136,7 @@ jobs:
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
+      check-tools: ${{ steps.config.outputs.check-tools }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -164,6 +169,7 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           UNBLOCK_ENABLED: ${{ steps.config.outputs.stage-enabled }}
+          REVIEWERS_TRUSTED_BOTS: ${{ steps.config.outputs.reviewers-trusted-bots }}
           MAX_ROUNDS: ${{ inputs.max-rounds }}
           INPUT_PIPELINE_OUTCOME: ${{ inputs.pipeline-outcome }}
           TRIGGER_EVENT: ${{ inputs.trigger-event }}
@@ -218,9 +224,17 @@ jobs:
             core.setOutput('base-ref', baseRef);
 
             const FEEDBACK_ASSOC = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
-            const FEEDBACK_BOTS = new Set(['claude', 'chatgpt-codex-connector', 'github-actions', 'melodic-automation-lanes']);
             const MARKER_BOTS = new Set(['github-actions', 'melodic-automation-lanes']);
             const baseBotLogin = (login) => String(login || '').replace(/\[bot\]$/iu, '').toLowerCase();
+            let configuredBots = [];
+            try {
+              const parsedBots = JSON.parse(process.env.REVIEWERS_TRUSTED_BOTS || '[]');
+              if (Array.isArray(parsedBots)) configuredBots = parsedBots;
+            } catch {}
+            const FEEDBACK_BOTS = new Set([
+              ...MARKER_BOTS,
+              ...configuredBots.map(baseBotLogin).filter(Boolean),
+            ]);
             const isTrustedFeedback = ({ login, isBot, association }) =>
               FEEDBACK_ASSOC.has(String(association || '').toUpperCase()) ||
               (isBot && FEEDBACK_BOTS.has(baseBotLogin(login)));
@@ -261,13 +275,96 @@ jobs:
                 ref: headSha,
                 per_page: 100,
               });
-              failingChecks = (checksRes.data.check_runs || [])
-                .filter((c) => ['failure', 'timed_out', 'action_required'].includes(String(c.conclusion || '')))
-                .map((c) => ({
+              const MAX_EXCERPT_CHARS = 2000;
+              const MAX_ENRICHED_CHECKS = 5;
+              const ANSI_RE = /\u001b\[[0-9;?]*[ -/]*[@-~]/gu;
+              const TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+/u;
+              const SIGNAL_RE = /(?:##\[error\]|:{2}error\b|ABOVE |VIOLATION:|\b(?:FAIL|FAILED|FAILURE)\b|Error:)/u;
+              const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
+              const capExcerpt = (text) =>
+                text.length <= MAX_EXCERPT_CHARS ? text : `${text.slice(0, MAX_EXCERPT_CHARS - 3)}...`;
+              const extractLogSignals = (rawText) => {
+                const cleaned = [];
+                const signals = [];
+                let prev = '';
+                for (const line of String(rawText || '').split(/\r?\n/u)) {
+                  const text = line.replace(ANSI_RE, '').replace(TS_RE, '').trim();
+                  if (!text) continue;
+                  cleaned.push(text);
+                  if (SIGNAL_RE.test(text) && text !== prev) {
+                    signals.push(text);
+                    prev = text;
+                  }
+                }
+                const picked = signals.length > 0 ? signals : cleaned.slice(-15);
+                return capExcerpt(picked.join('\n'));
+              };
+              const rawFailed = (checksRes.data.check_runs || []).filter((c) =>
+                ['failure', 'timed_out', 'action_required'].includes(String(c.conclusion || '')),
+              );
+              let enrichedCount = 0;
+              failingChecks = [];
+              for (const c of rawFailed) {
+                let excerpt = String(c.output?.summary || c.output?.title || '').trim();
+                if (!excerpt && enrichedCount < MAX_ENRICHED_CHECKS) {
+                  const urlMatch = JOB_URL_RE.exec(String(c.details_url || ''));
+                  const numericId = Number.isSafeInteger(Number(c.id)) && Number(c.id) > 0 ? Number(c.id) : null;
+                  const jobId = urlMatch ? Number.parseInt(urlMatch[1], 10) : numericId;
+                  if (numericId || jobId) {
+                    enrichedCount += 1;
+                    const parts = [];
+                    if (numericId) {
+                      try {
+                        const annRes = await github.rest.checks.listAnnotations({
+                          ...context.repo,
+                          check_run_id: numericId,
+                          per_page: 25,
+                        });
+                        const annLines = (annRes.data || [])
+                          .map((a) => {
+                            const msg = String(a?.message || '').replace(ANSI_RE, '').replace(/\s+/gu, ' ').trim();
+                            const title = String(a?.title || '').replace(ANSI_RE, '').replace(/\s+/gu, ' ').trim();
+                            if (!msg && !title) return '';
+                            const loc = a?.path ? `${a.path}${a.start_line ? `:${a.start_line}` : ''}` : '';
+                            const lvl = a?.annotation_level ? `[${a.annotation_level}]` : '';
+                            const pfx = [loc, lvl, title].filter(Boolean).join(' ');
+                            return pfx && msg ? `${pfx}: ${msg}` : pfx || msg;
+                          })
+                          .filter(Boolean);
+                        if (annLines.length > 0) parts.push(annLines.join('\n'));
+                      } catch (err) {
+                        core.info(`Check annotations fetch skipped for ${c.name}: ${err.message || err}`);
+                      }
+                    }
+                    if (parts.join('\n').length < 200 && jobId && github.rest.actions?.downloadJobLogsForWorkflowRun) {
+                      try {
+                        const logRes = await github.rest.actions.downloadJobLogsForWorkflowRun({
+                          ...context.repo,
+                          job_id: jobId,
+                        });
+                        const rawLog =
+                          typeof logRes.data === 'string'
+                            ? logRes.data
+                            : Buffer.isBuffer(logRes.data)
+                              ? logRes.data.toString('utf8')
+                              : logRes.data instanceof ArrayBuffer
+                                ? Buffer.from(logRes.data).toString('utf8')
+                                : '';
+                        const logExcerpt = extractLogSignals(rawLog);
+                        if (logExcerpt) parts.push(logExcerpt);
+                      } catch (err) {
+                        core.info(`Job log fetch skipped for ${c.name} (job ${jobId}): ${err.message || err}`);
+                      }
+                    }
+                    excerpt = capExcerpt(parts.filter(Boolean).join('\n'));
+                  }
+                }
+                failingChecks.push({
                   name: c.name || 'check',
                   conclusion: c.conclusion || 'failure',
-                  excerpt: c.output?.summary || c.output?.title || '',
-                }));
+                  excerpt: capExcerpt(excerpt),
+                });
+              }
               const allReviews = await github.paginate(
                 github.rest.pulls.listReviews,
                 { ...context.repo, pull_number: prNumber, per_page: 100 },
@@ -417,6 +514,7 @@ jobs:
       adapter: ${{ needs.resolve-unblock.outputs.adapter }}
       adapter-command: ${{ needs.resolve-unblock.outputs.adapter-command }}
       config-path: ${{ inputs.config-path }}
+      tools-to-install: ${{ needs.resolve-unblock.outputs.check-tools }}
       traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -469,6 +567,7 @@ jobs:
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       config-path: ${{ inputs.config-path }}
+      tools-to-install: ${{ needs.resolve-unblock.outputs.check-tools }}
       traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -517,6 +616,7 @@ jobs:
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       config-path: ${{ inputs.config-path }}
+      tools-to-install: ${{ needs.resolve-unblock.outputs.check-tools }}
       traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
@@ -537,6 +637,7 @@ jobs:
       unblock-status: ${{ steps.publish.outputs.unblock-status }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       head-sha: ${{ steps.push.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}
+      resolved-thread-count: ${{ steps.resolve-threads.outputs.resolved-thread-count || '0' }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-unblock.outputs.traceparent }}
     steps:
       - name: Check out PR head
@@ -582,6 +683,13 @@ jobs:
           name: ${{ steps.select.outputs.patch }}
           path: ${{ runner.temp }}/factory-unblock-patch
 
+      - name: Download unblock context artifact
+        if: ${{ needs.resolve-unblock.outputs.context-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.resolve-unblock.outputs.context-artifact }}
+          path: ${{ runner.temp }}/factory-unblock-context
+
       - name: Mint OIDC branch push token
         id: mint
         if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.select.outputs.patch != '' && needs.resolve-unblock.outputs.head-ref != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
@@ -608,6 +716,106 @@ jobs:
           structured-output-file: ${{ runner.temp }}/factory-unblock/${{ steps.select.outputs.artifact }}
           enforce-restricted-paths: 'true'
 
+      - name: Resolve allowlisted review threads
+        id: resolve-threads
+        if: ${{ !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.push.outputs.rejected-reason == '' && steps.push.outcome != 'failure' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
+          OUTPUT_DIR: ${{ runner.temp }}/factory-unblock
+          CONTEXT_FILE: ${{ runner.temp }}/factory-unblock-context/context.json
+          PATCH_NAME: ${{ steps.select.outputs.patch }}
+          PUSHED: ${{ steps.push.outputs.pushed }}
+          MINT_TOKEN: ${{ steps.mint.outputs.token }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const outputPath = path.join(process.env.OUTPUT_DIR || '', process.env.ARTIFACT_NAME || '');
+            const contextPath = process.env.CONTEXT_FILE || '';
+            if (!fs.existsSync(outputPath) || !fs.existsSync(contextPath)) {
+              core.setOutput('resolved-thread-count', '0');
+              return;
+            }
+            const data = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
+            if (data.status === 'needs-human' || (process.env.PATCH_NAME && process.env.PUSHED !== 'true')) {
+              core.setOutput('resolved-thread-count', '0');
+              return;
+            }
+            const requested = Array.isArray(data.resolved_threads) ? data.resolved_threads : [];
+            if (requested.length === 0) {
+              core.setOutput('resolved-thread-count', '0');
+              return;
+            }
+            const ctx = JSON.parse(fs.readFileSync(contextPath, 'utf8'));
+            const trustedIds = new Set(
+              (Array.isArray(ctx.unresolvedThreads) ? ctx.unresolvedThreads : [])
+                .map((t) => String(t?.id || '').trim())
+                .filter(Boolean),
+            );
+            const sanitizeReply = (value) =>
+              String(value || '')
+                .replace(/[\r\n]+/gu, ' ')
+                .replace(/\u2014/gu, ' - ')
+                .replace(/<!--|-->/gu, '')
+                .replace(/@([a-zA-Z0-9-]+)/gu, '@\u200B$1')
+                .trim()
+                .slice(0, 400);
+            const accepted = [];
+            const seen = new Set();
+            let rejectedCount = 0;
+            for (const item of requested) {
+              const id = typeof item?.id === 'string' ? item.id.trim() : '';
+              const reply = sanitizeReply(item?.reply);
+              if (!id || !trustedIds.has(id) || seen.has(id) || accepted.length >= 25 || !reply) {
+                rejectedCount += 1;
+                continue;
+              }
+              seen.add(id);
+              accepted.push({ id, reply });
+            }
+            if (rejectedCount > 0) {
+              core.info(`Rejected ${rejectedCount} untrusted or invalid review thread resolution request(s).`);
+            }
+            const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
+              addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
+                comment { id }
+              }
+            }`;
+            const RESOLVE_MUTATION = `mutation($threadId: ID!) {
+              resolveReviewThread(input: { threadId: $threadId }) {
+                thread { id isResolved }
+              }
+            }`;
+            const clients = [];
+            if (process.env.MINT_TOKEN) clients.push(getOctokit(process.env.MINT_TOKEN));
+            clients.push(github);
+            let resolvedCount = 0;
+            for (const item of accepted) {
+              let replied = false;
+              let resolved = false;
+              for (let i = 0; i < clients.length; i += 1) {
+                const client = clients[i];
+                try {
+                  if (!replied) {
+                    await client.graphql(REPLY_MUTATION, { threadId: item.id, body: item.reply });
+                    replied = true;
+                  }
+                  await client.graphql(RESOLVE_MUTATION, { threadId: item.id });
+                  resolved = true;
+                  break;
+                } catch (err) {
+                  if (i + 1 < clients.length) {
+                    core.info(`Retrying thread resolution for ${item.id} with fallback token: ${err.message || err}`);
+                    continue;
+                  }
+                  core.info(`Failed to resolve thread ${item.id}: ${err.message || err}`);
+                }
+              }
+              if (resolved) resolvedCount += 1;
+            }
+            core.setOutput('resolved-thread-count', String(resolvedCount));
+
       - name: Stage sticky unblock comment and summary payloads
         id: stage-publish
         if: ${{ !cancelled() }}
@@ -628,6 +836,7 @@ jobs:
           PUSH_OUTCOME: ${{ steps.push.outcome }}
           NEW_HEAD_SHA: ${{ steps.push.outputs.head-sha }}
           OLD_HEAD_SHA: ${{ needs.resolve-unblock.outputs.head-sha }}
+          RESOLVED_THREAD_COUNT: ${{ steps.resolve-threads.outputs.resolved-thread-count || '0' }}
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-unblock-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-unblock-comment.md
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-unblock-summary.json
@@ -636,6 +845,7 @@ jobs:
             const fs = require('node:fs');
             const path = require('node:path');
             const prNumber = Number.parseInt(process.env.PR_NUMBER || '', 10);
+            const resolvedThreadCount = Number.parseInt(process.env.RESOLVED_THREAD_COUNT || '0', 10) || 0;
             let status = process.env.EVAL_STATUS || 'skipped';
             let summary = process.env.REASON || 'Skipped unblock run';
             let verificationCommand = '';
@@ -653,7 +863,7 @@ jobs:
                   escalationReason = process.env.PUSH_REJECTED_REASON;
                 } else if (data.status === 'needs-human') {
                   status = 'needs-human';
-                } else if (process.env.PUSHED === 'true') {
+                } else if (process.env.PUSHED === 'true' || resolvedThreadCount > 0) {
                   status = 'unblocked';
                 } else {
                   status = 'no-changes';
@@ -702,6 +912,7 @@ jobs:
                   pushed: process.env.PUSHED === 'true',
                   newHeadSha: process.env.NEW_HEAD_SHA || '',
                   pushOutcome: process.env.PUSH_OUTCOME || '',
+                  resolvedThreadCount,
                   escalationReason,
                   escalated: isEscalatePost,
                   marker: isRoundPost ? process.env.MARKER : '',
@@ -728,6 +939,7 @@ jobs:
                   unblockStatus: status,
                   round: `${process.env.ROUND || '0'}/${process.env.MAX_ROUNDS || '3'}`,
                   pushed: process.env.PUSHED === 'true',
+                  resolvedThreads: resolvedThreadCount,
                   headSha: (process.env.NEW_HEAD_SHA || process.env.OLD_HEAD_SHA || '').slice(0, 12) || 'none',
                 },
               }),

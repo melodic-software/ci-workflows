@@ -10,6 +10,7 @@ import {
   evaluateUnblockEligibility,
   renderStageStepSummary,
   renderUnblockStickyComment,
+  validateResolvedThreads,
 } from "../../../../packages/factory-core/src/index.mjs";
 import { readPayload } from "./shared.mjs";
 
@@ -110,7 +111,25 @@ function handleRenderUnblockComment(ctx) {
   };
 }
 
+/** @param {Record<string, any>} ctx */
+function handleValidateResolvedThreads(ctx) {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const trustedIds = Array.isArray(payload.trustedThreadIds)
+    ? payload.trustedThreadIds.map((id) => String(id ?? ""))
+    : [];
+  const validation = validateResolvedThreads(payload.requested, trustedIds);
+  return {
+    outputs: {
+      "result-json": JSON.stringify(validation),
+      "validated-threads-json": JSON.stringify(validation.accepted),
+      "rejected-thread-count": String(validation.rejected.length),
+    },
+    summaryMarkdown: "",
+  };
+}
+
 export const UNBLOCK_COMMANDS = [
   ["evaluate-unblock", handleEvaluateUnblock],
   ["render-unblock-comment", handleRenderUnblockComment],
+  ["validate-resolved-threads", handleValidateResolvedThreads],
 ];

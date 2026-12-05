@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -13,6 +19,13 @@ import {
   parseUnblockRoundMarkers,
   validateUnblockPatch,
 } from "./unblock.ts";
+import {
+  extractCiLogFailureExcerpt,
+  formatCheckAnnotationsExcerpt,
+  MAX_CHECK_EXCERPT_CHARS,
+  resolveCheckRunJobId,
+  validateResolvedThreads,
+} from "./unblock-helpers.ts";
 
 const HEAD_A = "a".repeat(40);
 const HEAD_B = "b".repeat(40);
@@ -305,5 +318,105 @@ test("validateUnblockPatch rejects symlinks and restricted files while allowing 
   assert.equal(
     validateUnblockPatch({ stagedPaths: [".factory.json"] }).allowed,
     false,
+  );
+});
+
+test("resolveCheckRunJobId, formatCheckAnnotationsExcerpt, and extractCiLogFailureExcerpt extract high-signal CI failures", () => {
+  assert.equal(
+    resolveCheckRunJobId({
+      id: 123,
+      details_url:
+        "https://github.com/example/repo/actions/runs/999/job/555444333",
+    }),
+    555444333,
+  );
+  assert.equal(resolveCheckRunJobId({ id: 777 }), 777);
+  assert.equal(resolveCheckRunJobId({ id: "bad", details_url: "" }), null);
+
+  const ann = formatCheckAnnotationsExcerpt([
+    {
+      path: "scripts/lint.sh",
+      start_line: 14,
+      annotation_level: "failure",
+      title: "ShellCheck",
+      message: "Double quote to prevent globbing",
+    },
+  ]);
+  assert.equal(
+    ann,
+    "scripts/lint.sh:14 [failure] ShellCheck: Double quote to prevent globbing",
+  );
+
+  const rawLog = [
+    "2026-12-05T10:00:00.123456Z Run check skills",
+    "2026-12-05T10:00:01.000000Z \u001b[31m##[error]Process completed with exit code 1.\u001b[0m",
+    "2026-12-05T10:00:02.000000Z ::error file=a.md::broken link",
+    "2026-12-05T10:00:03.000000Z ABOVE 400 lines in src/big.ts",
+    "2026-12-05T10:00:04.000000Z VIOLATION: missing trailing newline",
+    "2026-12-05T10:00:05.000000Z FAIL test/app.test.mjs",
+    "2026-12-05T10:00:06.000000Z Error: expected true to equal false",
+    "2026-12-05T10:00:07.000000Z harmless trailing info",
+  ].join("\n");
+  const excerpt = extractCiLogFailureExcerpt(rawLog);
+  assert.match(excerpt, /##\[error\]Process completed with exit code 1\./u);
+  assert.match(excerpt, /::error file=a\.md::broken link/u);
+  assert.match(excerpt, /ABOVE 400 lines/u);
+  assert.match(excerpt, /VIOLATION: missing trailing newline/u);
+  assert.match(excerpt, /FAIL test\/app\.test\.mjs/u);
+  assert.match(excerpt, /Error: expected true to equal false/u);
+  assert.doesNotMatch(excerpt, /harmless trailing info/u);
+  assert.equal(excerpt.includes("\u001b["), false);
+
+  const longLog = Array.from(
+    { length: 200 },
+    (_, i) => `Error: failure number ${i} ${"x".repeat(40)}`,
+  ).join("\n");
+  const capped = extractCiLogFailureExcerpt(longLog);
+  assert.ok(capped.length <= MAX_CHECK_EXCERPT_CHARS);
+  assert.ok(capped.endsWith("..."));
+
+  const noSignal = "line 1\nline 2\nfinal cause\n";
+  assert.match(extractCiLogFailureExcerpt(noSignal), /final cause/u);
+});
+
+test("validateResolvedThreads enforces fail-closed allowlist, reply sanitization, and unblock-fix schema contract", () => {
+  const res = validateResolvedThreads(
+    [
+      {
+        id: "PRRT_valid_1",
+        reply: "Fixed in src/app.ts \u2014 verified by @reviewer\nnext line",
+      },
+      { id: "PRRT_forged_999", reply: "Attempted forged resolution" },
+      { id: "PRRT_valid_1", reply: "Duplicate ID" },
+      { id: "PRRT_valid_2", reply: "   " },
+      { id: "PRRT_valid_3", reply: "a".repeat(500) },
+    ],
+    ["PRRT_valid_1", "PRRT_valid_2", "PRRT_valid_3"],
+  );
+  assert.equal(res.accepted.length, 2);
+  assert.equal(res.accepted[0]?.id, "PRRT_valid_1");
+  assert.doesNotMatch(res.accepted[0]?.reply ?? "", /\u2014/u);
+  assert.doesNotMatch(res.accepted[0]?.reply ?? "", /@reviewer\b/u);
+  assert.doesNotMatch(res.accepted[0]?.reply ?? "", /\n/u);
+  assert.equal(res.accepted[1]?.id, "PRRT_valid_3");
+  assert.equal(res.accepted[1]?.reply.length, 400);
+  assert.deepEqual(
+    res.rejected.map((r) => [r.id, r.reason]),
+    [
+      ["PRRT_forged_999", "untrusted-thread-id"],
+      ["PRRT_valid_1", "duplicate-thread-id"],
+      ["PRRT_valid_2", "empty-reply"],
+    ],
+  );
+
+  const schema = JSON.parse(
+    readFileSync(join(import.meta.dirname, "unblock-fix.schema.json"), "utf8"),
+  );
+  assert.equal(schema.required.includes("resolved_threads"), false);
+  assert.equal(schema.properties.resolved_threads.maxItems, 25);
+  assert.deepEqual(schema.properties.resolved_threads.default, []);
+  assert.equal(
+    schema.properties.resolved_threads.items.properties.reply.maxLength,
+    400,
   );
 });

@@ -83,6 +83,8 @@ function handleResolveConfig(ctx) {
       ),
       "telemetry-otel": String(Boolean(config.telemetry.otel)),
       "telemetry-sink": String(config.telemetry.sink),
+      "reviewers-trusted-bots": JSON.stringify(config.reviewers.trustedBots),
+      "check-tools": JSON.stringify(config.checks.tools),
     },
     summaryMarkdown: renderStageStepSummary({
       stageId: stage || "resolve-config",
