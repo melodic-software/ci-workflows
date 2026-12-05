@@ -72,9 +72,21 @@ on:
       traceparent:
         description: Propagated W3C `traceparent` for downstream workflow stages.
         value: ${{ jobs.apply-triage.outputs.traceparent }}
+      already-triaged:
+        description: '`true` when triage was skipped because a matching trusted triage comment already exists.'
+        value: ${{ jobs.resolve-config.outputs.already-triaged }}
+      dossier-command:
+        description: >-
+          Dossier command label applied during triage (`needs-exploration`,
+          `needs-research`, `needs-prototype`, `all` when multiple matched, or empty).
+        value: ${{ jobs.apply-triage.outputs.dossier-command }}
 
 permissions:
   contents: read
+
+concurrency:
+  group: intake-triage-exec-${{ inputs.issue-number }}
+  cancel-in-progress: false
 
 jobs:
   resolve-config:
@@ -87,7 +99,7 @@ jobs:
       issues: read
     outputs:
       enabled: ${{ steps.config.outputs.stage-enabled }}
-      adapter: ${{ steps.config.outputs.adapter }}
+      adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
@@ -97,6 +109,9 @@ jobs:
       conwip-low-water: ${{ steps.config.outputs.conwip-low-water }}
       conwip-high-water: ${{ steps.config.outputs.conwip-high-water }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
+      already-triaged: ${{ steps.dedup.outputs.already-triaged || 'false' }}
+      body-sha256: ${{ steps.dedup.outputs.body-sha256 || '' }}
+      existing-comment-id: ${{ steps.dedup.outputs.existing-comment-id || '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -141,6 +156,7 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/factory-intake-context
+          DEDUP_INPUT_FILE: ${{ runner.temp }}/factory-intake-dedup-input.json
         with:
           script: |
             const fs = require('node:fs');
@@ -148,13 +164,14 @@ jobs:
             const issueNumber = Number(process.env.ISSUE_NUMBER);
             const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
             const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issueNumber, per_page: 100 });
+            const labels = (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean);
             const payload = {
               kind: 'intake-triage',
               issue_number: issueNumber,
               title: issue.title || '',
               body: issue.body || '',
               author_login: issue.user?.login || '',
-              labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),
+              labels,
               comments: comments.slice(0, 30).map((c) => ({
                 author_login: c.user?.login || '',
                 author_type: c.user?.type || 'User',
@@ -163,10 +180,37 @@ jobs:
             };
             fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
             fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
+            fs.writeFileSync(
+              process.env.DEDUP_INPUT_FILE,
+              JSON.stringify({
+                title: issue.title || '',
+                body: issue.body || '',
+                labels,
+                trustedBots: ['github-actions', 'melodic-automation-lanes'],
+                comments: comments.map((c) => ({
+                  id: c.id,
+                  authorLogin: c.user?.login || '',
+                  authorType: c.user?.type || 'User',
+                  body: c.body || '',
+                  createdAt: c.created_at || '',
+                  updatedAt: c.updated_at || '',
+                })),
+              }),
+              'utf8',
+            );
             core.setOutput('artifact-name', `factory-intake-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
 
+      - name: Evaluate intake deduplication
+        id: dedup
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-intake-dedup
+          payload-file: ${{ runner.temp }}/factory-intake-dedup-input.json
+          write-summary: 'false'
+
       - name: Upload issue context artifact
-        if: ${{ steps.stage.outputs.artifact-name != '' }}
+        if: ${{ steps.stage.outputs.artifact-name != '' && steps.dedup.outputs.already-triaged != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
@@ -178,7 +222,7 @@ jobs:
   triage-api-key:
     name: Triage API Key
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.enabled == 'true' }}
+    if: ${{ needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -200,12 +244,17 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: |
+        Read
+        Grep
+        Glob
       disallowed-tools: |
         Bash
         Edit
         Write
         WebFetch
         WebSearch
+      fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       adapter: ${{ needs.resolve-config.outputs.adapter }}
@@ -221,7 +270,7 @@ jobs:
   triage-subscription:
     name: Triage Subscription
     needs: [resolve-config, triage-api-key]
-    if: ${{ always() && needs.resolve-config.outputs.enabled == 'true' && needs.triage-api-key.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && (needs.triage-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -231,7 +280,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: subscription
       credential-kind: subscription
-      fallback-reason: ${{ needs.triage-api-key.outputs.handoff-reason }}
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.triage-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
@@ -241,6 +290,10 @@ jobs:
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
       permission-mode: dontAsk
       tools: |
+        Read
+        Grep
+        Glob
+      allowed-tools: |
         Read
         Grep
         Glob
@@ -260,7 +313,7 @@ jobs:
   triage-fallback:
     name: Triage Fallback
     needs: [resolve-config, triage-subscription]
-    if: ${{ always() && needs.resolve-config.outputs.enabled == 'true' && needs.triage-subscription.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.triage-subscription.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -280,6 +333,10 @@ jobs:
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
       permission-mode: dontAsk
       tools: |
+        Read
+        Grep
+        Glob
+      allowed-tools: |
         Read
         Grep
         Glob
@@ -310,6 +367,7 @@ jobs:
       conwip-admitted: ${{ steps.apply.outputs.conwip-admitted }}
       failure-class: ${{ steps.select.outputs.failure-class }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
+      dossier-command: ${{ steps.apply.outputs.dossier-command }}
     steps:
       - name: Select winning leg output
         id: select
@@ -341,9 +399,13 @@ jobs:
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           ENABLED: ${{ needs.resolve-config.outputs.enabled }}
+          ALREADY_TRIAGED: ${{ needs.resolve-config.outputs.already-triaged }}
+          BODY_SHA256: ${{ needs.resolve-config.outputs.body-sha256 }}
           ALLOWED_LABELS: ${{ inputs.allowed-labels }}
           ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-intake
+          COMMENT_PAYLOAD: ${{ runner.temp }}/factory-intake-comment-payload.json
+          COMMENT_OUT: ${{ runner.temp }}/factory-intake-comment.md
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-intake-summary.json
         with:
           script: |
@@ -351,49 +413,96 @@ jobs:
             const path = require('node:path');
             const forbiddenExact = new Set(['agent-ready', 'provenance: untrusted', 'governance-managed']);
             const forbiddenPrefixes = ['work-class:', 'status:', 'merge-path:', 'post-merge:'];
+            const dossierCommandLabels = new Set(['needs-exploration', 'needs-research', 'needs-prototype']);
             const isForbidden = (label) => {
               const lower = label.toLowerCase();
               return forbiddenExact.has(lower) || forbiddenPrefixes.some((p) => lower.startsWith(p));
             };
-            const out = { applied: 'false', needsHuman: 'false', conwipAdmitted: 'false', issueType: 'unknown', summary: 'skipped', labelsApplied: 0 };
-            if (process.env.ENABLED === 'true' && process.env.ARTIFACT_NAME) {
+            const alreadyTriaged = process.env.ALREADY_TRIAGED === 'true';
+            const out = {
+              applied: 'false',
+              needsHuman: 'false',
+              conwipAdmitted: 'false',
+              dossierCommand: '',
+              issueType: 'unknown',
+              summary: alreadyTriaged ? 'already triaged for current issue content' : 'skipped',
+              labelsApplied: 0,
+              shouldComment: 'false',
+            };
+            if (process.env.ENABLED === 'true' && !alreadyTriaged && process.env.ARTIFACT_NAME) {
               const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
               if (fs.existsSync(filePath)) {
                 const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+                const isFeature = data.issue_type === 'Feature';
+                const needsHuman = isFeature || Boolean(data.needs_human);
+                const conwipAdmitted = !isFeature && Boolean(data.conwip_eligible && !needsHuman);
                 const allow = new Set((process.env.ALLOWED_LABELS || '').split(',').map((s) => s.trim()).filter(Boolean));
-                let labels = [];
+                const labels = [];
                 if (allow.size > 0) {
                   const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 });
                   const existing = new Set(repoLabels.map((l) => l.name));
-                  labels = (Array.isArray(data.labels) ? data.labels : [])
-                    .filter((l) => typeof l === 'string' && !isForbidden(l) && allow.has(l) && existing.has(l));
+                  for (const l of Array.isArray(data.labels) ? data.labels : []) {
+                    if (typeof l === 'string' && !isForbidden(l) && allow.has(l) && existing.has(l) && !labels.includes(l)) {
+                      labels.push(l);
+                    }
+                  }
+                  if (needsHuman && allow.has('needs-human') && existing.has('needs-human') && !isForbidden('needs-human') && !labels.includes('needs-human')) {
+                    labels.push('needs-human');
+                  }
                 }
                 const issueNumber = Number(process.env.ISSUE_NUMBER);
                 if (labels.length > 0) {
                   await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
                 }
-                const isFeature = data.issue_type === 'Feature';
-                const needsHuman = isFeature || Boolean(data.needs_human);
-                const conwipAdmitted = !isFeature && Boolean(data.conwip_eligible && !needsHuman);
+                const matchedDossier = labels.filter((l) => dossierCommandLabels.has(l));
+                out.dossierCommand =
+                  matchedDossier.length === 0
+                    ? ''
+                    : matchedDossier.length === 1
+                      ? matchedDossier[0]
+                      : 'all';
+                const sanitizedSummary = String(data.triage_summary || 'triage completed')
+                  .replace(/\s*\u2014\s*/gu, ' - ')
+                  .replaceAll(/@(?!\u200b)/gu, '@\u200b');
                 out.issueType = String(data.issue_type || 'unknown');
                 out.labelsApplied = labels.length;
-                out.applied = String(labels.length > 0);
+                out.applied = 'true';
                 out.needsHuman = String(needsHuman);
                 out.conwipAdmitted = String(conwipAdmitted);
-                out.summary = String(data.triage_summary || 'triage completed').replaceAll('@', '@\u200b');
+                out.summary = sanitizedSummary;
+                out.shouldComment = 'true';
+                fs.writeFileSync(
+                  process.env.COMMENT_PAYLOAD,
+                  JSON.stringify({
+                    issueType: out.issueType,
+                    labelsApplied: labels,
+                    needsHuman,
+                    conwipEligible: conwipAdmitted,
+                    summary: sanitizedSummary,
+                    bodySha256: process.env.BODY_SHA256 || '',
+                    escalationReason: typeof data.escalation_reason === 'string' ? data.escalation_reason : '',
+                    duplicateOf: Number.isInteger(data.duplicate_of) ? data.duplicate_of : null,
+                    detailComment: typeof data.comment === 'string' ? data.comment : '',
+                    outputFile: process.env.COMMENT_OUT,
+                  }),
+                  'utf8',
+                );
               }
             }
             core.setOutput('triage-applied', out.applied);
             core.setOutput('needs-human', out.needsHuman);
             core.setOutput('conwip-admitted', out.conwipAdmitted);
+            core.setOutput('dossier-command', out.dossierCommand);
+            core.setOutput('should-comment', out.shouldComment);
             fs.writeFileSync(
               process.env.SUMMARY_PAYLOAD,
               JSON.stringify({
                 stageId: `factory-intake (#${process.env.ISSUE_NUMBER})`,
-                status: process.env.ENABLED !== 'true' ? 'skip' : out.needsHuman === 'true' ? 'hold' : 'pass',
+                status: process.env.ENABLED !== 'true' || alreadyTriaged ? 'skip' : out.needsHuman === 'true' ? 'hold' : 'pass',
                 summary: out.summary,
                 metrics: {
                   enabled: process.env.ENABLED === 'true',
+                  alreadyTriaged,
                   issueType: out.issueType,
                   labelsApplied: out.labelsApplied,
                   needsHuman: out.needsHuman === 'true',
@@ -409,6 +518,47 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Render sticky triage comment
+        id: render-comment
+        if: ${{ steps.apply.outputs.should-comment == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-intake-comment
+          payload-file: ${{ runner.temp }}/factory-intake-comment-payload.json
+          write-summary: 'false'
+
+      - name: Post or update sticky triage comment and clear needs-triage
+        id: comment
+        if: ${{ steps.apply.outputs.should-comment == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          EXISTING_COMMENT_ID: ${{ needs.resolve-config.outputs.existing-comment-id }}
+          COMMENT_OUT: ${{ runner.temp }}/factory-intake-comment.md
+        with:
+          script: |
+            const fs = require('node:fs');
+            const issueNumber = Number(process.env.ISSUE_NUMBER);
+            const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
+            const existingId = Number.parseInt(process.env.EXISTING_COMMENT_ID || '', 10);
+            let persisted = false;
+            if (Number.isInteger(existingId) && existingId > 0) {
+              try {
+                await github.rest.issues.updateComment({ ...context.repo, comment_id: existingId, body });
+                persisted = true;
+              } catch (err) {
+                if (err?.status !== 404 && err?.response?.status !== 404) throw err;
+              }
+            }
+            if (!persisted) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
+            }
+            try {
+              await github.rest.issues.removeLabel({ ...context.repo, issue_number: issueNumber, name: 'needs-triage' });
+            } catch (err) {
+              if (err?.status !== 404 && err?.response?.status !== 404) throw err;
+            }
+
       - name: Write intake step summary
         if: ${{ !cancelled() }}
         uses: $/.github/actions/run-factory-core
@@ -423,6 +573,7 @@ jobs:
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           ENABLED: ${{ needs.resolve-config.outputs.enabled }}
+          ALREADY_TRIAGED: ${{ needs.resolve-config.outputs.already-triaged }}
           FAILURE_CLASS: ${{ steps.select.outputs.failure-class }}
           PARENT_TRACEPARENT: ${{ needs.resolve-config.outputs.traceparent }}
           RUN_ID: ${{ github.run_id }}
@@ -435,7 +586,7 @@ jobs:
           set -euo pipefail
           node -e '
             const fs = require("node:fs");
-            const taskResult = process.env.ENABLED !== "true" ? "skipped" : process.env.FAILURE_CLASS ? "failure" : "success";
+            const taskResult = process.env.ENABLED !== "true" || process.env.ALREADY_TRIAGED === "true" ? "skipped" : process.env.FAILURE_CLASS ? "failure" : "success";
             fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
               pipelineName: "factory-intake", taskName: "intake-triage", stage: "intake", lane: "intake-triage",
               taskResult, failureClass: process.env.FAILURE_CLASS || null,

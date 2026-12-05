@@ -1,21 +1,31 @@
 /**
  * Loopback-only (`127.0.0.1`) HTTP dashboard server for `factory-monitor`.
  * Enforces strict Content-Security-Policy, XSS escaping, and read-only GET/HEAD semantics.
+ * Serves native HTML on `/` and `/lane-factory-trends.html`, decoupled JSON view model on `/api/state`,
+ * and health status on `/healthz` and `/api/health`.
  */
 
 import http from "node:http";
+import type { KpiRollup } from "@melodic-software/factory-core";
 import type {
   BottlenecksReport,
+  CollectorMetadata,
+  FactoryDashboardOptions,
   FleetStatusReport,
   RateLimitBudgetState,
+  RepoConventionSummary,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
-import { renderDashboardHtml } from "./html-renderer.ts";
+import {
+  buildDashboardViewModel,
+  renderDashboardHtml,
+} from "./html-renderer.ts";
 
 const LOOPBACK_HOST = "127.0.0.1";
 const CSP_HEADER =
   "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+const HTML_ROUTES = new Set(["/", "/index.html", "/lane-factory-trends.html"]);
 
 /**
  * Validate that the bind host is strictly IPv4 loopback `127.0.0.1`.
@@ -33,7 +43,10 @@ export interface DashboardSnapshot {
   readonly bottlenecks: BottlenecksReport;
   readonly traces: TraceQueryReport;
   readonly worktrees?: WorktreeAuditReport | null;
-  readonly budget?: RateLimitBudgetState;
+  readonly budget?: RateLimitBudgetState | null;
+  readonly history?: readonly KpiRollup[];
+  readonly repoConventions?: readonly RepoConventionSummary[];
+  readonly collector?: CollectorMetadata | null;
 }
 
 export interface StartDashboardServerOptions {
@@ -41,6 +54,7 @@ export interface StartDashboardServerOptions {
   readonly host?: string;
   readonly port?: number;
   readonly createServer?: typeof http.createServer;
+  readonly renderOptions?: FactoryDashboardOptions;
 }
 
 export interface DashboardServerHandle {
@@ -116,13 +130,31 @@ export function startDashboardServer(
     const url = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`);
     const snap = options.getSnapshot();
     const headOnly = method === "HEAD";
+    const effectiveRenderOptions: FactoryDashboardOptions = {
+      apiStateUrl: "/api/state",
+      ...options.renderOptions,
+    };
 
-    if (url.pathname === "/" || url.pathname === "/index.html") {
+    if (HTML_ROUTES.has(url.pathname)) {
       sendResponse(
         res,
         200,
         "text/html; charset=utf-8",
-        renderDashboardHtml(snap),
+        renderDashboardHtml(snap, effectiveRenderOptions),
+        headOnly,
+      );
+      return;
+    }
+    if (url.pathname === "/api/state") {
+      const viewModel = buildDashboardViewModel(snap, {
+        title: "Factory Monitor (Read-Only)",
+        ...effectiveRenderOptions,
+      });
+      sendResponse(
+        res,
+        200,
+        "application/json; charset=utf-8",
+        JSON.stringify(viewModel),
         headOnly,
       );
       return;
@@ -167,7 +199,7 @@ export function startDashboardServer(
       );
       return;
     }
-    if (url.pathname === "/api/health") {
+    if (url.pathname === "/healthz" || url.pathname === "/api/health") {
       sendResponse(
         res,
         200,
@@ -176,7 +208,11 @@ export function startDashboardServer(
           schemaVersion: 1,
           ok: true,
           host,
+          port: listeningPort,
+          observedAt: snap.status.observedAt,
+          repoCount: snap.status.summary.repoCount,
           budget: snap.budget ?? null,
+          collector: snap.collector ?? null,
         }),
         headOnly,
       );

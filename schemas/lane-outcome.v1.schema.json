@@ -57,7 +57,15 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
-        "reason": { "enum": ["credit-stop", "auth", "no-key", "limit-stop"] }
+        "reason": {
+          "enum": [
+            "credit-stop",
+            "auth",
+            "no-key",
+            "limit-stop",
+            "api-keys-disabled"
+          ]
+        }
       }
     },
     "resets": {

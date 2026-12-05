@@ -8,12 +8,14 @@ inputs:
   command:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `resolve-adapter`,
-      `ensure-provider-cli`, `invoke-agent-adapter`, `plan-stage-dag`,
+      `ensure-provider-cli`, `ensure-check-tools`, `invoke-agent-adapter`, `plan-stage-dag`,
       `evaluate-simplify-cadence`, `score-merge-risk`, `select-diff-paths`, `partition-pr-diff`,
       `reduce-pr-verdicts`, `classify-dependabot-tier`, `evaluate-auto-merge`,
-      `evaluate-checks`, `evaluate-unblock`, `allocate-wip-slots`,
+      `evaluate-checks`, `evaluate-unblock`, `validate-resolved-threads`, `allocate-wip-slots`,
       `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
+      `evaluate-intake-dedup`, `render-intake-comment`,
       `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
+      `resolve-pr-template`, `normalize-pr-body`,
       `derive-trace-context`, `emit-telemetry`, or `batch`).
     required: true
   config-path:
@@ -277,7 +279,7 @@ outputs:
     description: Aggregated check outcome (`success` or `failure`) emitted by `evaluate-checks`.
     value: ${{ steps.run.outputs.outcome }}
   comment-body:
-    description: Rendered PR comment Markdown produced by `render-verdict-comment` or `render-unblock-comment`.
+    description: Rendered issue/PR comment Markdown produced by `render-verdict-comment`, `render-unblock-comment`, or `render-intake-comment`.
     value: ${{ steps.run.outputs.comment-body }}
   adapter:
     description: Resolved agent adapter provider (`claude`, `codex`, `gemini`, or `custom-command`).
@@ -342,11 +344,51 @@ outputs:
   structured-output-file:
     description: Path to extracted structured output JSON from `invoke-agent-adapter`, or empty.
     value: ${{ steps.run.outputs.structured-output-file }}
+  pr-template-source:
+    description: Active PR template source (`repo`, `org`, or `default`) emitted by `resolve-pr-template`.
+    value: ${{ steps.run.outputs.pr-template-source }}
+  pr-template-markdown:
+    description: Active PR template Markdown emitted by `resolve-pr-template`.
+    value: ${{ steps.run.outputs.pr-template-markdown }}
+  required-sections:
+    description: JSON array of required PR body `##` section headings emitted by `resolve-pr-template`.
+    value: ${{ steps.run.outputs.required-sections }}
+  pr-body:
+    description: Normalized PR body Markdown emitted by `normalize-pr-body`.
+    value: ${{ steps.run.outputs.pr-body }}
+  reviewers-trusted-bots:
+    description: JSON array of configured trusted reviewer bot logins from `.factory.json`.
+    value: ${{ steps.run.outputs.reviewers-trusted-bots }}
+  check-tools:
+    description: JSON array of configured allowlisted check tools (`checks.tools`) from `.factory.json`.
+    value: ${{ steps.run.outputs.check-tools }}
+  validated-threads-json:
+    description: JSON array of allowlist-validated `{ id, reply }` review thread resolutions.
+    value: ${{ steps.run.outputs.validated-threads-json }}
+  rejected-thread-count:
+    description: Count of agent-proposed review thread resolutions rejected by the allowlist.
+    value: ${{ steps.run.outputs.rejected-thread-count }}
+  skipped-reason:
+    description: Reason review thread resolution was skipped, or empty when evaluated.
+    value: ${{ steps.run.outputs.skipped-reason }}
+  already-triaged:
+    description: "`true` when `evaluate-intake-dedup` finds a matching trusted triage comment."
+    value: ${{ steps.run.outputs.already-triaged }}
+  body-sha256:
+    description: Deterministic 64-hex SHA-256 digest of normalized issue title and body.
+    value: ${{ steps.run.outputs.body-sha256 }}
+  existing-comment-id:
+    description: Numeric ID of an existing trusted sticky triage comment, or empty.
+    value: ${{ steps.run.outputs.existing-comment-id }}
+  dedup-reason:
+    description: Machine-readable intake deduplication reason emitted by `evaluate-intake-dedup`.
+    value: ${{ steps.run.outputs.dedup-reason }}
 
 runs:
   using: composite
   steps:
     - name: Ensure Node is available
+      if: ${{ inputs.command != 'ensure-check-tools' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
@@ -355,9 +397,14 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/install-provider-cli.sh"
 
+    - name: Ensure requested check tools
+      if: ${{ inputs.command == 'ensure-check-tools' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-check-tools.sh"
+
     - name: Execute factory core subcommand
       id: run
-      if: ${{ inputs.command != 'ensure-provider-cli' }}
+      if: ${{ inputs.command != 'ensure-provider-cli' && inputs.command != 'ensure-check-tools' }}
       shell: bash
       env:
         FACTORY_COMMAND: ${{ inputs.command }}

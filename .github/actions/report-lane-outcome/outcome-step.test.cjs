@@ -617,7 +617,7 @@ test("an auth fallback reason, a rejected key, is recorded beside the credential
   assert.equal(record.turns, 2);
 });
 
-test("a fallback reason outside credit-stop, auth and no-key fails the step and reports nothing", async () => {
+test("a fallback reason outside the closed list fails the step and reports nothing", async () => {
   const file = writeExecutionFile([
     { type: "result", subtype: "success", is_error: false, num_turns: 5 },
   ]);
@@ -1311,7 +1311,7 @@ test("a green session that returned no review to post concludes review-unposted,
   assert.equal(errors.length, 1);
   assert.match(
     errors[0],
-    /^Claude review concluded: success, review-unposted /u,
+    /^Claude review concluded: success, review-unposted, /u,
   );
   assert.match(
     errors[0],
@@ -1335,7 +1335,7 @@ test("without completion-class, or with incomplete, a failed completion check st
     assert.equal(outputs.failure_class, "incomplete", completionClass);
     assert.match(
       errors[0],
-      /^Claude review concluded: success, incomplete /u,
+      /^Claude review concluded: success, incomplete, /u,
       completionClass,
     );
   }
@@ -1485,7 +1485,7 @@ const MAIN_OUTPUT = {
     },
     errors: [],
     warnings: [
-      "Claude review concluded: success, skipped-validation, with no execution evidence — the action skipped itself before running (workflow-validation skip: the caller's workflow file must match the default branch's copy). Nothing was reviewed.",
+      "Claude review concluded: success, skipped-validation, with no execution evidence: the action skipped itself before running (workflow-validation skip: the caller's workflow file must match the default branch's copy). Nothing was reviewed.",
     ],
     notices: [],
     failed: [],
@@ -1498,7 +1498,7 @@ const MAIN_OUTPUT = {
       review_ran: "false",
     },
     errors: [
-      "Claude review concluded: success, incomplete — no completed review was found: no summary.",
+      "Claude review concluded: success, incomplete, no completed review was found: no summary.",
     ],
     warnings: [],
     notices: [],
@@ -1513,7 +1513,7 @@ const MAIN_OUTPUT = {
       review_ran: "false",
     },
     errors: [
-      'Claude review exited with: failure, credit-stop (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: {"subtype":"success","is_error":true,"num_turns":1,"duration_ms":null,"total_cost_usd":null,"api_error_status":null,"error_type":null,"class":"other"}',
+      'Claude review exited with: failure, credit-stop (infrastructure error, not a code-quality signal, e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: {"subtype":"success","is_error":true,"num_turns":1,"duration_ms":null,"total_cost_usd":null,"api_error_status":null,"error_type":null,"class":"other"}',
     ],
     warnings: [],
     notices: [],
@@ -1556,7 +1556,7 @@ const MAIN_OUTPUT = {
       review_ran: "false",
     },
     errors: [
-      'Claude review exited with: failure, auth (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: {"subtype":"success","is_error":true,"num_turns":1,"duration_ms":null,"total_cost_usd":null,"api_error_status":403,"error_type":null,"class":"auth"}',
+      'Claude review exited with: failure, auth (infrastructure error, not a code-quality signal, e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: {"subtype":"success","is_error":true,"num_turns":1,"duration_ms":null,"total_cost_usd":null,"api_error_status":403,"error_type":null,"class":"auth"}',
     ],
     warnings: [],
     notices: [],
@@ -1570,7 +1570,7 @@ const MAIN_OUTPUT = {
       review_ran: "false",
     },
     errors: [
-      "Claude review exited with: cancelled, no-execution (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: (no execution file was produced)",
+      "Claude review exited with: cancelled, no-execution (infrastructure error, not a code-quality signal, e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: (no execution file was produced)",
     ],
     warnings: [],
     notices: [],
@@ -1584,7 +1584,7 @@ const MAIN_OUTPUT = {
       review_ran: "false",
     },
     errors: [
-      "Claude review exited with: skipped, sandbox-unavailable (infrastructure error, not a code-quality signal — e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: (no execution file was produced)",
+      "Claude review exited with: skipped, sandbox-unavailable (infrastructure error, not a code-quality signal, e.g. usage limit, OIDC failure, SDK crash, or is_error result). Last SDK result: (no execution file was produced)",
     ],
     warnings: [],
     notices: [],

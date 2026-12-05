@@ -257,7 +257,13 @@ const COUNT_PATTERN = /^\d{1,6}$/u;
 const COUNT_MAX = 999999;
 const CLASS_PATTERN = /^[a-z][a-z-]{0,39}$/u;
 const WINDOW_PATTERN = /^[a-z0-9_]{1,40}$/u;
-const FALLBACK_REASONS = ["credit-stop", "auth", "no-key", "limit-stop"];
+const FALLBACK_REASONS = [
+  "credit-stop",
+  "auth",
+  "no-key",
+  "limit-stop",
+  "api-keys-disabled",
+];
 
 function isoFromEpoch(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
@@ -398,6 +404,21 @@ function readRunRecord(executionFilePath) {
     ...limitStopFrom(messages),
     ...apiErrorFacts(messages),
   };
+}
+
+function readExecutionUsage(executionFilePath) {
+  const messages = readMessages(executionFilePath) ?? [];
+  const result = resultOf(messages);
+  const usage = result?.usage;
+  if (!usage || typeof usage !== "object" || Array.isArray(usage)) return null;
+  const count = (value) =>
+    Number.isSafeInteger(value) && value >= 0 ? value : null;
+  return present([
+    ["input", count(usage.input_tokens)],
+    ["output", count(usage.output_tokens)],
+    ["cacheRead", count(usage.cache_read_input_tokens)],
+    ["cacheCreation", count(usage.cache_creation_input_tokens)],
+  ]);
 }
 
 const MAX_MODELS = 8;
@@ -676,6 +697,7 @@ module.exports = {
   limitStopFrom,
   MAX_MODELS,
   rateLimitWindows,
+  readExecutionUsage,
   readLegLog,
   readMessages,
   readRunRecord,

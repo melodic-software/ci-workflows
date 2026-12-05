@@ -51,6 +51,7 @@ export interface GitHubEtagClient {
     query: string,
     variables: Record<string, unknown>,
   ) => Promise<T>;
+  readonly downloadBinary?: (routePath: string) => Promise<Uint8Array>;
   readonly getBudgetState: () => RateLimitBudgetState;
 }
 
@@ -259,6 +260,118 @@ export function createGitHubEtagClient(
     return (payload?.data ?? (res.data as unknown)) as T;
   }
 
+  async function downloadBinary(routePath: string): Promise<Uint8Array> {
+    const MAX_BINARY_BYTES = 10 * 1024 * 1024;
+    const baseOrigin = new URL(apiBaseUrl).origin;
+    const isAbsolute =
+      /^[a-z][a-z0-9+.-]*:/iu.test(routePath) || routePath.startsWith("//");
+    const resolvedUrl = isAbsolute
+      ? new URL(routePath, `${apiBaseUrl}/`)
+      : new URL(
+          `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`,
+        );
+    if (resolvedUrl.origin !== baseOrigin) {
+      throw new Error(
+        `Refused binary download for untrusted origin "${resolvedUrl.origin}"`,
+      );
+    }
+    const url = resolvedUrl.toString();
+    const reqHeaders: Record<string, string> = {
+      accept: "application/vnd.github+json",
+      "user-agent": "factory-monitor/0.1.0",
+    };
+    if (token) {
+      reqHeaders.authorization = `Bearer ${token}`;
+    }
+
+    let response: Response;
+    try {
+      response = await fetchImpl(url, {
+        method: "GET",
+        headers: reqHeaders,
+        redirect: "manual",
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (error) {
+      throw new Error(
+        scrubToken(
+          error instanceof Error ? error.message : String(error),
+          token,
+        ),
+      );
+    }
+
+    const hdrs = normalizeHeaders(response.headers);
+    updateQuota(hdrs);
+    requestsSent += 1;
+
+    let finalResponse = response;
+    if (response.status >= 300 && response.status < 400) {
+      const location = hdrs.location;
+      if (!location) {
+        throw new Error(
+          scrubToken(
+            `GitHub API HTTP ${response.status} redirect missing Location on ${routePath}`,
+            token,
+          ),
+        );
+      }
+      const redirectUrl = new URL(location, url);
+      const isLoopbackHttp =
+        redirectUrl.protocol === "http:" &&
+        (redirectUrl.hostname === "127.0.0.1" ||
+          redirectUrl.hostname === "localhost");
+      if (redirectUrl.protocol !== "https:" && !isLoopbackHttp) {
+        throw new Error(
+          `Refused artifact redirect to unsupported protocol "${redirectUrl.protocol}"`,
+        );
+      }
+      try {
+        finalResponse = await fetchImpl(redirectUrl.toString(), {
+          method: "GET",
+          headers: { "user-agent": "factory-monitor/0.1.0" },
+          redirect: "follow",
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch (error) {
+        throw new Error(
+          scrubToken(
+            error instanceof Error ? error.message : String(error),
+            token,
+          ),
+        );
+      }
+    }
+
+    if (!finalResponse.ok) {
+      throw new Error(
+        scrubToken(
+          `GitHub API HTTP ${finalResponse.status} on ${routePath}`,
+          token,
+        ),
+      );
+    }
+
+    const lenHeader = normalizeHeaders(finalResponse.headers)["content-length"];
+    if (
+      lenHeader !== undefined &&
+      /^\d+$/u.test(lenHeader) &&
+      Number(lenHeader) > MAX_BINARY_BYTES
+    ) {
+      throw new Error(
+        `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
+      );
+    }
+
+    const bytes = new Uint8Array(await finalResponse.arrayBuffer());
+    if (bytes.byteLength > MAX_BINARY_BYTES) {
+      throw new Error(
+        `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
+      );
+    }
+    return bytes;
+  }
+
   function getBudgetState(): RateLimitBudgetState {
     return Object.freeze({
       requestsSent,
@@ -274,6 +387,7 @@ export function createGitHubEtagClient(
     hasToken: Boolean(token),
     getJson,
     postGraphql,
+    downloadBinary,
     getBudgetState,
   });
 }

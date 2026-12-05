@@ -1,22 +1,29 @@
 /**
  * Agent-agnostic and human-friendly CLI for `factory-monitor`.
  * Supports schema-versioned `--json` / `--ndjson` and `--pretty` across
- * `status`, `bottlenecks`, `trace`, `worktree-audit`, and `serve`/`daemon`.
+ * `status`, `bottlenecks`, `trace`, `worktree-audit`, `dashboard`, and `serve`/`daemon`.
  */
 
-import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
-import { parseArgs } from "node:util";
 import { readJsonlRecords } from "@melodic-software/factory-core";
+import {
+  HELP_TEXT,
+  loadSnapshotFile,
+  parseMonitorCliArgs,
+  parsePollIntervalMs,
+  parseRepoFlags,
+  VERSION,
+} from "./cli-args.ts";
+import { runDashboardCommand } from "./cli-dashboard.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
-import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
+import type { RepoSnapshotInput } from "./shared/types.ts";
 import {
   analyzeBottlenecks,
   renderBottlenecksOutput,
 } from "./slices/bottlenecks/index.mjs";
 import {
   createMonitorDaemon,
-  loadMonitoredRepos,
+  loadMonitorConfig,
 } from "./slices/daemon/index.mjs";
 import {
   computeFleetStatus,
@@ -28,75 +35,6 @@ import {
   auditWorktrees,
   renderWorktreeAuditOutput,
 } from "./slices/worktree-audit/index.mjs";
-
-const VERSION = "0.1.0";
-
-const HELP_TEXT = `Usage: factory-monitor <command> [options]
-
-Commands:
-  status           Multi-repo PR readiness, frontier, and WIP status
-  bottlenecks      Master Plan v3 §4 KPI scorecard and ranked bottlenecks
-  trace            Correlated W3C trace timeline query (Issue -> Lane -> PR -> Merge)
-  worktree-audit   Strictly read-only git worktree audit
-  serve | daemon   Run event-driven multi-repo daemon + 127.0.0.1 Web UI
-
-Options:
-  --json                 Schema-versioned JSON output (default)
-  --ndjson               Schema-versioned single-line NDJSON output
-  --pretty               Human-readable Markdown table output
-  --config <path>        Monitor config JSON ({ repositories: [...] })
-  --snapshot <path>      Pre-recorded RepoSnapshotInput[] JSON file (offline)
-  --telemetry <path>     OTel spans / lane-outcome JSONL file
-  --repo <owner/repo>    Target repository (repeatable)
-  --repo-dir <path>      Git repository root for worktree-audit (default: cwd)
-  --stale-days <n>       Stale threshold in days for worktree-audit (default: 7)
-  --trace-id <hex>       Filter trace command by 32-hex traceId
-  --entity-kind <kind>   Filter trace command by entity kind (issue, pr, repo, sweep)
-  --entity-id <id>       Filter trace command by entity id
-  --pr <number>          Shorthand for --entity-kind pr --entity-id <number>
-  --issue <number>       Shorthand for --entity-kind issue --entity-id <number>
-  --host <addr>          Loopback bind host for serve/daemon (127.0.0.1 only)
-  --port <n>             HTTP port for serve/daemon (default: 0)
-  --interval-ms <n>      Fallback conditional ETag poll interval (default: 60000)
-  --once                 Run one monitor cycle and exit (for serve/daemon)
-  -h, --help             Show help
-  -v, --version          Show version
-`;
-
-function parseRepoFlags(
-  rawRepos: readonly string[] | undefined,
-): MonitoredRepoConfig[] {
-  const out: MonitoredRepoConfig[] = [];
-  for (const item of rawRepos ?? []) {
-    const [owner, repo] = item.split("/");
-    if (!owner || !repo) {
-      throw new Error(`--repo must be owner/repo (got "${item}")`);
-    }
-    out.push(Object.freeze({ owner: owner.trim(), repo: repo.trim() }));
-  }
-  return out;
-}
-
-function loadSnapshotFile(
-  snapshotPath: string | undefined,
-): RepoSnapshotInput[] {
-  if (!snapshotPath) return [];
-  if (!existsSync(snapshotPath)) {
-    throw new Error(`snapshot file not found: ${snapshotPath}`);
-  }
-  const parsed = JSON.parse(readFileSync(snapshotPath, "utf8")) as unknown;
-  if (Array.isArray(parsed)) return parsed as RepoSnapshotInput[];
-  if (
-    parsed &&
-    typeof parsed === "object" &&
-    Array.isArray((parsed as { repositories?: unknown }).repositories)
-  ) {
-    return (parsed as { repositories: RepoSnapshotInput[] }).repositories;
-  }
-  throw new Error(
-    "snapshot file must contain an array of repository snapshots",
-  );
-}
 
 export interface RunCliRuntime {
   readonly cwd?: string;
@@ -120,34 +58,7 @@ export async function runCli(
   argv: readonly string[],
   runtime: RunCliRuntime = {},
 ): Promise<RunCliResult> {
-  const { values, positionals } = parseArgs({
-    args: [...argv],
-    allowPositionals: true,
-    strict: true,
-    options: {
-      json: { type: "boolean", default: false },
-      ndjson: { type: "boolean", default: false },
-      pretty: { type: "boolean", default: false },
-      config: { type: "string" },
-      snapshot: { type: "string" },
-      telemetry: { type: "string" },
-      repo: { type: "string", multiple: true },
-      "repo-dir": { type: "string" },
-      "stale-days": { type: "string" },
-      "trace-id": { type: "string" },
-      "entity-kind": { type: "string" },
-      "entity-id": { type: "string" },
-      pr: { type: "string" },
-      issue: { type: "string" },
-      host: { type: "string", default: "127.0.0.1" },
-      port: { type: "string", default: "0" },
-      "interval-ms": { type: "string", default: "60000" },
-      "perf-budget-ms": { type: "string" },
-      once: { type: "boolean", default: false },
-      help: { type: "boolean", short: "h", default: false },
-      version: { type: "boolean", short: "v", default: false },
-    },
-  });
+  const { values, positionals } = parseMonitorCliArgs(argv);
 
   if (values.help) {
     return { exitCode: 0, stdout: HELP_TEXT, stderr: "" };
@@ -165,10 +76,27 @@ export async function runCli(
   const ndjson = values.ndjson === true;
   const observedAt = runtime.observedAt ?? new Date().toISOString();
 
+  const fileConfig = loadMonitorConfig(values.config);
   const configuredRepos = [
-    ...loadMonitoredRepos(values.config),
+    ...fileConfig.repositories,
     ...parseRepoFlags(values.repo),
   ];
+  const org = values.org?.trim() || fileConfig.org;
+  const tokenCmd = values["token-cmd"]?.trim() || undefined;
+  const reposRoot = values["repos-root"]?.trim() || undefined;
+  const parsedStaleDays = values["stale-days"]
+    ? Number(values["stale-days"])
+    : undefined;
+  const staleDays =
+    parsedStaleDays !== undefined && Number.isFinite(parsedStaleDays)
+      ? parsedStaleDays
+      : undefined;
+  const resolvePollIntervalMs = () =>
+    parsePollIntervalMs(
+      values.interval,
+      values["interval-ms"],
+      fileConfig.pollIntervalMs,
+    );
 
   if (command === "status") {
     if (values.snapshot) {
@@ -183,6 +111,8 @@ export async function runCli(
     }
     const daemon = createMonitorDaemon({
       repos: configuredRepos,
+      ...(org ? { org } : {}),
+      ...(tokenCmd ? { tokenCmd } : {}),
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
       ...(runtime.token !== undefined ? { token: runtime.token } : {}),
     });
@@ -200,10 +130,19 @@ export async function runCli(
     let repoSnapshots: RepoSnapshotInput[] = [];
     if (values.snapshot) {
       repoSnapshots = loadSnapshotFile(values.snapshot);
-    } else if (configuredRepos.length > 0) {
+    } else if (org || configuredRepos.length > 0) {
+      const parsedObservedAtMs = Date.parse(observedAt);
       const daemon = createMonitorDaemon({
         repos: configuredRepos,
+        ...(org ? { org } : {}),
+        ...(tokenCmd ? { tokenCmd } : {}),
         ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
+        ...(values["perf-budget-ms"]
+          ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
+          : {}),
+        ...(Number.isFinite(parsedObservedAtMs)
+          ? { nowMs: () => parsedObservedAtMs }
+          : {}),
         ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
         ...(runtime.token !== undefined ? { token: runtime.token } : {}),
       });
@@ -211,17 +150,7 @@ export async function runCli(
       daemon.stop();
       return {
         exitCode: 0,
-        stdout: renderBottlenecksOutput(
-          analyzeBottlenecks({
-            events,
-            observedAt,
-            ...(values["perf-budget-ms"]
-              ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
-              : {}),
-            repoSnapshots: state.snapshots,
-          }),
-          { pretty, ndjson },
-        ),
+        stdout: renderBottlenecksOutput(state.bottlenecks, { pretty, ndjson }),
         stderr: "",
       };
     }
@@ -281,23 +210,63 @@ export async function runCli(
     };
   }
 
+  if (command === "dashboard") {
+    const pollIntervalMs = resolvePollIntervalMs();
+    return runDashboardCommand({
+      ...(values.input ? { inputPath: values.input } : {}),
+      ...(values.snapshot ? { snapshotPath: values.snapshot } : {}),
+      ...(values.telemetry ? { telemetryPath: values.telemetry } : {}),
+      ...(values.output ? { outputPath: values.output } : {}),
+      serve: values.serve === true,
+      host: values.bind ?? values.host ?? "127.0.0.1",
+      ...(values.port !== undefined ? { portRaw: values.port } : {}),
+      pollIntervalMs,
+      once: values.once === true,
+      pretty,
+      ndjson,
+      ...(values.title ? { title: values.title } : {}),
+      ...(values.theme ? { themeRaw: values.theme } : {}),
+      ...(values["perf-budget-ms"]
+        ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
+        : {}),
+      observedAt,
+      ...(org ? { org } : {}),
+      ...(tokenCmd ? { tokenCmd } : {}),
+      ...(reposRoot ? { reposRoot } : {}),
+      ...(staleDays !== undefined ? { staleDays } : {}),
+      ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
+      configuredRepos,
+      loadSnapshotFile,
+      ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
+      ...(runtime.token !== undefined ? { token: runtime.token } : {}),
+    });
+  }
+
   if (command === "serve" || command === "daemon") {
+    const pollIntervalMs = resolvePollIntervalMs();
     const port = Number.parseInt(values.port ?? "0", 10);
-    const intervalMs = Number.parseInt(values["interval-ms"] ?? "60000", 10);
-    const host = values.host ?? "127.0.0.1";
+    const host = values.bind ?? values.host ?? "127.0.0.1";
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
     const daemon = createMonitorDaemon({
       repos: configuredRepos,
+      ...(org ? { org } : {}),
+      ...(tokenCmd ? { tokenCmd } : {}),
       ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
-      pollIntervalMs: Number.isFinite(intervalMs) ? intervalMs : 60_000,
+      ...(reposRoot ? { reposRoot } : {}),
+      ...(staleDays !== undefined ? { staleDays } : {}),
+      ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
+      pollIntervalMs,
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
       ...(runtime.token !== undefined ? { token: runtime.token } : {}),
     });
     await daemon.start();
     const getWorktrees = () => {
+      const liveWorktrees = daemon.getState().worktrees;
+      if (liveWorktrees) return liveWorktrees;
       try {
         return auditWorktrees({
           repoDir,
+          ...(staleDays !== undefined ? { staleDays } : {}),
           ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
         });
       } catch {
@@ -308,6 +277,10 @@ export async function runCli(
       host,
       port: Number.isFinite(port) ? port : 0,
       getSnapshot: () => ({ ...daemon.getState(), worktrees: getWorktrees() }),
+      renderOptions: {
+        refreshIntervalSec: Math.max(1, Math.round(pollIntervalMs / 1000)),
+        apiStateUrl: "/api/state",
+      },
     });
 
     const payload = {
@@ -315,6 +288,8 @@ export async function runCli(
       url: server.url,
       host: server.host,
       port: server.port,
+      ...(org ? { org } : {}),
+      pollIntervalMs,
       status: daemon.getState().status,
       budget: daemon.getState().budget,
     };
@@ -322,20 +297,18 @@ export async function runCli(
       ? `Factory Monitor serving at ${escapeTableCell(server.url)}\n`
       : formatSchemaJson(payload, { ndjson });
 
-    if (values.once) {
+    let closed = false;
+    const close = async (): Promise<void> => {
+      if (closed) return;
+      closed = true;
       await server.close();
       daemon.stop();
+    };
+    if (values.once) {
+      await close();
       return { exitCode: 0, stdout, stderr: "" };
     }
-    return {
-      exitCode: 0,
-      stdout,
-      stderr: "",
-      close: async () => {
-        await server.close();
-        daemon.stop();
-      },
-    };
+    return { exitCode: 0, stdout, stderr: "", close };
   }
 
   return {

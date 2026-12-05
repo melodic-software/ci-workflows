@@ -37,7 +37,7 @@ export function renderStageStepSummary(report: StageReport): string {
     lines.push("", "| Severity | Finding | Proof |", "| --- | --- | --- |");
     for (const item of findings) {
       lines.push(
-        `| \`${escapeMarkdownTableCell(item.severity)}\` | ${escapeMarkdownTableCell(item.message)} | ${item.proofCommand ? `\`${escapeMarkdownTableCell(item.proofCommand)}\`` : "—"} |`,
+        `| \`${escapeMarkdownTableCell(item.severity)}\` | ${escapeMarkdownTableCell(item.message)} | ${item.proofCommand ? `\`${escapeMarkdownTableCell(item.proofCommand)}\`` : "-"} |`,
       );
     }
   }

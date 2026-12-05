@@ -6,6 +6,7 @@
 import { DEFAULT_FACTORY_CONFIG } from "./config-defaults.mjs";
 
 /** @typedef {import("../../shared/types.js").AgentProviderId} AgentProviderId */
+/** @typedef {import("../../shared/types.js").CheckTool} CheckTool */
 /** @typedef {import("../../shared/types.js").ResolvedFactoryConfig} ResolvedFactoryConfig */
 /** @typedef {import("../../shared/types.js").StageRoutingConfig} StageRoutingConfig */
 
@@ -20,6 +21,14 @@ const ALLOWED_LANGUAGES = new Set([
   "markdown",
   "yaml",
 ]);
+const ALLOWED_CHECK_TOOLS = new Set([
+  "shfmt",
+  "typos",
+  "ruff",
+  "shellcheck",
+  "zip",
+]);
+const BOT_LOGIN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\[bot\])?$/u;
 const ALLOWED_ADAPTERS = new Set([
   "claude",
   "codex",
@@ -102,7 +111,7 @@ export function parseChecks(raw) {
   const obj = expectRecord(raw, "checks");
   assertAllowedKeys(
     obj,
-    new Set(["languages", "affectedTestCommand", "ratchets"]),
+    new Set(["languages", "tools", "affectedTestCommand", "ratchets"]),
     "checks",
   );
   let languages = DEFAULT_FACTORY_CONFIG.checks.languages;
@@ -118,6 +127,20 @@ export function parseChecks(raw) {
       }
     }
     languages = Object.freeze([...new Set(obj.languages)]);
+  }
+  let tools = DEFAULT_FACTORY_CONFIG.checks.tools;
+  if (obj.tools !== undefined) {
+    if (!Array.isArray(obj.tools)) {
+      throw new ConfigValidationError("checks.tools must be an array");
+    }
+    for (const tool of obj.tools) {
+      if (typeof tool !== "string" || !ALLOWED_CHECK_TOOLS.has(tool)) {
+        throw new ConfigValidationError(
+          `checks.tools contains unsupported tool "${String(tool)}"`,
+        );
+      }
+    }
+    tools = Object.freeze(/** @type {CheckTool[]} */ ([...new Set(obj.tools)]));
   }
   const baseRatchets = DEFAULT_FACTORY_CONFIG.checks.ratchets;
   let ratchets = baseRatchets;
@@ -182,11 +205,42 @@ export function parseChecks(raw) {
     }
     return Object.freeze({
       languages,
+      tools,
       affectedTestCommand: obj.affectedTestCommand,
       ratchets,
     });
   }
-  return Object.freeze({ languages, ratchets });
+  return Object.freeze({ languages, tools, ratchets });
+}
+
+/** @param {unknown} raw @returns {ResolvedFactoryConfig["reviewers"]} */
+export function parseReviewers(raw) {
+  if (raw === undefined) return DEFAULT_FACTORY_CONFIG.reviewers;
+  const obj = expectRecord(raw, "reviewers");
+  assertAllowedKeys(obj, new Set(["trustedBots"]), "reviewers");
+  if (obj.trustedBots === undefined) return DEFAULT_FACTORY_CONFIG.reviewers;
+  if (!Array.isArray(obj.trustedBots)) {
+    throw new ConfigValidationError("reviewers.trustedBots must be an array");
+  }
+  /** @type {string[]} */
+  const normalized = [];
+  const seen = new Set();
+  for (const bot of obj.trustedBots) {
+    if (typeof bot !== "string" || !BOT_LOGIN_PATTERN.test(bot.trim())) {
+      throw new ConfigValidationError(
+        `reviewers.trustedBots contains invalid bot login "${String(bot)}"`,
+      );
+    }
+    const base = bot
+      .trim()
+      .replace(/\[bot\]$/iu, "")
+      .toLowerCase();
+    if (!seen.has(base)) {
+      seen.add(base);
+      normalized.push(base);
+    }
+  }
+  return Object.freeze({ trustedBots: Object.freeze(normalized) });
 }
 
 /** @param {unknown} raw @returns {ResolvedFactoryConfig["stages"]} */

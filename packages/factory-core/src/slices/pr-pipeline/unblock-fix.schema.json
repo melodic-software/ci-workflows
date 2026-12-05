@@ -21,6 +21,20 @@
     },
     "verification_command": { "type": "string", "maxLength": 300 },
     "verification_passed": { "type": "boolean" },
-    "escalation_reason": { "type": "string", "maxLength": 600 }
+    "escalation_reason": { "type": "string", "maxLength": 600 },
+    "resolved_threads": {
+      "type": "array",
+      "default": [],
+      "maxItems": 25,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "reply"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "reply": { "type": "string", "minLength": 1, "maxLength": 400 }
+        }
+      }
+    }
   }
 }

@@ -18,6 +18,7 @@ const BUILTIN_SET = new Set(
 const EXPECTED_SLICES = [
   "bottlenecks",
   "daemon",
+  "dashboard",
   "status",
   "trace",
   "watch-pr",
@@ -102,7 +103,13 @@ test("Rule 1: shared/ never imports from slices/, and pure slices stay zero-I/O"
   }
 
   const ioSlices = new Set(["daemon", "web-ui", "worktree-audit"]);
-  for (const pureSlice of ["watch-pr", "status", "bottlenecks", "trace"]) {
+  for (const pureSlice of [
+    "watch-pr",
+    "status",
+    "bottlenecks",
+    "dashboard",
+    "trace",
+  ]) {
     for (const file of walkFiles(path.join(SLICES_ROOT, pureSlice))) {
       const text = readFileSync(file, "utf8");
       assert.doesNotMatch(

@@ -18,6 +18,7 @@
     "./watch-pr": "./src/slices/watch-pr/index.mjs",
     "./status": "./src/slices/status/index.mjs",
     "./bottlenecks": "./src/slices/bottlenecks/index.mjs",
+    "./dashboard": "./src/slices/dashboard/index.mjs",
     "./trace": "./src/slices/trace/index.mjs",
     "./worktree-audit": "./src/slices/worktree-audit/index.mjs",
     "./daemon": "./src/slices/daemon/index.mjs",

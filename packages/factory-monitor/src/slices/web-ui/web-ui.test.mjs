@@ -68,6 +68,11 @@ test("web-ui enforces loopback 127.0.0.1 binding, strict CSP, read-only methods,
     assert.equal(res.headers.get("x-frame-options"), "DENY");
     const body = await res.text();
     assert.doesNotMatch(body, /<img src=x/u);
+    assert.doesNotMatch(body, /<script\b/iu);
+    assert.doesNotMatch(body, /\u2014/u);
+    assert.match(body, /data-stage="intake"/u);
+    assert.match(body, /data-stage="sweep"/u);
+    assert.match(body, /data-kpi="rate-limit-headroom"/u);
 
     const api = await fetch(`${server.url}/api/status`);
     assert.equal(api.status, 200);
@@ -96,6 +101,159 @@ test("web-ui enforces loopback 127.0.0.1 binding, strict CSP, read-only methods,
       req.end();
     });
     assert.equal(rebindStatus, 421);
+  } finally {
+    await server.close();
+  }
+});
+
+test("web-ui serves live updates across /, /lane-factory-trends.html, /api/state, and /healthz", async () => {
+  let currentPrCount = 1;
+  let observedAt = "2026-12-05T15:00:00Z";
+  const buildLiveSnap = () => {
+    const prs = Array.from({ length: currentPrCount }, (_, idx) => ({
+      number: 10 + idx,
+      headSha: SHA,
+      baseRef: "main",
+      state: /** @type {"OPEN"} */ ("OPEN"),
+      isDraft: false,
+      mergeable: /** @type {"MERGEABLE"} */ ("MERGEABLE"),
+      reviewDecision: /** @type {"APPROVED"} */ ("APPROVED"),
+      checks: [
+        {
+          name: "CI Status",
+          kind: /** @type {"check"} */ ("check"),
+          state: /** @type {"SUCCESS"} */ ("SUCCESS"),
+        },
+      ],
+      unresolvedThreads: [],
+      hadPreviousPassingCi: false,
+      ownerGatePending: false,
+    }));
+    const status = computeFleetStatus(
+      [
+        {
+          owner: "acme",
+          repo: "web",
+          observedAt,
+          openReadyIssues: 4,
+          activeWipSlots: prs.length,
+          maxConcurrent: 5,
+          prs,
+        },
+      ],
+      { observedAt },
+    );
+    return {
+      status,
+      bottlenecks: analyzeBottlenecks({ observedAt }),
+      traces: queryTraces([], { observedAt }),
+      budget: {
+        requestsSent: 10,
+        notModifiedHits: 6,
+        remaining: 4800,
+        limit: 5000,
+        resetAtIso: "2026-12-05T16:00:00Z",
+        peakUtilizationRatio: 0.04,
+      },
+      repoConventions: [
+        {
+          repository: "acme/web",
+          hasFactoryConfig: true,
+          configValid: true,
+          configError: null,
+          enabledStages: ["intake", "work", "code-review"],
+          disabledStages: ["merge"],
+          conwipEnabled: true,
+          conwipLowWater: 2,
+          conwipHighWater: 5,
+          defaultAdapter: "claude",
+          configuredReviewers: ["code-review:claude"],
+          executionMode: "parallel",
+          runnerDefault: "ubuntu-24.04",
+        },
+      ],
+      collector: {
+        discoveryMode: /** @type {"org"} */ ("org"),
+        org: "acme",
+        pollIntervalMs: 30_000,
+        tokenSource: "env",
+        cycleCount: currentPrCount,
+        errors: [],
+      },
+    };
+  };
+
+  const server = await startDashboardServer({
+    getSnapshot: buildLiveSnap,
+    renderOptions: { refreshIntervalSec: 30 },
+  });
+  try {
+    const aliasRes = await fetch(`${server.url}/lane-factory-trends.html`);
+    assert.equal(aliasRes.status, 200);
+    assert.equal(aliasRes.headers.get("cache-control"), "no-store");
+    const aliasHtml = await aliasRes.text();
+    assert.match(aliasHtml, /<meta http-equiv="refresh" content="30">/u);
+    assert.match(aliasHtml, /acme\/web/u);
+    assert.match(aliasHtml, /code-review:claude/u);
+    assert.equal(aliasHtml.includes("lane-factory-trends"), false);
+
+    const stateRes1 = await fetch(`${server.url}/api/state`);
+    assert.equal(stateRes1.status, 200);
+    assert.equal(
+      stateRes1.headers.get("content-type"),
+      "application/json; charset=utf-8",
+    );
+    assert.equal(stateRes1.headers.get("cache-control"), "no-store");
+    const state1 = await stateRes1.json();
+    assert.equal(state1.schemaVersion, 1);
+    assert.equal(state1.observedAt, "2026-12-05T15:00:00Z");
+    assert.equal(state1.snapshot.status.summary.totalPrs, 1);
+    const kpiIds = new Set(
+      state1.kpiCards.map((/** @type {{ id: string }} */ c) => c.id),
+    );
+    for (const id of [
+      "open-prs-blockers",
+      "rate-limit-headroom",
+      "wip-conwip",
+      "e2e-lead-time",
+    ]) {
+      assert.ok(kpiIds.has(id), `missing KPI card ${id} in /api/state`);
+    }
+    assert.equal(state1.repoConventions.length, 1);
+    const checkIds = new Set(
+      state1.validationChecks.map((/** @type {{ id: string }} */ c) => c.id),
+    );
+    for (const id of [
+      "auth-token",
+      "repo-discovery",
+      "rate-limit",
+      "collector-health",
+      "config-conventions",
+      "pr-age",
+    ]) {
+      assert.ok(checkIds.has(id), `missing validation check ${id}`);
+    }
+
+    const healthRes = await fetch(`${server.url}/healthz`);
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get("cache-control"), "no-store");
+    const health = await healthRes.json();
+    assert.equal(health.ok, true);
+    assert.equal(health.repoCount, 1);
+    assert.equal(health.collector.org, "acme");
+
+    currentPrCount = 3;
+    observedAt = "2026-12-05T15:01:00Z";
+
+    const stateRes2 = await fetch(`${server.url}/api/state`);
+    const state2 = await stateRes2.json();
+    assert.equal(state2.observedAt, "2026-12-05T15:01:00Z");
+    assert.equal(state2.snapshot.status.summary.totalPrs, 3);
+
+    const rootRes2 = await fetch(`${server.url}/`);
+    const rootHtml2 = await rootRes2.text();
+    assert.match(rootHtml2, /2026-12-05T15:01:00Z/u);
+    assert.match(rootHtml2, /3 PRs/u);
   } finally {
     await server.close();
   }

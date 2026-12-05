@@ -234,6 +234,7 @@ export interface BuildUnblockPromptContext {
     readonly message?: string;
   }[];
   readonly unresolvedThreads?: readonly {
+    readonly id?: string;
     readonly authorLogin?: string;
     readonly path?: string;
     readonly line?: number;
@@ -287,7 +288,8 @@ export function buildUnblockPrompt(context: BuildUnblockPromptContext): string {
         ...threads.map((t) => {
           const loc = formatLocation(t.path, t.line);
           const who = t.authorLogin ? `@${t.authorLogin}` : "reviewer";
-          return `- ${who}${loc ? ` (${loc})` : ""}: ${truncateUtf8ToBytes(String(t.body ?? "").replace(/\s+/gu, " "), 220)}`;
+          const tid = t.id ? ` [id=${t.id}]` : "";
+          return `- ${who}${loc ? ` (${loc})` : ""}${tid}: ${truncateUtf8ToBytes(String(t.body ?? "").replace(/\s+/gu, " "), 220)}`;
         }),
       ].join("\n"),
     );

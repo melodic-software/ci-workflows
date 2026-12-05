@@ -31,6 +31,15 @@ export {
   createPrSnapshotIR,
   createReviewThreadIR,
 } from "./shared/ir/pipeline-ir.mjs";
+export {
+  DEFAULT_PR_TEMPLATE_MARKDOWN,
+  DEFAULT_PR_TEMPLATE_SECTIONS,
+  normalizePrBody,
+  PR_TEMPLATE_CANDIDATE_PATHS,
+  parsePrTemplateSections,
+  resolvePrTemplateMarkdown,
+  stripMarkdownCommentsAndFences,
+} from "./shared/pr-template.ts";
 export { err, FAILURE_CLASSES, ok } from "./shared/result.ts";
 export {
   DEFAULT_BASE_DELAY_MS,
@@ -126,6 +135,7 @@ export {
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
   DEFAULT_GRANTS_BY_EFFECT,
+  DEFAULT_TRUSTED_REVIEWER_BOTS,
   loadConfig,
   Rejection,
   resolveGrant,
@@ -142,11 +152,20 @@ export {
   transitionDossierLabels,
 } from "./slices/dossier/index.mjs";
 export {
+  computeIntakeBodySha256,
+  DEFAULT_INTAKE_DEDUP_WINDOW_MS,
+  DEFAULT_INTAKE_TRUSTED_BOTS,
   evaluateIntakeAdmission,
+  evaluateIntakeDeduplication,
+  extractIntakeBodySha256,
   FORBIDDEN_GOVERNANCE_LABELS,
   FORBIDDEN_GOVERNANCE_PREFIXES,
   filterAllowedTriageLabels,
+  findTrustedIntakeComment,
+  formatIntakeBodySha256Marker,
+  INTAKE_TRIAGE_COMMENT_MARKER,
   isForbiddenGovernanceLabel,
+  renderIntakeTriageComment,
 } from "./slices/intake/index.mjs";
 export {
   appendJsonlRecord,
@@ -200,16 +219,24 @@ export {
   ENABLE_AUTO_MERGE_MUTATION,
   ENQUEUE_PULL_REQUEST_MUTATION,
   evaluateAutoMergeEligibility,
+  evaluateAutoResolvableThreads,
   evaluatePrReadiness,
   evaluateStackFrontier,
   evaluateUnblockEligibility,
+  extractCiLogFailureExcerpt,
   findDependabotProtectedPaths,
+  formatCheckAnnotationsExcerpt,
   formatUnblockRoundMarker,
+  MAX_CHECK_EXCERPT_CHARS,
+  MAX_ENRICHED_FAILING_CHECKS,
+  MAX_RESOLVED_THREADS,
   MAX_SHARDS,
+  MAX_THREAD_REPLY_LENGTH,
   MERGE_HOLD_LABELS,
   MERGE_PULL_REQUEST_MUTATION,
   mergeRawAndNumstat,
   normalizeAutoMergePrNode,
+  normalizeFailingChecks,
   normalizeReviewedPath,
   PROTECTED_TRIAGE_DOMAINS,
   parseDependabotCommitMetadata,
@@ -218,7 +245,9 @@ export {
   parseUnblockRoundMarkers,
   partitionPrDiff,
   planStageExecution,
+  redactSensitiveTokens,
   reducePrPipelineVerdicts,
+  resolveCheckRunJobId,
   runPipeline,
   SHARD_MAX_BYTES,
   SHARD_MAX_FILES,
@@ -236,6 +265,7 @@ export {
   truncateUtf8ToBytes,
   UNBLOCK_PROMPT_MAX_BYTES,
   utf8ByteLength,
+  validateResolvedThreads,
   validateShardReviewOutput,
 } from "./slices/pr-pipeline/index.mjs";
 export {

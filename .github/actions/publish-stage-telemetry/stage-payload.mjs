@@ -9,6 +9,32 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 /**
+ * Parse an optional non-negative safe integer from an env string.
+ * @param {string | undefined} raw
+ * @returns {number | null}
+ */
+function parseNonNegInt(raw) {
+  const trimmed = (raw || "").trim();
+  if (!/^\d+$/u.test(trimmed)) return null;
+  const value = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+/**
+ * Parse an optional non-negative finite number from an env string.
+ * @param {string | undefined} raw
+ * @returns {number | null}
+ */
+function parseNonNegNumber(raw) {
+  const trimmed = (raw || "").trim();
+  if (!/^(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/u.test(trimmed)) {
+    return null;
+  }
+  const value = Number(trimmed);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+/**
  * Build a redacted `emit-telemetry` JSON payload from composite-action env inputs.
  * @param {Readonly<Record<string, string | undefined>>} env
  * @returns {Record<string, unknown>}
@@ -20,6 +46,11 @@ export function buildTelemetryPayload(env) {
     .filter(Boolean);
   const turns = Number.parseInt(env.TURNS || "", 10);
   const maxTurns = Number.parseInt(env.MAX_TURNS || "", 10);
+  const durationMs = parseNonNegInt(env.DURATION_MS);
+  const inputTokens = parseNonNegInt(env.INPUT_TOKENS);
+  const outputTokens = parseNonNegInt(env.OUTPUT_TOKENS);
+  const cacheReadTokens = parseNonNegInt(env.CACHE_READ_TOKENS);
+  const costUsd = parseNonNegNumber(env.COST_USD);
   const rawResult = (env.TASK_RESULT || "failure").trim();
   const taskResult =
     rawResult === "success" ||
@@ -64,6 +95,21 @@ export function buildTelemetryPayload(env) {
   }
   if (Number.isFinite(maxTurns)) {
     payload.maxTurns = maxTurns;
+  }
+  if (durationMs !== null) {
+    payload.durationMs = durationMs;
+  }
+  if (inputTokens !== null) {
+    payload.inputTokens = inputTokens;
+  }
+  if (outputTokens !== null) {
+    payload.outputTokens = outputTokens;
+  }
+  if (cacheReadTokens !== null) {
+    payload.cacheReadTokens = cacheReadTokens;
+  }
+  if (costUsd !== null) {
+    payload.costUsd = costUsd;
   }
   if (
     env.ENTITY_KIND === "pr" ||

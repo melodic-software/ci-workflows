@@ -1,16 +1,26 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { test } from "node:test";
 
 import {
   buildFactorySpanAttributes,
   buildOtlpSpanRecord,
+  computeKpiRollup,
   deriveTraceContext,
 } from "@melodic-software/factory-core";
 import { runCli } from "./cli.ts";
+import { VERSION } from "./cli-args.ts";
 
 const SHA = "e".repeat(40);
 
@@ -211,6 +221,501 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
       ),
       true,
     );
+
+    const outHtmlPath = path.join(dir, "out", "dashboard.html");
+    const dashFile = await runCli([
+      "dashboard",
+      "--snapshot",
+      snapshotPath,
+      "--telemetry",
+      telemetryPath,
+      "--output",
+      outHtmlPath,
+      "--json",
+    ]);
+    assert.equal(dashFile.exitCode, 0);
+    const dashMeta = JSON.parse(dashFile.stdout);
+    assert.equal(dashMeta.kind, "dashboard");
+    assert.equal(dashMeta.stageCount, 7);
+    const writtenHtml = readFileSync(outHtmlPath, "utf8");
+    assert.match(writtenHtml, /^<!doctype html>/u);
+    assert.match(writtenHtml, /data-stage="intake"/u);
+    assert.match(writtenHtml, /data-stage="sweep"/u);
+    assert.match(writtenHtml, /10\.0m \/ 10\.0m/u);
+    assert.doesNotMatch(writtenHtml, /<script\b/iu);
+    assert.doesNotMatch(writtenHtml, /\u2014/u);
+
+    const rollupPath = path.join(dir, "rollup.json");
+    writeFileSync(
+      rollupPath,
+      JSON.stringify(
+        computeKpiRollup([{ kind: "e2e-lead-time", leadTimeMs: 420_000 }], {
+          generatedAt: "2026-12-05T15:00:00Z",
+        }),
+      ),
+    );
+    const dashStdout = await runCli(["dashboard", "--input", rollupPath]);
+    assert.equal(dashStdout.exitCode, 0);
+    assert.match(dashStdout.stdout, /^<!doctype html>/u);
+    assert.match(dashStdout.stdout, /7\.0m \/ 7\.0m/u);
+
+    const singleEventPath = path.join(dir, "single-event.jsonl");
+    writeFileSync(
+      singleEventPath,
+      `${JSON.stringify({ kind: "e2e-lead-time", leadTimeMs: 900_000 })}\n`,
+    );
+    const dashSingleEvent = await runCli([
+      "dashboard",
+      "--input",
+      singleEventPath,
+    ]);
+    assert.equal(dashSingleEvent.exitCode, 0);
+    assert.match(dashSingleEvent.stdout, /15\.0m \/ 15\.0m/u);
+
+    const singleSpanPath = path.join(dir, "single-span.jsonl");
+    writeFileSync(singleSpanPath, `${JSON.stringify(span)}\n`);
+    const dashSingleSpan = await runCli([
+      "dashboard",
+      "--input",
+      singleSpanPath,
+    ]);
+    assert.equal(dashSingleSpan.exitCode, 0);
+    assert.match(dashSingleSpan.stdout, /factory\.pr-pipeline/u);
+    assert.match(dashSingleSpan.stdout, /1 spans/u);
+
+    const dashLiveRepoWithTelemetry = await runCli(
+      ["dashboard", "--repo", "org/app", "--telemetry", telemetryPath],
+      {
+        observedAt: "2026-12-05T14:30:00.000Z",
+        token: null,
+        fetchImpl: async (url) => {
+          const target = String(url);
+          if (target.endsWith("/pulls?state=open&per_page=50")) {
+            return new Response(
+              JSON.stringify([
+                {
+                  number: 77,
+                  head: { sha: SHA },
+                  base: { ref: "main" },
+                  draft: false,
+                },
+              ]),
+              { status: 200 },
+            );
+          }
+          if (target.endsWith("/pulls/77")) {
+            return new Response(
+              JSON.stringify({ number: 77, mergeable: true }),
+              { status: 200 },
+            );
+          }
+          if (target.endsWith("/pulls/77/reviews?per_page=100")) {
+            return new Response(JSON.stringify([]), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({
+              check_runs: [
+                {
+                  name: "CI Status",
+                  status: "completed",
+                  conclusion: "failure",
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      },
+    );
+    assert.equal(dashLiveRepoWithTelemetry.exitCode, 0);
+    assert.match(dashLiveRepoWithTelemetry.stdout, /org\/app/u);
+    assert.match(dashLiveRepoWithTelemetry.stdout, /PR #77 blocked/u);
+    assert.match(dashLiveRepoWithTelemetry.stdout, /10\.0m \/ 10\.0m/u);
+    assert.match(
+      dashLiveRepoWithTelemetry.stdout,
+      /Observed: 2026-12-05T14:30:00\.000Z/u,
+    );
+
+    const dashServe = await runCli([
+      "dashboard",
+      "--input",
+      rollupPath,
+      "--serve",
+      "--bind",
+      "127.0.0.1",
+      "--port",
+      "0",
+      "--json",
+    ]);
+    try {
+      assert.equal(dashServe.exitCode, 0);
+      const serveInfo = JSON.parse(dashServe.stdout);
+      assert.equal(serveInfo.kind, "dashboard-serve");
+      assert.match(serveInfo.url, /^http:\/\/127\.0\.0\.1:\d+$/u);
+      const res = await fetch(`${serveInfo.url}/`);
+      assert.equal(res.status, 200);
+      assert.match(
+        res.headers.get("content-security-policy") ?? "",
+        /default-src 'none'/u,
+      );
+      const servedHtml = await res.text();
+      assert.match(servedHtml, /7\.0m \/ 7\.0m/u);
+    } finally {
+      await dashServe.close?.();
+    }
+
+    await assert.rejects(
+      () =>
+        runCli([
+          "dashboard",
+          "--input",
+          rollupPath,
+          "--serve",
+          "--bind",
+          "0.0.0.0",
+          "--port",
+          "0",
+          "--once",
+        ]),
+      RangeError,
+    );
+
+    await assert.rejects(
+      () => runCli(["dashboard", "--input", rollupPath, "--theme", "sepia"]),
+      RangeError,
+    );
+
+    for (const badPort of ["abc", "70000", "-1", "8775x"]) {
+      await assert.rejects(
+        () =>
+          runCli([
+            "dashboard",
+            "--input",
+            rollupPath,
+            "--serve",
+            "--bind",
+            "127.0.0.1",
+            `--port=${badPort}`,
+            "--once",
+          ]),
+        RangeError,
+      );
+    }
+
+    await assert.rejects(
+      () => runCli(["dashboard", "--input", path.join(dir, "missing.json")]),
+      /input file not found/u,
+    );
+
+    const badArrayPath = path.join(dir, "bad-array.json");
+    writeFileSync(badArrayPath, JSON.stringify([1, 2, 3]));
+    await assert.rejects(
+      () => runCli(["dashboard", "--input", badArrayPath]),
+      /unsupported JSON array/u,
+    );
+
+    const poisonedInputPath = path.join(dir, "poisoned-snapshot.json");
+    writeFileSync(
+      poisonedInputPath,
+      JSON.stringify({
+        status: {
+          schemaVersion: 1,
+          observedAt: "2026-12-05T15:00:00Z",
+          summary: {
+            repoCount: "<script>alert(1)</script>",
+            totalPrs: "<img src=x onerror=alert(2)>",
+            readyPrs: 0,
+            waitingPrs: 0,
+            blockedPrs: 0,
+            ciRegressions: "<svg onload=alert(3)>",
+            ownerGatePendingPrs: 0,
+          },
+          repositories: [
+            {
+              repository: "org/app",
+              observedAt: "2026-12-05T15:00:00Z",
+              prCount: "<script>alert(4)</script>",
+              readyCount: 0,
+              waitingCount: 0,
+              blockedCount: 0,
+              frontierPr: "<script>alert(5)</script>",
+              ciRegressions: [],
+              ownerGatePendingPrs: [],
+              openReadyIssues: "<img src=x onerror=alert(6)>",
+              activeWipSlots: 0,
+              maxConcurrent: 4,
+              verdicts: [],
+            },
+          ],
+        },
+      }),
+    );
+    const dashPoisoned = await runCli([
+      "dashboard",
+      "--input",
+      poisonedInputPath,
+    ]);
+    assert.equal(dashPoisoned.exitCode, 0);
+    assert.doesNotMatch(dashPoisoned.stdout, /<script\b/iu);
+    assert.doesNotMatch(dashPoisoned.stdout, /<img src=x/iu);
+    assert.doesNotMatch(dashPoisoned.stdout, /<svg onload=/iu);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("factory-monitor dashboard --serve --org continuously refreshes live state across /, /lane-factory-trends.html, /api/state, and /healthz", async () => {
+  let prPullCount = 0;
+  const factoryConfig = JSON.stringify({
+    schemaVersion: 1,
+    stages: {
+      intake: { enabled: true },
+      work: { enabled: true },
+      "code-review": { enabled: true },
+    },
+    conveyor: { conwip: { enabled: true, lowWater: 2, highWater: 6 } },
+  });
+
+  const liveServe = await runCli(
+    [
+      "dashboard",
+      "--serve",
+      "--org",
+      "acme",
+      "--interval",
+      "1",
+      "--port",
+      "0",
+      "--json",
+    ],
+    {
+      token: null,
+      fetchImpl: async (url) => {
+        const target = String(url);
+        if (target.includes("/orgs/acme/repos")) {
+          return new Response(
+            JSON.stringify([
+              {
+                name: "live-app",
+                owner: { login: "acme" },
+                archived: false,
+                default_branch: "main",
+              },
+            ]),
+            {
+              status: 200,
+              headers: {
+                etag: '"org-live"',
+                "x-ratelimit-limit": "5000",
+                "x-ratelimit-remaining": "4950",
+              },
+            },
+          );
+        }
+        if (target.endsWith("/repos/acme/live-app/contents/.factory.json")) {
+          return new Response(
+            JSON.stringify({
+              encoding: "base64",
+              content: Buffer.from(factoryConfig, "utf8").toString("base64"),
+            }),
+            { status: 200, headers: { etag: '"cfg-live"' } },
+          );
+        }
+        if (target.endsWith("/pulls?state=open&per_page=50")) {
+          prPullCount += 1;
+          const prs =
+            prPullCount === 1
+              ? [
+                  {
+                    number: 1,
+                    created_at: new Date().toISOString(),
+                    head: { sha: SHA },
+                    base: { ref: "main" },
+                    draft: false,
+                  },
+                ]
+              : [
+                  {
+                    number: 1,
+                    created_at: new Date().toISOString(),
+                    head: { sha: SHA },
+                    base: { ref: "main" },
+                    draft: false,
+                  },
+                  {
+                    number: 2,
+                    created_at: new Date().toISOString(),
+                    head: { sha: SHA },
+                    base: { ref: "main" },
+                    draft: false,
+                  },
+                ];
+          return new Response(JSON.stringify(prs), {
+            status: 200,
+            headers: {
+              "x-ratelimit-limit": "5000",
+              "x-ratelimit-remaining": "4940",
+            },
+          });
+        }
+        if (/\/pulls\/\d+$/u.test(target)) {
+          return new Response(JSON.stringify({ mergeable: true }), {
+            status: 200,
+          });
+        }
+        if (/\/pulls\/\d+\/reviews/u.test(target)) {
+          return new Response(
+            JSON.stringify([{ user: { login: "rev" }, state: "APPROVED" }]),
+            { status: 200 },
+          );
+        }
+        if (target.includes("/issues?state=open&labels=agent-ready")) {
+          return new Response(JSON.stringify([{ number: 11 }]), {
+            status: 200,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            check_runs: [
+              {
+                name: "CI Status",
+                status: "completed",
+                conclusion: "success",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    },
+  );
+
+  try {
+    assert.equal(liveServe.exitCode, 0);
+    const meta = JSON.parse(liveServe.stdout);
+    assert.equal(meta.kind, "dashboard-serve");
+    assert.equal(meta.live, true);
+    assert.equal(meta.org, "acme");
+    assert.equal(meta.pollIntervalMs, 1000);
+
+    const state1 = await (await fetch(`${meta.url}/api/state`)).json();
+    assert.equal(state1.snapshot.status.summary.totalPrs, 1);
+    assert.equal(state1.repoConventions[0]?.repository, "acme/live-app");
+    assert.equal(state1.repoConventions[0]?.conwipHighWater, 6);
+
+    const health1 = await (await fetch(`${meta.url}/healthz`)).json();
+    assert.equal(health1.ok, true);
+    assert.ok((health1.collector.cycleCount ?? 0) >= 1);
+
+    const legacyRes = await fetch(`${meta.url}/lane-factory-trends.html`);
+    assert.equal(legacyRes.status, 200);
+    const legacyHtml = await legacyRes.text();
+    assert.match(legacyHtml, /<meta http-equiv="refresh" content="1">/u);
+    assert.match(legacyHtml, /acme\/live-app/u);
+
+    let state2 = state1;
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise((r) => setTimeout(r, 150));
+      state2 = await (await fetch(`${meta.url}/api/state`)).json();
+      if (state2.snapshot.status.summary.totalPrs === 2) break;
+    }
+    assert.equal(state2.snapshot.status.summary.totalPrs, 2);
+    assert.ok((state2.snapshot.collector?.cycleCount ?? 0) >= 2);
+    assert.ok(state2.snapshot.history.length >= 2);
+
+    const refreshedHtml = await (await fetch(`${meta.url}/`)).text();
+    assert.match(refreshedHtml, /2 PRs/u);
+  } finally {
+    await liveServe.close?.();
+  }
+});
+
+test("bin/factory-monitor.mjs resolves @melodic-software/factory-core without node_modules", () => {
+  const dir = mkdtempSync(
+    path.join(os.tmpdir(), "factory-monitor-zero-install-"),
+  );
+  try {
+    const packagesRoot = path.resolve(import.meta.dirname, "..", "..");
+    const monitorDest = path.join(dir, "packages", "factory-monitor");
+    const coreDest = path.join(dir, "packages", "factory-core");
+
+    for (const rel of ["package.json", "bin", "src"]) {
+      cpSync(
+        path.join(packagesRoot, "factory-monitor", rel),
+        path.join(monitorDest, rel),
+        { recursive: true },
+      );
+    }
+    for (const rel of ["package.json", "src"]) {
+      cpSync(
+        path.join(packagesRoot, "factory-core", rel),
+        path.join(coreDest, rel),
+        { recursive: true },
+      );
+    }
+
+    const binPath = path.join(monitorDest, "bin", "factory-monitor.mjs");
+    const stdout = execFileSync(process.execPath, [binPath, "--version"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    assert.equal(stdout.trim(), VERSION);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("factory-monitor dashboard --serve --repos-root serves live local worktree audit on / and /api/state", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "factory-monitor-cli-wt-"));
+  try {
+    const repoDir = path.join(dir, "github.com", "acme", "local-svc");
+    mkdirSync(repoDir, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main", repoDir]);
+    execFileSync("git", ["-C", repoDir, "config", "user.name", "Test"]);
+    execFileSync("git", [
+      "-C",
+      repoDir,
+      "config",
+      "user.email",
+      "test@example.invalid",
+    ]);
+    execFileSync("git", ["-C", repoDir, "config", "commit.gpgsign", "false"]);
+    writeFileSync(path.join(repoDir, "README.md"), "# local\n");
+    execFileSync("git", ["-C", repoDir, "add", "README.md"]);
+    execFileSync("git", ["-C", repoDir, "commit", "-q", "-m", "init"]);
+    writeFileSync(path.join(repoDir, "dirty.txt"), "uncommitted\n");
+
+    const serveRes = await runCli(
+      [
+        "dashboard",
+        "--serve",
+        "--repo",
+        "acme/local-svc",
+        "--repos-root",
+        dir,
+        "--port",
+        "0",
+        "--json",
+      ],
+      {
+        token: null,
+        fetchImpl: async () =>
+          new Response(JSON.stringify([]), { status: 200 }),
+      },
+    );
+    try {
+      assert.equal(serveRes.exitCode, 0);
+      const meta = JSON.parse(serveRes.stdout);
+      const apiState = await (await fetch(`${meta.url}/api/state`)).json();
+      assert.equal(apiState.snapshot.worktrees.totalWorktrees, 1);
+      assert.equal(apiState.snapshot.worktrees.dirtyCount, 1);
+
+      const html = await (await fetch(`${meta.url}/`)).text();
+      assert.match(html, /Total: 1/u);
+      assert.match(html, /Dirty: 1/u);
+    } finally {
+      await serveRes.close?.();
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

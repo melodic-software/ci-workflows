@@ -1,0 +1,310 @@
+/**
+ * CLI I/O adapter for `factory-monitor dashboard` (file input/output + live auto-refreshing loopback server).
+ * Keeps `src/cli.ts` strictly <400 LOC and keeps `src/slices/dashboard/` strictly zero-I/O.
+ */
+
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { readJsonlRecords } from "@melodic-software/factory-core";
+import {
+  loadDashboardInputPayload,
+  parseDashboardPort,
+  parseDashboardTheme,
+} from "./cli-dashboard-input.ts";
+import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
+import type {
+  FactoryDashboardInput,
+  FactoryDashboardOptions,
+  MonitoredRepoConfig,
+  RepoSnapshotInput,
+} from "./shared/types.ts";
+import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
+import { createMonitorDaemon } from "./slices/daemon/index.mjs";
+import {
+  FACTORY_LIFECYCLE_STAGES,
+  normalizeDashboardSnapshot,
+  renderFactoryDashboardHtml,
+} from "./slices/dashboard/index.mjs";
+import { computeFleetStatus } from "./slices/status/index.mjs";
+import { queryTraces } from "./slices/trace/index.mjs";
+import { startDashboardServer } from "./slices/web-ui/index.mjs";
+
+export interface RunDashboardCliOptions {
+  readonly inputPath?: string;
+  readonly snapshotPath?: string;
+  readonly telemetryPath?: string;
+  readonly outputPath?: string;
+  readonly serve: boolean;
+  readonly host: string;
+  readonly portRaw?: string;
+  readonly pollIntervalMs: number;
+  readonly once: boolean;
+  readonly pretty: boolean;
+  readonly ndjson: boolean;
+  readonly title?: string;
+  readonly themeRaw?: string;
+  readonly perfBudgetMs?: number;
+  readonly observedAt: string;
+  readonly org?: string;
+  readonly tokenCmd?: string;
+  readonly reposRoot?: string;
+  readonly staleDays?: number;
+  readonly runGit?: (cwd: string, args: readonly string[]) => string;
+  readonly configuredRepos: readonly MonitoredRepoConfig[];
+  readonly loadSnapshotFile: (
+    snapshotPath: string | undefined,
+  ) => RepoSnapshotInput[];
+  readonly fetchImpl?: typeof fetch;
+  readonly token?: string | null;
+}
+
+export interface DashboardCliResult {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly close?: () => Promise<void>;
+}
+
+/**
+ * Execute the `factory-monitor dashboard` CLI subcommand.
+ */
+export async function runDashboardCommand(
+  opts: RunDashboardCliOptions,
+): Promise<DashboardCliResult> {
+  const theme = parseDashboardTheme(opts.themeRaw);
+  const hasLiveTarget = Boolean(opts.org) || opts.configuredRepos.length > 0;
+  const isLiveServe =
+    opts.serve && !opts.inputPath && !opts.snapshotPath && hasLiveTarget;
+
+  if (isLiveServe) {
+    const port = parseDashboardPort(opts.portRaw);
+    const daemon = createMonitorDaemon({
+      repos: opts.configuredRepos,
+      ...(opts.org ? { org: opts.org } : {}),
+      ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
+      pollIntervalMs: opts.pollIntervalMs,
+      ...(opts.perfBudgetMs !== undefined
+        ? { perfBudgetMs: opts.perfBudgetMs }
+        : {}),
+      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      ...(opts.token !== undefined ? { token: opts.token } : {}),
+      ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
+      ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
+      ...(opts.staleDays !== undefined ? { staleDays: opts.staleDays } : {}),
+      ...(opts.runGit ? { runGit: opts.runGit } : {}),
+    });
+
+    await daemon.start();
+    const liveRenderOptions: FactoryDashboardOptions = {
+      ...(opts.title ? { title: opts.title } : {}),
+      ...(theme ? { theme } : {}),
+      refreshIntervalSec: Math.max(1, Math.round(opts.pollIntervalMs / 1000)),
+      apiStateUrl: "/api/state",
+    };
+
+    let server: Awaited<ReturnType<typeof startDashboardServer>>;
+    try {
+      server = await startDashboardServer({
+        host: opts.host,
+        port,
+        getSnapshot: () => {
+          const live = daemon.getState();
+          return {
+            status: live.status,
+            bottlenecks: live.bottlenecks,
+            traces: live.traces,
+            worktrees: live.worktrees,
+            budget: live.budget,
+            history: live.history,
+            repoConventions: live.repoConventions,
+            collector: live.collector,
+          };
+        },
+        renderOptions: liveRenderOptions,
+      });
+    } catch (error) {
+      daemon.stop();
+      throw error;
+    }
+
+    let closed = false;
+    const close = async (): Promise<void> => {
+      if (closed) return;
+      closed = true;
+      await server.close();
+      daemon.stop();
+    };
+
+    const initialState = daemon.getState();
+    const payload = {
+      kind: "dashboard-serve",
+      live: true,
+      url: server.url,
+      host: server.host,
+      port: server.port,
+      pollIntervalMs: opts.pollIntervalMs,
+      ...(opts.org ? { org: opts.org } : {}),
+      observedAt: initialState.status.observedAt,
+      repoCount: initialState.status.summary.repoCount,
+      stageCount: FACTORY_LIFECYCLE_STAGES.length,
+    };
+    const stdout = opts.pretty
+      ? `Factory Monitor live dashboard at ${escapeTableCell(server.url)} (refresh ${Math.round(opts.pollIntervalMs / 1000)}s)\n`
+      : formatSchemaJson(payload, { ndjson: opts.ndjson });
+
+    if (opts.once) {
+      await close();
+      return { exitCode: 0, stdout, stderr: "" };
+    }
+    return { exitCode: 0, stdout, stderr: "", close };
+  }
+
+  const renderOptions: FactoryDashboardOptions = {
+    ...(opts.title ? { title: opts.title } : {}),
+    ...(theme ? { theme } : {}),
+    generatedAt: opts.observedAt,
+  };
+
+  let dashboardInput: FactoryDashboardInput = null;
+  if (opts.inputPath) {
+    dashboardInput = loadDashboardInputPayload(
+      opts.inputPath,
+      opts.observedAt,
+      opts.perfBudgetMs,
+    );
+  } else if (opts.snapshotPath) {
+    const repoSnapshots = opts.loadSnapshotFile(opts.snapshotPath);
+    const events = opts.telemetryPath
+      ? readJsonlRecords(opts.telemetryPath)
+      : [];
+    dashboardInput = {
+      status: computeFleetStatus(repoSnapshots, {
+        observedAt: opts.observedAt,
+      }),
+      bottlenecks: analyzeBottlenecks({
+        events,
+        repoSnapshots,
+        observedAt: opts.observedAt,
+        ...(opts.perfBudgetMs !== undefined
+          ? { perfBudgetMs: opts.perfBudgetMs }
+          : {}),
+      }),
+      traces: queryTraces(events, { observedAt: opts.observedAt }),
+    };
+  } else if (hasLiveTarget) {
+    const parsedObservedAtMs = Date.parse(opts.observedAt);
+    const daemon = createMonitorDaemon({
+      repos: opts.configuredRepos,
+      ...(opts.org ? { org: opts.org } : {}),
+      ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
+      ...(opts.perfBudgetMs !== undefined
+        ? { perfBudgetMs: opts.perfBudgetMs }
+        : {}),
+      ...(Number.isFinite(parsedObservedAtMs)
+        ? { nowMs: () => parsedObservedAtMs }
+        : {}),
+      ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      ...(opts.token !== undefined ? { token: opts.token } : {}),
+      ...(opts.tokenCmd ? { tokenCmd: opts.tokenCmd } : {}),
+      ...(opts.reposRoot ? { reposRoot: opts.reposRoot } : {}),
+      ...(opts.staleDays !== undefined ? { staleDays: opts.staleDays } : {}),
+      ...(opts.runGit ? { runGit: opts.runGit } : {}),
+    });
+    const state = await daemon.runCycle();
+    daemon.stop();
+    dashboardInput = {
+      status: state.status,
+      bottlenecks: state.bottlenecks,
+      traces: state.traces,
+      worktrees: state.worktrees,
+      budget: state.budget,
+      history: state.history,
+      repoConventions: state.repoConventions,
+      collector: state.collector,
+    };
+  } else if (opts.telemetryPath) {
+    const events = readJsonlRecords(opts.telemetryPath);
+    dashboardInput = {
+      status: computeFleetStatus([], {
+        observedAt: opts.observedAt,
+      }),
+      bottlenecks: analyzeBottlenecks({
+        events,
+        repoSnapshots: [],
+        observedAt: opts.observedAt,
+        ...(opts.perfBudgetMs !== undefined
+          ? { perfBudgetMs: opts.perfBudgetMs }
+          : {}),
+      }),
+      traces: queryTraces(events, { observedAt: opts.observedAt }),
+    };
+  }
+
+  const normalized = normalizeDashboardSnapshot(dashboardInput, renderOptions);
+
+  if (opts.serve) {
+    const port = parseDashboardPort(opts.portRaw);
+    const server = await startDashboardServer({
+      host: opts.host,
+      port,
+      getSnapshot: () => ({
+        status: normalized.status,
+        bottlenecks: normalized.bottlenecks,
+        traces: normalized.traces,
+        worktrees: normalized.worktrees,
+        ...(normalized.budget ? { budget: normalized.budget } : {}),
+        history: normalized.history,
+        repoConventions: normalized.repoConventions,
+        collector: normalized.collector,
+      }),
+      renderOptions: {
+        ...renderOptions,
+        apiStateUrl: "/api/state",
+      },
+    });
+    const payload = {
+      kind: "dashboard-serve",
+      live: false,
+      url: server.url,
+      host: server.host,
+      port: server.port,
+      observedAt: normalized.observedAt,
+      stageCount: FACTORY_LIFECYCLE_STAGES.length,
+    };
+    const stdout = opts.pretty
+      ? `Factory Monitor dashboard preview at ${escapeTableCell(server.url)}\n`
+      : formatSchemaJson(payload, { ndjson: opts.ndjson });
+    if (opts.once) {
+      await server.close();
+      return { exitCode: 0, stdout, stderr: "" };
+    }
+    return {
+      exitCode: 0,
+      stdout,
+      stderr: "",
+      close: () => server.close(),
+    };
+  }
+
+  const html = renderFactoryDashboardHtml(normalized, renderOptions);
+  if (opts.outputPath) {
+    mkdirSync(path.dirname(path.resolve(opts.outputPath)), { recursive: true });
+    writeFileSync(opts.outputPath, html, "utf8");
+    const payload = {
+      kind: "dashboard",
+      outputPath: opts.outputPath,
+      bytes: Buffer.byteLength(html, "utf8"),
+      observedAt: normalized.observedAt,
+      stageCount: FACTORY_LIFECYCLE_STAGES.length,
+      repoCount: normalized.status.summary.repoCount,
+      prCount: normalized.status.summary.totalPrs,
+      bottleneckCount: normalized.bottlenecks.bottlenecks.length,
+    };
+    const stdout = opts.pretty
+      ? `Wrote factory dashboard HTML (${payload.bytes} bytes) to ${escapeTableCell(opts.outputPath)}\n`
+      : formatSchemaJson(payload, { ndjson: opts.ndjson });
+    return { exitCode: 0, stdout, stderr: "" };
+  }
+
+  return { exitCode: 0, stdout: html, stderr: "" };
+}

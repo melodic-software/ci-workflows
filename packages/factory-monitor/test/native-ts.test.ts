@@ -8,6 +8,8 @@ import {
   analyzeBottlenecks,
   renderBottlenecksOutput,
 } from "../src/slices/bottlenecks/bottleneck-analyzer.ts";
+import { renderFactoryDashboardHtml } from "../src/slices/dashboard/html-renderer.ts";
+import { FACTORY_LIFECYCLE_STAGES } from "../src/slices/dashboard/stage-taxonomy.ts";
 import {
   computeFleetStatus,
   renderStatusOutput,
@@ -58,4 +60,13 @@ test("Node 24 native TypeScript strips types across factory-monitor shared and p
   );
   assert.equal(traceReport.traces.length, 1);
   assert.match(renderTraceOutput(traceReport, { pretty: true }), /issue#42/u);
+
+  assert.equal(FACTORY_LIFECYCLE_STAGES.length, 7);
+  const dashboardHtml = renderFactoryDashboardHtml({
+    status,
+    bottlenecks,
+    traces: traceReport,
+  });
+  assert.match(dashboardHtml, /^<!doctype html>/u);
+  assert.match(dashboardHtml, /data-stage="pr-pipeline"/u);
 });

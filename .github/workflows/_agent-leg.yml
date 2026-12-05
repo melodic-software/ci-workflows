@@ -28,7 +28,7 @@ on:
         type: string
         default: api-key
       fallback-reason:
-        description: Optional closed handoff reason from the previous leg (`credit-stop`, `auth`, `no-key`, or `limit-stop`).
+        description: Optional closed handoff reason from the previous leg (`credit-stop`, `auth`, `no-key`, `limit-stop`, or `api-keys-disabled`).
         type: string
         default: ''
       prompt-file:
@@ -135,6 +135,10 @@ on:
         description: Execution runner for `claude` adapter (`legacy` or `adapter`). Defaults to `legacy` (`run-claude-cli`) to preserve GPG-verified CLI install, local OTLP receiver, and transcript sealing; set `adapter` to opt into `invoke-agent-adapter`.
         type: string
         default: legacy
+      tools-to-install:
+        description: Optional JSON array or comma-separated allowlist of check tools to install when missing or below minimum version on PATH (`shfmt`, `typos`, `ruff`, `shellcheck`, `zip`).
+        type: string
+        default: ''
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for an API-key leg.
@@ -266,6 +270,15 @@ jobs:
         with:
           ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
+
+      - name: Ensure requested check tools
+        if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
+        uses: $/.github/actions/run-factory-core
+        env:
+          FACTORY_CHECK_TOOLS: ${{ inputs.tools-to-install }}
+        with:
+          command: ensure-check-tools
+          write-summary: 'false'
 
       - name: Stage lane context artifact
         if: ${{ inputs.context-artifact != '' }}
@@ -567,6 +580,7 @@ jobs:
           otel-file: ${{ steps.agent.outputs.otel-file }}
           public-key: ${{ inputs.lane-transcript-public-key }}
           job-id: ${{ inputs.lane }}-${{ inputs.leg-id }}
+          hide-trace-ids: 'true'
 
       - name: Report lane outcome
         id: review-outcome
@@ -602,6 +616,11 @@ jobs:
           models: ${{ steps.agent.outputs.lane-models }}
           turns: ${{ steps.agent.outputs.lane-turns }}
           max-turns: ${{ inputs.max-turns }}
+          duration-ms: ${{ steps.review-outcome.outputs.duration-ms }}
+          input-tokens: ${{ steps.review-outcome.outputs.input-tokens }}
+          output-tokens: ${{ steps.review-outcome.outputs.output-tokens }}
+          cache-read-tokens: ${{ steps.review-outcome.outputs.cache-read-tokens }}
+          cost-usd: ${{ steps.review-outcome.outputs.cost-usd }}
           artifact-name: factory-otel-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           file-stem: ${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           retention-days: '1'

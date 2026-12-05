@@ -15,6 +15,7 @@ export declare const DEFAULT_FACTORY_CONFIG: ResolvedFactoryConfig;
 export declare const DEFAULT_GRANTS_BY_EFFECT: Readonly<
   Record<EffectKind, BrokerGrant>
 >;
+export declare const DEFAULT_TRUSTED_REVIEWER_BOTS: readonly string[];
 
 export declare class ConfigValidationError extends Error {
   constructor(message: string);

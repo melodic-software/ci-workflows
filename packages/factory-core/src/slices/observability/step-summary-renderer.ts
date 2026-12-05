@@ -110,7 +110,7 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
 
   const lines = [
     PR_VERDICT_COMMENT_MARKER,
-    `### Factory PR Pipeline — ${formatOutcomeBadge(input.outcome)} (\`${shortSha}\`)`,
+    `### Factory PR Pipeline: ${formatOutcomeBadge(input.outcome)} (\`${shortSha}\`)`,
     "",
     "| Check | Result |",
     "| --- | --- |",
@@ -170,7 +170,7 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
         ? `\`${safePath}${finding.line ? `:${finding.line}` : ""}\``
         : "(general)";
       const safeAct = sanitizeInlineCommentText(finding.action);
-      const act = safeAct ? ` — *Fix:* ${safeAct}` : "";
+      const act = safeAct ? `; *Fix:* ${safeAct}` : "";
       lines.push(
         `- ${badge} \`${lane}\` ${loc}: ${sanitizeInlineCommentText(finding.message)}${act}`,
       );
@@ -228,6 +228,7 @@ export interface UnblockStickyCommentInput {
   readonly escalated?: boolean;
   readonly marker?: string;
   readonly previousBody?: string;
+  readonly resolvedThreadCount?: number;
 }
 
 export function renderUnblockStickyComment(
@@ -243,8 +244,8 @@ export function renderUnblockStickyComment(
   const safeSummary = sanitizeInlineCommentText(input.summary);
   const roundLabel = `${input.round}/${input.maxRounds}`;
   const heading = input.escalated
-    ? `### Factory Unblock — Escalated (${formatOutcomeBadge(input.status)})`
-    : `### Factory Unblock — Round ${roundLabel} (${formatOutcomeBadge(input.status)})`;
+    ? `### Factory Unblock: Escalated (${formatOutcomeBadge(input.status)})`
+    : `### Factory Unblock: Round ${roundLabel} (${formatOutcomeBadge(input.status)})`;
 
   const lines = [UNBLOCK_STICKY_COMMENT_MARKER, heading, "", safeSummary];
 
@@ -260,6 +261,13 @@ export function renderUnblockStickyComment(
     lines.push(
       "- **Push:** failed (`git push --force-with-lease` rejected or errored)",
     );
+  }
+  if (
+    typeof input.resolvedThreadCount === "number" &&
+    Number.isInteger(input.resolvedThreadCount) &&
+    input.resolvedThreadCount > 0
+  ) {
+    lines.push(`- **Resolved threads:** ${input.resolvedThreadCount}`);
   }
   if (input.escalationReason) {
     lines.push(
