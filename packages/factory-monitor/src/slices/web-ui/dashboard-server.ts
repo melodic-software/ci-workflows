@@ -4,8 +4,10 @@
  */
 
 import http from "node:http";
+import type { KpiRollup } from "@melodic-software/factory-core";
 import type {
   BottlenecksReport,
+  FactoryDashboardOptions,
   FleetStatusReport,
   RateLimitBudgetState,
   TraceQueryReport,
@@ -34,6 +36,7 @@ export interface DashboardSnapshot {
   readonly traces: TraceQueryReport;
   readonly worktrees?: WorktreeAuditReport | null;
   readonly budget?: RateLimitBudgetState;
+  readonly history?: readonly KpiRollup[];
 }
 
 export interface StartDashboardServerOptions {
@@ -41,6 +44,7 @@ export interface StartDashboardServerOptions {
   readonly host?: string;
   readonly port?: number;
   readonly createServer?: typeof http.createServer;
+  readonly renderOptions?: FactoryDashboardOptions;
 }
 
 export interface DashboardServerHandle {
@@ -122,7 +126,7 @@ export function startDashboardServer(
         res,
         200,
         "text/html; charset=utf-8",
-        renderDashboardHtml(snap),
+        renderDashboardHtml(snap, options.renderOptions),
         headOnly,
       );
       return;

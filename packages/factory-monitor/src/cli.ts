@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 import { parseArgs } from "node:util";
 import { readJsonlRecords } from "@melodic-software/factory-core";
+import { runDashboardCommand } from "./cli-dashboard.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type { MonitoredRepoConfig, RepoSnapshotInput } from "./shared/types.ts";
 import {
@@ -38,6 +39,7 @@ Commands:
   bottlenecks      Master Plan v3 §4 KPI scorecard and ranked bottlenecks
   trace            Correlated W3C trace timeline query (Issue -> Lane -> PR -> Merge)
   worktree-audit   Strictly read-only git worktree audit
+  dashboard        Render self-contained HTML dashboard (file, stdout, or --serve)
   serve | daemon   Run event-driven multi-repo daemon + 127.0.0.1 Web UI
 
 Options:
@@ -45,6 +47,12 @@ Options:
   --ndjson               Schema-versioned single-line NDJSON output
   --pretty               Human-readable Markdown table output
   --config <path>        Monitor config JSON ({ repositories: [...] })
+  --input <path>         Canonical snapshot, KPI rollup, or JSONL input for dashboard
+  --output <path>        Output HTML file path for dashboard (default: stdout)
+  --serve                Serve dashboard preview on loopback (127.0.0.1 only)
+  --bind <addr>          Loopback bind host alias for dashboard --serve (127.0.0.1)
+  --title <text>         Custom title for rendered HTML dashboard
+  --theme <mode>         Dashboard theme: auto, dark, or light (default: auto)
   --snapshot <path>      Pre-recorded RepoSnapshotInput[] JSON file (offline)
   --telemetry <path>     OTel spans / lane-outcome JSONL file
   --repo <owner/repo>    Target repository (repeatable)
@@ -129,6 +137,12 @@ export async function runCli(
       ndjson: { type: "boolean", default: false },
       pretty: { type: "boolean", default: false },
       config: { type: "string" },
+      input: { type: "string" },
+      output: { type: "string" },
+      serve: { type: "boolean", default: false },
+      bind: { type: "string" },
+      title: { type: "string" },
+      theme: { type: "string" },
       snapshot: { type: "string" },
       telemetry: { type: "string" },
       repo: { type: "string", multiple: true },
@@ -139,8 +153,8 @@ export async function runCli(
       "entity-id": { type: "string" },
       pr: { type: "string" },
       issue: { type: "string" },
-      host: { type: "string", default: "127.0.0.1" },
-      port: { type: "string", default: "0" },
+      host: { type: "string" },
+      port: { type: "string" },
       "interval-ms": { type: "string", default: "60000" },
       "perf-budget-ms": { type: "string" },
       once: { type: "boolean", default: false },
@@ -281,10 +295,35 @@ export async function runCli(
     };
   }
 
+  if (command === "dashboard") {
+    return runDashboardCommand({
+      ...(values.input ? { inputPath: values.input } : {}),
+      ...(values.snapshot ? { snapshotPath: values.snapshot } : {}),
+      ...(values.telemetry ? { telemetryPath: values.telemetry } : {}),
+      ...(values.output ? { outputPath: values.output } : {}),
+      serve: values.serve === true,
+      host: values.bind ?? values.host ?? "127.0.0.1",
+      ...(values.port !== undefined ? { portRaw: values.port } : {}),
+      once: values.once === true,
+      pretty,
+      ndjson,
+      ...(values.title ? { title: values.title } : {}),
+      ...(values.theme ? { themeRaw: values.theme } : {}),
+      ...(values["perf-budget-ms"]
+        ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
+        : {}),
+      observedAt,
+      configuredRepos,
+      loadSnapshotFile,
+      ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
+      ...(runtime.token !== undefined ? { token: runtime.token } : {}),
+    });
+  }
+
   if (command === "serve" || command === "daemon") {
     const port = Number.parseInt(values.port ?? "0", 10);
     const intervalMs = Number.parseInt(values["interval-ms"] ?? "60000", 10);
-    const host = values.host ?? "127.0.0.1";
+    const host = values.bind ?? values.host ?? "127.0.0.1";
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
     const daemon = createMonitorDaemon({
       repos: configuredRepos,

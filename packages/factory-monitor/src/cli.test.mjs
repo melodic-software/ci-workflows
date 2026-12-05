@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -8,6 +8,7 @@ import { test } from "node:test";
 import {
   buildFactorySpanAttributes,
   buildOtlpSpanRecord,
+  computeKpiRollup,
   deriveTraceContext,
 } from "@melodic-software/factory-core";
 import { runCli } from "./cli.ts";
@@ -210,6 +211,87 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
         (/** @type {{ category: string }} */ b) => b.category === "pr-blocker",
       ),
       true,
+    );
+
+    const outHtmlPath = path.join(dir, "out", "dashboard.html");
+    const dashFile = await runCli([
+      "dashboard",
+      "--snapshot",
+      snapshotPath,
+      "--telemetry",
+      telemetryPath,
+      "--output",
+      outHtmlPath,
+      "--json",
+    ]);
+    assert.equal(dashFile.exitCode, 0);
+    const dashMeta = JSON.parse(dashFile.stdout);
+    assert.equal(dashMeta.kind, "dashboard");
+    assert.equal(dashMeta.stageCount, 7);
+    const writtenHtml = readFileSync(outHtmlPath, "utf8");
+    assert.match(writtenHtml, /^<!doctype html>/u);
+    assert.match(writtenHtml, /data-stage="intake"/u);
+    assert.match(writtenHtml, /data-stage="sweep"/u);
+    assert.match(writtenHtml, /10\.0m \/ 10\.0m/u);
+    assert.doesNotMatch(writtenHtml, /<script\b/iu);
+    assert.doesNotMatch(writtenHtml, /\u2014/u);
+
+    const rollupPath = path.join(dir, "rollup.json");
+    writeFileSync(
+      rollupPath,
+      JSON.stringify(
+        computeKpiRollup([{ kind: "e2e-lead-time", leadTimeMs: 420_000 }], {
+          generatedAt: "2026-12-05T15:00:00Z",
+        }),
+      ),
+    );
+    const dashStdout = await runCli(["dashboard", "--input", rollupPath]);
+    assert.equal(dashStdout.exitCode, 0);
+    assert.match(dashStdout.stdout, /^<!doctype html>/u);
+    assert.match(dashStdout.stdout, /7\.0m \/ 7\.0m/u);
+
+    const dashServe = await runCli([
+      "dashboard",
+      "--input",
+      rollupPath,
+      "--serve",
+      "--bind",
+      "127.0.0.1",
+      "--port",
+      "0",
+      "--json",
+    ]);
+    try {
+      assert.equal(dashServe.exitCode, 0);
+      const serveInfo = JSON.parse(dashServe.stdout);
+      assert.equal(serveInfo.kind, "dashboard-serve");
+      assert.match(serveInfo.url, /^http:\/\/127\.0\.0\.1:\d+$/u);
+      const res = await fetch(`${serveInfo.url}/`);
+      assert.equal(res.status, 200);
+      assert.match(
+        res.headers.get("content-security-policy") ?? "",
+        /default-src 'none'/u,
+      );
+      const servedHtml = await res.text();
+      assert.match(servedHtml, /7\.0m \/ 7\.0m/u);
+    } finally {
+      await dashServe.close?.();
+    }
+
+    await assert.rejects(
+      () =>
+        runCli([
+          "dashboard",
+          "--input",
+          rollupPath,
+          "--serve",
+          "--bind",
+          "0.0.0.0",
+          "--port",
+          "0",
+          "--once",
+        ]),
+      RangeError,
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

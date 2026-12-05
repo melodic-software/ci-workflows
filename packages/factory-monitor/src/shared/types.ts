@@ -155,3 +155,31 @@ export interface RateLimitBudgetState {
   readonly resetAtIso: string | null;
   readonly peakUtilizationRatio: number;
 }
+
+export type DashboardTheme = "auto" | "dark" | "light";
+
+export interface FactoryDashboardOptions {
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly theme?: DashboardTheme;
+  readonly generatedAt?: string;
+}
+
+export interface FactoryDashboardSnapshotInput {
+  readonly status?: FleetStatusReport;
+  readonly bottlenecks?: BottlenecksReport;
+  readonly traces?: TraceQueryReport;
+  readonly worktrees?: WorktreeAuditReport | null;
+  readonly budget?: RateLimitBudgetState | null;
+  readonly kpiRollup?: KpiRollup;
+  readonly history?: readonly KpiRollup[];
+}
+
+export type FactoryDashboardInput =
+  | FactoryDashboardSnapshotInput
+  | KpiRollup
+  | BottlenecksReport
+  | FleetStatusReport
+  | { readonly kind: "kpi-rollup"; readonly rollup: KpiRollup }
+  | null
+  | undefined;
