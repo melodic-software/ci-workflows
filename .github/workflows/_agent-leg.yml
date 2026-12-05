@@ -135,6 +135,10 @@ on:
         description: Execution runner for `claude` adapter (`legacy` or `adapter`). Defaults to `legacy` (`run-claude-cli`) to preserve GPG-verified CLI install, local OTLP receiver, and transcript sealing; set `adapter` to opt into `invoke-agent-adapter`.
         type: string
         default: legacy
+      tools-to-install:
+        description: Optional JSON array or comma-separated allowlist of check tools to install when missing or below minimum version on PATH (`shfmt`, `typos`, `ruff`, `shellcheck`, `zip`).
+        type: string
+        default: ''
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for an API-key leg.
@@ -266,6 +270,15 @@ jobs:
         with:
           ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
+
+      - name: Ensure requested check tools
+        if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
+        uses: $/.github/actions/run-factory-core
+        env:
+          FACTORY_CHECK_TOOLS: ${{ inputs.tools-to-install }}
+        with:
+          command: ensure-check-tools
+          write-summary: 'false'
 
       - name: Stage lane context artifact
         if: ${{ inputs.context-artifact != '' }}

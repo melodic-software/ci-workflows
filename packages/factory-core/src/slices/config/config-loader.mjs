@@ -7,12 +7,14 @@ import {
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
   DEFAULT_GRANTS_BY_EFFECT,
+  DEFAULT_TRUSTED_REVIEWER_BOTS,
 } from "./config-defaults.mjs";
 import {
   assertAllowedKeys,
   ConfigValidationError,
   expectRecord,
   parseChecks,
+  parseReviewers,
   parseRouting,
   parseRunner,
   parseStages,
@@ -33,6 +35,7 @@ export {
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
   DEFAULT_GRANTS_BY_EFFECT,
+  DEFAULT_TRUSTED_REVIEWER_BOTS,
   validateGrantSpec,
 };
 
@@ -48,6 +51,7 @@ const ALLOWED_TOP_KEYS = new Set([
   "conveyor",
   "telemetry",
   "dependabot",
+  "reviewers",
 ]);
 
 /**
@@ -102,5 +106,6 @@ export function loadConfig(files, options = {}) {
     conveyor: parseConveyor(doc.conveyor),
     telemetry: parseTelemetry(doc.telemetry),
     dependabot: parseDependabot(doc.dependabot),
+    reviewers: parseReviewers(doc.reviewers),
   });
 }

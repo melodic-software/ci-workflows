@@ -228,6 +228,7 @@ export interface UnblockStickyCommentInput {
   readonly escalated?: boolean;
   readonly marker?: string;
   readonly previousBody?: string;
+  readonly resolvedThreadCount?: number;
 }
 
 export function renderUnblockStickyComment(
@@ -260,6 +261,13 @@ export function renderUnblockStickyComment(
     lines.push(
       "- **Push:** failed (`git push --force-with-lease` rejected or errored)",
     );
+  }
+  if (
+    typeof input.resolvedThreadCount === "number" &&
+    Number.isInteger(input.resolvedThreadCount) &&
+    input.resolvedThreadCount > 0
+  ) {
+    lines.push(`- **Resolved threads:** ${input.resolvedThreadCount}`);
   }
   if (input.escalationReason) {
     lines.push(

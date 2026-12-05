@@ -115,6 +115,7 @@ jobs:
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
       pre-push-simplify: ${{ steps.config.outputs.pre-push-simplify }}
+      check-tools: ${{ steps.config.outputs.check-tools }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -424,6 +425,7 @@ jobs:
       adapter: ${{ needs.select-wip-slot.outputs.adapter }}
       adapter-command: ${{ needs.select-wip-slot.outputs.adapter-command }}
       config-path: ${{ inputs.config-path }}
+      tools-to-install: ${{ needs.select-wip-slot.outputs.check-tools }}
       traceparent: ${{ needs.select-wip-slot.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -473,6 +475,7 @@ jobs:
       fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      tools-to-install: ${{ needs.select-wip-slot.outputs.check-tools }}
       traceparent: ${{ needs.select-wip-slot.outputs.traceparent }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -518,6 +521,7 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      tools-to-install: ${{ needs.select-wip-slot.outputs.check-tools }}
       traceparent: ${{ needs.select-wip-slot.outputs.traceparent }}
     secrets:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}

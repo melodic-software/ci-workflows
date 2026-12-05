@@ -931,3 +931,69 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     /issue_field_name === 'Priority'/u,
   );
 });
+
+test("factory-pr-pipeline-unblock.yml, factory-work.yml, and _agent-leg.yml wire CI log fetch, thread resolution, reviewer registry, and declarative check tools", () => {
+  const unblock = readWorkflow("factory-pr-pipeline-unblock.yml");
+  const unblockDoc = unblock.doc;
+  assert.equal(unblockDoc.jobs["resolve-unblock"].permissions?.actions, "read");
+  assert.doesNotMatch(
+    unblock.text,
+    /chatgpt-codex-connector/u,
+    "factory-pr-pipeline-unblock.yml must read trusted reviewer bots from config instead of hardcoding chatgpt-codex-connector",
+  );
+  assert.equal(
+    unblockDoc.jobs["resolve-unblock"].outputs?.["check-tools"],
+    `\${{ steps.config.outputs.check-tools }}`,
+  );
+  for (const leg of [
+    "unblock-api-key",
+    "unblock-subscription",
+    "unblock-fallback",
+  ]) {
+    assert.equal(
+      unblockDoc.jobs[leg].with?.["tools-to-install"],
+      `\${{ needs.resolve-unblock.outputs.check-tools }}`,
+    );
+  }
+  assert.equal(
+    unblockDoc.on.workflow_call.outputs?.["resolved-thread-count"]?.value,
+    `\${{ jobs.publish-unblock.outputs.resolved-thread-count }}`,
+  );
+  assert.ok(
+    unblockDoc.jobs["publish-unblock"].steps.some(
+      (s) => s.id === "resolve-threads",
+    ),
+  );
+
+  const workDoc = readWorkflow("factory-work.yml").doc;
+  assert.equal(
+    workDoc.jobs["select-wip-slot"].outputs?.["check-tools"],
+    `\${{ steps.config.outputs.check-tools }}`,
+  );
+  for (const leg of [
+    "resolve-api-key",
+    "resolve-subscription",
+    "resolve-fallback",
+  ]) {
+    assert.equal(
+      workDoc.jobs[leg].with?.["tools-to-install"],
+      `\${{ needs.select-wip-slot.outputs.check-tools }}`,
+    );
+  }
+
+  const legDoc = readWorkflow("_agent-leg.yml").doc;
+  assert.equal(legDoc.on.workflow_call.inputs["tools-to-install"]?.default, "");
+  assert.notEqual(
+    legDoc.on.workflow_call.inputs["tools-to-install"]?.required,
+    true,
+  );
+  const ensureToolsStep = legDoc.jobs["run-agent-leg"].steps.find(
+    (s) =>
+      s.uses === "$/.github/actions/run-factory-core" &&
+      s.with?.command === "ensure-check-tools",
+  );
+  assert.ok(
+    ensureToolsStep !== undefined,
+    "_agent-leg.yml must invoke run-factory-core ensure-check-tools",
+  );
+});

@@ -16,6 +16,12 @@ import {
 
 export const DEFAULT_CONFIG_PATH = DEFAULT_FACTORY_CONFIG_PATH;
 
+/** @type {readonly string[]} */
+export const DEFAULT_TRUSTED_REVIEWER_BOTS = Object.freeze([
+  "claude",
+  "chatgpt-codex-connector",
+]);
+
 /** @type {Readonly<Record<EffectKind, BrokerGrant>>} */
 export const DEFAULT_GRANTS_BY_EFFECT = Object.freeze({
   read: Object.freeze({
@@ -144,6 +150,7 @@ export const DEFAULT_FACTORY_CONFIG = Object.freeze({
   }),
   checks: Object.freeze({
     languages: Object.freeze(["shell", "markdown", "yaml"]),
+    tools: Object.freeze([]),
     ratchets: Object.freeze({
       maxInlineRunLines: 25,
       maxParams: 5,
@@ -210,5 +217,8 @@ export const DEFAULT_FACTORY_CONFIG = Object.freeze({
     autoTierEnabled: true,
     reviewOnlyDependencies: Object.freeze([]),
     protectedPathPrefixes: Object.freeze([]),
+  }),
+  reviewers: Object.freeze({
+    trustedBots: DEFAULT_TRUSTED_REVIEWER_BOTS,
   }),
 });
