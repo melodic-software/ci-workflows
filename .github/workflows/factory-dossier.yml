@@ -645,7 +645,7 @@ jobs:
             );
 
       - name: Write dossier step summary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.emit.outcome == 'success' }}
         uses: $/.github/actions/run-factory-core
         with:
           command: render-summary

@@ -257,7 +257,13 @@ const COUNT_PATTERN = /^\d{1,6}$/u;
 const COUNT_MAX = 999999;
 const CLASS_PATTERN = /^[a-z][a-z-]{0,39}$/u;
 const WINDOW_PATTERN = /^[a-z0-9_]{1,40}$/u;
-const FALLBACK_REASONS = ["credit-stop", "auth", "no-key", "limit-stop"];
+const FALLBACK_REASONS = [
+  "credit-stop",
+  "auth",
+  "no-key",
+  "limit-stop",
+  "api-keys-disabled",
+];
 
 function isoFromEpoch(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {

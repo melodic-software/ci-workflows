@@ -83,6 +83,15 @@ test("_agent-leg.yml enforces workflow_call-only, isolation ordering, cache-mode
     /\bsecrets\.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN\b/u,
   );
 
+  const transcriptStep = job.steps.find(
+    (step) => step.uses === "$/.github/actions/upload-lane-transcript",
+  );
+  assert.equal(
+    String(transcriptStep?.with?.["hide-trace-ids"]),
+    "true",
+    "_agent-leg.yml must pass hide-trace-ids: 'true' to upload-lane-transcript so OTel trace IDs do not false-positive as R2 key pairs",
+  );
+
   const summaryStep = job.steps[job.steps.length - 1];
   assert.match(summaryStep.run, /\$GITHUB_STEP_SUMMARY/u);
 });
@@ -555,6 +564,20 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
   assert.equal(
     dossierDoc.jobs["publish-dossier"].concurrency["cancel-in-progress"],
     false,
+  );
+  const dossierSummaryStep = dossierDoc.jobs["publish-dossier"].steps.find(
+    (step) =>
+      step.uses === "$/.github/actions/run-factory-core" &&
+      step.with?.command === "render-summary",
+  );
+  assert.ok(
+    dossierSummaryStep,
+    "factory-dossier.yml must define render-summary step",
+  );
+  assert.match(
+    String(dossierSummaryStep.if ?? ""),
+    /steps\.emit\.outcome\s*==\s*'success'/u,
+    "Write dossier step summary must guard on steps.emit.outcome == 'success' to avoid ENOENT after upstream failures",
   );
 
   const unblockWorkflow = readWorkflow("factory-pr-pipeline-unblock.yml");

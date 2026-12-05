@@ -122,7 +122,7 @@ their closed values and where `report-lane-outcome` takes them from.
 | `credential.role` | no | the `<ROLE>` prefix | `<ROLE>_CLAUDE_API_KEY` or `<ROLE>_CLAUDE_CODE_OAUTH_TOKEN` |
 | `handoff` | no | boolean; true when this attempt handed off to another credential | `handoff` input |
 | `shellFailed` | no | boolean; true on a `success` record whose run made at least `failed-shell-min-calls` (default 3) Bash calls it was allowed to make and every one returned an error, so it ran with no working shell. It flags the run and never fails it: a runner fault across the fleet must not hold every repository's merges. A denied call is not counted: one listed in the result message's `permission_denials`, or whose result is a CLI permission-denied message | `detect-failed-shell` input |
-| `fallback.reason` | no | `credit-stop`, `auth`, `no-key` or `limit-stop` | `fallback-reason` input, on the record of the leg that ran after a handoff; `limit-stop` only on the fallback leg's |
+| `fallback.reason` | no | `credit-stop`, `auth`, `no-key`, `limit-stop` or `api-keys-disabled` | `fallback-reason` input, on the record of the leg that ran after a handoff or skipped API-key leg; `limit-stop` only on the fallback leg's |
 | `resets.at`, `resets.window` | no | ISO 8601 UTC time; string | the newest rejected `rate_limit_event`, on `rate-limit` only |
 | `error.type`, `error.code`, `error.status`, `error.requestId` | no | strings, or null; `status` an integer | type, code and requestId from the API error body in a run with no model output, on a failure; the v1 emitter writes no `status` and omits null values |
 | `turns`, `maxTurns` | no | integers | the execution file; `max-turns` input |
