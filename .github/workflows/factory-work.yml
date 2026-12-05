@@ -107,7 +107,7 @@ jobs:
       slot-id: ${{ steps.allocate.outputs.slot-id }}
       conwip-state: ${{ steps.allocate.outputs.conwip-state }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
-      adapter: ${{ steps.config.outputs.adapter }}
+      adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
@@ -327,7 +327,7 @@ jobs:
   resolve-api-key:
     name: Resolve API Key
     needs: select-wip-slot
-    if: ${{ needs.select-wip-slot.outputs.selected-issue != '' && vars.CLAUDE_API_KEYS_DISABLED != 'true' }}
+    if: ${{ needs.select-wip-slot.outputs.selected-issue != '' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-wip-slot.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -378,7 +378,7 @@ jobs:
   resolve-subscription:
     name: Resolve Subscription
     needs: [select-wip-slot, resolve-api-key]
-    if: ${{ always() && !cancelled() && needs.select-wip-slot.outputs.selected-issue != '' && (vars.CLAUDE_API_KEYS_DISABLED == 'true' || needs.resolve-api-key.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.select-wip-slot.outputs.selected-issue != '' && (needs.resolve-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-wip-slot.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -388,7 +388,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: subscription
       credential-kind: subscription
-      fallback-reason: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.resolve-api-key.outputs.handoff-reason }}
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-wip-slot.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.resolve-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.select-wip-slot.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/work/work-resolve.schema.json
       context-artifact: ${{ needs.select-wip-slot.outputs.context-artifact }}

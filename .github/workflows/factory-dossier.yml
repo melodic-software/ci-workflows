@@ -102,7 +102,7 @@ jobs:
       run-research: ${{ steps.plan.outputs.run-research }}
       run-prune: ${{ steps.plan.outputs.run-prune }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
-      adapter: ${{ steps.config.outputs.adapter }}
+      adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
@@ -217,7 +217,7 @@ jobs:
   collect-exploration:
     name: Collect Exploration
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && vars.CLAUDE_API_KEYS_DISABLED != 'true' }}
+    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -260,7 +260,7 @@ jobs:
   collect-exploration-subscription:
     name: Collect Exploration Subscription
     needs: [resolve-config, collect-exploration]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && (vars.CLAUDE_API_KEYS_DISABLED == 'true' || needs.collect-exploration.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && (needs.collect-exploration.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -270,7 +270,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: explore-subscription
       credential-kind: subscription
-      fallback-reason: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.collect-exploration.outputs.handoff-reason }}
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.collect-exploration.outputs.handoff-reason }}
       prompt-file: packages/factory-core/src/slices/dossier/dossier-explore.md
       json-schema-file: packages/factory-core/src/slices/dossier/dossier-explore.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
@@ -335,7 +335,7 @@ jobs:
   collect-research:
     name: Collect Research
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-research == 'true' && vars.CLAUDE_API_KEYS_DISABLED != 'true' }}
+    if: ${{ needs.resolve-config.outputs.run-research == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -378,7 +378,7 @@ jobs:
   collect-research-subscription:
     name: Collect Research Subscription
     needs: [resolve-config, collect-research]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && (vars.CLAUDE_API_KEYS_DISABLED == 'true' || needs.collect-research.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && (needs.collect-research.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -388,7 +388,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: research-subscription
       credential-kind: subscription
-      fallback-reason: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.collect-research.outputs.handoff-reason }}
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.collect-research.outputs.handoff-reason }}
       prompt-file: packages/factory-core/src/slices/dossier/dossier-research.md
       json-schema-file: packages/factory-core/src/slices/dossier/dossier-research.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}

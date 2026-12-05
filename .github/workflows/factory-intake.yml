@@ -87,7 +87,7 @@ jobs:
       issues: read
     outputs:
       enabled: ${{ steps.config.outputs.stage-enabled }}
-      adapter: ${{ steps.config.outputs.adapter }}
+      adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
@@ -178,7 +178,7 @@ jobs:
   triage-api-key:
     name: Triage API Key
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.enabled == 'true' && vars.CLAUDE_API_KEYS_DISABLED != 'true' }}
+    if: ${{ needs.resolve-config.outputs.enabled == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -222,7 +222,7 @@ jobs:
   triage-subscription:
     name: Triage Subscription
     needs: [resolve-config, triage-api-key]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && (vars.CLAUDE_API_KEYS_DISABLED == 'true' || needs.triage-api-key.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && (needs.triage-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -232,7 +232,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: subscription
       credential-kind: subscription
-      fallback-reason: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.triage-api-key.outputs.handoff-reason }}
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.triage-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}

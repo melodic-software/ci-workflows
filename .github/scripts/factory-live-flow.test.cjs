@@ -37,61 +37,158 @@ function runGithubScript(script, { github, context, core, env }) {
   });
 }
 
-test("all five non-pr-pipeline factory workflows honor vars.CLAUDE_API_KEYS_DISABLED with subscription fallback", () => {
-  const pairs = [
-    ["factory-work.yml", "resolve-api-key", "resolve-subscription"],
-    ["factory-intake.yml", "triage-api-key", "triage-subscription"],
-    [
-      "factory-pr-pipeline-unblock.yml",
-      "unblock-api-key",
-      "unblock-subscription",
-    ],
-    ["factory-sweep.yml", "simplify-batch", "simplify-batch-subscription"],
-    [
-      "factory-dossier.yml",
-      "collect-exploration",
-      "collect-exploration-subscription",
-    ],
-    [
-      "factory-dossier.yml",
-      "collect-research",
-      "collect-research-subscription",
-    ],
+test("all five non-pr-pipeline factory workflows scope vars.CLAUDE_API_KEYS_DISABLED to adapter == 'claude'", () => {
+  const specs = [
+    {
+      workflowFile: "factory-work.yml",
+      prepJobId: "select-wip-slot",
+      prepFlag: "selected-issue",
+      prepActiveVal: "42",
+      apiKeyJobId: "resolve-api-key",
+      subscriptionJobId: "resolve-subscription",
+    },
+    {
+      workflowFile: "factory-intake.yml",
+      prepJobId: "resolve-config",
+      prepFlag: "enabled",
+      prepActiveVal: "true",
+      apiKeyJobId: "triage-api-key",
+      subscriptionJobId: "triage-subscription",
+    },
+    {
+      workflowFile: "factory-pr-pipeline-unblock.yml",
+      prepJobId: "resolve-unblock",
+      prepFlag: "eligible",
+      prepActiveVal: "true",
+      apiKeyJobId: "unblock-api-key",
+      subscriptionJobId: "unblock-subscription",
+    },
+    {
+      workflowFile: "factory-sweep.yml",
+      prepJobId: "select-sweep-window",
+      prepFlag: "run-simplify",
+      prepActiveVal: "true",
+      apiKeyJobId: "simplify-batch",
+      subscriptionJobId: "simplify-batch-subscription",
+    },
+    {
+      workflowFile: "factory-dossier.yml",
+      prepJobId: "resolve-config",
+      prepFlag: "run-explore",
+      prepActiveVal: "true",
+      apiKeyJobId: "collect-exploration",
+      subscriptionJobId: "collect-exploration-subscription",
+    },
+    {
+      workflowFile: "factory-dossier.yml",
+      prepJobId: "resolve-config",
+      prepFlag: "run-research",
+      prepActiveVal: "true",
+      apiKeyJobId: "collect-research",
+      subscriptionJobId: "collect-research-subscription",
+    },
   ];
 
-  for (const [workflowFile, apiKeyJobId, subscriptionJobId] of pairs) {
+  const evalExpr = (expr, { vars, needs }) => {
+    const inner = String(expr)
+      .replace(/^\$\{\{\s*/u, "")
+      .replace(/\s*\}\}$/u, "")
+      .replace(/\bneeds\.([a-z0-9-]+)\.outputs\.([a-z0-9-]+)/gu, (_, j, o) =>
+        JSON.stringify(needs[j]?.outputs?.[o] ?? ""),
+      )
+      .replace(/\bvars\.([A-Z0-9_]+)/gu, (_, k) =>
+        JSON.stringify(vars[k] ?? ""),
+      );
+    return new Function("always", "cancelled", `return (${inner});`)(
+      () => true,
+      () => false,
+    );
+  };
+
+  for (const spec of specs) {
+    const {
+      workflowFile,
+      prepJobId,
+      prepFlag,
+      prepActiveVal,
+      apiKeyJobId,
+      subscriptionJobId,
+    } = spec;
     const { doc } = readWorkflow(workflowFile);
+    const prepJob = doc.jobs[prepJobId];
     const apiJob = doc.jobs[apiKeyJobId];
     const subJob = doc.jobs[subscriptionJobId];
+    assert.ok(prepJob, `${workflowFile} missing ${prepJobId}`);
     assert.ok(apiJob, `${workflowFile} missing ${apiKeyJobId}`);
     assert.ok(subJob, `${workflowFile} missing ${subscriptionJobId}`);
-    assert.match(
-      String(apiJob.if),
-      /vars\.CLAUDE_API_KEYS_DISABLED != 'true'/u,
-      `${workflowFile}:${apiKeyJobId} must skip when CLAUDE_API_KEYS_DISABLED == 'true'`,
+    assert.equal(
+      prepJob.outputs?.adapter,
+      `\${{ steps.config.outputs.adapter || 'claude' }}`,
+      `${workflowFile}:${prepJobId} must default adapter output to 'claude'`,
     );
     assert.equal(
       apiJob.with?.["fallback-ready"],
       "next-leg",
       `${workflowFile}:${apiKeyJobId} must advertise fallback-ready: next-leg`,
     );
-    assert.match(
-      String(subJob.if),
-      new RegExp(
-        `vars\\.CLAUDE_API_KEYS_DISABLED == 'true' \\|\\| needs\\.${apiKeyJobId}\\.outputs\\.handoff == 'true'`,
-        "u",
-      ),
-      `${workflowFile}:${subscriptionJobId} must run when API keys are disabled or api-key leg handed off`,
-    );
-    assert.equal(
-      subJob.with?.["fallback-reason"],
-      `\${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.${apiKeyJobId}.outputs.handoff-reason }}`,
-      `${workflowFile}:${subscriptionJobId} must propagate api-keys-disabled fallback-reason`,
-    );
     assert.equal(subJob.with?.["credential-kind"], "subscription");
     assert.equal(
       subJob.secrets?.CLAUDE_CODE_OAUTH_TOKEN,
       `\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}`,
+    );
+
+    const makeCtx = ({ disabled, adapter, handoff = "", reason = "" }) => ({
+      vars: { CLAUDE_API_KEYS_DISABLED: disabled },
+      needs: {
+        [prepJobId]: { outputs: { [prepFlag]: prepActiveVal, adapter } },
+        [apiKeyJobId]: { outputs: { handoff, "handoff-reason": reason } },
+      },
+    });
+
+    const claudeDisabled = makeCtx({ disabled: "true", adapter: "claude" });
+    assert.equal(
+      evalExpr(apiJob.if, claudeDisabled),
+      false,
+      `${workflowFile}:${apiKeyJobId} must skip for adapter=claude when CLAUDE_API_KEYS_DISABLED=true`,
+    );
+    assert.equal(
+      evalExpr(subJob.if, claudeDisabled),
+      true,
+      `${workflowFile}:${subscriptionJobId} must run for adapter=claude when CLAUDE_API_KEYS_DISABLED=true`,
+    );
+    assert.equal(
+      evalExpr(subJob.with?.["fallback-reason"], claudeDisabled),
+      "api-keys-disabled",
+    );
+
+    for (const nonClaude of ["codex", "gemini", "custom-command"]) {
+      const nonClaudeDisabled = makeCtx({
+        disabled: "true",
+        adapter: nonClaude,
+      });
+      assert.equal(
+        evalExpr(apiJob.if, nonClaudeDisabled),
+        true,
+        `${workflowFile}:${apiKeyJobId} must stay eligible for adapter=${nonClaude} when CLAUDE_API_KEYS_DISABLED=true`,
+      );
+      assert.equal(
+        evalExpr(subJob.if, nonClaudeDisabled),
+        false,
+        `${workflowFile}:${subscriptionJobId} must not hijack adapter=${nonClaude} when CLAUDE_API_KEYS_DISABLED=true`,
+      );
+    }
+
+    const claudeEnabledHandoff = makeCtx({
+      disabled: "false",
+      adapter: "claude",
+      handoff: "true",
+      reason: "credit-stop",
+    });
+    assert.equal(evalExpr(apiJob.if, claudeEnabledHandoff), true);
+    assert.equal(evalExpr(subJob.if, claudeEnabledHandoff), true);
+    assert.equal(
+      evalExpr(subJob.with?.["fallback-reason"], claudeEnabledHandoff),
+      "credit-stop",
     );
   }
 });

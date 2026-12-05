@@ -118,7 +118,7 @@ jobs:
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      adapter: ${{ steps.config.outputs.adapter }}
+      adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       simplify-trigger: ${{ steps.cadence.outputs.simplify-trigger }}
       simplify-reason: ${{ steps.cadence.outputs.simplify-reason }}
@@ -294,7 +294,7 @@ jobs:
   simplify-batch:
     name: Simplify Batch
     needs: select-sweep-window
-    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' && vars.CLAUDE_API_KEYS_DISABLED != 'true' }}
+    if: ${{ needs.select-sweep-window.outputs.run-simplify == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-sweep-window.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -347,7 +347,7 @@ jobs:
   simplify-batch-subscription:
     name: Simplify Batch Subscription
     needs: [select-sweep-window, simplify-batch]
-    if: ${{ always() && !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && (vars.CLAUDE_API_KEYS_DISABLED == 'true' || needs.simplify-batch.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && (needs.simplify-batch.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-sweep-window.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -357,7 +357,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: subscription
       credential-kind: subscription
-      fallback-reason: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' && 'api-keys-disabled' || needs.simplify-batch.outputs.handoff-reason }}
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-sweep-window.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.simplify-batch.outputs.handoff-reason }}
       prompt-file: ${{ needs.select-sweep-window.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/sweep/sweep-simplify.schema.json
       context-artifact: ${{ needs.select-sweep-window.outputs.context-artifact }}
