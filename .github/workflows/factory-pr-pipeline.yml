@@ -1727,21 +1727,13 @@ jobs:
             spec_res="failure"
           fi
           SPEC_RES="$spec_res" node -e '
-            const fs = require("node:fs");
-            fs.writeFileSync(process.env.REDUCE_PAYLOAD, JSON.stringify({
-              headSha: process.env.HEAD_SHA,
-              ctxResult: process.env.CTX_RESULT,
-              stage: process.env.STAGE,
-              runCodeReview: process.env.RUN_CODE === "true",
-              runSecurityReview: process.env.RUN_SEC === "true",
-              runSpecVerify: process.env.RUN_SPEC === "true",
-              specEnabled: process.env.SPEC_ENABLED === "true",
-              specSkip: process.env.SPEC_SKIP === "true",
-              specResult: process.env.SPEC_RES,
-              dependabotTier: process.env.DEPENDABOT_TIER || "not-dependabot",
-              runAttempt: process.env.RUN_ATTEMPT,
-              partitionSummaryFile: process.env.SUMMARY_FILE,
-              structuredOutputsDir: process.env.OUTPUTS_DIR,
+            const fs = require("node:fs"), e = process.env;
+            fs.writeFileSync(e.REDUCE_PAYLOAD, JSON.stringify({
+              headSha: e.HEAD_SHA, ctxResult: e.CTX_RESULT, stage: e.STAGE,
+              runCodeReview: e.RUN_CODE === "true", runSecurityReview: e.RUN_SEC === "true", runSpecVerify: e.RUN_SPEC === "true",
+              specEnabled: e.SPEC_ENABLED === "true", specSkip: e.SPEC_SKIP === "true", specResult: e.SPEC_RES,
+              dependabotTier: e.DEPENDABOT_TIER || "not-dependabot", runAttempt: e.RUN_ATTEMPT,
+              partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR,
             }));
           '
 
@@ -1769,26 +1761,19 @@ jobs:
         run: |
           set -euo pipefail
           node -e '
-            const fs = require("node:fs");
-            const reduced = JSON.parse(process.env.REDUCED_JSON || "{}");
-            fs.writeFileSync(process.env.COMMENT_PAYLOAD, JSON.stringify({
-              outcome: String(reduced.pipelineOutcome || "fail"),
-              headSha: process.env.HEAD_SHA || "",
-              codeVerdict: String(reduced.codeVerdict || "fail"),
-              codeFindingsCount: Number(reduced.codeFindingsCount ?? 0),
-              securityVerdict: String(reduced.securityVerdict || "fail"),
-              securityFindingsCount: Number(reduced.securityFindingsCount ?? 0),
-              specStatus: String(reduced.specStatus || "hold"),
-              verifyHold: Boolean(reduced.verifyHold),
-              coverageMode: process.env.COVERAGE_MODE || "full",
-              shardCount: process.env.SHARD_COUNT || "1",
-              riskTier: process.env.RISK_TIER || "unknown",
-              riskScore: process.env.RISK_SCORE || "0",
-              dependabotTier: process.env.DEPENDABOT_TIER || "not-dependabot",
-              failureReasons: Array.isArray(reduced.failureReasons) ? reduced.failureReasons : [],
-              holdReasons: Array.isArray(reduced.holdReasons) ? reduced.holdReasons : [],
-              findings: Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [],
-              outputFile: process.env.COMMENT_OUT,
+            const fs = require("node:fs"), e = process.env, r = JSON.parse(e.REDUCED_JSON || "{}");
+            fs.writeFileSync(e.COMMENT_PAYLOAD, JSON.stringify({
+              outcome: String(r.pipelineOutcome || "fail"), headSha: e.HEAD_SHA || "",
+              codeVerdict: String(r.codeVerdict || "fail"), codeFindingsCount: Number(r.codeFindingsCount ?? 0),
+              securityVerdict: String(r.securityVerdict || "fail"), securityFindingsCount: Number(r.securityFindingsCount ?? 0),
+              specStatus: String(r.specStatus || "hold"), verifyHold: Boolean(r.verifyHold),
+              coverageMode: e.COVERAGE_MODE || "full", shardCount: e.SHARD_COUNT || "1",
+              riskTier: e.RISK_TIER || "unknown", riskScore: e.RISK_SCORE || "0",
+              dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
+              failureReasons: Array.isArray(r.failureReasons) ? r.failureReasons : [],
+              holdReasons: Array.isArray(r.holdReasons) ? r.holdReasons : [],
+              findings: Array.isArray(r.findingsSummary) ? r.findingsSummary : [],
+              outputFile: e.COMMENT_OUT,
             }));
           '
 
