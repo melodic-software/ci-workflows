@@ -11,18 +11,32 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { loadConfig } from "../config/index.mjs";
 import {
   assertNoOwnedConfigKeys,
   assertSafeSyncOutPath,
+  PROVIDER_CREDENTIAL_ENV,
   parseAgentStream,
   protectGitMounts,
   resolveAgentAdapter,
+  resolveStageAdapterConfig,
   SecurityGuardError,
   SUPPORTED_PROVIDERS,
 } from "./index.mjs";
 
-test("Adapter registry exposes strictly two providers: claude and custom-command", () => {
-  assert.deepEqual(SUPPORTED_PROVIDERS, ["claude", "custom-command"]);
+test("Adapter registry exposes 3 first-class presets (claude, codex, gemini) plus custom-command", () => {
+  assert.deepEqual(SUPPORTED_PROVIDERS, [
+    "claude",
+    "codex",
+    "gemini",
+    "custom-command",
+  ]);
+  assert.deepEqual(PROVIDER_CREDENTIAL_ENV, {
+    claude: "ANTHROPIC_API_KEY",
+    codex: "OPENAI_API_KEY",
+    gemini: "GEMINI_API_KEY",
+    "custom-command": "CUSTOM_AGENT_TOKEN",
+  });
   assert.throws(
     () =>
       resolveAgentAdapter({
@@ -344,5 +358,276 @@ test("Security guards protect .git mounts, block syncOut symlink/traversal escap
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test("Swapped adapters (codex, gemini, custom-command) resolve CLI, credentials, and structured output from .factory.json alone", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "factory-swap-"));
+  try {
+    mkdirSync(path.join(dir, ".git", "hooks"), { recursive: true });
+    writeFileSync(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n");
+    const promptPath = path.join(dir, "prompt.md");
+    const schemaPath = path.join(dir, "schema.json");
+    writeFileSync(promptPath, "Audit PR diff and emit verdict JSON.", "utf8");
+    writeFileSync(schemaPath, JSON.stringify({ type: "object" }), "utf8");
+
+    const cfg = loadConfig({
+      ".factory.json": JSON.stringify({
+        schemaVersion: 1,
+        routing: {
+          defaultAdapter: "claude",
+          stages: {
+            "code-review": {
+              adapter: "codex",
+              model: "gpt-5.3-codex",
+              maxTurns: 12,
+            },
+            "security-review": {
+              adapter: "gemini",
+              model: "gemini-2.5-pro",
+              maxTurns: 10,
+            },
+            "spec-verify": {
+              adapter: "custom-command",
+              command: ["my-verifier", "--strict"],
+              model: "local-v1",
+              maxTurns: 6,
+            },
+          },
+        },
+      }),
+    });
+
+    const codexSpec = resolveStageAdapterConfig(cfg, "code-review");
+    assert.equal(codexSpec.providerId, "codex");
+    assert.equal(codexSpec.credentialEnvVar, "OPENAI_API_KEY");
+    assert.equal(codexSpec.model, "gpt-5.3-codex");
+
+    const geminiSpec = resolveStageAdapterConfig(cfg, "security-review");
+    assert.equal(geminiSpec.providerId, "gemini");
+    assert.equal(geminiSpec.credentialEnvVar, "GEMINI_API_KEY");
+
+    const customSpec = resolveStageAdapterConfig(cfg, "spec-verify");
+    assert.equal(customSpec.providerId, "custom-command");
+    assert.equal(customSpec.credentialEnvVar, "CUSTOM_AGENT_TOKEN");
+    assert.deepEqual(customSpec.command, ["my-verifier", "--strict"]);
+
+    const defaultSpec = resolveStageAdapterConfig(cfg, "work");
+    assert.equal(defaultSpec.providerId, "claude");
+    assert.equal(defaultSpec.credentialEnvVar, "ANTHROPIC_API_KEY");
+
+    /** @type {{ command: string; args: readonly string[]; env: Readonly<Record<string, string>>; stdinText: string }[]} */
+    const calls = [];
+    const traceparent = `00-${"c".repeat(32)}-${"d".repeat(16)}-01`;
+
+    const codexAdapter = resolveAgentAdapter({
+      providerId: codexSpec.providerId,
+      runProcess: async (command, args, opts) => {
+        calls.push({ command, args, env: opts.env, stdinText: opts.stdinText });
+        return {
+          exitCode: 0,
+          stdout: [
+            JSON.stringify({
+              type: "item.completed",
+              item: {
+                type: "agent_message",
+                text: JSON.stringify({ verdict: "pass", findings: [] }),
+              },
+            }),
+            JSON.stringify({
+              type: "turn.completed",
+              usage: {
+                input_tokens: 900,
+                cached_input_tokens: 200,
+                output_tokens: 150,
+              },
+            }),
+          ].join("\n"),
+          stderr: "",
+        };
+      },
+    });
+    const codexRes = await codexAdapter.invoke({
+      promptPath,
+      jsonSchemaPath: schemaPath,
+      workingDir: dir,
+      model: codexSpec.model ?? "gpt-5.3-codex",
+      maxTurns: codexSpec.maxTurns ?? 12,
+      allowedTools: ["Read", "Grep"],
+      sandbox: {
+        workspaceDir: dir,
+        allowNetworkHosts: ["api.openai.com"],
+        readOnlyPaths: [],
+        mode: "external",
+      },
+      traceparent,
+      credential: {
+        envVar: codexSpec.credentialEnvVar,
+        secretName: "OPENAI_API_KEY",
+        value: "sk-openai-secret-999",
+      },
+    });
+    assert.equal(codexRes.ok, true);
+    assert.equal(calls[0]?.command, "codex");
+    assert.deepEqual(calls[0]?.args, [
+      "exec",
+      "--json",
+      "--model",
+      "gpt-5.3-codex",
+      "-c",
+      'approval_policy="never"',
+      "--sandbox",
+      "read-only",
+      "--output-schema",
+      schemaPath,
+      "-",
+    ]);
+    assert.equal(calls[0]?.env.OPENAI_API_KEY, "sk-openai-secret-999");
+    assert.notEqual(calls[0]?.env.HOME, process.env.HOME);
+    assert.ok(calls[0]?.env.CODEX_HOME?.startsWith(calls[0]?.env.HOME ?? ""));
+    if (codexRes.ok) {
+      assert.equal(codexRes.value.usage.inputTokens, 900);
+      assert.equal(codexRes.value.usage.cacheReadTokens, 200);
+      assert.equal(codexRes.value.turnsUsed, 1);
+      assert.ok(codexRes.value.structuredOutputPath);
+      const parsed = JSON.parse(
+        readFileSync(codexRes.value.structuredOutputPath, "utf8"),
+      );
+      assert.deepEqual(parsed, { verdict: "pass", findings: [] });
+      rmSync(path.dirname(codexRes.value.transcriptPath), {
+        recursive: true,
+        force: true,
+      });
+    }
+
+    const geminiAdapter = resolveAgentAdapter({
+      providerId: geminiSpec.providerId,
+      runProcess: async (command, args, opts) => {
+        calls.push({ command, args, env: opts.env, stdinText: opts.stdinText });
+        return {
+          exitCode: 0,
+          stdout: [
+            JSON.stringify({
+              type: "message",
+              role: "assistant",
+              delta: true,
+              content: '```json\n{"verdict":"pass",',
+            }),
+            JSON.stringify({
+              type: "message",
+              role: "assistant",
+              delta: true,
+              content: '"severity":"none"}\n```',
+            }),
+            JSON.stringify({
+              type: "result",
+              status: "success",
+              stats: { input_tokens: 700, output_tokens: 120, cached: 50 },
+            }),
+          ].join("\n"),
+          stderr: "",
+        };
+      },
+    });
+    const geminiRes = await geminiAdapter.invoke({
+      promptPath,
+      jsonSchemaPath: schemaPath,
+      workingDir: dir,
+      model: geminiSpec.model ?? "gemini-2.5-pro",
+      maxTurns: geminiSpec.maxTurns ?? 10,
+      allowedTools: ["Read", "Edit"],
+      sandbox: {
+        workspaceDir: dir,
+        allowNetworkHosts: ["generativelanguage.googleapis.com"],
+        readOnlyPaths: [],
+        mode: "external",
+      },
+      traceparent,
+      credential: {
+        envVar: geminiSpec.credentialEnvVar,
+        secretName: "GEMINI_API_KEY",
+        value: "AIza-gemini-secret-888",
+      },
+    });
+    assert.equal(geminiRes.ok, true);
+    assert.equal(calls[1]?.command, "gemini");
+    assert.deepEqual(calls[1]?.args, [
+      "--output-format",
+      "stream-json",
+      "--model",
+      "gemini-2.5-pro",
+      "--approval-mode",
+      "auto_edit",
+    ]);
+    assert.equal(calls[1]?.env.GEMINI_API_KEY, "AIza-gemini-secret-888");
+    assert.equal(calls[1]?.env.FACTORY_JSON_SCHEMA_PATH, schemaPath);
+    assert.notEqual(calls[1]?.env.HOME, process.env.HOME);
+    assert.equal(calls[1]?.env.GEMINI_CLI_HOME, calls[1]?.env.HOME);
+    if (geminiRes.ok) {
+      assert.equal(geminiRes.value.turnsUsed, 1);
+      assert.equal(geminiRes.value.usage.inputTokens, 700);
+      assert.equal(geminiRes.value.usage.outputTokens, 120);
+      assert.equal(geminiRes.value.usage.cacheReadTokens, 50);
+      assert.ok(geminiRes.value.structuredOutputPath);
+      const parsed = JSON.parse(
+        readFileSync(geminiRes.value.structuredOutputPath, "utf8"),
+      );
+      assert.deepEqual(parsed, { verdict: "pass", severity: "none" });
+      rmSync(path.dirname(geminiRes.value.transcriptPath), {
+        recursive: true,
+        force: true,
+      });
+    }
+
+    const customAdapter = resolveAgentAdapter({
+      providerId: customSpec.providerId,
+      ...(customSpec.command ? { command: customSpec.command } : {}),
+      runProcess: async (command, args, opts) => {
+        calls.push({ command, args, env: opts.env, stdinText: opts.stdinText });
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ verdict: "pass", checked: 4 }),
+          stderr: "",
+        };
+      },
+    });
+    const customRes = await customAdapter.invoke({
+      promptPath,
+      jsonSchemaPath: schemaPath,
+      workingDir: dir,
+      model: customSpec.model ?? "local-v1",
+      maxTurns: customSpec.maxTurns ?? 6,
+      allowedTools: ["Read"],
+      sandbox: {
+        workspaceDir: dir,
+        allowNetworkHosts: [],
+        readOnlyPaths: [],
+        mode: "external",
+      },
+      traceparent,
+      credential: {
+        envVar: customSpec.credentialEnvVar,
+        secretName: "CUSTOM_AGENT_TOKEN",
+        value: "tok-custom-777",
+      },
+    });
+    assert.equal(customRes.ok, true);
+    assert.equal(calls[2]?.command, "my-verifier");
+    assert.deepEqual(calls[2]?.args, ["--strict"]);
+    assert.equal(calls[2]?.env.CUSTOM_AGENT_TOKEN, "tok-custom-777");
+    assert.equal(calls[2]?.env.FACTORY_JSON_SCHEMA_PATH, schemaPath);
+    if (customRes.ok) {
+      assert.ok(customRes.value.structuredOutputPath);
+      const parsed = JSON.parse(
+        readFileSync(customRes.value.structuredOutputPath, "utf8"),
+      );
+      assert.deepEqual(parsed, { verdict: "pass", checked: 4 });
+      rmSync(path.dirname(customRes.value.transcriptPath), {
+        recursive: true,
+        force: true,
+      });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

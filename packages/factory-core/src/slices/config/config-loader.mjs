@@ -24,6 +24,7 @@ import {
   parseTelemetry,
   validateGrantSpec,
 } from "./conveyor-and-lanes-parsers.mjs";
+import { parsePipeline } from "./pipeline-and-simplify-parsers.mjs";
 
 /** @typedef {import("../../shared/types.js").ResolvedFactoryConfig} ResolvedFactoryConfig */
 
@@ -42,6 +43,7 @@ const ALLOWED_TOP_KEYS = new Set([
   "checks",
   "stages",
   "routing",
+  "pipeline",
   "lanes",
   "conveyor",
   "telemetry",
@@ -95,6 +97,7 @@ export function loadConfig(files, options = {}) {
     checks: parseChecks(doc.checks),
     stages: parseStages(doc.stages),
     routing: parseRouting(doc.routing),
+    pipeline: parsePipeline(doc.pipeline),
     lanes: parseLanes(doc.lanes),
     conveyor: parseConveyor(doc.conveyor),
     telemetry: parseTelemetry(doc.telemetry),

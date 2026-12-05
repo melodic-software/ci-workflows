@@ -1,12 +1,15 @@
 export type * from "./shared/policy-types.js";
 export type * from "./shared/types.js";
+export * from "./slices/adapters/index.js";
 export * from "./slices/checks/index.js";
 export * from "./slices/config/index.js";
 export * from "./slices/dossier/index.js";
 export * from "./slices/intake/index.js";
 export * from "./slices/observability/index.js";
 export * from "./slices/pr-pipeline/dependabot-tier.js";
+export * from "./slices/pr-pipeline/stage-dag.js";
 export * from "./slices/pr-pipeline/unblock.js";
+export * from "./slices/sweep/simplify-cadence.js";
 
 import type {
   ActiveWipItem,
@@ -37,9 +40,6 @@ import type {
 } from "./shared/policy-types.js";
 
 import type {
-  AgentAdapter,
-  AgentInvocation,
-  AgentUsage,
   CheckRunIR,
   CheckState,
   FailureClass,
@@ -49,7 +49,6 @@ import type {
   Result,
   ReviewDecision,
   ReviewThreadIR,
-  SandboxPolicy,
   StackFrontierVerdict,
   StageContext,
   StageHandler,
@@ -112,99 +111,6 @@ export declare function runPipeline(params: {
   readonly ctx: StageContext;
   readonly requireRunProvenErrors?: boolean;
 }): Promise<Result<StageReport>>;
-
-export declare class SecurityGuardError extends Error {
-  readonly code: string;
-  constructor(code: string, message: string);
-}
-export declare function protectGitMounts(
-  workspaceDir: string,
-): readonly string[];
-export declare function collectReadOnlyMounts(
-  policy: SandboxPolicy,
-): readonly string[];
-export declare function buildSandboxCommand(
-  policy: SandboxPolicy,
-  command: string,
-  args: readonly string[],
-  options?: {
-    readonly hasBwrap?: () => boolean;
-    readonly bwrapBinary?: string;
-  },
-): {
-  readonly command: string;
-  readonly args: readonly string[];
-  readonly readOnlyMounts: readonly string[];
-};
-export declare function assertSafeSyncOutPath(
-  rootDir: string,
-  relativePath: string,
-): string;
-export declare function assertNoOwnedConfigKeys(
-  candidate: Record<string, unknown>,
-  ownedKeys?: readonly string[],
-): void;
-export declare function scrubCredentials(
-  text: string,
-  secretValues?: readonly string[],
-): string;
-
-export declare function classifyStreamError(
-  message: string,
-  status?: number,
-): {
-  readonly code: FailureClass;
-  readonly retryable: boolean;
-  readonly handoffReason?: "credit-stop" | "limit-stop" | "auth";
-};
-export declare function parseAgentStream(ndjsonText: string): {
-  readonly usage: AgentUsage;
-  readonly turnsUsed: number;
-  readonly streamError: {
-    readonly message: string;
-    readonly status?: number;
-    readonly code: FailureClass;
-    readonly retryable: boolean;
-    readonly handoffReason?: "credit-stop" | "limit-stop" | "auth";
-  } | null;
-  readonly structuredOutput: unknown;
-};
-
-export type ProcessRunner = (
-  command: string,
-  args: readonly string[],
-  options: {
-    readonly cwd: string;
-    readonly env: Readonly<Record<string, string>>;
-    readonly stdinText: string;
-  },
-) => Promise<{
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}>;
-
-export declare const SUPPORTED_PROVIDERS: readonly ["claude", "custom-command"];
-export declare function buildClaudeArgs(
-  request: AgentInvocation,
-): readonly string[];
-export declare function createClaudeAdapter(options?: {
-  readonly binary?: string;
-  readonly runProcess?: ProcessRunner;
-  readonly hasBwrap?: () => boolean;
-}): AgentAdapter;
-export declare function createCustomCommandAdapter(options: {
-  readonly command: readonly string[];
-  readonly runProcess?: ProcessRunner;
-  readonly hasBwrap?: () => boolean;
-}): AgentAdapter;
-export declare function resolveAgentAdapter(spec: {
-  readonly providerId: "claude" | "custom-command";
-  readonly binary?: string;
-  readonly command?: readonly string[];
-  readonly runProcess?: ProcessRunner;
-  readonly hasBwrap?: () => boolean;
-}): AgentAdapter;
 
 export declare const GITHUB_PR_FILES_CAP: 3000;
 export declare const GITHUB_PR_COMMITS_REST_CAP: 250;

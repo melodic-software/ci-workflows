@@ -47,13 +47,28 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret for `codex` adapter legs.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret for `gemini` adapter legs.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Optional bearer/API token secret for `custom-command` adapter legs.
+        required: false
     outputs:
       merges-since-sweep:
         description: Count of commits merged to `base-branch` inside the sweep window.
         value: ${{ jobs.select-sweep-window.outputs.merges-since-sweep }}
       simplify-triggered:
-        description: '`true` when the merge threshold triggered Tier-2 batch simplification.'
+        description: '`true` when the configured `/simplify` cadence triggered batch simplification.'
         value: ${{ jobs.select-sweep-window.outputs.run-simplify }}
+      simplify-trigger:
+        description: Configured `/simplify` cadence trigger (`pre-review`, `post-merge-count`, or `post-merge-interval`).
+        value: ${{ jobs.select-sweep-window.outputs.simplify-trigger }}
+      simplify-reason:
+        description: Machine-readable reason for the `/simplify` cadence evaluation.
+        value: ${{ jobs.select-sweep-window.outputs.simplify-reason }}
       sweep-pr-number:
         description: Pull request number opened by `publish-sweep`, or empty.
         value: ${{ jobs.publish-sweep.outputs.pr-number }}
@@ -95,6 +110,10 @@ jobs:
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
+      adapter: ${{ steps.config.outputs.adapter }}
+      adapter-command: ${{ steps.config.outputs.adapter-command }}
+      simplify-trigger: ${{ steps.cadence.outputs.simplify-trigger }}
+      simplify-reason: ${{ steps.cadence.outputs.simplify-reason }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -123,6 +142,7 @@ jobs:
           BYPASS_LABELS: ${{ steps.config.outputs.conwip-bypass-labels }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONWIP_FILE: ${{ runner.temp }}/sweep-conwip.json
+          CADENCE_FILE: ${{ runner.temp }}/sweep-cadence.json
           CONTEXT_FILE: ${{ runner.temp }}/sweep-context.json
         with:
           script: |
@@ -133,9 +153,13 @@ jobs:
               per_page: 50,
             });
             const windowCommits = [];
+            let lastSweepTimestampIso = '';
             for (const item of commits.data) {
               const title = (item.commit?.message || '').split('\n')[0] || '';
-              if (/^chore\(sweep\):/u.test(title)) break;
+              if (/^chore\(sweep\):/u.test(title)) {
+                lastSweepTimestampIso = item.commit?.committer?.date || item.commit?.author?.date || '';
+                break;
+              }
               windowCommits.push({ sha: item.sha, title });
             }
             const ready = await github.rest.issues.listForRepo({
@@ -154,6 +178,7 @@ jobs:
             const hasOpenSweepPr = openPrs.data.length > 0;
             core.setOutput('merges-since-sweep', String(windowCommits.length));
             core.setOutput('open-sweep-pr', String(hasOpenSweepPr));
+            core.setOutput('last-sweep-timestamp', lastSweepTimestampIso);
             core.setOutput('context-artifact', `factory-sweep-context-${process.env.RUN_ATTEMPT}`);
             fs.writeFileSync(
               process.env.CONTEXT_FILE,
@@ -162,11 +187,21 @@ jobs:
                   kind: 'sweep-simplify',
                   base_branch: process.env.BASE_BRANCH || 'main',
                   merges_since_sweep: windowCommits.length,
+                  last_sweep_timestamp: lastSweepTimestampIso,
                   commits: windowCommits,
                 },
                 null,
                 2,
               ),
+              'utf8',
+            );
+            fs.writeFileSync(
+              process.env.CADENCE_FILE,
+              JSON.stringify({
+                mergesSinceSweep: windowCommits.length,
+                lastSweepTimestampIso,
+                hasOpenSweepPr,
+              }),
               'utf8',
             );
             fs.writeFileSync(
@@ -189,6 +224,15 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
+
+      - name: Evaluate simplify cadence policy
+        id: cadence
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-simplify-cadence
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/sweep-cadence.json
+          write-summary: 'false'
 
       - name: Evaluate CONWIP replenishment policy
         id: conwip
@@ -214,16 +258,14 @@ jobs:
         env:
           ENABLED: ${{ steps.config.outputs.stage-enabled }}
           SWEEP_KIND: ${{ inputs.sweep-kind }}
-          MERGES: ${{ steps.window.outputs.merges-since-sweep }}
-          OPEN_SWEEP_PR: ${{ steps.window.outputs.open-sweep-pr }}
-          THRESHOLD: ${{ steps.config.outputs.post-merge-simplify-every }}
+          SIMPLIFY_DUE: ${{ steps.cadence.outputs.simplify-should-run }}
           SHOULD_REPLENISH: ${{ steps.conwip.outputs.conwip-should-replenish }}
         run: |
           set -euo pipefail
           run_simplify="false"
           run_replenish="false"
           if [[ "$ENABLED" == "true" ]]; then
-            if [[ "$SWEEP_KIND" == "simplify" || "$SWEEP_KIND" == "all" ]] && [[ "$OPEN_SWEEP_PR" != "true" ]] && (( MERGES >= THRESHOLD )); then
+            if [[ "$SWEEP_KIND" == "simplify" || "$SWEEP_KIND" == "all" ]] && [[ "$SIMPLIFY_DUE" == "true" ]]; then
               run_simplify="true"
             fi
             if [[ "$SWEEP_KIND" == "replenish" || "$SWEEP_KIND" == "all" ]] && [[ "$SHOULD_REPLENISH" == "true" ]]; then
@@ -275,9 +317,15 @@ jobs:
       checkout-ref: ${{ inputs.base-branch }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.select-sweep-window.outputs.adapter }}
+      adapter-command: ${{ needs.select-sweep-window.outputs.adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.select-sweep-window.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   publish-sweep:
     name: Publish Sweep

@@ -166,6 +166,8 @@ export interface AgentInvocation {
   readonly effort?: "low" | "medium" | "high" | "max";
   readonly maxTurns: number;
   readonly allowedTools: readonly string[];
+  readonly disallowedTools?: readonly string[];
+  readonly permissionMode?: string;
   readonly sandbox: SandboxPolicy;
   readonly traceparent: string;
   readonly credential: ScopedCredential;
@@ -200,8 +202,17 @@ export type ProcessRunner = (
   readonly stderr: string;
 }>;
 
+export type AgentProviderId = "claude" | "codex" | "gemini" | "custom-command";
+
+export type PipelineExecutionMode = "parallel" | "sync";
+
+export type SimplifyTrigger =
+  | "pre-review"
+  | "post-merge-count"
+  | "post-merge-interval";
+
 export interface AgentAdapter {
-  readonly providerId: "claude" | "custom-command";
+  readonly providerId: AgentProviderId;
   prepareSandbox(policy: SandboxPolicy): Promise<Result<void>>;
   invoke(request: AgentInvocation): Promise<Result<AgentOutcome>>;
 }
@@ -263,8 +274,12 @@ export interface ResolvedFactoryConfig {
   };
   readonly stages: Readonly<Record<string, { readonly enabled: boolean }>>;
   readonly routing: {
-    readonly defaultAdapter: "claude" | "custom-command";
+    readonly defaultAdapter: AgentProviderId;
     readonly stages: Readonly<Record<string, StageRoutingConfig>>;
+  };
+  readonly pipeline: {
+    readonly executionMode: PipelineExecutionMode;
+    readonly stageOrder: readonly string[];
   };
   readonly lanes: Readonly<Record<string, LaneGrantPolicyConfig>>;
   readonly conveyor: {
@@ -281,6 +296,11 @@ export interface ResolvedFactoryConfig {
       readonly branchPrefix: string;
     };
     readonly postMergeSimplifyEvery: number;
+    readonly simplify: {
+      readonly trigger: SimplifyTrigger;
+      readonly everyMerges: number;
+      readonly intervalHours: number;
+    };
   };
   readonly telemetry: {
     readonly otel: boolean;
@@ -296,7 +316,7 @@ export interface ResolvedFactoryConfig {
 
 export interface StageRoutingConfig {
   readonly enabled?: boolean;
-  readonly adapter?: "claude" | "custom-command";
+  readonly adapter?: AgentProviderId;
   readonly command?: readonly string[];
   readonly model?: string;
   readonly effort?: "low" | "medium" | "high" | "max";

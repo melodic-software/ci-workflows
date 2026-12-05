@@ -47,6 +47,15 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret for the fallback leg.
         required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret for `codex` adapter legs.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret for `gemini` adapter legs.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Optional bearer/API token secret for `custom-command` adapter legs.
+        required: false
     outputs:
       triage-applied:
         description: '`true` when normalized labels or triage summary were applied.'
@@ -78,6 +87,8 @@ jobs:
       issues: read
     outputs:
       enabled: ${{ steps.config.outputs.stage-enabled }}
+      adapter: ${{ steps.config.outputs.adapter }}
+      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -197,9 +208,15 @@ jobs:
         WebSearch
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-config.outputs.adapter }}
+      adapter-command: ${{ needs.resolve-config.outputs.adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   triage-subscription:
     name: Triage Subscription

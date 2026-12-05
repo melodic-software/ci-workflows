@@ -142,6 +142,15 @@ export const DEFAULT_FACTORY_CONFIG = Object.freeze({
     defaultAdapter: "claude",
     stages: Object.freeze({}),
   }),
+  pipeline: Object.freeze({
+    executionMode: "parallel",
+    stageOrder: Object.freeze([
+      "code-review",
+      "security-review",
+      "spec-verify",
+      "bugbot-triage",
+    ]),
+  }),
   lanes: DEFAULT_LANES,
   conveyor: Object.freeze({
     conwip: Object.freeze({
@@ -161,6 +170,11 @@ export const DEFAULT_FACTORY_CONFIG = Object.freeze({
       branchPrefix: "dossier/issue-",
     }),
     postMergeSimplifyEvery: 15,
+    simplify: Object.freeze({
+      trigger: "post-merge-count",
+      everyMerges: 15,
+      intervalHours: 24,
+    }),
   }),
   telemetry: Object.freeze({
     otel: true,

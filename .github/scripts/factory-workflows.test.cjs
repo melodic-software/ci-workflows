@@ -11,10 +11,13 @@ const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-const CANONICAL_CLAUDE_SECRETS = [
+const CANONICAL_AGENT_SECRETS = [
   "CLAUDE_API_KEY",
   "CLAUDE_CODE_OAUTH_TOKEN",
+  "CUSTOM_AGENT_TOKEN",
   "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+  "GEMINI_API_KEY",
+  "OPENAI_API_KEY",
 ];
 
 function readWorkflow(name) {
@@ -34,9 +37,9 @@ test("_agent-leg.yml enforces workflow_call-only, isolation ordering, cache-mode
   assert.doesNotMatch(text, /::(?:error|warning|notice)::/u);
   assert.deepEqual(
     Object.keys(doc.on.workflow_call.secrets ?? {}).sort(),
-    CANONICAL_CLAUDE_SECRETS,
+    CANONICAL_AGENT_SECRETS,
   );
-  for (const secretName of CANONICAL_CLAUDE_SECRETS) {
+  for (const secretName of CANONICAL_AGENT_SECRETS) {
     assert.equal(doc.on.workflow_call.secrets[secretName]?.required, false);
   }
 
@@ -310,10 +313,10 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     );
     const expectedSecrets =
       name === "factory-pr-pipeline.yml"
-        ? [...CANONICAL_CLAUDE_SECRETS, "AUTO_MERGE_TOKEN"].sort()
+        ? [...CANONICAL_AGENT_SECRETS, "AUTO_MERGE_TOKEN"].sort()
         : name === "factory-pr-pipeline-unblock.yml"
-          ? [...CANONICAL_CLAUDE_SECRETS, "PUSH_TOKEN"].sort()
-          : CANONICAL_CLAUDE_SECRETS;
+          ? [...CANONICAL_AGENT_SECRETS, "PUSH_TOKEN"].sort()
+          : CANONICAL_AGENT_SECRETS;
     assert.deepEqual(
       Object.keys(doc.on.workflow_call.secrets ?? {}).sort(),
       expectedSecrets,
@@ -351,7 +354,7 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
       );
       for (const [key, value] of passedSecrets) {
         assert.ok(
-          CANONICAL_CLAUDE_SECRETS.includes(key),
+          CANONICAL_AGENT_SECRETS.includes(key),
           `${name} job ${jobId} secret ${key} must be canonical`,
         );
         assert.equal(
@@ -775,4 +778,61 @@ test("factory-pr-pipeline.yml classifies Dependabot policy tier and exposes depe
   assert.equal(classifyStep?.with?.command, "classify-dependabot-tier");
   assert.match(text, /"\$DEPENDABOT_TIER" == "auto"/u);
   assert.match(text, /"\$DEPENDABOT_TIER" == "review"/u);
+});
+
+test("_agent-leg.yml, factory-pr-pipeline.yml, and factory-sweep.yml wire multi-agent AgentAdapter, sync/parallel DAG, and simplify cadence", () => {
+  const legDoc = readWorkflow("_agent-leg.yml").doc;
+  const legSteps = legDoc.jobs["run-agent-leg"].steps;
+  const resolveAdapter = legSteps.find((s) => s.id === "resolve-adapter");
+  const invokeAdapter = legSteps.find((s) => s.id === "agent-adapter");
+  const claudeSettings = legSteps.find(
+    (s) => s.uses === "$/.github/actions/apply-claude-managed-settings",
+  );
+  assert.equal(resolveAdapter?.with?.command, "resolve-adapter");
+  assert.equal(invokeAdapter?.with?.command, "invoke-agent-adapter");
+  assert.match(
+    String(claudeSettings?.if ?? ""),
+    /inputs\.adapter == '' \|\| inputs\.adapter == 'claude'/u,
+  );
+  assert.match(
+    String(invokeAdapter?.env?.FACTORY_OPENAI_CREDENTIAL ?? ""),
+    /secrets\.OPENAI_API_KEY/u,
+  );
+  assert.match(
+    String(invokeAdapter?.env?.FACTORY_GEMINI_CREDENTIAL ?? ""),
+    /secrets\.GEMINI_API_KEY/u,
+  );
+  assert.match(
+    String(invokeAdapter?.env?.FACTORY_CUSTOM_CREDENTIAL ?? ""),
+    /secrets\.CUSTOM_AGENT_TOKEN/u,
+  );
+  assert.doesNotMatch(
+    String(invokeAdapter?.env?.FACTORY_OPENAI_CREDENTIAL ?? ""),
+    /GEMINI_API_KEY|CUSTOM_AGENT_TOKEN/u,
+  );
+  assert.ok(
+    legSteps.some((s) => s.name === "Ensure provider CLI and credential"),
+  );
+
+  const prDoc = readWorkflow("factory-pr-pipeline.yml").doc;
+  const dagStep = prDoc.jobs["resolve-pr-context"].steps.find(
+    (s) => s.id === "dag",
+  );
+  assert.equal(dagStep?.with?.command, "plan-stage-dag");
+  assert.ok(prDoc.jobs["review-security-sync"] !== undefined);
+  assert.ok(prDoc.jobs["verify-spec-sync"] !== undefined);
+  assert.ok(
+    prDoc.jobs["publish-pipeline-verdict"].needs.includes(
+      "review-security-sync",
+    ),
+  );
+  assert.ok(
+    prDoc.jobs["publish-pipeline-verdict"].needs.includes("verify-spec-sync"),
+  );
+
+  const sweepDoc = readWorkflow("factory-sweep.yml").doc;
+  const cadenceStep = sweepDoc.jobs["select-sweep-window"].steps.find(
+    (s) => s.id === "cadence",
+  );
+  assert.equal(cadenceStep?.with?.command, "evaluate-simplify-cadence");
 });

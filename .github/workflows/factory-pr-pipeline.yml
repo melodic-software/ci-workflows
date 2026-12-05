@@ -63,7 +63,25 @@ on:
           pull-requests:write for arming/disarming/enqueueing auto-merge so
           merged commits trigger on:push release and post-merge workflows.
         required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret for `codex` adapter legs.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret for `gemini` adapter legs.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Optional bearer/API token secret for `custom-command` adapter legs.
+        required: false
     outputs:
+      pipeline-execution-mode:
+        description: Resolved PR pipeline execution mode (`parallel` or `sync`).
+        value: ${{ jobs.resolve-pr-context.outputs.execution-mode }}
+      pipeline-stage-order:
+        description: JSON array of planned PR pipeline stages in execution order.
+        value: ${{ jobs.resolve-pr-context.outputs.stage-order }}
+      pre-review-simplify:
+        description: '`true` when `.factory.json` selects `conveyor.simplify.trigger = "pre-review"`.'
+        value: ${{ jobs.resolve-pr-context.outputs.pre-review-simplify }}
       merge-risk-tier:
         description: Deterministic merge-risk tier (`low`, `medium`, `high`, or `critical`).
         value: ${{ jobs.resolve-pr-context.outputs.merge-risk-tier }}
@@ -126,6 +144,12 @@ jobs:
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
       merge-enabled: ${{ steps.cfg-merge.outputs.stage-enabled }}
       use-api-key: ${{ steps.cred.outputs.use-api-key || 'false' }}
+      code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
+      sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
+      spec-has-primary-key: ${{ steps.cred.outputs.spec-has-primary-key || 'false' }}
+      execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
+      stage-order: ${{ steps.dag.outputs.pipeline-stage-order || '["code-review","security-review","spec-verify","bugbot-triage"]' }}
+      pre-review-simplify: ${{ steps.cfg-code.outputs.simplify-trigger == 'pre-review' && 'true' || 'false' }}
       spec-verify-enabled: ${{ steps.cfg-spec.outputs.stage-enabled }}
       spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
@@ -136,14 +160,20 @@ jobs:
       shard-count: ${{ steps.partition.outputs.shard-count || '1' }}
       coverage-mode: ${{ steps.partition.outputs.coverage-mode || 'full' }}
       shard-matrix: ${{ steps.partition.outputs.shard-matrix }}
+      code-adapter: ${{ steps.cfg-code.outputs.adapter }}
+      code-adapter-command: ${{ steps.cfg-code.outputs.adapter-command }}
       code-model: ${{ steps.cfg-code.outputs.model }}
       code-effort: ${{ steps.cfg-code.outputs.effort }}
       code-max-turns: ${{ steps.cfg-code.outputs.max-turns }}
       code-prompt: ${{ steps.cfg-code.outputs.prompt }}
+      sec-adapter: ${{ steps.cfg-sec.outputs.adapter }}
+      sec-adapter-command: ${{ steps.cfg-sec.outputs.adapter-command }}
       sec-model: ${{ steps.cfg-sec.outputs.model }}
       sec-effort: ${{ steps.cfg-sec.outputs.effort }}
       sec-max-turns: ${{ steps.cfg-sec.outputs.max-turns }}
       sec-prompt: ${{ steps.cfg-sec.outputs.prompt }}
+      spec-adapter: ${{ steps.cfg-spec.outputs.adapter }}
+      spec-adapter-command: ${{ steps.cfg-spec.outputs.adapter-command }}
       spec-model: ${{ steps.cfg-spec.outputs.model }}
       spec-effort: ${{ steps.cfg-spec.outputs.effort }}
       spec-max-turns: ${{ steps.cfg-spec.outputs.max-turns }}
@@ -185,18 +215,6 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
-      - name: Check configured API key availability
-        id: cred
-        if: ${{ vars.CLAUDE_API_KEYS_DISABLED != 'true' && vars.REVIEWS_KEY_EXHAUSTED != 'true' }}
-        shell: bash
-        env:
-          HAS_API_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
-        run: |
-          set -euo pipefail
-          if [[ "$HAS_API_KEY" == "true" ]]; then
-            echo "use-api-key=true" >>"$GITHUB_OUTPUT"
-          fi
-
       - name: Resolve code review config
         id: cfg-code
         uses: $/.github/actions/run-factory-core
@@ -232,6 +250,38 @@ jobs:
           config-path: ${{ inputs.config-path }}
           stage: merge
           write-summary: 'false'
+
+      - name: Check configured API key availability
+        id: cred
+        shell: bash
+        env:
+          CLAUDE_DISABLED: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' || vars.REVIEWS_KEY_EXHAUSTED == 'true' }}
+          HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
+          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          CODE_ADAPTER: ${{ steps.cfg-code.outputs.adapter }}
+          SEC_ADAPTER: ${{ steps.cfg-sec.outputs.adapter }}
+          SPEC_ADAPTER: ${{ steps.cfg-spec.outputs.adapter }}
+        run: |
+          set -euo pipefail
+          use_claude="false"
+          if [[ "$CLAUDE_DISABLED" != "true" && "$HAS_CLAUDE_KEY" == "true" ]]; then
+            use_claude="true"
+          fi
+          has_key_for() {
+            case "$1" in
+              codex) [[ "$HAS_OPENAI_KEY" == "true" ]] && echo "true" || echo "false" ;;
+              gemini) [[ "$HAS_GEMINI_KEY" == "true" ]] && echo "true" || echo "false" ;;
+              custom-command) echo "true" ;;
+              *) echo "$use_claude" ;;
+            esac
+          }
+          {
+            echo "use-api-key=$use_claude"
+            echo "code-has-primary-key=$(has_key_for "$CODE_ADAPTER")"
+            echo "sec-has-primary-key=$(has_key_for "$SEC_ADAPTER")"
+            echo "spec-has-primary-key=$(has_key_for "$SPEC_ADAPTER")"
+          } >>"$GITHUB_OUTPUT"
 
       - name: Fetch PR metadata and GraphQL review threads
         id: fetch
@@ -716,6 +766,7 @@ jobs:
           MERGE_EN: ${{ steps.cfg-merge.outputs.stage-enabled }}
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
           DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
+          DAG_PAYLOAD: ${{ runner.temp }}/stage-dag-payload.json
         run: |
           set -euo pipefail
           run_code="false"
@@ -757,11 +808,29 @@ jobs:
             echo "run-bugbot-triage=$run_triage"
             echo "run-auto-merge=$run_auto_merge"
           } >>"$GITHUB_OUTPUT"
+          RUN_CODE="$run_code" RUN_SEC="$run_sec" RUN_SPEC="$run_spec" RUN_TRIAGE="$run_triage" node -e '
+            const fs = require("node:fs");
+            const enabledStages = [];
+            if (process.env.RUN_CODE === "true") enabledStages.push("code-review");
+            if (process.env.RUN_SEC === "true") enabledStages.push("security-review");
+            if (process.env.RUN_SPEC === "true") enabledStages.push("spec-verify");
+            if (process.env.RUN_TRIAGE === "true") enabledStages.push("bugbot-triage");
+            fs.writeFileSync(process.env.DAG_PAYLOAD, JSON.stringify({ enabledStages }));
+          '
+
+      - name: Plan PR pipeline stage DAG
+        id: dag
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: plan-stage-dag
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/stage-dag-payload.json
+          write-summary: 'false'
 
   review-code:
     name: Review Code
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-code-review == 'true' && needs.resolve-pr-context.outputs.use-api-key == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.run-code-review == 'true' && needs.resolve-pr-context.outputs.code-has-primary-key == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -796,14 +865,20 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.code-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.code-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   gate-code-subscription:
     name: Gate Code Subscription
     needs: [resolve-pr-context, review-code]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-code-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code.outputs.handoff == 'true' || needs.review-code.result == 'failure') }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-code-review == 'true' && needs.resolve-pr-context.outputs.code-adapter == 'claude' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code.outputs.handoff == 'true' || needs.review-code.result == 'failure') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -1009,7 +1084,7 @@ jobs:
   review-security:
     name: Review Security
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-security-review == 'true' && needs.resolve-pr-context.outputs.use-api-key == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.run-security-review == 'true' && needs.resolve-pr-context.outputs.sec-has-primary-key == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -1044,14 +1119,69 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.sec-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.sec-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+
+  review-security-sync:
+    name: Review Security (Sync)
+    needs: [resolve-pr-context, review-code, gate-code-subscription, review-code-subscription, gate-code-fallback, review-code-fallback]
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode == 'sync' && needs.resolve-pr-context.outputs.run-security-review == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.resolve-pr-context.outputs.shard-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: security-review
+      role: ${{ inputs.role }}
+      leg-id: s${{ matrix.shard.id }}-api-key
+      credential-kind: ${{ needs.resolve-pr-context.outputs.sec-has-primary-key == 'true' && 'api-key' || 'subscription' }}
+      prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/security-review.schema.json
+      context-artifact: ${{ matrix.shard.artifact }}
+      trusted-prompts-only: true
+      model: ${{ needs.resolve-pr-context.outputs.sec-model }}
+      effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
+      max-turns: ${{ matrix.shard.sec_max_turns || matrix.shard.max_turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.head-sha }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.sec-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.sec-adapter-command }}
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+    secrets:
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   gate-security-subscription:
     name: Gate Security Subscription
     needs: [resolve-pr-context, review-security]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-security-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security.outputs.handoff == 'true' || needs.review-security.result == 'failure') }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.sec-adapter == 'claude' && needs.resolve-pr-context.outputs.run-security-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security.outputs.handoff == 'true' || needs.review-security.result == 'failure') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -1257,7 +1387,7 @@ jobs:
   verify-spec:
     name: Verify Spec
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-spec-verify == 'true' && needs.resolve-pr-context.outputs.use-api-key == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && needs.resolve-pr-context.outputs.spec-has-primary-key == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -1293,14 +1423,70 @@ jobs:
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.spec-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.spec-adapter-command }}
+      config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+
+  verify-spec-sync:
+    name: Verify Spec (Sync)
+    needs: [resolve-pr-context, review-code, review-security-sync]
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode == 'sync' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: spec-verify
+      role: ${{ inputs.role }}
+      leg-id: spec-verify
+      credential-kind: ${{ needs.resolve-pr-context.outputs.spec-has-primary-key == 'true' && 'api-key' || 'subscription' }}
+      prompt-file: ${{ needs.resolve-pr-context.outputs.spec-prompt }}
+      json-schema-file: packages/factory-core/src/slices/pr-pipeline/spec-verify.schema.json
+      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
+      trusted-prompts-only: true
+      model: ${{ needs.resolve-pr-context.outputs.spec-model }}
+      effort: ${{ needs.resolve-pr-context.outputs.spec-effort }}
+      max-turns: ${{ needs.resolve-pr-context.outputs.spec-max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+        Bash
+      allowed-tools: |
+        Read
+        Grep
+        Glob
+        Bash
+      disallowed-tools: |
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      checkout-ref: ${{ inputs.head-sha }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ needs.resolve-pr-context.outputs.spec-adapter }}
+      adapter-command: ${{ needs.resolve-pr-context.outputs.spec-adapter-command }}
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+    secrets:
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   verify-spec-subscription:
     name: Verify Spec Subscription
     needs: [resolve-pr-context, verify-spec]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && (needs.verify-spec.outputs.handoff == 'true' || (needs.resolve-pr-context.outputs.use-api-key != 'true' && needs.verify-spec.result == 'skipped')) }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.spec-adapter == 'claude' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && (needs.verify-spec.outputs.handoff == 'true' || (needs.resolve-pr-context.outputs.use-api-key != 'true' && needs.verify-spec.result == 'skipped')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -1425,11 +1611,13 @@ jobs:
       - gate-code-fallback
       - review-code-fallback
       - review-security
+      - review-security-sync
       - gate-security-subscription
       - review-security-subscription
       - gate-security-fallback
       - review-security-fallback
       - verify-spec
+      - verify-spec-sync
       - verify-spec-subscription
       - verify-spec-fallback
       - triage-bot-threads
@@ -1487,6 +1675,7 @@ jobs:
           SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           SPEC_KEY_RES: ${{ needs.verify-spec.result }}
+          SPEC_SYNC_RES: ${{ needs.verify-spec-sync.result }}
           SPEC_SUB_RES: ${{ needs.verify-spec-subscription.result }}
           SPEC_FB_RES: ${{ needs.verify-spec-fallback.result }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -1496,9 +1685,9 @@ jobs:
         run: |
           set -euo pipefail
           spec_res="skipped"
-          if [[ "$SPEC_FB_RES" == "success" || "$SPEC_SUB_RES" == "success" || "$SPEC_KEY_RES" == "success" ]]; then
+          if [[ "$SPEC_FB_RES" == "success" || "$SPEC_SUB_RES" == "success" || "$SPEC_KEY_RES" == "success" || "$SPEC_SYNC_RES" == "success" ]]; then
             spec_res="success"
-          elif [[ "$SPEC_FB_RES" == "failure" || "$SPEC_SUB_RES" == "failure" || "$SPEC_KEY_RES" == "failure" ]]; then
+          elif [[ "$SPEC_FB_RES" == "failure" || "$SPEC_SUB_RES" == "failure" || "$SPEC_KEY_RES" == "failure" || "$SPEC_SYNC_RES" == "failure" ]]; then
             spec_res="failure"
           fi
           SPEC_RES="$spec_res" node -e '

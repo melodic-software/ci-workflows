@@ -33,21 +33,27 @@ import {
   evaluateAutoMergeEligibility,
   evaluateChecksOutcome,
   evaluateConwipReplenishment,
+  evaluateSimplifyCadence,
   evaluateUnblockEligibility,
   exportOtlpPayload,
   formatKpiRollupNdjson,
   loadConfig,
   MAX_SHARDS,
   mergeRawAndNumstat,
+  PROVIDER_CREDENTIAL_ENV,
   parseGitDiffNumstat,
   parseGitDiffRaw,
   parseScopeKnowledgeBase,
   partitionPrDiff,
+  planStageExecution,
   reducePrPipelineVerdicts,
   renderKpiRollupMarkdown,
   renderPrVerdictComment,
   renderStageStepSummary,
   renderUnblockStickyComment,
+  resolveAgentAdapter,
+  resolveStageAdapterConfig,
+  SUPPORTED_PROVIDERS,
   scoreMergeRisk,
   selectPathsForPatchFetch,
   shouldSkipSpecVerify,
@@ -268,23 +274,42 @@ export function executeCommand({
     const prompt = stageRouting?.prompt ?? defaults.prompt;
     const prePushSimplify =
       stageRouting?.prePushSimplify ??
-      ("prePushSimplify" in defaults
-        ? Boolean(defaults.prePushSimplify)
-        : false);
+      (stage === "work" && config.conveyor.simplify.trigger === "pre-review"
+        ? true
+        : "prePushSimplify" in defaults
+          ? Boolean(defaults.prePushSimplify)
+          : false);
+    const adapter = stageRouting?.adapter ?? config.routing.defaultAdapter;
+    const adapterCommand =
+      stageRouting?.command && stageRouting.command.length > 0
+        ? JSON.stringify(stageRouting.command)
+        : "";
+    const adapterCredentialEnv =
+      PROVIDER_CREDENTIAL_ENV[adapter] ?? "ANTHROPIC_API_KEY";
 
     return {
       outputs: {
         "result-json": JSON.stringify(config),
         "stage-enabled": String(Boolean(enabled)),
+        adapter: String(adapter),
+        "adapter-command": adapterCommand,
+        "adapter-credential-env": adapterCredentialEnv,
         model: String(model),
         effort: String(effort),
         "max-turns": String(maxTurns),
         prompt: String(prompt),
         "pre-push-simplify": String(Boolean(prePushSimplify)),
+        "pipeline-execution-mode": String(config.pipeline.executionMode),
+        "pipeline-stage-order": JSON.stringify(config.pipeline.stageOrder),
         "dossier-enabled": String(Boolean(config.conveyor.dossier.enabled)),
         "dossier-branch-prefix": String(config.conveyor.dossier.branchPrefix),
         "post-merge-simplify-every": String(
           config.conveyor.postMergeSimplifyEvery,
+        ),
+        "simplify-trigger": String(config.conveyor.simplify.trigger),
+        "simplify-every-merges": String(config.conveyor.simplify.everyMerges),
+        "simplify-interval-hours": String(
+          config.conveyor.simplify.intervalHours,
         ),
         "conwip-enabled": String(Boolean(config.conveyor.conwip.enabled)),
         "conwip-low-water": String(config.conveyor.conwip.lowWater),
@@ -1186,14 +1211,349 @@ export function executeCommand({
     };
   }
 
+  if (command === "resolve-adapter") {
+    const payload = payloadFile ? readPayload(payloadFile) : {};
+    const config = allowWorkspaceOverride
+      ? loadWorkspaceConfig(workspaceDir, configPath).config
+      : DEFAULT_FACTORY_CONFIG;
+    const stageKey =
+      typeof payload.stage === "string" && payload.stage !== ""
+        ? payload.stage
+        : stage;
+    const overrideAdapter =
+      typeof payload.adapter === "string" && payload.adapter.trim() !== ""
+        ? payload.adapter.trim()
+        : "";
+    let overrideCommand;
+    if (
+      typeof payload.adapterCommand === "string" &&
+      payload.adapterCommand.trim() !== ""
+    ) {
+      const parsedCmd = JSON.parse(payload.adapterCommand);
+      if (
+        !Array.isArray(parsedCmd) ||
+        parsedCmd.length === 0 ||
+        parsedCmd.some((p) => typeof p !== "string" || p.trim() === "")
+      ) {
+        throw new Error(
+          "adapter-command must be a JSON array of non-empty strings",
+        );
+      }
+      overrideCommand = parsedCmd;
+    } else if (
+      Array.isArray(payload.adapterCommand) &&
+      payload.adapterCommand.length > 0
+    ) {
+      overrideCommand = payload.adapterCommand;
+    }
+
+    let resolved;
+    if (overrideAdapter) {
+      if (!SUPPORTED_PROVIDERS.includes(/** @type {any} */ (overrideAdapter))) {
+        throw new Error(
+          `unsupported adapter "${overrideAdapter}"; supported: ${SUPPORTED_PROVIDERS.join(", ")}`,
+        );
+      }
+      const fallbackStageCmd = allowWorkspaceOverride
+        ? config.routing.stages[stageKey]?.command
+        : undefined;
+      const effectiveCommand = overrideCommand ?? fallbackStageCmd;
+      if (
+        overrideAdapter === "custom-command" &&
+        (!effectiveCommand || effectiveCommand.length === 0)
+      ) {
+        throw new Error(
+          'custom-command adapter requires a non-empty "adapter-command" JSON array',
+        );
+      }
+      resolved = {
+        providerId: /** @type {any} */ (overrideAdapter),
+        credentialEnvVar:
+          PROVIDER_CREDENTIAL_ENV[/** @type {any} */ (overrideAdapter)],
+        ...(effectiveCommand ? { command: effectiveCommand } : {}),
+      };
+    } else {
+      resolved = resolveStageAdapterConfig(config, stageKey);
+      if (overrideCommand) {
+        resolved = { ...resolved, command: overrideCommand };
+      }
+    }
+
+    return {
+      outputs: {
+        "result-json": JSON.stringify(resolved),
+        adapter: String(resolved.providerId),
+        "adapter-command": resolved.command
+          ? JSON.stringify(resolved.command)
+          : "",
+        "adapter-credential-env": String(resolved.credentialEnvVar),
+      },
+      summaryMarkdown: "",
+    };
+  }
+
+  if (command === "plan-stage-dag") {
+    const payload = payloadFile ? readPayload(payloadFile) : {};
+    const { config } = loadWorkspaceConfig(workspaceDir, configPath);
+    const enabledStages = Array.isArray(payload.enabledStages)
+      ? payload.enabledStages.filter((s) => typeof s === "string" && s !== "")
+      : Object.entries(config.stages)
+          .filter(([, toggle]) => toggle.enabled)
+          .map(([name]) => name);
+    const executionMode =
+      payload.executionMode === "sync" || payload.executionMode === "parallel"
+        ? payload.executionMode
+        : config.pipeline.executionMode;
+    const stageOrder = Array.isArray(payload.stageOrder)
+      ? payload.stageOrder.filter((s) => typeof s === "string")
+      : config.pipeline.stageOrder;
+    const plan = planStageExecution({
+      executionMode,
+      stageOrder,
+      enabledStages,
+    });
+    return {
+      outputs: {
+        "result-json": JSON.stringify(plan),
+        "pipeline-execution-mode": plan.executionMode,
+        "pipeline-stage-order": JSON.stringify(plan.orderedStages),
+        "pipeline-waves": JSON.stringify(plan.waves),
+      },
+      summaryMarkdown: "",
+    };
+  }
+
+  if (command === "evaluate-simplify-cadence") {
+    const payload = payloadFile ? readPayload(payloadFile) : {};
+    const { config } = loadWorkspaceConfig(workspaceDir, configPath);
+    const trigger =
+      payload.trigger === "pre-review" ||
+      payload.trigger === "post-merge-count" ||
+      payload.trigger === "post-merge-interval"
+        ? payload.trigger
+        : config.conveyor.simplify.trigger;
+    const everyMerges =
+      typeof payload.everyMerges === "number"
+        ? payload.everyMerges
+        : config.conveyor.simplify.everyMerges;
+    const intervalHours =
+      typeof payload.intervalHours === "number"
+        ? payload.intervalHours
+        : config.conveyor.simplify.intervalHours;
+    const decision = evaluateSimplifyCadence({
+      trigger,
+      everyMerges,
+      intervalHours,
+      mergesSinceSweep: Number(payload.mergesSinceSweep ?? 0),
+      ...(typeof payload.lastSweepTimestampIso === "string"
+        ? { lastSweepTimestampIso: payload.lastSweepTimestampIso }
+        : {}),
+      ...(typeof payload.nowIso === "string" ? { nowIso: payload.nowIso } : {}),
+      hasOpenSweepPr: Boolean(payload.hasOpenSweepPr),
+    });
+    return {
+      outputs: {
+        "result-json": JSON.stringify(decision),
+        "simplify-should-run": String(decision.shouldRunPostMerge),
+        "simplify-pre-review": String(decision.preReviewEnabled),
+        "simplify-trigger": decision.trigger,
+        "simplify-reason": decision.reason,
+      },
+      summaryMarkdown: "",
+    };
+  }
+
   throw new Error(`unknown run-factory-core command: ${command}`);
 }
 
 /**
- * Execute an async `run-factory-core` subcommand (`emit-telemetry`) or delegate to `executeCommand`.
- * @param {Parameters<typeof executeCommand>[0]} params
+ * Execute an async `run-factory-core` subcommand (`emit-telemetry` or `invoke-agent-adapter`)
+ * or delegate to `executeCommand`.
+ * @param {Parameters<typeof executeCommand>[0] & { readonly runProcess?: import("../../../packages/factory-core/src/shared/types.js").ProcessRunner }} params
  */
 export async function executeCommandAsync(params) {
+  if (params.command === "invoke-agent-adapter") {
+    const payload = readPayload(params.payloadFile ?? "");
+    const providerId =
+      /** @type {import("../../../packages/factory-core/src/shared/types.js").AgentProviderId} */ (
+        String(payload.providerId ?? "claude")
+      );
+    const command = Array.isArray(payload.command)
+      ? payload.command.filter((p) => typeof p === "string" && p.trim() !== "")
+      : undefined;
+    const adapter = resolveAgentAdapter({
+      providerId,
+      ...(command && command.length > 0 ? { command } : {}),
+      ...(typeof payload.binary === "string" && payload.binary !== ""
+        ? { binary: payload.binary }
+        : {}),
+      ...(params.runProcess !== undefined
+        ? { runProcess: params.runProcess }
+        : {}),
+    });
+
+    const credentialEnvVar =
+      typeof payload.credentialEnvVar === "string" &&
+      payload.credentialEnvVar !== ""
+        ? payload.credentialEnvVar
+        : PROVIDER_CREDENTIAL_ENV[providerId];
+    const secretName =
+      typeof payload.secretName === "string" && payload.secretName !== ""
+        ? payload.secretName
+        : credentialEnvVar;
+    const credentialValue =
+      providerId === "codex"
+        ? (process.env.FACTORY_OPENAI_CREDENTIAL ??
+          process.env.FACTORY_AGENT_CREDENTIAL ??
+          "")
+        : providerId === "gemini"
+          ? (process.env.FACTORY_GEMINI_CREDENTIAL ??
+            process.env.FACTORY_AGENT_CREDENTIAL ??
+            "")
+          : providerId === "custom-command"
+            ? (process.env.FACTORY_CUSTOM_CREDENTIAL ??
+              process.env.FACTORY_AGENT_CREDENTIAL ??
+              "")
+            : (process.env.FACTORY_CLAUDE_CREDENTIAL ??
+              process.env.FACTORY_AGENT_CREDENTIAL ??
+              "");
+
+    const model = String(payload.model ?? "default");
+    if (providerId !== "custom-command" && credentialValue.trim() === "") {
+      return {
+        outputs: {
+          "result-json": JSON.stringify({
+            ok: false,
+            providerId,
+            code: "auth",
+            message: `missing required credential ${credentialEnvVar} for ${providerId} adapter`,
+          }),
+          outcome: "failure",
+          "lane-class": "auth",
+          handoff: "false",
+          "handoff-reason": "",
+          "lane-turns": "0",
+          "lane-models": model,
+          credential: secretName,
+          "execution-file": "",
+          "execution-file-clean": "false",
+          "structured-output-file": "",
+        },
+        summaryMarkdown: "",
+      };
+    }
+
+    const maxTurns = Number(payload.maxTurns ?? 25);
+    const workingDir = String(payload.workingDir ?? params.workspaceDir);
+    const allowedTools = Array.isArray(payload.allowedTools)
+      ? payload.allowedTools.filter((t) => typeof t === "string" && t !== "")
+      : [];
+    const disallowedTools = Array.isArray(payload.disallowedTools)
+      ? payload.disallowedTools.filter((t) => typeof t === "string" && t !== "")
+      : [];
+    const permissionMode =
+      typeof payload.permissionMode === "string" &&
+      payload.permissionMode !== ""
+        ? payload.permissionMode
+        : undefined;
+    const sandboxMode =
+      payload.sandboxMode === "external" ? "external" : "bwrap";
+    const traceparent =
+      typeof payload.traceparent === "string" && payload.traceparent !== ""
+        ? payload.traceparent
+        : `00-${"0".repeat(32)}-${"1".repeat(16)}-01`;
+
+    const res = await adapter.invoke({
+      promptPath: String(payload.promptPath ?? ""),
+      ...(typeof payload.jsonSchemaPath === "string" &&
+      payload.jsonSchemaPath !== ""
+        ? { jsonSchemaPath: payload.jsonSchemaPath }
+        : {}),
+      workingDir,
+      model,
+      ...(payload.effort === "low" ||
+      payload.effort === "medium" ||
+      payload.effort === "high" ||
+      payload.effort === "max"
+        ? { effort: payload.effort }
+        : {}),
+      maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
+      allowedTools,
+      ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
+      ...(permissionMode !== undefined ? { permissionMode } : {}),
+      sandbox: {
+        workspaceDir: workingDir,
+        allowNetworkHosts: [],
+        readOnlyPaths: [],
+        mode: sandboxMode,
+      },
+      traceparent,
+      credential: {
+        envVar: credentialEnvVar,
+        secretName,
+        value: credentialValue,
+      },
+    });
+
+    if (res.ok) {
+      return {
+        outputs: {
+          "result-json": JSON.stringify({
+            ok: true,
+            providerId,
+            turnsUsed: res.value.turnsUsed,
+            usage: res.value.usage,
+            transcriptPath: res.value.transcriptPath,
+            structuredOutputPath: res.value.structuredOutputPath ?? "",
+          }),
+          outcome: "success",
+          "lane-class": "",
+          handoff: "false",
+          "handoff-reason": "",
+          "lane-turns": String(res.value.turnsUsed),
+          "lane-models": model,
+          credential: secretName,
+          "execution-file": res.value.transcriptPath,
+          "execution-file-clean": "true",
+          "structured-output-file": res.value.structuredOutputPath ?? "",
+        },
+        summaryMarkdown: "",
+      };
+    }
+
+    const handoffReason =
+      res.error.code === "credit-stop"
+        ? "credit-stop"
+        : res.error.code === "rate-limit"
+          ? "limit-stop"
+          : res.error.code === "auth"
+            ? "auth"
+            : "";
+    const shouldHandoff =
+      Boolean(payload.fallbackReady) && handoffReason !== "";
+    return {
+      outputs: {
+        "result-json": JSON.stringify({
+          ok: false,
+          providerId,
+          code: res.error.code,
+          message: res.error.message,
+        }),
+        outcome: "failure",
+        "lane-class": res.error.code,
+        handoff: String(shouldHandoff),
+        "handoff-reason": handoffReason,
+        "lane-turns": "0",
+        "lane-models": model,
+        credential: secretName,
+        "execution-file": "",
+        "execution-file-clean": "false",
+        "structured-output-file": "",
+      },
+      summaryMarkdown: "",
+    };
+  }
+
   if (params.command !== "emit-telemetry") {
     return executeCommand(params);
   }
