@@ -1,7 +1,7 @@
 export {
   DEFAULT_PARALLEL_CHECK_IDS,
   evaluateChecksOutcome,
-} from "./checks-summary.mjs";
+} from "./checks-summary.ts";
 export {
   BIDI_UNICODE_REGEX,
   evaluateBidiUnicode,
@@ -9,7 +9,7 @@ export {
   evaluateFactoryRatchets,
   evaluateFunctionParams,
   evaluateInlineRunLines,
-} from "./ratchets.mjs";
+} from "./ratchets.ts";
 export {
   evaluateStaticAnalysisRatchet,
   normalizeFindingPath,
@@ -19,4 +19,4 @@ export {
   parseRuffJsonFindings,
   parseVultureTextFindings,
   STATIC_ANALYSIS_TOOLS,
-} from "./static-analysis-ratchets.mjs";
+} from "./static-analysis-ratchets.ts";

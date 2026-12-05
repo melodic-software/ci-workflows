@@ -156,10 +156,11 @@ test("Rule 2: shared/ never imports from slices/, and pure slices stay zero-I/O"
   }
 });
 
-test("Rule 3: vertical slice isolation — slices/<A> may only import shared/ or slices/<B>/index.mjs", () => {
+test("Rule 3: vertical slice isolation — production slice files never import other slices; tests only use slice barrels", () => {
   for (const sliceName of EXPECTED_SLICES) {
     const sliceDir = path.join(SLICES_ROOT, sliceName);
     for (const file of walkFiles(sliceDir, { includeTests: true })) {
+      const isTestFile = /\.test\.(?:mjs|ts)$/u.test(file);
       for (const spec of extractImports(readFileSync(file, "utf8"))) {
         if (isNodeBuiltin(spec)) continue;
         const resolved = resolveRelativeImport(file, spec);
@@ -174,12 +175,17 @@ test("Rule 3: vertical slice isolation — slices/<A> may only import shared/ or
           const parts = rel.split("/");
           const targetSlice = parts[1];
           if (targetSlice !== sliceName) {
+            if (!isTestFile) {
+              assert.fail(
+                `${path.relative(SRC_ROOT, file)} imported sibling slice ${targetSlice} (${spec}); extract shared primitives to src/shared/ instead of sideways slice imports`,
+              );
+            }
             const targetLeaf = parts.slice(2).join("/");
             assert.ok(
               targetLeaf === "index.mjs" ||
                 targetLeaf === "index.ts" ||
                 targetLeaf === "index.js",
-              `${path.relative(SRC_ROOT, file)} imported internal file ${rel}; cross-slice imports must target slices/${targetSlice}/index.mjs or index.ts`,
+              `${path.relative(SRC_ROOT, file)} imported internal file ${rel}; cross-slice test imports must target slices/${targetSlice}/index.mjs or index.ts`,
             );
           }
         } else {

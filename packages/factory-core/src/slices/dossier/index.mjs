@@ -6,5 +6,5 @@ export {
   planDossierCompensation,
   planDossierPhases,
   transitionDossierLabels,
-} from "./dossier-state-machine.mjs";
+} from "./dossier-state-machine.ts";
 export { evaluateExistingFixPivot } from "./verify-existing-fix.ts";

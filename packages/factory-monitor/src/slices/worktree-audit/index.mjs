@@ -2,4 +2,4 @@ export {
   auditWorktrees,
   parseWorktreeListPorcelain,
   renderWorktreeAuditOutput,
-} from "./worktree-auditor.mjs";
+} from "./worktree-auditor.ts";

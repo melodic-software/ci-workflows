@@ -6,7 +6,7 @@ import {
   buildLaneOutcomeEvent,
   buildOtlpSpanRecord,
   deriveTraceContext,
-} from "../../../../factory-core/src/index.mjs";
+} from "@melodic-software/factory-core";
 import { queryTraces, renderTraceOutput } from "./index.mjs";
 
 test("trace slice correlates OTLP spans and lane-outcome records across stages", () => {

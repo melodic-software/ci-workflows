@@ -9,8 +9,8 @@ import {
   buildFactorySpanAttributes,
   buildOtlpSpanRecord,
   deriveTraceContext,
-} from "../../factory-core/src/index.mjs";
-import { runCli } from "./cli.mjs";
+} from "@melodic-software/factory-core";
+import { runCli } from "./cli.ts";
 
 const SHA = "e".repeat(40);
 

@@ -5,24 +5,10 @@ import path from "node:path";
 import { test } from "node:test";
 
 const SRC_ROOT = path.resolve(import.meta.dirname, "..", "src");
+const PKG_ROOT = path.resolve(import.meta.dirname, "..");
 const SLICES_ROOT = path.join(SRC_ROOT, "slices");
 const SHARED_ROOT = path.join(SRC_ROOT, "shared");
-const FACTORY_CORE_INDEX = path.resolve(
-  import.meta.dirname,
-  "..",
-  "..",
-  "factory-core",
-  "src",
-  "index.mjs",
-);
-const FACTORY_CORE_DTS = path.resolve(
-  import.meta.dirname,
-  "..",
-  "..",
-  "factory-core",
-  "src",
-  "index.d.ts",
-);
+const FACTORY_CORE_PACKAGE = "@melodic-software/factory-core";
 const MAX_MODULE_LINES = 400;
 const MAX_README_BYTES = 5120;
 const BUILTIN_SET = new Set(
@@ -147,17 +133,20 @@ test("Rule 1: shared/ never imports from slices/, and pure slices stay zero-I/O"
   }
 });
 
-test("Rule 2: vertical slice isolation — slices/<A> may only import shared/, slices/<B>/index.mjs, or factory-core barrel", () => {
+test("Rule 2: vertical slice isolation — slices/<A> may only import shared/, slices/<B>/index.mjs, or @melodic-software/factory-core", () => {
   for (const sliceName of EXPECTED_SLICES) {
     const sliceDir = path.join(SLICES_ROOT, sliceName);
     for (const file of walkFiles(sliceDir, { includeTests: true })) {
       for (const spec of extractImports(readFileSync(file, "utf8"))) {
         if (isNodeBuiltin(spec)) continue;
-        const resolved = resolveRelativeImport(file, spec);
-        if (resolved === null) continue;
-        if (resolved === FACTORY_CORE_INDEX || resolved === FACTORY_CORE_DTS) {
+        if (
+          spec === FACTORY_CORE_PACKAGE ||
+          spec.startsWith(`${FACTORY_CORE_PACKAGE}/`)
+        ) {
           continue;
         }
+        const resolved = resolveRelativeImport(file, spec);
+        if (resolved === null) continue;
         const rel = path.relative(SRC_ROOT, resolved).replaceAll("\\", "/");
         if (rel.startsWith("slices/")) {
           const parts = rel.split("/");
@@ -174,7 +163,7 @@ test("Rule 2: vertical slice isolation — slices/<A> may only import shared/, s
         } else {
           assert.ok(
             rel.startsWith("shared/"),
-            `${path.relative(SRC_ROOT, file)} may only import shared/, slice barrels, or factory-core barrel (got ${rel})`,
+            `${path.relative(SRC_ROOT, file)} may only import shared/, slice barrels, or ${FACTORY_CORE_PACKAGE} (got ${spec})`,
           );
         }
       }
@@ -250,8 +239,12 @@ test("Rule 4: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero h
       /\b(?:MediatR|IMediator|IRequestHandler|sendCommand)\b/u,
       `${rel} must not embed MediatR single-handler indirection`,
     );
+    const textWithoutWorkspacePkg = text.replaceAll(
+      FACTORY_CORE_PACKAGE,
+      "@workspace/factory-core",
+    );
     assert.doesNotMatch(
-      text,
+      textWithoutWorkspacePkg,
       /\b(?:melodic-software|claude-code-plugins)\b/u,
       `${rel} must not hardcode consumer org/repository names`,
     );
@@ -290,5 +283,33 @@ test("Rule 5: every vertical slice provides index.mjs, short README.md (<5KB), a
       tests.length > 0,
       `slices/${sliceName} must co-locate at least one *.test.mjs or *.test.ts file`,
     );
+  }
+});
+
+test("Rule 6: zero relative cross-package ../../factory-core imports anywhere in factory-monitor", () => {
+  const dirs = [
+    SRC_ROOT,
+    path.join(PKG_ROOT, "bin"),
+    path.join(PKG_ROOT, "test"),
+  ];
+  for (const dir of dirs) {
+    for (const file of walkFiles(dir, { includeTests: true })) {
+      const rel = path.relative(PKG_ROOT, file).replaceAll("\\", "/");
+      for (const spec of extractImports(readFileSync(file, "utf8"))) {
+        assert.doesNotMatch(
+          spec,
+          /(?:\.\.\/)+factory-core(?:\/|$)/u,
+          `${rel} must import ${FACTORY_CORE_PACKAGE} via workspace exports instead of relative path "${spec}"`,
+        );
+        const resolved = resolveRelativeImport(file, spec);
+        if (resolved !== null) {
+          assert.ok(
+            resolved === PKG_ROOT ||
+              resolved.startsWith(`${PKG_ROOT}${path.sep}`),
+            `${rel} must not use relative import "${spec}" escaping packages/factory-monitor`,
+          );
+        }
+      }
+    }
   }
 });

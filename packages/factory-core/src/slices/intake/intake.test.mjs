@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 
-import { parseScopeKnowledgeBase } from "../sweep/index.mjs";
+import { parseScopeKnowledgeBase } from "../../shared/scope-filter.ts";
 import {
   evaluateIntakeAdmission,
   filterAllowedTriageLabels,

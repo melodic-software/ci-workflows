@@ -1,0 +1,282 @@
+/**
+ * Pure-TS parsers normalizing CLI output from static-analysis tools
+ * (`osv-scanner`, `biome`, `ruff`, `knip`, `vulture`) into a uniform finding shape.
+ * Zero filesystem, process, or network imports.
+ */
+
+export const STATIC_ANALYSIS_TOOLS = Object.freeze([
+  "osv-scanner",
+  "biome",
+  "ruff",
+  "knip",
+  "vulture",
+] as const);
+
+export type StaticAnalysisTool = (typeof STATIC_ANALYSIS_TOOLS)[number];
+
+export interface StaticAnalysisFinding {
+  readonly tool: StaticAnalysisTool;
+  readonly file: string;
+  readonly line?: number;
+  readonly code: string;
+  readonly message: string;
+}
+
+/**
+ * Normalize a reported path relative to `rootDir` using forward slashes.
+ */
+export function normalizeFindingPath(rawPath: string, rootDir = ""): string {
+  const normalized = String(rawPath || "").replaceAll("\\", "/");
+  const normalizedRoot = String(rootDir || "")
+    .replaceAll("\\", "/")
+    .replace(/\/+$/u, "");
+  if (normalizedRoot && normalized.startsWith(`${normalizedRoot}/`)) {
+    return normalized.slice(normalizedRoot.length + 1);
+  }
+  return normalized.replace(/^\.\//u, "");
+}
+
+function safeJsonParse(text: string): unknown {
+  const trimmed = String(text || "").trim();
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const startIdx = trimmed.search(/[{[]/u);
+    if (startIdx > 0) {
+      try {
+        return JSON.parse(trimmed.slice(startIdx));
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+/**
+ * Parse `osv-scanner scan source --format=json` output into normalized findings.
+ */
+export function parseOsvJsonFindings(
+  jsonText: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const parsed = safeJsonParse(jsonText);
+  if (!parsed || typeof parsed !== "object") return Object.freeze([]);
+  const results = (parsed as { results?: unknown }).results;
+  if (!Array.isArray(results)) return Object.freeze([]);
+  const findings: StaticAnalysisFinding[] = [];
+  for (const result of results) {
+    if (!result || typeof result !== "object") continue;
+    const sourcePath = normalizeFindingPath(
+      String(
+        (result as { source?: { path?: string } }).source?.path || "unknown",
+      ),
+      rootDir,
+    );
+    const packages = (result as { packages?: unknown }).packages;
+    if (!Array.isArray(packages)) continue;
+    for (const pkg of packages) {
+      if (!pkg || typeof pkg !== "object") continue;
+      const pkgName = String(
+        (pkg as { package?: { name?: string } }).package?.name || "unknown",
+      );
+      const vulns = (pkg as { vulnerabilities?: unknown }).vulnerabilities;
+      if (!Array.isArray(vulns)) continue;
+      for (const vuln of vulns) {
+        if (!vuln || typeof vuln !== "object") continue;
+        const id = String((vuln as { id?: string }).id || "OSV-UNKNOWN");
+        const summary = String(
+          (vuln as { summary?: string }).summary || "vulnerability detected",
+        );
+        findings.push(
+          Object.freeze({
+            tool: "osv-scanner" as const,
+            file: sourcePath,
+            code: id,
+            message: `${pkgName}: ${summary}`,
+          }),
+        );
+      }
+    }
+  }
+  return Object.freeze(findings);
+}
+
+/**
+ * Parse `biome check --reporter=json` output into normalized findings.
+ */
+export function parseBiomeJsonFindings(
+  jsonText: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const parsed = safeJsonParse(jsonText);
+  if (!parsed || typeof parsed !== "object") return Object.freeze([]);
+  const diagnostics = (parsed as { diagnostics?: unknown }).diagnostics;
+  if (!Array.isArray(diagnostics)) return Object.freeze([]);
+  const findings: StaticAnalysisFinding[] = [];
+  for (const diag of diagnostics) {
+    if (!diag || typeof diag !== "object") continue;
+    const d = diag as {
+      severity?: string;
+      category?: string;
+      description?: string;
+      location?: { path?: string | { file?: string } };
+    };
+    if (d.severity !== "error" && d.severity !== "warning") continue;
+    const rawPath =
+      typeof d.location?.path === "string"
+        ? d.location.path
+        : String(d.location?.path?.file || "unknown");
+    findings.push(
+      Object.freeze({
+        tool: "biome" as const,
+        file: normalizeFindingPath(rawPath, rootDir),
+        code: String(d.category || "biome"),
+        message: String(d.description || d.category || "biome diagnostic"),
+      }),
+    );
+  }
+  return Object.freeze(findings);
+}
+
+/**
+ * Parse `ruff check --output-format=json` output into normalized findings.
+ */
+export function parseRuffJsonFindings(
+  jsonText: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const parsed = safeJsonParse(jsonText);
+  if (!Array.isArray(parsed)) return Object.freeze([]);
+  const findings: StaticAnalysisFinding[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as {
+      filename?: string;
+      code?: string;
+      message?: string;
+      location?: { row?: number };
+    };
+    const line =
+      typeof row.location?.row === "number" ? row.location.row : undefined;
+    findings.push(
+      Object.freeze({
+        tool: "ruff" as const,
+        file: normalizeFindingPath(String(row.filename || "unknown"), rootDir),
+        ...(line !== undefined ? { line } : {}),
+        code: String(row.code || "RUFF"),
+        message: String(row.message || "ruff finding"),
+      }),
+    );
+  }
+  return Object.freeze(findings);
+}
+
+const KNIP_ISSUE_CATEGORIES = Object.freeze([
+  "files",
+  "dependencies",
+  "devDependencies",
+  "optionalPeerDependencies",
+  "unlisted",
+  "binaries",
+  "unresolved",
+  "exports",
+  "types",
+  "nsExports",
+  "nsTypes",
+  "duplicates",
+  "enumMembers",
+  "namespaceMembers",
+]);
+
+/**
+ * Parse `knip --reporter json` output into normalized findings.
+ */
+export function parseKnipJsonFindings(
+  jsonText: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const parsed = safeJsonParse(jsonText);
+  if (!parsed || typeof parsed !== "object") return Object.freeze([]);
+  const doc = parsed as { files?: unknown; issues?: unknown };
+  const findings: StaticAnalysisFinding[] = [];
+  const seenFiles = new Set<string>();
+
+  if (Array.isArray(doc.files)) {
+    for (const file of doc.files) {
+      if (typeof file !== "string" || !file) continue;
+      const norm = normalizeFindingPath(file, rootDir);
+      seenFiles.add(norm);
+      findings.push(
+        Object.freeze({
+          tool: "knip" as const,
+          file: norm,
+          code: "unused-file",
+          message: "unused file reported by knip",
+        }),
+      );
+    }
+  }
+
+  if (Array.isArray(doc.issues)) {
+    for (const entry of doc.issues) {
+      if (!entry || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      const file = normalizeFindingPath(String(rec.file || "unknown"), rootDir);
+      for (const category of KNIP_ISSUE_CATEGORIES) {
+        const list = rec[category];
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+          const itemObj =
+            item && typeof item === "object"
+              ? (item as { name?: string; line?: number })
+              : null;
+          const name =
+            typeof item === "string" ? item : String(itemObj?.name || category);
+          if (category === "files" && seenFiles.has(file)) continue;
+          if (category === "files") seenFiles.add(file);
+          const line =
+            typeof itemObj?.line === "number" ? itemObj.line : undefined;
+          findings.push(
+            Object.freeze({
+              tool: "knip" as const,
+              file,
+              ...(line !== undefined ? { line } : {}),
+              code: category === "files" ? "unused-file" : `unused-${category}`,
+              message: `${category}: ${name}`,
+            }),
+          );
+        }
+      }
+    }
+  }
+  return Object.freeze(findings);
+}
+
+/**
+ * Parse `vulture` plain-text output (`path:line: message`) into normalized findings.
+ */
+export function parseVultureTextFindings(
+  text: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const findings: StaticAnalysisFinding[] = [];
+  for (const rawLine of String(text || "").split(/\r?\n/u)) {
+    const match = /^(.+?):(\d+):\s+(.+)$/u.exec(rawLine.trim());
+    if (!match) continue;
+    const file = normalizeFindingPath(match[1] ?? "", rootDir);
+    const line = Number.parseInt(match[2] ?? "0", 10);
+    const message = (match[3] ?? "").trim();
+    findings.push(
+      Object.freeze({
+        tool: "vulture" as const,
+        file,
+        ...(Number.isInteger(line) && line > 0 ? { line } : {}),
+        code: "dead-code",
+        message,
+      }),
+    );
+  }
+  return Object.freeze(findings);
+}

@@ -3,7 +3,7 @@ import type {
   PrSnapshotIR,
   PrVerdict,
   StackFrontierVerdict,
-} from "../../../factory-core/src/index.js";
+} from "@melodic-software/factory-core";
 
 export interface MonitoredRepoConfig {
   readonly owner: string;

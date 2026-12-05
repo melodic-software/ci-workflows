@@ -5,11 +5,11 @@ export {
   formatKpiRollupNdjson,
   readJsonlRecords,
   renderKpiRollupMarkdown,
-} from "./kpi-rollup.mjs";
+} from "./kpi-rollup.ts";
 export {
   formatVerdictNdjson,
   renderFrontierOutput,
-} from "./ndjson-renderer.mjs";
+} from "./ndjson-renderer.ts";
 export {
   buildFactorySpanAttributes,
   buildLaneOutcomeEvent,
@@ -18,12 +18,12 @@ export {
   deriveTraceContext,
   isValidTraceparent,
   parseTraceparent,
-} from "./otel-telemetry.mjs";
+} from "./otel-telemetry.ts";
 export {
   exportOtlpPayload,
   OtlpEndpointError,
   validateOtlpEndpoint,
-} from "./otlp-exporter.mjs";
+} from "./otlp-exporter.ts";
 export {
   formatSeverityBadge,
   PR_VERDICT_COMMENT_MARKER,
@@ -33,4 +33,4 @@ export {
   renderUnblockStickyComment,
   UNBLOCK_STICKY_COMMENT_MARKER,
   writeStepSummary,
-} from "./step-summary-renderer.mjs";
+} from "./step-summary-renderer.ts";
