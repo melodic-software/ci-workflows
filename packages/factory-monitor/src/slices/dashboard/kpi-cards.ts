@@ -46,16 +46,33 @@ export function buildKpiCards(
   const leadSpark = history
     .map((h) => h.e2eLeadTime.p90Ms ?? h.e2eLeadTime.p50Ms)
     .filter((v): v is number => typeof v === "number");
-  const autoSpark = history.map((h) => h.autonomousMerge.autonomousMergeShare);
-  const wipSpark = history.map((h) => h.concurrencySaturation.avgUtilization);
-  const churnSpark = history.map((h) => h.prCiHoldChurn.churnRate);
-  const mqSpark = history.map((h) => h.mergeQueue.evictionRate);
-  const tokenSpark = history.map(
-    (h) => h.tokenUsage.totalInputTokens + h.tokenUsage.totalOutputTokens,
-  );
+  const autoSpark = history
+    .filter((h) => h.autonomousMerge.totalMerges > 0)
+    .map((h) => h.autonomousMerge.autonomousMergeShare);
+  const wipSpark = history
+    .filter((h) => h.concurrencySaturation.samples > 0)
+    .map((h) => h.concurrencySaturation.avgUtilization);
+  const churnSpark = history
+    .filter(
+      (h) => h.prCiHoldChurn.totalPrs > 0 || h.prCiHoldChurn.ciHoldEvents > 0,
+    )
+    .map((h) => h.prCiHoldChurn.churnRate);
+  const mqSpark = history
+    .filter((h) => h.mergeQueue.enqueuedCount > 0)
+    .map((h) => h.mergeQueue.evictionRate);
+  const tokenSpark = history
+    .map((h) => h.tokenUsage.totalInputTokens + h.tokenUsage.totalOutputTokens)
+    .filter((v) => v > 0);
 
   const totalTokens =
     kpi.tokenUsage.totalInputTokens + kpi.tokenUsage.totalOutputTokens;
+  const hasTokenData =
+    totalTokens > 0 ||
+    kpi.tokenUsage.totalCacheReadTokens > 0 ||
+    kpi.tokenUsage.totalCostUsd > 0;
+
+  const hasChurnData =
+    kpi.prCiHoldChurn.totalPrs > 0 || kpi.prCiHoldChurn.ciHoldEvents > 0;
 
   const perfPassRatio =
     kpi.perfBudget.checksCount > 0
@@ -73,8 +90,23 @@ export function buildKpiCards(
       ? Math.max(0, Math.min(1, budget.remaining / budget.limit))
       : null;
 
+  const oldestPrAgeMs = status.repositories.reduce<number | null>(
+    (maxAge, r) => {
+      if (
+        typeof r.oldestPrAgeMs === "number" &&
+        Number.isFinite(r.oldestPrAgeMs)
+      ) {
+        return maxAge === null
+          ? r.oldestPrAgeMs
+          : Math.max(maxAge, r.oldestPrAgeMs);
+      }
+      return maxAge;
+    },
+    null,
+  );
+
   const leadTone: MetricTone =
-    kpi.e2eLeadTime.p90Ms === null
+    kpi.e2eLeadTime.count === 0 || kpi.e2eLeadTime.p90Ms === null
       ? "neutral"
       : kpi.e2eLeadTime.p90Ms > LEAD_TIME_HIGH_MS
         ? "danger"
@@ -91,17 +123,18 @@ export function buildKpiCards(
           ? "ok"
           : "warn";
 
-  const wipTone: MetricTone =
-    kpi.concurrencySaturation.samples === 0 && totalMaxWip === 0
-      ? "neutral"
-      : kpi.concurrencySaturation.saturationRate > 0.5 || wipRatio >= 0.9
-        ? "danger"
-        : wipRatio >= 0.75
-          ? "warn"
-          : "ok";
+  const hasWipData = kpi.concurrencySaturation.samples > 0 || totalMaxWip > 0;
+  const wipTone: MetricTone = !hasWipData
+    ? "neutral"
+    : kpi.concurrencySaturation.saturationRate > 0.5 || wipRatio >= 0.9
+      ? "danger"
+      : wipRatio >= 0.75
+        ? "warn"
+        : "ok";
 
-  const churnTone: MetricTone =
-    kpi.prCiHoldChurn.ciHoldEvents === 0
+  const churnTone: MetricTone = !hasChurnData
+    ? "neutral"
+    : kpi.prCiHoldChurn.ciHoldEvents === 0
       ? "ok"
       : kpi.prCiHoldChurn.churnRate >= 1
         ? "danger"
@@ -123,14 +156,18 @@ export function buildKpiCards(
         ? "warn"
         : "ok";
 
-  const prTone: MetricTone =
-    status.summary.ciRegressions > 0 || status.summary.blockedPrs > 0
+  const hasFleetData =
+    status.summary.repoCount > 0 ||
+    status.summary.totalPrs > 0 ||
+    snapshot.bottlenecks.bottlenecks.length > 0;
+  const prTone: MetricTone = !hasFleetData
+    ? "neutral"
+    : status.summary.ciRegressions > 0 || status.summary.blockedPrs > 0
       ? "danger"
-      : status.summary.waitingPrs > 0
+      : status.summary.waitingPrs > 0 ||
+          snapshot.bottlenecks.bottlenecks.length > 0
         ? "warn"
-        : status.summary.totalPrs > 0
-          ? "ok"
-          : "neutral";
+        : "ok";
 
   const budgetTone: MetricTone =
     headroomRatio === null
@@ -153,11 +190,17 @@ export function buildKpiCards(
     Object.freeze({
       id: "e2e-lead-time",
       label: "E2E Lead Time (p50 / p90)",
-      primaryValue: `${formatDurationMs(kpi.e2eLeadTime.p50Ms)} / ${formatDurationMs(kpi.e2eLeadTime.p90Ms)}`,
-      detail: `n=${kpi.e2eLeadTime.count}, min ${formatDurationMs(kpi.e2eLeadTime.minMs)}, max ${formatDurationMs(kpi.e2eLeadTime.maxMs)}`,
+      primaryValue:
+        kpi.e2eLeadTime.count > 0
+          ? `${formatDurationMs(kpi.e2eLeadTime.p50Ms)} / ${formatDurationMs(kpi.e2eLeadTime.p90Ms)}`
+          : "No data yet",
+      detail:
+        kpi.e2eLeadTime.count > 0
+          ? `n=${kpi.e2eLeadTime.count}, min ${formatDurationMs(kpi.e2eLeadTime.minMs)}, max ${formatDurationMs(kpi.e2eLeadTime.maxMs)}`
+          : "0 samples (needs e2e-lead-time telemetry; units: ms/s/m/h)",
       tone: leadTone,
       ratio:
-        kpi.e2eLeadTime.p90Ms !== null
+        kpi.e2eLeadTime.count > 0 && kpi.e2eLeadTime.p90Ms !== null
           ? Math.min(1, kpi.e2eLeadTime.p90Ms / LEAD_TIME_HIGH_MS)
           : null,
       sparkline: Object.freeze(leadSpark),
@@ -168,8 +211,11 @@ export function buildKpiCards(
       primaryValue:
         kpi.autonomousMerge.totalMerges > 0
           ? formatPercent(kpi.autonomousMerge.autonomousMergeShare)
-          : "n/a",
-      detail: `${kpi.autonomousMerge.autonomousMerges}/${kpi.autonomousMerge.totalMerges} auto, ${kpi.postMergeRevert.revertedMerges} reverts (${formatPercent(kpi.postMergeRevert.revertRate)})`,
+          : "No data yet",
+      detail:
+        kpi.autonomousMerge.totalMerges > 0
+          ? `${kpi.autonomousMerge.autonomousMerges}/${kpi.autonomousMerge.totalMerges} auto, ${kpi.postMergeRevert.revertedMerges} reverts (${formatPercent(kpi.postMergeRevert.revertRate)})`
+          : "0 merges recorded (needs pr-merge telemetry)",
       tone: autoTone,
       ratio:
         kpi.autonomousMerge.totalMerges > 0
@@ -180,28 +226,30 @@ export function buildKpiCards(
     Object.freeze({
       id: "wip-conwip",
       label: "WIP / CONWIP Utilization",
-      primaryValue:
-        kpi.concurrencySaturation.samples > 0 || totalMaxWip > 0
-          ? formatPercent(wipRatio)
-          : "n/a",
-      detail: `Slots ${totalActiveWip}/${totalMaxWip}, sat ${formatPercent(kpi.concurrencySaturation.saturationRate)} (${kpi.concurrencySaturation.samples} samples)`,
+      primaryValue: hasWipData ? formatPercent(wipRatio) : "No data yet",
+      detail: !hasWipData
+        ? "No repositories or concurrency samples tracked"
+        : kpi.concurrencySaturation.samples > 0
+          ? `Slots ${totalActiveWip}/${totalMaxWip}, sat ${formatPercent(kpi.concurrencySaturation.saturationRate)} (${kpi.concurrencySaturation.samples} samples)`
+          : `Slots ${totalActiveWip}/${totalMaxWip} active PR WIP (live GitHub snapshot)`,
       tone: wipTone,
-      ratio:
-        kpi.concurrencySaturation.samples > 0 || totalMaxWip > 0
-          ? wipRatio
-          : null,
+      ratio: hasWipData ? wipRatio : null,
       sparkline: Object.freeze(wipSpark),
     }),
     Object.freeze({
       id: "ci-hold-churn",
       label: "CI Hold Churn",
-      primaryValue: `${kpi.prCiHoldChurn.ciHoldEvents} holds`,
-      detail: `${kpi.prCiHoldChurn.rechecksAfterHold} rechecks, rate ${kpi.prCiHoldChurn.churnRate.toFixed(2)} across ${kpi.prCiHoldChurn.totalPrs} PRs`,
+      primaryValue: hasChurnData
+        ? `${kpi.prCiHoldChurn.ciHoldEvents} holds`
+        : "No data yet",
+      detail: hasChurnData
+        ? `${kpi.prCiHoldChurn.rechecksAfterHold} rechecks, ${kpi.prCiHoldChurn.churnRate.toFixed(2)} holds/PR across ${kpi.prCiHoldChurn.totalPrs} PRs`
+        : "0 CI-hold telemetry samples recorded",
       tone: churnTone,
       ratio:
-        kpi.prCiHoldChurn.totalPrs > 0
+        hasChurnData && kpi.prCiHoldChurn.totalPrs > 0
           ? Math.min(1, kpi.prCiHoldChurn.churnRate)
-          : 0,
+          : null,
       sparkline: Object.freeze(churnSpark),
     }),
     Object.freeze({
@@ -210,8 +258,11 @@ export function buildKpiCards(
       primaryValue:
         kpi.mergeQueue.enqueuedCount > 0
           ? formatPercent(kpi.mergeQueue.evictionRate)
-          : "n/a",
-      detail: `${kpi.mergeQueue.evictedCount}/${kpi.mergeQueue.enqueuedCount} evicted, residency p90 ${formatDurationMs(kpi.mergeQueue.residencyP90Ms)}`,
+          : "No data yet",
+      detail:
+        kpi.mergeQueue.enqueuedCount > 0
+          ? `${kpi.mergeQueue.evictedCount}/${kpi.mergeQueue.enqueuedCount} evicted, residency p90 ${formatDurationMs(kpi.mergeQueue.residencyP90Ms)}`
+          : "0 merge-queue telemetry events recorded",
       tone: mqTone,
       ratio:
         kpi.mergeQueue.enqueuedCount > 0 ? kpi.mergeQueue.evictionRate : null,
@@ -220,9 +271,13 @@ export function buildKpiCards(
     Object.freeze({
       id: "token-usage",
       label: "Token Usage",
-      primaryValue: formatCompactCount(totalTokens),
-      detail: `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)} / Cache ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)})`,
-      tone: totalTokens > 0 ? "ok" : "neutral",
+      primaryValue: hasTokenData
+        ? `${formatCompactCount(totalTokens)} tokens`
+        : "No data yet",
+      detail: hasTokenData
+        ? `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)} / Cache ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)} USD)`
+        : "0 token telemetry events recorded (units: tokens / USD)",
+      tone: hasTokenData ? "ok" : "neutral",
       ratio:
         kpi.tokenUsage.peakRunTokens > 0
           ? Math.min(
@@ -238,8 +293,11 @@ export function buildKpiCards(
       primaryValue:
         kpi.perfBudget.checksCount > 0
           ? `${kpi.perfBudget.budgetBreaches}/${kpi.perfBudget.checksCount} breaches`
-          : "n/a",
-      detail: `p95 ${formatDurationMs(kpi.perfBudget.p95DurationMs)} vs budget ${formatDurationMs(kpi.perfBudget.budgetMs)}`,
+          : "No data yet",
+      detail:
+        kpi.perfBudget.checksCount > 0
+          ? `p95 ${formatDurationMs(kpi.perfBudget.p95DurationMs)} vs budget ${formatDurationMs(kpi.perfBudget.budgetMs)}`
+          : `0 perf-check samples (budget ${formatDurationMs(kpi.perfBudget.budgetMs)})`,
       tone: perfTone,
       ratio: perfPassRatio,
       sparkline: Object.freeze([]),
@@ -247,8 +305,12 @@ export function buildKpiCards(
     Object.freeze({
       id: "open-prs-blockers",
       label: "Open PRs & Blockers",
-      primaryValue: `${status.summary.totalPrs} PRs / ${snapshot.bottlenecks.bottlenecks.length} findings`,
-      detail: `${status.summary.readyPrs} ready, ${status.summary.waitingPrs} wait, ${status.summary.blockedPrs} blocked, ${status.summary.ciRegressions} CI reg`,
+      primaryValue: hasFleetData
+        ? `${status.summary.totalPrs} PRs / ${snapshot.bottlenecks.bottlenecks.length} findings`
+        : "No data yet",
+      detail: hasFleetData
+        ? `${status.summary.readyPrs} ready, ${status.summary.waitingPrs} wait, ${status.summary.blockedPrs} blocked, ${status.summary.ciRegressions} CI reg${oldestPrAgeMs !== null ? `, oldest ${formatDurationMs(oldestPrAgeMs)}` : ""}`
+        : "No repositories monitored yet",
       tone: prTone,
       ratio: null,
       sparkline: Object.freeze([]),
@@ -276,9 +338,11 @@ export function buildKpiCards(
       primaryValue:
         headroomRatio !== null && budget
           ? `${formatPercent(headroomRatio)} (${budget.remaining}/${budget.limit})`
-          : "offline / n/a",
+          : budget
+            ? `${budget.requestsSent} reqs / ${budget.notModifiedHits} 304s`
+            : "offline / n/a",
       detail: budget
-        ? `${budget.requestsSent} reqs, ${budget.notModifiedHits} ETag 304 hits, reset ${budget.resetAtIso ?? "n/a"}`
+        ? `${budget.requestsSent} reqs, ${budget.notModifiedHits} ETag 304 hits, peak ${formatPercent(budget.peakUtilizationRatio)}, reset ${budget.resetAtIso ?? "n/a"}`
         : "No live GitHub API budget telemetry attached",
       tone: budgetTone,
       ratio: headroomRatio,
@@ -290,8 +354,11 @@ export function buildKpiCards(
       primaryValue:
         kpi.workflowSkipRepeat.totalRuns > 0
           ? `${formatPercent(kpi.workflowSkipRepeat.skipRate)} / ${formatPercent(kpi.workflowSkipRepeat.repeatRate)}`
-          : "n/a",
-      detail: `${kpi.workflowSkipRepeat.skippedRuns} skipped, ${kpi.workflowSkipRepeat.repeatRuns} repeated of ${kpi.workflowSkipRepeat.totalRuns} runs`,
+          : "No data yet",
+      detail:
+        kpi.workflowSkipRepeat.totalRuns > 0
+          ? `${kpi.workflowSkipRepeat.skippedRuns} skipped, ${kpi.workflowSkipRepeat.repeatRuns} repeated of ${kpi.workflowSkipRepeat.totalRuns} runs`
+          : "0 workflow-run telemetry samples recorded",
       tone: skipTone,
       ratio:
         kpi.workflowSkipRepeat.totalRuns > 0

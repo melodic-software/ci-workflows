@@ -15,6 +15,37 @@ import type {
 import { reduceWatchPrState } from "../watch-pr/index.mjs";
 
 const DEFAULT_MAX_CONCURRENT = 4;
+const PR_STALE_AGE_MS = 86_400_000;
+
+function computePrAgeStats(
+  snap: RepoSnapshotInput,
+  fallbackObservedAt: string,
+): { readonly oldestPrAgeMs: number | null; readonly stalePrCount: number } {
+  const timestamps = snap.prTimestamps ?? [];
+  if (timestamps.length === 0) {
+    return { oldestPrAgeMs: null, stalePrCount: 0 };
+  }
+  const refMs = Date.parse(snap.observedAt || fallbackObservedAt);
+  if (!Number.isFinite(refMs)) {
+    return { oldestPrAgeMs: null, stalePrCount: 0 };
+  }
+  let oldestPrAgeMs: number | null = null;
+  let stalePrCount = 0;
+  for (const item of timestamps) {
+    const rawTs = item.createdAt ?? item.updatedAt;
+    if (!rawTs) continue;
+    const tsMs = Date.parse(rawTs);
+    if (!Number.isFinite(tsMs)) continue;
+    const ageMs = Math.max(0, refMs - tsMs);
+    if (oldestPrAgeMs === null || ageMs > oldestPrAgeMs) {
+      oldestPrAgeMs = ageMs;
+    }
+    if (ageMs >= PR_STALE_AGE_MS) {
+      stalePrCount += 1;
+    }
+  }
+  return { oldestPrAgeMs, stalePrCount };
+}
 
 export interface ComputeFleetStatusOptions {
   readonly observedAt?: string;
@@ -62,6 +93,7 @@ export function computeFleetStatus(
     ciRegressions += state.ciRegressions.length;
     ownerGatePendingPrs += state.ownerGatePendingPrs.length;
 
+    const ageStats = computePrAgeStats(snap, observedAt);
     repositories.push(
       Object.freeze({
         repository: `${snap.owner}/${snap.repo}`,
@@ -76,6 +108,12 @@ export function computeFleetStatus(
         openReadyIssues: snap.openReadyIssues ?? 0,
         activeWipSlots: snap.activeWipSlots ?? 0,
         maxConcurrent: snap.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,
+        ...(ageStats.oldestPrAgeMs !== null
+          ? { oldestPrAgeMs: ageStats.oldestPrAgeMs }
+          : {}),
+        ...(ageStats.stalePrCount > 0
+          ? { stalePrCount: ageStats.stalePrCount }
+          : {}),
         verdicts,
       }),
     );

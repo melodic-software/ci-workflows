@@ -140,6 +140,12 @@ export function sanitizeFleetStatus(
         openReadyIssues: toFiniteNumber(repo.openReadyIssues),
         activeWipSlots: toFiniteNumber(repo.activeWipSlots),
         maxConcurrent: toFiniteNumber(repo.maxConcurrent),
+        ...(toNullableFiniteNumber(repo.oldestPrAgeMs) !== null
+          ? { oldestPrAgeMs: toNullableFiniteNumber(repo.oldestPrAgeMs) }
+          : {}),
+        ...(toFiniteNumber(repo.stalePrCount) > 0
+          ? { stalePrCount: toFiniteNumber(repo.stalePrCount) }
+          : {}),
         verdicts: Array.isArray(repo.verdicts) ? repo.verdicts : [],
       });
     }),

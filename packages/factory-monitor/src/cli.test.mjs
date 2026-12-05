@@ -277,6 +277,7 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
     const dashLiveRepoWithTelemetry = await runCli(
       ["dashboard", "--repo", "org/app", "--telemetry", telemetryPath],
       {
+        observedAt: "2026-12-05T14:30:00.000Z",
         token: null,
         fetchImpl: async (url) => {
           const target = String(url);
@@ -321,6 +322,10 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
     assert.match(dashLiveRepoWithTelemetry.stdout, /org\/app/u);
     assert.match(dashLiveRepoWithTelemetry.stdout, /PR #77 blocked/u);
     assert.match(dashLiveRepoWithTelemetry.stdout, /10\.0m \/ 10\.0m/u);
+    assert.match(
+      dashLiveRepoWithTelemetry.stdout,
+      /Observed: 2026-12-05T14:30:00\.000Z/u,
+    );
 
     const dashServe = await runCli([
       "dashboard",
@@ -447,5 +452,171 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
     assert.doesNotMatch(dashPoisoned.stdout, /<svg onload=/iu);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("factory-monitor dashboard --serve --org continuously refreshes live state across /, /lane-factory-trends.html, /api/state, and /healthz", async () => {
+  let prPullCount = 0;
+  const factoryConfig = JSON.stringify({
+    schemaVersion: 1,
+    stages: {
+      intake: { enabled: true },
+      work: { enabled: true },
+      "code-review": { enabled: true },
+    },
+    conveyor: { conwip: { enabled: true, lowWater: 2, highWater: 6 } },
+  });
+
+  const liveServe = await runCli(
+    [
+      "dashboard",
+      "--serve",
+      "--org",
+      "acme",
+      "--interval",
+      "1",
+      "--port",
+      "0",
+      "--json",
+    ],
+    {
+      token: null,
+      fetchImpl: async (url) => {
+        const target = String(url);
+        if (target.includes("/orgs/acme/repos")) {
+          return new Response(
+            JSON.stringify([
+              {
+                name: "live-app",
+                owner: { login: "acme" },
+                archived: false,
+                default_branch: "main",
+              },
+            ]),
+            {
+              status: 200,
+              headers: {
+                etag: '"org-live"',
+                "x-ratelimit-limit": "5000",
+                "x-ratelimit-remaining": "4950",
+              },
+            },
+          );
+        }
+        if (target.endsWith("/repos/acme/live-app/contents/.factory.json")) {
+          return new Response(
+            JSON.stringify({
+              encoding: "base64",
+              content: Buffer.from(factoryConfig, "utf8").toString("base64"),
+            }),
+            { status: 200, headers: { etag: '"cfg-live"' } },
+          );
+        }
+        if (target.endsWith("/pulls?state=open&per_page=50")) {
+          prPullCount += 1;
+          const prs =
+            prPullCount === 1
+              ? [
+                  {
+                    number: 1,
+                    created_at: new Date().toISOString(),
+                    head: { sha: SHA },
+                    base: { ref: "main" },
+                    draft: false,
+                  },
+                ]
+              : [
+                  {
+                    number: 1,
+                    created_at: new Date().toISOString(),
+                    head: { sha: SHA },
+                    base: { ref: "main" },
+                    draft: false,
+                  },
+                  {
+                    number: 2,
+                    created_at: new Date().toISOString(),
+                    head: { sha: SHA },
+                    base: { ref: "main" },
+                    draft: false,
+                  },
+                ];
+          return new Response(JSON.stringify(prs), {
+            status: 200,
+            headers: {
+              "x-ratelimit-limit": "5000",
+              "x-ratelimit-remaining": "4940",
+            },
+          });
+        }
+        if (/\/pulls\/\d+$/u.test(target)) {
+          return new Response(JSON.stringify({ mergeable: true }), {
+            status: 200,
+          });
+        }
+        if (/\/pulls\/\d+\/reviews/u.test(target)) {
+          return new Response(
+            JSON.stringify([{ user: { login: "rev" }, state: "APPROVED" }]),
+            { status: 200 },
+          );
+        }
+        if (target.includes("/issues?state=open&labels=agent-ready")) {
+          return new Response(JSON.stringify([{ number: 11 }]), {
+            status: 200,
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            check_runs: [
+              {
+                name: "CI Status",
+                status: "completed",
+                conclusion: "success",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      },
+    },
+  );
+
+  try {
+    assert.equal(liveServe.exitCode, 0);
+    const meta = JSON.parse(liveServe.stdout);
+    assert.equal(meta.kind, "dashboard-serve");
+    assert.equal(meta.live, true);
+    assert.equal(meta.org, "acme");
+    assert.equal(meta.pollIntervalMs, 1000);
+
+    const state1 = await (await fetch(`${meta.url}/api/state`)).json();
+    assert.equal(state1.snapshot.status.summary.totalPrs, 1);
+    assert.equal(state1.repoConventions[0]?.repository, "acme/live-app");
+    assert.equal(state1.repoConventions[0]?.conwipHighWater, 6);
+
+    const health1 = await (await fetch(`${meta.url}/healthz`)).json();
+    assert.equal(health1.ok, true);
+    assert.ok((health1.collector.cycleCount ?? 0) >= 1);
+
+    const legacyRes = await fetch(`${meta.url}/lane-factory-trends.html`);
+    assert.equal(legacyRes.status, 200);
+    const legacyHtml = await legacyRes.text();
+    assert.match(legacyHtml, /<meta http-equiv="refresh" content="1">/u);
+    assert.match(legacyHtml, /acme\/live-app/u);
+
+    let state2 = state1;
+    for (let i = 0; i < 20; i += 1) {
+      await new Promise((r) => setTimeout(r, 150));
+      state2 = await (await fetch(`${meta.url}/api/state`)).json();
+      if (state2.snapshot.status.summary.totalPrs === 2) break;
+    }
+    assert.equal(state2.snapshot.status.summary.totalPrs, 2);
+    assert.ok((state2.snapshot.collector?.cycleCount ?? 0) >= 2);
+    assert.ok(state2.snapshot.history.length >= 2);
+
+    const refreshedHtml = await (await fetch(`${meta.url}/`)).text();
+    assert.match(refreshedHtml, /2 PRs/u);
+  } finally {
+    await liveServe.close?.();
   }
 });

@@ -23,7 +23,10 @@ const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> =
 
 const LEAD_TIME_MEDIUM_MS = 14_400_000;
 const LEAD_TIME_HIGH_MS = 86_400_000;
+const PR_AGE_MEDIUM_MS = 86_400_000;
+const PR_AGE_HIGH_MS = 259_200_000;
 const MS_PER_MINUTE = 60_000;
+const MS_PER_HOUR = 3_600_000;
 
 export interface AnalyzeBottlenecksInput {
   readonly events?: readonly Record<string, unknown>[];
@@ -143,6 +146,35 @@ export function analyzeBottlenecks(
         metricValue: kpiRollup.perfBudget.budgetBreaches,
       }),
     );
+  }
+
+  for (const snap of input.repoSnapshots ?? []) {
+    const repoKey = `${snap.owner}/${snap.repo}`;
+    const refMs = Date.parse(snap.observedAt || observedAt);
+    if (!Number.isFinite(refMs)) continue;
+    for (const ts of snap.prTimestamps ?? []) {
+      const createdRaw = ts.createdAt ?? ts.updatedAt;
+      if (!createdRaw) continue;
+      const createdMs = Date.parse(createdRaw);
+      if (!Number.isFinite(createdMs)) continue;
+      const ageMs = Math.max(0, refMs - createdMs);
+      if (ageMs >= PR_AGE_MEDIUM_MS) {
+        const hours = Math.round(ageMs / MS_PER_HOUR);
+        const ageText =
+          hours >= 48 ? `${(hours / 24).toFixed(1)}d` : `${hours}h`;
+        findings.push(
+          Object.freeze({
+            id: `pr-age-${repoKey}-${ts.number}`,
+            category: "pr-age" as const,
+            severity:
+              ageMs >= PR_AGE_HIGH_MS ? ("high" as const) : ("medium" as const),
+            repository: repoKey,
+            summary: `PR #${ts.number} has been open for ${ageText}`,
+            metricValue: ageMs,
+          }),
+        );
+      }
+    }
   }
 
   for (const repo of fleet.repositories) {
