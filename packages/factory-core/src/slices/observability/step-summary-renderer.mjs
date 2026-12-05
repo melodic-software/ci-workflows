@@ -290,39 +290,47 @@ export function renderUnblockStickyComment(input) {
     );
   }
 
-  const currentHistoryEntry = `- **Round ${roundLabel}** (${formatOutcomeBadge(input.status)})${input.pushed && input.newHeadSha ? ` \`${String(input.newHeadSha).slice(0, 7)}\`` : ""}: ${safeSummary}`;
+  const entryLabel = input.escalated
+    ? "**Escalated**"
+    : `**Round ${roundLabel}**`;
+  const currentHistoryEntry = `- ${entryLabel} (${formatOutcomeBadge(input.status)})${input.pushed && input.newHeadSha ? ` \`${String(input.newHeadSha).slice(0, 7)}\`` : ""}: ${safeSummary}`;
   const allHistory = [...prev.history, currentHistoryEntry];
-  if (prev.history.length > 0) {
-    lines.push(
-      "",
-      "<details>",
-      `<summary>Unblock round history (${allHistory.length} update(s))</summary>`,
-      "",
-      UNBLOCK_HISTORY_START,
-      ...allHistory,
-      UNBLOCK_HISTORY_END,
-      "",
-      "</details>",
-    );
-  } else {
-    lines.push(
-      "",
-      "<details>",
-      "<summary>Unblock round history (1 update(s))</summary>",
-      "",
-      UNBLOCK_HISTORY_START,
-      ...allHistory,
-      UNBLOCK_HISTORY_END,
-      "",
-      "</details>",
-    );
+
+  const markersSuffix =
+    markers.length > 0 ? `\n\n${markers.join("\n")}\n` : "\n";
+  const maxBodyBudget = Math.max(0, MAX_COMMENT_LENGTH - markersSuffix.length);
+
+  const historyOpen = [
+    "",
+    "<details>",
+    `<summary>Unblock round history (${allHistory.length} update(s))</summary>`,
+    "",
+    UNBLOCK_HISTORY_START,
+  ];
+  const historyClose = [UNBLOCK_HISTORY_END, "", "</details>"];
+
+  const basePrefix = lines.join("\n");
+  const historyOverhead =
+    `${historyOpen.join("\n")}\n${historyClose.join("\n")}`.length + 2;
+  const keptHistory = [];
+  let usedHistory = 0;
+  const historyBudget = Math.max(
+    0,
+    maxBodyBudget - basePrefix.length - historyOverhead,
+  );
+  for (let i = allHistory.length - 1; i >= 0; i -= 1) {
+    const entry = /** @type {string} */ (allHistory[i]);
+    const cost = entry.length + 1;
+    if (keptHistory.length > 0 && usedHistory + cost > historyBudget) break;
+    keptHistory.unshift(entry);
+    usedHistory += cost;
   }
 
-  if (markers.length > 0) {
-    lines.push("", ...markers);
-  }
+  const fullPrefix = [...lines, ...historyOpen, ...keptHistory, ...historyClose]
+    .join("\n")
+    .slice(0, maxBodyBudget);
 
-  return `${lines.join("\n").slice(0, MAX_COMMENT_LENGTH)}\n`;
+  return `${fullPrefix}${markersSuffix}`;
 }
 
 /**

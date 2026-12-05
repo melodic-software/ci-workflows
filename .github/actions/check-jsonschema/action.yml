@@ -49,13 +49,6 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
-    - name: Restore check-jsonschema uv cache
-      id: check-jsonschema-cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ runner.temp }}/ci-workflows-uv-cache/check-jsonschema
-        key: check-jsonschema-${{ runner.os }}-${{ runner.arch }}-${{ inputs.python-version }}-${{ inputs.version }}
-
     - name: Validate
       shell: bash
       env:
@@ -66,7 +59,6 @@ runs:
         OUTPUT_FORMAT: ${{ inputs.output-format }}
         DEFAULT_FILETYPE: ${{ inputs.default-filetype }}
         VERSION: ${{ inputs.version }}
-        UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-uv-cache/check-jsonschema
       run: |
         set -euo pipefail
         if [[ -z "${FILES// }" ]]; then
@@ -94,12 +86,3 @@ runs:
           echo "::error::files expanded to no existing paths: ${FILES}"; exit 1
         fi
         uvx "check-jsonschema@${VERSION}" "${args[@]}" "${targets[@]}"
-
-    - name: Save check-jsonschema uv cache
-      if: >-
-        (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-        && steps.check-jsonschema-cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ runner.temp }}/ci-workflows-uv-cache/check-jsonschema
-        key: ${{ steps.check-jsonschema-cache.outputs.cache-primary-key }}

@@ -228,18 +228,18 @@ else
   bad "ensure-node rejects node < 20.11" "rc=$rc path=$(cat "$T/ensure-old/path") out=$out"
 fi
 
-mkdir -p "$T/preinstalled-exact/bin"
-printf '#!/bin/sh\necho v24.21.0\n' >"$T/preinstalled-exact/bin/node"
-chmod +x "$T/preinstalled-exact/bin/node"
-: >"$T/preinstalled-exact/path"
-out=$(env -i PATH="$T/preinstalled-exact/bin:$T/ensure-mise/bin" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/cache-empty" GITHUB_PATH="$T/preinstalled-exact/path" RUNNER_TEMP="$T" \
-  bash "$SCRIPT" "$T/ensure-mise/.node-version" 2>&1)
+mkdir -p "$T/preinstalled-path/bin"
+printf '#!/bin/sh\necho v26.14.0\n' >"$T/preinstalled-path/bin/node"
+chmod +x "$T/preinstalled-path/bin/node"
+: >"$T/preinstalled-path/path"
+out=$(env -i PATH="$T/preinstalled-path/bin:$T/ensure-mise/bin" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/cache-empty" GITHUB_PATH="$T/preinstalled-path/path" RUNNER_TEMP="$T" \
+  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
 rc=$?
-if [[ $rc -eq 0 && $out == *"Found preinstalled node (v24.21.0)"* ]]; then
-  ok "install-node reuses exact preinstalled node on PATH without downloading"
+if [[ $rc -eq 0 && -z $(cat "$T/preinstalled-path/path") ]]; then
+  ok "ensure-node reuses supported preinstalled node on PATH without downloading"
 else
-  bad "install-node reuses exact preinstalled node on PATH" "rc=$rc out=$out"
+  bad "ensure-node reuses supported preinstalled node on PATH" "rc=$rc path=$(cat "$T/preinstalled-path/path") out=$out"
 fi
 
 report

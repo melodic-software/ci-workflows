@@ -14,34 +14,6 @@ version=${version#v}
 [[ ${RUNNER_OS:-}/${RUNNER_ARCH:-} == Linux/X64 ]] ||
   fail "supports Linux X64 runners only, not ${RUNNER_OS:-?}/${RUNNER_ARCH:-?}"
 
-if [[ -z ${NODE_DIST_URL:-} ]]; then
-  preinstalled_candidates=()
-  if current=$(command -v node 2>/dev/null); then
-    preinstalled_candidates+=("$current")
-  fi
-  preinstalled_candidates+=("/usr/local/bin/node")
-  for candidate in "${preinstalled_candidates[@]}"; do
-    [[ -x $candidate && $candidate != */mise/shims/* ]] || continue
-    real_bin=$(readlink -f "$candidate" 2>/dev/null || true)
-    [[ -n $real_bin && -x $real_bin && ${real_bin##*/} != mise ]] || continue
-    if [[ -n ${GITHUB_WORKSPACE:-} ]]; then
-      real_ws=$(readlink -f "$GITHUB_WORKSPACE" 2>/dev/null || printf '%s' "$GITHUB_WORKSPACE")
-      real_ws=${real_ws%/}
-      if [[ -n $real_ws && ($real_bin == "$real_ws" || $real_bin == "$real_ws"/*) ]]; then
-        continue
-      fi
-    fi
-    if [[ $(cd "${RUNNER_TEMP:-/tmp}" && "$real_bin" --version 2>/dev/null || true) == "v$version" ]]; then
-      candidate_dir=$(dirname "$candidate")
-      echo "Found preinstalled node (v$version) @ $candidate_dir"
-      if [[ $candidate != "${current:-}" ]]; then
-        echo "$candidate_dir" >>"${GITHUB_PATH:?}"
-      fi
-      exit 0
-    fi
-  done
-fi
-
 dir=${RUNNER_TOOL_CACHE:?}/node/$version/x64
 if [[ -f $dir.complete && -x $dir/bin/node ]]; then
   echo "Found in cache @ $dir"
