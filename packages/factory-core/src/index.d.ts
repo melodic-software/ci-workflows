@@ -1,5 +1,6 @@
 export * from "./shared/conwip.js";
 export type * from "./shared/policy-types.js";
+export * from "./shared/pr-template.js";
 export * from "./shared/result.js";
 export * from "./shared/scope-filter.js";
 export type * from "./shared/types.js";

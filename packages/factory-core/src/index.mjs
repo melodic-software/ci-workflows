@@ -31,6 +31,15 @@ export {
   createPrSnapshotIR,
   createReviewThreadIR,
 } from "./shared/ir/pipeline-ir.mjs";
+export {
+  DEFAULT_PR_TEMPLATE_MARKDOWN,
+  DEFAULT_PR_TEMPLATE_SECTIONS,
+  normalizePrBody,
+  PR_TEMPLATE_CANDIDATE_PATHS,
+  parsePrTemplateSections,
+  resolvePrTemplateMarkdown,
+  stripMarkdownCommentsAndFences,
+} from "./shared/pr-template.ts";
 export { err, FAILURE_CLASSES, ok } from "./shared/result.ts";
 export {
   DEFAULT_BASE_DELAY_MS,

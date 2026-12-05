@@ -107,6 +107,7 @@ jobs:
       slot-id: ${{ steps.allocate.outputs.slot-id }}
       conwip-state: ${{ steps.allocate.outputs.conwip-state }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
+      required-sections: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
       adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
@@ -285,6 +286,52 @@ jobs:
           traceparent: ${{ inputs.traceparent }}
           write-summary: 'false'
 
+      - name: Resolve local PR template
+        id: local-pr-template
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-pr-template
+          write-summary: 'false'
+
+      - name: Fetch org PR template fallback
+        id: fetch-pr-template
+        if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TEMPLATE_PAYLOAD: ${{ runner.temp }}/pr-template-input.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            let orgTemplate = null;
+            for (const orgPath of ['.github/PULL_REQUEST_TEMPLATE.md', 'PULL_REQUEST_TEMPLATE.md']) {
+              try {
+                const res = await github.rest.repos.getContent({
+                  owner: context.repo.owner,
+                  repo: '.github',
+                  path: orgPath,
+                });
+                if (res?.data && !Array.isArray(res.data) && typeof res.data.content === 'string') {
+                  orgTemplate = Buffer.from(res.data.content, 'base64').toString('utf8');
+                  break;
+                }
+              } catch (error) {
+                if (error?.status !== 404) {
+                  core.info(`Org PR template lookup (${orgPath}) skipped: ${error?.message || error}`);
+                }
+              }
+            }
+            fs.writeFileSync(process.env.TEMPLATE_PAYLOAD, JSON.stringify({ orgTemplate }), 'utf8');
+
+      - name: Resolve org PR template fallback
+        id: pr-template
+        if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-pr-template
+          payload-file: ${{ runner.temp }}/pr-template-input.json
+          write-summary: 'false'
+
       - name: Stage assigned issue context
         id: stage
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
@@ -293,6 +340,8 @@ jobs:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           SLOT_ID: ${{ steps.allocate.outputs.slot-id }}
           PRE_PUSH_SIMPLIFY: ${{ steps.config.outputs.pre-push-simplify }}
+          PR_TEMPLATE: ${{ steps.pr-template.outputs.pr-template-markdown || steps.local-pr-template.outputs.pr-template-markdown }}
+          REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/factory-work-context
         with:
@@ -301,6 +350,11 @@ jobs:
             const path = require('node:path');
             const issueNumber = Number(process.env.SELECTED_ISSUE);
             const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
+            let requiredSections = ['Summary', 'Fix', 'Verification', 'Related'];
+            try {
+              const parsed = JSON.parse(process.env.REQUIRED_SECTIONS || '[]');
+              if (Array.isArray(parsed) && parsed.length > 0) requiredSections = parsed;
+            } catch {}
             const payload = {
               kind: 'work-resolve',
               issue_number: issueNumber,
@@ -309,6 +363,8 @@ jobs:
               title: issue.title || '',
               body: issue.body || '',
               labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),
+              pr_template: process.env.PR_TEMPLATE || '',
+              required_sections: requiredSections,
             };
             fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
             fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
@@ -581,6 +637,7 @@ jobs:
         env:
           SELECTED_ISSUE: ${{ needs.select-wip-slot.outputs.selected-issue }}
           SLOT_ID: ${{ needs.select-wip-slot.outputs.slot-id }}
+          REQUIRED_SECTIONS: ${{ needs.select-wip-slot.outputs.required-sections }}
           ARTIFACT_NAME: ${{ needs.push-work.outputs.artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-work
           PUSHED: ${{ needs.push-work.outputs.pushed }}
@@ -613,17 +670,36 @@ jobs:
                   } else {
                     const issueNum = (process.env.SELECTED_ISSUE || '').trim();
                     const issueRef = issueNum ? `#${issueNum}` : '';
-                    let safeBody = String(data.pr_body || '').replace(/^#(\d+)/gmu, 'Issue #$1').trim();
+                    let requiredSections = ['Summary', 'Fix', 'Verification', 'Related'];
+                    try {
+                      const parsed = JSON.parse(process.env.REQUIRED_SECTIONS || '[]');
+                      if (Array.isArray(parsed) && parsed.length > 0) {
+                        const cleaned = parsed.map((s) => String(s || '').trim()).filter(Boolean);
+                        if (cleaned.length > 0) requiredSections = cleaned;
+                      }
+                    } catch {}
+                    let safeBody = String(data.pr_body || '').replace(/\r\n?/gu, '\n').replace(/^#(\d+)/gmu, 'Issue #$1').trim();
                     const stripNonProse = (md) =>
                       md
                         .replace(/```[\s\S]*?```/gu, '')
                         .replace(/~~~[\s\S]*?~~~/gu, '')
                         .replace(/<!--[\s\S]*?-->/gu, '')
                         .replace(/`[^`]*`/gu, '');
+                    const parseH2 = (line) => {
+                      const t = line.trim();
+                      if (!t.startsWith('##')) return null;
+                      const rest = t.slice(2);
+                      if (!/^[ \t]+/u.test(rest)) return null;
+                      const h = rest.replace(/^[ \t]+/u, '').replace(/[ \t]+#+$/u, '').trim();
+                      return h || null;
+                    };
+                    const findSectionIdx = (lines, heading) => {
+                      const target = heading.toLowerCase();
+                      return lines.findIndex((line) => parseH2(line)?.toLowerCase() === target);
+                    };
                     const hasNonEmptySection = (md, heading) => {
                       const lines = stripNonProse(md).split('\n');
-                      const startRe = new RegExp(`^##[ \\t]+${heading}[ \\t]*$`, 'iu');
-                      const idx = lines.findIndex((line) => startRe.test(line.trim()));
+                      const idx = findSectionIdx(lines, heading);
                       if (idx < 0) return false;
                       for (let i = idx + 1; i < lines.length; i += 1) {
                         const trimmed = lines[i].trim();
@@ -632,34 +708,46 @@ jobs:
                       }
                       return false;
                     };
-                    const ensureSection = (md, heading, fallback) => {
-                      if (hasNonEmptySection(md, heading)) return md;
-                      const emptyRe = new RegExp(`^(##[ \\t]+${heading}[ \\t]*)$`, 'imu');
-                      if (emptyRe.test(md)) return md.replace(emptyRe, `$1\n\n${fallback}`);
-                      return `${md}\n\n## ${heading}\n\n${fallback}`;
+                    const insertIntoSection = (md, heading, addition) => {
+                      const lines = md.split('\n');
+                      const idx = findSectionIdx(lines, heading);
+                      if (idx < 0) return null;
+                      return [...lines.slice(0, idx + 1), '', addition, ...lines.slice(idx + 1)]
+                        .join('\n')
+                        .replace(/\n{3,}/gu, '\n\n');
                     };
-                    const summaryFallback = summary || `Automated resolution for issue ${issueRef}.`;
-                    if (!safeBody) {
-                      safeBody = `## Summary\n\n${summaryFallback}`;
-                    } else if (!/^##[ \t]+Summary[ \t]*$/imu.test(stripNonProse(safeBody))) {
-                      safeBody = `## Summary\n\n${safeBody}`;
-                    } else {
-                      safeBody = ensureSection(safeBody, 'Summary', summaryFallback);
-                    }
-                    safeBody = ensureSection(
-                      safeBody,
-                      'Fix',
-                      summary || `Applies the automated patch for issue ${issueRef}.`,
-                    );
-                    const proof = tdd.proof_command
-                      ? `Ran \`${tdd.proof_command}\` inside the isolated factory-work leg.`
+                    const proofCmd = tdd.test_command || tdd.proof_command;
+                    const proof = proofCmd
+                      ? `Ran \`${proofCmd}\` inside the isolated factory-work leg.`
                       : 'Verified inside the isolated factory-work leg prior to patch export.';
-                    safeBody = ensureSection(safeBody, 'Verification', proof);
-                    safeBody = ensureSection(
-                      safeBody,
-                      'Related',
-                      issueRef ? `Closes ${issueRef}` : 'Automated factory work PR.',
-                    );
+                    const fallbackFor = (heading) => {
+                      switch (heading.toLowerCase()) {
+                        case 'summary':
+                          return summary || `Automated resolution for issue ${issueRef}.`;
+                        case 'fix':
+                          return summary || `Applies the automated patch for issue ${issueRef}.`;
+                        case 'verification':
+                          return proof;
+                        case 'related':
+                          return issueRef ? `Closes ${issueRef}` : 'Automated factory work PR.';
+                        default:
+                          return summary || `Completed for ${issueRef || 'this change'}.`;
+                      }
+                    };
+                    const firstHeading = requiredSections[0];
+                    if (!safeBody) {
+                      safeBody = `## ${firstHeading}\n\n${fallbackFor(firstHeading)}`;
+                    } else if (
+                      findSectionIdx(stripNonProse(safeBody).split('\n'), firstHeading) < 0 &&
+                      !stripNonProse(safeBody).split('\n').some((line) => parseH2(line) !== null)
+                    ) {
+                      safeBody = `## ${firstHeading}\n\n${safeBody}`;
+                    }
+                    for (const heading of requiredSections) {
+                      if (hasNonEmptySection(safeBody, heading)) continue;
+                      const fb = fallbackFor(heading);
+                      safeBody = insertIntoSection(safeBody, heading, fb) ?? `${safeBody.trimEnd()}\n\n## ${heading}\n\n${fb}`;
+                    }
                     const hasClosing =
                       issueNum !== '' &&
                       new RegExp(
@@ -667,10 +755,7 @@ jobs:
                         'iu',
                       ).test(stripNonProse(safeBody));
                     if (issueRef && !hasClosing) {
-                      safeBody = safeBody.replace(
-                        /^(##[ \t]+Related[ \t]*)$/imu,
-                        `$1\n\nCloses ${issueRef}`,
-                      );
+                      safeBody = insertIntoSection(safeBody, 'Related', `Closes ${issueRef}`) ?? `Closes ${issueRef}\n\n${safeBody}`;
                     }
                     safeBody = `${safeBody.trim()}\n`;
                     const existing = await github.rest.pulls.list({

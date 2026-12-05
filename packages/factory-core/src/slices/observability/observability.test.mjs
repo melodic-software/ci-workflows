@@ -453,6 +453,7 @@ test("renderPrVerdictComment emits sticky marker, severity badges, and collapsib
   assert.match(body, /`src\/auth\.mjs:42`/u);
   assert.doesNotMatch(body, /@reviewer\b/u);
   assert.doesNotMatch(body, /@owner\b/u);
+  assert.doesNotMatch(body, /—/u);
 });
 
 test("renderUnblockStickyComment preserves prior round markers and folds history into collapsible details", () => {
@@ -474,6 +475,7 @@ test("renderUnblockStickyComment preserves prior round markers and folds history
   assert.ok(round1.startsWith(UNBLOCK_STICKY_COMMENT_MARKER));
   assert.match(round1, /Round 1\/3/u);
   assert.match(round1, /<details>/u);
+  assert.doesNotMatch(round1, /—/u);
 
   const round2 = renderUnblockStickyComment({
     status: "needs-human",
@@ -506,6 +508,7 @@ test("renderUnblockStickyComment preserves prior round markers and folds history
   });
   assert.ok(escalated.startsWith(UNBLOCK_STICKY_COMMENT_MARKER));
   assert.match(escalated, /Escalated/u);
+  assert.doesNotMatch(escalated, /—/u);
   assert.match(escalated, /- \*\*Escalated\*\* \(/u);
   assert.match(escalated, /Unblock round history \(3 update\(s\)\)/u);
   const parsedAfterEscalate = parseUnblockRoundMarkers([{ body: escalated }]);

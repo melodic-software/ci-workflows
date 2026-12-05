@@ -14,6 +14,7 @@ ENFORCE_HOLD_LABEL="${ENFORCE_HOLD_LABEL:-false}"
 HOLD_LABEL="${HOLD_LABEL:-needs-human}"
 DEFAULT_ISSUE_REF_PATTERN='([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
 ISSUE_REF_PATTERN="${ISSUE_REF_PATTERN:-$DEFAULT_ISSUE_REF_PATTERN}"
+PR_TEMPLATE_PATH="${PR_TEMPLATE_PATH:-}"
 export ISSUE_REF_PATTERN DEFAULT_ISSUE_REF_PATTERN
 
 LINKAGE_MARKER='<!-- check-contract:linkage -->'
@@ -71,6 +72,10 @@ if [[ "$ISSUE_REF_PATTERN" == *$'\n'* || "$ISSUE_REF_PATTERN" == *$'\r'* ]]; the
   echo '::error::check-contract: issue-ref-pattern must be a single line'
   exit 1
 fi
+if [[ "$PR_TEMPLATE_PATH" == *$'\n'* || "$PR_TEMPLATE_PATH" == *$'\r'* ]]; then
+  echo '::error::check-contract: pr-template-path must be a single line'
+  exit 1
+fi
 if [[ "$ISSUE_REF_PATTERN" == '^'* || ("$ISSUE_REF_PATTERN" == *'$' && "$ISSUE_REF_PATTERN" != *'\$') ]]; then
   echo "::error::check-contract: issue-ref-pattern must not be anchored with ^ or \$: $(escape_annotation "$ISSUE_REF_PATTERN")"
   exit 1
@@ -126,14 +131,14 @@ best_effort() {
 # GraphQL, not `pulls/N`: its primary rate limit is separate from the REST one a burst of CI spends:
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#primary-rate-limit
 # shellcheck disable=SC2016 # `$owner`, `$name` and `$number` are GraphQL variables.
-pr_query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } } }'
+pr_query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } } }'
 pr_read="pull request ${REPOSITORY}#${PR_NUMBER}"
 pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -F number="$PR_NUMBER")
 # 100 queue entries of 100 labels stays far inside GraphQL's 500,000-node limit per call:
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#node-limit
 if [[ "$ENFORCE_HOLD_LABEL" == true && "${EVENT_NAME:-}" == merge_group ]]; then
   # shellcheck disable=SC2016 # `$owner`, `$name`, `$number` and `$branch` are GraphQL variables.
-  pr_query='query($owner: String!, $name: String!, $number: Int!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number labels(first: 100) { totalCount nodes { name } } } } } } } }'
+  pr_query='query($owner: String!, $name: String!, $number: Int!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number labels(first: 100) { totalCount nodes { name } } } } } } } }'
   pr_query_variables+=(-f branch="$merge_group_branch")
 fi
 hold_unreadable() {
@@ -265,6 +270,150 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   fi
   exit 0
 fi
+
+extract_template_sections() {
+  awk '
+function trim(s) {
+  sub(/^[ \t\r\n]+/, "", s)
+  sub(/[ \t\r\n]+$/, "", s)
+  return s
+}
+function run_length(s, ch,   n) {
+  n = 0
+  while (substr(s, n + 1, 1) == ch) n++
+  return n
+}
+function has_closing_run(s, start, ticks,   col, stop) {
+  col = start
+  while (col <= length(s)) {
+    if (substr(s, col, 1) != "`") { col++; continue }
+    stop = col + 1
+    while (substr(s, stop, 1) == "`") stop++
+    if (stop - col == ticks) return 1
+    col = stop
+  }
+  return 0
+}
+BEGIN {
+  comment_open = 0
+  fence_char = ""
+  fence_len = 0
+}
+{
+  line = $0
+  sub(/\r$/, "", line)
+  if (!comment_open) {
+    indent = 0
+    while (substr(line, indent + 1, 1) == " ") indent++
+    rest = substr(line, indent + 1)
+    marker_char = substr(rest, 1, 1)
+    marker_run = (marker_char == "`" || marker_char == "~") ? run_length(rest, marker_char) : 0
+    is_marker = (indent <= 3 && marker_run >= 3)
+    info = is_marker ? substr(rest, marker_run + 1) : ""
+    if (fence_char != "") {
+      if (is_marker && marker_char == fence_char && marker_run >= fence_len && info ~ /^[ \t]*$/) {
+        fence_char = ""
+        fence_len = 0
+      }
+      next
+    }
+    if (is_marker && !(marker_char == "`" && index(info, "`") > 0)) {
+      fence_char = marker_char
+      fence_len = marker_run
+      next
+    }
+  }
+  rendered = ""
+  inline_ticks = 0
+  idx = 1
+  len = length(line)
+  while (idx <= len) {
+    if (comment_open) {
+      close_at = index(substr(line, idx), "-->")
+      if (close_at == 0) break
+      comment_open = 0
+      idx = idx + close_at - 1 + 3
+      continue
+    }
+    ch = substr(line, idx, 1)
+    if (ch == "`") {
+      stop = idx + 1
+      while (substr(line, stop, 1) == "`") stop++
+      ticks = stop - idx
+      if (inline_ticks == 0 && has_closing_run(line, stop, ticks)) {
+        inline_ticks = ticks
+      } else if (inline_ticks == ticks) {
+        inline_ticks = 0
+      }
+      rendered = rendered substr(line, idx, ticks)
+      idx = stop
+      continue
+    }
+    if (inline_ticks == 0 && substr(line, idx, 4) == "<!--") {
+      comment_open = 1
+      idx += 4
+      continue
+    }
+    rendered = rendered ch
+    idx++
+  }
+  trimmed = trim(rendered)
+  if (substr(trimmed, 1, 2) == "##") {
+    heading = substr(trimmed, 3)
+    if (heading ~ /^[ \t]+/) {
+      sub(/^[ \t]+/, "", heading)
+      sub(/[ \t]+#+$/, "", heading)
+      heading = trim(heading)
+      key = tolower(heading)
+      if (heading != "" && !(key in seen)) {
+        seen[key] = 1
+        print heading
+      }
+    }
+  }
+}
+'
+}
+
+resolve_required_sections() {
+  local extracted="" candidate template_body=""
+  if [[ -n "$PR_TEMPLATE_PATH" ]]; then
+    if [[ -f "$PR_TEMPLATE_PATH" && -r "$PR_TEMPLATE_PATH" ]]; then
+      extracted="$(extract_template_sections <"$PR_TEMPLATE_PATH")"
+    fi
+  else
+    for candidate in \
+      .github/PULL_REQUEST_TEMPLATE.md \
+      .github/pull_request_template.md \
+      PULL_REQUEST_TEMPLATE.md \
+      pull_request_template.md \
+      docs/PULL_REQUEST_TEMPLATE.md \
+      docs/pull_request_template.md; do
+      if [[ -f "$candidate" && -r "$candidate" ]]; then
+        extracted="$(extract_template_sections <"$candidate")"
+        if [[ -n "$extracted" ]]; then
+          break
+        fi
+      fi
+    done
+    if [[ -z "$extracted" && -f "$pr_response" ]]; then
+      template_body="$(jq -r '
+        (.data.repository.pullRequestTemplates // [])
+        | map(select(type == "object" and (.body | type) == "string" and ((.body | gsub("[ \t\r\n]+"; "")) != "")))
+        | (map(select(((.filename // "") | ascii_downcase) | test("(^|/)pull_request_template\\.md$"))) | first) // first
+        | .body // empty
+      ' <"$pr_response" 2>/dev/null || true)"
+      if [[ -n "$template_body" ]]; then
+        extracted="$(printf '%s\n' "$template_body" | extract_template_sections)"
+      fi
+    fi
+  fi
+  if [[ -n "$extracted" ]]; then
+    printf '%s\n' "$extracted"
+  else
+    printf '%s\n' Summary Fix Verification Related
+  fi
+}
 
 analyze_body() {
   awk '
@@ -400,13 +549,21 @@ function scan_line(line,   indent, rest, lower, marked, pieces, count, i, positi
   }
 }
 
-function section_report(name,   i, trimmed, start, hashes, next_char, tail, content) {
+function section_report(name,   i, trimmed, rest, start, hashes, next_char, tail, content) {
   start = 0
   for (i = 1; i <= line_count; i++) {
     trimmed = tolower(trim(masked[i]))
-    if (trimmed ~ ("^##[ \t]+" tolower(name) "$")) {
-      start = i
-      break
+    if (substr(trimmed, 1, 2) == "##") {
+      rest = substr(trimmed, 3)
+      if (rest ~ /^[ \t]+/) {
+        sub(/^[ \t]+/, "", rest)
+        sub(/[ \t]+#+$/, "", rest)
+        rest = trim(rest)
+        if (rest == tolower(name)) {
+          start = i
+          break
+        }
+      }
     }
   }
   if (start == 0) {
@@ -453,6 +610,21 @@ BEGIN {
   # so the default keeps the original optional separator exactly.
   separator = custom ? "([ \t]+|[ \t]*:[ \t]*)" : "[ \t]*:?[ \t]*"
   closing_regex = "(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)" separator ref
+  req_count = 0
+  raw_req_count = split(ENVIRON["REQUIRED_SECTIONS"], raw_req, "\n")
+  for (i = 1; i <= raw_req_count; i++) {
+    req_name = trim(raw_req[i])
+    if (req_name != "") {
+      req_sections[++req_count] = req_name
+    }
+  }
+  if (req_count == 0) {
+    req_sections[1] = "Summary"
+    req_sections[2] = "Fix"
+    req_sections[3] = "Verification"
+    req_sections[4] = "Related"
+    req_count = 4
+  }
 }
 
 {
@@ -530,10 +702,9 @@ BEGIN {
 }
 
 END {
-  section_report("Summary")
-  section_report("Fix")
-  section_report("Verification")
-  section_report("Related")
+  for (i = 1; i <= req_count; i++) {
+    section_report(req_sections[i])
+  }
 
   body = ""
   for (i = 1; i <= line_count; i++) {
@@ -551,11 +722,11 @@ END {
 }
 
 section_guidance() {
-  case "$1" in
-    Summary) echo 'Describe what this PR changes and why, in a sentence or two.' ;;
-    Fix) echo 'State the concrete change and how it addresses the problem.' ;;
-    Verification) echo 'Record concrete evidence the change works (commands, gates, output).' ;;
-    Related) echo 'List related PRs, ADRs, or decision-log entries this PR does not close.' ;;
+  case "${1,,}" in
+    summary) echo 'Describe what this PR changes and why, in a sentence or two.' ;;
+    fix) echo 'State the concrete change and how it addresses the problem.' ;;
+    verification) echo 'Record concrete evidence the change works (commands, gates, output).' ;;
+    related) echo 'List related PRs, ADRs, or decision-log entries this PR does not close.' ;;
     *) echo 'Fill this section in.' ;;
   esac
 }
@@ -595,6 +766,8 @@ if [[ "$is_exempt_author" == true ]]; then
   linkage_result=exempt
   echo "::notice::check-contract: PR author \"$(escape_annotation "$pr_author")\" matches an exempt-authors entry; skipping the issue-linkage check."
 else
+  REQUIRED_SECTIONS="$(resolve_required_sections)"
+  export REQUIRED_SECTIONS
   analysis="$scratch/analysis.txt"
   analyze_body <"$scratch/body.txt" >"$analysis"
 
@@ -666,7 +839,7 @@ remove_linkage_label() {
   gh_api DELETE "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels/$(url_encode "$LINKAGE_LABEL")"
 }
 
-comment_heading="${LINKAGE_MARKER}"$'\n\n''**PR body contract — issue linkage**'$'\n\n'
+comment_heading="${LINKAGE_MARKER}"$'\n\n''**PR body contract: issue linkage**'$'\n\n'
 if [[ "$linkage_result" == fail ]]; then
   annotation_level=warning
   if [[ "$LINKAGE_MODE" == enforce ]]; then

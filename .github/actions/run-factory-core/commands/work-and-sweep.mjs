@@ -2,16 +2,22 @@
  * Work allocation, bot-thread triage, and simplify-sweep subcommands for `run-factory-core`.
  */
 
+import { existsSync, readFileSync, statSync } from "node:fs";
+
 import {
   allocateWipSlots,
   evaluateSimplifyCadence,
+  normalizePrBody,
+  PR_TEMPLATE_CANDIDATE_PATHS,
   renderStageStepSummary,
+  resolvePrTemplateMarkdown,
   triageBotThreads,
 } from "../../../../packages/factory-core/src/index.mjs";
 import {
   loadWorkspaceConfig,
   readOptionalPayload,
   readPayload,
+  safeResolveWithin,
 } from "./shared.mjs";
 
 /** @param {Record<string, any>} ctx */
@@ -110,8 +116,81 @@ function handleEvaluateSimplifyCadence(ctx) {
   };
 }
 
+/**
+ * Read the first readable PR template inside `workspaceDir` (or an explicit relative path).
+ * @param {string} workspaceDir
+ * @param {string} [explicitPath]
+ * @returns {string | null}
+ */
+function readLocalPrTemplate(workspaceDir, explicitPath = "") {
+  const candidates = explicitPath
+    ? [explicitPath]
+    : [...PR_TEMPLATE_CANDIDATE_PATHS];
+  for (const rel of candidates) {
+    const fullPath = safeResolveWithin(workspaceDir, rel);
+    if (!existsSync(fullPath)) continue;
+    if (!statSync(fullPath).isFile()) continue;
+    return readFileSync(fullPath, "utf8");
+  }
+  return null;
+}
+
+/** @param {Record<string, any>} ctx */
+function handleResolvePrTemplate(ctx) {
+  const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
+  const explicitPath =
+    typeof payload.templatePath === "string" ? payload.templatePath.trim() : "";
+  const repoTemplate =
+    typeof payload.repoTemplate === "string"
+      ? payload.repoTemplate
+      : readLocalPrTemplate(ctx.workspaceDir, explicitPath);
+  const orgTemplate =
+    typeof payload.orgTemplate === "string" ? payload.orgTemplate : null;
+  const resolved = resolvePrTemplateMarkdown({ repoTemplate, orgTemplate });
+  return {
+    outputs: {
+      "result-json": JSON.stringify(resolved),
+      "pr-template-source": resolved.source,
+      "pr-template-markdown": resolved.markdown,
+      "required-sections": JSON.stringify(resolved.requiredSections),
+    },
+    summaryMarkdown: "",
+  };
+}
+
+/** @param {Record<string, any>} ctx */
+function handleNormalizePrBody(ctx) {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const body = normalizePrBody({
+    body: String(payload.body ?? ""),
+    ...(Array.isArray(payload.requiredSections)
+      ? {
+          requiredSections: payload.requiredSections.map((s) => String(s)),
+        }
+      : {}),
+    ...(typeof payload.summary === "string"
+      ? { summary: payload.summary }
+      : {}),
+    ...(payload.issueNumber !== undefined && payload.issueNumber !== null
+      ? { issueNumber: String(payload.issueNumber) }
+      : {}),
+    ...(typeof payload.verificationNote === "string"
+      ? { verificationNote: payload.verificationNote }
+      : {}),
+  });
+  return {
+    outputs: {
+      "result-json": JSON.stringify({ body }),
+      "pr-body": body,
+    },
+    summaryMarkdown: "",
+  };
+}
+
 export const WORK_AND_SWEEP_COMMANDS = [
   ["allocate-wip-slots", handleAllocateWipSlots],
   ["triage-bot-threads", handleTriageBotThreads],
   ["evaluate-simplify-cadence", handleEvaluateSimplifyCadence],
+  ["resolve-pr-template", handleResolvePrTemplate],
+  ["normalize-pr-body", handleNormalizePrBody],
 ];

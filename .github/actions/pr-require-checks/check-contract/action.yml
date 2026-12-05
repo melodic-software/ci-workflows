@@ -85,6 +85,15 @@ inputs:
       own id grammar, e.g. `[a-z][a-z0-9]*-[0-9]+` for `Closes ENG-123`. Empty
       means the default; a pattern that matches the empty string is rejected.
     default: '([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
+  pr-template-path:
+    description: >-
+      Optional path to a pull-request template whose top-level `##` headings
+      define the required PR body sections. When empty, the step checks
+      standard template paths in the checked-out repository, then the
+      repository's GraphQL `pullRequestTemplates` (including organization
+      `.github` defaults), and finally falls back to `Summary`, `Fix`,
+      `Verification`, `Related`.
+    default: ''
   rate-limit-wait-seconds:
     description: >-
       Ceiling, in seconds, on the time this step spends waiting out GitHub API
@@ -144,6 +153,7 @@ runs:
         LINKAGE_LABEL: ${{ inputs.linkage-label }}
         LINKAGE_MODE: ${{ inputs.linkage-mode }}
         ISSUE_REF_PATTERN: ${{ inputs.issue-ref-pattern }}
+        PR_TEMPLATE_PATH: ${{ inputs.pr-template-path }}
         RATE_LIMIT_WAIT_SECONDS: ${{ inputs.rate-limit-wait-seconds }}
         EVENT_NAME: ${{ github.event_name }}
         MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
