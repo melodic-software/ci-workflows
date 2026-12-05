@@ -97,6 +97,7 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     permissions:
+      actions: read
       contents: read
       issues: read
       pull-requests: read
@@ -106,7 +107,7 @@ jobs:
       slot-id: ${{ steps.allocate.outputs.slot-id }}
       conwip-state: ${{ steps.allocate.outputs.conwip-state }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
-      adapter: ${{ steps.config.outputs.adapter }}
+      adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
@@ -177,6 +178,29 @@ jobs:
                 return m ? { issueNumber: Number(m[1]), slotId: `slot-${index + 1}` } : null;
               })
               .filter(Boolean);
+            try {
+              const currentRun = await withRetry(() =>
+                github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId }),
+              );
+              const workflowId = currentRun.data?.workflow_id;
+              if (workflowId) {
+                const activeRuns = await withRetry(() =>
+                  github.rest.actions.listWorkflowRuns({
+                    ...context.repo,
+                    workflow_id: workflowId,
+                    status: 'in_progress',
+                    per_page: 50,
+                  }),
+                );
+                for (const run of activeRuns.data.workflow_runs || []) {
+                  if (run.id !== context.runId && run.id < context.runId) {
+                    activeWork.push({ issueNumber: -run.id, slotId: `slot-${activeWork.length + 1}` });
+                  }
+                }
+              }
+            } catch (error) {
+              core.info(`Skipping active workflow-run CONWIP check: ${error.message || error}`);
+            }
             let candidates = [];
             if (explicitRaw !== '') {
               const issue = (await withRetry(() =>
@@ -303,7 +327,7 @@ jobs:
   resolve-api-key:
     name: Resolve API Key
     needs: select-wip-slot
-    if: ${{ needs.select-wip-slot.outputs.selected-issue != '' }}
+    if: ${{ needs.select-wip-slot.outputs.selected-issue != '' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-wip-slot.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -338,6 +362,7 @@ jobs:
       disallowed-tools: |
         WebFetch
         WebSearch
+      fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       adapter: ${{ needs.select-wip-slot.outputs.adapter }}
@@ -353,7 +378,7 @@ jobs:
   resolve-subscription:
     name: Resolve Subscription
     needs: [select-wip-slot, resolve-api-key]
-    if: ${{ always() && needs.select-wip-slot.outputs.selected-issue != '' && needs.resolve-api-key.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.select-wip-slot.outputs.selected-issue != '' && (needs.resolve-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-wip-slot.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -363,7 +388,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: subscription
       credential-kind: subscription
-      fallback-reason: ${{ needs.resolve-api-key.outputs.handoff-reason }}
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.select-wip-slot.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.resolve-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.select-wip-slot.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/work/work-resolve.schema.json
       context-artifact: ${{ needs.select-wip-slot.outputs.context-artifact }}
@@ -399,7 +424,7 @@ jobs:
   resolve-fallback:
     name: Resolve Fallback
     needs: [select-wip-slot, resolve-subscription]
-    if: ${{ always() && needs.select-wip-slot.outputs.selected-issue != '' && needs.resolve-subscription.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.select-wip-slot.outputs.selected-issue != '' && needs.resolve-subscription.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -586,7 +611,68 @@ jobs:
                     status = 'needs-human';
                     summary = 'Work leg reported ready without an applicable exported patch';
                   } else {
-                    const safeBody = String(data.pr_body || `Refs: #${process.env.SELECTED_ISSUE}`).replace(/^#(\d+)/gmu, 'Issue #$1');
+                    const issueNum = (process.env.SELECTED_ISSUE || '').trim();
+                    const issueRef = issueNum ? `#${issueNum}` : '';
+                    let safeBody = String(data.pr_body || '').replace(/^#(\d+)/gmu, 'Issue #$1').trim();
+                    const stripNonProse = (md) =>
+                      md
+                        .replace(/```[\s\S]*?```/gu, '')
+                        .replace(/~~~[\s\S]*?~~~/gu, '')
+                        .replace(/<!--[\s\S]*?-->/gu, '')
+                        .replace(/`[^`]*`/gu, '');
+                    const hasNonEmptySection = (md, heading) => {
+                      const lines = stripNonProse(md).split('\n');
+                      const startRe = new RegExp(`^##[ \\t]+${heading}[ \\t]*$`, 'iu');
+                      const idx = lines.findIndex((line) => startRe.test(line.trim()));
+                      if (idx < 0) return false;
+                      for (let i = idx + 1; i < lines.length; i += 1) {
+                        const trimmed = lines[i].trim();
+                        if (/^#{1,2}[ \t]+\S/u.test(trimmed)) break;
+                        if (trimmed !== '') return true;
+                      }
+                      return false;
+                    };
+                    const ensureSection = (md, heading, fallback) => {
+                      if (hasNonEmptySection(md, heading)) return md;
+                      const emptyRe = new RegExp(`^(##[ \\t]+${heading}[ \\t]*)$`, 'imu');
+                      if (emptyRe.test(md)) return md.replace(emptyRe, `$1\n\n${fallback}`);
+                      return `${md}\n\n## ${heading}\n\n${fallback}`;
+                    };
+                    const summaryFallback = summary || `Automated resolution for issue ${issueRef}.`;
+                    if (!safeBody) {
+                      safeBody = `## Summary\n\n${summaryFallback}`;
+                    } else if (!/^##[ \t]+Summary[ \t]*$/imu.test(stripNonProse(safeBody))) {
+                      safeBody = `## Summary\n\n${safeBody}`;
+                    } else {
+                      safeBody = ensureSection(safeBody, 'Summary', summaryFallback);
+                    }
+                    safeBody = ensureSection(
+                      safeBody,
+                      'Fix',
+                      summary || `Applies the automated patch for issue ${issueRef}.`,
+                    );
+                    const proof = tdd.proof_command
+                      ? `Ran \`${tdd.proof_command}\` inside the isolated factory-work leg.`
+                      : 'Verified inside the isolated factory-work leg prior to patch export.';
+                    safeBody = ensureSection(safeBody, 'Verification', proof);
+                    safeBody = ensureSection(
+                      safeBody,
+                      'Related',
+                      issueRef ? `Closes ${issueRef}` : 'Automated factory work PR.',
+                    );
+                    const hasClosing =
+                      issueNum !== '' &&
+                      new RegExp(
+                        `(?:^|[^a-z0-9_])(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)[ \\t]*:?[ \\t]*#${issueNum}(?:$|[^0-9])`,
+                        'iu',
+                      ).test(stripNonProse(safeBody));
+                    if (issueRef && !hasClosing) {
+                      safeBody = safeBody.replace(
+                        /^(##[ \t]+Related[ \t]*)$/imu,
+                        `$1\n\nCloses ${issueRef}`,
+                      );
+                    }
+                    safeBody = `${safeBody.trim()}\n`;
                     const existing = await github.rest.pulls.list({
                       ...context.repo,
                       head: `${context.repo.owner}:${process.env.BRANCH}`,
@@ -601,7 +687,7 @@ jobs:
                         head: process.env.BRANCH,
                         base: process.env.DEFAULT_BRANCH || 'main',
                         body: safeBody,
-                        draft: true,
+                        draft: false,
                       });
                       prNumber = String(created.data.number);
                     }

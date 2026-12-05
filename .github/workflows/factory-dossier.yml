@@ -102,7 +102,7 @@ jobs:
       run-research: ${{ steps.plan.outputs.run-research }}
       run-prune: ${{ steps.plan.outputs.run-prune }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
-      adapter: ${{ steps.config.outputs.adapter }}
+      adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
@@ -217,7 +217,7 @@ jobs:
   collect-exploration:
     name: Collect Exploration
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-explore == 'true' }}
+    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -244,6 +244,7 @@ jobs:
         Write
         WebFetch
         WebSearch
+      fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       adapter: ${{ needs.resolve-config.outputs.adapter }}
@@ -256,10 +257,85 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
+  collect-exploration-subscription:
+    name: Collect Exploration Subscription
+    needs: [resolve-config, collect-exploration]
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && (needs.collect-exploration.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: dossier-explore
+      role: ${{ inputs.role }}
+      leg-id: explore-subscription
+      credential-kind: subscription
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.collect-exploration.outputs.handoff-reason }}
+      prompt-file: packages/factory-core/src/slices/dossier/dossier-explore.md
+      json-schema-file: packages/factory-core/src/slices/dossier/dossier-explore.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
+      model: ${{ needs.resolve-config.outputs.model }}
+      effort: ${{ needs.resolve-config.outputs.effort }}
+      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      fallback-ready: next-leg
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  collect-exploration-fallback:
+    name: Collect Exploration Fallback
+    needs: [resolve-config, collect-exploration-subscription]
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && needs.collect-exploration-subscription.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: dossier-explore
+      role: ${{ inputs.role }}
+      leg-id: explore-fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.collect-exploration-subscription.outputs.handoff-reason }}
+      prompt-file: packages/factory-core/src/slices/dossier/dossier-explore.md
+      json-schema-file: packages/factory-core/src/slices/dossier/dossier-explore.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
+      model: ${{ needs.resolve-config.outputs.model }}
+      effort: ${{ needs.resolve-config.outputs.effort }}
+      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
   collect-research:
     name: Collect Research
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-research == 'true' }}
+    if: ${{ needs.resolve-config.outputs.run-research == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -286,6 +362,7 @@ jobs:
         Write
         WebFetch
         WebSearch
+      fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       adapter: ${{ needs.resolve-config.outputs.adapter }}
@@ -298,9 +375,91 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
+  collect-research-subscription:
+    name: Collect Research Subscription
+    needs: [resolve-config, collect-research]
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && (needs.collect-research.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: dossier-research
+      role: ${{ inputs.role }}
+      leg-id: research-subscription
+      credential-kind: subscription
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.collect-research.outputs.handoff-reason }}
+      prompt-file: packages/factory-core/src/slices/dossier/dossier-research.md
+      json-schema-file: packages/factory-core/src/slices/dossier/dossier-research.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
+      model: ${{ needs.resolve-config.outputs.model }}
+      effort: ${{ needs.resolve-config.outputs.effort }}
+      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      fallback-ready: next-leg
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  collect-research-fallback:
+    name: Collect Research Fallback
+    needs: [resolve-config, collect-research-subscription]
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && needs.collect-research-subscription.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: dossier-research
+      role: ${{ inputs.role }}
+      leg-id: research-fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.collect-research-subscription.outputs.handoff-reason }}
+      prompt-file: packages/factory-core/src/slices/dossier/dossier-research.md
+      json-schema-file: packages/factory-core/src/slices/dossier/dossier-research.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
+      model: ${{ needs.resolve-config.outputs.model }}
+      effort: ${{ needs.resolve-config.outputs.effort }}
+      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
+      permission-mode: dontAsk
+      tools: |
+        Read
+        Grep
+        Glob
+      disallowed-tools: |
+        Bash
+        Edit
+        Write
+        WebFetch
+        WebSearch
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+
   publish-dossier:
     name: Publish Dossier
-    needs: [resolve-config, collect-exploration, collect-research]
+    needs:
+      - resolve-config
+      - collect-exploration
+      - collect-exploration-subscription
+      - collect-exploration-fallback
+      - collect-research
+      - collect-research-subscription
+      - collect-research-fallback
     if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
@@ -328,9 +487,26 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Select winning dossier leg artifacts
+        id: select
+        shell: bash
+        env:
+          FB_EXP: ${{ needs.collect-exploration-fallback.outputs.structured-output-artifact }}
+          SUB_EXP: ${{ needs.collect-exploration-subscription.outputs.structured-output-artifact }}
+          KEY_EXP: ${{ needs.collect-exploration.outputs.structured-output-artifact }}
+          FB_RES: ${{ needs.collect-research-fallback.outputs.structured-output-artifact }}
+          SUB_RES: ${{ needs.collect-research-subscription.outputs.structured-output-artifact }}
+          KEY_RES: ${{ needs.collect-research.outputs.structured-output-artifact }}
+        run: |
+          set -euo pipefail
+          {
+            echo "explore=${FB_EXP:-${SUB_EXP:-$KEY_EXP}}"
+            echo "research=${FB_RES:-${SUB_RES:-$KEY_RES}}"
+          } >>"$GITHUB_OUTPUT"
+
       - name: Mint OIDC dossier branch token
         id: mint
-        if: ${{ (needs.resolve-config.outputs.run-prune == 'true' || needs.collect-exploration.outputs.structured-output-artifact != '' || needs.collect-research.outputs.structured-output-artifact != '') && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ (needs.resolve-config.outputs.run-prune == 'true' || steps.select.outputs.explore != '' || steps.select.outputs.research != '') && inputs.broker-url != '' && inputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ inputs.broker-url }}
@@ -357,17 +533,17 @@ jobs:
             core.setOutput('pruned', pruned);
 
       - name: Download exploration output
-        if: ${{ needs.collect-exploration.outputs.structured-output-artifact != '' }}
+        if: ${{ steps.select.outputs.explore != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.collect-exploration.outputs.structured-output-artifact }}
+          name: ${{ steps.select.outputs.explore }}
           path: ${{ runner.temp }}/dossier-artifacts
 
       - name: Download research output
-        if: ${{ needs.collect-research.outputs.structured-output-artifact != '' }}
+        if: ${{ steps.select.outputs.research != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.collect-research.outputs.structured-output-artifact }}
+          name: ${{ steps.select.outputs.research }}
           path: ${{ runner.temp }}/dossier-artifacts
 
       - name: Stage disjoint dossier files and check pivot
@@ -375,8 +551,8 @@ jobs:
         if: ${{ needs.resolve-config.outputs.run-prune != 'true' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
-          EXPLORE_ART: ${{ needs.collect-exploration.outputs.structured-output-artifact }}
-          RESEARCH_ART: ${{ needs.collect-research.outputs.structured-output-artifact }}
+          EXPLORE_ART: ${{ steps.select.outputs.explore }}
+          RESEARCH_ART: ${{ steps.select.outputs.research }}
           ARTIFACT_DIR: ${{ runner.temp }}/dossier-artifacts
           STAGE_DIR: ${{ runner.temp }}/dossier-staged
         with:
@@ -483,7 +659,7 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           COMMAND_LABEL: ${{ inputs.command-label }}
           JOB_STATUS: ${{ job.status }}
-          NEEDS_RESULTS: ${{ needs.resolve-config.result }},${{ needs.collect-exploration.result }},${{ needs.collect-research.result }}
+          NEEDS_RESULTS: ${{ needs.resolve-config.result }},${{ needs.collect-exploration.result }},${{ needs.collect-exploration-subscription.result }},${{ needs.collect-exploration-fallback.result }},${{ needs.collect-research.result }},${{ needs.collect-research-subscription.result }},${{ needs.collect-research-fallback.result }}
           PARENT_TRACEPARENT: ${{ needs.resolve-config.outputs.traceparent }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}

@@ -126,7 +126,7 @@ jobs:
       head-ref: ${{ steps.fetch.outputs.head-ref }}
       base-ref: ${{ steps.fetch.outputs.base-ref }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
-      adapter: ${{ steps.config.outputs.adapter }}
+      adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
@@ -374,7 +374,7 @@ jobs:
   unblock-api-key:
     name: Unblock API Key
     needs: resolve-unblock
-    if: ${{ needs.resolve-unblock.outputs.eligible == 'true' }}
+    if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-unblock.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -427,7 +427,7 @@ jobs:
   unblock-subscription:
     name: Unblock Subscription
     needs: [resolve-unblock, unblock-api-key]
-    if: ${{ always() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-api-key.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && (needs.unblock-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-unblock.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -437,7 +437,7 @@ jobs:
       role: ${{ inputs.role }}
       leg-id: subscription
       credential-kind: subscription
-      fallback-reason: ${{ needs.unblock-api-key.outputs.handoff-reason }}
+      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-unblock.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.unblock-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
       context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
@@ -476,7 +476,7 @@ jobs:
   unblock-fallback:
     name: Unblock Fallback
     needs: [resolve-unblock, unblock-subscription]
-    if: ${{ always() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-subscription.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-subscription.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
