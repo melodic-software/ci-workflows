@@ -152,11 +152,20 @@ export {
   transitionDossierLabels,
 } from "./slices/dossier/index.mjs";
 export {
+  computeIntakeBodySha256,
+  DEFAULT_INTAKE_DEDUP_WINDOW_MS,
+  DEFAULT_INTAKE_TRUSTED_BOTS,
   evaluateIntakeAdmission,
+  evaluateIntakeDeduplication,
+  extractIntakeBodySha256,
   FORBIDDEN_GOVERNANCE_LABELS,
   FORBIDDEN_GOVERNANCE_PREFIXES,
   filterAllowedTriageLabels,
+  findTrustedIntakeComment,
+  formatIntakeBodySha256Marker,
+  INTAKE_TRIAGE_COMMENT_MARKER,
   isForbiddenGovernanceLabel,
+  renderIntakeTriageComment,
 } from "./slices/intake/index.mjs";
 export {
   appendJsonlRecord,
