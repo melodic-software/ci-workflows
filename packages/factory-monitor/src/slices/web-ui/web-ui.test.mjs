@@ -68,6 +68,11 @@ test("web-ui enforces loopback 127.0.0.1 binding, strict CSP, read-only methods,
     assert.equal(res.headers.get("x-frame-options"), "DENY");
     const body = await res.text();
     assert.doesNotMatch(body, /<img src=x/u);
+    assert.doesNotMatch(body, /<script\b/iu);
+    assert.doesNotMatch(body, /\u2014/u);
+    assert.match(body, /data-stage="intake"/u);
+    assert.match(body, /data-stage="sweep"/u);
+    assert.match(body, /data-kpi="rate-limit-headroom"/u);
 
     const api = await fetch(`${server.url}/api/status`);
     assert.equal(api.status, 200);

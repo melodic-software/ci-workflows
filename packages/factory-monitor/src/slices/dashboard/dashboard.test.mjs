@@ -1,0 +1,469 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  buildFactorySpanAttributes,
+  buildOtlpSpanRecord,
+  computeKpiRollup,
+  DEFAULT_FACTORY_CONFIG,
+  deriveTraceContext,
+} from "@melodic-software/factory-core";
+import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
+import { computeFleetStatus } from "../status/index.mjs";
+import { queryTraces } from "../trace/index.mjs";
+import {
+  escapeHtml,
+  FACTORY_LIFECYCLE_STAGES,
+  renderFactoryDashboardHtml,
+  resolveLifecycleStageId,
+  summarizeLifecycleStages,
+} from "./index.mjs";
+
+const SHA = "f".repeat(40);
+const RETIRED_LEGACY_LANE_NAMES = [
+  "lane-factory-trends",
+  "claude-triage",
+  "claude-work",
+  "claude-review",
+  "claude-rework",
+  "claude-fix",
+  "claude-sweep",
+  "pr-review-gate",
+];
+
+function buildSampleTraces() {
+  const specs = [
+    { stage: "intake", lane: "factory-intake", durSec: 2, status: "ok" },
+    { stage: "dossier", lane: "factory-dossier", durSec: 4, status: "ok" },
+    { stage: "work", lane: "factory-work", durSec: 12, status: "ok" },
+    {
+      stage: "code-review",
+      lane: "factory-pr-pipeline",
+      durSec: 6,
+      status: "ok",
+    },
+    {
+      stage: "unblock",
+      lane: "factory-pr-pipeline-unblock",
+      durSec: 5,
+      status: "ok",
+    },
+    {
+      stage: "merge",
+      lane: "factory-pr-pipeline-merge",
+      durSec: 3,
+      status: "ok",
+    },
+    { stage: "sweep", lane: "factory-sweep", durSec: 7, status: "ok" },
+  ];
+
+  const records = specs.map((item, idx) => {
+    const ctx = deriveTraceContext({
+      entityKind: "pr",
+      entityId: 42,
+      stage: item.stage,
+      runId: 500 + idx,
+      runAttempt: 1,
+    });
+    const startNs = BigInt(1_700_000_000 + idx * 10) * 1_000_000_000n;
+    const endNs = startNs + BigInt(item.durSec) * 1_000_000_000n;
+    return buildOtlpSpanRecord({
+      traceId: ctx.traceId,
+      spanId: ctx.spanId,
+      name: `factory.${item.stage}`,
+      startTimeUnixNano: String(startNs),
+      endTimeUnixNano: String(endNs),
+      status: /** @type {"ok"} */ ("ok"),
+      attributes: buildFactorySpanAttributes({
+        pipelineName: item.lane,
+        taskName: item.stage,
+        runId: 500 + idx,
+        taskResult: "success",
+        stage: item.stage,
+        entityKind: "pr",
+        entityId: 42,
+      }),
+    });
+  });
+
+  return queryTraces(records, { observedAt: "2026-12-05T15:00:00Z" });
+}
+
+test("FACTORY_LIFECYCLE_STAGES derives all 7 active stages in canonical order from factory-core lanes", () => {
+  assert.deepEqual(
+    FACTORY_LIFECYCLE_STAGES.map((s) => s.id),
+    ["intake", "dossier", "work", "pr-pipeline", "unblock", "merge", "sweep"],
+  );
+  for (const stage of FACTORY_LIFECYCLE_STAGES) {
+    assert.ok(
+      stage.workflowLane in DEFAULT_FACTORY_CONFIG.lanes,
+      `missing factory-core lane ${stage.workflowLane}`,
+    );
+  }
+  assert.equal(
+    resolveLifecycleStageId("security-review", "factory-pr-pipeline"),
+    "pr-pipeline",
+  );
+  assert.equal(resolveLifecycleStageId("implement", "work"), "work");
+  assert.equal(resolveLifecycleStageId("unknown-stage", "unknown-lane"), null);
+});
+
+test("renderFactoryDashboardHtml renders all 7 active stages, 10 KPI cards, inline SVG charts, zero CDNs/scripts/em-dashes", () => {
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "alpha",
+        observedAt: "2026-12-05T15:00:00Z",
+        openReadyIssues: 6,
+        activeWipSlots: 2,
+        maxConcurrent: 4,
+        prs: [
+          {
+            number: 42,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    { observedAt: "2026-12-05T15:00:00Z" },
+  );
+
+  const telemetryEvents = [
+    { kind: "e2e-lead-time", leadTimeMs: 900_000 },
+    { kind: "e2e-lead-time", leadTimeMs: 1_800_000 },
+    { kind: "pr-merge", autonomous: true, reverted: false },
+    { kind: "pr-merge", autonomous: true, reverted: false },
+    { kind: "concurrency-sample", activeSlots: 2, maxConcurrent: 4 },
+    { kind: "pr-ci-hold", holdCount: 1, recheckCount: 1 },
+    { kind: "merge-queue", evicted: false, residencyMs: 120_000 },
+    {
+      kind: "lane-outcome",
+      lane: "work",
+      runId: 101,
+      outcome: "success",
+      durationMs: 45_000,
+      costUsd: 0.12,
+      usage: { input: 24_000, output: 6_000, cacheRead: 12_000 },
+    },
+  ];
+  const bottlenecks = analyzeBottlenecks({
+    events: telemetryEvents,
+    repoSnapshots: [],
+    observedAt: "2026-12-05T15:00:00Z",
+  });
+  const priorRollup = computeKpiRollup(
+    [
+      { kind: "e2e-lead-time", leadTimeMs: 2_400_000 },
+      { kind: "pr-merge", autonomous: false, reverted: false },
+      { kind: "concurrency-sample", activeSlots: 3, maxConcurrent: 4 },
+    ],
+    { generatedAt: "2026-12-04T15:00:00Z" },
+  );
+  const traces = buildSampleTraces();
+
+  const html = renderFactoryDashboardHtml(
+    {
+      status,
+      bottlenecks,
+      traces,
+      budget: {
+        requestsSent: 24,
+        notModifiedHits: 18,
+        remaining: 4200,
+        limit: 5000,
+        resetAtIso: "2026-12-05T16:00:00Z",
+        peakUtilizationRatio: 0.16,
+      },
+      history: [priorRollup, bottlenecks.kpiRollup],
+    },
+    { theme: "light", title: "Factory Trends" },
+  );
+
+  assert.match(html, /^<!doctype html>/u);
+  assert.match(html, /<html lang="en" data-theme="light">/u);
+  assert.match(html, /prefers-color-scheme: light/u);
+
+  assert.doesNotMatch(html, /<script\b/iu);
+  assert.doesNotMatch(html, /https?:\/\//iu);
+  assert.doesNotMatch(html, /\u2014/u);
+
+  for (const retired of RETIRED_LEGACY_LANE_NAMES) {
+    assert.equal(
+      html.includes(retired),
+      false,
+      `dashboard must not mention retired legacy name "${retired}"`,
+    );
+  }
+
+  const stagePositions = FACTORY_LIFECYCLE_STAGES.map((s) =>
+    html.indexOf(`data-stage="${s.id}"`),
+  );
+  for (let i = 0; i < stagePositions.length; i++) {
+    assert.ok(
+      (stagePositions[i] ?? -1) >= 0,
+      `missing stage card for ${FACTORY_LIFECYCLE_STAGES[i]?.id}`,
+    );
+    if (i > 0) {
+      assert.ok(
+        (stagePositions[i] ?? -1) > (stagePositions[i - 1] ?? -1),
+        `stage ${FACTORY_LIFECYCLE_STAGES[i]?.id} rendered out of lifecycle order`,
+      );
+    }
+  }
+  for (const stage of FACTORY_LIFECYCLE_STAGES) {
+    assert.ok(
+      html.includes(stage.workflowLane),
+      `missing workflow lane badge ${stage.workflowLane}`,
+    );
+  }
+
+  for (const kpiId of [
+    "e2e-lead-time",
+    "autonomous-merge",
+    "wip-conwip",
+    "ci-hold-churn",
+    "merge-queue",
+    "token-usage",
+    "perf-budget",
+    "open-prs-blockers",
+    "rate-limit-headroom",
+    "skip-repeat",
+  ]) {
+    assert.ok(
+      html.includes(`data-kpi="${kpiId}"`),
+      `missing KPI card ${kpiId}`,
+    );
+  }
+  assert.match(html, /<svg class="stage-chart"/u);
+  assert.match(html, /<svg class="sparkline"/u);
+  assert.match(html, /<svg class="meter-bar"/u);
+  assert.match(html, /4200\/5000/u);
+  assert.match(html, /100\.0%/u);
+});
+
+test("renderFactoryDashboardHtml neutralizes XSS payloads across every dynamic field", () => {
+  const payload = "<script>alert(\"xss\")</script><img src=x onerror='boom()'>";
+  assert.equal(
+    escapeHtml(payload),
+    "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;&lt;img src=x onerror=&#39;boom()&#39;&gt;",
+  );
+
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "org",
+        repo: payload,
+        observedAt: "2026-12-05T15:00:00Z",
+        prs: [
+          {
+            number: 9,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "CONFLICTING",
+            reviewDecision: "CHANGES_REQUESTED",
+            checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    { observedAt: "2026-12-05T15:00:00Z" },
+  );
+  const bottlenecks = analyzeBottlenecks({
+    repoSnapshots: [
+      {
+        owner: "org",
+        repo: payload,
+        observedAt: "2026-12-05T15:00:00Z",
+        prs: [
+          {
+            number: 9,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "CONFLICTING",
+            reviewDecision: "CHANGES_REQUESTED",
+            checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    observedAt: "2026-12-05T15:00:00Z",
+  });
+
+  const html = renderFactoryDashboardHtml(
+    {
+      status,
+      bottlenecks,
+      worktrees: {
+        schemaVersion: 1,
+        observedAt: "2026-12-05T15:00:00Z",
+        readOnly: true,
+        totalWorktrees: 1,
+        dirtyCount: 1,
+        staleCount: 0,
+        lockedCount: 0,
+        entries: [
+          {
+            path: `/tmp/${payload}`,
+            branch: `feat/${payload}`,
+            headSha: SHA,
+            dirty: true,
+            detached: false,
+            locked: false,
+            stale: false,
+            reasons: [payload],
+          },
+        ],
+      },
+    },
+    { title: payload, subtitle: payload },
+  );
+
+  assert.doesNotMatch(html, /<script>/u);
+  assert.doesNotMatch(html, /<img src=x/u);
+  assert.match(html, /&lt;script&gt;alert\(&quot;xss&quot;\)&lt;\/script&gt;/u);
+});
+
+test("renderFactoryDashboardHtml handles empty inputs and standalone KpiRollup cleanly", () => {
+  const emptyHtml = renderFactoryDashboardHtml(null, {
+    generatedAt: "2026-12-05T15:00:00Z",
+  });
+  assert.match(emptyHtml, /Idle \/ Empty/u);
+  assert.match(emptyHtml, /No repositories/u);
+  assert.match(emptyHtml, /No active bottlenecks/u);
+  assert.match(emptyHtml, /No trace spans/u);
+  assert.match(emptyHtml, /No worktrees audited/u);
+  assert.match(emptyHtml, /offline \/ n\/a/u);
+  for (const stage of FACTORY_LIFECYCLE_STAGES) {
+    assert.ok(emptyHtml.includes(`data-stage="${stage.id}"`));
+  }
+
+  const rollup = computeKpiRollup(
+    [{ kind: "e2e-lead-time", leadTimeMs: 300_000 }],
+    { generatedAt: "2026-12-05T15:00:00Z" },
+  );
+  const fromRollup = renderFactoryDashboardHtml(rollup);
+  assert.match(fromRollup, /5\.0m \/ 5\.0m/u);
+
+  const fromWrapped = renderFactoryDashboardHtml({
+    kind: "kpi-rollup",
+    rollup,
+  });
+  assert.match(fromWrapped, /5\.0m \/ 5\.0m/u);
+});
+
+test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, error, and unknown statuses without inflating successCount", () => {
+  const traces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "1".repeat(32),
+        spanId: "1".repeat(16),
+        lane: "factory-work",
+        stage: "work",
+        outcome: "timeout",
+        durationMs: 300_000,
+        recordedAt: "2026-12-05T15:00:00Z",
+      },
+      {
+        kind: "lane-outcome",
+        traceId: "2".repeat(32),
+        spanId: "2".repeat(16),
+        lane: "factory-dossier",
+        stage: "dossier",
+        outcome: "cancellation",
+        durationMs: 4_000,
+        recordedAt: "2026-12-05T15:00:00Z",
+      },
+      {
+        kind: "lane-outcome",
+        traceId: "3".repeat(32),
+        spanId: "3".repeat(16),
+        lane: "factory-dossier",
+        stage: "dossier",
+        outcome: "cancelled",
+        durationMs: 5_000,
+        recordedAt: "2026-12-05T15:00:01Z",
+      },
+      {
+        kind: "lane-outcome",
+        traceId: "4".repeat(32),
+        spanId: "4".repeat(16),
+        lane: "factory-sweep",
+        stage: "sweep",
+        outcome: "unknown",
+        durationMs: 2_000,
+        recordedAt: "2026-12-05T15:00:02Z",
+      },
+    ],
+    { observedAt: "2026-12-05T15:00:00Z" },
+  );
+  const status = computeFleetStatus([], { observedAt: "2026-12-05T15:00:00Z" });
+  const kpiRollup = computeKpiRollup([], {
+    generatedAt: "2026-12-05T15:00:00Z",
+  });
+
+  const stages = summarizeLifecycleStages(traces, status, kpiRollup);
+  const work = stages.find((s) => s.id === "work");
+  const dossier = stages.find((s) => s.id === "dossier");
+  const sweep = stages.find((s) => s.id === "sweep");
+
+  assert.equal(work?.successCount, 0);
+  assert.equal(work?.failureCount, 1);
+  assert.equal(work?.tone, "danger");
+
+  assert.equal(dossier?.successCount, 0);
+  assert.equal(dossier?.failureCount, 0);
+  assert.equal(dossier?.cancelledCount, 2);
+  assert.equal(dossier?.tone, "warn");
+
+  assert.equal(sweep?.successCount, 0);
+  assert.equal(sweep?.failureCount, 0);
+  assert.equal(sweep?.tone, "warn");
+
+  const timeoutHtml = renderFactoryDashboardHtml({ status, traces });
+  assert.match(timeoutHtml, /Action Needed/u);
+  assert.match(timeoutHtml, /0 ok \/ 1 fail \/ 0 skip/u);
+  assert.match(timeoutHtml, /0 ok \/ 0 fail \/ 2 cancel \/ 0 skip/u);
+
+  const cancelOnlyTraces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "5".repeat(32),
+        spanId: "5".repeat(16),
+        lane: "factory-dossier",
+        stage: "dossier",
+        outcome: "cancelled",
+        durationMs: 1_500,
+        recordedAt: "2026-12-05T15:00:00Z",
+      },
+    ],
+    { observedAt: "2026-12-05T15:00:00Z" },
+  );
+  const cancelHtml = renderFactoryDashboardHtml({
+    status,
+    traces: cancelOnlyTraces,
+  });
+  assert.match(cancelHtml, /Degraded/u);
+  assert.doesNotMatch(cancelHtml, />Healthy</u);
+});
