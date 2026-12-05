@@ -795,8 +795,23 @@ test("_agent-leg.yml, factory-pr-pipeline.yml, and factory-sweep.yml wire multi-
     /inputs\.adapter == '' \|\| inputs\.adapter == 'claude'/u,
   );
   assert.match(
-    String(invokeAdapter?.env?.FACTORY_AGENT_CREDENTIAL ?? ""),
+    String(invokeAdapter?.env?.FACTORY_OPENAI_CREDENTIAL ?? ""),
     /secrets\.OPENAI_API_KEY/u,
+  );
+  assert.match(
+    String(invokeAdapter?.env?.FACTORY_GEMINI_CREDENTIAL ?? ""),
+    /secrets\.GEMINI_API_KEY/u,
+  );
+  assert.match(
+    String(invokeAdapter?.env?.FACTORY_CUSTOM_CREDENTIAL ?? ""),
+    /secrets\.CUSTOM_AGENT_TOKEN/u,
+  );
+  assert.doesNotMatch(
+    String(invokeAdapter?.env?.FACTORY_OPENAI_CREDENTIAL ?? ""),
+    /GEMINI_API_KEY|CUSTOM_AGENT_TOKEN/u,
+  );
+  assert.ok(
+    legSteps.some((s) => s.name === "Ensure provider CLI and credential"),
   );
 
   const prDoc = readWorkflow("factory-pr-pipeline.yml").doc;

@@ -8,8 +8,8 @@ inputs:
   command:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `resolve-adapter`,
-      `invoke-agent-adapter`, `plan-stage-dag`, `evaluate-simplify-cadence`,
-      `score-merge-risk`, `select-diff-paths`, `partition-pr-diff`,
+      `ensure-provider-cli`, `invoke-agent-adapter`, `plan-stage-dag`,
+      `evaluate-simplify-cadence`, `score-merge-risk`, `select-diff-paths`, `partition-pr-diff`,
       `reduce-pr-verdicts`, `classify-dependabot-tier`, `evaluate-auto-merge`,
       `evaluate-checks`, `evaluate-unblock`, `allocate-wip-slots`,
       `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
@@ -350,8 +350,14 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
+    - name: Ensure provider CLI and credential
+      if: ${{ inputs.command == 'ensure-provider-cli' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-provider-cli.sh"
+
     - name: Execute factory core subcommand
       id: run
+      if: ${{ inputs.command != 'ensure-provider-cli' }}
       shell: bash
       env:
         FACTORY_COMMAND: ${{ inputs.command }}

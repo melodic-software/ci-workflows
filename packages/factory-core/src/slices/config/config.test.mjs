@@ -339,7 +339,7 @@ test("Config loader supports multi-agent presets, pipeline executionMode/stageOr
       },
       pipeline: {
         executionMode: "sync",
-        stageOrder: ["security-review", "code-review", "spec-verify"],
+        stageOrder: ["code-review", "security-review", "spec-verify"],
       },
       conveyor: {
         simplify: {
@@ -354,8 +354,8 @@ test("Config loader supports multi-agent presets, pipeline executionMode/stageOr
   assert.equal(custom.routing.stages["security-review"]?.adapter, "gemini");
   assert.equal(custom.pipeline.executionMode, "sync");
   assert.deepEqual(custom.pipeline.stageOrder, [
-    "security-review",
     "code-review",
+    "security-review",
     "spec-verify",
   ]);
   assert.equal(custom.conveyor.simplify.trigger, "post-merge-interval");
@@ -363,6 +363,42 @@ test("Config loader supports multi-agent presets, pipeline executionMode/stageOr
   assert.equal(custom.conveyor.simplify.intervalHours, 12);
   assert.equal(custom.conveyor.postMergeSimplifyEvery, 8);
 
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          pipeline: {
+            executionMode: "sync",
+            stageOrder: ["security-review", "code-review"],
+          },
+        }),
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          conveyor: {
+            postMergeSimplifyEvery: 10,
+            simplify: { everyMerges: 20 },
+          },
+        }),
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          conveyor: { postMergeSimplifyEvery: 500 },
+        }),
+      }),
+    ConfigValidationError,
+  );
   assert.throws(
     () =>
       loadConfig({

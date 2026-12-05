@@ -1139,7 +1139,7 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
         },
         pipeline: {
           executionMode: "sync",
-          stageOrder: ["security-review", "code-review", "spec-verify"],
+          stageOrder: ["code-review", "security-review", "spec-verify"],
         },
         conveyor: {
           simplify: {
@@ -1200,8 +1200,8 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
     });
     assert.equal(dagRes.outputs["pipeline-execution-mode"], "sync");
     assert.deepEqual(JSON.parse(dagRes.outputs["pipeline-waves"]), [
-      ["security-review"],
       ["code-review"],
+      ["security-review"],
       ["spec-verify"],
     ]);
 
@@ -1222,7 +1222,7 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
     assert.equal(cadenceRes.outputs["simplify-should-run"], "true");
     assert.equal(cadenceRes.outputs["simplify-trigger"], "post-merge-interval");
 
-    process.env.FACTORY_AGENT_CREDENTIAL = "sk-openai-cli-test-123";
+    process.env.FACTORY_OPENAI_CREDENTIAL = "sk-openai-cli-test-123";
     const invokePayload = path.join(dir, "invoke.json");
     writeFileSync(
       invokePayload,
@@ -1234,6 +1234,9 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
         model: "gpt-5.3-codex",
         maxTurns: 8,
         allowedTools: ["Read", "Grep"],
+        disallowedTools: ["Edit", "Write", "Bash"],
+        permissionMode: "dontAsk",
+        sandboxMode: "external",
         credentialEnvVar: "OPENAI_API_KEY",
         secretName: "OPENAI_API_KEY",
       }),
@@ -1279,7 +1282,18 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
       recursive: true,
       force: true,
     });
+
+    delete process.env.FACTORY_OPENAI_CREDENTIAL;
+    delete process.env.FACTORY_AGENT_CREDENTIAL;
+    const missingCredRes = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: dir,
+      payloadFile: invokePayload,
+    });
+    assert.equal(missingCredRes.outputs.outcome, "failure");
+    assert.equal(missingCredRes.outputs["lane-class"], "auth");
   } finally {
+    delete process.env.FACTORY_OPENAI_CREDENTIAL;
     if (prevCred === undefined) {
       delete process.env.FACTORY_AGENT_CREDENTIAL;
     } else {

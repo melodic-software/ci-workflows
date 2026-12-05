@@ -4,7 +4,13 @@
  * container/runner firewall governs API egress), scrubs credentials, and extracts structured output.
  */
 
-import { mkdtempSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -29,16 +35,34 @@ import { parseAgentStream } from "./stream-parser.mjs";
 export const CODEX_DEFAULT_CREDENTIAL_ENV = "OPENAI_API_KEY";
 
 /**
+ * Determine whether edit/shell tools are permitted after applying `permissionMode` and `disallowedTools`.
+ * @param {AgentInvocation} request
+ * @returns {boolean}
+ */
+function canCodexEditWorkspace(request) {
+  if (request.permissionMode === "plan") return false;
+  const disallowed = new Set(request.disallowedTools ?? []);
+  return request.allowedTools.some(
+    (tool) => !disallowed.has(tool) && /^(?:Edit|Write|Bash)$/u.test(tool),
+  );
+}
+
+/**
  * Build CLI arguments for headless `codex exec --json` reading the prompt from stdin (`-`).
  * @param {AgentInvocation} request
  * @returns {readonly string[]}
  */
 export function buildCodexArgs(request) {
   /** @type {string[]} */
-  const args = ["exec", "--json", "--model", request.model];
-  const canEdit = request.allowedTools.some((tool) =>
-    /^(?:Edit|Write|Bash)$/u.test(tool),
-  );
+  const args = [
+    "exec",
+    "--json",
+    "--model",
+    request.model,
+    "-c",
+    'approval_policy="never"',
+  ];
+  const canEdit = canCodexEditWorkspace(request);
   args.push("--sandbox", canEdit ? "workspace-write" : "read-only");
   if (request.jsonSchemaPath) {
     args.push("--output-schema", request.jsonSchemaPath);
@@ -113,10 +137,24 @@ export function createCodexAdapter(options = {}) {
 
       const credEnvVar =
         request.credential.envVar || CODEX_DEFAULT_CREDENTIAL_ENV;
+      const isolatedHome = mkdtempSync(
+        path.join(os.tmpdir(), "factory-codex-home-"),
+      );
+      const codexHome = path.join(isolatedHome, ".codex");
+      const xdgConfig = path.join(isolatedHome, ".config");
+      mkdirSync(codexHome, { recursive: true, mode: 0o700 });
+      mkdirSync(xdgConfig, { recursive: true, mode: 0o700 });
+      writeFileSync(
+        path.join(codexHome, "config.toml"),
+        'approval_policy = "never"\n\n[mcp_servers]\n',
+        { encoding: "utf8", mode: 0o600 },
+      );
       /** @type {Record<string, string>} */
       const env = {
         PATH: process.env.PATH ?? "",
-        HOME: process.env.HOME ?? "",
+        HOME: isolatedHome,
+        XDG_CONFIG_HOME: xdgConfig,
+        CODEX_HOME: codexHome,
         TRACEPARENT: request.traceparent,
         [credEnvVar]: request.credential.value,
       };
@@ -134,6 +172,8 @@ export function createCodexAdapter(options = {}) {
           message: error instanceof Error ? error.message : String(error),
           retryable: true,
         });
+      } finally {
+        rmSync(isolatedHome, { recursive: true, force: true });
       }
 
       const outDir = mkdtempSync(path.join(os.tmpdir(), "factory-codex-out-"));

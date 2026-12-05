@@ -123,6 +123,14 @@ on:
         description: Repository-relative path to `.factory.json` used when resolving default adapter routing.
         type: string
         default: .factory.json
+      codex-cli-version:
+        description: Pinned `@openai/codex` version installed into `$RUNNER_TEMP` when `codex` is selected and absent from `PATH`.
+        type: string
+        default: 0.174.0
+      gemini-cli-version:
+        description: Pinned `@google/gemini-cli` version installed into `$RUNNER_TEMP` when `gemini` is selected and absent from `PATH`.
+        type: string
+        default: 0.72.0
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for an API-key leg.
@@ -331,6 +339,19 @@ jobs:
           cli-version: ${{ inputs.cli-version }}
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
 
+      - name: Ensure provider CLI and credential
+        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' }}
+        uses: $/.github/actions/run-factory-core
+        env:
+          ADAPTER: ${{ steps.resolve-adapter.outputs.adapter }}
+          CODEX_CLI_VERSION: ${{ inputs.codex-cli-version }}
+          GEMINI_CLI_VERSION: ${{ inputs.gemini-cli-version }}
+          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+        with:
+          command: ensure-provider-cli
+          write-summary: 'false'
+
       - name: Stage adapter invocation payload
         if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' }}
         shell: bash
@@ -343,7 +364,9 @@ jobs:
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           MAX_TURNS: ${{ inputs.max-turns }}
+          PERMISSION_MODE: ${{ inputs.permission-mode }}
           ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
+          DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
           TOOLS: ${{ inputs.tools }}
           FALLBACK_READY: ${{ inputs.fallback-ready }}
           TRACEPARENT: ${{ steps.trace.outputs.traceparent }}
@@ -352,9 +375,12 @@ jobs:
           set -euo pipefail
           node -e '
             const fs = require("node:fs");
-            const rawTools = (process.env.ALLOWED_TOOLS || process.env.TOOLS || "").split(/\r?\n/u).map((s) => s.trim()).filter(Boolean);
+            const splitLines = (v) => (v || "").split(/\r?\n/u).map((s) => s.trim()).filter(Boolean);
+            const allowedTools = splitLines(process.env.ALLOWED_TOOLS || process.env.TOOLS);
+            const disallowedTools = splitLines(process.env.DISALLOWED_TOOLS);
             const command = process.env.ADAPTER_COMMAND ? JSON.parse(process.env.ADAPTER_COMMAND) : undefined;
             const maxTurns = Number.parseInt(process.env.MAX_TURNS || "25", 10);
+            const sandboxMode = process.env.PROVIDER_ID === "custom-command" ? "bwrap" : "external";
             fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
               providerId: process.env.PROVIDER_ID,
               command,
@@ -364,7 +390,10 @@ jobs:
               model: process.env.MODEL || "default",
               effort: process.env.EFFORT || "",
               maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
-              allowedTools: rawTools,
+              permissionMode: process.env.PERMISSION_MODE || "dontAsk",
+              allowedTools,
+              disallowedTools,
+              sandboxMode,
               traceparent: process.env.TRACEPARENT || "",
               credentialEnvVar: process.env.CREDENTIAL_ENV || "",
               secretName: process.env.CREDENTIAL_ENV || "",
@@ -378,7 +407,9 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/run-factory-core
         env:
-          FACTORY_AGENT_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'codex' && secrets.OPENAI_API_KEY || (steps.resolve-adapter.outputs.adapter == 'gemini' && secrets.GEMINI_API_KEY || secrets.CUSTOM_AGENT_TOKEN) }}
+          FACTORY_OPENAI_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          FACTORY_GEMINI_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'gemini' && secrets.GEMINI_API_KEY || '' }}
+          FACTORY_CUSTOM_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'custom-command' && secrets.CUSTOM_AGENT_TOKEN || '' }}
         with:
           command: invoke-agent-adapter
           payload-file: ${{ runner.temp }}/invoke-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json

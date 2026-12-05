@@ -15,12 +15,13 @@ import {
 /** @typedef {import("../../shared/types.js").SimplifyTrigger} SimplifyTrigger */
 
 const ALLOWED_EXECUTION_MODES = new Set(["parallel", "sync"]);
-const ALLOWED_PIPELINE_STAGES = new Set([
+const CANONICAL_SYNC_ORDER = Object.freeze([
   "code-review",
   "security-review",
   "spec-verify",
   "bugbot-triage",
 ]);
+const ALLOWED_PIPELINE_STAGES = new Set(CANONICAL_SYNC_ORDER);
 const ALLOWED_SIMPLIFY_TRIGGERS = new Set([
   "pre-review",
   "post-merge-count",
@@ -29,6 +30,9 @@ const ALLOWED_SIMPLIFY_TRIGGERS = new Set([
 
 /**
  * Parse optional `pipeline` DAG configuration (`executionMode` and `stageOrder`).
+ * In `sync` mode, `stageOrder` must be a monotonic subsequence of the workflow DAG order
+ * (`code-review` -> `security-review` -> `spec-verify` -> `bugbot-triage`) so unsupported
+ * reorderings fail closed instead of being silently ignored.
  * @param {unknown} raw
  * @returns {ResolvedFactoryConfig["pipeline"]}
  */
@@ -71,11 +75,66 @@ export function parsePipeline(raw) {
       seen.add(stage);
       cleaned.push(stage);
     }
+    if (executionMode === "sync") {
+      let lastRank = -1;
+      for (const stage of cleaned) {
+        const rank = CANONICAL_SYNC_ORDER.indexOf(stage);
+        if (rank < lastRank) {
+          throw new ConfigValidationError(
+            `pipeline.stageOrder in "sync" mode must follow canonical workflow order (${CANONICAL_SYNC_ORDER.join(" -> ")}); got [${cleaned.join(", ")}]`,
+          );
+        }
+        lastRank = rank;
+      }
+    }
     stageOrder = Object.freeze(cleaned);
   }
   return Object.freeze({
     executionMode: /** @type {PipelineExecutionMode} */ (executionMode),
     stageOrder,
+  });
+}
+
+/**
+ * Parse `conveyor.postMergeSimplifyEvery` and optional `conveyor.simplify` together,
+ * enforcing 1..200 bounds and rejecting conflicting explicit values.
+ * @param {unknown} rawSimplify
+ * @param {unknown} rawPostMergeEvery
+ */
+export function parseSimplifyPolicy(rawSimplify, rawPostMergeEvery) {
+  const defaultEvery = DEFAULT_FACTORY_CONFIG.conveyor.postMergeSimplifyEvery;
+  const baseEvery = rawPostMergeEvery ?? defaultEvery;
+  if (
+    !Number.isInteger(baseEvery) ||
+    /** @type {number} */ (baseEvery) < 1 ||
+    /** @type {number} */ (baseEvery) > 200
+  ) {
+    throw new ConfigValidationError(
+      "conveyor.postMergeSimplifyEvery must be an integer between 1 and 200",
+    );
+  }
+  const simplify = parseSimplify(
+    rawSimplify,
+    /** @type {number} */ (baseEvery),
+  );
+  if (
+    rawPostMergeEvery !== undefined &&
+    rawSimplify !== undefined &&
+    typeof rawSimplify === "object" &&
+    rawSimplify !== null &&
+    Object.hasOwn(rawSimplify, "everyMerges") &&
+    baseEvery !== simplify.everyMerges
+  ) {
+    throw new ConfigValidationError(
+      `conveyor.postMergeSimplifyEvery (${String(baseEvery)}) conflicts with conveyor.simplify.everyMerges (${String(simplify.everyMerges)})`,
+    );
+  }
+  return Object.freeze({
+    postMergeSimplifyEvery:
+      rawPostMergeEvery !== undefined
+        ? /** @type {number} */ (baseEvery)
+        : simplify.everyMerges,
+    simplify,
   });
 }
 

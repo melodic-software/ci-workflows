@@ -9,7 +9,7 @@ import {
   ConfigValidationError,
   expectRecord,
 } from "./config-validators.mjs";
-import { parseSimplify } from "./pipeline-and-simplify-parsers.mjs";
+import { parseSimplifyPolicy } from "./pipeline-and-simplify-parsers.mjs";
 
 /** @typedef {import("../../shared/types.js").BrokerGrant} BrokerGrant */
 /** @typedef {import("../../shared/types.js").EffectKind} EffectKind */
@@ -144,22 +144,10 @@ export function parseConveyor(raw) {
     }
     dossier = Object.freeze({ enabled, branchPrefix });
   }
-  const rawEvery =
-    obj.postMergeSimplifyEvery ??
-    DEFAULT_FACTORY_CONFIG.conveyor.postMergeSimplifyEvery;
-  if (!Number.isInteger(rawEvery) || /** @type {number} */ (rawEvery) < 1) {
-    throw new ConfigValidationError(
-      "conveyor.postMergeSimplifyEvery must be a positive integer",
-    );
-  }
-  const simplify = parseSimplify(
+  const { postMergeSimplifyEvery, simplify } = parseSimplifyPolicy(
     obj.simplify,
-    /** @type {number} */ (rawEvery),
+    obj.postMergeSimplifyEvery,
   );
-  const postMergeSimplifyEvery =
-    obj.postMergeSimplifyEvery !== undefined
-      ? /** @type {number} */ (rawEvery)
-      : simplify.everyMerges;
   return Object.freeze({
     conwip,
     dossier,

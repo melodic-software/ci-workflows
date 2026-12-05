@@ -166,6 +166,8 @@ export interface AgentInvocation {
   readonly effort?: "low" | "medium" | "high" | "max";
   readonly maxTurns: number;
   readonly allowedTools: readonly string[];
+  readonly disallowedTools?: readonly string[];
+  readonly permissionMode?: string;
   readonly sandbox: SandboxPolicy;
   readonly traceparent: string;
   readonly credential: ScopedCredential;

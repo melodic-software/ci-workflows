@@ -474,6 +474,8 @@ test("Swapped adapters (codex, gemini, custom-command) resolve CLI, credentials,
       "--json",
       "--model",
       "gpt-5.3-codex",
+      "-c",
+      'approval_policy="never"',
       "--sandbox",
       "read-only",
       "--output-schema",
@@ -481,6 +483,8 @@ test("Swapped adapters (codex, gemini, custom-command) resolve CLI, credentials,
       "-",
     ]);
     assert.equal(calls[0]?.env.OPENAI_API_KEY, "sk-openai-secret-999");
+    assert.notEqual(calls[0]?.env.HOME, process.env.HOME);
+    assert.ok(calls[0]?.env.CODEX_HOME?.startsWith(calls[0]?.env.HOME ?? ""));
     if (codexRes.ok) {
       assert.equal(codexRes.value.usage.inputTokens, 900);
       assert.equal(codexRes.value.usage.cacheReadTokens, 200);
@@ -506,7 +510,14 @@ test("Swapped adapters (codex, gemini, custom-command) resolve CLI, credentials,
             JSON.stringify({
               type: "message",
               role: "assistant",
-              content: '```json\n{"verdict":"pass","severity":"none"}\n```',
+              delta: true,
+              content: '```json\n{"verdict":"pass",',
+            }),
+            JSON.stringify({
+              type: "message",
+              role: "assistant",
+              delta: true,
+              content: '"severity":"none"}\n```',
             }),
             JSON.stringify({
               type: "result",
@@ -550,7 +561,10 @@ test("Swapped adapters (codex, gemini, custom-command) resolve CLI, credentials,
     ]);
     assert.equal(calls[1]?.env.GEMINI_API_KEY, "AIza-gemini-secret-888");
     assert.equal(calls[1]?.env.FACTORY_JSON_SCHEMA_PATH, schemaPath);
+    assert.notEqual(calls[1]?.env.HOME, process.env.HOME);
+    assert.equal(calls[1]?.env.GEMINI_CLI_HOME, calls[1]?.env.HOME);
     if (geminiRes.ok) {
+      assert.equal(geminiRes.value.turnsUsed, 1);
       assert.equal(geminiRes.value.usage.inputTokens, 700);
       assert.equal(geminiRes.value.usage.outputTokens, 120);
       assert.equal(geminiRes.value.usage.cacheReadTokens, 50);

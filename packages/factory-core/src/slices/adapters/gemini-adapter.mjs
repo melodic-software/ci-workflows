@@ -4,7 +4,13 @@
  * container/runner firewall governs API egress), scrubs credentials, and extracts structured output.
  */
 
-import { mkdtempSync, readFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -29,6 +35,19 @@ import { parseAgentStream } from "./stream-parser.mjs";
 export const GEMINI_DEFAULT_CREDENTIAL_ENV = "GEMINI_API_KEY";
 
 /**
+ * Determine whether edit/shell tools are permitted after applying `permissionMode` and `disallowedTools`.
+ * @param {AgentInvocation} request
+ * @returns {boolean}
+ */
+function canGeminiEditWorkspace(request) {
+  if (request.permissionMode === "plan") return false;
+  const disallowed = new Set(request.disallowedTools ?? []);
+  return request.allowedTools.some(
+    (tool) => !disallowed.has(tool) && /^(?:Edit|Write|Bash)$/u.test(tool),
+  );
+}
+
+/**
  * Build CLI arguments for headless `gemini` reading prompt text over stdin.
  * @param {AgentInvocation} request
  * @returns {readonly string[]}
@@ -36,9 +55,7 @@ export const GEMINI_DEFAULT_CREDENTIAL_ENV = "GEMINI_API_KEY";
 export function buildGeminiArgs(request) {
   /** @type {string[]} */
   const args = ["--output-format", "stream-json", "--model", request.model];
-  const canEdit = request.allowedTools.some((tool) =>
-    /^(?:Edit|Write|Bash)$/u.test(tool),
-  );
+  const canEdit = canGeminiEditWorkspace(request);
   args.push("--approval-mode", canEdit ? "auto_edit" : "plan");
   return Object.freeze(args);
 }
@@ -109,10 +126,34 @@ export function createGeminiAdapter(options = {}) {
 
       const credEnvVar =
         request.credential.envVar || GEMINI_DEFAULT_CREDENTIAL_ENV;
+      const isolatedHome = mkdtempSync(
+        path.join(os.tmpdir(), "factory-gemini-home-"),
+      );
+      const geminiConfigDir = path.join(isolatedHome, ".gemini");
+      const xdgConfig = path.join(isolatedHome, ".config");
+      mkdirSync(geminiConfigDir, { recursive: true, mode: 0o700 });
+      mkdirSync(xdgConfig, { recursive: true, mode: 0o700 });
+      writeFileSync(
+        path.join(geminiConfigDir, "settings.json"),
+        JSON.stringify(
+          {
+            mcpServers: {},
+            security: { folderTrust: { enabled: false } },
+            tools: {
+              exclude: [...(request.disallowedTools ?? [])],
+            },
+          },
+          null,
+          2,
+        ),
+        { encoding: "utf8", mode: 0o600 },
+      );
       /** @type {Record<string, string>} */
       const env = {
         PATH: process.env.PATH ?? "",
-        HOME: process.env.HOME ?? "",
+        HOME: isolatedHome,
+        XDG_CONFIG_HOME: xdgConfig,
+        GEMINI_CLI_HOME: isolatedHome,
         TRACEPARENT: request.traceparent,
         ...(request.jsonSchemaPath
           ? { FACTORY_JSON_SCHEMA_PATH: request.jsonSchemaPath }
@@ -133,6 +174,8 @@ export function createGeminiAdapter(options = {}) {
           message: error instanceof Error ? error.message : String(error),
           retryable: true,
         });
+      } finally {
+        rmSync(isolatedHome, { recursive: true, force: true });
       }
 
       const outDir = mkdtempSync(path.join(os.tmpdir(), "factory-gemini-out-"));

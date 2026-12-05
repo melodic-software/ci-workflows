@@ -274,9 +274,11 @@ export function executeCommand({
     const prompt = stageRouting?.prompt ?? defaults.prompt;
     const prePushSimplify =
       stageRouting?.prePushSimplify ??
-      ("prePushSimplify" in defaults
-        ? Boolean(defaults.prePushSimplify)
-        : false);
+      (stage === "work" && config.conveyor.simplify.trigger === "pre-review"
+        ? true
+        : "prePushSimplify" in defaults
+          ? Boolean(defaults.prePushSimplify)
+          : false);
     const adapter = stageRouting?.adapter ?? config.routing.defaultAdapter;
     const adapterCommand =
       stageRouting?.command && stageRouting.command.length > 0
@@ -1399,14 +1401,63 @@ export async function executeCommandAsync(params) {
       typeof payload.secretName === "string" && payload.secretName !== ""
         ? payload.secretName
         : credentialEnvVar;
-    const credentialValue = process.env.FACTORY_AGENT_CREDENTIAL ?? "";
+    const credentialValue =
+      providerId === "codex"
+        ? (process.env.FACTORY_OPENAI_CREDENTIAL ??
+          process.env.FACTORY_AGENT_CREDENTIAL ??
+          "")
+        : providerId === "gemini"
+          ? (process.env.FACTORY_GEMINI_CREDENTIAL ??
+            process.env.FACTORY_AGENT_CREDENTIAL ??
+            "")
+          : providerId === "custom-command"
+            ? (process.env.FACTORY_CUSTOM_CREDENTIAL ??
+              process.env.FACTORY_AGENT_CREDENTIAL ??
+              "")
+            : (process.env.FACTORY_CLAUDE_CREDENTIAL ??
+              process.env.FACTORY_AGENT_CREDENTIAL ??
+              "");
 
     const model = String(payload.model ?? "default");
+    if (providerId !== "custom-command" && credentialValue.trim() === "") {
+      return {
+        outputs: {
+          "result-json": JSON.stringify({
+            ok: false,
+            providerId,
+            code: "auth",
+            message: `missing required credential ${credentialEnvVar} for ${providerId} adapter`,
+          }),
+          outcome: "failure",
+          "lane-class": "auth",
+          handoff: "false",
+          "handoff-reason": "",
+          "lane-turns": "0",
+          "lane-models": model,
+          credential: secretName,
+          "execution-file": "",
+          "execution-file-clean": "false",
+          "structured-output-file": "",
+        },
+        summaryMarkdown: "",
+      };
+    }
+
     const maxTurns = Number(payload.maxTurns ?? 25);
     const workingDir = String(payload.workingDir ?? params.workspaceDir);
     const allowedTools = Array.isArray(payload.allowedTools)
       ? payload.allowedTools.filter((t) => typeof t === "string" && t !== "")
       : [];
+    const disallowedTools = Array.isArray(payload.disallowedTools)
+      ? payload.disallowedTools.filter((t) => typeof t === "string" && t !== "")
+      : [];
+    const permissionMode =
+      typeof payload.permissionMode === "string" &&
+      payload.permissionMode !== ""
+        ? payload.permissionMode
+        : undefined;
+    const sandboxMode =
+      payload.sandboxMode === "external" ? "external" : "bwrap";
     const traceparent =
       typeof payload.traceparent === "string" && payload.traceparent !== ""
         ? payload.traceparent
@@ -1428,11 +1479,13 @@ export async function executeCommandAsync(params) {
         : {}),
       maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
       allowedTools,
+      ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
+      ...(permissionMode !== undefined ? { permissionMode } : {}),
       sandbox: {
         workspaceDir: workingDir,
         allowNetworkHosts: [],
         readOnlyPaths: [],
-        mode: "external",
+        mode: sandboxMode,
       },
       traceparent,
       credential: {

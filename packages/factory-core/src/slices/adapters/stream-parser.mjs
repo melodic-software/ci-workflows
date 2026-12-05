@@ -110,6 +110,7 @@ export function parseAgentStream(ndjsonText) {
   let structuredOutput;
   let sawTypedEvent = false;
   let geminiAssistantChunks = "";
+  let sawGeminiDelta = false;
 
   for (const rawLine of ndjsonText.split(/\r?\n/u)) {
     const line = rawLine.trim();
@@ -300,7 +301,9 @@ export function parseAgentStream(ndjsonText) {
         }
       }
     } else if (rec.type === "message" && rec.role === "assistant") {
-      if (rec.delta !== true) {
+      if (rec.delta === true) {
+        sawGeminiDelta = true;
+      } else {
         turnsUsed += 1;
       }
       if (typeof rec.content === "string") {
@@ -308,10 +311,6 @@ export function parseAgentStream(ndjsonText) {
           rec.delta === true
             ? geminiAssistantChunks + rec.content
             : rec.content;
-        const candidate = parseJsonStructuredCandidate(geminiAssistantChunks);
-        if (candidate !== undefined) {
-          structuredOutput = candidate;
-        }
       }
     } else if (rec.type === undefined && typeof rec.response === "string") {
       const candidate = parseJsonStructuredCandidate(rec.response);
@@ -321,6 +320,15 @@ export function parseAgentStream(ndjsonText) {
     }
   }
 
+  if (sawGeminiDelta && turnsUsed === 0) {
+    turnsUsed = 1;
+  }
+  if (structuredOutput === undefined && geminiAssistantChunks !== "") {
+    const candidate = parseJsonStructuredCandidate(geminiAssistantChunks);
+    if (candidate !== undefined) {
+      structuredOutput = candidate;
+    }
+  }
   if (structuredOutput === undefined && !sawTypedEvent && !streamError) {
     const candidate = parseJsonStructuredCandidate(ndjsonText);
     if (candidate !== undefined) {
