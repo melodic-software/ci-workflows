@@ -365,6 +365,86 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
         ]),
       RangeError,
     );
+
+    await assert.rejects(
+      () => runCli(["dashboard", "--input", rollupPath, "--theme", "sepia"]),
+      RangeError,
+    );
+
+    for (const badPort of ["abc", "70000", "-1", "8775x"]) {
+      await assert.rejects(
+        () =>
+          runCli([
+            "dashboard",
+            "--input",
+            rollupPath,
+            "--serve",
+            "--bind",
+            "127.0.0.1",
+            `--port=${badPort}`,
+            "--once",
+          ]),
+        RangeError,
+      );
+    }
+
+    await assert.rejects(
+      () => runCli(["dashboard", "--input", path.join(dir, "missing.json")]),
+      /input file not found/u,
+    );
+
+    const badArrayPath = path.join(dir, "bad-array.json");
+    writeFileSync(badArrayPath, JSON.stringify([1, 2, 3]));
+    await assert.rejects(
+      () => runCli(["dashboard", "--input", badArrayPath]),
+      /unsupported JSON array/u,
+    );
+
+    const poisonedInputPath = path.join(dir, "poisoned-snapshot.json");
+    writeFileSync(
+      poisonedInputPath,
+      JSON.stringify({
+        status: {
+          schemaVersion: 1,
+          observedAt: "2026-12-05T15:00:00Z",
+          summary: {
+            repoCount: "<script>alert(1)</script>",
+            totalPrs: "<img src=x onerror=alert(2)>",
+            readyPrs: 0,
+            waitingPrs: 0,
+            blockedPrs: 0,
+            ciRegressions: "<svg onload=alert(3)>",
+            ownerGatePendingPrs: 0,
+          },
+          repositories: [
+            {
+              repository: "org/app",
+              observedAt: "2026-12-05T15:00:00Z",
+              prCount: "<script>alert(4)</script>",
+              readyCount: 0,
+              waitingCount: 0,
+              blockedCount: 0,
+              frontierPr: "<script>alert(5)</script>",
+              ciRegressions: [],
+              ownerGatePendingPrs: [],
+              openReadyIssues: "<img src=x onerror=alert(6)>",
+              activeWipSlots: 0,
+              maxConcurrent: 4,
+              verdicts: [],
+            },
+          ],
+        },
+      }),
+    );
+    const dashPoisoned = await runCli([
+      "dashboard",
+      "--input",
+      poisonedInputPath,
+    ]);
+    assert.equal(dashPoisoned.exitCode, 0);
+    assert.doesNotMatch(dashPoisoned.stdout, /<script\b/iu);
+    assert.doesNotMatch(dashPoisoned.stdout, /<img src=x/iu);
+    assert.doesNotMatch(dashPoisoned.stdout, /<svg onload=/iu);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

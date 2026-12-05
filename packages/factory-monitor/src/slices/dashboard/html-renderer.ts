@@ -59,13 +59,13 @@ function renderStageCard(stage: StageMetricsSummary): string {
     ariaLabel: `${stage.id} duration trend`,
   });
 
-  return `<article class="stage-card tone-${stage.tone}" data-stage="${escapeHtml(stage.id)}">
+  return `<article class="stage-card tone-${escapeHtml(stage.tone)}" data-stage="${escapeHtml(stage.id)}">
     <div class="stage-head">
       <span class="stage-name">${escapeHtml(stage.label)}</span>
-      <span class="stage-step">#${stage.order}</span>
+      <span class="stage-step">#${escapeHtml(stage.order)}</span>
     </div>
     <code class="stage-lane">${escapeHtml(stage.workflowLane)}</code>
-    <div class="stage-metric">${stage.spanCount} spans (${escapeHtml(durationSummary)})</div>
+    <div class="stage-metric">${escapeHtml(stage.spanCount)} spans (${escapeHtml(durationSummary)})</div>
     <div class="stage-sub">${escapeHtml(statusDetail)}</div>
     <div class="stage-sub">${escapeHtml(stage.fleetSignal)}</div>
     ${spark}
@@ -125,8 +125,8 @@ export function renderFactoryDashboardHtml(
   const repoRows = status.repositories
     .map((repo) => {
       const frontier =
-        repo.frontierPr === null ? "clear" : `#${repo.frontierPr}`;
-      return `<tr><td>${escapeHtml(repo.repository)}</td><td>${repo.prCount}</td><td>${escapeHtml(frontier)}</td><td>${repo.readyCount} / ${repo.waitingCount} / ${repo.blockedCount}</td><td>${repo.ciRegressions.length}</td><td>${repo.activeWipSlots}/${repo.maxConcurrent}</td><td>${repo.openReadyIssues}</td></tr>`;
+        repo.frontierPr === null ? "clear" : `#${escapeHtml(repo.frontierPr)}`;
+      return `<tr><td>${escapeHtml(repo.repository)}</td><td>${escapeHtml(repo.prCount)}</td><td>${frontier}</td><td>${escapeHtml(repo.readyCount)} / ${escapeHtml(repo.waitingCount)} / ${escapeHtml(repo.blockedCount)}</td><td>${escapeHtml(repo.ciRegressions.length)}</td><td>${escapeHtml(repo.activeWipSlots)}/${escapeHtml(repo.maxConcurrent)}</td><td>${escapeHtml(repo.openReadyIssues)}</td></tr>`;
     })
     .join("");
 
@@ -177,7 +177,7 @@ export function renderFactoryDashboardHtml(
       <div>
         <h1>${escapeHtml(vm.title)}</h1>
         <p class="subtitle">${escapeHtml(vm.subtitle)}</p>
-        <p class="meta">Observed: ${escapeHtml(vm.observedAt)} | Repos: ${status.summary.repoCount} | PRs: ${status.summary.totalPrs} | Regressions: ${status.summary.ciRegressions}</p>
+        <p class="meta">Observed: ${escapeHtml(vm.observedAt)} | Repos: ${escapeHtml(status.summary.repoCount)} | PRs: ${escapeHtml(status.summary.totalPrs)} | Regressions: ${escapeHtml(status.summary.ciRegressions)}</p>
       </div>
       <span class="${tonePillClass(vm.overallTone)}">${escapeHtml(vm.overallLabel)}</span>
     </header>

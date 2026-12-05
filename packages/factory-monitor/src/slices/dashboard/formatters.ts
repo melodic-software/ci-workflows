@@ -39,6 +39,14 @@ export interface KpiCardViewModel {
   }[];
 }
 
+export function toFiniteNumber(value: unknown, fallback = 0): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+export function toNullableFiniteNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 export function formatDurationMs(ms: number | null): string {
   if (ms === null || !Number.isFinite(ms)) return "n/a";
   if (ms < 1000) return `${Math.round(ms)}ms`;
