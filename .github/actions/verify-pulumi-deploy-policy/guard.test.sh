@@ -181,15 +181,15 @@ jq_edit "$issuers" '.oidcIssuers += [.oidcIssuers[0]]'
 expect_failure 'duplicate matching GitHub issuer fails closed'
 
 reset_valid_fixtures
-POLICY_CONTRACT='missing-contract' \
+if POLICY_CONTRACT='missing-contract' \
   ACTION_PATH="$action_path" \
   GITHUB_OUTPUT="$output" \
   OPERATIONAL_RESOURCE_URNS_JSON="$requested_urns" \
   STACK_NAME='kyle-sexton/project/production' \
-  bash "$action_path/guard.sh" >"$stdout" 2>"$stderr" && {
+  bash "$action_path/guard.sh" >"$stdout" 2>"$stderr"; then
   printf 'FAIL: unknown policy contract unexpectedly passed\n' >&2
   exit 1
-}
+fi
 grep -F 'unknown policy contract' "$stderr" >/dev/null
 printf 'PASS: unknown policy contract fails before authentication\n'
 
