@@ -434,11 +434,6 @@ jobs:
                 if (labels.length > 0) {
                   await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
                 }
-                try {
-                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: issueNumber, name: 'needs-triage' });
-                } catch (err) {
-                  if (err?.status !== 404 && err?.response?.status !== 404) throw err;
-                }
                 const sanitizedSummary = String(data.triage_summary || 'triage completed')
                   .replace(/\s*\u2014\s*/gu, ' - ')
                   .replaceAll(/@(?!\u200b)/gu, '@\u200b');
@@ -497,16 +492,16 @@ jobs:
 
       - name: Render sticky triage comment
         id: render-comment
-        if: ${{ !cancelled() && steps.apply.outputs.should-comment == 'true' }}
+        if: ${{ steps.apply.outputs.should-comment == 'true' }}
         uses: $/.github/actions/run-factory-core
         with:
           command: render-intake-comment
           payload-file: ${{ runner.temp }}/factory-intake-comment-payload.json
           write-summary: 'false'
 
-      - name: Post or update sticky triage comment
+      - name: Post or update sticky triage comment and clear needs-triage
         id: comment
-        if: ${{ !cancelled() && steps.apply.outputs.should-comment == 'true' }}
+        if: ${{ steps.apply.outputs.should-comment == 'true' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
@@ -518,15 +513,23 @@ jobs:
             const issueNumber = Number(process.env.ISSUE_NUMBER);
             const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
             const existingId = Number.parseInt(process.env.EXISTING_COMMENT_ID || '', 10);
+            let persisted = false;
             if (Number.isInteger(existingId) && existingId > 0) {
               try {
                 await github.rest.issues.updateComment({ ...context.repo, comment_id: existingId, body });
-                return;
+                persisted = true;
               } catch (err) {
                 if (err?.status !== 404 && err?.response?.status !== 404) throw err;
               }
             }
-            await github.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
+            if (!persisted) {
+              await github.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
+            }
+            try {
+              await github.rest.issues.removeLabel({ ...context.repo, issue_number: issueNumber, name: 'needs-triage' });
+            } catch (err) {
+              if (err?.status !== 404 && err?.response?.status !== 404) throw err;
+            }
 
       - name: Write intake step summary
         if: ${{ !cancelled() }}

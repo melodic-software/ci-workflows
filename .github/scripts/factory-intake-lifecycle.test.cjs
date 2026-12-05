@@ -207,11 +207,15 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
     });
 
     assert.deepEqual(addedLabels, ["enhancement", "needs-human"]);
-    assert.deepEqual(removedLabels, ["needs-triage"]);
+    assert.deepEqual(removedLabels, []);
     assert.equal(applyOutputs["triage-applied"], "true");
     assert.equal(applyOutputs["needs-human"], "true");
     assert.equal(applyOutputs["conwip-admitted"], "false");
     assert.equal(applyOutputs["should-comment"], "true");
+    assert.equal(
+      commentStep.if,
+      `\${{ steps.apply.outputs.should-comment == 'true' }}`,
+    );
 
     executeCommand({
       command: "render-intake-comment",
@@ -234,15 +238,22 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
 
     const createdComments = [];
     const updatedComments = [];
+    const firstRunOrder = [];
     await runGithubScript(commentStep.with.script, {
       github: {
         rest: {
           issues: {
             createComment: async (params) => {
+              firstRunOrder.push("createComment");
               createdComments.push(params);
             },
             updateComment: async (params) => {
+              firstRunOrder.push("updateComment");
               updatedComments.push(params);
+            },
+            removeLabel: async ({ name }) => {
+              firstRunOrder.push(`removeLabel:${name}`);
+              removedLabels.push(name);
             },
           },
         },
@@ -257,6 +268,11 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
     });
     assert.equal(createdComments.length, 1);
     assert.equal(updatedComments.length, 0);
+    assert.deepEqual(firstRunOrder, [
+      "createComment",
+      "removeLabel:needs-triage",
+    ]);
+    assert.deepEqual(removedLabels, ["needs-triage"]);
 
     issueLabels.splice(0, issueLabels.length, "enhancement", "needs-human");
     issueComments.push({
@@ -367,15 +383,24 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
       workspaceDir: tmp,
       payloadFile: commentPayloadFile,
     });
+    const retriageOrder = [];
     await runGithubScript(commentStep.with.script, {
       github: {
         rest: {
           issues: {
             createComment: async (params) => {
+              retriageOrder.push("createComment");
               createdComments.push(params);
             },
             updateComment: async (params) => {
+              retriageOrder.push("updateComment");
               updatedComments.push(params);
+            },
+            removeLabel: async ({ name }) => {
+              retriageOrder.push(`removeLabel:${name}`);
+              throw Object.assign(new Error("Label does not exist"), {
+                status: 404,
+              });
             },
           },
         },
@@ -391,6 +416,39 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
     assert.equal(createdComments.length, 1);
     assert.equal(updatedComments.length, 1);
     assert.equal(updatedComments[0].comment_id, 5001);
+    assert.deepEqual(retriageOrder, [
+      "updateComment",
+      "removeLabel:needs-triage",
+    ]);
+
+    const failedOrder = [];
+    await assert.rejects(
+      runGithubScript(commentStep.with.script, {
+        github: {
+          rest: {
+            issues: {
+              createComment: async () => {
+                failedOrder.push("createComment:fail");
+                throw Object.assign(new Error("GitHub 500"), { status: 500 });
+              },
+              updateComment: async () => {},
+              removeLabel: async ({ name }) => {
+                failedOrder.push(`removeLabel:${name}`);
+              },
+            },
+          },
+        },
+        context: { repo: { owner: "acme", repo: "demo" } },
+        core: {},
+        env: {
+          ISSUE_NUMBER: "42",
+          EXISTING_COMMENT_ID: "",
+          COMMENT_OUT: commentOutFile,
+        },
+      }),
+      /GitHub 500/u,
+    );
+    assert.deepEqual(failedOrder, ["createComment:fail"]);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
