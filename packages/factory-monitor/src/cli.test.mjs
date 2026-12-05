@@ -250,6 +250,78 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
     assert.match(dashStdout.stdout, /^<!doctype html>/u);
     assert.match(dashStdout.stdout, /7\.0m \/ 7\.0m/u);
 
+    const singleEventPath = path.join(dir, "single-event.jsonl");
+    writeFileSync(
+      singleEventPath,
+      `${JSON.stringify({ kind: "e2e-lead-time", leadTimeMs: 900_000 })}\n`,
+    );
+    const dashSingleEvent = await runCli([
+      "dashboard",
+      "--input",
+      singleEventPath,
+    ]);
+    assert.equal(dashSingleEvent.exitCode, 0);
+    assert.match(dashSingleEvent.stdout, /15\.0m \/ 15\.0m/u);
+
+    const singleSpanPath = path.join(dir, "single-span.jsonl");
+    writeFileSync(singleSpanPath, `${JSON.stringify(span)}\n`);
+    const dashSingleSpan = await runCli([
+      "dashboard",
+      "--input",
+      singleSpanPath,
+    ]);
+    assert.equal(dashSingleSpan.exitCode, 0);
+    assert.match(dashSingleSpan.stdout, /factory\.pr-pipeline/u);
+    assert.match(dashSingleSpan.stdout, /1 spans/u);
+
+    const dashLiveRepoWithTelemetry = await runCli(
+      ["dashboard", "--repo", "org/app", "--telemetry", telemetryPath],
+      {
+        token: null,
+        fetchImpl: async (url) => {
+          const target = String(url);
+          if (target.endsWith("/pulls?state=open&per_page=50")) {
+            return new Response(
+              JSON.stringify([
+                {
+                  number: 77,
+                  head: { sha: SHA },
+                  base: { ref: "main" },
+                  draft: false,
+                },
+              ]),
+              { status: 200 },
+            );
+          }
+          if (target.endsWith("/pulls/77")) {
+            return new Response(
+              JSON.stringify({ number: 77, mergeable: true }),
+              { status: 200 },
+            );
+          }
+          if (target.endsWith("/pulls/77/reviews?per_page=100")) {
+            return new Response(JSON.stringify([]), { status: 200 });
+          }
+          return new Response(
+            JSON.stringify({
+              check_runs: [
+                {
+                  name: "CI Status",
+                  status: "completed",
+                  conclusion: "failure",
+                },
+              ],
+            }),
+            { status: 200 },
+          );
+        },
+      },
+    );
+    assert.equal(dashLiveRepoWithTelemetry.exitCode, 0);
+    assert.match(dashLiveRepoWithTelemetry.stdout, /org\/app/u);
+    assert.match(dashLiveRepoWithTelemetry.stdout, /PR #77 blocked/u);
+    assert.match(dashLiveRepoWithTelemetry.stdout, /10\.0m \/ 10\.0m/u);
+
     const dashServe = await runCli([
       "dashboard",
       "--input",

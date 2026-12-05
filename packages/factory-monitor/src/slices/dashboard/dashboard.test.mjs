@@ -16,6 +16,7 @@ import {
   FACTORY_LIFECYCLE_STAGES,
   renderFactoryDashboardHtml,
   resolveLifecycleStageId,
+  summarizeLifecycleStages,
 } from "./index.mjs";
 
 const SHA = "f".repeat(40);
@@ -368,4 +369,101 @@ test("renderFactoryDashboardHtml handles empty inputs and standalone KpiRollup c
     rollup,
   });
   assert.match(fromWrapped, /5\.0m \/ 5\.0m/u);
+});
+
+test("summarizeLifecycleStages classifies timeout, cancellation, cancelled, error, and unknown statuses without inflating successCount", () => {
+  const traces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "1".repeat(32),
+        spanId: "1".repeat(16),
+        lane: "factory-work",
+        stage: "work",
+        outcome: "timeout",
+        durationMs: 300_000,
+        recordedAt: "2026-12-05T15:00:00Z",
+      },
+      {
+        kind: "lane-outcome",
+        traceId: "2".repeat(32),
+        spanId: "2".repeat(16),
+        lane: "factory-dossier",
+        stage: "dossier",
+        outcome: "cancellation",
+        durationMs: 4_000,
+        recordedAt: "2026-12-05T15:00:00Z",
+      },
+      {
+        kind: "lane-outcome",
+        traceId: "3".repeat(32),
+        spanId: "3".repeat(16),
+        lane: "factory-dossier",
+        stage: "dossier",
+        outcome: "cancelled",
+        durationMs: 5_000,
+        recordedAt: "2026-12-05T15:00:01Z",
+      },
+      {
+        kind: "lane-outcome",
+        traceId: "4".repeat(32),
+        spanId: "4".repeat(16),
+        lane: "factory-sweep",
+        stage: "sweep",
+        outcome: "unknown",
+        durationMs: 2_000,
+        recordedAt: "2026-12-05T15:00:02Z",
+      },
+    ],
+    { observedAt: "2026-12-05T15:00:00Z" },
+  );
+  const status = computeFleetStatus([], { observedAt: "2026-12-05T15:00:00Z" });
+  const kpiRollup = computeKpiRollup([], {
+    generatedAt: "2026-12-05T15:00:00Z",
+  });
+
+  const stages = summarizeLifecycleStages(traces, status, kpiRollup);
+  const work = stages.find((s) => s.id === "work");
+  const dossier = stages.find((s) => s.id === "dossier");
+  const sweep = stages.find((s) => s.id === "sweep");
+
+  assert.equal(work?.successCount, 0);
+  assert.equal(work?.failureCount, 1);
+  assert.equal(work?.tone, "danger");
+
+  assert.equal(dossier?.successCount, 0);
+  assert.equal(dossier?.failureCount, 0);
+  assert.equal(dossier?.cancelledCount, 2);
+  assert.equal(dossier?.tone, "warn");
+
+  assert.equal(sweep?.successCount, 0);
+  assert.equal(sweep?.failureCount, 0);
+  assert.equal(sweep?.tone, "warn");
+
+  const timeoutHtml = renderFactoryDashboardHtml({ status, traces });
+  assert.match(timeoutHtml, /Action Needed/u);
+  assert.match(timeoutHtml, /0 ok \/ 1 fail \/ 0 skip/u);
+  assert.match(timeoutHtml, /0 ok \/ 0 fail \/ 2 cancel \/ 0 skip/u);
+
+  const cancelOnlyTraces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "5".repeat(32),
+        spanId: "5".repeat(16),
+        lane: "factory-dossier",
+        stage: "dossier",
+        outcome: "cancelled",
+        durationMs: 1_500,
+        recordedAt: "2026-12-05T15:00:00Z",
+      },
+    ],
+    { observedAt: "2026-12-05T15:00:00Z" },
+  );
+  const cancelHtml = renderFactoryDashboardHtml({
+    status,
+    traces: cancelOnlyTraces,
+  });
+  assert.match(cancelHtml, /Degraded/u);
+  assert.doesNotMatch(cancelHtml, />Healthy</u);
 });

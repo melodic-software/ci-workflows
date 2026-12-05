@@ -30,9 +30,58 @@ import { startDashboardServer } from "./slices/web-ui/index.mjs";
 
 const DEFAULT_DASHBOARD_SERVE_PORT = 8775;
 const VALID_THEMES = new Set<DashboardTheme>(["auto", "dark", "light"]);
+const TELEMETRY_EVENT_KINDS = new Set([
+  "lane-outcome",
+  "workflow-run",
+  "e2e-lead-time",
+  "pr-ci-hold",
+  "merge-queue",
+  "concurrency-sample",
+  "pr-merge",
+  "perf-check",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isTelemetryRecord(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  if (Array.isArray(value.resourceSpans)) return true;
+  return (
+    typeof value.kind === "string" && TELEMETRY_EVENT_KINDS.has(value.kind)
+  );
+}
+
+function buildTelemetryDashboardInput(
+  records: readonly Record<string, unknown>[],
+  observedAt: string,
+  perfBudgetMs: number | undefined,
+): FactoryDashboardInput {
+  const rollups = records
+    .map((rec) =>
+      rec.kind === "kpi-rollup" && isKpiRollupRecord(rec.rollup)
+        ? rec.rollup
+        : isKpiRollupRecord(rec)
+          ? rec
+          : null,
+    )
+    .filter((r): r is KpiRollup => r !== null);
+  if (rollups.length > 0) {
+    const latest = rollups[rollups.length - 1];
+    return {
+      ...(latest ? { kpiRollup: latest } : {}),
+      history: rollups,
+    };
+  }
+  return {
+    bottlenecks: analyzeBottlenecks({
+      events: records,
+      observedAt,
+      ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
+    }),
+    traces: queryTraces(records, { observedAt }),
+  };
 }
 
 function isKpiRollupRecord(value: unknown): value is KpiRollup {
@@ -89,6 +138,13 @@ function loadInputPayload(
           history: parsed,
         };
       }
+      if (parsed.length > 0 && parsed.some(isTelemetryRecord)) {
+        return buildTelemetryDashboardInput(
+          parsed.filter(isRecord),
+          observedAt,
+          perfBudgetMs,
+        );
+      }
       if (isRepoSnapshotArray(parsed)) {
         return {
           status: computeFleetStatus(parsed, { observedAt }),
@@ -118,36 +174,16 @@ function loadInputPayload(
         traces: queryTraces([], { observedAt }),
       };
     }
+    if (isTelemetryRecord(parsed)) {
+      return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs);
+    }
     return parsed as FactoryDashboardInput;
   } catch (err) {
     if (err instanceof Error && err.message.startsWith("unsupported")) {
       throw err;
     }
     const records = readJsonlRecords(inputPath);
-    const rollups = records
-      .map((rec) =>
-        rec.kind === "kpi-rollup" && isKpiRollupRecord(rec.rollup)
-          ? rec.rollup
-          : isKpiRollupRecord(rec)
-            ? rec
-            : null,
-      )
-      .filter((r): r is KpiRollup => r !== null);
-    if (rollups.length > 0) {
-      const latest = rollups[rollups.length - 1];
-      return {
-        ...(latest ? { kpiRollup: latest } : {}),
-        history: rollups,
-      };
-    }
-    return {
-      bottlenecks: analyzeBottlenecks({
-        events: records,
-        observedAt,
-        ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
-      }),
-      traces: queryTraces(records, { observedAt }),
-    };
+    return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs);
   }
 }
 
@@ -201,10 +237,8 @@ export async function runDashboardCommand(
       opts.observedAt,
       opts.perfBudgetMs,
     );
-  } else if (opts.snapshotPath || opts.telemetryPath) {
-    const repoSnapshots = opts.snapshotPath
-      ? opts.loadSnapshotFile(opts.snapshotPath)
-      : [];
+  } else if (opts.snapshotPath) {
+    const repoSnapshots = opts.loadSnapshotFile(opts.snapshotPath);
     const events = opts.telemetryPath
       ? readJsonlRecords(opts.telemetryPath)
       : [];
@@ -231,7 +265,40 @@ export async function runDashboardCommand(
     });
     const state = await daemon.runCycle();
     daemon.stop();
-    dashboardInput = state;
+    const events = opts.telemetryPath
+      ? readJsonlRecords(opts.telemetryPath)
+      : [];
+    dashboardInput = {
+      status: computeFleetStatus(state.snapshots, {
+        observedAt: opts.observedAt,
+      }),
+      bottlenecks: analyzeBottlenecks({
+        events,
+        repoSnapshots: state.snapshots,
+        observedAt: opts.observedAt,
+        ...(opts.perfBudgetMs !== undefined
+          ? { perfBudgetMs: opts.perfBudgetMs }
+          : {}),
+      }),
+      traces: queryTraces(events, { observedAt: opts.observedAt }),
+      budget: state.budget,
+    };
+  } else if (opts.telemetryPath) {
+    const events = readJsonlRecords(opts.telemetryPath);
+    dashboardInput = {
+      status: computeFleetStatus([], {
+        observedAt: opts.observedAt,
+      }),
+      bottlenecks: analyzeBottlenecks({
+        events,
+        repoSnapshots: [],
+        observedAt: opts.observedAt,
+        ...(opts.perfBudgetMs !== undefined
+          ? { perfBudgetMs: opts.perfBudgetMs }
+          : {}),
+      }),
+      traces: queryTraces(events, { observedAt: opts.observedAt }),
+    };
   }
 
   const normalized = normalizeDashboardSnapshot(dashboardInput, renderOptions);

@@ -203,7 +203,8 @@ export function buildDashboardViewModel(
     stages.some((s) => s.failureCount > 0);
   const hasWarn =
     snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "medium") ||
-    snapshot.status.summary.blockedPrs > 0;
+    snapshot.status.summary.blockedPrs > 0 ||
+    stages.some((s) => s.tone === "warn");
   const hasAnyActivity =
     snapshot.status.summary.repoCount > 0 ||
     snapshot.traces.traces.length > 0 ||

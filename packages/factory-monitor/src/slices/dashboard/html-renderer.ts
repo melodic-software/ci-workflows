@@ -43,7 +43,14 @@ function renderStageCard(stage: StageMetricsSummary): string {
       : "no spans";
   const statusDetail =
     stage.spanCount > 0
-      ? `${stage.successCount} ok / ${stage.failureCount} fail / ${stage.skipCount} skip`
+      ? [
+          `${stage.successCount} ok`,
+          `${stage.failureCount} fail`,
+          ...(stage.cancelledCount > 0
+            ? [`${stage.cancelledCount} cancel`]
+            : []),
+          `${stage.skipCount} skip`,
+        ].join(" / ")
       : "idle";
   const spark = renderSparklineSvg(stage.durationsMs, {
     width: 140,

@@ -98,6 +98,26 @@ const STAGE_IDS: ReadonlySet<string> = new Set(
   FACTORY_LIFECYCLE_STAGES.map((def) => def.id),
 );
 
+const SUCCESS_STATUSES: ReadonlySet<string> = new Set([
+  "success",
+  "ok",
+  "passed",
+]);
+const FAILURE_STATUSES: ReadonlySet<string> = new Set([
+  "failure",
+  "failed",
+  "error",
+  "timeout",
+  "timed_out",
+  "timed-out",
+]);
+const CANCELLED_STATUSES: ReadonlySet<string> = new Set([
+  "cancellation",
+  "cancelled",
+  "canceled",
+]);
+const SKIP_STATUSES: ReadonlySet<string> = new Set(["skip", "skipped"]);
+
 /**
  * Resolve a trace span's `(stage, lane)` pair to one of the 7 canonical lifecycle stages.
  */
@@ -148,6 +168,7 @@ export interface StageMetricsSummary {
   readonly spanCount: number;
   readonly successCount: number;
   readonly failureCount: number;
+  readonly cancelledCount: number;
   readonly skipCount: number;
   readonly avgDurationMs: number | null;
   readonly p90DurationMs: number | null;
@@ -206,7 +227,9 @@ export function summarizeLifecycleStages(
       spanCount: number;
       successCount: number;
       failureCount: number;
+      cancelledCount: number;
       skipCount: number;
+      otherNonSuccessCount: number;
       durationsMs: number[];
     }
   >();
@@ -216,7 +239,9 @@ export function summarizeLifecycleStages(
       spanCount: 0,
       successCount: 0,
       failureCount: 0,
+      cancelledCount: 0,
       skipCount: 0,
+      otherNonSuccessCount: 0,
       durationsMs: [],
     });
   }
@@ -229,12 +254,16 @@ export function summarizeLifecycleStages(
       if (!bucket) continue;
       bucket.spanCount += 1;
       const st = span.status.trim().toLowerCase();
-      if (st === "failure" || st === "error" || st === "failed") {
+      if (SUCCESS_STATUSES.has(st)) {
+        bucket.successCount += 1;
+      } else if (FAILURE_STATUSES.has(st)) {
         bucket.failureCount += 1;
-      } else if (st === "skip" || st === "skipped") {
+      } else if (CANCELLED_STATUSES.has(st)) {
+        bucket.cancelledCount += 1;
+      } else if (SKIP_STATUSES.has(st)) {
         bucket.skipCount += 1;
       } else {
-        bucket.successCount += 1;
+        bucket.otherNonSuccessCount += 1;
       }
       if (
         typeof span.durationMs === "number" &&
@@ -252,7 +281,9 @@ export function summarizeLifecycleStages(
       const spanCount = bucket?.spanCount ?? 0;
       const successCount = bucket?.successCount ?? 0;
       const failureCount = bucket?.failureCount ?? 0;
+      const cancelledCount = bucket?.cancelledCount ?? 0;
       const skipCount = bucket?.skipCount ?? 0;
+      const otherNonSuccessCount = bucket?.otherNonSuccessCount ?? 0;
       const durations = bucket?.durationsMs ?? [];
       const avgDurationMs =
         durations.length > 0
@@ -269,10 +300,12 @@ export function summarizeLifecycleStages(
         (def.id === "unblock" &&
           (status.summary.blockedPrs > 0 ||
             status.summary.ciRegressions > 0)) ||
-        skipCount > 0
+        cancelledCount > 0 ||
+        skipCount > 0 ||
+        otherNonSuccessCount > 0
       ) {
         tone = "warn";
-      } else if (spanCount > 0) {
+      } else if (successCount > 0) {
         tone = "ok";
       }
 
@@ -284,6 +317,7 @@ export function summarizeLifecycleStages(
         spanCount,
         successCount,
         failureCount,
+        cancelledCount,
         skipCount,
         avgDurationMs,
         p90DurationMs,
