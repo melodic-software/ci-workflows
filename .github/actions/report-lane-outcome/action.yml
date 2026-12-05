@@ -126,8 +126,9 @@ inputs:
       Why this run used a fallback credential: `credit-stop` (the previous
       leg credit-stopped), `auth` (the API refused the previous leg's
       credential with status 401, disabled or deleted, or 402, billing; a
-      403 hands off nothing), `no-key` (the key was empty) or `limit-stop`
-      (the subscription leg hit a usage limit, so the fallback leg ran);
+      403 hands off nothing), `no-key` (the key was empty), `limit-stop`
+      (the subscription leg hit a usage limit, so the fallback leg ran), or
+      `api-keys-disabled` (API keys were disabled via CLAUDE_API_KEYS_DISABLED);
       run-claude-cli's handoff-reason output gives it. The record's
       `fallback.reason`. Empty adds nothing; any other value fails the step
       before it reports.
@@ -364,7 +365,7 @@ runs:
               if (process.env.REQUIRE_COMPLETION === "true" && completion !== "complete") {
                 const { after } = report(outcome, "", completionClass);
                 core.error(
-                  `${lane} concluded: ${outcome}, ${completionClass} — no completed ` +
+                  `${lane} concluded: ${outcome}, ${completionClass}, no completed ` +
                     `review was found: ${completion || "the completion check reported nothing"}.${after}`,
                 );
                 core.setOutput("failure_class", completionClass);
@@ -417,7 +418,7 @@ runs:
             const { before } = report(outcome, "", "skipped-validation");
             core.warning(
               `${lane} concluded: ${outcome}, skipped-validation, with no ` +
-                "execution evidence — the action skipped itself before running " +
+                "execution evidence: the action skipped itself before running " +
                 "(workflow-validation skip: the caller's workflow file must " +
                 `match the default branch's copy). ${before}Nothing was reviewed.`,
             );
@@ -480,7 +481,7 @@ runs:
                       `inspect the run (${lane} exited with: ${outcome}, credential-stop). ` +
                       `${before}Last SDK result: ${reviewDetail}`
                   : `${lane} exited with: ${outcome}, ${failureClass} ` +
-                    `(infrastructure error, not a ${signal} signal — e.g. usage limit, ` +
+                    `(infrastructure error, not a ${signal} signal, e.g. usage limit, ` +
                     "OIDC failure, SDK crash, or is_error result). " +
                     `${before}Last SDK result: ${reviewDetail}`,
           );

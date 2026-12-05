@@ -238,6 +238,10 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: |
+        Read
+        Grep
+        Glob
       disallowed-tools: |
         Bash
         Edit
@@ -282,6 +286,10 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: |
+        Read
+        Grep
+        Glob
       disallowed-tools: |
         Bash
         Edit
@@ -320,6 +328,10 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: |
+        Read
+        Grep
+        Glob
       disallowed-tools: |
         Bash
         Edit
@@ -353,6 +365,10 @@ jobs:
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
       permission-mode: dontAsk
       tools: |
+        Read
+        Grep
+        Glob
+      allowed-tools: |
         Read
         Grep
         Glob
@@ -400,6 +416,10 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: |
+        Read
+        Grep
+        Glob
       disallowed-tools: |
         Bash
         Edit
@@ -435,6 +455,10 @@ jobs:
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
       permission-mode: dontAsk
       tools: |
+        Read
+        Grep
+        Glob
+      allowed-tools: |
         Read
         Grep
         Glob
@@ -645,7 +669,7 @@ jobs:
             );
 
       - name: Write dossier step summary
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.emit.outcome == 'success' }}
         uses: $/.github/actions/run-factory-core
         with:
           command: render-summary

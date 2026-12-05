@@ -856,6 +856,7 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: "Read\nGrep\nGlob"
       disallowed-tools: |
         Bash
         Edit
@@ -968,6 +969,7 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: "Read\nGrep\nGlob"
       disallowed-tools: |
         Bash
         Edit
@@ -1074,6 +1076,7 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: "Read\nGrep\nGlob"
       disallowed-tools: |
         Bash
         Edit
@@ -1122,6 +1125,7 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: "Read\nGrep\nGlob"
       disallowed-tools: |
         Bash
         Edit
@@ -1170,6 +1174,7 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: "Read\nGrep\nGlob"
       disallowed-tools: |
         Bash
         Edit
@@ -1283,6 +1288,7 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: "Read\nGrep\nGlob"
       disallowed-tools: |
         Bash
         Edit
@@ -1389,6 +1395,7 @@ jobs:
         Read
         Grep
         Glob
+      allowed-tools: "Read\nGrep\nGlob"
       disallowed-tools: |
         Bash
         Edit

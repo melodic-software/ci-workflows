@@ -6,7 +6,7 @@ Classify one repository issue into normalized type, priority, size, allowlisted 
 
 ## Inputs
 
-- Untrusted issue title, body, labels, and trusted comments staged by the workflow harness.
+- `.factory-context/context.json`: untrusted issue number, title, body, labels, and comments staged by the workflow harness. Read `.factory-context/context.json` first with `Read`.
 - Repository configuration in `.factory.json` and conventions in `AGENTS.md`.
 
 ## Rules

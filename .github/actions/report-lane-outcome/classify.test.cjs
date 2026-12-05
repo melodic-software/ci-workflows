@@ -465,7 +465,7 @@ test("record facts: resets only on a limit stop, unknown and malformed values om
 test("record facts: a fallback reason rides on the record only from its vocabulary", () => {
   const run = { turns: 4, models: [], resetsAt: null };
   const credential = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
-  for (const reason of ["credit-stop", "no-key", "auth"]) {
+  for (const reason of ["credit-stop", "no-key", "auth", "api-keys-disabled"]) {
     assert.deepEqual(
       recordOf(run, { credential, fallbackReason: reason }).fallback,
       { reason },
