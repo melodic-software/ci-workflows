@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import process from "node:process";
 import { test } from "node:test";
 
 import {
@@ -12,6 +19,7 @@ import {
   deriveTraceContext,
 } from "@melodic-software/factory-core";
 import { runCli } from "./cli.ts";
+import { VERSION } from "./cli-args.ts";
 
 const SHA = "e".repeat(40);
 
@@ -618,5 +626,40 @@ test("factory-monitor dashboard --serve --org continuously refreshes live state 
     assert.match(refreshedHtml, /2 PRs/u);
   } finally {
     await liveServe.close?.();
+  }
+});
+
+test("bin/factory-monitor.mjs resolves @melodic-software/factory-core without node_modules", () => {
+  const dir = mkdtempSync(
+    path.join(os.tmpdir(), "factory-monitor-zero-install-"),
+  );
+  try {
+    const packagesRoot = path.resolve(import.meta.dirname, "..", "..");
+    const monitorDest = path.join(dir, "packages", "factory-monitor");
+    const coreDest = path.join(dir, "packages", "factory-core");
+
+    for (const rel of ["package.json", "bin", "src"]) {
+      cpSync(
+        path.join(packagesRoot, "factory-monitor", rel),
+        path.join(monitorDest, rel),
+        { recursive: true },
+      );
+    }
+    for (const rel of ["package.json", "src"]) {
+      cpSync(
+        path.join(packagesRoot, "factory-core", rel),
+        path.join(coreDest, rel),
+        { recursive: true },
+      );
+    }
+
+    const binPath = path.join(monitorDest, "bin", "factory-monitor.mjs");
+    const stdout = execFileSync(process.execPath, [binPath, "--version"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    assert.equal(stdout.trim(), VERSION);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
