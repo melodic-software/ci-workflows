@@ -354,56 +354,32 @@ jobs:
               config-path: ${{ inputs.config-path }}
               mode: ${{ inputs.factory-ratchets-mode }}
 
-          - name: Scan dependencies with OSV-Scanner
-            id: osv_scanner
-            if: ${{ inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false' }}
+          - name: Run static-analysis ratchets
+            id: static_analysis
+            if: >-
+              ${{
+                (inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false') ||
+                (inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false') ||
+                (inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false') ||
+                (inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false') ||
+                (inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false')
+              }}
             continue-on-error: true
-            timeout-minutes: 8
+            timeout-minutes: 10
             uses: $/.github/actions/check-static-analysis
             with:
-              tool: osv-scanner
-              mode: ${{ inputs.osv-scanner-mode }}
-
-          - name: Check JS/TS with Biome ratchet
-            id: biome
-            if: ${{ inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-static-analysis
-            with:
-              tool: biome
-              mode: ${{ inputs.biome-mode }}
+              tools: osv-scanner,biome,ruff,knip,vulture
+              osv-scanner-enabled: ${{ inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false' && 'true' || 'false' }}
+              osv-scanner-mode: ${{ inputs.osv-scanner-mode }}
+              biome-enabled: ${{ inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false' && 'true' || 'false' }}
+              biome-mode: ${{ inputs.biome-mode }}
               include-plugins: ${{ inputs.biome-include-plugins && 'true' || 'false' }}
-
-          - name: Check Python with 22-family Ruff ratchet
-            id: ruff
-            if: ${{ inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-static-analysis
-            with:
-              tool: ruff
-              mode: ${{ inputs.ruff-mode }}
-
-          - name: Check JS/TS dead code with knip ratchet
-            id: knip
-            if: ${{ inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-static-analysis
-            with:
-              tool: knip
-              mode: ${{ inputs.knip-mode }}
-
-          - name: Check Python dead code with vulture ratchet
-            id: vulture
-            if: ${{ inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-static-analysis
-            with:
-              tool: vulture
-              mode: ${{ inputs.vulture-mode }}
+              ruff-enabled: ${{ inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false' && 'true' || 'false' }}
+              ruff-mode: ${{ inputs.ruff-mode }}
+              knip-enabled: ${{ inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false' && 'true' || 'false' }}
+              knip-mode: ${{ inputs.knip-mode }}
+              vulture-enabled: ${{ inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false' && 'true' || 'false' }}
+              vulture-mode: ${{ inputs.vulture-mode }}
 
       - name: Stage check outcomes payload
         id: stage-outcome
@@ -428,11 +404,11 @@ jobs:
           CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
           MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
           FACTORY_RATCHETS: ${{ steps.factory_ratchets.outcome }}
-          OSV_SCANNER: ${{ steps.osv_scanner.outcome }}
-          BIOME: ${{ steps.biome.outcome }}
-          RUFF: ${{ steps.ruff.outcome }}
-          KNIP: ${{ steps.knip.outcome }}
-          VULTURE: ${{ steps.vulture.outcome }}
+          OSV_SCANNER: ${{ steps.static_analysis.outputs.osv-scanner-outcome || steps.static_analysis.outcome }}
+          BIOME: ${{ steps.static_analysis.outputs.biome-outcome || steps.static_analysis.outcome }}
+          RUFF: ${{ steps.static_analysis.outputs.ruff-outcome || steps.static_analysis.outcome }}
+          KNIP: ${{ steps.static_analysis.outputs.knip-outcome || steps.static_analysis.outcome }}
+          VULTURE: ${{ steps.static_analysis.outputs.vulture-outcome || steps.static_analysis.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/factory-checks-outcome.json
         run: |
           set -euo pipefail

@@ -1,20 +1,65 @@
 name: Check Static Analysis
 description: >-
   Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, or `vulture`) with fleet-safe auto-activation and shrinking-ratchet
-  enforcement via `@factory/core`.
+  `knip`, or `vulture`) individually or batched in a single pass with fleet-safe
+  auto-activation and shrinking-ratchet enforcement via `@factory/core`.
 
 inputs:
   tool:
-    description: Static-analysis tool to run (`osv-scanner`, `biome`, `ruff`, `knip`, or `vulture`).
-    required: true
+    description: Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`, `knip`, or `vulture`).
+    required: false
+    default: ''
+  tools:
+    description: Comma-separated static-analysis tools to run in one shared pass (overrides `tool`).
+    required: false
+    default: ''
   mode:
     description: >-
-      Enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
+      Default enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
       each tool activates only when matching files exist and blocks regressions
       against PR `base-ref` or recorded ceilings in `ratchet-config`.
     required: false
     default: auto
+  osv-scanner-enabled:
+    description: Enable `osv-scanner` when included in `tools`.
+    required: false
+    default: 'true'
+  osv-scanner-mode:
+    description: Optional enforcement mode override for `osv-scanner`.
+    required: false
+    default: ''
+  biome-enabled:
+    description: Enable `biome` when included in `tools`.
+    required: false
+    default: 'true'
+  biome-mode:
+    description: Optional enforcement mode override for `biome`.
+    required: false
+    default: ''
+  ruff-enabled:
+    description: Enable `ruff` when included in `tools`.
+    required: false
+    default: 'true'
+  ruff-mode:
+    description: Optional enforcement mode override for `ruff`.
+    required: false
+    default: ''
+  knip-enabled:
+    description: Enable `knip` when included in `tools`.
+    required: false
+    default: 'true'
+  knip-mode:
+    description: Optional enforcement mode override for `knip`.
+    required: false
+    default: ''
+  vulture-enabled:
+    description: Enable `vulture` when included in `tools`.
+    required: false
+    default: 'true'
+  vulture-mode:
+    description: Optional enforcement mode override for `vulture`.
+    required: false
+    default: ''
   include-plugins:
     description: Include `plugins/` when running `biome` if JS/TS files exist under `plugins/`.
     required: false
@@ -34,6 +79,23 @@ inputs:
     required: false
     default: ${{ github.token }}
 
+outputs:
+  osv-scanner-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `osv-scanner`.
+    value: ${{ steps.run.outputs.osv-scanner-outcome }}
+  biome-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `biome`.
+    value: ${{ steps.run.outputs.biome-outcome }}
+  ruff-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `ruff`.
+    value: ${{ steps.run.outputs.ruff-outcome }}
+  knip-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `knip`.
+    value: ${{ steps.run.outputs.knip-outcome }}
+  vulture-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `vulture`.
+    value: ${{ steps.run.outputs.vulture-outcome }}
+
 runs:
   using: composite
   steps:
@@ -43,25 +105,38 @@ runs:
 
     - name: Resolve standards checkout for shared linter configs
       id: standards
-      if: ${{ inputs.tool == 'biome' || inputs.tool == 'ruff' }}
+      if: >-
+        ${{
+          (inputs.biome-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',biome,')) ||
+          (inputs.ruff-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ruff,'))
+        }}
       uses: $/.github/actions/download-standards
 
-    - name: Probe preinstalled Python static-analysis tool
+    - name: Probe preinstalled Python static-analysis tools
       id: probe
-      if: ${{ inputs.tool == 'ruff' || inputs.tool == 'vulture' }}
+      if: >-
+        ${{
+          (inputs.ruff-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ruff,')) ||
+          (inputs.vulture-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',vulture,'))
+        }}
       shell: bash
       env:
-        TOOL: ${{ inputs.tool }}
+        TOOLS_LIST: ${{ inputs.tools || inputs.tool }}
+        RUFF_ENABLED: ${{ inputs.ruff-enabled }}
+        VULTURE_ENABLED: ${{ inputs.vulture-enabled }}
       run: |
         set -euo pipefail
-        if command -v "$TOOL" >/dev/null 2>&1; then
-          echo "has-tool=true" >>"$GITHUB_OUTPUT"
-        else
-          echo "has-tool=false" >>"$GITHUB_OUTPUT"
+        missing="false"
+        if [[ ",${TOOLS_LIST}," == *",ruff,"* && "$RUFF_ENABLED" != "false" ]] && ! command -v ruff >/dev/null 2>&1; then
+          missing="true"
         fi
+        if [[ ",${TOOLS_LIST}," == *",vulture,"* && "$VULTURE_ENABLED" != "false" ]] && ! command -v vulture >/dev/null 2>&1; then
+          missing="true"
+        fi
+        echo "needs-uv=${missing}" >>"$GITHUB_OUTPUT"
 
     - name: Set up uv for Python tool fallback
-      if: ${{ (inputs.tool == 'ruff' || inputs.tool == 'vulture') && steps.probe.outputs.has-tool != 'true' }}
+      if: ${{ steps.probe.outputs.needs-uv == 'true' }}
       uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
       with:
         python-version: '3.14.10'
@@ -76,12 +151,30 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch
 
     - name: Run static-analysis ratchet check
+      id: run
       shell: bash
       env:
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
+        STATIC_ANALYSIS_TOOLS: ${{ inputs.tools }}
         STATIC_ANALYSIS_MODE: ${{ inputs.mode }}
+        STATIC_ANALYSIS_ENABLED_OSV_SCANNER: ${{ inputs.osv-scanner-enabled }}
+        STATIC_ANALYSIS_MODE_OSV_SCANNER: ${{ inputs.osv-scanner-mode }}
+        STATIC_ANALYSIS_ENABLED_BIOME: ${{ inputs.biome-enabled }}
+        STATIC_ANALYSIS_MODE_BIOME: ${{ inputs.biome-mode }}
+        STATIC_ANALYSIS_ENABLED_RUFF: ${{ inputs.ruff-enabled }}
+        STATIC_ANALYSIS_MODE_RUFF: ${{ inputs.ruff-mode }}
+        STATIC_ANALYSIS_ENABLED_KNIP: ${{ inputs.knip-enabled }}
+        STATIC_ANALYSIS_MODE_KNIP: ${{ inputs.knip-mode }}
+        STATIC_ANALYSIS_ENABLED_VULTURE: ${{ inputs.vulture-enabled }}
+        STATIC_ANALYSIS_MODE_VULTURE: ${{ inputs.vulture-mode }}
         INCLUDE_PLUGINS: ${{ inputs.include-plugins }}
         RATCHET_CONFIG: ${{ inputs.ratchet-config }}
         BASE_REF: ${{ inputs.base-ref }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
-      run: node "$GITHUB_ACTION_PATH/run.mjs"
+      run: |
+        set -euo pipefail
+        if [[ -n "$STATIC_ANALYSIS_TOOLS" ]]; then
+          node "$GITHUB_ACTION_PATH/run.mjs" "--tools=${STATIC_ANALYSIS_TOOLS}"
+        else
+          node "$GITHUB_ACTION_PATH/run.mjs"
+        fi
