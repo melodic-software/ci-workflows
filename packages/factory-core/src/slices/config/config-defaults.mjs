@@ -33,6 +33,11 @@ export const DEFAULT_GRANTS_BY_EFFECT = Object.freeze({
     "pull-requests": "read",
     issues: "read",
   }),
+  "publish-pr": Object.freeze({
+    contents: "read",
+    "pull-requests": "write",
+    issues: "write",
+  }),
   merge: Object.freeze({
     contents: "write",
     "pull-requests": "write",
@@ -73,12 +78,18 @@ export const DEFAULT_LANES = Object.freeze({
   }),
   "factory-work": Object.freeze({
     enabled: true,
-    allowedEffects: effects(["read", "mutate-issue", "mutate-branch"]),
+    allowedEffects: effects([
+      "read",
+      "mutate-issue",
+      "mutate-branch",
+      "publish-pr",
+    ]),
     activities: Object.freeze({
       "resolve-issue": Object.freeze({
         enabled: true,
         effect: "mutate-branch",
       }),
+      "open-pr": Object.freeze({ enabled: true, effect: "publish-pr" }),
       "pre-push-simplify": Object.freeze({ enabled: true, effect: "read" }),
     }),
   }),
@@ -94,6 +105,13 @@ export const DEFAULT_LANES = Object.freeze({
       merge: Object.freeze({ enabled: true, effect: "merge" }),
     }),
   }),
+  "factory-pr-pipeline-unblock": Object.freeze({
+    enabled: false,
+    allowedEffects: effects(["mutate-branch"]),
+    activities: Object.freeze({
+      unblock: Object.freeze({ enabled: true, effect: "mutate-branch" }),
+    }),
+  }),
   "factory-pr-pipeline-merge": Object.freeze({
     enabled: false,
     allowedEffects: effects(["merge"]),
@@ -103,9 +121,15 @@ export const DEFAULT_LANES = Object.freeze({
   }),
   "factory-sweep": Object.freeze({
     enabled: true,
-    allowedEffects: effects(["read", "mutate-issue", "mutate-branch"]),
+    allowedEffects: effects([
+      "read",
+      "mutate-issue",
+      "mutate-branch",
+      "publish-pr",
+    ]),
     activities: Object.freeze({
       simplify: Object.freeze({ enabled: true, effect: "mutate-branch" }),
+      "open-pr": Object.freeze({ enabled: true, effect: "publish-pr" }),
       replenish: Object.freeze({ enabled: true, effect: "mutate-issue" }),
     }),
   }),

@@ -39,6 +39,14 @@ on:
         description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
         type: string
         default: ''
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL for OIDC dossier branch minting.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for read-only dossier legs.
@@ -301,6 +309,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: write
+      id-token: write
       issues: write
     outputs:
       emitted-events: ${{ steps.emit.outputs.emitted-events }}
@@ -319,6 +328,16 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Mint OIDC dossier branch token
+        id: mint
+        if: ${{ (needs.resolve-config.outputs.run-prune == 'true' || needs.collect-exploration.outputs.structured-output-artifact != '' || needs.collect-research.outputs.structured-output-artifact != '') && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: factory-dossier
+          activity: ${{ inputs.command-label == 'needs-research' && 'research' || (inputs.command-label == 'needs-prototype' && 'prototype' || 'explore') }}
+
       - name: Prune closed dossier branch
         id: prune
         if: ${{ needs.resolve-config.outputs.run-prune == 'true' }}
@@ -326,6 +345,7 @@ jobs:
         env:
           DOSSIER_BRANCH: ${{ needs.resolve-config.outputs.dossier-branch }}
         with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
           script: |
             let pruned = 'false';
             try {
@@ -391,7 +411,7 @@ jobs:
         with:
           branch: ${{ needs.resolve-config.outputs.dossier-branch }}
           commit-headline: 'docs(dossier): update issue #${{ inputs.issue-number }} dossier'
-          token: ${{ github.token }}
+          token: ${{ steps.mint.outputs.token || github.token }}
           create-branch: 'true'
           max-attempts: '3'
           stage-dir: ${{ runner.temp }}/dossier-staged

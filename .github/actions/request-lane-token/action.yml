@@ -1,0 +1,49 @@
+name: Request Lane Token
+description: >-
+  Mint a short-lived GitHub App installation token from the lanes token broker
+  via GitHub Actions OIDC when broker inputs are configured and no fallback
+  token is already provided.
+
+inputs:
+  broker-url:
+    description: Optional lanes token broker `/token` HTTPS URL.
+    required: false
+    default: ''
+  broker-audience:
+    description: Optional lanes token broker OIDC audience.
+    required: false
+    default: ''
+  lane:
+    description: Target factory lane name matching the caller workflow stem.
+    required: true
+  activity:
+    description: Target factory activity name configured under the lane.
+    required: true
+  pr-number:
+    description: Optional positive integer pull request number bound to the mint request.
+    required: false
+    default: ''
+  existing-token:
+    description: Optional pre-supplied fallback token; when non-empty, OIDC minting is skipped.
+    required: false
+    default: ''
+
+outputs:
+  token:
+    description: Short-lived minted GitHub App installation token, or empty when skipped.
+    value: ${{ steps.mint.outputs.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Mint OIDC lane token
+      id: mint
+      shell: bash
+      env:
+        BROKER_URL: ${{ inputs.broker-url }}
+        BROKER_AUDIENCE: ${{ inputs.broker-audience }}
+        LANE: ${{ inputs.lane }}
+        ACTIVITY: ${{ inputs.activity }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        EXISTING_TOKEN: ${{ inputs.existing-token }}
+      run: bash "$GITHUB_ACTION_PATH/mint.sh"

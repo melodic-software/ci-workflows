@@ -19,7 +19,12 @@ export type Result<T, E = FailureDetail> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: E };
 
-export type EffectKind = "read" | "mutate-issue" | "mutate-branch" | "merge";
+export type EffectKind =
+  | "read"
+  | "mutate-issue"
+  | "mutate-branch"
+  | "publish-pr"
+  | "merge";
 
 export type RejectionCode =
   | "undefined-lane"

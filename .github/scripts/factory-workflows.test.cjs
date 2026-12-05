@@ -603,8 +603,8 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
 
   for (const [wfFile, jobId] of [
     ["factory-pr-pipeline-unblock.yml", "publish-unblock"],
-    ["factory-work.yml", "publish-work"],
-    ["factory-sweep.yml", "publish-sweep"],
+    ["factory-work.yml", "push-work"],
+    ["factory-sweep.yml", "push-sweep"],
     ["factory-dossier.yml", "publish-dossier"],
   ]) {
     const wf = readWorkflow(wfFile);

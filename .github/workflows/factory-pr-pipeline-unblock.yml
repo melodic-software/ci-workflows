@@ -45,6 +45,14 @@ on:
         description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the triggering run.
         type: string
         default: ''
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL for OIDC branch-push minting.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for the API-key credential leg.
@@ -522,6 +530,7 @@ jobs:
     cache-mode: none
     permissions:
       contents: write
+      id-token: write
       pull-requests: write
       issues: write
     outputs:
@@ -573,6 +582,18 @@ jobs:
           name: ${{ steps.select.outputs.patch }}
           path: ${{ runner.temp }}/factory-unblock-patch
 
+      - name: Mint OIDC branch push token
+        id: mint
+        if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.select.outputs.patch != '' && needs.resolve-unblock.outputs.head-ref != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: factory-pr-pipeline-unblock
+          activity: unblock
+          pr-number: ${{ inputs.pr-number }}
+          existing-token: ${{ secrets.PUSH_TOKEN }}
+
       - name: Apply exported patch and create verified commit
         id: push
         if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.select.outputs.patch != '' && needs.resolve-unblock.outputs.head-ref != '' }}
@@ -580,7 +601,7 @@ jobs:
         with:
           branch: ${{ needs.resolve-unblock.outputs.head-ref }}
           commit-headline: 'fix(unblock): remediate PR #${{ inputs.pr-number }} failures'
-          token: ${{ secrets.PUSH_TOKEN || github.token }}
+          token: ${{ secrets.PUSH_TOKEN || steps.mint.outputs.token || github.token }}
           expected-head-oid: ${{ needs.resolve-unblock.outputs.head-sha }}
           create-branch: 'false'
           patch-file: ${{ runner.temp }}/factory-unblock-patch/${{ steps.select.outputs.patch }}

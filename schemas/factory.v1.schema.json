@@ -304,7 +304,7 @@
           "minItems": 1,
           "uniqueItems": true,
           "items": {
-            "enum": ["read", "mutate-issue", "mutate-branch", "merge"]
+            "enum": ["read", "mutate-issue", "mutate-branch", "publish-pr", "merge"]
           }
         },
         "activities": {
@@ -316,7 +316,7 @@
             "properties": {
               "enabled": { "type": "boolean" },
               "effect": {
-                "enum": ["read", "mutate-issue", "mutate-branch", "merge"]
+                "enum": ["read", "mutate-issue", "mutate-branch", "publish-pr", "merge"]
               },
               "grant": { "$ref": "#/$defs/grantSpec" }
             }
