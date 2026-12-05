@@ -138,6 +138,7 @@ export function validateShardReviewOutput({
  *   readonly securityVerdictsByShard?: Readonly<Record<string, { readonly leg?: string; readonly data?: any } | null>>;
  *   readonly specResult?: string;
  *   readonly specArtifactData?: any;
+ *   readonly dependabotTier?: string;
  * }} params
  */
 export function reducePrPipelineVerdicts({
@@ -155,6 +156,7 @@ export function reducePrPipelineVerdicts({
   securityVerdictsByShard = {},
   specResult = "skipped",
   specArtifactData = null,
+  dependabotTier = "not-dependabot",
 }) {
   /** @type {string[]} */
   const failureReasons = [];
@@ -290,10 +292,9 @@ export function reducePrPipelineVerdicts({
     }
   }
 
-  if (
-    (runCodeReview || runSecurityReview) &&
-    expectedCoverageMode === "risk-prioritized"
-  ) {
+  const isDependabotAutoSkip =
+    dependabotTier === "auto" && !runCodeReview && !runSecurityReview;
+  if (expectedCoverageMode === "risk-prioritized" && !isDependabotAutoSkip) {
     verifyHold = true;
     holdReasons.push(
       "risk-prioritized coverage mode inspected bulk files via stat/sampled hunks",

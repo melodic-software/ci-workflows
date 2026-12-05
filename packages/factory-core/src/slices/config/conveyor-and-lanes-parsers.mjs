@@ -205,6 +205,11 @@ export function parseDependabot(raw) {
       "dependabot.autoTierEnabled must be boolean",
     );
   }
+  /**
+   * @param {unknown} val
+   * @param {string} field
+   * @returns {readonly string[]}
+   */
   const parseList = (val, field) => {
     if (val === undefined) return Object.freeze([]);
     if (
@@ -215,7 +220,7 @@ export function parseDependabot(raw) {
         `${field} must be an array of non-empty strings`,
       );
     }
-    return Object.freeze([...new Set(val)]);
+    return Object.freeze(/** @type {string[]} */ ([...new Set(val)]));
   };
   return Object.freeze({
     autoTierEnabled,

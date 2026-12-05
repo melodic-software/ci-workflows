@@ -108,6 +108,7 @@ async function queueOne({
   appSlug,
 }) {
   const disarm = () => app.graphql(DISARM, { id: pr.node_id });
+  const enqueue = (variables) => app.graphql(ENQUEUE, variables);
   const commits = await github.paginate(github.rest.pulls.listCommits, {
     ...repo,
     pull_number: pr.number,
@@ -166,14 +167,14 @@ async function queueOne({
   const variables = { id: pr.node_id, head: pr.head.sha };
   try {
     if (pr.auto_merge && isApp(pr.auto_merge.enabled_by?.login, appSlug)) {
-      await app.graphql(ENQUEUE, variables);
+      await enqueue(variables);
     } else {
       if (pr.auto_merge) await disarm();
       try {
         await app.graphql(ARM, variables);
       } catch (error) {
         if (!ALREADY_MERGEABLE.test(error.message)) throw error;
-        await app.graphql(ENQUEUE, variables);
+        await enqueue(variables);
       }
     }
   } catch (error) {

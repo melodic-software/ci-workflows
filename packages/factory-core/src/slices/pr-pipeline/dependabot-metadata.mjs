@@ -42,20 +42,26 @@ export function parseDependabotCommitMetadata(message, branch) {
   const text = String(message ?? "").replaceAll("\r\n", "\n");
   const ref = String(branch ?? "");
   if (!ref.startsWith("dependabot") || ref.length < 11) return null;
-  const rawEcosystem = ref.split(ref[10])[1] ?? "";
+  const sep = ref.charAt(10);
+  const rawEcosystem = sep ? (ref.split(sep)[1] ?? "") : "";
   const block = /^-{3}\n([\s\S]*?)\n^\.{3}$/mu.exec(text);
-  if (!block || !rawEcosystem) return null;
-  const lines = block[1].split("\n");
+  const blockBody = block?.[1];
+  if (!blockBody || !rawEcosystem) return null;
+  const lines = blockBody.split("\n");
   if (lines.shift() !== "updated-dependencies:") return null;
   /** @type {Record<string, string>[]} */
   const entries = [];
   for (const line of lines) {
     const field = /^(- | {2})([a-z-]+): (.+)$/u.exec(line);
-    if (!field || !METADATA_KEYS.has(field[2])) return null;
+    const key = field?.[2];
+    const rawValue = field?.[3];
+    if (!field || !key || rawValue === undefined || !METADATA_KEYS.has(key)) {
+      return null;
+    }
     if (field[1] === "- ") entries.push({});
     const entry = entries.at(-1);
-    if (!entry || field[2] in entry) return null;
-    entry[field[2]] = field[3].trim().replace(/^(['"])(.*)\1$/u, "$2");
+    if (!entry || key in entry) return null;
+    entry[key] = rawValue.trim().replace(/^(['"])(.*)\1$/u, "$2");
   }
   if (entries.length === 0) return null;
 
@@ -65,9 +71,11 @@ export function parseDependabotCommitMetadata(message, branch) {
     /^Updates `(\S+)` (?:from (\S+) )?to (\S+)\.?$/gmu,
   )) {
     const name = line[1];
+    const nextVer = line[3];
+    if (!name || !nextVer) continue;
     linked.set(name, [
       ...(linked.get(name) ?? []),
-      { prevVersion: line[2] ?? "", newVersion: line[3] },
+      { prevVersion: line[2] ?? "", newVersion: nextVer },
     ]);
   }
   const bump = /^Bumps .* from (v?\d[^ ]*) to (v?\d[^ ]*)\.$/mu.exec(text);
@@ -144,11 +152,11 @@ export function findMetadataMismatch(pr, updates) {
  * Verify all commits belong to Dependabot and match headSha.
  * @param {{
  *   commits: readonly any[];
- *   commitsTruncated?: boolean;
+ *   commitsTruncated?: boolean | undefined;
  *   headSha: string;
  *   dependabotLogin: string;
- *   expectedDependabotId?: number;
- *   expectedWebFlowId?: number;
+ *   expectedDependabotId?: number | undefined;
+ *   expectedWebFlowId?: number | undefined;
  * }} params
  */
 export function verifyDependabotCommits({

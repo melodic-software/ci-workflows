@@ -6,6 +6,7 @@ import {
   findDependabotProtectedPaths,
   parseDependabotCommitMetadata,
 } from "./dependabot-tier.mjs";
+import { reducePrPipelineVerdicts } from "./verdict-reducer.mjs";
 
 const HEAD_SHA = "a".repeat(40);
 const BOT_ID = 49699333;
@@ -121,7 +122,7 @@ test("patch non-protected non-reviewOnly Dependabot PR classifies as auto tier",
   assert.equal(res.skipAiReview, true);
   assert.deepEqual(res.reasons, []);
   assert.equal(res.updates.length, 1);
-  assert.equal(res.updates[0].dependencyName, "mermaid");
+  assert.equal(res.updates[0]?.dependencyName, "mermaid");
 });
 
 test("protected .github/ path forces review tier", () => {
@@ -284,6 +285,139 @@ test("parseDependabotCommitMetadata parses grouped Updates lines cleanly", () =>
     "dependabot/npm_and_yarn/npm-minor-patch-1234",
   );
   assert.equal(updates?.length, 2);
-  assert.equal(updates?.[0].packageEcosystem, "npm");
-  assert.equal(updates?.[1].dependencyName, "beta");
+  assert.equal(updates?.[0]?.packageEcosystem, "npm");
+  assert.equal(updates?.[1]?.dependencyName, "beta");
+});
+
+test("fail-closed paths: truncation, head mismatch, metadata mismatch, below-1.0 minor, protected prefixes, renames, non-manifest files, and invalid policy", () => {
+  const truncatedFiles = classifyDependabotPr(
+    makeInput({ filesTruncated: true }),
+  );
+  assert.equal(truncatedFiles.tier, "review");
+  assert.ok(truncatedFiles.reasons.includes("files-unavailable-or-truncated"));
+
+  const truncatedCommits = classifyDependabotPr(
+    makeInput({ commitsTruncated: true }),
+  );
+  assert.equal(truncatedCommits.tier, "review");
+  assert.ok(
+    truncatedCommits.reasons.includes("commits-unavailable-or-truncated"),
+  );
+
+  const headMismatch = classifyDependabotPr(
+    makeInput({ commits: [makeCommit({ sha: "b".repeat(40) })] }),
+  );
+  assert.equal(headMismatch.tier, "review");
+  assert.ok(headMismatch.reasons.includes("head-sha-mismatch"));
+
+  const titleMismatch = classifyDependabotPr(
+    makeInput({
+      pr: {
+        ...makeInput().pr,
+        title: "chore(deps): Bump other from 1.0.0 to 1.0.1",
+        body: "",
+      },
+    }),
+  );
+  assert.equal(titleMismatch.tier, "review");
+  assert.ok(
+    titleMismatch.reasons.some((r) => r.startsWith("metadata-mismatch:")),
+  );
+
+  const belowOne = classifyDependabotPr(
+    makeInput({
+      pr: {
+        ...makeInput().pr,
+        title: "chore(deps): Bump mermaid from 0.1.0 to 0.2.0 in /lib/cdn-pins",
+        body: "Updates `mermaid` from 0.1.0 to 0.2.0",
+      },
+      commits: [
+        makeCommit({
+          name: "mermaid",
+          from: "0.1.0",
+          to: "0.2.0",
+          updateType: "version-update:semver-minor",
+        }),
+      ],
+    }),
+  );
+  assert.equal(belowOne.tier, "review");
+  assert.ok(belowOne.reasons.includes("minor-below-one:mermaid"));
+
+  const customPrefix = classifyDependabotPr(
+    makeInput({ overrides: { protectedPathPrefixes: ["lib/cdn-pins/"] } }),
+  );
+  assert.equal(customPrefix.tier, "review");
+  assert.ok(
+    customPrefix.reasons.includes("protected-path:lib/cdn-pins/package.json"),
+  );
+
+  const renameOutOfGithub = classifyDependabotPr(
+    makeInput({
+      files: [
+        {
+          filename: "lib/cdn-pins/package.json",
+          previousFilename: ".github/workflows/ci.yml",
+        },
+      ],
+    }),
+  );
+  assert.equal(renameOutOfGithub.tier, "review");
+  assert.ok(
+    renameOutOfGithub.reasons.includes(
+      "protected-path:.github/workflows/ci.yml",
+    ),
+  );
+
+  const nonManifest = classifyDependabotPr(
+    makeInput({
+      files: [
+        { filename: "lib/cdn-pins/package.json" },
+        { filename: "src/app.mjs" },
+      ],
+    }),
+  );
+  assert.equal(nonManifest.tier, "review");
+  assert.ok(nonManifest.reasons.includes("non-manifest-file:src/app.mjs"));
+
+  const invalidPolicy = classifyDependabotPr(
+    makeInput({ policy: { autoMerge: { ecosystems: "bad" } } }),
+  );
+  assert.equal(invalidPolicy.tier, "review");
+  assert.ok(invalidPolicy.reasons.includes("policy-schema-invalid"));
+});
+
+test("reducePrPipelineVerdicts exempts risk-prioritized hold only for Dependabot auto tier", () => {
+  const autoRes = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: false,
+    runSecurityReview: false,
+    runSpecVerify: false,
+    specEnabled: true,
+    specSkip: true,
+    shards: [],
+    expectedCoverageMode: "risk-prioritized",
+    dependabotTier: "auto",
+  });
+  assert.equal(autoRes.pipelineOutcome, "pass");
+  assert.equal(autoRes.verifyHold, false);
+  assert.equal(autoRes.specStatus, "skip");
+
+  const nonDepRes = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: false,
+    runSecurityReview: false,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: false,
+    shards: [],
+    expectedCoverageMode: "risk-prioritized",
+    dependabotTier: "not-dependabot",
+  });
+  assert.equal(nonDepRes.pipelineOutcome, "hold");
+  assert.equal(nonDepRes.verifyHold, true);
 });

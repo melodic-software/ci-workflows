@@ -77,7 +77,7 @@ function breaksBelowOne(update, own) {
 
 /**
  * Find protected paths touched by a pull request's file list.
- * @param {readonly { filename?: string; path?: string; previousFilename?: string; previous_filename?: string }[]} files
+ * @param {readonly { readonly filename?: string; readonly path?: string; readonly previousFilename?: string; readonly previous_filename?: string }[]} files
  * @param {readonly string[]} extraPrefixes
  * @returns {string[]}
  */
@@ -89,14 +89,19 @@ export function findDependabotProtectedPaths(files, extraPrefixes = []) {
   const matched = [];
   const seen = new Set();
   for (const file of files) {
-    const candidates = [
+    const rawCandidates = [
       file?.filename,
       file?.path,
       file?.previousFilename,
       file?.previous_filename,
-    ]
-      .filter((v) => typeof v === "string" && v.trim() !== "")
-      .map(normalizeRepoPath);
+    ];
+    /** @type {string[]} */
+    const candidates = [];
+    for (const v of rawCandidates) {
+      if (typeof v === "string" && v.trim() !== "") {
+        candidates.push(normalizeRepoPath(v));
+      }
+    }
     for (const p of candidates) {
       if (seen.has(p)) continue;
       const lower = p.toLowerCase();
@@ -112,19 +117,32 @@ export function findDependabotProtectedPaths(files, extraPrefixes = []) {
   return matched;
 }
 
+/** @type {Readonly<Record<string, RegExp>>} */
+const MANIFEST_PATTERNS = Object.freeze({
+  npm: /(?:^|\/)(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml)$/iu,
+  pip: /(?:^|\/)(?:requirements[^/]*\.(?:txt|in)|pyproject\.toml|uv\.lock|setup\.cfg|setup\.py|Pipfile(?:\.lock)?|poetry\.lock|pdm\.lock)$/iu,
+  uv: /(?:^|\/)(?:pyproject\.toml|uv\.lock|requirements[^/]*\.(?:txt|in))$/iu,
+  nuget:
+    /(?:^|\/)(?:[^/]+\.(?:cs|fs|vb)proj|Directory\.(?:Packages|Build)\.props|packages\.config|packages\.lock\.json|global\.json)$/iu,
+  "github-actions":
+    /(?:^|\/)action\.ya?ml$|^\.github\/workflows\/[^/]+\.ya?ml$/iu,
+});
+
 /**
  * Validate and normalize the standards `dependabot-policy/policy.json` object.
  * @param {unknown} policy
  */
 function parseStandardsPolicy(policy) {
-  if (!isObject(policy) || !isObject(policy.autoMerge)) {
-    return { error: "policy-missing-autoMerge" };
-  }
-  const autoMerge = policy.autoMerge;
+  if (!isObject(policy)) return { error: "policy-missing-autoMerge" };
+  const doc = /** @type {Record<string, unknown>} */ (policy);
+  if (!isObject(doc.autoMerge)) return { error: "policy-missing-autoMerge" };
+  const autoMerge = /** @type {Record<string, unknown>} */ (doc.autoMerge);
   const publishers = autoMerge.publishers;
   const ecosystems = autoMerge.ecosystems;
   const reviewOnly = autoMerge.reviewOnly ?? [];
-  const fastTrack = policy.fastTrack ?? {};
+  const fastTrackRaw = doc.fastTrack ?? {};
+  if (!isObject(fastTrackRaw)) return { error: "policy-schema-invalid" };
+  const fastTrack = /** @type {Record<string, unknown>} */ (fastTrackRaw);
   const actionFastTrack = fastTrack["github-actions"] ?? [];
   const ownFastTrack = fastTrack.own ?? [];
   if (
@@ -134,21 +152,31 @@ function parseStandardsPolicy(policy) {
     !reviewOnly.every(
       (entry) =>
         isObject(entry) &&
-        typeof entry.repository === "string" &&
-        typeof entry.dependency === "string",
+        typeof (/** @type {Record<string, unknown>} */ (entry).repository) ===
+          "string" &&
+        typeof (/** @type {Record<string, unknown>} */ (entry).dependency) ===
+          "string",
     ) ||
-    !isObject(fastTrack) ||
     !isStringList(actionFastTrack) ||
     !isStringList(ownFastTrack)
   ) {
     return { error: "policy-schema-invalid" };
   }
-  const autoPublishers = Object.keys(publishers).filter(
-    (key) => isObject(publishers[key]) && publishers[key].tier === "auto",
-  );
+  const pubMap = /** @type {Record<string, unknown>} */ (publishers);
+  const ecoList = /** @type {string[]} */ (ecosystems);
+  const actionList = /** @type {string[]} */ (actionFastTrack);
+  const ownList = /** @type {string[]} */ (ownFastTrack);
+  const autoPublishers = Object.keys(pubMap).filter((key) => {
+    const entry = pubMap[key];
+    return (
+      isObject(entry) &&
+      /** @type {Record<string, unknown>} */ (entry).tier === "auto"
+    );
+  });
   return {
     ecosystems: new Set(
-      ecosystems.map(
+      ecoList.map(
+        /** @param {string} eco */
         (eco) =>
           BRANCH_TO_POLICY_ECOSYSTEM[
             /** @type {keyof typeof BRANCH_TO_POLICY_ECOSYSTEM} */ (eco)
@@ -156,10 +184,13 @@ function parseStandardsPolicy(policy) {
       ),
     ),
     publisherAllowlist: [
-      ...new Set([...autoPublishers, ...actionFastTrack, ...ownFastTrack]),
+      ...new Set([...autoPublishers, ...actionList, ...ownList]),
     ].map(globToRegExp),
-    ownPatterns: ownFastTrack.map(globToRegExp),
-    reviewOnly,
+    ownPatterns: ownList.map(globToRegExp),
+    reviewOnly:
+      /** @type {readonly { repository: string; dependency: string; ecosystem?: string; directory?: string }[]} */ (
+        reviewOnly
+      ),
     excludeSemverMajor: autoMerge.excludeSemverMajor !== false,
   };
 }
@@ -266,6 +297,17 @@ export function classifyDependabotPr(input) {
   if (!("error" in parsedPolicy) && updates.length > 0) {
     const repoLower = String(input.repository ?? "").toLowerCase();
     const overrideReviewOnly = new Set(overrides.reviewOnlyDependencies ?? []);
+    const activeEcosystems = [
+      ...new Set(updates.map((u) => u.packageEcosystem)),
+    ];
+    for (const filePath of filePaths) {
+      const allowedManifest = activeEcosystems.some(
+        (eco) => MANIFEST_PATTERNS[eco]?.test(filePath) === true,
+      );
+      if (!allowedManifest) {
+        reasons.push(`non-manifest-file:${filePath}`);
+      }
+    }
     for (const update of updates) {
       const name = update.dependencyName;
       const eco = update.packageEcosystem;
@@ -280,7 +322,7 @@ export function classifyDependabotPr(input) {
         if (entry.dependency !== name) return false;
         if (entry.ecosystem && entry.ecosystem !== eco) return false;
         if (!entry.directory || filePaths.length === 0) return true;
-        return filePaths.some((p) => fileInDirectory(p, entry.directory));
+        return filePaths.some((p) => fileInDirectory(p, entry.directory ?? ""));
       });
       if (policyMatch) reasons.push(`review-only:${name}`);
       if (eco === ACTIONS_ECOSYSTEM) {
@@ -298,7 +340,10 @@ export function classifyDependabotPr(input) {
           reasons.push(`update-type:${update.updateType || "unknown"}:${name}`);
         }
       }
-      const isOwn = parsedPolicy.ownPatterns.some((re) => re.test(name));
+      const isOwn = parsedPolicy.ownPatterns.some(
+        /** @param {RegExp} re */
+        (re) => re.test(name),
+      );
       if (breaksBelowOne(update, isOwn)) {
         reasons.push(`minor-below-one:${name}`);
       }

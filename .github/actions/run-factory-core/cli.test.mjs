@@ -1053,6 +1053,53 @@ test("classify-dependabot-tier reads policyFile and honors .factory.json dependa
       overrideRes.outputs["dependabot-reasons"],
       /review-only-override:mermaid/u,
     );
+
+    const rawRenameFile = path.join(dir, "rename-raw.bin");
+    writeFileSync(
+      rawRenameFile,
+      ":100644 100644 1111 2222 R100\0.github/workflows/ci.yml\0package.json\0",
+    );
+    const renamePayloadFile = path.join(dir, "dependabot-rename.json");
+    writeFileSync(
+      renamePayloadFile,
+      JSON.stringify({
+        repository: "acme/repo",
+        pr: {
+          authorLogin: "dependabot[bot]",
+          authorId: 49699333,
+          title: "chore(deps): Bump mermaid from 12.4.0 to 12.4.1",
+          body: "",
+          headSha,
+          headRef: "dependabot/npm_and_yarn/mermaid-12.4.1",
+        },
+        commits: [
+          {
+            sha: headSha,
+            authorId: 49699333,
+            authorLogin: "dependabot[bot]",
+            committerId: 19864447,
+            verified: true,
+            verificationReason: "valid",
+            message: commitMsg,
+          },
+        ],
+        commitsTruncated: false,
+        rawFile: rawRenameFile,
+        policyFile,
+        expectedDependabotId: 49699333,
+        expectedWebFlowId: 19864447,
+      }),
+    );
+    const renameRes = executeCommand({
+      command: "classify-dependabot-tier",
+      workspaceDir: dir,
+      payloadFile: renamePayloadFile,
+    });
+    assert.equal(renameRes.outputs["dependabot-tier"], "review");
+    assert.match(
+      renameRes.outputs["dependabot-reasons"],
+      /protected-path:\.github\/workflows\/ci\.yml/u,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

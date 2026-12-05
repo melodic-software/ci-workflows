@@ -894,6 +894,7 @@ export function executeCommand({
       securityVerdictsByShard,
       specResult: String(payload.specResult ?? "skipped"),
       specArtifactData,
+      dependabotTier: String(payload.dependabotTier ?? "not-dependabot"),
     });
 
     return {
@@ -1086,7 +1087,7 @@ export function executeCommand({
       const rawEntries = parseGitDiffRaw(readFileSync(payload.rawFile, "utf8"));
       files = rawEntries.map((entry) => ({
         filename: entry.path,
-        previousFilename: entry.previousPath ?? "",
+        previousFilename: entry.oldPath ?? "",
       }));
       filesTruncated = false;
     }

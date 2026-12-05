@@ -127,7 +127,7 @@ jobs:
       merge-enabled: ${{ steps.cfg-merge.outputs.stage-enabled }}
       use-api-key: ${{ steps.cred.outputs.use-api-key || 'false' }}
       spec-verify-enabled: ${{ steps.cfg-spec.outputs.stage-enabled }}
-      spec-verify-skip: ${{ steps.risk.outputs.spec-verify-skip }}
+      spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated }}
@@ -641,9 +641,26 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Check standards repository opt-in for Dependabot policy
+        id: standards-opt-in
+        if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          opted_in="false"
+          if [[ -f docs/conventions/source-control.yaml && ! -L docs/conventions/source-control.yaml ]]; then
+            named="$(sed -n -e '/^standards_repository:/{s/^standards_repository:[[:space:]]*//' \
+              -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' \
+              -e "s/^'\(.*\)'$/\1/" -e 'p;q;}' docs/conventions/source-control.yaml)"
+            if [[ "${named,,}" == "melodic-software/standards" ]]; then
+              opted_in="true"
+            fi
+          fi
+          echo "opted-in=$opted_in" >>"$GITHUB_OUTPUT"
+
       - name: Download standards Dependabot policy
         id: standards-policy
-        if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
+        if: ${{ steps.fetch.outputs.is-dependabot == 'true' && steps.standards-opt-in.outputs.opted-in == 'true' }}
         continue-on-error: true
         uses: $/.github/actions/download-standards
 
@@ -654,6 +671,7 @@ jobs:
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
           RAW_FILE: ${{ runner.temp }}/diff-raw.bin
           PAYLOAD_FILE: ${{ runner.temp }}/dependabot-tier-payload.json
+          STANDARDS_OPT_IN: ${{ steps.standards-opt-in.outputs.opted-in }}
           STANDARDS_DIR: ${{ steps.standards-policy.outputs.path }}
         run: |
           set -euo pipefail
@@ -662,13 +680,17 @@ jobs:
             const path = require("node:path");
             const data = JSON.parse(fs.readFileSync(process.env.DEPENDABOT_FILE, "utf8"));
             data.rawFile = process.env.RAW_FILE;
-            const policyFile = process.env.STANDARDS_DIR
-              ? path.join(process.env.STANDARDS_DIR, "components", "dependabot-policy", "policy.json")
-              : "";
-            if (policyFile && fs.existsSync(policyFile)) {
-              data.policyFile = policyFile;
+            if (process.env.STANDARDS_OPT_IN !== "true") {
+              data.policyError = "docs/conventions/source-control.yaml does not opt into melodic-software/standards";
             } else {
-              data.policyError = "standards dependabot-policy/policy.json unavailable";
+              const policyFile = process.env.STANDARDS_DIR
+                ? path.join(process.env.STANDARDS_DIR, "components", "dependabot-policy", "policy.json")
+                : "";
+              if (policyFile && fs.existsSync(policyFile)) {
+                data.policyFile = policyFile;
+              } else {
+                data.policyError = "standards dependabot-policy/policy.json unavailable";
+              }
             }
             fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify(data), "utf8");
           '
@@ -716,18 +738,22 @@ jobs:
           if [[ "$STAGE" == "all" ]] && [[ "$MERGE_EN" == "true" ]]; then
             run_auto_merge="true"
           fi
+          spec_skip="$SPEC_SKIP"
           if [[ "$DEPENDABOT_TIER" == "auto" ]]; then
             run_code="false"
             run_sec="false"
             run_spec="false"
             run_triage="false"
+            spec_skip="true"
           elif [[ "$DEPENDABOT_TIER" == "review" ]]; then
             run_spec="false"
+            spec_skip="true"
           fi
           {
             echo "run-code-review=$run_code"
             echo "run-security-review=$run_sec"
             echo "run-spec-verify=$run_spec"
+            echo "spec-verify-skip=$spec_skip"
             echo "run-bugbot-triage=$run_triage"
             echo "run-auto-merge=$run_auto_merge"
           } >>"$GITHUB_OUTPUT"
@@ -1459,6 +1485,7 @@ jobs:
           RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
           SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
           SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
+          DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           SPEC_KEY_RES: ${{ needs.verify-spec.result }}
           SPEC_SUB_RES: ${{ needs.verify-spec-subscription.result }}
           SPEC_FB_RES: ${{ needs.verify-spec-fallback.result }}
@@ -1486,6 +1513,7 @@ jobs:
               specEnabled: process.env.SPEC_ENABLED === "true",
               specSkip: process.env.SPEC_SKIP === "true",
               specResult: process.env.SPEC_RES,
+              dependabotTier: process.env.DEPENDABOT_TIER || "not-dependabot",
               runAttempt: process.env.RUN_ATTEMPT,
               partitionSummaryFile: process.env.SUMMARY_FILE,
               structuredOutputsDir: process.env.OUTPUTS_DIR,
