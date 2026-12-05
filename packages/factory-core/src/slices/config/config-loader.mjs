@@ -19,6 +19,7 @@ import {
 } from "./config-validators.mjs";
 import {
   parseConveyor,
+  parseDependabot,
   parseLanes,
   parseTelemetry,
   validateGrantSpec,
@@ -44,6 +45,7 @@ const ALLOWED_TOP_KEYS = new Set([
   "lanes",
   "conveyor",
   "telemetry",
+  "dependabot",
 ]);
 
 /**
@@ -96,5 +98,6 @@ export function loadConfig(files, options = {}) {
     lanes: parseLanes(doc.lanes),
     conveyor: parseConveyor(doc.conveyor),
     telemetry: parseTelemetry(doc.telemetry),
+    dependabot: parseDependabot(doc.dependabot),
   });
 }

@@ -97,6 +97,9 @@ on:
       merge-enabled:
         description: Whether `.factory.json` enables `stages.merge`.
         value: ${{ jobs.resolve-pr-context.outputs.merge-enabled || 'false' }}
+      dependabot-tier:
+        description: Dependabot policy tier (`auto`, `review`, or `not-dependabot`).
+        value: ${{ jobs.resolve-pr-context.outputs.dependabot-tier || 'not-dependabot' }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream merge/post-merge telemetry.
         value: ${{ jobs.publish-pipeline-verdict.outputs.traceparent }}
@@ -119,10 +122,12 @@ jobs:
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-bugbot-triage: ${{ steps.plan.outputs.run-bugbot-triage }}
       run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
+      dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
+      dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
       merge-enabled: ${{ steps.cfg-merge.outputs.stage-enabled }}
       use-api-key: ${{ steps.cred.outputs.use-api-key || 'false' }}
       spec-verify-enabled: ${{ steps.cfg-spec.outputs.stage-enabled }}
-      spec-verify-skip: ${{ steps.risk.outputs.spec-verify-skip }}
+      spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated }}
@@ -237,11 +242,14 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           META_FILE: ${{ runner.temp }}/pr-meta.json
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
+          DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
         with:
           script: |
             const fs = require('node:fs');
             const pullNumber = Number(process.env.PR_NUMBER);
             const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
+            const isDependabot = pr.user?.id === 49699333 && String(pr.user?.login || '').toLowerCase() === 'dependabot[bot]';
+            core.setOutput('is-dependabot', String(isDependabot));
             fs.writeFileSync(
               process.env.META_FILE,
               JSON.stringify({
@@ -255,6 +263,40 @@ jobs:
               }),
               'utf8',
             );
+            if (isDependabot) {
+              const commits = await github.paginate(github.rest.pulls.listCommits, {
+                ...context.repo,
+                pull_number: pullNumber,
+                per_page: 100,
+              });
+              fs.writeFileSync(
+                process.env.DEPENDABOT_FILE,
+                JSON.stringify({
+                  repository: `${context.repo.owner}/${context.repo.repo}`,
+                  pr: {
+                    authorLogin: pr.user?.login || '',
+                    authorId: pr.user?.id,
+                    title: pr.title || '',
+                    body: pr.body || '',
+                    headSha: process.env.HEAD_SHA,
+                    headRef: pr.head?.ref || '',
+                  },
+                  commits: commits.map((c) => ({
+                    sha: c.sha,
+                    authorId: c.author?.id,
+                    authorLogin: c.author?.login || '',
+                    committerId: c.committer?.id,
+                    verified: c.commit?.verification?.verified === true,
+                    verificationReason: c.commit?.verification?.reason || '',
+                    message: c.commit?.message || '',
+                  })),
+                  commitsTruncated: commits.length !== (pr.commits || 0),
+                  expectedDependabotId: 49699333,
+                  expectedWebFlowId: 19864447,
+                }),
+                'utf8',
+              );
+            }
             core.setOutput('context-artifact', `factory-pr-context-${pullNumber}-${process.env.RUN_ATTEMPT}`);
             core.setOutput('threads-artifact', `factory-pr-threads-${pullNumber}-${process.env.RUN_ATTEMPT}`);
             core.setOutput('shard-artifact-prefix', `factory-pr-shard-${pullNumber}-${process.env.RUN_ATTEMPT}`);
@@ -599,6 +641,70 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Check standards repository opt-in for Dependabot policy
+        id: standards-opt-in
+        if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          opted_in="false"
+          if [[ -f docs/conventions/source-control.yaml && ! -L docs/conventions/source-control.yaml ]]; then
+            named="$(sed -n -e '/^standards_repository:/{s/^standards_repository:[[:space:]]*//' \
+              -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//' -e 's/^"\(.*\)"$/\1/' \
+              -e "s/^'\(.*\)'$/\1/" -e 'p;q;}' docs/conventions/source-control.yaml)"
+            if [[ "${named,,}" == "melodic-software/standards" ]]; then
+              opted_in="true"
+            fi
+          fi
+          echo "opted-in=$opted_in" >>"$GITHUB_OUTPUT"
+
+      - name: Download standards Dependabot policy
+        id: standards-policy
+        if: ${{ steps.fetch.outputs.is-dependabot == 'true' && steps.standards-opt-in.outputs.opted-in == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
+      - name: Stage Dependabot tier payload
+        if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
+        shell: bash
+        env:
+          DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
+          RAW_FILE: ${{ runner.temp }}/diff-raw.bin
+          PAYLOAD_FILE: ${{ runner.temp }}/dependabot-tier-payload.json
+          STANDARDS_OPT_IN: ${{ steps.standards-opt-in.outputs.opted-in }}
+          STANDARDS_DIR: ${{ steps.standards-policy.outputs.path }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const data = JSON.parse(fs.readFileSync(process.env.DEPENDABOT_FILE, "utf8"));
+            data.rawFile = process.env.RAW_FILE;
+            if (process.env.STANDARDS_OPT_IN !== "true") {
+              data.policyError = "docs/conventions/source-control.yaml does not opt into melodic-software/standards";
+            } else {
+              const policyFile = process.env.STANDARDS_DIR
+                ? path.join(process.env.STANDARDS_DIR, "components", "dependabot-policy", "policy.json")
+                : "";
+              if (policyFile && fs.existsSync(policyFile)) {
+                data.policyFile = policyFile;
+              } else {
+                data.policyError = "standards dependabot-policy/policy.json unavailable";
+              }
+            }
+            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify(data), "utf8");
+          '
+
+      - name: Classify Dependabot policy tier
+        id: dependabot
+        if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: classify-dependabot-tier
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/dependabot-tier-payload.json
+          write-summary: 'false'
+
       - name: Compute composable stage plan
         id: plan
         shell: bash
@@ -609,6 +715,7 @@ jobs:
           SPEC_EN: ${{ steps.cfg-spec.outputs.stage-enabled }}
           MERGE_EN: ${{ steps.cfg-merge.outputs.stage-enabled }}
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
+          DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
         run: |
           set -euo pipefail
           run_code="false"
@@ -631,10 +738,22 @@ jobs:
           if [[ "$STAGE" == "all" ]] && [[ "$MERGE_EN" == "true" ]]; then
             run_auto_merge="true"
           fi
+          spec_skip="$SPEC_SKIP"
+          if [[ "$DEPENDABOT_TIER" == "auto" ]]; then
+            run_code="false"
+            run_sec="false"
+            run_spec="false"
+            run_triage="false"
+            spec_skip="true"
+          elif [[ "$DEPENDABOT_TIER" == "review" ]]; then
+            run_spec="false"
+            spec_skip="true"
+          fi
           {
             echo "run-code-review=$run_code"
             echo "run-security-review=$run_sec"
             echo "run-spec-verify=$run_spec"
+            echo "spec-verify-skip=$spec_skip"
             echo "run-bugbot-triage=$run_triage"
             echo "run-auto-merge=$run_auto_merge"
           } >>"$GITHUB_OUTPUT"
@@ -1366,6 +1485,7 @@ jobs:
           RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
           SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
           SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
+          DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           SPEC_KEY_RES: ${{ needs.verify-spec.result }}
           SPEC_SUB_RES: ${{ needs.verify-spec-subscription.result }}
           SPEC_FB_RES: ${{ needs.verify-spec-fallback.result }}
@@ -1393,6 +1513,7 @@ jobs:
               specEnabled: process.env.SPEC_ENABLED === "true",
               specSkip: process.env.SPEC_SKIP === "true",
               specResult: process.env.SPEC_RES,
+              dependabotTier: process.env.DEPENDABOT_TIER || "not-dependabot",
               runAttempt: process.env.RUN_ATTEMPT,
               partitionSummaryFile: process.env.SUMMARY_FILE,
               structuredOutputsDir: process.env.OUTPUTS_DIR,
@@ -1422,6 +1543,8 @@ jobs:
           RISK_ESC: ${{ needs.resolve-pr-context.outputs.merge-risk-escalated }}
           AUTO_RESOLVE_IDS: ${{ needs.triage-bot-threads.outputs.auto-resolve-ids }}
           INVARIANT_COUNT: ${{ needs.triage-bot-threads.outputs.invariant-protected-count }}
+          DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
+          DEPENDABOT_REASONS: ${{ needs.resolve-pr-context.outputs.dependabot-reasons }}
         with:
           script: |
             const reduced = JSON.parse(process.env.REDUCED_JSON || '{}');
@@ -1473,6 +1596,7 @@ jobs:
                 ['Head SHA', `\`${(process.env.HEAD_SHA || '').slice(0, 7)}\``],
                 ['Diff coverage', `\`${process.env.COVERAGE_MODE || 'full'}\` (${process.env.SHARD_COUNT || '1'} shard(s))`],
                 ['Merge risk', `\`${process.env.RISK_TIER || 'unknown'}\` (${process.env.RISK_SCORE || '0'}/100, escalated=${process.env.RISK_ESC || 'false'})`],
+                ['Dependabot tier', process.env.DEPENDABOT_TIER && process.env.DEPENDABOT_TIER !== 'not-dependabot' ? `\`${process.env.DEPENDABOT_TIER}\`${process.env.DEPENDABOT_REASONS ? ` (${process.env.DEPENDABOT_REASONS})` : ''}` : 'n/a'],
                 ['Code review', `\`${codeVerdict}\` (findings: ${reduced.codeFindingsCount ?? 0})`],
                 ['Security review', `\`${secVerdict}\` (findings: ${reduced.securityFindingsCount ?? 0})`],
                 ['Spec verify', `\`${specStatus}\` (verifyHold=${verifyHold})`],

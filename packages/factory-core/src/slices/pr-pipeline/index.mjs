@@ -24,6 +24,12 @@ export {
   triageBotThreads,
 } from "./bugbot-triage.mjs";
 export {
+  classifyDependabotPr,
+  DEPENDABOT_PROTECTED_PATH_PATTERNS,
+  findDependabotProtectedPaths,
+  parseDependabotCommitMetadata,
+} from "./dependabot-tier.mjs";
+export {
   classifyDiffFile,
   computeDynamicMaxTurns,
   mergeRawAndNumstat,

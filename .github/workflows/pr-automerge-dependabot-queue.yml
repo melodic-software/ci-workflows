@@ -45,14 +45,14 @@ jobs:
           permission-pull-requests: write
           permission-workflows: write
 
-      - name: Warn that no token was minted
+      - name: Fail when no token was minted
         if: ${{ steps.app-token.outcome != 'success' }}
         run: |
-          echo "::warning::Could not mint the melodic-release token with contents, pull-requests and workflows write, so no Dependabot pull request was queued. If melodic-release lacks workflows: write, enable it on the App and accept it on the installation."
+          echo "::error::Could not mint the melodic-release token with contents, pull-requests and workflows write, so no Dependabot pull request was queued. If melodic-release lacks workflows: write, enable it on the App and accept it on the installation."
+          exit 1
 
       - name: Queue in-tier Dependabot pull requests
         if: ${{ steps.app-token.outcome == 'success' }}
-        continue-on-error: true
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}

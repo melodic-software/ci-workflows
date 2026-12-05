@@ -287,6 +287,11 @@ export interface ResolvedFactoryConfig {
     readonly stepSummary: boolean;
     readonly sink: "step-summary" | "jsonl-artifact" | "otlp-http";
   };
+  readonly dependabot: {
+    readonly autoTierEnabled: boolean;
+    readonly reviewOnlyDependencies: readonly string[];
+    readonly protectedPathPrefixes: readonly string[];
+  };
 }
 
 export interface StageRoutingConfig {

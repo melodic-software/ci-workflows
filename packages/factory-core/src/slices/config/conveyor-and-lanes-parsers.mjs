@@ -185,6 +185,56 @@ export function parseTelemetry(raw) {
   });
 }
 
+/** @param {unknown} raw @returns {ResolvedFactoryConfig["dependabot"]} */
+export function parseDependabot(raw) {
+  if (raw === undefined) return DEFAULT_FACTORY_CONFIG.dependabot;
+  const obj = expectRecord(raw, "dependabot");
+  assertAllowedKeys(
+    obj,
+    new Set([
+      "autoTierEnabled",
+      "reviewOnlyDependencies",
+      "protectedPathPrefixes",
+    ]),
+    "dependabot",
+  );
+  const base = DEFAULT_FACTORY_CONFIG.dependabot;
+  const autoTierEnabled = obj.autoTierEnabled ?? base.autoTierEnabled;
+  if (typeof autoTierEnabled !== "boolean") {
+    throw new ConfigValidationError(
+      "dependabot.autoTierEnabled must be boolean",
+    );
+  }
+  /**
+   * @param {unknown} val
+   * @param {string} field
+   * @returns {readonly string[]}
+   */
+  const parseList = (val, field) => {
+    if (val === undefined) return Object.freeze([]);
+    if (
+      !Array.isArray(val) ||
+      val.some((entry) => typeof entry !== "string" || entry.trim() === "")
+    ) {
+      throw new ConfigValidationError(
+        `${field} must be an array of non-empty strings`,
+      );
+    }
+    return Object.freeze(/** @type {string[]} */ ([...new Set(val)]));
+  };
+  return Object.freeze({
+    autoTierEnabled,
+    reviewOnlyDependencies: parseList(
+      obj.reviewOnlyDependencies,
+      "dependabot.reviewOnlyDependencies",
+    ),
+    protectedPathPrefixes: parseList(
+      obj.protectedPathPrefixes,
+      "dependabot.protectedPathPrefixes",
+    ),
+  });
+}
+
 /** @param {unknown} raw @param {string} field @returns {BrokerGrant} */
 export function validateGrantSpec(raw, field) {
   const obj = expectRecord(raw, field);

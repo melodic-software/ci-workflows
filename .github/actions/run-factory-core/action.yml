@@ -9,9 +9,10 @@ inputs:
     description: >-
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `score-merge-risk`,
       `select-diff-paths`, `partition-pr-diff`, `reduce-pr-verdicts`,
-      `evaluate-auto-merge`, `evaluate-unblock`, `allocate-wip-slots`, `triage-bot-threads`,
-      `evaluate-conwip`, `aggregate-findings`, `render-summary`,
-      `derive-trace-context`, or `emit-telemetry`).
+      `classify-dependabot-tier`, `evaluate-auto-merge`, `evaluate-unblock`,
+      `allocate-wip-slots`, `triage-bot-threads`, `evaluate-conwip`,
+      `aggregate-findings`, `render-summary`, `derive-trace-context`, or
+      `emit-telemetry`).
     required: true
   config-path:
     description: Repository-relative path to `.factory.json`.
@@ -261,6 +262,15 @@ outputs:
   unblock-prompt:
     description: Rendered `<3 KB` remediation prompt for the unblock fix leg, or empty.
     value: ${{ steps.run.outputs.unblock-prompt }}
+  dependabot-tier:
+    description: Dependabot policy tier (`auto`, `review`, or `not-dependabot`).
+    value: ${{ steps.run.outputs.dependabot-tier }}
+  dependabot-skip-ai-review:
+    description: "`true` when Dependabot auto-tier skips AI review legs cleanly."
+    value: ${{ steps.run.outputs.dependabot-skip-ai-review }}
+  dependabot-reasons:
+    description: Comma-separated machine-readable reasons when Dependabot tier is `review`, or empty.
+    value: ${{ steps.run.outputs.dependabot-reasons }}
 
 runs:
   using: composite

@@ -108,6 +108,7 @@ async function queueOne({
   appSlug,
 }) {
   const disarm = () => app.graphql(DISARM, { id: pr.node_id });
+  const enqueue = (variables) => app.graphql(ENQUEUE, variables);
   const commits = await github.paginate(github.rest.pulls.listCommits, {
     ...repo,
     pull_number: pr.number,
@@ -163,18 +164,18 @@ async function queueOne({
     core.info(`#${pr.number} is already in the merge queue.`);
     return "skipped";
   }
-  if (pr.auto_merge && isApp(pr.auto_merge.enabled_by?.login, appSlug)) {
-    core.info(`#${pr.number} is already armed by ${appSlug}.`);
-    return "skipped";
-  }
+  const variables = { id: pr.node_id, head: pr.head.sha };
   try {
-    if (pr.auto_merge) await disarm();
-    const variables = { id: pr.node_id, head: pr.head.sha };
-    try {
-      await app.graphql(ARM, variables);
-    } catch (error) {
-      if (!ALREADY_MERGEABLE.test(error.message)) throw error;
-      await app.graphql(ENQUEUE, variables);
+    if (pr.auto_merge && isApp(pr.auto_merge.enabled_by?.login, appSlug)) {
+      await enqueue(variables);
+    } else {
+      if (pr.auto_merge) await disarm();
+      try {
+        await app.graphql(ARM, variables);
+      } catch (error) {
+        if (!ALREADY_MERGEABLE.test(error.message)) throw error;
+        await enqueue(variables);
+      }
     }
   } catch (error) {
     warnArmFailure(core, pr, error);
@@ -224,7 +225,9 @@ async function runQueue({
       per_page: 100,
     });
   } catch (error) {
-    core.warning(`Could not list open pull requests: ${error.message}`);
+    const message = `Could not list open pull requests: ${error.message}`;
+    core.warning(message);
+    core.setFailed?.(message);
     return counts;
   }
   for (const pr of pulls.filter((pull) => pull.user?.id === DEPENDABOT_ID)) {
@@ -246,9 +249,11 @@ async function runQueue({
       counts.failed += 1;
     }
   }
-  core.notice(
-    `Dependabot queue: ${counts.queued} queued, ${counts.skipped} skipped, ${counts.failed} failed.`,
-  );
+  const summary = `Dependabot queue: ${counts.queued} queued, ${counts.skipped} skipped, ${counts.failed} failed.`;
+  core.notice(summary);
+  if (counts.failed > 0) {
+    core.setFailed?.(summary);
+  }
   return counts;
 }
 

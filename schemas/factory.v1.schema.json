@@ -173,6 +173,24 @@
         "stepSummary": { "type": "boolean" },
         "sink": { "enum": ["step-summary", "jsonl-artifact", "otlp-http"] }
       }
+    },
+    "dependabot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional per-repository overrides layered atop standards dependabot-policy/policy.json.",
+      "properties": {
+        "autoTierEnabled": { "type": "boolean" },
+        "reviewOnlyDependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "protectedPathPrefixes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
     }
   },
   "$defs": {

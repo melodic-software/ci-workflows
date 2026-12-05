@@ -167,4 +167,9 @@ export const DEFAULT_FACTORY_CONFIG = Object.freeze({
     stepSummary: true,
     sink: "jsonl-artifact",
   }),
+  dependabot: Object.freeze({
+    autoTierEnabled: true,
+    reviewOnlyDependencies: Object.freeze([]),
+    protectedPathPrefixes: Object.freeze([]),
+  }),
 });

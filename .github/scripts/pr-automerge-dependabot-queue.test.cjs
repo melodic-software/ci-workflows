@@ -246,6 +246,7 @@ async function runWithFakes({
   const appCalls = [];
   const notices = [];
   const warnings = [];
+  const failures = [];
   const github = {
     rest: {
       pulls: { list: Symbol("list"), listCommits: Symbol("listCommits") },
@@ -291,6 +292,7 @@ async function runWithFakes({
   const core = {
     notice: (message) => notices.push(message),
     warning: (message) => warnings.push(message),
+    setFailed: (message) => failures.push(message),
     info: () => {},
   };
   const standardsReads = [];
@@ -313,7 +315,15 @@ async function runWithFakes({
     },
   });
   fs.rmSync(workspace, { recursive: true, force: true });
-  return { counts, reads, appCalls, notices, warnings, standardsReads };
+  return {
+    counts,
+    reads,
+    appCalls,
+    notices,
+    warnings,
+    failures,
+    standardsReads,
+  };
 }
 
 test("standards' policy sets the publishers the queue arms", async () => {
@@ -655,10 +665,26 @@ test("a pull request already in the merge queue is skipped", async () => {
   assert.equal(appCalls.length, 0);
 });
 
-test("a pull request the App already armed is skipped", async () => {
-  const { appCalls } = await runWithFakes({
+test("a pull request the App already armed with green CI Status and not in merge queue is enqueued", async () => {
+  const { counts, appCalls, failures } = await runWithFakes({
     pulls: [appArmedPull(7)],
   });
+  assert.deepEqual(counts, { queued: 1, skipped: 0, failed: 0 });
+  assert.deepEqual(failures, []);
+  assert.deepEqual(
+    appCalls.map((call) => call.mutation),
+    ["enqueuePullRequest"],
+  );
+  assert.deepEqual(appCalls[0].variables, { id: "PR_7", head: HEAD });
+});
+
+test("a pull request the App already armed and already in the merge queue is skipped", async () => {
+  const { counts, appCalls, failures } = await runWithFakes({
+    pulls: [appArmedPull(7)],
+    inQueue: { 7: true },
+  });
+  assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
+  assert.deepEqual(failures, []);
   assert.equal(appCalls.length, 0);
 });
 
@@ -691,13 +717,15 @@ test("an already-mergeable pull request is enqueued directly", async () => {
   assert.deepEqual(appCalls[1].variables, { id: "PR_7", head: HEAD });
 });
 
-test("a refusal for missing workflows permission warns and the next pull request is still queued", async () => {
-  const { counts, warnings, appCalls } = await runWithFakes({
+test("a refusal for missing workflows permission warns, marks failed, and still queues the next pull request", async () => {
+  const { counts, warnings, failures, appCalls } = await runWithFakes({
     pulls: [dependabotPull(7), dependabotPull(8)],
     appErrors: { "PR_7:enablePullRequestAutoMerge": MISSING_WORKFLOWS_ERROR },
   });
   assert.deepEqual(counts, { queued: 1, skipped: 0, failed: 1 });
   assert.equal(warnings.length, 1);
+  assert.equal(failures.length, 1);
+  assert.match(failures[0], /1 failed/u);
   assert.match(
     warnings[0],
     /^melodic-release lacks workflows: write, so #7 was not queued/u,
@@ -708,21 +736,23 @@ test("a refusal for missing workflows permission warns and the next pull request
   );
 });
 
-test("any other arm failure warns without the permission message", async () => {
-  const { counts, warnings } = await runWithFakes({
+test("any other arm failure warns without the permission message and marks failed", async () => {
+  const { counts, warnings, failures } = await runWithFakes({
     appErrors: { "PR_7:enablePullRequestAutoMerge": "Head sha did not match" },
   });
   assert.equal(counts.failed, 1);
   assert.equal(warnings.length, 1);
+  assert.equal(failures.length, 1);
   assert.match(warnings[0], /^Could not queue #7: Head sha did not match$/u);
 });
 
-test("a failed listing warns and does not throw", async () => {
-  const { counts, warnings } = await runWithFakes({
+test("a failed listing warns, marks failed, and does not throw", async () => {
+  const { counts, warnings, failures } = await runWithFakes({
     listError: new Error("boom"),
   });
   assert.deepEqual(counts, { queued: 0, skipped: 0, failed: 0 });
   assert.match(warnings[0], /Could not list open pull requests: boom/u);
+  assert.match(failures[0], /Could not list open pull requests: boom/u);
 });
 
 const job = queueWorkflow.jobs["automerge-dependabot-prs"];
@@ -771,17 +801,16 @@ test("the App token is minted as release-tag.yml mints it, with workflows write"
   assert.equal(releaseMint.with["private-key"], mint.with["private-key"]);
 });
 
-test("a failed mint warns and the queue step never fails the job", () => {
-  assert.equal(
-    step("Warn that no token was minted").if,
-    `\${{ steps.app-token.outcome != 'success' }}`,
-  );
+test("a failed mint fails the job with a diagnostic error and the queue step does not swallow errors", () => {
+  const failMint = step("Fail when no token was minted");
+  assert.equal(failMint.if, `\${{ steps.app-token.outcome != 'success' }}`);
   assert.match(
-    step("Warn that no token was minted").run,
-    /::warning::.*melodic-release lacks workflows: write/u,
+    failMint.run,
+    /::error::.*melodic-release lacks workflows: write/u,
   );
+  assert.match(failMint.run, /\bexit 1\b/u);
   const queue = step("Queue in-tier Dependabot pull requests");
-  assert.equal(queue["continue-on-error"], true);
+  assert.equal(queue["continue-on-error"], undefined);
   assert.equal(queue.if, `\${{ steps.app-token.outcome == 'success' }}`);
 });
 
