@@ -24,6 +24,15 @@ elif [[ ! -e $CONFIG && ! -L $CONFIG ]]; then
 fi
 echo "markdownlint: config $CONFIG"
 
+if [[ -n "${MARKDOWNLINT_NPM_CACHE_DIR:-}" ]]; then
+  export npm_config_cache="$MARKDOWNLINT_NPM_CACHE_DIR"
+elif [[ -n "${RUNNER_TEMP:-}" ]]; then
+  export npm_config_cache="${RUNNER_TEMP%/}/ci-workflows-release-cache/npm-cache"
+fi
+if [[ -n "${npm_config_cache:-}" ]]; then
+  mkdir -p -- "$npm_config_cache"
+fi
+
 if [[ "$ANNOTATIONS" == "true" ]]; then echo "::add-matcher::$MATCHER"; fi
 rc=0
 globs=()

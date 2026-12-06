@@ -70,8 +70,18 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Check local gitleaks release asset
+      id: gitleaks-local
+      shell: bash
+      env:
+        BIN: gitleaks
+        SHA256: ${{ inputs.sha256 }}
+        CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/gitleaks
+      run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
+
     - name: Restore gitleaks release asset
       id: gitleaks-cache
+      if: ${{ steps.gitleaks-local.outputs.hit != 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/gitleaks
@@ -93,6 +103,7 @@ runs:
     - name: Save gitleaks release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.gitleaks-local.outputs.hit != 'true'
         && steps.gitleaks-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

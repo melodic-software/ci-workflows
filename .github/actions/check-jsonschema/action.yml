@@ -59,6 +59,7 @@ runs:
         OUTPUT_FORMAT: ${{ inputs.output-format }}
         DEFAULT_FILETYPE: ${{ inputs.default-filetype }}
         VERSION: ${{ inputs.version }}
+        UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
       run: |
         set -euo pipefail
         if [[ -z "${FILES// }" ]]; then

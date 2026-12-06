@@ -203,6 +203,9 @@ outputs:
   shard-matrix:
     description: JSON matrix object (`{"shard":[...]}`) for PR review jobs.
     value: ${{ steps.run.outputs.shard-matrix }}
+  partition-summary-json:
+    description: Compact JSON partition summary (`coverage_mode` and shard IDs) for artifact-free pre-AI verdict reduction.
+    value: ${{ steps.run.outputs.partition-summary-json }}
   shard-01-dir:
     description: Directory path for shard 01 when multi-shard, else empty.
     value: ${{ steps.run.outputs.shard-01-dir }}

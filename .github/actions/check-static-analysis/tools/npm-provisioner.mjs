@@ -33,9 +33,15 @@ export function hasCommand(name, env = process.env) {
  */
 export function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
   if (hasCommand(binName, env)) return [binName];
+  const toolsCacheRoot =
+    env.FACTORY_SA_TOOLS_CACHE_DIR ||
+    path.join(
+      env.RUNNER_TEMP || os.tmpdir(),
+      "ci-workflows-release-cache",
+      "npm-tools",
+    );
   const baseCache = path.join(
-    env.RUNNER_TEMP || os.tmpdir(),
-    "factory-sa-tools",
+    toolsCacheRoot,
     `${binName}-${pkgSpec.replace(/[^a-zA-Z0-9._-]/gu, "_")}`,
   );
   const binPath = path.join(baseCache, "node_modules", ".bin", binName);

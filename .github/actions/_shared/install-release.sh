@@ -47,6 +47,19 @@ runtime_root="${RUNNER_TEMP%/}/ci-workflows"
 bin_dir="$runtime_root/bin"
 install -d -m 0755 -- "$bin_dir"
 
+cache_dir="${ASSET_CACHE_DIR:-}"
+destination="$bin_dir/$BIN"
+marker="$bin_dir/.${BIN}.sha256"
+if [[ -n "$cache_dir" && -x "$destination" && -f "$marker" ]] &&
+  [[ "$(cat -- "$marker" 2>/dev/null || true)" == "$SHA256" ]]; then
+  if [[ ":${PATH:-}:" != *":${bin_dir}:"* ]] &&
+    { [[ ! -f "$GITHUB_PATH" ]] || ! grep -Fqx -- "$bin_dir" "$GITHUB_PATH"; }; then
+    printf '%s\n' "$bin_dir" >>"$GITHUB_PATH"
+  fi
+  "$destination" "$version_cmd"
+  exit 0
+fi
+
 umask 077
 work="$(mktemp -d "$runtime_root/install-${BIN}.XXXXXXXX")"
 cleanup() {
@@ -61,7 +74,6 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 asset="$work/asset"
-cache_dir="${ASSET_CACHE_DIR:-}"
 cached_asset=""
 if [[ -n "$cache_dir" ]]; then
   install -d -m 0755 -- "$cache_dir"
@@ -102,8 +114,11 @@ else
   fi
 fi
 
-destination="$bin_dir/$BIN"
 install -m 0755 -- "$src" "$destination"
+if [[ -n "$cache_dir" ]]; then
+  printf '%s\n' "$SHA256" >"$work/sha256"
+  install -m 0644 -- "$work/sha256" "$marker"
+fi
 if [[ ":${PATH:-}:" != *":${bin_dir}:"* ]] &&
   { [[ ! -f "$GITHUB_PATH" ]] || ! grep -Fqx -- "$bin_dir" "$GITHUB_PATH"; }; then
   printf '%s\n' "$bin_dir" >>"$GITHUB_PATH"

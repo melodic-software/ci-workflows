@@ -93,6 +93,8 @@ if [[ $1 == lint ]]; then
   if [[ ! -x $venv/bin/python3 ]]; then
     python3 -m venv "$venv" || fail "could not create the comment lint virtual environment"
   fi
+  export PIP_CACHE_DIR="${PIP_CACHE_DIR:-${RUNNER_TEMP%/}/ci-workflows-release-cache/pip}"
+  mkdir -p -- "$PIP_CACHE_DIR"
   retry "pip install of pygments" "$venv/bin/python3" -m pip install --quiet --disable-pip-version-check \
     --only-binary=:all: --require-hashes --requirement "$pins"
   PATH="$venv/bin:$PATH" bash "$entry" "$HEAD_SHA" "origin/$BASE_REF"

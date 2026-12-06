@@ -52,8 +52,18 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Check local editorconfig-checker release asset
+      id: editorconfig-checker-local
+      shell: bash
+      env:
+        BIN: editorconfig-checker
+        SHA256: ${{ inputs.sha256 }}
+        CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker
+      run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
+
     - name: Restore editorconfig-checker release asset
       id: editorconfig-checker-cache
+      if: ${{ steps.editorconfig-checker-local.outputs.hit != 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker
@@ -74,6 +84,7 @@ runs:
     - name: Save editorconfig-checker release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.editorconfig-checker-local.outputs.hit != 'true'
         && steps.editorconfig-checker-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
