@@ -37,14 +37,6 @@ on:
         description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
         type: string
         default: ''
-      broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL required for trusted-actor `factory-dossier` chaining.
-        type: string
-        default: ''
-      broker-audience:
-        description: Optional lanes token broker OIDC audience required for trusted-actor `factory-dossier` chaining.
-        type: string
-        default: ''
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for the API-key credential leg.
@@ -88,11 +80,11 @@ on:
           Dossier command label applied during triage (`needs-exploration`,
           `needs-research`, `needs-prototype`, `all` when multiple matched, or empty).
         value: ${{ jobs.apply-triage.outputs.dossier-command }}
-      dossier-chained:
-        description: '`true` when trusted-actor chaining directly invoked `factory-dossier.yml` with explicit broker minting.'
-        value: ${{ jobs.chain-dossier.result == 'success' && 'true' || 'false' }}
+      dossier-chain-allowed:
+        description: '`true` when Q3 trusted-actor policy approves emitting the downstream `factory-dossier.yml` handoff artifact.'
+        value: ${{ jobs.apply-triage.outputs.dossier-chain-allowed }}
       dossier-chain-reason:
-        description: Machine-readable Q3 trust/broker decision for direct `factory-dossier.yml` chaining.
+        description: Machine-readable Q3 trust decision for downstream `factory-dossier.yml` handoff.
         value: ${{ jobs.apply-triage.outputs.dossier-chain-reason }}
 
 permissions:
@@ -400,8 +392,6 @@ jobs:
           TRUSTED_ORG_AUTHOR: ${{ needs.resolve-config.outputs.trusted-org-author }}
           TRUSTED_ACTOR_REASON: ${{ needs.resolve-config.outputs.trusted-actor-reason }}
           DOSSIER_ENABLED: ${{ needs.resolve-config.outputs.dossier-enabled }}
-          BROKER_URL: ${{ inputs.broker-url }}
-          BROKER_AUDIENCE: ${{ inputs.broker-audience }}
           BODY_SHA256: ${{ needs.resolve-config.outputs.body-sha256 }}
           ALLOWED_LABELS: ${{ inputs.allowed-labels }}
           ARTIFACT_NAME: ${{ needs.triage-issue.outputs.structured-output-artifact }}
@@ -409,6 +399,8 @@ jobs:
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-intake-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-intake-comment.md
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-intake-summary.json
+          HANDOFF_INPUT: ${{ runner.temp }}/factory-intake-handoff-input.json
+          HANDOFF_OUT: ${{ runner.temp }}/factory-intake-dossier-handoff/handoff.json
         with:
           script: |
             const fs = require('node:fs');
@@ -416,8 +408,6 @@ jobs:
             const forbiddenExact = new Set(['agent-ready', 'provenance: untrusted', 'governance-managed']);
             const forbiddenPrefixes = ['work-class:', 'status:', 'merge-path:', 'post-merge:'];
             const dossierCommandLabels = new Set(['needs-exploration', 'needs-research', 'needs-prototype']);
-            const httpsBrokerUrlRe = /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?(?:\/[A-Za-z0-9._/-]*)?$/u;
-            const brokerAudienceRe = /^[A-Za-z0-9._:-]+$/u;
             const isForbidden = (label) => {
               const lower = label.toLowerCase();
               return forbiddenExact.has(lower) || forbiddenPrefixes.some((p) => lower.startsWith(p));
@@ -426,9 +416,6 @@ jobs:
             const deterministicFeature = process.env.DETERMINISTIC_FEATURE === 'true';
             const scopeExcluded = process.env.SCOPE_EXCLUDED === 'true';
             const trustedOrgAuthor = process.env.TRUSTED_ORG_AUTHOR === 'true';
-            const brokerConfigured =
-              httpsBrokerUrlRe.test(String(process.env.BROKER_URL || '').trim()) &&
-              brokerAudienceRe.test(String(process.env.BROKER_AUDIENCE || '').trim());
             const out = {
               applied: 'false',
               needsHuman: 'false',
@@ -502,18 +489,26 @@ jobs:
                 } else if (process.env.DOSSIER_ENABLED !== 'true') {
                   out.dossierChainAllowed = 'false';
                   out.dossierChainReason = 'dossier-stage-disabled';
-                } else if (!brokerConfigured) {
-                  out.dossierChainAllowed = 'false';
-                  out.dossierChainReason = 'broker-not-configured';
                 } else {
                   out.dossierChainAllowed = 'true';
-                  out.dossierChainReason = 'trusted-actor-with-broker';
+                  out.dossierChainReason = 'trusted-actor-handoff';
                 }
               }
               const labelsToApply = trustedOrgAuthor
                 ? labels
                 : labels.filter((l) => !dossierCommandLabels.has(l));
               const issueNumber = Number(process.env.ISSUE_NUMBER);
+              if (out.dossierCommand !== '' && out.dossierChainAllowed === 'true' && process.env.HANDOFF_INPUT) {
+                fs.writeFileSync(
+                  process.env.HANDOFF_INPUT,
+                  JSON.stringify({
+                    issueNumber,
+                    commandLabel: out.dossierCommand,
+                    outputFile: process.env.HANDOFF_OUT || '',
+                  }),
+                  'utf8',
+                );
+              }
               if (labelsToApply.length > 0) {
                 await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels: labelsToApply });
               }
@@ -650,40 +645,29 @@ jobs:
           include-rollup: 'true'
           retention-days: '7'
 
-  chain-dossier:
-    name: Chain Dossier
-    needs: [resolve-config, apply-triage]
-    if: >-
-      ${{ !cancelled()
-      && needs.resolve-config.outputs.enabled == 'true'
-      && needs.resolve-config.outputs.already-triaged != 'true'
-      && needs.resolve-config.outputs.trusted-org-author == 'true'
-      && needs.resolve-config.outputs.dossier-enabled == 'true'
-      && needs.apply-triage.outputs.dossier-command != ''
-      && needs.apply-triage.outputs.dossier-chain-allowed == 'true'
-      && inputs.broker-url != ''
-      && inputs.broker-audience != '' }}
-    permissions:
-      contents: write
-      id-token: write
-      issues: write
-      pull-requests: read
-    uses: $/.github/workflows/factory-dossier.yml
-    with:
-      runner: ${{ inputs.runner }}
-      issue-number: ${{ inputs.issue-number }}
-      command-label: ${{ needs.apply-triage.outputs.dossier-command }}
-      config-path: ${{ inputs.config-path }}
-      role: ${{ inputs.role }}
-      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
-      cli-version: ${{ inputs.cli-version }}
-      traceparent: ${{ needs.apply-triage.outputs.traceparent }}
-      broker-url: ${{ inputs.broker-url }}
-      broker-audience: ${{ inputs.broker-audience }}
-    secrets:
-      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+      - name: Stage dossier handoff payload
+        id: stage-dossier-handoff
+        if: >-
+          ${{ !cancelled()
+          && needs.resolve-config.outputs.enabled == 'true'
+          && needs.resolve-config.outputs.already-triaged != 'true'
+          && needs.resolve-config.outputs.trusted-org-author == 'true'
+          && needs.resolve-config.outputs.dossier-enabled == 'true'
+          && steps.apply.outputs.dossier-command != ''
+          && steps.apply.outputs.dossier-chain-allowed == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: build-intake-dossier-handoff
+          payload-file: ${{ runner.temp }}/factory-intake-handoff-input.json
+          traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Upload dossier handoff artifact
+        if: ${{ steps.stage-dossier-handoff.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-intake-dossier-handoff
+          path: ${{ runner.temp }}/factory-intake-dossier-handoff/handoff.json
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: false

@@ -256,6 +256,7 @@ export {
   triageBotThreads,
 } from "./slices/external-reviewers/index.mjs";
 export {
+  buildIntakeDossierHandoffPayload,
   CONFLICTING_NON_FEATURE_LABELS,
   computeIntakeBodySha256,
   DEFAULT_INTAKE_DEDUP_WINDOW_MS,
@@ -272,11 +273,15 @@ export {
   filterAllowedTriageLabels,
   findTrustedIntakeComment,
   formatIntakeBodySha256Marker,
+  INTAKE_DOSSIER_HANDOFF_ARTIFACT_NAME,
+  INTAKE_DOSSIER_HANDOFF_FILENAME,
   INTAKE_TRIAGE_COMMENT_MARKER,
   isForbiddenGovernanceLabel,
   isTrustedOrgActor,
   preclassifyIntakeIssue,
   renderIntakeTriageComment,
+  resolveIntakeDossierHandoff,
+  VALID_HANDOFF_COMMAND_LABELS,
 } from "./slices/intake/index.mjs";
 export {
   appendJsonlRecord,

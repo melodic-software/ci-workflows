@@ -1,4 +1,11 @@
 export {
+  buildIntakeDossierHandoffPayload,
+  INTAKE_DOSSIER_HANDOFF_ARTIFACT_NAME,
+  INTAKE_DOSSIER_HANDOFF_FILENAME,
+  resolveIntakeDossierHandoff,
+  VALID_HANDOFF_COMMAND_LABELS,
+} from "./dossier-handoff.ts";
+export {
   computeIntakeBodySha256,
   DEFAULT_INTAKE_DEDUP_WINDOW_MS,
   DEFAULT_INTAKE_TRUSTED_BOTS,
