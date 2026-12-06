@@ -546,6 +546,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}runner: ubuntu-24\.04$/mu);
+  assert.match(checksJob, /^ {6}biome: false$/mu);
 
   for (const job of [
     "hygiene",

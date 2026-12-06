@@ -3,9 +3,10 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { SHA_PATTERN } from "../../shared/constants.mjs";
 import type { AutoMergeMutationSpec } from "../../shared/policy-types.ts";
 
-export const SHA_PATTERN = /^[0-9a-f]{40}$/iu;
+export { SHA_PATTERN };
 
 export const AUTO_MERGE_QUERY = `
   query($owner: String!, $repo: String!, $number: Int!) {

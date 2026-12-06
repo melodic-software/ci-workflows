@@ -76,6 +76,7 @@ function standards(policyText) {
   fs.mkdirSync(upstream);
   git(upstream, ["init", "-q", "-b", "main"]);
   git(upstream, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
+  git(upstream, ["config", "commit.gpgsign", "false"]);
   write(upstream, "README.md", "standards\n");
   if (policyText !== null) {
     write(upstream, "components/runner-policy/policy.json", policyText);
@@ -142,6 +143,8 @@ function check({ base, head, policyText = policy() }) {
 
 const errors = (output) =>
   output.split("\n").filter((line) => line.startsWith("::error::"));
+const warnings = (output) =>
+  output.split("\n").filter((line) => line.startsWith("::warning::"));
 
 test("removing an input the contract still lists fails, naming it and the order", () => {
   const { status, output } = check({
@@ -218,7 +221,7 @@ test("making a listed-nowhere optional input required fails", () => {
   assert.match(errors(output)[0], /required input 'mode' was added/u);
 });
 
-test("adding optional inputs and secrets the contract does not list passes", () => {
+test("adding optional inputs and secrets the contract does not list passes with advisory warnings", () => {
   const { status, output } = check({
     base: { [REUSABLE]: BASE_REUSABLE },
     head: {
@@ -233,7 +236,87 @@ test("adding optional inputs and secrets the contract does not list passes", () 
   });
   assert.equal(status, 0, output);
   assert.deepEqual(errors(output), []);
-  assert.match(output, /Checked 1 changed workflow file\(s\)/u);
+  const foundWarnings = warnings(output);
+  assert.equal(foundWarnings.length, 3, output);
+  assert.match(foundWarnings[0], /optional input 'mode' was added/u);
+  assert.match(foundWarnings[0], /Contract revision lockstep/u);
+  assert.match(foundWarnings[1], /optional input 'depth' was added/u);
+  assert.match(
+    foundWarnings[2],
+    /optional secret 'EXTRA_TOKEN' was added, but the standards runner-policy contract does not list it in any secret map yet/u,
+  );
+  assert.match(
+    output,
+    /Checked 1 changed workflow file\(s\).*0 violation\(s\), 3 warning\(s\)/u,
+  );
+});
+
+test("adding optional inputs and secrets already listed in the contract emits no warnings", () => {
+  const { status, output } = check({
+    policyText: policy({
+      allowedInputs: ["runner", "label", "mode"],
+      allowedSecrets: [
+        { APP_TOKEN: "secrets.APP_TOKEN" },
+        { APP_TOKEN: "secrets.APP_TOKEN", EXTRA_TOKEN: "secrets.EXTRA_TOKEN" },
+      ],
+    }),
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: {
+      [REUSABLE]: withMode(false).replace(
+        "        required: true\n\njobs:",
+        "        required: true\n      EXTRA_TOKEN:\n        required: false\n\njobs:",
+      ),
+    },
+  });
+  assert.equal(status, 0, output);
+  assert.deepEqual(errors(output), []);
+  assert.deepEqual(warnings(output), []);
+});
+
+test("untouched pre-existing unlisted optional inputs do not warn on unrelated workflow edits", () => {
+  const { status, output } = check({
+    base: { [REUSABLE]: withMode(false) },
+    head: { [REUSABLE]: withMode(false).replace("echo ok", "echo updated") },
+  });
+  assert.equal(status, 0, output);
+  assert.deepEqual(errors(output), []);
+  assert.deepEqual(warnings(output), []);
+});
+
+test("changing the type of a contracted input fails", () => {
+  const { status, output } = check({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: {
+      [REUSABLE]: BASE_REUSABLE.replace(
+        "      label:\n        type: string",
+        "      label:\n        type: boolean",
+      ),
+    },
+  });
+  assert.equal(status, 1);
+  const found = errors(output);
+  assert.equal(found.length, 1, output);
+  assert.match(
+    found[0],
+    /input 'label' changed type from 'string' to 'boolean'/u,
+  );
+  assert.match(found[0], /Contract revision lockstep/u);
+});
+
+test("changing the type of an unlisted input passes", () => {
+  const { status, output } = check({
+    policyText: policy({ allowedInputs: ["runner"] }),
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: {
+      [REUSABLE]: BASE_REUSABLE.replace(
+        "      label:\n        type: string",
+        "      label:\n        type: boolean",
+      ),
+    },
+  });
+  assert.equal(status, 0, output);
+  assert.deepEqual(errors(output), []);
+  assert.deepEqual(warnings(output), []);
 });
 
 test("an unchanged reusable is skipped", () => {

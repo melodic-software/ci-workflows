@@ -15,13 +15,18 @@ const BUILTIN_SET = new Set(
 
 const EXPECTED_SLICES = [
   "adapters",
+  "auto-merge",
   "checks",
   "config",
+  "dependabot-tier",
+  "diff-partition",
   "dossier",
+  "external-reviewers",
   "intake",
   "observability",
   "pr-pipeline",
   "sweep",
+  "unblock",
   "work",
 ];
 
@@ -122,15 +127,7 @@ test("Rule 2: shared/ never imports from slices/, and pure slices stay zero-I/O"
   }
 
   const ioSlices = new Set(["adapters", "observability"]);
-  for (const pureSlice of [
-    "config",
-    "checks",
-    "intake",
-    "dossier",
-    "work",
-    "pr-pipeline",
-    "sweep",
-  ]) {
+  for (const pureSlice of EXPECTED_SLICES.filter((s) => !ioSlices.has(s))) {
     for (const file of walkFiles(path.join(SLICES_ROOT, pureSlice))) {
       const imports = extractImports(readFileSync(file, "utf8"));
       for (const spec of imports) {

@@ -4,7 +4,7 @@
  * Zero Node builtins, zero I/O.
  */
 
-import { SHA_PATTERN } from "./auto-merge-graphql.ts";
+import { SHA_PATTERN } from "../../shared/constants.mjs";
 
 const ROUND_MARKER_REGEX =
   /<!--\s*factory-unblock-round:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;

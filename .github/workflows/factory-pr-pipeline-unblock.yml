@@ -426,7 +426,7 @@ jobs:
       lane: unblock-fix
       role: ${{ inputs.role }}
       prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
-      json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
+      json-schema-file: packages/factory-core/src/slices/unblock/unblock-fix.schema.json
       context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
       trusted-prompts-only: true
       export-patch: true

@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
 import {
   DEPENDABOT_USER_ID,
   WEB_FLOW_USER_ID,
 } from "../../shared/github-bots.ts";
+import { reducePrPipelineVerdicts } from "../pr-pipeline/index.mjs";
 import {
   classifyDependabotPr,
   findDependabotProtectedPaths,
   parseDependabotCommitMetadata,
 } from "./dependabot-tier.ts";
-import { reducePrPipelineVerdicts } from "./verdict-reducer.ts";
 
 const HEAD_SHA = "a".repeat(40);
 const BOT_ID = DEPENDABOT_USER_ID;
