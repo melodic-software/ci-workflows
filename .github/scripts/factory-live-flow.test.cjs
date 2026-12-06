@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -214,113 +215,6 @@ test("all five non-pr-pipeline factory workflows scope vars.CLAUDE_API_KEYS_DISA
   }
 });
 
-test("factory-work.yml publish-work opens ready PRs (draft: false) and enforces PR linkage contract", async () => {
-  const { doc } = readWorkflow("factory-work.yml");
-  const publishStep = doc.jobs["publish-work"].steps.find(
-    (s) => s.id === "publish",
-  );
-  assert.ok(publishStep?.with?.script);
-  assert.doesNotMatch(publishStep.with.script, /draft:\s*true/u);
-
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-work-publish-"));
-  try {
-    const runCase = async (data) => {
-      const artifactName = "work-output.json";
-      fs.writeFileSync(
-        path.join(tmp, artifactName),
-        JSON.stringify(data),
-        "utf8",
-      );
-      let createdPayload = null;
-      const outputs = {};
-      const github = {
-        rest: {
-          pulls: {
-            list: async () => ({ data: [] }),
-            create: async (params) => {
-              createdPayload = params;
-              return { data: { number: 999 } };
-            },
-          },
-        },
-      };
-      const core = {
-        setOutput: (k, v) => {
-          outputs[k] = v;
-        },
-      };
-      await runGithubScript(publishStep.with.script, {
-        github,
-        context: { repo: { owner: "acme", repo: "demo" } },
-        core,
-        env: {
-          SELECTED_ISSUE: "42",
-          SLOT_ID: "slot-1",
-          ARTIFACT_NAME: artifactName,
-          OUTPUT_DIR: tmp,
-          PUSHED: "true",
-          BRANCH: "factory/issue-42",
-          DEFAULT_BRANCH: "main",
-          SUMMARY_PAYLOAD: path.join(tmp, "summary.json"),
-        },
-      });
-      return { createdPayload, outputs };
-    };
-
-    const missingHeadingsCase = await runCase({
-      status: "ready",
-      summary: "Fixes null dereference in parser",
-      pr_title: "fix: guard null parser input",
-      pr_body: "Resolves issue #42 by checking for null input.",
-      tdd_proof: {
-        applicable: true,
-        failed_before_fix: true,
-        passed_after_fix: true,
-        proof_command: "npm test",
-      },
-      tidy_diff_applied: true,
-    });
-    assert.equal(missingHeadingsCase.createdPayload.draft, false);
-    assert.match(missingHeadingsCase.createdPayload.body, /^## Summary$/mu);
-    assert.match(missingHeadingsCase.createdPayload.body, /^## Fix$/mu);
-    assert.match(
-      missingHeadingsCase.createdPayload.body,
-      /^## Verification$/mu,
-    );
-    assert.match(missingHeadingsCase.createdPayload.body, /^## Related$/mu);
-    assert.match(missingHeadingsCase.createdPayload.body, /^Closes #42$/mu);
-    assert.match(
-      missingHeadingsCase.createdPayload.body,
-      /Resolves issue #42/u,
-    );
-    assert.match(missingHeadingsCase.createdPayload.body, /npm test/u);
-
-    const emptyRelatedCase = await runCase({
-      status: "ready",
-      summary: "Adds retry jitter",
-      pr_body:
-        "## Summary\n\nAdds jitter (`Closes #42`).\n\n## Fix\n\nUpdated backoff.\n\n## Verification\n\nUnit tests pass.\n\n## Related\n",
-    });
-    assert.equal(emptyRelatedCase.createdPayload.draft, false);
-    assert.match(
-      emptyRelatedCase.createdPayload.body,
-      /^## Related\n\nCloses #42$/mu,
-    );
-
-    const conforming =
-      "## Summary\n\nFixes race.\n\n## Fix\n\nAdded lock.\n\n## Verification\n\n`node --test` green.\n\n## Related\n\nCloses #42";
-    const conformingCase = await runCase({
-      status: "ready",
-      summary: "Fixes race",
-      pr_body: conforming,
-    });
-    assert.equal(conformingCase.createdPayload.draft, false);
-    assert.equal(conformingCase.createdPayload.body, `${conforming}\n`);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
 test("factory-work.yml resolves PR template in select-wip-slot and normalizes publish-work dynamically", async () => {
   const { doc } = readWorkflow("factory-work.yml");
   const { executeCommand } = await import(
@@ -339,6 +233,9 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
   );
   const resolveTplStep = selectJob.steps.find((s) => s.id === "pr-template");
   const stageStep = selectJob.steps.find((s) => s.id === "stage");
+  const prepareStep = doc.jobs["publish-work"].steps.find(
+    (s) => s.id === "prepare-pr-body",
+  );
   const publishStep = doc.jobs["publish-work"].steps.find(
     (s) => s.id === "publish",
   );
@@ -357,7 +254,7 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
   );
   assert.ok(stageStep?.with?.script);
   assert.equal(
-    publishStep?.env?.REQUIRED_SECTIONS,
+    prepareStep?.env?.REQUIRED_SECTIONS,
     `\${{ needs.select-wip-slot.outputs.required-sections }}`,
   );
 
@@ -472,6 +369,31 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
       }),
       "utf8",
     );
+    const normalizeInput = path.join(tmp, "custom-pr-body-input.json");
+    const normalizedBodyFile = path.join(tmp, "custom-pr-body.md");
+    const ghOut = path.join(tmp, "custom-gh-out");
+    fs.writeFileSync(ghOut, "", "utf8");
+    const prep = spawnSync("bash", ["-c", prepareStep.run], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        SELECTED_ISSUE: "42",
+        REQUIRED_SECTIONS: resolvedFallback.outputs["required-sections"],
+        ARTIFACT_NAME: artifactName,
+        OUTPUT_DIR: tmp,
+        PUSHED: "true",
+        BRANCH: "factory/issue-42",
+        NORMALIZE_INPUT: normalizeInput,
+        NORMALIZED_BODY_FILE: normalizedBodyFile,
+        GITHUB_OUTPUT: ghOut,
+      },
+    });
+    assert.equal(prep.status, 0, prep.stderr);
+    executeCommand({
+      command: "normalize-pr-body",
+      workspaceDir: tmp,
+      payloadFile: normalizeInput,
+    });
     let createdPayload = null;
     await runGithubScript(publishStep.with.script, {
       github: {
@@ -490,12 +412,12 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
       env: {
         SELECTED_ISSUE: "42",
         SLOT_ID: "slot-1",
-        REQUIRED_SECTIONS: resolvedFallback.outputs["required-sections"],
         ARTIFACT_NAME: artifactName,
         OUTPUT_DIR: tmp,
         PUSHED: "true",
         BRANCH: "factory/issue-42",
         DEFAULT_BRANCH: "main",
+        NORMALIZED_BODY_FILE: normalizedBodyFile,
         SUMMARY_PAYLOAD: path.join(tmp, "summary.json"),
       },
     });

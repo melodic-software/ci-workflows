@@ -2,7 +2,14 @@
  * Work allocation, bot-thread triage, and simplify-sweep subcommands for `run-factory-core`.
  */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
 
 import {
   allocateWipSlots,
@@ -178,6 +185,13 @@ function handleNormalizePrBody(ctx) {
       ? { verificationNote: payload.verificationNote }
       : {}),
   });
+  if (
+    typeof payload.outputFile === "string" &&
+    payload.outputFile.trim() !== ""
+  ) {
+    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
+    writeFileSync(payload.outputFile, body, "utf8");
+  }
   return {
     outputs: {
       "result-json": JSON.stringify({ body }),

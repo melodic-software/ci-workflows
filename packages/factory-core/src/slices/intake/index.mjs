@@ -16,3 +16,12 @@ export {
   filterAllowedTriageLabels,
   isForbiddenGovernanceLabel,
 } from "./intake-policy.ts";
+export {
+  CONFLICTING_NON_FEATURE_LABELS,
+  DEFAULT_TRUSTED_ORG_ASSOCIATIONS,
+  DEFAULT_TRUSTED_ORG_BOTS,
+  DETERMINISTIC_FEATURE_LABELS,
+  evaluateIntakeDossierChain,
+  isTrustedOrgActor,
+  preclassifyIntakeIssue,
+} from "./intake-precheck.ts";

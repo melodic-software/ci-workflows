@@ -10,6 +10,7 @@ export interface LoadedMonitorConfig {
   readonly org?: string;
   readonly repositories: readonly MonitoredRepoConfig[];
   readonly pollIntervalMs?: number;
+  readonly since?: string;
 }
 
 /**
@@ -65,11 +66,21 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
     Number.isFinite(raw.pollIntervalMs)
       ? raw.pollIntervalMs
       : undefined;
+  const since =
+    typeof raw?.since === "string" && raw.since.trim() !== ""
+      ? raw.since.trim()
+      : undefined;
+  if (since !== undefined && !Number.isFinite(Date.parse(since))) {
+    throw new RangeError(
+      `Invalid since cutover timestamp in monitor config: "${since}"`,
+    );
+  }
 
   return Object.freeze({
     ...(org ? { org } : {}),
     repositories: Object.freeze(repositories),
     ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
+    ...(since ? { since } : {}),
   });
 }
 

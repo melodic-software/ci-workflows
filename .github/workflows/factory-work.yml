@@ -647,18 +647,63 @@ jobs:
           lane: factory-work
           activity: open-pr
 
+      - name: Stage PR body normalization input
+        id: prepare-pr-body
+        shell: bash
+        env:
+          SELECTED_ISSUE: ${{ needs.select-wip-slot.outputs.selected-issue }}
+          REQUIRED_SECTIONS: ${{ needs.select-wip-slot.outputs.required-sections }}
+          ARTIFACT_NAME: ${{ needs.push-work.outputs.artifact || needs.resolve-fallback.outputs.structured-output-artifact || needs.resolve-subscription.outputs.structured-output-artifact || needs.resolve-api-key.outputs.structured-output-artifact }}
+          OUTPUT_DIR: ${{ runner.temp }}/factory-work
+          PUSHED: ${{ needs.push-work.outputs.pushed }}
+          BRANCH: ${{ needs.push-work.outputs.branch }}
+          NORMALIZE_INPUT: ${{ runner.temp }}/factory-work-pr-body-input.json
+          NORMALIZED_BODY_FILE: ${{ runner.temp }}/factory-work-pr-body.md
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs"), path = require("node:path"), e = process.env;
+            let should = false;
+            const fp = e.ARTIFACT_NAME ? path.join(e.OUTPUT_DIR, e.ARTIFACT_NAME) : "";
+            if (fp && e.PUSHED === "true" && e.BRANCH && fs.existsSync(fp)) {
+              const data = JSON.parse(fs.readFileSync(fp, "utf8"));
+              if (String(data.status || "needs-human") === "ready") {
+                let requiredSections;
+                try { const p = JSON.parse(e.REQUIRED_SECTIONS || "[]"); if (Array.isArray(p) && p.length) requiredSections = p.map((s) => String(s || "").trim()).filter(Boolean); } catch {}
+                const tdd = data.tdd_proof || {}, cmd = tdd.test_command || tdd.proof_command, bt = String.fromCharCode(96);
+                const verificationNote = cmd ? "Ran " + bt + cmd + bt + " inside the isolated factory-work leg." : "Verified inside the isolated factory-work leg prior to patch export.";
+                fs.writeFileSync(e.NORMALIZE_INPUT, JSON.stringify({
+                  body: String(data.pr_body || ""), ...(requiredSections?.length ? { requiredSections } : {}),
+                  summary: String(data.summary || ""), issueNumber: (e.SELECTED_ISSUE || "").trim(),
+                  verificationNote, outputFile: e.NORMALIZED_BODY_FILE,
+                }), "utf8");
+                should = true;
+              }
+            }
+            fs.appendFileSync(e.GITHUB_OUTPUT, "should-normalize=" + String(should) + "\n");
+          '
+
+      - name: Normalize PR body via factory-core
+        id: normalize-pr-body
+        if: ${{ steps.prepare-pr-body.outputs.should-normalize == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: normalize-pr-body
+          payload-file: ${{ runner.temp }}/factory-work-pr-body-input.json
+          write-summary: 'false'
+
       - name: Publish PR and stage step summary
         id: publish
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           SELECTED_ISSUE: ${{ needs.select-wip-slot.outputs.selected-issue }}
           SLOT_ID: ${{ needs.select-wip-slot.outputs.slot-id }}
-          REQUIRED_SECTIONS: ${{ needs.select-wip-slot.outputs.required-sections }}
           ARTIFACT_NAME: ${{ needs.push-work.outputs.artifact || needs.resolve-fallback.outputs.structured-output-artifact || needs.resolve-subscription.outputs.structured-output-artifact || needs.resolve-api-key.outputs.structured-output-artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-work
           PUSHED: ${{ needs.push-work.outputs.pushed }}
           BRANCH: ${{ needs.push-work.outputs.branch }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          NORMALIZED_BODY_FILE: ${{ runner.temp }}/factory-work-pr-body.md
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-work-summary.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
@@ -684,96 +729,11 @@ jobs:
                     status = 'needs-human';
                     summary = 'Work leg reported ready without an applicable exported patch';
                   } else {
-                    const issueNum = (process.env.SELECTED_ISSUE || '').trim();
-                    const issueRef = issueNum ? `#${issueNum}` : '';
-                    let requiredSections = ['Summary', 'Fix', 'Verification', 'Related'];
-                    try {
-                      const parsed = JSON.parse(process.env.REQUIRED_SECTIONS || '[]');
-                      if (Array.isArray(parsed) && parsed.length > 0) {
-                        const cleaned = parsed.map((s) => String(s || '').trim()).filter(Boolean);
-                        if (cleaned.length > 0) requiredSections = cleaned;
-                      }
-                    } catch {}
-                    let safeBody = String(data.pr_body || '').replace(/\r\n?/gu, '\n').replace(/^#(\d+)/gmu, 'Issue #$1').trim();
-                    const stripNonProse = (md) =>
-                      md
-                        .replace(/```[\s\S]*?```/gu, '')
-                        .replace(/~~~[\s\S]*?~~~/gu, '')
-                        .replace(/<!--[\s\S]*?-->/gu, '')
-                        .replace(/`[^`]*`/gu, '');
-                    const parseH2 = (line) => {
-                      const t = line.trim();
-                      if (!t.startsWith('##')) return null;
-                      const rest = t.slice(2);
-                      if (!/^[ \t]+/u.test(rest)) return null;
-                      const h = rest.replace(/^[ \t]+/u, '').replace(/[ \t]+#+$/u, '').trim();
-                      return h || null;
-                    };
-                    const findSectionIdx = (lines, heading) => {
-                      const target = heading.toLowerCase();
-                      return lines.findIndex((line) => parseH2(line)?.toLowerCase() === target);
-                    };
-                    const hasNonEmptySection = (md, heading) => {
-                      const lines = stripNonProse(md).split('\n');
-                      const idx = findSectionIdx(lines, heading);
-                      if (idx < 0) return false;
-                      for (let i = idx + 1; i < lines.length; i += 1) {
-                        const trimmed = lines[i].trim();
-                        if (/^#{1,2}[ \t]+\S/u.test(trimmed)) break;
-                        if (trimmed !== '') return true;
-                      }
-                      return false;
-                    };
-                    const insertIntoSection = (md, heading, addition) => {
-                      const lines = md.split('\n');
-                      const idx = findSectionIdx(lines, heading);
-                      if (idx < 0) return null;
-                      return [...lines.slice(0, idx + 1), '', addition, ...lines.slice(idx + 1)]
-                        .join('\n')
-                        .replace(/\n{3,}/gu, '\n\n');
-                    };
-                    const proofCmd = tdd.test_command || tdd.proof_command;
-                    const proof = proofCmd
-                      ? `Ran \`${proofCmd}\` inside the isolated factory-work leg.`
-                      : 'Verified inside the isolated factory-work leg prior to patch export.';
-                    const fallbackFor = (heading) => {
-                      switch (heading.toLowerCase()) {
-                        case 'summary':
-                          return summary || `Automated resolution for issue ${issueRef}.`;
-                        case 'fix':
-                          return summary || `Applies the automated patch for issue ${issueRef}.`;
-                        case 'verification':
-                          return proof;
-                        case 'related':
-                          return issueRef ? `Closes ${issueRef}` : 'Automated factory work PR.';
-                        default:
-                          return summary || `Completed for ${issueRef || 'this change'}.`;
-                      }
-                    };
-                    const firstHeading = requiredSections[0];
-                    if (!safeBody) {
-                      safeBody = `## ${firstHeading}\n\n${fallbackFor(firstHeading)}`;
-                    } else if (
-                      findSectionIdx(stripNonProse(safeBody).split('\n'), firstHeading) < 0 &&
-                      !stripNonProse(safeBody).split('\n').some((line) => parseH2(line) !== null)
-                    ) {
-                      safeBody = `## ${firstHeading}\n\n${safeBody}`;
+                    const bodyFile = process.env.NORMALIZED_BODY_FILE || '';
+                    if (!bodyFile || !fs.existsSync(bodyFile)) {
+                      throw new Error('Normalized PR body file missing; run-factory-core normalize-pr-body must precede publish.');
                     }
-                    for (const heading of requiredSections) {
-                      if (hasNonEmptySection(safeBody, heading)) continue;
-                      const fb = fallbackFor(heading);
-                      safeBody = insertIntoSection(safeBody, heading, fb) ?? `${safeBody.trimEnd()}\n\n## ${heading}\n\n${fb}`;
-                    }
-                    const hasClosing =
-                      issueNum !== '' &&
-                      new RegExp(
-                        `(?:^|[^a-z0-9_])(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)[ \\t]*:?[ \\t]*#${issueNum}(?:$|[^0-9])`,
-                        'iu',
-                      ).test(stripNonProse(safeBody));
-                    if (issueRef && !hasClosing) {
-                      safeBody = insertIntoSection(safeBody, 'Related', `Closes ${issueRef}`) ?? `Closes ${issueRef}\n\n${safeBody}`;
-                    }
-                    safeBody = `${safeBody.trim()}\n`;
+                    const safeBody = fs.readFileSync(bodyFile, 'utf8');
                     const existing = await github.rest.pulls.list({
                       ...context.repo,
                       head: `${context.repo.owner}:${process.env.BRANCH}`,
@@ -825,56 +785,21 @@ jobs:
           command: render-summary
           payload-file: ${{ runner.temp }}/factory-work-summary.json
 
-      - name: Stage work telemetry payload
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        env:
-          SELECTED_ISSUE: ${{ needs.select-wip-slot.outputs.selected-issue }}
-          PR_NUMBER: ${{ steps.publish.outputs.pr-number }}
-          WORK_STATUS: ${{ steps.publish.outputs.work-status }}
-          PARENT_TRACEPARENT: ${{ needs.select-wip-slot.outputs.traceparent }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          JOB_ID: ${{ github.job }}
-          PAYLOAD_FILE: ${{ runner.temp }}/factory-work-telemetry-payload.json
-          OTEL_FILE: ${{ runner.temp }}/factory-work-telemetry.jsonl
-          ROLLUP_FILE: ${{ runner.temp }}/factory-work-rollup.jsonl
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const st = process.env.WORK_STATUS || "skipped";
-            const taskResult = st === "skipped" ? "skipped" : st === "ready" || st === "already-fixed" ? "success" : "failure";
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-work", taskName: "work-resolve", stage: "work", lane: "work-resolve",
-              taskResult, entityKind: process.env.PR_NUMBER ? "pr" : "issue",
-              entityId: process.env.PR_NUMBER || process.env.SELECTED_ISSUE || process.env.RUN_ID,
-              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
-              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
-              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
-            }));
-          '
-
-      - name: Emit work trace telemetry
+      - name: Publish work trace telemetry
         id: emit-telemetry
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: $/.github/actions/run-factory-core
+        uses: $/.github/actions/publish-stage-telemetry
         with:
-          command: emit-telemetry
-          payload-file: ${{ runner.temp }}/factory-work-telemetry-payload.json
-          write-summary: 'false'
-
-      - name: Upload work telemetry artifact
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: factory-telemetry-work-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/factory-work-telemetry.jsonl
-            ${{ runner.temp }}/factory-work-rollup.jsonl
-          retention-days: 7
-          if-no-files-found: ignore
-          overwrite: false
+          pipeline-name: factory-work
+          task-name: work-resolve
+          stage: work
+          lane: work-resolve
+          task-result: ${{ (steps.publish.outputs.work-status == '' || steps.publish.outputs.work-status == 'skipped') && 'skipped' || ((steps.publish.outputs.work-status == 'ready' || steps.publish.outputs.work-status == 'already-fixed') && 'success' || 'failure') }}
+          entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'issue' }}
+          entity-id: ${{ steps.publish.outputs.pr-number || needs.select-wip-slot.outputs.selected-issue || github.run_id }}
+          parent-traceparent: ${{ needs.select-wip-slot.outputs.traceparent }}
+          artifact-name: factory-telemetry-work-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: work-${{ github.run_id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          retention-days: '7'

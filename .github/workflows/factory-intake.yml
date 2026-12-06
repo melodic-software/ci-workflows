@@ -37,6 +37,14 @@ on:
         description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
         type: string
         default: ''
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL required for trusted-actor `factory-dossier` chaining.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience required for trusted-actor `factory-dossier` chaining.
+        type: string
+        default: ''
     secrets:
       CLAUDE_API_KEY:
         description: Console API key secret for the API-key credential leg.
@@ -80,6 +88,12 @@ on:
           Dossier command label applied during triage (`needs-exploration`,
           `needs-research`, `needs-prototype`, `all` when multiple matched, or empty).
         value: ${{ jobs.apply-triage.outputs.dossier-command }}
+      dossier-chained:
+        description: '`true` when trusted-actor chaining directly invoked `factory-dossier.yml` with explicit broker minting.'
+        value: ${{ jobs.chain-dossier.result == 'success' && 'true' || 'false' }}
+      dossier-chain-reason:
+        description: Machine-readable Q3 trust/broker decision for direct `factory-dossier.yml` chaining.
+        value: ${{ jobs.apply-triage.outputs.dossier-chain-reason }}
 
 permissions:
   contents: read
@@ -112,6 +126,11 @@ jobs:
       already-triaged: ${{ steps.dedup.outputs.already-triaged || 'false' }}
       body-sha256: ${{ steps.dedup.outputs.body-sha256 || '' }}
       existing-comment-id: ${{ steps.dedup.outputs.existing-comment-id || '' }}
+      dossier-enabled: ${{ steps.config.outputs.dossier-enabled || 'false' }}
+      deterministic-feature: ${{ steps.precheck.outputs.deterministic-feature || 'false' }}
+      preclassify-reason: ${{ steps.precheck.outputs.preclassify-reason || '' }}
+      trusted-org-author: ${{ steps.precheck.outputs.trusted-org-author || 'false' }}
+      trusted-actor-reason: ${{ steps.precheck.outputs.trusted-actor-reason || '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -157,6 +176,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/factory-intake-context
           DEDUP_INPUT_FILE: ${{ runner.temp }}/factory-intake-dedup-input.json
+          PRECHECK_INPUT_FILE: ${{ runner.temp }}/factory-intake-precheck-input.json
         with:
           script: |
             const fs = require('node:fs');
@@ -198,6 +218,20 @@ jobs:
               }),
               'utf8',
             );
+            if (process.env.PRECHECK_INPUT_FILE) {
+              fs.writeFileSync(
+                process.env.PRECHECK_INPUT_FILE,
+                JSON.stringify({
+                  title: issue.title || '',
+                  issueTypeName: issue.type?.name || '',
+                  labels,
+                  authorLogin: issue.user?.login || '',
+                  authorType: issue.user?.type || 'User',
+                  authorAssociation: issue.author_association || '',
+                }),
+                'utf8',
+              );
+            }
             core.setOutput('artifact-name', `factory-intake-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
 
       - name: Evaluate intake deduplication
@@ -209,8 +243,17 @@ jobs:
           payload-file: ${{ runner.temp }}/factory-intake-dedup-input.json
           write-summary: 'false'
 
+      - name: Pre-classify Feature issues and verify actor trust
+        id: precheck
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.dedup.outputs.already-triaged != 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: preclassify-intake
+          payload-file: ${{ runner.temp }}/factory-intake-precheck-input.json
+          write-summary: 'false'
+
       - name: Upload issue context artifact
-        if: ${{ steps.stage.outputs.artifact-name != '' && steps.dedup.outputs.already-triaged != 'true' }}
+        if: ${{ steps.stage.outputs.artifact-name != '' && steps.dedup.outputs.already-triaged != 'true' && steps.precheck.outputs.deterministic-feature != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
@@ -222,7 +265,7 @@ jobs:
   triage-api-key:
     name: Triage API Key
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
+    if: ${{ needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -270,7 +313,7 @@ jobs:
   triage-subscription:
     name: Triage Subscription
     needs: [resolve-config, triage-api-key]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && (needs.triage-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' && (needs.triage-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -313,7 +356,7 @@ jobs:
   triage-fallback:
     name: Triage Fallback
     needs: [resolve-config, triage-subscription]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.triage-subscription.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' && needs.triage-subscription.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -368,6 +411,8 @@ jobs:
       failure-class: ${{ steps.select.outputs.failure-class }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
       dossier-command: ${{ steps.apply.outputs.dossier-command }}
+      dossier-chain-allowed: ${{ steps.apply.outputs.dossier-chain-allowed }}
+      dossier-chain-reason: ${{ steps.apply.outputs.dossier-chain-reason }}
     steps:
       - name: Select winning leg output
         id: select
@@ -400,6 +445,13 @@ jobs:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           ENABLED: ${{ needs.resolve-config.outputs.enabled }}
           ALREADY_TRIAGED: ${{ needs.resolve-config.outputs.already-triaged }}
+          DETERMINISTIC_FEATURE: ${{ needs.resolve-config.outputs.deterministic-feature }}
+          PRECLASSIFY_REASON: ${{ needs.resolve-config.outputs.preclassify-reason }}
+          TRUSTED_ORG_AUTHOR: ${{ needs.resolve-config.outputs.trusted-org-author }}
+          TRUSTED_ACTOR_REASON: ${{ needs.resolve-config.outputs.trusted-actor-reason }}
+          DOSSIER_ENABLED: ${{ needs.resolve-config.outputs.dossier-enabled }}
+          BROKER_URL: ${{ inputs.broker-url }}
+          BROKER_AUDIENCE: ${{ inputs.broker-audience }}
           BODY_SHA256: ${{ needs.resolve-config.outputs.body-sha256 }}
           ALLOWED_LABELS: ${{ inputs.allowed-labels }}
           ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
@@ -414,85 +466,133 @@ jobs:
             const forbiddenExact = new Set(['agent-ready', 'provenance: untrusted', 'governance-managed']);
             const forbiddenPrefixes = ['work-class:', 'status:', 'merge-path:', 'post-merge:'];
             const dossierCommandLabels = new Set(['needs-exploration', 'needs-research', 'needs-prototype']);
+            const httpsBrokerUrlRe = /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?(?:\/[A-Za-z0-9._/-]*)?$/u;
+            const brokerAudienceRe = /^[A-Za-z0-9._:-]+$/u;
             const isForbidden = (label) => {
               const lower = label.toLowerCase();
               return forbiddenExact.has(lower) || forbiddenPrefixes.some((p) => lower.startsWith(p));
             };
             const alreadyTriaged = process.env.ALREADY_TRIAGED === 'true';
+            const deterministicFeature = process.env.DETERMINISTIC_FEATURE === 'true';
+            const trustedOrgAuthor = process.env.TRUSTED_ORG_AUTHOR === 'true';
+            const brokerConfigured =
+              httpsBrokerUrlRe.test(String(process.env.BROKER_URL || '').trim()) &&
+              brokerAudienceRe.test(String(process.env.BROKER_AUDIENCE || '').trim());
             const out = {
               applied: 'false',
               needsHuman: 'false',
               conwipAdmitted: 'false',
               dossierCommand: '',
+              dossierChainAllowed: 'false',
+              dossierChainReason: 'no-dossier-command',
               issueType: 'unknown',
               summary: alreadyTriaged ? 'already triaged for current issue content' : 'skipped',
               labelsApplied: 0,
               shouldComment: 'false',
             };
-            if (process.env.ENABLED === 'true' && !alreadyTriaged && process.env.ARTIFACT_NAME) {
-              const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
-              if (fs.existsSync(filePath)) {
-                const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-                const isFeature = data.issue_type === 'Feature';
-                const needsHuman = isFeature || Boolean(data.needs_human);
-                const conwipAdmitted = !isFeature && Boolean(data.conwip_eligible && !needsHuman);
-                const allow = new Set((process.env.ALLOWED_LABELS || '').split(',').map((s) => s.trim()).filter(Boolean));
-                const labels = [];
-                if (allow.size > 0) {
-                  const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 });
-                  const existing = new Set(repoLabels.map((l) => l.name));
-                  for (const l of Array.isArray(data.labels) ? data.labels : []) {
-                    if (typeof l === 'string' && !isForbidden(l) && allow.has(l) && existing.has(l) && !labels.includes(l)) {
-                      labels.push(l);
-                    }
-                  }
-                  if (needsHuman && allow.has('needs-human') && existing.has('needs-human') && !isForbidden('needs-human') && !labels.includes('needs-human')) {
-                    labels.push('needs-human');
-                  }
+            let data = null;
+            if (process.env.ENABLED === 'true' && !alreadyTriaged) {
+              if (deterministicFeature) {
+                const reason = process.env.PRECLASSIFY_REASON || 'deterministic-feature-label';
+                data = {
+                  issue_type: 'Feature',
+                  labels: [],
+                  needs_human: true,
+                  conwip_eligible: false,
+                  escalation_reason: 'Feature issues require human design approval before autonomous work (deterministic pre-classification).',
+                  triage_summary: `Deterministically classified as Feature (${reason}); escalated for human approval without launching an LLM leg.`,
+                };
+              } else if (process.env.ARTIFACT_NAME) {
+                const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
+                if (fs.existsSync(filePath)) {
+                  data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
                 }
-                const issueNumber = Number(process.env.ISSUE_NUMBER);
-                if (labels.length > 0) {
-                  await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
-                }
-                const matchedDossier = labels.filter((l) => dossierCommandLabels.has(l));
-                out.dossierCommand =
-                  matchedDossier.length === 0
-                    ? ''
-                    : matchedDossier.length === 1
-                      ? matchedDossier[0]
-                      : 'all';
-                const sanitizedSummary = String(data.triage_summary || 'triage completed')
-                  .replace(/\s*\u2014\s*/gu, ' - ')
-                  .replaceAll(/@(?!\u200b)/gu, '@\u200b');
-                out.issueType = String(data.issue_type || 'unknown');
-                out.labelsApplied = labels.length;
-                out.applied = 'true';
-                out.needsHuman = String(needsHuman);
-                out.conwipAdmitted = String(conwipAdmitted);
-                out.summary = sanitizedSummary;
-                out.shouldComment = 'true';
-                fs.writeFileSync(
-                  process.env.COMMENT_PAYLOAD,
-                  JSON.stringify({
-                    issueType: out.issueType,
-                    labelsApplied: labels,
-                    needsHuman,
-                    conwipEligible: conwipAdmitted,
-                    summary: sanitizedSummary,
-                    bodySha256: process.env.BODY_SHA256 || '',
-                    escalationReason: typeof data.escalation_reason === 'string' ? data.escalation_reason : '',
-                    duplicateOf: Number.isInteger(data.duplicate_of) ? data.duplicate_of : null,
-                    detailComment: typeof data.comment === 'string' ? data.comment : '',
-                    outputFile: process.env.COMMENT_OUT,
-                  }),
-                  'utf8',
-                );
               }
+            }
+            if (data) {
+              const isFeature = data.issue_type === 'Feature';
+              const needsHuman = isFeature || Boolean(data.needs_human);
+              const conwipAdmitted = !isFeature && Boolean(data.conwip_eligible && !needsHuman);
+              const allow = new Set((process.env.ALLOWED_LABELS || '').split(',').map((s) => s.trim()).filter(Boolean));
+              const labels = [];
+              if (allow.size > 0) {
+                const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 });
+                const existing = new Set(repoLabels.map((l) => l.name));
+                for (const l of Array.isArray(data.labels) ? data.labels : []) {
+                  if (typeof l === 'string' && !isForbidden(l) && allow.has(l) && existing.has(l) && !labels.includes(l)) {
+                    labels.push(l);
+                  }
+                }
+                if (needsHuman && allow.has('needs-human') && existing.has('needs-human') && !isForbidden('needs-human') && !labels.includes('needs-human')) {
+                  labels.push('needs-human');
+                }
+              }
+              const matchedDossier = labels.filter((l) => dossierCommandLabels.has(l));
+              out.dossierCommand =
+                matchedDossier.length === 0
+                  ? ''
+                  : matchedDossier.length === 1
+                    ? matchedDossier[0]
+                    : 'all';
+              if (out.dossierCommand !== '') {
+                if (!trustedOrgAuthor) {
+                  out.dossierChainAllowed = 'false';
+                  out.dossierChainReason = process.env.TRUSTED_ACTOR_REASON || 'untrusted-author-association';
+                } else if (process.env.DOSSIER_ENABLED !== 'true') {
+                  out.dossierChainAllowed = 'false';
+                  out.dossierChainReason = 'dossier-stage-disabled';
+                } else if (!brokerConfigured) {
+                  out.dossierChainAllowed = 'false';
+                  out.dossierChainReason = 'broker-not-configured';
+                } else {
+                  out.dossierChainAllowed = 'true';
+                  out.dossierChainReason = 'trusted-actor-with-broker';
+                }
+              }
+              const labelsToApply = trustedOrgAuthor
+                ? labels
+                : labels.filter((l) => !dossierCommandLabels.has(l));
+              const issueNumber = Number(process.env.ISSUE_NUMBER);
+              if (labelsToApply.length > 0) {
+                await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels: labelsToApply });
+              }
+              const sanitizedSummary = String(data.triage_summary || 'triage completed')
+                .replace(/\s*\u2014\s*/gu, ' - ')
+                .replaceAll(/@(?!\u200b)/gu, '@\u200b');
+              out.issueType = String(data.issue_type || 'unknown');
+              out.labelsApplied = labelsToApply.length;
+              out.applied = 'true';
+              out.needsHuman = String(needsHuman);
+              out.conwipAdmitted = String(conwipAdmitted);
+              out.summary = sanitizedSummary;
+              out.shouldComment = 'true';
+              fs.writeFileSync(
+                process.env.COMMENT_PAYLOAD,
+                JSON.stringify({
+                  issueType: out.issueType,
+                  labelsApplied: labelsToApply,
+                  needsHuman,
+                  conwipEligible: conwipAdmitted,
+                  summary: sanitizedSummary,
+                  bodySha256: process.env.BODY_SHA256 || '',
+                  escalationReason: typeof data.escalation_reason === 'string' ? data.escalation_reason : '',
+                  duplicateOf: Number.isInteger(data.duplicate_of) ? data.duplicate_of : null,
+                  dossierRecommendation:
+                    out.dossierCommand !== '' && out.dossierChainAllowed !== 'true'
+                      ? out.dossierCommand
+                      : '',
+                  detailComment: typeof data.comment === 'string' ? data.comment : '',
+                  outputFile: process.env.COMMENT_OUT,
+                }),
+                'utf8',
+              );
             }
             core.setOutput('triage-applied', out.applied);
             core.setOutput('needs-human', out.needsHuman);
             core.setOutput('conwip-admitted', out.conwipAdmitted);
             core.setOutput('dossier-command', out.dossierCommand);
+            core.setOutput('dossier-chain-allowed', out.dossierChainAllowed);
+            core.setOutput('dossier-chain-reason', out.dossierChainReason);
             core.setOutput('should-comment', out.shouldComment);
             fs.writeFileSync(
               process.env.SUMMARY_PAYLOAD,
@@ -503,6 +603,9 @@ jobs:
                 metrics: {
                   enabled: process.env.ENABLED === 'true',
                   alreadyTriaged,
+                  deterministicFeature,
+                  trustedOrgAuthor,
+                  dossierChainAllowed: out.dossierChainAllowed === 'true',
                   issueType: out.issueType,
                   labelsApplied: out.labelsApplied,
                   needsHuman: out.needsHuman === 'true',
@@ -566,56 +669,60 @@ jobs:
           command: render-summary
           payload-file: ${{ runner.temp }}/factory-intake-summary.json
 
-      - name: Stage intake telemetry payload
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        env:
-          ISSUE_NUMBER: ${{ inputs.issue-number }}
-          ENABLED: ${{ needs.resolve-config.outputs.enabled }}
-          ALREADY_TRIAGED: ${{ needs.resolve-config.outputs.already-triaged }}
-          FAILURE_CLASS: ${{ steps.select.outputs.failure-class }}
-          PARENT_TRACEPARENT: ${{ needs.resolve-config.outputs.traceparent }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          JOB_ID: ${{ github.job }}
-          PAYLOAD_FILE: ${{ runner.temp }}/factory-intake-telemetry-payload.json
-          OTEL_FILE: ${{ runner.temp }}/factory-intake-telemetry.jsonl
-          ROLLUP_FILE: ${{ runner.temp }}/factory-intake-rollup.jsonl
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const taskResult = process.env.ENABLED !== "true" || process.env.ALREADY_TRIAGED === "true" ? "skipped" : process.env.FAILURE_CLASS ? "failure" : "success";
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-intake", taskName: "intake-triage", stage: "intake", lane: "intake-triage",
-              taskResult, failureClass: process.env.FAILURE_CLASS || null,
-              entityKind: "issue", entityId: process.env.ISSUE_NUMBER,
-              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
-              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
-              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
-            }));
-          '
-
-      - name: Emit intake trace telemetry
+      - name: Publish intake trace telemetry
         id: emit-telemetry
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: $/.github/actions/run-factory-core
+        uses: $/.github/actions/publish-stage-telemetry
         with:
-          command: emit-telemetry
-          payload-file: ${{ runner.temp }}/factory-intake-telemetry-payload.json
-          write-summary: 'false'
+          pipeline-name: factory-intake
+          task-name: intake-triage
+          stage: intake
+          lane: intake-triage
+          task-result: ${{ (needs.resolve-config.outputs.enabled != 'true' || needs.resolve-config.outputs.already-triaged == 'true') && 'skipped' || (steps.select.outputs.failure-class != '' && 'failure' || 'success') }}
+          failure-class: ${{ steps.select.outputs.failure-class }}
+          entity-kind: issue
+          entity-id: ${{ inputs.issue-number }}
+          parent-traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+          artifact-name: factory-telemetry-intake-${{ inputs.issue-number }}-${{ github.run_attempt }}
+          file-stem: intake-${{ inputs.issue-number }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          retention-days: '7'
 
-      - name: Upload intake telemetry artifact
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: factory-telemetry-intake-${{ inputs.issue-number }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/factory-intake-telemetry.jsonl
-            ${{ runner.temp }}/factory-intake-rollup.jsonl
-          retention-days: 7
-          if-no-files-found: ignore
-          overwrite: false
+  chain-dossier:
+    name: Chain Dossier
+    needs: [resolve-config, apply-triage]
+    if: >-
+      ${{ !cancelled()
+      && needs.resolve-config.outputs.enabled == 'true'
+      && needs.resolve-config.outputs.already-triaged != 'true'
+      && needs.resolve-config.outputs.trusted-org-author == 'true'
+      && needs.resolve-config.outputs.dossier-enabled == 'true'
+      && needs.apply-triage.outputs.dossier-command != ''
+      && needs.apply-triage.outputs.dossier-chain-allowed == 'true'
+      && inputs.broker-url != ''
+      && inputs.broker-audience != '' }}
+    permissions:
+      contents: write
+      id-token: write
+      issues: write
+      pull-requests: read
+    uses: $/.github/workflows/factory-dossier.yml
+    with:
+      runner: ${{ inputs.runner }}
+      issue-number: ${{ inputs.issue-number }}
+      command-label: ${{ needs.apply-triage.outputs.dossier-command }}
+      config-path: ${{ inputs.config-path }}
+      role: ${{ inputs.role }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      cli-version: ${{ inputs.cli-version }}
+      traceparent: ${{ needs.apply-triage.outputs.traceparent }}
+      broker-url: ${{ inputs.broker-url }}
+      broker-audience: ${{ inputs.broker-audience }}
+    secrets:
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}

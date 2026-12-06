@@ -20,6 +20,7 @@ export {
   mapClosedPrsToEvents,
   mapWorkflowRunsToEvents,
 } from "./telemetry-collector.ts";
+export { parseSinceCutoff } from "./telemetry-workflow-runs.ts";
 export {
   parseTokenCommand,
   resolveGitHubToken,

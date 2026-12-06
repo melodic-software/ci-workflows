@@ -82,6 +82,12 @@ export async function runCli(
     ...parseRepoFlags(values.repo),
   ];
   const org = values.org?.trim() || fileConfig.org;
+  const since = values.since?.trim() || fileConfig.since;
+  if (since !== undefined && !Number.isFinite(Date.parse(since))) {
+    throw new RangeError(
+      `--since must be a valid ISO-8601 timestamp (got "${since}")`,
+    );
+  }
   const tokenCmd = values["token-cmd"]?.trim() || undefined;
   const reposRoot = values["repos-root"]?.trim() || undefined;
   const parsedStaleDays = values["stale-days"]
@@ -112,6 +118,7 @@ export async function runCli(
     const daemon = createMonitorDaemon({
       repos: configuredRepos,
       ...(org ? { org } : {}),
+      ...(since ? { since } : {}),
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
       ...(runtime.token !== undefined ? { token: runtime.token } : {}),
@@ -137,6 +144,7 @@ export async function runCli(
         ...(org ? { org } : {}),
         ...(tokenCmd ? { tokenCmd } : {}),
         ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
+        ...(since ? { since } : {}),
         ...(values["perf-budget-ms"]
           ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
           : {}),
@@ -231,6 +239,7 @@ export async function runCli(
         : {}),
       observedAt,
       ...(org ? { org } : {}),
+      ...(since ? { since } : {}),
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(reposRoot ? { reposRoot } : {}),
       ...(staleDays !== undefined ? { staleDays } : {}),
@@ -250,8 +259,10 @@ export async function runCli(
     const daemon = createMonitorDaemon({
       repos: configuredRepos,
       ...(org ? { org } : {}),
+      ...(since ? { since } : {}),
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
+      ...(since ? { since } : {}),
       ...(reposRoot ? { reposRoot } : {}),
       ...(staleDays !== undefined ? { staleDays } : {}),
       ...(runtime.runGit ? { runGit: runtime.runGit } : {}),

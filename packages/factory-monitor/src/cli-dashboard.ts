@@ -47,6 +47,7 @@ export interface RunDashboardCliOptions {
   readonly perfBudgetMs?: number;
   readonly observedAt: string;
   readonly org?: string;
+  readonly since?: string;
   readonly tokenCmd?: string;
   readonly reposRoot?: string;
   readonly staleDays?: number;
@@ -82,6 +83,7 @@ export async function runDashboardCommand(
     const daemon = createMonitorDaemon({
       repos: opts.configuredRepos,
       ...(opts.org ? { org: opts.org } : {}),
+      ...(opts.since ? { since: opts.since } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
       pollIntervalMs: opts.pollIntervalMs,
       ...(opts.perfBudgetMs !== undefined
@@ -211,6 +213,7 @@ export async function runDashboardCommand(
     const daemon = createMonitorDaemon({
       repos: opts.configuredRepos,
       ...(opts.org ? { org: opts.org } : {}),
+      ...(opts.since ? { since: opts.since } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
       ...(opts.perfBudgetMs !== undefined
         ? { perfBudgetMs: opts.perfBudgetMs }

@@ -85,6 +85,10 @@ inputs:
     description: When `'true'`, also write and upload a KPI rollup JSONL file.
     required: false
     default: 'false'
+  write-summary:
+    description: When `'true'`, write the KPI rollup Markdown table to `$GITHUB_STEP_SUMMARY`.
+    required: false
+    default: 'false'
   retention-days:
     description: Artifact retention window in whole days.
     required: false
@@ -148,7 +152,7 @@ runs:
       with:
         command: emit-telemetry
         payload-file: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
-        write-summary: 'false'
+        write-summary: ${{ inputs.write-summary }}
 
     - name: Upload telemetry artifact
       continue-on-error: true

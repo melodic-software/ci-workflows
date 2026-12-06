@@ -145,6 +145,7 @@ export {
   DOSSIER_COMMAND_LABELS,
   DOSSIER_DISJOINT_PATHS,
   DOSSIER_EVENT_LABELS,
+  evaluateDeterministicExistingFixPrecheck,
   evaluateExistingFixPivot,
   planAtomicDossierPush,
   planDossierCompensation,
@@ -152,11 +153,16 @@ export {
   transitionDossierLabels,
 } from "./slices/dossier/index.mjs";
 export {
+  CONFLICTING_NON_FEATURE_LABELS,
   computeIntakeBodySha256,
   DEFAULT_INTAKE_DEDUP_WINDOW_MS,
   DEFAULT_INTAKE_TRUSTED_BOTS,
+  DEFAULT_TRUSTED_ORG_ASSOCIATIONS,
+  DEFAULT_TRUSTED_ORG_BOTS,
+  DETERMINISTIC_FEATURE_LABELS,
   evaluateIntakeAdmission,
   evaluateIntakeDeduplication,
+  evaluateIntakeDossierChain,
   extractIntakeBodySha256,
   FORBIDDEN_GOVERNANCE_LABELS,
   FORBIDDEN_GOVERNANCE_PREFIXES,
@@ -165,6 +171,8 @@ export {
   formatIntakeBodySha256Marker,
   INTAKE_TRIAGE_COMMENT_MARKER,
   isForbiddenGovernanceLabel,
+  isTrustedOrgActor,
+  preclassifyIntakeIssue,
   renderIntakeTriageComment,
 } from "./slices/intake/index.mjs";
 export {

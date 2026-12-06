@@ -13,7 +13,8 @@ inputs:
       `reduce-pr-verdicts`, `classify-dependabot-tier`, `evaluate-auto-merge`,
       `evaluate-checks`, `evaluate-unblock`, `validate-resolved-threads`, `allocate-wip-slots`,
       `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
-      `evaluate-intake-dedup`, `render-intake-comment`,
+      `evaluate-intake-dedup`, `preclassify-intake`, `evaluate-intake-dossier-chain`,
+      `evaluate-existing-fix-precheck`, `render-intake-comment`,
       `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
       `resolve-pr-template`, `normalize-pr-body`,
       `derive-trace-context`, `emit-telemetry`, or `batch`).
@@ -389,6 +390,33 @@ outputs:
   dedup-reason:
     description: Machine-readable intake deduplication reason emitted by `evaluate-intake-dedup`.
     value: ${{ steps.run.outputs.dedup-reason }}
+  deterministic-feature:
+    description: "`true` when `preclassify-intake` deterministically classified the issue as a Feature."
+    value: ${{ steps.run.outputs.deterministic-feature }}
+  preclassify-reason:
+    description: Machine-readable reason emitted by `preclassify-intake`.
+    value: ${{ steps.run.outputs.preclassify-reason }}
+  trusted-org-author:
+    description: "`true` when the issue author is a verified trusted org owner/member or org bot."
+    value: ${{ steps.run.outputs.trusted-org-author }}
+  trusted-actor-reason:
+    description: Machine-readable actor trust decision emitted by `preclassify-intake`.
+    value: ${{ steps.run.outputs.trusted-actor-reason }}
+  dossier-chain-allowed:
+    description: "`true` when `evaluate-intake-dossier-chain` approves direct `factory-dossier.yml` chaining."
+    value: ${{ steps.run.outputs.dossier-chain-allowed }}
+  dossier-chain-reason:
+    description: Machine-readable chaining eligibility reason emitted by `evaluate-intake-dossier-chain`.
+    value: ${{ steps.run.outputs.dossier-chain-reason }}
+  existing-fix-pivot:
+    description: "`true` when `evaluate-existing-fix-precheck` detected an existing fix PR or commit."
+    value: ${{ steps.run.outputs.existing-fix-pivot }}
+  existing-fix-mode:
+    description: Resolution mode (`verify-existing-fix` or `author-fix`) emitted by `evaluate-existing-fix-precheck`.
+    value: ${{ steps.run.outputs.existing-fix-mode }}
+  existing-fix-evidence:
+    description: Comma-separated evidence sources emitted by `evaluate-existing-fix-precheck`.
+    value: ${{ steps.run.outputs.existing-fix-evidence }}
 
 runs:
   using: composite

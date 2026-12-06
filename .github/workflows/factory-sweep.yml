@@ -104,14 +104,14 @@ jobs:
       issues: read
       pull-requests: read
     outputs:
-      enabled: ${{ steps.config.outputs.stage-enabled }}
-      merges-since-sweep: ${{ steps.window.outputs.merges-since-sweep }}
-      threshold: ${{ steps.config.outputs.post-merge-simplify-every }}
-      run-simplify: ${{ steps.plan.outputs.run-simplify }}
-      run-replenish: ${{ steps.plan.outputs.run-replenish }}
+      enabled: ${{ steps.preflight.outputs.enabled == 'true' && steps.config.outputs.stage-enabled || 'false' }}
+      merges-since-sweep: ${{ steps.window.outputs.merges-since-sweep || '0' }}
+      threshold: ${{ steps.config.outputs.post-merge-simplify-every || '15' }}
+      run-simplify: ${{ steps.plan.outputs.run-simplify || 'false' }}
+      run-replenish: ${{ steps.plan.outputs.run-replenish || 'false' }}
       context-artifact: ${{ steps.window.outputs.context-artifact }}
-      conwip-should-replenish: ${{ steps.conwip.outputs.conwip-should-replenish }}
-      conwip-target-batch: ${{ steps.conwip.outputs.conwip-target-batch }}
+      conwip-should-replenish: ${{ steps.conwip.outputs.conwip-should-replenish || 'false' }}
+      conwip-target-batch: ${{ steps.conwip.outputs.conwip-target-batch || '0' }}
       findings-threshold: ${{ steps.config.outputs.conwip-findings-threshold }}
       scope-memory-paths: ${{ steps.config.outputs.conwip-scope-memory-paths }}
       model: ${{ steps.config.outputs.model }}
@@ -124,7 +124,33 @@ jobs:
       simplify-reason: ${{ steps.cadence.outputs.simplify-reason }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
+      - name: Preflight sweep enablement before checkout
+        id: preflight
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          CONFIG_PATH: ${{ inputs.config-path }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
+        with:
+          script: |
+            const configPath = (process.env.CONFIG_PATH || '.factory.json').replace(/^\.\//u, '');
+            const ref = process.env.BASE_BRANCH || 'main';
+            let enabled = 'false';
+            try {
+              const res = await github.rest.repos.getContent({ ...context.repo, path: configPath, ref });
+              if (!Array.isArray(res.data) && typeof res.data?.content === 'string') {
+                const text = Buffer.from(res.data.content, 'base64').toString('utf8');
+                const parsed = JSON.parse(text);
+                enabled = parsed?.stages?.sweep?.enabled === true ? 'true' : 'false';
+              }
+            } catch (err) {
+              if (err?.status !== 404 && err?.response?.status !== 404) {
+                enabled = 'true';
+              }
+            }
+            core.setOutput('enabled', enabled);
+
       - name: Check out repository
+        if: ${{ steps.preflight.outputs.enabled == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.base-branch }}
@@ -133,6 +159,7 @@ jobs:
 
       - name: Resolve factory configuration
         id: config
+        if: ${{ steps.preflight.outputs.enabled == 'true' }}
         uses: $/.github/actions/run-factory-core
         with:
           command: resolve-config
@@ -141,6 +168,7 @@ jobs:
 
       - name: Measure post-merge window and ready queue
         id: window
+        if: ${{ steps.preflight.outputs.enabled == 'true' && steps.config.outputs.stage-enabled == 'true' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           BASE_BRANCH: ${{ inputs.base-branch }}
@@ -233,6 +261,7 @@ jobs:
             );
 
       - name: Upload sweep context artifact
+        if: ${{ steps.preflight.outputs.enabled == 'true' && steps.config.outputs.stage-enabled == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.window.outputs.context-artifact }}
@@ -243,6 +272,7 @@ jobs:
 
       - name: Evaluate simplify cadence policy
         id: cadence
+        if: ${{ steps.preflight.outputs.enabled == 'true' && steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-factory-core
         with:
           command: evaluate-simplify-cadence
@@ -252,6 +282,7 @@ jobs:
 
       - name: Evaluate CONWIP replenishment policy
         id: conwip
+        if: ${{ steps.preflight.outputs.enabled == 'true' && steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-factory-core
         with:
           command: evaluate-conwip
@@ -788,65 +819,21 @@ jobs:
           command: render-summary
           payload-file: ${{ runner.temp }}/factory-sweep-summary.json
 
-      - name: Stage sweep telemetry payload
-        if: ${{ always() && !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        env:
-          ENABLED: ${{ needs.select-sweep-window.outputs.enabled }}
-          JOB_STATUS: ${{ job.status }}
-          NEEDS_RESULTS: ${{ needs.select-sweep-window.result }},${{ needs.simplify-batch.result }},${{ needs.simplify-batch-subscription.result }},${{ needs.simplify-batch-fallback.result }},${{ needs.push-sweep.result }},${{ needs.publish-sweep.result }},${{ needs.promote-conwip.result }}
-          SWEEP_KIND: ${{ inputs.sweep-kind }}
-          SIMPLIFY_RAN: ${{ needs.select-sweep-window.outputs.run-simplify }}
-          PARENT_TRACEPARENT: ${{ needs.select-sweep-window.outputs.traceparent }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          JOB_ID: ${{ github.job }}
-          PAYLOAD_FILE: ${{ runner.temp }}/factory-sweep-telemetry-payload.json
-          OTEL_FILE: ${{ runner.temp }}/factory-sweep-telemetry.jsonl
-          ROLLUP_FILE: ${{ runner.temp }}/factory-sweep-rollup.jsonl
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const results = (process.env.NEEDS_RESULTS || "").split(",").filter(Boolean);
-            const taskResult =
-              process.env.JOB_STATUS === "failure" || results.includes("failure")
-                ? "failure"
-                : results.includes("cancelled")
-                  ? "cancelled"
-                  : process.env.ENABLED !== "true"
-                    ? "skipped"
-                    : "success";
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-sweep", taskName: process.env.SWEEP_KIND || "sweep",
-              stage: "sweep", lane: "sweep", taskResult,
-              entityKind: "sweep", entityId: process.env.RUN_ID,
-              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
-              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
-              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
-            }));
-          '
-
-      - name: Emit sweep trace telemetry
+      - name: Publish sweep trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
-        uses: $/.github/actions/run-factory-core
+        uses: $/.github/actions/publish-stage-telemetry
         with:
-          command: emit-telemetry
-          payload-file: ${{ runner.temp }}/factory-sweep-telemetry-payload.json
-          write-summary: 'false'
-
-      - name: Upload sweep telemetry artifact
-        if: ${{ always() && !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: factory-telemetry-sweep-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/factory-sweep-telemetry.jsonl
-            ${{ runner.temp }}/factory-sweep-rollup.jsonl
-          retention-days: 7
-          if-no-files-found: ignore
-          overwrite: false
+          pipeline-name: factory-sweep
+          task-name: ${{ inputs.sweep-kind || 'sweep' }}
+          stage: sweep
+          lane: sweep
+          task-result: ${{ (job.status == 'failure' || needs.select-sweep-window.result == 'failure' || needs.simplify-batch.result == 'failure' || needs.simplify-batch-subscription.result == 'failure' || needs.simplify-batch-fallback.result == 'failure' || needs.push-sweep.result == 'failure' || needs.publish-sweep.result == 'failure' || needs.promote-conwip.result == 'failure') && 'failure' || ((needs.select-sweep-window.result == 'cancelled' || needs.simplify-batch.result == 'cancelled' || needs.simplify-batch-subscription.result == 'cancelled' || needs.simplify-batch-fallback.result == 'cancelled' || needs.push-sweep.result == 'cancelled' || needs.publish-sweep.result == 'cancelled' || needs.promote-conwip.result == 'cancelled') && 'cancelled' || (needs.select-sweep-window.outputs.enabled != 'true' && 'skipped' || 'success')) }}
+          entity-kind: sweep
+          entity-id: ${{ github.run_id }}
+          parent-traceparent: ${{ needs.select-sweep-window.outputs.traceparent }}
+          artifact-name: factory-telemetry-sweep-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: sweep-${{ github.run_id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          retention-days: '7'

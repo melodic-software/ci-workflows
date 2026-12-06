@@ -78,6 +78,7 @@ export interface MonitorDaemonOptions {
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly resolveGhqRoot?: () => string | null;
   readonly enableLiveTelemetry?: boolean;
+  readonly since?: string;
   readonly fetchRepo?: (
     target: MonitoredRepoConfig,
     observedAt: string,
@@ -167,6 +168,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
 
   const telemetryCollector = createTelemetryCollector({
     client,
+    ...(options.since ? { since: options.since } : {}),
     onWarning: (repository, message) => {
       activeCycleErrors.push(
         Object.freeze({

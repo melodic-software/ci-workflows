@@ -95,12 +95,15 @@ jobs:
     permissions:
       contents: read
       issues: read
+      pull-requests: read
     outputs:
       enabled: ${{ steps.plan.outputs.enabled }}
       dossier-branch: ${{ steps.plan.outputs.dossier-branch }}
       run-explore: ${{ steps.plan.outputs.run-explore }}
       run-research: ${{ steps.plan.outputs.run-research }}
       run-prune: ${{ steps.plan.outputs.run-prune }}
+      existing-fix-pivot: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}
+      existing-fix-evidence: ${{ steps.precheck.outputs.existing-fix-evidence || '' }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       adapter: ${{ steps.config.outputs.adapter || 'claude' }}
       adapter-command: ${{ steps.config.outputs.adapter-command }}
@@ -175,9 +178,51 @@ jobs:
             echo "run-prune=$run_prune"
           } >>"$GITHUB_OUTPUT"
 
+      - name: Fetch open PRs and recent commits for existing-fix pre-check
+        id: precheck-fetch
+        if: ${{ steps.plan.outputs.run-explore == 'true' || steps.plan.outputs.run-research == 'true' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          PRECHECK_INPUT: ${{ runner.temp }}/factory-dossier-precheck-input.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            const [prsRes, commitsRes] = await Promise.all([
+              github.rest.pulls.list({ ...context.repo, state: 'open', per_page: 50 }),
+              github.rest.repos.listCommits({ ...context.repo, sha: process.env.DEFAULT_BRANCH || 'main', per_page: 30 }),
+            ]);
+            const openPullRequests = (prsRes.data || []).map((pr) => ({
+              number: pr.number,
+              authorLogin: pr.user?.login || '',
+              title: pr.title || '',
+              body: pr.body || '',
+              headRef: pr.head?.ref || '',
+              isDraft: Boolean(pr.draft),
+            }));
+            const recentCommits = (commitsRes.data || []).map((c) => ({
+              sha: c.sha || '',
+              message: c.commit?.message || '',
+            }));
+            fs.writeFileSync(
+              process.env.PRECHECK_INPUT,
+              JSON.stringify({ issueNumber: Number(process.env.ISSUE_NUMBER), openPullRequests, recentCommits }),
+              'utf8',
+            );
+
+      - name: Evaluate deterministic existing-fix pre-check
+        id: precheck
+        if: ${{ steps.plan.outputs.run-explore == 'true' || steps.plan.outputs.run-research == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-existing-fix-precheck
+          payload-file: ${{ runner.temp }}/factory-dossier-precheck-input.json
+          write-summary: 'false'
+
       - name: Stage issue context for dossier legs
         id: stage
-        if: ${{ steps.plan.outputs.run-explore == 'true' || steps.plan.outputs.run-research == 'true' }}
+        if: ${{ (steps.plan.outputs.run-explore == 'true' || steps.plan.outputs.run-research == 'true') && steps.precheck.outputs.existing-fix-pivot != 'true' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
@@ -241,7 +286,7 @@ jobs:
   collect-exploration:
     name: Collect Exploration
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
+    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -288,7 +333,7 @@ jobs:
   collect-exploration-subscription:
     name: Collect Exploration Subscription
     needs: [resolve-config, collect-exploration]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && (needs.collect-exploration.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && (needs.collect-exploration.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -330,7 +375,7 @@ jobs:
   collect-exploration-fallback:
     name: Collect Exploration Fallback
     needs: [resolve-config, collect-exploration-subscription]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && needs.collect-exploration-subscription.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.collect-exploration-subscription.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -371,7 +416,7 @@ jobs:
   collect-research:
     name: Collect Research
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-research == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
+    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -418,7 +463,7 @@ jobs:
   collect-research-subscription:
     name: Collect Research Subscription
     needs: [resolve-config, collect-research]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && (needs.collect-research.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && (needs.collect-research.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -460,7 +505,7 @@ jobs:
   collect-research-fallback:
     name: Collect Research Fallback
     needs: [resolve-config, collect-research-subscription]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && needs.collect-research-subscription.outputs.handoff == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && needs.collect-research-subscription.outputs.handoff == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -601,6 +646,7 @@ jobs:
         env:
           EXPLORE_ART: ${{ steps.select.outputs.explore }}
           RESEARCH_ART: ${{ steps.select.outputs.research }}
+          PRECHECK_PIVOT: ${{ needs.resolve-config.outputs.existing-fix-pivot }}
           ARTIFACT_DIR: ${{ runner.temp }}/dossier-artifacts
           STAGE_DIR: ${{ runner.temp }}/dossier-staged
         with:
@@ -608,7 +654,7 @@ jobs:
             const fs = require('node:fs');
             const path = require('node:path');
             fs.mkdirSync(process.env.STAGE_DIR, { recursive: true });
-            let pivot = false;
+            let pivot = process.env.PRECHECK_PIVOT === 'true';
             const events = [];
             for (const [envKey, targetName, evt] of [
               ['EXPLORE_ART', 'explore.md', 'explored'],
@@ -811,62 +857,21 @@ jobs:
           command: render-summary
           payload-file: ${{ runner.temp }}/factory-dossier-summary.json
 
-      - name: Stage dossier telemetry payload
-        if: ${{ always() && !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        env:
-          ISSUE_NUMBER: ${{ inputs.issue-number }}
-          COMMAND_LABEL: ${{ inputs.command-label }}
-          JOB_STATUS: ${{ job.status }}
-          NEEDS_RESULTS: ${{ needs.resolve-config.result }},${{ needs.collect-exploration.result }},${{ needs.collect-exploration-subscription.result }},${{ needs.collect-exploration-fallback.result }},${{ needs.collect-research.result }},${{ needs.collect-research-subscription.result }},${{ needs.collect-research-fallback.result }}
-          PARENT_TRACEPARENT: ${{ needs.resolve-config.outputs.traceparent }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          JOB_ID: ${{ github.job }}
-          PAYLOAD_FILE: ${{ runner.temp }}/factory-dossier-telemetry-payload.json
-          OTEL_FILE: ${{ runner.temp }}/factory-dossier-telemetry.jsonl
-          ROLLUP_FILE: ${{ runner.temp }}/factory-dossier-rollup.jsonl
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const results = (process.env.NEEDS_RESULTS || "").split(",").filter(Boolean);
-            const taskResult =
-              process.env.JOB_STATUS === "failure" || results.includes("failure")
-                ? "failure"
-                : results.includes("cancelled")
-                  ? "cancelled"
-                  : "success";
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-dossier", taskName: process.env.COMMAND_LABEL || "dossier",
-              stage: "dossier", lane: "dossier", taskResult,
-              entityKind: "issue", entityId: process.env.ISSUE_NUMBER,
-              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
-              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
-              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
-            }));
-          '
-
-      - name: Emit dossier trace telemetry
+      - name: Publish dossier trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
-        uses: $/.github/actions/run-factory-core
+        uses: $/.github/actions/publish-stage-telemetry
         with:
-          command: emit-telemetry
-          payload-file: ${{ runner.temp }}/factory-dossier-telemetry-payload.json
-          write-summary: 'false'
-
-      - name: Upload dossier telemetry artifact
-        if: ${{ always() && !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: factory-telemetry-dossier-${{ inputs.issue-number }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/factory-dossier-telemetry.jsonl
-            ${{ runner.temp }}/factory-dossier-rollup.jsonl
-          retention-days: 7
-          if-no-files-found: ignore
-          overwrite: false
+          pipeline-name: factory-dossier
+          task-name: ${{ inputs.command-label || 'dossier' }}
+          stage: dossier
+          lane: dossier
+          task-result: ${{ (job.status == 'failure' || needs.resolve-config.result == 'failure' || needs.collect-exploration.result == 'failure' || needs.collect-exploration-subscription.result == 'failure' || needs.collect-exploration-fallback.result == 'failure' || needs.collect-research.result == 'failure' || needs.collect-research-subscription.result == 'failure' || needs.collect-research-fallback.result == 'failure') && 'failure' || ((needs.resolve-config.result == 'cancelled' || needs.collect-exploration.result == 'cancelled' || needs.collect-exploration-subscription.result == 'cancelled' || needs.collect-exploration-fallback.result == 'cancelled' || needs.collect-research.result == 'cancelled' || needs.collect-research-subscription.result == 'cancelled' || needs.collect-research-fallback.result == 'cancelled') && 'cancelled' || 'success') }}
+          entity-kind: issue
+          entity-id: ${{ inputs.issue-number }}
+          parent-traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+          artifact-name: factory-telemetry-dossier-${{ inputs.issue-number }}-${{ github.run_attempt }}
+          file-stem: dossier-${{ inputs.issue-number }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          retention-days: '7'

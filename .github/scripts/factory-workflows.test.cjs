@@ -777,8 +777,8 @@ test("run-factory-core and factory workflows ensure node before running node com
     ["factory-pr-pipeline.yml", "gate-security-fallback", "node -e"],
     ["factory-pr-pipeline.yml", "publish-pipeline-verdict", "node -e"],
     ["factory-pr-pipeline-unblock.yml", "publish-unblock", "node -e"],
-    ["factory-dossier.yml", "publish-dossier", "node -e"],
-    ["factory-intake.yml", "apply-triage", "node -e"],
+    ["factory-dossier.yml", "publish-dossier", "run-factory-core"],
+    ["factory-intake.yml", "apply-triage", "run-factory-core"],
     ["factory-work.yml", "publish-work", "node -e"],
     ["factory-sweep.yml", "report-sweep", "node -e"],
   ];

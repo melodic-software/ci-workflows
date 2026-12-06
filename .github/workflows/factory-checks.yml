@@ -444,53 +444,22 @@ jobs:
           echo "Factory checks failed; inspect the step summary table." >&2
           exit 1
 
-      - name: Stage checks telemetry payload
-        if: ${{ always() && !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        env:
-          OUTCOME: ${{ steps.outcome.outputs.outcome }}
-          PARENT_TRACEPARENT: ${{ steps.trace.outputs.traceparent }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          JOB_ID: ${{ github.job }}
-          ENTITY_KIND: ${{ github.event.pull_request.number && 'pr' || 'run' }}
-          ENTITY_ID: ${{ github.event.pull_request.number || github.run_id }}
-          PAYLOAD_FILE: ${{ runner.temp }}/factory-checks-telemetry-payload.json
-          OTEL_FILE: ${{ runner.temp }}/factory-checks-telemetry.jsonl
-          ROLLUP_FILE: ${{ runner.temp }}/factory-checks-rollup.jsonl
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-checks", taskName: "run-checks", stage: "checks", lane: "checks",
-              taskResult: process.env.OUTCOME === "success" ? "success" : "failure",
-              entityKind: process.env.ENTITY_KIND || "run", entityId: process.env.ENTITY_ID || process.env.RUN_ID,
-              parentTraceparent: process.env.PARENT_TRACEPARENT || "",
-              runId: process.env.RUN_ID, runAttempt: process.env.RUN_ATTEMPT, job: process.env.JOB_ID,
-              otelOutputFile: process.env.OTEL_FILE, rollupOutputFile: process.env.ROLLUP_FILE,
-            }));
-          '
-
-      - name: Emit checks trace telemetry
+      - name: Publish checks trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
-        uses: $/.github/actions/run-factory-core
+        uses: $/.github/actions/publish-stage-telemetry
         with:
-          command: emit-telemetry
-          payload-file: ${{ runner.temp }}/factory-checks-telemetry-payload.json
-
-      - name: Upload checks telemetry artifact
-        if: ${{ always() && !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: factory-telemetry-checks-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/factory-checks-telemetry.jsonl
-            ${{ runner.temp }}/factory-checks-rollup.jsonl
-          retention-days: 7
-          if-no-files-found: ignore
-          overwrite: false
+          pipeline-name: factory-checks
+          task-name: run-checks
+          stage: checks
+          lane: checks
+          task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
+          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
+          entity-id: ${{ github.event.pull_request.number || github.run_id }}
+          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          artifact-name: factory-telemetry-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: checks-${{ github.run_id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          write-summary: 'true'
+          retention-days: '7'
