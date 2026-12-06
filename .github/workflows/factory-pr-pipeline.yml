@@ -1079,38 +1079,17 @@ jobs:
           path: ${{ runner.temp }}/otel-outputs
           merge-multiple: false
 
-      - name: Fetch PR issue comments for fallback and sticky verdict
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          PR_NUMBER: ${{ inputs.pr-number }}
-          COMMENTS_FILE: ${{ runner.temp }}/pr-comments.json
-        with:
-          script: |
-            const fs = require('node:fs');
-            const prNum = Number(process.env.PR_NUMBER || '0');
-            let items = [];
-            if (Number.isInteger(prNum) && prNum > 0) {
-              try {
-                const raw = await github.paginate(github.rest.issues.listComments, {
-                  ...context.repo, issue_number: prNum, per_page: 100,
-                });
-                items = raw.map((c) => ({
-                  id: c.id, body: c.body || '', created_at: c.created_at || '', updated_at: c.updated_at || '',
-                  user: { id: c.user?.id, login: c.user?.login || '', type: c.user?.type || '' },
-                }));
-              } catch (err) { core.warning(`Could not list PR comments: ${err.message}`); }
-            }
-            fs.writeFileSync(process.env.COMMENTS_FILE, JSON.stringify(items), 'utf8');
-
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
 
-      - name: Stage verdict reducer payload
+      - name: Stage fallback wait and verdict reducer payload
         shell: bash
         env:
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ inputs.head-sha }}
           STAGE: ${{ inputs.stage }}
           CTX_RESULT: ${{ needs.resolve-pr-context.result }}
@@ -1135,24 +1114,38 @@ jobs:
         run: |
           set -euo pipefail
           node -e '
-            const fs = require("node:fs"), e = process.env;
-            const sr = (e.SPEC_RESULTS || "").split(",");
+            const fs = require("node:fs"), e = process.env, sr = (e.SPEC_RESULTS || "").split(",");
             const specResult = sr.includes("success") ? "success" : sr.includes("failure") ? "failure" : "skipped";
             const parseLegs = (raw) => (raw || "").split(";").filter(Boolean).map((row) => {
               const [leg, result, failureClass, laneClass, handoff] = row.split(",");
               return { leg, result, failureClass, laneClass, handoff: handoff === "true" };
             });
+            const codeLegs = parseLegs(e.CODE_LEGS), secLegs = parseLegs(e.SEC_LEGS), quota = new Set(["rate-limit", "credit-stop"]);
+            const needsCodex = (run, dis, legs) => {
+              if (e.CTX_RESULT !== "success" || !run) return false;
+              const ran = legs.filter((l) => l.result && l.result !== "skipped"), last = ran[ran.length - 1];
+              return dis || Boolean(last && last.result === "failure" && (quota.has(last.failureClass) || quota.has(last.laneClass)));
+            };
+            const runCode = e.RUN_CODE === "true", runSec = e.RUN_SEC === "true", codeDis = e.CODE_DISABLED === "true", secDis = e.SEC_DISABLED === "true";
             fs.writeFileSync(e.REDUCE_PAYLOAD, JSON.stringify({
-              headSha: e.HEAD_SHA, ctxResult: e.CTX_RESULT, stage: e.STAGE,
-              runCodeReview: e.RUN_CODE === "true", runSecurityReview: e.RUN_SEC === "true", runSpecVerify: e.RUN_SPEC === "true",
-              specEnabled: e.SPEC_ENABLED === "true", specSkip: e.SPEC_SKIP === "true", specResult,
-              securitySkipReason: e.SEC_SKIP_REASON || "", dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
-              runAttempt: e.RUN_ATTEMPT, partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR,
-              otelOutputsDir: e.OTEL_DIR, commentsFile: e.COMMENTS_FILE,
-              codeClaudeDisabled: e.CODE_DISABLED === "true", securityClaudeDisabled: e.SEC_DISABLED === "true",
-              codeLegOutcomes: parseLegs(e.CODE_LEGS), securityLegOutcomes: parseLegs(e.SEC_LEGS),
+              repository: e.REPOSITORY, prNumber: Number(e.PR_NUMBER || "0"), headSha: e.HEAD_SHA, ctxResult: e.CTX_RESULT, stage: e.STAGE,
+              runCodeReview: runCode, runSecurityReview: runSec, runSpecVerify: e.RUN_SPEC === "true", specEnabled: e.SPEC_ENABLED === "true",
+              specSkip: e.SPEC_SKIP === "true", specResult, securitySkipReason: e.SEC_SKIP_REASON || "", dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
+              runAttempt: e.RUN_ATTEMPT, partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR, otelOutputsDir: e.OTEL_DIR,
+              commentsFile: e.COMMENTS_FILE, codeClaudeDisabled: codeDis, securityClaudeDisabled: secDis, codeLegOutcomes: codeLegs, securityLegOutcomes: secLegs,
+              needCodeReview: needsCodex(runCode, codeDis, codeLegs), needSecurityReview: needsCodex(runSec, secDis, secLegs),
             }));
           '
+
+      - name: Await Codex fallback and fetch PR comments
+        id: codex-wait
+        uses: $/.github/actions/run-factory-core
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          command: await-codex-fallback
+          payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
+          write-summary: 'false'
 
       - name: Reduce shard and leg verdicts
         id: reduce

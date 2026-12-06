@@ -26,7 +26,10 @@ import { CONFIG_COMMANDS } from "./commands/config.mjs";
 import { INTAKE_AND_DOSSIER_COMMANDS } from "./commands/intake-and-dossier.mjs";
 import { PR_DIFF_COMMANDS } from "./commands/pr-diff.mjs";
 import { PR_PIPELINE_COMMANDS } from "./commands/pr-pipeline.mjs";
-import { PR_VERDICT_COMMANDS } from "./commands/pr-verdicts.mjs";
+import {
+  PR_VERDICT_ASYNC_COMMANDS,
+  PR_VERDICT_COMMANDS,
+} from "./commands/pr-verdicts.mjs";
 import {
   BUNDLED_ROOT,
   loadWorkspaceConfig,
@@ -60,6 +63,7 @@ const SYNC_COMMANDS = new Map([
 const ASYNC_COMMANDS = new Map([
   ...TELEMETRY_ASYNC_COMMANDS,
   ...ADAPTER_ASYNC_COMMANDS,
+  ...PR_VERDICT_ASYNC_COMMANDS,
 ]);
 
 /**
@@ -104,9 +108,16 @@ export function executeCommand(params) {
 }
 
 /**
- * Execute an async `run-factory-core` subcommand (`emit-telemetry`, `invoke-agent-adapter`, or `batch`)
- * or delegate to `executeCommand`.
- * @param {Parameters<typeof executeCommand>[0] & { readonly runProcess?: import("../../../packages/factory-core/src/shared/types.js").ProcessRunner }} params
+ * Execute an async `run-factory-core` subcommand (`emit-telemetry`, `invoke-agent-adapter`,
+ * `await-codex-fallback`, or `batch`) or delegate to `executeCommand`.
+ * @param {Parameters<typeof executeCommand>[0] & {
+ *   readonly runProcess?: import("../../../packages/factory-core/src/shared/types.js").ProcessRunner;
+ *   readonly fetchImpl?: typeof fetch;
+ *   readonly sleep?: (ms: number) => Promise<void>;
+ *   readonly now?: () => number;
+ *   readonly warn?: (message: string) => void;
+ *   readonly token?: string;
+ * }} params
  */
 export async function executeCommandAsync(params) {
   const ctx = {

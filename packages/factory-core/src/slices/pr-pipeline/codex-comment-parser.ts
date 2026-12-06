@@ -10,6 +10,13 @@ export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
 const CODEX_REVIEW_STATE_REGEX =
   /<!--\s*codex-review-state:v1\s+([\s\S]*?)\s*-->/gu;
+const CODEX_REVIEW_RECEIPT_MARKER_REGEX =
+  /<!--\s*codex-review-receipt:v1\s*-->/u;
+const CODEX_SECURITY_RECEIPT_HEADING_REGEX = /Codex Security Review/u;
+const CODEX_SECURITY_RECEIPT_CLEAN_REGEX =
+  /No security issues were found in this pull request\./u;
+const CODEX_SECURITY_RECEIPT_COMMIT_REGEX =
+  /\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/iu;
 const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexCommentAuthor {
@@ -239,4 +246,45 @@ export function extractLatestCodexReviewState(params: {
     reason: "no trusted codex-review-state:v1 comment found",
     commentId: null,
   });
+}
+
+/**
+ * Verify that a trusted `chatgpt-codex-connector[bot]` comment carries a clean
+ * `codex-review-receipt:v1` Codex Security Review receipt matching `headSha`.
+ */
+export function hasTrustedCleanCodexSecurityReceipt(params: {
+  readonly comments: readonly CodexCommentInput[];
+  readonly headSha: string;
+  readonly expectedBotUserId?: number | undefined;
+  readonly expectedBotLogin?: string | undefined;
+}): boolean {
+  const headSha = String(params.headSha ?? "")
+    .trim()
+    .toLowerCase();
+  if (!HEX_40_REGEX.test(headSha)) return false;
+
+  const expectedBotLogin = params.expectedBotLogin ?? DEFAULT_CODEX_BOT_LOGIN;
+  const comments = Array.isArray(params.comments) ? params.comments : [];
+  for (const comment of comments) {
+    if (
+      !isTrustedCodexCommentAuthor(
+        comment?.user,
+        params.expectedBotUserId,
+        expectedBotLogin,
+      )
+    ) {
+      continue;
+    }
+    const body = comment?.body;
+    if (typeof body !== "string" || body === "") continue;
+    if (!CODEX_REVIEW_RECEIPT_MARKER_REGEX.test(body)) continue;
+    if (!CODEX_SECURITY_RECEIPT_HEADING_REGEX.test(body)) continue;
+    if (!CODEX_SECURITY_RECEIPT_CLEAN_REGEX.test(body)) continue;
+    const commitMatch = CODEX_SECURITY_RECEIPT_COMMIT_REGEX.exec(body);
+    const prefix = commitMatch?.[1]?.toLowerCase() ?? "";
+    if (prefix.length >= 7 && headSha.startsWith(prefix)) {
+      return true;
+    }
+  }
+  return false;
 }

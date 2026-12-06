@@ -607,3 +607,136 @@ test("reducePrPipelineVerdicts integrates doc-only skip and Codex fallback witho
   assert.equal(claudeLatestUnresolvedOverridesOlderClean.codeVerdict, "fail");
   assert.equal(claudeLatestUnresolvedOverridesOlderClean.codeProvenance, "");
 });
+
+test("evaluateCodexFallbackForStage accepts live security_review null findings strictly with a trusted clean receipt at headSha", () => {
+  const liveSha = "227aded2f0b938ee7fcda7a49315277cf3cd5e70";
+  const otherSha = "9999999999999999999999999999999999999999";
+  const liveSummary = trustedCodexComment({
+    code_review: {
+      commit_sha: liveSha,
+      has_any_findings: false,
+      has_unresolved_findings: false,
+      status: "completed",
+    },
+    security_review: {
+      commit_sha: liveSha,
+      has_any_findings: null,
+      has_unresolved_findings: null,
+      status: "completed",
+    },
+  });
+  const makeCleanReceipt = (commitPrefix, overrides = {}) => ({
+    id: 2002,
+    user: {
+      id: CODEX_BOT_ID,
+      login: DEFAULT_CODEX_BOT_LOGIN,
+      type: "Bot",
+    },
+    body: [
+      "<!-- codex-review-receipt:v1 -->",
+      "",
+      "### 🛡️ Codex Security Review",
+      "",
+      "Security review completed. No security issues were found in this pull request.",
+      "",
+      `**Reviewed commit:** \`${commitPrefix}\``,
+    ].join("\n"),
+    created_at: "2026-12-06T06:09:00Z",
+    updated_at: "2026-12-06T06:09:00Z",
+    ...overrides,
+  });
+
+  const livePass = evaluateCodexFallbackForStage({
+    lane: "security-review",
+    headSha: liveSha,
+    comments: [liveSummary, makeCleanReceipt(liveSha.slice(0, 10))],
+    expectedBotUserId: CODEX_BOT_ID,
+    claudeDisabledByFlag: true,
+    missingShardIds: ["shard-01"],
+    totalShardCount: 1,
+  });
+  assert.equal(livePass.satisfied, true);
+  assert.equal(livePass.provenance, CODEX_FALLBACK_PROVENANCE);
+
+  const missingReceipt = evaluateCodexFallbackForStage({
+    lane: "security-review",
+    headSha: liveSha,
+    comments: [liveSummary],
+    expectedBotUserId: CODEX_BOT_ID,
+    claudeDisabledByFlag: true,
+    missingShardIds: ["shard-01"],
+    totalShardCount: 1,
+  });
+  assert.equal(missingReceipt.satisfied, false);
+
+  const olderShaReceipt = evaluateCodexFallbackForStage({
+    lane: "security-review",
+    headSha: liveSha,
+    comments: [liveSummary, makeCleanReceipt(otherSha.slice(0, 10))],
+    expectedBotUserId: CODEX_BOT_ID,
+    claudeDisabledByFlag: true,
+    missingShardIds: ["shard-01"],
+    totalShardCount: 1,
+  });
+  assert.equal(olderShaReceipt.satisfied, false);
+
+  const untrustedReceipt = evaluateCodexFallbackForStage({
+    lane: "security-review",
+    headSha: liveSha,
+    comments: [
+      liveSummary,
+      makeCleanReceipt(liveSha.slice(0, 10), {
+        user: { id: 999, login: "spoofed-user", type: "User" },
+      }),
+    ],
+    expectedBotUserId: CODEX_BOT_ID,
+    claudeDisabledByFlag: true,
+    missingShardIds: ["shard-01"],
+    totalShardCount: 1,
+  });
+  assert.equal(untrustedReceipt.satisfied, false);
+
+  const unresolvedBeatsReceipt = evaluateCodexFallbackForStage({
+    lane: "security-review",
+    headSha: liveSha,
+    comments: [
+      makeCleanReceipt(liveSha.slice(0, 10)),
+      trustedCodexComment({
+        code_review: null,
+        security_review: {
+          commit_sha: liveSha,
+          has_any_findings: true,
+          has_unresolved_findings: true,
+          status: "completed",
+        },
+      }),
+    ],
+    expectedBotUserId: CODEX_BOT_ID,
+    claudeDisabledByFlag: true,
+    missingShardIds: ["shard-01"],
+    totalShardCount: 1,
+  });
+  assert.equal(unresolvedBeatsReceipt.satisfied, false);
+
+  const codeReviewStillRequiresFalse = evaluateCodexFallbackForStage({
+    lane: "code-review",
+    headSha: liveSha,
+    comments: [
+      trustedCodexComment({
+        code_review: {
+          commit_sha: liveSha,
+          has_any_findings: null,
+          has_unresolved_findings: null,
+          status: "completed",
+        },
+        security_review: null,
+      }),
+      makeCleanReceipt(liveSha.slice(0, 10)),
+    ],
+    expectedBotUserId: CODEX_BOT_ID,
+    claudeDisabledByFlag: true,
+    missingShardIds: ["shard-01"],
+    totalShardCount: 1,
+  });
+  assert.equal(codeReviewStillRequiresFalse.satisfied, false);
+});

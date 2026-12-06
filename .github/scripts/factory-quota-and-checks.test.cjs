@@ -204,4 +204,21 @@ test("factory-pr-pipeline.yml skips all Claude legs when CLAUDE_LANES_DISABLED=t
   assert.equal(evaluate(doc.jobs["review-security-sync"].if, syncCtx), false);
   assert.equal(evaluate(doc.jobs["verify-spec-sync"].if, syncCtx), false);
   assert.equal(evaluate(doc.jobs["publish-pipeline-verdict"].if, ctx), true);
+
+  const publishSteps = doc.jobs["publish-pipeline-verdict"].steps;
+  const setupIdx = publishSteps.findIndex(
+    (s) => s.uses === "$/.github/actions/setup-pinned-node",
+  );
+  const waitIdx = publishSteps.findIndex(
+    (s) =>
+      s.uses === "$/.github/actions/run-factory-core" &&
+      s.with?.command === "await-codex-fallback",
+  );
+  const reduceIdx = publishSteps.findIndex(
+    (s) =>
+      s.uses === "$/.github/actions/run-factory-core" &&
+      s.with?.command === "reduce-pr-verdicts",
+  );
+  assert.ok(setupIdx >= 0 && setupIdx < waitIdx && waitIdx < reduceIdx);
+  assert.equal(publishSteps[waitIdx].env?.GH_TOKEN, `\${{ github.token }}`);
 });

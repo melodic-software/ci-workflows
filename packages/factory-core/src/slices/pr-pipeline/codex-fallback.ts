@@ -8,6 +8,7 @@ import {
   type CodexCommentInput,
   DEFAULT_CODEX_BOT_LOGIN,
   extractLatestCodexReviewState,
+  hasTrustedCleanCodexSecurityReceipt,
   isTrustedCodexCommentAuthor,
   parseCodexReviewStateFromBody,
 } from "./codex-comment-parser.ts";
@@ -28,6 +29,7 @@ export type { CodexFallbackInput, StageLegOutcomeInput };
 export {
   DEFAULT_CODEX_BOT_LOGIN,
   extractLatestCodexReviewState,
+  hasTrustedCleanCodexSecurityReceipt,
   isTrustedCodexCommentAuthor,
   parseCodexReviewStateFromBody,
 };
@@ -294,12 +296,23 @@ export function evaluateCodexFallbackForStage(
     );
   }
   if (stageState.has_unresolved_findings !== false) {
-    return rejectFallback(
-      true,
-      eligibility.trigger,
-      extracted.commentId,
-      `${params.lane} codex-fallback rejected: has_unresolved_findings is ${String(stageState.has_unresolved_findings)}`,
-    );
+    const cleanSecurityReceipt =
+      params.lane === "security-review" &&
+      stageState.has_unresolved_findings === null &&
+      hasTrustedCleanCodexSecurityReceipt({
+        comments: params.comments,
+        headSha,
+        expectedBotUserId: params.expectedBotUserId,
+        expectedBotLogin: params.expectedBotLogin,
+      });
+    if (!cleanSecurityReceipt) {
+      return rejectFallback(
+        true,
+        eligibility.trigger,
+        extracted.commentId,
+        `${params.lane} codex-fallback rejected: has_unresolved_findings is ${String(stageState.has_unresolved_findings)}`,
+      );
+    }
   }
 
   return Object.freeze({
