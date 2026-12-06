@@ -229,7 +229,10 @@ function readConfig(env) {
     handoffOnly: fallbackReady === "handoff-only",
     lane: required(env, "LANE_NAME", KEBAB_PATTERN, "lane"),
     role,
-    model: required(env, "LANE_MODEL", MODEL_PATTERN, "model"),
+    model:
+      (env.LANE_MODEL ?? "").trim() === ""
+        ? ""
+        : required(env, "LANE_MODEL", MODEL_PATTERN, "model"),
     effort:
       (env.LANE_EFFORT ?? "").trim() === ""
         ? ""

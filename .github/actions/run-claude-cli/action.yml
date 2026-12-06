@@ -129,8 +129,9 @@ inputs:
     required: false
     default: ""
   model:
-    description: Model alias or full name passed to `--model`.
-    required: true
+    description: Model alias or full name passed to `--model`. Empty passes none, so the CLI's default applies.
+    required: false
+    default: ""
   effort:
     description: Effort level passed to `--effort`. Empty passes none, so the model's default applies.
     required: false

@@ -45,8 +45,6 @@ own_job_identity() {
   fi
 }
 
-OWN_GATE_RETRY_DELAYS='1 2 4 8 15 30 30 30'
-
 resolve_own_gate() {
   local need="$1" consequence="$2"
   if [[ -z "$own_gate_looked_up" ]]; then
