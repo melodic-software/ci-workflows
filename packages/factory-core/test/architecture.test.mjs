@@ -289,6 +289,11 @@ test("Rule 5: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero h
       /\b(?:melodic-software|claude-code-plugins)\b/u,
       `${rel} must not hardcode consumer org/repository names`,
     );
+    assert.doesNotMatch(
+      text,
+      /@factory\/core\b/u,
+      `${rel} must not reference stale @factory/core alias; use @melodic-software/factory-core`,
+    );
     if (rel !== "shared/github-bots.ts") {
       assert.doesNotMatch(
         text,
@@ -299,7 +304,7 @@ test("Rule 5: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero h
   }
 });
 
-test("Rule 6: every vertical slice provides index.mjs, short README.md (<5KB), and unit tests", () => {
+test("Rule 6: every vertical slice provides index.mjs, unit tests, and keeps any optional README.md <5KB", () => {
   const actualSlices = readdirSync(SLICES_ROOT, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
@@ -314,11 +319,12 @@ test("Rule 6: every vertical slice provides index.mjs, short README.md (<5KB), a
       `slices/${sliceName} missing index.mjs or index.ts barrel`,
     );
     const readmePath = path.join(sliceDir, "README.md");
-    assert.ok(existsSync(readmePath), `slices/${sliceName} missing README.md`);
-    assert.ok(
-      statSync(readmePath).size < MAX_README_BYTES,
-      `slices/${sliceName}/README.md exceeds 5KB budget`,
-    );
+    if (existsSync(readmePath)) {
+      assert.ok(
+        statSync(readmePath).size < MAX_README_BYTES,
+        `slices/${sliceName}/README.md exceeds 5KB budget`,
+      );
+    }
     const tests = readdirSync(sliceDir).filter((f) =>
       /\.test\.(?:mjs|ts)$/u.test(f),
     );
@@ -354,4 +360,41 @@ test("Rule 7: factory composite action scripts under .github/actions stay strict
       );
     }
   }
+});
+
+test("Rule 8: exported interfaces in shared/ and pure slices declare readonly properties", () => {
+  const excludedRelPaths = new Set(["slices/diff-partition/diff-summary.ts"]);
+  const ioSlices = new Set(["adapters"]);
+  const files = walkFiles(SRC_ROOT, { includeTests: false }).filter((f) =>
+    f.endsWith(".ts"),
+  );
+  const violations = [];
+  for (const file of files) {
+    const rel = path.relative(SRC_ROOT, file).replaceAll("\\", "/");
+    if (excludedRelPaths.has(rel)) continue;
+    if (rel.startsWith("slices/") && ioSlices.has(rel.split("/")[1] ?? "")) {
+      continue;
+    }
+    const lines = readFileSync(file, "utf8").split("\n");
+    let inExportedInterface = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i] ?? "";
+      if (/^export interface\s+/u.test(line)) {
+        inExportedInterface = true;
+      } else if (inExportedInterface && /^\}/u.test(line)) {
+        inExportedInterface = false;
+      } else if (
+        inExportedInterface &&
+        /^\s+[A-Za-z_][A-Za-z0-9_]*\??:/u.test(line) &&
+        !/^\s+readonly\s/u.test(line)
+      ) {
+        violations.push(`${rel}:${i + 1}: ${line.trim()}`);
+      }
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `mutable fields in exported pure interfaces:\n${violations.join("\n")}`,
+  );
 });

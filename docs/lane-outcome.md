@@ -12,8 +12,8 @@ adds one: the attempt that handed off writes its record with
 `handoff: true`, and the next attempt writes its own. An attempt's record is
 written only when its credential is named; otherwise that attempt writes its
 sentence and a warning. Which leg hands off to which, and on what stop, is
-owned by the `run-claude-cli` and `select-model-credential` entries of the
-[ci-workflows Claude actions reference](reference/actions-claude-and-factory.md#run-claude-cli). The emitter is
+owned by the `run-claude-cli` and `select-model-credential` actions
+([`run-claude-cli`](../.github/actions/run-claude-cli/action.yml) and [`select-model-credential`](../.github/actions/select-model-credential/action.yml)). The emitter is
 [`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml).
 
 ## Public safety

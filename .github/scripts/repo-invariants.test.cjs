@@ -1,0 +1,253 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
+const WORKFLOWS_DIR = path.join(REPO_ROOT, ".github", "workflows");
+const ACTIONS_DIR = path.join(REPO_ROOT, ".github", "actions");
+const FIXTURES_DIR = path.join(REPO_ROOT, "fixtures");
+
+const FULL_SHA_REF = /@[0-9a-f]{40}$/u;
+const FIRST_PARTY_REUSABLE_MAIN =
+  /^melodic-software\/ci-workflows\/\.github\/workflows\/[^@]+@main$/u;
+const ADVISORY_LANE_PATTERN =
+  /(?:^|[-/])(?:pr-pipeline|factory-pr-pipeline|claude|review)(?:[-/]|$)/iu;
+const CANONICAL_GUARD_DIRS = new Map([
+  ["check-heading-cites.sh", ".github/actions/check-markdown-references"],
+  ["check-exec-bit.sh", ".github/actions/check-exec-bit"],
+  ["check-machine-specific-paths.sh", ".github/actions/check-machine-paths"],
+  ["scan-tree.sh", ".github/actions/check-comment-markers"],
+]);
+
+function walkFiles(dir, { skipDirs = new Set(["node_modules", ".git"]) } = {}) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (skipDirs.has(entry.name)) continue;
+      out.push(...walkFiles(full, { skipDirs }));
+    } else if (entry.isFile()) {
+      out.push(full);
+    }
+  }
+  return out.sort();
+}
+
+function listWorkflowFiles() {
+  return fs
+    .readdirSync(WORKFLOWS_DIR)
+    .filter((f) => f.endsWith(".yml") || f.endsWith(".yaml"))
+    .sort()
+    .map((f) => path.join(WORKFLOWS_DIR, f));
+}
+
+function listActionFiles() {
+  return walkFiles(ACTIONS_DIR, {
+    skipDirs: new Set(["node_modules", ".git", "fixtures"]),
+  }).filter((f) => path.basename(f) === "action.yml");
+}
+
+function isPinnedUses(ref) {
+  return (
+    ref.startsWith("./") ||
+    ref.startsWith("$/") ||
+    FULL_SHA_REF.test(ref) ||
+    FIRST_PARTY_REUSABLE_MAIN.test(ref)
+  );
+}
+
+test("Claude and factory review lanes stay advisory and never gate CI Status", () => {
+  const ciStatusJobs = [];
+  for (const wfPath of listWorkflowFiles()) {
+    const rel = path.relative(REPO_ROOT, wfPath);
+    const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
+    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+      if (jobId === "ci-status" || job.name === "CI Status") {
+        ciStatusJobs.push(`${rel}#${jobId}`);
+        const needs = Array.isArray(job.needs)
+          ? job.needs
+          : job.needs
+            ? [job.needs]
+            : [];
+        for (const dep of needs) {
+          assert.doesNotMatch(
+            String(dep),
+            ADVISORY_LANE_PATTERN,
+            `${rel}#${jobId} must not gate on advisory lane "${dep}"`,
+          );
+        }
+      }
+    }
+  }
+  assert.deepEqual(
+    ciStatusJobs,
+    [".github/workflows/pr-require-checks.yml#ci-status"],
+    "expected exactly one CI Status gateway job across workflows",
+  );
+});
+
+test("every composite action input is self-documented in action.yml", () => {
+  const actions = listActionFiles();
+  assert.ok(
+    actions.length > 0,
+    "expected composite actions under .github/actions",
+  );
+  for (const actionPath of actions) {
+    const rel = path.relative(REPO_ROOT, actionPath);
+    const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+    for (const [inputName, inputDef] of Object.entries(doc.inputs ?? {})) {
+      assert.equal(
+        typeof inputDef?.description === "string" &&
+          inputDef.description.trim().length > 0,
+        true,
+        `${rel}: input "${inputName}" must carry a non-empty description`,
+      );
+    }
+  }
+});
+
+test("guard actions are the sole implementation of their guards", () => {
+  const roots = [
+    path.join(REPO_ROOT, ".github"),
+    path.join(REPO_ROOT, "packages"),
+    path.join(REPO_ROOT, ".lefthook"),
+  ];
+  for (const root of roots) {
+    for (const file of walkFiles(root)) {
+      const base = path.basename(file);
+      const expectedDir = CANONICAL_GUARD_DIRS.get(base);
+      if (!expectedDir) continue;
+      const relDir = path
+        .relative(REPO_ROOT, path.dirname(file))
+        .replaceAll("\\", "/");
+      assert.equal(
+        relDir,
+        expectedDir,
+        `duplicate guard driver ${path.relative(REPO_ROOT, file)}; canonical home is ${expectedDir}`,
+      );
+    }
+  }
+
+  const hookPath = path.join(
+    REPO_ROOT,
+    ".lefthook",
+    "pre-commit",
+    "ci-workflows-exec-bit.sh",
+  );
+  const hookBody = fs.readFileSync(hookPath, "utf8");
+  assert.match(
+    hookBody,
+    /\.github\/actions\/check-exec-bit\/check-exec-bit\.sh/u,
+    "lefthook exec-bit hook must delegate to the canonical check-exec-bit action",
+  );
+});
+
+test("fixtures/ holds only contract test fixtures, never standards policy mirrors", () => {
+  for (const file of walkFiles(FIXTURES_DIR)) {
+    const rel = path.relative(REPO_ROOT, file);
+    const text = fs.readFileSync(file, "utf8");
+    assert.doesNotMatch(
+      text,
+      /SYNC-MANAGED FILE/u,
+      `${rel} must not mirror a standards sync-managed file under fixtures/`,
+    );
+    assert.notEqual(
+      path.basename(file),
+      "trusted-actors.json",
+      `${rel} must not mirror standards trusted-actors.json`,
+    );
+  }
+});
+
+test("factory-checks.yml consolidates checks into a single job of composite steps", () => {
+  const checksDoc = parseWorkflow(
+    fs.readFileSync(path.join(WORKFLOWS_DIR, "factory-checks.yml"), "utf8"),
+  );
+  const jobIds = Object.keys(checksDoc.jobs ?? {});
+  assert.deepEqual(
+    jobIds,
+    ["run-checks"],
+    "factory-checks.yml must consolidate all checks into one run-checks job",
+  );
+});
+
+test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
+  for (const wfPath of listWorkflowFiles()) {
+    const rel = path.relative(REPO_ROOT, wfPath);
+    const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
+    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+      if (job.uses) {
+        const ref = String(job.uses);
+        assert.equal(
+          isPinnedUses(ref),
+          true,
+          `${rel}#${jobId} uses unpinned ref "${ref}"`,
+        );
+      }
+      const steps = (job.steps ?? []).flatMap((s) => s?.parallel ?? [s]);
+      for (const step of steps) {
+        if (!step?.uses) continue;
+        const ref = String(step.uses);
+        assert.equal(
+          isPinnedUses(ref),
+          true,
+          `${rel}#${jobId} step uses unpinned ref "${ref}"`,
+        );
+      }
+    }
+  }
+
+  for (const actionPath of listActionFiles()) {
+    const rel = path.relative(REPO_ROOT, actionPath);
+    const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+    const steps = (doc.runs?.steps ?? []).flatMap((s) => s?.parallel ?? [s]);
+    for (const step of steps) {
+      if (!step?.uses) continue;
+      const ref = String(step.uses);
+      assert.equal(
+        isPinnedUses(ref),
+        true,
+        `${rel} step uses unpinned ref "${ref}"`,
+      );
+    }
+  }
+});
+
+test("every composite action run: step declares an explicit shell", () => {
+  for (const actionPath of listActionFiles()) {
+    const rel = path.relative(REPO_ROOT, actionPath);
+    const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+    const steps = (doc.runs?.steps ?? []).flatMap((s) => s?.parallel ?? [s]);
+    for (const step of steps) {
+      if (!step?.run) continue;
+      assert.equal(
+        typeof step.shell === "string" && step.shell.trim().length > 0,
+        true,
+        `${rel}: run step "${step.name ?? "<unnamed>"}" must declare an explicit shell`,
+      );
+    }
+  }
+});
+
+test("root agent instructions stay minimal and shadow docs/reference/ stays absent", () => {
+  const agentsBytes = fs.statSync(path.join(REPO_ROOT, "AGENTS.md")).size;
+  assert.ok(
+    agentsBytes <= 512,
+    `AGENTS.md is ${agentsBytes} bytes; keep root instructions <= 512 bytes and encode rules as tests`,
+  );
+  const referenceDir = path.join(REPO_ROOT, "docs", "reference");
+  const referenceDocs = fs.existsSync(referenceDir)
+    ? walkFiles(referenceDir).filter((f) => f.endsWith(".md"))
+    : [];
+  assert.deepEqual(
+    referenceDocs,
+    [],
+    "docs/reference/ must stay empty; document action/workflow inputs inline in YAML",
+  );
+});
