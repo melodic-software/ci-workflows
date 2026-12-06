@@ -1,6 +1,6 @@
 /**
  * Pure fail-closed Codex App fallback evaluator for Claude `rate-limit` /
- * `credit-stop` / `CLAUDE_LANES_DISABLED` scenarios.
+ * `credit-stop` / provider-disabled scenarios.
  * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
  */
 
@@ -76,7 +76,7 @@ function legFailureToken(leg: StageLegOutcomeInput): string {
 
 /**
  * Determine whether missing Claude shard verdicts are strictly eligible for Codex fallback:
- * ONLY when Claude lanes were disabled via `CLAUDE_LANES_DISABLED` or every missing shard
+ * ONLY when Claude review was disabled by switch or every missing shard
  * failed strictly due to `rate-limit` or `credit-stop`.
  */
 export function evaluateCodexFallbackEligibility(params: {
@@ -129,7 +129,7 @@ export function evaluateCodexFallbackEligibility(params: {
     return Object.freeze({
       eligible: true,
       trigger: "claude-lanes-disabled",
-      reason: "Claude review skipped by CLAUDE_LANES_DISABLED",
+      reason: "Claude review skipped by factory/provider switch",
     });
   }
 

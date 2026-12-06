@@ -277,7 +277,7 @@ test("Codex comment author trust and marker parser enforce bot ID, login, and st
   assert.equal(latestExtracted.state?.code_review?.commit_sha, SHA_A);
 });
 
-test("evaluateCodexFallbackForStage passes strictly on rate-limit, credit-stop, or CLAUDE_LANES_DISABLED with exact SHA and zero unresolved findings", () => {
+test("evaluateCodexFallbackForStage passes strictly on rate-limit, credit-stop, or disabled-by-flag with exact SHA and zero unresolved findings", () => {
   const cleanCodeState = {
     code_review: {
       commit_sha: SHA_A,

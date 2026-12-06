@@ -220,7 +220,7 @@ test("reduce-pr-verdicts reads commentsFile and otelOutputsDir to apply fail-clo
   }
 });
 
-test("factory-pr-pipeline.yml and pr-require-checks.yml wire docs-only security skip, CLAUDE_LANES_DISABLED, and Codex fallback provenance", () => {
+test("factory-pr-pipeline.yml and pr-require-checks.yml wire docs-only security skip, FACTORY_LANES_ENABLED, and Codex fallback provenance", () => {
   const wf = readFileSync(
     path.join(REPO_ROOT, ".github", "workflows", "factory-pr-pipeline.yml"),
     "utf8",
@@ -231,7 +231,7 @@ test("factory-pr-pipeline.yml and pr-require-checks.yml wire docs-only security 
   );
   assert.match(wf, /security-review-skip:/u);
   assert.match(wf, /security-review-skip-reason:/u);
-  assert.match(wf, /CLAUDE_LANES_DISABLED/u);
+  assert.match(wf, /FACTORY_LANES_ENABLED/u);
   assert.match(wf, /code-claude-disabled != 'true'/u);
   assert.match(wf, /sec-claude-disabled != 'true'/u);
   assert.match(wf, /spec-claude-disabled != 'true'/u);
@@ -257,7 +257,7 @@ test("factory-pr-pipeline.yml and pr-require-checks.yml wire docs-only security 
   assert.match(wf, /securitySkipReason/u);
   assert.doesNotMatch(
     prRequireChecks,
-    /CLAUDE_LANES_DISABLED|CLAUDE_LANES_REPO_DISABLED/u,
+    /FACTORY_LANES_ENABLED|FACTORY_LANES_REPO_ENABLED/u,
   );
 });
 

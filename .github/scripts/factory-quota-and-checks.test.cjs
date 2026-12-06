@@ -150,7 +150,7 @@ test("factory-work.yml guards push-work and publish-work when agent legs fail on
   assert.equal(evaluate(publishJob.if, pushFailed), false);
 });
 
-test("factory-pr-pipeline.yml skips all Claude legs when CLAUDE_LANES_DISABLED=true while keeping publish-pipeline-verdict active", () => {
+test("factory-pr-pipeline.yml skips all Claude legs when Factory is off while keeping publish-pipeline-verdict active", () => {
   const { doc } = readWorkflow("factory-pr-pipeline.yml");
   const ctx = {
     needs: {
@@ -184,7 +184,7 @@ test("factory-pr-pipeline.yml skips all Claude legs when CLAUDE_LANES_DISABLED=t
     assert.equal(
       evaluate(doc.jobs[jobId].if, ctx),
       false,
-      `${jobId} must stay skipped when CLAUDE_LANES_DISABLED=true`,
+      `${jobId} must stay skipped when stage is disabled`,
     );
   }
 
@@ -275,11 +275,13 @@ test("autonomous write workflows halt fail-closed when Factory is OFF and honor 
   ];
 
   const offCases = [
+    {},
+    { FACTORY_LANES_ENABLED: "" },
     { FACTORY_LANES_ENABLED: "false" },
     { FACTORY_LANES_ENABLED: "off" },
-    { FACTORY_LANES_REPO_ENABLED: "false" },
-    { CLAUDE_LANES_DISABLED: "true" },
-    { CLAUDE_LANES_REPO_DISABLED: "true" },
+    { FACTORY_LANES_ENABLED: "TRUE" },
+    { FACTORY_LANES_ENABLED: "true", FACTORY_LANES_REPO_ENABLED: "false" },
+    { FACTORY_LANES_ENABLED: "true", FACTORY_LANES_REPO_ENABLED: "off" },
   ];
 
   for (const wf of writeWorkflows) {
@@ -287,9 +289,23 @@ test("autonomous write workflows halt fail-closed when Factory is OFF and honor 
     const entryIf = doc.jobs[wf.entryJob].if;
     assert.ok(entryIf, `${wf.file}:${wf.entryJob} must guard Factory ON`);
     assert.equal(
-      evaluate(entryIf, { vars: {} }),
+      evaluate(entryIf, {
+        vars: {
+          FACTORY_LANES_ENABLED: "true",
+        },
+      }),
       true,
-      `${wf.file} default ON`,
+      `${wf.file} ON when org enabled and repo switch unset`,
+    );
+    assert.equal(
+      evaluate(entryIf, {
+        vars: {
+          FACTORY_LANES_ENABLED: "true",
+          FACTORY_LANES_REPO_ENABLED: "",
+        },
+      }),
+      true,
+      `${wf.file} ON when org enabled and repo switch empty`,
     );
     assert.equal(
       evaluate(entryIf, {
@@ -375,9 +391,7 @@ test("factory-pr-pipeline.yml wires vendor-decoupled switches, stale verifier pr
     "CODEX_PROVIDER_DISABLED",
     "GEMINI_PROVIDER_DISABLED",
     "FACTORY_REVIEW_DISABLED",
-    "CLAUDE_REVIEW_DISABLED",
     "FACTORY_SECURITY_REVIEW_DISABLED",
-    "CLAUDE_SECURITY_REVIEW_DISABLED",
     "promote-stale-verifiers: 'true'",
     "is-same-repo",
     "high-risk-files",
@@ -398,8 +412,24 @@ test("factory-pr-pipeline.yml wires vendor-decoupled switches, stale verifier pr
       vars: {
         FACTORY_LANES_ENABLED: "",
         FACTORY_LANES_REPO_ENABLED: "",
-        CLAUDE_LANES_DISABLED: "",
-        CLAUDE_LANES_REPO_DISABLED: "",
+      },
+    }),
+    true,
+  );
+  assert.equal(
+    evaluate(credStep.env.FACTORY_OFF, {
+      vars: {
+        FACTORY_LANES_ENABLED: "true",
+        FACTORY_LANES_REPO_ENABLED: "",
+      },
+    }),
+    false,
+  );
+  assert.equal(
+    evaluate(credStep.env.FACTORY_OFF, {
+      vars: {
+        FACTORY_LANES_ENABLED: "true",
+        FACTORY_LANES_REPO_ENABLED: "true",
       },
     }),
     false,
@@ -409,8 +439,6 @@ test("factory-pr-pipeline.yml wires vendor-decoupled switches, stale verifier pr
       vars: {
         FACTORY_LANES_ENABLED: "false",
         FACTORY_LANES_REPO_ENABLED: "true",
-        CLAUDE_LANES_DISABLED: "false",
-        CLAUDE_LANES_REPO_DISABLED: "false",
       },
     }),
     true,
@@ -420,8 +448,15 @@ test("factory-pr-pipeline.yml wires vendor-decoupled switches, stale verifier pr
       vars: {
         FACTORY_LANES_ENABLED: "true",
         FACTORY_LANES_REPO_ENABLED: "false",
-        CLAUDE_LANES_DISABLED: "false",
-        CLAUDE_LANES_REPO_DISABLED: "false",
+      },
+    }),
+    true,
+  );
+  assert.equal(
+    evaluate(credStep.env.FACTORY_OFF, {
+      vars: {
+        FACTORY_LANES_ENABLED: "true",
+        FACTORY_LANES_REPO_ENABLED: "off",
       },
     }),
     true,

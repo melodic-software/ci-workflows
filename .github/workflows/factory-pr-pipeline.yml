@@ -238,12 +238,12 @@ jobs:
         shell: bash
         env:
           CLAUDE_DISABLED: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' || vars.REVIEWS_KEY_EXHAUSTED == 'true' }}
-          FACTORY_OFF: ${{ (vars.FACTORY_LANES_ENABLED != '' && vars.FACTORY_LANES_ENABLED != 'true') || (vars.FACTORY_LANES_REPO_ENABLED != '' && vars.FACTORY_LANES_REPO_ENABLED != 'true') || vars.CLAUDE_LANES_DISABLED == 'true' || vars.CLAUDE_LANES_REPO_DISABLED == 'true' }}
+          FACTORY_OFF: ${{ vars.FACTORY_LANES_ENABLED != 'true' || (vars.FACTORY_LANES_REPO_ENABLED != '' && vars.FACTORY_LANES_REPO_ENABLED != 'true') }}
           CLAUDE_PROV_OFF: ${{ vars.CLAUDE_PROVIDER_DISABLED == 'true' }}
           CODEX_PROV_OFF: ${{ vars.CODEX_PROVIDER_DISABLED == 'true' }}
           GEMINI_PROV_OFF: ${{ vars.GEMINI_PROVIDER_DISABLED == 'true' }}
-          CODE_REVIEW_OFF: ${{ vars.FACTORY_REVIEW_DISABLED == 'true' || vars.CLAUDE_REVIEW_DISABLED == 'true' }}
-          SEC_REVIEW_OFF: ${{ vars.FACTORY_SECURITY_REVIEW_DISABLED == 'true' || vars.CLAUDE_SECURITY_REVIEW_DISABLED == 'true' }}
+          CODE_REVIEW_OFF: ${{ vars.FACTORY_REVIEW_DISABLED == 'true' }}
+          SEC_REVIEW_OFF: ${{ vars.FACTORY_SECURITY_REVIEW_DISABLED == 'true' }}
           HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
