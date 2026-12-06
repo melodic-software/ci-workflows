@@ -1,0 +1,66 @@
+name: Collect Unblock Context
+description: >-
+  Fetch pull request metadata, failing check annotations and GitHub Actions job
+  logs, trusted review findings, unresolved review threads, and trusted round
+  markers for Factory PR Pipeline Unblock, writing the normalized evaluation
+  payload JSON to disk.
+
+inputs:
+  pr-number:
+    description: Positive integer pull request number to inspect.
+    required: true
+  unblock-enabled:
+    description: "`true` when stages.unblock.enabled is enabled in .factory.json."
+    required: false
+    default: "false"
+  reviewers-trusted-bots:
+    description: JSON array of configured trusted reviewer bot logins from .factory.json.
+    required: false
+    default: "[]"
+  max-rounds:
+    description: Maximum bounded unblock attempts before escalating to needs-human.
+    required: false
+    default: "3"
+  pipeline-outcome:
+    description: Optional Factory PR Pipeline outcome (`pass`, `fail`, `hold`, or empty to infer).
+    required: false
+    default: ""
+  trigger-event:
+    description: Optional originating event label (`workflow_run`, `pull_request_review`, or `workflow_dispatch`).
+    required: false
+    default: ""
+  eval-payload-file:
+    description: Filesystem path where the collected unblock evaluation JSON payload is written.
+    required: true
+
+outputs:
+  head-sha:
+    description: Pull request head commit SHA, or empty when unavailable.
+    value: ${{ steps.collect.outputs.head-sha }}
+  head-ref:
+    description: Pull request head branch ref, or empty when unavailable.
+    value: ${{ steps.collect.outputs.head-ref }}
+  base-ref:
+    description: Pull request base branch ref, or empty when unavailable.
+    value: ${{ steps.collect.outputs.base-ref }}
+
+runs:
+  using: composite
+  steps:
+    - name: Collect PR failures, review threads, and round markers
+      id: collect
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        UNBLOCK_ENABLED: ${{ inputs.unblock-enabled }}
+        REVIEWERS_TRUSTED_BOTS: ${{ inputs.reviewers-trusted-bots }}
+        MAX_ROUNDS: ${{ inputs.max-rounds }}
+        INPUT_PIPELINE_OUTCOME: ${{ inputs.pipeline-outcome }}
+        TRIGGER_EVENT: ${{ inputs.trigger-event }}
+        EVAL_PAYLOAD_FILE: ${{ inputs.eval-payload-file }}
+      with:
+        script: |
+          const path = require("node:path");
+          const { collectUnblockContext } = require(path.join(process.env.ACTION_PATH, "collect.cjs"));
+          await collectUnblockContext({ github, context, core, env: process.env });
