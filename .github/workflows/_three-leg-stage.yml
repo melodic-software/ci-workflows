@@ -1,0 +1,328 @@
+name: Three Leg Stage
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for the isolated agent legs.
+        type: string
+        default: ubuntu-24.04
+      environment:
+        description: Optional GitHub Actions environment holding the leg secrets.
+        type: string
+        default: ''
+      lane:
+        description: Lower-case kebab lane identifier (for example `intake-triage` or `work-resolve`).
+        type: string
+        required: true
+      role:
+        description: Funding role whose secret is passed (for example `reviews` or `automations`).
+        type: string
+        required: true
+      api-key-leg-id:
+        description: Unique leg identifier for the primary API-key leg.
+        type: string
+        default: api-key
+      subscription-leg-id:
+        description: Unique leg identifier for the subscription OAuth fallback leg.
+        type: string
+        default: subscription
+      fallback-leg-id:
+        description: Unique leg identifier for the central fallback OAuth leg.
+        type: string
+        default: fallback
+      has-primary-key:
+        description: When `false`, skip the primary API-key leg (falling back to subscription only for `claude`).
+        type: boolean
+        default: true
+      skip-api-key:
+        description: When `true`, skip the primary API-key leg and start on the subscription leg for `claude`.
+        type: boolean
+        default: false
+      prompt-file:
+        description: Repository-relative path to the co-located slice prompt file.
+        type: string
+        required: true
+      json-schema-file:
+        description: Optional repository-relative path to the structured output JSON Schema.
+        type: string
+        default: ''
+      model:
+        description: Model alias or full identifier passed to the agent CLI.
+        type: string
+        required: true
+      effort:
+        description: Optional effort level (`low`, `medium`, `high`, `max`).
+        type: string
+        default: ''
+      max-turns:
+        description: Positive integer turn cap for each leg.
+        type: string
+        required: true
+      permission-mode:
+        description: Permission mode (`default`, `acceptEdits`, `plan`, `auto`, or `dontAsk`).
+        type: string
+        default: dontAsk
+      tools:
+        description: Newline-separated built-in tools enabled under `--restricted`.
+        type: string
+        default: ''
+      allowed-tools:
+        description: Newline-separated allowed tool rules.
+        type: string
+        default: ''
+      disallowed-tools:
+        description: Newline-separated disallowed tool rules.
+        type: string
+        default: ''
+      sandbox:
+        description: Enable bubblewrap/socat sandbox (`true` or `false`).
+        type: string
+        default: 'true'
+      otel-receiver:
+        description: Enable local OTLP/HTTP telemetry capture (`true` by default).
+        type: string
+        default: 'true'
+      traceparent:
+        description: Optional W3C `traceparent` propagated from the calling workflow.
+        type: string
+        default: ''
+      cli-version:
+        description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
+        type: string
+        default: latest
+      leg-timeout-minutes:
+        description: Wall-clock cap for each agent leg in whole minutes.
+        type: string
+        default: '30'
+      checkout-ref:
+        description: Optional git ref or commit SHA to check out; empty checks out the workflow ref.
+        type: string
+        default: ''
+      context-artifact:
+        description: Optional artifact name staged into `.factory-context/` inside the workspace.
+        type: string
+        default: ''
+      trusted-prompts-only:
+        description: When `true`, ignore workspace prompt/schema overrides and load strictly from trusted bundled defaults.
+        type: boolean
+        default: false
+      export-patch:
+        description: When `true`, export non-empty workspace diffs as a patch artifact for a trusted writer job.
+        type: boolean
+        default: false
+      lane-transcript-public-key:
+        description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts and telemetry.
+        type: string
+        default: ''
+      adapter:
+        description: Optional agent adapter override (`claude`, `codex`, `gemini`, or `custom-command`).
+        type: string
+        default: ''
+      adapter-command:
+        description: Optional JSON argv array for `custom-command` adapter overrides.
+        type: string
+        default: ''
+      config-path:
+        description: Repository-relative path to `.factory.json`.
+        type: string
+        default: .factory.json
+      codex-cli-version:
+        description: Pinned `@openai/codex` version installed when `codex` is selected.
+        type: string
+        default: 0.174.0
+      gemini-cli-version:
+        description: Pinned `@google/gemini-cli` version installed when `gemini` is selected.
+        type: string
+        default: 0.72.0
+      claude-runner:
+        description: Execution runner for `claude` adapter (`legacy` or `adapter`).
+        type: string
+        default: legacy
+      tools-to-install:
+        description: Optional JSON array or comma-separated allowlist of check tools to install.
+        type: string
+        default: ''
+    secrets:
+      CLAUDE_API_KEY:
+        description: Console API key secret for the primary API-key leg.
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Subscription OAuth token secret for the subscription leg.
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        description: Central fallback OAuth token secret for the fallback leg.
+        required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret for `codex` adapter legs.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret for `gemini` adapter legs.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Optional bearer/API token secret for `custom-command` adapter legs.
+        required: false
+    outputs:
+      structured-output-artifact:
+        description: Winning credential-scanned structured output artifact name across legs.
+        value: ${{ jobs.run-fallback.outputs.structured-output-artifact || jobs.run-subscription.outputs.structured-output-artifact || jobs.run-api-key.outputs.structured-output-artifact }}
+      patch-artifact:
+        description: Winning exported workspace patch artifact name across legs.
+        value: ${{ jobs.run-fallback.outputs.patch-artifact || jobs.run-subscription.outputs.patch-artifact || jobs.run-api-key.outputs.patch-artifact }}
+      failure-class:
+        description: Winning classified failure class across legs; empty on success.
+        value: ${{ jobs.run-fallback.outputs.failure-class || jobs.run-subscription.outputs.failure-class || jobs.run-api-key.outputs.failure-class }}
+      lane-class:
+        description: Winning raw failure class across legs; empty on success.
+        value: ${{ jobs.run-fallback.outputs.lane-class || jobs.run-subscription.outputs.lane-class || jobs.run-api-key.outputs.lane-class }}
+      review-ran:
+        description: '`true` when the winning leg confirmed execution evidence.'
+        value: ${{ jobs.run-fallback.outputs.review-ran || jobs.run-subscription.outputs.review-ran || jobs.run-api-key.outputs.review-ran }}
+      traceparent:
+        description: Propagated W3C `traceparent` from the winning leg.
+        value: ${{ jobs.run-fallback.outputs.traceparent || jobs.run-subscription.outputs.traceparent || jobs.run-api-key.outputs.traceparent }}
+      otel-artifact:
+        description: Winning correlated OTel telemetry artifact name.
+        value: ${{ jobs.run-fallback.outputs.otel-artifact || jobs.run-subscription.outputs.otel-artifact || jobs.run-api-key.outputs.otel-artifact }}
+      api-key-outcome:
+        description: Raw outcome of the API-key leg (`success`, `failure`, or empty if skipped).
+        value: ${{ jobs.run-api-key.outputs.outcome }}
+      subscription-outcome:
+        description: Raw outcome of the subscription leg (`success`, `failure`, or empty if skipped).
+        value: ${{ jobs.run-subscription.outputs.outcome }}
+      fallback-outcome:
+        description: Raw outcome of the fallback leg (`success`, `failure`, or empty if skipped).
+        value: ${{ jobs.run-fallback.outputs.outcome }}
+
+permissions:
+  contents: read
+
+jobs:
+  run-api-key:
+    name: Run API Key
+    if: ${{ inputs.has-primary-key && !inputs.skip-api-key && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && (inputs.adapter == '' || inputs.adapter == 'claude')) }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      environment: ${{ inputs.environment }}
+      lane: ${{ inputs.lane }}
+      role: ${{ inputs.role }}
+      leg-id: ${{ inputs.api-key-leg-id }}
+      credential-kind: api-key
+      prompt-file: ${{ inputs.prompt-file }}
+      json-schema-file: ${{ inputs.json-schema-file }}
+      model: ${{ inputs.model }}
+      effort: ${{ inputs.effort }}
+      max-turns: ${{ inputs.max-turns }}
+      permission-mode: ${{ inputs.permission-mode }}
+      tools: ${{ inputs.tools }}
+      allowed-tools: ${{ inputs.allowed-tools }}
+      disallowed-tools: ${{ inputs.disallowed-tools }}
+      sandbox: ${{ inputs.sandbox }}
+      fallback-ready: next-leg
+      otel-receiver: ${{ inputs.otel-receiver }}
+      traceparent: ${{ inputs.traceparent }}
+      cli-version: ${{ inputs.cli-version }}
+      leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
+      checkout-ref: ${{ inputs.checkout-ref }}
+      context-artifact: ${{ inputs.context-artifact }}
+      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
+      export-patch: ${{ inputs.export-patch }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ inputs.adapter }}
+      adapter-command: ${{ inputs.adapter-command }}
+      config-path: ${{ inputs.config-path }}
+      codex-cli-version: ${{ inputs.codex-cli-version }}
+      gemini-cli-version: ${{ inputs.gemini-cli-version }}
+      claude-runner: ${{ inputs.claude-runner }}
+      tools-to-install: ${{ inputs.tools-to-install }}
+    secrets:
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+
+  run-subscription:
+    name: Run Subscription
+    needs: run-api-key
+    if: ${{ always() && !cancelled() && (needs.run-api-key.outputs.handoff == 'true' || ((inputs.adapter == '' || inputs.adapter == 'claude') && (inputs.skip-api-key || vars.CLAUDE_API_KEYS_DISABLED == 'true' || !inputs.has-primary-key))) }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      environment: ${{ inputs.environment }}
+      lane: ${{ inputs.lane }}
+      role: ${{ inputs.role }}
+      leg-id: ${{ inputs.subscription-leg-id }}
+      credential-kind: subscription
+      fallback-reason: ${{ (inputs.skip-api-key || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && (inputs.adapter == '' || inputs.adapter == 'claude'))) && 'api-keys-disabled' || needs.run-api-key.outputs.handoff-reason || 'credit-stop' }}
+      prompt-file: ${{ inputs.prompt-file }}
+      json-schema-file: ${{ inputs.json-schema-file }}
+      model: ${{ inputs.model }}
+      effort: ${{ inputs.effort }}
+      max-turns: ${{ inputs.max-turns }}
+      permission-mode: ${{ inputs.permission-mode }}
+      tools: ${{ inputs.tools }}
+      allowed-tools: ${{ inputs.allowed-tools }}
+      disallowed-tools: ${{ inputs.disallowed-tools }}
+      sandbox: ${{ inputs.sandbox }}
+      fallback-ready: next-leg
+      otel-receiver: ${{ inputs.otel-receiver }}
+      traceparent: ${{ inputs.traceparent }}
+      cli-version: ${{ inputs.cli-version }}
+      leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
+      checkout-ref: ${{ inputs.checkout-ref }}
+      context-artifact: ${{ inputs.context-artifact }}
+      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
+      export-patch: ${{ inputs.export-patch }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: claude
+      config-path: ${{ inputs.config-path }}
+      claude-runner: ${{ inputs.claude-runner }}
+      tools-to-install: ${{ inputs.tools-to-install }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  run-fallback:
+    name: Run Fallback
+    needs: run-subscription
+    if: ${{ always() && !cancelled() && needs.run-subscription.outputs.handoff == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      environment: ${{ inputs.environment }}
+      lane: ${{ inputs.lane }}
+      role: ${{ inputs.role }}
+      leg-id: ${{ inputs.fallback-leg-id }}
+      credential-kind: fallback
+      fallback-reason: ${{ needs.run-subscription.outputs.handoff-reason || 'limit-stop' }}
+      prompt-file: ${{ inputs.prompt-file }}
+      json-schema-file: ${{ inputs.json-schema-file }}
+      model: ${{ inputs.model }}
+      effort: ${{ inputs.effort }}
+      max-turns: ${{ inputs.max-turns }}
+      permission-mode: ${{ inputs.permission-mode }}
+      tools: ${{ inputs.tools }}
+      allowed-tools: ${{ inputs.allowed-tools }}
+      disallowed-tools: ${{ inputs.disallowed-tools }}
+      sandbox: ${{ inputs.sandbox }}
+      otel-receiver: ${{ inputs.otel-receiver }}
+      traceparent: ${{ inputs.traceparent }}
+      cli-version: ${{ inputs.cli-version }}
+      leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
+      checkout-ref: ${{ inputs.checkout-ref }}
+      context-artifact: ${{ inputs.context-artifact }}
+      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
+      export-patch: ${{ inputs.export-patch }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: claude
+      config-path: ${{ inputs.config-path }}
+      claude-runner: ${{ inputs.claude-runner }}
+      tools-to-install: ${{ inputs.tools-to-install }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}

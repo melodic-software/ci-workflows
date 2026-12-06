@@ -1,4 +1,5 @@
 export * from "./shared/conwip.js";
+export * from "./shared/github-bots.js";
 export type * from "./shared/policy-types.js";
 export * from "./shared/pr-template.js";
 export * from "./shared/result.js";
@@ -11,6 +12,7 @@ export * from "./slices/checks/ratchets.js";
 export * from "./slices/checks/static-analysis-parsers.js";
 export * from "./slices/checks/static-analysis-ratchets.js";
 export * from "./slices/config/index.js";
+export * from "./slices/dossier/dossier-comment.js";
 export * from "./slices/dossier/dossier-state-machine.js";
 export * from "./slices/dossier/verify-existing-fix.js";
 export * from "./slices/intake/intake-lifecycle.js";

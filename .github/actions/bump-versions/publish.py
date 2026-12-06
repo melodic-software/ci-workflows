@@ -1,0 +1,323 @@
+"""GitHub API signed commits, ref updates and pull-request publishing."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import github_pr
+import prepare as prepare_mod
+import runtime
+from runtime import BumpError, failure_text
+
+SIGNER_EMAIL = "noreply@github.com"
+
+
+@dataclass(frozen=True)
+class CommitSpec:
+    """Inputs for creating a GitHub-signed bump commit from prepared files."""
+
+    out: Path
+    repo: str
+    base: str
+    title: str
+    policy_path: str
+
+
+@dataclass(frozen=True)
+class PublishHooks:
+    """Injectable callouts used during publish and stale-PR cleanup."""
+
+    own_prs: Callable[[str, str, str], list[dict[str, Any]]] | None = None
+    branch_tip: Callable[[str, str, str], dict[str, Any] | None] | None = None
+    signed_commit: Callable[[dict[str, Any], CommitSpec], dict[str, Any]] | None = None
+    update_ref: Callable[[str, str, str, str], None] | None = None
+    arm_auto_merge: (
+        Callable[[dict[str, Any], list[dict[str, Any]], str, dict[str, Any]], None]
+        | None
+    ) = None
+
+
+@dataclass(frozen=True)
+class PublishContext:
+    """Shared per-run metadata and hooks for publishing prepared bumps."""
+
+    out: Path
+    repo: str
+    base: str
+    app_slug: str
+    workflow_url: str
+    results: dict[str, Any]
+    base_branch: str
+    hooks: PublishHooks = field(default_factory=PublishHooks)
+
+
+def branch_tip(repo: str, branch: str, app_login: str) -> dict[str, Any] | None:
+    """{sha, date} of the branch tip when this bot made it; None when absent.
+
+    Fails on a tip carrying anyone else's commit.
+    """
+    proc = runtime.run_raw(
+        ["gh", "api", f"repos/{repo}/branches/{branch}", "--jq", ".commit"]
+    )
+    if proc.returncode != 0:
+        if "HTTP 404" in proc.stderr:
+            return None
+        raise BumpError(f"could not read {branch}: {proc.stderr.strip()}")
+    tip: dict[str, Any] = json.loads(proc.stdout)
+    author: dict[str, Any] = tip.get("author") or {}
+    login = author.get("login")
+    if login != app_login or tip["commit"]["committer"]["email"] != SIGNER_EMAIL:
+        raise BumpError(
+            f"{branch} carries a commit not made by {app_login}; merge or delete it, then re-run"
+        )
+    return {"sha": tip["sha"], "date": tip["commit"]["committer"]["date"]}
+
+
+def signed_commit(bump: dict[str, Any], spec: CommitSpec) -> dict[str, Any]:
+    """Create the GitHub-signed commit; returns its {sha, date}."""
+    files = spec.out / "bumps" / bump["name"] / "files"
+    entries: list[dict[str, str]] = []
+    index = spec.out / "bumps" / bump["name"] / "index"
+    env = {"GIT_INDEX_FILE": str(index)}
+    runtime.run(["git", "read-tree", spec.base], env=env)
+    for i, path in enumerate(bump["paths"]):
+        content = runtime.read_exact(files / str(i))
+        staged = runtime.run(["git", "ls-files", "-s", "--", path]).split()
+        mode = staged[0] if staged else "100644"
+        entries.append({"path": path, "mode": mode, "type": "blob", "content": content})
+        blob = runtime.run(
+            ["git", "hash-object", "-w", "--stdin"], input_text=content
+        ).strip()
+        runtime.run(
+            ["git", "update-index", "--add", "--cacheinfo", f"{mode},{blob},{path}"],
+            env=env,
+        )
+    expected = runtime.run(["git", "write-tree"], env=env).strip()
+    base_tree = runtime.run(["git", "rev-parse", f"{spec.base}^{{tree}}"]).strip()
+    tree = json.loads(
+        runtime.run(
+            ["gh", "api", f"repos/{spec.repo}/git/trees", "--input", "-"],
+            input_text=json.dumps({"base_tree": base_tree, "tree": entries}),
+        )
+    )["sha"]
+    if tree != expected:
+        raise BumpError(f"GitHub's tree {tree} differs from the local tree {expected}")
+    message = (
+        f"{spec.title}\n\nOpened by the version-bump bot under {spec.policy_path}.\n"
+    )
+    commit = json.loads(
+        runtime.run(
+            ["gh", "api", f"repos/{spec.repo}/git/commits", "--input", "-"],
+            input_text=json.dumps(
+                {"message": message, "tree": tree, "parents": [spec.base]}
+            ),
+        )
+    )
+    if (
+        not commit["verification"]["verified"]
+        or commit["committer"]["email"] != SIGNER_EMAIL
+    ):
+        raise BumpError(
+            f"commit {commit['sha']} came back unsigned or not committed by GitHub"
+        )
+    return {"sha": commit["sha"], "date": commit["committer"]["date"]}
+
+
+def update_ref(repo: str, branch: str, before: str, after: str) -> None:
+    node = runtime.run(["gh", "api", f"repos/{repo}", "--jq", ".node_id"]).strip()
+    query = (
+        "mutation($repo: ID!, $name: GitRefname!, $before: GitObjectID!, $after: GitObjectID!) {"
+        " updateRefs(input: {repositoryId: $repo, refUpdates: [{name: $name, beforeOid: $before,"
+        " afterOid: $after, force: true}]}) { clientMutationId } }"
+    )
+    runtime.run(
+        [
+            *["gh", "api", "graphql", "-f", f"query={query}", "-f", f"repo={node}"],
+            *["-f", f"name=refs/heads/{branch}", "-f", f"before={before}"],
+            *["-f", f"after={after}"],
+        ]
+    )
+
+
+def close_stale(
+    bump: dict[str, Any],
+    repo: str,
+    app_slug: str,
+    *,
+    hooks: PublishHooks | None = None,
+) -> None:
+    """Close the bot's pull request for pins now current; its branch goes with it."""
+    active = hooks or PublishHooks()
+    tip_fn = active.branch_tip or branch_tip
+    own_fn = active.own_prs or github_pr.own_prs
+    branch = bump["branch"]
+    tip_fn(repo, branch, f"{app_slug}[bot]")
+    if bump["stalePr"] not in {p["number"] for p in own_fn(branch, repo, app_slug)}:
+        raise BumpError(f"#{bump['stalePr']} is not this bot's pull request")
+    number = str(bump["stalePr"])
+    comment = (
+        "Every pin in this bump is at its newest release past the cooldown, or its move"
+        " now lands in its group's pull request; closing."
+    )
+    runtime.run(
+        [
+            "gh",
+            "pr",
+            "close",
+            number,
+            "-R",
+            repo,
+            "--comment",
+            comment,
+            "--delete-branch",
+        ]
+    )
+    bump["outcome"], bump["pr"] = "stale-pr-closed", bump["stalePr"]
+
+
+def checked_out_default_branch(repo: str, head: str) -> str:
+    """The default branch; refuses a checkout with commits that branch does not have.
+
+    Each bump commit is parented on the checkout and opened against the default branch, so
+    a checkout ahead of it would carry those commits into the auto-merged pull request.
+    """
+    branch = runtime.run(
+        ["gh", "api", f"repos/{repo}", "--jq", ".default_branch"]
+    ).strip()
+    compare = f"repos/{repo}/compare/{branch}...{head}"
+    ahead = int(runtime.run(["gh", "api", compare, "--jq", ".ahead_by"]).strip())
+    if ahead:
+        raise SystemExit(
+            f"publish needs a checkout of {branch}: HEAD is {ahead} commit(s) ahead of it"
+        )
+    return branch
+
+
+def publish_bump(
+    bump: dict[str, Any],
+    rows: list[dict[str, Any]],
+    pub: PublishContext,
+) -> None:
+    hooks = pub.hooks
+    own_fn = hooks.own_prs or github_pr.own_prs
+    tip_fn = hooks.branch_tip or branch_tip
+    commit_fn = hooks.signed_commit or signed_commit
+    ref_fn = hooks.update_ref or update_ref
+    arm_fn = hooks.arm_auto_merge or github_pr.arm_auto_merge
+
+    branch = bump["branch"]
+    title = github_pr.pr_title(bump, rows)
+    bump["tagCooldown"] = github_pr.tag_cooldown(rows)
+    prs = own_fn(branch, pub.repo, pub.app_slug)
+    tip = tip_fn(pub.repo, branch, f"{pub.app_slug}[bot]")
+    marker = github_pr.TARGETS_MARKER.search(prs[0].get("body") or "") if prs else None
+    if (
+        prs
+        and tip
+        and marker
+        and marker.group(1) == bump["targets"]
+        and prs[0]["mergeable"] != "CONFLICTING"
+    ):
+        bump["outcome"], bump["pr"] = "already-open", prs[0]["number"]
+        arm_fn(bump, rows, pub.repo, tip)
+        if prs[0]["mergeable"] == "UNKNOWN":
+            unknown = f"mergeable still UNKNOWN after {github_pr.MERGEABLE_TRIES} reads"
+            bump["detail"] = "; ".join(filter(None, (bump.get("detail"), unknown)))
+        return
+    spec = CommitSpec(
+        out=pub.out,
+        repo=pub.repo,
+        base=pub.base,
+        title=title,
+        policy_path=pub.results["policy"],
+    )
+    commit = commit_fn(bump, spec)
+    ref_fn(pub.repo, branch, tip["sha"] if tip else "0" * 40, commit["sha"])
+    body = pub.out / "bumps" / bump["name"] / "body.md"
+    body.parent.mkdir(parents=True, exist_ok=True)
+    text = github_pr.pr_body(
+        bump, rows, pub.workflow_url, pub.results["policy"], pub.results["prNotes"]
+    )
+    body.write_text(text, encoding="utf-8")
+    if prs:
+        number = prs[0]["number"]
+        runtime.run(
+            [
+                *["gh", "pr", "edit", str(number), "-R", pub.repo],
+                *["--title", title, "--body-file", str(body)],
+            ]
+        )
+        bump["outcome"] = "pr-updated"
+    else:
+        url = runtime.run(
+            [
+                *["gh", "pr", "create", "-R", pub.repo, "--base", pub.base_branch],
+                *["--head", branch],
+                *["--title", title, "--body-file", str(body)],
+            ]
+        ).strip()
+        number = int(url.rsplit("/", 1)[-1])
+        bump["outcome"] = "pr-opened"
+    bump["pr"] = number
+    arm_fn(bump, rows, pub.repo, commit)
+
+
+def run_publish(
+    args: argparse.Namespace,
+    *,
+    hooks: PublishHooks | None = None,
+    close_fn: Callable[[dict[str, Any], str, str], None] | None = None,
+    publish_fn: Callable[[dict[str, Any], list[dict[str, Any]], PublishContext], None]
+    | None = None,
+) -> int:
+    out = Path(args.out).resolve()
+    results = json.loads((out / "results.json").read_text(encoding="utf-8"))
+    repo = os.environ["GITHUB_REPOSITORY"]
+    base = runtime.run(["git", "rev-parse", "HEAD"]).strip()
+    base_branch = checked_out_default_branch(repo, base)
+    workflow_url = os.environ.get("RUN_URL", "the version-bump workflow")
+    pub = PublishContext(
+        out=out,
+        repo=repo,
+        base=base,
+        app_slug=args.app_slug,
+        workflow_url=workflow_url,
+        results=results,
+        base_branch=base_branch,
+        hooks=hooks or PublishHooks(),
+    )
+    do_close = close_fn or close_stale
+    do_publish = publish_fn or publish_bump
+    for bump in results["bumps"]:
+        if bump.get("outcome") not in {"prepared", "stale-pr"}:
+            continue
+        rows = [
+            r
+            for r in results["tools"]
+            if r.get("bump") == bump["name"] and r.get("outcome") == "prepared"
+        ]
+        try:
+            if bump["outcome"] == "stale-pr":
+                do_close(bump, repo, args.app_slug)
+            else:
+                do_publish(bump, rows, pub)
+        except Exception as exc:  # noqa: BLE001  # recorded as this bump's failure
+            bump["outcome"], bump["detail"] = "failed", failure_text(exc)
+        for r in rows:
+            r["outcome"], r["pr"] = bump["outcome"], bump.get("pr")
+            if bump.get("detail"):
+                r["detail"] = bump["detail"]
+        print(
+            json.dumps(
+                {k: bump.get(k) for k in ("name", "targets", "outcome", "pr", "detail")}
+            ),
+            flush=True,
+        )
+    prepare_mod.write_results(out, results)
+    return 0

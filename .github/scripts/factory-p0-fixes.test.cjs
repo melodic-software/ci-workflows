@@ -168,11 +168,16 @@ test("every permission-mode: dontAsk leg across factory workflows defines allowe
   assert.ok(factoryFiles.includes("factory-dossier.yml"));
   assert.ok(factoryFiles.includes("factory-pr-pipeline.yml"));
 
+  const LEG_WORKFLOWS = new Set([
+    "$/" + ".github/workflows/_agent-leg.yml",
+    "$/" + ".github/workflows/_three-leg-stage.yml",
+    "$/" + ".github/workflows/_sharded-three-leg-stage.yml",
+  ]);
   let checkedLegs = 0;
   for (const wfFile of factoryFiles) {
     const { doc } = readWorkflow(wfFile);
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
-      if (job?.uses !== "$/.github/workflows/_agent-leg.yml") continue;
+      if (!LEG_WORKFLOWS.has(job?.uses)) continue;
       if (job.with?.["permission-mode"] !== "dontAsk") continue;
       checkedLegs += 1;
       const rawAllowed = String(job.with?.["allowed-tools"] ?? "");
@@ -189,8 +194,8 @@ test("every permission-mode: dontAsk leg across factory workflows defines allowe
     }
   }
   assert.ok(
-    checkedLegs >= 16,
-    `expected at least 16 dontAsk legs across factory workflows, checked ${checkedLegs}`,
+    checkedLegs >= 10,
+    `expected at least 10 dontAsk stage/leg calls across factory workflows, checked ${checkedLegs}`,
   );
 });
 
@@ -273,7 +278,10 @@ test("factory-pr-pipeline-unblock.yml omits round marker on mint/push failure so
     String(validateStep.if ?? ""),
     /steps\.mint\.outcome\s*!=\s*'failure'/u,
   );
-  assert.equal(stageStep.env?.PATCH_NAME, `\${{ steps.select.outputs.patch }}`);
+  assert.equal(
+    stageStep.env?.PATCH_NAME,
+    `\${{ needs.unblock-pr.outputs.patch-artifact }}`,
+  );
   assert.equal(stageStep.env?.MINT_OUTCOME, `\${{ steps.mint.outcome }}`);
   assert.equal(
     publishStep.env?.MARKER,

@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  DEPENDABOT_USER_ID,
+  WEB_FLOW_USER_ID,
+} from "../../shared/github-bots.ts";
+import {
   classifyDependabotPr,
   findDependabotProtectedPaths,
   parseDependabotCommitMetadata,
@@ -9,8 +13,8 @@ import {
 import { reducePrPipelineVerdicts } from "./verdict-reducer.ts";
 
 const HEAD_SHA = "a".repeat(40);
-const BOT_ID = 49699333;
-const WEB_FLOW = 19864447;
+const BOT_ID = DEPENDABOT_USER_ID;
+const WEB_FLOW = WEB_FLOW_USER_ID;
 
 const SAMPLE_POLICY = Object.freeze({
   schemaVersion: 2,

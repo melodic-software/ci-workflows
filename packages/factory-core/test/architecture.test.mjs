@@ -292,11 +292,13 @@ test("Rule 5: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero h
       /\b(?:melodic-software|claude-code-plugins)\b/u,
       `${rel} must not hardcode consumer org/repository names`,
     );
-    assert.doesNotMatch(
-      text,
-      /\b\d{8,12}\b/u,
-      `${rel} must not embed bare magic GitHub numeric IDs`,
-    );
+    if (rel !== "shared/github-bots.ts") {
+      assert.doesNotMatch(
+        text,
+        /\b\d{8,12}\b/u,
+        `${rel} must not embed bare magic GitHub numeric IDs (use shared/github-bots.ts)`,
+      );
+    }
   }
 });
 

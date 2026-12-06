@@ -162,6 +162,9 @@ on:
       adapter:
         description: Effective agent adapter provider (`claude`, `codex`, `gemini`, or `custom-command`).
         value: ${{ jobs.run-agent-leg.outputs.adapter }}
+      outcome:
+        description: Raw leg execution outcome (`success` or `failure`).
+        value: ${{ jobs.run-agent-leg.outputs.outcome }}
       lane-class:
         description: Closed failure class from `run-claude-cli`; empty on success.
         value: ${{ jobs.run-agent-leg.outputs.lane-class }}
@@ -219,6 +222,7 @@ jobs:
       contents: read
     outputs:
       adapter: ${{ steps.resolve-adapter.outputs.adapter }}
+      outcome: ${{ steps.agent.outputs.outcome }}
       lane-class: ${{ steps.agent.outputs.lane-class }}
       handoff: ${{ steps.agent.outputs.handoff }}
       handoff-reason: ${{ steps.agent.outputs.handoff-reason }}

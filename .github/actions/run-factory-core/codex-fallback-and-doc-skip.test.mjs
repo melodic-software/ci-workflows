@@ -10,11 +10,12 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
+import { CODEX_BOT_USER_ID } from "../../../packages/factory-core/src/index.mjs";
 import { executeCommand } from "./cli.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const SHA_A = "a".repeat(40);
-const CODEX_BOT_ID = 199175422;
+const CODEX_BOT_ID = CODEX_BOT_USER_ID;
 
 function makeTempDir() {
   return mkdtempSync(path.join(os.tmpdir(), "run-factory-core-codex-"));
@@ -229,8 +230,20 @@ test("factory-pr-pipeline.yml and pr-require-checks.yml wire docs-only security 
   assert.match(wf, /code-claude-disabled != 'true'/u);
   assert.match(wf, /sec-claude-disabled != 'true'/u);
   assert.match(wf, /spec-claude-disabled != 'true'/u);
-  assert.match(wf, /expectedCodexBotId:\s*199175422/u);
-  assert.match(wf, /chatgpt-codex-connector\[bot\]/u);
+  const prVerdictsCmd = readFileSync(
+    path.join(
+      REPO_ROOT,
+      ".github",
+      "actions",
+      "run-factory-core",
+      "commands",
+      "pr-verdicts.mjs",
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(wf, /199175422|49699333|19864447/u);
+  assert.match(prVerdictsCmd, /CODEX_BOT_USER_ID/u);
+  assert.match(prVerdictsCmd, /CODEX_BOT_USER_LOGIN/u);
   assert.match(wf, /factory-otel-\*-review-\*/u);
   assert.match(wf, /codeProvenance/u);
   assert.match(wf, /securitySkipReason/u);

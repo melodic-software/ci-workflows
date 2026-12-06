@@ -272,19 +272,17 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
-  triage-api-key:
-    name: Triage API Key
+  triage-issue:
+    name: Triage Issue
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
+    if: ${{ needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' }}
     permissions:
       contents: read
-    uses: $/.github/workflows/_agent-leg.yml
+    uses: $/.github/workflows/_three-leg-stage.yml
     with:
       runner: ${{ inputs.runner }}
       lane: intake-triage
       role: ${{ inputs.role }}
-      leg-id: api-key
-      credential-kind: api-key
       prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
       context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
@@ -307,7 +305,6 @@ jobs:
         Write
         WebFetch
         WebSearch
-      fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       adapter: ${{ needs.resolve-config.outputs.adapter }}
@@ -316,98 +313,15 @@ jobs:
       traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
-  triage-subscription:
-    name: Triage Subscription
-    needs: [resolve-config, triage-api-key]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' && (needs.triage-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/_agent-leg.yml
-    with:
-      runner: ${{ inputs.runner }}
-      lane: intake-triage
-      role: ${{ inputs.role }}
-      leg-id: subscription
-      credential-kind: subscription
-      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.triage-api-key.outputs.handoff-reason }}
-      prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
-      json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
-      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
-      trusted-prompts-only: true
-      model: ${{ needs.resolve-config.outputs.model }}
-      effort: ${{ needs.resolve-config.outputs.effort }}
-      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
-      permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
-      allowed-tools: |
-        Read
-        Grep
-        Glob
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
-      fallback-ready: next-leg
-      cli-version: ${{ inputs.cli-version }}
-      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
-      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
-    secrets:
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-
-  triage-fallback:
-    name: Triage Fallback
-    needs: [resolve-config, triage-subscription]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' && needs.triage-subscription.outputs.handoff == 'true' }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/_agent-leg.yml
-    with:
-      runner: ${{ inputs.runner }}
-      lane: intake-triage
-      role: ${{ inputs.role }}
-      leg-id: fallback
-      credential-kind: fallback
-      fallback-reason: ${{ needs.triage-subscription.outputs.handoff-reason }}
-      prompt-file: ${{ needs.resolve-config.outputs.prompt-file }}
-      json-schema-file: packages/factory-core/src/slices/intake/intake-triage.schema.json
-      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
-      trusted-prompts-only: true
-      model: ${{ needs.resolve-config.outputs.model }}
-      effort: ${{ needs.resolve-config.outputs.effort }}
-      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
-      permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
-      allowed-tools: |
-        Read
-        Grep
-        Glob
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
-      cli-version: ${{ inputs.cli-version }}
-      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
-      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
-    secrets:
-      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-
   apply-triage:
     name: Apply Triage
-    needs: [resolve-config, triage-api-key, triage-subscription, triage-fallback]
+    needs: [resolve-config, triage-issue]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
@@ -418,34 +332,17 @@ jobs:
       triage-applied: ${{ steps.apply.outputs.triage-applied }}
       needs-human: ${{ steps.apply.outputs.needs-human }}
       conwip-admitted: ${{ steps.apply.outputs.conwip-admitted }}
-      failure-class: ${{ steps.select.outputs.failure-class }}
+      failure-class: ${{ needs.triage-issue.outputs.failure-class }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-config.outputs.traceparent }}
       dossier-command: ${{ steps.apply.outputs.dossier-command }}
       dossier-chain-allowed: ${{ steps.apply.outputs.dossier-chain-allowed }}
       dossier-chain-reason: ${{ steps.apply.outputs.dossier-chain-reason }}
     steps:
-      - name: Select winning leg output
-        id: select
-        shell: bash
-        env:
-          FB_ART: ${{ needs.triage-fallback.outputs.structured-output-artifact }}
-          SUB_ART: ${{ needs.triage-subscription.outputs.structured-output-artifact }}
-          KEY_ART: ${{ needs.triage-api-key.outputs.structured-output-artifact }}
-          FB_ERR: ${{ needs.triage-fallback.outputs.failure-class }}
-          SUB_ERR: ${{ needs.triage-subscription.outputs.failure-class }}
-          KEY_ERR: ${{ needs.triage-api-key.outputs.failure-class }}
-        run: |
-          set -euo pipefail
-          artifact="${FB_ART:-${SUB_ART:-$KEY_ART}}"
-          failure="${FB_ERR:-${SUB_ERR:-$KEY_ERR}}"
-          echo "artifact=$artifact" >>"$GITHUB_OUTPUT"
-          echo "failure-class=$failure" >>"$GITHUB_OUTPUT"
-
       - name: Download structured triage output
-        if: ${{ steps.select.outputs.artifact != '' }}
+        if: ${{ needs.triage-issue.outputs.structured-output-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ steps.select.outputs.artifact }}
+          name: ${{ needs.triage-issue.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/factory-intake
 
       - name: Normalize and apply triage labels
@@ -464,7 +361,7 @@ jobs:
           BROKER_AUDIENCE: ${{ inputs.broker-audience }}
           BODY_SHA256: ${{ needs.resolve-config.outputs.body-sha256 }}
           ALLOWED_LABELS: ${{ inputs.allowed-labels }}
-          ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
+          ARTIFACT_NAME: ${{ needs.triage-issue.outputs.structured-output-artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-intake
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-intake-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-intake-comment.md
@@ -689,8 +586,8 @@ jobs:
           task-name: intake-triage
           stage: intake
           lane: intake-triage
-          task-result: ${{ (needs.resolve-config.outputs.enabled != 'true' || needs.resolve-config.outputs.already-triaged == 'true') && 'skipped' || (steps.select.outputs.failure-class != '' && 'failure' || 'success') }}
-          failure-class: ${{ steps.select.outputs.failure-class }}
+          task-result: ${{ (needs.resolve-config.outputs.enabled != 'true' || needs.resolve-config.outputs.already-triaged == 'true') && 'skipped' || (needs.triage-issue.outputs.failure-class != '' && 'failure' || 'success') }}
+          failure-class: ${{ needs.triage-issue.outputs.failure-class }}
           entity-kind: issue
           entity-id: ${{ inputs.issue-number }}
           parent-traceparent: ${{ needs.resolve-config.outputs.traceparent }}

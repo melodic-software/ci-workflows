@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { CODEX_BOT_USER_ID } from "../../shared/github-bots.ts";
 import { renderPrVerdictComment } from "../observability/index.mjs";
 import {
   CODEX_FALLBACK_PROVENANCE,
@@ -17,7 +18,7 @@ import {
 
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
-const CODEX_BOT_ID = 199175422;
+const CODEX_BOT_ID = CODEX_BOT_USER_ID;
 
 /**
  * Build a Codex review-state HTML comment block matching the live connector format.

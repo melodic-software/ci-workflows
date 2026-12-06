@@ -3,11 +3,15 @@ import { test } from "node:test";
 
 import {
   DOSSIER_DISJOINT_PATHS,
+  DOSSIER_SUMMARY_MARKER,
   evaluateDeterministicExistingFixPrecheck,
   evaluateExistingFixPivot,
   planAtomicDossierPush,
   planDossierCompensation,
   planDossierPhases,
+  renderDossierComment,
+  sanitizeDossierExcerpt,
+  sanitizeDossierInline,
   transitionDossierLabels,
 } from "./index.mjs";
 
@@ -211,4 +215,43 @@ test("evaluateDeterministicExistingFixPrecheck pivots on closing PR/commit refs 
   });
   assert.equal(unrelatedPrNumberCommit.shouldPivot, false);
   assert.equal(unrelatedPrNumberCommit.skipLlm, false);
+});
+
+test("sanitizeDossierInline, sanitizeDossierExcerpt, and renderDossierComment neutralize bidi, HTML, mentions, and truncate safely", () => {
+  assert.equal(
+    sanitizeDossierInline(
+      "feat/\u202Ebranch|name <script>@user \u2014 ok\nline2",
+    ),
+    "feat/branch\\|name &lt;script&gt;@\u200buser - ok line2",
+  );
+  const longExcerpt = sanitizeDossierExcerpt(
+    `${"a".repeat(1196)}<tag>@ping`,
+    1200,
+  );
+  assert.ok(longExcerpt.length <= 1200);
+  assert.ok(longExcerpt.endsWith("..."));
+  assert.doesNotMatch(longExcerpt, /&(?:l|lt|g|gt)?\.\.\.$/u);
+
+  const rendered = renderDossierComment({
+    branch: "dossier/issue-42",
+    owner: "acme",
+    repo: "demo",
+    commandLabel: "needs-prototype",
+    events: ["explored"],
+    pivot: true,
+    files: [
+      {
+        fileName: "explore.md",
+        content: "Findings \u2014 ping @reviewer <img src=x>",
+      },
+    ],
+  });
+  assert.equal(rendered.marker, DOSSIER_SUMMARY_MARKER);
+  assert.equal(rendered.publishedCount, 1);
+  assert.deepEqual(rendered.events, ["explored", "prototyped"]);
+  assert.ok(rendered.body.startsWith(`${DOSSIER_SUMMARY_MARKER}\n`));
+  assert.match(rendered.body, /dossier\/explore\.md/u);
+  assert.match(rendered.body, /@​reviewer/u);
+  assert.match(rendered.body, /&lt;img src=x&gt;/u);
+  assert.doesNotMatch(rendered.body, /\u2014/u);
 });

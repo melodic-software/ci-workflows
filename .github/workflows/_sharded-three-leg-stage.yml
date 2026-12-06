@@ -1,0 +1,364 @@
+name: Sharded Three Leg Stage
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for the sharded agent legs and shard-gate jobs.
+        type: string
+        default: ubuntu-24.04
+      lane:
+        description: Lower-case kebab review lane identifier (`code-review` or `security-review`).
+        type: string
+        required: true
+      role:
+        description: Funding role whose secret is passed (for example `reviews`).
+        type: string
+        required: true
+      shard-matrix:
+        description: JSON shard matrix (`{"shard":[...]}`) produced by `resolve-pr-context`.
+        type: string
+        required: true
+      shard-count:
+        description: Total number of shards in `shard-matrix`.
+        type: string
+        default: '1'
+      use-api-key:
+        description: Whether Claude API-key billing is enabled for this run.
+        type: boolean
+        default: true
+      has-primary-key:
+        description: Whether the primary credential for `adapter` is configured.
+        type: boolean
+        default: true
+      prompt-file:
+        description: Repository-relative path to the co-located slice prompt file.
+        type: string
+        required: true
+      json-schema-file:
+        description: Repository-relative path to the structured output JSON Schema.
+        type: string
+        required: true
+      model:
+        description: Model alias or full identifier passed to the agent CLI.
+        type: string
+        required: true
+      effort:
+        description: Optional effort level (`low`, `medium`, `high`, `max`).
+        type: string
+        default: ''
+      permission-mode:
+        description: Permission mode (`default`, `acceptEdits`, `plan`, `auto`, or `dontAsk`).
+        type: string
+        default: dontAsk
+      tools:
+        description: Newline-separated built-in tools enabled under `--restricted`.
+        type: string
+        default: "Read\nGrep\nGlob"
+      allowed-tools:
+        description: Newline-separated allowed tool rules.
+        type: string
+        default: "Read\nGrep\nGlob"
+      disallowed-tools:
+        description: Newline-separated disallowed tool rules.
+        type: string
+        default: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
+      checkout-ref:
+        description: Exact commit SHA or ref to check out.
+        type: string
+        required: true
+      cli-version:
+        description: Claude Code CLI version (`latest` or exact `major.minor.patch`).
+        type: string
+        default: latest
+      lane-transcript-public-key:
+        description: Optional `x25519 <key-id> <base64>` public key for sealing transcripts and telemetry.
+        type: string
+        default: ''
+      adapter:
+        description: Resolved agent adapter (`claude`, `codex`, `gemini`, or `custom-command`).
+        type: string
+        default: claude
+      adapter-command:
+        description: Optional JSON argv array for `custom-command` adapter overrides.
+        type: string
+        default: ''
+      config-path:
+        description: Repository-relative path to `.factory.json`.
+        type: string
+        default: .factory.json
+      traceparent:
+        description: Optional W3C `traceparent` propagated from the calling workflow.
+        type: string
+        default: ''
+    secrets:
+      CLAUDE_API_KEY:
+        description: Console API key secret for the primary API-key leg.
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Subscription OAuth token secret for the subscription leg.
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        description: Central fallback OAuth token secret for the fallback leg.
+        required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret for `codex` adapter legs.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret for `gemini` adapter legs.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Optional bearer/API token secret for `custom-command` adapter legs.
+        required: false
+    outputs:
+      leg-outcomes:
+        description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff`) for verdict reduction.
+        value: >-
+          ${{ format('api-key,{0},{1},{2},{3};subscription,{4},{5},{6},{7};fallback,{8},{9},{10},',
+            jobs.run-api-key.outputs.outcome || 'skipped', jobs.run-api-key.outputs.failure-class, jobs.run-api-key.outputs.lane-class, jobs.run-api-key.outputs.handoff,
+            jobs.run-subscription.outputs.outcome || 'skipped', jobs.run-subscription.outputs.failure-class, jobs.run-subscription.outputs.lane-class, jobs.run-subscription.outputs.handoff,
+            jobs.run-fallback.outputs.outcome || 'skipped', jobs.run-fallback.outputs.failure-class, jobs.run-fallback.outputs.lane-class) }}
+
+permissions:
+  contents: read
+
+jobs:
+  run-api-key:
+    name: Run API Key
+    if: ${{ inputs.has-primary-key }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(inputs.shard-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: ${{ inputs.lane }}
+      role: ${{ inputs.role }}
+      leg-id: s${{ matrix.shard.id }}-api-key
+      credential-kind: api-key
+      prompt-file: ${{ inputs.prompt-file }}
+      json-schema-file: ${{ inputs.json-schema-file }}
+      context-artifact: ${{ matrix.shard.artifact }}
+      trusted-prompts-only: true
+      model: ${{ inputs.model }}
+      effort: ${{ inputs.effort }}
+      max-turns: ${{ inputs.lane == 'security-review' && (matrix.shard.sec_max_turns || matrix.shard.max_turns) || (matrix.shard.code_max_turns || matrix.shard.max_turns) }}
+      permission-mode: ${{ inputs.permission-mode }}
+      tools: ${{ inputs.tools }}
+      allowed-tools: ${{ inputs.allowed-tools }}
+      disallowed-tools: ${{ inputs.disallowed-tools }}
+      checkout-ref: ${{ inputs.checkout-ref }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: ${{ inputs.adapter }}
+      adapter-command: ${{ inputs.adapter-command }}
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ inputs.traceparent }}
+    secrets:
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+
+  select-subscription-shards:
+    name: Select Subscription Shards
+    needs: run-api-key
+    if: ${{ always() && !cancelled() && (inputs.adapter == '' || inputs.adapter == 'claude') && (!inputs.use-api-key || inputs.shard-count != '1' || needs.run-api-key.outputs.handoff == 'true' || needs.run-api-key.result == 'failure') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
+    steps:
+      - name: Download completed API-key shard outputs
+        if: ${{ needs.run-api-key.result == 'success' || needs.run-api-key.result == 'failure' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: factory-structured-output-${{ inputs.lane }}-*-api-key-*.json
+          path: ${{ runner.temp }}/key-outputs
+          merge-multiple: true
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Compute pending shards for subscription leg
+        id: plan
+        shell: bash
+        env:
+          LANE: ${{ inputs.lane }}
+          KEY_RESULT: ${{ needs.run-api-key.result }}
+          USE_API_KEY: ${{ inputs.use-api-key }}
+          SHARD_MATRIX: ${{ inputs.shard-matrix }}
+          OUT_DIR: ${{ runner.temp }}/key-outputs
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const keyRes = process.env.KEY_RESULT;
+            const useKey = process.env.USE_API_KEY === "true";
+            const lane = process.env.LANE;
+            const maxAttempt = Number.parseInt(process.env.RUN_ATTEMPT || "1", 10) || 1;
+            const files = fs.existsSync(process.env.OUT_DIR) ? fs.readdirSync(process.env.OUT_DIR) : [];
+            const parsed = JSON.parse(process.env.SHARD_MATRIX || "{\"shard\":[]}");
+            const allShards = Array.isArray(parsed.shard) ? parsed.shard : [];
+            let pending = [];
+            if (!useKey && keyRes === "skipped") {
+              pending = allShards;
+            } else if (keyRes === "success" || keyRes === "failure") {
+              pending = allShards.filter((s) => {
+                const re = new RegExp("^factory-structured-output-" + lane + "-s" + s.id + "-api-key-(\\d+)\\.json$");
+                return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
+              });
+            }
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, "run=" + String(pending.length > 0) + "\n");
+            const matrixJson = JSON.stringify({ shard: pending.length > 0 ? pending : allShards.slice(0, 1) });
+            fs.appendFileSync(out, "pending-matrix=" + matrixJson + "\n");
+          '
+
+  run-subscription:
+    name: Run Subscription
+    needs: [run-api-key, select-subscription-shards]
+    if: ${{ always() && !cancelled() && needs.select-subscription-shards.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.select-subscription-shards.outputs.pending-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: ${{ inputs.lane }}
+      role: ${{ inputs.role }}
+      leg-id: s${{ matrix.shard.id }}-subscription
+      credential-kind: subscription
+      fallback-reason: ${{ needs.run-api-key.outputs.handoff == 'true' && (needs.run-api-key.outputs.handoff-reason || 'credit-stop') || '' }}
+      fallback-ready: next-leg
+      prompt-file: ${{ inputs.prompt-file }}
+      json-schema-file: ${{ inputs.json-schema-file }}
+      context-artifact: ${{ matrix.shard.artifact }}
+      trusted-prompts-only: true
+      model: ${{ inputs.model }}
+      effort: ${{ inputs.effort }}
+      max-turns: ${{ inputs.lane == 'security-review' && (matrix.shard.sec_max_turns || matrix.shard.max_turns) || (matrix.shard.code_max_turns || matrix.shard.max_turns) }}
+      permission-mode: ${{ inputs.permission-mode }}
+      tools: ${{ inputs.tools }}
+      allowed-tools: ${{ inputs.allowed-tools }}
+      disallowed-tools: ${{ inputs.disallowed-tools }}
+      checkout-ref: ${{ inputs.checkout-ref }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: claude
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ inputs.traceparent }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+
+  select-fallback-shards:
+    name: Select Fallback Shards
+    needs: [select-subscription-shards, run-subscription]
+    if: ${{ always() && !cancelled() && needs.select-subscription-shards.outputs.run == 'true' && (inputs.shard-count != '1' || needs.run-subscription.outputs.handoff == 'true' || needs.run-subscription.result == 'failure') }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      pending-matrix: ${{ steps.plan.outputs.pending-matrix }}
+    steps:
+      - name: Download completed subscription shard outputs
+        if: ${{ needs.run-subscription.result == 'success' || needs.run-subscription.result == 'failure' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: factory-structured-output-${{ inputs.lane }}-*-subscription-*.json
+          path: ${{ runner.temp }}/sub-outputs
+          merge-multiple: true
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Compute pending shards for fallback leg
+        id: plan
+        shell: bash
+        env:
+          LANE: ${{ inputs.lane }}
+          SUB_RESULT: ${{ needs.run-subscription.result }}
+          PENDING_MATRIX: ${{ needs.select-subscription-shards.outputs.pending-matrix }}
+          OUT_DIR: ${{ runner.temp }}/sub-outputs
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const subRes = process.env.SUB_RESULT;
+            const lane = process.env.LANE;
+            const maxAttempt = Number.parseInt(process.env.RUN_ATTEMPT || "1", 10) || 1;
+            const files = fs.existsSync(process.env.OUT_DIR) ? fs.readdirSync(process.env.OUT_DIR) : [];
+            const parsed = JSON.parse(process.env.PENDING_MATRIX || "{\"shard\":[]}");
+            const candidateShards = Array.isArray(parsed.shard) ? parsed.shard : [];
+            const pending = (subRes === "success" || subRes === "failure")
+              ? candidateShards.filter((s) => {
+                  const re = new RegExp("^factory-structured-output-" + lane + "-s" + s.id + "-subscription-(\\d+)\\.json$");
+                  return !files.some((f) => { const m = re.exec(f); return m && Number(m[1]) <= maxAttempt; });
+                })
+              : [];
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, "run=" + String(pending.length > 0) + "\n");
+            const matrixJson = JSON.stringify({ shard: pending.length > 0 ? pending : candidateShards.slice(0, 1) });
+            fs.appendFileSync(out, "pending-matrix=" + matrixJson + "\n");
+          '
+
+  run-fallback:
+    name: Run Fallback
+    needs: [run-subscription, select-fallback-shards]
+    if: ${{ always() && !cancelled() && needs.select-fallback-shards.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.select-fallback-shards.outputs.pending-matrix || '{"shard":[{"id":"01","shard_id":"shard-01","artifact":"","max_turns":"25","code_max_turns":"25","sec_max_turns":"25"}]}') }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_agent-leg.yml
+    with:
+      runner: ${{ inputs.runner }}
+      lane: ${{ inputs.lane }}
+      role: ${{ inputs.role }}
+      leg-id: s${{ matrix.shard.id }}-fallback
+      credential-kind: fallback
+      fallback-reason: ${{ needs.run-subscription.outputs.handoff == 'true' && (needs.run-subscription.outputs.handoff-reason || 'limit-stop') || '' }}
+      prompt-file: ${{ inputs.prompt-file }}
+      json-schema-file: ${{ inputs.json-schema-file }}
+      context-artifact: ${{ matrix.shard.artifact }}
+      trusted-prompts-only: true
+      model: ${{ inputs.model }}
+      effort: ${{ inputs.effort }}
+      max-turns: ${{ inputs.lane == 'security-review' && (matrix.shard.sec_max_turns || matrix.shard.max_turns) || (matrix.shard.code_max_turns || matrix.shard.max_turns) }}
+      permission-mode: ${{ inputs.permission-mode }}
+      tools: ${{ inputs.tools }}
+      allowed-tools: ${{ inputs.allowed-tools }}
+      disallowed-tools: ${{ inputs.disallowed-tools }}
+      checkout-ref: ${{ inputs.checkout-ref }}
+      cli-version: ${{ inputs.cli-version }}
+      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
+      adapter: claude
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ inputs.traceparent }}
+    secrets:
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
