@@ -8,10 +8,13 @@ import {
   computeIntakeBodySha256,
   evaluateIntakeAdmission,
   evaluateIntakeDeduplication,
+  evaluateIntakeDossierChain,
   extractIntakeBodySha256,
   filterAllowedTriageLabels,
   formatIntakeBodySha256Marker,
   INTAKE_TRIAGE_COMMENT_MARKER,
+  isTrustedOrgActor,
+  preclassifyIntakeIssue,
   renderIntakeTriageComment,
 } from "./index.mjs";
 
@@ -272,4 +275,157 @@ test("renderIntakeTriageComment outputs concise sticky comment with zero em-dash
   assert.match(rendered, /<details>\n<summary>Triage details<\/summary>/u);
   assert.match(rendered, /Possible duplicate:\*\* #17/u);
   assert.equal(extractIntakeBodySha256(rendered), sha);
+});
+
+test("isTrustedOrgActor and evaluateIntakeDossierChain enforce Q3 fail-closed trust + broker rules", () => {
+  assert.equal(
+    isTrustedOrgActor({
+      authorLogin: "kyle-sexton",
+      authorType: "User",
+      authorAssociation: "OWNER",
+    }).trusted,
+    true,
+  );
+  assert.equal(
+    isTrustedOrgActor({
+      authorLogin: "melodic-automation-lanes[bot]",
+      authorType: "Bot",
+      authorAssociation: "NONE",
+    }).trusted,
+    true,
+  );
+  for (const untrusted of [
+    { authorLogin: "ext", authorType: "User", authorAssociation: "NONE" },
+    {
+      authorLogin: "ext",
+      authorType: "User",
+      authorAssociation: "CONTRIBUTOR",
+    },
+    {
+      authorLogin: "ext",
+      authorType: "User",
+      authorAssociation: "COLLABORATOR",
+    },
+    {
+      authorLogin: "dependabot[bot]",
+      authorType: "Bot",
+      authorAssociation: "NONE",
+    },
+    {
+      authorLogin: "github-actions",
+      authorType: "User",
+      authorAssociation: "NONE",
+    },
+    {
+      authorLogin: "kyle-sexton",
+      authorType: "User",
+      authorAssociation: "OWNER",
+      labels: ["provenance: untrusted"],
+    },
+  ]) {
+    assert.equal(isTrustedOrgActor(untrusted).trusted, false);
+  }
+
+  const allowed = evaluateIntakeDossierChain({
+    authorLogin: "kyle-sexton",
+    authorType: "User",
+    authorAssociation: "OWNER",
+    dossierCommand: "needs-exploration",
+    dossierEnabled: true,
+    brokerUrl: "https://broker.example.test/token",
+    brokerAudience: "lanes-token-broker",
+  });
+  assert.equal(allowed.shouldChain, true);
+  assert.equal(allowed.recommendationOnly, false);
+  assert.equal(allowed.reason, "trusted-actor-with-broker");
+
+  const deniedUntrusted = evaluateIntakeDossierChain({
+    authorLogin: "external-user",
+    authorType: "User",
+    authorAssociation: "CONTRIBUTOR",
+    dossierCommand: "needs-exploration",
+    dossierEnabled: true,
+    brokerUrl: "https://broker.example.test/token",
+    brokerAudience: "lanes-token-broker",
+  });
+  assert.equal(deniedUntrusted.shouldChain, false);
+  assert.equal(deniedUntrusted.trustedAuthor, false);
+  assert.equal(deniedUntrusted.recommendationOnly, true);
+
+  const deniedNoBroker = evaluateIntakeDossierChain({
+    authorLogin: "kyle-sexton",
+    authorType: "User",
+    authorAssociation: "OWNER",
+    dossierCommand: "needs-research",
+    dossierEnabled: true,
+    brokerUrl: "",
+    brokerAudience: "",
+  });
+  assert.equal(deniedNoBroker.shouldChain, false);
+  assert.equal(deniedNoBroker.brokerConfigured, false);
+  assert.equal(deniedNoBroker.reason, "broker-not-configured");
+
+  const deniedHttpBroker = evaluateIntakeDossierChain({
+    authorLogin: "kyle-sexton",
+    authorType: "User",
+    authorAssociation: "OWNER",
+    dossierCommand: "needs-research",
+    dossierEnabled: true,
+    brokerUrl: "http://broker.example.test/token",
+    brokerAudience: "lanes-token-broker",
+  });
+  assert.equal(deniedHttpBroker.shouldChain, false);
+  assert.equal(deniedHttpBroker.reason, "broker-not-configured");
+});
+
+test("preclassifyIntakeIssue deterministically classifies unambiguous Feature issues and falls back on bugs/conflicts", () => {
+  const nativeFeature = preclassifyIntakeIssue({
+    title: "Add export command",
+    issueTypeName: "Feature",
+    labels: ["needs-triage"],
+  });
+  assert.equal(nativeFeature.matched, true);
+  assert.equal(nativeFeature.skipLlm, true);
+  assert.equal(nativeFeature.issueType, "Feature");
+  assert.equal(nativeFeature.needsHuman, true);
+  assert.equal(nativeFeature.conwipEligible, false);
+  assert.equal(nativeFeature.reason, "native-issue-type-feature");
+
+  const labeledFeature = preclassifyIntakeIssue({
+    title: "Support custom webhook retry",
+    labels: ["needs-triage", "type: feature"],
+  });
+  assert.equal(labeledFeature.matched, true);
+  assert.equal(labeledFeature.skipLlm, true);
+  assert.equal(
+    labeledFeature.reason,
+    "deterministic-feature-label:type: feature",
+  );
+
+  const conflictingBug = preclassifyIntakeIssue({
+    title: "Crash in feature flag",
+    labels: ["bug", "enhancement"],
+  });
+  assert.equal(conflictingBug.matched, false);
+  assert.equal(conflictingBug.skipLlm, false);
+
+  const plainIssue = preclassifyIntakeIssue({
+    title: "Investigate intermittent failure",
+    labels: ["needs-triage"],
+  });
+  assert.equal(plainIssue.matched, false);
+
+  const withRec = renderIntakeTriageComment({
+    issueType: "Bug",
+    labelsApplied: ["bug"],
+    needsHuman: false,
+    conwipEligible: true,
+    summary: "Triaged external bug.",
+    bodySha256: "a".repeat(64),
+    dossierRecommendation: "needs-exploration",
+  });
+  assert.match(
+    withRec,
+    /Recommended dossier command \(manual trigger required\):\*\* `needs-exploration`/u,
+  );
 });

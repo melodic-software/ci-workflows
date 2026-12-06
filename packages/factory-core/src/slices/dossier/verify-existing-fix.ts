@@ -74,3 +74,87 @@ export function evaluateExistingFixPivot({
     evidenceSources: Object.freeze([...new Set(evidenceSources)]),
   });
 }
+
+export interface DeterministicExistingFixPrecheckInput {
+  readonly issueNumber: number | string;
+  readonly openPullRequests?: readonly {
+    readonly number: number;
+    readonly authorLogin?: string;
+    readonly title?: string;
+    readonly body?: string;
+    readonly headRef?: string;
+    readonly isDraft?: boolean;
+  }[];
+  readonly recentCommits?: readonly {
+    readonly sha: string;
+    readonly subject?: string;
+    readonly message?: string;
+  }[];
+}
+
+export interface DeterministicExistingFixPrecheckResult
+  extends ExistingFixPivotResult {
+  readonly skipLlm: boolean;
+  readonly reason: string;
+}
+
+/**
+ * Deterministic pre-check before launching dossier exploration/research LLM legs.
+ * Scans open PRs and recent default-branch commits for explicit closing references
+ * (`closes|fixes|resolves #<issueNumber>`) or issue-scoped branch names (`issue-<N>`).
+ */
+export function evaluateDeterministicExistingFixPrecheck(
+  input: DeterministicExistingFixPrecheckInput,
+): DeterministicExistingFixPrecheckResult {
+  const issueNum = Number.parseInt(String(input.issueNumber ?? "").trim(), 10);
+  if (!Number.isInteger(issueNum) || issueNum <= 0) {
+    return Object.freeze({
+      shouldPivot: false,
+      mode: "author-fix",
+      candidatePrNumber: null,
+      candidateCommitSha: null,
+      evidenceSources: Object.freeze([]),
+      skipLlm: false,
+      reason: "invalid-issue-number",
+    });
+  }
+
+  const closingRe = new RegExp(
+    `(?:^|[^a-z0-9_])(?:close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)[ \\t]*:?[ \\t]*#${issueNum}(?:$|[^0-9])`,
+    "iu",
+  );
+  const branchRe = new RegExp(`(?:^|[-/])issue[-/]${issueNum}(?:$|[-/])`, "iu");
+
+  const openPullRequests = (input.openPullRequests ?? []).map((pr) => {
+    const title = String(pr.title ?? "");
+    const body = String(pr.body ?? "");
+    const headRef = String(pr.headRef ?? "");
+    const matchesIssue =
+      closingRe.test(title) || closingRe.test(body) || branchRe.test(headRef);
+    return {
+      number: pr.number,
+      authorLogin: String(pr.authorLogin ?? ""),
+      ...(pr.isDraft !== undefined ? { isDraft: pr.isDraft } : {}),
+      matchesIssue,
+    };
+  });
+
+  const mergedCommits = (input.recentCommits ?? []).map((commit) => {
+    const message = String(commit.message ?? commit.subject ?? "");
+    const subject = String(commit.subject ?? message.split("\n")[0] ?? "");
+    return {
+      sha: String(commit.sha ?? ""),
+      subject,
+      matchesIssue: closingRe.test(message),
+    };
+  });
+
+  const pivot = evaluateExistingFixPivot({ openPullRequests, mergedCommits });
+  return Object.freeze({
+    ...pivot,
+    skipLlm: pivot.shouldPivot,
+    reason: pivot.shouldPivot
+      ? "deterministic-existing-fix-detected"
+      : "no-deterministic-existing-fix",
+  });
+}

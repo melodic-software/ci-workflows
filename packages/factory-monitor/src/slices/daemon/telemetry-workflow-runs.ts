@@ -13,6 +13,13 @@ import {
   extractWorkflowStem,
   mapWorkflowRunsToEvents,
 } from "./telemetry-mappers.ts";
+import {
+  isIsoAtOrAfterCutoff,
+  parseSinceCutoff,
+  type SinceCutoff,
+} from "./telemetry-since.ts";
+
+export { parseSinceCutoff, type SinceCutoff };
 
 const GENERAL_RUNS_PER_PAGE = 50;
 const STAGE_RUNS_PER_PAGE = 10;
@@ -39,6 +46,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly artifactSpanRunIds: ReadonlySet<string>;
   readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
   readonly observedAt: string;
+  readonly since?: string;
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
@@ -92,18 +100,31 @@ export function mergeAndDedupeRuns(
   return merged;
 }
 
-async function fetchWorkflowFileRuns(
-  client: GitHubEtagClient,
-  owner: string,
-  repo: string,
-  workflowFile: string,
-  onWarning: ((message: string) => void) | undefined,
-): Promise<Record<string, unknown>[]> {
+function isRunAtOrAfterCutoff(
+  run: Record<string, unknown>,
+  cutoffMs: number,
+): boolean {
+  const raw = run.updated_at || run.run_started_at || run.created_at || "";
+  return isIsoAtOrAfterCutoff(raw, cutoffMs);
+}
+
+async function fetchWorkflowFileRuns(params: {
+  readonly client: GitHubEtagClient;
+  readonly owner: string;
+  readonly repo: string;
+  readonly workflowFile: string;
+  readonly sinceIso?: string;
+  readonly onWarning?: (message: string) => void;
+}): Promise<Record<string, unknown>[]> {
+  const { client, owner, repo, workflowFile, sinceIso, onWarning } = params;
+  const createdQuery = sinceIso
+    ? `&created=${encodeURIComponent(`>=${sinceIso}`)}`
+    : "";
   try {
     const res = await client.getJson<{
       workflow_runs?: Record<string, unknown>[];
     }>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?per_page=${STAGE_RUNS_PER_PAGE}`,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?per_page=${STAGE_RUNS_PER_PAGE}${createdQuery}`,
     );
     return Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [];
   } catch (error) {
@@ -118,7 +139,7 @@ async function fetchWorkflowFileRuns(
 /**
  * Fetch recent general workflow runs plus dedicated `factory-intake.yml` /
  * `factory-dossier.yml` runs (when enabled or missing from top-50), dedupe by `run.id`,
- * and map into canonical telemetry events and synthetic OTLP spans.
+ * apply optional `since` cutover filtering, and map into canonical telemetry events.
  */
 export async function collectRepoWorkflowRuns(
   params: CollectRepoWorkflowRunsParams,
@@ -132,16 +153,21 @@ export async function collectRepoWorkflowRuns(
     artifactSpanRunIds,
     artifactLaneOutcomeRunIds,
     observedAt,
+    since,
     onWarning,
   } = params;
   const convention = params.convention ?? snapshot?.convention;
+  const cutoff = parseSinceCutoff(since);
+  const createdQuery = cutoff
+    ? `&created=${encodeURIComponent(`>=${cutoff.iso}`)}`
+    : "";
 
   let generalRuns: Record<string, unknown>[] = [];
   try {
     const res = await client.getJson<{
       workflow_runs?: Record<string, unknown>[];
     }>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}`,
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}${createdQuery}`,
     );
     generalRuns = Array.isArray(res.data?.workflow_runs)
       ? res.data.workflow_runs
@@ -168,18 +194,24 @@ export async function collectRepoWorkflowRuns(
     neededStages.length > 0
       ? await Promise.all(
           neededStages.map((item) =>
-            fetchWorkflowFileRuns(
+            fetchWorkflowFileRuns({
               client,
               owner,
               repo,
-              item.workflowFile,
-              onWarning ? (msg) => onWarning(repoKey, msg) : undefined,
-            ),
+              workflowFile: item.workflowFile,
+              ...(cutoff ? { sinceIso: cutoff.iso } : {}),
+              ...(onWarning
+                ? { onWarning: (msg) => onWarning(repoKey, msg) }
+                : {}),
+            }),
           ),
         )
       : [];
 
-  const mergedRuns = mergeAndDedupeRuns([generalRuns, ...stageRunLists]);
+  const dedupedRuns = mergeAndDedupeRuns([generalRuns, ...stageRunLists]);
+  const mergedRuns = cutoff
+    ? dedupedRuns.filter((run) => isRunAtOrAfterCutoff(run, cutoff.ms))
+    : dedupedRuns;
   return mapWorkflowRunsToEvents(
     mergedRuns,
     repoKey,

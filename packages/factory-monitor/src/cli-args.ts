@@ -47,6 +47,7 @@ Options:
   --port <n>             HTTP port for serve/daemon (default: 0; dashboard --serve default: 8775)
   --interval <sec>       Live refresh poll interval in seconds (default: 60)
   --interval-ms <n>      Live refresh poll interval in milliseconds (overrides default)
+  --since <iso>          Ignore workflow runs, artifacts, and merged PRs before ISO-8601 cutover timestamp
   --once                 Run one monitor cycle and exit (for serve/daemon/dashboard --serve)
   -h, --help             Show help
   -v, --version          Show version
@@ -86,6 +87,7 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       interval: { type: "string" },
       "interval-ms": { type: "string" },
       "perf-budget-ms": { type: "string" },
+      since: { type: "string" },
       once: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },

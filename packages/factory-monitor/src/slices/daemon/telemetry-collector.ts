@@ -15,6 +15,12 @@ import {
   mapClosedPrsToEvents,
   mapWorkflowRunsToEvents,
 } from "./telemetry-mappers.ts";
+import {
+  filterMergedPrsSince,
+  filterRecordsSince,
+  isIsoAtOrAfterCutoff,
+  parseSinceCutoff,
+} from "./telemetry-since.ts";
 import { collectRepoWorkflowRuns } from "./telemetry-workflow-runs.ts";
 import { parseTelemetryArtifactZip } from "./zip-extractor.ts";
 
@@ -36,6 +42,7 @@ export interface TelemetryCollectorOptions {
   readonly repoConcurrency?: number;
   readonly artifactConcurrency?: number;
   readonly maxColdArtifactsPerRepo?: number;
+  readonly since?: string;
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
@@ -45,6 +52,7 @@ export interface CollectCycleInput {
   readonly conventions?: ReadonlyMap<string, RepoConventionSummary>;
   readonly fileEvents?: readonly Record<string, unknown>[];
   readonly observedAt: string;
+  readonly since?: string;
 }
 
 export interface TelemetryCollector {
@@ -62,12 +70,14 @@ export {
 
 /**
  * Create a live GitHub telemetry collector with ETag caching, bounded concurrency,
- * cold-start artifact capping, and dedicated Intake/Dossier workflow stage coverage.
+ * cold-start artifact capping, optional `since` cutover filtering, and dedicated
+ * Intake/Dossier workflow stage coverage.
  */
 export function createTelemetryCollector(
   options: TelemetryCollectorOptions,
 ): TelemetryCollector {
   const { client, onWarning } = options;
+  const defaultCutoff = parseSinceCutoff(options.since);
   const maxCacheSize = Math.max(
     1,
     options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE,
@@ -142,6 +152,7 @@ export function createTelemetryCollector(
     owner: string,
     repo: string,
     repoKey: string,
+    cutoffMs: number | null,
   ): Promise<{
     readonly records: Record<string, unknown>[];
     readonly spanRunIds: Set<string>;
@@ -175,6 +186,15 @@ export function createTelemetryCollector(
     }[] = [];
     for (const art of rawArtifacts) {
       if (art?.expired === true) continue;
+      if (
+        cutoffMs !== null &&
+        !isIsoAtOrAfterCutoff(
+          art?.updated_at || art?.created_at || "",
+          cutoffMs,
+        )
+      ) {
+        continue;
+      }
       const id = typeof art?.id === "number" ? art.id : null;
       const name = typeof art?.name === "string" ? art.name : "";
       if (
@@ -228,9 +248,12 @@ export function createTelemetryCollector(
     for (const item of eligible) {
       const entry = resolvedById.get(item.id);
       if (!entry) continue;
-      records.push(...entry.records);
-      for (const rid of entry.spanRunIds) spanRunIds.add(rid);
-      for (const rid of entry.laneOutcomeRunIds) laneOutcomeRunIds.add(rid);
+      const filteredRecords = filterRecordsSince(entry.records, cutoffMs);
+      records.push(...filteredRecords);
+      if (filteredRecords.length > 0 || cutoffMs === null) {
+        for (const rid of entry.spanRunIds) spanRunIds.add(rid);
+        for (const rid of entry.laneOutcomeRunIds) laneOutcomeRunIds.add(rid);
+      }
     }
 
     return { records, spanRunIds, laneOutcomeRunIds };
@@ -240,13 +263,17 @@ export function createTelemetryCollector(
     owner: string,
     repo: string,
     repoKey: string,
+    cutoffMs: number | null,
   ): Promise<Record<string, unknown>[]> {
     try {
       const res = await client.getJson<Record<string, unknown>[]>(
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=closed&sort=updated&direction=desc&per_page=30`,
       );
-      const pulls = Array.isArray(res.data) ? res.data : [];
-      return mapClosedPrsToEvents(pulls, repoKey);
+      const rawPulls = Array.isArray(res.data) ? res.data : [];
+      return mapClosedPrsToEvents(
+        filterMergedPrsSince(rawPulls, cutoffMs),
+        repoKey,
+      );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (!msg.includes("HTTP 404")) {
@@ -259,7 +286,12 @@ export function createTelemetryCollector(
   async function collectCycle(
     input: CollectCycleInput,
   ): Promise<readonly Record<string, unknown>[]> {
-    const combined: Record<string, unknown>[] = [...(input.fileEvents ?? [])];
+    const cutoff =
+      input.since !== undefined ? parseSinceCutoff(input.since) : defaultCutoff;
+    const cutoffMs = cutoff?.ms ?? null;
+    const combined: Record<string, unknown>[] = [
+      ...filterRecordsSince(input.fileEvents ?? [], cutoffMs),
+    ];
     const snapshotByRepo = new Map<string, RepoSnapshotInput>();
     for (const snap of input.snapshots) {
       snapshotByRepo.set(`${snap.owner}/${snap.repo}`, snap);
@@ -275,8 +307,8 @@ export function createTelemetryCollector(
           input.conventions?.get(repoKey) ?? snapshot?.convention;
 
         const [artifactData, prEvents] = await Promise.all([
-          collectRepoArtifacts(target.owner, target.repo, repoKey),
-          collectRepoClosedPrs(target.owner, target.repo, repoKey),
+          collectRepoArtifacts(target.owner, target.repo, repoKey, cutoffMs),
+          collectRepoClosedPrs(target.owner, target.repo, repoKey, cutoffMs),
         ]);
 
         const runEvents = await collectRepoWorkflowRuns({
@@ -289,6 +321,7 @@ export function createTelemetryCollector(
           artifactSpanRunIds: artifactData.spanRunIds,
           artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
           observedAt: input.observedAt,
+          ...(cutoff ? { since: cutoff.iso } : {}),
           ...(onWarning ? { onWarning } : {}),
         });
 

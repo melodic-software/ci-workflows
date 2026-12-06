@@ -8,8 +8,12 @@ import path from "node:path";
 import {
   aggregateBufferedFindings,
   evaluateConwipReplenishment,
+  evaluateDeterministicExistingFixPrecheck,
   evaluateIntakeDeduplication,
+  evaluateIntakeDossierChain,
+  isTrustedOrgActor,
   parseScopeKnowledgeBase,
+  preclassifyIntakeIssue,
   renderIntakeTriageComment,
   renderStageStepSummary,
 } from "../../../../packages/factory-core/src/index.mjs";
@@ -132,6 +136,9 @@ function handleRenderIntakeComment(ctx) {
     ...(typeof payload.duplicateOf === "number"
       ? { duplicateOf: payload.duplicateOf }
       : {}),
+    ...(typeof payload.dossierRecommendation === "string"
+      ? { dossierRecommendation: payload.dossierRecommendation }
+      : {}),
     ...(typeof payload.detailComment === "string"
       ? { detailComment: payload.detailComment }
       : {}),
@@ -152,9 +159,98 @@ function handleRenderIntakeComment(ctx) {
   };
 }
 
+/** @param {Record<string, any>} ctx */
+function handlePreclassifyIntake(ctx) {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const labels = Array.isArray(payload.labels)
+    ? payload.labels.map((l) => String(l ?? ""))
+    : [];
+  const preclassify = preclassifyIntakeIssue({
+    title: String(payload.title ?? ""),
+    issueTypeName: String(payload.issueTypeName ?? ""),
+    labels,
+  });
+  const actor = isTrustedOrgActor({
+    authorLogin: String(payload.authorLogin ?? ""),
+    authorType: String(payload.authorType ?? ""),
+    authorAssociation: String(payload.authorAssociation ?? ""),
+    labels,
+    ...(Array.isArray(payload.trustedOrgBots)
+      ? { trustedOrgBots: payload.trustedOrgBots.map((b) => String(b ?? "")) }
+      : {}),
+  });
+  return {
+    outputs: {
+      "result-json": JSON.stringify({ preclassify, actor }),
+      "deterministic-feature": String(preclassify.matched),
+      "preclassify-reason": preclassify.reason,
+      "trusted-org-author": String(actor.trusted),
+      "trusted-actor-reason": actor.reason,
+    },
+    summaryMarkdown: "",
+  };
+}
+
+/** @param {Record<string, any>} ctx */
+function handleEvaluateIntakeDossierChain(ctx) {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const decision = evaluateIntakeDossierChain({
+    authorLogin: String(payload.authorLogin ?? ""),
+    authorType: String(payload.authorType ?? ""),
+    authorAssociation: String(payload.authorAssociation ?? ""),
+    labels: Array.isArray(payload.labels)
+      ? payload.labels.map((l) => String(l ?? ""))
+      : [],
+    ...(Array.isArray(payload.trustedOrgBots)
+      ? { trustedOrgBots: payload.trustedOrgBots.map((b) => String(b ?? "")) }
+      : {}),
+    dossierCommand: String(payload.dossierCommand ?? ""),
+    ...(typeof payload.dossierEnabled === "boolean"
+      ? { dossierEnabled: payload.dossierEnabled }
+      : {}),
+    brokerUrl: String(payload.brokerUrl ?? ""),
+    brokerAudience: String(payload.brokerAudience ?? ""),
+  });
+  return {
+    outputs: {
+      "result-json": JSON.stringify(decision),
+      "dossier-chain-allowed": String(decision.shouldChain),
+      "dossier-chain-reason": decision.reason,
+      "trusted-org-author": String(decision.trustedAuthor),
+    },
+    summaryMarkdown: "",
+  };
+}
+
+/** @param {Record<string, any>} ctx */
+function handleEvaluateExistingFixPrecheck(ctx) {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const result = evaluateDeterministicExistingFixPrecheck({
+    issueNumber: payload.issueNumber ?? "",
+    openPullRequests: Array.isArray(payload.openPullRequests)
+      ? payload.openPullRequests
+      : [],
+    recentCommits: Array.isArray(payload.recentCommits)
+      ? payload.recentCommits
+      : [],
+  });
+  return {
+    outputs: {
+      "result-json": JSON.stringify(result),
+      "existing-fix-pivot": String(result.shouldPivot),
+      "existing-fix-mode": result.mode,
+      "existing-fix-evidence": result.evidenceSources.join(","),
+    },
+    summaryMarkdown: "",
+  };
+}
+
 export const INTAKE_AND_DOSSIER_COMMANDS = [
   ["evaluate-conwip", handleEvaluateConwip],
   ["aggregate-findings", handleAggregateFindings],
   ["evaluate-intake-dedup", handleEvaluateIntakeDedup],
   ["render-intake-comment", handleRenderIntakeComment],
+  ["preclassify-intake", handlePreclassifyIntake],
+  ["evaluate-intake-dossier-chain", handleEvaluateIntakeDossierChain],
+  ["evaluate-existing-fix-precheck", handleEvaluateExistingFixPrecheck],
 ];

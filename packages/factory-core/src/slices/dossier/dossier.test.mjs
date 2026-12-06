@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import {
   DOSSIER_DISJOINT_PATHS,
+  evaluateDeterministicExistingFixPrecheck,
   evaluateExistingFixPivot,
   planAtomicDossierPush,
   planDossierCompensation,
@@ -137,4 +138,77 @@ test("evaluateExistingFixPivot switches to verify-existing-fix on open non-bot P
   assert.equal(openFix.mode, "verify-existing-fix");
   assert.equal(openFix.candidatePrNumber, 120);
   assert.equal(openFix.candidateCommitSha, "a".repeat(40));
+});
+
+test("evaluateDeterministicExistingFixPrecheck pivots on closing PR/commit refs and ignores bots or PR-number merges", () => {
+  const openHumanPr = evaluateDeterministicExistingFixPrecheck({
+    issueNumber: 42,
+    openPullRequests: [
+      {
+        number: 180,
+        authorLogin: "kyle-sexton",
+        title: "fix: guard parser",
+        body: "Fixes #42 cleanly.",
+        headRef: "fix/parser-guard",
+      },
+    ],
+  });
+  assert.equal(openHumanPr.shouldPivot, true);
+  assert.equal(openHumanPr.skipLlm, true);
+  assert.equal(openHumanPr.candidatePrNumber, 180);
+  assert.equal(openHumanPr.mode, "verify-existing-fix");
+
+  const branchMatchedPr = evaluateDeterministicExistingFixPrecheck({
+    issueNumber: 42,
+    openPullRequests: [
+      {
+        number: 181,
+        authorLogin: "kyle-sexton",
+        title: "fix: guard parser",
+        body: "",
+        headRef: "factory/issue-42",
+      },
+    ],
+  });
+  assert.equal(branchMatchedPr.shouldPivot, true);
+  assert.equal(branchMatchedPr.candidatePrNumber, 181);
+
+  const botPrOnly = evaluateDeterministicExistingFixPrecheck({
+    issueNumber: 42,
+    openPullRequests: [
+      {
+        number: 182,
+        authorLogin: "dependabot[bot]",
+        title: "Fixes #42",
+        body: "Closes #42",
+        headRef: "dependabot/issue-42",
+      },
+    ],
+  });
+  assert.equal(botPrOnly.shouldPivot, false);
+  assert.equal(botPrOnly.skipLlm, false);
+
+  const landedCommit = evaluateDeterministicExistingFixPrecheck({
+    issueNumber: 42,
+    recentCommits: [
+      {
+        sha: "b".repeat(40),
+        message: "fix: handle null parser input\n\nCloses #42",
+      },
+    ],
+  });
+  assert.equal(landedCommit.shouldPivot, true);
+  assert.equal(landedCommit.candidateCommitSha, "b".repeat(40));
+
+  const unrelatedPrNumberCommit = evaluateDeterministicExistingFixPrecheck({
+    issueNumber: 42,
+    recentCommits: [
+      {
+        sha: "c".repeat(40),
+        message: "feat: unrelated change (#42)",
+      },
+    ],
+  });
+  assert.equal(unrelatedPrNumberCommit.shouldPivot, false);
+  assert.equal(unrelatedPrNumberCommit.skipLlm, false);
 });

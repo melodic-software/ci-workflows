@@ -20,7 +20,11 @@ import type {
   RepoSnapshotInput,
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
-import { createMonitorDaemon } from "./slices/daemon/index.mjs";
+import {
+  createMonitorDaemon,
+  filterRecordsSince,
+  parseSinceCutoff,
+} from "./slices/daemon/index.mjs";
 import {
   FACTORY_LIFECYCLE_STAGES,
   normalizeDashboardSnapshot,
@@ -47,6 +51,7 @@ export interface RunDashboardCliOptions {
   readonly perfBudgetMs?: number;
   readonly observedAt: string;
   readonly org?: string;
+  readonly since?: string;
   readonly tokenCmd?: string;
   readonly reposRoot?: string;
   readonly staleDays?: number;
@@ -73,6 +78,7 @@ export async function runDashboardCommand(
   opts: RunDashboardCliOptions,
 ): Promise<DashboardCliResult> {
   const theme = parseDashboardTheme(opts.themeRaw);
+  const sinceCutoffMs = parseSinceCutoff(opts.since)?.ms ?? null;
   const hasLiveTarget = Boolean(opts.org) || opts.configuredRepos.length > 0;
   const isLiveServe =
     opts.serve && !opts.inputPath && !opts.snapshotPath && hasLiveTarget;
@@ -82,6 +88,7 @@ export async function runDashboardCommand(
     const daemon = createMonitorDaemon({
       repos: opts.configuredRepos,
       ...(opts.org ? { org: opts.org } : {}),
+      ...(opts.since ? { since: opts.since } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
       pollIntervalMs: opts.pollIntervalMs,
       ...(opts.perfBudgetMs !== undefined
@@ -186,11 +193,12 @@ export async function runDashboardCommand(
       opts.inputPath,
       opts.observedAt,
       opts.perfBudgetMs,
+      sinceCutoffMs,
     );
   } else if (opts.snapshotPath) {
     const repoSnapshots = opts.loadSnapshotFile(opts.snapshotPath);
     const events = opts.telemetryPath
-      ? readJsonlRecords(opts.telemetryPath)
+      ? filterRecordsSince(readJsonlRecords(opts.telemetryPath), sinceCutoffMs)
       : [];
     dashboardInput = {
       status: computeFleetStatus(repoSnapshots, {
@@ -211,6 +219,7 @@ export async function runDashboardCommand(
     const daemon = createMonitorDaemon({
       repos: opts.configuredRepos,
       ...(opts.org ? { org: opts.org } : {}),
+      ...(opts.since ? { since: opts.since } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
       ...(opts.perfBudgetMs !== undefined
         ? { perfBudgetMs: opts.perfBudgetMs }
@@ -238,7 +247,10 @@ export async function runDashboardCommand(
       collector: state.collector,
     };
   } else if (opts.telemetryPath) {
-    const events = readJsonlRecords(opts.telemetryPath);
+    const events = filterRecordsSince(
+      readJsonlRecords(opts.telemetryPath),
+      sinceCutoffMs,
+    );
     dashboardInput = {
       status: computeFleetStatus([], {
         observedAt: opts.observedAt,

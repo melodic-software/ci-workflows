@@ -623,6 +623,7 @@ jobs:
           cost-usd: ${{ steps.review-outcome.outputs.cost-usd }}
           artifact-name: factory-otel-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           file-stem: ${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
           retention-days: '1'
 
       - name: Write leg step summary

@@ -55,6 +55,7 @@ export interface IntakeTriageCommentInput {
   readonly bodySha256: string;
   readonly escalationReason?: string;
   readonly duplicateOf?: number | null;
+  readonly dossierRecommendation?: string;
   readonly detailComment?: string;
 }
 
@@ -265,6 +266,15 @@ export function renderIntakeTriageComment(
     input.duplicateOf > 0
   ) {
     detailLines.push(`- **Possible duplicate:** #${String(input.duplicateOf)}`);
+  }
+  const safeDossierRec = sanitizeIntakeInline(
+    input.dossierRecommendation ?? "",
+    64,
+  ).replaceAll("`", "'");
+  if (safeDossierRec !== "") {
+    detailLines.push(
+      `- **Recommended dossier command (manual trigger required):** \`${safeDossierRec}\``,
+    );
   }
   const safeDetail = sanitizeIntakeMultiline(input.detailComment ?? "", 2500);
   if (safeDetail !== "" && safeDetail !== safeSummary) {

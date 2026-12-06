@@ -15,6 +15,7 @@ export * from "./slices/dossier/dossier-state-machine.js";
 export * from "./slices/dossier/verify-existing-fix.js";
 export * from "./slices/intake/intake-lifecycle.js";
 export * from "./slices/intake/intake-policy.js";
+export * from "./slices/intake/intake-precheck.js";
 export * from "./slices/observability/kpi-rollup.js";
 export * from "./slices/observability/ndjson-renderer.js";
 export * from "./slices/observability/otel-telemetry.js";

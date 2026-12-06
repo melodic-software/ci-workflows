@@ -758,12 +758,54 @@ test("a failed listing warns, marks failed, and does not throw", async () => {
 const job = queueWorkflow.jobs["automerge-dependabot-prs"];
 const step = (name) => job.steps.find((candidate) => candidate.name === name);
 
-test("the queue runs on a schedule and on dispatch, on main only", () => {
+test("the queue runs on workflow_run, merge_group, daily safety schedule, and dispatch with a preflight gate", () => {
   assert.deepEqual(Object.keys(queueWorkflow.on).sort(), [
+    "merge_group",
     "schedule",
     "workflow_dispatch",
+    "workflow_run",
   ]);
-  assert.equal(job.if, `\${{ github.ref == 'refs/heads/main' }}`);
+  assert.deepEqual(queueWorkflow.on.workflow_run.workflows, [
+    "PR Require Checks",
+  ]);
+  assert.deepEqual(queueWorkflow.on.workflow_run.types, ["completed"]);
+  assert.deepEqual(queueWorkflow.on.merge_group.types, [
+    "checks_requested",
+    "destroyed",
+  ]);
+  assert.equal(queueWorkflow.on.schedule.length, 1);
+  assert.doesNotMatch(
+    queueWorkflow.on.schedule[0].cron,
+    /^\*\/|,/u,
+    "safety sweep cron must run at low frequency (no */N or multi-minute polling)",
+  );
+  const preflight = queueWorkflow.jobs.preflight;
+  assert.ok(preflight, "expected cheap GITHUB_TOKEN preflight job");
+  assert.equal(preflight.environment, undefined);
+  assert.deepEqual(preflight.permissions, { "pull-requests": "read" });
+  assert.equal(
+    preflight.steps.some((s) =>
+      String(s.uses ?? "").startsWith("actions/checkout@"),
+    ),
+    false,
+    "preflight must check open Dependabot PRs without checking out the repo",
+  );
+  assert.match(preflight.if, /github\.ref == 'refs\/heads\/main'/u);
+  assert.match(
+    preflight.if,
+    /startsWith\(github\.event\.workflow_run\.head_branch, 'dependabot\/'\)/u,
+  );
+  assert.equal(job.needs, "preflight");
+  assert.equal(
+    job.if,
+    `\${{ needs.preflight.outputs.has-open-dependabot-prs == 'true' }}`,
+  );
+  const checkoutStep = step("Check out");
+  assert.equal(
+    checkoutStep.with.ref,
+    `\${{ github.event.repository.default_branch }}`,
+    "checkout must pin to default_branch so workflow_run/merge_group never checks out PR code",
+  );
   assert.equal(queueWorkflow.concurrency["cancel-in-progress"], false);
 });
 

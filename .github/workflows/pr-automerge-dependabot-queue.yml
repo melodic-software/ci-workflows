@@ -1,8 +1,13 @@
 name: PR Automerge Dependabot Queue
 
 on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] checks out default_branch only, never downloads artifacts, and verifies Dependabot identity via API
+    workflows: ["PR Require Checks"]
+    types: [completed]
+  merge_group:
+    types: [checks_requested, destroyed]
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -12,9 +17,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    name: Check Open Dependabot PRs
+    if: >-
+      ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
+      || github.event_name == 'merge_group'
+      || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      has-open-dependabot-prs: ${{ steps.check.outputs.has-open-dependabot-prs }}
+    steps:
+      - name: Check for open Dependabot pull requests
+        id: check
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const DEPENDABOT_ID = 49699333;
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              ...context.repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const hasOpen = pulls.some((pr) => pr?.user?.id === DEPENDABOT_ID);
+            core.setOutput('has-open-dependabot-prs', String(hasOpen));
+
   automerge-dependabot-prs:
     name: Automerge Dependabot Prs
-    if: ${{ github.ref == 'refs/heads/main' }}
+    needs: preflight
+    if: ${{ needs.preflight.outputs.has-open-dependabot-prs == 'true' }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
     environment:
@@ -30,6 +63,7 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Mint the release App token
