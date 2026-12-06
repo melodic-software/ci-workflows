@@ -140,7 +140,11 @@ jobs:
               if (!Array.isArray(res.data) && typeof res.data?.content === 'string') {
                 const text = Buffer.from(res.data.content, 'base64').toString('utf8');
                 const parsed = JSON.parse(text);
-                enabled = parsed?.stages?.sweep?.enabled === true ? 'true' : 'false';
+                const resolvedEnabled =
+                  parsed?.routing?.stages?.sweep?.enabled ??
+                  parsed?.stages?.sweep?.enabled ??
+                  false;
+                enabled = resolvedEnabled === true ? 'true' : 'false';
               }
             } catch (err) {
               if (err?.status !== 404 && err?.response?.status !== 404) {

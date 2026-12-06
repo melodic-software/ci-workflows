@@ -462,6 +462,36 @@ test("factory-sweep.yml checks .factory.json enabled before fetch-depth: 50 chec
     })),
     "true",
   );
+  assert.equal(
+    await runPreflight(async () => ({
+      data: {
+        content: Buffer.from(
+          JSON.stringify({
+            stages: { sweep: { enabled: false } },
+            routing: { stages: { sweep: { enabled: true } } },
+          }),
+          "utf8",
+        ).toString("base64"),
+      },
+    })),
+    "true",
+    "routing.stages.sweep.enabled: true must take precedence over stages.sweep.enabled: false",
+  );
+  assert.equal(
+    await runPreflight(async () => ({
+      data: {
+        content: Buffer.from(
+          JSON.stringify({
+            stages: { sweep: { enabled: true } },
+            routing: { stages: { sweep: { enabled: false } } },
+          }),
+          "utf8",
+        ).toString("base64"),
+      },
+    })),
+    "false",
+    "routing.stages.sweep.enabled: false must override stages.sweep.enabled: true",
+  );
 });
 
 test("include-rollup: 'true' is consistently propagated across _agent-leg and non-PR factory workflows", () => {
