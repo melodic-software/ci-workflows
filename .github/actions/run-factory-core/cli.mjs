@@ -139,6 +139,9 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
+  const rawPayloadJson = process.env.FACTORY_PAYLOAD_JSON ?? "";
+  const inlinePayload =
+    rawPayloadJson.trim() !== "" ? JSON.parse(rawPayloadJson) : undefined;
   const result = await executeCommandAsync({
     command: process.env.FACTORY_COMMAND ?? "",
     workspaceDir: process.env.GITHUB_WORKSPACE || process.cwd(),
@@ -149,6 +152,7 @@ if (
     allowWorkspaceOverride:
       process.env.FACTORY_ALLOW_WORKSPACE_OVERRIDE !== "false",
     payloadFile: process.env.FACTORY_PAYLOAD_FILE || "",
+    ...(inlinePayload !== undefined ? { payload: inlinePayload } : {}),
   });
   writeOutputs(result.outputs, process.env.GITHUB_OUTPUT);
   if (

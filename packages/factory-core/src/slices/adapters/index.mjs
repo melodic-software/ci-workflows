@@ -1,4 +1,5 @@
 export {
+  PROVIDER_CATALOG,
   PROVIDER_CREDENTIAL_ENV,
   resolveAgentAdapter,
   resolveStageAdapterConfig,
@@ -7,6 +8,7 @@ export {
 export {
   assertNoOwnedConfigKeys,
   assertSafeSyncOutPath,
+  holdsCredential,
   SecurityGuardError,
   scrubCredentials,
 } from "./adapter-security.mjs";
@@ -43,6 +45,12 @@ export {
   GEMINI_DEFAULT_CREDENTIAL_ENV,
 } from "./gemini-adapter.mjs";
 export {
+  INHERITED_OTEL_ENV_PATTERN,
+  MAX_OTLP_CAPTURE_BYTES,
+  OTLP_LOOPBACK_HOST,
+  startLocalOtlpReceiver,
+} from "./middleware/otlp-receiver.ts";
+export {
   assertExternalSandbox,
   classifyExecutionFailure,
   createAgentPipeline,
@@ -53,16 +61,40 @@ export {
   withErrorClassifier,
   withExternalSandbox,
   withOtelTelemetry,
+  withOtlpReceiver,
   withSecretScrub,
   withStreamParser,
   withTraceContext,
+  withTranscriptSealing,
 } from "./pipeline.ts";
+export {
+  getProviderMetadata,
+  RUNNER_FALLBACK_CREDENTIAL_ENV,
+  resolveProviderCredentialBinding,
+  resolveRunnerCredentialValue,
+} from "./provider-catalog.ts";
 export {
   buildSandboxCommand,
   collectReadOnlyMounts,
   protectGitMounts,
 } from "./sandbox-command.mjs";
 export {
+  buildAdapterLegLogRecord,
+  extractCostAndDuration,
+  extractModelsUsed,
+  extractRateLimitWindows,
+  extractResetTimestamp,
+} from "./stream-metadata.ts";
+export {
   classifyStreamError,
   parseAgentStream,
 } from "./stream-parser.mjs";
+export {
+  MAX_SEALED_ARTIFACT_BYTES,
+  parseSealPublicKey,
+  SEAL_FORMAT_VERSION,
+  sealLanePayload,
+  TELEMETRY_PAYLOAD_NAME,
+  TRANSCRIPT_PAYLOAD_NAME,
+  TranscriptSealError,
+} from "./transcript-sealer.ts";

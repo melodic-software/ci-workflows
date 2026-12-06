@@ -31,6 +31,7 @@ import {
   PROVIDER_GEN_AI_SYSTEM,
   withOtelTelemetry,
 } from "./middleware/otel-telemetry.ts";
+import { withOtlpReceiver } from "./middleware/otlp-receiver.ts";
 import { withSecretScrub } from "./middleware/secret-scrub.ts";
 import { withStreamParser } from "./middleware/stream-parser.ts";
 import { withTraceContext } from "./middleware/trace-context.ts";
@@ -44,6 +45,7 @@ import type {
   TerminalAgentAdapter,
 } from "./pipeline-types.ts";
 import { runChildProcess } from "./process-runner.mjs";
+import { withTranscriptSealing } from "./transcript-sealer.ts";
 
 export type * from "./pipeline-types.ts";
 export {
@@ -54,9 +56,11 @@ export {
   withErrorClassifier,
   withExternalSandbox,
   withOtelTelemetry,
+  withOtlpReceiver,
   withSecretScrub,
   withStreamParser,
   withTraceContext,
+  withTranscriptSealing,
 };
 
 const EMPTY_USAGE: AgentUsage = Object.freeze({
@@ -130,6 +134,7 @@ function createInitialContext(
       startTimeMs: Date.now(),
     },
     envOverrides: {},
+    envUnsetPatterns: [],
     metadata: {},
   };
 }
@@ -237,10 +242,13 @@ export function createProcessTerminalAdapter(
       });
     }
 
-    const env: Record<string, string> = {
-      ...envSetup.env,
-      ...ctx.envOverrides,
-    };
+    const env: Record<string, string> = { ...envSetup.env };
+    for (const pattern of ctx.envUnsetPatterns) {
+      for (const key of Object.keys(env)) {
+        if (pattern.test(key)) delete env[key];
+      }
+    }
+    Object.assign(env, ctx.envOverrides);
 
     try {
       const proc = await runWithOptionalTimeout(
@@ -334,6 +342,7 @@ export function createStandardAgentAdapter(
       ...(options.now !== undefined ? { now: options.now } : {}),
     }),
     withOtelTelemetry({
+      ...(options.lane !== undefined ? { lane: options.lane } : {}),
       ...(options.onTelemetry !== undefined
         ? { onTelemetry: options.onTelemetry }
         : {}),
@@ -342,6 +351,12 @@ export function createStandardAgentAdapter(
         : {}),
       ...(options.now !== undefined ? { now: options.now } : {}),
     }),
+    ...(options.sealTranscript !== undefined
+      ? [withTranscriptSealing(options.sealTranscript)]
+      : []),
+    ...(options.enableOtlpReceiver === true
+      ? [withOtlpReceiver(options.otlpReceiverOptions)]
+      : []),
     withCommandSpec,
     withExternalSandbox({
       providerId: definition.providerId,
@@ -360,6 +375,8 @@ export function createStandardAgentAdapter(
     withStreamParser({
       outDirPrefix: definition.outDirPrefix,
       providerLabel: definition.providerLabel,
+      ...(options.lane !== undefined ? { lane: options.lane } : {}),
+      ...(options.role !== undefined ? { role: options.role } : {}),
     }),
     withSecretScrub(),
     ...(options.middlewares ?? []),

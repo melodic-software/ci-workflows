@@ -1,21 +1,29 @@
 /**
  * Agent adapter resolution and invocation subcommands for `run-factory-core`.
+ * Uses declarative provider metadata from `@factory/core` (`PROVIDER_CATALOG`) so
+ * adding a provider requires zero `if`/`case` ladders here.
  */
 
 import process from "node:process";
 
 import {
   DEFAULT_FACTORY_CONFIG,
-  PROVIDER_CREDENTIAL_ENV,
+  getProviderMetadata,
   resolveAgentAdapter,
+  resolveProviderCredentialBinding,
+  resolveRunnerCredentialValue,
   resolveStageAdapterConfig,
-  SUPPORTED_PROVIDERS,
 } from "../../../../packages/factory-core/src/index.mjs";
+import {
+  DEFAULT_MAX_TURNS,
+  formatAdapterResult,
+  parseCommandArray,
+  readInvokePayload,
+} from "./adapter-payload.mjs";
 import {
   assertTrustedCustomCommandBinary,
   loadWorkspaceConfig,
   readOptionalPayload,
-  readPayload,
 } from "./shared.mjs";
 
 /** @param {Record<string, any>} ctx */
@@ -29,56 +37,34 @@ function handleResolveAdapter(ctx) {
     typeof payload.stage === "string" && payload.stage !== ""
       ? payload.stage
       : stage;
-  const overrideAdapter =
+  const rawAdapter =
     typeof payload.adapter === "string" && payload.adapter.trim() !== ""
       ? payload.adapter.trim()
-      : "";
-  let overrideCommand;
-  if (
-    typeof payload.adapterCommand === "string" &&
-    payload.adapterCommand.trim() !== ""
-  ) {
-    const parsedCmd = JSON.parse(payload.adapterCommand);
-    if (
-      !Array.isArray(parsedCmd) ||
-      parsedCmd.length === 0 ||
-      parsedCmd.some((p) => typeof p !== "string" || p.trim() === "")
-    ) {
-      throw new Error(
-        "adapter-command must be a JSON array of non-empty strings",
-      );
-    }
-    overrideCommand = parsedCmd;
-  } else if (
-    Array.isArray(payload.adapterCommand) &&
-    payload.adapterCommand.length > 0
-  ) {
-    overrideCommand = payload.adapterCommand;
-  }
+      : (process.env.FACTORY_ADAPTER ?? "").trim();
+  const overrideCommand = parseCommandArray(
+    payload.adapterCommand !== undefined && payload.adapterCommand !== ""
+      ? payload.adapterCommand
+      : process.env.FACTORY_ADAPTER_COMMAND,
+  );
 
   let resolved;
-  if (overrideAdapter) {
-    if (!SUPPORTED_PROVIDERS.includes(/** @type {any} */ (overrideAdapter))) {
-      throw new Error(
-        `unsupported adapter "${overrideAdapter}"; supported: ${SUPPORTED_PROVIDERS.join(", ")}`,
-      );
-    }
+  if (rawAdapter) {
+    const meta = getProviderMetadata(rawAdapter);
     const fallbackStageCmd = allowWorkspaceOverride
       ? config.routing.stages[stageKey]?.command
       : undefined;
     const effectiveCommand = overrideCommand ?? fallbackStageCmd;
     if (
-      overrideAdapter === "custom-command" &&
+      meta.requiresCommand &&
       (!effectiveCommand || effectiveCommand.length === 0)
     ) {
       throw new Error(
-        'custom-command adapter requires a non-empty "adapter-command" JSON array',
+        `${meta.id} adapter requires a non-empty "adapter-command" JSON array`,
       );
     }
     resolved = {
-      providerId: /** @type {any} */ (overrideAdapter),
-      credentialEnvVar:
-        PROVIDER_CREDENTIAL_ENV[/** @type {any} */ (overrideAdapter)],
+      providerId: meta.id,
+      credentialEnvVar: meta.credentialEnvVar,
       ...(effectiveCommand ? { command: effectiveCommand } : {}),
     };
   } else {
@@ -88,9 +74,10 @@ function handleResolveAdapter(ctx) {
     }
   }
 
+  const resolvedMeta = getProviderMetadata(resolved.providerId);
   if (
     !allowWorkspaceOverride &&
-    resolved.providerId === "custom-command" &&
+    resolvedMeta.requiresCommand &&
     resolved.command
   ) {
     assertTrustedCustomCommandBinary(resolved.command, workspaceDir);
@@ -111,16 +98,13 @@ function handleResolveAdapter(ctx) {
 
 /** @param {Record<string, any>} ctx */
 async function handleInvokeAgentAdapter(ctx) {
-  const payload = readPayload(ctx.payloadFile ?? "", ctx.payload);
-  const providerId =
-    /** @type {import("../../../../packages/factory-core/src/shared/types.js").AgentProviderId} */ (
-      String(payload.providerId ?? "claude")
-    );
-  const command = Array.isArray(payload.command)
-    ? payload.command.filter((p) => typeof p === "string" && p.trim() !== "")
-    : undefined;
+  const payload = readInvokePayload(ctx);
+  const meta = getProviderMetadata(String(payload.providerId ?? "claude"));
+  const providerId = meta.id;
+  const command = parseCommandArray(payload.command);
+
   if (
-    providerId === "custom-command" &&
+    meta.requiresCommand &&
     command &&
     command.length > 0 &&
     (payload.trustedPromptsOnly === true ||
@@ -128,12 +112,52 @@ async function handleInvokeAgentAdapter(ctx) {
   ) {
     assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
   }
+
+  const binding = resolveProviderCredentialBinding(
+    providerId,
+    typeof payload.credentialKind === "string"
+      ? payload.credentialKind
+      : undefined,
+  );
+  const credentialEnvVar =
+    typeof payload.credentialEnvVar === "string" &&
+    payload.credentialEnvVar !== ""
+      ? payload.credentialEnvVar
+      : binding.envVar;
+  const secretName =
+    typeof payload.secretName === "string" && payload.secretName !== ""
+      ? payload.secretName
+      : binding.secretName;
+  const credentialValue = resolveRunnerCredentialValue(providerId, process.env);
+  const model =
+    typeof payload.model === "string" && payload.model.trim() !== ""
+      ? payload.model.trim()
+      : "";
+
+  if (meta.requiresCredential && credentialValue.trim() === "") {
+    return formatAdapterResult({
+      resultJson: {
+        ok: false,
+        providerId,
+        code: "auth",
+        message: `missing required credential ${credentialEnvVar} for ${providerId} adapter`,
+      },
+      outcome: "failure",
+      laneClass: "auth",
+      laneModels: model,
+      credential: secretName,
+    });
+  }
+
   const timeoutMs =
     typeof payload.timeoutMs === "number" &&
     Number.isFinite(payload.timeoutMs) &&
     payload.timeoutMs > 0
       ? payload.timeoutMs
       : undefined;
+
+  /** @type {import("../../../../packages/factory-core/src/slices/adapters/pipeline-types.ts").AgentTelemetryRecord | undefined} */
+  let telemetryRecord;
   const adapter = resolveAgentAdapter({
     providerId,
     ...(command && command.length > 0 ? { command } : {}),
@@ -141,64 +165,20 @@ async function handleInvokeAgentAdapter(ctx) {
       ? { binary: payload.binary }
       : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(payload.otelReceiver === true ? { enableOtlpReceiver: true } : {}),
+    ...(typeof payload.lane === "string" && payload.lane !== ""
+      ? { lane: payload.lane }
+      : {}),
+    ...(typeof payload.role === "string" && payload.role !== ""
+      ? { role: payload.role }
+      : {}),
+    onTelemetry: (record) => {
+      telemetryRecord = record;
+    },
     ...(ctx.runProcess !== undefined ? { runProcess: ctx.runProcess } : {}),
   });
 
-  const credentialEnvVar =
-    typeof payload.credentialEnvVar === "string" &&
-    payload.credentialEnvVar !== ""
-      ? payload.credentialEnvVar
-      : PROVIDER_CREDENTIAL_ENV[providerId];
-  const secretName =
-    typeof payload.secretName === "string" && payload.secretName !== ""
-      ? payload.secretName
-      : credentialEnvVar;
-  const credentialValue =
-    providerId === "codex"
-      ? (process.env.FACTORY_OPENAI_CREDENTIAL ??
-        process.env.FACTORY_AGENT_CREDENTIAL ??
-        "")
-      : providerId === "gemini"
-        ? (process.env.FACTORY_GEMINI_CREDENTIAL ??
-          process.env.FACTORY_AGENT_CREDENTIAL ??
-          "")
-        : providerId === "custom-command"
-          ? (process.env.FACTORY_CUSTOM_CREDENTIAL ??
-            process.env.FACTORY_AGENT_CREDENTIAL ??
-            "")
-          : (process.env.FACTORY_CLAUDE_CREDENTIAL ??
-            process.env.FACTORY_AGENT_CREDENTIAL ??
-            "");
-
-  const model =
-    typeof payload.model === "string" && payload.model.trim() !== ""
-      ? payload.model.trim()
-      : "";
-  if (providerId !== "custom-command" && credentialValue.trim() === "") {
-    return {
-      outputs: {
-        "result-json": JSON.stringify({
-          ok: false,
-          providerId,
-          code: "auth",
-          message: `missing required credential ${credentialEnvVar} for ${providerId} adapter`,
-        }),
-        outcome: "failure",
-        "lane-class": "auth",
-        handoff: "false",
-        "handoff-reason": "",
-        "lane-turns": "0",
-        "lane-models": model,
-        credential: secretName,
-        "execution-file": "",
-        "execution-file-clean": "false",
-        "structured-output-file": "",
-      },
-      summaryMarkdown: "",
-    };
-  }
-
-  const maxTurns = Number(payload.maxTurns ?? 25);
+  const maxTurns = Number(payload.maxTurns ?? DEFAULT_MAX_TURNS);
   const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
   const allowedTools = Array.isArray(payload.allowedTools)
     ? payload.allowedTools.filter((t) => typeof t === "string" && t !== "")
@@ -210,7 +190,10 @@ async function handleInvokeAgentAdapter(ctx) {
     typeof payload.permissionMode === "string" && payload.permissionMode !== ""
       ? payload.permissionMode
       : undefined;
-  const sandboxMode = payload.sandboxMode === "external" ? "external" : "bwrap";
+  const sandboxMode =
+    payload.sandboxMode === "external" || payload.sandboxMode === "bwrap"
+      ? payload.sandboxMode
+      : meta.defaultSandboxMode;
   const traceparent =
     typeof payload.traceparent === "string" && payload.traceparent !== ""
       ? payload.traceparent
@@ -230,7 +213,8 @@ async function handleInvokeAgentAdapter(ctx) {
     payload.effort === "max"
       ? { effort: payload.effort }
       : {}),
-    maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
+    maxTurns:
+      Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS,
     allowedTools,
     ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
     ...(permissionMode !== undefined ? { permissionMode } : {}),
@@ -248,62 +232,70 @@ async function handleInvokeAgentAdapter(ctx) {
     },
   });
 
+  const artifacts = telemetryRecord?.artifacts;
+  const modelsUsed = artifacts?.modelsUsed ?? [];
+  const laneModels = modelsUsed.length > 0 ? modelsUsed.join(",") : model;
+  const executionFile =
+    artifacts?.executionFilePath ??
+    (res.ok ? (res.value.executionFilePath ?? res.value.transcriptPath) : "");
+  const executionFileClean = Boolean(
+    artifacts?.executionFileClean ??
+      (res.ok ? (res.value.executionFileClean ?? true) : false),
+  );
+  const otelFile =
+    artifacts?.otelFile ?? (res.ok ? (res.value.otelFile ?? "") : "");
+  const logFile =
+    artifacts?.logFile ?? (res.ok ? (res.value.logFile ?? "") : "");
+  const laneResets =
+    artifacts?.resetsAt ?? (res.ok ? (res.value.resetsAt ?? "") : "");
+
   if (res.ok) {
-    return {
-      outputs: {
-        "result-json": JSON.stringify({
-          ok: true,
-          providerId,
-          turnsUsed: res.value.turnsUsed,
-          usage: res.value.usage,
-          transcriptPath: res.value.transcriptPath,
-          structuredOutputPath: res.value.structuredOutputPath ?? "",
-        }),
-        outcome: "success",
-        "lane-class": "",
-        handoff: "false",
-        "handoff-reason": "",
-        "lane-turns": String(res.value.turnsUsed),
-        "lane-models": model,
-        credential: secretName,
-        "execution-file": res.value.transcriptPath,
-        "execution-file-clean": "true",
-        "structured-output-file": res.value.structuredOutputPath ?? "",
+    return formatAdapterResult({
+      resultJson: {
+        ok: true,
+        providerId,
+        turnsUsed: res.value.turnsUsed,
+        usage: res.value.usage,
+        transcriptPath: res.value.transcriptPath,
+        executionFilePath: executionFile,
+        otelFile,
+        logFile,
+        structuredOutputPath: res.value.structuredOutputPath ?? "",
       },
-      summaryMarkdown: "",
-    };
+      outcome: "success",
+      laneResets,
+      laneTurns: res.value.turnsUsed,
+      laneModels,
+      credential: secretName,
+      executionFile,
+      executionFileClean,
+      otelFile,
+      logFile,
+      structuredOutputFile: res.value.structuredOutputPath ?? "",
+    });
   }
 
-  const handoffReason =
-    res.error.code === "credit-stop"
-      ? "credit-stop"
-      : res.error.code === "rate-limit"
-        ? "limit-stop"
-        : res.error.code === "auth"
-          ? "auth"
-          : "";
-  const shouldHandoff = Boolean(payload.fallbackReady) && handoffReason !== "";
-  return {
-    outputs: {
-      "result-json": JSON.stringify({
-        ok: false,
-        providerId,
-        code: res.error.code,
-        message: res.error.message,
-      }),
-      outcome: "failure",
-      "lane-class": res.error.code,
-      handoff: String(shouldHandoff),
-      "handoff-reason": handoffReason,
-      "lane-turns": "0",
-      "lane-models": model,
-      credential: secretName,
-      "execution-file": "",
-      "execution-file-clean": "false",
-      "structured-output-file": "",
+  const handoffReason = telemetryRecord?.handoffReason ?? "";
+  return formatAdapterResult({
+    resultJson: {
+      ok: false,
+      providerId,
+      code: res.error.code,
+      message: res.error.message,
     },
-    summaryMarkdown: "",
-  };
+    outcome: "failure",
+    laneClass: res.error.code,
+    handoff: Boolean(payload.fallbackReady) && handoffReason !== "",
+    handoffReason,
+    laneResets,
+    laneTurns: telemetryRecord?.turnsUsed ?? 0,
+    laneModels,
+    credential: secretName,
+    executionFile,
+    executionFileClean,
+    otelFile,
+    logFile,
+  });
 }
 
 export const ADAPTER_SYNC_COMMANDS = [
