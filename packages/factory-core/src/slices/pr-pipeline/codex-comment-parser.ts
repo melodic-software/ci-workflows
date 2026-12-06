@@ -1,0 +1,240 @@
+/**
+ * Pure fail-closed parser for `chatgpt-codex-connector[bot]` PR issue comments
+ * carrying `<!-- codex-review-state:v1 {...} -->` markers.
+ * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
+ */
+
+export const DEFAULT_CODEX_BOT_LOGIN = "chatgpt-codex-connector[bot]";
+
+const CODEX_REVIEW_STATE_REGEX =
+  /<!--\s*codex-review-state:v1\s+([\s\S]*?)\s*-->/gu;
+const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
+
+export interface CodexCommentAuthor {
+  readonly id?: unknown;
+  readonly login?: unknown;
+  readonly type?: unknown;
+}
+
+export interface CodexCommentInput {
+  readonly id?: number | string | undefined;
+  readonly user?: CodexCommentAuthor | null | undefined;
+  readonly body?: string | null | undefined;
+  readonly created_at?: string | undefined;
+  readonly updated_at?: string | undefined;
+}
+
+export interface CodexStageReviewState {
+  readonly commit_sha: string | null;
+  readonly has_any_findings: boolean | null;
+  readonly has_unresolved_findings: boolean | null;
+  readonly status: string | null;
+}
+
+export interface CodexReviewState {
+  readonly code_review: CodexStageReviewState | null;
+  readonly security_review: CodexStageReviewState | null;
+}
+
+export interface CodexBodyParseResult {
+  readonly found: boolean;
+  readonly state: CodexReviewState | null;
+  readonly error: string;
+}
+
+export interface CodexStateExtractionResult {
+  readonly ok: boolean;
+  readonly state: CodexReviewState | null;
+  readonly reason: string;
+  readonly commentId: number | string | null;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * Strictly verify that a PR comment author matches the trusted Codex App bot ID and login.
+ */
+export function isTrustedCodexCommentAuthor(
+  user: CodexCommentAuthor | null | undefined,
+  expectedBotUserId: number | undefined,
+  expectedBotLogin: string = DEFAULT_CODEX_BOT_LOGIN,
+): boolean {
+  if (
+    typeof expectedBotUserId !== "number" ||
+    !Number.isSafeInteger(expectedBotUserId) ||
+    expectedBotUserId <= 0
+  ) {
+    return false;
+  }
+  if (!user || typeof user !== "object") return false;
+  if (user.id !== expectedBotUserId) return false;
+  if (typeof user.login !== "string" || user.login !== expectedBotLogin) {
+    return false;
+  }
+  if (user.type !== undefined && user.type !== "" && user.type !== "Bot") {
+    return false;
+  }
+  return true;
+}
+
+function parseStageReviewState(
+  raw: unknown,
+):
+  | { readonly ok: true; readonly value: CodexStageReviewState | null }
+  | { readonly ok: false } {
+  if (raw === null || raw === undefined) {
+    return { ok: true, value: null };
+  }
+  if (!isPlainObject(raw)) return { ok: false };
+  const commitSha = raw.commit_sha;
+  const hasAny = raw.has_any_findings;
+  const hasUnresolved = raw.has_unresolved_findings;
+  const status = raw.status;
+
+  if (
+    commitSha !== null &&
+    (typeof commitSha !== "string" || !HEX_40_REGEX.test(commitSha))
+  ) {
+    return { ok: false };
+  }
+  if (hasAny !== null && hasAny !== undefined && typeof hasAny !== "boolean") {
+    return { ok: false };
+  }
+  if (hasUnresolved !== null && typeof hasUnresolved !== "boolean") {
+    return { ok: false };
+  }
+  if (status !== null && typeof status !== "string") {
+    return { ok: false };
+  }
+
+  return {
+    ok: true,
+    value: Object.freeze({
+      commit_sha: commitSha === null ? null : commitSha.toLowerCase(),
+      has_any_findings: hasAny === undefined ? null : hasAny,
+      has_unresolved_findings: hasUnresolved,
+      status,
+    }),
+  };
+}
+
+/**
+ * Parse the latest `<!-- codex-review-state:v1 {...} -->` JSON block in a comment body.
+ */
+export function parseCodexReviewStateFromBody(
+  body: unknown,
+): CodexBodyParseResult {
+  if (typeof body !== "string" || body === "") {
+    return Object.freeze({ found: false, state: null, error: "" });
+  }
+  const matches = [...body.matchAll(CODEX_REVIEW_STATE_REGEX)];
+  if (matches.length === 0) {
+    return Object.freeze({ found: false, state: null, error: "" });
+  }
+  const latestRaw = matches[matches.length - 1]?.[1]?.trim() ?? "";
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(latestRaw);
+  } catch {
+    return Object.freeze({
+      found: true,
+      state: null,
+      error: "malformed codex-review-state:v1 JSON",
+    });
+  }
+  if (
+    !isPlainObject(parsed) ||
+    (!Object.hasOwn(parsed, "code_review") &&
+      !Object.hasOwn(parsed, "security_review"))
+  ) {
+    return Object.freeze({
+      found: true,
+      state: null,
+      error: "codex-review-state:v1 missing review sections",
+    });
+  }
+  const code = parseStageReviewState(parsed.code_review);
+  const sec = parseStageReviewState(parsed.security_review);
+  if (!code.ok || !sec.ok) {
+    return Object.freeze({
+      found: true,
+      state: null,
+      error: "codex-review-state:v1 has invalid field types",
+    });
+  }
+  return Object.freeze({
+    found: true,
+    state: Object.freeze({
+      code_review: code.value,
+      security_review: sec.value,
+    }),
+    error: "",
+  });
+}
+
+function commentTimestampMs(comment: CodexCommentInput): number | null {
+  const raw = comment.updated_at ?? comment.created_at;
+  if (typeof raw !== "string" || raw.trim() === "") return null;
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/**
+ * Extract the latest trusted `codex-review-state:v1` state across PR issue comments.
+ * Strictly ignores comments authored by untrusted accounts and fails closed on malformed markers.
+ */
+export function extractLatestCodexReviewState(params: {
+  readonly comments: readonly CodexCommentInput[];
+  readonly expectedBotUserId?: number | undefined;
+  readonly expectedBotLogin?: string | undefined;
+}): CodexStateExtractionResult {
+  const expectedBotLogin = params.expectedBotLogin ?? DEFAULT_CODEX_BOT_LOGIN;
+  const trusted = (Array.isArray(params.comments) ? params.comments : [])
+    .map((comment, index) => ({ comment, index }))
+    .filter(({ comment }) =>
+      isTrustedCodexCommentAuthor(
+        comment?.user,
+        params.expectedBotUserId,
+        expectedBotLogin,
+      ),
+    );
+
+  trusted.sort((a, b) => {
+    const tsA = commentTimestampMs(a.comment);
+    const tsB = commentTimestampMs(b.comment);
+    if (tsA !== null && tsB !== null && tsA !== tsB) {
+      return tsA - tsB;
+    }
+    return a.index - b.index;
+  });
+
+  for (let i = trusted.length - 1; i >= 0; i -= 1) {
+    const item = trusted[i];
+    if (!item) continue;
+    const parsed = parseCodexReviewStateFromBody(item.comment.body);
+    if (!parsed.found) continue;
+    if (parsed.state === null) {
+      return Object.freeze({
+        ok: false,
+        state: null,
+        reason: parsed.error || "malformed codex-review-state:v1 marker",
+        commentId: item.comment.id ?? null,
+      });
+    }
+    return Object.freeze({
+      ok: true,
+      state: parsed.state,
+      reason: "",
+      commentId: item.comment.id ?? null,
+    });
+  }
+
+  return Object.freeze({
+    ok: false,
+    state: null,
+    reason: "no trusted codex-review-state:v1 comment found",
+    commentId: null,
+  });
+}

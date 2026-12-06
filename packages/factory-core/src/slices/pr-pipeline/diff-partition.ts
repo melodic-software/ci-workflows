@@ -49,6 +49,11 @@ export interface PartitionPrDiffResult {
   readonly dedupedSummary: DedupedSummary;
   readonly riskInputFiles: readonly {
     readonly filename: string;
+    readonly oldFilename?: string | null | undefined;
+    readonly oldMode?: string | undefined;
+    readonly newMode?: string | undefined;
+    readonly isBinary?: boolean | undefined;
+    readonly isSubmodule?: boolean | undefined;
     readonly additions: number;
     readonly deletions: number;
     readonly changes: number;
@@ -94,6 +99,8 @@ export function partitionPrDiff({
       filename: raw.filename,
       oldFilename: raw.oldFilename ?? null,
       status: String(raw.status ?? "M"),
+      oldMode: raw.oldMode ?? "",
+      newMode: raw.newMode ?? "",
       additions,
       deletions,
       changes: raw.changes ?? additions + deletions,
@@ -140,6 +147,11 @@ export function partitionPrDiff({
   };
   const riskInputFiles = allFiles.map((f) => ({
     filename: f.filename,
+    ...(f.oldFilename ? { oldFilename: f.oldFilename } : {}),
+    ...(f.oldMode ? { oldMode: f.oldMode } : {}),
+    ...(f.newMode ? { newMode: f.newMode } : {}),
+    ...(f.isBinary ? { isBinary: true } : {}),
+    ...(f.isSubmodule ? { isSubmodule: true } : {}),
     additions: f.additions,
     deletions: f.deletions,
     changes: f.changes,

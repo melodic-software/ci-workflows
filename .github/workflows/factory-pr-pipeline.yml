@@ -147,11 +147,15 @@ jobs:
       code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
       sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
       spec-has-primary-key: ${{ steps.cred.outputs.spec-has-primary-key || 'false' }}
+      code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
+      sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       stage-order: ${{ steps.dag.outputs.pipeline-stage-order || '["code-review","security-review","spec-verify","bugbot-triage"]' }}
       pre-review-simplify: ${{ steps.cfg-code.outputs.simplify-trigger == 'pre-review' && 'true' || 'false' }}
       spec-verify-enabled: ${{ steps.cfg-spec.outputs.stage-enabled }}
       spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
+      security-review-skip: ${{ steps.plan.outputs.security-review-skip || 'false' }}
+      security-review-skip-reason: ${{ steps.plan.outputs.security-review-skip-reason || '' }}
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated }}
@@ -256,6 +260,7 @@ jobs:
         shell: bash
         env:
           CLAUDE_DISABLED: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' || vars.REVIEWS_KEY_EXHAUSTED == 'true' }}
+          CLAUDE_LANES_DISABLED: ${{ vars.CLAUDE_LANES_DISABLED == 'true' || vars.CLAUDE_LANES_REPO_DISABLED == 'true' }}
           HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
@@ -265,8 +270,12 @@ jobs:
         run: |
           set -euo pipefail
           use_claude="false"
-          if [[ "$CLAUDE_DISABLED" != "true" && "$HAS_CLAUDE_KEY" == "true" ]]; then
-            use_claude="true"
+          if [[ "$CLAUDE_DISABLED" != "true" && "$HAS_CLAUDE_KEY" == "true" ]]; then use_claude="true"; fi
+          code_claude_disabled="false"
+          sec_claude_disabled="false"
+          if [[ "$CLAUDE_LANES_DISABLED" == "true" ]]; then
+            if [[ "$CODE_ADAPTER" == "claude" ]]; then code_claude_disabled="true"; fi
+            if [[ "$SEC_ADAPTER" == "claude" ]]; then sec_claude_disabled="true"; fi
           fi
           has_key_for() {
             case "$1" in
@@ -281,6 +290,8 @@ jobs:
             echo "code-has-primary-key=$(has_key_for "$CODE_ADAPTER")"
             echo "sec-has-primary-key=$(has_key_for "$SEC_ADAPTER")"
             echo "spec-has-primary-key=$(has_key_for "$SPEC_ADAPTER")"
+            echo "code-claude-disabled=$code_claude_disabled"
+            echo "sec-claude-disabled=$sec_claude_disabled"
           } >>"$GITHUB_OUTPUT"
 
       - name: Fetch PR metadata and GraphQL review threads
@@ -765,57 +776,33 @@ jobs:
           SPEC_EN: ${{ steps.cfg-spec.outputs.stage-enabled }}
           MERGE_EN: ${{ steps.cfg-merge.outputs.stage-enabled }}
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
+          SEC_SKIP: ${{ steps.risk.outputs.security-review-skip }}
+          SEC_SKIP_REASON: ${{ steps.risk.outputs.security-review-skip-reason }}
           DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
           DAG_PAYLOAD: ${{ runner.temp }}/stage-dag-payload.json
         run: |
           set -euo pipefail
-          run_code="false"
-          run_sec="false"
-          run_spec="false"
-          run_triage="false"
-          run_auto_merge="false"
-          if [[ "$STAGE" == "all" || "$STAGE" == "code-review" ]] && [[ "$CODE_EN" == "true" ]]; then
-            run_code="true"
-          fi
+          run_code="false"; run_sec="false"; run_spec="false"; run_triage="false"; run_auto_merge="false"
+          sec_skip="false"; sec_skip_reason=""
+          if [[ "$STAGE" == "all" || "$STAGE" == "code-review" ]] && [[ "$CODE_EN" == "true" ]]; then run_code="true"; fi
           if [[ "$STAGE" == "all" || "$STAGE" == "security-review" ]] && [[ "$SEC_EN" == "true" ]]; then
-            run_sec="true"
+            if [[ "$SEC_SKIP" == "true" ]]; then sec_skip="true"; sec_skip_reason="$SEC_SKIP_REASON"; else run_sec="true"; fi
           fi
-          if [[ "$STAGE" == "all" || "$STAGE" == "spec-verify" ]] && [[ "$SPEC_EN" == "true" && "$SPEC_SKIP" != "true" ]]; then
-            run_spec="true"
-          fi
-          if [[ "$STAGE" == "all" || "$STAGE" == "bugbot-triage" ]]; then
-            run_triage="true"
-          fi
-          if [[ "$STAGE" == "all" ]] && [[ "$MERGE_EN" == "true" ]]; then
-            run_auto_merge="true"
-          fi
+          if [[ "$STAGE" == "all" || "$STAGE" == "spec-verify" ]] && [[ "$SPEC_EN" == "true" && "$SPEC_SKIP" != "true" ]]; then run_spec="true"; fi
+          if [[ "$STAGE" == "all" || "$STAGE" == "bugbot-triage" ]]; then run_triage="true"; fi
+          if [[ "$STAGE" == "all" ]] && [[ "$MERGE_EN" == "true" ]]; then run_auto_merge="true"; fi
           spec_skip="$SPEC_SKIP"
           if [[ "$DEPENDABOT_TIER" == "auto" ]]; then
-            run_code="false"
-            run_sec="false"
-            run_spec="false"
-            run_triage="false"
-            spec_skip="true"
+            run_code="false"; run_sec="false"; run_spec="false"; run_triage="false"; spec_skip="true"; sec_skip="false"; sec_skip_reason=""
           elif [[ "$DEPENDABOT_TIER" == "review" ]]; then
-            run_spec="false"
-            spec_skip="true"
+            run_spec="false"; spec_skip="true"
           fi
-          {
-            echo "run-code-review=$run_code"
-            echo "run-security-review=$run_sec"
-            echo "run-spec-verify=$run_spec"
-            echo "spec-verify-skip=$spec_skip"
-            echo "run-bugbot-triage=$run_triage"
-            echo "run-auto-merge=$run_auto_merge"
-          } >>"$GITHUB_OUTPUT"
+          printf 'run-code-review=%s\nrun-security-review=%s\nrun-spec-verify=%s\nspec-verify-skip=%s\nsecurity-review-skip=%s\nsecurity-review-skip-reason=%s\nrun-bugbot-triage=%s\nrun-auto-merge=%s\n' \
+            "$run_code" "$run_sec" "$run_spec" "$spec_skip" "$sec_skip" "$sec_skip_reason" "$run_triage" "$run_auto_merge" >>"$GITHUB_OUTPUT"
           RUN_CODE="$run_code" RUN_SEC="$run_sec" RUN_SPEC="$run_spec" RUN_TRIAGE="$run_triage" node -e '
-            const fs = require("node:fs");
-            const enabledStages = [];
-            if (process.env.RUN_CODE === "true") enabledStages.push("code-review");
-            if (process.env.RUN_SEC === "true") enabledStages.push("security-review");
-            if (process.env.RUN_SPEC === "true") enabledStages.push("spec-verify");
-            if (process.env.RUN_TRIAGE === "true") enabledStages.push("bugbot-triage");
-            fs.writeFileSync(process.env.DAG_PAYLOAD, JSON.stringify({ enabledStages }));
+            const fs = require("node:fs"), e = process.env;
+            const enabledStages = [["RUN_CODE","code-review"],["RUN_SEC","security-review"],["RUN_SPEC","spec-verify"],["RUN_TRIAGE","bugbot-triage"]].filter(([k]) => e[k] === "true").map(([,s]) => s);
+            fs.writeFileSync(e.DAG_PAYLOAD, JSON.stringify({ enabledStages }));
           '
 
       - name: Plan PR pipeline stage DAG
@@ -830,7 +817,7 @@ jobs:
   review-code:
     name: Review Code
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-code-review == 'true' && needs.resolve-pr-context.outputs.code-has-primary-key == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.run-code-review == 'true' && needs.resolve-pr-context.outputs.code-claude-disabled != 'true' && needs.resolve-pr-context.outputs.code-has-primary-key == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -852,17 +839,9 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
       max-turns: ${{ matrix.shard.code_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
+      tools: "Read\nGrep\nGlob"
       allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
+      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -879,7 +858,7 @@ jobs:
   gate-code-subscription:
     name: Gate Code Subscription
     needs: [resolve-pr-context, review-code]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-code-review == 'true' && needs.resolve-pr-context.outputs.code-adapter == 'claude' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code.outputs.handoff == 'true' || needs.review-code.result == 'failure') }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.run-code-review == 'true' && needs.resolve-pr-context.outputs.code-claude-disabled != 'true' && needs.resolve-pr-context.outputs.code-adapter == 'claude' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-code.outputs.handoff == 'true' || needs.review-code.result == 'failure') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -965,17 +944,9 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
       max-turns: ${{ matrix.shard.code_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
+      tools: "Read\nGrep\nGlob"
       allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
+      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -1072,17 +1043,9 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
       max-turns: ${{ matrix.shard.code_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
+      tools: "Read\nGrep\nGlob"
       allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
+      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -1099,7 +1062,7 @@ jobs:
   review-security:
     name: Review Security
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.run-security-review == 'true' && needs.resolve-pr-context.outputs.sec-has-primary-key == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.run-security-review == 'true' && needs.resolve-pr-context.outputs.sec-claude-disabled != 'true' && needs.resolve-pr-context.outputs.sec-has-primary-key == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -1121,17 +1084,9 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
       max-turns: ${{ matrix.shard.sec_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
+      tools: "Read\nGrep\nGlob"
       allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
+      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -1148,7 +1103,7 @@ jobs:
   review-security-sync:
     name: Review Security (Sync)
     needs: [resolve-pr-context, review-code, gate-code-subscription, review-code-subscription, gate-code-fallback, review-code-fallback]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode == 'sync' && needs.resolve-pr-context.outputs.run-security-review == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode == 'sync' && needs.resolve-pr-context.outputs.run-security-review == 'true' && needs.resolve-pr-context.outputs.sec-claude-disabled != 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -1170,17 +1125,9 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
       max-turns: ${{ matrix.shard.sec_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
+      tools: "Read\nGrep\nGlob"
       allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
+      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -1198,7 +1145,7 @@ jobs:
   gate-security-subscription:
     name: Gate Security Subscription
     needs: [resolve-pr-context, review-security]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.sec-adapter == 'claude' && needs.resolve-pr-context.outputs.run-security-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security.outputs.handoff == 'true' || needs.review-security.result == 'failure') }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.sec-claude-disabled != 'true' && needs.resolve-pr-context.outputs.sec-adapter == 'claude' && needs.resolve-pr-context.outputs.run-security-review == 'true' && (needs.resolve-pr-context.outputs.use-api-key != 'true' || needs.resolve-pr-context.outputs.shard-count != '1' || needs.review-security.outputs.handoff == 'true' || needs.review-security.result == 'failure') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -1284,17 +1231,9 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
       max-turns: ${{ matrix.shard.sec_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
+      tools: "Read\nGrep\nGlob"
       allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
+      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -1391,17 +1330,9 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
       max-turns: ${{ matrix.shard.sec_max_turns || matrix.shard.max_turns }}
       permission-mode: dontAsk
-      tools: |
-        Read
-        Grep
-        Glob
+      tools: "Read\nGrep\nGlob"
       allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: |
-        Bash
-        Edit
-        Write
-        WebFetch
-        WebSearch
+      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
       checkout-ref: ${{ inputs.head-sha }}
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
@@ -1699,6 +1630,37 @@ jobs:
           path: ${{ runner.temp }}/structured-outputs
           merge-multiple: true
 
+      - name: Download review leg telemetry outputs
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: factory-otel-*-review-*
+          path: ${{ runner.temp }}/otel-outputs
+          merge-multiple: false
+
+      - name: Fetch PR issue comments for fallback and sticky verdict
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          COMMENTS_FILE: ${{ runner.temp }}/pr-comments.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            const prNum = Number(process.env.PR_NUMBER || '0');
+            let items = [];
+            if (Number.isInteger(prNum) && prNum > 0) {
+              try {
+                const raw = await github.paginate(github.rest.issues.listComments, {
+                  ...context.repo, issue_number: prNum, per_page: 100,
+                });
+                items = raw.map((c) => ({
+                  id: c.id, body: c.body || '', created_at: c.created_at || '', updated_at: c.updated_at || '',
+                  user: { id: c.user?.id, login: c.user?.login || '', type: c.user?.type || '' },
+                }));
+              } catch (err) { core.warning(`Could not list PR comments: ${err.message}`); }
+            }
+            fs.writeFileSync(process.env.COMMENTS_FILE, JSON.stringify(items), 'utf8');
+
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
@@ -1716,31 +1678,39 @@ jobs:
           RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
           SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
           SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
+          SEC_SKIP_REASON: ${{ needs.resolve-pr-context.outputs.security-review-skip-reason }}
+          CODE_DISABLED: ${{ needs.resolve-pr-context.outputs.code-claude-disabled }}
+          SEC_DISABLED: ${{ needs.resolve-pr-context.outputs.sec-claude-disabled }}
+          CODE_LEGS: ${{ format('api-key,{0},{1},{2},{3};subscription,{4},{5},{6},{7};fallback,{8},{9},{10},', needs.review-code.result, needs.review-code.outputs.failure-class, needs.review-code.outputs.lane-class, needs.review-code.outputs.handoff, needs.review-code-subscription.result, needs.review-code-subscription.outputs.failure-class, needs.review-code-subscription.outputs.lane-class, needs.review-code-subscription.outputs.handoff, needs.review-code-fallback.result, needs.review-code-fallback.outputs.failure-class, needs.review-code-fallback.outputs.lane-class) }}
+          SEC_LEGS: ${{ format('api-key,{0},{1},{2},{3};sync,{4},{5},{6},{7};subscription,{8},{9},{10},{11};fallback,{12},{13},{14},', needs.review-security.result, needs.review-security.outputs.failure-class, needs.review-security.outputs.lane-class, needs.review-security.outputs.handoff, needs.review-security-sync.result, needs.review-security-sync.outputs.failure-class, needs.review-security-sync.outputs.lane-class, needs.review-security-sync.outputs.handoff, needs.review-security-subscription.result, needs.review-security-subscription.outputs.failure-class, needs.review-security-subscription.outputs.lane-class, needs.review-security-subscription.outputs.handoff, needs.review-security-fallback.result, needs.review-security-fallback.outputs.failure-class, needs.review-security-fallback.outputs.lane-class) }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
-          SPEC_KEY_RES: ${{ needs.verify-spec.result }}
-          SPEC_SYNC_RES: ${{ needs.verify-spec-sync.result }}
-          SPEC_SUB_RES: ${{ needs.verify-spec-subscription.result }}
-          SPEC_FB_RES: ${{ needs.verify-spec-fallback.result }}
+          SPEC_RESULTS: ${{ format('{0},{1},{2},{3}', needs.verify-spec-fallback.result, needs.verify-spec-subscription.result, needs.verify-spec.result, needs.verify-spec-sync.result) }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           SUMMARY_FILE: ${{ runner.temp }}/pr-context/partition-summary.json
           OUTPUTS_DIR: ${{ runner.temp }}/structured-outputs
+          OTEL_DIR: ${{ runner.temp }}/otel-outputs
+          COMMENTS_FILE: ${{ runner.temp }}/pr-comments.json
           REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
         run: |
           set -euo pipefail
-          spec_res="skipped"
-          if [[ "$SPEC_FB_RES" == "success" || "$SPEC_SUB_RES" == "success" || "$SPEC_KEY_RES" == "success" || "$SPEC_SYNC_RES" == "success" ]]; then
-            spec_res="success"
-          elif [[ "$SPEC_FB_RES" == "failure" || "$SPEC_SUB_RES" == "failure" || "$SPEC_KEY_RES" == "failure" || "$SPEC_SYNC_RES" == "failure" ]]; then
-            spec_res="failure"
-          fi
-          SPEC_RES="$spec_res" node -e '
+          node -e '
             const fs = require("node:fs"), e = process.env;
+            const sr = (e.SPEC_RESULTS || "").split(",");
+            const specResult = sr.includes("success") ? "success" : sr.includes("failure") ? "failure" : "skipped";
+            const parseLegs = (raw) => (raw || "").split(";").filter(Boolean).map((row) => {
+              const [leg, result, failureClass, laneClass, handoff] = row.split(",");
+              return { leg, result, failureClass, laneClass, handoff: handoff === "true" };
+            });
             fs.writeFileSync(e.REDUCE_PAYLOAD, JSON.stringify({
               headSha: e.HEAD_SHA, ctxResult: e.CTX_RESULT, stage: e.STAGE,
               runCodeReview: e.RUN_CODE === "true", runSecurityReview: e.RUN_SEC === "true", runSpecVerify: e.RUN_SPEC === "true",
-              specEnabled: e.SPEC_ENABLED === "true", specSkip: e.SPEC_SKIP === "true", specResult: e.SPEC_RES,
-              dependabotTier: e.DEPENDABOT_TIER || "not-dependabot", runAttempt: e.RUN_ATTEMPT,
-              partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR,
+              specEnabled: e.SPEC_ENABLED === "true", specSkip: e.SPEC_SKIP === "true", specResult,
+              securitySkipReason: e.SEC_SKIP_REASON || "", dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
+              runAttempt: e.RUN_ATTEMPT, partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR,
+              otelOutputsDir: e.OTEL_DIR, commentsFile: e.COMMENTS_FILE,
+              expectedCodexBotId: 199175422, expectedCodexBotLogin: "chatgpt-codex-connector[bot]",
+              codeClaudeDisabled: e.CODE_DISABLED === "true", securityClaudeDisabled: e.SEC_DISABLED === "true",
+              codeLegOutcomes: parseLegs(e.CODE_LEGS), securityLegOutcomes: parseLegs(e.SEC_LEGS),
             }));
           '
 
@@ -1771,8 +1741,10 @@ jobs:
             const fs = require("node:fs"), e = process.env, r = JSON.parse(e.REDUCED_JSON || "{}");
             fs.writeFileSync(e.COMMENT_PAYLOAD, JSON.stringify({
               outcome: String(r.pipelineOutcome || "fail"), headSha: e.HEAD_SHA || "",
-              codeVerdict: String(r.codeVerdict || "fail"), codeFindingsCount: Number(r.codeFindingsCount ?? 0),
-              securityVerdict: String(r.securityVerdict || "fail"), securityFindingsCount: Number(r.securityFindingsCount ?? 0),
+              codeVerdict: String(r.codeVerdict || "fail"), codeProvenance: String(r.codeProvenance || ""),
+              codeFindingsCount: Number(r.codeFindingsCount ?? 0),
+              securityVerdict: String(r.securityVerdict || "fail"), securityProvenance: String(r.securityProvenance || ""),
+              securitySkipReason: String(r.securitySkipReason || ""), securityFindingsCount: Number(r.securityFindingsCount ?? 0),
               specStatus: String(r.specStatus || "hold"), verifyHold: Boolean(r.verifyHold),
               coverageMode: e.COVERAGE_MODE || "full", shardCount: e.SHARD_COUNT || "1",
               riskTier: e.RISK_TIER || "unknown", riskScore: e.RISK_SCORE || "0",
@@ -1809,6 +1781,7 @@ jobs:
           INVARIANT_COUNT: ${{ needs.triage-bot-threads.outputs.invariant-protected-count }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           DEPENDABOT_REASONS: ${{ needs.resolve-pr-context.outputs.dependabot-reasons }}
+          COMMENTS_FILE: ${{ runner.temp }}/pr-comments.json
           COMMENT_OUT: ${{ runner.temp }}/factory-pr-verdict-comment.md
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-pr-pipeline-summary.json
         with:
@@ -1822,10 +1795,7 @@ jobs:
               const resolveMutation = `
                 mutation($threadId: ID!) {
                   resolveReviewThread(input: { threadId: $threadId }) {
-                    thread {
-                      id
-                      isResolved
-                    }
+                    thread { id isResolved }
                   }
                 }
               `;
@@ -1833,9 +1803,7 @@ jobs:
                 if (typeof threadId !== 'string' || threadId === '') continue;
                 try {
                   const res = await github.graphql(resolveMutation, { threadId });
-                  if (res?.resolveReviewThread?.thread?.isResolved) {
-                    resolvedCount += 1;
-                  }
+                  if (res?.resolveReviewThread?.thread?.isResolved) resolvedCount += 1;
                 } catch (error) {
                   core.info(`Could not resolve thread ${threadId}: ${error.message}`);
                 }
@@ -1843,7 +1811,10 @@ jobs:
             }
 
             const codeVerdict = String(reduced.codeVerdict || 'fail');
+            const codeProvenance = String(reduced.codeProvenance || '');
             const secVerdict = String(reduced.securityVerdict || 'fail');
+            const secProvenance = String(reduced.securityProvenance || '');
+            const secSkipReason = String(reduced.securitySkipReason || '');
             const specStatus = String(reduced.specStatus || 'hold');
             const verifyHold = Boolean(reduced.verifyHold);
             const outcome = String(reduced.pipelineOutcome || 'fail');
@@ -1859,6 +1830,14 @@ jobs:
 
             const stageStatus = outcome === 'pass' ? 'pass' : outcome === 'hold' ? 'hold' : 'fail';
             const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
+            const codeMetric = codeProvenance
+              ? `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s), provenance: ${codeProvenance})`
+              : `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s))`;
+            const secMetric = secVerdict === 'skip' && secSkipReason
+              ? `skip (reason: ${secSkipReason})`
+              : secProvenance
+                ? `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s), provenance: ${secProvenance})`
+                : `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s))`;
             fs.writeFileSync(
               process.env.SUMMARY_PAYLOAD,
               JSON.stringify({
@@ -1878,8 +1857,8 @@ jobs:
                     process.env.DEPENDABOT_TIER && process.env.DEPENDABOT_TIER !== 'not-dependabot'
                       ? `${process.env.DEPENDABOT_TIER}${process.env.DEPENDABOT_REASONS ? ` (${process.env.DEPENDABOT_REASONS})` : ''}`
                       : 'n/a',
-                  codeReview: `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s))`,
-                  securityReview: `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s))`,
+                  codeReview: codeMetric,
+                  securityReview: secMetric,
                   specVerify: `${specStatus} (verifyHold=${verifyHold})`,
                   botThreadsResolved: `${resolvedCount} (invariant-protected: ${process.env.INVARIANT_COUNT || '0'})`,
                   pipelineOutcome: outcome,
@@ -1892,35 +1871,18 @@ jobs:
             if (Number.isInteger(prNum) && prNum > 0 && fs.existsSync(process.env.COMMENT_OUT)) {
               try {
                 const marker = '<!-- factory-pr-pipeline-verdict -->';
-                const comments = await github.paginate(github.rest.issues.listComments, {
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: prNum,
-                  per_page: 100,
-                });
+                const comments = fs.existsSync(process.env.COMMENTS_FILE)
+                  ? JSON.parse(fs.readFileSync(process.env.COMMENTS_FILE, 'utf8'))
+                  : await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: prNum, per_page: 100 });
                 const existing = comments.find(
-                  (c) =>
-                    c.user?.type === 'Bot' &&
-                    c.user?.login === 'github-actions[bot]' &&
-                    typeof c.body === 'string' &&
-                    c.body.includes(marker),
+                  (c) => c.user?.type === 'Bot' && c.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.includes(marker),
                 );
-                if (existing || outcome !== 'pass' || summaryFindings.length > 0) {
+                if (existing || outcome !== 'pass' || summaryFindings.length > 0 || codeProvenance !== '' || secProvenance !== '' || secSkipReason !== '') {
                   const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
                   if (existing) {
-                    await github.rest.issues.updateComment({
-                      owner: context.repo.owner,
-                      repo: context.repo.repo,
-                      comment_id: existing.id,
-                      body,
-                    });
+                    await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
                   } else {
-                    await github.rest.issues.createComment({
-                      owner: context.repo.owner,
-                      repo: context.repo.repo,
-                      issue_number: prNum,
-                      body,
-                    });
+                    await github.rest.issues.createComment({ ...context.repo, issue_number: prNum, body });
                   }
                 }
               } catch (error) {

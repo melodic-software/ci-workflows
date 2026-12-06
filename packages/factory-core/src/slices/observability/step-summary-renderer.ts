@@ -76,8 +76,11 @@ export interface PrVerdictCommentInput {
   readonly outcome: string;
   readonly headSha: string;
   readonly codeVerdict: string;
+  readonly codeProvenance?: string;
   readonly codeFindingsCount?: number;
   readonly securityVerdict: string;
+  readonly securityProvenance?: string;
+  readonly securitySkipReason?: string;
   readonly securityFindingsCount?: number;
   readonly specStatus?: string;
   readonly verifyHold?: boolean;
@@ -108,14 +111,24 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
     : [];
   const findings = Array.isArray(input.findings) ? input.findings : [];
 
+  const codeDetail = input.codeProvenance
+    ? `\`${escapeCell(input.codeVerdict)}\` (${input.codeFindingsCount ?? 0} finding(s), provenance: \`${escapeCell(input.codeProvenance)}\`)`
+    : `\`${escapeCell(input.codeVerdict)}\` (${input.codeFindingsCount ?? 0} finding(s))`;
+  const secDetail =
+    input.securityVerdict === "skip" && input.securitySkipReason
+      ? `\`skip\` (reason: \`${escapeCell(input.securitySkipReason)}\`)`
+      : input.securityProvenance
+        ? `\`${escapeCell(input.securityVerdict)}\` (${input.securityFindingsCount ?? 0} finding(s), provenance: \`${escapeCell(input.securityProvenance)}\`)`
+        : `\`${escapeCell(input.securityVerdict)}\` (${input.securityFindingsCount ?? 0} finding(s))`;
+
   const lines = [
     PR_VERDICT_COMMENT_MARKER,
     `### Factory PR Pipeline: ${formatOutcomeBadge(input.outcome)} (\`${shortSha}\`)`,
     "",
     "| Check | Result |",
     "| --- | --- |",
-    `| Code review | \`${escapeCell(input.codeVerdict)}\` (${input.codeFindingsCount ?? 0} finding(s)) |`,
-    `| Security review | \`${escapeCell(input.securityVerdict)}\` (${input.securityFindingsCount ?? 0} finding(s)) |`,
+    `| Code review | ${codeDetail} |`,
+    `| Security review | ${secDetail} |`,
   ];
   if (input.specStatus) {
     lines.push(
