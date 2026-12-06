@@ -37,3 +37,13 @@ export const CHECK_SEVERITIES = Object.freeze({
   WARNING: /** @type {const} */ ("warning"),
   INFO: /** @type {const} */ ("info"),
 });
+
+export const SHA_PATTERN = /^[0-9a-f]{40}$/iu;
+
+export const MERGE_HOLD_LABELS = Object.freeze([
+  "needs-human",
+  "needs-owner-decision",
+  "security: outside-actor",
+  "do-not-merge",
+  "wip",
+]);

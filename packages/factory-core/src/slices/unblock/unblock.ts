@@ -4,13 +4,12 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { MERGE_HOLD_LABELS, SHA_PATTERN } from "../../shared/constants.mjs";
 import type {
   UnblockEligibilityResult,
   UnblockStatus,
 } from "../../shared/policy-types.ts";
-import { MERGE_HOLD_LABELS } from "./auto-merge.ts";
-import { SHA_PATTERN } from "./auto-merge-graphql.ts";
-import { truncateUtf8ToBytes, utf8ByteLength } from "./diff-parser.ts";
+import { truncateUtf8ToBytes, utf8ByteLength } from "../../shared/utf8.ts";
 import {
   formatUnblockRoundMarker,
   parseUnblockRoundMarkers,

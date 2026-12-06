@@ -11,7 +11,7 @@ import type {
   BotTriageSummary,
   ProtectedTriageDomain,
 } from "../../shared/policy-types.ts";
-import { SoundnessViolationError } from "./soundness-guards.ts";
+import { SoundnessViolationError } from "../../shared/result.ts";
 
 export const PROTECTED_TRIAGE_DOMAINS: readonly ProtectedTriageDomain[] =
   Object.freeze(["security", "privacy", "auth", "migration", "concurrency"]);

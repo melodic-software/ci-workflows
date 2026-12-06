@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-
+import { reducePrPipelineVerdicts } from "../pr-pipeline/index.mjs";
 import {
   classifyDependabotPr,
   findDependabotProtectedPaths,
   parseDependabotCommitMetadata,
 } from "./dependabot-tier.ts";
-import { reducePrPipelineVerdicts } from "./verdict-reducer.ts";
 
 const HEAD_SHA = "a".repeat(40);
 const BOT_ID = 49699333;
