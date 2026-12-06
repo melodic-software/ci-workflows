@@ -251,3 +251,30 @@ test("root agent instructions stay minimal and shadow docs/reference/ stays abse
     "docs/reference/ must stay empty; document action/workflow inputs inline in YAML",
   );
 });
+
+test("no cross-boundary deep parent traversals in .github/ or packages/", () => {
+  const deepParentRe = /(?:\.\.[\\/]){3,}/u;
+  const skipDirs = new Set(["node_modules", ".git", "fixtures"]);
+  const violations = [];
+  for (const dir of [
+    path.join(REPO_ROOT, ".github"),
+    path.join(REPO_ROOT, "packages"),
+  ]) {
+    for (const file of walkFiles(dir, { skipDirs })) {
+      const text = fs.readFileSync(file, "utf8");
+      const lines = text.split(/\r?\n/u);
+      for (let i = 0; i < lines.length; i += 1) {
+        if (deepParentRe.test(lines[i])) {
+          violations.push(
+            `${path.relative(REPO_ROOT, file)}:${i + 1}: ${lines[i].trim()}`,
+          );
+        }
+      }
+    }
+  }
+  assert.deepEqual(
+    violations,
+    [],
+    `deep parent traversals found; use package.json imports, marker lookup, or canonical URIs:\n${violations.join("\n")}`,
+  );
+});

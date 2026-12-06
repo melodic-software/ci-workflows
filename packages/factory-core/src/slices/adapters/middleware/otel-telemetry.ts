@@ -10,8 +10,8 @@ import {
   buildFactorySpanAttributes,
   buildLaneOutcomeEvent,
   buildOtlpSpanRecord,
-} from "../../../shared/otel-telemetry.ts";
-import type { AgentUsage, FailureClass } from "../../../shared/types.ts";
+} from "#shared/otel-telemetry.ts";
+import type { AgentUsage, FailureClass } from "#shared/types.ts";
 import type {
   AgentMiddleware,
   AgentTelemetryRecord,

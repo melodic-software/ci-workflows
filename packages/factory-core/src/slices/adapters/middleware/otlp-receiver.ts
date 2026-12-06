@@ -9,7 +9,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import zlib from "node:zlib";
 
-import { ok } from "../../../shared/result.ts";
+import { ok } from "#shared/result.ts";
 import { ADAPTER_OUTPUT_FILES } from "../adapter-constants.mjs";
 import {
   holdsCredential,

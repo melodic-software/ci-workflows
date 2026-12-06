@@ -69,14 +69,20 @@ function isNodeBuiltin(spec) {
 }
 
 /**
- * Resolve a relative import from `fromFile` to an actual `.mjs` / `.ts` / `.d.ts` file path.
+ * Resolve a relative or `#shared/*` subpath import from `fromFile` to an actual `.mjs` / `.ts` / `.d.ts` file path.
  * @param {string} fromFile
  * @param {string} spec
  * @returns {string | null}
  */
 function resolveRelativeImport(fromFile, spec) {
-  if (!spec.startsWith(".")) return null;
-  const candidate = path.resolve(path.dirname(fromFile), spec);
+  let candidate;
+  if (spec.startsWith("#shared/")) {
+    candidate = path.resolve(SHARED_ROOT, spec.slice("#shared/".length));
+  } else if (spec.startsWith(".")) {
+    candidate = path.resolve(path.dirname(fromFile), spec);
+  } else {
+    return null;
+  }
   if (existsSync(candidate)) return candidate;
   if (candidate.endsWith(".js")) {
     const tsFile = `${candidate.slice(0, -3)}.ts`;

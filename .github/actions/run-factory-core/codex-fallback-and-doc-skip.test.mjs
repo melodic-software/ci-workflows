@@ -15,7 +15,7 @@ import {
   CODEX_BOT_USER_LOGIN,
   CODEX_CODE_REQUEST_MARKER_PREFIX,
   CODEX_SECURITY_REQUEST_MARKER_PREFIX,
-} from "../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import { executeCommand, executeCommandAsync } from "./cli.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");

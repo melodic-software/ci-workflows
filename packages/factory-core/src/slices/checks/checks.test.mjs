@@ -4,11 +4,15 @@ import { test } from "node:test";
 import {
   DEFAULT_PARALLEL_CHECK_IDS,
   evaluateBidiUnicode,
+  evaluateCantFailTests,
   evaluateChecksOutcome,
   evaluateContextBudgets,
+  evaluateDeepParentTraversals,
   evaluateFactoryRatchets,
   evaluateFunctionParams,
   evaluateInlineRunLines,
+  evaluateInlineScriptLines,
+  evaluateMutationSignal,
   evaluateStaticAnalysisRatchet,
   parseBiomeJsonFindings,
   parseKnipJsonFindings,
@@ -427,4 +431,244 @@ test("evaluateFactoryRatchets ratchets context-budget against baseFiles in auto 
   });
   assert.equal(enforcing.ok, false);
   assert.equal(enforcing.blockingFindings[0]?.rule, "context-budget");
+});
+
+test("evaluateInlineScriptLines enforces maxInlineScriptLines with shrinking ratchets", () => {
+  /** @param {number} lineCount */
+  const makeScriptYaml = (lineCount) =>
+    [
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - uses: actions/github-script@deadbeef",
+      "        with:",
+      "          script: |",
+      ...Array.from(
+        { length: lineCount },
+        (_, i) => `            const v${i} = ${i};`,
+      ),
+    ].join("\n");
+
+  const clean = evaluateInlineScriptLines(
+    [{ path: ".github/workflows/ci.yml", content: makeScriptYaml(15) }],
+    15,
+  );
+  assert.equal(clean.length, 0);
+
+  const oversized = evaluateInlineScriptLines(
+    [
+      { path: ".github/workflows/ci.yml", content: makeScriptYaml(16) },
+      { path: ".github/actions/demo/action.yml", content: makeScriptYaml(18) },
+    ],
+    15,
+  );
+  assert.equal(oversized.length, 2);
+  assert.equal(oversized[0]?.rule, "max-inline-script-lines");
+  assert.equal(oversized[0]?.actual, 16);
+  assert.equal(oversized[1]?.actual, 18);
+
+  const unchangedLegacy = evaluateFactoryRatchets({
+    files: [{ path: ".github/workflows/ci.yml", content: makeScriptYaml(18) }],
+    baseFiles: [
+      { path: ".github/workflows/ci.yml", content: makeScriptYaml(18) },
+    ],
+    mode: "auto",
+  });
+  assert.equal(unchangedLegacy.ok, true);
+  assert.equal(unchangedLegacy.advisoryFindings.length, 1);
+
+  const grown = evaluateFactoryRatchets({
+    files: [{ path: ".github/workflows/ci.yml", content: makeScriptYaml(19) }],
+    baseFiles: [
+      { path: ".github/workflows/ci.yml", content: makeScriptYaml(18) },
+    ],
+    mode: "auto",
+  });
+  assert.equal(grown.ok, false);
+  assert.equal(grown.blockingFindings[0]?.rule, "max-inline-script-lines");
+
+  const brandNew = evaluateFactoryRatchets({
+    files: [{ path: ".github/workflows/new.yml", content: makeScriptYaml(16) }],
+    baseFiles: [],
+    mode: "auto",
+  });
+  assert.equal(brandNew.ok, false);
+  assert.equal(brandNew.blockingFindings[0]?.rule, "max-inline-script-lines");
+});
+
+test("evaluateDeepParentTraversals blocks 3+ level parent traversals while allowing shallow relative paths", () => {
+  const depth3 = "../".repeat(3);
+  const depth4 = "../".repeat(4);
+  const clean = evaluateDeepParentTraversals([
+    { path: "src/a.mjs", content: 'import { x } from "./b.mjs";\n' },
+    {
+      path: "src/sub/c.ts",
+      content: 'import { y } from "../../shared/y.ts";\n',
+    },
+    {
+      path: "fixtures/sample.mjs",
+      content: `import "${depth3}ignored.mjs";\n`,
+    },
+  ]);
+  assert.equal(clean.length, 0);
+
+  const violations = evaluateDeepParentTraversals([
+    {
+      path: ".github/actions/demo/run.mjs",
+      content: `import { x } from "${depth3}packages/core/index.mjs";\n`,
+    },
+    {
+      path: ".github/actions/demo/ensure.sh",
+      content: `file="$dir/${depth4}.node-version"\n`,
+    },
+  ]);
+  assert.equal(violations.length, 2);
+  assert.equal(violations[0]?.rule, "no-deep-parent-traversal");
+  assert.equal(violations[0]?.actual, 3);
+  assert.equal(violations[1]?.actual, 4);
+
+  assert.equal(
+    evaluateDeepParentTraversals(
+      [{ path: "src/a.mjs", content: `import "${depth3}x.mjs";\n` }],
+      "off",
+    ).length,
+    0,
+  );
+
+  const deepened = evaluateFactoryRatchets({
+    files: [{ path: "src/a.mjs", content: `import "${depth4}x.mjs";\n` }],
+    baseFiles: [{ path: "src/a.mjs", content: `import "${depth3}x.mjs";\n` }],
+    mode: "auto",
+  });
+  assert.equal(deepened.ok, false);
+  assert.equal(deepened.blockingFindings[0]?.rule, "no-deep-parent-traversal");
+
+  const unchanged = evaluateFactoryRatchets({
+    files: [{ path: "src/a.mjs", content: `import "${depth3}x.mjs";\n` }],
+    baseFiles: [{ path: "src/a.mjs", content: `import "${depth3}x.mjs";\n` }],
+    mode: "auto",
+  });
+  assert.equal(unchanged.ok, true);
+  assert.equal(unchanged.advisoryFindings.length, 1);
+});
+
+test("evaluateCantFailTests detects tautological and zero-assertion tests without false positives on clean tests", () => {
+  const cleanJs = [
+    'import assert from "node:assert/strict";',
+    'import { test } from "node:test";',
+    "function checkResult(got, want) { assert.equal(got, want); }",
+    'test("checks real behavior and regexes with braces", () => {',
+    "  const re = /^\\}/u;",
+    '  const fixture = "assert.equal(x, x); expect(true).toBe(true);";',
+    '  assert.equal(re.test("}"), true);',
+    "  checkResult(fixture.length > 0, true);",
+    "});",
+    'test("delegates to asserting helper", () => {',
+    "  checkResult(2 + 2, 4);",
+    "});",
+  ].join("\n");
+
+  const cleanPy = [
+    "def helper(val):",
+    "    assert val == 42",
+    "",
+    "def test_valid():",
+    "    helper(42)",
+  ].join("\n");
+
+  assert.equal(
+    evaluateCantFailTests([
+      { path: "src/clean.test.mjs", content: cleanJs },
+      { path: "tests/test_clean.py", content: cleanPy },
+      { path: "src/not-a-test.mjs", content: "assert.equal(x, x);\n" },
+    ]).length,
+    0,
+  );
+
+  const badJs = [
+    'test("self compare", () => {',
+    "  assert.equal(result, result);",
+    "  expect(true).toBe(true);",
+    "  assert.ok(true);",
+    "});",
+    'test("does nothing", () => {',
+    "  const value = 1 + 1;",
+    "  void value;",
+    "});",
+  ].join("\n");
+
+  const badPy = [
+    "def test_tautology():",
+    "    assert x == x",
+    "    assert True",
+    "",
+    "def test_empty():",
+    "    x = 1 + 1",
+    "    print(x)",
+  ].join("\n");
+
+  const found = evaluateCantFailTests([
+    { path: "src/bad.test.mjs", content: badJs },
+    { path: "tests/test_bad.py", content: badPy },
+  ]);
+  assert.deepEqual(
+    found.map((f) => ({ file: f.file, kind: f.kind })),
+    [
+      { file: "src/bad.test.mjs", kind: "self-comparison" },
+      { file: "src/bad.test.mjs", kind: "self-comparison" },
+      { file: "src/bad.test.mjs", kind: "constant-truthy" },
+      { file: "src/bad.test.mjs", kind: "zero-assertions" },
+      { file: "tests/test_bad.py", kind: "self-comparison" },
+      { file: "tests/test_bad.py", kind: "constant-truthy" },
+      { file: "tests/test_bad.py", kind: "zero-assertions" },
+    ],
+  );
+
+  const introduced = evaluateFactoryRatchets({
+    files: [{ path: "src/bad.test.mjs", content: badJs }],
+    baseFiles: [{ path: "src/bad.test.mjs", content: cleanJs }],
+    mode: "auto",
+  });
+  assert.equal(introduced.ok, false);
+  assert.equal(introduced.blockingFindings.length, 4);
+  assert.equal(introduced.blockingFindings[0]?.rule, "cant-fail-test");
+});
+
+test("evaluateMutationSignal evaluates diff-scoped mutation kill rates and skips cleanly when absent", () => {
+  const skipped = evaluateMutationSignal({});
+  assert.equal(skipped.status, "skip");
+  assert.equal(skipped.killRatePct, null);
+  assert.equal(skipped.findings.length, 0);
+
+  const report = {
+    files: [
+      { path: "src/changed.ts", killed: 8, survived: 2, timeout: 0 },
+      { path: "src/untouched.ts", killed: 1, survived: 9, timeout: 0 },
+    ],
+  };
+
+  const passScoped = evaluateMutationSignal({
+    mutationReport: report,
+    changedFiles: ["src/changed.ts"],
+    minKillRatePct: 75,
+  });
+  assert.equal(passScoped.status, "pass");
+  assert.equal(passScoped.killRatePct, 80);
+  assert.deepEqual(passScoped.scopedFiles, ["src/changed.ts"]);
+  assert.equal(passScoped.findings.length, 0);
+
+  const failScoped = evaluateFactoryRatchets({
+    files: [{ path: "src/changed.ts", content: "export const x = 1;\n" }],
+    changedFiles: ["src/changed.ts"],
+    mutationReport: {
+      files: [{ path: "src/changed.ts", killed: 4, survived: 6 }],
+    },
+    ratchets: { mutationMinKillRatePct: 60 },
+    mode: "auto",
+  });
+  assert.equal(failScoped.ok, false);
+  assert.equal(failScoped.mutationSignal.status, "fail");
+  assert.equal(failScoped.mutationSignal.killRatePct, 40);
+  assert.equal(failScoped.blockingFindings[0]?.rule, "mutation-kill-rate");
+  assert.equal(failScoped.report.metrics?.mutationKillRatePct, 40);
 });

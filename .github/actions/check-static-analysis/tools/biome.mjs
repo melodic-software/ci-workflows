@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-import { parseBiomeJsonFindings } from "../../../../packages/factory-core/src/slices/checks/index.mjs";
+import { parseBiomeJsonFindings } from "#factory-core/checks";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
 import {

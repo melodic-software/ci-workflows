@@ -22,7 +22,7 @@ import {
   parseScopeKnowledgeBase,
   planDossierCompensation,
   renderStageStepSummary,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import { readPayload } from "./shared.mjs";
 
 const DEFAULT_SCOPE_PATHS = Object.freeze([".out-of-scope/", "SCOPE.md"]);

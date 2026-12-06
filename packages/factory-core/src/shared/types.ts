@@ -298,8 +298,12 @@ export interface ResolvedFactoryConfig {
     readonly affectedTestCommand?: string;
     readonly ratchets: {
       readonly maxInlineRunLines: number;
+      readonly maxInlineScriptLines: number;
       readonly maxParams: number;
       readonly bidiUnicode: "off" | "warn" | "error";
+      readonly noDeepParentTraversal: "off" | "warn" | "error";
+      readonly cantFailTests: "off" | "warn" | "error";
+      readonly mutationMinKillRatePct: number;
       readonly contextBudgetsKb: Readonly<Record<string, number>>;
     };
   };

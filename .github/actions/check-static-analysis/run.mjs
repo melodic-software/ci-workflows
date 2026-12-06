@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { STATIC_ANALYSIS_TOOLS } from "../../../packages/factory-core/src/slices/checks/index.mjs";
+import { STATIC_ANALYSIS_TOOLS } from "#factory-core/checks";
 import { checkBiome } from "./tools/biome.mjs";
 import {
   createRepoSnapshot,

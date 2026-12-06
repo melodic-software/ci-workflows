@@ -11,7 +11,7 @@ import {
   parseGitRawCachedDiff,
   SYMLINK_MODE,
   validateStagedEntries,
-} from "../../../packages/factory-core/src/shared/verified-commit.mjs";
+} from "#factory-core/verified-commit";
 
 /**
  * Clean staged/working-tree modifications after rejecting an unsafe patch.

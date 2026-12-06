@@ -13,7 +13,7 @@ import {
   resolveProviderCredentialBinding,
   resolveRunnerCredentialValue,
   resolveStageAdapterConfig,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import {
   DEFAULT_MAX_TURNS,
   formatAdapterResult,
@@ -160,7 +160,7 @@ async function handleInvokeAgentAdapter(ctx) {
       ? payload.timeoutMs
       : undefined;
 
-  /** @type {import("../../../../packages/factory-core/src/slices/adapters/pipeline-types.ts").AgentTelemetryRecord | undefined} */
+  /** @type {import("#factory-core/adapters/pipeline-types").AgentTelemetryRecord | undefined} */
   let telemetryRecord;
   const adapter = resolveAgentAdapter({
     providerId,

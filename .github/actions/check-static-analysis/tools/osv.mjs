@@ -10,7 +10,7 @@ import path from "node:path";
 import {
   evaluateStaticAnalysisRatchet,
   parseOsvJsonFindings,
-} from "../../../../packages/factory-core/src/slices/checks/index.mjs";
+} from "#factory-core/checks";
 import { LOCKFILE_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,

@@ -2,7 +2,7 @@
  * GitHub GraphQL and Git Data REST API transport helpers for `publish-verified-commit`.
  */
 
-import { CREATE_COMMIT_ON_BRANCH_MUTATION } from "../../../packages/factory-core/src/shared/verified-commit.mjs";
+import { CREATE_COMMIT_ON_BRANCH_MUTATION } from "#factory-core/verified-commit";
 
 /**
  * Encode branch segments for GitHub Git Refs REST paths.

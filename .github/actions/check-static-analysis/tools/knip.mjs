@@ -9,7 +9,7 @@ import path from "node:path";
 import {
   evaluateStaticAnalysisRatchet,
   parseKnipJsonFindings,
-} from "../../../../packages/factory-core/src/slices/checks/index.mjs";
+} from "#factory-core/checks";
 import { JS_TS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,

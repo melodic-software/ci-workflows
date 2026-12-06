@@ -12,7 +12,7 @@ import {
   planStageExecution,
   renderStageStepSummary,
   resolveTierForAdapter,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import {
   DEFAULT_STAGE_ROUTING,
   loadWorkspaceConfig,

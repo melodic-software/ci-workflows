@@ -6,7 +6,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { evaluateStaticAnalysisRatchet } from "../../../../packages/factory-core/src/slices/checks/index.mjs";
+import { evaluateStaticAnalysisRatchet } from "#factory-core/checks";
 import { SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
 
 /**

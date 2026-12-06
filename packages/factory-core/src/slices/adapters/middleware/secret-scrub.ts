@@ -4,7 +4,7 @@
  * and returned error messages before logging, writing transcripts, or returning to callers.
  */
 
-import { err } from "../../../shared/result.ts";
+import { err } from "#shared/result.ts";
 import { holdsCredential, scrubCredentials } from "../adapter-security.mjs";
 import type { AgentMiddleware } from "../pipeline-types.ts";
 

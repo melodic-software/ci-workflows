@@ -2,7 +2,17 @@
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-version_file=${1:-$script_dir/../../../.node-version}
+version_file=${1:-}
+if [[ -z $version_file ]]; then
+  search_dir=$script_dir
+  while [[ $search_dir != / ]]; do
+    if [[ -r $search_dir/.node-version ]]; then
+      version_file="$search_dir/.node-version"
+      break
+    fi
+    search_dir=$(dirname "$search_dir")
+  done
+fi
 pinned=""
 if [[ -r $version_file ]]; then
   pinned=$(tr -d '[:space:]' <"$version_file")

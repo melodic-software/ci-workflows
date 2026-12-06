@@ -4,8 +4,8 @@
  * values and closed handoff reasons (`credit-stop` | `limit-stop` | `auth`).
  */
 
-import { err } from "../../../shared/result.ts";
-import type { FailureClass, FailureDetail } from "../../../shared/types.ts";
+import { err } from "#shared/result.ts";
+import type { FailureClass, FailureDetail } from "#shared/types.ts";
 import { ADAPTER_ERROR_CODES } from "../adapter-constants.mjs";
 import type { AgentMiddleware, AgentRawExecution } from "../pipeline-types.ts";
 import {

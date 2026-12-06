@@ -256,4 +256,21 @@ else
   bad "ensure-node reuses supported preinstalled node on PATH" "rc=$rc path=$(cat "$T/preinstalled-path/path") out=$out"
 fi
 
+mkdir -p "$T/dynamic-root/.github/actions/setup-pinned-node" "$T/dynamic-root/cache/node/24.21.0/x64/bin"
+printf '24.21.0\n' >"$T/dynamic-root/.node-version"
+cp "$ENSURE" "$T/dynamic-root/.github/actions/setup-pinned-node/ensure-node.sh"
+printf '#!/bin/sh\necho v24.21.0\n' >"$T/dynamic-root/cache/node/24.21.0/x64/bin/node"
+chmod +x "$T/dynamic-root/cache/node/24.21.0/x64/bin/node"
+touch "$T/dynamic-root/cache/node/24.21.0/x64.complete"
+: >"$T/dynamic-root/path"
+out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/dynamic-root/empty" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/dynamic-root/cache" GITHUB_PATH="$T/dynamic-root/path" \
+  bash "$T/dynamic-root/.github/actions/setup-pinned-node/ensure-node.sh" 2>&1)
+rc=$?
+if [[ $rc -eq 0 && $(cat "$T/dynamic-root/path") == "$T/dynamic-root/cache/node/24.21.0/x64/bin" ]]; then
+  ok "ensure-node locates ancestor .node-version dynamically without an explicit path argument"
+else
+  bad "ensure-node locates ancestor .node-version dynamically" "rc=$rc path=$(cat "$T/dynamic-root/path") out=$out"
+fi
+
 report

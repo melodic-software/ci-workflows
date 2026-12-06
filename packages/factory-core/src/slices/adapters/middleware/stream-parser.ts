@@ -8,7 +8,7 @@ import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { err, ok } from "../../../shared/result.ts";
+import { err, ok } from "#shared/result.ts";
 import { ADAPTER_OUTPUT_FILES } from "../adapter-constants.mjs";
 import {
   holdsCredential,

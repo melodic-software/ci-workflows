@@ -18,7 +18,7 @@ import {
   DEFAULT_FACTORY_CONFIG,
   EFFORT_ESCALATION,
   loadConfig,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 
 export const BUNDLED_ROOT = path.resolve(
   import.meta.dirname,

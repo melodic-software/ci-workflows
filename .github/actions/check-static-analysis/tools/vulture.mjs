@@ -4,7 +4,7 @@
 
 import { spawnSync } from "node:child_process";
 
-import { parseVultureTextFindings } from "../../../../packages/factory-core/src/slices/checks/index.mjs";
+import { parseVultureTextFindings } from "#factory-core/checks";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import { assertProcessSucceeded, hasCommand } from "./npm-provisioner.mjs";

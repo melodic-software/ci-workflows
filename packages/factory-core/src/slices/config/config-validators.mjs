@@ -4,6 +4,7 @@
  */
 
 import { DEFAULT_FACTORY_CONFIG } from "./config-defaults.mjs";
+import { parseChecksRatchets } from "./ratchet-config-parser.mjs";
 import {
   applyVerifierRoutingPolicy,
   validateStageModelAndEscalation,
@@ -41,7 +42,6 @@ const ALLOWED_ADAPTERS = new Set([
 ]);
 const ALLOWED_EFFORTS = new Set(["low", "medium", "high", "max"]);
 const ALLOWED_MODES = new Set(["deterministic", "tiered", "llm"]);
-const ALLOWED_BIDI = new Set(["off", "warn", "error"]);
 const RUNNER_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
 const PROMPT_PATH_PATTERN =
   /^(?:\.github\/prompts|packages\/factory-core\/src\/slices\/[a-z0-9-]+)\/[a-z0-9][a-z0-9-]*\.md$/u;
@@ -146,58 +146,13 @@ export function parseChecks(raw) {
     }
     tools = Object.freeze(/** @type {CheckTool[]} */ ([...new Set(obj.tools)]));
   }
-  const baseRatchets = DEFAULT_FACTORY_CONFIG.checks.ratchets;
-  let ratchets = baseRatchets;
-  if (obj.ratchets !== undefined) {
-    const rawRatchets = expectRecord(obj.ratchets, "checks.ratchets");
-    assertAllowedKeys(
-      rawRatchets,
-      new Set([
-        "maxInlineRunLines",
-        "maxParams",
-        "bidiUnicode",
-        "contextBudgetsKb",
-      ]),
-      "checks.ratchets",
-    );
-    const maxInlineRunLines =
-      rawRatchets.maxInlineRunLines ?? baseRatchets.maxInlineRunLines;
-    const maxParams = rawRatchets.maxParams ?? baseRatchets.maxParams;
-    const bidiUnicode = rawRatchets.bidiUnicode ?? baseRatchets.bidiUnicode;
-    assertPositiveInt(
-      maxInlineRunLines,
-      "checks.ratchets.maxInlineRunLines must be a positive integer",
-    );
-    assertPositiveInt(
-      maxParams,
-      "checks.ratchets.maxParams must be a positive integer",
-    );
-    assertEnum(
-      bidiUnicode,
-      ALLOWED_BIDI,
-      "checks.ratchets.bidiUnicode must be off, warn, or error",
-    );
-    const budgets = { ...baseRatchets.contextBudgetsKb };
-    if (rawRatchets.contextBudgetsKb !== undefined) {
-      const budgetMap = expectRecord(
-        rawRatchets.contextBudgetsKb,
-        "checks.ratchets.contextBudgetsKb",
-      );
-      for (const [key, val] of Object.entries(budgetMap)) {
-        assertPositiveInt(
-          val,
-          `checks.ratchets.contextBudgetsKb.${key} must be a positive integer`,
-        );
-        budgets[key] = /** @type {number} */ (val);
-      }
-    }
-    ratchets = Object.freeze({
-      maxInlineRunLines: /** @type {number} */ (maxInlineRunLines),
-      maxParams: /** @type {number} */ (maxParams),
-      bidiUnicode: /** @type {"off" | "warn" | "error"} */ (bidiUnicode),
-      contextBudgetsKb: Object.freeze(budgets),
-    });
-  }
+  const ratchets = parseChecksRatchets(obj.ratchets, {
+    expectRecord,
+    assertAllowedKeys,
+    assertEnum,
+    assertPositiveInt,
+    ConfigValidationError,
+  });
   if (obj.affectedTestCommand !== undefined) {
     if (
       typeof obj.affectedTestCommand !== "string" ||

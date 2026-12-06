@@ -1,5 +1,5 @@
 {
-  "$schema": "../../../../schemas/prompt-manifest.v1.schema.json",
+  "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/prompt-manifest.v1.schema.json",
   "schemaVersion": 1,
   "lane": "unblock-fix",
   "effect": "mutate-branch",

@@ -19,7 +19,7 @@ import {
   renderStageStepSummary,
   resolvePrTemplateMarkdown,
   triageBotThreads,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import {
   loadWorkspaceConfig,
   readOptionalPayload,

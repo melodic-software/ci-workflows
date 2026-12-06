@@ -19,7 +19,7 @@ import {
   renderDossierComment,
   renderIntakeTriageComment,
   renderStageStepSummary,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import { readPayload } from "./shared.mjs";
 
 /** @param {Record<string, any>} ctx */

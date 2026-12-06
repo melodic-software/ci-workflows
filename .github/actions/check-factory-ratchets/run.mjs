@@ -4,12 +4,12 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { evaluateFactoryRatchets } from "../../../packages/factory-core/src/slices/checks/index.mjs";
+import { evaluateFactoryRatchets } from "#factory-core/checks";
 import {
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
   loadConfig,
-} from "../../../packages/factory-core/src/slices/config/index.mjs";
+} from "#factory-core/config";
 
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 const SKIP_PATH_PATTERN =
@@ -89,9 +89,9 @@ function readBaseFile(rootDir, baseRef, filePath) {
  * @param {string} rootDir
  * @param {string} baseRef
  * @param {readonly { readonly path: string; readonly content: string }[]} headFiles
- * @returns {{ readonly path: string; readonly content: string }[] | undefined}
+ * @returns {{ readonly baseFiles: { readonly path: string; readonly content: string }[]; readonly changedFiles: string[] } | undefined}
  */
-function collectBaseFiles(rootDir, baseRef, headFiles) {
+function collectBaseSnapshot(rootDir, baseRef, headFiles) {
   if (!baseRef) return undefined;
   try {
     execFileSync("git", ["rev-parse", "--verify", "--quiet", baseRef], {
@@ -106,12 +106,11 @@ function collectBaseFiles(rootDir, baseRef, headFiles) {
     encoding: "buffer",
     maxBuffer: 16 * 1024 * 1024,
   });
-  const changedSet = new Set(
-    diffOut
-      .toString("utf8")
-      .split("\0")
-      .filter((entry) => entry.length > 0),
-  );
+  const changedFiles = diffOut
+    .toString("utf8")
+    .split("\0")
+    .filter((entry) => entry.length > 0);
+  const changedSet = new Set(changedFiles);
   /** @type {{ readonly path: string; readonly content: string }[]} */
   const baseFiles = [];
   for (const file of headFiles) {
@@ -127,7 +126,7 @@ function collectBaseFiles(rootDir, baseRef, headFiles) {
       !isContextBudgetPath &&
       !/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file.path) &&
       !/^\.github\/actions\/.+\/action\.ya?ml$/u.test(file.path) &&
-      !/\.(?:[cm]?js|[cm]?ts|py|go)$/u.test(file.path)
+      !/\.(?:[cm]?js|[cm]?ts|py|go|sh|bash|ps1|ya?ml|json)$/u.test(file.path)
     ) {
       continue;
     }
@@ -140,7 +139,22 @@ function collectBaseFiles(rootDir, baseRef, headFiles) {
       baseFiles.push({ path: file.path, content });
     }
   }
-  return baseFiles;
+  return { baseFiles, changedFiles };
+}
+
+/**
+ * Load an optional diff-scoped mutation test report JSON file.
+ * @param {string} rootDir
+ * @param {string | undefined} reportPath
+ * @returns {Record<string, unknown> | undefined}
+ */
+function loadMutationReport(rootDir, reportPath) {
+  if (!reportPath) return undefined;
+  const full = path.isAbsolute(reportPath)
+    ? reportPath
+    : path.join(rootDir, reportPath);
+  if (!existsSync(full)) return undefined;
+  return JSON.parse(readFileSync(full, "utf8"));
 }
 
 /**
@@ -150,6 +164,7 @@ function collectBaseFiles(rootDir, baseRef, headFiles) {
  *   readonly configPath?: string;
  *   readonly mode?: "auto" | "enforcing" | "advisory";
  *   readonly baseRef?: string;
+ *   readonly mutationReportPath?: string;
  * }} [options]
  */
 export function runFactoryRatchets(options = {}) {
@@ -170,9 +185,13 @@ export function runFactoryRatchets(options = {}) {
       ? options.baseRef
       : `origin/${options.baseRef}`
     : "";
-  const baseFiles = resolvedBaseRef
-    ? collectBaseFiles(rootDir, resolvedBaseRef, files)
+  const baseSnapshot = resolvedBaseRef
+    ? collectBaseSnapshot(rootDir, resolvedBaseRef, files)
     : undefined;
+  const mutationReport = loadMutationReport(
+    rootDir,
+    options.mutationReportPath,
+  );
   const mode =
     options.mode === "enforcing" || options.mode === "advisory"
       ? options.mode
@@ -180,7 +199,13 @@ export function runFactoryRatchets(options = {}) {
 
   return evaluateFactoryRatchets({
     files,
-    ...(baseFiles !== undefined ? { baseFiles } : {}),
+    ...(baseSnapshot !== undefined
+      ? {
+          baseFiles: baseSnapshot.baseFiles,
+          changedFiles: baseSnapshot.changedFiles,
+        }
+      : {}),
+    ...(mutationReport !== undefined ? { mutationReport } : {}),
     ratchets: config.checks.ratchets,
     mode,
     configPath,
@@ -199,6 +224,7 @@ if (
     configPath: process.env.FACTORY_CONFIG_PATH || DEFAULT_CONFIG_PATH,
     mode,
     baseRef: process.env.BASE_REF || "",
+    mutationReportPath: process.env.FACTORY_MUTATION_REPORT_PATH || "",
   });
   for (const item of result.blockingFindings) {
     process.stderr.write(

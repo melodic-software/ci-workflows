@@ -12,7 +12,7 @@ import {
   INTAKE_DOSSIER_HANDOFF_ARTIFACT_NAME,
   INTAKE_DOSSIER_HANDOFF_FILENAME,
   resolveIntakeDossierHandoff,
-} from "../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 
 const MAX_ZIP_BYTES = 1024 * 1024;
 const MAX_ENTRY_BYTES = 64 * 1024;

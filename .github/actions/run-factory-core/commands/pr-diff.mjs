@@ -14,7 +14,7 @@ import {
   renderStageStepSummary,
   selectPathsForPatchFetch,
   splitUnifiedDiffByFile,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import { loadWorkspaceConfig, readPayload } from "./shared.mjs";
 
 /** @param {Record<string, any>} ctx */
