@@ -309,19 +309,9 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
           "already-triaged": "true",
         },
       },
-      "triage-api-key": { outputs: { handoff: "true" } },
-      "triage-subscription": { outputs: { handoff: "true" } },
     };
     assert.equal(
-      evalWorkflowIf(doc.jobs["triage-api-key"].if, { needs: dupNeeds }),
-      false,
-    );
-    assert.equal(
-      evalWorkflowIf(doc.jobs["triage-subscription"].if, { needs: dupNeeds }),
-      false,
-    );
-    assert.equal(
-      evalWorkflowIf(doc.jobs["triage-fallback"].if, { needs: dupNeeds }),
+      evalWorkflowIf(doc.jobs["triage-issue"].if, { needs: dupNeeds }),
       false,
     );
 

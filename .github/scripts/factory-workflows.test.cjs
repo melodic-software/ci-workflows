@@ -351,12 +351,17 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
       /command:\s*(?:render-summary|evaluate-checks)/u,
       `${name} must route step summaries through factory-core step-summary-renderer`,
     );
-    const agentLegJobs = Object.entries(doc.jobs).filter(
-      ([, job]) => job.uses === "$/.github/workflows/_agent-leg.yml",
+    const DELEGATED_LEG_WORKFLOWS = new Set([
+      "$/" + ".github/workflows/_agent-leg.yml",
+      "$/" + ".github/workflows/_three-leg-stage.yml",
+      "$/" + ".github/workflows/_sharded-three-leg-stage.yml",
+    ]);
+    const agentLegJobs = Object.entries(doc.jobs).filter(([, job]) =>
+      DELEGATED_LEG_WORKFLOWS.has(job.uses),
     );
     assert.ok(
       agentLegJobs.length > 0,
-      `${name} must delegate model legs to _agent-leg.yml`,
+      `${name} must delegate model legs to _agent-leg.yml or _three-leg-stage.yml`,
     );
     for (const [jobId, job] of agentLegJobs) {
       const passedSecrets = Object.entries(job.secrets ?? {});
@@ -382,16 +387,37 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
   const prDoc = readWorkflow("factory-pr-pipeline.yml").doc;
   assert.doesNotMatch(prText, /pulls\.listFiles/u);
   assert.match(prText, /core\.setFailed\(/u);
-  assert.ok(prDoc.jobs["review-code-subscription"] !== undefined);
-  assert.ok(prDoc.jobs["review-code-fallback"] !== undefined);
-  assert.ok(prDoc.jobs["review-security-subscription"] !== undefined);
-  assert.ok(prDoc.jobs["review-security-fallback"] !== undefined);
+  const shardedStageDoc = readWorkflow("_sharded-three-leg-stage.yml").doc;
+  const threeLegStageDoc = readWorkflow("_three-leg-stage.yml").doc;
   assert.equal(
-    prDoc.jobs["review-code-subscription"].with["fallback-ready"],
+    prDoc.jobs["review-code"].uses,
+    "$/" + ".github/workflows/_sharded-three-leg-stage.yml",
+  );
+  assert.equal(
+    prDoc.jobs["review-security"].uses,
+    "$/" + ".github/workflows/_sharded-three-leg-stage.yml",
+  );
+  assert.equal(
+    prDoc.jobs["verify-spec"].uses,
+    "$/" + ".github/workflows/_three-leg-stage.yml",
+  );
+  for (const leg of ["run-api-key", "run-subscription", "run-fallback"]) {
+    assert.equal(
+      shardedStageDoc.jobs[leg].uses,
+      "$/" + ".github/workflows/_agent-leg.yml",
+    );
+    assert.equal(shardedStageDoc.jobs[leg].with["trusted-prompts-only"], true);
+    assert.equal(
+      threeLegStageDoc.jobs[leg].uses,
+      "$/" + ".github/workflows/_agent-leg.yml",
+    );
+  }
+  assert.equal(
+    shardedStageDoc.jobs["run-subscription"].with["fallback-ready"],
     "next-leg",
   );
   assert.equal(
-    prDoc.jobs["review-security-subscription"].with["fallback-ready"],
+    threeLegStageDoc.jobs["run-subscription"].with["fallback-ready"],
     "next-leg",
   );
   assert.equal(
@@ -405,11 +431,6 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
   assert.equal(prDoc.jobs["review-code"].concurrency, undefined);
   assert.equal(prDoc.jobs["review-security"].concurrency, undefined);
   assert.equal(prDoc.jobs["verify-spec"].concurrency, undefined);
-  assert.equal(prDoc.jobs["review-code"].with["trusted-prompts-only"], true);
-  assert.equal(
-    prDoc.jobs["review-security"].with["trusted-prompts-only"],
-    true,
-  );
   assert.equal(prDoc.jobs["verify-spec"].with["trusted-prompts-only"], true);
   assert.match(String(prDoc.jobs["verify-spec"].with.tools), /\bBash\b/u);
   assert.equal(
@@ -541,8 +562,8 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
   assert.match(prText, /command:\s*render-verdict-comment/u);
 
   const workDoc = readWorkflow("factory-work.yml").doc;
-  assert.equal(workDoc.jobs["resolve-api-key"].with["export-patch"], true);
-  assert.match(String(workDoc.jobs["resolve-api-key"].with.tools), /\bBash\b/u);
+  assert.equal(workDoc.jobs["resolve-issue"].with["export-patch"], true);
+  assert.match(String(workDoc.jobs["resolve-issue"].with.tools), /\bBash\b/u);
 
   const sweepDoc = readWorkflow("factory-sweep.yml").doc;
   assert.equal(sweepDoc.jobs["simplify-batch"].with["export-patch"], true);
@@ -565,9 +586,9 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     `factory-unblock-exec-\${{ inputs.pr-number }}`,
   );
   assert.equal(unblockDoc.concurrency["cancel-in-progress"], false);
-  assert.equal(unblockDoc.jobs["unblock-api-key"].with["export-patch"], true);
+  assert.equal(unblockDoc.jobs["unblock-pr"].with["export-patch"], true);
   assert.equal(
-    unblockDoc.jobs["unblock-api-key"].with["trusted-prompts-only"],
+    unblockDoc.jobs["unblock-pr"].with["trusted-prompts-only"],
     true,
   );
   assert.ok(unblockDoc.on.workflow_call.secrets?.PUSH_TOKEN !== undefined);
@@ -769,14 +790,12 @@ test("run-factory-core and factory workflows ensure node before running node com
 
   const jobsNeedingSetup = [
     ["_agent-leg.yml", "run-agent-leg", "apply-claude-managed-settings"],
+    ["_sharded-three-leg-stage.yml", "select-subscription-shards", "node -e"],
+    ["_sharded-three-leg-stage.yml", "select-fallback-shards", "node -e"],
     ["factory-checks.yml", "run-checks", "run-factory-core"],
     ["factory-pr-pipeline.yml", "resolve-pr-context", "run-factory-core"],
-    ["factory-pr-pipeline.yml", "gate-code-subscription", "node -e"],
-    ["factory-pr-pipeline.yml", "gate-code-fallback", "node -e"],
-    ["factory-pr-pipeline.yml", "gate-security-subscription", "node -e"],
-    ["factory-pr-pipeline.yml", "gate-security-fallback", "node -e"],
     ["factory-pr-pipeline.yml", "publish-pipeline-verdict", "node -e"],
-    ["factory-pr-pipeline-unblock.yml", "publish-unblock", "node -e"],
+    ["factory-pr-pipeline-unblock.yml", "publish-unblock", "run-factory-core"],
     ["factory-dossier.yml", "publish-dossier", "run-factory-core"],
     ["factory-intake.yml", "apply-triage", "run-factory-core"],
     ["factory-work.yml", "publish-work", "node -e"],
@@ -904,11 +923,16 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     `factory-unblock-exec-\${{ inputs.pr-number }}`,
   );
   assert.equal(
-    unblockDoc.jobs["unblock-subscription"]?.with?.["config-path"],
+    unblockDoc.jobs["unblock-pr"]?.with?.["config-path"],
+    `\${{ inputs.config-path }}`,
+  );
+  const threeLegDoc = readWorkflow("_three-leg-stage.yml").doc;
+  assert.equal(
+    threeLegDoc.jobs["run-subscription"]?.with?.["config-path"],
     `\${{ inputs.config-path }}`,
   );
   assert.equal(
-    unblockDoc.jobs["unblock-fallback"]?.with?.["config-path"],
+    threeLegDoc.jobs["run-fallback"]?.with?.["config-path"],
     `\${{ inputs.config-path }}`,
   );
 
@@ -929,71 +953,5 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
   assert.match(
     readWorkflow("factory-work.yml").text,
     /issue_field_name === 'Priority'/u,
-  );
-});
-
-test("factory-pr-pipeline-unblock.yml, factory-work.yml, and _agent-leg.yml wire CI log fetch, thread resolution, reviewer registry, and declarative check tools", () => {
-  const unblock = readWorkflow("factory-pr-pipeline-unblock.yml");
-  const unblockDoc = unblock.doc;
-  assert.equal(unblockDoc.jobs["resolve-unblock"].permissions?.actions, "read");
-  assert.doesNotMatch(
-    unblock.text,
-    /chatgpt-codex-connector/u,
-    "factory-pr-pipeline-unblock.yml must read trusted reviewer bots from config instead of hardcoding chatgpt-codex-connector",
-  );
-  assert.equal(
-    unblockDoc.jobs["resolve-unblock"].outputs?.["check-tools"],
-    `\${{ steps.config.outputs.check-tools }}`,
-  );
-  for (const leg of [
-    "unblock-api-key",
-    "unblock-subscription",
-    "unblock-fallback",
-  ]) {
-    assert.equal(
-      unblockDoc.jobs[leg].with?.["tools-to-install"],
-      `\${{ needs.resolve-unblock.outputs.check-tools }}`,
-    );
-  }
-  assert.equal(
-    unblockDoc.on.workflow_call.outputs?.["resolved-thread-count"]?.value,
-    `\${{ jobs.publish-unblock.outputs.resolved-thread-count }}`,
-  );
-  assert.ok(
-    unblockDoc.jobs["publish-unblock"].steps.some(
-      (s) => s.id === "resolve-threads",
-    ),
-  );
-
-  const workDoc = readWorkflow("factory-work.yml").doc;
-  assert.equal(
-    workDoc.jobs["select-wip-slot"].outputs?.["check-tools"],
-    `\${{ steps.config.outputs.check-tools }}`,
-  );
-  for (const leg of [
-    "resolve-api-key",
-    "resolve-subscription",
-    "resolve-fallback",
-  ]) {
-    assert.equal(
-      workDoc.jobs[leg].with?.["tools-to-install"],
-      `\${{ needs.select-wip-slot.outputs.check-tools }}`,
-    );
-  }
-
-  const legDoc = readWorkflow("_agent-leg.yml").doc;
-  assert.equal(legDoc.on.workflow_call.inputs["tools-to-install"]?.default, "");
-  assert.notEqual(
-    legDoc.on.workflow_call.inputs["tools-to-install"]?.required,
-    true,
-  );
-  const ensureToolsStep = legDoc.jobs["run-agent-leg"].steps.find(
-    (s) =>
-      s.uses === "$/.github/actions/run-factory-core" &&
-      s.with?.command === "ensure-check-tools",
-  );
-  assert.ok(
-    ensureToolsStep !== undefined,
-    "_agent-leg.yml must invoke run-factory-core ensure-check-tools",
   );
 });

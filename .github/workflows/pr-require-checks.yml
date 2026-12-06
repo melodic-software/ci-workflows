@@ -101,6 +101,8 @@ jobs:
               fixtures/workflow-naming/**
             jsonschema:
               .github/**
+              **/action.yml
+              **/action.yaml
             # Gates one step of `test-contracts`, not a lane.
             workflow-call-surface:
               .github/workflows/**
@@ -148,7 +150,7 @@ jobs:
     with:
       runner: ubuntu-24.04
       actionlint: false
-      shellcheck: false
+      shellcheck: true
       biome: false
       check-jsonschema: true
       check-jsonschema-files: .github/dependabot.yml
@@ -159,6 +161,12 @@ jobs:
           .github/**
           **/*.md
           **/.markdownlint*
+        shellcheck:
+          .github/**
+          fixtures/shell/**
+          **/*.sh
+          **/*.bash
+          **/.editorconfig
         check-jsonschema:
           .github/**
         ruff:
@@ -227,8 +235,8 @@ jobs:
         with:
           globs: fixtures/reference-integrity/*.md
 
-  ruff:
-    name: Ruff
+  check-python:
+    name: Check Python
     needs: detect-changes
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['python'] != 'false' }}
     runs-on: ubuntu-24.04
@@ -243,18 +251,6 @@ jobs:
         with:
           paths: fixtures/python/good
           config: fixtures/python/good/ruff.toml
-
-  pyright:
-    name: Pyright
-    needs: detect-changes
-    if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['python'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Type-check Python
         uses: $/.github/actions/pyright
         with:
@@ -281,8 +277,8 @@ jobs:
         with:
           paths: .github/scripts .github/actions packages/factory-core packages/factory-monitor
 
-  dotnet-build:
-    name: .NET Build
+  check-dotnet:
+    name: Check .NET
     needs: detect-changes
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['dotnet'] != 'false' }}
     runs-on: ubuntu-24.04
@@ -296,18 +292,6 @@ jobs:
         uses: $/.github/actions/dotnet-build
         with:
           project: fixtures/dotnet/good/good.csproj
-
-  dotnet-format:
-    name: .NET Format
-    needs: detect-changes
-    if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['dotnet'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Verify .NET whitespace
         uses: $/.github/actions/dotnet-format
         with:
@@ -363,8 +347,8 @@ jobs:
           - name: Prove a broken composite shell block fails
             run: bash .github/scripts/composite-run-shellcheck.test.sh
 
-  jsonschema:
-    name: Jsonschema
+  check-schemas:
+    name: Check Schemas
     needs: detect-changes
     if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['jsonschema'] != 'false' }}
     runs-on: ubuntu-24.04
@@ -374,6 +358,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Reject action.yaml metadata (action.yml is enforced exclusively)
+        uses: $/.github/actions/check-action-filename
       - name: Validate workflows
         uses: $/.github/actions/check-jsonschema
         with:
@@ -384,19 +370,6 @@ jobs:
         with:
           builtin-schema: vendor.github-actions
           files: .github/actions/*/action.yml .github/actions/*/*/action.yml
-
-  check-action-filename:
-    name: Check Action Filename
-    if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Reject action.yaml metadata (action.yml is enforced exclusively)
-        uses: $/.github/actions/check-action-filename
 
   check-workflow-naming:
     name: Check Workflow Naming
@@ -452,31 +425,6 @@ jobs:
         with:
           standards-ref: e84996a0f36e90e3323cdf3d6724bcf0b5d092f1
 
-  shellcheck:
-    name: Shellcheck
-    needs: detect-changes
-    if: ${{ github.event_name != 'issues' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Lint shell scripts
-        uses: $/.github/actions/shellcheck
-      - parallel:
-          - name: Test ShellCheck discovery and scoped exclusions
-            run: bash .github/actions/shellcheck/run.test.sh
-          - name: Test exec-bit shebang mode scan
-            run: bash .github/actions/check-exec-bit/check-exec-bit.test.sh
-          - name: Test lychee-offline config resolution
-            run: bash .github/actions/lychee-offline/run.test.sh
-          - name: Test typos config resolution
-            run: bash .github/actions/typos/run.test.sh
-          - name: Test markdownlint config resolution
-            run: bash .github/actions/markdownlint/run.test.sh
-
   shfmt:
     name: Shfmt
     needs: detect-changes
@@ -490,8 +438,19 @@ jobs:
           persist-credentials: false
       - name: Check shell formatting
         uses: $/.github/actions/shfmt
-      - name: Test shfmt discovery and fan-out
-        run: bash .github/actions/shfmt/run.test.sh
+      - parallel:
+          - name: Test shfmt discovery and fan-out
+            run: bash .github/actions/shfmt/run.test.sh
+          - name: Test ShellCheck discovery and scoped exclusions
+            run: bash .github/actions/shellcheck/run.test.sh
+          - name: Test exec-bit shebang mode scan
+            run: bash .github/actions/check-exec-bit/check-exec-bit.test.sh
+          - name: Test lychee-offline config resolution
+            run: bash .github/actions/lychee-offline/run.test.sh
+          - name: Test typos config resolution
+            run: bash .github/actions/typos/run.test.sh
+          - name: Test markdownlint config resolution
+            run: bash .github/actions/markdownlint/run.test.sh
 
   test-contracts:
     name: Test Contracts
@@ -675,7 +634,7 @@ jobs:
   ci-status:
     name: CI Status
     if: ${{ github.event_name != 'issues' && always() }}
-    needs: [detect-changes, pr-run-checks, psscriptanalyzer, check-markdown-references, ruff, pyright, biome, dotnet-build, dotnet-format, shellcheck, shfmt, test-contracts, actionlint, jsonschema, check-action-filename, check-workflow-naming, pr-run-checks-go, pr-audit-workflows, zizmor-fleet-check, pr-scan-dependencies]
+    needs: [detect-changes, pr-run-checks, psscriptanalyzer, check-markdown-references, check-python, biome, check-dotnet, shfmt, test-contracts, actionlint, check-schemas, check-workflow-naming, pr-run-checks-go, pr-audit-workflows, zizmor-fleet-check, pr-scan-dependencies]
     runs-on: ubuntu-slim
     timeout-minutes: 12
     permissions:
@@ -692,7 +651,7 @@ jobs:
           treat-skipped-as: pass
           yield-wait-seconds: '420'
           step-name: Aggregate lane results
-          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.psscriptanalyzer.result }} ${{ needs.check-markdown-references.result }} ${{ needs.ruff.result }} ${{ needs.pyright.result }} ${{ needs.biome.result }} ${{ needs.dotnet-build.result }} ${{ needs.dotnet-format.result }} ${{ needs.shellcheck.result }} ${{ needs.shfmt.result }} ${{ needs.test-contracts.result }} ${{ needs.actionlint.result }} ${{ needs.jsonschema.result }} ${{ needs.check-action-filename.result }} ${{ needs.check-workflow-naming.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.zizmor-fleet-check.result }} ${{ needs.pr-scan-dependencies.result }}
+          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.psscriptanalyzer.result }} ${{ needs.check-markdown-references.result }} ${{ needs.check-python.result }} ${{ needs.biome.result }} ${{ needs.check-dotnet.result }} ${{ needs.shfmt.result }} ${{ needs.test-contracts.result }} ${{ needs.actionlint.result }} ${{ needs.check-schemas.result }} ${{ needs.check-workflow-naming.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.zizmor-fleet-check.result }} ${{ needs.pr-scan-dependencies.result }}
       - name: Fail on the contract or draft policy
         if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
         run: |

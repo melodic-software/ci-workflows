@@ -1,4 +1,5 @@
 export * from "./shared/conwip.js";
+export * from "./shared/github-bots.js";
 export type * from "./shared/policy-types.js";
 export * from "./shared/pr-template.js";
 export * from "./shared/result.js";
@@ -19,6 +20,7 @@ export * from "./slices/diff-partition/diff-classify.js";
 export * from "./slices/diff-partition/diff-parser.js";
 export * from "./slices/diff-partition/diff-partition.js";
 export * from "./slices/diff-partition/hunk-splitter.js";
+export * from "./slices/dossier/dossier-comment.js";
 export * from "./slices/dossier/dossier-state-machine.js";
 export * from "./slices/dossier/verify-existing-fix.js";
 export * from "./slices/external-reviewers/bugbot-triage.js";

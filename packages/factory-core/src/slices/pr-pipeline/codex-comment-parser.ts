@@ -4,7 +4,9 @@
  * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
  */
 
-export const DEFAULT_CODEX_BOT_LOGIN = "chatgpt-codex-connector[bot]";
+import { CODEX_BOT_USER_LOGIN } from "../../shared/github-bots.ts";
+
+export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
 const CODEX_REVIEW_STATE_REGEX =
   /<!--\s*codex-review-state:v1\s+([\s\S]*?)\s*-->/gu;

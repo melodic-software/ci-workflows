@@ -2,10 +2,6 @@
   "$schema": "https://raw.githubusercontent.com/melodic-software/standards/main/components/max-file-lines/repository-config.schema.json",
   "schemaVersion": 1,
   "ratchets": {
-    ".github/actions/bump-versions/bump.py": {
-      "maxLines": 1614,
-      "reason": "Legacy monolithic version bumper pending modular split"
-    },
     ".github/actions/bump-versions/test_bump.py": {
       "maxLines": 3097,
       "reason": "Legacy test suite for bump-versions pending split"
@@ -13,10 +9,6 @@
     ".github/actions/check-dependabot-policy/check-dependabot-policy.test.mjs": {
       "maxLines": 1200,
       "reason": "Legacy Dependabot policy test suite pending split"
-    },
-    ".github/actions/pr-require-checks/aggregate-results/run.sh": {
-      "maxLines": 1211,
-      "reason": "Legacy aggregate-results shell script pending split"
     },
     ".github/actions/pr-require-checks/aggregate-results/run.test.sh": {
       "maxLines": 3046,
@@ -33,10 +25,6 @@
     ".github/actions/report-lane-outcome/outcome-step.test.cjs": {
       "maxLines": 2194,
       "reason": "Legacy outcome-step test suite pending split"
-    },
-    ".github/actions/run-claude-cli/lane.cjs": {
-      "maxLines": 1736,
-      "reason": "Legacy Claude CLI runner pending split"
     },
     ".github/actions/run-claude-cli/lane.test.cjs": {
       "maxLines": 4073,
@@ -55,8 +43,8 @@
       "reason": "Legacy Dependabot automerge test suite pending split"
     },
     ".github/workflows/factory-pr-pipeline.yml": {
-      "maxLines": 1923,
-      "reason": "Multi-stage PR pipeline workflow pending modular extraction"
+      "maxLines": 1400,
+      "reason": "Multi-stage PR pipeline workflow pending further context-job extraction"
     }
   }
 }

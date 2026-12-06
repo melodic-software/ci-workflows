@@ -6,9 +6,12 @@ import { existsSync, readFileSync } from "node:fs";
 
 import {
   classifyDependabotPr,
+  DEPENDABOT_USER_ID,
+  DEPENDABOT_USER_LOGIN,
   evaluateAutoMergeEligibility,
   parseGitDiffRaw,
   renderStageStepSummary,
+  WEB_FLOW_USER_ID,
 } from "../../../../packages/factory-core/src/index.mjs";
 import { loadWorkspaceConfig, readPayload } from "./shared.mjs";
 
@@ -135,15 +138,18 @@ function handleClassifyDependabotTier(ctx) {
     policy,
     ...(policyError ? { policyError } : {}),
     overrides: mergedOverrides,
-    ...(typeof payload.dependabotLogin === "string" && payload.dependabotLogin
-      ? { dependabotLogin: payload.dependabotLogin }
-      : {}),
-    ...(typeof payload.expectedDependabotId === "number"
-      ? { expectedDependabotId: payload.expectedDependabotId }
-      : {}),
-    ...(typeof payload.expectedWebFlowId === "number"
-      ? { expectedWebFlowId: payload.expectedWebFlowId }
-      : {}),
+    dependabotLogin:
+      typeof payload.dependabotLogin === "string" && payload.dependabotLogin
+        ? payload.dependabotLogin
+        : DEPENDABOT_USER_LOGIN,
+    expectedDependabotId:
+      typeof payload.expectedDependabotId === "number"
+        ? payload.expectedDependabotId
+        : DEPENDABOT_USER_ID,
+    expectedWebFlowId:
+      typeof payload.expectedWebFlowId === "number"
+        ? payload.expectedWebFlowId
+        : WEB_FLOW_USER_ID,
   });
   return {
     outputs: {

@@ -12,6 +12,8 @@ import {
 import path from "node:path";
 
 import {
+  CODEX_BOT_USER_ID,
+  CODEX_BOT_USER_LOGIN,
   reducePrPipelineVerdicts,
   renderPrVerdictComment,
   renderStageStepSummary,
@@ -289,7 +291,7 @@ function handleReducePrVerdicts(ctx) {
             ? rawCodex.expectedBotUserId
             : typeof payload.expectedCodexBotId === "number"
               ? payload.expectedCodexBotId
-              : undefined,
+              : CODEX_BOT_USER_ID,
         expectedBotLogin:
           typeof rawCodex.expectedBotLogin === "string" &&
           rawCodex.expectedBotLogin !== ""
@@ -297,7 +299,7 @@ function handleReducePrVerdicts(ctx) {
             : typeof payload.expectedCodexBotLogin === "string" &&
                 payload.expectedCodexBotLogin !== ""
               ? payload.expectedCodexBotLogin
-              : undefined,
+              : CODEX_BOT_USER_LOGIN,
         codeClaudeDisabled: Boolean(
           rawCodex.codeClaudeDisabled ?? payload.codeClaudeDisabled,
         ),

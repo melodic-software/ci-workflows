@@ -13,6 +13,15 @@ export {
   PULL_REQUEST_STATE,
 } from "./shared/constants.mjs";
 export {
+  CODEX_BOT_USER_ID,
+  CODEX_BOT_USER_LOGIN,
+  DEPENDABOT_USER_ID,
+  DEPENDABOT_USER_LOGIN,
+  GITHUB_BOT_ACCOUNTS,
+  WEB_FLOW_USER_ID,
+  WEB_FLOW_USER_LOGIN,
+} from "./shared/github-bots.ts";
+export {
   GITHUB_PR_COMMITS_REST_CAP,
   GITHUB_PR_FILES_CAP,
   paginatePullCommits,
@@ -211,11 +220,16 @@ export {
   DOSSIER_COMMAND_LABELS,
   DOSSIER_DISJOINT_PATHS,
   DOSSIER_EVENT_LABELS,
+  DOSSIER_SUMMARY_MARKER,
   evaluateDeterministicExistingFixPrecheck,
   evaluateExistingFixPivot,
+  MAX_DOSSIER_EXCERPT_CHARS,
   planAtomicDossierPush,
   planDossierCompensation,
   planDossierPhases,
+  renderDossierComment,
+  sanitizeDossierExcerpt,
+  sanitizeDossierInline,
   transitionDossierLabels,
 } from "./slices/dossier/index.mjs";
 export {

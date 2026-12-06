@@ -59,12 +59,16 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
 
   const steps = doc.jobs["publish-dossier"].steps;
   const pushIndex = steps.findIndex((s) => s.id === "push");
+  const renderIndex = steps.findIndex(
+    (s) =>
+      s.uses === "$/.github/actions/run-factory-core" &&
+      s.with?.command === "render-dossier-comment",
+  );
   const commentIndex = steps.findIndex((s) => s.id === "comment");
   assert.notEqual(pushIndex, -1, "publish-dossier must define push step");
-  assert.equal(
-    commentIndex,
-    pushIndex + 1,
-    "sticky dossier comment step must run right after push step",
+  assert.ok(
+    renderIndex > pushIndex && renderIndex < commentIndex,
+    "render-dossier-comment step must run between push and sticky dossier comment",
   );
   const commentStep = steps[commentIndex];
   assert.equal(
@@ -88,6 +92,24 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
     "Research notes from @bob \u2014 confirmed existing fix with <!-- marker -->.";
   fs.writeFileSync(path.join(tmpDir, "explore.md"), longExplore, "utf8");
   fs.writeFileSync(path.join(tmpDir, "research.md"), shortResearch, "utf8");
+  const commentOutFile = path.join(tmpDir, "comment.md");
+  const { executeCommand } = await import(
+    path.join(REPO_ROOT, ".github", "actions", "run-factory-core", "cli.mjs")
+  );
+  executeCommand({
+    command: "render-dossier-comment",
+    workspaceDir: tmpDir,
+    payload: {
+      branch: "dossier/issue-42",
+      owner: "acme",
+      repo: "demo",
+      commandLabel: "needs-prototype",
+      events: ["explored", "researched"],
+      pivot: true,
+      stageDir: tmpDir,
+      outputFile: commentOutFile,
+    },
+  });
 
   const created = [];
   const updated = [];
@@ -114,11 +136,7 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
     core: {},
     env: {
       ISSUE_NUMBER: "42",
-      COMMAND_LABEL: "needs-prototype",
-      DOSSIER_BRANCH: "dossier/issue-42",
-      EVENTS: "explored,researched",
-      PIVOT: "true",
-      STAGE_DIR: tmpDir,
+      COMMENT_OUT: commentOutFile,
     },
   });
 
@@ -186,6 +204,22 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
     body,
   });
 
+  const commentOutFile2 = path.join(tmpDir, "comment2.md");
+  executeCommand({
+    command: "render-dossier-comment",
+    workspaceDir: tmpDir,
+    payload: {
+      branch: "dossier/issue-42",
+      owner: "acme",
+      repo: "demo",
+      commandLabel: "needs-exploration",
+      events: ["explored"],
+      pivot: false,
+      stageDir: tmpDir,
+      outputFile: commentOutFile2,
+    },
+  });
+
   await runGithubScript(commentStep.with.script, {
     github: {
       paginate: async () => existingComments,
@@ -201,11 +235,7 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
     core: {},
     env: {
       ISSUE_NUMBER: "42",
-      COMMAND_LABEL: "needs-exploration",
-      DOSSIER_BRANCH: "dossier/issue-42",
-      EVENTS: "explored",
-      PIVOT: "false",
-      STAGE_DIR: tmpDir,
+      COMMENT_OUT: commentOutFile2,
     },
   });
 
@@ -235,11 +265,7 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
     core: {},
     env: {
       ISSUE_NUMBER: "42",
-      COMMAND_LABEL: "needs-exploration",
-      DOSSIER_BRANCH: "dossier/issue-42",
-      EVENTS: "explored",
-      PIVOT: "false",
-      STAGE_DIR: tmpDir,
+      COMMENT_OUT: commentOutFile2,
     },
   });
 

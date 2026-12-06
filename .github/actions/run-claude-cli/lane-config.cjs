@@ -1,0 +1,311 @@
+"use strict";
+
+const fs = require("node:fs");
+const path = require("node:path");
+
+const {
+  resolveNpmToolVersion,
+} = require("../../scripts/resolve-npm-tool-version.cjs");
+const {
+  CLI_PACKAGE,
+  FALLBACK_SECRET,
+  LaneError,
+  optedIn,
+  sandboxEnabled,
+  switchedOn,
+} = require("./lane-shared.cjs");
+const { PINNED_BASE_URL, expectedBaseUrl } = require("./managed-settings.cjs");
+
+const NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,99}$/u;
+const KEBAB_PATTERN = /^[a-z][a-z0-9-]{0,39}$/u;
+const MODEL_PATTERN = /^[\w.:@[\]-]{1,100}$/u;
+const EFFORT_PATTERN = /^[a-z]{1,20}$/u;
+const PERMISSION_MODES = new Set([
+  "default",
+  "acceptEdits",
+  "plan",
+  "auto",
+  "dontAsk",
+]);
+
+function otelReceiverOn(env) {
+  return optedIn(env, "LANE_OTEL_RECEIVER", "otel-receiver");
+}
+
+// Claude Code reads the block-outside-reads key from 2.1.257 on
+// (https://code.claude.com/docs/en/settings-reference).
+const READ_BLOCK_MIN_CLI = [2, 1, 257];
+function blockOutsideReadsOn(env) {
+  if (!optedIn(env, "LANE_BLOCK_OUTSIDE_READS", "block-outside-reads"))
+    return false;
+  const version = (env.LANE_CLI_VERSION ?? "").trim();
+  const parts = version.split(".").map(Number);
+  const i = READ_BLOCK_MIN_CLI.findIndex((min, at) => parts[at] !== min);
+  if (
+    parts.length !== 3 ||
+    parts.some(Number.isNaN) ||
+    (i !== -1 && parts[i] < READ_BLOCK_MIN_CLI[i])
+  ) {
+    throw new LaneError(
+      `block-outside-reads needs Claude Code ${READ_BLOCK_MIN_CLI.join(".")} or later; cli-version is ${JSON.stringify(version)}`,
+    );
+  }
+  return true;
+}
+
+function required(env, name, pattern, label) {
+  const value = (env[name] ?? "").trim();
+  if (!pattern.test(value)) {
+    throw new LaneError(`${label} ${JSON.stringify(value)} is not valid`);
+  }
+  return value;
+}
+
+function absoluteOr(value, fallback, label) {
+  const text = (value ?? "").trim();
+  if (text === "") return fallback;
+  if (!/^\/.+/u.test(text)) {
+    throw new LaneError(`${label} ${JSON.stringify(text)} is not valid`);
+  }
+  return text;
+}
+
+function inputLines(text) {
+  return (text ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function toolLines(text, label) {
+  const rules = inputLines(text);
+  if (rules.some((rule) => rule.startsWith("-"))) {
+    throw new LaneError(`${label} entries may not start with '-'`);
+  }
+  return rules;
+}
+
+function dirLines(text, label, workspace) {
+  const entries = inputLines(text);
+  if (entries.length === 0) return [];
+  if ((workspace ?? "").trim() === "") {
+    throw new LaneError(`${label} needs GITHUB_WORKSPACE to resolve against`);
+  }
+  const root = fs.realpathSync(workspace.trim());
+  return entries.map((entry) => {
+    if (entry.split(/[\\/]/u).includes("..")) {
+      throw new LaneError(
+        `${label} entry ${JSON.stringify(entry)} has a '..' part`,
+      );
+    }
+    let resolved;
+    try {
+      resolved = fs.realpathSync(path.resolve(root, entry));
+    } catch {
+      resolved = "";
+    }
+    if (resolved === "" || !fs.statSync(resolved).isDirectory()) {
+      throw new LaneError(
+        `${label} entry ${JSON.stringify(entry)} is not an existing directory`,
+      );
+    }
+    if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
+      throw new LaneError(
+        `${label} entry ${JSON.stringify(entry)} must resolve inside GITHUB_WORKSPACE`,
+      );
+    }
+    return resolved;
+  });
+}
+
+function readConfig(env) {
+  const role = required(env, "LANE_ROLE", KEBAB_PATTERN, "role");
+  const supplied = [
+    ["api-key", env.LANE_API_KEY ?? "", "CLAUDE_API_KEY"],
+    [
+      "subscription",
+      env.LANE_SUBSCRIPTION_TOKEN ?? "",
+      "CLAUDE_CODE_OAUTH_TOKEN",
+    ],
+    ["fallback", env.LANE_FALLBACK_TOKEN ?? "", null],
+  ].filter(([, value]) => value !== "");
+  if (supplied.length !== 1) {
+    throw new LaneError(
+      `${supplied.length === 0 ? "no credential" : `${supplied.length} credentials`}: set exactly one of api-key, subscription-token and fallback-token, and run each leg as its own job`,
+    );
+  }
+  const [[legName, value, suffix]] = supplied;
+  const name =
+    suffix === null
+      ? FALLBACK_SECRET
+      : `${role.toUpperCase().replaceAll("-", "_")}_${suffix}`;
+  if (!NAME_PATTERN.test(name)) {
+    throw new LaneError(
+      `${legName} secret name ${JSON.stringify(name)} is not an upper-case secret name`,
+    );
+  }
+  // Anthropic bars intermediating Claude.ai credentials, so OAuth legs refuse a proxy
+  // (https://code.claude.com/docs/en/legal-and-compliance).
+  const base = expectedBaseUrl(env.LANE_LOOPBACK_BASE_URL);
+  if (base.problem !== undefined) throw new LaneError(base.problem);
+  if (base.baseUrl !== PINNED_BASE_URL && legName !== "api-key") {
+    throw new LaneError(
+      `loopback-base-url is allowed only on an api-key leg, not the ${legName} leg: an OAuth token may not be routed through a proxy the caller runs`,
+    );
+  }
+  const permissionMode = (env.LANE_PERMISSION_MODE ?? "").trim();
+  if (!PERMISSION_MODES.has(permissionMode)) {
+    throw new LaneError(
+      `permission-mode ${JSON.stringify(permissionMode)} is not one of ${[...PERMISSION_MODES].join(", ")}`,
+    );
+  }
+  const fallbackReady = (env.LANE_FALLBACK_READY ?? "").trim();
+  if (!["", "true", "false", "handoff-only"].includes(fallbackReady)) {
+    throw new LaneError(
+      `fallback-ready ${JSON.stringify(fallbackReady)} is not true, handoff-only, false or empty`,
+    );
+  }
+  const legTimeout = (env.LANE_LEG_TIMEOUT_MINUTES ?? "").trim();
+  if (legTimeout !== "" && !/^[1-9]\d{0,3}$/u.test(legTimeout)) {
+    throw new LaneError(
+      `leg-timeout-minutes ${JSON.stringify(legTimeout)} is not valid`,
+    );
+  }
+  const promptFile = (env.LANE_PROMPT_FILE ?? "").trim();
+  if (promptFile === "" || !fs.existsSync(promptFile)) {
+    throw new LaneError(
+      `prompt-file ${JSON.stringify(promptFile)} does not exist`,
+    );
+  }
+  const requireSlashCommand = (env.LANE_REQUIRE_SLASH_COMMAND ?? "").trim();
+  const fallbackPromptFile = (env.LANE_FALLBACK_PROMPT_FILE ?? "").trim();
+  if (
+    requireSlashCommand !== "" &&
+    !/^[a-z0-9][a-z0-9:-]{0,99}$/u.test(requireSlashCommand)
+  ) {
+    throw new LaneError(
+      `require-slash-command ${JSON.stringify(requireSlashCommand)} is not a command name`,
+    );
+  }
+  if ((requireSlashCommand === "") !== (fallbackPromptFile === "")) {
+    throw new LaneError(
+      "set require-slash-command and fallback-prompt-file together, or neither",
+    );
+  }
+  if (fallbackPromptFile !== "" && !fs.existsSync(fallbackPromptFile)) {
+    throw new LaneError(
+      `fallback-prompt-file ${JSON.stringify(fallbackPromptFile)} does not exist`,
+    );
+  }
+  const allowedTools = toolLines(env.LANE_ALLOWED_TOOLS, "allowed-tools");
+  const disallowedTools = toolLines(
+    env.LANE_DISALLOWED_TOOLS,
+    "disallowed-tools",
+  );
+  const tools = toolLines(env.LANE_TOOLS, "tools");
+  const pluginDirs = dirLines(
+    env.LANE_PLUGIN_DIRS,
+    "plugin-dirs",
+    env.GITHUB_WORKSPACE,
+  );
+  const addDirs = dirLines(env.LANE_ADD_DIRS, "add-dirs", env.GITHUB_WORKSPACE);
+  const schemaFile = (env.LANE_JSON_SCHEMA_FILE ?? "").trim();
+  let jsonSchema = "";
+  if (schemaFile !== "") {
+    try {
+      jsonSchema = JSON.stringify(
+        JSON.parse(fs.readFileSync(schemaFile, "utf8")),
+      );
+    } catch {
+      throw new LaneError(
+        `json-schema-file ${JSON.stringify(schemaFile)} is not a readable JSON file`,
+      );
+    }
+  }
+  return {
+    leg: { leg: legName, name, value },
+    baseUrl: base.baseUrl,
+    fallbackReady: fallbackReady === "true" || fallbackReady === "handoff-only",
+    handoffOnly: fallbackReady === "handoff-only",
+    lane: required(env, "LANE_NAME", KEBAB_PATTERN, "lane"),
+    role,
+    model: required(env, "LANE_MODEL", MODEL_PATTERN, "model"),
+    effort:
+      (env.LANE_EFFORT ?? "").trim() === ""
+        ? ""
+        : required(env, "LANE_EFFORT", EFFORT_PATTERN, "effort"),
+    maxTurns: required(env, "LANE_MAX_TURNS", /^[1-9]\d{0,5}$/u, "max-turns"),
+    permissionMode,
+    sandbox: sandboxEnabled(env),
+    disallowMcp: switchedOn(env, "LANE_DISALLOW_MCP", "disallow-mcp"),
+    liveLog: switchedOn(env, "LANE_LIVE_LOG", "live-log"),
+    otelReceiver: otelReceiverOn(env),
+    blockOutsideReads: blockOutsideReadsOn(env),
+    watchdogMaxWaitMs: required(
+      env,
+      "LANE_WATCHDOG_MAX_WAIT_MS",
+      /^[1-9]\d{0,9}$/u,
+      "watchdog-max-wait-ms",
+    ),
+    legTimeoutMs: legTimeout === "" ? 0 : Number(legTimeout) * 60_000,
+    cliVersion: required(
+      env,
+      "LANE_CLI_VERSION",
+      /^\d+\.\d+\.\d+$/u,
+      "cli-version",
+    ),
+    cliPath: required(env, "LANE_CLI_PATH", /^\/.+/u, "cli path"),
+    promptFile,
+    ...(requireSlashCommand === ""
+      ? {}
+      : { requireSlashCommand, fallbackPromptFile }),
+    preamble: env.LANE_PREAMBLE ?? "",
+    allowedTools,
+    disallowedTools,
+    tools,
+    pluginDirs,
+    addDirs,
+    jsonSchema,
+    workDir: required(env, "LANE_WORK_DIR", /^\/.+/u, "work dir"),
+    resultsDir: absoluteOr(
+      env.LANE_RESULTS_DIR,
+      (env.LANE_WORK_DIR ?? "").trim(),
+      "results dir",
+    ),
+    readOnlyExtra: (env.LANE_READ_ONLY_PATHS ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .map((line) => absoluteOr(line, "", "read-only path")),
+    runId: (env.GITHUB_RUN_ID ?? "").trim(),
+  };
+}
+
+function resolveCliVersion(input, npmView) {
+  const wanted = (input ?? "").trim() || "latest";
+  const candidate =
+    wanted === "latest" ? String(npmView() ?? "").trim() : wanted;
+  let resolved;
+  try {
+    resolved = resolveNpmToolVersion({
+      versionInput: candidate,
+      fallbackVersion: "0.0.0",
+      packageName: CLI_PACKAGE,
+      packageJsonPath: "/nonexistent/package.json",
+    });
+  } catch (error) {
+    throw new LaneError(`cli-version: ${error.message}`);
+  }
+  const { version, source } = resolved;
+  if (source !== "input") {
+    throw new LaneError(
+      `cli-version must resolve to an exact major.minor.patch, got ${JSON.stringify(candidate)}`,
+    );
+  }
+  return version;
+}
+
+module.exports = {
+  readConfig,
+  resolveCliVersion,
+};

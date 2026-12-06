@@ -414,19 +414,17 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
-  unblock-api-key:
-    name: Unblock API Key
+  unblock-pr:
+    name: Unblock PR
     needs: resolve-unblock
-    if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-unblock.outputs.adapter == 'claude') }}
+    if: ${{ needs.resolve-unblock.outputs.eligible == 'true' }}
     permissions:
       contents: read
-    uses: $/.github/workflows/_agent-leg.yml
+    uses: $/.github/workflows/_three-leg-stage.yml
     with:
       runner: ${{ inputs.runner }}
       lane: unblock-fix
       role: ${{ inputs.role }}
-      leg-id: api-key
-      credential-kind: api-key
       prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
       json-schema-file: packages/factory-core/src/slices/unblock/unblock-fix.schema.json
       context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
@@ -454,7 +452,6 @@ jobs:
       disallowed-tools: |
         WebFetch
         WebSearch
-      fallback-ready: next-leg
       cli-version: ${{ inputs.cli-version }}
       lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
       adapter: ${{ needs.resolve-unblock.outputs.adapter }}
@@ -464,112 +461,15 @@ jobs:
       traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
     secrets:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
-  unblock-subscription:
-    name: Unblock Subscription
-    needs: [resolve-unblock, unblock-api-key]
-    if: ${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && (needs.unblock-api-key.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-unblock.outputs.adapter == 'claude')) }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/_agent-leg.yml
-    with:
-      runner: ${{ inputs.runner }}
-      lane: unblock-fix
-      role: ${{ inputs.role }}
-      leg-id: subscription
-      credential-kind: subscription
-      fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-unblock.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.unblock-api-key.outputs.handoff-reason }}
-      prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
-      json-schema-file: packages/factory-core/src/slices/unblock/unblock-fix.schema.json
-      context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
-      trusted-prompts-only: true
-      export-patch: true
-      checkout-ref: ${{ needs.resolve-unblock.outputs.head-sha }}
-      model: ${{ needs.resolve-unblock.outputs.model }}
-      effort: ${{ needs.resolve-unblock.outputs.effort }}
-      max-turns: ${{ needs.resolve-unblock.outputs.max-turns }}
-      permission-mode: acceptEdits
-      tools: |
-        Read
-        Grep
-        Glob
-        Edit
-        Write
-        Bash
-      allowed-tools: |
-        Read
-        Grep
-        Glob
-        Edit
-        Write
-        Bash
-      disallowed-tools: |
-        WebFetch
-        WebSearch
-      fallback-ready: next-leg
-      cli-version: ${{ inputs.cli-version }}
-      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
-      config-path: ${{ inputs.config-path }}
-      tools-to-install: ${{ needs.resolve-unblock.outputs.check-tools }}
-      traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
-    secrets:
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-
-  unblock-fallback:
-    name: Unblock Fallback
-    needs: [resolve-unblock, unblock-subscription]
-    if: ${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-subscription.outputs.handoff == 'true' }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/_agent-leg.yml
-    with:
-      runner: ${{ inputs.runner }}
-      lane: unblock-fix
-      role: ${{ inputs.role }}
-      leg-id: fallback
-      credential-kind: fallback
-      fallback-reason: ${{ needs.unblock-subscription.outputs.handoff-reason }}
-      prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
-      json-schema-file: packages/factory-core/src/slices/unblock/unblock-fix.schema.json
-      context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
-      trusted-prompts-only: true
-      export-patch: true
-      checkout-ref: ${{ needs.resolve-unblock.outputs.head-sha }}
-      model: ${{ needs.resolve-unblock.outputs.model }}
-      effort: ${{ needs.resolve-unblock.outputs.effort }}
-      max-turns: ${{ needs.resolve-unblock.outputs.max-turns }}
-      permission-mode: acceptEdits
-      tools: |
-        Read
-        Grep
-        Glob
-        Edit
-        Write
-        Bash
-      allowed-tools: |
-        Read
-        Grep
-        Glob
-        Edit
-        Write
-        Bash
-      disallowed-tools: |
-        WebFetch
-        WebSearch
-      cli-version: ${{ inputs.cli-version }}
-      lane-transcript-public-key: ${{ inputs.lane-transcript-public-key }}
-      config-path: ${{ inputs.config-path }}
-      tools-to-install: ${{ needs.resolve-unblock.outputs.check-tools }}
-      traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
-    secrets:
-      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-
   publish-unblock:
     name: Publish Unblock
-    needs: [resolve-unblock, unblock-api-key, unblock-subscription, unblock-fallback]
+    needs: [resolve-unblock, unblock-pr]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
@@ -598,35 +498,18 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
-      - name: Select winning unblock leg artifacts
-        id: select
-        shell: bash
-        env:
-          KEY_ART: ${{ needs.unblock-api-key.outputs.structured-output-artifact }}
-          SUB_ART: ${{ needs.unblock-subscription.outputs.structured-output-artifact }}
-          FB_ART: ${{ needs.unblock-fallback.outputs.structured-output-artifact }}
-          KEY_PATCH: ${{ needs.unblock-api-key.outputs.patch-artifact }}
-          SUB_PATCH: ${{ needs.unblock-subscription.outputs.patch-artifact }}
-          FB_PATCH: ${{ needs.unblock-fallback.outputs.patch-artifact }}
-        run: |
-          set -euo pipefail
-          {
-            echo "artifact=${FB_ART:-${SUB_ART:-$KEY_ART}}"
-            echo "patch=${FB_PATCH:-${SUB_PATCH:-$KEY_PATCH}}"
-          } >>"$GITHUB_OUTPUT"
-
       - name: Download structured unblock output
-        if: ${{ steps.select.outputs.artifact != '' }}
+        if: ${{ needs.unblock-pr.outputs.structured-output-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ steps.select.outputs.artifact }}
+          name: ${{ needs.unblock-pr.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/factory-unblock
 
       - name: Download exported unblock patch
-        if: ${{ steps.select.outputs.patch != '' }}
+        if: ${{ needs.unblock-pr.outputs.patch-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ steps.select.outputs.patch }}
+          name: ${{ needs.unblock-pr.outputs.patch-artifact }}
           path: ${{ runner.temp }}/factory-unblock-patch
 
       - name: Download unblock context artifact
@@ -638,7 +521,7 @@ jobs:
 
       - name: Mint OIDC branch push token
         id: mint
-        if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.select.outputs.patch != '' && needs.resolve-unblock.outputs.head-ref != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-pr.outputs.structured-output-artifact != '' && needs.unblock-pr.outputs.patch-artifact != '' && needs.resolve-unblock.outputs.head-ref != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ inputs.broker-url }}
@@ -650,7 +533,7 @@ jobs:
 
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.select.outputs.patch != '' && needs.resolve-unblock.outputs.head-ref != '' }}
+        if: ${{ needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-pr.outputs.structured-output-artifact != '' && needs.unblock-pr.outputs.patch-artifact != '' && needs.resolve-unblock.outputs.head-ref != '' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.resolve-unblock.outputs.head-ref }}
@@ -658,18 +541,18 @@ jobs:
           token: ${{ secrets.PUSH_TOKEN || steps.mint.outputs.token || github.token }}
           expected-head-oid: ${{ needs.resolve-unblock.outputs.head-sha }}
           create-branch: 'false'
-          patch-file: ${{ runner.temp }}/factory-unblock-patch/${{ steps.select.outputs.patch }}
-          structured-output-file: ${{ runner.temp }}/factory-unblock/${{ steps.select.outputs.artifact }}
+          patch-file: ${{ runner.temp }}/factory-unblock-patch/${{ needs.unblock-pr.outputs.patch-artifact }}
+          structured-output-file: ${{ runner.temp }}/factory-unblock/${{ needs.unblock-pr.outputs.structured-output-artifact }}
           enforce-restricted-paths: 'true'
 
       - name: Validate allowlisted review threads
         id: validate-threads
-        if: ${{ !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && steps.select.outputs.artifact != '' && steps.mint.outcome != 'failure' && steps.push.outputs.rejected-reason == '' && steps.push.outcome != 'failure' }}
+        if: ${{ !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-pr.outputs.structured-output-artifact != '' && steps.mint.outcome != 'failure' && steps.push.outputs.rejected-reason == '' && steps.push.outcome != 'failure' }}
         uses: $/.github/actions/run-factory-core
         env:
-          FACTORY_UNBLOCK_OUTPUT_FILE: ${{ runner.temp }}/factory-unblock/${{ steps.select.outputs.artifact }}
+          FACTORY_UNBLOCK_OUTPUT_FILE: ${{ runner.temp }}/factory-unblock/${{ needs.unblock-pr.outputs.structured-output-artifact }}
           FACTORY_UNBLOCK_CONTEXT_FILE: ${{ runner.temp }}/factory-unblock-context/context.json
-          FACTORY_UNBLOCK_HAS_PATCH: ${{ steps.select.outputs.patch != '' }}
+          FACTORY_UNBLOCK_HAS_PATCH: ${{ needs.unblock-pr.outputs.patch-artifact != '' }}
           FACTORY_UNBLOCK_PUSHED: ${{ steps.push.outputs.pushed == 'true' }}
         with:
           command: validate-resolved-threads
@@ -724,8 +607,8 @@ jobs:
           MAX_ROUNDS: ${{ needs.resolve-unblock.outputs.max-rounds }}
           REASON: ${{ needs.resolve-unblock.outputs.reason }}
           MARKER: ${{ needs.resolve-unblock.outputs.marker }}
-          ARTIFACT_NAME: ${{ steps.select.outputs.artifact }}
-          PATCH_NAME: ${{ steps.select.outputs.patch }}
+          ARTIFACT_NAME: ${{ needs.unblock-pr.outputs.structured-output-artifact }}
+          PATCH_NAME: ${{ needs.unblock-pr.outputs.patch-artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-unblock
           MINT_OUTCOME: ${{ steps.mint.outcome }}
           PUSHED: ${{ steps.push.outputs.pushed }}
@@ -939,54 +822,21 @@ jobs:
           command: render-summary
           payload-file: ${{ runner.temp }}/factory-unblock-summary.json
 
-      - name: Stage unblock telemetry payload
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        shell: bash
-        env:
-          PR_NUMBER: ${{ inputs.pr-number }}
-          UNBLOCK_STATUS: ${{ steps.publish.outputs.unblock-status }}
-          PARENT_TRACEPARENT: ${{ needs.resolve-unblock.outputs.traceparent }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          JOB_ID: ${{ github.job }}
-          PAYLOAD_FILE: ${{ runner.temp }}/factory-unblock-telemetry-payload.json
-          OTEL_FILE: ${{ runner.temp }}/factory-unblock-telemetry.jsonl
-          ROLLUP_FILE: ${{ runner.temp }}/factory-unblock-rollup.jsonl
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs"), e = process.env;
-            const st = e.UNBLOCK_STATUS || "skipped";
-            const taskResult = st === "skipped" || st === "already-attempted-head" ? "skipped" : st === "unblocked" ? "success" : "failure";
-            fs.writeFileSync(e.PAYLOAD_FILE, JSON.stringify({
-              pipelineName: "factory-pr-pipeline-unblock", taskName: "unblock-fix",
-              stage: "unblock", lane: "unblock-fix", taskResult, entityKind: "pr",
-              entityId: e.PR_NUMBER || e.RUN_ID, parentTraceparent: e.PARENT_TRACEPARENT || "",
-              runId: e.RUN_ID, runAttempt: e.RUN_ATTEMPT, job: e.JOB_ID,
-              otelOutputFile: e.OTEL_FILE, rollupOutputFile: e.ROLLUP_FILE,
-            }));
-          '
-
-      - name: Emit unblock trace telemetry
+      - name: Publish unblock trace telemetry
         id: emit-telemetry
         if: ${{ !cancelled() }}
         continue-on-error: true
-        uses: $/.github/actions/run-factory-core
+        uses: $/.github/actions/publish-stage-telemetry
         with:
-          command: emit-telemetry
-          payload-file: ${{ runner.temp }}/factory-unblock-telemetry-payload.json
-          write-summary: 'false'
-
-      - name: Upload unblock telemetry artifact
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: factory-telemetry-unblock-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/factory-unblock-telemetry.jsonl
-            ${{ runner.temp }}/factory-unblock-rollup.jsonl
-          retention-days: 7
-          if-no-files-found: ignore
-          overwrite: false
+          pipeline-name: factory-pr-pipeline-unblock
+          task-name: unblock-fix
+          stage: unblock
+          lane: unblock-fix
+          task-result: ${{ (steps.publish.outputs.unblock-status == '' || steps.publish.outputs.unblock-status == 'skipped' || steps.publish.outputs.unblock-status == 'already-attempted-head') && 'skipped' || (steps.publish.outputs.unblock-status == 'unblocked' && 'success' || 'failure') }}
+          entity-kind: pr
+          entity-id: ${{ inputs.pr-number || github.run_id }}
+          parent-traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
+          artifact-name: factory-telemetry-unblock-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: unblock-${{ github.run_id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          retention-days: '7'

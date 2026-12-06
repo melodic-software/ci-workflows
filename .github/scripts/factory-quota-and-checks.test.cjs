@@ -101,25 +101,11 @@ test("factory-work.yml guards push-work and publish-work when agent legs fail on
         result: "success",
         outputs: { "selected-issue": selectedIssue },
       },
-      "resolve-api-key": {
-        result: apiArt ? "success" : "skipped",
+      "resolve-issue": {
+        result: apiArt || subArt || fbArt ? "success" : "failure",
         outputs: {
-          "structured-output-artifact": apiArt,
-          "patch-artifact": apiPatch,
-        },
-      },
-      "resolve-subscription": {
-        result: "success",
-        outputs: {
-          "structured-output-artifact": subArt,
-          "patch-artifact": subPatch,
-        },
-      },
-      "resolve-fallback": {
-        result: fbArt ? "success" : "failure",
-        outputs: {
-          "structured-output-artifact": fbArt,
-          "patch-artifact": fbPatch,
+          "structured-output-artifact": fbArt || subArt || apiArt,
+          "patch-artifact": fbPatch || subPatch || apiPatch,
         },
       },
       "push-work": {
@@ -194,14 +180,7 @@ test("factory-pr-pipeline.yml skips all Claude legs when CLAUDE_LANES_DISABLED=t
     },
   };
 
-  for (const jobId of [
-    "review-code",
-    "gate-code-subscription",
-    "review-security",
-    "gate-security-subscription",
-    "verify-spec",
-    "verify-spec-subscription",
-  ]) {
+  for (const jobId of ["review-code", "review-security", "verify-spec"]) {
     assert.equal(
       evaluate(doc.jobs[jobId].if, ctx),
       false,

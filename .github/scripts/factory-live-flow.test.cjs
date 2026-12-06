@@ -42,39 +42,94 @@ function runGithubScript(script, { github, getOctokit, context, core, env }) {
 }
 
 test("all five non-pr-pipeline factory workflows scope vars.CLAUDE_API_KEYS_DISABLED to adapter == 'claude'", () => {
+  const evalExpr = (expr, { vars = {}, needs = {}, inputs = {} }) => {
+    const inner = String(expr)
+      .replace(/^\$\{\{\s*/u, "")
+      .replace(/\s*\}\}$/u, "")
+      .replace(/\bneeds\.([a-z0-9-]+)\.outputs\.([a-z0-9-]+)/gu, (_, j, o) =>
+        JSON.stringify(needs[j]?.outputs?.[o] ?? ""),
+      )
+      .replace(/\binputs\.([a-z0-9-]+)/gu, (_, k) =>
+        JSON.stringify(inputs[k] ?? ""),
+      )
+      .replace(/\bvars\.([A-Z0-9_]+)/gu, (_, k) =>
+        JSON.stringify(vars[k] ?? ""),
+      );
+    return new Function("always", "cancelled", `return (${inner});`)(
+      () => true,
+      () => false,
+    );
+  };
+
+  const { doc: threeLegDoc } = readWorkflow("_three-leg-stage.yml");
+  const threeApi = threeLegDoc.jobs["run-api-key"];
+  const threeSub = threeLegDoc.jobs["run-subscription"];
+  assert.equal(threeApi.with?.["fallback-ready"], "next-leg");
+  assert.equal(threeSub.with?.["credential-kind"], "subscription");
+  assert.equal(
+    threeSub.secrets?.CLAUDE_CODE_OAUTH_TOKEN,
+    `\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}`,
+  );
+  const makeThreeCtx = ({ disabled, adapter, handoff = "", reason = "" }) => ({
+    vars: { CLAUDE_API_KEYS_DISABLED: disabled },
+    inputs: { "has-primary-key": true, "skip-api-key": false, adapter },
+    needs: {
+      "run-api-key": { outputs: { handoff, "handoff-reason": reason } },
+    },
+  });
+  const threeClaudeDisabled = makeThreeCtx({
+    disabled: "true",
+    adapter: "claude",
+  });
+  assert.equal(evalExpr(threeApi.if, threeClaudeDisabled), false);
+  assert.equal(evalExpr(threeSub.if, threeClaudeDisabled), true);
+  assert.equal(
+    evalExpr(threeSub.with?.["fallback-reason"], threeClaudeDisabled),
+    "api-keys-disabled",
+  );
+  for (const nonClaude of ["codex", "gemini", "custom-command"]) {
+    const ctx = makeThreeCtx({ disabled: "true", adapter: nonClaude });
+    assert.equal(evalExpr(threeApi.if, ctx), true);
+    assert.equal(evalExpr(threeSub.if, ctx), false);
+  }
+  const threeHandoff = makeThreeCtx({
+    disabled: "false",
+    adapter: "claude",
+    handoff: "true",
+    reason: "credit-stop",
+  });
+  assert.equal(evalExpr(threeApi.if, threeHandoff), true);
+  assert.equal(evalExpr(threeSub.if, threeHandoff), true);
+  assert.equal(
+    evalExpr(threeSub.with?.["fallback-reason"], threeHandoff),
+    "credit-stop",
+  );
+
+  for (const [wfFile, prepJobId, stageJobId] of [
+    ["factory-work.yml", "select-wip-slot", "resolve-issue"],
+    ["factory-intake.yml", "resolve-config", "triage-issue"],
+    ["factory-pr-pipeline-unblock.yml", "resolve-unblock", "unblock-pr"],
+    ["factory-sweep.yml", "select-sweep-window", "simplify-batch"],
+  ]) {
+    const { doc } = readWorkflow(wfFile);
+    assert.equal(
+      doc.jobs[prepJobId].outputs?.adapter,
+      `\${{ steps.config.outputs.adapter || 'claude' }}`,
+      `${wfFile}:${prepJobId} must default adapter output to 'claude'`,
+    );
+    const stageJob = doc.jobs[stageJobId];
+    assert.equal(stageJob.uses, "$/.github/workflows/_three-leg-stage.yml");
+    assert.equal(
+      stageJob.with?.adapter,
+      `\${{ needs.${prepJobId}.outputs.adapter }}`,
+    );
+    assert.equal(
+      stageJob.secrets?.CLAUDE_CODE_OAUTH_TOKEN,
+      `\${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}`,
+    );
+  }
+
   const specs = [
-    {
-      workflowFile: "factory-work.yml",
-      prepJobId: "select-wip-slot",
-      prepFlag: "selected-issue",
-      prepActiveVal: "42",
-      apiKeyJobId: "resolve-api-key",
-      subscriptionJobId: "resolve-subscription",
-    },
-    {
-      workflowFile: "factory-intake.yml",
-      prepJobId: "resolve-config",
-      prepFlag: "enabled",
-      prepActiveVal: "true",
-      apiKeyJobId: "triage-api-key",
-      subscriptionJobId: "triage-subscription",
-    },
-    {
-      workflowFile: "factory-pr-pipeline-unblock.yml",
-      prepJobId: "resolve-unblock",
-      prepFlag: "eligible",
-      prepActiveVal: "true",
-      apiKeyJobId: "unblock-api-key",
-      subscriptionJobId: "unblock-subscription",
-    },
-    {
-      workflowFile: "factory-sweep.yml",
-      prepJobId: "select-sweep-window",
-      prepFlag: "run-simplify",
-      prepActiveVal: "true",
-      apiKeyJobId: "simplify-batch",
-      subscriptionJobId: "simplify-batch-subscription",
-    },
     {
       workflowFile: "factory-dossier.yml",
       prepJobId: "resolve-config",
@@ -92,22 +147,6 @@ test("all five non-pr-pipeline factory workflows scope vars.CLAUDE_API_KEYS_DISA
       subscriptionJobId: "collect-research-subscription",
     },
   ];
-
-  const evalExpr = (expr, { vars, needs }) => {
-    const inner = String(expr)
-      .replace(/^\$\{\{\s*/u, "")
-      .replace(/\s*\}\}$/u, "")
-      .replace(/\bneeds\.([a-z0-9-]+)\.outputs\.([a-z0-9-]+)/gu, (_, j, o) =>
-        JSON.stringify(needs[j]?.outputs?.[o] ?? ""),
-      )
-      .replace(/\bvars\.([A-Z0-9_]+)/gu, (_, k) =>
-        JSON.stringify(vars[k] ?? ""),
-      );
-    return new Function("always", "cancelled", `return (${inner});`)(
-      () => true,
-      () => false,
-    );
-  };
 
   for (const spec of specs) {
     const {
@@ -194,24 +233,6 @@ test("all five non-pr-pipeline factory workflows scope vars.CLAUDE_API_KEYS_DISA
       evalExpr(subJob.with?.["fallback-reason"], claudeEnabledHandoff),
       "credit-stop",
     );
-
-    if (workflowFile === "factory-intake.yml") {
-      const dupCtx = {
-        vars: { CLAUDE_API_KEYS_DISABLED: "false" },
-        needs: {
-          [prepJobId]: {
-            outputs: {
-              [prepFlag]: prepActiveVal,
-              adapter: "claude",
-              "already-triaged": "true",
-            },
-          },
-          [apiKeyJobId]: { outputs: { handoff: "true", "handoff-reason": "" } },
-        },
-      };
-      assert.equal(evalExpr(apiJob.if, dupCtx), false);
-      assert.equal(evalExpr(subJob.if, dupCtx), false);
-    }
   }
 });
 

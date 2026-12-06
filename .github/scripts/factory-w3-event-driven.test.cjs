@@ -393,20 +393,12 @@ test("deterministic Feature pre-classifier skips intake LLM legs and escalates c
         "deterministic-feature": "true",
       },
     },
-    "triage-api-key": { outputs: { handoff: "true" } },
-    "triage-subscription": { outputs: { handoff: "true" } },
   };
-  for (const leg of [
-    "triage-api-key",
-    "triage-subscription",
-    "triage-fallback",
-  ]) {
-    assert.equal(
-      evalWorkflowIf(doc.jobs[leg].if, { needs: featNeeds }),
-      false,
-      `${leg} must skip when deterministic-feature == 'true'`,
-    );
-  }
+  assert.equal(
+    evalWorkflowIf(doc.jobs["triage-issue"].if, { needs: featNeeds }),
+    false,
+    "triage-issue must skip when deterministic-feature == 'true'",
+  );
 
   const applyStep = doc.jobs["apply-triage"].steps.find(
     (s) => s.id === "apply",
@@ -603,6 +595,7 @@ test("include-rollup: 'true' is consistently propagated across _agent-leg and no
     "factory-sweep.yml",
     "factory-checks.yml",
     "factory-pr-pipeline.yml",
+    "factory-pr-pipeline-unblock.yml",
   ]) {
     const { doc } = readWorkflow(wf);
     const publishSteps = Object.values(doc.jobs)

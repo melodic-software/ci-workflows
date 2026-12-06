@@ -2,7 +2,7 @@
  * Intake, CONWIP replenishment, and findings-buffer subcommands for `run-factory-core`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -14,6 +14,7 @@ import {
   isTrustedOrgActor,
   parseScopeKnowledgeBase,
   preclassifyIntakeIssue,
+  renderDossierComment,
   renderIntakeTriageComment,
   renderStageStepSummary,
 } from "../../../../packages/factory-core/src/index.mjs";
@@ -245,11 +246,72 @@ function handleEvaluateExistingFixPrecheck(ctx) {
   };
 }
 
+/** @param {Record<string, any>} ctx */
+function handleRenderDossierComment(ctx) {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
+  /** @type {{ fileName: string; content: string }[]} */
+  const files = Array.isArray(payload.files)
+    ? payload.files
+        .filter((f) => f && typeof f.fileName === "string")
+        .map((f) => ({
+          fileName: String(f.fileName),
+          content: String(f.content ?? ""),
+        }))
+    : [];
+  if (
+    files.length === 0 &&
+    typeof payload.stageDir === "string" &&
+    payload.stageDir.trim() !== ""
+  ) {
+    for (const fileName of ["explore.md", "research.md"]) {
+      const fullPath = path.join(payload.stageDir, fileName);
+      if (existsSync(fullPath)) {
+        files.push({ fileName, content: readFileSync(fullPath, "utf8") });
+      }
+    }
+  }
+  const events = Array.isArray(payload.events)
+    ? payload.events.map((e) => String(e ?? ""))
+    : typeof payload.events === "string"
+      ? payload.events.split(",").filter(Boolean)
+      : [];
+  const rendered = renderDossierComment({
+    branch: String(payload.branch ?? ""),
+    owner: String(payload.owner ?? ""),
+    repo: String(payload.repo ?? ""),
+    events,
+    ...(typeof payload.commandLabel === "string"
+      ? { commandLabel: payload.commandLabel }
+      : {}),
+    pivot: Boolean(payload.pivot),
+    files,
+  });
+  if (
+    typeof payload.outputFile === "string" &&
+    payload.outputFile.trim() !== ""
+  ) {
+    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
+    writeFileSync(payload.outputFile, rendered.body, "utf8");
+  }
+  return {
+    outputs: {
+      "result-json": JSON.stringify({
+        length: rendered.body.length,
+        publishedCount: rendered.publishedCount,
+        events: rendered.events,
+      }),
+      "comment-body": rendered.body,
+    },
+    summaryMarkdown: "",
+  };
+}
+
 export const INTAKE_AND_DOSSIER_COMMANDS = [
   ["evaluate-conwip", handleEvaluateConwip],
   ["aggregate-findings", handleAggregateFindings],
   ["evaluate-intake-dedup", handleEvaluateIntakeDedup],
   ["render-intake-comment", handleRenderIntakeComment],
+  ["render-dossier-comment", handleRenderDossierComment],
   ["preclassify-intake", handlePreclassifyIntake],
   ["evaluate-intake-dossier-chain", handleEvaluateIntakeDossierChain],
   ["evaluate-existing-fix-precheck", handleEvaluateExistingFixPrecheck],

@@ -283,6 +283,7 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+  # Direct _agent-leg.yml call keeps factory-intake -> factory-dossier within GitHub Actions' 4-level limit: https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#nesting-reusable-workflows
   collect-exploration:
     name: Collect Exploration
     needs: resolve-config
@@ -688,6 +689,40 @@ jobs:
           stage-subdir: dossier
           enforce-restricted-paths: 'true'
 
+      - name: Stage sticky dossier comment payload
+        if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        continue-on-error: true
+        shell: bash
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          DOSSIER_BRANCH: ${{ needs.resolve-config.outputs.dossier-branch }}
+          EVENTS: ${{ steps.stage.outputs.events }}
+          PIVOT: ${{ steps.stage.outputs.pivot }}
+          STAGE_DIR: ${{ runner.temp }}/dossier-staged
+          COMMENT_PAYLOAD: ${{ runner.temp }}/factory-dossier-comment-payload.json
+          COMMENT_OUT: ${{ runner.temp }}/factory-dossier-comment.md
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs"), e = process.env;
+            fs.writeFileSync(e.COMMENT_PAYLOAD, JSON.stringify({
+              branch: e.DOSSIER_BRANCH || "", owner: e.OWNER || "", repo: e.REPO || "",
+              commandLabel: e.COMMAND_LABEL || "", events: (e.EVENTS || "").split(",").filter(Boolean),
+              pivot: e.PIVOT === "true", stageDir: e.STAGE_DIR || "", outputFile: e.COMMENT_OUT,
+            }));
+          '
+
+      - name: Render sticky dossier comment
+        if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-dossier-comment
+          payload-file: ${{ runner.temp }}/factory-dossier-comment-payload.json
+          write-summary: 'false'
+
       - name: Post or update sticky dossier comment
         id: comment
         if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
@@ -695,84 +730,15 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
-          COMMAND_LABEL: ${{ inputs.command-label }}
-          DOSSIER_BRANCH: ${{ needs.resolve-config.outputs.dossier-branch }}
-          EVENTS: ${{ steps.stage.outputs.events }}
-          PIVOT: ${{ steps.stage.outputs.pivot }}
-          STAGE_DIR: ${{ runner.temp }}/dossier-staged
+          COMMENT_OUT: ${{ runner.temp }}/factory-dossier-comment.md
         with:
           script: |
             const fs = require('node:fs');
-            const path = require('node:path');
             const MARKER = '<!-- factory-dossier-summary -->';
             const TRUSTED_BOTS = new Set(['github-actions', 'melodic-automation-lanes']);
-            const BIDI_RE = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/gu;
-            const MAX_EXCERPT_CHARS = 1200;
-            const escapeHtmlAngles = (value) =>
-              value.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-            const sanitizeInline = (value) =>
-              escapeHtmlAngles(
-                String(value ?? '')
-                  .replaceAll(BIDI_RE, '')
-                  .replaceAll(/[\r\n]+/gu, ' ')
-                  .replaceAll(/\s*\u2014\s*/gu, ' - ')
-                  .replaceAll('|', '\\|')
-                  .replaceAll(/@(?!\u200b)/gu, '@\u200b')
-                  .trim(),
-              );
-            const sanitizeExcerpt = (value) => {
-              const cleaned = escapeHtmlAngles(
-                String(value ?? '')
-                  .replaceAll(BIDI_RE, '')
-                  .replaceAll('\r\n', '\n')
-                  .replaceAll(/\s*\u2014\s*/gu, ' - ')
-                  .replaceAll(/@(?!\u200b)/gu, '@\u200b')
-                  .trim(),
-              );
-              if (cleaned.length <= MAX_EXCERPT_CHARS) return cleaned;
-              return `${cleaned.slice(0, MAX_EXCERPT_CHARS - 3).replace(/(?:&(?:l|lt|g|gt)?|@)$/u, '').trimEnd()}...`;
-            };
-
             const issueNumber = Number(process.env.ISSUE_NUMBER);
-            const rawBranch = String(process.env.DOSSIER_BRANCH || '').trim();
-            const safeBranch = sanitizeInline(rawBranch);
-            const encodedBranch = rawBranch.split('/').map(encodeURIComponent).join('/');
-            const pivot = process.env.PIVOT === 'true';
-            const events = (process.env.EVENTS || '').split(',').filter(Boolean);
-            if (process.env.COMMAND_LABEL === 'needs-prototype' && events.length > 0 && !events.includes('prototyped')) {
-              events.push('prototyped');
-            }
-            const published = [];
-            for (const fileName of ['explore.md', 'research.md']) {
-              const fullPath = path.join(process.env.STAGE_DIR || '', fileName);
-              if (!fs.existsSync(fullPath)) continue;
-              const relPath = `dossier/${fileName}`;
-              const url = `https://github.com/${context.repo.owner}/${context.repo.repo}/blob/${encodedBranch}/${relPath}`;
-              published.push({
-                relPath,
-                link: `[${relPath}](${url})`,
-                excerpt: sanitizeExcerpt(fs.readFileSync(fullPath, 'utf8')),
-              });
-            }
-            const linksCell = published.length > 0 ? published.map((f) => f.link).join(', ') : 'none';
-            const eventsCell = events.length > 0 ? events.map((e) => `\`${sanitizeInline(e)}\``).join(', ') : 'none';
-            const lines = [
-              MARKER,
-              `### Factory Dossier: ${safeBranch}`,
-              '',
-              '| Published files | Events | `existing_fix_detected` |',
-              '| --- | --- | --- |',
-              `| ${linksCell} | ${eventsCell} | \`${String(pivot)}\` |`,
-            ];
-            if (published.length > 0) {
-              lines.push('', '<details>', '<summary>Dossier preview</summary>', '');
-              for (const item of published) {
-                lines.push(`#### \`${item.relPath}\``, '', item.excerpt, '');
-              }
-              lines.push('</details>');
-            }
-            const body = `${lines.join('\n')}\n`;
-
+            if (!process.env.COMMENT_OUT || !fs.existsSync(process.env.COMMENT_OUT)) return;
+            const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
             const comments = await github.paginate(github.rest.issues.listComments, {
               ...context.repo,
               issue_number: issueNumber,
