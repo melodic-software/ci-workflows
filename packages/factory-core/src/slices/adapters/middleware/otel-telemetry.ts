@@ -11,24 +11,15 @@ import {
   buildLaneOutcomeEvent,
   buildOtlpSpanRecord,
 } from "../../../shared/otel-telemetry.ts";
-import type {
-  AgentProviderId,
-  AgentUsage,
-  FailureClass,
-} from "../../../shared/types.ts";
+import type { AgentUsage, FailureClass } from "../../../shared/types.ts";
 import type {
   AgentMiddleware,
   AgentTelemetryRecord,
 } from "../pipeline-types.ts";
+import { PROVIDER_GEN_AI_SYSTEM } from "../provider-catalog.ts";
 import type { HandoffReason } from "./error-classifier.ts";
 
-export const PROVIDER_GEN_AI_SYSTEM: Readonly<Record<AgentProviderId, string>> =
-  Object.freeze({
-    claude: "anthropic",
-    codex: "openai",
-    gemini: "google",
-    "custom-command": "custom-command",
-  });
+export { PROVIDER_GEN_AI_SYSTEM };
 
 const ZERO_USAGE: AgentUsage = Object.freeze({
   inputTokens: 0,
@@ -70,8 +61,12 @@ export function withOtelTelemetry(
     const failureClass: FailureClass | null = result.ok
       ? null
       : result.error.code;
-    const usage = result.ok ? result.value.usage : ZERO_USAGE;
-    const turnsUsed = result.ok ? result.value.turnsUsed : 0;
+    const usage = result.ok
+      ? result.value.usage
+      : (ctx.parsedStream?.usage ?? ZERO_USAGE);
+    const turnsUsed = result.ok
+      ? result.value.turnsUsed
+      : ((ctx.metadata.turnsUsed as number | undefined) ?? 0);
     const model = ctx.request.model || "";
     const lane = options.lane ?? ctx.providerId;
     const pipelineName = options.pipelineName ?? "agent-adapter";
@@ -81,6 +76,39 @@ export function withOtelTelemetry(
     const handoffReason = ctx.metadata.handoffReason as
       | HandoffReason
       | undefined;
+    const modelsUsed =
+      (ctx.metadata.modelsUsed as readonly string[] | undefined) ?? [];
+    const transcriptPath =
+      (ctx.metadata.transcriptPath as string | undefined) ??
+      (result.ok ? result.value.transcriptPath : undefined);
+    const executionFilePath =
+      (ctx.metadata.executionFilePath as string | undefined) ??
+      (result.ok ? result.value.executionFilePath : undefined);
+    const executionFileClean =
+      (ctx.metadata.executionFileClean as boolean | undefined) ?? false;
+    const logFile = ctx.metadata.logFile as string | undefined;
+    const otelFile = ctx.metadata.otelFile as string | undefined;
+    const sealedTranscriptPath = ctx.metadata.sealedTranscriptPath as
+      | string
+      | undefined;
+    const sealedOtelPath = ctx.metadata.sealedOtelPath as string | undefined;
+    const resetsAt =
+      (ctx.metadata.resetsAt as string | null | undefined) ?? null;
+    const telemetryWarning = ctx.metadata.telemetryWarning as
+      | string
+      | undefined;
+    const artifacts = Object.freeze({
+      ...(transcriptPath ? { transcriptPath } : {}),
+      ...(executionFilePath ? { executionFilePath } : {}),
+      executionFileClean,
+      ...(logFile ? { logFile } : {}),
+      ...(otelFile ? { otelFile } : {}),
+      ...(sealedTranscriptPath ? { sealedTranscriptPath } : {}),
+      ...(sealedOtelPath ? { sealedOtelPath } : {}),
+      modelsUsed,
+      resetsAt,
+      ...(telemetryWarning ? { telemetryWarning } : {}),
+    });
 
     const attrs = buildFactorySpanAttributes({
       pipelineName,
@@ -140,6 +168,7 @@ export function withOtelTelemetry(
       model,
       turnsUsed,
       usage,
+      artifacts,
       spanRecord,
       laneOutcomeEvent,
     });

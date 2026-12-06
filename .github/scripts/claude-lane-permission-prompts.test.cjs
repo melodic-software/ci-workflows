@@ -87,6 +87,12 @@ test("every run-claude-cli call in every workflow runs the CLI with --permission
         },
       },
       credential: { outputs: { "fallback-ready": "false" } },
+      "prepare-leg": {
+        outputs: {
+          "resolved-prompt-file": prompt,
+          "resolved-schema-file": schema,
+        },
+      },
       "resolve-prompt": {
         outputs: {
           "resolved-prompt-file": prompt,

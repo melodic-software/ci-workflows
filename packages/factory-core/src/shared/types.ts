@@ -188,6 +188,16 @@ export interface AgentUsage {
 export interface AgentOutcome {
   readonly structuredOutputPath?: string;
   readonly transcriptPath: string;
+  readonly executionFilePath?: string;
+  readonly executionFileClean?: boolean;
+  readonly logFile?: string;
+  readonly otelFile?: string;
+  readonly sealedTranscriptPath?: string;
+  readonly sealedOtelPath?: string;
+  readonly modelsUsed?: readonly string[];
+  readonly resetsAt?: string | null;
+  readonly durationMs?: number | null;
+  readonly costUsd?: number | null;
   readonly usage: AgentUsage;
   readonly turnsUsed: number;
   readonly handoffReason?: "credit-stop" | "limit-stop" | "auth";

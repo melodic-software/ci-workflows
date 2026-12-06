@@ -132,7 +132,7 @@ on:
         type: string
         default: 0.72.0
       claude-runner:
-        description: Execution runner for `claude` adapter (`legacy` or `adapter`). Defaults to `legacy` (`run-claude-cli`) to preserve GPG-verified CLI install, local OTLP receiver, and transcript sealing; set `adapter` to opt into `invoke-agent-adapter`.
+        description: Execution runner for `claude` adapter (`legacy` or `adapter`). Defaults to `legacy` (`run-claude-cli`) to preserve GPG-verified CLI install and isolation checks while external callers migrate; `adapter` runs `invoke-agent-adapter` with local OTLP capture, `lane-resets`, `otel-file`, `log-file`, and transcript sealing parity.
         type: string
         default: legacy
       tools-to-install:
@@ -218,7 +218,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      adapter: ${{ steps.resolve-adapter.outputs.adapter }}
+      adapter: ${{ steps.prepare-leg.outputs.adapter }}
       lane-class: ${{ steps.agent.outputs.lane-class }}
       handoff: ${{ steps.agent.outputs.handoff }}
       handoff-reason: ${{ steps.agent.outputs.handoff-reason }}
@@ -231,7 +231,7 @@ jobs:
       review-ran: ${{ steps.review-outcome.outputs.review-ran }}
       structured-output-artifact: ${{ steps.structured-output.outputs.artifact-name }}
       patch-artifact: ${{ steps.export-patch.outputs.artifact-name }}
-      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.prepare-leg.outputs.traceparent }}
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
     steps:
       - name: Validate leg timeout budget
@@ -287,64 +287,33 @@ jobs:
           name: ${{ inputs.context-artifact }}
           path: .factory-context
 
-      - name: Resolve lane prompt and schema
-        id: resolve-prompt
+      - name: Resolve lane prompt, trace context, and agent adapter
+        id: prepare-leg
         uses: $/.github/actions/run-factory-core
+        env:
+          FACTORY_ADAPTER: ${{ inputs.adapter }}
+          FACTORY_ADAPTER_COMMAND: ${{ inputs.adapter-command }}
         with:
-          command: resolve-prompt
+          command: batch
+          config-path: ${{ inputs.config-path }}
+          stage: ${{ inputs.lane }}
           prompt-file: ${{ inputs.prompt-file }}
           json-schema-file: ${{ inputs.json-schema-file }}
           allow-workspace-override: ${{ inputs.trusted-prompts-only && 'false' || 'true' }}
-          write-summary: 'false'
-
-      - name: Derive trace context
-        id: trace
-        uses: $/.github/actions/run-factory-core
-        with:
-          command: derive-trace-context
-          stage: ${{ inputs.lane }}
           traceparent: ${{ inputs.traceparent }}
           write-summary: 'false'
-
-      - name: Stage adapter resolution payload
-        shell: bash
-        env:
-          LANE: ${{ inputs.lane }}
-          ADAPTER: ${{ inputs.adapter }}
-          ADAPTER_COMMAND: ${{ inputs.adapter-command }}
-          PAYLOAD_FILE: ${{ runner.temp }}/resolve-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify({
-              stage: process.env.LANE || "",
-              adapter: process.env.ADAPTER || "",
-              adapterCommand: process.env.ADAPTER_COMMAND || "",
-            }));
-          '
-
-      - name: Resolve agent adapter
-        id: resolve-adapter
-        uses: $/.github/actions/run-factory-core
-        with:
-          command: resolve-adapter
-          config-path: ${{ inputs.config-path }}
-          stage: ${{ inputs.lane }}
-          allow-workspace-override: ${{ inputs.trusted-prompts-only && 'false' || 'true' }}
-          payload-file: ${{ runner.temp }}/resolve-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
-          write-summary: 'false'
+          payload-json: '[{"id":"resolve-prompt","command":"resolve-prompt"},{"id":"trace","command":"derive-trace-context"},{"id":"resolve-adapter","command":"resolve-adapter"}]'
 
       - name: Run headless agent leg
         id: agent-claude
-        if: ${{ steps.resolve-adapter.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' }}
+        if: ${{ steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' }}
         continue-on-error: true
         uses: $/.github/actions/run-claude-cli
         with:
           lane: ${{ inputs.lane }}
           role: ${{ inputs.role }}
-          prompt-file: ${{ steps.resolve-prompt.outputs.resolved-prompt-file || inputs.prompt-file }}
-          json-schema-file: ${{ steps.resolve-prompt.outputs.resolved-schema-file || inputs.json-schema-file }}
+          prompt-file: ${{ steps.prepare-leg.outputs.resolved-prompt-file || inputs.prompt-file }}
+          json-schema-file: ${{ steps.prepare-leg.outputs.resolved-schema-file || inputs.json-schema-file }}
           api-key: ${{ inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
           subscription-token: ${{ inputs.credential-kind == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           fallback-token: ${{ inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || '' }}
@@ -362,10 +331,10 @@ jobs:
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
 
       - name: Ensure provider CLI and credential
-        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' }}
+        if: ${{ steps.prepare-leg.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' }}
         uses: $/.github/actions/run-factory-core
         env:
-          ADAPTER: ${{ steps.resolve-adapter.outputs.adapter }}
+          ADAPTER: ${{ steps.prepare-leg.outputs.adapter }}
           CLAUDE_CLI_VERSION: ${{ inputs.cli-version }}
           CODEX_CLI_VERSION: ${{ inputs.codex-cli-version }}
           GEMINI_CLI_VERSION: ${{ inputs.gemini-cli-version }}
@@ -376,69 +345,39 @@ jobs:
           command: ensure-provider-cli
           write-summary: 'false'
 
-      - name: Stage adapter invocation payload
-        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' }}
-        shell: bash
-        env:
-          PROVIDER_ID: ${{ steps.resolve-adapter.outputs.adapter }}
-          ADAPTER_COMMAND: ${{ steps.resolve-adapter.outputs.adapter-command }}
-          CREDENTIAL_ENV: ${{ steps.resolve-adapter.outputs.adapter-credential-env }}
-          CREDENTIAL_KIND: ${{ inputs.credential-kind }}
-          PROMPT_PATH: ${{ steps.resolve-prompt.outputs.resolved-prompt-file || inputs.prompt-file }}
-          SCHEMA_PATH: ${{ steps.resolve-prompt.outputs.resolved-schema-file || inputs.json-schema-file }}
-          MODEL: ${{ inputs.model }}
-          EFFORT: ${{ inputs.effort }}
-          MAX_TURNS: ${{ inputs.max-turns }}
-          LEG_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}
-          PERMISSION_MODE: ${{ inputs.permission-mode }}
-          ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
-          DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
-          TOOLS: ${{ inputs.tools }}
-          TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}
-          FALLBACK_READY: ${{ inputs.fallback-ready }}
-          TRACEPARENT: ${{ steps.trace.outputs.traceparent }}
-          PAYLOAD_FILE: ${{ runner.temp }}/invoke-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs"), e = process.env;
-            const lines = (v) => (v || "").split(/\r?\n/u).map((s) => s.trim()).filter(Boolean);
-            const maxTurns = Number.parseInt(e.MAX_TURNS || "25", 10), timeoutMin = Number.parseInt(e.LEG_TIMEOUT_MINUTES || "30", 10);
-            const claudeCred = e.CREDENTIAL_KIND === "subscription"
-              ? ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"]
-              : e.CREDENTIAL_KIND === "fallback" ? ["CLAUDE_CODE_OAUTH_TOKEN", "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN"]
-              : ["ANTHROPIC_API_KEY", "CLAUDE_API_KEY"];
-            const [credentialEnvVar, secretName] = e.PROVIDER_ID === "claude"
-              ? claudeCred : [e.CREDENTIAL_ENV || "", e.CREDENTIAL_ENV || ""];
-            fs.writeFileSync(e.PAYLOAD_FILE, JSON.stringify({
-              providerId: e.PROVIDER_ID, command: e.ADAPTER_COMMAND ? JSON.parse(e.ADAPTER_COMMAND) : undefined,
-              promptPath: e.PROMPT_PATH, jsonSchemaPath: e.SCHEMA_PATH || "", workingDir: process.cwd(),
-              model: e.MODEL || "", effort: e.EFFORT || "",
-              maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : 25,
-              timeoutMs: Number.isFinite(timeoutMin) && timeoutMin >= 1 ? timeoutMin * 60000 : 1800000,
-              permissionMode: e.PERMISSION_MODE || "dontAsk",
-              allowedTools: lines(e.ALLOWED_TOOLS || e.TOOLS), disallowedTools: lines(e.DISALLOWED_TOOLS),
-              trustedPromptsOnly: e.TRUSTED_PROMPTS_ONLY === "true",
-              sandboxMode: e.PROVIDER_ID === "custom-command" ? "bwrap" : "external",
-              traceparent: e.TRACEPARENT || "", credentialEnvVar, secretName,
-              fallbackReady: e.FALLBACK_READY === "next-leg" || e.FALLBACK_READY === "true",
-            }));
-          '
-
       - name: Run headless agent leg via factory-core adapter
         id: agent-adapter
-        if: ${{ steps.resolve-adapter.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' }}
+        if: ${{ steps.prepare-leg.outputs.adapter != 'claude' || inputs.claude-runner == 'adapter' }}
         continue-on-error: true
         uses: $/.github/actions/run-factory-core
         env:
-          FACTORY_CLAUDE_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'claude' && (inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || (inputs.credential-kind == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || (inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || ''))) || '' }}
-          FACTORY_OPENAI_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'codex' && secrets.OPENAI_API_KEY || '' }}
-          FACTORY_GEMINI_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'gemini' && secrets.GEMINI_API_KEY || '' }}
-          FACTORY_CUSTOM_CREDENTIAL: ${{ steps.resolve-adapter.outputs.adapter == 'custom-command' && secrets.CUSTOM_AGENT_TOKEN || '' }}
+          FACTORY_CLAUDE_CREDENTIAL: ${{ steps.prepare-leg.outputs.adapter == 'claude' && (inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || (inputs.credential-kind == 'subscription' && secrets.CLAUDE_CODE_OAUTH_TOKEN || (inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN || ''))) || '' }}
+          FACTORY_OPENAI_CREDENTIAL: ${{ steps.prepare-leg.outputs.adapter == 'codex' && secrets.OPENAI_API_KEY || '' }}
+          FACTORY_GEMINI_CREDENTIAL: ${{ steps.prepare-leg.outputs.adapter == 'gemini' && secrets.GEMINI_API_KEY || '' }}
+          FACTORY_CUSTOM_CREDENTIAL: ${{ steps.prepare-leg.outputs.adapter == 'custom-command' && secrets.CUSTOM_AGENT_TOKEN || '' }}
+          FACTORY_INVOKE_PROVIDER_ID: ${{ steps.prepare-leg.outputs.adapter }}
+          FACTORY_INVOKE_ADAPTER_COMMAND: ${{ steps.prepare-leg.outputs.adapter-command }}
+          FACTORY_INVOKE_CREDENTIAL_KIND: ${{ inputs.credential-kind }}
+          FACTORY_INVOKE_PROMPT_PATH: ${{ steps.prepare-leg.outputs.resolved-prompt-file || inputs.prompt-file }}
+          FACTORY_INVOKE_SCHEMA_PATH: ${{ steps.prepare-leg.outputs.resolved-schema-file || inputs.json-schema-file }}
+          FACTORY_INVOKE_LANE: ${{ inputs.lane }}
+          FACTORY_INVOKE_ROLE: ${{ inputs.role }}
+          FACTORY_INVOKE_MODEL: ${{ inputs.model }}
+          FACTORY_INVOKE_EFFORT: ${{ inputs.effort }}
+          FACTORY_INVOKE_MAX_TURNS: ${{ inputs.max-turns }}
+          FACTORY_INVOKE_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}
+          FACTORY_INVOKE_PERMISSION_MODE: ${{ inputs.permission-mode }}
+          FACTORY_INVOKE_ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
+          FACTORY_INVOKE_DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
+          FACTORY_INVOKE_TOOLS: ${{ inputs.tools }}
+          FACTORY_INVOKE_TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}
+          FACTORY_INVOKE_FALLBACK_READY: ${{ inputs.fallback-ready }}
+          FACTORY_INVOKE_TRACEPARENT: ${{ steps.prepare-leg.outputs.traceparent }}
+          FACTORY_INVOKE_OTEL_RECEIVER: ${{ inputs.otel-receiver }}
         with:
           command: invoke-agent-adapter
+          stage: ${{ inputs.lane }}
           allow-workspace-override: ${{ inputs.trusted-prompts-only && 'false' || 'true' }}
-          payload-file: ${{ runner.temp }}/invoke-adapter-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}.json
           write-summary: 'false'
 
       - name: Normalize agent leg outputs
@@ -446,7 +385,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          ADAPTER: ${{ steps.resolve-adapter.outputs.adapter }}
+          ADAPTER: ${{ steps.prepare-leg.outputs.adapter }}
           CLAUDE_OUTCOME: ${{ steps.agent-claude.outcome }}
           CLAUDE_CLASS: ${{ steps.agent-claude.outputs.lane-class }}
           CLAUDE_HANDOFF: ${{ steps.agent-claude.outputs.handoff }}
@@ -465,11 +404,14 @@ jobs:
           ADAPTER_CLASS: ${{ steps.agent-adapter.outputs.lane-class }}
           ADAPTER_HANDOFF: ${{ steps.agent-adapter.outputs.handoff }}
           ADAPTER_HANDOFF_REASON: ${{ steps.agent-adapter.outputs.handoff-reason }}
+          ADAPTER_RESETS: ${{ steps.agent-adapter.outputs.lane-resets }}
           ADAPTER_TURNS: ${{ steps.agent-adapter.outputs.lane-turns }}
           ADAPTER_MODELS: ${{ steps.agent-adapter.outputs.lane-models }}
           ADAPTER_CRED: ${{ steps.agent-adapter.outputs.credential }}
           ADAPTER_EXEC_FILE: ${{ steps.agent-adapter.outputs.execution-file }}
           ADAPTER_EXEC_CLEAN: ${{ steps.agent-adapter.outputs.execution-file-clean }}
+          ADAPTER_OTEL_FILE: ${{ steps.agent-adapter.outputs.otel-file }}
+          ADAPTER_LOG_FILE: ${{ steps.agent-adapter.outputs.log-file }}
           ADAPTER_STRUCTURED: ${{ steps.agent-adapter.outputs.structured-output-file }}
         run: |
           set -euo pipefail
@@ -499,14 +441,14 @@ jobs:
               echo "lane-class=${ADAPTER_CLASS:-}"
               echo "handoff=${ADAPTER_HANDOFF:-false}"
               echo "handoff-reason=${ADAPTER_HANDOFF_REASON:-}"
-              echo "lane-resets="
+              echo "lane-resets=${ADAPTER_RESETS:-}"
               echo "lane-turns=${ADAPTER_TURNS:-0}"
               echo "lane-models=${ADAPTER_MODELS:-}"
               echo "credential=${ADAPTER_CRED:-}"
               echo "execution-file=${ADAPTER_EXEC_FILE:-}"
               echo "execution-file-clean=${ADAPTER_EXEC_CLEAN:-false}"
-              echo "otel-file="
-              echo "log-file="
+              echo "otel-file=${ADAPTER_OTEL_FILE:-}"
+              echo "log-file=${ADAPTER_LOG_FILE:-}"
               echo "structured-output-file=${ADAPTER_STRUCTURED:-}"
             } >>"$GITHUB_OUTPUT"
           fi
@@ -597,7 +539,7 @@ jobs:
           max-turns: ${{ inputs.max-turns }}
           handoff: ${{ steps.agent.outputs.handoff }}
           known-failure-class: ${{ steps.agent.outputs.lane-class }}
-          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          parent-traceparent: ${{ steps.prepare-leg.outputs.traceparent }}
 
       - name: Publish leg trace telemetry
         id: emit-telemetry
@@ -611,7 +553,7 @@ jobs:
           lane: ${{ inputs.lane }}
           task-result: ${{ steps.agent.outputs.outcome == 'success' && 'success' || 'failure' }}
           failure-class: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
-          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          parent-traceparent: ${{ steps.prepare-leg.outputs.traceparent }}
           credential: ${{ steps.agent.outputs.credential }}
           models: ${{ steps.agent.outputs.lane-models }}
           turns: ${{ steps.agent.outputs.lane-turns }}
@@ -632,7 +574,7 @@ jobs:
         env:
           LANE: ${{ inputs.lane }}
           LEG_ID: ${{ inputs.leg-id }}
-          ADAPTER: ${{ steps.resolve-adapter.outputs.adapter }}
+          ADAPTER: ${{ steps.prepare-leg.outputs.adapter }}
           OUTCOME: ${{ steps.agent.outputs.outcome }}
           LANE_CLASS: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
           REVIEW_RAN: ${{ steps.review-outcome.outputs.review-ran }}

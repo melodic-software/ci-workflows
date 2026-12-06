@@ -5,7 +5,7 @@
  */
 
 import { err } from "../../../shared/result.ts";
-import { scrubCredentials } from "../adapter-security.mjs";
+import { holdsCredential, scrubCredentials } from "../adapter-security.mjs";
 import type { AgentMiddleware } from "../pipeline-types.ts";
 
 export interface SecretScrubMiddlewareOptions {
@@ -52,6 +52,10 @@ export function withSecretScrub(
     const result = await next(ctx);
 
     if (ctx.rawExecution !== undefined) {
+      ctx.metadata.rawTranscriptClean = !holdsCredential(
+        ctx.rawExecution.stdout,
+        secrets,
+      );
       ctx.rawExecution = Object.freeze({
         ...ctx.rawExecution,
         stdout: scrubCredentials(ctx.rawExecution.stdout, secrets),

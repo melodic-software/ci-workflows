@@ -4,38 +4,45 @@
  */
 
 import { createClaudeAdapter } from "./claude-adapter.mjs";
+import { createCodexAdapter } from "./codex-adapter.mjs";
+import { createCustomCommandAdapter } from "./custom-command-adapter.mjs";
+import { createGeminiAdapter } from "./gemini-adapter.mjs";
 import {
-  CODEX_DEFAULT_CREDENTIAL_ENV,
-  createCodexAdapter,
-} from "./codex-adapter.mjs";
-import {
-  CUSTOM_COMMAND_DEFAULT_CREDENTIAL_ENV,
-  createCustomCommandAdapter,
-} from "./custom-command-adapter.mjs";
-import {
-  createGeminiAdapter,
-  GEMINI_DEFAULT_CREDENTIAL_ENV,
-} from "./gemini-adapter.mjs";
+  getProviderMetadata,
+  PROVIDER_CATALOG,
+  PROVIDER_CREDENTIAL_ENV,
+  SUPPORTED_PROVIDERS,
+} from "./provider-catalog.ts";
 
 /** @typedef {import("../../shared/types.js").AgentAdapter} AgentAdapter */
 /** @typedef {import("../../shared/types.js").AgentProviderId} AgentProviderId */
 /** @typedef {import("../../shared/types.js").ProcessRunner} ProcessRunner */
 /** @typedef {import("../../shared/types.js").ResolvedFactoryConfig} ResolvedFactoryConfig */
+/** @typedef {import("./pipeline-types.ts").StandardAdapterOptions} StandardAdapterOptions */
 
-/** @type {readonly AgentProviderId[]} */
-export const SUPPORTED_PROVIDERS = Object.freeze([
-  "claude",
-  "codex",
-  "gemini",
-  "custom-command",
-]);
+export { PROVIDER_CATALOG, PROVIDER_CREDENTIAL_ENV, SUPPORTED_PROVIDERS };
 
-/** @type {Readonly<Record<AgentProviderId, string>>} */
-export const PROVIDER_CREDENTIAL_ENV = Object.freeze({
-  claude: "ANTHROPIC_API_KEY",
-  codex: CODEX_DEFAULT_CREDENTIAL_ENV,
-  gemini: GEMINI_DEFAULT_CREDENTIAL_ENV,
-  "custom-command": CUSTOM_COMMAND_DEFAULT_CREDENTIAL_ENV,
+/**
+ * Declarative provider factory dispatch table (OCP: register new providers here
+ * alongside `PROVIDER_CATALOG` rather than adding `if`/`case` branches).
+ * @type {Readonly<Record<AgentProviderId, (spec: { readonly command?: readonly string[] }, common: StandardAdapterOptions) => AgentAdapter>>}
+ */
+const PROVIDER_FACTORIES = Object.freeze({
+  claude: (_spec, common) => createClaudeAdapter(common),
+  codex: (_spec, common) => createCodexAdapter(common),
+  gemini: (_spec, common) => createGeminiAdapter(common),
+  "custom-command": (spec, common) => {
+    if (!spec.command || spec.command.length === 0) {
+      throw new TypeError(
+        'custom-command adapter requires a non-empty "command" argv array',
+      );
+    }
+    const { binary: _ignoredBinary, ...customCommon } = common;
+    return createCustomCommandAdapter({
+      command: spec.command,
+      ...customCommon,
+    });
+  },
 });
 
 /**
@@ -47,23 +54,19 @@ export const PROVIDER_CREDENTIAL_ENV = Object.freeze({
 export function resolveStageAdapterConfig(config, stageName) {
   const stageCfg = config.routing.stages[stageName];
   const providerId = stageCfg?.adapter ?? config.routing.defaultAdapter;
-  if (!SUPPORTED_PROVIDERS.includes(providerId)) {
-    throw new RangeError(
-      `unsupported agent provider "${String(providerId)}"; supported: ${SUPPORTED_PROVIDERS.join(", ")}`,
-    );
-  }
+  const meta = getProviderMetadata(providerId);
   const command =
     stageCfg?.command && stageCfg.command.length > 0
       ? Object.freeze([...stageCfg.command])
       : undefined;
-  if (providerId === "custom-command" && !command) {
+  if (meta.requiresCommand && !command) {
     throw new TypeError(
-      `stage "${stageName}" selects custom-command without a non-empty "command" argv array`,
+      `stage "${stageName}" selects ${providerId} without a non-empty "command" argv array`,
     );
   }
   return Object.freeze({
-    providerId,
-    credentialEnvVar: PROVIDER_CREDENTIAL_ENV[providerId],
+    providerId: meta.id,
+    credentialEnvVar: meta.credentialEnvVar,
     ...(command !== undefined ? { command } : {}),
     ...(stageCfg?.model !== undefined ? { model: stageCfg.model } : {}),
     ...(stageCfg?.effort !== undefined ? { effort: stageCfg.effort } : {}),
@@ -82,14 +85,21 @@ export function resolveStageAdapterConfig(config, stageName) {
  *   readonly runProcess?: ProcessRunner;
  *   readonly hasBwrap?: () => boolean;
  *   readonly timeoutMs?: number;
- *   readonly onTelemetry?: import("./pipeline-types.ts").StandardAdapterOptions["onTelemetry"];
+ *   readonly onTelemetry?: StandardAdapterOptions["onTelemetry"];
  *   readonly otelOutputFile?: string;
+ *   readonly enableOtlpReceiver?: boolean;
+ *   readonly otlpReceiverOptions?: StandardAdapterOptions["otlpReceiverOptions"];
+ *   readonly sealTranscript?: StandardAdapterOptions["sealTranscript"];
+ *   readonly lane?: string;
+ *   readonly role?: string;
  *   readonly middlewares?: readonly import("./pipeline-types.ts").AgentMiddleware[];
  *   readonly now?: () => number;
  * }} spec
  * @returns {AgentAdapter}
  */
 export function resolveAgentAdapter(spec) {
+  const meta = getProviderMetadata(spec.providerId);
+  /** @type {StandardAdapterOptions} */
   const common = {
     ...(spec.binary !== undefined ? { binary: spec.binary } : {}),
     ...(spec.runProcess !== undefined ? { runProcess: spec.runProcess } : {}),
@@ -101,33 +111,21 @@ export function resolveAgentAdapter(spec) {
     ...(spec.otelOutputFile !== undefined
       ? { otelOutputFile: spec.otelOutputFile }
       : {}),
+    ...(spec.enableOtlpReceiver !== undefined
+      ? { enableOtlpReceiver: spec.enableOtlpReceiver }
+      : {}),
+    ...(spec.otlpReceiverOptions !== undefined
+      ? { otlpReceiverOptions: spec.otlpReceiverOptions }
+      : {}),
+    ...(spec.sealTranscript !== undefined
+      ? { sealTranscript: spec.sealTranscript }
+      : {}),
+    ...(spec.lane !== undefined ? { lane: spec.lane } : {}),
+    ...(spec.role !== undefined ? { role: spec.role } : {}),
     ...(spec.middlewares !== undefined
       ? { middlewares: spec.middlewares }
       : {}),
     ...(spec.now !== undefined ? { now: spec.now } : {}),
   };
-  if (spec.providerId === "claude") {
-    return createClaudeAdapter(common);
-  }
-  if (spec.providerId === "codex") {
-    return createCodexAdapter(common);
-  }
-  if (spec.providerId === "gemini") {
-    return createGeminiAdapter(common);
-  }
-  if (spec.providerId === "custom-command") {
-    if (!spec.command || spec.command.length === 0) {
-      throw new TypeError(
-        'custom-command adapter requires a non-empty "command" argv array',
-      );
-    }
-    const { binary: _ignoredBinary, ...customCommon } = common;
-    return createCustomCommandAdapter({
-      command: spec.command,
-      ...customCommon,
-    });
-  }
-  throw new RangeError(
-    `unsupported agent provider "${String(spec.providerId)}"; supported: ${SUPPORTED_PROVIDERS.join(", ")}`,
-  );
+  return PROVIDER_FACTORIES[meta.id](spec, common);
 }

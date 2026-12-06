@@ -142,7 +142,7 @@ jobs:
       run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
-      merge-enabled: ${{ steps.cfg-merge.outputs.stage-enabled }}
+      merge-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.merge.outputs['stage-enabled'] }}
       use-api-key: ${{ steps.cred.outputs.use-api-key || 'false' }}
       code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
       sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
@@ -152,38 +152,38 @@ jobs:
       spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       stage-order: ${{ steps.dag.outputs.pipeline-stage-order || '["code-review","security-review","spec-verify","bugbot-triage"]' }}
-      pre-review-simplify: ${{ steps.cfg-code.outputs.simplify-trigger == 'pre-review' && 'true' || 'false' }}
-      spec-verify-enabled: ${{ steps.cfg-spec.outputs.stage-enabled }}
-      spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
+      pre-review-simplify: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['simplify-trigger'] == 'pre-review' && 'true' || 'false' }}
+      spec-verify-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-enabled'] }}
+      spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk-and-trace.outputs.spec-verify-skip }}
       security-review-skip: ${{ steps.plan.outputs.security-review-skip || 'false' }}
       security-review-skip-reason: ${{ steps.plan.outputs.security-review-skip-reason || '' }}
-      merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
-      merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
-      merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated }}
+      merge-risk-tier: ${{ steps.risk-and-trace.outputs.merge-risk-tier }}
+      merge-risk-score: ${{ steps.risk-and-trace.outputs.merge-risk-score }}
+      merge-risk-escalated: ${{ steps.risk-and-trace.outputs.merge-risk-escalated }}
       context-artifact: ${{ steps.fetch.outputs.context-artifact }}
       threads-artifact: ${{ steps.fetch.outputs.threads-artifact }}
       shard-count: ${{ steps.partition.outputs.shard-count || '1' }}
       coverage-mode: ${{ steps.partition.outputs.coverage-mode || 'full' }}
       shard-matrix: ${{ steps.partition.outputs.shard-matrix }}
-      code-adapter: ${{ steps.cfg-code.outputs.adapter }}
-      code-adapter-command: ${{ steps.cfg-code.outputs.adapter-command }}
-      code-model: ${{ steps.cfg-code.outputs.model }}
-      code-effort: ${{ steps.cfg-code.outputs.effort }}
-      code-max-turns: ${{ steps.cfg-code.outputs.max-turns }}
-      code-prompt: ${{ steps.cfg-code.outputs.prompt }}
-      sec-adapter: ${{ steps.cfg-sec.outputs.adapter }}
-      sec-adapter-command: ${{ steps.cfg-sec.outputs.adapter-command }}
-      sec-model: ${{ steps.cfg-sec.outputs.model }}
-      sec-effort: ${{ steps.cfg-sec.outputs.effort }}
-      sec-max-turns: ${{ steps.cfg-sec.outputs.max-turns }}
-      sec-prompt: ${{ steps.cfg-sec.outputs.prompt }}
-      spec-adapter: ${{ steps.cfg-spec.outputs.adapter }}
-      spec-adapter-command: ${{ steps.cfg-spec.outputs.adapter-command }}
-      spec-model: ${{ steps.cfg-spec.outputs.model }}
-      spec-effort: ${{ steps.cfg-spec.outputs.effort }}
-      spec-max-turns: ${{ steps.cfg-spec.outputs.max-turns }}
-      spec-prompt: ${{ steps.cfg-spec.outputs.prompt }}
-      traceparent: ${{ steps.trace.outputs.traceparent }}
+      code-adapter: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.adapter }}
+      code-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['adapter-command'] }}
+      code-model: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.model }}
+      code-effort: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.effort }}
+      code-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['max-turns'] }}
+      code-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.prompt }}
+      sec-adapter: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.adapter }}
+      sec-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['adapter-command'] }}
+      sec-model: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.model }}
+      sec-effort: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.effort }}
+      sec-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['max-turns'] }}
+      sec-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.prompt }}
+      spec-adapter: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.adapter }}
+      spec-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['adapter-command'] }}
+      spec-model: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.model }}
+      spec-effort: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.effort }}
+      spec-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['max-turns'] }}
+      spec-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.prompt }}
+      traceparent: ${{ steps.risk-and-trace.outputs.traceparent }}
     steps:
       - name: Check out trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -220,41 +220,14 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
-      - name: Resolve code review config
-        id: cfg-code
+      - name: Resolve stage configs in batch
+        id: stage-configs
         uses: $/.github/actions/run-factory-core
         with:
-          command: resolve-config
+          command: batch
           config-path: ${{ inputs.config-path }}
-          stage: code-review
           write-summary: 'false'
-
-      - name: Resolve security review config
-        id: cfg-sec
-        uses: $/.github/actions/run-factory-core
-        with:
-          command: resolve-config
-          config-path: ${{ inputs.config-path }}
-          stage: security-review
-          write-summary: 'false'
-
-      - name: Resolve spec verify config
-        id: cfg-spec
-        uses: $/.github/actions/run-factory-core
-        with:
-          command: resolve-config
-          config-path: ${{ inputs.config-path }}
-          stage: spec-verify
-          write-summary: 'false'
-
-      - name: Resolve merge config
-        id: cfg-merge
-        uses: $/.github/actions/run-factory-core
-        with:
-          command: resolve-config
-          config-path: ${{ inputs.config-path }}
-          stage: merge
-          write-summary: 'false'
+          payload-json: '[{"id":"code","command":"resolve-config","stage":"code-review"},{"id":"sec","command":"resolve-config","stage":"security-review"},{"id":"spec","command":"resolve-config","stage":"spec-verify"},{"id":"merge","command":"resolve-config","stage":"merge"}]'
 
       - name: Check configured API key availability
         id: cred
@@ -265,9 +238,9 @@ jobs:
           HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
-          CODE_ADAPTER: ${{ steps.cfg-code.outputs.adapter }}
-          SEC_ADAPTER: ${{ steps.cfg-sec.outputs.adapter }}
-          SPEC_ADAPTER: ${{ steps.cfg-spec.outputs.adapter }}
+          CODE_ADAPTER: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.adapter }}
+          SEC_ADAPTER: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.adapter }}
+          SPEC_ADAPTER: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.adapter }}
         run: |
           set -euo pipefail
           use_claude="false"
@@ -542,23 +515,17 @@ jobs:
             fi
           done
 
-      - name: Score deterministic merge risk
-        id: risk
+      - name: Score deterministic merge risk and derive trace context
+        id: risk-and-trace
         uses: $/.github/actions/run-factory-core
         with:
-          command: score-merge-risk
-          payload-file: ${{ runner.temp }}/pr-risk-input.json
-
-      - name: Derive trace context
-        id: trace
-        uses: $/.github/actions/run-factory-core
-        with:
-          command: derive-trace-context
+          command: batch
           stage: pr-pipeline
           entity-kind: pr
           entity-id: ${{ inputs.pr-number }}
           traceparent: ${{ inputs.traceparent }}
-          write-summary: 'false'
+          payload-file: ${{ runner.temp }}/pr-risk-input.json
+          payload-json: '[{"id":"risk","command":"score-merge-risk","useDefaultPayloadFile":true},{"id":"trace","command":"derive-trace-context","stage":"pr-pipeline"}]'
 
       - name: Upload review threads snapshot
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -767,13 +734,13 @@ jobs:
         shell: bash
         env:
           STAGE: ${{ inputs.stage }}
-          CODE_EN: ${{ steps.cfg-code.outputs.stage-enabled }}
-          SEC_EN: ${{ steps.cfg-sec.outputs.stage-enabled }}
-          SPEC_EN: ${{ steps.cfg-spec.outputs.stage-enabled }}
-          MERGE_EN: ${{ steps.cfg-merge.outputs.stage-enabled }}
-          SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
-          SEC_SKIP: ${{ steps.risk.outputs.security-review-skip }}
-          SEC_SKIP_REASON: ${{ steps.risk.outputs.security-review-skip-reason }}
+          CODE_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['stage-enabled'] }}
+          SEC_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['stage-enabled'] }}
+          SPEC_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-enabled'] }}
+          MERGE_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.merge.outputs['stage-enabled'] }}
+          SPEC_SKIP: ${{ steps.risk-and-trace.outputs.spec-verify-skip }}
+          SEC_SKIP: ${{ steps.risk-and-trace.outputs.security-review-skip }}
+          SEC_SKIP_REASON: ${{ steps.risk-and-trace.outputs.security-review-skip-reason }}
           DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
           DAG_PAYLOAD: ${{ runner.temp }}/stage-dag-payload.json
         run: |

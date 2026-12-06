@@ -16,6 +16,33 @@ import type {
 } from "../../shared/types.ts";
 import type { parseAgentStream } from "./stream-parser.mjs";
 
+export interface OtlpReceiverConfig {
+  readonly maxBytes?: number;
+  readonly graceMs?: number;
+  readonly outputDir?: string;
+}
+
+export interface TranscriptSealingConfig {
+  readonly publicKey: string;
+  readonly runId: string;
+  readonly jobId: string;
+  readonly outputDir?: string;
+  readonly maxArtifactBytes?: number;
+}
+
+export interface AgentExecutionArtifacts {
+  readonly transcriptPath?: string;
+  readonly executionFilePath?: string;
+  readonly executionFileClean: boolean;
+  readonly logFile?: string;
+  readonly otelFile?: string;
+  readonly sealedTranscriptPath?: string;
+  readonly sealedOtelPath?: string;
+  readonly modelsUsed: readonly string[];
+  readonly resetsAt: string | null;
+  readonly telemetryWarning?: string;
+}
+
 export interface AgentCommandSpec {
   readonly command: string;
   readonly args: readonly string[];
@@ -58,6 +85,7 @@ export interface AgentTelemetryRecord {
   readonly model: string;
   readonly turnsUsed: number;
   readonly usage: AgentUsage;
+  readonly artifacts?: AgentExecutionArtifacts;
   readonly spanRecord: Record<string, unknown>;
   readonly laneOutcomeEvent: Record<string, unknown>;
 }
@@ -68,6 +96,8 @@ export interface AgentPipelineContext {
   secretValues: readonly string[];
   trace: AgentTraceState;
   readonly envOverrides: Record<string, string>;
+  readonly envUnsetPatterns: RegExp[];
+  outputDir?: string;
   commandSpec?: AgentCommandSpec;
   sandboxCommand?: AgentSandboxCommand;
   rawExecution?: AgentRawExecution;
@@ -125,6 +155,11 @@ export interface StandardAdapterOptions {
   readonly timeoutMs?: number;
   readonly onTelemetry?: (record: AgentTelemetryRecord) => void;
   readonly otelOutputFile?: string;
+  readonly enableOtlpReceiver?: boolean;
+  readonly otlpReceiverOptions?: OtlpReceiverConfig;
+  readonly sealTranscript?: TranscriptSealingConfig;
+  readonly lane?: string;
+  readonly role?: string;
   readonly middlewares?: readonly AgentMiddleware[];
   readonly now?: () => number;
 }

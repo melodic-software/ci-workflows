@@ -4,6 +4,9 @@
 
 export const ADAPTER_OUTPUT_FILES = Object.freeze({
   TRANSCRIPT: /** @type {const} */ ("transcript.jsonl"),
+  EXECUTION: /** @type {const} */ ("execution.json"),
+  LEG_LOG: /** @type {const} */ ("adapter-log.jsonl"),
+  OTEL: /** @type {const} */ ("otel.jsonl"),
   STRUCTURED_OUTPUT: /** @type {const} */ ("structured-output.json"),
 });
 
