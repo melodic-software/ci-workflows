@@ -203,10 +203,10 @@ test("the advisory lanes and issue labeler stay out of ci-status", () => {
   }
 });
 
-test("pr-pipeline runs even when CLAUDE_LANES_DISABLED or CLAUDE_LANES_REPO_DISABLED is true", () => {
+test("pr-pipeline runs even when FACTORY_LANES_ENABLED or FACTORY_LANES_REPO_ENABLED is false", () => {
   const condition = jobCondition(jobBlock("pr-pipeline"));
-  assert.doesNotMatch(condition, /CLAUDE_LANES_DISABLED/u);
-  assert.doesNotMatch(condition, /CLAUDE_LANES_REPO_DISABLED/u);
+  assert.doesNotMatch(condition, /FACTORY_LANES_ENABLED/u);
+  assert.doesNotMatch(condition, /FACTORY_LANES_REPO_ENABLED/u);
   const prCtx = {
     github: {
       event_name: "pull_request",
@@ -223,8 +223,8 @@ test("pr-pipeline runs even when CLAUDE_LANES_DISABLED or CLAUDE_LANES_REPO_DISA
       },
     },
     vars: {
-      CLAUDE_LANES_DISABLED: "true",
-      CLAUDE_LANES_REPO_DISABLED: "true",
+      FACTORY_LANES_ENABLED: "false",
+      FACTORY_LANES_REPO_ENABLED: "false",
     },
   };
   assert.equal(evaluate(condition, prCtx), true);

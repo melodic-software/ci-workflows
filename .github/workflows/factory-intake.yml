@@ -106,10 +106,8 @@ jobs:
   resolve-config:
     name: Resolve Config
     if: >-
-      ${{ (!vars.FACTORY_LANES_ENABLED || vars.FACTORY_LANES_ENABLED == 'true')
-      && (!vars.FACTORY_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED == 'true')
-      && vars.CLAUDE_LANES_DISABLED != 'true'
-      && vars.CLAUDE_LANES_REPO_DISABLED != 'true' }}
+      ${{ vars.FACTORY_LANES_ENABLED == 'true'
+      && (!vars.FACTORY_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED == 'true') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
