@@ -32,6 +32,13 @@ if [[ -n "${PR_NUMBER:-}" ]]; then
     exit 1
   }
 fi
+case "${ALLOW_KILL_SWITCH_SKIP:-false}" in
+  true | false | "") ;;
+  *)
+    echo "Invalid allow-kill-switch-skip" >&2
+    exit 1
+    ;;
+esac
 [[ -n ${ACTIONS_ID_TOKEN_REQUEST_URL:-} && -n ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-} ]] || {
   echo "Missing OIDC env" >&2
   exit 1
@@ -72,7 +79,20 @@ fi
 unset oidc oidc_json
 
 if [[ "$status" != 200 ]]; then
-  reason=$(jq -r '(.reason // "unknown") | tostring | .[0:80]' "$resp" 2>/dev/null || echo "unknown")
+  raw_reason=$(jq -r 'if type == "object" and (.reason | type) == "string" then .reason else "" end' "$resp" 2>/dev/null || true)
+  reason=$(jq -r 'if type == "object" and .reason != null then (.reason | tostring | .[0:80]) else "unknown" end' "$resp" 2>/dev/null || echo "unknown")
+  [[ -n "$reason" ]] || reason="unknown"
+  if [[ "$status" == "403" && "${ALLOW_KILL_SWITCH_SKIP:-false}" == "true" && "$raw_reason" == "kill-switch" ]]; then
+    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+      printf -- '- Lane OIDC token mint skipped for %s/%s (HTTP 403, reason: kill-switch)\n' "$LANE" "$ACTIVITY" >>"$GITHUB_STEP_SUMMARY"
+    fi
+    echo "Broker kill-switch active for ${LANE}/${ACTIVITY} (HTTP 403, reason: kill-switch); skipping cleanly"
+    {
+      echo "skip-status=skipped-kill-switch"
+      echo "skip-reason=kill-switch"
+    } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+    exit 0
+  fi
   if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     printf -- '- Lane OIDC token mint failed for %s/%s (HTTP %s, reason: %s)\n' "$LANE" "$ACTIVITY" "$status" "$reason" >>"$GITHUB_STEP_SUMMARY"
   fi

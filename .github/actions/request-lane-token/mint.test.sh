@@ -119,6 +119,35 @@ fi
 assert_eq "" "$(cat "$OUT")" "writes no token on 403"
 assert_eq "1" "$(grep -c 'reason: bot-actor' "$SUM")" "logs denial reason to step summary"
 
+: >"$OUT"
+: >"$SUM"
+PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_STATUS="403" \
+  FAKE_BROKER_BODY='{"reason":"kill-switch"}' \
+  ALLOW_KILL_SWITCH_SKIP="true" \
+  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
+  LANE="factory-pr-pipeline-merge" ACTIVITY="merge" \
+  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
+  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
+  bash "$MINT_SH" >/dev/null
+assert_eq "$(printf 'skip-status=skipped-kill-switch\nskip-reason=kill-switch')" "$(cat "$OUT")" "skips cleanly on 403 kill-switch when opted in"
+assert_eq "1" "$(grep -c 'HTTP 403, reason: kill-switch' "$SUM")" "logs kill-switch skip to step summary"
+
+: >"$OUT"
+: >"$SUM"
+if PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_STATUS="403" \
+  FAKE_BROKER_BODY='{"reason":"kill-switch"}' \
+  BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
+  LANE="factory-work" ACTIVITY="resolve-issue" \
+  ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
+  RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
+  bash "$MINT_SH" >/dev/null 2>&1; then
+  FAIL=$((FAIL + 1))
+  echo "FAIL: 403 kill-switch without opt-in should fail closed" >&2
+else
+  PASS=$((PASS + 1))
+fi
+assert_eq "" "$(cat "$OUT")" "writes no output on opt-out 403 kill-switch"
+
 for bad_case in "http://broker.example/token|42" "https://broker.example/token|abc"; do
   IFS='|' read -r bad_url bad_pr <<<"$bad_case"
   if BROKER_URL="$bad_url" BROKER_AUDIENCE="aud" LANE="factory-work" ACTIVITY="open-pr" \

@@ -27,11 +27,24 @@ inputs:
     description: Optional pre-supplied fallback token; when non-empty, OIDC minting is skipped.
     required: false
     default: ''
+  allow-kill-switch-skip:
+    description: >-
+      When `'true'`, treat an HTTP 403 broker response with exact JSON reason
+      `"kill-switch"` as a clean skip (exit 0 with `skip-status=skipped-kill-switch`)
+      instead of failing closed. Defaults to `'false'`.
+    required: false
+    default: 'false'
 
 outputs:
   token:
     description: Short-lived minted GitHub App installation token, or empty when skipped.
     value: ${{ steps.mint.outputs.token }}
+  skip-status:
+    description: Machine-readable skip status (`skipped-kill-switch`) when token minting skipped cleanly, or empty otherwise.
+    value: ${{ steps.mint.outputs.skip-status }}
+  skip-reason:
+    description: Machine-readable skip reason (`kill-switch`) when token minting skipped cleanly, or empty otherwise.
+    value: ${{ steps.mint.outputs.skip-reason }}
 
 runs:
   using: composite
@@ -46,4 +59,5 @@ runs:
         ACTIVITY: ${{ inputs.activity }}
         PR_NUMBER: ${{ inputs.pr-number }}
         EXISTING_TOKEN: ${{ inputs.existing-token }}
+        ALLOW_KILL_SWITCH_SKIP: ${{ inputs.allow-kill-switch-skip }}
       run: bash "$GITHUB_ACTION_PATH/mint.sh"
