@@ -18,6 +18,12 @@ export {
   evaluateCodexFallbackWaitStep,
 } from "./codex-fallback-wait.ts";
 export {
+  DEGRADED_DETERMINISTIC_PROVENANCE,
+  FACTORY_OFF_DETERMINISTIC_PROVENANCE,
+  isQuotaOnlyLegFailure,
+  resolveStageDegradation,
+} from "./degradation.ts";
+export {
   DOCS_ONLY_LOW_RISK_REASON,
   scoreMergeRisk,
   shouldSkipSecurityReview,

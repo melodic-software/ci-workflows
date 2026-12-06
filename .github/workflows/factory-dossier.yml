@@ -89,6 +89,11 @@ permissions:
 jobs:
   resolve-config:
     name: Resolve Config
+    if: >-
+      ${{ (!vars.FACTORY_LANES_ENABLED || vars.FACTORY_LANES_ENABLED == 'true')
+      && (!vars.FACTORY_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED == 'true')
+      && vars.CLAUDE_LANES_DISABLED != 'true'
+      && vars.CLAUDE_LANES_REPO_DISABLED != 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -287,7 +292,7 @@ jobs:
   collect-exploration:
     name: Collect Exploration
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
+    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && !((needs.resolve-config.outputs.adapter == 'claude' && vars.CLAUDE_PROVIDER_DISABLED == 'true') || (needs.resolve-config.outputs.adapter == 'codex' && vars.CODEX_PROVIDER_DISABLED == 'true') || (needs.resolve-config.outputs.adapter == 'gemini' && vars.GEMINI_PROVIDER_DISABLED == 'true')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -334,7 +339,7 @@ jobs:
   collect-exploration-subscription:
     name: Collect Exploration Subscription
     needs: [resolve-config, collect-exploration]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && (needs.collect-exploration.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && !((needs.resolve-config.outputs.adapter == 'claude' && vars.CLAUDE_PROVIDER_DISABLED == 'true') || (needs.resolve-config.outputs.adapter == 'codex' && vars.CODEX_PROVIDER_DISABLED == 'true') || (needs.resolve-config.outputs.adapter == 'gemini' && vars.GEMINI_PROVIDER_DISABLED == 'true')) && (needs.collect-exploration.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -417,7 +422,7 @@ jobs:
   collect-research:
     name: Collect Research
     needs: resolve-config
-    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') }}
+    if: ${{ needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && !(vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude') && !((needs.resolve-config.outputs.adapter == 'claude' && vars.CLAUDE_PROVIDER_DISABLED == 'true') || (needs.resolve-config.outputs.adapter == 'codex' && vars.CODEX_PROVIDER_DISABLED == 'true') || (needs.resolve-config.outputs.adapter == 'gemini' && vars.GEMINI_PROVIDER_DISABLED == 'true')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -464,7 +469,7 @@ jobs:
   collect-research-subscription:
     name: Collect Research Subscription
     needs: [resolve-config, collect-research]
-    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && (needs.collect-research.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.run-research == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' && !((needs.resolve-config.outputs.adapter == 'claude' && vars.CLAUDE_PROVIDER_DISABLED == 'true') || (needs.resolve-config.outputs.adapter == 'codex' && vars.CODEX_PROVIDER_DISABLED == 'true') || (needs.resolve-config.outputs.adapter == 'gemini' && vars.GEMINI_PROVIDER_DISABLED == 'true')) && (needs.collect-research.outputs.handoff == 'true' || (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-config.outputs.adapter == 'claude')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml

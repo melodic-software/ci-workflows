@@ -89,6 +89,18 @@ export interface CodexFallbackInput {
     | undefined;
 }
 
+export interface DegradationContextInput {
+  readonly isSameRepo?: boolean | undefined;
+  readonly factoryLanesOff?: boolean | undefined;
+  readonly codeReviewDisabled?: boolean | undefined;
+  readonly securityReviewDisabled?: boolean | undefined;
+  readonly codeProviderDisabled?: boolean | undefined;
+  readonly securityProviderDisabled?: boolean | undefined;
+  readonly specProviderDisabled?: boolean | undefined;
+  readonly codexProviderDisabled?: boolean | undefined;
+  readonly specLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
+}
+
 export interface ReducePrPipelineVerdictsParams {
   readonly headSha: string;
   readonly ctxResult: string;
@@ -111,6 +123,8 @@ export interface ReducePrPipelineVerdictsParams {
   readonly specArtifactData?: SpecArtifactData | null | undefined;
   readonly dependabotTier?: string | undefined;
   readonly codexFallback?: CodexFallbackInput | undefined;
+  readonly isSameRepo?: boolean | undefined;
+  readonly degradation?: DegradationContextInput | undefined;
 }
 
 export interface ReducedFindingSummary {
@@ -129,11 +143,13 @@ export interface ReducedPipelineVerdicts {
   readonly securityProvenance: string;
   readonly securitySkipReason: string;
   readonly specStatus: string;
+  readonly specProvenance: string;
   readonly verifyHold: boolean;
   readonly pipelineOutcome: "fail" | "hold" | "pass";
   readonly shouldSetFailed: boolean;
   readonly failureReasons: string[];
   readonly holdReasons: string[];
+  readonly degradedReasons: string[];
   readonly codeFindingsCount: number;
   readonly securityFindingsCount: number;
   readonly findingsSummary: ReducedFindingSummary[];

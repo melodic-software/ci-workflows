@@ -75,6 +75,9 @@ export function buildStepContext(base, step) {
     ...(typeof step.allowWorkspaceOverride === "boolean"
       ? { allowWorkspaceOverride: step.allowWorkspaceOverride }
       : {}),
+    ...(typeof step.promoteStaleVerifiers === "boolean"
+      ? { promoteStaleVerifiers: step.promoteStaleVerifiers }
+      : {}),
     payloadFile:
       typeof step.payloadFile === "string"
         ? step.payloadFile

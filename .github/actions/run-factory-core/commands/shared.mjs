@@ -177,18 +177,39 @@ export function resolvePromptOrSchemaFile(
  * Load 3-tier `.factory.json` from `workspaceDir`, defaulting cleanly when absent.
  * @param {string} workspaceDir
  * @param {string} [configPath]
+ * @param {{ readonly promoteStaleVerifiers?: boolean }} [options]
  */
 export function loadWorkspaceConfig(
   workspaceDir,
   configPath = DEFAULT_CONFIG_PATH,
+  options = {},
 ) {
   const fullPath = safeResolveWithin(workspaceDir, configPath);
   if (!existsSync(fullPath)) {
-    return { config: DEFAULT_FACTORY_CONFIG, source: "defaults" };
+    return {
+      config: DEFAULT_FACTORY_CONFIG,
+      source: "defaults",
+      promotions: [],
+    };
   }
   const raw = readFileSync(fullPath, "utf8");
-  const config = loadConfig({ [configPath]: raw }, { configPath });
-  return { config, source: configPath };
+  /** @type {Readonly<{ stage: string; fromModel: string; fromTier: string; toModel: string; toTier: string; reason: string }>[]} */
+  const promotions = [];
+  const config = loadConfig(
+    { [configPath]: raw },
+    {
+      configPath,
+      ...(options.promoteStaleVerifiers === true
+        ? {
+            promoteStaleVerifiers: true,
+            onVerifierPromotion: (promotion) => {
+              promotions.push(promotion);
+            },
+          }
+        : {}),
+    },
+  );
+  return { config, source: configPath, promotions };
 }
 
 /**

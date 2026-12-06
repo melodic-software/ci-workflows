@@ -150,6 +150,9 @@ jobs:
       code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
       sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
       spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
+      switch-flags: ${{ steps.cred.outputs.switch-flags || '{}' }}
+      is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
+      high-risk-files: ${{ steps.risk-and-trace.outputs.high-risk-files || '[]' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       stage-order: ${{ steps.dag.outputs.pipeline-stage-order || '["code-review","security-review","spec-verify","bugbot-triage"]' }}
       pre-review-simplify: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['simplify-trigger'] == 'pre-review' && 'true' || 'false' }}
@@ -226,6 +229,7 @@ jobs:
         with:
           command: batch
           config-path: ${{ inputs.config-path }}
+          promote-stale-verifiers: 'true'
           write-summary: 'false'
           payload-json: '[{"id":"code","command":"resolve-config","stage":"code-review"},{"id":"sec","command":"resolve-config","stage":"security-review"},{"id":"spec","command":"resolve-config","stage":"spec-verify"},{"id":"merge","command":"resolve-config","stage":"merge"}]'
 
@@ -234,7 +238,12 @@ jobs:
         shell: bash
         env:
           CLAUDE_DISABLED: ${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' || vars.REVIEWS_KEY_EXHAUSTED == 'true' }}
-          CLAUDE_LANES_DISABLED: ${{ vars.CLAUDE_LANES_DISABLED == 'true' || vars.CLAUDE_LANES_REPO_DISABLED == 'true' }}
+          FACTORY_OFF: ${{ (vars.FACTORY_LANES_ENABLED != '' && vars.FACTORY_LANES_ENABLED != 'true') || (vars.FACTORY_LANES_REPO_ENABLED != '' && vars.FACTORY_LANES_REPO_ENABLED != 'true') || vars.CLAUDE_LANES_DISABLED == 'true' || vars.CLAUDE_LANES_REPO_DISABLED == 'true' }}
+          CLAUDE_PROV_OFF: ${{ vars.CLAUDE_PROVIDER_DISABLED == 'true' }}
+          CODEX_PROV_OFF: ${{ vars.CODEX_PROVIDER_DISABLED == 'true' }}
+          GEMINI_PROV_OFF: ${{ vars.GEMINI_PROVIDER_DISABLED == 'true' }}
+          CODE_REVIEW_OFF: ${{ vars.FACTORY_REVIEW_DISABLED == 'true' || vars.CLAUDE_REVIEW_DISABLED == 'true' }}
+          SEC_REVIEW_OFF: ${{ vars.FACTORY_SECURITY_REVIEW_DISABLED == 'true' || vars.CLAUDE_SECURITY_REVIEW_DISABLED == 'true' }}
           HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
@@ -243,25 +252,18 @@ jobs:
           SPEC_ADAPTER: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.adapter }}
         run: |
           set -euo pipefail
-          use_claude="false"
-          if [[ "$CLAUDE_DISABLED" != "true" && "$HAS_CLAUDE_KEY" == "true" ]]; then use_claude="true"; fi
-          code_claude_disabled="false"; sec_claude_disabled="false"; spec_claude_disabled="false"
-          if [[ "$CLAUDE_LANES_DISABLED" == "true" ]]; then
-            if [[ "$CODE_ADAPTER" == "claude" ]]; then code_claude_disabled="true"; fi
-            if [[ "$SEC_ADAPTER" == "claude" ]]; then sec_claude_disabled="true"; fi
-            if [[ "$SPEC_ADAPTER" == "claude" ]]; then spec_claude_disabled="true"; fi
-          fi
-          has_key_for() {
-            case "$1" in
-              codex) [[ "$HAS_OPENAI_KEY" == "true" ]] && echo "true" || echo "false" ;;
-              gemini) [[ "$HAS_GEMINI_KEY" == "true" ]] && echo "true" || echo "false" ;;
-              custom-command) echo "true" ;;
-              *) echo "$use_claude" ;;
-            esac
-          }
-          printf 'use-api-key=%s\ncode-has-primary-key=%s\nsec-has-primary-key=%s\nspec-has-primary-key=%s\ncode-claude-disabled=%s\nsec-claude-disabled=%s\nspec-claude-disabled=%s\n' \
+          use_claude="false"; [[ "$CLAUDE_DISABLED" != "true" && "$HAS_CLAUDE_KEY" == "true" ]] && use_claude="true"
+          prov_off() { case "$1" in claude) echo "$CLAUDE_PROV_OFF";; codex) echo "$CODEX_PROV_OFF";; gemini) echo "$GEMINI_PROV_OFF";; *) echo "false";; esac; }
+          has_key_for() { case "$1" in codex) echo "$HAS_OPENAI_KEY";; gemini) echo "$HAS_GEMINI_KEY";; custom-command) echo "true";; *) echo "$use_claude";; esac; }
+          code_prov_off="$(prov_off "$CODE_ADAPTER")"; sec_prov_off="$(prov_off "$SEC_ADAPTER")"; spec_prov_off="$(prov_off "$SPEC_ADAPTER")"
+          code_dis="false"; [[ "$FACTORY_OFF" == "true" || "$CODE_REVIEW_OFF" == "true" || "$code_prov_off" == "true" ]] && code_dis="true"
+          sec_dis="false"; [[ "$FACTORY_OFF" == "true" || "$SEC_REVIEW_OFF" == "true" || "$sec_prov_off" == "true" ]] && sec_dis="true"
+          spec_dis="false"; [[ "$FACTORY_OFF" == "true" || "$spec_prov_off" == "true" ]] && spec_dis="true"
+          switch_json="$(printf '{"factoryLanesOff":%s,"codexProviderDisabled":%s,"codeReviewDisabled":%s,"securityReviewDisabled":%s,"codeProviderDisabled":%s,"securityProviderDisabled":%s,"specProviderDisabled":%s}' \
+            "${FACTORY_OFF:-false}" "${CODEX_PROV_OFF:-false}" "${CODE_REVIEW_OFF:-false}" "${SEC_REVIEW_OFF:-false}" "${code_prov_off:-false}" "${sec_prov_off:-false}" "${spec_prov_off:-false}")"
+          printf 'use-api-key=%s\ncode-has-primary-key=%s\nsec-has-primary-key=%s\nspec-has-primary-key=%s\ncode-claude-disabled=%s\nsec-claude-disabled=%s\nspec-claude-disabled=%s\nswitch-flags=%s\n' \
             "$use_claude" "$(has_key_for "$CODE_ADAPTER")" "$(has_key_for "$SEC_ADAPTER")" "$(has_key_for "$SPEC_ADAPTER")" \
-            "$code_claude_disabled" "$sec_claude_disabled" "$spec_claude_disabled" >>"$GITHUB_OUTPUT"
+            "$code_dis" "$sec_dis" "$spec_dis" "$switch_json" >>"$GITHUB_OUTPUT"
 
       - name: Fetch PR metadata and GraphQL review threads
         id: fetch
@@ -270,6 +272,10 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ inputs.head-sha }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+          EVENT_HAS_PR: ${{ github.event.pull_request != null }}
+          EVENT_HEAD_REPO_FULL_NAME: ${{ github.event.pull_request.head.repo.full_name }}
+          EVENT_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
           META_FILE: ${{ runner.temp }}/pr-meta.json
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
@@ -278,48 +284,37 @@ jobs:
             const fs = require('node:fs');
             const pullNumber = Number(process.env.PR_NUMBER);
             const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
+            const repoFull = `${context.repo.owner}/${context.repo.repo}`;
+            const apiSameRepo = Boolean(
+              pr.head?.repo?.full_name === repoFull &&
+              pr.base?.repo?.full_name === repoFull &&
+              String(pr.head?.repo?.id ?? '') === String(process.env.GITHUB_REPOSITORY_ID ?? '') &&
+              pr.head?.repo?.id === pr.base?.repo?.id,
+            );
+            const eventSameRepo =
+              process.env.EVENT_HAS_PR !== 'true' ||
+              (process.env.EVENT_HEAD_REPO_FULL_NAME === repoFull &&
+                String(process.env.EVENT_HEAD_REPO_ID ?? '') === String(process.env.GITHUB_REPOSITORY_ID ?? ''));
+            core.setOutput('is-same-repo', String(apiSameRepo && eventSameRepo));
             const isDependabot = String(pr.user?.login || '').toLowerCase() === 'dependabot[bot]';
             core.setOutput('is-dependabot', String(isDependabot));
             fs.writeFileSync(
               process.env.META_FILE,
               JSON.stringify({
-                pullNumber,
-                baseSha: pr.base?.sha || '',
-                baseRef: pr.base?.ref || 'main',
-                title: pr.title || '',
-                body: pr.body || '',
-                commitsCount: pr.commits || 1,
+                pullNumber, baseSha: pr.base?.sha || '', baseRef: pr.base?.ref || 'main',
+                title: pr.title || '', body: pr.body || '', commitsCount: pr.commits || 1,
                 commitsTruncated: (pr.commits || 0) > 250,
               }),
               'utf8',
             );
             if (isDependabot) {
-              const commits = await github.paginate(github.rest.pulls.listCommits, {
-                ...context.repo,
-                pull_number: pullNumber,
-                per_page: 100,
-              });
+              const commits = await github.paginate(github.rest.pulls.listCommits, { ...context.repo, pull_number: pullNumber, per_page: 100 });
               fs.writeFileSync(
                 process.env.DEPENDABOT_FILE,
                 JSON.stringify({
-                  repository: `${context.repo.owner}/${context.repo.repo}`,
-                  pr: {
-                    authorLogin: pr.user?.login || '',
-                    authorId: pr.user?.id,
-                    title: pr.title || '',
-                    body: pr.body || '',
-                    headSha: process.env.HEAD_SHA,
-                    headRef: pr.head?.ref || '',
-                  },
-                  commits: commits.map((c) => ({
-                    sha: c.sha,
-                    authorId: c.author?.id,
-                    authorLogin: c.author?.login || '',
-                    committerId: c.committer?.id,
-                    verified: c.commit?.verification?.verified === true,
-                    verificationReason: c.commit?.verification?.reason || '',
-                    message: c.commit?.message || '',
-                  })),
+                  repository: repoFull,
+                  pr: { authorLogin: pr.user?.login || '', authorId: pr.user?.id, title: pr.title || '', body: pr.body || '', headSha: process.env.HEAD_SHA, headRef: pr.head?.ref || '' },
+                  commits: commits.map((c) => ({ sha: c.sha, authorId: c.author?.id, authorLogin: c.author?.login || '', committerId: c.committer?.id, verified: c.commit?.verification?.verified === true, verificationReason: c.commit?.verification?.reason || '', message: c.commit?.message || '' })),
                   commitsTruncated: commits.length !== (pr.commits || 0),
                 }),
                 'utf8',
@@ -328,45 +323,12 @@ jobs:
             core.setOutput('context-artifact', `factory-pr-context-${pullNumber}-${process.env.RUN_ATTEMPT}`);
             core.setOutput('threads-artifact', `factory-pr-threads-${pullNumber}-${process.env.RUN_ATTEMPT}`);
             core.setOutput('shard-artifact-prefix', `factory-pr-shard-${pullNumber}-${process.env.RUN_ATTEMPT}`);
-
-            const query = `
-              query($owner: String!, $repo: String!, $number: Int!) {
-                repository(owner: $owner, name: $repo) {
-                  pullRequest(number: $number) {
-                    reviewThreads(first: 100) {
-                      nodes {
-                        id
-                        isResolved
-                        isOutdated
-                        path
-                        comments(first: 1) {
-                          nodes {
-                            body
-                            author {
-                              __typename
-                              login
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            `;
+            const query = `query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }`;
             const gql = await github.graphql(query, { owner: context.repo.owner, repo: context.repo.repo, number: pullNumber });
             const rawThreads = gql?.repository?.pullRequest?.reviewThreads?.nodes || [];
             const threads = rawThreads.map((t) => {
               const first = t.comments?.nodes?.[0] || {};
-              return {
-                id: String(t.id),
-                authorLogin: first.author?.login || '',
-                authorType: first.author?.__typename || 'User',
-                body: first.body || '',
-                path: t.path || '',
-                isOutdated: Boolean(t.isOutdated),
-                resolved: Boolean(t.isResolved),
-              };
+              return { id: String(t.id), authorLogin: first.author?.login || '', authorType: first.author?.__typename || 'User', body: first.body || '', path: t.path || '', isOutdated: Boolean(t.isOutdated), resolved: Boolean(t.isResolved) };
             });
             fs.writeFileSync(process.env.THREADS_FILE, JSON.stringify({ threads }), 'utf8');
 
@@ -495,6 +457,7 @@ jobs:
         with:
           command: partition-pr-diff
           config-path: ${{ inputs.config-path }}
+          promote-stale-verifiers: 'true'
           payload-file: ${{ runner.temp }}/partition-payload.json
 
       - name: Stage trusted base owner threat model into shards
@@ -724,6 +687,7 @@ jobs:
         with:
           command: classify-dependabot-tier
           config-path: ${{ inputs.config-path }}
+          promote-stale-verifiers: 'true'
           payload-file: ${{ runner.temp }}/dependabot-tier-payload.json
           write-summary: 'false'
 
@@ -772,6 +736,7 @@ jobs:
         with:
           command: plan-stage-dag
           config-path: ${{ inputs.config-path }}
+          promote-stale-verifiers: 'true'
           payload-file: ${{ runner.temp }}/stage-dag-payload.json
           write-summary: 'false'
 
@@ -1101,8 +1066,11 @@ jobs:
           SEC_SKIP_REASON: ${{ needs.resolve-pr-context.outputs.security-review-skip-reason }}
           CODE_DISABLED: ${{ needs.resolve-pr-context.outputs.code-claude-disabled }}
           SEC_DISABLED: ${{ needs.resolve-pr-context.outputs.sec-claude-disabled }}
+          IS_SAME_REPO: ${{ needs.resolve-pr-context.outputs.is-same-repo }}
+          SWITCH_FLAGS: ${{ needs.resolve-pr-context.outputs.switch-flags }}
           CODE_LEGS: ${{ needs.review-code.outputs.leg-outcomes }}
           SEC_LEGS: ${{ format('{0};sync,{1},{2},{3},{4}', needs.review-security.outputs.leg-outcomes, needs.review-security-sync.result, needs.review-security-sync.outputs.failure-class, needs.review-security-sync.outputs.lane-class, needs.review-security-sync.outputs.handoff) }}
+          SPEC_LEGS: ${{ format('parallel,{0},{1},{2},false;sync,{3},{4},{5},{6}', needs.verify-spec.outputs.outcome || needs.verify-spec.result, needs.verify-spec.outputs.failure-class, needs.verify-spec.outputs.lane-class, needs.verify-spec-sync.result, needs.verify-spec-sync.outputs.failure-class, needs.verify-spec-sync.outputs.lane-class, needs.verify-spec-sync.outputs.handoff) }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           SPEC_RESULTS: ${{ format('{0},{1},{2},{3}', needs.verify-spec.outputs.fallback-outcome || 'skipped', needs.verify-spec.outputs.subscription-outcome || 'skipped', needs.verify-spec.outputs.api-key-outcome || 'skipped', needs.verify-spec-sync.result) }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -1116,24 +1084,25 @@ jobs:
           node -e '
             const fs = require("node:fs"), e = process.env, sr = (e.SPEC_RESULTS || "").split(",");
             const specResult = sr.includes("success") ? "success" : sr.includes("failure") ? "failure" : "skipped";
-            const parseLegs = (raw) => (raw || "").split(";").filter(Boolean).map((row) => {
-              const [leg, result, failureClass, laneClass, handoff] = row.split(",");
-              return { leg, result, failureClass, laneClass, handoff: handoff === "true" };
-            });
-            const codeLegs = parseLegs(e.CODE_LEGS), secLegs = parseLegs(e.SEC_LEGS), quota = new Set(["rate-limit", "credit-stop"]);
-            const needsCodex = (run, dis, legs) => {
-              if (e.CTX_RESULT !== "success" || !run) return false;
+            const sw = JSON.parse(e.SWITCH_FLAGS || "{}"), quota = new Set(["rate-limit", "credit-stop"]);
+            const parseLegs = (raw) => (raw || "").split(";").filter(Boolean).map((row) => { const [leg, result, failureClass, laneClass, handoff] = row.split(","); return { leg, result, failureClass, laneClass, handoff: handoff === "true" }; });
+            const codeLegs = parseLegs(e.CODE_LEGS), secLegs = parseLegs(e.SEC_LEGS), specLegs = parseLegs(e.SPEC_LEGS);
+            const needsCodex = (run, provDis, revDis, legs) => {
+              if (e.CTX_RESULT !== "success" || !run || sw.codexProviderDisabled || sw.factoryLanesOff || revDis) return false;
               const ran = legs.filter((l) => l.result && l.result !== "skipped"), last = ran[ran.length - 1];
-              return dis || Boolean(last && last.result === "failure" && (quota.has(last.failureClass) || quota.has(last.laneClass)));
+              return Boolean(provDis || (last && last.result === "failure" && (quota.has(last.failureClass) || quota.has(last.laneClass))));
             };
-            const runCode = e.RUN_CODE === "true", runSec = e.RUN_SEC === "true", codeDis = e.CODE_DISABLED === "true", secDis = e.SEC_DISABLED === "true";
+            const runCode = e.RUN_CODE === "true", runSec = e.RUN_SEC === "true";
             fs.writeFileSync(e.REDUCE_PAYLOAD, JSON.stringify({
               repository: e.REPOSITORY, prNumber: Number(e.PR_NUMBER || "0"), headSha: e.HEAD_SHA, ctxResult: e.CTX_RESULT, stage: e.STAGE,
               runCodeReview: runCode, runSecurityReview: runSec, runSpecVerify: e.RUN_SPEC === "true", specEnabled: e.SPEC_ENABLED === "true",
               specSkip: e.SPEC_SKIP === "true", specResult, securitySkipReason: e.SEC_SKIP_REASON || "", dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
               runAttempt: e.RUN_ATTEMPT, partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR, otelOutputsDir: e.OTEL_DIR,
-              commentsFile: e.COMMENTS_FILE, codeClaudeDisabled: codeDis, securityClaudeDisabled: secDis, codeLegOutcomes: codeLegs, securityLegOutcomes: secLegs,
-              needCodeReview: needsCodex(runCode, codeDis, codeLegs), needSecurityReview: needsCodex(runSec, secDis, secLegs),
+              commentsFile: e.COMMENTS_FILE, codeClaudeDisabled: e.CODE_DISABLED === "true", securityClaudeDisabled: e.SEC_DISABLED === "true",
+              codeLegOutcomes: codeLegs, securityLegOutcomes: secLegs, codexProviderDisabled: Boolean(sw.codexProviderDisabled),
+              isSameRepo: e.IS_SAME_REPO === "true", degradation: { ...sw, isSameRepo: e.IS_SAME_REPO === "true", specLegOutcomes: specLegs },
+              needCodeReview: needsCodex(runCode, Boolean(sw.codeProviderDisabled), Boolean(sw.codeReviewDisabled), codeLegs),
+              needSecurityReview: needsCodex(runSec, Boolean(sw.securityProviderDisabled), Boolean(sw.securityReviewDisabled), secLegs),
             }));
           '
 
@@ -1165,6 +1134,7 @@ jobs:
           SHARD_COUNT: ${{ needs.resolve-pr-context.outputs.shard-count }}
           RISK_TIER: ${{ needs.resolve-pr-context.outputs.merge-risk-tier }}
           RISK_SCORE: ${{ needs.resolve-pr-context.outputs.merge-risk-score }}
+          HIGH_RISK_FILES: ${{ needs.resolve-pr-context.outputs.high-risk-files }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-pr-verdict-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-pr-verdict-comment.md
@@ -1172,18 +1142,21 @@ jobs:
           set -euo pipefail
           node -e '
             const fs = require("node:fs"), e = process.env, r = JSON.parse(e.REDUCED_JSON || "{}");
+            const highRiskFiles = JSON.parse(e.HIGH_RISK_FILES || "[]");
             fs.writeFileSync(e.COMMENT_PAYLOAD, JSON.stringify({
               outcome: String(r.pipelineOutcome || "fail"), headSha: e.HEAD_SHA || "",
               codeVerdict: String(r.codeVerdict || "fail"), codeProvenance: String(r.codeProvenance || ""),
               codeFindingsCount: Number(r.codeFindingsCount ?? 0),
               securityVerdict: String(r.securityVerdict || "fail"), securityProvenance: String(r.securityProvenance || ""),
               securitySkipReason: String(r.securitySkipReason || ""), securityFindingsCount: Number(r.securityFindingsCount ?? 0),
-              specStatus: String(r.specStatus || "hold"), verifyHold: Boolean(r.verifyHold),
+              specStatus: String(r.specStatus || "hold"), specProvenance: String(r.specProvenance || ""), verifyHold: Boolean(r.verifyHold),
               coverageMode: e.COVERAGE_MODE || "full", shardCount: e.SHARD_COUNT || "1",
               riskTier: e.RISK_TIER || "unknown", riskScore: e.RISK_SCORE || "0",
               dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
               failureReasons: Array.isArray(r.failureReasons) ? r.failureReasons : [],
               holdReasons: Array.isArray(r.holdReasons) ? r.holdReasons : [],
+              degradedReasons: Array.isArray(r.degradedReasons) ? r.degradedReasons : [],
+              highRiskFiles: Array.isArray(highRiskFiles) ? highRiskFiles : [],
               findings: Array.isArray(r.findingsSummary) ? r.findingsSummary : [],
               outputFile: e.COMMENT_OUT,
             }));
@@ -1249,6 +1222,7 @@ jobs:
             const secProvenance = String(reduced.securityProvenance || '');
             const secSkipReason = String(reduced.securitySkipReason || '');
             const specStatus = String(reduced.specStatus || 'hold');
+            const specProvenance = String(reduced.specProvenance || '');
             const verifyHold = Boolean(reduced.verifyHold);
             const outcome = String(reduced.pipelineOutcome || 'fail');
             const reasons = Array.isArray(reduced.failureReasons) ? reduced.failureReasons : [];
@@ -1292,7 +1266,7 @@ jobs:
                       : 'n/a',
                   codeReview: codeMetric,
                   securityReview: secMetric,
-                  specVerify: `${specStatus} (verifyHold=${verifyHold})`,
+                  specVerify: specProvenance ? `${specStatus} (verifyHold=${verifyHold}, provenance: ${specProvenance})` : `${specStatus} (verifyHold=${verifyHold})`,
                   botThreadsResolved: `${resolvedCount} (invariant-protected: ${process.env.INVARIANT_COUNT || '0'})`,
                   pipelineOutcome: outcome,
                 },
@@ -1310,7 +1284,7 @@ jobs:
                 const existing = comments.find(
                   (c) => c.user?.type === 'Bot' && c.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.includes(marker),
                 );
-                if (existing || outcome !== 'pass' || summaryFindings.length > 0 || codeProvenance !== '' || secProvenance !== '' || secSkipReason !== '') {
+                if (existing || outcome !== 'pass' || summaryFindings.length > 0 || codeProvenance !== '' || secProvenance !== '' || specProvenance !== '' || secSkipReason !== '') {
                   const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
                   if (existing) {
                     await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });

@@ -16,6 +16,7 @@ export {
   isClaudeModelIdentifier,
   isForbiddenHaikuModel,
   PROVIDER_TIER_ROUTING,
+  promoteStaleVerifiers,
   ROUTING_RUBRIC_REF,
   resolveClaudeCapabilityTier,
   resolveTierForAdapter,

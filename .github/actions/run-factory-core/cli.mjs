@@ -77,6 +77,8 @@ const ASYNC_COMMANDS = new Map([
  *   readonly promptFile?: string;
  *   readonly jsonSchemaFile?: string;
  *   readonly allowWorkspaceOverride?: boolean;
+ *   readonly promoteStaleVerifiers?: boolean;
+ *   readonly warn?: (message: string) => void;
  *   readonly payloadFile?: string;
  *   readonly payload?: unknown;
  * }} params
@@ -89,6 +91,7 @@ export function executeCommand(params) {
     promptFile: "",
     jsonSchemaFile: "",
     allowWorkspaceOverride: true,
+    promoteStaleVerifiers: false,
     payloadFile: "",
     ...params,
   };
@@ -127,6 +130,7 @@ export async function executeCommandAsync(params) {
     promptFile: "",
     jsonSchemaFile: "",
     allowWorkspaceOverride: true,
+    promoteStaleVerifiers: false,
     payloadFile: "",
     ...params,
   };
@@ -162,6 +166,8 @@ if (
     jsonSchemaFile: process.env.FACTORY_JSON_SCHEMA_FILE || "",
     allowWorkspaceOverride:
       process.env.FACTORY_ALLOW_WORKSPACE_OVERRIDE !== "false",
+    promoteStaleVerifiers:
+      process.env.FACTORY_PROMOTE_STALE_VERIFIERS === "true",
     payloadFile: process.env.FACTORY_PAYLOAD_FILE || "",
     ...(inlinePayload !== undefined ? { payload: inlinePayload } : {}),
   });

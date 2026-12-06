@@ -541,3 +541,154 @@ test("await-codex-fallback warns fail-open on POST HTTP error, avoids duplicate 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("await-codex-fallback skips waiting when codexProviderDisabled is true while still writing PR comments", async () => {
+  const dir = makeTempDir();
+  try {
+    const commentsFile = path.join(dir, "pr-comments.json");
+    const calls = [];
+    const fetchImpl = async (_url, init) => {
+      calls.push(init?.method ?? "GET");
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => [
+          {
+            id: 700,
+            body: "existing comment",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+            user: { id: 1, login: "octocat", type: "User" },
+          },
+        ],
+      };
+    };
+
+    const res = await executeCommandAsync({
+      command: "await-codex-fallback",
+      workspaceDir: dir,
+      token: "ghs_test",
+      fetchImpl: /** @type {any} */ (fetchImpl),
+      sleep: async () => {
+        throw new Error("must not sleep when codexProviderDisabled is true");
+      },
+      payload: {
+        repository: "org/repo",
+        prNumber: 91,
+        headSha: SHA_A,
+        needCodeReview: true,
+        needSecurityReview: true,
+        codexProviderDisabled: true,
+        commentsFile,
+      },
+    });
+    assert.equal(res.outputs["wait-reason"], "codex-provider-disabled");
+    assert.equal(res.outputs.polls, "1");
+    assert.equal(res.outputs["requests-posted"], "0");
+    assert.deepEqual(calls, ["GET"]);
+    assert.equal(JSON.parse(readFileSync(commentsFile, "utf8")).length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("score-merge-risk emits high-risk-files and reduce-pr-verdicts enforces same-repo Tier-3 vs fork fail-closed", () => {
+  const dir = makeTempDir();
+  try {
+    const risk = executeCommand({
+      command: "score-merge-risk",
+      workspaceDir: dir,
+      payload: {
+        files: [
+          {
+            filename: ".github/workflows/deploy.yml",
+            additions: 10,
+            deletions: 2,
+            changes: 12,
+          },
+          {
+            filename: "src/auth/token-broker.ts",
+            additions: 20,
+            deletions: 5,
+            changes: 25,
+          },
+        ],
+      },
+    });
+    const highRiskFiles = JSON.parse(risk.outputs["high-risk-files"]);
+    assert.ok(highRiskFiles.includes(".github/workflows/deploy.yml"));
+    assert.ok(highRiskFiles.includes("src/auth/token-broker.ts"));
+
+    const summaryFile = path.join(dir, "partition-summary.json");
+    const outputsDir = path.join(dir, "structured");
+    mkdirSync(outputsDir, { recursive: true });
+    writeFileSync(
+      summaryFile,
+      JSON.stringify({
+        coverage_mode: "full",
+        shards: [
+          {
+            id: "01",
+            shardId: "shard-01",
+            requiredFilesReviewed: ["src/auth/token-broker.ts"],
+          },
+        ],
+      }),
+    );
+
+    const sameRepoOff = executeCommand({
+      command: "reduce-pr-verdicts",
+      workspaceDir: dir,
+      payload: {
+        headSha: SHA_A,
+        ctxResult: "success",
+        stage: "all",
+        runCodeReview: true,
+        runSecurityReview: true,
+        runSpecVerify: true,
+        specEnabled: true,
+        specSkip: false,
+        partitionSummaryFile: summaryFile,
+        structuredOutputsDir: outputsDir,
+        isSameRepo: true,
+        degradation: { isSameRepo: true, factoryLanesOff: true },
+        codeClaudeDisabled: true,
+        securityClaudeDisabled: true,
+      },
+    });
+    const parsedSameRepo = JSON.parse(sameRepoOff.outputs["result-json"]);
+    assert.equal(parsedSameRepo.pipelineOutcome, "pass");
+    assert.equal(parsedSameRepo.codeProvenance, "factory-off-deterministic");
+    assert.equal(
+      parsedSameRepo.securityProvenance,
+      "factory-off-deterministic",
+    );
+    assert.equal(parsedSameRepo.specProvenance, "factory-off-deterministic");
+
+    const forkOff = executeCommand({
+      command: "reduce-pr-verdicts",
+      workspaceDir: dir,
+      payload: {
+        headSha: SHA_A,
+        ctxResult: "success",
+        stage: "all",
+        runCodeReview: true,
+        runSecurityReview: true,
+        runSpecVerify: true,
+        specEnabled: true,
+        specSkip: false,
+        partitionSummaryFile: summaryFile,
+        structuredOutputsDir: outputsDir,
+        isSameRepo: false,
+        degradation: { isSameRepo: false, factoryLanesOff: true },
+        codeClaudeDisabled: true,
+        securityClaudeDisabled: true,
+      },
+    });
+    const parsedFork = JSON.parse(forkOff.outputs["result-json"]);
+    assert.equal(parsedFork.pipelineOutcome, "fail");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

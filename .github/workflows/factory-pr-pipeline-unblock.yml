@@ -109,6 +109,11 @@ concurrency:
 jobs:
   resolve-unblock:
     name: Resolve Unblock
+    if: >-
+      ${{ (!vars.FACTORY_LANES_ENABLED || vars.FACTORY_LANES_ENABLED == 'true')
+      && (!vars.FACTORY_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED == 'true')
+      && vars.CLAUDE_LANES_DISABLED != 'true'
+      && vars.CLAUDE_LANES_REPO_DISABLED != 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -161,6 +166,7 @@ jobs:
         with:
           command: resolve-config
           config-path: ${{ inputs.config-path }}
+          promote-stale-verifiers: 'true'
           stage: unblock
 
       - name: Fetch PR failures, review threads, and round markers
@@ -417,7 +423,11 @@ jobs:
   unblock-pr:
     name: Unblock PR
     needs: resolve-unblock
-    if: ${{ needs.resolve-unblock.outputs.eligible == 'true' }}
+    if: >-
+      ${{ needs.resolve-unblock.outputs.eligible == 'true'
+      && !((needs.resolve-unblock.outputs.adapter == 'claude' && vars.CLAUDE_PROVIDER_DISABLED == 'true')
+      || (needs.resolve-unblock.outputs.adapter == 'codex' && vars.CODEX_PROVIDER_DISABLED == 'true')
+      || (needs.resolve-unblock.outputs.adapter == 'gemini' && vars.GEMINI_PROVIDER_DISABLED == 'true')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_three-leg-stage.yml
@@ -470,7 +480,7 @@ jobs:
   publish-unblock:
     name: Publish Unblock
     needs: [resolve-unblock, unblock-pr]
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     cache-mode: none

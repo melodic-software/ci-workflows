@@ -85,7 +85,11 @@ function handleTriageBotThreads(ctx) {
 function handleEvaluateSimplifyCadence(ctx) {
   const { workspaceDir, configPath, payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config } = loadWorkspaceConfig(workspaceDir, configPath);
+  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+    promoteStaleVerifiers: Boolean(
+      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+    ),
+  });
   const trigger =
     payload.trigger === "pre-review" ||
     payload.trigger === "post-merge-count" ||

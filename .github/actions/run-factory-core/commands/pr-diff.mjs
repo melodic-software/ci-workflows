@@ -92,7 +92,11 @@ function handlePartitionPrDiff(ctx) {
     payload.shardArtifactPrefix ?? `factory-pr-shard-${prNumber}`,
   );
 
-  const { config } = loadWorkspaceConfig(workspaceDir, configPath);
+  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+    promoteStaleVerifiers: Boolean(
+      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+    ),
+  });
   const codeConfiguredTurns = config.routing.stages["code-review"]?.maxTurns;
   const secConfiguredTurns = config.routing.stages["security-review"]?.maxTurns;
 

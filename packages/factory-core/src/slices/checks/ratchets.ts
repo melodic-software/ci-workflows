@@ -87,6 +87,14 @@ export function evaluateFactoryRatchets(
     readonly severity: "warning";
   })[] = [];
 
+  const hasBase = Array.isArray(input.baseFiles);
+  const baseBudgetFindings = hasBase
+    ? evaluateContextBudgets(input.baseFiles ?? [], ratchets.contextBudgetsKb)
+    : null;
+  const baseBudgetBytesByFile = baseBudgetFindings
+    ? new Map(baseBudgetFindings.map((item) => [item.file, item.actualBytes]))
+    : null;
+
   for (const item of bidiFindings) {
     if (item.severity === "error" && mode !== "advisory") {
       blockingFindings.push(item);
@@ -97,7 +105,13 @@ export function evaluateFactoryRatchets(
     }
   }
   for (const item of budgetFindings) {
-    if (mode !== "advisory") {
+    const baseBytes = baseBudgetBytesByFile?.get(item.file) ?? 0;
+    const isBlocking =
+      mode === "enforcing" ||
+      (mode === "auto" &&
+        baseBudgetBytesByFile !== null &&
+        item.actualBytes > baseBytes);
+    if (isBlocking) {
       blockingFindings.push(item);
     } else {
       advisoryFindings.push(
@@ -124,7 +138,6 @@ export function evaluateFactoryRatchets(
     return grouped;
   };
 
-  const hasBase = Array.isArray(input.baseFiles);
   const baseRunFindings = hasBase
     ? evaluateInlineRunLines(input.baseFiles ?? [], ratchets.maxInlineRunLines)
     : null;

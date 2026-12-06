@@ -71,7 +71,7 @@ function readVirtualFile(files, configPath) {
 /**
  * Load and validate a 3-tier `.factory.json` from an in-memory file table.
  * @param {Readonly<Record<string, string>> | ReadonlyMap<string, string>} files
- * @param {{ readonly configPath?: string }} [options]
+ * @param {{ readonly configPath?: string; readonly promoteStaleVerifiers?: boolean; readonly onVerifierPromotion?: (promotion: import("./index.d.ts").VerifierPromotionRecord) => void }} [options]
  * @returns {ResolvedFactoryConfig}
  */
 export function loadConfig(files, options = {}) {
@@ -101,7 +101,7 @@ export function loadConfig(files, options = {}) {
     runner: parseRunner(doc.runner),
     checks: parseChecks(doc.checks),
     stages,
-    routing: parseRouting(doc.routing, stages),
+    routing: parseRouting(doc.routing, stages, options),
     pipeline: parsePipeline(doc.pipeline),
     lanes: parseLanes(doc.lanes),
     conveyor: parseConveyor(doc.conveyor),

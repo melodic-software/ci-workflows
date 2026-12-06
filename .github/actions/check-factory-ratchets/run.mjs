@@ -115,7 +115,16 @@ function collectBaseFiles(rootDir, baseRef, headFiles) {
   /** @type {{ readonly path: string; readonly content: string }[]} */
   const baseFiles = [];
   for (const file of headFiles) {
+    const isContextBudgetPath =
+      file.path === "AGENTS.md" ||
+      file.path === "CLAUDE.md" ||
+      file.path.endsWith("/AGENTS.md") ||
+      /^\.github\/prompts\/[^/]+\.md$/u.test(file.path) ||
+      /^packages\/factory-core\/src\/slices\/[^/]+\/[^/]+\.md$/u.test(
+        file.path,
+      );
     if (
+      !isContextBudgetPath &&
       !/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file.path) &&
       !/^\.github\/actions\/.+\/action\.ya?ml$/u.test(file.path) &&
       !/\.(?:[cm]?js|[cm]?ts|py|go)$/u.test(file.path)
