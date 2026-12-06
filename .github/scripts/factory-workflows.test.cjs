@@ -671,7 +671,7 @@ test("no workflow combines actions/upload-artifact name: with archive: false", (
   }
 });
 
-test("all seven factory facades and _agent-leg.yml wire W3C traceparent propagation and OTel telemetry", () => {
+test("all eight factory facades and _agent-leg.yml wire W3C traceparent propagation and OTel telemetry", () => {
   const agentLeg = readWorkflow("_agent-leg.yml").doc;
   assert.equal(
     agentLeg.on.workflow_call.inputs["otel-receiver"].default,
@@ -687,6 +687,7 @@ test("all seven factory facades and _agent-leg.yml wire W3C traceparent propagat
     "factory-dossier.yml",
     "factory-work.yml",
     "factory-pr-pipeline.yml",
+    "factory-pr-pipeline-merge.yml",
     "factory-pr-pipeline-unblock.yml",
     "factory-sweep.yml",
   ]) {
@@ -762,6 +763,25 @@ test("factory-pr-pipeline-merge.yml enforces workflow_call, id-token OIDC mint, 
     doc.on.workflow_call.outputs["auto-merge-reason"]?.value,
     `\${{ jobs.reconcile-merge.outputs.auto-merge-reason || '' }}`,
   );
+  assert.equal(
+    doc.on.workflow_call.outputs.traceparent?.value,
+    `\${{ jobs.reconcile-merge.outputs.traceparent }}`,
+  );
+  const telemetryStep = job.steps.find((step) => step.id === "emit-telemetry");
+  assert.equal(
+    telemetryStep?.uses,
+    "$/.github/actions/publish-stage-telemetry",
+  );
+  assert.equal(
+    telemetryStep?.with?.["pipeline-name"],
+    "factory-pr-pipeline-merge",
+  );
+  assert.equal(telemetryStep?.with?.stage, "merge");
+  assert.equal(telemetryStep?.with?.lane, "factory-pr-pipeline-merge");
+  assert.equal(
+    telemetryStep?.with?.["verify-hold"],
+    `\${{ inputs.verify-hold }}`,
+  );
 });
 
 test("run-factory-core and factory workflows ensure node before running node commands on self-hosted runners", () => {
@@ -795,6 +815,7 @@ test("run-factory-core and factory workflows ensure node before running node com
     ["factory-checks.yml", "run-checks", "run-factory-core"],
     ["factory-pr-pipeline.yml", "resolve-pr-context", "run-factory-core"],
     ["factory-pr-pipeline.yml", "publish-pipeline-verdict", "node -e"],
+    ["factory-pr-pipeline-merge.yml", "reconcile-merge", "run-factory-core"],
     ["factory-pr-pipeline-unblock.yml", "publish-unblock", "run-factory-core"],
     ["factory-dossier.yml", "publish-dossier", "run-factory-core"],
     ["factory-intake.yml", "apply-triage", "run-factory-core"],
