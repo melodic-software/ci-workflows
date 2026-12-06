@@ -309,29 +309,16 @@ test("zizmor no longer bundles a generated SARIF guard", () => {
   );
 });
 
-test("documentation keeps the native zizmor and OSV contracts", () => {
-  const readme = read("README.md");
-  const securityActions = read(
-    "docs",
-    "reference",
-    "actions-security-and-guards.md",
-  );
-  const reusableWorkflows = read("docs", "reference", "reusable-workflows.md");
-  const actionSection = securityActions.slice(
-    securityActions.indexOf("### `zizmor`"),
-    securityActions.indexOf("### `check-markdown-references`"),
-  );
-  assert.match(actionSection, /verifies its committed SHA-256/u);
-  assert.match(actionSection, /without Docker/u);
-  const reusableSection = reusableWorkflows.slice(
-    reusableWorkflows.indexOf("### `pr-audit-workflows.yml`"),
-    reusableWorkflows.indexOf("### `pr-scan-dependencies.yml`"),
-  );
-  assert.match(reusableSection, /governed\s+managed runner label/u);
-  assert.doesNotMatch(reusableSection, /upload-sarif|security-events/u);
-  assert.doesNotMatch(reusableSection, /deferred opt-in/u);
-  for (const doc of [readme, securityActions, reusableWorkflows]) {
-    assert.doesNotMatch(doc, /#zizmor"\s*:\s*\{[\s\S]*?docker-socket/u);
-    assert.doesNotMatch(doc, /#osv-scanner"[\s\S]*?"reason": "docker-socket"/u);
-  }
+test("workflows and actions uphold the native zizmor and OSV contracts", () => {
+  const zizmorAction = read(".github", "actions", "zizmor", "action.yml");
+  const zizmorRun = read(".github", "actions", "zizmor", "run.sh");
+  const auditWorkflow = read(".github", "workflows", "pr-audit-workflows.yml");
+  const osvWorkflow = read(".github", "workflows", "pr-scan-dependencies.yml");
+  assert.match(zizmorAction, /sha256:/u);
+  assert.match(zizmorAction, /install-release\.sh/u);
+  assert.doesNotMatch(zizmorRun, /\bdocker\b/u);
+  assert.match(auditWorkflow, /\brunner:/u);
+  assert.doesNotMatch(auditWorkflow, /upload-sarif|security-events/u);
+  assert.match(osvWorkflow, /\brunner:/u);
+  assert.doesNotMatch(osvWorkflow, /\bdocker\b/u);
 });

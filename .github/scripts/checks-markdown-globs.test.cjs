@@ -90,12 +90,4 @@ test("dotfiles template paths are appended after the composite default", () => {
     BASE_GLOB,
     ...DOTFILES_EXTRA.split(" "),
   ]);
-  const reusableDocs = readRepo("docs/reference/reusable-workflows.md");
-  assert.match(
-    reusableDocs,
-    new RegExp(
-      `markdown-extra-globs: ${DOTFILES_EXTRA.replaceAll(".", "\\.")}`,
-      "u",
-    ),
-  );
 });

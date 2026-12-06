@@ -120,12 +120,12 @@ else
   bad "run from a sibling action, the script finds the keyring beside itself" "rc=$rc path=$path_line out=$out"
 fi
 
-recorded=$(grep -o 'sha256 .[0-9a-f]\{64\}' "${SCRIPT%/*}/README.md" | grep -o '[0-9a-f]\{64\}')
+nodejs_release_keys_sha256=610b8d249da3d5733f5a128def2dd0294dbbf5b5713e6ca2529db8db419dee00
 decoded=$(basenc --base16 -d "${SCRIPT%/*}/pubring.kbx.hex" | sha256sum | cut -d' ' -f1)
-if [[ -n $recorded && $decoded == "$recorded" ]]; then
-  ok "the committed keyring decodes to the sha256 README.md records"
+if [[ $decoded == "$nodejs_release_keys_sha256" ]]; then
+  ok "the committed keyring decodes to the pinned Node.js release keyring sha256"
 else
-  bad "the committed keyring decodes to the recorded sha256" "recorded=$recorded decoded=$decoded"
+  bad "the committed keyring decodes to the pinned sha256" "expected=$nodejs_release_keys_sha256 decoded=$decoded"
 fi
 
 make_dist "$T/dist-bad" "$(printf '0%.0s' {1..64})  node-v24.21.0-linux-x64.tar.gz"

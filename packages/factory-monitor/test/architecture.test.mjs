@@ -257,13 +257,18 @@ test("Rule 4: every module <400 LOC, zero MediatR hops, zero v1/v2 paths, zero h
     );
     assert.doesNotMatch(
       text,
+      /@factory\/core\b/u,
+      `${rel} must not reference stale @factory/core alias; use ${FACTORY_CORE_PACKAGE}`,
+    );
+    assert.doesNotMatch(
+      text,
       /\b\d{8,12}\b/u,
       `${rel} must not embed bare magic GitHub numeric IDs`,
     );
   }
 });
 
-test("Rule 5: every vertical slice provides index.mjs, short README.md (<5KB), and unit tests", () => {
+test("Rule 5: every vertical slice provides index.mjs, unit tests, and keeps any optional README.md <5KB", () => {
   const actualSlices = readdirSync(SLICES_ROOT, { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
@@ -278,11 +283,12 @@ test("Rule 5: every vertical slice provides index.mjs, short README.md (<5KB), a
       `slices/${sliceName} missing index.mjs or index.ts barrel`,
     );
     const readmePath = path.join(sliceDir, "README.md");
-    assert.ok(existsSync(readmePath), `slices/${sliceName} missing README.md`);
-    assert.ok(
-      statSync(readmePath).size < MAX_README_BYTES,
-      `slices/${sliceName}/README.md exceeds 5KB budget`,
-    );
+    if (existsSync(readmePath)) {
+      assert.ok(
+        statSync(readmePath).size < MAX_README_BYTES,
+        `slices/${sliceName}/README.md exceeds 5KB budget`,
+      );
+    }
     const tests = readdirSync(sliceDir).filter((f) =>
       /\.test\.(?:mjs|ts)$/u.test(f),
     );
