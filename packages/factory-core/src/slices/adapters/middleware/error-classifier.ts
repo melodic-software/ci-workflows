@@ -123,7 +123,7 @@ export function withErrorClassifier(
       return result;
     }
 
-    if (!result.ok) {
+    if (!result.ok && ctx.metadata.noHandoff !== true) {
       const reason =
         (ctx.metadata.handoffReason as HandoffReason | undefined) ??
         handoffReasonForFailureClass(result.error.code);

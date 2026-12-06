@@ -5,6 +5,14 @@
  *   `parent_tool_use_id` is non-null so nested subagent turns never skew utilization).
  */
 
+import {
+  extractCostAndDuration,
+  extractModelsUsed,
+  extractRateLimitWindows,
+  extractResetTimestamp,
+  parseJsonStructuredCandidate,
+} from "./stream-metadata.ts";
+
 /** @typedef {import("../../shared/types.js").AgentUsage} AgentUsage */
 /** @typedef {import("../../shared/types.js").FailureClass} FailureClass */
 
@@ -63,40 +71,6 @@ export function classifyStreamError(message, status) {
 }
 
 /**
- * Attempt to parse a structured JSON object/array from raw text or a fenced JSON code block.
- * @param {string} text
- * @returns {unknown}
- */
-function parseJsonStructuredCandidate(text) {
-  const trimmed = text.trim();
-  if (trimmed === "") return undefined;
-  /** @param {string} raw */
-  const tryParse = (raw) => {
-    try {
-      const value = JSON.parse(raw);
-      if (value !== null && typeof value === "object") {
-        return value;
-      }
-    } catch {
-      return undefined;
-    }
-    return undefined;
-  };
-  const direct = tryParse(trimmed);
-  if (direct !== undefined) return direct;
-  let lastParsed;
-  for (const match of trimmed.matchAll(/```(?:json)?\s*\n([\s\S]*?)\n```/gu)) {
-    if (typeof match[1] === "string") {
-      const candidate = tryParse(match[1].trim());
-      if (candidate !== undefined) {
-        lastParsed = candidate;
-      }
-    }
-  }
-  return lastParsed;
-}
-
-/**
  * Parse NDJSON lines or single-JSON output from streaming agent CLIs
  * (`claude`, `codex exec --json`, `gemini --output-format stream-json`, or `custom-command`).
  * Tracks main-thread usage/context_window exclusively and detects stream-level errors.
@@ -106,9 +80,12 @@ export function parseAgentStream(ndjsonText) {
   let inputTokens = 0;
   let outputTokens = 0;
   let cacheReadTokens = 0;
+  let cacheCreationTokens = 0;
   /** @type {number | null} */
   let contextWindowTokens = null;
   let turnsUsed = 0;
+  /** @type {Record<string, unknown>[]} */
+  const messages = [];
   /** @type {{ readonly message: string; readonly status?: number; readonly code: FailureClass; readonly retryable: boolean; readonly handoffReason?: "credit-stop" | "limit-stop" | "auth" } | null} */
   let streamError = null;
   /** @type {unknown} */
@@ -132,6 +109,7 @@ export function parseAgentStream(ndjsonText) {
       continue;
     }
     const rec = /** @type {Record<string, unknown>} */ (event);
+    messages.push(rec);
     if (typeof rec.type === "string") {
       sawTypedEvent = true;
     }
@@ -176,6 +154,9 @@ export function parseAgentStream(ndjsonText) {
               retryable: false,
             })
           : classifyStreamError(msg, status);
+      if (typeof rec.num_turns === "number") {
+        turnsUsed = rec.num_turns;
+      }
       streamError = Object.freeze(
         status === undefined
           ? { message: msg, ...classified }
@@ -218,6 +199,7 @@ export function parseAgentStream(ndjsonText) {
         inputTokens += inp;
         outputTokens += out;
         cacheReadTokens += cacheRead;
+        cacheCreationTokens += cacheCreate;
         contextWindowTokens = inp + cacheRead + cacheCreate;
       }
       if (typeof rec.context_window === "number") {
@@ -364,10 +346,22 @@ export function parseAgentStream(ndjsonText) {
     contextWindowTokens,
   });
 
+  const rateLimitWindows = extractRateLimitWindows(messages);
+  const resetsAt = extractResetTimestamp(messages, streamError?.message);
+  const modelsUsed = extractModelsUsed(messages);
+  const { durationMs, costUsd } = extractCostAndDuration(messages);
+
   return Object.freeze({
     usage,
+    cacheCreationTokens,
     turnsUsed,
     streamError,
     structuredOutput,
+    messages: Object.freeze(messages),
+    modelsUsed,
+    rateLimitWindows,
+    resetsAt,
+    durationMs,
+    costUsd,
   });
 }

@@ -838,29 +838,28 @@ test("factory-pr-pipeline.yml classifies Dependabot policy tier and exposes depe
 test("_agent-leg.yml, factory-pr-pipeline.yml, and factory-sweep.yml wire multi-agent AgentAdapter, sync/parallel DAG, and simplify cadence", () => {
   const legDoc = readWorkflow("_agent-leg.yml").doc;
   const legSteps = legDoc.jobs["run-agent-leg"].steps;
-  const resolveAdapter = legSteps.find((s) => s.id === "resolve-adapter");
+  const prepareLeg = legSteps.find((s) => s.id === "prepare-leg");
   const invokeAdapter = legSteps.find((s) => s.id === "agent-adapter");
   const claudeSettings = legSteps.find(
     (s) => s.uses === "$/.github/actions/apply-claude-managed-settings",
   );
-  assert.equal(resolveAdapter?.with?.command, "resolve-adapter");
+  assert.equal(prepareLeg?.with?.command, "batch");
+  assert.match(
+    String(prepareLeg?.with?.["payload-json"] ?? ""),
+    /resolve-adapter/u,
+  );
   assert.equal(invokeAdapter?.with?.command, "invoke-agent-adapter");
   assert.match(
     String(claudeSettings?.if ?? ""),
     /inputs\.adapter == '' \|\| inputs\.adapter == 'claude'/u,
   );
-  assert.match(
-    String(invokeAdapter?.env?.FACTORY_OPENAI_CREDENTIAL ?? ""),
-    /secrets\.OPENAI_API_KEY/u,
-  );
-  assert.match(
-    String(invokeAdapter?.env?.FACTORY_GEMINI_CREDENTIAL ?? ""),
-    /secrets\.GEMINI_API_KEY/u,
-  );
-  assert.match(
-    String(invokeAdapter?.env?.FACTORY_CUSTOM_CREDENTIAL ?? ""),
-    /secrets\.CUSTOM_AGENT_TOKEN/u,
-  );
+  for (const [envKey, secret] of [
+    ["FACTORY_OPENAI_CREDENTIAL", /secrets\.OPENAI_API_KEY/u],
+    ["FACTORY_GEMINI_CREDENTIAL", /secrets\.GEMINI_API_KEY/u],
+    ["FACTORY_CUSTOM_CREDENTIAL", /secrets\.CUSTOM_AGENT_TOKEN/u],
+  ]) {
+    assert.match(String(invokeAdapter?.env?.[envKey] ?? ""), secret);
+  }
   assert.doesNotMatch(
     String(invokeAdapter?.env?.FACTORY_OPENAI_CREDENTIAL ?? ""),
     /GEMINI_API_KEY|CUSTOM_AGENT_TOKEN/u,

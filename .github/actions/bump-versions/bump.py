@@ -26,10 +26,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-_HERE = str(Path(__file__).resolve().parent)
-if _HERE not in sys.path:
-    sys.path.insert(0, _HERE)
-
 import github_pr
 import policy as policy_mod
 import prepare as prepare_mod

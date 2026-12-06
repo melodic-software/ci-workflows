@@ -75,7 +75,12 @@ export function buildStepContext(base, step) {
     ...(typeof step.allowWorkspaceOverride === "boolean"
       ? { allowWorkspaceOverride: step.allowWorkspaceOverride }
       : {}),
-    payloadFile: typeof step.payloadFile === "string" ? step.payloadFile : "",
+    payloadFile:
+      typeof step.payloadFile === "string"
+        ? step.payloadFile
+        : step.useDefaultPayloadFile === true
+          ? String(base.payloadFile ?? "")
+          : "",
     ...(step.payload !== undefined
       ? { payload: step.payload }
       : { payload: undefined }),

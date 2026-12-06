@@ -6,8 +6,12 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import shutil
+import sqlite3
+import subprocess
 import tempfile
+import zipfile
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,7 +24,22 @@ import resolve as resolve_mod
 import runtime
 import verify
 from pins import PinEdit
-from runtime import RateLimited, RunContext, failure_text, parse_date
+from runtime import BumpError, RateLimited, RunContext, failure_text, parse_date
+
+TOOL_ERRORS: tuple[type[Exception], ...] = (
+    BumpError,
+    OSError,
+    RuntimeError,
+    ValueError,
+    LookupError,
+    TypeError,
+    AttributeError,
+    ArithmeticError,
+    subprocess.SubprocessError,
+    sqlite3.Error,
+    zipfile.BadZipFile,
+    re.error,
+)
 
 Ready = tuple[dict[str, Any], dict[str, Any], list[PinEdit]]
 
@@ -101,7 +120,7 @@ def finish_bump(
         try:
             apply_bump(bump, ready, run.out, run.policy)
             bump["outcome"] = "prepared"
-        except Exception as exc:  # noqa: BLE001  # recorded as this bump's failure
+        except TOOL_ERRORS as exc:
             bump["outcome"], bump["detail"] = "failed", failure_text(exc)
     for row, _, _ in ready:
         row["bump"] = bump["name"]
@@ -166,7 +185,7 @@ def prepare_bump(
                     ready.append((row, tool, edits))
             except RateLimited as exc:
                 row["outcome"], row["detail"] = "deferred", str(exc)
-            except Exception as exc:  # noqa: BLE001  # one tool's bad data must not end the run
+            except TOOL_ERRORS as exc:
                 row["outcome"], row["detail"] = "failed", failure_text(exc)
             rows.append(row)
             print(

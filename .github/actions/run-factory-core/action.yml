@@ -45,6 +45,10 @@ inputs:
     description: Path to a JSON input file for policy or summary subcommands.
     required: false
     default: ""
+  payload-json:
+    description: Optional inline JSON object/array payload passed via environment variable instead of `payload-file`.
+    required: false
+    default: ""
   write-summary:
     description: Write a structured Markdown table to `$GITHUB_STEP_SUMMARY` (`true` or `false`).
     required: false
@@ -333,6 +337,9 @@ outputs:
   handoff-reason:
     description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`), or empty.
     value: ${{ steps.run.outputs.handoff-reason }}
+  lane-resets:
+    description: ISO 8601 UTC reset timestamp when a limit or credit stop carries one, or empty.
+    value: ${{ steps.run.outputs.lane-resets }}
   lane-turns:
     description: Turn count reported by `invoke-agent-adapter`.
     value: ${{ steps.run.outputs.lane-turns }}
@@ -348,6 +355,12 @@ outputs:
   execution-file-clean:
     description: "`true` when `invoke-agent-adapter` transcript was scrubbed cleanly."
     value: ${{ steps.run.outputs.execution-file-clean }}
+  otel-file:
+    description: Path to credential-scanned local OTLP JSONL telemetry captured by `invoke-agent-adapter`, or empty.
+    value: ${{ steps.run.outputs.otel-file }}
+  log-file:
+    description: Path to credential-scanned JSONL execution log emitted by `invoke-agent-adapter`, or empty.
+    value: ${{ steps.run.outputs.log-file }}
   structured-output-file:
     description: Path to extracted structured output JSON from `invoke-agent-adapter`, or empty.
     value: ${{ steps.run.outputs.structured-output-file }}
@@ -448,6 +461,7 @@ runs:
         FACTORY_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
         FACTORY_ALLOW_WORKSPACE_OVERRIDE: ${{ inputs.allow-workspace-override }}
         FACTORY_PAYLOAD_FILE: ${{ inputs.payload-file }}
+        FACTORY_PAYLOAD_JSON: ${{ inputs.payload-json }}
         FACTORY_WRITE_SUMMARY: ${{ inputs.write-summary }}
         FACTORY_TRACEPARENT: ${{ inputs.traceparent }}
         FACTORY_ENTITY_KIND: ${{ inputs.entity-kind }}

@@ -150,6 +150,26 @@ export function assertNoOwnedConfigKeys(
 }
 
 /**
+ * Return true when text contains an explicit secret value (>= 8 chars) or any known credential token shape.
+ * @param {string} text
+ * @param {readonly string[]} [secretValues]
+ * @returns {boolean}
+ */
+export function holdsCredential(text, secretValues = []) {
+  for (const pattern of TOKEN_SHAPES) {
+    pattern.lastIndex = 0;
+    if (pattern.test(text)) {
+      pattern.lastIndex = 0;
+      return true;
+    }
+  }
+  return secretValues.some(
+    (secret) =>
+      typeof secret === "string" && secret.length >= 8 && text.includes(secret),
+  );
+}
+
+/**
  * Redact explicit secrets and known credential token shapes from text.
  * @param {string} text
  * @param {readonly string[]} [secretValues]

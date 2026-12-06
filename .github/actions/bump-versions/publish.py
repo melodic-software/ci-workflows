@@ -307,7 +307,7 @@ def run_publish(
                 do_close(bump, repo, args.app_slug)
             else:
                 do_publish(bump, rows, pub)
-        except Exception as exc:  # noqa: BLE001  # recorded as this bump's failure
+        except prepare_mod.TOOL_ERRORS as exc:
             bump["outcome"], bump["detail"] = "failed", failure_text(exc)
         for r in rows:
             r["outcome"], r["pr"] = bump["outcome"], bump.get("pr")
