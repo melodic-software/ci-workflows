@@ -408,3 +408,109 @@ test("renderPrVerdictComment highlights pre-AI deterministic-only mode, skipped 
   assert.match(md, /provenance: `factory-off-deterministic`/u);
   assert.match(md, /provenance: `degraded-deterministic`/u);
 });
+
+test("reducePrPipelineVerdicts handles pre-AI fast-path empty shards fail-safely", () => {
+  const fastPathSameRepo = reducePrPipelineVerdicts({
+    headSha: SHA_A,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    shards: [],
+    expectedCoverageMode: "full",
+    isSameRepo: true,
+    degradation: { isSameRepo: true, factoryLanesOff: true },
+    codexFallback: {
+      comments: [],
+      codeClaudeDisabled: true,
+      securityClaudeDisabled: true,
+    },
+  });
+  assert.equal(fastPathSameRepo.pipelineOutcome, "pass");
+  assert.equal(fastPathSameRepo.shouldSetFailed, false);
+  assert.equal(fastPathSameRepo.codeVerdict, "skip");
+  assert.equal(
+    fastPathSameRepo.codeProvenance,
+    FACTORY_OFF_DETERMINISTIC_PROVENANCE,
+  );
+  assert.equal(fastPathSameRepo.securityVerdict, "skip");
+  assert.equal(
+    fastPathSameRepo.securityProvenance,
+    FACTORY_OFF_DETERMINISTIC_PROVENANCE,
+  );
+
+  const fastPathCodexFindings = reducePrPipelineVerdicts({
+    headSha: SHA_A,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: false,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    shards: [],
+    expectedCoverageMode: "full",
+    isSameRepo: true,
+    degradation: { isSameRepo: true, factoryLanesOff: true },
+    codexFallback: {
+      expectedBotUserId: CODEX_BOT_USER_ID,
+      comments: [
+        codexComment({
+          code_review: {
+            commit_sha: SHA_A,
+            has_any_findings: true,
+            has_unresolved_findings: true,
+            status: "completed",
+          },
+          security_review: null,
+        }),
+      ],
+      codeClaudeDisabled: true,
+    },
+  });
+  assert.equal(fastPathCodexFindings.pipelineOutcome, "fail");
+  assert.equal(fastPathCodexFindings.codeVerdict, "fail");
+
+  const fastPathFork = reducePrPipelineVerdicts({
+    headSha: SHA_A,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: false,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    shards: [],
+    expectedCoverageMode: "full",
+    isSameRepo: false,
+    degradation: { isSameRepo: false, factoryLanesOff: true },
+    codexFallback: { comments: [], codeClaudeDisabled: true },
+  });
+  assert.equal(fastPathFork.pipelineOutcome, "fail");
+  assert.equal(fastPathFork.codeVerdict, "fail");
+
+  const aiEnabledMissingShards = reducePrPipelineVerdicts({
+    headSha: SHA_A,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: false,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    shards: [],
+    expectedCoverageMode: "full",
+    isSameRepo: true,
+    degradation: { isSameRepo: true, factoryLanesOff: false },
+  });
+  assert.equal(aiEnabledMissingShards.pipelineOutcome, "fail");
+  assert.equal(aiEnabledMissingShards.codeVerdict, "fail");
+  assert.ok(
+    aiEnabledMissingShards.failureReasons.some((r) =>
+      r.includes("no shards present in partition summary"),
+    ),
+  );
+});

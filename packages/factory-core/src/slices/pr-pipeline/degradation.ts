@@ -188,12 +188,15 @@ export function resolveStageWithCodexFallback(params: {
       stageReviewDisabled ||
       providerDisabled,
   );
-  if (
+  const isDisabledEmptyPartitionFastPath =
+    disabledByFlag && totalShardCount === 0 && laneResult.verdict === "fail";
+  const hasOnlyMissingShards =
+    !laneResult.hasNonMissingFailure && laneResult.missingShardIds.length > 0;
+  const canEvaluateFallbackOrDegradation =
     (codexFallback || disabledByFlag) &&
     laneResult.verdict === "fail" &&
-    !laneResult.hasNonMissingFailure &&
-    laneResult.missingShardIds.length > 0
-  ) {
+    (hasOnlyMissingShards || isDisabledEmptyPartitionFastPath);
+  if (canEvaluateFallbackOrDegradation) {
     const decision = evaluateCodexFallbackForStage({
       lane,
       headSha,
@@ -204,15 +207,20 @@ export function resolveStageWithCodexFallback(params: {
       legOutcomes: isCode
         ? codexFallback?.codeLegOutcomes
         : codexFallback?.securityLegOutcomes,
-      missingShardIds: laneResult.missingShardIds,
+      missingShardIds: isDisabledEmptyPartitionFastPath
+        ? ["pre-ai-fast-path"]
+        : laneResult.missingShardIds,
       shardFailureClasses: isCode
         ? codexFallback?.codeShardFailureClasses
         : codexFallback?.securityShardFailureClasses,
-      totalShardCount,
+      totalShardCount: isDisabledEmptyPartitionFastPath ? 1 : totalShardCount,
     });
     if (decision.satisfied) {
       return { verdict: "pass", provenance: decision.provenance };
     }
+    const hasHardLaneFailure =
+      (!isDisabledEmptyPartitionFastPath && laneResult.hasNonMissingFailure) ||
+      !decision.eligible;
     const tier3 = resolveStageDegradation({
       lane,
       isSameRepo: Boolean(degradation?.isSameRepo ?? isSameRepo),
@@ -221,8 +229,7 @@ export function resolveStageWithCodexFallback(params: {
       providerDisabled,
       quotaExhausted: decision.eligible && !disabledByFlag,
       codexHasUnresolvedFindings: decision.hasUnresolvedFindings,
-      hasNonMissingFailure:
-        laneResult.hasNonMissingFailure || !decision.eligible,
+      hasNonMissingFailure: hasHardLaneFailure,
     });
     if (tier3.degraded) {
       if (degradedReasons && tier3.reason) degradedReasons.push(tier3.reason);
