@@ -625,6 +625,10 @@ test("evaluateCodexFallbackForStage accepts live security_review null findings s
       status: "completed",
     },
   });
+  /**
+   * @param {string} commitPrefix
+   * @param {Record<string, unknown>} [overrides]
+   */
   const makeCleanReceipt = (commitPrefix, overrides = {}) => ({
     id: 2002,
     user: {

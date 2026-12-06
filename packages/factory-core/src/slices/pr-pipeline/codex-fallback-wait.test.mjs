@@ -293,10 +293,11 @@ test("idempotent markers prevent duplicate code and security requests", () => {
 });
 
 test("waits while needed stage is running beyond requestAckGraceMs and finishes once completed", () => {
+  const codeRequest = requestComment(
+    `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${SHA_A} -->`,
+  );
   const runningComments = [
-    requestComment(
-      `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${SHA_A} -->`,
-    ),
+    codeRequest,
     codexStateComment({
       code_review: {
         commit_sha: SHA_A,
@@ -324,7 +325,7 @@ test("waits while needed stage is running beyond requestAckGraceMs and finishes 
   const completed = evaluateCodexFallbackWaitStep({
     headSha: SHA_A,
     comments: [
-      runningComments[0],
+      codeRequest,
       codexStateComment({
         code_review: {
           commit_sha: SHA_A,
