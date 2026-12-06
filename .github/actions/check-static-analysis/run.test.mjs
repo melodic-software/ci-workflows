@@ -402,3 +402,65 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("biome prefers root standards biome.jsonc over root:false component config when repo has no local config", () => {
+  const { dir, gitEnv } = createGitFixture({
+    "package.json": JSON.stringify({ name: "no-biome-cfg", type: "module" }),
+  });
+  const standardsDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "factory-sa-standards-"),
+  );
+  try {
+    fs.mkdirSync(path.join(standardsDir, "components", "biome"), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(standardsDir, "components", "biome", "biome.json"),
+      JSON.stringify({
+        root: false,
+        linter: { enabled: true, rules: { recommended: true } },
+        formatter: {
+          enabled: true,
+          indentStyle: "space",
+          indentWidth: 2,
+          lineWidth: 100,
+          lineEnding: "lf",
+        },
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(standardsDir, "biome.jsonc"),
+      JSON.stringify({
+        root: true,
+        extends: ["./components/biome/biome.json"],
+      }),
+      "utf8",
+    );
+
+    fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "scripts", "check.mjs"),
+      "export function greet(name) {\n  return name.trim();\n}\n",
+      "utf8",
+    );
+    execFileSync("git", ["add", "scripts/check.mjs"], {
+      cwd: dir,
+      env: gitEnv,
+    });
+
+    const result = runStaticAnalysisCheck({
+      tool: "biome",
+      rootDir: dir,
+      standardsDir,
+      mode: "auto",
+      baseRef: "HEAD",
+      env: gitEnv,
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.blockingFindings.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(standardsDir, { recursive: true, force: true });
+  }
+});

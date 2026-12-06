@@ -32,6 +32,8 @@ function resolveBiomeInvocation(rootDir, standardsDir, env) {
   const candidates = [
     path.join(rootDir, "biome.json"),
     path.join(rootDir, "biome.jsonc"),
+    standardsDir ? path.join(standardsDir, "biome.jsonc") : "",
+    standardsDir ? path.join(standardsDir, "biome.json") : "",
     standardsDir
       ? path.join(standardsDir, "components", "biome", "biome.json")
       : "",
