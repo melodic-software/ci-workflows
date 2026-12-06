@@ -55,8 +55,18 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Check local actionlint release asset
+      id: actionlint-local
+      shell: bash
+      env:
+        BIN: actionlint
+        SHA256: ${{ inputs.sha256 }}
+        CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/actionlint
+      run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
+
     - name: Restore actionlint release asset
       id: actionlint-cache
+      if: ${{ steps.actionlint-local.outputs.hit != 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/actionlint
@@ -77,14 +87,25 @@ runs:
     - name: Save actionlint release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.actionlint-local.outputs.hit != 'true'
         && steps.actionlint-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/actionlint
         key: ${{ steps.actionlint-cache.outputs.cache-primary-key }}
 
+    - name: Check local ShellCheck release asset
+      id: shellcheck-local
+      shell: bash
+      env:
+        BIN: shellcheck
+        SHA256: ${{ inputs.shellcheck-sha256 }}
+        CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
+      run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
+
     - name: Restore ShellCheck release asset
       id: shellcheck-cache
+      if: ${{ steps.shellcheck-local.outputs.hit != 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
@@ -105,6 +126,7 @@ runs:
     - name: Save ShellCheck release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.shellcheck-local.outputs.hit != 'true'
         && steps.shellcheck-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

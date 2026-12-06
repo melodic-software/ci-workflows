@@ -46,8 +46,14 @@ runs:
         BASE_REF: ${{ inputs.base-ref }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" prepare
 
-    - name: Set up Python for comment lint
+    - name: Check preinstalled Python for comment lint
+      id: python-probe
       if: ${{ steps.prepare.outputs.lint-sha != '' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/ensure-python.sh"
+
+    - name: Set up Python for comment lint
+      if: ${{ steps.prepare.outputs.lint-sha != '' && steps.python-probe.outputs.needs-setup == 'true' }}
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}

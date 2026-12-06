@@ -127,11 +127,14 @@ runs:
       run: |
         set -euo pipefail
         missing="false"
-        if [[ ",${TOOLS_LIST}," == *",ruff,"* && "$RUFF_ENABLED" != "false" ]] && ! command -v ruff >/dev/null 2>&1; then
-          missing="true"
-        fi
-        if [[ ",${TOOLS_LIST}," == *",vulture,"* && "$VULTURE_ENABLED" != "false" ]] && ! command -v vulture >/dev/null 2>&1; then
-          missing="true"
+        py_files="$(git ls-files -- '*.py' '**/*.py' 2>/dev/null || true)"
+        if [[ -n "$py_files" ]]; then
+          if [[ ",${TOOLS_LIST}," == *",ruff,"* && "$RUFF_ENABLED" != "false" ]] && ! command -v ruff >/dev/null 2>&1; then
+            missing="true"
+          fi
+          if [[ ",${TOOLS_LIST}," == *",vulture,"* && "$VULTURE_ENABLED" != "false" ]] && ! command -v vulture >/dev/null 2>&1; then
+            missing="true"
+          fi
         fi
         echo "needs-uv=${missing}" >>"$GITHUB_OUTPUT"
 
@@ -171,6 +174,7 @@ runs:
         RATCHET_CONFIG: ${{ inputs.ratchet-config }}
         BASE_REF: ${{ inputs.base-ref }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
       run: |
         set -euo pipefail
         if [[ -n "$STATIC_ANALYSIS_TOOLS" ]]; then

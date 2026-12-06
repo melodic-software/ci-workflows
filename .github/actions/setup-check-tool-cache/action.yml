@@ -1,0 +1,71 @@
+name: Setup Check Tool Cache
+description: >-
+  Restore or save the shared verified release-asset and tool cache for
+  `factory-checks.yml`, keyed by runner OS, architecture, and pinned tool
+  version/SHA-256 manifests.
+
+inputs:
+  mode:
+    description: Cache phase (`restore` before checks, or `save` after checks on the default branch).
+    required: false
+    default: restore
+  cache-key:
+    description: Exact cache key computed during `restore` (required when `mode` is `save`).
+    required: false
+    default: ''
+  cache-hit:
+    description: Cache hit output from the `restore` phase (`true` skips `save`).
+    required: false
+    default: 'false'
+
+outputs:
+  cache-key:
+    description: Deterministic cache key derived from runner OS, arch, and pinned tool manifests.
+    value: ${{ steps.key.outputs.cache-key }}
+  cache-hit:
+    description: '`true` when the exact shared tool cache key was restored.'
+    value: ${{ steps.restore.outputs.cache-hit }}
+  manifest-hash:
+    description: Full SHA-256 hex digest of the canonical pinned tool manifest.
+    value: ${{ steps.key.outputs.manifest-hash }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      if: ${{ inputs.mode == 'restore' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Compute tool cache key
+      id: key
+      if: ${{ inputs.mode == 'restore' }}
+      shell: bash
+      env:
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: node "$GITHUB_ACTION_PATH/compute-cache-key.mjs"
+
+    - name: Restore shared check tool cache
+      id: restore
+      if: ${{ inputs.mode == 'restore' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ci-workflows-release-cache
+        key: ${{ steps.key.outputs.cache-key }}
+        restore-keys: |
+          ${{ steps.key.outputs.restore-prefix }}
+
+    # Save from the default branch only: every ref restores its entries, a PR ref's serve that ref alone
+    # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
+    - name: Save shared check tool cache
+      if: >-
+        inputs.mode == 'save'
+        && inputs.cache-key != ''
+        && inputs.cache-hit != 'true'
+        && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ci-workflows-release-cache
+        key: ${{ inputs.cache-key }}

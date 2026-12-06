@@ -224,12 +224,22 @@ function handlePartitionPrDiff(ctx) {
     }
   }
 
+  const compactPartitionSummary = {
+    coverage_mode: plan.coverageMode,
+    shards: plan.shards.map((s) => ({
+      id: s.id,
+      shardId: s.shardId,
+      requiredFilesReviewed: [],
+    })),
+  };
+
   return {
     outputs: {
       "result-json": JSON.stringify(plan.summary),
       "shard-count": String(plan.shards.length),
       "coverage-mode": plan.coverageMode,
       "shard-matrix": JSON.stringify({ shard: matrixShards }),
+      "partition-summary-json": JSON.stringify(compactPartitionSummary),
       ...shardDirOutputs,
     },
     summaryMarkdown: renderStageStepSummary({

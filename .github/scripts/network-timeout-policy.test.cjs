@@ -152,12 +152,19 @@ test("every shared-installer consumer caches its verified release asset", () => 
         `\${{ steps.${restore.id}.outputs.cache-primary-key }}`,
         `${dir}: save key`,
       );
-      assert.equal(
-        save.if,
+      const localId = restore.id.replace(/-cache$/u, "-local");
+      const baseSaveIf =
         "(github.event_name == 'schedule' || " +
-          "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
-          `steps.${restore.id}.outputs.cache-hit != 'true'`,
-        `${dir}: save only from the default branch, and only after a miss`,
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
+        `steps.${restore.id}.outputs.cache-hit != 'true'`;
+      const localSaveIf =
+        "(github.event_name == 'schedule' || " +
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
+        `steps.${localId}.outputs.hit != 'true' && ` +
+        `steps.${restore.id}.outputs.cache-hit != 'true'`;
+      assert.ok(
+        save.if === baseSaveIf || save.if === localSaveIf,
+        `${dir}: save only from the default branch, and only after a miss (got: ${save.if})`,
       );
     });
   }

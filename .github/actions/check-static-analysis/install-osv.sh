@@ -43,6 +43,14 @@ binary="$work_dir/$osv_asset"
 provenance="$work_dir/$prov_asset"
 verifier="$work_dir/$verifier_asset"
 
+cache_dir="${OSV_CACHE_DIR:-}"
+if [[ -z "$cache_dir" && -n "${RUNNER_TEMP:-}" ]]; then
+  cache_dir="${RUNNER_TEMP%/}/ci-workflows-release-cache/osv-scanner"
+fi
+if [[ -n "$cache_dir" ]]; then
+  install -d -m 0755 -- "$cache_dir"
+fi
+
 download() {
   curl --fail --show-error --location --proto '=https' \
     --proto-redir '=https' --tlsv1.2 \
@@ -51,12 +59,30 @@ download() {
     --output "$2" "$1"
 }
 
+fetch_verified_asset() {
+  local url="$1" dest="$2" expected_sha="$3" name="$4" cached=""
+  if [[ -n "$cache_dir" ]]; then
+    cached="$cache_dir/$name"
+  fi
+  if [[ -n "$cached" && -f "$cached" ]] &&
+    printf '%s  %s\n' "$expected_sha" "$cached" | sha256sum --check --strict - >/dev/null 2>&1; then
+    cp -- "$cached" "$dest"
+    return 0
+  fi
+  download "$url" "$dest"
+  printf '%s  %s\n' "$expected_sha" "$dest" | sha256sum --check --strict - >&2
+  if [[ -n "$cached" ]]; then
+    cp -- "$dest" "${cached}.tmp.$$"
+    mv -f -- "${cached}.tmp.$$" "$cached"
+  fi
+}
+
 release="https://github.com/google/osv-scanner/releases/download/v${osv_version}"
-download "$release/$osv_asset" "$binary"
-download "$release/$prov_asset" "$provenance"
-download \
+fetch_verified_asset "$release/$osv_asset" "$binary" "$osv_sha256" "$osv_asset"
+fetch_verified_asset "$release/$prov_asset" "$provenance" "$prov_sha256" "$prov_asset"
+fetch_verified_asset \
   "https://github.com/${verifier_repo}/releases/download/v${verifier_version}/${verifier_asset}" \
-  "$verifier"
+  "$verifier" "$verifier_sha256" "$verifier_asset"
 
 printf '%s  %s\n' "$osv_sha256" "$binary" | sha256sum --check --strict - >&2
 printf '%s  %s\n' "$prov_sha256" "$provenance" | sha256sum --check --strict - >&2

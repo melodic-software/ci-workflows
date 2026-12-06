@@ -155,7 +155,11 @@ function handleReducePrVerdicts(ctx) {
     payload.partitionSummaryFile &&
     existsSync(String(payload.partitionSummaryFile))
       ? JSON.parse(readFileSync(String(payload.partitionSummaryFile), "utf8"))
-      : { shards: [], coverage_mode: "full" };
+      : payload.partitionSummary &&
+          typeof payload.partitionSummary === "object" &&
+          !Array.isArray(payload.partitionSummary)
+        ? payload.partitionSummary
+        : { shards: [], coverage_mode: "full" };
   const shards = Array.isArray(partitionSummary.shards)
     ? partitionSummary.shards
     : [];

@@ -150,6 +150,7 @@ jobs:
       code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
       sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
       spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
+      all-ai-disabled: ${{ steps.cred.outputs.all-ai-disabled || 'false' }}
       switch-flags: ${{ steps.cred.outputs.switch-flags || '{}' }}
       is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
       high-risk-files: ${{ steps.risk-and-trace.outputs.high-risk-files || '[]' }}
@@ -163,8 +164,12 @@ jobs:
       merge-risk-tier: ${{ steps.risk-and-trace.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk-and-trace.outputs.merge-risk-score }}
       merge-risk-escalated: ${{ steps.risk-and-trace.outputs.merge-risk-escalated }}
-      context-artifact: ${{ steps.fetch.outputs.context-artifact }}
-      threads-artifact: ${{ steps.fetch.outputs.threads-artifact }}
+      context-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.context-artifact || '' }}
+      threads-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.threads-artifact || '' }}
+      partition-summary-json: ${{ steps.partition.outputs.partition-summary-json || '' }}
+      triage-inline: ${{ steps.triage-inline.outcome == 'success' && 'true' || 'false' }}
+      triage-auto-resolve-ids: ${{ steps.triage-inline.outputs.auto-resolve-ids || '[]' }}
+      triage-invariant-protected-count: ${{ steps.triage-inline.outputs.invariant-protected-count || '0' }}
       shard-count: ${{ steps.partition.outputs.shard-count || '1' }}
       coverage-mode: ${{ steps.partition.outputs.coverage-mode || 'full' }}
       shard-matrix: ${{ steps.partition.outputs.shard-matrix }}
@@ -259,11 +264,12 @@ jobs:
           code_dis="false"; [[ "$FACTORY_OFF" == "true" || "$CODE_REVIEW_OFF" == "true" || "$code_prov_off" == "true" ]] && code_dis="true"
           sec_dis="false"; [[ "$FACTORY_OFF" == "true" || "$SEC_REVIEW_OFF" == "true" || "$sec_prov_off" == "true" ]] && sec_dis="true"
           spec_dis="false"; [[ "$FACTORY_OFF" == "true" || "$spec_prov_off" == "true" ]] && spec_dis="true"
+          all_ai_dis="false"; [[ "$code_dis" == "true" && "$sec_dis" == "true" && "$spec_dis" == "true" ]] && all_ai_dis="true"
           switch_json="$(printf '{"factoryLanesOff":%s,"codexProviderDisabled":%s,"codeReviewDisabled":%s,"securityReviewDisabled":%s,"codeProviderDisabled":%s,"securityProviderDisabled":%s,"specProviderDisabled":%s}' \
             "${FACTORY_OFF:-false}" "${CODEX_PROV_OFF:-false}" "${CODE_REVIEW_OFF:-false}" "${SEC_REVIEW_OFF:-false}" "${code_prov_off:-false}" "${sec_prov_off:-false}" "${spec_prov_off:-false}")"
-          printf 'use-api-key=%s\ncode-has-primary-key=%s\nsec-has-primary-key=%s\nspec-has-primary-key=%s\ncode-claude-disabled=%s\nsec-claude-disabled=%s\nspec-claude-disabled=%s\nswitch-flags=%s\n' \
+          printf 'use-api-key=%s\ncode-has-primary-key=%s\nsec-has-primary-key=%s\nspec-has-primary-key=%s\ncode-claude-disabled=%s\nsec-claude-disabled=%s\nspec-claude-disabled=%s\nall-ai-disabled=%s\nswitch-flags=%s\n' \
             "$use_claude" "$(has_key_for "$CODE_ADAPTER")" "$(has_key_for "$SEC_ADAPTER")" "$(has_key_for "$SPEC_ADAPTER")" \
-            "$code_dis" "$sec_dis" "$spec_dis" "$switch_json" >>"$GITHUB_OUTPUT"
+            "$code_dis" "$sec_dis" "$spec_dis" "$all_ai_dis" "$switch_json" >>"$GITHUB_OUTPUT"
 
       - name: Fetch PR metadata and GraphQL review threads
         id: fetch
@@ -392,6 +398,7 @@ jobs:
           '
 
       - name: Select reviewable paths for patch extraction
+        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
         uses: $/.github/actions/run-factory-core
         with:
           command: select-diff-paths
@@ -405,6 +412,7 @@ jobs:
           GITHUB_SERVER_URL: ${{ github.server_url }}
           HEAD_SHA: ${{ inputs.head-sha }}
           MERGE_BASE: ${{ steps.git-diff.outputs.merge-base }}
+          ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
           META_FILE: ${{ runner.temp }}/pr-meta.json
           RAW_FILE: ${{ runner.temp }}/diff-raw.bin
           NUMSTAT_FILE: ${{ runner.temp }}/diff-numstat.bin
@@ -418,36 +426,22 @@ jobs:
           SHARD_PREFIX: ${{ steps.fetch.outputs.shard-artifact-prefix }}
         run: |
           set -euo pipefail
-          basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          echo "::add-mask::$basic"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
-
           : >"$PATCH_FILE"
-          if [[ -s "$PATHS_FILE" ]]; then
-            xargs -0 -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --find-renames --find-copies-harder "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
+          if [[ "${ALL_AI_DISABLED:-false}" != "true" && -s "$PATHS_FILE" ]]; then
+            basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            echo "::add-mask::$basic"
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" \
+              GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic" \
+              xargs -0 -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff \
+              --no-color --no-ext-diff --no-textconv --find-renames --find-copies-harder "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
           fi
           node -e '
-            const fs = require("node:fs");
-            const m = JSON.parse(fs.readFileSync(process.env.META_FILE, "utf8"));
-            fs.writeFileSync(process.env.PARTITION_PAYLOAD, JSON.stringify({
-              rawFile: process.env.RAW_FILE,
-              numstatFile: process.env.NUMSTAT_FILE,
-              patchFile: process.env.PATCH_FILE,
-              prNumber: m.pullNumber,
-              headSha: process.env.HEAD_SHA,
-              baseRef: m.baseRef,
-              mergeBase: process.env.MERGE_BASE,
-              title: m.title,
-              body: m.body,
-              commitsCount: m.commitsCount,
-              commitsTruncated: m.commitsTruncated,
-              contextOutDir: process.env.CONTEXT_DIR,
-              shardsOutDir: process.env.SHARDS_DIR,
-              riskInputOutFile: process.env.RISK_FILE,
-              contextArtifactName: process.env.CONTEXT_ARTIFACT,
-              shardArtifactPrefix: process.env.SHARD_PREFIX,
+            const fs = require("node:fs"), e = process.env, m = JSON.parse(fs.readFileSync(e.META_FILE, "utf8")), fast = e.ALL_AI_DISABLED === "true";
+            fs.writeFileSync(e.PARTITION_PAYLOAD, JSON.stringify({
+              rawFile: e.RAW_FILE, numstatFile: e.NUMSTAT_FILE, patchFile: fast ? "" : e.PATCH_FILE, requireFullPatches: !fast,
+              prNumber: m.pullNumber, headSha: e.HEAD_SHA, baseRef: m.baseRef, mergeBase: e.MERGE_BASE, title: m.title, body: m.body,
+              commitsCount: m.commitsCount, commitsTruncated: m.commitsTruncated, contextArtifactName: e.CONTEXT_ARTIFACT, shardArtifactPrefix: e.SHARD_PREFIX,
+              ...(fast ? {} : { contextOutDir: e.CONTEXT_DIR, shardsOutDir: e.SHARDS_DIR }), riskInputOutFile: e.RISK_FILE,
             }));
           '
 
@@ -461,6 +455,7 @@ jobs:
           payload-file: ${{ runner.temp }}/partition-payload.json
 
       - name: Stage trusted base owner threat model into shards
+        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
         shell: bash
         env:
           SHARDS_DIR: ${{ runner.temp }}/pr-shards-dir
@@ -489,6 +484,7 @@ jobs:
           payload-json: '[{"id":"risk","command":"score-merge-risk","useDefaultPayloadFile":true},{"id":"trace","command":"derive-trace-context","stage":"pr-pipeline"}]'
 
       - name: Upload review threads snapshot
+        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.fetch.outputs.threads-artifact }}
@@ -498,6 +494,7 @@ jobs:
           overwrite: false
 
       - name: Upload PR context artifact
+        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.fetch.outputs.context-artifact }}
@@ -661,23 +658,14 @@ jobs:
         run: |
           set -euo pipefail
           node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const data = JSON.parse(fs.readFileSync(process.env.DEPENDABOT_FILE, "utf8"));
-            data.rawFile = process.env.RAW_FILE;
-            if (process.env.STANDARDS_OPT_IN !== "true") {
-              data.policyError = "docs/conventions/source-control.yaml does not opt into melodic-software/standards";
-            } else {
-              const policyFile = process.env.STANDARDS_DIR
-                ? path.join(process.env.STANDARDS_DIR, "components", "dependabot-policy", "policy.json")
-                : "";
-              if (policyFile && fs.existsSync(policyFile)) {
-                data.policyFile = policyFile;
-              } else {
-                data.policyError = "standards dependabot-policy/policy.json unavailable";
-              }
-            }
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify(data), "utf8");
+            const fs = require("node:fs"), path = require("node:path"), e = process.env;
+            const data = JSON.parse(fs.readFileSync(e.DEPENDABOT_FILE, "utf8"));
+            data.rawFile = e.RAW_FILE;
+            const pf = e.STANDARDS_DIR ? path.join(e.STANDARDS_DIR, "components", "dependabot-policy", "policy.json") : "";
+            if (e.STANDARDS_OPT_IN !== "true") data.policyError = "docs/conventions/source-control.yaml does not opt into melodic-software/standards";
+            else if (pf && fs.existsSync(pf)) data.policyFile = pf;
+            else data.policyError = "standards dependabot-policy/policy.json unavailable";
+            fs.writeFileSync(e.PAYLOAD_FILE, JSON.stringify(data), "utf8");
           '
 
       - name: Classify Dependabot policy tier
@@ -738,6 +726,15 @@ jobs:
           config-path: ${{ inputs.config-path }}
           promote-stale-verifiers: 'true'
           payload-file: ${{ runner.temp }}/stage-dag-payload.json
+          write-summary: 'false'
+
+      - name: Classify bot review threads inline
+        id: triage-inline
+        if: ${{ steps.cred.outputs.all-ai-disabled == 'true' && steps.plan.outputs.run-bugbot-triage == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: triage-bot-threads
+          payload-file: ${{ runner.temp }}/pr-threads-input.json
           write-summary: 'false'
 
   review-code:
@@ -965,7 +962,7 @@ jobs:
   triage-bot-threads:
     name: Triage Bot Threads
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-bugbot-triage == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.run-bugbot-triage == 'true' && needs.resolve-pr-context.outputs.all-ai-disabled != 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -1029,6 +1026,7 @@ jobs:
           path: ${{ runner.temp }}/pr-context
 
       - name: Download all structured review outputs
+        if: ${{ needs.resolve-pr-context.outputs.all-ai-disabled != 'true' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1037,6 +1035,7 @@ jobs:
           merge-multiple: true
 
       - name: Download review leg telemetry outputs
+        if: ${{ needs.resolve-pr-context.outputs.all-ai-disabled != 'true' }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1075,6 +1074,7 @@ jobs:
           SPEC_RESULTS: ${{ format('{0},{1},{2},{3}', needs.verify-spec.outputs.fallback-outcome || 'skipped', needs.verify-spec.outputs.subscription-outcome || 'skipped', needs.verify-spec.outputs.api-key-outcome || 'skipped', needs.verify-spec-sync.result) }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           SUMMARY_FILE: ${{ runner.temp }}/pr-context/partition-summary.json
+          PARTITION_SUMMARY_JSON: ${{ needs.resolve-pr-context.outputs.partition-summary-json }}
           OUTPUTS_DIR: ${{ runner.temp }}/structured-outputs
           OTEL_DIR: ${{ runner.temp }}/otel-outputs
           COMMENTS_FILE: ${{ runner.temp }}/pr-comments.json
@@ -1097,7 +1097,7 @@ jobs:
               repository: e.REPOSITORY, prNumber: Number(e.PR_NUMBER || "0"), headSha: e.HEAD_SHA, ctxResult: e.CTX_RESULT, stage: e.STAGE,
               runCodeReview: runCode, runSecurityReview: runSec, runSpecVerify: e.RUN_SPEC === "true", specEnabled: e.SPEC_ENABLED === "true",
               specSkip: e.SPEC_SKIP === "true", specResult, securitySkipReason: e.SEC_SKIP_REASON || "", dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
-              runAttempt: e.RUN_ATTEMPT, partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR, otelOutputsDir: e.OTEL_DIR,
+              runAttempt: e.RUN_ATTEMPT, partitionSummaryFile: e.SUMMARY_FILE, structuredOutputsDir: e.OUTPUTS_DIR, otelOutputsDir: e.OTEL_DIR, ...(e.PARTITION_SUMMARY_JSON ? { partitionSummary: JSON.parse(e.PARTITION_SUMMARY_JSON) } : {}),
               commentsFile: e.COMMENTS_FILE, codeClaudeDisabled: e.CODE_DISABLED === "true", securityClaudeDisabled: e.SEC_DISABLED === "true",
               codeLegOutcomes: codeLegs, securityLegOutcomes: secLegs, codexProviderDisabled: Boolean(sw.codexProviderDisabled),
               isSameRepo: e.IS_SAME_REPO === "true", degradation: { ...sw, isSameRepo: e.IS_SAME_REPO === "true", specLegOutcomes: specLegs },
@@ -1141,24 +1141,15 @@ jobs:
         run: |
           set -euo pipefail
           node -e '
-            const fs = require("node:fs"), e = process.env, r = JSON.parse(e.REDUCED_JSON || "{}");
-            const highRiskFiles = JSON.parse(e.HIGH_RISK_FILES || "[]");
+            const fs = require("node:fs"), e = process.env, r = JSON.parse(e.REDUCED_JSON || "{}"), hr = JSON.parse(e.HIGH_RISK_FILES || "[]");
+            const arr = (v) => (Array.isArray(v) ? v : []);
             fs.writeFileSync(e.COMMENT_PAYLOAD, JSON.stringify({
               outcome: String(r.pipelineOutcome || "fail"), headSha: e.HEAD_SHA || "",
-              codeVerdict: String(r.codeVerdict || "fail"), codeProvenance: String(r.codeProvenance || ""),
-              codeFindingsCount: Number(r.codeFindingsCount ?? 0),
-              securityVerdict: String(r.securityVerdict || "fail"), securityProvenance: String(r.securityProvenance || ""),
-              securitySkipReason: String(r.securitySkipReason || ""), securityFindingsCount: Number(r.securityFindingsCount ?? 0),
+              codeVerdict: String(r.codeVerdict || "fail"), codeProvenance: String(r.codeProvenance || ""), codeFindingsCount: Number(r.codeFindingsCount ?? 0),
+              securityVerdict: String(r.securityVerdict || "fail"), securityProvenance: String(r.securityProvenance || ""), securitySkipReason: String(r.securitySkipReason || ""), securityFindingsCount: Number(r.securityFindingsCount ?? 0),
               specStatus: String(r.specStatus || "hold"), specProvenance: String(r.specProvenance || ""), verifyHold: Boolean(r.verifyHold),
-              coverageMode: e.COVERAGE_MODE || "full", shardCount: e.SHARD_COUNT || "1",
-              riskTier: e.RISK_TIER || "unknown", riskScore: e.RISK_SCORE || "0",
-              dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
-              failureReasons: Array.isArray(r.failureReasons) ? r.failureReasons : [],
-              holdReasons: Array.isArray(r.holdReasons) ? r.holdReasons : [],
-              degradedReasons: Array.isArray(r.degradedReasons) ? r.degradedReasons : [],
-              highRiskFiles: Array.isArray(highRiskFiles) ? highRiskFiles : [],
-              findings: Array.isArray(r.findingsSummary) ? r.findingsSummary : [],
-              outputFile: e.COMMENT_OUT,
+              coverageMode: e.COVERAGE_MODE || "full", shardCount: e.SHARD_COUNT || "1", riskTier: e.RISK_TIER || "unknown", riskScore: e.RISK_SCORE || "0", dependabotTier: e.DEPENDABOT_TIER || "not-dependabot",
+              failureReasons: arr(r.failureReasons), holdReasons: arr(r.holdReasons), degradedReasons: arr(r.degradedReasons), highRiskFiles: arr(hr), findings: arr(r.findingsSummary), outputFile: e.COMMENT_OUT,
             }));
           '
 
@@ -1183,8 +1174,8 @@ jobs:
           RISK_TIER: ${{ needs.resolve-pr-context.outputs.merge-risk-tier }}
           RISK_SCORE: ${{ needs.resolve-pr-context.outputs.merge-risk-score }}
           RISK_ESC: ${{ needs.resolve-pr-context.outputs.merge-risk-escalated }}
-          AUTO_RESOLVE_IDS: ${{ needs.triage-bot-threads.outputs.auto-resolve-ids }}
-          INVARIANT_COUNT: ${{ needs.triage-bot-threads.outputs.invariant-protected-count }}
+          AUTO_RESOLVE_IDS: ${{ needs.resolve-pr-context.outputs.triage-inline == 'true' && needs.resolve-pr-context.outputs.triage-auto-resolve-ids || needs.triage-bot-threads.outputs.auto-resolve-ids }}
+          INVARIANT_COUNT: ${{ needs.resolve-pr-context.outputs.triage-inline == 'true' && needs.resolve-pr-context.outputs.triage-invariant-protected-count || needs.triage-bot-threads.outputs.invariant-protected-count }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           DEPENDABOT_REASONS: ${{ needs.resolve-pr-context.outputs.dependabot-reasons }}
           COMMENTS_FILE: ${{ runner.temp }}/pr-comments.json
