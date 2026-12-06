@@ -320,9 +320,13 @@ export function parseRouting(
           `routing.stages.${stageName}.adapter must be "claude", "codex", "gemini", or "custom-command"`,
         );
       }
+      const effectiveAdapter = /** @type {AgentProviderId} */ (
+        stageCfg.adapter ?? defaultAdapter
+      );
       const modelOrEscalationErr = validateStageModelAndEscalation(
         stageName,
         stageCfg,
+        effectiveAdapter,
       );
       if (modelOrEscalationErr !== null) {
         throw new ConfigValidationError(modelOrEscalationErr);

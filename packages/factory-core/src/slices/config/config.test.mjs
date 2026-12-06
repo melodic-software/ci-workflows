@@ -7,11 +7,15 @@ import {
   DEFAULT_FACTORY_CONFIG,
   DEFAULT_GRANTS_BY_EFFECT,
   EFFORT_ESCALATION,
+  isClaudeModelIdentifier,
   isForbiddenHaikuModel,
   loadConfig,
+  PROVIDER_TIER_ROUTING,
   Rejection,
   resolveClaudeCapabilityTier,
   resolveGrant,
+  resolveTierForAdapter,
+  validateAdapterModelCompatibility,
 } from "./index.mjs";
 
 const TIER1 = JSON.stringify({
@@ -803,5 +807,182 @@ test("parseRouting enforces verifier >= worker and security-review frontier/stro
       error instanceof ConfigValidationError &&
       /code-review/u.test(error.message) &&
       /verifier >= worker/u.test(error.message),
+  );
+});
+
+test("resolveTierForAdapter maps capability tiers per provider and rejects cross-vendor alias leaks", () => {
+  assert.deepEqual(PROVIDER_TIER_ROUTING.claude.tierModels, {
+    frontier: "best",
+    strong: "opus",
+    fast: "sonnet",
+  });
+  assert.deepEqual(PROVIDER_TIER_ROUTING.claude.dispatchTierModels, {
+    frontier: "opus",
+    strong: "opus",
+    fast: "sonnet",
+  });
+
+  const claudeFrontier = resolveTierForAdapter({
+    adapter: "claude",
+    tier: "frontier",
+    defaultEffort: "high",
+  });
+  assert.equal(claudeFrontier.model, "best");
+  assert.equal(claudeFrontier.dispatchModel, "opus");
+  assert.equal(claudeFrontier.effort, "high");
+  assert.equal(claudeFrontier.supportsEffortFlag, true);
+
+  const claudeFrontierDispatch = resolveTierForAdapter({
+    adapter: "claude",
+    tier: "frontier",
+    defaultEffort: "high",
+    dispatch: true,
+  });
+  assert.equal(claudeFrontierDispatch.model, "opus");
+
+  assert.equal(
+    resolveTierForAdapter({ adapter: "claude", tier: "strong" }).model,
+    "opus",
+  );
+  assert.equal(
+    resolveTierForAdapter({ adapter: "claude", tier: "fast" }).model,
+    "sonnet",
+  );
+
+  for (const adapter of /** @type {const} */ ([
+    "codex",
+    "gemini",
+    "custom-command",
+  ])) {
+    for (const tier of /** @type {const} */ (["frontier", "strong", "fast"])) {
+      const resolved = resolveTierForAdapter({
+        adapter,
+        tier,
+        defaultEffort: "high",
+      });
+      assert.equal(resolved.model, "", `${adapter}/${tier} must omit model`);
+      assert.equal(resolved.dispatchModel, "");
+      assert.equal(resolved.effort, "", `${adapter}/${tier} must omit effort`);
+      assert.equal(resolved.supportsEffortFlag, false);
+    }
+  }
+
+  assert.equal(
+    resolveTierForAdapter({
+      adapter: "codex",
+      tier: "strong",
+      explicitModel: "gpt-5.3-codex",
+    }).model,
+    "gpt-5.3-codex",
+  );
+  assert.equal(
+    resolveTierForAdapter({
+      adapter: "gemini",
+      tier: "frontier",
+      explicitModel: "gemini-2.5-pro",
+    }).model,
+    "gemini-2.5-pro",
+  );
+  assert.equal(
+    resolveTierForAdapter({
+      adapter: "custom-command",
+      tier: "fast",
+      explicitModel: "local-v1",
+    }).model,
+    "local-v1",
+  );
+
+  for (const model of [
+    "best",
+    "fable",
+    "opus",
+    "sonnet",
+    "haiku",
+    "claude-opus-4-7",
+  ]) {
+    assert.equal(isClaudeModelIdentifier(model), true, model);
+    for (const adapter of /** @type {const} */ ([
+      "codex",
+      "gemini",
+      "custom-command",
+    ])) {
+      assert.throws(
+        () =>
+          resolveTierForAdapter({
+            adapter,
+            tier: "strong",
+            explicitModel: model,
+          }),
+        RangeError,
+        `${adapter} must reject Claude model/alias "${model}"`,
+      );
+    }
+  }
+
+  assert.ok(
+    validateAdapterModelCompatibility("claude", "gpt-5.3-codex", "m") !== null,
+  );
+  assert.ok(
+    validateAdapterModelCompatibility("codex", "gemini-2.5-pro", "m") !== null,
+  );
+  assert.ok(
+    validateAdapterModelCompatibility("gemini", "gpt-5.3-codex", "m") !== null,
+  );
+  assert.equal(
+    validateAdapterModelCompatibility("custom-command", "gpt-5.3-codex", "m"),
+    null,
+  );
+
+  for (const badCfg of [
+    {
+      defaultAdapter: "codex",
+      stages: { work: { model: "opus" } },
+    },
+    {
+      stages: { "code-review": { adapter: "gemini", model: "best" } },
+    },
+    {
+      stages: {
+        sweep: {
+          adapter: "custom-command",
+          command: ["my-agent"],
+          model: "sonnet",
+        },
+      },
+    },
+    {
+      stages: { work: { adapter: "codex", model: "haiku" } },
+    },
+    {
+      stages: { work: { adapter: "claude", model: "gpt-5.3-codex" } },
+    },
+  ]) {
+    assert.throws(
+      () =>
+        loadConfig({
+          ".factory.json": JSON.stringify({
+            schemaVersion: 1,
+            routing: badCfg,
+          }),
+        }),
+      ConfigValidationError,
+    );
+  }
+
+  assert.throws(
+    () =>
+      resolveTierForAdapter({
+        adapter: /** @type {any} */ ("unknown"),
+        tier: "fast",
+      }),
+    RangeError,
+  );
+  assert.throws(
+    () =>
+      resolveTierForAdapter({
+        adapter: "claude",
+        tier: /** @type {any} */ ("tiny"),
+      }),
+    RangeError,
   );
 });

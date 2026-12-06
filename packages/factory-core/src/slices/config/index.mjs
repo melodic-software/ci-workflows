@@ -13,7 +13,11 @@ export {
   CAPABILITY_TIERS,
   DEFAULT_CLAUDE_STAGE_MODELS,
   EFFORT_ESCALATION,
+  isClaudeModelIdentifier,
   isForbiddenHaikuModel,
+  PROVIDER_TIER_ROUTING,
   ROUTING_RUBRIC_REF,
   resolveClaudeCapabilityTier,
+  resolveTierForAdapter,
+  validateAdapterModelCompatibility,
 } from "./routing-policy.mjs";

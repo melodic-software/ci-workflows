@@ -14,6 +14,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
+import { isClaudeModelIdentifier } from "../../shared/constants.mjs";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from "./adapter-constants.mjs";
 import {
   canEditWorkspace,
@@ -40,6 +41,11 @@ export function buildGeminiArgs(request) {
   const args = ["--output-format", "stream-json"];
   const model = typeof request.model === "string" ? request.model.trim() : "";
   if (model !== "" && model !== "default") {
+    if (isClaudeModelIdentifier(model)) {
+      throw new RangeError(
+        `GeminiAdapter refuses Claude model/alias "${model}"; omit model for Gemini default or pass a Gemini model ID`,
+      );
+    }
     args.push("--model", model);
   }
   args.push(

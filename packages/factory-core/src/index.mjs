@@ -4,12 +4,16 @@
  */
 
 export {
+  AGENT_PROVIDER_IDS,
   BYTES_PER_KB,
+  CAPABILITY_TIER_NAMES,
   CHECK_SEVERITIES,
+  CLAUDE_MODEL_ALIASES,
   CONWIP_DEFAULTS,
   DEFAULT_FACTORY_CONFIG_PATH,
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   PR_PIPELINE_STAGES,
+  PROVIDER_TIER_ROUTING,
   PULL_REQUEST_STATE,
 } from "./shared/constants.mjs";
 export {
@@ -104,6 +108,7 @@ export {
   extractResetTimestamp,
   GEMINI_DEFAULT_CREDENTIAL_ENV,
   getProviderMetadata,
+  getProviderTierRouting,
   handoffReasonForFailureClass,
   holdsCredential,
   INHERITED_OTEL_ENV_PATTERN,
@@ -180,14 +185,24 @@ export {
   STATIC_ANALYSIS_TOOLS,
 } from "./slices/checks/index.mjs";
 export {
+  CAPABILITY_TIER_RANK,
+  CAPABILITY_TIERS,
   ConfigValidationError,
+  DEFAULT_CLAUDE_STAGE_MODELS,
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
   DEFAULT_GRANTS_BY_EFFECT,
   DEFAULT_TRUSTED_REVIEWER_BOTS,
+  EFFORT_ESCALATION,
+  isClaudeModelIdentifier,
+  isForbiddenHaikuModel,
   loadConfig,
   Rejection,
+  ROUTING_RUBRIC_REF,
+  resolveClaudeCapabilityTier,
   resolveGrant,
+  resolveTierForAdapter,
+  validateAdapterModelCompatibility,
   validateGrantSpec,
 } from "./slices/config/index.mjs";
 export {

@@ -40,9 +40,9 @@ on:
         type: string
         default: ''
       model:
-        description: Model alias or full identifier passed to the agent CLI.
+        description: Model alias or full identifier passed to the agent CLI; empty uses the adapter's shipped default.
         type: string
-        required: true
+        default: ''
       effort:
         description: Optional effort level (`low`, `medium`, `high`, `max`).
         type: string

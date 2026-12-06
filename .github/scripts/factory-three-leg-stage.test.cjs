@@ -117,3 +117,75 @@ test("reusable workflow call graph never exceeds GitHub Actions 4-level nesting 
     );
   }
 });
+
+test("_three-leg-stage.yml, _sharded-three-leg-stage.yml, and _agent-leg.yml forward adapter/model/effort cleanly and preserve adapter + outcome outputs", () => {
+  const legDoc = readWorkflow("_agent-leg.yml").doc;
+  const threeLegDoc = readWorkflow("_three-leg-stage.yml").doc;
+  const shardedDoc = readWorkflow("_sharded-three-leg-stage.yml").doc;
+
+  for (const [name, doc] of [
+    ["_agent-leg.yml", legDoc],
+    ["_three-leg-stage.yml", threeLegDoc],
+    ["_sharded-three-leg-stage.yml", shardedDoc],
+  ]) {
+    assert.notEqual(
+      doc.on.workflow_call.inputs.model?.required,
+      true,
+      `${name} model input must allow empty string for vendor-default non-Claude adapters`,
+    );
+    assert.equal(doc.on.workflow_call.inputs.model?.default, "");
+    assert.ok(
+      doc.on.workflow_call.outputs?.adapter?.value,
+      `${name} must expose adapter output`,
+    );
+    assert.ok(
+      doc.on.workflow_call.outputs?.outcome?.value,
+      `${name} must expose outcome output`,
+    );
+  }
+
+  for (const [name, doc] of [
+    ["_three-leg-stage.yml", threeLegDoc],
+    ["_sharded-three-leg-stage.yml", shardedDoc],
+  ]) {
+    assert.equal(
+      doc.jobs["run-api-key"].with?.adapter,
+      `\${{ inputs.adapter }}`,
+      `${name}:run-api-key must forward inputs.adapter`,
+    );
+    for (const leg of ["run-api-key", "run-subscription", "run-fallback"]) {
+      assert.equal(
+        doc.jobs[leg].with?.model,
+        `\${{ inputs.model }}`,
+        `${name}:${leg} must forward inputs.model`,
+      );
+      assert.equal(
+        doc.jobs[leg].with?.effort,
+        `\${{ inputs.effort }}`,
+        `${name}:${leg} must forward inputs.effort`,
+      );
+    }
+  }
+
+  for (const key of [
+    "api-key-outcome",
+    "subscription-outcome",
+    "fallback-outcome",
+  ]) {
+    assert.ok(
+      threeLegDoc.on.workflow_call.outputs?.[key]?.value,
+      `_three-leg-stage.yml must preserve ${key} output`,
+    );
+  }
+  assert.ok(
+    shardedDoc.on.workflow_call.outputs?.["leg-outcomes"]?.value,
+    "_sharded-three-leg-stage.yml must preserve leg-outcomes output",
+  );
+
+  const subIf = String(threeLegDoc.jobs["run-subscription"].if ?? "");
+  assert.match(
+    subIf,
+    /\(inputs\.adapter == '' \|\| inputs\.adapter == 'claude'\) && \(needs\.run-api-key\.outputs\.handoff == 'true'/u,
+    "_three-leg-stage.yml run-subscription must scope handoff fallback strictly to claude adapter",
+  );
+});

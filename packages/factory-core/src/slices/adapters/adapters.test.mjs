@@ -18,8 +18,11 @@ import {
   assertSafeSyncOutPath,
   buildCodexArgs,
   buildGeminiArgs,
+  getProviderTierRouting,
   mapDisallowedToolsToGemini,
+  PROVIDER_CATALOG,
   PROVIDER_CREDENTIAL_ENV,
+  PROVIDER_TIER_ROUTING,
   parseAgentStream,
   protectGitMounts,
   resolveAgentAdapter,
@@ -820,4 +823,72 @@ test("GeminiAdapter trusts only the active workspace for headless startup while 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("PROVIDER_CATALOG integrates tier routing SSOT and Codex/Gemini builders refuse Claude aliases", () => {
+  for (const providerId of SUPPORTED_PROVIDERS) {
+    assert.deepEqual(
+      PROVIDER_CATALOG[providerId].routing,
+      PROVIDER_TIER_ROUTING[providerId],
+    );
+    assert.deepEqual(
+      getProviderTierRouting(providerId),
+      PROVIDER_TIER_ROUTING[providerId],
+    );
+  }
+  assert.equal(getProviderTierRouting("claude").supportsEffortFlag, true);
+  assert.equal(getProviderTierRouting("codex").supportsEffortFlag, false);
+  assert.equal(getProviderTierRouting("gemini").supportsEffortFlag, false);
+  assert.equal(
+    getProviderTierRouting("custom-command").supportsEffortFlag,
+    false,
+  );
+
+  const baseReq = {
+    promptPath: "/tmp/p.md",
+    workingDir: "/tmp/w",
+    maxTurns: 5,
+    allowedTools: ["Read"],
+    sandbox: {
+      workspaceDir: "/tmp/w",
+      allowNetworkHosts: [],
+      readOnlyPaths: [],
+      mode: /** @type {const} */ ("external"),
+    },
+    traceparent: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
+    credential: {
+      envVar: "OPENAI_API_KEY",
+      secretName: "OPENAI_API_KEY",
+      value: "tok",
+    },
+  };
+  for (const claudeAlias of [
+    "best",
+    "opus",
+    "sonnet",
+    "haiku",
+    "claude-opus-4-7",
+  ]) {
+    assert.throws(
+      () => buildCodexArgs({ ...baseReq, model: claudeAlias }),
+      RangeError,
+      `buildCodexArgs must refuse Claude alias "${claudeAlias}"`,
+    );
+    assert.throws(
+      () => buildGeminiArgs({ ...baseReq, model: claudeAlias }),
+      RangeError,
+      `buildGeminiArgs must refuse Claude alias "${claudeAlias}"`,
+    );
+  }
+
+  const codexNative = buildCodexArgs({ ...baseReq, model: "gpt-5.3-codex" });
+  assert.equal(
+    codexNative[codexNative.indexOf("--model") + 1],
+    "gpt-5.3-codex",
+  );
+  const geminiNative = buildGeminiArgs({ ...baseReq, model: "gemini-2.5-pro" });
+  assert.equal(
+    geminiNative[geminiNative.indexOf("--model") + 1],
+    "gemini-2.5-pro",
+  );
 });

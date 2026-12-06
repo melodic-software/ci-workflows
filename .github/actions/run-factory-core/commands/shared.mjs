@@ -12,14 +12,13 @@ import path from "node:path";
 import process from "node:process";
 
 import {
+  CAPABILITY_TIER_NAMES,
+  CAPABILITY_TIERS,
   DEFAULT_CONFIG_PATH,
   DEFAULT_FACTORY_CONFIG,
+  EFFORT_ESCALATION,
   loadConfig,
 } from "../../../../packages/factory-core/src/index.mjs";
-import {
-  CAPABILITY_TIERS,
-  EFFORT_ESCALATION,
-} from "../../../../packages/factory-core/src/slices/config/index.mjs";
 
 export const BUNDLED_ROOT = path.resolve(
   import.meta.dirname,
@@ -31,21 +30,21 @@ export const BUNDLED_ROOT = path.resolve(
 
 export const DEFAULT_STAGE_ROUTING = Object.freeze({
   intake: Object.freeze({
-    tier: "fast",
+    tier: CAPABILITY_TIER_NAMES.FAST,
     model: CAPABILITY_TIERS.fast,
     effort: "medium",
     maxTurns: 20,
     prompt: "packages/factory-core/src/slices/intake/intake-triage.md",
   }),
   dossier: Object.freeze({
-    tier: "fast",
+    tier: CAPABILITY_TIER_NAMES.FAST,
     model: CAPABILITY_TIERS.fast,
     effort: "medium",
     maxTurns: 25,
     prompt: "packages/factory-core/src/slices/dossier/dossier-explore.md",
   }),
   work: Object.freeze({
-    tier: "strong",
+    tier: CAPABILITY_TIER_NAMES.STRONG,
     model: CAPABILITY_TIERS.strong,
     effort: EFFORT_ESCALATION.workerStart,
     escalationEffort: EFFORT_ESCALATION.onFailure,
@@ -55,28 +54,28 @@ export const DEFAULT_STAGE_ROUTING = Object.freeze({
     prePushSimplify: true,
   }),
   "code-review": Object.freeze({
-    tier: "strong",
+    tier: CAPABILITY_TIER_NAMES.STRONG,
     model: CAPABILITY_TIERS.strong,
     effort: "high",
     maxTurns: 25,
     prompt: "packages/factory-core/src/slices/pr-pipeline/code-review.md",
   }),
   "security-review": Object.freeze({
-    tier: "frontier",
+    tier: CAPABILITY_TIER_NAMES.FRONTIER,
     model: CAPABILITY_TIERS.frontier,
     effort: "high",
     maxTurns: 25,
     prompt: "packages/factory-core/src/slices/pr-pipeline/security-review.md",
   }),
   "spec-verify": Object.freeze({
-    tier: "strong",
+    tier: CAPABILITY_TIER_NAMES.STRONG,
     model: CAPABILITY_TIERS.strong,
     effort: "high",
     maxTurns: 30,
     prompt: "packages/factory-core/src/slices/pr-pipeline/spec-verify.md",
   }),
   unblock: Object.freeze({
-    tier: "strong",
+    tier: CAPABILITY_TIER_NAMES.STRONG,
     model: CAPABILITY_TIERS.strong,
     effort: EFFORT_ESCALATION.workerStart,
     escalationEffort: EFFORT_ESCALATION.onFailure,
@@ -85,7 +84,7 @@ export const DEFAULT_STAGE_ROUTING = Object.freeze({
     prompt: "packages/factory-core/src/slices/unblock/unblock-fix.md",
   }),
   sweep: Object.freeze({
-    tier: "fast",
+    tier: CAPABILITY_TIER_NAMES.FAST,
     model: CAPABILITY_TIERS.fast,
     effort: "medium",
     maxTurns: 40,
