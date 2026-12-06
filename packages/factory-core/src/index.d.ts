@@ -33,6 +33,7 @@ export * from "./slices/observability/otel-telemetry.js";
 export * from "./slices/observability/otlp-exporter.js";
 export * from "./slices/observability/step-summary-renderer.js";
 export * from "./slices/pr-pipeline/codex-fallback.js";
+export * from "./slices/pr-pipeline/codex-fallback-wait.js";
 export * from "./slices/pr-pipeline/merge-risk.js";
 export * from "./slices/pr-pipeline/pr-readiness.js";
 export * from "./slices/pr-pipeline/soundness-guards.js";

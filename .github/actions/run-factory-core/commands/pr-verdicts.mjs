@@ -21,6 +21,7 @@ import {
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
 } from "../../../../packages/factory-core/src/index.mjs";
+import { handleAwaitCodexFallback } from "./codex-fallback-wait.mjs";
 import { readPayload } from "./shared.mjs";
 
 /** @param {Record<string, any>} ctx */
@@ -365,4 +366,8 @@ export const PR_VERDICT_COMMANDS = [
   ["score-merge-risk", handleScoreMergeRisk],
   ["render-verdict-comment", handleRenderVerdictComment],
   ["reduce-pr-verdicts", handleReducePrVerdicts],
+];
+
+export const PR_VERDICT_ASYNC_COMMANDS = [
+  ["await-codex-fallback", handleAwaitCodexFallback],
 ];

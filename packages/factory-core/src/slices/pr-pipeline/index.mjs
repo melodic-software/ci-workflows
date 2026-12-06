@@ -4,9 +4,19 @@ export {
   evaluateCodexFallbackEligibility,
   evaluateCodexFallbackForStage,
   extractLatestCodexReviewState,
+  hasTrustedCleanCodexSecurityReceipt,
   isTrustedCodexCommentAuthor,
   parseCodexReviewStateFromBody,
 } from "./codex-fallback.ts";
+export {
+  CODEX_CODE_REQUEST_MARKER_PREFIX,
+  CODEX_SECURITY_REQUEST_MARKER_PREFIX,
+  DEFAULT_INITIAL_OPEN_GRACE_MS,
+  DEFAULT_MAX_WAIT_MS,
+  DEFAULT_POLL_INTERVAL_MS,
+  DEFAULT_REQUEST_ACK_GRACE_MS,
+  evaluateCodexFallbackWaitStep,
+} from "./codex-fallback-wait.ts";
 export {
   DOCS_ONLY_LOW_RISK_REASON,
   scoreMergeRisk,

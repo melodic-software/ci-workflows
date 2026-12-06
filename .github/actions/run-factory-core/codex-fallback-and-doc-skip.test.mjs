@@ -10,8 +10,13 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { CODEX_BOT_USER_ID } from "../../../packages/factory-core/src/index.mjs";
-import { executeCommand } from "./cli.mjs";
+import {
+  CODEX_BOT_USER_ID,
+  CODEX_BOT_USER_LOGIN,
+  CODEX_CODE_REQUEST_MARKER_PREFIX,
+  CODEX_SECURITY_REQUEST_MARKER_PREFIX,
+} from "../../../packages/factory-core/src/index.mjs";
+import { executeCommand, executeCommandAsync } from "./cli.mjs";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 const SHA_A = "a".repeat(40);
@@ -245,10 +250,294 @@ test("factory-pr-pipeline.yml and pr-require-checks.yml wire docs-only security 
   assert.match(prVerdictsCmd, /CODEX_BOT_USER_ID/u);
   assert.match(prVerdictsCmd, /CODEX_BOT_USER_LOGIN/u);
   assert.match(wf, /factory-otel-\*-review-\*/u);
+  assert.match(wf, /command:\s*await-codex-fallback/u);
+  assert.match(wf, /needCodeReview:/u);
+  assert.match(wf, /needSecurityReview:/u);
   assert.match(wf, /codeProvenance/u);
   assert.match(wf, /securitySkipReason/u);
   assert.doesNotMatch(
     prRequireChecks,
     /CLAUDE_LANES_DISABLED|CLAUDE_LANES_REPO_DISABLED/u,
   );
+});
+
+test("await-codex-fallback fetches paginated comments once without posting when no fallback is needed", async () => {
+  const dir = makeTempDir();
+  try {
+    const commentsFile = path.join(dir, "pr-comments.json");
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      calls.push({ url, method: init?.method ?? "GET" });
+      if (url.includes("page=2")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => [
+            {
+              id: 2,
+              body: "<!-- factory-pr-pipeline-verdict -->",
+              created_at: "2026-12-06T00:01:00Z",
+              updated_at: "2026-12-06T00:01:00Z",
+              user: { id: 10, login: "github-actions[bot]", type: "Bot" },
+            },
+          ],
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          link: '<https://api.github.com/repos/org/repo/issues/42/comments?per_page=100&page=2>; rel="next"',
+        }),
+        json: async () => [
+          {
+            id: 1,
+            body: "first comment",
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:00:00Z",
+            user: { id: 11, login: "octocat", type: "User" },
+          },
+        ],
+      };
+    };
+
+    const res = await executeCommandAsync({
+      command: "await-codex-fallback",
+      workspaceDir: dir,
+      token: "ghs_test",
+      fetchImpl: /** @type {any} */ (fetchImpl),
+      sleep: async () => {
+        throw new Error("should not sleep when fallback is not needed");
+      },
+      payload: {
+        repository: "org/repo",
+        prNumber: 42,
+        headSha: SHA_A,
+        needCodeReview: false,
+        needSecurityReview: false,
+        commentsFile,
+      },
+    });
+    assert.equal(res.outputs["wait-reason"], "no-codex-fallback-needed");
+    assert.equal(res.outputs.polls, "1");
+    assert.equal(res.outputs["requests-posted"], "0");
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every((c) => c.method === "GET"));
+    const written = JSON.parse(readFileSync(commentsFile, "utf8"));
+    assert.equal(written.length, 2);
+    assert.equal(written[1].body, "<!-- factory-pr-pipeline-verdict -->");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("await-codex-fallback requests security review in parallel while code runs and passes live receipt into reduce-pr-verdicts", async () => {
+  const dir = makeTempDir();
+  try {
+    const commentsFile = path.join(dir, "pr-comments.json");
+    const summaryFile = path.join(dir, "partition-summary.json");
+    const outputsDir = path.join(dir, "structured");
+    mkdirSync(outputsDir, { recursive: true });
+    writeFileSync(
+      summaryFile,
+      JSON.stringify({
+        coverage_mode: "full",
+        shards: [
+          {
+            id: "01",
+            shardId: "shard-01",
+            requiredFilesReviewed: ["src/a.ts"],
+          },
+        ],
+      }),
+    );
+
+    let clockMs = 0;
+    const sleeps = [];
+    const postedBodies = [];
+    let getCount = 0;
+
+    const fetchImpl = async (_url, init) => {
+      if (init?.method === "POST") {
+        postedBodies.push(JSON.parse(String(init.body)).body);
+        return {
+          ok: true,
+          status: 201,
+          headers: new Headers(),
+          json: async () => ({ id: 901 }),
+        };
+      }
+      getCount += 1;
+      if (getCount === 1) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => [
+            {
+              id: 500,
+              body: `<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${SHA_A}","has_any_findings":null,"has_unresolved_findings":null,"status":"running"},"security_review":null} -->`,
+              created_at: "2026-12-06T00:00:00Z",
+              updated_at: "2026-12-06T00:00:00Z",
+              user: {
+                id: CODEX_BOT_ID,
+                login: CODEX_BOT_USER_LOGIN,
+                type: "Bot",
+              },
+            },
+          ],
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => [
+          {
+            id: 500,
+            body: `<!-- codex-review-state:v1 {"code_review":{"commit_sha":"${SHA_A}","has_any_findings":false,"has_unresolved_findings":false,"status":"completed"},"security_review":{"commit_sha":"${SHA_A}","has_any_findings":null,"has_unresolved_findings":null,"status":"completed"}} -->`,
+            created_at: "2026-12-06T00:00:00Z",
+            updated_at: "2026-12-06T00:01:00Z",
+            user: {
+              id: CODEX_BOT_ID,
+              login: CODEX_BOT_USER_LOGIN,
+              type: "Bot",
+            },
+          },
+          {
+            id: 501,
+            body: `<!-- codex-review-receipt:v1 -->\n\n### 🛡️ Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${SHA_A.slice(0, 10)}\``,
+            created_at: "2026-12-06T00:01:00Z",
+            updated_at: "2026-12-06T00:01:00Z",
+            user: {
+              id: CODEX_BOT_ID,
+              login: CODEX_BOT_USER_LOGIN,
+              type: "Bot",
+            },
+          },
+        ],
+      };
+    };
+
+    const waitRes = await executeCommandAsync({
+      command: "await-codex-fallback",
+      workspaceDir: dir,
+      token: "ghs_test",
+      fetchImpl: /** @type {any} */ (fetchImpl),
+      now: () => clockMs,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        clockMs += ms;
+      },
+      payload: {
+        repository: "org/repo",
+        prNumber: 77,
+        headSha: SHA_A,
+        needCodeReview: true,
+        needSecurityReview: true,
+        commentsFile,
+      },
+    });
+    assert.equal(waitRes.outputs["wait-reason"], "codex-stages-completed");
+    assert.equal(waitRes.outputs.polls, "2");
+    assert.equal(waitRes.outputs["requests-posted"], "1");
+    assert.deepEqual(postedBodies, [
+      `@codex security review\n${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${SHA_A} -->`,
+    ]);
+    assert.deepEqual(sleeps, [15_000]);
+
+    const reducedRes = executeCommand({
+      command: "reduce-pr-verdicts",
+      workspaceDir: dir,
+      payload: {
+        headSha: SHA_A,
+        ctxResult: "success",
+        stage: "all",
+        runCodeReview: true,
+        runSecurityReview: true,
+        runSpecVerify: false,
+        specEnabled: false,
+        specSkip: true,
+        runAttempt: "1",
+        partitionSummaryFile: summaryFile,
+        structuredOutputsDir: outputsDir,
+        commentsFile,
+        codeClaudeDisabled: true,
+        securityClaudeDisabled: true,
+      },
+    });
+    const reduced = JSON.parse(reducedRes.outputs["result-json"]);
+    assert.equal(reduced.pipelineOutcome, "pass");
+    assert.equal(reduced.codeVerdict, "pass");
+    assert.equal(reduced.codeProvenance, "codex-fallback");
+    assert.equal(reduced.securityVerdict, "pass");
+    assert.equal(reduced.securityProvenance, "codex-fallback");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("await-codex-fallback warns fail-open on POST HTTP error, avoids duplicate posts, and exits early after ack grace", async () => {
+  const dir = makeTempDir();
+  try {
+    const commentsFile = path.join(dir, "pr-comments.json");
+    let clockMs = 0;
+    const warnings = [];
+    const postBodies = [];
+    const fetchImpl = async (_url, init) => {
+      if (init?.method === "POST") {
+        postBodies.push(JSON.parse(String(init.body)).body);
+        return {
+          ok: false,
+          status: 403,
+          headers: new Headers(),
+          json: async () => ({}),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => [],
+      };
+    };
+
+    const res = await executeCommandAsync({
+      command: "await-codex-fallback",
+      workspaceDir: dir,
+      token: "ghs_test",
+      fetchImpl: /** @type {any} */ (fetchImpl),
+      now: () => clockMs,
+      sleep: async (ms) => {
+        clockMs += ms;
+      },
+      warn: (msg) => {
+        warnings.push(msg);
+      },
+      payload: {
+        repository: "org/repo",
+        prNumber: 88,
+        headSha: SHA_A,
+        needCodeReview: true,
+        needSecurityReview: false,
+        commentsFile,
+        initialOpenGraceMs: 20_000,
+        pollIntervalMs: 15_000,
+        requestAckGraceMs: 45_000,
+        maxWaitMs: 240_000,
+      },
+    });
+    assert.equal(res.outputs["wait-reason"], "codex-request-unacknowledged");
+    assert.equal(res.outputs["requests-posted"], "0");
+    assert.deepEqual(postBodies, [
+      `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${SHA_A} -->`,
+    ]);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /HTTP 403/u);
+    assert.ok(clockMs < 240_000, "must exit early well before 240s maxWaitMs");
+    assert.deepEqual(JSON.parse(readFileSync(commentsFile, "utf8")), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

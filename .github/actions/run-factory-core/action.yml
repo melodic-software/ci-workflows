@@ -10,7 +10,7 @@ inputs:
       Subcommand to execute (`resolve-config`, `resolve-prompt`, `resolve-adapter`,
       `ensure-provider-cli`, `ensure-check-tools`, `invoke-agent-adapter`, `plan-stage-dag`,
       `evaluate-simplify-cadence`, `score-merge-risk`, `select-diff-paths`, `partition-pr-diff`,
-      `reduce-pr-verdicts`, `classify-dependabot-tier`, `evaluate-auto-merge`,
+      `reduce-pr-verdicts`, `await-codex-fallback`, `classify-dependabot-tier`, `evaluate-auto-merge`,
       `evaluate-checks`, `evaluate-unblock`, `validate-resolved-threads`, `allocate-wip-slots`,
       `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
       `evaluate-intake-dedup`, `preclassify-intake`, `evaluate-intake-dossier-chain`,
@@ -430,6 +430,15 @@ outputs:
   existing-fix-evidence:
     description: Comma-separated evidence sources emitted by `evaluate-existing-fix-precheck`.
     value: ${{ steps.run.outputs.existing-fix-evidence }}
+  wait-reason:
+    description: Machine-readable completion reason emitted by `await-codex-fallback`.
+    value: ${{ steps.run.outputs.wait-reason }}
+  polls:
+    description: Number of PR issue-comment poll cycles executed by `await-codex-fallback`.
+    value: ${{ steps.run.outputs.polls }}
+  requests-posted:
+    description: Number of `@codex` review request comments posted by `await-codex-fallback`.
+    value: ${{ steps.run.outputs.requests-posted }}
 
 runs:
   using: composite
