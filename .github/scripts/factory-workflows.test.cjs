@@ -778,6 +778,10 @@ test("factory-pr-pipeline-merge.yml enforces workflow_call, id-token OIDC mint, 
   );
   assert.equal(telemetryStep?.with?.stage, "merge");
   assert.equal(telemetryStep?.with?.lane, "factory-pr-pipeline-merge");
+  assert.equal(
+    telemetryStep?.with?.["verify-hold"],
+    `\${{ inputs.verify-hold }}`,
+  );
 });
 
 test("run-factory-core and factory workflows ensure node before running node commands on self-hosted runners", () => {

@@ -172,6 +172,7 @@ jobs:
           entity-kind: pr
           entity-id: ${{ inputs.pr-number }}
           parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          verify-hold: ${{ inputs.verify-hold }}
           artifact-name: factory-telemetry-merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
