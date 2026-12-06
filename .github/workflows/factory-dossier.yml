@@ -794,14 +794,20 @@ jobs:
             }
             const labelsAdded = [];
             const labelsRemoved = [];
+            let emittedEvents = [];
             let trackerWriteError = null;
             try {
-              const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 });
+              const [repoLabels, issueLabels] = await Promise.all([
+                github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 }),
+                github.paginate(github.rest.issues.listLabelsOnIssue, { ...context.repo, issue_number: issueNumber, per_page: 100 }),
+              ]);
               const existing = new Set(repoLabels.map((l) => l.name));
-              const toAdd = rawEvents.filter((l) => existing.has(l));
-              if (toAdd.length > 0) {
-                await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels: toAdd });
-                labelsAdded.push(...toAdd);
+              const alreadyOnIssue = new Set(issueLabels.map((l) => l.name));
+              emittedEvents = rawEvents.filter((l) => existing.has(l));
+              const newlyAdded = emittedEvents.filter((l) => !alreadyOnIssue.has(l));
+              if (newlyAdded.length > 0) {
+                await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels: newlyAdded });
+                labelsAdded.push(...newlyAdded);
               }
               if (process.env.COMMAND_LABEL && process.env.COMMAND_LABEL !== 'prune' && process.env.COMMAND_LABEL !== 'all') {
                 try {
@@ -834,17 +840,17 @@ jobs:
               return;
             }
             core.setOutput('compensation-needed', 'false');
-            core.setOutput('emitted-events', labelsAdded.join(','));
+            core.setOutput('emitted-events', emittedEvents.join(','));
             fs.writeFileSync(
               process.env.SUMMARY_PAYLOAD,
               JSON.stringify({
                 stageId: `factory-dossier (#${issueNumber})`,
                 status: 'pass',
-                summary: `Dossier command '${process.env.COMMAND_LABEL}' completed (${labelsAdded.join(', ') || 'no events'})`,
+                summary: `Dossier command '${process.env.COMMAND_LABEL}' completed (${emittedEvents.join(', ') || 'no events'})`,
                 metrics: {
                   branch: process.env.DOSSIER_BRANCH || 'none',
                   command: process.env.COMMAND_LABEL || 'none',
-                  eventsEmitted: labelsAdded.join(', ') || 'none',
+                  eventsEmitted: emittedEvents.join(', ') || 'none',
                   verifyExistingFixPivot: process.env.PIVOT === 'true',
                   pruned: process.env.PRUNED === 'true',
                 },

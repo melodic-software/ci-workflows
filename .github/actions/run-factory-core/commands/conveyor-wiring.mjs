@@ -149,13 +149,18 @@ function handleRenderFindingsProposals(ctx) {
       rawProposals = parsed.proposals;
     }
   }
-  const rawCap = Number(payload.maxProposals ?? DEFAULT_MAX_PROPOSALS);
-  const maxProposals =
-    Number.isFinite(rawCap) && rawCap > 0
-      ? Math.min(DEFAULT_MAX_PROPOSALS, Math.trunc(rawCap))
-      : DEFAULT_MAX_PROPOSALS;
+  const hasExplicitCap =
+    payload.maxProposals !== undefined && payload.maxProposals !== null;
+  const rawCap = hasExplicitCap ? Number(payload.maxProposals) : NaN;
+  const selectedProposals =
+    hasExplicitCap && Number.isFinite(rawCap) && rawCap > 0
+      ? rawProposals.slice(
+          0,
+          Math.min(DEFAULT_MAX_PROPOSALS, Math.trunc(rawCap)),
+        )
+      : rawProposals;
 
-  const drafts = rawProposals.slice(0, maxProposals).map((proposal) => {
+  const drafts = selectedProposals.map((proposal) => {
     const signature = String(proposal.signature ?? proposal.ruleId ?? "smell");
     const ruleId = sanitizeIssueText(String(proposal.ruleId ?? "smell"));
     const category = sanitizeIssueText(

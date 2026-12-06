@@ -620,7 +620,6 @@ jobs:
         shell: bash
         env:
           AGGREGATE_RESULT_JSON: ${{ steps.aggregate.outputs.result-json }}
-          TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
           PROPOSALS_INPUT: ${{ runner.temp }}/sweep-proposals-input.json
         run: |
           set -euo pipefail
@@ -628,7 +627,6 @@ jobs:
             const fs = require("node:fs");
             fs.writeFileSync(process.env.PROPOSALS_INPUT, JSON.stringify({
               aggregateResultJson: process.env.AGGREGATE_RESULT_JSON || "",
-              maxProposals: Number(process.env.TARGET_BATCH || 5),
             }), "utf8");
           '
 
@@ -656,10 +654,13 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           PROPOSALS_JSON: ${{ steps.render-proposals.outputs.proposals-json }}
+          MAX_PROPOSALS: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
         with:
           github-token: ${{ steps.mint-replenish.outputs.token || github.token }}
           script: |
             const drafts = JSON.parse(process.env.PROPOSALS_JSON || '[]');
+            const parsedCap = Number(process.env.MAX_PROPOSALS || 5);
+            const maxProposals = Number.isFinite(parsedCap) && parsedCap > 0 ? Math.min(5, Math.trunc(parsedCap)) : 5;
             let opened = 0;
             let deduped = 0;
             if (Array.isArray(drafts) && drafts.length > 0) {
@@ -681,6 +682,7 @@ jobs:
                   deduped += 1;
                   continue;
                 }
+                if (opened >= maxProposals) break;
                 await github.rest.issues.create({
                   ...context.repo,
                   title: String(draft.title || 'chore(sweep): root-cause findings proposal'),

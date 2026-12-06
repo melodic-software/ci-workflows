@@ -201,6 +201,7 @@ test("factory-sweep.yml promote-conwip emits marker-deduped root-cause proposal 
   const outputs = {};
   const existingMarker = "<!-- factory-findings-proposal:1111111111111111 -->";
   const newMarker = "<!-- factory-findings-proposal:2222222222222222 -->";
+  const thirdMarker = "<!-- factory-findings-proposal:3333333333333333 -->";
   await runGithubScript(emitStep.with.script, {
     github: {
       paginate: async (fn) => fn(),
@@ -224,6 +225,7 @@ test("factory-sweep.yml promote-conwip emits marker-deduped root-cause proposal 
       },
     },
     env: {
+      MAX_PROPOSALS: "1",
       PROPOSALS_JSON: JSON.stringify([
         {
           marker: existingMarker,
@@ -234,6 +236,11 @@ test("factory-sweep.yml promote-conwip emits marker-deduped root-cause proposal 
           marker: newMarker,
           title: "chore(sweep): new root-cause rule",
           body: `New\n${newMarker}`,
+        },
+        {
+          marker: thirdMarker,
+          title: "chore(sweep): third rule capped",
+          body: `Third\n${thirdMarker}`,
         },
       ]),
     },
@@ -331,10 +338,14 @@ test("factory-dossier.yml wires plan-dossier-compensation and rolls back labels 
   const emitOutputs = {};
   await runGithubScript(emitStep.with.script, {
     github: {
-      paginate: async () => [{ name: "explored" }],
+      paginate: async (fn) => fn(),
       rest: {
         issues: {
-          listLabelsForRepo: () => {},
+          listLabelsForRepo: async () => [
+            { name: "explored" },
+            { name: "researched" },
+          ],
+          listLabelsOnIssue: async () => [{ name: "explored" }],
           addLabels: async () => {},
           removeLabel: async () => {
             const err = new Error("API 503");
@@ -352,10 +363,10 @@ test("factory-dossier.yml wires plan-dossier-compensation and rolls back labels 
     },
     env: {
       ISSUE_NUMBER: "88",
-      COMMAND_LABEL: "needs-exploration",
+      COMMAND_LABEL: "needs-research",
       DOSSIER_BRANCH: "dossier/issue-88",
       BRANCH_PUSHED: "true",
-      EVENTS: "explored",
+      EVENTS: "explored,researched",
       PIVOT: "false",
       PRUNED: "false",
       SUMMARY_PAYLOAD: path.join(tmpDir, "summary.json"),
@@ -394,6 +405,10 @@ test("factory-dossier.yml wires plan-dossier-compensation and rolls back labels 
       }),
     /compensation/iu,
   );
-  assert.deepEqual(removedLabels, ["explored"]);
+  assert.deepEqual(
+    removedLabels,
+    ["researched"],
+    "compensation must revert only newly added labels, preserving pre-existing explored",
+  );
   assert.deepEqual(restoredLabels, []);
 });
