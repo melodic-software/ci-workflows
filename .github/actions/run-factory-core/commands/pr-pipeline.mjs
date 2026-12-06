@@ -69,7 +69,11 @@ function handleEvaluateAutoMerge(ctx) {
 function handleClassifyDependabotTier(ctx) {
   const { workspaceDir, configPath } = ctx;
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(workspaceDir, configPath);
+  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+    promoteStaleVerifiers: Boolean(
+      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+    ),
+  });
   let policy = payload.policy;
   let policyError =
     typeof payload.policyError === "string" ? payload.policyError : "";

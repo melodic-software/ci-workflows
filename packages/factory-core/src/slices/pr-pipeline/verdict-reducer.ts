@@ -5,7 +5,10 @@
  * Zero Node builtins, zero I/O.
  */
 
-import { resolveStageWithCodexFallback } from "./codex-fallback.ts";
+import {
+  reduceSpecVerifyStage,
+  resolveStageWithCodexFallback,
+} from "./degradation.ts";
 import type {
   CoverageMode,
   IndexedShardContract,
@@ -202,9 +205,13 @@ export function reducePrPipelineVerdicts({
   specArtifactData = null,
   dependabotTier = "not-dependabot",
   codexFallback,
+  isSameRepo = false,
+  degradation,
 }: ReducePrPipelineVerdictsParams): ReducedPipelineVerdicts {
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
+  const degradedReasons: string[] = [];
+  const effectiveIsSameRepo = Boolean(degradation?.isSameRepo ?? isSameRepo);
   let codeVerdict = "skip";
   let codeProvenance = "";
   let securityVerdict = "skip";
@@ -212,6 +219,7 @@ export function reducePrPipelineVerdicts({
   const effectiveSecuritySkipReason =
     !runSecurityReview && securitySkipReason ? securitySkipReason : "";
   let specStatus = "skip";
+  let specProvenance = "";
   let verifyHold = false;
   const codeFindings: ReviewFindingRecord[] = [];
   const securityFindings: ReviewFindingRecord[] = [];
@@ -240,7 +248,10 @@ export function reducePrPipelineVerdicts({
         laneResult: codeRes,
         laneFailureReasons: codeFailureReasons,
         failureReasons,
+        degradedReasons,
         codexFallback,
+        degradation,
+        isSameRepo: effectiveIsSameRepo,
       });
       codeVerdict = resolvedCode.verdict;
       codeProvenance = resolvedCode.provenance;
@@ -269,48 +280,30 @@ export function reducePrPipelineVerdicts({
         laneResult: secRes,
         laneFailureReasons: secFailureReasons,
         failureReasons,
+        degradedReasons,
         codexFallback,
+        degradation,
+        isSameRepo: effectiveIsSameRepo,
       });
       securityVerdict = resolvedSec.verdict;
       securityProvenance = resolvedSec.provenance;
     }
 
     if ((stage === "all" || stage === "spec-verify") && specEnabled) {
-      if (specSkip && !runSpecVerify) {
-        specStatus = "skip";
-        verifyHold = false;
-      } else {
-        verifyHold = true;
-        specStatus = "hold";
-        if (
-          specResult === "success" &&
-          specArtifactData?.head_sha === headSha
-        ) {
-          const criteria = Array.isArray(specArtifactData.criteria_checked)
-            ? specArtifactData.criteria_checked
-            : [];
-          const allPassed =
-            criteria.length > 0 &&
-            criteria.every(
-              (c) =>
-                c.status === "pass" &&
-                c.exit_code === 0 &&
-                typeof c.proof_command === "string" &&
-                c.proof_command.trim() !== "",
-            );
-          if (allPassed && specArtifactData.verdict === "pass") {
-            specStatus = "pass";
-            verifyHold = false;
-          } else if (
-            specArtifactData.verdict === "fail" ||
-            criteria.some((c) => c.status === "fail")
-          ) {
-            specStatus = "fail";
-            verifyHold = true;
-            failureReasons.push("spec-verify failed criteria check");
-          }
-        }
-      }
+      const reducedSpec = reduceSpecVerifyStage({
+        headSha,
+        specSkip,
+        runSpecVerify,
+        specResult,
+        specArtifactData,
+        isSameRepo: effectiveIsSameRepo,
+        degradation,
+        failureReasons,
+        degradedReasons,
+      });
+      specStatus = reducedSpec.specStatus;
+      specProvenance = reducedSpec.specProvenance;
+      verifyHold = reducedSpec.verifyHold;
     }
   }
 
@@ -357,11 +350,13 @@ export function reducePrPipelineVerdicts({
     securityProvenance,
     securitySkipReason: effectiveSecuritySkipReason,
     specStatus,
+    specProvenance,
     verifyHold,
     pipelineOutcome,
     shouldSetFailed: pipelineOutcome === "fail",
     failureReasons,
     holdReasons,
+    degradedReasons,
     codeFindingsCount: codeFindings.length,
     securityFindingsCount: securityFindings.length,
     findingsSummary,

@@ -91,3 +91,65 @@ test("check-factory-ratchets enforces BiDi, context budgets, and shrinking ratch
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("check-factory-ratchets ratchets pre-existing oversized AGENTS.md against baseRef in auto mode", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "factory-ratchets-budget-"));
+  try {
+    git(dir, ["init", "-b", "main"]);
+    mkdirSync(path.join(dir, "tools"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".factory.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checks: { ratchets: { contextBudgetsKb: { "AGENTS.md": 1 } } },
+      }),
+    );
+    writeFileSync(path.join(dir, "AGENTS.md"), "a".repeat(1500));
+    writeFileSync(path.join(dir, "tools", "AGENTS.md"), "b".repeat(1400));
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "base"]);
+    git(dir, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    writeFileSync(path.join(dir, "AGENTS.md"), "a".repeat(1450));
+    const shrunk = runFactoryRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(shrunk.ok, true);
+    assert.equal(shrunk.advisoryFindings.length, 2);
+
+    const enforcing = runFactoryRatchets({
+      rootDir: dir,
+      mode: "enforcing",
+      baseRef: "main",
+    });
+    assert.equal(enforcing.ok, false);
+    assert.equal(enforcing.blockingFindings.length, 2);
+
+    writeFileSync(path.join(dir, "AGENTS.md"), "a".repeat(1600));
+    const grown = runFactoryRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(grown.ok, false);
+    assert.equal(grown.blockingFindings.length, 1);
+    assert.equal(grown.blockingFindings[0]?.file, "AGENTS.md");
+
+    writeFileSync(path.join(dir, "AGENTS.md"), "a".repeat(1500));
+    mkdirSync(path.join(dir, "docs"), { recursive: true });
+    writeFileSync(path.join(dir, "docs", "AGENTS.md"), "c".repeat(1200));
+    git(dir, ["add", "docs/AGENTS.md"]);
+    const newOversized = runFactoryRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(newOversized.ok, false);
+    assert.equal(newOversized.blockingFindings.length, 1);
+    assert.equal(newOversized.blockingFindings[0]?.file, "docs/AGENTS.md");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

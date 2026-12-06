@@ -31,7 +31,11 @@ function handleResolveAdapter(ctx) {
   const { workspaceDir, configPath, stage, allowWorkspaceOverride } = ctx;
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const config = allowWorkspaceOverride
-    ? loadWorkspaceConfig(workspaceDir, configPath).config
+    ? loadWorkspaceConfig(workspaceDir, configPath, {
+        promoteStaleVerifiers: Boolean(
+          ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+        ),
+      }).config
     : DEFAULT_FACTORY_CONFIG;
   const stageKey =
     typeof payload.stage === "string" && payload.stage !== ""

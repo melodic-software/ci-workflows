@@ -222,3 +222,208 @@ test("factory-pr-pipeline.yml skips all Claude legs when CLAUDE_LANES_DISABLED=t
   assert.ok(setupIdx >= 0 && setupIdx < waitIdx && waitIdx < reduceIdx);
   assert.equal(publishSteps[waitIdx].env?.GH_TOKEN, `\${{ github.token }}`);
 });
+
+test("autonomous write workflows halt fail-closed when Factory is OFF and honor per-provider circuit breakers", () => {
+  const writeWorkflows = [
+    {
+      file: "factory-work.yml",
+      entryJob: "select-wip-slot",
+      aiJob: "resolve-issue",
+      ctxJob: "select-wip-slot",
+      aiCtxOutputs: { "selected-issue": "42", adapter: "claude" },
+    },
+    {
+      file: "factory-intake.yml",
+      entryJob: "resolve-config",
+      aiJob: "triage-issue",
+      tailJob: "apply-triage",
+      ctxJob: "resolve-config",
+      aiCtxOutputs: {
+        enabled: "true",
+        "already-triaged": "false",
+        "deterministic-feature": "false",
+        adapter: "claude",
+      },
+    },
+    {
+      file: "factory-dossier.yml",
+      entryJob: "resolve-config",
+      aiJob: "collect-exploration",
+      ctxJob: "resolve-config",
+      aiCtxOutputs: {
+        "run-explore": "true",
+        "existing-fix-pivot": "false",
+        adapter: "claude",
+      },
+    },
+    {
+      file: "factory-sweep.yml",
+      entryJob: "select-sweep-window",
+      aiJob: "simplify-batch",
+      tailJob: "report-sweep",
+      ctxJob: "select-sweep-window",
+      aiCtxOutputs: { "run-simplify": "true", adapter: "claude" },
+    },
+    {
+      file: "factory-pr-pipeline-unblock.yml",
+      entryJob: "resolve-unblock",
+      aiJob: "unblock-pr",
+      tailJob: "publish-unblock",
+      ctxJob: "resolve-unblock",
+      aiCtxOutputs: { eligible: "true", adapter: "claude" },
+    },
+  ];
+
+  const offCases = [
+    { FACTORY_LANES_ENABLED: "false" },
+    { FACTORY_LANES_ENABLED: "off" },
+    { FACTORY_LANES_REPO_ENABLED: "false" },
+    { CLAUDE_LANES_DISABLED: "true" },
+    { CLAUDE_LANES_REPO_DISABLED: "true" },
+  ];
+
+  for (const wf of writeWorkflows) {
+    const { doc } = readWorkflow(wf.file);
+    const entryIf = doc.jobs[wf.entryJob].if;
+    assert.ok(entryIf, `${wf.file}:${wf.entryJob} must guard Factory ON`);
+    assert.equal(
+      evaluate(entryIf, { vars: {} }),
+      true,
+      `${wf.file} default ON`,
+    );
+    assert.equal(
+      evaluate(entryIf, {
+        vars: {
+          FACTORY_LANES_ENABLED: "true",
+          FACTORY_LANES_REPO_ENABLED: "true",
+        },
+      }),
+      true,
+      `${wf.file} explicit ON`,
+    );
+    for (const vars of offCases) {
+      assert.equal(
+        evaluate(entryIf, { vars }),
+        false,
+        `${wf.file}:${wf.entryJob} must halt fail-closed for ${JSON.stringify(vars)}`,
+      );
+    }
+
+    if (wf.tailJob) {
+      assert.equal(
+        evaluate(doc.jobs[wf.tailJob].if, {
+          needs: { [wf.entryJob]: { result: "skipped", outputs: {} } },
+        }),
+        false,
+        `${wf.file}:${wf.tailJob} must not run when entry job is skipped`,
+      );
+    }
+
+    const aiIf = doc.jobs[wf.aiJob].if;
+    const claudeCtx = {
+      needs: { [wf.ctxJob]: { result: "success", outputs: wf.aiCtxOutputs } },
+    };
+    assert.equal(
+      evaluate(aiIf, {
+        ...claudeCtx,
+        vars: { CLAUDE_PROVIDER_DISABLED: "true" },
+      }),
+      false,
+      `${wf.file}:${wf.aiJob} must skip when CLAUDE_PROVIDER_DISABLED=true`,
+    );
+    assert.equal(
+      evaluate(aiIf, {
+        ...claudeCtx,
+        vars: { CODEX_PROVIDER_DISABLED: "true" },
+      }),
+      true,
+      `${wf.file}:${wf.aiJob} must not skip claude adapter when CODEX_PROVIDER_DISABLED=true`,
+    );
+    const codexCtx = {
+      needs: {
+        [wf.ctxJob]: {
+          result: "success",
+          outputs: { ...wf.aiCtxOutputs, adapter: "codex" },
+        },
+      },
+    };
+    assert.equal(
+      evaluate(aiIf, {
+        ...codexCtx,
+        vars: { CLAUDE_PROVIDER_DISABLED: "true" },
+      }),
+      true,
+      `${wf.file}:${wf.aiJob} must keep codex adapter active when CLAUDE_PROVIDER_DISABLED=true`,
+    );
+    assert.equal(
+      evaluate(aiIf, {
+        ...codexCtx,
+        vars: { CODEX_PROVIDER_DISABLED: "true" },
+      }),
+      false,
+      `${wf.file}:${wf.aiJob} must skip codex adapter when CODEX_PROVIDER_DISABLED=true`,
+    );
+  }
+});
+
+test("factory-pr-pipeline.yml wires vendor-decoupled switches, stale verifier promotion, and verified isSameRepo", () => {
+  const { text, doc } = readWorkflow("factory-pr-pipeline.yml");
+  for (const token of [
+    "FACTORY_LANES_ENABLED",
+    "FACTORY_LANES_REPO_ENABLED",
+    "CLAUDE_PROVIDER_DISABLED",
+    "CODEX_PROVIDER_DISABLED",
+    "GEMINI_PROVIDER_DISABLED",
+    "FACTORY_REVIEW_DISABLED",
+    "CLAUDE_REVIEW_DISABLED",
+    "FACTORY_SECURITY_REVIEW_DISABLED",
+    "CLAUDE_SECURITY_REVIEW_DISABLED",
+    "promote-stale-verifiers: 'true'",
+    "is-same-repo",
+    "high-risk-files",
+    "degradedReasons",
+  ]) {
+    assert.ok(
+      text.includes(token),
+      `factory-pr-pipeline.yml must include ${token}`,
+    );
+  }
+
+  const credStep = doc.jobs["resolve-pr-context"].steps.find(
+    (s) => s.id === "cred",
+  );
+  assert.ok(credStep?.env?.FACTORY_OFF, "cred step must compute FACTORY_OFF");
+  assert.equal(
+    evaluate(credStep.env.FACTORY_OFF, {
+      vars: {
+        FACTORY_LANES_ENABLED: "",
+        FACTORY_LANES_REPO_ENABLED: "",
+        CLAUDE_LANES_DISABLED: "",
+        CLAUDE_LANES_REPO_DISABLED: "",
+      },
+    }),
+    false,
+  );
+  assert.equal(
+    evaluate(credStep.env.FACTORY_OFF, {
+      vars: {
+        FACTORY_LANES_ENABLED: "false",
+        FACTORY_LANES_REPO_ENABLED: "true",
+        CLAUDE_LANES_DISABLED: "false",
+        CLAUDE_LANES_REPO_DISABLED: "false",
+      },
+    }),
+    true,
+  );
+  assert.equal(
+    evaluate(credStep.env.FACTORY_OFF, {
+      vars: {
+        FACTORY_LANES_ENABLED: "true",
+        FACTORY_LANES_REPO_ENABLED: "false",
+        CLAUDE_LANES_DISABLED: "false",
+        CLAUDE_LANES_REPO_DISABLED: "false",
+      },
+    }),
+    true,
+  );
+});

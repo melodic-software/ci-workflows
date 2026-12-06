@@ -41,6 +41,13 @@ inputs:
       and loads strictly from trusted bundled defaults.
     required: false
     default: "true"
+  promote-stale-verifiers:
+    description: >-
+      When `'true'`, runtime config resolution auto-promotes stale base verifier
+      models weaker than `work` upward to satisfy `verifier >= worker` with a
+      warning annotation instead of failing closed.
+    required: false
+    default: "false"
   payload-file:
     description: Path to a JSON input file for policy or summary subcommands.
     required: false
@@ -130,6 +137,9 @@ outputs:
   merge-risk-escalated:
     description: "`true` when deterministic merge-risk requires LLM escalation."
     value: ${{ steps.run.outputs.merge-risk-escalated }}
+  high-risk-files:
+    description: JSON array of high/critical merge-risk matched file paths for human review when AI review degrades.
+    value: ${{ steps.run.outputs.high-risk-files }}
   spec-verify-skip:
     description: "`true` when tiered `spec-verify` cleanly skips."
     value: ${{ steps.run.outputs.spec-verify-skip }}
@@ -469,6 +479,7 @@ runs:
         FACTORY_PROMPT_FILE: ${{ inputs.prompt-file }}
         FACTORY_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
         FACTORY_ALLOW_WORKSPACE_OVERRIDE: ${{ inputs.allow-workspace-override }}
+        FACTORY_PROMOTE_STALE_VERIFIERS: ${{ inputs.promote-stale-verifiers }}
         FACTORY_PAYLOAD_FILE: ${{ inputs.payload-file }}
         FACTORY_PAYLOAD_JSON: ${{ inputs.payload-json }}
         FACTORY_WRITE_SUMMARY: ${{ inputs.write-summary }}

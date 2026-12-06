@@ -195,6 +195,7 @@ export async function handleAwaitCodexFallback(ctx) {
   const headSha = String(payload.headSha ?? "").trim();
   const needCodeReview = Boolean(payload.needCodeReview);
   const needSecurityReview = Boolean(payload.needSecurityReview);
+  const codexProviderDisabled = Boolean(payload.codexProviderDisabled);
   const commentsFile =
     typeof payload.commentsFile === "string" ? payload.commentsFile.trim() : "";
   const apiBaseUrl = String(
@@ -234,8 +235,9 @@ export async function handleAwaitCodexFallback(ctx) {
       `Skipping PR comment fetch/wait (repository='${repository}', prNumber=${String(prNumber)}, hasToken=${String(token !== "")})`,
     );
     writeCommentsFile(commentsFile, []);
-    const reason =
-      !needCodeReview && !needSecurityReview
+    const reason = codexProviderDisabled
+      ? "codex-provider-disabled"
+      : !needCodeReview && !needSecurityReview
         ? "no-codex-fallback-needed"
         : "missing-github-context";
     return formatWaitResult(reason, 0, 0, 0);
@@ -274,6 +276,10 @@ export async function handleAwaitCodexFallback(ctx) {
     });
     if (!fetched.ok) {
       warn(`Could not list PR comments: ${fetched.error}`);
+      if (codexProviderDisabled) {
+        waitReason = "codex-provider-disabled";
+        break;
+      }
       if (!needCodeReview && !needSecurityReview) {
         waitReason = "no-codex-fallback-needed";
         break;
@@ -300,6 +306,11 @@ export async function handleAwaitCodexFallback(ctx) {
     }
 
     comments = fetched.comments ?? [];
+
+    if (codexProviderDisabled) {
+      waitReason = "codex-provider-disabled";
+      break;
+    }
 
     for (let step = 0; step <= MAX_REQUESTS_PER_POLL; step += 1) {
       const elapsedMs = Math.max(0, now() - startedAtMs);

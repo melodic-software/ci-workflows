@@ -5,7 +5,7 @@
 
 import { DEFAULT_FACTORY_CONFIG } from "./config-defaults.mjs";
 import {
-  findRoutingPolicyViolations,
+  applyVerifierRoutingPolicy,
   validateStageModelAndEscalation,
 } from "./routing-policy.mjs";
 
@@ -279,6 +279,7 @@ export function parseStages(raw) {
 export function parseRouting(
   raw,
   stageToggles = DEFAULT_FACTORY_CONFIG.stages,
+  options = {},
 ) {
   if (raw === undefined) return DEFAULT_FACTORY_CONFIG.routing;
   const obj = expectRecord(raw, "routing");
@@ -372,18 +373,19 @@ export function parseRouting(
     }
   }
   const typedAdapter = /** @type {AgentProviderId} */ (defaultAdapter);
-  const policyViolations = findRoutingPolicyViolations(
+  const policy = applyVerifierRoutingPolicy(
     typedAdapter,
     stages,
     stageToggles,
+    options,
   );
-  if (policyViolations.length > 0) {
+  if (policy.violations.length > 0) {
     throw new ConfigValidationError(
-      /** @type {string} */ (policyViolations[0]),
+      /** @type {string} */ (policy.violations[0]),
     );
   }
   return Object.freeze({
     defaultAdapter: typedAdapter,
-    stages: Object.freeze(stages),
+    stages: Object.freeze(policy.stages),
   });
 }

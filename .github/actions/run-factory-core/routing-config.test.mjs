@@ -282,3 +282,44 @@ test("resolve-config uses vendor-neutral tier mapping for non-Claude adapters an
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("resolve-config and batch auto-promote stale verifiers with warning when promoteStaleVerifiers is true", () => {
+  const dir = makeTempDir();
+  try {
+    writeFileSync(
+      path.join(dir, ".factory.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        routing: {
+          stages: {
+            work: { model: "opus" },
+            "code-review": { model: "sonnet" },
+            "security-review": { model: "sonnet" },
+          },
+        },
+      }),
+    );
+
+    const warnings = [];
+    const batchRes = executeCommand({
+      command: "batch",
+      workspaceDir: dir,
+      promoteStaleVerifiers: true,
+      warn: (msg) => warnings.push(msg),
+      payload: [
+        { id: "code", command: "resolve-config", stage: "code-review" },
+        { id: "sec", command: "resolve-config", stage: "security-review" },
+        { id: "merge", command: "resolve-config", stage: "merge" },
+      ],
+    });
+    const parsed = JSON.parse(batchRes.outputs["result-json"]);
+    assert.equal(parsed.results.code.outputs.model, "opus");
+    assert.equal(parsed.results.sec.outputs.model, "opus");
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0], /Auto-promoted stale base/u);
+    assert.match(warnings[0], /code-review/u);
+    assert.match(warnings[1], /security-review/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

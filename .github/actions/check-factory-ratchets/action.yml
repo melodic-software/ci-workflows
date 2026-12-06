@@ -12,7 +12,7 @@ inputs:
   mode:
     description: >-
       Enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
-      `bidiUnicode` and `contextBudgetsKb` always block while `maxInlineRunLines`
+      `bidiUnicode` always blocks while `contextBudgetsKb`, `maxInlineRunLines`,
       and `maxParams` fail closed on new or regressed violations vs `base-ref`.
     required: false
     default: auto

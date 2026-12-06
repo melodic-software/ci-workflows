@@ -2,6 +2,8 @@
  * Config, prompt, and stage-DAG subcommands for `run-factory-core`.
  */
 
+import process from "node:process";
+
 import {
   AGENT_PROVIDER_IDS,
   CAPABILITY_TIER_NAMES,
@@ -66,7 +68,27 @@ function handleResolveConfig(ctx) {
     payload: inlinePayload,
   } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config, source } = loadWorkspaceConfig(workspaceDir, configPath);
+  const promoteStaleVerifiers = Boolean(
+    ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+  );
+  const { config, source, promotions } = loadWorkspaceConfig(
+    workspaceDir,
+    configPath,
+    { promoteStaleVerifiers },
+  );
+  const warn =
+    typeof ctx.warn === "function"
+      ? ctx.warn
+      : (/** @type {string} */ message) => {
+          process.stderr.write(`::warning::${message}\n`);
+        };
+  for (const promotion of promotions) {
+    if (stage === "" || promotion.stage === stage) {
+      warn(
+        `Auto-promoted stale base ${source} verifier "${promotion.stage}" from "${promotion.fromModel}" (${promotion.fromTier}) to "${promotion.toModel}" (${promotion.toTier}) to satisfy verifier >= worker. Update ${source} on the default branch.`,
+      );
+    }
+  }
   const stageToggle = stage ? config.stages[stage] : undefined;
   const stageRouting = stage ? config.routing.stages[stage] : undefined;
   const defaults =
@@ -216,7 +238,11 @@ function handleResolvePrompt(ctx) {
 function handlePlanStageDag(ctx) {
   const { workspaceDir, configPath, payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config } = loadWorkspaceConfig(workspaceDir, configPath);
+  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+    promoteStaleVerifiers: Boolean(
+      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+    ),
+  });
   const enabledStages = Array.isArray(payload.enabledStages)
     ? payload.enabledStages.filter((s) => typeof s === "string" && s !== "")
     : Object.entries(config.stages)

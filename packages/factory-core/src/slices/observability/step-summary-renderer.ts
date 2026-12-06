@@ -10,10 +10,23 @@ import {
   renderStageStepSummary,
 } from "../../shared/step-summary-format.ts";
 import type { PrVerdict, StackFrontierVerdict } from "../../shared/types.ts";
+import {
+  formatOutcomeBadge,
+  formatSeverityBadge,
+  PR_VERDICT_COMMENT_MARKER,
+  type PrVerdictCommentInput,
+  renderPrVerdictComment,
+  sanitizeInlineCommentText,
+} from "./verdict-comment-renderer.ts";
 
-export { renderStageStepSummary };
+export type { PrVerdictCommentInput };
+export {
+  formatSeverityBadge,
+  PR_VERDICT_COMMENT_MARKER,
+  renderPrVerdictComment,
+  renderStageStepSummary,
+};
 
-export const PR_VERDICT_COMMENT_MARKER = "<!-- factory-pr-pipeline-verdict -->";
 export const UNBLOCK_STICKY_COMMENT_MARKER =
   "<!-- factory-pr-pipeline-unblock -->";
 
@@ -22,177 +35,6 @@ const UNBLOCK_HISTORY_END = "<!-- factory-unblock-history:end -->";
 const UNBLOCK_ROUND_MARKER_RE =
   /<!--\s*factory-unblock-round:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MAX_COMMENT_LENGTH = 60000;
-
-function sanitizeInlineCommentText(value: unknown): string {
-  return String(value ?? "")
-    .replaceAll(/[\r\n]+/gu, " ")
-    .replaceAll("`", "'")
-    .replaceAll(/@([a-zA-Z0-9-]+)/gu, "@\u200b$1")
-    .trim();
-}
-
-export function formatSeverityBadge(severity: unknown): string {
-  const normalized = String(severity ?? "info")
-    .trim()
-    .toLowerCase();
-  switch (normalized) {
-    case "critical":
-      return "🔴 **CRITICAL**";
-    case "high":
-    case "error":
-      return "🟠 **HIGH**";
-    case "medium":
-    case "warning":
-    case "warn":
-      return "🟡 **MEDIUM**";
-    case "low":
-      return "🔵 **LOW**";
-    default:
-      return "⚪ **INFO**";
-  }
-}
-
-function formatOutcomeBadge(outcome: unknown): string {
-  const normalized = String(outcome ?? "fail")
-    .trim()
-    .toLowerCase();
-  if (normalized === "pass" || normalized === "unblocked") {
-    return `✅ \`${normalized}\``;
-  }
-  if (
-    normalized === "hold" ||
-    normalized === "needs-human" ||
-    normalized === "escalate-max-rounds"
-  ) {
-    return `⏸️ \`${normalized}\``;
-  }
-  if (normalized === "skip" || normalized === "no-changes") {
-    return `ℹ️ \`${normalized}\``;
-  }
-  return `❌ \`${normalized}\``;
-}
-
-export interface PrVerdictCommentInput {
-  readonly outcome: string;
-  readonly headSha: string;
-  readonly codeVerdict: string;
-  readonly codeProvenance?: string;
-  readonly codeFindingsCount?: number;
-  readonly securityVerdict: string;
-  readonly securityProvenance?: string;
-  readonly securitySkipReason?: string;
-  readonly securityFindingsCount?: number;
-  readonly specStatus?: string;
-  readonly verifyHold?: boolean;
-  readonly coverageMode?: string;
-  readonly shardCount?: number | string;
-  readonly riskTier?: string;
-  readonly riskScore?: number | string;
-  readonly dependabotTier?: string;
-  readonly failureReasons?: readonly string[];
-  readonly holdReasons?: readonly string[];
-  readonly findings?: readonly {
-    readonly lane?: string;
-    readonly severity?: string;
-    readonly path?: string;
-    readonly line?: number;
-    readonly message?: string;
-    readonly action?: string;
-  }[];
-}
-
-export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
-  const shortSha = String(input.headSha ?? "").slice(0, 7) || "unknown";
-  const failureReasons = Array.isArray(input.failureReasons)
-    ? input.failureReasons.map(sanitizeInlineCommentText).filter(Boolean)
-    : [];
-  const holdReasons = Array.isArray(input.holdReasons)
-    ? input.holdReasons.map(sanitizeInlineCommentText).filter(Boolean)
-    : [];
-  const findings = Array.isArray(input.findings) ? input.findings : [];
-
-  const codeDetail = input.codeProvenance
-    ? `\`${escapeCell(input.codeVerdict)}\` (${input.codeFindingsCount ?? 0} finding(s), provenance: \`${escapeCell(input.codeProvenance)}\`)`
-    : `\`${escapeCell(input.codeVerdict)}\` (${input.codeFindingsCount ?? 0} finding(s))`;
-  const secDetail =
-    input.securityVerdict === "skip" && input.securitySkipReason
-      ? `\`skip\` (reason: \`${escapeCell(input.securitySkipReason)}\`)`
-      : input.securityProvenance
-        ? `\`${escapeCell(input.securityVerdict)}\` (${input.securityFindingsCount ?? 0} finding(s), provenance: \`${escapeCell(input.securityProvenance)}\`)`
-        : `\`${escapeCell(input.securityVerdict)}\` (${input.securityFindingsCount ?? 0} finding(s))`;
-
-  const lines = [
-    PR_VERDICT_COMMENT_MARKER,
-    `### Factory PR Pipeline: ${formatOutcomeBadge(input.outcome)} (\`${shortSha}\`)`,
-    "",
-    "| Check | Result |",
-    "| --- | --- |",
-    `| Code review | ${codeDetail} |`,
-    `| Security review | ${secDetail} |`,
-  ];
-  if (input.specStatus) {
-    lines.push(
-      `| Spec verify | \`${escapeCell(input.specStatus)}\` (verifyHold=${Boolean(input.verifyHold)}) |`,
-    );
-  }
-  lines.push(
-    `| Coverage & Risk | \`${escapeCell(input.coverageMode || "full")}\` (${escapeCell(input.shardCount ?? 1)} shard(s)) · \`${escapeCell(input.riskTier || "unknown")}\` (${escapeCell(input.riskScore ?? 0)}/100) |`,
-  );
-  if (input.dependabotTier && input.dependabotTier !== "not-dependabot") {
-    lines.push(`| Dependabot tier | \`${escapeCell(input.dependabotTier)}\` |`);
-  }
-
-  if (failureReasons.length > 0) {
-    lines.push(
-      "",
-      "<details open>",
-      `<summary>❌ Failure reasons (${failureReasons.length})</summary>`,
-      "",
-      ...failureReasons.map((reason) => `- ${reason}`),
-      "",
-      "</details>",
-    );
-  }
-
-  if (holdReasons.length > 0) {
-    lines.push(
-      "",
-      "<details open>",
-      `<summary>⏸️ Hold reasons (${holdReasons.length})</summary>`,
-      "",
-      ...holdReasons.map((reason) => `- ${reason}`),
-      "",
-      "</details>",
-    );
-  }
-
-  if (findings.length > 0) {
-    const openAttr =
-      input.outcome !== "pass" && findings.length <= 5 ? " open" : "";
-    lines.push(
-      "",
-      `<details${openAttr}>`,
-      `<summary>Findings (${findings.length})</summary>`,
-      "",
-    );
-    for (const finding of findings) {
-      const badge = formatSeverityBadge(finding.severity);
-      const lane = sanitizeInlineCommentText(finding.lane || "review");
-      const safePath = sanitizeInlineCommentText(finding.path);
-      const loc = safePath
-        ? `\`${safePath}${finding.line ? `:${finding.line}` : ""}\``
-        : "(general)";
-      const safeAct = sanitizeInlineCommentText(finding.action);
-      const act = safeAct ? `; *Fix:* ${safeAct}` : "";
-      lines.push(
-        `- ${badge} \`${lane}\` ${loc}: ${sanitizeInlineCommentText(finding.message)}${act}`,
-      );
-    }
-    lines.push("", "</details>");
-  }
-
-  return `${lines.join("\n").slice(0, MAX_COMMENT_LENGTH)}\n`;
-}
 
 function extractUnblockStickyState(previousBody: string): {
   readonly markers: readonly string[];

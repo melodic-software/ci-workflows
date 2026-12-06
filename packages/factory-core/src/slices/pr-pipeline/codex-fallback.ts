@@ -63,6 +63,7 @@ export interface EvaluateCodexFallbackParams {
 export interface CodexFallbackStageDecision {
   readonly satisfied: boolean;
   readonly eligible: boolean;
+  readonly hasUnresolvedFindings: boolean;
   readonly provenance: string;
   readonly trigger: string;
   readonly commentId: number | string | null;
@@ -212,10 +213,12 @@ function rejectFallback(
   trigger: string,
   commentId: number | string | null,
   reason: string,
+  hasUnresolvedFindings = false,
 ): CodexFallbackStageDecision {
   return Object.freeze({
     satisfied: false,
     eligible,
+    hasUnresolvedFindings,
     provenance: "",
     trigger,
     commentId,
@@ -293,6 +296,7 @@ export function evaluateCodexFallbackForStage(
       eligibility.trigger,
       extracted.commentId,
       `${params.lane} codex-fallback rejected: status '${String(stageState.status)}' is not completed`,
+      stageState.has_unresolved_findings === true,
     );
   }
   if (stageState.has_unresolved_findings !== false) {
@@ -311,6 +315,7 @@ export function evaluateCodexFallbackForStage(
         eligibility.trigger,
         extracted.commentId,
         `${params.lane} codex-fallback rejected: has_unresolved_findings is ${String(stageState.has_unresolved_findings)}`,
+        stageState.has_unresolved_findings === true,
       );
     }
   }
@@ -318,72 +323,10 @@ export function evaluateCodexFallbackForStage(
   return Object.freeze({
     satisfied: true,
     eligible: true,
+    hasUnresolvedFindings: false,
     provenance: CODEX_FALLBACK_PROVENANCE,
     trigger: eligibility.trigger,
     commentId: extracted.commentId,
     reason: `${params.lane} passed via ${CODEX_FALLBACK_PROVENANCE} (${eligibility.trigger})`,
   });
-}
-
-/**
- * Reconcile a reduced review lane with optional Codex App fallback and commit failure reasons.
- */
-export function resolveStageWithCodexFallback(params: {
-  readonly lane: "code-review" | "security-review";
-  readonly headSha: string;
-  readonly totalShardCount: number;
-  readonly laneResult: {
-    readonly verdict: string;
-    readonly missingShardIds: readonly string[];
-    readonly hasNonMissingFailure: boolean;
-  };
-  readonly laneFailureReasons: readonly string[];
-  readonly failureReasons: string[];
-  readonly codexFallback?: CodexFallbackInput | undefined;
-}): { readonly verdict: string; readonly provenance: string } {
-  const {
-    lane,
-    headSha,
-    totalShardCount,
-    laneResult,
-    laneFailureReasons,
-    failureReasons,
-    codexFallback,
-  } = params;
-  if (
-    codexFallback &&
-    laneResult.verdict === "fail" &&
-    !laneResult.hasNonMissingFailure &&
-    laneResult.missingShardIds.length > 0
-  ) {
-    const isCode = lane === "code-review";
-    const decision = evaluateCodexFallbackForStage({
-      lane,
-      headSha,
-      comments: codexFallback.comments ?? [],
-      expectedBotUserId: codexFallback.expectedBotUserId,
-      expectedBotLogin: codexFallback.expectedBotLogin,
-      claudeDisabledByFlag: isCode
-        ? codexFallback.codeClaudeDisabled
-        : codexFallback.securityClaudeDisabled,
-      legOutcomes: isCode
-        ? codexFallback.codeLegOutcomes
-        : codexFallback.securityLegOutcomes,
-      missingShardIds: laneResult.missingShardIds,
-      shardFailureClasses: isCode
-        ? codexFallback.codeShardFailureClasses
-        : codexFallback.securityShardFailureClasses,
-      totalShardCount,
-    });
-    if (decision.satisfied) {
-      return { verdict: "pass", provenance: decision.provenance };
-    }
-    failureReasons.push(...laneFailureReasons);
-    if (decision.eligible && decision.reason) {
-      failureReasons.push(decision.reason);
-    }
-    return { verdict: laneResult.verdict, provenance: "" };
-  }
-  failureReasons.push(...laneFailureReasons);
-  return { verdict: laneResult.verdict, provenance: "" };
 }

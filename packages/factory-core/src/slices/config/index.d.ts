@@ -34,9 +34,22 @@ export declare function validateGrantSpec(
   field: string,
 ): BrokerGrant;
 
+export interface VerifierPromotionRecord {
+  readonly stage: string;
+  readonly fromModel: string;
+  readonly fromTier: CapabilityTier;
+  readonly toModel: string;
+  readonly toTier: CapabilityTier;
+  readonly reason: string;
+}
+
 export declare function loadConfig(
   files: VirtualFiles,
-  options?: { readonly configPath?: string },
+  options?: {
+    readonly configPath?: string;
+    readonly promoteStaleVerifiers?: boolean;
+    readonly onVerifierPromotion?: (promotion: VerifierPromotionRecord) => void;
+  },
 ): ResolvedFactoryConfig;
 
 export declare function resolveGrant(
@@ -93,6 +106,14 @@ export declare function validateAdapterModelCompatibility(
   model: string,
   fieldLabel: string,
 ): string | null;
+export declare function promoteStaleVerifiers(
+  defaultAdapter: AgentProviderId,
+  stageConfigs: Readonly<Record<string, unknown>>,
+  stageToggles?: Readonly<Record<string, { readonly enabled: boolean }>>,
+): Readonly<{
+  readonly stages: Readonly<Record<string, unknown>>;
+  readonly promotions: readonly VerifierPromotionRecord[];
+}>;
 export declare function resolveTierForAdapter(
   params: ResolveTierForAdapterInput,
 ): ResolvedTierRouting;

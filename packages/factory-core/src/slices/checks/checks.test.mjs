@@ -372,3 +372,59 @@ test("static analysis parsers and evaluateStaticAnalysisRatchet enforce shrinkin
   assert.equal(ceilingBreach.ok, false);
   assert.equal(ceilingBreach.blockingFindings.length, 1);
 });
+
+test("evaluateFactoryRatchets ratchets context-budget against baseFiles in auto mode while preserving enforcing mode", () => {
+  const baseOversized = "a".repeat(13211);
+  const shrunkOversized = "a".repeat(13201);
+  const grownOversized = "a".repeat(13220);
+  const newOversized = "b".repeat(9000);
+  const baseSmall = "c".repeat(2000);
+
+  const nonRegressing = evaluateFactoryRatchets({
+    files: [
+      { path: "AGENTS.md", content: shrunkOversized },
+      { path: "tools/AGENTS.md", content: "x".repeat(8378) },
+    ],
+    baseFiles: [
+      { path: "AGENTS.md", content: baseOversized },
+      { path: "tools/AGENTS.md", content: "x".repeat(8378) },
+    ],
+    mode: "auto",
+  });
+  assert.equal(nonRegressing.ok, true);
+  assert.equal(nonRegressing.blockingFindings.length, 0);
+  assert.equal(nonRegressing.advisoryFindings.length, 2);
+
+  const grown = evaluateFactoryRatchets({
+    files: [{ path: "AGENTS.md", content: grownOversized }],
+    baseFiles: [{ path: "AGENTS.md", content: baseOversized }],
+    mode: "auto",
+  });
+  assert.equal(grown.ok, false);
+  assert.equal(grown.blockingFindings.length, 1);
+  assert.equal(grown.blockingFindings[0]?.rule, "context-budget");
+
+  const newlyOverFromSmall = evaluateFactoryRatchets({
+    files: [{ path: "AGENTS.md", content: newOversized }],
+    baseFiles: [{ path: "AGENTS.md", content: baseSmall }],
+    mode: "auto",
+  });
+  assert.equal(newlyOverFromSmall.ok, false);
+  assert.equal(newlyOverFromSmall.blockingFindings[0]?.rule, "context-budget");
+
+  const brandNewFile = evaluateFactoryRatchets({
+    files: [{ path: "docs/AGENTS.md", content: newOversized }],
+    baseFiles: [],
+    mode: "auto",
+  });
+  assert.equal(brandNewFile.ok, false);
+  assert.equal(brandNewFile.blockingFindings[0]?.rule, "context-budget");
+
+  const enforcing = evaluateFactoryRatchets({
+    files: [{ path: "AGENTS.md", content: shrunkOversized }],
+    baseFiles: [{ path: "AGENTS.md", content: baseOversized }],
+    mode: "enforcing",
+  });
+  assert.equal(enforcing.ok, false);
+  assert.equal(enforcing.blockingFindings[0]?.rule, "context-budget");
+});
