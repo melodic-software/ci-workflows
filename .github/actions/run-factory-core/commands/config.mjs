@@ -3,11 +3,14 @@
  */
 
 import {
+  AGENT_PROVIDER_IDS,
+  CAPABILITY_TIER_NAMES,
+  CAPABILITY_TIERS,
   PROVIDER_CREDENTIAL_ENV,
   planStageExecution,
   renderStageStepSummary,
+  resolveTierForAdapter,
 } from "../../../../packages/factory-core/src/index.mjs";
-import { CAPABILITY_TIERS } from "../../../../packages/factory-core/src/slices/config/index.mjs";
 import {
   DEFAULT_STAGE_ROUTING,
   loadWorkspaceConfig,
@@ -72,7 +75,7 @@ function handleResolveConfig(ctx) {
           /** @type {keyof typeof DEFAULT_STAGE_ROUTING} */ (stage)
         ]
       : {
-          tier: "fast",
+          tier: CAPABILITY_TIER_NAMES.FAST,
           model: CAPABILITY_TIERS.fast,
           effort: "medium",
           maxTurns: 25,
@@ -80,16 +83,23 @@ function handleResolveConfig(ctx) {
         };
   const enabled = stageRouting?.enabled ?? stageToggle?.enabled ?? stage === "";
   const adapter = stageRouting?.adapter ?? config.routing.defaultAdapter;
-  const model =
-    stageRouting?.model ?? (adapter === "claude" ? defaults.model : "");
-  const baseEffort = stageRouting?.effort ?? defaults.effort;
+  const tierResolution = resolveTierForAdapter({
+    adapter,
+    tier: defaults.tier,
+    explicitModel: stageRouting?.model,
+    defaultEffort: defaults.effort,
+    explicitEffort: stageRouting?.effort,
+  });
+  const model = tierResolution.model;
   const escalateOn =
     stageRouting?.escalateOn ??
     ("escalateOn" in defaults ? defaults.escalateOn : []);
   const escalationEffort =
-    "escalationEffort" in defaults ? defaults.escalationEffort : "";
+    tierResolution.supportsEffortFlag && "escalationEffort" in defaults
+      ? defaults.escalationEffort
+      : "";
   const effort = resolveEffectiveEffort(
-    baseEffort,
+    tierResolution.effort,
     escalationEffort,
     escalateOn,
     payload,
@@ -108,7 +118,8 @@ function handleResolveConfig(ctx) {
       ? JSON.stringify(stageRouting.command)
       : "";
   const adapterCredentialEnv =
-    PROVIDER_CREDENTIAL_ENV[adapter] ?? "ANTHROPIC_API_KEY";
+    PROVIDER_CREDENTIAL_ENV[adapter] ??
+    PROVIDER_CREDENTIAL_ENV[AGENT_PROVIDER_IDS.CLAUDE];
 
   return {
     outputs: {

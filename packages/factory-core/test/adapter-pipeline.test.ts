@@ -488,7 +488,7 @@ test("Uniform OTel telemetry, W3C traceparent derivation, secret scrubbing, and 
         }),
     });
     const timedOut = await slowAdapter.invoke(
-      makeInvocation(ws.dir, ws.promptPath),
+      makeInvocation(ws.dir, ws.promptPath, { model: "gpt-5.3-codex" }),
     );
     assert.equal(timedOut.ok, false);
     if (!timedOut.ok) {

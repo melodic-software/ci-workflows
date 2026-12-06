@@ -5,6 +5,7 @@ import type {
   AgentUsage,
   FailureClass,
   ProcessRunner,
+  ProviderTierRouting,
   ResolvedFactoryConfig,
   SandboxPolicy,
 } from "../../shared/types.js";
@@ -34,6 +35,11 @@ import type {
   StandardAdapterOptions,
   TerminalAgentAdapter,
 } from "./pipeline-types.ts";
+import type {
+  ProviderCliSpec,
+  ProviderCredentialBinding,
+  ProviderMetadata,
+} from "./provider-catalog.ts";
 
 export type {
   AgentCommandSpec,
@@ -52,6 +58,9 @@ export type {
   HandoffReason,
   OtelTelemetryMiddlewareOptions,
   PrepareSandboxNext,
+  ProviderCliSpec,
+  ProviderCredentialBinding,
+  ProviderMetadata,
   SecretScrubMiddlewareOptions,
   StandardAdapterDefinition,
   StandardAdapterOptions,
@@ -68,6 +77,15 @@ export declare const CUSTOM_COMMAND_DEFAULT_CREDENTIAL_ENV: "CUSTOM_AGENT_TOKEN"
 export declare const PROVIDER_CREDENTIAL_ENV: Readonly<
   Record<AgentProviderId, string>
 >;
+export declare const PROVIDER_CATALOG: Readonly<
+  Record<AgentProviderId, ProviderMetadata>
+>;
+export declare function getProviderMetadata(
+  providerId: string,
+): ProviderMetadata;
+export declare function getProviderTierRouting(
+  providerId: string,
+): ProviderTierRouting;
 export declare const PROVIDER_GEN_AI_SYSTEM: Readonly<
   Record<AgentProviderId, string>
 >;

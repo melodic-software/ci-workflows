@@ -4,7 +4,14 @@
  * sandbox default, OTLP hook env, and CLI install specification in one place.
  */
 
-import type { AgentProviderId } from "../../shared/types.ts";
+import {
+  AGENT_PROVIDER_IDS,
+  PROVIDER_TIER_ROUTING,
+} from "../../shared/constants.mjs";
+import type {
+  AgentProviderId,
+  ProviderTierRouting,
+} from "../../shared/types.ts";
 
 export interface ProviderCredentialBinding {
   readonly envVar: string;
@@ -36,6 +43,7 @@ export interface ProviderMetadata {
   readonly credentialKinds?: Readonly<
     Record<string, ProviderCredentialBinding>
   >;
+  readonly routing: ProviderTierRouting;
   readonly cli: ProviderCliSpec;
 }
 
@@ -71,6 +79,7 @@ export const PROVIDER_CATALOG: Readonly<
         secretName: "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
       }),
     }),
+    routing: PROVIDER_TIER_ROUTING[AGENT_PROVIDER_IDS.CLAUDE],
     cli: Object.freeze({
       installable: true,
       package: "@anthropic-ai/claude-code",
@@ -94,6 +103,7 @@ export const PROVIDER_CATALOG: Readonly<
     requiresCommand: false,
     defaultSandboxMode: "external",
     otlpEnv: Object.freeze({}),
+    routing: PROVIDER_TIER_ROUTING[AGENT_PROVIDER_IDS.CODEX],
     cli: Object.freeze({
       installable: true,
       package: "@openai/codex",
@@ -117,6 +127,7 @@ export const PROVIDER_CATALOG: Readonly<
     requiresCommand: false,
     defaultSandboxMode: "external",
     otlpEnv: Object.freeze({}),
+    routing: PROVIDER_TIER_ROUTING[AGENT_PROVIDER_IDS.GEMINI],
     cli: Object.freeze({
       installable: true,
       package: "@google/gemini-cli",
@@ -140,6 +151,7 @@ export const PROVIDER_CATALOG: Readonly<
     requiresCommand: true,
     defaultSandboxMode: "bwrap",
     otlpEnv: Object.freeze({}),
+    routing: PROVIDER_TIER_ROUTING[AGENT_PROVIDER_IDS.CUSTOM_COMMAND],
     cli: Object.freeze({
       installable: false,
     }),
@@ -167,6 +179,17 @@ export const PROVIDER_GEN_AI_SYSTEM: Readonly<Record<AgentProviderId, string>> =
       SUPPORTED_PROVIDERS.map((id) => [id, PROVIDER_CATALOG[id].genAiSystem]),
     ) as Record<AgentProviderId, string>,
   );
+
+export { PROVIDER_TIER_ROUTING };
+
+/**
+ * Look up declarative capability-tier routing metadata for a supported provider.
+ */
+export function getProviderTierRouting(
+  providerId: string,
+): ProviderTierRouting {
+  return getProviderMetadata(providerId).routing;
+}
 
 /**
  * Look up declarative metadata for a supported provider; throws `RangeError` if unknown.

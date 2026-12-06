@@ -167,3 +167,118 @@ test("resolve-config fails closed when .factory.json configures haiku or a verif
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("resolve-config uses vendor-neutral tier mapping for non-Claude adapters and rejects cross-vendor alias leaks", () => {
+  const dir = makeTempDir();
+  try {
+    const stages = [
+      "intake",
+      "dossier",
+      "work",
+      "code-review",
+      "security-review",
+      "spec-verify",
+      "unblock",
+      "sweep",
+    ];
+    for (const defaultAdapter of ["codex", "gemini"]) {
+      writeFileSync(
+        path.join(dir, ".factory.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          routing: { defaultAdapter },
+        }),
+      );
+      for (const stage of stages) {
+        const res = executeCommand({
+          command: "resolve-config",
+          workspaceDir: dir,
+          stage,
+          payload: { failureReason: "deterministic-failure", escalate: true },
+        });
+        assert.equal(res.outputs.adapter, defaultAdapter);
+        assert.equal(
+          res.outputs.model,
+          "",
+          `${defaultAdapter}/${stage} must omit model instead of leaking Claude aliases`,
+        );
+        assert.equal(
+          res.outputs.effort,
+          "",
+          `${defaultAdapter}/${stage} must omit effort instead of leaking Claude effort`,
+        );
+        assert.equal(res.outputs["escalation-effort"], "");
+      }
+    }
+
+    writeFileSync(
+      path.join(dir, ".factory.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        routing: {
+          defaultAdapter: "claude",
+          stages: {
+            "code-review": { adapter: "codex", model: "gpt-5.3-codex" },
+            "security-review": { adapter: "gemini", model: "gemini-2.5-pro" },
+            sweep: {
+              adapter: "custom-command",
+              command: ["my-sweep", "--json"],
+              model: "local-v1",
+            },
+          },
+        },
+      }),
+    );
+    const codexExplicit = executeCommand({
+      command: "resolve-config",
+      workspaceDir: dir,
+      stage: "code-review",
+    });
+    assert.equal(codexExplicit.outputs.adapter, "codex");
+    assert.equal(codexExplicit.outputs.model, "gpt-5.3-codex");
+    assert.equal(codexExplicit.outputs.effort, "");
+
+    const geminiExplicit = executeCommand({
+      command: "resolve-config",
+      workspaceDir: dir,
+      stage: "security-review",
+    });
+    assert.equal(geminiExplicit.outputs.adapter, "gemini");
+    assert.equal(geminiExplicit.outputs.model, "gemini-2.5-pro");
+    assert.equal(geminiExplicit.outputs.effort, "");
+
+    const customExplicit = executeCommand({
+      command: "resolve-config",
+      workspaceDir: dir,
+      stage: "sweep",
+    });
+    assert.equal(customExplicit.outputs.adapter, "custom-command");
+    assert.equal(customExplicit.outputs.model, "local-v1");
+    assert.equal(customExplicit.outputs.effort, "");
+
+    for (const leaked of [
+      { adapter: "codex", model: "opus" },
+      { adapter: "gemini", model: "best" },
+      { adapter: "custom-command", command: ["my-agent"], model: "sonnet" },
+    ]) {
+      writeFileSync(
+        path.join(dir, ".factory.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          routing: { stages: { work: leaked } },
+        }),
+      );
+      assert.throws(
+        () =>
+          executeCommand({
+            command: "resolve-config",
+            workspaceDir: dir,
+            stage: "work",
+          }),
+        /Claude alias\/model/u,
+      );
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

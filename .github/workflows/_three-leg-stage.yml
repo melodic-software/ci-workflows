@@ -48,9 +48,9 @@ on:
         type: string
         default: ''
       model:
-        description: Model alias or full identifier passed to the agent CLI.
+        description: Model alias or full identifier passed to the agent CLI; empty uses the adapter's shipped default.
         type: string
-        required: true
+        default: ''
       effort:
         description: Optional effort level (`low`, `medium`, `high`, `max`).
         type: string
@@ -163,6 +163,12 @@ on:
         description: Optional bearer/API token secret for `custom-command` adapter legs.
         required: false
     outputs:
+      adapter:
+        description: Effective agent adapter provider from the winning leg.
+        value: ${{ jobs.run-fallback.outputs.adapter || jobs.run-subscription.outputs.adapter || jobs.run-api-key.outputs.adapter }}
+      outcome:
+        description: Raw execution outcome from the winning leg (`success`, `failure`, or empty if all legs were skipped).
+        value: ${{ jobs.run-fallback.outputs.outcome || jobs.run-subscription.outputs.outcome || jobs.run-api-key.outputs.outcome }}
       structured-output-artifact:
         description: Winning credential-scanned structured output artifact name across legs.
         value: ${{ jobs.run-fallback.outputs.structured-output-artifact || jobs.run-subscription.outputs.structured-output-artifact || jobs.run-api-key.outputs.structured-output-artifact }}
@@ -247,7 +253,7 @@ jobs:
   run-subscription:
     name: Run Subscription
     needs: run-api-key
-    if: ${{ always() && !cancelled() && (needs.run-api-key.outputs.handoff == 'true' || ((inputs.adapter == '' || inputs.adapter == 'claude') && (inputs.skip-api-key || vars.CLAUDE_API_KEYS_DISABLED == 'true' || !inputs.has-primary-key))) }}
+    if: ${{ always() && !cancelled() && (inputs.adapter == '' || inputs.adapter == 'claude') && (needs.run-api-key.outputs.handoff == 'true' || inputs.skip-api-key || vars.CLAUDE_API_KEYS_DISABLED == 'true' || !inputs.has-primary-key) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml

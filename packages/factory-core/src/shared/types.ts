@@ -222,6 +222,16 @@ export type ProcessRunner = (
 
 export type AgentProviderId = "claude" | "codex" | "gemini" | "custom-command";
 
+export type CapabilityTier = "fast" | "strong" | "frontier";
+
+export type ProviderTierModels = Readonly<Record<CapabilityTier, string>>;
+
+export interface ProviderTierRouting {
+  readonly tierModels: ProviderTierModels;
+  readonly dispatchTierModels: ProviderTierModels;
+  readonly supportsEffortFlag: boolean;
+}
+
 export type CheckTool = "shfmt" | "typos" | "ruff" | "shellcheck" | "zip";
 
 export type PipelineExecutionMode = "parallel" | "sync";

@@ -40,9 +40,9 @@ on:
         type: string
         required: true
       model:
-        description: Model alias or full identifier passed to the agent CLI.
+        description: Model alias or full identifier passed to the agent CLI; empty uses the adapter's shipped default.
         type: string
-        required: true
+        default: ''
       effort:
         description: Optional effort level (`low`, `medium`, `high`, `max`).
         type: string
@@ -111,6 +111,12 @@ on:
         description: Optional bearer/API token secret for `custom-command` adapter legs.
         required: false
     outputs:
+      adapter:
+        description: Effective agent adapter provider from the winning leg.
+        value: ${{ jobs.run-fallback.outputs.adapter || jobs.run-subscription.outputs.adapter || jobs.run-api-key.outputs.adapter }}
+      outcome:
+        description: Raw execution outcome from the winning leg (`success`, `failure`, or empty if all legs were skipped).
+        value: ${{ jobs.run-fallback.outputs.outcome || jobs.run-subscription.outputs.outcome || jobs.run-api-key.outputs.outcome }}
       leg-outcomes:
         description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff`) for verdict reduction.
         value: >-

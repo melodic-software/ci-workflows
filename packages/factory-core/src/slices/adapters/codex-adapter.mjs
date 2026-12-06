@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
+import { isClaudeModelIdentifier } from "../../shared/constants.mjs";
 import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from "./adapter-constants.mjs";
 import { canEditWorkspace, canUseWeb } from "./capabilities.ts";
 import { createStandardAgentAdapter } from "./pipeline.ts";
@@ -29,6 +30,11 @@ export function buildCodexArgs(request) {
   const args = ["exec", "--json"];
   const model = typeof request.model === "string" ? request.model.trim() : "";
   if (model !== "" && model !== "default") {
+    if (isClaudeModelIdentifier(model)) {
+      throw new RangeError(
+        `CodexAdapter refuses Claude model/alias "${model}"; omit model for Codex default or pass an OpenAI/Codex model ID`,
+      );
+    }
     args.push("--model", model);
   }
   args.push("-c", 'approval_policy="never"');

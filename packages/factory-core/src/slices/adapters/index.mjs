@@ -69,6 +69,8 @@ export {
 } from "./pipeline.ts";
 export {
   getProviderMetadata,
+  getProviderTierRouting,
+  PROVIDER_TIER_ROUTING,
   RUNNER_FALLBACK_CREDENTIAL_ENV,
   resolveProviderCredentialBinding,
   resolveRunnerCredentialValue,

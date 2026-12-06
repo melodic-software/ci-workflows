@@ -1,6 +1,9 @@
 import type {
+  AgentProviderId,
   BrokerGrant,
+  CapabilityTier,
   EffectKind,
+  ProviderTierRouting,
   RejectionCode,
   ResolvedFactoryConfig,
   ResolvedGrant,
@@ -45,8 +48,6 @@ export declare function resolveGrant(
   },
 ): ResolvedGrant;
 
-export type CapabilityTier = "fast" | "strong" | "frontier";
-
 export declare const ROUTING_RUBRIC_REF: string;
 export declare const CAPABILITY_TIERS: Readonly<{
   readonly frontier: "best";
@@ -63,7 +64,35 @@ export declare const EFFORT_ESCALATION: Readonly<{
 export declare const DEFAULT_CLAUDE_STAGE_MODELS: Readonly<
   Record<string, string>
 >;
+export interface ResolveTierForAdapterInput {
+  readonly adapter: AgentProviderId;
+  readonly tier: CapabilityTier;
+  readonly explicitModel?: string | undefined;
+  readonly defaultEffort?: string | undefined;
+  readonly explicitEffort?: string | undefined;
+  readonly dispatch?: boolean | undefined;
+}
+export interface ResolvedTierRouting {
+  readonly adapter: AgentProviderId;
+  readonly tier: CapabilityTier;
+  readonly model: string;
+  readonly dispatchModel: string;
+  readonly effort: string;
+  readonly supportsEffortFlag: boolean;
+}
+export declare const PROVIDER_TIER_ROUTING: Readonly<
+  Record<AgentProviderId, ProviderTierRouting>
+>;
 export declare function isForbiddenHaikuModel(model: string): boolean;
+export declare function isClaudeModelIdentifier(model: string): boolean;
 export declare function resolveClaudeCapabilityTier(
   model: string,
 ): CapabilityTier | null;
+export declare function validateAdapterModelCompatibility(
+  adapter: AgentProviderId,
+  model: string,
+  fieldLabel: string,
+): string | null;
+export declare function resolveTierForAdapter(
+  params: ResolveTierForAdapterInput,
+): ResolvedTierRouting;
