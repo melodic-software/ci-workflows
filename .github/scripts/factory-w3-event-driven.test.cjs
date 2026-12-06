@@ -282,6 +282,106 @@ test("Q3 fail-closed: factory-intake chains factory-dossier strictly for trusted
   assert.equal(ownerNoBroker.willChain, false);
 });
 
+test("factory-intake.yml resolves effective dossier-enabled from routing.stages.dossier, stages.dossier, or conveyor.dossier", async () => {
+  const { doc } = readWorkflow("factory-intake.yml");
+  const { executeCommand } = await import(
+    path.join(REPO_ROOT, ".github", "actions", "run-factory-core", "cli.mjs")
+  );
+
+  const resolveJob = doc.jobs["resolve-config"];
+  const dossierConfigStep = resolveJob.steps.find(
+    (s) => s.id === "dossier-config",
+  );
+  assert.ok(
+    dossierConfigStep,
+    "resolve-config must include dossier-config step",
+  );
+  assert.equal(dossierConfigStep.uses, "$/.github/actions/run-factory-core");
+  assert.equal(dossierConfigStep.with?.command, "resolve-config");
+  assert.equal(dossierConfigStep.with?.stage, "dossier");
+
+  function evalStepsExpr(expr, steps) {
+    const inner = String(expr)
+      .replace(/^\$\{\{\s*/u, "")
+      .replace(/\s*\}\}$/u, "")
+      .replace(/\bsteps\.([a-z0-9-]+)\.outputs\.([a-z0-9-]+)/gu, (_, s, o) =>
+        JSON.stringify(steps[s]?.outputs?.[o] ?? ""),
+      );
+    return new Function(`return (${inner});`)();
+  }
+
+  const cases = [
+    {
+      name: "stages.dossier.enabled: true with conveyor.dossier.enabled: false",
+      config: {
+        stages: { intake: { enabled: true }, dossier: { enabled: true } },
+        conveyor: { dossier: { enabled: false } },
+      },
+      expected: "true",
+    },
+    {
+      name: "routing.stages.dossier.enabled: true overrides stages.dossier.enabled: false",
+      config: {
+        stages: { intake: { enabled: true }, dossier: { enabled: false } },
+        routing: { stages: { dossier: { enabled: true } } },
+        conveyor: { dossier: { enabled: false } },
+      },
+      expected: "true",
+    },
+    {
+      name: "conveyor.dossier.enabled: true with stages.dossier.enabled: false",
+      config: {
+        stages: { intake: { enabled: true }, dossier: { enabled: false } },
+        conveyor: { dossier: { enabled: true } },
+      },
+      expected: "true",
+    },
+    {
+      name: "routing.stages.dossier.enabled: false overrides stages.dossier.enabled: true",
+      config: {
+        stages: { intake: { enabled: true }, dossier: { enabled: true } },
+        routing: { stages: { dossier: { enabled: false } } },
+        conveyor: { dossier: { enabled: false } },
+      },
+      expected: "false",
+    },
+    {
+      name: "all dossier toggles disabled",
+      config: {
+        stages: { intake: { enabled: true }, dossier: { enabled: false } },
+        conveyor: { dossier: { enabled: false } },
+      },
+      expected: "false",
+    },
+  ];
+
+  for (const tc of cases) {
+    const tmpDir = makeTemporaryDirectory("w3-intake-dossier-cfg-");
+    fs.writeFileSync(
+      path.join(tmpDir, ".factory.json"),
+      JSON.stringify({ schemaVersion: 1, ...tc.config }),
+      "utf8",
+    );
+    const intakeCfg = executeCommand({
+      command: "resolve-config",
+      workspaceDir: tmpDir,
+      configPath: ".factory.json",
+      stage: "intake",
+    });
+    const dossierCfg = executeCommand({
+      command: "resolve-config",
+      workspaceDir: tmpDir,
+      configPath: ".factory.json",
+      stage: "dossier",
+    });
+    const effective = evalStepsExpr(resolveJob.outputs["dossier-enabled"], {
+      config: { outputs: intakeCfg.outputs },
+      "dossier-config": { outputs: dossierCfg.outputs },
+    });
+    assert.equal(effective, tc.expected, tc.name);
+  }
+});
+
 test("deterministic Feature pre-classifier skips intake LLM legs and escalates cleanly", async () => {
   const { doc } = readWorkflow("factory-intake.yml");
   const featNeeds = {

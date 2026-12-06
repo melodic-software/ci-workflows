@@ -13,6 +13,7 @@ import type {
   RepoSnapshotInput,
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
+import { filterRecordsSince } from "./slices/daemon/index.mjs";
 import { computeFleetStatus } from "./slices/status/index.mjs";
 import { queryTraces } from "./slices/trace/index.mjs";
 
@@ -67,8 +68,10 @@ function buildTelemetryDashboardInput(
   records: readonly Record<string, unknown>[],
   observedAt: string,
   perfBudgetMs: number | undefined,
+  sinceCutoffMs: number | null = null,
 ): FactoryDashboardInput {
-  const rollups = records
+  const filteredRecords = filterRecordsSince(records, sinceCutoffMs);
+  const rollups = filteredRecords
     .map((rec) =>
       rec.kind === "kpi-rollup" && isKpiRollupRecord(rec.rollup)
         ? rec.rollup
@@ -86,11 +89,11 @@ function buildTelemetryDashboardInput(
   }
   return {
     bottlenecks: analyzeBottlenecks({
-      events: records,
+      events: filteredRecords,
       observedAt,
       ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
     }),
-    traces: queryTraces(records, { observedAt }),
+    traces: queryTraces(filteredRecords, { observedAt }),
   };
 }
 
@@ -126,6 +129,7 @@ export function loadDashboardInputPayload(
   inputPath: string,
   observedAt: string,
   perfBudgetMs: number | undefined,
+  sinceCutoffMs: number | null = null,
 ): FactoryDashboardInput {
   if (!existsSync(inputPath)) {
     throw new Error(`input file not found: ${inputPath}`);
@@ -144,7 +148,12 @@ export function loadDashboardInputPayload(
 
   if (!parsedAsJson) {
     const records = readJsonlRecords(inputPath);
-    return buildTelemetryDashboardInput(records, observedAt, perfBudgetMs);
+    return buildTelemetryDashboardInput(
+      records,
+      observedAt,
+      perfBudgetMs,
+      sinceCutoffMs,
+    );
   }
 
   if (Array.isArray(parsed)) {
@@ -160,6 +169,7 @@ export function loadDashboardInputPayload(
         parsed.filter(isRecord),
         observedAt,
         perfBudgetMs,
+        sinceCutoffMs,
       );
     }
     if (isRepoSnapshotArray(parsed)) {
@@ -192,7 +202,12 @@ export function loadDashboardInputPayload(
     };
   }
   if (isTelemetryRecord(parsed)) {
-    return buildTelemetryDashboardInput([parsed], observedAt, perfBudgetMs);
+    return buildTelemetryDashboardInput(
+      [parsed],
+      observedAt,
+      perfBudgetMs,
+      sinceCutoffMs,
+    );
   }
   return parsed as FactoryDashboardInput;
 }

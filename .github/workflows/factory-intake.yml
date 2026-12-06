@@ -126,7 +126,7 @@ jobs:
       already-triaged: ${{ steps.dedup.outputs.already-triaged || 'false' }}
       body-sha256: ${{ steps.dedup.outputs.body-sha256 || '' }}
       existing-comment-id: ${{ steps.dedup.outputs.existing-comment-id || '' }}
-      dossier-enabled: ${{ steps.config.outputs.dossier-enabled || 'false' }}
+      dossier-enabled: ${{ (steps.dossier-config.outputs.stage-enabled == 'true' || steps.config.outputs.dossier-enabled == 'true') && 'true' || 'false' }}
       deterministic-feature: ${{ steps.precheck.outputs.deterministic-feature || 'false' }}
       preclassify-reason: ${{ steps.precheck.outputs.preclassify-reason || '' }}
       trusted-org-author: ${{ steps.precheck.outputs.trusted-org-author || 'false' }}
@@ -155,6 +155,16 @@ jobs:
           command: resolve-config
           config-path: ${{ inputs.config-path }}
           stage: intake
+
+      - name: Resolve dossier stage configuration
+        id: dossier-config
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: dossier
+          write-summary: 'false'
 
       - name: Derive trace context
         id: trace

@@ -43,6 +43,7 @@ import {
 import { collectRepoSnapshotsBatch } from "./repo-snapshot-batch.ts";
 import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
 import { createTelemetryCollector } from "./telemetry-collector.ts";
+import { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 import { resolveGitHubToken, scrubToken } from "./token-provider.ts";
 
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
@@ -166,6 +167,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let activeCycleErrors: CollectorErrorEntry[] = [];
   const rollupHistory: KpiRollup[] = [];
 
+  const sinceCutoffMs = parseSinceCutoff(options.since)?.ms ?? null;
   const telemetryCollector = createTelemetryCollector({
     client,
     ...(options.since ? { since: options.since } : {}),
@@ -240,7 +242,10 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
 
       const fileTelemetryRecords =
         options.telemetryFile && existsSync(options.telemetryFile)
-          ? readJsonlRecords(options.telemetryFile)
+          ? filterRecordsSince(
+              readJsonlRecords(options.telemetryFile),
+              sinceCutoffMs,
+            )
           : [];
       const telemetryRecords = enableLiveTelemetry
         ? await telemetryCollector.collectCycle({

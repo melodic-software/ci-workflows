@@ -23,7 +23,9 @@ import {
 } from "./slices/bottlenecks/index.mjs";
 import {
   createMonitorDaemon,
+  filterRecordsSince,
   loadMonitorConfig,
+  parseSinceCutoff,
 } from "./slices/daemon/index.mjs";
 import {
   computeFleetStatus,
@@ -83,10 +85,15 @@ export async function runCli(
   ];
   const org = values.org?.trim() || fileConfig.org;
   const since = values.since?.trim() || fileConfig.since;
-  if (since !== undefined && !Number.isFinite(Date.parse(since))) {
-    throw new RangeError(
-      `--since must be a valid ISO-8601 timestamp (got "${since}")`,
-    );
+  let sinceCutoffMs: number | null = null;
+  if (since !== undefined) {
+    try {
+      sinceCutoffMs = parseSinceCutoff(since)?.ms ?? null;
+    } catch {
+      throw new RangeError(
+        `--since must be a valid ISO-8601 timestamp (got "${since}")`,
+      );
+    }
   }
   const tokenCmd = values["token-cmd"]?.trim() || undefined;
   const reposRoot = values["repos-root"]?.trim() || undefined;
@@ -133,7 +140,9 @@ export async function runCli(
   }
 
   if (command === "bottlenecks") {
-    const events = values.telemetry ? readJsonlRecords(values.telemetry) : [];
+    const events = values.telemetry
+      ? filterRecordsSince(readJsonlRecords(values.telemetry), sinceCutoffMs)
+      : [];
     let repoSnapshots: RepoSnapshotInput[] = [];
     if (values.snapshot) {
       repoSnapshots = loadSnapshotFile(values.snapshot);
@@ -178,7 +187,9 @@ export async function runCli(
   }
 
   if (command === "trace") {
-    const records = values.telemetry ? readJsonlRecords(values.telemetry) : [];
+    const records = values.telemetry
+      ? filterRecordsSince(readJsonlRecords(values.telemetry), sinceCutoffMs)
+      : [];
     const entityKind = values.pr
       ? "pr"
       : values.issue
@@ -262,7 +273,6 @@ export async function runCli(
       ...(since ? { since } : {}),
       ...(tokenCmd ? { tokenCmd } : {}),
       ...(values.telemetry ? { telemetryFile: values.telemetry } : {}),
-      ...(since ? { since } : {}),
       ...(reposRoot ? { reposRoot } : {}),
       ...(staleDays !== undefined ? { staleDays } : {}),
       ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
