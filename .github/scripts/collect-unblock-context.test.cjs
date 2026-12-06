@@ -1,0 +1,507 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const {
+  baseBotLogin,
+  collectUnblockContext,
+  decodeLogPayload,
+  filterUnresolvedThreads,
+  inferPipelineOutcome,
+  isTrustedFeedback,
+  isTrustedMarker,
+  parseConfiguredBots,
+  selectLatestChangesRequestedReviews,
+} = require("../actions/collect-unblock-context/collect.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
+const SHA_A = "a".repeat(40);
+
+test("collectUnblockContext short-circuits fail-closed on non-positive or non-integer PR_NUMBER without API calls", async () => {
+  const dir = makeTemporaryDirectory("collect-unblock-invalid-pr-");
+  for (const badPr of ["", "0", "-5", "abc", "NaN"]) {
+    const payloadFile = path.join(dir, `payload-${badPr || "empty"}.json`);
+    let apiCalled = false;
+    const outputs = {};
+    await collectUnblockContext({
+      github: {
+        graphql: async () => {
+          apiCalled = true;
+          throw new Error("graphql should not be called");
+        },
+        paginate: async () => {
+          apiCalled = true;
+          throw new Error("paginate should not be called");
+        },
+        rest: {},
+      },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: {
+        setOutput: (k, v) => {
+          outputs[k] = v;
+        },
+        info: () => {},
+      },
+      env: {
+        PR_NUMBER: badPr,
+        EVAL_PAYLOAD_FILE: payloadFile,
+      },
+    });
+
+    assert.equal(apiCalled, false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(payloadFile, "utf8")), {
+      unblockEnabled: false,
+    });
+    assert.deepEqual(outputs, {
+      "head-sha": "",
+      "head-ref": "",
+      "base-ref": "",
+    });
+  }
+});
+
+test("parseConfiguredBots, isTrustedMarker, and isTrustedFeedback enforce strict bot and association boundaries", () => {
+  assert.equal(baseBotLogin("Cursor-Bugbot[bot]"), "cursor-bugbot");
+  assert.deepEqual(
+    [...parseConfiguredBots('["Cursor-Bugbot[bot]", "", "claude"]')],
+    ["cursor-bugbot", "claude"],
+  );
+  assert.deepEqual([...parseConfiguredBots("{malformed")], []);
+  assert.deepEqual([...parseConfiguredBots('"not-an-array"')], []);
+
+  assert.equal(
+    isTrustedMarker({ user: { type: "Bot", login: "github-actions[bot]" } }),
+    true,
+  );
+  assert.equal(
+    isTrustedMarker({
+      user: { type: "Bot", login: "melodic-automation-lanes[bot]" },
+    }),
+    true,
+  );
+  assert.equal(
+    isTrustedMarker({ user: { type: "User", login: "github-actions[bot]" } }),
+    false,
+  );
+  assert.equal(
+    isTrustedMarker({ user: { type: "Bot", login: "untrusted-bot[bot]" } }),
+    false,
+  );
+
+  const feedbackBots = new Set(["github-actions", "cursor-bugbot"]);
+  assert.equal(
+    isTrustedFeedback({
+      login: "external-user",
+      isBot: false,
+      association: "CONTRIBUTOR",
+      feedbackBots,
+    }),
+    false,
+  );
+  assert.equal(
+    isTrustedFeedback({
+      login: "maintainer",
+      isBot: false,
+      association: "COLLABORATOR",
+      feedbackBots,
+    }),
+    true,
+  );
+  assert.equal(
+    isTrustedFeedback({
+      login: "cursor-bugbot[bot]",
+      isBot: true,
+      association: "NONE",
+      feedbackBots,
+    }),
+    true,
+  );
+  assert.equal(
+    isTrustedFeedback({
+      login: "cursor-bugbot[bot]",
+      isBot: false,
+      association: "NONE",
+      feedbackBots,
+    }),
+    false,
+  );
+});
+
+test("filterUnresolvedThreads marks autoResolvable only for configured bots and excludes resolved or untrusted threads", () => {
+  const configuredBots = new Set(["cursor-bugbot"]);
+  const feedbackBots = new Set(["github-actions", "cursor-bugbot"]);
+  const threads = filterUnresolvedThreads(
+    [
+      {
+        id: "T_resolved",
+        isResolved: true,
+        path: "a.ts",
+        line: 1,
+        comments: {
+          nodes: [
+            {
+              author: { __typename: "Bot", login: "cursor-bugbot[bot]" },
+              authorAssociation: "NONE",
+              body: "already fixed",
+            },
+          ],
+        },
+      },
+      {
+        id: "T_configured_bot",
+        isResolved: false,
+        path: "b.ts",
+        line: 10,
+        comments: {
+          nodes: [
+            {
+              author: { __typename: "Bot", login: "cursor-bugbot[bot]" },
+              authorAssociation: "NONE",
+              body: "null deref",
+            },
+          ],
+        },
+      },
+      {
+        id: "T_marker_only_bot",
+        isResolved: false,
+        path: "c.ts",
+        line: 12,
+        comments: {
+          nodes: [
+            {
+              author: { __typename: "Bot", login: "github-actions[bot]" },
+              authorAssociation: "NONE",
+              body: "workflow notice",
+            },
+          ],
+        },
+      },
+      {
+        id: "T_owner",
+        isResolved: false,
+        path: "d.ts",
+        line: 20,
+        comments: {
+          nodes: [
+            {
+              author: { __typename: "User", login: "owner-user" },
+              authorAssociation: "OWNER",
+              body: "rename variable",
+            },
+          ],
+        },
+      },
+      {
+        id: "T_external",
+        isResolved: false,
+        path: "e.ts",
+        line: 30,
+        comments: {
+          nodes: [
+            {
+              author: { __typename: "User", login: "driveby" },
+              authorAssociation: "NONE",
+              body: "untrusted",
+            },
+          ],
+        },
+      },
+    ],
+    { configuredBots, feedbackBots },
+  );
+
+  assert.deepEqual(
+    threads.map((t) => [t.id, t.authorIsBot, t.autoResolvable]),
+    [
+      ["T_configured_bot", true, true],
+      ["T_marker_only_bot", true, false],
+      ["T_owner", false, false],
+    ],
+  );
+});
+
+test("selectLatestChangesRequestedReviews keeps only active trusted changes-requested reviews and caps at 5", () => {
+  const feedbackBots = new Set(["github-actions"]);
+  const findings = selectLatestChangesRequestedReviews(
+    [
+      {
+        user: { id: 1, login: "alice", type: "User" },
+        author_association: "OWNER",
+        state: "CHANGES_REQUESTED",
+        body: "Old request later approved",
+      },
+      {
+        user: { id: 1, login: "alice", type: "User" },
+        author_association: "OWNER",
+        state: "APPROVED",
+        body: "LGTM",
+      },
+      {
+        user: { id: 2, login: "bob", type: "User" },
+        author_association: "MEMBER",
+        state: "CHANGES_REQUESTED",
+        body: "Dismissed later",
+      },
+      {
+        user: { id: 2, login: "bob", type: "User" },
+        author_association: "MEMBER",
+        state: "DISMISSED",
+        body: "",
+      },
+      {
+        user: { id: 3, login: "stranger", type: "User" },
+        author_association: "NONE",
+        state: "CHANGES_REQUESTED",
+        body: "Untrusted review",
+      },
+      ...Array.from({ length: 6 }, (_, i) => ({
+        user: { id: 10 + i, login: `member-${i}`, type: "User" },
+        author_association: "MEMBER",
+        state: "CHANGES_REQUESTED",
+        body: `Finding ${i + 1}`,
+      })),
+    ],
+    feedbackBots,
+  );
+
+  assert.deepEqual(findings, [
+    { severity: "changes-requested", message: "Finding 2" },
+    { severity: "changes-requested", message: "Finding 3" },
+    { severity: "changes-requested", message: "Finding 4" },
+    { severity: "changes-requested", message: "Finding 5" },
+    { severity: "changes-requested", message: "Finding 6" },
+  ]);
+});
+
+test("decodeLogPayload and inferPipelineOutcome handle all payload types and fallback precedence", () => {
+  assert.equal(decodeLogPayload("plain"), "plain");
+  assert.equal(decodeLogPayload(Buffer.from("buf-log", "utf8")), "buf-log");
+  const ab = new TextEncoder().encode("ab-log").buffer;
+  assert.equal(decodeLogPayload(ab), "ab-log");
+  assert.equal(decodeLogPayload(null), "");
+
+  assert.equal(
+    inferPipelineOutcome({
+      inputPipelineOutcome: " HOLD ",
+      failingChecks: [{ name: "Factory PR Pipeline" }],
+      reviewFindings: [],
+    }),
+    "hold",
+  );
+  assert.equal(
+    inferPipelineOutcome({
+      inputPipelineOutcome: "",
+      failingChecks: [{ name: "Factory PR Pipeline" }],
+      reviewFindings: [],
+    }),
+    "fail",
+  );
+  assert.equal(
+    inferPipelineOutcome({
+      inputPipelineOutcome: "",
+      failingChecks: [{ name: "Unit Tests" }],
+      reviewFindings: [{ severity: "changes-requested", message: "fix" }],
+    }),
+    "hold",
+  );
+  assert.equal(
+    inferPipelineOutcome({
+      inputPipelineOutcome: "",
+      failingChecks: [{ name: "Unit Tests" }],
+      reviewFindings: [],
+    }),
+    "pass",
+  );
+});
+
+test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors, and skips logs when annotations >= 200 chars", async () => {
+  const dir = makeTemporaryDirectory("collect-unblock-enrichment-");
+  const payloadFile = path.join(dir, "unblock-eval.json");
+  const infoMessages = [];
+  const logCalls = [];
+  const bigLog = `${"x".repeat(70000)}TAIL_MARKER`;
+
+  const github = {
+    graphql: async () => ({
+      repository: {
+        pullRequest: {
+          state: "OPEN",
+          isDraft: false,
+          isCrossRepository: false,
+          headRefOid: SHA_A,
+          headRefName: "feat/unblock",
+          baseRefName: "main",
+          headRepository: { nameWithOwner: "acme/demo" },
+          baseRepository: { nameWithOwner: "acme/demo" },
+          labels: {
+            pageInfo: { hasNextPage: false },
+            nodes: [{ name: "bug" }],
+          },
+          reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+        },
+      },
+    }),
+    paginate: async (fn) => {
+      if (fn === github.rest.issues.listComments) {
+        return [
+          {
+            user: { type: "Bot", login: "github-actions[bot]" },
+            body: "<!-- factory-unblock-round: 1 -->",
+          },
+          {
+            user: { type: "User", login: "attacker" },
+            body: "<!-- factory-unblock-round: 99 -->",
+          },
+        ];
+      }
+      return [];
+    },
+    rest: {
+      issues: { listComments: async () => ({ data: [] }) },
+      pulls: { listReviews: async () => ({ data: [] }) },
+      checks: {
+        listForRef: async () => ({
+          data: {
+            check_runs: [
+              {
+                id: 101,
+                name: "Big Log Check",
+                conclusion: "failure",
+                app: { slug: "github-actions" },
+                details_url:
+                  "https://github.com/acme/demo/actions/runs/1/job/501",
+                output: { title: "", summary: "" },
+              },
+              {
+                id: 102,
+                name: "Rich Annotation Check",
+                conclusion: "timed_out",
+                app: { slug: "github-actions" },
+                details_url:
+                  "https://github.com/acme/demo/actions/runs/1/job/502",
+                output: { title: "", summary: "" },
+              },
+              {
+                id: 103,
+                name: "Erroring API Check",
+                conclusion: "action_required",
+                app: { slug: "github-actions" },
+                details_url:
+                  "https://github.com/acme/demo/actions/runs/1/job/503",
+                output: { title: "", summary: "" },
+              },
+              {
+                id: 104,
+                name: "Passing Check",
+                conclusion: "success",
+                app: { slug: "github-actions" },
+                output: { title: "", summary: "" },
+              },
+            ],
+          },
+        }),
+        listAnnotations: async ({ check_run_id }) => {
+          if (check_run_id === 102) {
+            return { data: [{ message: "A".repeat(250) }] };
+          }
+          if (check_run_id === 103) {
+            throw new Error("annotations forbidden");
+          }
+          return { data: [] };
+        },
+      },
+      actions: {
+        downloadJobLogsForWorkflowRun: async ({ job_id }) => {
+          logCalls.push(job_id);
+          if (job_id === 503) {
+            throw new Error("log expired");
+          }
+          return { data: Buffer.from(bigLog, "utf8") };
+        },
+      },
+    },
+  };
+
+  await collectUnblockContext({
+    github,
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: {
+      setOutput: () => {},
+      info: (msg) => infoMessages.push(msg),
+    },
+    env: {
+      PR_NUMBER: "42",
+      UNBLOCK_ENABLED: "true",
+      REVIEWERS_TRUSTED_BOTS: "[]",
+      MAX_ROUNDS: "4",
+      INPUT_PIPELINE_OUTCOME: "",
+      TRIGGER_EVENT: "workflow_dispatch",
+      EVAL_PAYLOAD_FILE: payloadFile,
+    },
+  });
+
+  const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+  assert.equal(payload.maxRounds, 4);
+  assert.deepEqual(payload.labels, ["bug"]);
+  assert.equal(payload.comments.length, 1);
+  assert.equal(payload.failingChecks.length, 3);
+  assert.equal(payload.failingChecks[0].rawLog.length, 65536);
+  assert.equal(payload.failingChecks[0].rawLog.endsWith("TAIL_MARKER"), true);
+  assert.deepEqual(logCalls, [501, 503]);
+  assert.equal(infoMessages.length, 2);
+});
+
+test("collect-unblock-context composite action stays thin, env-bound, and free of parent traversals", () => {
+  const wfPath = path.join(
+    REPO_ROOT,
+    ".github",
+    "workflows",
+    "factory-pr-pipeline-unblock.yml",
+  );
+  const actionPath = path.join(
+    REPO_ROOT,
+    ".github",
+    "actions",
+    "collect-unblock-context",
+    "action.yml",
+  );
+  const scriptPath = path.join(
+    REPO_ROOT,
+    ".github",
+    "actions",
+    "collect-unblock-context",
+    "collect.cjs",
+  );
+
+  const wfDoc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
+  const fetchStep = wfDoc.jobs["resolve-unblock"].steps.find(
+    (s) => s.id === "fetch",
+  );
+  assert.equal(fetchStep?.uses, "$/.github/actions/collect-unblock-context");
+  assert.equal(fetchStep?.with?.script, undefined);
+
+  const actionDoc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+  const collectStep = actionDoc.runs.steps.find((s) => s.id === "collect");
+  const scriptLines = String(collectStep?.with?.script || "")
+    .trim()
+    .split("\n");
+  assert.ok(scriptLines.length <= 5, "wrapper script must remain thin");
+  assert.doesNotMatch(
+    String(collectStep?.with?.script || ""),
+    /\$\{\{/u,
+    "wrapper script must not interpolate workflow expressions",
+  );
+
+  const collectSource = fs.readFileSync(scriptPath, "utf8");
+  assert.doesNotMatch(
+    collectSource,
+    /\.\.\//u,
+    "collect.cjs must not contain parent directory traversals",
+  );
+});

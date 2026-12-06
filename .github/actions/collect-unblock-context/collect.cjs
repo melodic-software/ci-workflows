@@ -1,0 +1,353 @@
+"use strict";
+
+const fs = require("node:fs");
+
+const FEEDBACK_ASSOC = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
+const FAILING_CONCLUSIONS = new Set([
+  "failure",
+  "timed_out",
+  "action_required",
+]);
+const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
+const MAX_ENRICHED_CHECKS = 5;
+const MAX_LOG_BYTES = 65536;
+const MIN_ANNOTATION_CHARS_TO_SKIP_LOG = 200;
+
+const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      state isDraft isCrossRepository headRefOid headRefName baseRefName
+      headRepository { nameWithOwner }
+      baseRepository { nameWithOwner }
+      labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
+      reviewThreads(first: 100) {
+        pageInfo { hasNextPage }
+        nodes {
+          id isResolved path line
+          comments(first: 1) { nodes { author { __typename login } authorAssociation body } }
+        }
+      }
+    }
+  }
+}`;
+
+function baseBotLogin(login) {
+  return String(login || "")
+    .replace(/\[bot\]$/iu, "")
+    .toLowerCase();
+}
+
+function parseConfiguredBots(rawJson) {
+  let configuredBots = [];
+  try {
+    const parsed = JSON.parse(rawJson || "[]");
+    if (Array.isArray(parsed)) configuredBots = parsed;
+  } catch {
+    configuredBots = [];
+  }
+  return new Set(configuredBots.map(baseBotLogin).filter(Boolean));
+}
+
+function isTrustedFeedback({ login, isBot, association, feedbackBots }) {
+  return (
+    FEEDBACK_ASSOC.has(String(association || "").toUpperCase()) ||
+    (Boolean(isBot) && feedbackBots.has(baseBotLogin(login)))
+  );
+}
+
+function isTrustedMarker(comment) {
+  return (
+    comment?.user?.type === "Bot" &&
+    MARKER_BOTS.has(baseBotLogin(comment?.user?.login))
+  );
+}
+
+function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
+  return (rawThreads || [])
+    .filter((thread) => {
+      if (!thread || thread.isResolved) return false;
+      const first = thread.comments?.nodes?.[0];
+      return isTrustedFeedback({
+        login: first?.author?.login,
+        isBot: first?.author?.__typename === "Bot",
+        association: first?.authorAssociation,
+        feedbackBots,
+      });
+    })
+    .map((thread) => {
+      const first = thread.comments?.nodes?.[0];
+      const authorLogin = first?.author?.login || "";
+      const authorIsBot = first?.author?.__typename === "Bot";
+      return {
+        id: thread.id,
+        path: thread.path || "",
+        line: thread.line || undefined,
+        authorLogin,
+        authorIsBot,
+        autoResolvable:
+          authorIsBot && configuredBots.has(baseBotLogin(authorLogin)),
+        body: first?.body || "",
+      };
+    });
+}
+
+function decodeLogPayload(data) {
+  if (typeof data === "string") return data;
+  if (Buffer.isBuffer(data)) return data.toString("utf8");
+  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
+  return "";
+}
+
+async function collectFailingChecks({ github, repo, core, headSha }) {
+  const checksRes = await github.rest.checks.listForRef({
+    ...repo,
+    ref: headSha,
+    per_page: 100,
+  });
+  const rawFailed = (checksRes.data.check_runs || []).filter((check) =>
+    FAILING_CONCLUSIONS.has(String(check.conclusion || "")),
+  );
+  let enrichedCount = 0;
+  const failingChecks = [];
+
+  for (const check of rawFailed) {
+    const excerpt = String(
+      check.output?.summary || check.output?.title || "",
+    ).trim();
+    let annotations = [];
+    let rawLog = "";
+
+    if (!excerpt && enrichedCount < MAX_ENRICHED_CHECKS) {
+      const urlMatch = JOB_URL_RE.exec(String(check.details_url || ""));
+      const numericId =
+        Number.isSafeInteger(Number(check.id)) && Number(check.id) > 0
+          ? Number(check.id)
+          : null;
+      const jobId = urlMatch ? Number.parseInt(urlMatch[1], 10) : numericId;
+      const isActionsCheck =
+        String(check.app?.slug || "").toLowerCase() === "github-actions";
+
+      if (numericId || (isActionsCheck && jobId)) {
+        enrichedCount += 1;
+        if (numericId) {
+          try {
+            const annRes = await github.rest.checks.listAnnotations({
+              ...repo,
+              check_run_id: numericId,
+              per_page: 25,
+            });
+            annotations = Array.isArray(annRes.data) ? annRes.data : [];
+          } catch (err) {
+            core.info(
+              `Check annotations fetch skipped for ${check.name}: ${err.message || err}`,
+            );
+          }
+        }
+        const annChars = annotations.reduce(
+          (sum, ann) => sum + String(ann?.message || "").length,
+          0,
+        );
+        if (
+          isActionsCheck &&
+          annChars < MIN_ANNOTATION_CHARS_TO_SKIP_LOG &&
+          jobId &&
+          github.rest.actions?.downloadJobLogsForWorkflowRun
+        ) {
+          try {
+            const logRes =
+              await github.rest.actions.downloadJobLogsForWorkflowRun({
+                ...repo,
+                job_id: jobId,
+              });
+            rawLog = decodeLogPayload(logRes.data).slice(-MAX_LOG_BYTES);
+          } catch (err) {
+            core.info(
+              `Job log fetch skipped for ${check.name} (job ${jobId}): ${err.message || err}`,
+            );
+          }
+        }
+      }
+    }
+
+    failingChecks.push({
+      name: check.name || "check",
+      conclusion: check.conclusion || "failure",
+      excerpt,
+      ...(annotations.length > 0 ? { annotations } : {}),
+      ...(rawLog ? { rawLog } : {}),
+    });
+  }
+
+  return failingChecks;
+}
+
+function selectLatestChangesRequestedReviews(allReviews, feedbackBots) {
+  const latestByReviewer = new Map();
+  for (const review of allReviews || []) {
+    if (
+      !isTrustedFeedback({
+        login: review.user?.login,
+        isBot: review.user?.type === "Bot",
+        association: review.author_association,
+        feedbackBots,
+      })
+    ) {
+      continue;
+    }
+    const reviewerKey = String(review.user?.id ?? review.user?.login ?? "");
+    if (
+      reviewerKey &&
+      (review.state === "CHANGES_REQUESTED" ||
+        review.state === "APPROVED" ||
+        review.state === "DISMISSED")
+    ) {
+      latestByReviewer.set(reviewerKey, review);
+    }
+  }
+  return [...latestByReviewer.values()]
+    .filter(
+      (review) =>
+        review.state === "CHANGES_REQUESTED" &&
+        String(review.body || "").trim() !== "",
+    )
+    .slice(-5)
+    .map((review) => ({
+      severity: "changes-requested",
+      message: review.body || "",
+    }));
+}
+
+function inferPipelineOutcome({
+  inputPipelineOutcome,
+  failingChecks,
+  reviewFindings,
+}) {
+  const explicit = String(inputPipelineOutcome || "")
+    .trim()
+    .toLowerCase();
+  if (explicit) return explicit;
+  if (failingChecks.some((check) => /pipeline/iu.test(check.name))) {
+    return "fail";
+  }
+  return reviewFindings.length > 0 ? "hold" : "pass";
+}
+
+async function collectUnblockContext({ github, context, core, env }) {
+  const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
+  const maxRounds = Number.parseInt(env.MAX_ROUNDS || "3", 10);
+  const payloadFile = env.EVAL_PAYLOAD_FILE;
+
+  if (!Number.isInteger(prNumber) || prNumber <= 0) {
+    fs.writeFileSync(
+      payloadFile,
+      JSON.stringify({ unblockEnabled: false }),
+      "utf8",
+    );
+    core.setOutput("head-sha", "");
+    core.setOutput("head-ref", "");
+    core.setOutput("base-ref", "");
+    return;
+  }
+
+  const gql = await github.graphql(PR_UNBLOCK_CONTEXT_QUERY, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    number: prNumber,
+  });
+  const pr = gql.repository?.pullRequest;
+  const headSha = pr?.headRefOid || "";
+  const headRef = pr?.headRefName || "";
+  const baseRef = pr?.baseRefName || "";
+  core.setOutput("head-sha", headSha);
+  core.setOutput("head-ref", headRef);
+  core.setOutput("base-ref", baseRef);
+
+  const configuredBots = parseConfiguredBots(env.REVIEWERS_TRUSTED_BOTS);
+  const feedbackBots = new Set([...MARKER_BOTS, ...configuredBots]);
+
+  const allComments = await github.paginate(github.rest.issues.listComments, {
+    ...context.repo,
+    issue_number: prNumber,
+    per_page: 100,
+  });
+  const comments = allComments
+    .filter(isTrustedMarker)
+    .map((comment) => ({ body: comment.body || "" }));
+
+  const unresolvedThreads = filterUnresolvedThreads(pr?.reviewThreads?.nodes, {
+    configuredBots,
+    feedbackBots,
+  });
+
+  let failingChecks = [];
+  let reviewFindings = [];
+  if (headSha) {
+    failingChecks = await collectFailingChecks({
+      github,
+      repo: context.repo,
+      core,
+      headSha,
+    });
+    const allReviews = await github.paginate(github.rest.pulls.listReviews, {
+      ...context.repo,
+      pull_number: prNumber,
+      per_page: 100,
+    });
+    reviewFindings = selectLatestChangesRequestedReviews(
+      allReviews,
+      feedbackBots,
+    );
+  }
+
+  const pipelineOutcome = inferPipelineOutcome({
+    inputPipelineOutcome: env.INPUT_PIPELINE_OUTCOME,
+    failingChecks,
+    reviewFindings,
+  });
+
+  fs.writeFileSync(
+    payloadFile,
+    JSON.stringify({
+      unblockEnabled: env.UNBLOCK_ENABLED === "true",
+      maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
+      prNumber,
+      headSha,
+      headRef,
+      baseRef,
+      triggerEvent: env.TRIGGER_EVENT || "",
+      prState: pr?.state || "",
+      isDraft: Boolean(pr?.isDraft),
+      isCrossRepository: Boolean(pr?.isCrossRepository),
+      headRepoFullName: pr?.headRepository?.nameWithOwner || "",
+      baseRepoFullName: pr?.baseRepository?.nameWithOwner || "",
+      labels: (pr?.labels?.nodes || [])
+        .map((label) => label?.name || "")
+        .filter(Boolean),
+      labelsTruncated: Boolean(pr?.labels?.pageInfo?.hasNextPage),
+      ciStatusFailed: failingChecks.length > 0,
+      pipelineOutcome,
+      unresolvedThreadCount: unresolvedThreads.length,
+      configuredReviewerBots: [...configuredBots],
+      failingChecks,
+      reviewFindings,
+      unresolvedThreads,
+      comments,
+    }),
+    "utf8",
+  );
+}
+
+module.exports = Object.freeze({
+  PR_UNBLOCK_CONTEXT_QUERY,
+  baseBotLogin,
+  collectFailingChecks,
+  collectUnblockContext,
+  decodeLogPayload,
+  filterUnresolvedThreads,
+  inferPipelineOutcome,
+  isTrustedFeedback,
+  isTrustedMarker,
+  parseConfiguredBots,
+  selectLatestChangesRequestedReviews,
+});

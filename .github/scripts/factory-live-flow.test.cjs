@@ -549,7 +549,18 @@ test("factory-pr-pipeline-unblock.yml fetch enriches only github-actions logs, r
   const fetchStep = doc.jobs["resolve-unblock"].steps.find(
     (s) => s.id === "fetch",
   );
-  assert.ok(fetchStep?.with?.script);
+  assert.equal(fetchStep?.uses, "$/.github/actions/collect-unblock-context");
+  const actionDir = path.join(
+    REPO_ROOT,
+    ".github",
+    "actions",
+    "collect-unblock-context",
+  );
+  const actionDoc = parseWorkflow(
+    fs.readFileSync(path.join(actionDir, "action.yml"), "utf8"),
+  );
+  const collectStep = actionDoc.runs.steps.find((s) => s.id === "collect");
+  assert.ok(collectStep?.with?.script);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-unblock-fetch-"));
   try {
@@ -700,7 +711,7 @@ test("factory-pr-pipeline-unblock.yml fetch enriches only github-actions logs, r
       },
     };
 
-    await runGithubScript(fetchStep.with.script, {
+    await runGithubScript(collectStep.with.script, {
       github,
       context: { repo: { owner: "acme", repo: "demo" } },
       core: {
@@ -710,6 +721,7 @@ test("factory-pr-pipeline-unblock.yml fetch enriches only github-actions logs, r
         info: () => {},
       },
       env: {
+        ACTION_PATH: actionDir,
         PR_NUMBER: "77",
         UNBLOCK_ENABLED: "true",
         REVIEWERS_TRUSTED_BOTS: JSON.stringify(["cursor-bugbot", "claude"]),

@@ -62,6 +62,24 @@ export function isQuotaOnlyLegFailure(
 }
 
 /**
+ * Return true when any executed leg failed with a non-quota error class
+ * (such as timeout, crash, or auth) that must remain strictly fail-closed.
+ */
+function hasNonQuotaLegFailure(
+  legOutcomes: readonly StageLegOutcomeInput[] | undefined,
+): boolean {
+  if (!Array.isArray(legOutcomes) || legOutcomes.length === 0) return false;
+  return legOutcomes.some(
+    (leg) =>
+      leg &&
+      leg.result === "failure" &&
+      !QUOTA_FAILURE_CLASSES.has(
+        String(leg.failureClass || leg.laneClass || "").trim(),
+      ),
+  );
+}
+
+/**
  * Determine whether an unavailable AI stage may gracefully degrade to Tier-3
  * deterministic-only mode.
  */
@@ -203,7 +221,8 @@ export function resolveStageWithCodexFallback(params: {
       providerDisabled,
       quotaExhausted: decision.eligible && !disabledByFlag,
       codexHasUnresolvedFindings: decision.hasUnresolvedFindings,
-      hasNonMissingFailure: laneResult.hasNonMissingFailure,
+      hasNonMissingFailure:
+        laneResult.hasNonMissingFailure || !decision.eligible,
     });
     if (tier3.degraded) {
       if (degradedReasons && tier3.reason) degradedReasons.push(tier3.reason);
@@ -285,7 +304,7 @@ export function reduceSpecVerifyStage(params: {
       providerDisabled: Boolean(degradation?.specProviderDisabled),
       quotaExhausted: isQuotaOnlyLegFailure(degradation?.specLegOutcomes),
       codexHasUnresolvedFindings: false,
-      hasNonMissingFailure: false,
+      hasNonMissingFailure: hasNonQuotaLegFailure(degradation?.specLegOutcomes),
     });
     if (specTier3.degraded) {
       if (specTier3.reason) degradedReasons.push(specTier3.reason);
