@@ -136,6 +136,8 @@ jobs:
       preclassify-reason: ${{ steps.precheck.outputs.preclassify-reason || '' }}
       trusted-org-author: ${{ steps.precheck.outputs.trusted-org-author || 'false' }}
       trusted-actor-reason: ${{ steps.precheck.outputs.trusted-actor-reason || '' }}
+      scope-excluded: ${{ steps.scope-check.outputs.scope-excluded || 'false' }}
+      scope-exclusion-reason: ${{ steps.scope-check.outputs.scope-exclusion-reason || '' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,6 +194,8 @@ jobs:
           CONTEXT_DIR: ${{ runner.temp }}/factory-intake-context
           DEDUP_INPUT_FILE: ${{ runner.temp }}/factory-intake-dedup-input.json
           PRECHECK_INPUT_FILE: ${{ runner.temp }}/factory-intake-precheck-input.json
+          ADMISSION_INPUT_FILE: ${{ runner.temp }}/factory-intake-admission-input.json
+          SCOPE_MEMORY_PATHS: ${{ steps.config.outputs.conwip-scope-memory-paths }}
         with:
           script: |
             const fs = require('node:fs');
@@ -247,6 +251,24 @@ jobs:
                 'utf8',
               );
             }
+            if (process.env.ADMISSION_INPUT_FILE) {
+              let scopeMemoryPaths = ['.out-of-scope/', 'SCOPE.md'];
+              try {
+                const parsed = JSON.parse(process.env.SCOPE_MEMORY_PATHS || '[]');
+                if (Array.isArray(parsed)) scopeMemoryPaths = parsed;
+              } catch {}
+              fs.writeFileSync(
+                process.env.ADMISSION_INPUT_FILE,
+                JSON.stringify({
+                  title: issue.title || '',
+                  body: issue.body || '',
+                  labels,
+                  needsHuman: false,
+                  scopeMemoryPaths,
+                }),
+                'utf8',
+              );
+            }
             core.setOutput('artifact-name', `factory-intake-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
 
       - name: Evaluate intake deduplication
@@ -267,8 +289,17 @@ jobs:
           payload-file: ${{ runner.temp }}/factory-intake-precheck-input.json
           write-summary: 'false'
 
+      - name: Evaluate repository scope memory and intake admission
+        id: scope-check
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.dedup.outputs.already-triaged != 'true' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-intake-admission
+          payload-file: ${{ runner.temp }}/factory-intake-admission-input.json
+          write-summary: 'false'
+
       - name: Upload issue context artifact
-        if: ${{ steps.stage.outputs.artifact-name != '' && steps.dedup.outputs.already-triaged != 'true' && steps.precheck.outputs.deterministic-feature != 'true' }}
+        if: ${{ steps.stage.outputs.artifact-name != '' && steps.dedup.outputs.already-triaged != 'true' && steps.precheck.outputs.deterministic-feature != 'true' && steps.scope-check.outputs.scope-excluded != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
@@ -284,6 +315,7 @@ jobs:
       ${{ needs.resolve-config.outputs.enabled == 'true'
       && needs.resolve-config.outputs.already-triaged != 'true'
       && needs.resolve-config.outputs.deterministic-feature != 'true'
+      && needs.resolve-config.outputs.scope-excluded != 'true'
       && !((needs.resolve-config.outputs.adapter == 'claude' && vars.CLAUDE_PROVIDER_DISABLED == 'true')
       || (needs.resolve-config.outputs.adapter == 'codex' && vars.CODEX_PROVIDER_DISABLED == 'true')
       || (needs.resolve-config.outputs.adapter == 'gemini' && vars.GEMINI_PROVIDER_DISABLED == 'true')) }}
@@ -365,6 +397,8 @@ jobs:
           ALREADY_TRIAGED: ${{ needs.resolve-config.outputs.already-triaged }}
           DETERMINISTIC_FEATURE: ${{ needs.resolve-config.outputs.deterministic-feature }}
           PRECLASSIFY_REASON: ${{ needs.resolve-config.outputs.preclassify-reason }}
+          SCOPE_EXCLUDED: ${{ needs.resolve-config.outputs.scope-excluded }}
+          SCOPE_EXCLUSION_REASON: ${{ needs.resolve-config.outputs.scope-exclusion-reason }}
           TRUSTED_ORG_AUTHOR: ${{ needs.resolve-config.outputs.trusted-org-author }}
           TRUSTED_ACTOR_REASON: ${{ needs.resolve-config.outputs.trusted-actor-reason }}
           DOSSIER_ENABLED: ${{ needs.resolve-config.outputs.dossier-enabled }}
@@ -392,6 +426,7 @@ jobs:
             };
             const alreadyTriaged = process.env.ALREADY_TRIAGED === 'true';
             const deterministicFeature = process.env.DETERMINISTIC_FEATURE === 'true';
+            const scopeExcluded = process.env.SCOPE_EXCLUDED === 'true';
             const trustedOrgAuthor = process.env.TRUSTED_ORG_AUTHOR === 'true';
             const brokerConfigured =
               httpsBrokerUrlRe.test(String(process.env.BROKER_URL || '').trim()) &&
@@ -410,7 +445,17 @@ jobs:
             };
             let data = null;
             if (process.env.ENABLED === 'true' && !alreadyTriaged) {
-              if (deterministicFeature) {
+              if (scopeExcluded) {
+                const reason = process.env.SCOPE_EXCLUSION_REASON || 'matched repository out-of-scope memory';
+                data = {
+                  issue_type: 'Task',
+                  labels: [],
+                  needs_human: false,
+                  conwip_eligible: false,
+                  escalation_reason: '',
+                  triage_summary: `Excluded by repository out-of-scope knowledge base (${reason}); skipped LLM triage and CONWIP admission.`,
+                };
+              } else if (deterministicFeature) {
                 const reason = process.env.PRECLASSIFY_REASON || 'deterministic-feature-label';
                 data = {
                   issue_type: 'Feature',

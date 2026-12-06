@@ -526,10 +526,12 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
-      issues: read
+      id-token: write
+      issues: write
     outputs:
       target-batch: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
       findings-buffered: ${{ steps.record.outputs.findings-buffered }}
+      proposals-opened: ${{ steps.emit-proposals.outputs.proposals-opened || '0' }}
     steps:
       - name: Check out repository for scope KB
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -614,12 +616,90 @@ jobs:
           command: aggregate-findings
           payload-file: ${{ runner.temp }}/sweep-findings-input.json
 
+      - name: Stage root-cause proposal drafts payload
+        shell: bash
+        env:
+          AGGREGATE_RESULT_JSON: ${{ steps.aggregate.outputs.result-json }}
+          TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
+          PROPOSALS_INPUT: ${{ runner.temp }}/sweep-proposals-input.json
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            fs.writeFileSync(process.env.PROPOSALS_INPUT, JSON.stringify({
+              aggregateResultJson: process.env.AGGREGATE_RESULT_JSON || "",
+              maxProposals: Number(process.env.TARGET_BATCH || 5),
+            }), "utf8");
+          '
+
+      - name: Render root-cause proposal issue drafts
+        id: render-proposals
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: render-findings-proposals
+          payload-file: ${{ runner.temp }}/sweep-proposals-input.json
+          write-summary: 'false'
+
+      - name: Mint OIDC replenish issue token
+        id: mint-replenish
+        if: ${{ steps.render-proposals.outputs.proposals-count != '' && steps.render-proposals.outputs.proposals-count != '0' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: factory-sweep
+          activity: replenish
+
+      - name: Open deduplicated root-cause proposal issues
+        id: emit-proposals
+        if: ${{ steps.render-proposals.outputs.proposals-count != '' && steps.render-proposals.outputs.proposals-count != '0' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PROPOSALS_JSON: ${{ steps.render-proposals.outputs.proposals-json }}
+        with:
+          github-token: ${{ steps.mint-replenish.outputs.token || github.token }}
+          script: |
+            const drafts = JSON.parse(process.env.PROPOSALS_JSON || '[]');
+            let opened = 0;
+            let deduped = 0;
+            if (Array.isArray(drafts) && drafts.length > 0) {
+              const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+                ...context.repo,
+                state: 'open',
+                per_page: 100,
+              });
+              const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, {
+                ...context.repo,
+                per_page: 100,
+              });
+              const hasNeedsTriage = repoLabels.some((l) => l.name === 'needs-triage');
+              for (const draft of drafts) {
+                const alreadyOpen = openIssues.some(
+                  (item) => !item.pull_request && typeof item.body === 'string' && item.body.includes(draft.marker),
+                );
+                if (alreadyOpen) {
+                  deduped += 1;
+                  continue;
+                }
+                await github.rest.issues.create({
+                  ...context.repo,
+                  title: String(draft.title || 'chore(sweep): root-cause findings proposal'),
+                  body: String(draft.body || draft.marker),
+                  ...(hasNeedsTriage ? { labels: ['needs-triage'] } : {}),
+                });
+                opened += 1;
+              }
+            }
+            core.setOutput('proposals-opened', String(opened));
+            core.setOutput('proposals-deduped', String(deduped));
+
       - name: Stage replenishment summary payload
         id: record
         shell: bash
         env:
           BUFFERED_COUNT: ${{ steps.collect.outputs.buffered-count }}
           TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
+          PROPOSALS_OPENED: ${{ steps.emit-proposals.outputs.proposals-opened || '0' }}
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-sweep-conwip-summary.json
         run: |
           set -euo pipefail
@@ -628,13 +708,15 @@ jobs:
             const fs = require("node:fs");
             const batch = process.env.TARGET_BATCH || "0";
             const buffered = process.env.BUFFERED_COUNT || "0";
+            const opened = process.env.PROPOSALS_OPENED || "0";
             fs.writeFileSync(process.env.SUMMARY_PAYLOAD, JSON.stringify({
               stageId: "factory-sweep (conwip-replenishment)",
               status: "pass",
-              summary: "Target replenishment batch " + batch + " with " + buffered + " buffered finding(s)",
+              summary: "Target replenishment batch " + batch + " with " + buffered + " buffered finding(s), " + opened + " proposal(s) opened",
               metrics: {
                 targetReplenishmentBatch: Number(batch),
                 bufferedFindingsCandidates: Number(buffered),
+                rootCauseProposalsOpened: Number(opened),
               },
             }));
           '

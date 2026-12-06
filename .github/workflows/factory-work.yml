@@ -121,6 +121,8 @@ jobs:
       prompt-file: ${{ steps.config.outputs.prompt }}
       pre-push-simplify: ${{ steps.config.outputs.pre-push-simplify }}
       check-tools: ${{ steps.config.outputs.check-tools }}
+      existing-fix-pivot: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}
+      existing-fix-evidence: ${{ steps.precheck.outputs.existing-fix-evidence || '' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -281,6 +283,48 @@ jobs:
           command: allocate-wip-slots
           payload-file: ${{ runner.temp }}/wip-candidates.json
 
+      - name: Fetch open PRs and recent commits for existing-fix pre-check
+        id: precheck-fetch
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          PRECHECK_INPUT: ${{ runner.temp }}/factory-work-precheck-input.json
+        with:
+          script: |
+            const fs = require('node:fs');
+            const [prsRes, commitsRes] = await Promise.all([
+              github.rest.pulls.list({ ...context.repo, state: 'open', per_page: 50 }),
+              github.rest.repos.listCommits({ ...context.repo, sha: process.env.DEFAULT_BRANCH || 'main', per_page: 30 }),
+            ]);
+            const openPullRequests = (prsRes.data || []).map((pr) => ({
+              number: pr.number,
+              authorLogin: pr.user?.login || '',
+              title: pr.title || '',
+              body: pr.body || '',
+              headRef: pr.head?.ref || '',
+              isDraft: Boolean(pr.draft),
+            }));
+            const recentCommits = (commitsRes.data || []).map((c) => ({
+              sha: c.sha || '',
+              message: c.commit?.message || '',
+            }));
+            fs.writeFileSync(
+              process.env.PRECHECK_INPUT,
+              JSON.stringify({ issueNumber: Number(process.env.SELECTED_ISSUE), openPullRequests, recentCommits }),
+              'utf8',
+            );
+
+      - name: Evaluate deterministic existing-fix pre-check
+        id: precheck
+        if: ${{ steps.allocate.outputs.selected-issue != '' }}
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: evaluate-existing-fix-precheck
+          payload-file: ${{ runner.temp }}/factory-work-precheck-input.json
+          write-summary: 'false'
+
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/run-factory-core
@@ -346,6 +390,9 @@ jobs:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           SLOT_ID: ${{ steps.allocate.outputs.slot-id }}
           PRE_PUSH_SIMPLIFY: ${{ steps.config.outputs.pre-push-simplify }}
+          EXISTING_FIX_PIVOT: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}
+          EXISTING_FIX_MODE: ${{ steps.precheck.outputs.existing-fix-mode || 'author-fix' }}
+          EXISTING_FIX_EVIDENCE: ${{ steps.precheck.outputs.existing-fix-evidence || '' }}
           PR_TEMPLATE: ${{ steps.pr-template.outputs.pr-template-markdown || steps.local-pr-template.outputs.pr-template-markdown }}
           REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -366,6 +413,9 @@ jobs:
               issue_number: issueNumber,
               slot_id: process.env.SLOT_ID,
               pre_push_simplify: process.env.PRE_PUSH_SIMPLIFY === 'true',
+              existing_fix_pivot: process.env.EXISTING_FIX_PIVOT === 'true',
+              existing_fix_mode: process.env.EXISTING_FIX_MODE || 'author-fix',
+              existing_fix_evidence: (process.env.EXISTING_FIX_EVIDENCE || '').split(',').filter(Boolean),
               title: issue.title || '',
               body: issue.body || '',
               labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),

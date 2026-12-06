@@ -12,9 +12,9 @@ inputs:
       `evaluate-simplify-cadence`, `score-merge-risk`, `select-diff-paths`, `partition-pr-diff`,
       `reduce-pr-verdicts`, `await-codex-fallback`, `classify-dependabot-tier`, `evaluate-auto-merge`,
       `evaluate-checks`, `evaluate-unblock`, `validate-resolved-threads`, `allocate-wip-slots`,
-      `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`,
-      `evaluate-intake-dedup`, `preclassify-intake`, `evaluate-intake-dossier-chain`,
-      `evaluate-existing-fix-precheck`, `render-intake-comment`,
+      `triage-bot-threads`, `evaluate-conwip`, `aggregate-findings`, `render-findings-proposals`,
+      `evaluate-intake-dedup`, `evaluate-intake-admission`, `preclassify-intake`, `evaluate-intake-dossier-chain`,
+      `evaluate-existing-fix-precheck`, `plan-dossier-compensation`, `render-intake-comment`,
       `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
       `resolve-pr-template`, `normalize-pr-body`,
       `derive-trace-context`, `emit-telemetry`, or `batch`).
@@ -449,6 +449,36 @@ outputs:
   requests-posted:
     description: Number of `@codex` review request comments posted by `await-codex-fallback`.
     value: ${{ steps.run.outputs.requests-posted }}
+  intake-admitted:
+    description: "`true` when `evaluate-intake-admission` admits the issue to the ready queue."
+    value: ${{ steps.run.outputs.intake-admitted }}
+  intake-bypassed-backpressure:
+    description: "`true` when `evaluate-intake-admission` admitted the issue via CONWIP bypass rules."
+    value: ${{ steps.run.outputs.intake-bypassed-backpressure }}
+  intake-admission-reason:
+    description: Machine-readable admission decision reason emitted by `evaluate-intake-admission`.
+    value: ${{ steps.run.outputs.intake-admission-reason }}
+  scope-excluded:
+    description: "`true` when `evaluate-intake-admission` matched a declined `.out-of-scope/` or `SCOPE.md` entry."
+    value: ${{ steps.run.outputs.scope-excluded }}
+  scope-exclusion-reason:
+    description: Reason explaining which `.out-of-scope/` or `SCOPE.md` entry excluded the issue, or empty.
+    value: ${{ steps.run.outputs.scope-exclusion-reason }}
+  proposals-count:
+    description: Number of root-cause proposal issue drafts emitted by `render-findings-proposals`.
+    value: ${{ steps.run.outputs.proposals-count }}
+  proposals-json:
+    description: JSON array of sanitized, marker-deduped root-cause proposal issue drafts.
+    value: ${{ steps.run.outputs.proposals-json }}
+  compensation-required:
+    description: "`true` when `plan-dossier-compensation` detected a tracker write failure requiring rollback."
+    value: ${{ steps.run.outputs.compensation-required }}
+  compensation-actions:
+    description: JSON array of compensation rollback actions emitted by `plan-dossier-compensation`.
+    value: ${{ steps.run.outputs.compensation-actions }}
+  compensation-summary:
+    description: Human-readable compensation summary emitted by `plan-dossier-compensation`.
+    value: ${{ steps.run.outputs.compensation-summary }}
 
 runs:
   using: composite
