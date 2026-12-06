@@ -149,6 +149,7 @@ jobs:
       runner: ubuntu-24.04
       actionlint: false
       shellcheck: false
+      biome: false
       check-jsonschema: true
       check-jsonschema-files: .github/dependabot.yml
       check-jsonschema-builtin-schema: vendor.dependabot
@@ -160,6 +161,36 @@ jobs:
           **/.markdownlint*
         check-jsonschema:
           .github/**
+        ruff:
+          .github/**
+          fixtures/python/**
+          **/*.py
+          **/ruff.toml
+          **/pyproject.toml
+        vulture:
+          .github/**
+          fixtures/python/**
+          **/*.py
+          **/pyproject.toml
+        knip:
+          .github/**
+          package.json
+          package-lock.json
+          packages/**
+          **/*.js
+          **/*.cjs
+          **/*.mjs
+          **/*.jsx
+          **/*.ts
+          **/*.tsx
+          **/knip.*
+        osv-scanner:
+          .github/**
+          package.json
+          package-lock.json
+          **/go.mod
+          **/go.sum
+          **/packages.lock.json
 
   psscriptanalyzer:
     name: PSScriptAnalyzer

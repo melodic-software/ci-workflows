@@ -89,18 +89,29 @@ function workflowCallSurface(document) {
     !listed && on !== null && typeof on === "object" && "workflow_call" in on;
   if (!listed && !mapped) return null;
   const call = mapped ? on.workflow_call : null;
-  const entries = (block) =>
+  const entries = (block, includeType = false) =>
     new Map(
       Object.entries(block && typeof block === "object" ? block : {}).map(
-        ([name, spec]) => [name, { required: spec?.required === true }],
+        ([name, spec]) => [
+          name,
+          includeType
+            ? {
+                required: spec?.required === true,
+                type: typeof spec?.type === "string" ? spec.type : null,
+              }
+            : { required: spec?.required === true },
+        ],
       ),
     );
-  return { inputs: entries(call?.inputs), secrets: entries(call?.secrets) };
+  return {
+    inputs: entries(call?.inputs, true),
+    secrets: entries(call?.secrets),
+  };
 }
 
 /**
  * Compare one reusable's surface before and after the change against its
- * contract entry. Returns one message per violation.
+ * contract entry. Returns blocking findings and advisory warnings.
  */
 function compareSurface({ key, base, head, contract }) {
   const empty = { inputs: new Map(), secrets: new Map() };
@@ -120,6 +131,7 @@ function compareSurface({ key, base, head, contract }) {
     },
   };
   const findings = [];
+  const warnings = [];
   for (const [kind, field] of [
     ["input", "inputs"],
     ["secret", "secrets"],
@@ -131,14 +143,35 @@ function compareSurface({ key, base, head, contract }) {
       );
     }
     for (const [name, spec] of after[field]) {
-      if (!spec.required || before[field].get(name)?.required) continue;
-      if (listedBy[kind].every(name)) continue;
-      findings.push(
-        `${key}: required ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in every secret map" : ""}, so no caller may pass it and every call would fail. Expand first: add '${name}' to this path's contract in standards components/runner-policy/policy.json, let that standards change merge and callers pass it, then make it required here; or add it as optional (${ORDER_SOURCE}).`,
-      );
+      const prior = before[field].get(name);
+      if (
+        kind === "input" &&
+        prior &&
+        prior.type !== null &&
+        spec.type !== null &&
+        prior.type !== spec.type &&
+        listedBy.input.any(name)
+      ) {
+        findings.push(
+          `${key}: input '${name}' changed type from '${prior.type}' to '${spec.type}', but the standards runner-policy contract still lists it, so callers passing '${prior.type}' may fail. Treat a type change as a rename: add a new optional input, migrate callers and standards components/runner-policy/policy.json, then remove '${name}' (${ORDER_SOURCE}).`,
+        );
+      }
+      if (spec.required && !prior?.required) {
+        if (!listedBy[kind].every(name)) {
+          findings.push(
+            `${key}: required ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in every secret map" : ""}, so no caller may pass it and every call would fail. Expand first: add '${name}' to this path's contract in standards components/runner-policy/policy.json, let that standards change merge and callers pass it, then make it required here; or add it as optional (${ORDER_SOURCE}).`,
+          );
+        }
+        continue;
+      }
+      if (!prior && !spec.required && !listedBy[kind].any(name)) {
+        warnings.push(
+          `${key}: optional ${kind} '${name}' was added, but the standards runner-policy contract does not list it${kind === "secret" ? " in any secret map" : ""} yet, so governed callers cannot pass it until it is added to this path's contract in standards components/runner-policy/policy.json (${ORDER_SOURCE}).`,
+        );
+      }
     }
   }
-  return findings;
+  return { findings, warnings };
 }
 
 function git(args) {
@@ -183,6 +216,7 @@ function run({ baseRef, repository }) {
     .split("\n")
     .filter((path) => WORKFLOW_PATH.test(path));
   const findings = [];
+  const warnings = [];
   const notices = [];
   for (const path of changed) {
     const base = surfaceOf(readAt(mergeBase, path), `${path} at the base`);
@@ -196,9 +230,11 @@ function run({ baseRef, repository }) {
       );
       continue;
     }
-    findings.push(...compareSurface({ key, base, head, contract }));
+    const comparison = compareSurface({ key, base, head, contract });
+    findings.push(...comparison.findings);
+    warnings.push(...comparison.warnings);
   }
-  return { changed, findings, notices, source: policy.source };
+  return { changed, findings, warnings, notices, source: policy.source };
 }
 
 function main(argv) {
@@ -218,9 +254,10 @@ function main(argv) {
     return 1;
   }
   for (const notice of result.notices) console.log(`::notice::${notice}`);
+  for (const warning of result.warnings) console.log(`::warning::${warning}`);
   for (const finding of result.findings) console.log(`::error::${finding}`);
   console.log(
-    `Checked ${result.changed.length} changed workflow file(s) against ${result.source}: ${result.findings.length} violation(s).`,
+    `Checked ${result.changed.length} changed workflow file(s) against ${result.source}: ${result.findings.length} violation(s), ${result.warnings.length} warning(s).`,
   );
   return result.findings.length === 0 ? 0 : 1;
 }
