@@ -23,6 +23,7 @@ import {
 } from "./commands/batch.mjs";
 import { CHECKS_COMMANDS } from "./commands/checks.mjs";
 import { CONFIG_COMMANDS } from "./commands/config.mjs";
+import { CONVEYOR_WIRING_COMMANDS } from "./commands/conveyor-wiring.mjs";
 import { INTAKE_AND_DOSSIER_COMMANDS } from "./commands/intake-and-dossier.mjs";
 import { PR_DIFF_COMMANDS } from "./commands/pr-diff.mjs";
 import { PR_PIPELINE_COMMANDS } from "./commands/pr-pipeline.mjs";
@@ -54,6 +55,7 @@ const SYNC_COMMANDS = new Map([
   ...UNBLOCK_COMMANDS,
   ...WORK_AND_SWEEP_COMMANDS,
   ...INTAKE_AND_DOSSIER_COMMANDS,
+  ...CONVEYOR_WIRING_COMMANDS,
   ...CHECKS_COMMANDS,
   ...TELEMETRY_SYNC_COMMANDS,
   ...ADAPTER_SYNC_COMMANDS,
