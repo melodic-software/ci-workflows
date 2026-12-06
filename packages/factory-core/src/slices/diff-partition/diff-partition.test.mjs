@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { reducePrPipelineVerdicts } from "../pr-pipeline/index.mjs";
 import {
   classifyDiffFile,
   computeDynamicMaxTurns,
@@ -9,7 +10,6 @@ import {
   parseGitDiffNumstat,
   parseGitDiffRaw,
   partitionPrDiff,
-  reducePrPipelineVerdicts,
   SHARD_MAX_BYTES,
   SHARD_MAX_FILES,
   selectPathsForPatchFetch,

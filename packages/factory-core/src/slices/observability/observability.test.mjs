@@ -7,7 +7,7 @@ import { test } from "node:test";
 import {
   formatUnblockRoundMarker,
   parseUnblockRoundMarkers,
-} from "../pr-pipeline/index.mjs";
+} from "../unblock/index.mjs";
 import {
   appendJsonlRecord,
   buildFactorySpanAttributes,

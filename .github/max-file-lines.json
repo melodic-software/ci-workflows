@@ -57,10 +57,6 @@
     ".github/workflows/factory-pr-pipeline.yml": {
       "maxLines": 1956,
       "reason": "Multi-stage PR pipeline workflow pending modular extraction"
-    },
-    "README.md": {
-      "maxLines": 1809,
-      "reason": "Legacy catalog README pending split into docs spokes"
     }
   }
 }

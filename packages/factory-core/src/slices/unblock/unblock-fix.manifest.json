@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "lane": "unblock-fix",
   "effect": "mutate-branch",
-  "outputSchema": "packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json",
+  "outputSchema": "packages/factory-core/src/slices/unblock/unblock-fix.schema.json",
   "maxBytes": 2560,
   "requireRunProvenEvidence": true
 }

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "semverPattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([.-][0-9A-Za-z.-]+)?$",
+  "providers": {
+    "claude": {
+      "installable": true,
+      "package": "@anthropic-ai/claude-code",
+      "bin": "claude",
+      "defaultVersion": "latest",
+      "allowLatest": true,
+      "versionEnv": "CLAUDE_CLI_VERSION",
+      "versionFlag": "cli-version for claude",
+      "credentialEnv": "HAS_CLAUDE_CREDENTIAL",
+      "missingCredentialMessage": "Claude credential secret is unset for adapter=claude; skipping CLI install so invoke-agent-adapter reports lane-class=auth."
+    },
+    "codex": {
+      "installable": true,
+      "package": "@openai/codex",
+      "bin": "codex",
+      "defaultVersion": "0.174.0",
+      "allowLatest": false,
+      "versionEnv": "CODEX_CLI_VERSION",
+      "versionFlag": "codex-cli-version",
+      "credentialEnv": "HAS_OPENAI_KEY",
+      "missingCredentialMessage": "OPENAI_API_KEY secret is unset for adapter=codex; skipping CLI install so invoke-agent-adapter reports lane-class=auth."
+    },
+    "gemini": {
+      "installable": true,
+      "package": "@google/gemini-cli",
+      "bin": "gemini",
+      "defaultVersion": "0.72.0",
+      "allowLatest": false,
+      "versionEnv": "GEMINI_CLI_VERSION",
+      "versionFlag": "gemini-cli-version",
+      "credentialEnv": "HAS_GEMINI_KEY",
+      "missingCredentialMessage": "GEMINI_API_KEY secret is unset for adapter=gemini; skipping CLI install so invoke-agent-adapter reports lane-class=auth."
+    },
+    "custom-command": {
+      "installable": false
+    }
+  }
+}

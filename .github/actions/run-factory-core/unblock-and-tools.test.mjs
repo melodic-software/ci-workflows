@@ -210,3 +210,139 @@ test("install-check-tools.sh enforces strict allowlist, version floors, isolated
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("install-provider-cli.sh resolves packages/versions from manifest, enforces validation, and reuses version-scoped cache", () => {
+  const dir = makeTempDir();
+  try {
+    const actionDir = path.join(
+      BUNDLED_ROOT,
+      ".github",
+      "actions",
+      "run-factory-core",
+    );
+    const scriptPath = path.join(actionDir, "install-provider-cli.sh");
+    const manifestPath = path.join(actionDir, "provider-cli-manifest.json");
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    const agentLegText = readFileSync(
+      path.join(BUNDLED_ROOT, ".github", "workflows", "_agent-leg.yml"),
+      "utf8",
+    );
+    assert.match(
+      agentLegText,
+      new RegExp(
+        `codex-cli-version:[\\s\\S]*?default:\\s*${manifest.providers.codex.defaultVersion.replaceAll(".", "\\.")}`,
+        "u",
+      ),
+    );
+    assert.match(
+      agentLegText,
+      new RegExp(
+        `gemini-cli-version:[\\s\\S]*?default:\\s*${manifest.providers.gemini.defaultVersion.replaceAll(".", "\\.")}`,
+        "u",
+      ),
+    );
+
+    const fakeBin = path.join(dir, "bin");
+    mkdirSync(fakeBin, { recursive: true });
+    for (const sysTool of [
+      "bash",
+      "chmod",
+      "dirname",
+      "grep",
+      "mkdir",
+      "node",
+    ]) {
+      const resolved = spawnSync("bash", ["-c", `command -v ${sysTool}`], {
+        encoding: "utf8",
+      }).stdout.trim();
+      if (resolved) symlinkSync(resolved, path.join(fakeBin, sysTool));
+    }
+    const npmLog = path.join(dir, "npm.log");
+    writeFileSync(
+      path.join(fakeBin, "npm"),
+      [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        `printf '%s\\n' "$*" >> "${npmLog}"`,
+        'prefix=""',
+        "while [[ $# -gt 0 ]]; do",
+        '  if [[ "$1" == "--prefix" ]]; then prefix="$2"; shift 2; else shift; fi',
+        "done",
+        'mkdir -p "$prefix/node_modules/.bin"',
+        'printf "#!/usr/bin/env bash\\necho ok\\n" > "$prefix/node_modules/.bin/codex"',
+        'chmod +x "$prefix/node_modules/.bin/codex"',
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+
+    const runScript = (env) =>
+      spawnSync(path.join(fakeBin, "bash"), [scriptPath], {
+        encoding: "utf8",
+        env: { PATH: fakeBin, RUNNER_TEMP: dir, ...env },
+      });
+
+    const unsupported = runScript({ ADAPTER: "evil" });
+    assert.equal(unsupported.status, 1);
+    assert.match(unsupported.stderr, /Unsupported non-claude adapter: evil/u);
+
+    const customCmd = runScript({ ADAPTER: "custom-command" });
+    assert.equal(customCmd.status, 0);
+
+    const missingCred = runScript({
+      ADAPTER: "codex",
+      HAS_OPENAI_KEY: "false",
+    });
+    assert.equal(missingCred.status, 0);
+    assert.match(missingCred.stderr, /OPENAI_API_KEY secret is unset/u);
+
+    const badVer = runScript({
+      ADAPTER: "codex",
+      HAS_OPENAI_KEY: "true",
+      CODEX_CLI_VERSION: "latest",
+    });
+    assert.equal(badVer.status, 1);
+    assert.match(badVer.stderr, /Invalid codex-cli-version: latest/u);
+
+    const ghPath = path.join(dir, "github_path");
+    const firstInstall = runScript({
+      ADAPTER: "codex",
+      HAS_OPENAI_KEY: "true",
+      GITHUB_PATH: ghPath,
+    });
+    assert.equal(firstInstall.status, 0, firstInstall.stderr);
+    const expectedBinDir = path.join(
+      dir,
+      "factory-provider-cli",
+      `codex-${manifest.providers.codex.defaultVersion}`,
+      "node_modules",
+      ".bin",
+    );
+    assert.equal(readFileSync(ghPath, "utf8").trim(), expectedBinDir);
+    assert.match(
+      readFileSync(npmLog, "utf8"),
+      new RegExp(
+        `--ignore-scripts @openai/codex@${manifest.providers.codex.defaultVersion.replaceAll(".", "\\.")}`,
+        "u",
+      ),
+    );
+
+    const cachedHit = runScript({
+      ADAPTER: "codex",
+      HAS_OPENAI_KEY: "true",
+      GITHUB_PATH: ghPath,
+    });
+    assert.equal(cachedHit.status, 0, cachedHit.stderr);
+    assert.equal(
+      readFileSync(npmLog, "utf8").trim().split("\n").length,
+      1,
+      "cached provider CLI should not re-run npm install",
+    );
+    assert.equal(
+      readFileSync(ghPath, "utf8").trim().split("\n").length,
+      1,
+      "GITHUB_PATH should be deduplicated",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

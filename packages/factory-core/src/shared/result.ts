@@ -42,4 +42,16 @@ export function err(detail: {
   });
 }
 
+export class SoundnessViolationError extends Error {
+  readonly invariant: string;
+  readonly exitCode: number;
+
+  constructor(invariant: string, message: string) {
+    super(`soundness violation [${invariant}]: ${message}`);
+    this.name = "SoundnessViolationError";
+    this.invariant = invariant;
+    this.exitCode = 2;
+  }
+}
+
 export type { FailureClass, FailureDetail, Result };

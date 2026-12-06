@@ -4,25 +4,16 @@
  * or view layer can ever claim READY or pass while hiding a failing check or gap.
  */
 
+import { SoundnessViolationError } from "../../shared/result.ts";
 import type {
   PrSnapshotIR,
   PrVerdict,
   StageReport,
 } from "../../shared/types.ts";
 
+export { SoundnessViolationError };
+
 const CLEAN_STATES = new Set(["SUCCESS", "SKIPPED", "NEUTRAL"]);
-
-export class SoundnessViolationError extends Error {
-  readonly invariant: string;
-  readonly exitCode: number;
-
-  constructor(invariant: string, message: string) {
-    super(`soundness violation [${invariant}]: ${message}`);
-    this.name = "SoundnessViolationError";
-    this.invariant = invariant;
-    this.exitCode = 2;
-  }
-}
 
 /**
  * Verify that a verdict does not contradict its underlying PR snapshot.

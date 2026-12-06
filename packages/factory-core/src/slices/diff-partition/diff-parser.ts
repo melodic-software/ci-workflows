@@ -3,6 +3,10 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { truncateUtf8ToBytes, utf8ByteLength } from "../../shared/utf8.ts";
+
+export { truncateUtf8ToBytes, utf8ByteLength };
+
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder("utf-8");
 
@@ -23,33 +27,6 @@ export interface GitNumstatEntry {
   readonly additions: number;
   readonly deletions: number;
   readonly isBinary: boolean;
-}
-
-/** Compute exact UTF-8 byte length without Node `Buffer`. */
-export function utf8ByteLength(text: string): number {
-  return TEXT_ENCODER.encode(text).byteLength;
-}
-
-/** Truncate a single UTF-8 string to fit within `maxBytes` without splitting surrogate pairs. */
-export function truncateUtf8ToBytes(text: string, maxBytes: number): string {
-  if (maxBytes <= 0) return "";
-  if (utf8ByteLength(text) <= maxBytes) return text;
-  let low = 0;
-  let high = text.length;
-  while (low < high) {
-    const mid = Math.ceil((low + high) / 2);
-    if (utf8ByteLength(text.slice(0, mid)) <= maxBytes) {
-      low = mid;
-    } else {
-      high = mid - 1;
-    }
-  }
-  let end = low;
-  if (end > 0 && end < text.length) {
-    const code = text.charCodeAt(end - 1);
-    if (code >= 0xd800 && code <= 0xdbff) end -= 1;
-  }
-  return text.slice(0, end);
 }
 
 /** Parse NUL-delimited `git diff --raw --no-abbrev -z` output. */

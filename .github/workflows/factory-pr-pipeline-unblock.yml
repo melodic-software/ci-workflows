@@ -428,7 +428,7 @@ jobs:
       leg-id: api-key
       credential-kind: api-key
       prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
-      json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
+      json-schema-file: packages/factory-core/src/slices/unblock/unblock-fix.schema.json
       context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
       trusted-prompts-only: true
       export-patch: true
@@ -483,7 +483,7 @@ jobs:
       credential-kind: subscription
       fallback-reason: ${{ (vars.CLAUDE_API_KEYS_DISABLED == 'true' && needs.resolve-unblock.outputs.adapter == 'claude') && 'api-keys-disabled' || needs.unblock-api-key.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
-      json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
+      json-schema-file: packages/factory-core/src/slices/unblock/unblock-fix.schema.json
       context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
       trusted-prompts-only: true
       export-patch: true
@@ -533,7 +533,7 @@ jobs:
       credential-kind: fallback
       fallback-reason: ${{ needs.unblock-subscription.outputs.handoff-reason }}
       prompt-file: ${{ needs.resolve-unblock.outputs.prompt-file }}
-      json-schema-file: packages/factory-core/src/slices/pr-pipeline/unblock-fix.schema.json
+      json-schema-file: packages/factory-core/src/slices/unblock/unblock-fix.schema.json
       context-artifact: ${{ needs.resolve-unblock.outputs.context-artifact }}
       trusted-prompts-only: true
       export-patch: true

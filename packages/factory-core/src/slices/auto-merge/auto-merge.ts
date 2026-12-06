@@ -4,6 +4,7 @@
  * disarm an existing auto-merge request, or skip. Zero Node builtins, zero I/O.
  */
 
+import { MERGE_HOLD_LABELS, SHA_PATTERN } from "../../shared/constants.mjs";
 import type {
   AutoMergeEligibilityResult,
   AutoMergeMutationSpec,
@@ -16,16 +17,9 @@ import {
   buildEnableAutoMergeMutation,
   buildEnqueuePullRequestMutation,
   buildMergePullRequestMutation,
-  SHA_PATTERN,
 } from "./auto-merge-graphql.ts";
 
-export const MERGE_HOLD_LABELS: readonly string[] = Object.freeze([
-  "needs-human",
-  "needs-owner-decision",
-  "security: outside-actor",
-  "do-not-merge",
-  "wip",
-]);
+export { MERGE_HOLD_LABELS };
 
 const HOLD_LABEL_SET = new Set(
   MERGE_HOLD_LABELS.map((label) => label.toLowerCase()),

@@ -82,7 +82,7 @@ export const DEFAULT_STAGE_ROUTING = Object.freeze({
     escalationEffort: EFFORT_ESCALATION.onFailure,
     escalateOn: Object.freeze(["deterministic-failure"]),
     maxTurns: 40,
-    prompt: "packages/factory-core/src/slices/pr-pipeline/unblock-fix.md",
+    prompt: "packages/factory-core/src/slices/unblock/unblock-fix.md",
   }),
   sweep: Object.freeze({
     tier: "fast",
