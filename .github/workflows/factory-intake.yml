@@ -243,7 +243,7 @@ jobs:
           payload-file: ${{ runner.temp }}/factory-intake-dedup-input.json
           write-summary: 'false'
 
-      - name: Pre-classify Feature issues and verify actor trust
+      - name: Pre-classify feature issues and verify actor trust
         id: precheck
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.dedup.outputs.already-triaged != 'true' }}
         uses: $/.github/actions/run-factory-core
