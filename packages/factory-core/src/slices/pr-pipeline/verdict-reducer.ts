@@ -5,6 +5,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { resolveStageWithCodexFallback } from "./codex-fallback.ts";
 import type {
   CoverageMode,
   IndexedShardContract,
@@ -102,6 +103,12 @@ export function validateShardReviewOutput({
   return { ok: true, verdict, reason: "", findings };
 }
 
+interface ReduceShardLaneResult {
+  readonly verdict: string;
+  readonly missingShardIds: readonly string[];
+  readonly hasNonMissingFailure: boolean;
+}
+
 function reduceShardLane(params: {
   readonly lane: "code-review" | "security-review";
   readonly shards: readonly IndexedShardContract[];
@@ -111,7 +118,7 @@ function reduceShardLane(params: {
   readonly expectedCoverageMode: CoverageMode;
   readonly failureReasons: string[];
   readonly findingsOut: ReviewFindingRecord[];
-}): string {
+}): ReduceShardLaneResult {
   const {
     lane,
     shards,
@@ -124,13 +131,17 @@ function reduceShardLane(params: {
   } = params;
   if (shards.length === 0) {
     failureReasons.push(`${lane}: no shards present in partition summary`);
-    return "fail";
+    return { verdict: "fail", missingShardIds: [], hasNonMissingFailure: true };
   }
   let worstPriority = 0;
   let laneVerdict = "skip";
+  let hasNonMissingFailure = false;
+  const missingShardIds: string[] = [];
   for (const shard of shards) {
     const entry =
       verdictsByShard[shard.shardId] ?? verdictsByShard[shard.id] ?? null;
+    const isMissing = !entry?.data || typeof entry.data !== "object";
+    if (isMissing) missingShardIds.push(shard.shardId);
     const res = validateShardReviewOutput({
       lane,
       shard,
@@ -138,6 +149,9 @@ function reduceShardLane(params: {
       headSha,
       expectedCoverageMode,
     });
+    if (!isMissing && res.verdict !== "pass") {
+      hasNonMissingFailure = true;
+    }
     if (res.reason) failureReasons.push(res.reason);
     findingsOut.push(...res.findings);
     const p = priorityTable[res.verdict] ?? priorityTable.fail ?? 4;
@@ -146,7 +160,7 @@ function reduceShardLane(params: {
       laneVerdict = res.verdict;
     }
   }
-  return laneVerdict;
+  return { verdict: laneVerdict, missingShardIds, hasNonMissingFailure };
 }
 
 function summarizeFinding(
@@ -179,6 +193,7 @@ export function reducePrPipelineVerdicts({
   runSpecVerify,
   specEnabled,
   specSkip,
+  securitySkipReason = "",
   shards,
   expectedCoverageMode,
   codeVerdictsByShard = {},
@@ -186,11 +201,16 @@ export function reducePrPipelineVerdicts({
   specResult = "skipped",
   specArtifactData = null,
   dependabotTier = "not-dependabot",
+  codexFallback,
 }: ReducePrPipelineVerdictsParams): ReducedPipelineVerdicts {
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
   let codeVerdict = "skip";
+  let codeProvenance = "";
   let securityVerdict = "skip";
+  let securityProvenance = "";
+  const effectiveSecuritySkipReason =
+    !runSecurityReview && securitySkipReason ? securitySkipReason : "";
   let specStatus = "skip";
   let verifyHold = false;
   const codeFindings: ReviewFindingRecord[] = [];
@@ -202,16 +222,28 @@ export function reducePrPipelineVerdicts({
     failureReasons.push(`resolve-pr-context ended with '${ctxResult}'`);
   } else {
     if (runCodeReview) {
-      codeVerdict = reduceShardLane({
+      const codeFailureReasons: string[] = [];
+      const codeRes = reduceShardLane({
         lane: "code-review",
         shards,
         verdictsByShard: codeVerdictsByShard,
         priorityTable: CODE_VERDICT_PRIORITY,
         headSha,
         expectedCoverageMode,
-        failureReasons,
+        failureReasons: codeFailureReasons,
         findingsOut: codeFindings,
       });
+      const resolvedCode = resolveStageWithCodexFallback({
+        lane: "code-review",
+        headSha,
+        totalShardCount: shards.length,
+        laneResult: codeRes,
+        laneFailureReasons: codeFailureReasons,
+        failureReasons,
+        codexFallback,
+      });
+      codeVerdict = resolvedCode.verdict;
+      codeProvenance = resolvedCode.provenance;
       if (codeVerdict === "changes-requested") {
         failureReasons.push(
           `code-review requested changes (${codeFindings.length} finding(s))`,
@@ -219,16 +251,28 @@ export function reducePrPipelineVerdicts({
       }
     }
     if (runSecurityReview) {
-      securityVerdict = reduceShardLane({
+      const secFailureReasons: string[] = [];
+      const secRes = reduceShardLane({
         lane: "security-review",
         shards,
         verdictsByShard: securityVerdictsByShard,
         priorityTable: SECURITY_VERDICT_PRIORITY,
         headSha,
         expectedCoverageMode,
-        failureReasons,
+        failureReasons: secFailureReasons,
         findingsOut: securityFindings,
       });
+      const resolvedSec = resolveStageWithCodexFallback({
+        lane: "security-review",
+        headSha,
+        totalShardCount: shards.length,
+        laneResult: secRes,
+        laneFailureReasons: secFailureReasons,
+        failureReasons,
+        codexFallback,
+      });
+      securityVerdict = resolvedSec.verdict;
+      securityProvenance = resolvedSec.provenance;
     }
 
     if ((stage === "all" || stage === "spec-verify") && specEnabled) {
@@ -308,7 +352,10 @@ export function reducePrPipelineVerdicts({
 
   return {
     codeVerdict,
+    codeProvenance,
     securityVerdict,
+    securityProvenance,
+    securitySkipReason: effectiveSecuritySkipReason,
     specStatus,
     verifyHold,
     pipelineOutcome,

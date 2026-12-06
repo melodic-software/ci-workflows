@@ -24,6 +24,15 @@ export {
   triageBotThreads,
 } from "./bugbot-triage.ts";
 export {
+  CODEX_FALLBACK_PROVENANCE,
+  DEFAULT_CODEX_BOT_LOGIN,
+  evaluateCodexFallbackEligibility,
+  evaluateCodexFallbackForStage,
+  extractLatestCodexReviewState,
+  isTrustedCodexCommentAuthor,
+  parseCodexReviewStateFromBody,
+} from "./codex-fallback.ts";
+export {
   classifyDependabotPr,
   DEPENDABOT_PROTECTED_PATH_PATTERNS,
   findDependabotProtectedPaths,
@@ -53,7 +62,12 @@ export {
   TIER2_MAX_FILES,
 } from "./diff-partition.ts";
 export { splitPatchIntoLineBoundedChunks } from "./hunk-splitter.ts";
-export { scoreMergeRisk, shouldSkipSpecVerify } from "./merge-risk.ts";
+export {
+  DOCS_ONLY_LOW_RISK_REASON,
+  scoreMergeRisk,
+  shouldSkipSecurityReview,
+  shouldSkipSpecVerify,
+} from "./merge-risk.ts";
 export {
   evaluatePrReadiness,
   evaluateStackFrontier,

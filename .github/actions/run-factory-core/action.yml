@@ -128,6 +128,12 @@ outputs:
   spec-verify-skip:
     description: "`true` when tiered `spec-verify` cleanly skips."
     value: ${{ steps.run.outputs.spec-verify-skip }}
+  security-review-skip:
+    description: "`true` when low-risk docs-only `security-review` cleanly skips."
+    value: ${{ steps.run.outputs.security-review-skip }}
+  security-review-skip-reason:
+    description: Machine-readable reason when `security-review` skips (for example `docs-only-low-risk`), or empty.
+    value: ${{ steps.run.outputs.security-review-skip-reason }}
   selected-issue:
     description: First allocated issue number, or empty when none allocated.
     value: ${{ steps.run.outputs.selected-issue }}

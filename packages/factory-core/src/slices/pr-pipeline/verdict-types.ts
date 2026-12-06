@@ -3,6 +3,17 @@
  * Zero Node builtins, zero I/O.
  */
 
+import type { CodexCommentInput } from "./codex-comment-parser.ts";
+
+export interface StageLegOutcomeInput {
+  readonly leg: string;
+  readonly result?: string | undefined;
+  readonly failureClass?: string | undefined;
+  readonly laneClass?: string | undefined;
+  readonly handoff?: boolean | undefined;
+  readonly handoffReason?: string | undefined;
+}
+
 export type CoverageMode = "full" | "sharded" | "risk-prioritized";
 
 export interface ReviewFindingRecord {
@@ -62,6 +73,22 @@ export interface SpecArtifactData {
   }[];
 }
 
+export interface CodexFallbackInput {
+  readonly comments?: readonly CodexCommentInput[] | undefined;
+  readonly expectedBotUserId?: number | undefined;
+  readonly expectedBotLogin?: string | undefined;
+  readonly codeClaudeDisabled?: boolean | undefined;
+  readonly securityClaudeDisabled?: boolean | undefined;
+  readonly codeLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
+  readonly securityLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
+  readonly codeShardFailureClasses?:
+    | Readonly<Record<string, string | null>>
+    | undefined;
+  readonly securityShardFailureClasses?:
+    | Readonly<Record<string, string | null>>
+    | undefined;
+}
+
 export interface ReducePrPipelineVerdictsParams {
   readonly headSha: string;
   readonly ctxResult: string;
@@ -71,6 +98,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly runSpecVerify: boolean;
   readonly specEnabled: boolean;
   readonly specSkip: boolean;
+  readonly securitySkipReason?: string | undefined;
   readonly shards: readonly IndexedShardContract[];
   readonly expectedCoverageMode: CoverageMode;
   readonly codeVerdictsByShard?:
@@ -82,6 +110,7 @@ export interface ReducePrPipelineVerdictsParams {
   readonly specResult?: string | undefined;
   readonly specArtifactData?: SpecArtifactData | null | undefined;
   readonly dependabotTier?: string | undefined;
+  readonly codexFallback?: CodexFallbackInput | undefined;
 }
 
 export interface ReducedFindingSummary {
@@ -95,7 +124,10 @@ export interface ReducedFindingSummary {
 
 export interface ReducedPipelineVerdicts {
   readonly codeVerdict: string;
+  readonly codeProvenance: string;
   readonly securityVerdict: string;
+  readonly securityProvenance: string;
+  readonly securitySkipReason: string;
   readonly specStatus: string;
   readonly verifyHold: boolean;
   readonly pipelineOutcome: "fail" | "hold" | "pass";

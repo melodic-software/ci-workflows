@@ -23,6 +23,7 @@ export * from "./slices/observability/step-summary-renderer.js";
 export * from "./slices/pr-pipeline/auto-merge.js";
 export * from "./slices/pr-pipeline/auto-merge-graphql.js";
 export * from "./slices/pr-pipeline/bugbot-triage.js";
+export * from "./slices/pr-pipeline/codex-fallback.js";
 export * from "./slices/pr-pipeline/dependabot-tier.js";
 export * from "./slices/pr-pipeline/diff-classify.js";
 export * from "./slices/pr-pipeline/diff-parser.js";

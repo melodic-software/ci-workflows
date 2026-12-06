@@ -144,6 +144,12 @@ export interface SpecVerifySkipDecision {
   readonly unskippedPaths: readonly string[];
 }
 
+export interface SecurityReviewSkipDecision {
+  readonly skip: boolean;
+  readonly reason: string;
+  readonly unskippedPaths: readonly string[];
+}
+
 export type ProtectedTriageDomain =
   | "security"
   | "privacy"

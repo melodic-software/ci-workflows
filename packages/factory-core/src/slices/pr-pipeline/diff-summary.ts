@@ -41,6 +41,8 @@ export interface ClassifiedDiffFile {
   readonly filename: string;
   readonly oldFilename: string | null;
   readonly status: string;
+  readonly oldMode?: string | undefined;
+  readonly newMode?: string | undefined;
   readonly additions: number;
   readonly deletions: number;
   readonly changes: number;

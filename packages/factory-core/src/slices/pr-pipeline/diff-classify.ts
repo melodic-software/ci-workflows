@@ -21,6 +21,8 @@ export interface DiffFileInput {
   readonly filename: string;
   readonly oldFilename?: string | null | undefined;
   readonly status?: string | undefined;
+  readonly oldMode?: string | undefined;
+  readonly newMode?: string | undefined;
   readonly additions?: number | undefined;
   readonly deletions?: number | undefined;
   readonly changes?: number | undefined;
@@ -38,6 +40,8 @@ export interface MergedDiffFile {
   readonly filename: string;
   readonly oldFilename: string | null;
   readonly status: string;
+  readonly oldMode: string;
+  readonly newMode: string;
   readonly additions: number;
   readonly deletions: number;
   readonly changes: number;
@@ -139,6 +143,8 @@ export function mergeRawAndNumstat(
       filename: r.path,
       oldFilename: r.oldPath ?? ns?.oldPath ?? null,
       status: r.status || "M",
+      oldMode: r.oldMode || "",
+      newMode: r.newMode || "",
       additions: ns?.additions ?? 0,
       deletions: ns?.deletions ?? 0,
       changes: (ns?.additions ?? 0) + (ns?.deletions ?? 0),
@@ -152,6 +158,8 @@ export function mergeRawAndNumstat(
       filename: ns.path,
       oldFilename: ns.oldPath,
       status: ns.oldPath ? "R100" : "M",
+      oldMode: "",
+      newMode: "",
       additions: ns.additions,
       deletions: ns.deletions,
       changes: ns.additions + ns.deletions,
