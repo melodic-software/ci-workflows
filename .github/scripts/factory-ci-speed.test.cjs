@@ -369,37 +369,13 @@ test("check-comment-lint/ensure-python.sh accepts trusted preinstalled Python >=
     "#!/usr/bin/env bash\nexit 1\n",
     { mode: 0o755 },
   );
+  const wsExecutedMarker = path.join(tmp, "ws-python-executed");
   fs.writeFileSync(
     path.join(wsBin, "python3"),
-    "#!/usr/bin/env bash\nexit 0\n",
+    `#!/usr/bin/env bash\nprintf 'executed\\n' >"${wsExecutedMarker}"\nexit 0\n`,
     { mode: 0o755 },
   );
 
-  const runProbe = (pathEnv) => {
-    const outFile = path.join(tmp, "gh-out");
-    const ghPath = path.join(tmp, "gh-path");
-    fs.writeFileSync(outFile, "", "utf8");
-    fs.writeFileSync(ghPath, "", "utf8");
-    const res = spawnSync("bash", [script], {
-      encoding: "utf8",
-      env: {
-        PATH: `${pathEnv}:/bin:/usr/bin`,
-        HOME: path.join(tmp, "empty-home"),
-        RUNNER_TEMP: tmp,
-        RUNNER_TOOL_CACHE: path.join(tmp, "empty-tc"),
-        GITHUB_WORKSPACE: workspace,
-        GITHUB_OUTPUT: outFile,
-        GITHUB_PATH: ghPath,
-      },
-    });
-    assert.equal(res.status, 0, res.stderr);
-    return parseGithubOutput(outFile)["needs-setup"];
-  };
-
-  assert.equal(runProbe(goodBin), "false");
-
-  const wsOnlyOut = path.join(tmp, "ws-out");
-  fs.writeFileSync(wsOnlyOut, "", "utf8");
   const isolatedTools = path.join(tmp, "sys-tools");
   fs.mkdirSync(isolatedTools, { recursive: true });
   for (const tool of ["bash", "readlink"]) {
@@ -408,24 +384,76 @@ test("check-comment-lint/ensure-python.sh accepts trusted preinstalled Python >=
     }).stdout.trim();
     if (resolved) fs.symlinkSync(resolved, path.join(isolatedTools, tool));
   }
-  const wsRes = spawnSync("bash", [script], {
-    encoding: "utf8",
-    env: {
-      PATH: `${wsBin}:${isolatedTools}`,
+
+  const runProbe = (pathEnv, fallbackDirs) => {
+    const outFile = path.join(tmp, "gh-out");
+    const ghPath = path.join(tmp, "gh-path");
+    fs.writeFileSync(outFile, "", "utf8");
+    fs.writeFileSync(ghPath, "", "utf8");
+    const env = {
+      PATH: pathEnv,
       HOME: path.join(tmp, "empty-home"),
       RUNNER_TEMP: tmp,
       RUNNER_TOOL_CACHE: path.join(tmp, "empty-tc"),
       GITHUB_WORKSPACE: workspace,
-      GITHUB_OUTPUT: wsOnlyOut,
-      GITHUB_PATH: path.join(tmp, "ws-path"),
-    },
-  });
-  assert.equal(wsRes.status, 0, wsRes.stderr);
+      GITHUB_OUTPUT: outFile,
+      GITHUB_PATH: ghPath,
+    };
+    if (fallbackDirs !== undefined) {
+      env.ENSURE_PYTHON_FALLBACK_DIRS = fallbackDirs;
+    }
+    const res = spawnSync("bash", [script], {
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return {
+      needsSetup: parseGithubOutput(outFile)["needs-setup"],
+      githubPath: fs.readFileSync(ghPath, "utf8").trim(),
+    };
+  };
+
+  const goodRes = runProbe(`${goodBin}:${isolatedTools}`, "");
+  assert.equal(goodRes.needsSetup, "false");
+  assert.equal(goodRes.githubPath, "");
+
+  const wsOnlyRes = runProbe(`${wsBin}:${isolatedTools}`, "");
   assert.equal(
-    parseGithubOutput(wsOnlyOut)["needs-setup"],
-    "true",
-    "python3 inside GITHUB_WORKSPACE must be rejected",
+    fs.existsSync(wsExecutedMarker),
+    false,
+    "python3 inside GITHUB_WORKSPACE must never be executed",
   );
+  assert.equal(
+    wsOnlyRes.needsSetup,
+    "true",
+    "workspace python3 with empty fallback candidates must require setup",
+  );
+  assert.equal(wsOnlyRes.githubPath, "");
+
+  const wsWithFallbackRes = runProbe(
+    `${wsBin}:${isolatedTools}`,
+    `${badBin}:${goodBin}`,
+  );
+  assert.equal(
+    fs.existsSync(wsExecutedMarker),
+    false,
+    "python3 inside GITHUB_WORKSPACE must not execute when probing fallbacks",
+  );
+  assert.equal(
+    wsWithFallbackRes.needsSetup,
+    "false",
+    "trusted non-workspace fallback python3 must be selected",
+  );
+  assert.equal(wsWithFallbackRes.githubPath, goodBin);
+
+  const wsFallbackRejected = runProbe(`${isolatedTools}`, wsBin);
+  assert.equal(
+    fs.existsSync(wsExecutedMarker),
+    false,
+    "workspace python3 in fallback candidates must never be executed",
+  );
+  assert.equal(wsFallbackRejected.needsSetup, "true");
+  assert.equal(wsFallbackRejected.githubPath, "");
 });
 
 test("factory-checks.yml wires unified verified actions/cache@v6 restore before checks and default-branch save after checks", () => {

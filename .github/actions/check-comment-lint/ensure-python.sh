@@ -36,24 +36,48 @@ if [[ -n ${RUNNER_TOOL_CACHE:-} ]]; then
     candidate_dirs+=("$dir")
   done
 fi
-for base in "${XDG_DATA_HOME:-}" "${HOME:+$HOME/.local/share}" "/usr/local/share"; do
-  [[ -n $base ]] || continue
-  for dir in "$base"/mise/installs/python/*/bin "$base"/uv/python/*/bin; do
-    candidate_dirs+=("$dir")
+declare -a data_bases=()
+if [[ -n ${XDG_DATA_HOME:-} ]]; then
+  data_bases+=("$XDG_DATA_HOME")
+fi
+if [[ -n ${HOME:-} ]]; then
+  data_bases+=("$HOME/.local/share")
+fi
+if [[ -z ${ENSURE_PYTHON_FALLBACK_DIRS+set} ]]; then
+  data_bases+=("/usr/local/share")
+fi
+if ((${#data_bases[@]} > 0)); then
+  for base in "${data_bases[@]}"; do
+    for dir in "$base"/mise/installs/python/*/bin "$base"/uv/python/*/bin; do
+      candidate_dirs+=("$dir")
+    done
   done
-done
+fi
 shopt -u nullglob
-candidate_dirs+=("/usr/local/bin" "/usr/bin")
-
-for dir in "${candidate_dirs[@]}"; do
-  check_python "$dir/python3"
-  if ((python_ok == 1)); then
-    if [[ -n ${GITHUB_PATH:-} ]]; then
-      printf '%s\n' "$dir" >>"$GITHUB_PATH"
-    fi
-    printf 'needs-setup=false\n' >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
-    exit 0
+if [[ -n ${ENSURE_PYTHON_FALLBACK_DIRS+set} ]]; then
+  if [[ -n $ENSURE_PYTHON_FALLBACK_DIRS ]]; then
+    IFS=':' read -r -a fallback_dirs <<<"$ENSURE_PYTHON_FALLBACK_DIRS"
+    for dir in "${fallback_dirs[@]}"; do
+      if [[ -n $dir ]]; then
+        candidate_dirs+=("$dir")
+      fi
+    done
   fi
-done
+else
+  candidate_dirs+=("/usr/local/bin" "/usr/bin")
+fi
+
+if ((${#candidate_dirs[@]} > 0)); then
+  for dir in "${candidate_dirs[@]}"; do
+    check_python "$dir/python3"
+    if ((python_ok == 1)); then
+      if [[ -n ${GITHUB_PATH:-} ]]; then
+        printf '%s\n' "$dir" >>"$GITHUB_PATH"
+      fi
+      printf 'needs-setup=false\n' >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
+      exit 0
+    fi
+  done
+fi
 
 printf 'needs-setup=true\n' >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
