@@ -49,6 +49,10 @@ on:
         description: Optional lanes token broker OIDC audience.
         type: string
         default: ''
+      traceparent:
+        description: Optional W3C `traceparent` (`00-<32hex>-<16hex>-01`) propagated from the caller.
+        type: string
+        default: ''
     secrets:
       AUTO_MERGE_TOKEN:
         description: >-
@@ -63,6 +67,9 @@ on:
       auto-merge-reason:
         description: Machine-readable reason when auto-merge was skipped, dequeued, or disarmed.
         value: ${{ jobs.reconcile-merge.outputs.auto-merge-reason || '' }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream merge telemetry.
+        value: ${{ jobs.reconcile-merge.outputs.traceparent }}
 
 permissions:
   contents: read
@@ -83,7 +90,25 @@ jobs:
     outputs:
       auto-merge-status: ${{ steps.reconcile.outputs.status || 'skipped' }}
       auto-merge-reason: ${{ steps.reconcile.outputs.reason || '' }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: derive-trace-context
+          stage: merge
+          entity-kind: pr
+          entity-id: ${{ inputs.pr-number }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
       - name: Mint OIDC merge token
         id: mint
         if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
@@ -132,3 +157,22 @@ jobs:
           merge-enabled: ${{ inputs.merge-enabled }}
           is-fork: ${{ inputs.is-fork }}
           is-draft: ${{ inputs.is-draft }}
+
+      - name: Publish merge trace telemetry
+        id: emit-telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          pipeline-name: factory-pr-pipeline-merge
+          task-name: reconcile-merge
+          stage: merge
+          lane: factory-pr-pipeline-merge
+          task-result: ${{ (steps.reconcile.outcome == 'failure' || steps.mint.outcome == 'failure') && 'failure' || ((steps.reconcile.outputs.status == '' || steps.reconcile.outputs.status == 'skipped') && 'skipped' || 'success') }}
+          entity-kind: pr
+          entity-id: ${{ inputs.pr-number }}
+          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          artifact-name: factory-telemetry-merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          retention-days: '7'
