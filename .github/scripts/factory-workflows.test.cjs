@@ -34,7 +34,7 @@ test("_agent-leg.yml enforces workflow_call-only, isolation ordering, cache-mode
     text,
     /\bsecrets\.(?:API_KEY|SUBSCRIPTION_TOKEN|FALLBACK_TOKEN)\b/u,
   );
-  assert.doesNotMatch(text, /::(?:error|warning|notice)::/u);
+  assert.doesNotMatch(text, /::(?:warning|notice)::/u);
   assert.deepEqual(
     Object.keys(doc.on.workflow_call.secrets ?? {}).sort(),
     CANONICAL_AGENT_SECRETS,
@@ -85,9 +85,10 @@ test("_agent-leg.yml enforces workflow_call-only, isolation ordering, cache-mode
 
   const summaryStep = job.steps[job.steps.length - 1];
   assert.match(summaryStep.run, /\$GITHUB_STEP_SUMMARY/u);
+  assert.match(summaryStep.run, /::error::lane=\$LANE class=/u);
 });
 
-test("factory-checks.yml uses native parallel: block after comment_lint and writes $GITHUB_STEP_SUMMARY", () => {
+test("factory-checks.yml runs composite checks sequentially after comment_lint and writes $GITHUB_STEP_SUMMARY", () => {
   const { text, doc } = readWorkflow("factory-checks.yml");
   assert.deepEqual(Object.keys(doc.on), ["workflow_call"]);
   assert.equal(doc.on.workflow_call.inputs.runner.required, true);
@@ -97,30 +98,30 @@ test("factory-checks.yml uses native parallel: block after comment_lint and writ
   const commentIndex = steps.findIndex((step) => step.id === "comment_lint");
   const parallelIndex = steps.findIndex((step) => Array.isArray(step.parallel));
   assert.ok(commentIndex >= 0, "factory-checks.yml must run comment_lint");
-  assert.ok(
-    parallelIndex > commentIndex,
-    "parallel linter block must run strictly after comment_lint",
-  );
+  assert.equal(parallelIndex, -1, "factory-checks.yml must not use parallel:");
 
-  const parallelSteps = steps[parallelIndex].parallel;
-  assert.equal(parallelSteps.length, 15);
-  const parallelIds = parallelSteps.map((step) => step.id);
+  const stageIndex = steps.findIndex((step) => step.id === "stage-outcome");
+  const checkSteps = steps
+    .slice(commentIndex + 1, stageIndex)
+    .filter((s) => s.id);
+  assert.equal(checkSteps.length, 15);
+  const checkIds = checkSteps.map((step) => step.id);
   for (const id of ["max_file_lines", "factory_ratchets", "static_analysis"]) {
-    assert.equal(parallelIds.includes(id), true, `missing parallel step ${id}`);
+    assert.equal(checkIds.includes(id), true, `missing check step ${id}`);
   }
-  const staticAnalysisStep = parallelSteps.find(
+  const staticAnalysisStep = checkSteps.find(
     (step) => step.id === "static_analysis",
   );
   assert.equal(
     staticAnalysisStep?.with?.tools,
     "osv-scanner,biome,ruff,knip,vulture",
   );
-  for (const step of parallelSteps) {
+  for (const step of checkSteps) {
     assert.equal(String(step["continue-on-error"]), "true");
     assert.ok(
       typeof step.uses === "string" &&
         step.uses.startsWith("$/.github/actions/"),
-      `parallel step ${step.id} must call a self-repo composite`,
+      `check step ${step.id} must call a self-repo composite`,
     );
   }
 

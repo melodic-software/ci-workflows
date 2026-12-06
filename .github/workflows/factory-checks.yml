@@ -238,148 +238,147 @@ jobs:
         timeout-minutes: 8
         uses: $/.github/actions/check-comment-lint
 
-      - name: Pre-warm standards checkout for parallel linters
+      - name: Pre-warm standards checkout for linters
         if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline || inputs.max-file-lines || inputs.biome || inputs.ruff }}
         uses: $/.github/actions/download-standards
 
-      - parallel:
-          - name: Spell-check
-            id: typos
-            if: ${{ inputs.typos && fromJSON(steps.detect.outputs.results || '{}')['typos'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/typos
+      - name: Spell-check
+        id: typos
+        if: ${{ inputs.typos && fromJSON(steps.detect.outputs.results || '{}')['typos'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/typos
 
-          - name: Scan for secrets
-            id: gitleaks
-            if: ${{ inputs.gitleaks && fromJSON(steps.detect.outputs.results || '{}')['gitleaks'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/gitleaks
+      - name: Scan for secrets
+        id: gitleaks
+        if: ${{ inputs.gitleaks && fromJSON(steps.detect.outputs.results || '{}')['gitleaks'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/gitleaks
 
-          - name: Check editorconfig conformance
-            id: editorconfig
-            if: ${{ inputs.editorconfig && fromJSON(steps.detect.outputs.results || '{}')['editorconfig'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/editorconfig-checker
+      - name: Check editorconfig conformance
+        id: editorconfig
+        if: ${{ inputs.editorconfig && fromJSON(steps.detect.outputs.results || '{}')['editorconfig'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/editorconfig-checker
 
-          - name: Lint markdown
-            id: markdown
-            if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/markdownlint
-            with:
-              globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
+      - name: Lint markdown
+        id: markdown
+        if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/markdownlint
+        with:
+          globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
 
-          - name: Lint shell scripts
-            id: shellcheck
-            if: ${{ inputs.shellcheck && fromJSON(steps.detect.outputs.results || '{}')['shellcheck'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/shellcheck
+      - name: Lint shell scripts
+        id: shellcheck
+        if: ${{ inputs.shellcheck && fromJSON(steps.detect.outputs.results || '{}')['shellcheck'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/shellcheck
 
-          - name: Lint workflows
-            id: actionlint
-            if: ${{ inputs.actionlint && fromJSON(steps.detect.outputs.results || '{}')['actionlint'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/actionlint
+      - name: Lint workflows
+        id: actionlint
+        if: ${{ inputs.actionlint && fromJSON(steps.detect.outputs.results || '{}')['actionlint'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/actionlint
 
-          - name: Verify shebang files are executable
-            id: exec_bit
-            if: ${{ inputs.exec-bit && fromJSON(steps.detect.outputs.results || '{}')['exec-bit'] != 'false' }}
-            continue-on-error: true
-            uses: $/.github/actions/check-exec-bit
+      - name: Verify shebang files are executable
+        id: exec_bit
+        if: ${{ inputs.exec-bit && fromJSON(steps.detect.outputs.results || '{}')['exec-bit'] != 'false' }}
+        continue-on-error: true
+        uses: $/.github/actions/check-exec-bit
 
-          - name: Check for machine-specific paths
-            id: machine_specific_paths
-            if: ${{ inputs.machine-specific-paths && fromJSON(steps.detect.outputs.results || '{}')['machine-specific-paths'] != 'false' }}
-            continue-on-error: true
-            uses: $/.github/actions/check-machine-paths
-            with:
-              exclude: ${{ inputs.machine-specific-paths-exclude }}
+      - name: Check for machine-specific paths
+        id: machine_specific_paths
+        if: ${{ inputs.machine-specific-paths && fromJSON(steps.detect.outputs.results || '{}')['machine-specific-paths'] != 'false' }}
+        continue-on-error: true
+        uses: $/.github/actions/check-machine-paths
+        with:
+          exclude: ${{ inputs.machine-specific-paths-exclude }}
 
-          - name: Check index-level EOL drift
-            id: eol_renormalize
-            if: ${{ inputs.eol-renormalize && fromJSON(steps.detect.outputs.results || '{}')['eol-renormalize'] != 'false' }}
-            continue-on-error: true
-            uses: $/.github/actions/check-line-endings
+      - name: Check index-level EOL drift
+        id: eol_renormalize
+        if: ${{ inputs.eol-renormalize && fromJSON(steps.detect.outputs.results || '{}')['eol-renormalize'] != 'false' }}
+        continue-on-error: true
+        uses: $/.github/actions/check-line-endings
 
-          - name: Scan comment hygiene
-            id: comment_hygiene
-            if: ${{ inputs.comment-hygiene && fromJSON(steps.detect.outputs.results || '{}')['comment-hygiene'] != 'false' }}
-            continue-on-error: true
-            uses: $/.github/actions/check-comment-markers
-            with:
-              exclude: ${{ inputs.comment-hygiene-exclude }}
+      - name: Scan comment hygiene
+        id: comment_hygiene
+        if: ${{ inputs.comment-hygiene && fromJSON(steps.detect.outputs.results || '{}')['comment-hygiene'] != 'false' }}
+        continue-on-error: true
+        uses: $/.github/actions/check-comment-markers
+        with:
+          exclude: ${{ inputs.comment-hygiene-exclude }}
 
-          - name: Check links and anchors (offline)
-            id: lychee_offline
-            if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/lychee-offline
-            with:
-              exclude: ${{ inputs.lychee-offline-exclude }}
+      - name: Check links and anchors (offline)
+        id: lychee_offline
+        if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/lychee-offline
+        with:
+          exclude: ${{ inputs.lychee-offline-exclude }}
 
-          - name: Validate against JSON schema
-            id: check_jsonschema
-            if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && fromJSON(steps.detect.outputs.results || '{}')['check-jsonschema'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-jsonschema
-            with:
-              files: ${{ inputs.check-jsonschema-files }}
-              builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
+      - name: Validate against JSON schema
+        id: check_jsonschema
+        if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && fromJSON(steps.detect.outputs.results || '{}')['check-jsonschema'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-jsonschema
+        with:
+          files: ${{ inputs.check-jsonschema-files }}
+          builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
 
-          - name: Check max file lines policy
-            id: max_file_lines
-            if: ${{ inputs.max-file-lines && fromJSON(steps.detect.outputs.results || '{}')['max-file-lines'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-max-file-lines
-            with:
-              mode: ${{ inputs.max-file-lines-mode }}
-              strict-ratchet: ${{ inputs.max-file-lines-strict-ratchet && 'true' || 'false' }}
+      - name: Check max file lines policy
+        id: max_file_lines
+        if: ${{ inputs.max-file-lines && fromJSON(steps.detect.outputs.results || '{}')['max-file-lines'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-max-file-lines
+        with:
+          mode: ${{ inputs.max-file-lines-mode }}
+          strict-ratchet: ${{ inputs.max-file-lines-strict-ratchet && 'true' || 'false' }}
 
-          - name: Check factory.json ratchets
-            id: factory_ratchets
-            if: ${{ inputs.factory-ratchets && fromJSON(steps.detect.outputs.results || '{}')['factory-ratchets'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-factory-ratchets
-            with:
-              config-path: ${{ inputs.config-path }}
-              mode: ${{ inputs.factory-ratchets-mode }}
+      - name: Check factory.json ratchets
+        id: factory_ratchets
+        if: ${{ inputs.factory-ratchets && fromJSON(steps.detect.outputs.results || '{}')['factory-ratchets'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-factory-ratchets
+        with:
+          config-path: ${{ inputs.config-path }}
+          mode: ${{ inputs.factory-ratchets-mode }}
 
-          - name: Run static-analysis ratchets
-            id: static_analysis
-            if: >-
-              ${{
-                (inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false') ||
-                (inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false') ||
-                (inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false') ||
-                (inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false') ||
-                (inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false')
-              }}
-            continue-on-error: true
-            timeout-minutes: 10
-            uses: $/.github/actions/check-static-analysis
-            with:
-              tools: osv-scanner,biome,ruff,knip,vulture
-              osv-scanner-enabled: ${{ inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false' && 'true' || 'false' }}
-              osv-scanner-mode: ${{ inputs.osv-scanner-mode }}
-              biome-enabled: ${{ inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false' && 'true' || 'false' }}
-              biome-mode: ${{ inputs.biome-mode }}
-              include-plugins: ${{ inputs.biome-include-plugins && 'true' || 'false' }}
-              ruff-enabled: ${{ inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false' && 'true' || 'false' }}
-              ruff-mode: ${{ inputs.ruff-mode }}
-              knip-enabled: ${{ inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false' && 'true' || 'false' }}
-              knip-mode: ${{ inputs.knip-mode }}
-              vulture-enabled: ${{ inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false' && 'true' || 'false' }}
-              vulture-mode: ${{ inputs.vulture-mode }}
+      - name: Run static-analysis ratchets
+        id: static_analysis
+        if: >-
+          ${{
+            (inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false') ||
+            (inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false') ||
+            (inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false') ||
+            (inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false') ||
+            (inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false')
+          }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/check-static-analysis
+        with:
+          tools: osv-scanner,biome,ruff,knip,vulture
+          osv-scanner-enabled: ${{ inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false' && 'true' || 'false' }}
+          osv-scanner-mode: ${{ inputs.osv-scanner-mode }}
+          biome-enabled: ${{ inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false' && 'true' || 'false' }}
+          biome-mode: ${{ inputs.biome-mode }}
+          include-plugins: ${{ inputs.biome-include-plugins && 'true' || 'false' }}
+          ruff-enabled: ${{ inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false' && 'true' || 'false' }}
+          ruff-mode: ${{ inputs.ruff-mode }}
+          knip-enabled: ${{ inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false' && 'true' || 'false' }}
+          knip-mode: ${{ inputs.knip-mode }}
+          vulture-enabled: ${{ inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false' && 'true' || 'false' }}
+          vulture-mode: ${{ inputs.vulture-mode }}
 
       - name: Stage check outcomes payload
         id: stage-outcome

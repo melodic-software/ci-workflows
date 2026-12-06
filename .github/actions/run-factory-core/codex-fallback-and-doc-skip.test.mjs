@@ -214,9 +214,13 @@ test("reduce-pr-verdicts reads commentsFile and otelOutputsDir to apply fail-clo
   }
 });
 
-test("factory-pr-pipeline.yml wires docs-only security skip, CLAUDE_LANES_DISABLED, and Codex fallback provenance", () => {
+test("factory-pr-pipeline.yml and pr-require-checks.yml wire docs-only security skip, CLAUDE_LANES_DISABLED, and Codex fallback provenance", () => {
   const wf = readFileSync(
     path.join(REPO_ROOT, ".github", "workflows", "factory-pr-pipeline.yml"),
+    "utf8",
+  );
+  const prRequireChecks = readFileSync(
+    path.join(REPO_ROOT, ".github", "workflows", "pr-require-checks.yml"),
     "utf8",
   );
   assert.match(wf, /security-review-skip:/u);
@@ -224,9 +228,14 @@ test("factory-pr-pipeline.yml wires docs-only security skip, CLAUDE_LANES_DISABL
   assert.match(wf, /CLAUDE_LANES_DISABLED/u);
   assert.match(wf, /code-claude-disabled != 'true'/u);
   assert.match(wf, /sec-claude-disabled != 'true'/u);
+  assert.match(wf, /spec-claude-disabled != 'true'/u);
   assert.match(wf, /expectedCodexBotId:\s*199175422/u);
   assert.match(wf, /chatgpt-codex-connector\[bot\]/u);
   assert.match(wf, /factory-otel-\*-review-\*/u);
   assert.match(wf, /codeProvenance/u);
   assert.match(wf, /securitySkipReason/u);
+  assert.doesNotMatch(
+    prRequireChecks,
+    /CLAUDE_LANES_DISABLED|CLAUDE_LANES_REPO_DISABLED/u,
+  );
 });
