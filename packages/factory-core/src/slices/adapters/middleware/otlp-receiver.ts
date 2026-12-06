@@ -84,7 +84,9 @@ function decompressBody(
   return new Promise((resolve, reject) => {
     zlib.gunzip(body, { maxOutputLength: maxBytes }, (error, out) => {
       if (error === null) resolve(out);
-      else if (error.code === "ERR_BUFFER_TOO_LARGE") {
+      else if (
+        (error as NodeJS.ErrnoException).code === "ERR_BUFFER_TOO_LARGE"
+      ) {
         reject(new ReceiverRefusedError(413, "request too large"));
       } else {
         reject(new ReceiverRefusedError(400, "request is not gzip"));

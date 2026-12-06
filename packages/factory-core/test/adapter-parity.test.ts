@@ -96,14 +96,23 @@ function generateTestSealKeypair() {
   };
 }
 
-function unsealLanePayload(
-  sealed: Buffer,
-  privateKey: crypto.KeyObject,
-  rawPub: Buffer,
-  payloadName: string,
-  runId: string,
-  jobId: string,
-): Buffer {
+interface UnsealLanePayloadInput {
+  readonly sealed: Buffer;
+  readonly privateKey: crypto.KeyObject;
+  readonly rawPub: Buffer;
+  readonly payloadName: string;
+  readonly runId: string;
+  readonly jobId: string;
+}
+
+function unsealLanePayload({
+  sealed,
+  privateKey,
+  rawPub,
+  payloadName,
+  runId,
+  jobId,
+}: UnsealLanePayloadInput): Buffer {
   const version = sealed[0];
   assert.equal(version, SEAL_FORMAT_VERSION);
   const header = sealed.subarray(0, 1 + 8 + 32 + 12);
@@ -354,28 +363,28 @@ test("Adapter pipeline captures OTLP telemetry, seals transcript+otel with X2551
     assert.ok(res.value.sealedOtelPath);
     const unsealedTranscript = zlib
       .gunzipSync(
-        unsealLanePayload(
-          readFileSync(res.value.sealedTranscriptPath),
-          keys.privateKey,
-          keys.rawPub,
-          TRANSCRIPT_PAYLOAD_NAME,
-          "1234567",
-          "code-review-api-key",
-        ),
+        unsealLanePayload({
+          sealed: readFileSync(res.value.sealedTranscriptPath),
+          privateKey: keys.privateKey,
+          rawPub: keys.rawPub,
+          payloadName: TRANSCRIPT_PAYLOAD_NAME,
+          runId: "1234567",
+          jobId: "code-review-api-key",
+        }),
       )
       .toString("utf8");
     assert.deepEqual(JSON.parse(unsealedTranscript), parsedExec);
 
     const unsealedOtel = zlib
       .gunzipSync(
-        unsealLanePayload(
-          readFileSync(res.value.sealedOtelPath),
-          keys.privateKey,
-          keys.rawPub,
-          TELEMETRY_PAYLOAD_NAME,
-          "1234567",
-          "code-review-api-key",
-        ),
+        unsealLanePayload({
+          sealed: readFileSync(res.value.sealedOtelPath),
+          privateKey: keys.privateKey,
+          rawPub: keys.rawPub,
+          payloadName: TELEMETRY_PAYLOAD_NAME,
+          runId: "1234567",
+          jobId: "code-review-api-key",
+        }),
       )
       .toString("utf8");
     assert.match(unsealedOtel, /"resourceSpans"/u);
