@@ -44,3 +44,26 @@ export declare function resolveGrant(
     readonly configPath?: string;
   },
 ): ResolvedGrant;
+
+export type CapabilityTier = "fast" | "strong" | "frontier";
+
+export declare const ROUTING_RUBRIC_REF: string;
+export declare const CAPABILITY_TIERS: Readonly<{
+  readonly frontier: "best";
+  readonly strong: "opus";
+  readonly fast: "sonnet";
+}>;
+export declare const CAPABILITY_TIER_RANK: Readonly<
+  Record<CapabilityTier, number>
+>;
+export declare const EFFORT_ESCALATION: Readonly<{
+  readonly workerStart: "medium";
+  readonly onFailure: "high";
+}>;
+export declare const DEFAULT_CLAUDE_STAGE_MODELS: Readonly<
+  Record<string, string>
+>;
+export declare function isForbiddenHaikuModel(model: string): boolean;
+export declare function resolveClaudeCapabilityTier(
+  model: string,
+): CapabilityTier | null;

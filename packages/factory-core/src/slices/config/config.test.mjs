@@ -2,11 +2,15 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  CAPABILITY_TIERS,
   ConfigValidationError,
   DEFAULT_FACTORY_CONFIG,
   DEFAULT_GRANTS_BY_EFFECT,
+  EFFORT_ESCALATION,
+  isForbiddenHaikuModel,
   loadConfig,
   Rejection,
+  resolveClaudeCapabilityTier,
   resolveGrant,
 } from "./index.mjs";
 
@@ -548,5 +552,256 @@ test("Config loader resolves reviewers.trustedBots and checks.tools with strict 
         }),
       }),
     ConfigValidationError,
+  );
+});
+
+test("parseRouting denies haiku aliases and claude-haiku-* models citing routing-rubric.md", () => {
+  assert.deepEqual(CAPABILITY_TIERS, {
+    frontier: "best",
+    strong: "opus",
+    fast: "sonnet",
+  });
+  assert.deepEqual(EFFORT_ESCALATION, {
+    workerStart: "medium",
+    onFailure: "high",
+  });
+
+  for (const forbidden of [
+    "haiku",
+    "HAIKU",
+    "haiku[1m]",
+    "claude-haiku-4-5",
+    "claude-haiku-4-5-20251001",
+    "claude-3-5-haiku-20241022",
+    "anthropic.claude-haiku-4-5-v1:0",
+  ]) {
+    assert.equal(isForbiddenHaikuModel(forbidden), true, forbidden);
+    assert.equal(resolveClaudeCapabilityTier(forbidden), null, forbidden);
+    assert.throws(
+      () =>
+        loadConfig({
+          ".factory.json": JSON.stringify({
+            schemaVersion: 1,
+            routing: {
+              stages: {
+                intake: { adapter: "claude", model: forbidden },
+              },
+            },
+          }),
+        }),
+      (error) =>
+        error instanceof ConfigValidationError &&
+        /routing-rubric\.md/u.test(error.message) &&
+        /haiku/iu.test(error.message),
+      `expected haiku model "${forbidden}" to be rejected`,
+    );
+  }
+
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          routing: { stages: { work: { model: "   " } } },
+        }),
+      }),
+    ConfigValidationError,
+  );
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          routing: { stages: { work: { escalateOn: ["valid", ""] } } },
+        }),
+      }),
+    ConfigValidationError,
+  );
+});
+
+test("parseRouting enforces verifier >= worker and security-review frontier/strong capability floors", () => {
+  assert.equal(resolveClaudeCapabilityTier("best"), "frontier");
+  assert.equal(resolveClaudeCapabilityTier("fable"), "frontier");
+  assert.equal(resolveClaudeCapabilityTier("opus"), "strong");
+  assert.equal(resolveClaudeCapabilityTier("claude-opus-4-7"), "strong");
+  assert.equal(resolveClaudeCapabilityTier("sonnet"), "fast");
+  assert.equal(resolveClaudeCapabilityTier("claude-sonnet-4-6"), "fast");
+  assert.equal(resolveClaudeCapabilityTier("gpt-5.3-codex"), null);
+
+  const canonical = loadConfig({
+    ".factory.json": JSON.stringify({
+      schemaVersion: 1,
+      routing: {
+        defaultAdapter: "claude",
+        stages: {
+          intake: { model: "sonnet", effort: "medium" },
+          dossier: { model: "sonnet", effort: "medium" },
+          work: {
+            model: "opus",
+            effort: "medium",
+            escalateOn: ["deterministic-failure"],
+          },
+          "code-review": { model: "opus", effort: "high" },
+          "security-review": { model: "best", effort: "high" },
+          "spec-verify": { model: "opus", effort: "high" },
+          unblock: {
+            model: "opus",
+            effort: "medium",
+            escalateOn: ["deterministic-failure"],
+          },
+          sweep: { model: "sonnet", effort: "medium" },
+        },
+      },
+    }),
+  });
+  assert.equal(canonical.routing.stages["security-review"]?.model, "best");
+  assert.equal(canonical.routing.stages["code-review"]?.model, "opus");
+
+  const strongSecurity = loadConfig({
+    ".factory.json": JSON.stringify({
+      schemaVersion: 1,
+      routing: {
+        stages: {
+          work: { model: "opus" },
+          "code-review": { model: "opus" },
+          "security-review": { model: "opus" },
+        },
+      },
+    }),
+  });
+  assert.equal(strongSecurity.routing.stages["security-review"]?.model, "opus");
+
+  const fastWorker = loadConfig({
+    ".factory.json": JSON.stringify({
+      schemaVersion: 1,
+      routing: {
+        stages: {
+          work: { model: "sonnet" },
+          "code-review": { model: "sonnet" },
+        },
+      },
+    }),
+  });
+  assert.equal(fastWorker.routing.stages["code-review"]?.model, "sonnet");
+
+  const frontierAll = loadConfig({
+    ".factory.json": JSON.stringify({
+      schemaVersion: 1,
+      routing: {
+        stages: {
+          work: { model: "best" },
+          "code-review": { model: "best" },
+          "security-review": { model: "best" },
+        },
+      },
+    }),
+  });
+  assert.equal(frontierAll.routing.stages.work?.model, "best");
+
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          routing: {
+            stages: {
+              work: { model: "opus" },
+              "code-review": { model: "sonnet" },
+            },
+          },
+        }),
+      }),
+    (error) =>
+      error instanceof ConfigValidationError &&
+      /verifier >= worker/u.test(error.message),
+  );
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          routing: {
+            stages: {
+              "code-review": { model: "claude-sonnet-4-6" },
+            },
+          },
+        }),
+      }),
+    (error) =>
+      error instanceof ConfigValidationError &&
+      /verifier >= worker/u.test(error.message),
+  );
+
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          routing: {
+            stages: {
+              work: { model: "claude-opus-4-7" },
+              "spec-verify": { model: "claude-sonnet-4-6" },
+            },
+          },
+        }),
+      }),
+    (error) =>
+      error instanceof ConfigValidationError &&
+      /verifier >= worker/u.test(error.message),
+  );
+
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          routing: {
+            stages: {
+              work: { model: "sonnet" },
+              "security-review": { model: "sonnet" },
+            },
+          },
+        }),
+      }),
+    (error) =>
+      error instanceof ConfigValidationError &&
+      /security-review floor/u.test(error.message),
+  );
+
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          routing: {
+            stages: {
+              work: { model: "best" },
+              "code-review": { model: "best" },
+              "security-review": { model: "opus" },
+            },
+          },
+        }),
+      }),
+    (error) =>
+      error instanceof ConfigValidationError &&
+      /verifier >= worker/u.test(error.message),
+  );
+
+  assert.throws(
+    () =>
+      loadConfig({
+        ".factory.json": JSON.stringify({
+          schemaVersion: 1,
+          routing: {
+            stages: {
+              work: { model: "best" },
+            },
+          },
+        }),
+      }),
+    (error) =>
+      error instanceof ConfigValidationError &&
+      /code-review/u.test(error.message) &&
+      /verifier >= worker/u.test(error.message),
   );
 });

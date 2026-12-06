@@ -33,7 +33,7 @@ test("resolve-config returns org defaults when .factory.json is absent and appli
       stage: "code-review",
     });
     assert.equal(def.outputs["stage-enabled"], "true");
-    assert.equal(def.outputs.model, "sonnet");
+    assert.equal(def.outputs.model, "opus");
     assert.equal(
       def.outputs.prompt,
       "packages/factory-core/src/slices/pr-pipeline/code-review.md",

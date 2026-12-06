@@ -58,7 +58,7 @@ test("batch executes multiple sync subcommands in one process and merges outputs
     });
     assert.match(res.outputs.traceparent, /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/u);
     assert.equal(res.outputs["stage-enabled"], "true");
-    assert.equal(res.outputs.model, "sonnet");
+    assert.equal(res.outputs.model, "opus");
     assert.equal(res.outputs["merge-risk-tier"], "low");
 
     const parsed = JSON.parse(res.outputs["result-json"]);
@@ -67,7 +67,7 @@ test("batch executes multiple sync subcommands in one process and merges outputs
       parsed.results.trace.outputs.traceparent,
       res.outputs.traceparent,
     );
-    assert.equal(parsed.results.cfg.outputs.model, "sonnet");
+    assert.equal(parsed.results.cfg.outputs.model, "opus");
     assert.equal(parsed.results.risk.outputs["merge-risk-tier"], "low");
     assert.match(res.summaryMarkdown, /Deterministic merge risk/u);
   } finally {

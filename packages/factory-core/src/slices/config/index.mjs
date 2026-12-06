@@ -8,3 +8,12 @@ export {
   validateGrantSpec,
 } from "./config-loader.mjs";
 export { Rejection, resolveGrant } from "./grant-resolver.mjs";
+export {
+  CAPABILITY_TIER_RANK,
+  CAPABILITY_TIERS,
+  DEFAULT_CLAUDE_STAGE_MODELS,
+  EFFORT_ESCALATION,
+  isForbiddenHaikuModel,
+  ROUTING_RUBRIC_REF,
+  resolveClaudeCapabilityTier,
+} from "./routing-policy.mjs";
