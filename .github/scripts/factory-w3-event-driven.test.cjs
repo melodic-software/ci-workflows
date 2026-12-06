@@ -33,12 +33,18 @@ function runGithubScript(script, { github, context, core, env }) {
   });
 }
 
-function evalWorkflowIf(expr, { inputs = {}, vars = {}, needs = {} }) {
+function evalWorkflowIf(
+  expr,
+  { inputs = {}, vars = {}, needs = {}, steps = {} },
+) {
   const inner = String(expr)
     .replace(/^\$\{\{\s*/u, "")
     .replace(/\s*\}\}$/u, "")
     .replace(/\bneeds\.([a-z0-9-]+)\.outputs\.([a-z0-9-]+)/gu, (_, j, o) =>
       JSON.stringify(needs[j]?.outputs?.[o] ?? ""),
+    )
+    .replace(/\bsteps\.([a-z0-9-]+)\.outputs\.([a-z0-9-]+)/gu, (_, s, o) =>
+      JSON.stringify(steps[s]?.outputs?.[o] ?? ""),
     )
     .replace(/\binputs\.([a-z0-9-]+)/gu, (_, k) =>
       JSON.stringify(inputs[k] ?? ""),
@@ -50,30 +56,26 @@ function evalWorkflowIf(expr, { inputs = {}, vars = {}, needs = {} }) {
   );
 }
 
-test("Q3 fail-closed: factory-intake chains factory-dossier strictly for trusted org actors with explicit broker", async () => {
+test("Q3 fail-closed: factory-intake emits dossier handoff artifact strictly for trusted org actors without nesting factory-dossier", async () => {
   const { doc } = readWorkflow("factory-intake.yml");
   const { executeCommand } = await import(
     path.join(REPO_ROOT, ".github", "actions", "run-factory-core", "cli.mjs")
   );
 
-  const chainJob = doc.jobs["chain-dossier"];
-  assert.ok(chainJob, "factory-intake.yml must define chain-dossier job");
-  assert.equal(chainJob.uses, "$/.github/workflows/factory-dossier.yml");
-  assert.deepEqual(chainJob.permissions, {
-    contents: "write",
-    "id-token": "write",
-    issues: "write",
-    "pull-requests": "read",
-  });
-  assert.equal(chainJob.with["broker-url"], `\${{ inputs.broker-url }}`);
   assert.equal(
-    chainJob.with["broker-audience"],
-    `\${{ inputs.broker-audience }}`,
+    doc.jobs["chain-dossier"],
+    undefined,
+    "factory-intake.yml must not nest chain-dossier job",
   );
-  assert.equal(
-    chainJob.with["command-label"],
-    `\${{ needs.apply-triage.outputs.dossier-command }}`,
+  const stageHandoffStep = doc.jobs["apply-triage"].steps.find(
+    (s) => s.id === "stage-dossier-handoff",
   );
+  assert.ok(
+    stageHandoffStep,
+    "apply-triage must define stage-dossier-handoff step",
+  );
+  assert.equal(stageHandoffStep.uses, "$/.github/actions/run-factory-core");
+  assert.equal(stageHandoffStep.with?.command, "build-intake-dossier-handoff");
 
   const stageStep = doc.jobs["resolve-config"].steps.find(
     (s) => s.id === "stage",
@@ -83,21 +85,22 @@ test("Q3 fail-closed: factory-intake chains factory-dossier strictly for trusted
   );
   const tmpDir = makeTemporaryDirectory("w3-q3-chain-");
 
-  async function runIntakeChainScenario({
+  async function runIntakeHandoffScenario({
     authorLogin,
     authorType,
     authorAssociation,
     issueLabels = ["needs-triage"],
-    brokerUrl = "https://broker.example.test/token",
-    brokerAudience = "lanes-token-broker",
     dossierEnabled = "true",
   }) {
-    const contextDir = path.join(tmpDir, "ctx");
-    const dedupFile = path.join(tmpDir, "dedup.json");
-    const precheckFile = path.join(tmpDir, "precheck.json");
-    const commentPayloadFile = path.join(tmpDir, "comment-payload.json");
-    const commentOutFile = path.join(tmpDir, "comment.md");
-    const summaryFile = path.join(tmpDir, "summary.json");
+    const scenarioDir = makeTemporaryDirectory("w3-q3-case-");
+    const contextDir = path.join(scenarioDir, "ctx");
+    const dedupFile = path.join(scenarioDir, "dedup.json");
+    const precheckFile = path.join(scenarioDir, "precheck.json");
+    const commentPayloadFile = path.join(scenarioDir, "comment-payload.json");
+    const commentOutFile = path.join(scenarioDir, "comment.md");
+    const summaryFile = path.join(scenarioDir, "summary.json");
+    const handoffInputFile = path.join(scenarioDir, "handoff-input.json");
+    const handoffOutFile = path.join(scenarioDir, "handoff.json");
     const artifactName = "triage.json";
 
     await runGithubScript(stageStep.with.script, {
@@ -136,7 +139,7 @@ test("Q3 fail-closed: factory-intake chains factory-dossier strictly for trusted
     });
 
     fs.writeFileSync(
-      path.join(tmpDir, artifactName),
+      path.join(scenarioDir, artifactName),
       JSON.stringify({
         issue_type: "Bug",
         labels: ["bug", "needs-exploration"],
@@ -178,20 +181,19 @@ test("Q3 fail-closed: factory-intake chains factory-dossier strictly for trusted
         TRUSTED_ORG_AUTHOR: precheck.outputs["trusted-org-author"],
         TRUSTED_ACTOR_REASON: precheck.outputs["trusted-actor-reason"],
         DOSSIER_ENABLED: dossierEnabled,
-        BROKER_URL: brokerUrl,
-        BROKER_AUDIENCE: brokerAudience,
         BODY_SHA256: "a".repeat(64),
         ALLOWED_LABELS: "bug,needs-exploration,needs-human",
         ARTIFACT_NAME: artifactName,
-        OUTPUT_DIR: tmpDir,
+        OUTPUT_DIR: scenarioDir,
         COMMENT_PAYLOAD: commentPayloadFile,
         COMMENT_OUT: commentOutFile,
         SUMMARY_PAYLOAD: summaryFile,
+        HANDOFF_INPUT: handoffInputFile,
+        HANDOFF_OUT: handoffOutFile,
       },
     });
 
-    const willChain = evalWorkflowIf(chainJob.if, {
-      inputs: { "broker-url": brokerUrl, "broker-audience": brokerAudience },
+    const willStageHandoff = evalWorkflowIf(stageHandoffStep.if, {
       needs: {
         "resolve-config": {
           outputs: {
@@ -201,33 +203,47 @@ test("Q3 fail-closed: factory-intake chains factory-dossier strictly for trusted
             "dossier-enabled": dossierEnabled,
           },
         },
-        "apply-triage": { outputs: applyOutputs },
+      },
+      steps: {
+        apply: { outputs: applyOutputs },
       },
     });
 
     const commentPayload = JSON.parse(
       fs.readFileSync(commentPayloadFile, "utf8"),
     );
-    return { precheck, applyOutputs, addedLabels, willChain, commentPayload };
+    const handoffInput = fs.existsSync(handoffInputFile)
+      ? JSON.parse(fs.readFileSync(handoffInputFile, "utf8"))
+      : null;
+    return {
+      precheck,
+      applyOutputs,
+      addedLabels,
+      willStageHandoff,
+      commentPayload,
+      handoffInput,
+    };
   }
 
-  const ownerWithBroker = await runIntakeChainScenario({
+  const ownerAllowed = await runIntakeHandoffScenario({
     authorLogin: "kyle-sexton",
     authorType: "User",
     authorAssociation: "OWNER",
   });
-  assert.equal(ownerWithBroker.applyOutputs["dossier-chain-allowed"], "true");
-  assert.equal(ownerWithBroker.willChain, true);
-  assert.deepEqual(ownerWithBroker.addedLabels, ["bug", "needs-exploration"]);
-  assert.equal(ownerWithBroker.commentPayload.dossierRecommendation, "");
+  assert.equal(ownerAllowed.applyOutputs["dossier-chain-allowed"], "true");
+  assert.equal(ownerAllowed.willStageHandoff, true);
+  assert.deepEqual(ownerAllowed.addedLabels, ["bug", "needs-exploration"]);
+  assert.equal(ownerAllowed.commentPayload.dossierRecommendation, "");
+  assert.equal(ownerAllowed.handoffInput?.issueNumber, 91);
+  assert.equal(ownerAllowed.handoffInput?.commandLabel, "needs-exploration");
 
-  const orgBotWithBroker = await runIntakeChainScenario({
+  const orgBotAllowed = await runIntakeHandoffScenario({
     authorLogin: "melodic-automation-lanes[bot]",
     authorType: "Bot",
     authorAssociation: "NONE",
   });
-  assert.equal(orgBotWithBroker.applyOutputs["dossier-chain-allowed"], "true");
-  assert.equal(orgBotWithBroker.willChain, true);
+  assert.equal(orgBotAllowed.applyOutputs["dossier-chain-allowed"], "true");
+  assert.equal(orgBotAllowed.willStageHandoff, true);
 
   for (const untrusted of [
     {
@@ -252,9 +268,10 @@ test("Q3 fail-closed: factory-intake chains factory-dossier strictly for trusted
       issueLabels: ["needs-triage", "provenance: untrusted"],
     },
   ]) {
-    const denied = await runIntakeChainScenario(untrusted);
+    const denied = await runIntakeHandoffScenario(untrusted);
     assert.equal(denied.applyOutputs["dossier-chain-allowed"], "false");
-    assert.equal(denied.willChain, false);
+    assert.equal(denied.willStageHandoff, false);
+    assert.equal(denied.handoffInput, null);
     assert.deepEqual(
       denied.addedLabels,
       ["bug"],
@@ -267,19 +284,19 @@ test("Q3 fail-closed: factory-intake chains factory-dossier strictly for trusted
     );
   }
 
-  const ownerNoBroker = await runIntakeChainScenario({
+  const dossierDisabled = await runIntakeHandoffScenario({
     authorLogin: "kyle-sexton",
     authorType: "User",
     authorAssociation: "OWNER",
-    brokerUrl: "",
-    brokerAudience: "",
+    dossierEnabled: "false",
   });
-  assert.equal(ownerNoBroker.applyOutputs["dossier-chain-allowed"], "false");
+  assert.equal(dossierDisabled.applyOutputs["dossier-chain-allowed"], "false");
   assert.equal(
-    ownerNoBroker.applyOutputs["dossier-chain-reason"],
-    "broker-not-configured",
+    dossierDisabled.applyOutputs["dossier-chain-reason"],
+    "dossier-stage-disabled",
   );
-  assert.equal(ownerNoBroker.willChain, false);
+  assert.equal(dossierDisabled.willStageHandoff, false);
+  assert.equal(dossierDisabled.handoffInput, null);
 });
 
 test("factory-intake.yml resolves effective dossier-enabled from routing.stages.dossier, stages.dossier, or conveyor.dossier", async () => {

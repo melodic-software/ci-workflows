@@ -7,10 +7,12 @@ import path from "node:path";
 
 import {
   aggregateBufferedFindings,
+  buildIntakeDossierHandoffPayload,
   evaluateConwipReplenishment,
   evaluateDeterministicExistingFixPrecheck,
   evaluateIntakeDeduplication,
   evaluateIntakeDossierChain,
+  INTAKE_DOSSIER_HANDOFF_ARTIFACT_NAME,
   isTrustedOrgActor,
   parseScopeKnowledgeBase,
   preclassifyIntakeIssue,
@@ -306,6 +308,35 @@ function handleRenderDossierComment(ctx) {
   };
 }
 
+/** @param {Record<string, any>} ctx */
+function handleBuildIntakeDossierHandoff(ctx) {
+  const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const traceparent =
+    typeof ctx.traceparent === "string" && ctx.traceparent.trim() !== ""
+      ? ctx.traceparent.trim()
+      : String(payload.traceparent ?? "");
+  const handoff = buildIntakeDossierHandoffPayload({
+    issueNumber: Number(payload.issueNumber),
+    commandLabel: String(payload.commandLabel ?? ""),
+    traceparent,
+  });
+  const encoded = `${JSON.stringify(handoff, null, 2)}\n`;
+  if (
+    typeof payload.outputFile === "string" &&
+    payload.outputFile.trim() !== ""
+  ) {
+    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
+    writeFileSync(payload.outputFile, encoded, "utf8");
+  }
+  return {
+    outputs: {
+      "result-json": JSON.stringify(handoff),
+      "handoff-artifact-name": INTAKE_DOSSIER_HANDOFF_ARTIFACT_NAME,
+    },
+    summaryMarkdown: "",
+  };
+}
+
 export const INTAKE_AND_DOSSIER_COMMANDS = [
   ["evaluate-conwip", handleEvaluateConwip],
   ["aggregate-findings", handleAggregateFindings],
@@ -314,5 +345,6 @@ export const INTAKE_AND_DOSSIER_COMMANDS = [
   ["render-dossier-comment", handleRenderDossierComment],
   ["preclassify-intake", handlePreclassifyIntake],
   ["evaluate-intake-dossier-chain", handleEvaluateIntakeDossierChain],
+  ["build-intake-dossier-handoff", handleBuildIntakeDossierHandoff],
   ["evaluate-existing-fix-precheck", handleEvaluateExistingFixPrecheck],
 ];

@@ -1,0 +1,64 @@
+name: Resolve Intake Dossier Handoff
+description: >-
+  Download and fail-closed validate the factory-intake-dossier-handoff artifact
+  from a completed Factory Intake workflow_run before invoking factory-dossier.yml.
+
+inputs:
+  run-id:
+    description: Completed Factory Intake workflow run ID.
+    required: true
+  run-conclusion:
+    description: Conclusion of the completed Factory Intake workflow run.
+    required: true
+  artifact-name:
+    description: Name of the handoff artifact emitted by Factory Intake.
+    required: false
+    default: factory-intake-dossier-handoff
+  token:
+    description: GitHub token with actions read permission to fetch the source run artifact.
+    required: false
+    default: ${{ github.token }}
+  repository:
+    description: Target owner/repo holding the completed Factory Intake run.
+    required: false
+    default: ${{ github.repository }}
+  api-url:
+    description: GitHub REST API base URL.
+    required: false
+    default: ${{ github.api_url }}
+
+outputs:
+  should-invoke:
+    description: "'true' when the completed run succeeded and emitted a valid handoff payload."
+    value: ${{ steps.resolve.outputs.should-invoke }}
+  issue-number:
+    description: Validated positive integer issue number from the handoff artifact, or empty.
+    value: ${{ steps.resolve.outputs.issue-number }}
+  command-label:
+    description: Validated dossier command label from the handoff artifact, or empty.
+    value: ${{ steps.resolve.outputs.command-label }}
+  traceparent:
+    description: Validated W3C traceparent from the handoff artifact, or empty.
+    value: ${{ steps.resolve.outputs.traceparent }}
+  reason:
+    description: Machine-readable fail-closed resolution reason.
+    value: ${{ steps.resolve.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Resolve intake dossier handoff
+      id: resolve
+      shell: bash
+      env:
+        HANDOFF_RUN_ID: ${{ inputs.run-id }}
+        HANDOFF_RUN_CONCLUSION: ${{ inputs.run-conclusion }}
+        HANDOFF_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        HANDOFF_GITHUB_TOKEN: ${{ inputs.token }}
+        HANDOFF_REPOSITORY: ${{ inputs.repository }}
+        HANDOFF_API_URL: ${{ inputs.api-url }}
+      run: node "$GITHUB_ACTION_PATH/resolve-handoff.mjs"
