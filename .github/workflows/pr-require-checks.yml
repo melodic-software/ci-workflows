@@ -614,7 +614,7 @@ jobs:
 
   pr-pipeline:
     name: PR Pipeline
-    if: ${{ github.event_name != 'issues' && github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && (contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) || (github.event.action == 'edited' && github.event.changes.base)) && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && (github.event.sender.type != 'Bot' || github.event.sender.id == 337859524) && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]' && vars.CLAUDE_LANES_DISABLED != 'true' && vars.CLAUDE_LANES_REPO_DISABLED != 'true' }}
+    if: ${{ github.event_name != 'issues' && github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && (contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) || (github.event.action == 'edited' && github.event.changes.base)) && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && (github.event.sender.type != 'Bot' || github.event.sender.id == 337859524) && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]' }}
     permissions:
       contents: read
       pull-requests: write

@@ -655,5 +655,6 @@ jobs:
             echo "| Models | \`${MODELS:-none}\` |"
           } >>"$GITHUB_STEP_SUMMARY"
           if [[ "$OUTCOME" != success && "$HANDOFF" != true ]]; then
+            echo "::error::lane=$LANE class=${LANE_CLASS:-unknown} (leg=$LEG_ID outcome=${OUTCOME:-unknown})"
             exit 1
           fi

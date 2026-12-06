@@ -149,6 +149,7 @@ jobs:
       spec-has-primary-key: ${{ steps.cred.outputs.spec-has-primary-key || 'false' }}
       code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
       sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
+      spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       stage-order: ${{ steps.dag.outputs.pipeline-stage-order || '["code-review","security-review","spec-verify","bugbot-triage"]' }}
       pre-review-simplify: ${{ steps.cfg-code.outputs.simplify-trigger == 'pre-review' && 'true' || 'false' }}
@@ -271,11 +272,11 @@ jobs:
           set -euo pipefail
           use_claude="false"
           if [[ "$CLAUDE_DISABLED" != "true" && "$HAS_CLAUDE_KEY" == "true" ]]; then use_claude="true"; fi
-          code_claude_disabled="false"
-          sec_claude_disabled="false"
+          code_claude_disabled="false"; sec_claude_disabled="false"; spec_claude_disabled="false"
           if [[ "$CLAUDE_LANES_DISABLED" == "true" ]]; then
             if [[ "$CODE_ADAPTER" == "claude" ]]; then code_claude_disabled="true"; fi
             if [[ "$SEC_ADAPTER" == "claude" ]]; then sec_claude_disabled="true"; fi
+            if [[ "$SPEC_ADAPTER" == "claude" ]]; then spec_claude_disabled="true"; fi
           fi
           has_key_for() {
             case "$1" in
@@ -285,14 +286,9 @@ jobs:
               *) echo "$use_claude" ;;
             esac
           }
-          {
-            echo "use-api-key=$use_claude"
-            echo "code-has-primary-key=$(has_key_for "$CODE_ADAPTER")"
-            echo "sec-has-primary-key=$(has_key_for "$SEC_ADAPTER")"
-            echo "spec-has-primary-key=$(has_key_for "$SPEC_ADAPTER")"
-            echo "code-claude-disabled=$code_claude_disabled"
-            echo "sec-claude-disabled=$sec_claude_disabled"
-          } >>"$GITHUB_OUTPUT"
+          printf 'use-api-key=%s\ncode-has-primary-key=%s\nsec-has-primary-key=%s\nspec-has-primary-key=%s\ncode-claude-disabled=%s\nsec-claude-disabled=%s\nspec-claude-disabled=%s\n' \
+            "$use_claude" "$(has_key_for "$CODE_ADAPTER")" "$(has_key_for "$SEC_ADAPTER")" "$(has_key_for "$SPEC_ADAPTER")" \
+            "$code_claude_disabled" "$sec_claude_disabled" "$spec_claude_disabled" >>"$GITHUB_OUTPUT"
 
       - name: Fetch PR metadata and GraphQL review threads
         id: fetch
@@ -1349,7 +1345,7 @@ jobs:
   verify-spec:
     name: Verify Spec
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && needs.resolve-pr-context.outputs.spec-has-primary-key == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && needs.resolve-pr-context.outputs.spec-claude-disabled != 'true' && needs.resolve-pr-context.outputs.spec-has-primary-key == 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -1398,7 +1394,7 @@ jobs:
   verify-spec-sync:
     name: Verify Spec (Sync)
     needs: [resolve-pr-context, review-code, review-security-sync]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode == 'sync' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode == 'sync' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && needs.resolve-pr-context.outputs.spec-claude-disabled != 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml
@@ -1448,7 +1444,7 @@ jobs:
   verify-spec-subscription:
     name: Verify Spec Subscription
     needs: [resolve-pr-context, verify-spec]
-    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.spec-adapter == 'claude' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && (needs.verify-spec.outputs.handoff == 'true' || (needs.resolve-pr-context.outputs.use-api-key != 'true' && needs.verify-spec.result == 'skipped')) }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.execution-mode != 'sync' && needs.resolve-pr-context.outputs.spec-claude-disabled != 'true' && needs.resolve-pr-context.outputs.spec-adapter == 'claude' && needs.resolve-pr-context.outputs.run-spec-verify == 'true' && (needs.verify-spec.outputs.handoff == 'true' || (needs.resolve-pr-context.outputs.use-api-key != 'true' && needs.verify-spec.result == 'skipped')) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_agent-leg.yml

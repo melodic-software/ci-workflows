@@ -55,7 +55,7 @@
       "reason": "Legacy Dependabot automerge test suite pending split"
     },
     ".github/workflows/factory-pr-pipeline.yml": {
-      "maxLines": 1960,
+      "maxLines": 1956,
       "reason": "Multi-stage PR pipeline workflow pending modular extraction"
     },
     "README.md": {

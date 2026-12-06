@@ -73,7 +73,7 @@ on:
         value: ${{ jobs.select-wip-slot.outputs.slot-id }}
       work-status:
         description: Reported work status (`ready`, `needs-human`, `already-fixed`, or `skipped`).
-        value: ${{ jobs.publish-work.outputs.work-status }}
+        value: ${{ jobs.publish-work.outputs.work-status || 'skipped' }}
       pr-number:
         description: Pull request number opened or updated by `publish-work`, or empty.
         value: ${{ jobs.publish-work.outputs.pr-number }}
@@ -85,7 +85,7 @@ on:
         value: ${{ jobs.publish-work.outputs.tidy-diff-applied }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream PR pipeline stages.
-        value: ${{ jobs.publish-work.outputs.traceparent }}
+        value: ${{ jobs.publish-work.outputs.traceparent || jobs.select-wip-slot.outputs.traceparent }}
 
 permissions:
   contents: read
@@ -529,7 +529,12 @@ jobs:
   push-work:
     name: Push Work Branch
     needs: [select-wip-slot, resolve-api-key, resolve-subscription, resolve-fallback]
-    if: ${{ always() && !cancelled() }}
+    if: >-
+      ${{ always() && !cancelled()
+      && needs.select-wip-slot.outputs.selected-issue != ''
+      && (needs.resolve-api-key.outputs.patch-artifact != ''
+          || needs.resolve-subscription.outputs.patch-artifact != ''
+          || needs.resolve-fallback.outputs.patch-artifact != '') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -595,8 +600,15 @@ jobs:
 
   publish-work:
     name: Publish Work
-    needs: [select-wip-slot, push-work]
-    if: ${{ always() && !cancelled() }}
+    needs: [select-wip-slot, resolve-api-key, resolve-subscription, resolve-fallback, push-work]
+    if: >-
+      ${{ always() && !cancelled()
+      && needs.select-wip-slot.outputs.selected-issue != ''
+      && (needs.resolve-api-key.outputs.structured-output-artifact != ''
+          || needs.resolve-subscription.outputs.structured-output-artifact != ''
+          || needs.resolve-fallback.outputs.structured-output-artifact != ''
+          || needs.push-work.outputs.pushed == 'true')
+      && (needs.push-work.result == 'success' || needs.push-work.result == 'skipped') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -619,10 +631,10 @@ jobs:
           allow-preinstalled: 'true'
 
       - name: Download structured work output
-        if: ${{ needs.push-work.outputs.artifact != '' }}
+        if: ${{ (needs.push-work.outputs.artifact || needs.resolve-fallback.outputs.structured-output-artifact || needs.resolve-subscription.outputs.structured-output-artifact || needs.resolve-api-key.outputs.structured-output-artifact) != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ needs.push-work.outputs.artifact }}
+          name: ${{ needs.push-work.outputs.artifact || needs.resolve-fallback.outputs.structured-output-artifact || needs.resolve-subscription.outputs.structured-output-artifact || needs.resolve-api-key.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/factory-work
 
       - name: Mint OIDC pull-request token
@@ -642,7 +654,7 @@ jobs:
           SELECTED_ISSUE: ${{ needs.select-wip-slot.outputs.selected-issue }}
           SLOT_ID: ${{ needs.select-wip-slot.outputs.slot-id }}
           REQUIRED_SECTIONS: ${{ needs.select-wip-slot.outputs.required-sections }}
-          ARTIFACT_NAME: ${{ needs.push-work.outputs.artifact }}
+          ARTIFACT_NAME: ${{ needs.push-work.outputs.artifact || needs.resolve-fallback.outputs.structured-output-artifact || needs.resolve-subscription.outputs.structured-output-artifact || needs.resolve-api-key.outputs.structured-output-artifact }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-work
           PUSHED: ${{ needs.push-work.outputs.pushed }}
           BRANCH: ${{ needs.push-work.outputs.branch }}

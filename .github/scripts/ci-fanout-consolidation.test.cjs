@@ -203,6 +203,33 @@ test("the advisory lanes and issue labeler stay out of ci-status", () => {
   }
 });
 
+test("pr-pipeline runs even when CLAUDE_LANES_DISABLED or CLAUDE_LANES_REPO_DISABLED is true", () => {
+  const condition = jobCondition(jobBlock("pr-pipeline"));
+  assert.doesNotMatch(condition, /CLAUDE_LANES_DISABLED/u);
+  assert.doesNotMatch(condition, /CLAUDE_LANES_REPO_DISABLED/u);
+  const prCtx = {
+    github: {
+      event_name: "pull_request",
+      repository: "melodic-software/ci-workflows",
+      actor: "kyle-sexton",
+      event: {
+        action: "synchronize",
+        sender: { type: "User", id: 1 },
+        pull_request: {
+          draft: false,
+          user: { login: "kyle-sexton" },
+          head: { repo: { full_name: "melodic-software/ci-workflows" } },
+        },
+      },
+    },
+    vars: {
+      CLAUDE_LANES_DISABLED: "true",
+      CLAUDE_LANES_REPO_DISABLED: "true",
+    },
+  };
+  assert.equal(evaluate(condition, prCtx), true);
+});
+
 test("every job except ci-status and the issue labeler carries the contract-only gate", () => {
   const ungated = [];
   for (const block of jobBlocks) {
