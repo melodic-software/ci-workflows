@@ -5,10 +5,14 @@ export {
 export {
   BIDI_UNICODE_REGEX,
   evaluateBidiUnicode,
+  evaluateCantFailTests,
   evaluateContextBudgets,
+  evaluateDeepParentTraversals,
   evaluateFactoryRatchets,
   evaluateFunctionParams,
   evaluateInlineRunLines,
+  evaluateInlineScriptLines,
+  evaluateMutationSignal,
 } from "./ratchets.ts";
 export {
   evaluateStaticAnalysisRatchet,

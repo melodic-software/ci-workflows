@@ -8,10 +8,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import {
-  DEFAULT_CONFIG_PATH,
-  writeStepSummary,
-} from "../../../packages/factory-core/src/index.mjs";
+import { DEFAULT_CONFIG_PATH, writeStepSummary } from "#factory-core";
 import {
   ADAPTER_ASYNC_COMMANDS,
   ADAPTER_SYNC_COMMANDS,
@@ -116,7 +113,7 @@ export function executeCommand(params) {
  * Execute an async `run-factory-core` subcommand (`emit-telemetry`, `invoke-agent-adapter`,
  * `await-codex-fallback`, or `batch`) or delegate to `executeCommand`.
  * @param {Parameters<typeof executeCommand>[0] & {
- *   readonly runProcess?: import("../../../packages/factory-core/src/shared/types.js").ProcessRunner;
+ *   readonly runProcess?: import("#factory-core/types").ProcessRunner;
  *   readonly fetchImpl?: typeof fetch;
  *   readonly sleep?: (ms: number) => Promise<void>;
  *   readonly now?: () => number;

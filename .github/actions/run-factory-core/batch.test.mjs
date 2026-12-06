@@ -11,10 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import {
-  PROVIDER_CATALOG,
-  SUPPORTED_PROVIDERS,
-} from "../../../packages/factory-core/src/index.mjs";
+import { PROVIDER_CATALOG, SUPPORTED_PROVIDERS } from "#factory-core";
 import { executeCommand, executeCommandAsync } from "./cli.mjs";
 
 function makeTempDir() {

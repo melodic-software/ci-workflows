@@ -8,7 +8,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { normalizeFindingPath } from "../../../../packages/factory-core/src/slices/checks/index.mjs";
+import { normalizeFindingPath } from "#factory-core/checks";
 
 export const SKIP_DIRS_PATTERN =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__|__pycache__|\.venv|\.git)\//u;

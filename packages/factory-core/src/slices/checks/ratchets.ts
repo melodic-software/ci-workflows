@@ -6,6 +6,14 @@
 import { DEFAULT_FACTORY_CONFIG_PATH } from "../../shared/constants.mjs";
 import { renderStageStepSummary } from "../../shared/step-summary-format.ts";
 import type { ResolvedFactoryConfig, StageReport } from "../../shared/types.ts";
+import { evaluateCantFailTests } from "./cant-fail-scanner.ts";
+import {
+  evaluateDeepParentTraversals,
+  evaluateInlineScriptLines,
+  evaluateMutationSignal,
+  type MutationReportInput,
+  type MutationSignalEvaluation,
+} from "./quality-ratchet-scanners.ts";
 import {
   BIDI_UNICODE_REGEX,
   DEFAULT_RATCHETS,
@@ -19,9 +27,13 @@ import {
 export {
   BIDI_UNICODE_REGEX,
   evaluateBidiUnicode,
+  evaluateCantFailTests,
   evaluateContextBudgets,
+  evaluateDeepParentTraversals,
   evaluateFunctionParams,
   evaluateInlineRunLines,
+  evaluateInlineScriptLines,
+  evaluateMutationSignal,
 };
 
 export interface RatchetViolationFinding {
@@ -35,6 +47,8 @@ export interface RatchetViolationFinding {
 export interface EvaluateFactoryRatchetsInput {
   readonly files: readonly FileContentInput[];
   readonly baseFiles?: readonly FileContentInput[];
+  readonly changedFiles?: readonly string[];
+  readonly mutationReport?: MutationReportInput | null;
   readonly ratchets?: Partial<ResolvedFactoryConfig["checks"]["ratchets"]>;
   readonly mode?: "auto" | "enforcing" | "advisory";
   readonly configPath?: string;
@@ -47,6 +61,7 @@ export interface FactoryRatchetsResult {
   readonly advisoryFindings: readonly (RatchetViolationFinding & {
     readonly severity: "warning";
   })[];
+  readonly mutationSignal: MutationSignalEvaluation;
   readonly report: StageReport;
   readonly summaryMarkdown: string;
 }
@@ -65,8 +80,19 @@ export function evaluateFactoryRatchets(
   const ratchets = {
     maxInlineRunLines:
       input.ratchets?.maxInlineRunLines ?? DEFAULT_RATCHETS.maxInlineRunLines,
+    maxInlineScriptLines:
+      input.ratchets?.maxInlineScriptLines ??
+      DEFAULT_RATCHETS.maxInlineScriptLines,
     maxParams: input.ratchets?.maxParams ?? DEFAULT_RATCHETS.maxParams,
     bidiUnicode: input.ratchets?.bidiUnicode ?? DEFAULT_RATCHETS.bidiUnicode,
+    noDeepParentTraversal:
+      input.ratchets?.noDeepParentTraversal ??
+      DEFAULT_RATCHETS.noDeepParentTraversal,
+    cantFailTests:
+      input.ratchets?.cantFailTests ?? DEFAULT_RATCHETS.cantFailTests,
+    mutationMinKillRatePct:
+      input.ratchets?.mutationMinKillRatePct ??
+      DEFAULT_RATCHETS.mutationMinKillRatePct,
     contextBudgetsKb:
       input.ratchets?.contextBudgetsKb ?? DEFAULT_RATCHETS.contextBudgetsKb,
   };
@@ -80,7 +106,28 @@ export function evaluateFactoryRatchets(
     input.files,
     ratchets.maxInlineRunLines,
   );
+  const scriptFindings = evaluateInlineScriptLines(
+    input.files,
+    ratchets.maxInlineScriptLines,
+  );
   const paramFindings = evaluateFunctionParams(input.files, ratchets.maxParams);
+  const traversalFindings = evaluateDeepParentTraversals(
+    input.files,
+    ratchets.noDeepParentTraversal,
+  );
+  const cantFailFindings = evaluateCantFailTests(
+    input.files,
+    ratchets.cantFailTests,
+  );
+  const mutationSignal = evaluateMutationSignal({
+    ...(input.mutationReport !== undefined
+      ? { mutationReport: input.mutationReport }
+      : {}),
+    ...(input.changedFiles !== undefined
+      ? { changedFiles: input.changedFiles }
+      : {}),
+    minKillRatePct: ratchets.mutationMinKillRatePct,
+  });
 
   const blockingFindings: RatchetViolationFinding[] = [];
   const advisoryFindings: (RatchetViolationFinding & {
@@ -141,8 +188,23 @@ export function evaluateFactoryRatchets(
   const baseRunFindings = hasBase
     ? evaluateInlineRunLines(input.baseFiles ?? [], ratchets.maxInlineRunLines)
     : null;
+  const baseScriptFindings = hasBase
+    ? evaluateInlineScriptLines(
+        input.baseFiles ?? [],
+        ratchets.maxInlineScriptLines,
+      )
+    : null;
   const baseParamFindings = hasBase
     ? evaluateFunctionParams(input.baseFiles ?? [], ratchets.maxParams)
+    : null;
+  const baseTraversalFindings = hasBase
+    ? evaluateDeepParentTraversals(
+        input.baseFiles ?? [],
+        ratchets.noDeepParentTraversal,
+      )
+    : null;
+  const baseCantFailFindings = hasBase
+    ? evaluateCantFailTests(input.baseFiles ?? [], ratchets.cantFailTests)
     : null;
 
   const classifyRatchetFindings = (
@@ -152,6 +214,7 @@ export function evaluateFactoryRatchets(
       readonly line: number;
       readonly actual: number;
       readonly name?: string;
+      readonly severity?: "error" | "warning";
       readonly message: string;
     }[],
     baseItems:
@@ -184,11 +247,13 @@ export function evaluateFactoryRatchets(
           item.name !== undefined ? baseMaxByName.get(item.name) : undefined;
         const grewByName =
           baseNamedSize !== undefined && item.actual > baseNamedSize;
+        const canBlock = item.severity !== "warning";
         const isBlocking =
-          mode === "enforcing" ||
-          (mode === "auto" &&
-            baseByFile !== null &&
-            (grewBySlot || grewByName));
+          canBlock &&
+          (mode === "enforcing" ||
+            (mode === "auto" &&
+              baseByFile !== null &&
+              (grewBySlot || grewByName)));
         if (isBlocking) {
           blockingFindings.push(
             Object.freeze({
@@ -215,7 +280,32 @@ export function evaluateFactoryRatchets(
   };
 
   classifyRatchetFindings(runFindings, baseRunFindings);
+  classifyRatchetFindings(scriptFindings, baseScriptFindings);
   classifyRatchetFindings(paramFindings, baseParamFindings);
+  classifyRatchetFindings(traversalFindings, baseTraversalFindings);
+  classifyRatchetFindings(cantFailFindings, baseCantFailFindings);
+
+  for (const item of mutationSignal.findings) {
+    if (mode !== "advisory") {
+      blockingFindings.push(
+        Object.freeze({
+          rule: item.rule,
+          severity: "error" as const,
+          file: item.file,
+          message: item.message,
+        }),
+      );
+    } else {
+      advisoryFindings.push(
+        Object.freeze({
+          rule: item.rule,
+          severity: "warning" as const,
+          file: item.file,
+          message: item.message,
+        }),
+      );
+    }
+  }
 
   const ok = blockingFindings.length === 0;
   const report: StageReport = Object.freeze({
@@ -229,6 +319,10 @@ export function evaluateFactoryRatchets(
       blockingFindings: blockingFindings.length,
       advisoryFindings: advisoryFindings.length,
       mode,
+      mutationStatus: mutationSignal.status,
+      ...(mutationSignal.killRatePct !== null
+        ? { mutationKillRatePct: mutationSignal.killRatePct }
+        : {}),
     }),
     ...(blockingFindings.length > 0
       ? {
@@ -249,6 +343,7 @@ export function evaluateFactoryRatchets(
     mode,
     blockingFindings: Object.freeze(blockingFindings),
     advisoryFindings: Object.freeze(advisoryFindings),
+    mutationSignal,
     report,
     summaryMarkdown: renderStageStepSummary(report),
   });

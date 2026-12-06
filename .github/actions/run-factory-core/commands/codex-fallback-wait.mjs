@@ -15,7 +15,7 @@ import {
   DEFAULT_POLL_INTERVAL_MS,
   evaluateCodexFallbackWaitStep,
   parseNextLink,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import { readPayload } from "./shared.mjs";
 
 const MAX_COMMENT_PAGES = 50;

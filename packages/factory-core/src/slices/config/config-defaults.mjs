@@ -153,8 +153,12 @@ export const DEFAULT_FACTORY_CONFIG = Object.freeze({
     tools: Object.freeze([]),
     ratchets: Object.freeze({
       maxInlineRunLines: 25,
+      maxInlineScriptLines: 15,
       maxParams: 5,
       bidiUnicode: "error",
+      noDeepParentTraversal: "error",
+      cantFailTests: "error",
+      mutationMinKillRatePct: 60,
       contextBudgetsKb: Object.freeze({
         "AGENTS.md": 8,
         prompts: 3,

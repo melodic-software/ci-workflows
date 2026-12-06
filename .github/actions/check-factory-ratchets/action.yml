@@ -1,7 +1,9 @@
 name: Check Factory Ratchets
 description: >-
   Evaluate `.factory.json` `checks.ratchets` (`bidiUnicode`, `contextBudgetsKb`,
-  `maxInlineRunLines`, and `maxParams`) via `@factory/core` using shrinking-ratchet
+  `maxInlineRunLines`, `maxInlineScriptLines`, `maxParams`,
+  `noDeepParentTraversal`, `cantFailTests`, and optional diff-scoped mutation
+  kill rate) via `@melodic-software/factory-core` using shrinking-ratchet
   semantics against the PR base ref.
 
 inputs:
@@ -13,13 +15,18 @@ inputs:
     description: >-
       Enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
       `bidiUnicode` always blocks while `contextBudgetsKb`, `maxInlineRunLines`,
-      and `maxParams` fail closed on new or regressed violations vs `base-ref`.
+      `maxInlineScriptLines`, `maxParams`, `noDeepParentTraversal`, and
+      `cantFailTests` fail closed on new or regressed violations vs `base-ref`.
     required: false
     default: auto
   base-ref:
     description: PR base branch ref used for ratchet regression comparison; empty skips base diffing.
     required: false
     default: ${{ github.base_ref }}
+  mutation-report-path:
+    description: Optional path to a diff-scoped mutation test JSON report for kill-rate enforcement.
+    required: false
+    default: ""
   token:
     description: >-
       Token used strictly in the isolated base-ref fetch step for private
@@ -49,4 +56,5 @@ runs:
         FACTORY_CONFIG_PATH: ${{ inputs.config-path }}
         FACTORY_RATCHETS_MODE: ${{ inputs.mode }}
         BASE_REF: ${{ inputs.base-ref }}
+        FACTORY_MUTATION_REPORT_PATH: ${{ inputs.mutation-report-path }}
       run: node "$GITHUB_ACTION_PATH/run.mjs"

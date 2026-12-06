@@ -14,7 +14,7 @@ import {
   scoreMergeRisk,
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import { handleAwaitCodexFallback } from "./codex-fallback-wait.mjs";
 import { loadPrVerdictArtifacts } from "./pr-verdict-artifacts.mjs";
 import { readPayload } from "./shared.mjs";

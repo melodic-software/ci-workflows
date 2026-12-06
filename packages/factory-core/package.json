@@ -17,6 +17,9 @@
       "import": "./src/slices/config/index.mjs"
     }
   },
+  "imports": {
+    "#shared/*": "./src/shared/*"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs test/*.test.ts src/shared/*.test.mjs src/slices/*/*.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",

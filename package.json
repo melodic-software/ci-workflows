@@ -4,6 +4,14 @@
   "workspaces": [
     "packages/*"
   ],
+  "imports": {
+    "#factory-core": "./packages/factory-core/src/index.mjs",
+    "#factory-core/checks": "./packages/factory-core/src/slices/checks/index.mjs",
+    "#factory-core/config": "./packages/factory-core/src/slices/config/index.mjs",
+    "#factory-core/verified-commit": "./packages/factory-core/src/shared/verified-commit.mjs",
+    "#factory-core/types": "./packages/factory-core/src/shared/types.ts",
+    "#factory-core/adapters/pipeline-types": "./packages/factory-core/src/slices/adapters/pipeline-types.ts"
+  },
   "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {
     "@types/node": "26.6.11",

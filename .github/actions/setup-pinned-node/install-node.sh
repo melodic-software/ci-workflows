@@ -6,7 +6,18 @@ fail() {
   exit 1
 }
 
-file=${1:?usage: install-node.sh VERSION_FILE}
+file=${1:-}
+if [[ -z $file ]]; then
+  search_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+  while [[ $search_dir != / ]]; do
+    if [[ -r $search_dir/.node-version ]]; then
+      file="$search_dir/.node-version"
+      break
+    fi
+    search_dir=$(dirname "$search_dir")
+  done
+  [[ -n $file ]] || fail "usage: install-node.sh VERSION_FILE"
+fi
 [[ -r $file ]] || fail "cannot read $file"
 version=$(tr -d '[:space:]' <"$file")
 version=${version#v}

@@ -12,7 +12,7 @@ import {
   parseGitDiffRaw,
   renderStageStepSummary,
   WEB_FLOW_USER_ID,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import { loadWorkspaceConfig, readPayload } from "./shared.mjs";
 
 /** @param {Record<string, any>} ctx */

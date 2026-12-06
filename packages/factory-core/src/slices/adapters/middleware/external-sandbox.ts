@@ -4,8 +4,8 @@
  * across all concrete adapters (eliminating duplicated per-adapter sandbox boilerplate).
  */
 
-import { err, ok } from "../../../shared/result.ts";
-import type { AgentProviderId, SandboxPolicy } from "../../../shared/types.ts";
+import { err, ok } from "#shared/result.ts";
+import type { AgentProviderId, SandboxPolicy } from "#shared/types.ts";
 import { ADAPTER_ERROR_CODES, SANDBOX_MODES } from "../adapter-constants.mjs";
 import { SecurityGuardError } from "../adapter-security.mjs";
 import type { AgentMiddleware } from "../pipeline-types.ts";

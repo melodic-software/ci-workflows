@@ -11,8 +11,12 @@ export const BIDI_UNICODE_REGEX =
 
 export const DEFAULT_RATCHETS = Object.freeze({
   maxInlineRunLines: 25,
+  maxInlineScriptLines: 15,
   maxParams: 5,
   bidiUnicode: "error" as const,
+  noDeepParentTraversal: "error" as const,
+  cantFailTests: "error" as const,
+  mutationMinKillRatePct: 60,
   contextBudgetsKb: Object.freeze({
     "AGENTS.md": 8,
     prompts: 3,

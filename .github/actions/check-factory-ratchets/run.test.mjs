@@ -153,3 +153,136 @@ test("check-factory-ratchets ratchets pre-existing oversized AGENTS.md against b
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("check-factory-ratchets blocks new inline script blocks, deep traversals, cant-fail tests, and low diff-scoped mutation kill rates", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "factory-ratchets-quality-"));
+  try {
+    git(dir, ["init", "-b", "main"]);
+    mkdirSync(path.join(dir, ".github", "workflows"), { recursive: true });
+    mkdirSync(path.join(dir, "src"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".factory.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          ratchets: {
+            maxInlineScriptLines: 4,
+            noDeepParentTraversal: "error",
+            cantFailTests: "error",
+            mutationMinKillRatePct: 70,
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      path.join(dir, ".github", "workflows", "ci.yml"),
+      "jobs:\n  a:\n    steps:\n      - uses: actions/github-script@deadbeef\n        with:\n          script: |\n            const a = 1;\n            const b = 2;\n",
+    );
+    writeFileSync(
+      path.join(dir, "src", "app.mjs"),
+      "export function add(a, b) { return a + b; }\n",
+    );
+    writeFileSync(
+      path.join(dir, "src", "app.test.mjs"),
+      'import assert from "node:assert/strict";\nimport { test } from "node:test";\ntest("adds", () => {\n  assert.equal(1 + 1, 2);\n});\n',
+    );
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "base"]);
+    git(dir, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    writeFileSync(
+      path.join(dir, ".github", "workflows", "ci.yml"),
+      [
+        "jobs:",
+        "  a:",
+        "    steps:",
+        "      - uses: actions/github-script@deadbeef",
+        "        with:",
+        "          script: |",
+        "            const a = 1;",
+        "            const b = 2;",
+        "            const c = 3;",
+        "            const d = 4;",
+        "            const e = 5;",
+      ].join("\n"),
+    );
+    const scriptFail = runFactoryRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(scriptFail.ok, false);
+    assert.equal(
+      scriptFail.blockingFindings[0]?.rule,
+      "max-inline-script-lines",
+    );
+
+    git(dir, ["checkout", "--", ".github/workflows/ci.yml"]);
+    const deepTraversal = "../".repeat(3);
+    writeFileSync(
+      path.join(dir, "src", "app.mjs"),
+      `import { x } from "${deepTraversal}other.mjs";\nexport const y = x;\n`,
+    );
+    const traversalFail = runFactoryRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(traversalFail.ok, false);
+    assert.equal(
+      traversalFail.blockingFindings[0]?.rule,
+      "no-deep-parent-traversal",
+    );
+
+    git(dir, ["checkout", "--", "src/app.mjs"]);
+    writeFileSync(
+      path.join(dir, "src", "app.test.mjs"),
+      'import assert from "node:assert/strict";\nimport { test } from "node:test";\ntest("tautology", () => {\n  assert.equal(val, val);\n});\n',
+    );
+    const cantFail = runFactoryRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(cantFail.ok, false);
+    assert.equal(cantFail.blockingFindings[0]?.rule, "cant-fail-test");
+
+    git(dir, ["checkout", "--", "src/app.test.mjs"]);
+    writeFileSync(
+      path.join(dir, "src", "app.mjs"),
+      "export function add(a, b) { return a + b + 0; }\n",
+    );
+    const mutationReportPath = path.join(dir, "mutation-report.json");
+    writeFileSync(
+      mutationReportPath,
+      JSON.stringify({
+        files: [{ path: "src/app.mjs", killed: 5, survived: 5 }],
+      }),
+    );
+    const mutationFail = runFactoryRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+      mutationReportPath,
+    });
+    assert.equal(mutationFail.ok, false);
+    assert.equal(mutationFail.blockingFindings[0]?.rule, "mutation-kill-rate");
+
+    writeFileSync(
+      mutationReportPath,
+      JSON.stringify({
+        files: [{ path: "src/app.mjs", killed: 8, survived: 2 }],
+      }),
+    );
+    const mutationPass = runFactoryRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+      mutationReportPath,
+    });
+    assert.equal(mutationPass.ok, true);
+    assert.equal(mutationPass.mutationSignal.killRatePct, 80);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

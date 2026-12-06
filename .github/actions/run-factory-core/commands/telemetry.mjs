@@ -14,7 +14,7 @@ import {
   exportOtlpPayload,
   formatKpiRollupNdjson,
   renderKpiRollupMarkdown,
-} from "../../../../packages/factory-core/src/index.mjs";
+} from "#factory-core";
 import { readOptionalPayload } from "./shared.mjs";
 
 /** @param {Record<string, any>} ctx */
