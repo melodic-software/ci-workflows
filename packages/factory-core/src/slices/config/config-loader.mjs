@@ -95,12 +95,13 @@ export function loadConfig(files, options = {}) {
   if (doc.schemaVersion !== 1) {
     throw new ConfigValidationError(`${configPath}.schemaVersion must be 1`);
   }
+  const stages = parseStages(doc.stages);
   return Object.freeze({
     schemaVersion: 1,
     runner: parseRunner(doc.runner),
     checks: parseChecks(doc.checks),
-    stages: parseStages(doc.stages),
-    routing: parseRouting(doc.routing),
+    stages,
+    routing: parseRouting(doc.routing, stages),
     pipeline: parsePipeline(doc.pipeline),
     lanes: parseLanes(doc.lanes),
     conveyor: parseConveyor(doc.conveyor),

@@ -16,6 +16,10 @@ import {
   DEFAULT_FACTORY_CONFIG,
   loadConfig,
 } from "../../../../packages/factory-core/src/index.mjs";
+import {
+  CAPABILITY_TIERS,
+  EFFORT_ESCALATION,
+} from "../../../../packages/factory-core/src/slices/config/index.mjs";
 
 export const BUNDLED_ROOT = path.resolve(
   import.meta.dirname,
@@ -27,50 +31,62 @@ export const BUNDLED_ROOT = path.resolve(
 
 export const DEFAULT_STAGE_ROUTING = Object.freeze({
   intake: Object.freeze({
-    model: "sonnet",
+    tier: "fast",
+    model: CAPABILITY_TIERS.fast,
     effort: "medium",
     maxTurns: 20,
     prompt: "packages/factory-core/src/slices/intake/intake-triage.md",
   }),
   dossier: Object.freeze({
-    model: "sonnet",
+    tier: "fast",
+    model: CAPABILITY_TIERS.fast,
     effort: "medium",
     maxTurns: 25,
     prompt: "packages/factory-core/src/slices/dossier/dossier-explore.md",
   }),
   work: Object.freeze({
-    model: "opus",
-    effort: "high",
+    tier: "strong",
+    model: CAPABILITY_TIERS.strong,
+    effort: EFFORT_ESCALATION.workerStart,
+    escalationEffort: EFFORT_ESCALATION.onFailure,
+    escalateOn: Object.freeze(["deterministic-failure"]),
     maxTurns: 60,
     prompt: "packages/factory-core/src/slices/work/work-resolve.md",
     prePushSimplify: true,
   }),
   "code-review": Object.freeze({
-    model: "sonnet",
+    tier: "strong",
+    model: CAPABILITY_TIERS.strong,
     effort: "high",
     maxTurns: 25,
     prompt: "packages/factory-core/src/slices/pr-pipeline/code-review.md",
   }),
   "security-review": Object.freeze({
-    model: "opus",
+    tier: "frontier",
+    model: CAPABILITY_TIERS.frontier,
     effort: "high",
     maxTurns: 25,
     prompt: "packages/factory-core/src/slices/pr-pipeline/security-review.md",
   }),
   "spec-verify": Object.freeze({
-    model: "sonnet",
+    tier: "strong",
+    model: CAPABILITY_TIERS.strong,
     effort: "high",
     maxTurns: 30,
     prompt: "packages/factory-core/src/slices/pr-pipeline/spec-verify.md",
   }),
   unblock: Object.freeze({
-    model: "opus",
-    effort: "high",
+    tier: "strong",
+    model: CAPABILITY_TIERS.strong,
+    effort: EFFORT_ESCALATION.workerStart,
+    escalationEffort: EFFORT_ESCALATION.onFailure,
+    escalateOn: Object.freeze(["deterministic-failure"]),
     maxTurns: 40,
     prompt: "packages/factory-core/src/slices/pr-pipeline/unblock-fix.md",
   }),
   sweep: Object.freeze({
-    model: "sonnet",
+    tier: "fast",
+    model: CAPABILITY_TIERS.fast,
     effort: "medium",
     maxTurns: 40,
     prompt: "packages/factory-core/src/slices/sweep/sweep-simplify.md",

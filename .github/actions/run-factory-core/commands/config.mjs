@@ -7,6 +7,7 @@ import {
   planStageExecution,
   renderStageStepSummary,
 } from "../../../../packages/factory-core/src/index.mjs";
+import { CAPABILITY_TIERS } from "../../../../packages/factory-core/src/slices/config/index.mjs";
 import {
   DEFAULT_STAGE_ROUTING,
   loadWorkspaceConfig,
@@ -14,9 +15,54 @@ import {
   resolvePromptOrSchemaFile,
 } from "./shared.mjs";
 
+const EFFORT_RANK = Object.freeze({
+  low: 1,
+  medium: 2,
+  high: 3,
+  xhigh: 4,
+  max: 5,
+});
+
+/**
+ * Escalate stage effort (never downgrade) when the caller signals a matching escalation trigger.
+ * @param {string} baseEffort
+ * @param {string} escalationEffort
+ * @param {readonly string[]} escalateOn
+ * @param {Record<string, unknown>} payload
+ * @returns {string}
+ */
+function resolveEffectiveEffort(
+  baseEffort,
+  escalationEffort,
+  escalateOn,
+  payload,
+) {
+  if (!escalationEffort || escalateOn.length === 0) return baseEffort;
+  const triggered =
+    payload.escalate === true ||
+    (typeof payload.failureReason === "string" &&
+      escalateOn.includes(payload.failureReason)) ||
+    (typeof payload.escalationReason === "string" &&
+      escalateOn.includes(payload.escalationReason));
+  if (!triggered) return baseEffort;
+  const baseRank =
+    EFFORT_RANK[/** @type {keyof typeof EFFORT_RANK} */ (baseEffort)] ?? 0;
+  const targetRank =
+    EFFORT_RANK[/** @type {keyof typeof EFFORT_RANK} */ (escalationEffort)] ??
+    0;
+  return targetRank > baseRank ? escalationEffort : baseEffort;
+}
+
 /** @param {Record<string, any>} ctx */
 function handleResolveConfig(ctx) {
-  const { workspaceDir, configPath, stage } = ctx;
+  const {
+    workspaceDir,
+    configPath,
+    stage,
+    payloadFile,
+    payload: inlinePayload,
+  } = ctx;
+  const payload = readOptionalPayload(payloadFile, inlinePayload);
   const { config, source } = loadWorkspaceConfig(workspaceDir, configPath);
   const stageToggle = stage ? config.stages[stage] : undefined;
   const stageRouting = stage ? config.routing.stages[stage] : undefined;
@@ -25,12 +71,29 @@ function handleResolveConfig(ctx) {
       ? DEFAULT_STAGE_ROUTING[
           /** @type {keyof typeof DEFAULT_STAGE_ROUTING} */ (stage)
         ]
-      : { model: "sonnet", effort: "medium", maxTurns: 25, prompt: "" };
+      : {
+          tier: "fast",
+          model: CAPABILITY_TIERS.fast,
+          effort: "medium",
+          maxTurns: 25,
+          prompt: "",
+        };
   const enabled = stageRouting?.enabled ?? stageToggle?.enabled ?? stage === "";
   const adapter = stageRouting?.adapter ?? config.routing.defaultAdapter;
   const model =
     stageRouting?.model ?? (adapter === "claude" ? defaults.model : "");
-  const effort = stageRouting?.effort ?? defaults.effort;
+  const baseEffort = stageRouting?.effort ?? defaults.effort;
+  const escalateOn =
+    stageRouting?.escalateOn ??
+    ("escalateOn" in defaults ? defaults.escalateOn : []);
+  const escalationEffort =
+    "escalationEffort" in defaults ? defaults.escalationEffort : "";
+  const effort = resolveEffectiveEffort(
+    baseEffort,
+    escalationEffort,
+    escalateOn,
+    payload,
+  );
   const maxTurns = stageRouting?.maxTurns ?? defaults.maxTurns;
   const prompt = stageRouting?.prompt ?? defaults.prompt;
   const prePushSimplify =
@@ -56,6 +119,8 @@ function handleResolveConfig(ctx) {
       "adapter-credential-env": adapterCredentialEnv,
       model: String(model),
       effort: String(effort),
+      "escalation-effort": String(escalationEffort),
+      "escalate-on": JSON.stringify(escalateOn),
       "max-turns": String(maxTurns),
       prompt: String(prompt),
       "pre-push-simplify": String(Boolean(prePushSimplify)),

@@ -4,6 +4,10 @@
  */
 
 import { DEFAULT_FACTORY_CONFIG } from "./config-defaults.mjs";
+import {
+  findRoutingPolicyViolations,
+  validateStageModelAndEscalation,
+} from "./routing-policy.mjs";
 
 /** @typedef {import("../../shared/types.js").AgentProviderId} AgentProviderId */
 /** @typedef {import("../../shared/types.js").CheckTool} CheckTool */
@@ -267,8 +271,15 @@ export function parseStages(raw) {
   return Object.freeze(merged);
 }
 
-/** @param {unknown} raw @returns {ResolvedFactoryConfig["routing"]} */
-export function parseRouting(raw) {
+/**
+ * @param {unknown} raw
+ * @param {Readonly<Record<string, { readonly enabled: boolean }>> | undefined} [stageToggles]
+ * @returns {ResolvedFactoryConfig["routing"]}
+ */
+export function parseRouting(
+  raw,
+  stageToggles = DEFAULT_FACTORY_CONFIG.stages,
+) {
   if (raw === undefined) return DEFAULT_FACTORY_CONFIG.routing;
   const obj = expectRecord(raw, "routing");
   assertAllowedKeys(obj, new Set(["defaultAdapter", "stages"]), "routing");
@@ -308,6 +319,13 @@ export function parseRouting(raw) {
           ALLOWED_ADAPTERS,
           `routing.stages.${stageName}.adapter must be "claude", "codex", "gemini", or "custom-command"`,
         );
+      }
+      const modelOrEscalationErr = validateStageModelAndEscalation(
+        stageName,
+        stageCfg,
+      );
+      if (modelOrEscalationErr !== null) {
+        throw new ConfigValidationError(modelOrEscalationErr);
       }
       if (stageCfg.effort !== undefined) {
         assertEnum(
@@ -349,8 +367,19 @@ export function parseRouting(raw) {
       );
     }
   }
+  const typedAdapter = /** @type {AgentProviderId} */ (defaultAdapter);
+  const policyViolations = findRoutingPolicyViolations(
+    typedAdapter,
+    stages,
+    stageToggles,
+  );
+  if (policyViolations.length > 0) {
+    throw new ConfigValidationError(
+      /** @type {string} */ (policyViolations[0]),
+    );
+  }
   return Object.freeze({
-    defaultAdapter: /** @type {AgentProviderId} */ (defaultAdapter),
+    defaultAdapter: typedAdapter,
     stages: Object.freeze(stages),
   });
 }
