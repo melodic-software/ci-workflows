@@ -742,12 +742,20 @@ test("factory-pr-pipeline-merge.yml enforces workflow_call, id-token OIDC mint, 
   });
   const mintStep = job.steps.find((step) => step.id === "mint");
   assert.ok(mintStep !== undefined, "must define mint step");
-  assert.match(mintStep.run, /::add-mask::\$tok/u);
-  assert.match(
-    mintStep.run,
-    /lane:\s*"factory-pr-pipeline-merge".*activity:\s*"merge"/u,
+  assert.equal(mintStep.uses, "$/.github/actions/request-lane-token");
+  assert.equal(mintStep.with?.lane, "factory-pr-pipeline-merge");
+  assert.equal(mintStep.with?.activity, "merge");
+  assert.equal(mintStep.with?.["pr-number"], undefined);
+  assert.equal(
+    mintStep.with?.["existing-token"],
+    `\${{ secrets.AUTO_MERGE_TOKEN }}`,
   );
-  assert.doesNotMatch(mintStep.run, /pr_number/u);
+  assert.equal(mintStep.with?.["allow-kill-switch-skip"], "true");
+  const mintScript = fs.readFileSync(
+    path.join(REPO_ROOT, ".github", "actions", "request-lane-token", "mint.sh"),
+    "utf8",
+  );
+  assert.match(mintScript, /::add-mask::\$tok/u);
 
   const reconcileStep = job.steps.find((step) => step.id === "reconcile");
   assert.equal(reconcileStep?.uses, "$/.github/actions/reconcile-auto-merge");
