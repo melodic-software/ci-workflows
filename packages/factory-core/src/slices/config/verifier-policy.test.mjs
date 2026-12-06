@@ -25,12 +25,15 @@ test("loadConfig promoteStaleVerifiers auto-promotes weaker verifiers upward whi
     ConfigValidationError,
   );
 
+  /** @type {import("./index.d.ts").VerifierPromotionRecord[]} */
   const promotions = [];
   const resolved = loadConfig(
     { ".factory.json": staleJson },
     {
       promoteStaleVerifiers: true,
-      onVerifierPromotion: (p) => promotions.push(p),
+      onVerifierPromotion: (p) => {
+        promotions.push(p);
+      },
     },
   );
   assert.equal(resolved.routing.stages["code-review"]?.model, "opus");

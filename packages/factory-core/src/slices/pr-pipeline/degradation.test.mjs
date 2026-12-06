@@ -22,6 +22,7 @@ const ONE_SHARD = [
   },
 ];
 
+/** @param {Record<string, unknown>} state */
 function codexComment(state) {
   return {
     id: 901,
@@ -176,6 +177,91 @@ test("Tier 2 Codex fallback still wins cleanly over Tier 3 when Codex completed 
   assert.equal(res.pipelineOutcome, "pass");
   assert.equal(res.codeVerdict, "pass");
   assert.equal(res.codeProvenance, CODEX_FALLBACK_PROVENANCE);
+});
+
+test("Tier 2 code-review pass + Tier 3 security-review degradation when Codex only reviewed code_review (security_review commit_sha: null)", () => {
+  const twoShards = [
+    { id: "01", shardId: "shard-01", requiredFilesReviewed: ["src/a.ts"] },
+    { id: "02", shardId: "shard-02", requiredFilesReviewed: ["src/b.ts"] },
+  ];
+  const comments = [
+    codexComment({
+      code_review: {
+        commit_sha: SHA_A,
+        has_any_findings: false,
+        has_unresolved_findings: false,
+        status: "completed",
+      },
+      security_review: {
+        commit_sha: null,
+        has_any_findings: null,
+        has_unresolved_findings: null,
+        status: null,
+      },
+    }),
+  ];
+  const sameRepo = reducePrPipelineVerdicts({
+    headSha: SHA_A,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    shards: twoShards,
+    expectedCoverageMode: "sharded",
+    isSameRepo: true,
+    degradation: { isSameRepo: true },
+    codexFallback: {
+      expectedBotUserId: CODEX_BOT_USER_ID,
+      comments,
+      codeShardFailureClasses: {
+        "shard-01": "rate-limit",
+        "shard-02": "credit-stop",
+      },
+      securityShardFailureClasses: {
+        "shard-01": "rate-limit",
+        "shard-02": "credit-stop",
+      },
+    },
+  });
+  assert.equal(sameRepo.pipelineOutcome, "pass");
+  assert.equal(sameRepo.shouldSetFailed, false);
+  assert.equal(sameRepo.codeVerdict, "pass");
+  assert.equal(sameRepo.codeProvenance, CODEX_FALLBACK_PROVENANCE);
+  assert.equal(sameRepo.securityVerdict, "skip");
+  assert.equal(sameRepo.securityProvenance, DEGRADED_DETERMINISTIC_PROVENANCE);
+
+  const fork = reducePrPipelineVerdicts({
+    headSha: SHA_A,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    shards: twoShards,
+    expectedCoverageMode: "sharded",
+    isSameRepo: false,
+    degradation: { isSameRepo: false },
+    codexFallback: {
+      expectedBotUserId: CODEX_BOT_USER_ID,
+      comments,
+      codeShardFailureClasses: {
+        "shard-01": "rate-limit",
+        "shard-02": "credit-stop",
+      },
+      securityShardFailureClasses: {
+        "shard-01": "rate-limit",
+        "shard-02": "credit-stop",
+      },
+    },
+  });
+  assert.equal(fork.pipelineOutcome, "fail");
+  assert.equal(fork.codeVerdict, "pass");
+  assert.equal(fork.securityVerdict, "fail");
 });
 
 test("Fail-closed invariants hold: fork PRs, real AI findings, Codex unresolved findings, and non-quota failures NEVER degrade", () => {
