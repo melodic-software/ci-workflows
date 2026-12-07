@@ -19,4 +19,4 @@ jobs:
     needs: [check-links]
     runs-on: ubuntu-24.04
     steps:
-      - run: echo "fixture"
+      - run: echo "${{ join(needs.*.result, ' ') }}"
