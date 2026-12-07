@@ -16,6 +16,8 @@ import {
 import {
   escapeHtml,
   renderBottlenecksSection,
+  renderDodScorecardSection,
+  renderPerfOffendersSection,
   renderTracesSection,
   renderWorktreesSection,
   tonePillClass,
@@ -204,7 +206,9 @@ export function renderFactoryDashboardHtml(
       ? `<div class="live-bar" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${vm.refreshIntervalSec !== null ? `<span class="pill pill-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span>` : ""}<a class="action-link" href="/">Refresh now</a>${safeApiUrl ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>` : ""}<a class="action-link" href="/healthz">Health</a></div>`
       : "";
 
+  const dodSectionHtml = renderDodScorecardSection(vm.dodScorecard);
   const bottlenecksSectionHtml = renderBottlenecksSection(bottlenecks);
+  const perfOffendersSectionHtml = renderPerfOffendersSection(bottlenecks);
   const tracesSectionHtml = renderTracesSection(traces, safeApiUrl);
   const worktreesSectionHtml = renderWorktreesSection(worktrees, safeApiUrl);
 
@@ -234,6 +238,8 @@ export function renderFactoryDashboardHtml(
         ${validationHtml}
       </div>
     </section>
+
+    ${dodSectionHtml}
 
     <section aria-labelledby="stages-heading">
       <h2 id="stages-heading">Factory Lifecycle Stages</h2>
@@ -273,6 +279,8 @@ export function renderFactoryDashboardHtml(
     </section>
 
     ${bottlenecksSectionHtml}
+
+    ${perfOffendersSectionHtml}
 
     ${tracesSectionHtml}
 

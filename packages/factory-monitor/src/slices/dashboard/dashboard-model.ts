@@ -8,6 +8,9 @@ import type {
   BottlenecksReport,
   CollectorMetadata,
   DashboardTheme,
+  DodKpiItem,
+  DodScorecard,
+  DodStatus,
   FactoryDashboardInput,
   FactoryDashboardOptions,
   FactoryDashboardSnapshotInput,
@@ -20,6 +23,7 @@ import type {
 import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
 import { computeFleetStatus } from "../status/index.mjs";
 import { queryTraces } from "../trace/index.mjs";
+import { buildDodScorecard } from "./dod-scorecard.ts";
 import {
   formatCompactCount,
   formatDurationMs,
@@ -50,6 +54,9 @@ import { buildValidationChecks } from "./validation-checks.ts";
 
 export type {
   DashboardTheme,
+  DodKpiItem,
+  DodScorecard,
+  DodStatus,
   FactoryDashboardInput,
   FactoryDashboardOptions,
   FactoryDashboardSnapshotInput,
@@ -58,7 +65,12 @@ export type {
   NormalizedDashboardSnapshot,
   ValidationCheckItem,
 };
-export { formatCompactCount, formatDurationMs, formatPercent };
+export {
+  buildDodScorecard,
+  formatCompactCount,
+  formatDurationMs,
+  formatPercent,
+};
 
 export interface DashboardViewModel {
   readonly schemaVersion: 1;
@@ -72,6 +84,7 @@ export interface DashboardViewModel {
   readonly apiStateUrl: string | null;
   readonly snapshot: NormalizedDashboardSnapshot;
   readonly stages: readonly StageMetricsSummary[];
+  readonly dodScorecard: DodScorecard;
   readonly kpiCards: readonly KpiCardViewModel[];
   readonly validationChecks: readonly ValidationCheckItem[];
   readonly repoConventions: readonly RepoConventionSummary[];
@@ -248,6 +261,7 @@ export function buildDashboardViewModel(
     snapshot.bottlenecks.kpiRollup,
     snapshot.repoConventions,
   );
+  const dodScorecard = buildDodScorecard(snapshot, stages);
   const kpiCards = buildKpiCards(snapshot);
   const validationChecks = buildValidationChecks(snapshot);
 
@@ -311,6 +325,7 @@ export function buildDashboardViewModel(
     apiStateUrl: options.apiStateUrl ?? null,
     snapshot,
     stages,
+    dodScorecard,
     kpiCards,
     validationChecks,
     repoConventions: snapshot.repoConventions,

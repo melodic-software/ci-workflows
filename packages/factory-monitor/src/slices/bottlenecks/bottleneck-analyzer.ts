@@ -17,6 +17,10 @@ import type {
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import { computeFleetStatus } from "../status/index.mjs";
+import {
+  collapseDuplicateReasons,
+  extractPerfBudgetOffenders,
+} from "./perf-offenders.ts";
 
 const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> =
   Object.freeze({ high: 3, medium: 2, low: 1 });
@@ -138,19 +142,38 @@ export function analyzeBottlenecks(
     );
   }
   if (kpiRollup.perfBudget.budgetBreaches > 0) {
+    const threshold = kpiRollup.perfBudget.budgetMs;
+    const { repository, topOffenders } = extractPerfBudgetOffenders(
+      events,
+      threshold,
+    );
+    const top = topOffenders[0];
+    const slowestDetail = top
+      ? ` (slowest: ${top.job} in ${top.repository} at ${Math.round(top.durationMs / 1000)}s)`
+      : "";
     findings.push(
       Object.freeze({
         id: "kpi-perf-budget",
         category: "perf-budget" as const,
         severity: "medium" as const,
-        summary: `${kpiRollup.perfBudget.budgetBreaches} perf budget breach(es)`,
+        repository,
+        metric: "perfBudget.durationMs",
+        threshold,
+        topOffenders,
+        summary: `${kpiRollup.perfBudget.budgetBreaches} perf budget breach(es)${slowestDetail}`,
         metricValue: kpiRollup.perfBudget.budgetBreaches,
       }),
     );
   }
 
+  const draftPrKeys = new Set<string>();
   for (const snap of input.repoSnapshots ?? []) {
     const repoKey = `${snap.owner}/${snap.repo}`;
+    for (const pr of snap.prs) {
+      if (pr.isDraft === true) {
+        draftPrKeys.add(`${repoKey}#${pr.number}`);
+      }
+    }
     const refMs = Date.parse(snap.observedAt || observedAt);
     if (!Number.isFinite(refMs)) continue;
     for (const ts of snap.prTimestamps ?? []) {
@@ -186,16 +209,28 @@ export function analyzeBottlenecks(
   for (const repo of fleet.repositories) {
     for (const verdict of repo.verdicts) {
       if (verdict.status === "BLOCKED") {
+        const isDraft =
+          draftPrKeys.has(`${repo.repository}#${verdict.number}`) ||
+          verdict.reasons.includes("PR is still a draft");
+        const reasonText = collapseDuplicateReasons(verdict.reasons);
+        const category = isDraft
+          ? ("draft-pr" as const)
+          : ("pr-blocker" as const);
+        const severity: BottleneckFinding["severity"] = isDraft
+          ? "low"
+          : verdict.tier === "conflicts" || verdict.tier === "ci"
+            ? "high"
+            : "medium";
+        const prLabel = isDraft
+          ? `PR #${verdict.number} (draft)`
+          : `PR #${verdict.number}`;
         findings.push(
           Object.freeze({
             id: `pr-blocked-${repo.repository}-${verdict.number}`,
-            category: "pr-blocker" as const,
-            severity:
-              verdict.tier === "conflicts" || verdict.tier === "ci"
-                ? ("high" as const)
-                : ("medium" as const),
+            category,
+            severity,
             repository: repo.repository,
-            summary: `PR #${verdict.number} blocked on ${verdict.tier}: ${verdict.reasons.join("; ")}`,
+            summary: `${prLabel} blocked on ${verdict.tier}: ${reasonText}`,
             metricValue: verdict.exitCode,
           }),
         );
@@ -246,6 +281,26 @@ export function renderBottlenecksOutput(
   }
   if (report.bottlenecks.length === 0) {
     lines.push("| `none` | `clear` | fleet | No active bottlenecks detected |");
+  }
+  const perfFinding = report.bottlenecks.find(
+    (b) => b.id === "kpi-perf-budget" && (b.topOffenders?.length ?? 0) > 0,
+  );
+  if (perfFinding?.topOffenders && perfFinding.topOffenders.length > 0) {
+    const thresholdSec = Math.round(
+      (perfFinding.threshold ?? report.kpiRollup.perfBudget.budgetMs) / 1000,
+    );
+    lines.push(
+      "",
+      `#### Perf Budget Top Offenders (>${thresholdSec}s)`,
+      "",
+      "| Rank | Job | Repository | Duration | URL |",
+      "| --- | --- | --- | --- | --- |",
+    );
+    perfFinding.topOffenders.forEach((offender, idx) => {
+      lines.push(
+        `| #${idx + 1} | \`${escapeTableCell(offender.job)}\` | ${escapeTableCell(offender.repository)} | ${Math.round(offender.durationMs / 1000)}s | ${escapeTableCell(offender.url ?? "n/a")} |`,
+      );
+    });
   }
   return `${lines.join("\n")}\n`;
 }

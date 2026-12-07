@@ -8,6 +8,7 @@ import type {
   BottleneckFinding,
   BottlenecksReport,
   FleetStatusReport,
+  PerfBudgetOffender,
   RateLimitBudgetState,
   RepoFleetStatus,
   TraceQueryReport,
@@ -173,6 +174,31 @@ const VALID_SEVERITIES = new Set<BottleneckFinding["severity"]>([
   "low",
 ]);
 
+function sanitizePerfOffenders(
+  raw: unknown,
+): readonly PerfBudgetOffender[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: PerfBudgetOffender[] = [];
+  for (const entry of raw) {
+    const rec = asRecord(entry);
+    const durationMs = toNullableFiniteNumber(rec.durationMs);
+    if (durationMs === null || durationMs < 0) continue;
+    const url =
+      typeof rec.url === "string" && rec.url.trim() !== ""
+        ? rec.url.trim()
+        : undefined;
+    out.push(
+      Object.freeze({
+        job: toStr(rec.job, "unknown-check") || "unknown-check",
+        repository: toStr(rec.repository, "unknown") || "unknown",
+        durationMs,
+        ...(url !== undefined ? { url } : {}),
+      }),
+    );
+  }
+  return Object.freeze(out);
+}
+
 export function sanitizeBottlenecksReport(
   raw: BottlenecksReport,
   fallbackObservedAt: string,
@@ -189,6 +215,10 @@ export function sanitizeBottlenecksReport(
         : "low";
       const repoStr =
         typeof item.repository === "string" ? item.repository : undefined;
+      const metricStr =
+        typeof item.metric === "string" ? item.metric : undefined;
+      const thresholdNum = toNullableFiniteNumber(item.threshold);
+      const topOffenders = sanitizePerfOffenders(item.topOffenders);
       return Object.freeze({
         id: toStr(item.id, "finding"),
         category: toStr(
@@ -199,6 +229,9 @@ export function sanitizeBottlenecksReport(
         summary: toStr(item.summary),
         metricValue: toFiniteNumber(item.metricValue),
         ...(repoStr !== undefined ? { repository: repoStr } : {}),
+        ...(metricStr !== undefined ? { metric: metricStr } : {}),
+        ...(thresholdNum !== null ? { threshold: thresholdNum } : {}),
+        ...(topOffenders !== undefined ? { topOffenders } : {}),
       });
     }),
   );

@@ -113,6 +113,13 @@ export interface FleetStatusReport {
   readonly repositories: readonly RepoFleetStatus[];
 }
 
+export interface PerfBudgetOffender {
+  readonly job: string;
+  readonly repository: string;
+  readonly durationMs: number;
+  readonly url?: string;
+}
+
 export interface BottleneckFinding {
   readonly id: string;
   readonly category:
@@ -125,11 +132,37 @@ export interface BottleneckFinding {
     | "revert-rate"
     | "perf-budget"
     | "pr-blocker"
+    | "draft-pr"
     | "pr-age";
   readonly severity: "high" | "medium" | "low";
   readonly summary: string;
   readonly metricValue: number;
   readonly repository?: string;
+  readonly metric?: string;
+  readonly threshold?: number;
+  readonly topOffenders?: readonly PerfBudgetOffender[];
+}
+
+export type DodStatus = "pass" | "fail" | "pending";
+
+export interface DodKpiItem {
+  readonly id: string;
+  readonly label: string;
+  readonly target: string;
+  readonly currentValue: string;
+  readonly status: DodStatus;
+  readonly tone: "ok" | "warn" | "danger" | "neutral";
+  readonly detail: string;
+}
+
+export interface DodScorecard {
+  readonly programRef: string;
+  readonly passedCount: number;
+  readonly failedCount: number;
+  readonly pendingCount: number;
+  readonly totalCount: number;
+  readonly overallStatus: DodStatus;
+  readonly items: readonly DodKpiItem[];
 }
 
 export interface BottlenecksReport {

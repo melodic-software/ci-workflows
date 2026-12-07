@@ -294,3 +294,79 @@ test("web-ui renders Initializing cycle #1... and /healthz reports initializing:
     await server.close();
   }
 });
+
+test("web-ui exposes dodScorecard on /api/state and renders DoD scorecard + micro perf offenders on / and /lane-factory-trends.html", async () => {
+  const observedAt = "2026-12-06T14:00:00Z";
+  const status = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "core",
+        observedAt,
+        openReadyIssues: 0,
+        activeWipSlots: 0,
+        maxConcurrent: 4,
+        prs: [],
+      },
+    ],
+    { observedAt },
+  );
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      { kind: "e2e-lead-time", leadTimeMs: 1_500_000 },
+      { kind: "pr-ci-hold", held: false, holdCount: 0, recheckCount: 0 },
+      { kind: "merge-queue", evicted: false, residencyMs: 90_000 },
+      { kind: "pr-merge", autonomous: true, reverted: false },
+      {
+        kind: "perf-check",
+        repository: "acme/core",
+        job: "slow-e2e-matrix",
+        durationMs: 440_000,
+        url: "https://github.com/acme/core/actions/runs/7771",
+      },
+    ],
+  });
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status,
+      bottlenecks,
+      traces: queryTraces([], { observedAt }),
+      budget: {
+        requestsSent: 20,
+        notModifiedHits: 15,
+        remaining: 4500,
+        limit: 5000,
+        resetAtIso: "2026-12-06T15:00:00Z",
+        peakUtilizationRatio: 0.1,
+      },
+    }),
+  });
+  try {
+    const stateRes = await fetch(`${server.url}/api/state`);
+    assert.equal(stateRes.status, 200);
+    const state = await stateRes.json();
+    assert.equal(state.dodScorecard.totalCount, 6);
+    assert.equal(state.dodScorecard.overallStatus, "pass");
+    const perfFinding = state.snapshot.bottlenecks.bottlenecks.find(
+      (/** @type {{ id: string }} */ b) => b.id === "kpi-perf-budget",
+    );
+    assert.equal(perfFinding?.topOffenders?.[0]?.job, "slow-e2e-matrix");
+
+    for (const route of ["/", "/lane-factory-trends.html"]) {
+      const res = await fetch(`${server.url}${route}`);
+      assert.equal(res.status, 200);
+      const body = await res.text();
+      assert.match(body, /data-section="dod-scorecard"/u);
+      assert.match(body, /data-section="perf-offenders"/u);
+      assert.match(body, /slow-e2e-matrix/u);
+      assert.match(
+        body,
+        /https:\/\/github\.com\/acme\/core\/actions\/runs\/7771/u,
+      );
+      assert.doesNotMatch(body, /\u2014/u);
+    }
+  } finally {
+    await server.close();
+  }
+});

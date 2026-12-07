@@ -752,3 +752,170 @@ test("html-renderer displays section badges, caps traces at 60 newest spans, cap
   assert.doesNotMatch(html, /https?:\/\//iu);
   assert.doesNotMatch(html, /\u2014/u);
 });
+
+test("buildDashboardViewModel computes 6-KPI Program DoD Scorecard across pending, pass, and fail states", () => {
+  const observedAt = "2026-12-06T12:00:00Z";
+  const expectedIds = [
+    "e2e-lead-time",
+    "pr-ci-reliability",
+    "merge-queue-health",
+    "github-token-peak",
+    "autonomous-merge-share",
+    "issue-burndown",
+  ];
+
+  const emptyVm = buildDashboardViewModel(null, { generatedAt: observedAt });
+  assert.equal(emptyVm.dodScorecard.totalCount, 6);
+  assert.equal(emptyVm.dodScorecard.pendingCount, 6);
+  assert.equal(emptyVm.dodScorecard.passedCount, 0);
+  assert.equal(emptyVm.dodScorecard.failedCount, 0);
+  assert.equal(emptyVm.dodScorecard.overallStatus, "pending");
+  assert.deepEqual(
+    emptyVm.dodScorecard.items.map((item) => item.id),
+    expectedIds,
+  );
+
+  const passStatus = computeFleetStatus(
+    [
+      {
+        owner: "acme",
+        repo: "alpha",
+        observedAt,
+        openReadyIssues: 0,
+        activeWipSlots: 0,
+        maxConcurrent: 4,
+        prs: [],
+      },
+    ],
+    { observedAt },
+  );
+  const passBottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      { kind: "e2e-lead-time", leadTimeMs: 1_200_000 },
+      { kind: "e2e-lead-time", leadTimeMs: 3_600_000 },
+      { kind: "pr-ci-hold", held: false, holdCount: 0, recheckCount: 0 },
+      { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
+      { kind: "pr-merge", autonomous: true, reverted: false },
+    ],
+  });
+  const passVm = buildDashboardViewModel(
+    {
+      status: passStatus,
+      bottlenecks: passBottlenecks,
+      traces: buildSampleTraces(),
+      budget: {
+        requestsSent: 40,
+        notModifiedHits: 30,
+        remaining: 3750,
+        limit: 5000,
+        resetAtIso: "2026-12-06T13:00:00Z",
+        peakUtilizationRatio: 0.25,
+      },
+    },
+    { generatedAt: observedAt },
+  );
+  assert.equal(passVm.dodScorecard.overallStatus, "pass");
+  assert.equal(passVm.dodScorecard.passedCount, 6);
+  assert.equal(passVm.dodScorecard.failedCount, 0);
+  assert.equal(passVm.dodScorecard.pendingCount, 0);
+
+  const failSnapshots = [
+    {
+      owner: "acme",
+      repo: "alpha",
+      observedAt,
+      openReadyIssues: 5,
+      activeWipSlots: 0,
+      maxConcurrent: 4,
+      prs: [
+        {
+          number: 77,
+          headSha: SHA,
+          baseRef: "main",
+          state: /** @type {"OPEN"} */ ("OPEN"),
+          isDraft: false,
+          mergeable: /** @type {"MERGEABLE"} */ ("MERGEABLE"),
+          reviewDecision: /** @type {"APPROVED"} */ ("APPROVED"),
+          checks: [
+            {
+              name: "CI Status",
+              kind: /** @type {"check"} */ ("check"),
+              state: /** @type {"FAILURE"} */ ("FAILURE"),
+            },
+          ],
+          unresolvedThreads: [],
+          hadPreviousPassingCi: true,
+          ownerGatePending: false,
+        },
+      ],
+    },
+  ];
+  const failBottlenecks = analyzeBottlenecks({
+    observedAt,
+    repoSnapshots: failSnapshots,
+    events: [
+      { kind: "e2e-lead-time", leadTimeMs: 3_000_000 },
+      { kind: "e2e-lead-time", leadTimeMs: 14_400_000 },
+      { kind: "pr-ci-hold", held: true, holdCount: 1, recheckCount: 2 },
+      { kind: "merge-queue", evicted: true, residencyMs: 180_000 },
+      { kind: "pr-merge", autonomous: false, reverted: true },
+    ],
+  });
+  const failVm = buildDashboardViewModel(
+    {
+      status: computeFleetStatus(failSnapshots, { observedAt }),
+      bottlenecks: failBottlenecks,
+      budget: {
+        requestsSent: 3200,
+        notModifiedHits: 100,
+        remaining: 1800,
+        limit: 5000,
+        resetAtIso: "2026-12-06T13:00:00Z",
+        peakUtilizationRatio: 0.64,
+      },
+    },
+    { generatedAt: observedAt },
+  );
+  assert.equal(failVm.dodScorecard.overallStatus, "fail");
+  assert.equal(failVm.dodScorecard.failedCount, 6);
+  assert.equal(failVm.dodScorecard.passedCount, 0);
+});
+
+test("renderFactoryDashboardHtml renders Program DoD Scorecard and Micro Perf-Budget Top Offenders with strict XSS escaping", () => {
+  const observedAt = "2026-12-06T12:00:00Z";
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      {
+        kind: "perf-check",
+        repository: "acme/api",
+        job: "integration-suite",
+        durationMs: 485_000,
+        url: "https://github.com/acme/api/actions/runs/5001",
+      },
+      {
+        kind: "perf-check",
+        repository: "acme/<script>bad</script>",
+        job: "xss-check",
+        durationMs: 360_000,
+        url: "javascript:alert(1)",
+      },
+    ],
+  });
+
+  const html = renderFactoryDashboardHtml(
+    { bottlenecks },
+    { generatedAt: observedAt },
+  );
+
+  assert.match(html, /data-section="dod-scorecard"/u);
+  assert.match(html, /data-dod-kpi="e2e-lead-time"/u);
+  assert.match(html, /data-dod-kpi="issue-burndown"/u);
+  assert.match(html, /data-section="perf-offenders"/u);
+  assert.match(html, /integration-suite/u);
+  assert.match(html, /https:\/\/github\.com\/acme\/api\/actions\/runs\/5001/u);
+  assert.doesNotMatch(html, /javascript:alert/u);
+  assert.doesNotMatch(html, /<script>bad<\/script>/u);
+  assert.doesNotMatch(html, /\u2014/u);
+});
