@@ -30,12 +30,6 @@ const WORKFLOW_TEXT = fs.readFileSync(
   path.join(ROOT, ".github", "workflows", "factory-pr-pipeline.yml"),
   "utf8",
 );
-const FLOOR = parseWorkflow(
-  fs.readFileSync(
-    path.join(ROOT, ".github", "workflows", "intake-label-needs-triage.yml"),
-    "utf8",
-  ),
-);
 
 const RUNNER = {
   GITHUB_WORKFLOW_REF:
@@ -50,7 +44,6 @@ const NOTICE = "::notice title=api-budget::";
 const CALLS = "::notice title=api-calls::";
 const ROUTES = "::notice title=api-routes::";
 const RESET = 1792748042;
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
 const head = ({ status = 200, used, reset = RESET, resource = "core" }) =>
   `HTTP/2.0 ${status} OK\r\nContent-Type: application/json\r\nX-Ratelimit-Limit: 1000\r\n` +
@@ -96,13 +89,6 @@ function hookedClient(extra = {}) {
     },
   };
   return { hooks, github };
-}
-
-function assertLogsBudget(step, where) {
-  assert.equal(step.uses, "$/.github/actions/report-api-budget", where);
-  assert.equal(step.if, "always()", where);
-  assert.equal(step["continue-on-error"], true, where);
-  assert.equal(step.with.tokens, "github-token", where);
 }
 
 function runAction(dir, { tokens = "github-token", responses = "" } = {}) {
@@ -373,87 +359,6 @@ test("nothing in the action or the workflow reads GET /rate_limit", () => {
   );
 });
 
-const URLS = {
-  ok: "https://api.github.com/repos/o/r/issues/7/comments?per_page=100",
-  refused: "https://api.github.com/repos/o/r/compare/main...abc1234",
-  bare: "https://api.github.com/graphql",
-};
-
-const API_CALL = /github\.(rest|graphql|paginate|request)\b/u;
-const recordersOf = (workflow) =>
-  Object.entries(workflow.jobs).flatMap(([job, { steps }]) =>
-    steps
-      .filter((s) => API_CALL.test(s.with?.script ?? ""))
-      .map((s) => {
-        const script = s.with.script;
-        const end = script.indexOf(
-          "\n});\n",
-          script.indexOf("github.hook.error"),
-        );
-        return {
-          where: `${job}: ${s.name}`,
-          recorder: end < 0 ? "" : script.slice(0, end + 4),
-        };
-      }),
-  );
-const floorRecorders = recordersOf(FLOOR);
-
-test("every floor-labeler API step opens with the shared recorder", () => {
-  assert.equal(floorRecorders.length, 1);
-  for (const { where, recorder } of floorRecorders) {
-    assert.match(recorder, /^\/\/ Each response's rate-limit reading/u, where);
-  }
-});
-
-test("the floor labeler ends by logging the job token's budget", () => {
-  assertLogsBudget(FLOOR.jobs["apply-label"].steps.at(-1), "apply-label");
-});
-
-test("the floor-labeler recorder records each response and refusal as api-budget.cjs does", async () => {
-  const dir = makeTemporaryDirectory("api-budget-floor-");
-  const { hooks, github } = hookedClient();
-  await new AsyncFunction("require", "github", floorRecorders[0].recorder)(
-    require,
-    github,
-  );
-  assert.deepEqual(
-    [hooks.after.map(([n]) => n), hooks.error.map(([n]) => n)],
-    [["request"], ["request"]],
-  );
-  const ok = {
-    status: 200,
-    url: URLS.ok,
-    headers: octokitHeaders({ used: 5 }),
-  };
-  const refused = Object.assign(new Error("rate limited"), {
-    status: 429,
-    response: {
-      status: 429,
-      url: URLS.refused,
-      headers: octokitHeaders({ used: 9 }),
-    },
-  });
-  const bare = Object.assign(new Error("not found"), {
-    request: { url: URLS.bare },
-    response: { status: 404, headers: octokitHeaders({ used: 10 }) },
-  });
-  const offline = new Error("socket hang up");
-  await withRunnerTemp(dir, () => {
-    hooks.after[0][1](ok);
-    for (const error of [refused, bare, offline])
-      assert.throws(
-        () => hooks.error[0][1](error),
-        (e) => e === error,
-      );
-  });
-  assert.equal(
-    state(dir),
-    readingLine(200, ok.headers, routeOf(URLS.ok)) +
-      readingLine(429, refused.response.headers, routeOf(URLS.refused)) +
-      readingLine(404, bare.response.headers, routeOf(URLS.bare)),
-  );
-});
-
 const ROUTE_VECTORS =
   `https://api.github.com/repos/melodic-software/claude-code-plugins/issues/42/comments?per_page=100&page=2	repos/{repo}/issues/{n}/comments	melodic,claude-code-plugins,per_page,page=2
 repos/{owner}/{repo}/pulls/7/files	repos/{repo}/pulls/{n}/files	{owner}
@@ -494,20 +399,7 @@ repos/o/r/merge-async	repos/{repo}/{x}	merge-async`
     ])
     .concat([["", "other", []]]);
 
-const inlineRecorders = [
-  ...floorRecorders.map(({ where, recorder }) => ({
-    where,
-    script: recorder,
-  })),
-].map(({ where, script }) => ({
-  where,
-  budget: new Function(
-    "require",
-    `${script.slice(0, script.indexOf("github.hook.after"))}return budget;`,
-  )(require),
-}));
-
-test("routeOf, the shell's api_route and every inline recorder template each request path alike, leaking nothing", async () => {
+test("routeOf and the shell's api_route template each request path alike, leaking nothing", () => {
   const urls = ROUTE_VECTORS.map(([url]) => url);
   const routes = ROUTE_VECTORS.map(([, route]) => route);
   assert.deepEqual(urls.map(routeOf), routes);
@@ -516,21 +408,6 @@ test("routeOf, the shell's api_route and every inline recorder template each req
     input: `${urls.join("\n")}\n`,
   });
   assert.deepEqual(shell.stdout.split("\n").slice(0, -1), routes, shell.stderr);
-  assert.equal(inlineRecorders.length, 1);
-  for (const { where, budget } of inlineRecorders) {
-    const out = makeTemporaryDirectory("api-budget-inline-");
-    await withRunnerTemp(out, () => {
-      for (const url of urls) budget(200, {}, url);
-    });
-    assert.deepEqual(
-      state(out)
-        .split("\n")
-        .slice(0, -1)
-        .map((line) => line.split(" ")[6]),
-      routes,
-      where,
-    );
-  }
   ROUTE_VECTORS.forEach(([url, route, names]) => {
     assert.ok(routeOk(route), `${url} -> ${route}`);
     for (const name of names)

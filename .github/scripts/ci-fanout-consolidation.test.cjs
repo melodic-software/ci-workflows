@@ -112,25 +112,10 @@ const ciStatusNeeds =
     .exec(ciWorkflow)
     ?.groups?.list?.split(/,\s*/u);
 
-const ISSUE_JOB = "intake-label-needs-triage";
-
-test("only the issue labeler runs on an issues event", () => {
-  assert.match(ciWorkflow, /^ {2}issues:\n {4}types: \[opened, reopened\]$/mu);
-  const unguarded = [];
-  for (const block of jobBlocks) {
-    const name = jobName(block);
-    if (name === ISSUE_JOB) {
-      assert.equal(
-        jobCondition(block),
-        `\${{ github.event_name == 'issues' }}`,
-      );
-    } else if (
-      !jobCondition(block).startsWith("${{ github.event_name != 'issues' && ")
-    ) {
-      unguarded.push(name);
-    }
-  }
-  assert.deepEqual(unguarded, []);
+test("pr-require-checks.yml does not trigger on issues or run retired intake-label-needs-triage", () => {
+  assert.doesNotMatch(ciWorkflow, /^ {2}issues:$/mu);
+  assert.doesNotMatch(ciWorkflow, /^ {2}intake-label-needs-triage:$/mu);
+  assert.doesNotMatch(ciWorkflow, /intake-label-needs-triage/u);
 });
 
 const mergeGroupContext = {
@@ -182,7 +167,7 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
 });
 
 test("on merge_group the advisory lanes stay off and no run shares a group", () => {
-  for (const name of ["pr-pipeline", ISSUE_JOB]) {
+  for (const name of ["pr-pipeline"]) {
     assert.equal(
       evaluate(jobCondition(jobBlock(name)), mergeGroupContext),
       false,
@@ -194,9 +179,9 @@ test("on merge_group the advisory lanes stay off and no run shares a group", () 
   assert.equal(evaluate(group, mergeGroupContext), "pr-require-checks-42");
 });
 
-test("the advisory lanes and issue labeler stay out of ci-status", () => {
+test("the advisory lanes stay out of ci-status", () => {
   assert.ok(ciStatusNeeds !== undefined, "ci-status has no needs list");
-  for (const job of ["pr-pipeline", ISSUE_JOB]) {
+  for (const job of ["pr-pipeline"]) {
     assert.match(ciWorkflow, new RegExp(`^ {2}${job}:$`, "mu"));
     assert.ok(!ciStatusNeeds.includes(job), `ci-status waits on ${job}`);
     assert.doesNotMatch(ciWorkflow, new RegExp(`needs\\.${job}\\.result`, "u"));
@@ -230,11 +215,11 @@ test("pr-pipeline runs even when FACTORY_LANES_ENABLED or FACTORY_LANES_REPO_ENA
   assert.equal(evaluate(condition, prCtx), true);
 });
 
-test("every job except ci-status and the issue labeler carries the contract-only gate", () => {
+test("every job except ci-status carries the contract-only gate", () => {
   const ungated = [];
   for (const block of jobBlocks) {
     const name = jobName(block);
-    if (name === undefined || name === "ci-status" || name === ISSUE_JOB) {
+    if (name === undefined || name === "ci-status") {
       continue;
     }
     if (!jobCondition(block).includes(CONTRACT_ONLY_GATE)) {
@@ -262,7 +247,7 @@ test("the ci-status contract-only default matches every job gate", () => {
   let compared = 0;
   for (const block of jobBlocks) {
     const name = jobName(block);
-    if (name === undefined || name === "ci-status" || name === ISSUE_JOB) {
+    if (name === undefined || name === "ci-status") {
       continue;
     }
     const body = /^ {4}if: \$\{\{ (?<body>.*) \}\}$/mu.exec(block)?.groups
