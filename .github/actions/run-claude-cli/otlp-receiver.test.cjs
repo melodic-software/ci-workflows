@@ -651,3 +651,121 @@ test("the step never prints telemetry, and its warning reaches the runner", () =
   assert.ok(warning > resumed, "the warning follows the stop-commands block");
   assert.match(fs.readFileSync(outputFile, "utf8"), /^otel-file=$/mu);
 });
+
+test("the receiver strips user.id from OTLP attributes arrays while keeping traceId, gen_ai, and non-user.id secrets intact", async () => {
+  const benignUserId =
+    "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+  const r2SecretHex =
+    "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+  const r2KeyPairRule = /^(?=.*\b[0-9a-f]{32}\b)(?=.*\b[0-9a-f]{64}\b)/im;
+
+  const receiver = await startOtlpReceiver();
+  const traceWithUserId = JSON.stringify({
+    resourceSpans: [
+      {
+        resource: {
+          attributes: [
+            { key: "service.name", value: { stringValue: "claude-code" } },
+            { key: "user.id", value: { stringValue: benignUserId } },
+          ],
+        },
+        scopeSpans: [
+          {
+            scope: {
+              name: "claude.otel",
+              attributes: [
+                { key: "user.id", value: { stringValue: benignUserId } },
+              ],
+            },
+            spans: [
+              {
+                traceId: TRACE_ID,
+                spanId: SPAN_ID,
+                attributes: [
+                  { key: "user.id", value: { stringValue: benignUserId } },
+                  {
+                    key: "gen_ai.system",
+                    value: { stringValue: "anthropic" },
+                  },
+                ],
+                events: [
+                  {
+                    name: "api_request",
+                    attributes: [
+                      { key: "user.id", value: { stringValue: benignUserId } },
+                      {
+                        key: "gen_ai.request.model",
+                        value: { stringValue: "claude-sonnet-4-6" },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  const logWithSecret = JSON.stringify({
+    resourceLogs: [
+      {
+        resource: {
+          attributes: [
+            { key: "user.id", value: { stringValue: benignUserId } },
+            { key: "r2.secret", value: { stringValue: r2SecretHex } },
+          ],
+        },
+        scopeLogs: [
+          {
+            logRecords: [
+              {
+                traceId: TRACE_ID,
+                attributes: [
+                  { key: "user.id", value: { stringValue: benignUserId } },
+                  {
+                    key: "gen_ai.usage.output_tokens",
+                    value: { intValue: "42" },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(
+    (await post(receiver.endpoint, "/v1/traces", traceWithUserId)).status,
+    200,
+  );
+  assert.equal(
+    (await post(receiver.endpoint, "/v1/logs", logWithSecret)).status,
+    200,
+  );
+  const { text, dropped } = await receiver.stop();
+  assert.equal(dropped, 0);
+  const lines = text.trimEnd().split("\n");
+  assert.equal(lines.length, 2);
+
+  assert.equal(lines[0].includes("user.id"), false);
+  assert.equal(lines[0].includes(benignUserId), false);
+  assert.equal(r2KeyPairRule.test(lines[0]), false);
+  const span = JSON.parse(lines[0]).resourceSpans[0].scopeSpans[0].spans[0];
+  assert.equal(span.traceId, TRACE_ID);
+  assert.deepEqual(span.attributes, [
+    { key: "gen_ai.system", value: { stringValue: "anthropic" } },
+  ]);
+  assert.deepEqual(span.events[0].attributes, [
+    {
+      key: "gen_ai.request.model",
+      value: { stringValue: "claude-sonnet-4-6" },
+    },
+  ]);
+
+  assert.equal(lines[1].includes("user.id"), false);
+  assert.equal(lines[1].includes(benignUserId), false);
+  assert.equal(lines[1].includes(r2SecretHex), true);
+  assert.equal(r2KeyPairRule.test(lines[1]), true);
+});
