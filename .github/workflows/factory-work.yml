@@ -224,8 +224,7 @@ jobs:
                 }),
               );
               const validPrios = new Set(['critical', 'high', 'medium', 'low']);
-              const isAgentReady = (item, labels) =>
-                labels.some((l) => l.toLowerCase() === 'agent-ready') ||
+              const isAgentReady = (item) =>
                 (item.issue_field_values || []).some(
                   (f) =>
                     f?.issue_field_name === 'Work status' &&
@@ -247,18 +246,16 @@ jobs:
                 return validPrios.has(fieldVal) ? fieldVal : 'none';
               };
               candidates = issues
-                .filter((item) => !item.pull_request)
+                .filter((item) => !item.pull_request && isAgentReady(item))
                 .map((item) => {
                   const labels = (item.labels || []).map((l) => (typeof l === 'string' ? l : l.name || ''));
-                  return { item, labels };
-                })
-                .filter(({ item, labels }) => isAgentReady(item, labels))
-                .map(({ item, labels }) => ({
-                  number: item.number,
-                  priority: readPriority(item, labels),
-                  labels,
-                  blockedByCount: 0,
-                }));
+                  return {
+                    number: item.number,
+                    priority: readPriority(item, labels),
+                    labels,
+                    blockedByCount: 0,
+                  };
+                });
             }
             const payload = {
               candidates,

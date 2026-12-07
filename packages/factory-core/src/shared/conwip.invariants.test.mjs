@@ -15,9 +15,9 @@ test("FSM invariant: evaluateConwipReplenishment exhaustive 1,280-state capacity
   /** @type {readonly (readonly import("./policy-types.ts").ConwipBypassItem[])[]} */
   const bypassBatches = [
     [],
-    [{ number: 1, labels: ["agent-ready"] }],
+    [{ number: 1, labels: ["bug"] }],
     [
-      { number: 1, labels: ["agent-ready"] },
+      { number: 1, labels: ["bug"] },
       { number: 2, labels: [], isHumanAuthored: true },
       { number: 3, labels: ["main-red"] },
     ],

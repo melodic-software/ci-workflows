@@ -209,12 +209,16 @@ jobs:
             };
             fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
             fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
+            const workStatus = String(
+              (issue.issue_field_values || []).find((f) => f?.issue_field_name === 'Work status')
+                ?.single_select_option?.name || '',
+            ).trim();
             fs.writeFileSync(
               process.env.DEDUP_INPUT_FILE,
               JSON.stringify({
                 title: issue.title || '',
                 body: issue.body || '',
-                labels,
+                workStatus,
                 trustedBots: ['github-actions', 'melodic-automation-lanes'],
                 comments: comments.map((c) => ({
                   id: c.id,
@@ -586,7 +590,7 @@ jobs:
           payload-file: ${{ runner.temp }}/factory-intake-comment-payload.json
           write-summary: 'false'
 
-      - name: Post or update sticky triage comment and clear needs-triage
+      - name: Post or update sticky triage comment
         id: comment
         if: ${{ steps.apply.outputs.should-comment == 'true' }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -611,11 +615,6 @@ jobs:
             }
             if (!persisted) {
               await github.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
-            }
-            try {
-              await github.rest.issues.removeLabel({ ...context.repo, issue_number: issueNumber, name: 'needs-triage' });
-            } catch (err) {
-              if (err?.status !== 404 && err?.response?.status !== 404) throw err;
             }
 
       - name: Write intake step summary

@@ -34,7 +34,7 @@ function makeGraphQlPullRequest(overrides = {}) {
     autoMergeRequest: null,
     labels: {
       pageInfo: { hasNextPage: false },
-      nodes: [{ name: "agent-ready" }],
+      nodes: [{ name: "bug" }],
     },
     reviewThreads: {
       totalCount: 1,

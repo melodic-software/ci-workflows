@@ -210,16 +210,15 @@ jobs:
               state: 'open',
               per_page: 100,
             });
-            const readyCount = openIssues.filter((i) => {
-              if (i.pull_request) return false;
-              const labels = (i.labels || []).map((l) => (typeof l === 'string' ? l : l.name || ''));
-              if (labels.some((l) => l.toLowerCase() === 'agent-ready')) return true;
-              return (i.issue_field_values || []).some(
-                (f) =>
-                  f?.issue_field_name === 'Work status' &&
-                  String(f?.single_select_option?.name || '').toLowerCase() === 'agent-ready',
-              );
-            }).length;
+            const readyCount = openIssues.filter(
+              (i) =>
+                !i.pull_request &&
+                (i.issue_field_values || []).some(
+                  (f) =>
+                    f?.issue_field_name === 'Work status' &&
+                    String(f?.single_select_option?.name || '').toLowerCase() === 'agent-ready',
+                ),
+            ).length;
             const openPrs = await github.rest.pulls.list({
               ...context.repo,
               state: 'open',
@@ -667,11 +666,6 @@ jobs:
                 state: 'open',
                 per_page: 100,
               });
-              const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, {
-                ...context.repo,
-                per_page: 100,
-              });
-              const hasNeedsTriage = repoLabels.some((l) => l.name === 'needs-triage');
               for (const draft of drafts) {
                 const alreadyOpen = openIssues.some(
                   (item) => !item.pull_request && typeof item.body === 'string' && item.body.includes(draft.marker),
@@ -685,7 +679,6 @@ jobs:
                   ...context.repo,
                   title: String(draft.title || 'chore(sweep): root-cause findings proposal'),
                   body: String(draft.body || draft.marker),
-                  ...(hasNeedsTriage ? { labels: ['needs-triage'] } : {}),
                 });
                 opened += 1;
               }

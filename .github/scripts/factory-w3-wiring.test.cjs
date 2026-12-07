@@ -102,7 +102,7 @@ test("factory-intake.yml enforces .out-of-scope/ and SCOPE.md exclusion before t
               body: "We should add graphql federation.",
               user: { login: "kyle-sexton", type: "User" },
               author_association: "OWNER",
-              labels: [{ name: "needs-triage" }],
+              labels: [],
             },
           }),
           listComments: () => {},
@@ -210,7 +210,6 @@ test("factory-sweep.yml promote-conwip emits marker-deduped root-cause proposal 
           listForRepo: async () => [
             { number: 90, title: "Existing", body: `body\n${existingMarker}` },
           ],
-          listLabelsForRepo: async () => [{ name: "needs-triage" }],
           create: async (args) => {
             createdIssues.push(args);
             return { data: { number: 91 } };
@@ -247,7 +246,7 @@ test("factory-sweep.yml promote-conwip emits marker-deduped root-cause proposal 
   });
   assert.equal(createdIssues.length, 1);
   assert.equal(createdIssues[0].title, "chore(sweep): new root-cause rule");
-  assert.deepEqual(createdIssues[0].labels, ["needs-triage"]);
+  assert.equal(createdIssues[0].labels, undefined);
   assert.equal(outputs["proposals-opened"], "1");
   assert.equal(outputs["proposals-deduped"], "1");
 });
@@ -411,4 +410,124 @@ test("factory-dossier.yml wires plan-dossier-compensation and rolls back labels 
     "compensation must revert only newly added labels, preserving pre-existing explored",
   );
   assert.deepEqual(restoredLabels, []);
+});
+
+test("factory-work.yml and factory-sweep.yml select ready issues strictly by native Work status field without legacy agent-ready label fallback", async () => {
+  const workDoc = readWorkflow("factory-work.yml").doc;
+  const fetchStep = workDoc.jobs["select-wip-slot"].steps.find(
+    (s) => s.name === "Fetch candidate queue with bounded retry",
+  );
+  assert.ok(fetchStep?.with?.script);
+
+  const issuesFixture = [
+    {
+      number: 10,
+      labels: [],
+      issue_field_values: [
+        {
+          issue_field_name: "Work status",
+          single_select_option: { name: "agent-ready" },
+        },
+        {
+          issue_field_name: "Priority",
+          single_select_option: { name: "high" },
+        },
+      ],
+    },
+    {
+      number: 11,
+      labels: [{ name: "agent-ready" }],
+      issue_field_values: [],
+    },
+    {
+      number: 12,
+      labels: [{ name: "bug" }],
+      issue_field_values: [
+        {
+          issue_field_name: "Work status",
+          single_select_option: { name: "backlog" },
+        },
+      ],
+    },
+    {
+      number: 13,
+      pull_request: {},
+      labels: [],
+      issue_field_values: [
+        {
+          issue_field_name: "Work status",
+          single_select_option: { name: "agent-ready" },
+        },
+      ],
+    },
+  ];
+
+  const tmpDir = makeTemporaryDirectory("w12a-native-ready-");
+  const workPayloadFile = path.join(tmpDir, "work-candidates.json");
+  await runGithubScript(fetchStep.with.script, {
+    github: {
+      paginate: async (fn) => fn(),
+      rest: {
+        pulls: { list: async () => ({ data: [] }) },
+        actions: {
+          getWorkflowRun: async () => ({ data: { workflow_id: 1 } }),
+          listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
+        },
+        issues: {
+          listForRepo: async () => issuesFixture,
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
+    core: { info: () => {} },
+    env: {
+      EXPLICIT_ISSUE: "",
+      MAX_CONCURRENT: "4",
+      CONWIP_ENABLED: "true",
+      LOW_WATER: "10",
+      HIGH_WATER: "25",
+      BYPASS_LABELS: "[]",
+      PAYLOAD_FILE: workPayloadFile,
+    },
+  });
+  const workPayload = JSON.parse(fs.readFileSync(workPayloadFile, "utf8"));
+  assert.deepEqual(
+    workPayload.candidates.map((c) => ({
+      number: c.number,
+      priority: c.priority,
+    })),
+    [{ number: 10, priority: "high" }],
+  );
+
+  const sweepDoc = readWorkflow("factory-sweep.yml").doc;
+  const windowStep = sweepDoc.jobs["select-sweep-window"].steps.find(
+    (s) => s.id === "window",
+  );
+  assert.ok(windowStep?.with?.script);
+  const conwipFile = path.join(tmpDir, "sweep-conwip.json");
+  await runGithubScript(windowStep.with.script, {
+    github: {
+      paginate: async (fn) => fn(),
+      rest: {
+        repos: { listCommits: async () => ({ data: [] }) },
+        issues: { listForRepo: async () => issuesFixture },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { setOutput: () => {} },
+    env: {
+      BASE_BRANCH: "main",
+      CONWIP_ENABLED: "true",
+      LOW_WATER: "10",
+      HIGH_WATER: "25",
+      BYPASS_LABELS: "[]",
+      RUN_ATTEMPT: "1",
+      CONWIP_FILE: conwipFile,
+      CADENCE_FILE: path.join(tmpDir, "sweep-cadence.json"),
+      CONTEXT_FILE: path.join(tmpDir, "sweep-context.json"),
+    },
+  });
+  const sweepConwip = JSON.parse(fs.readFileSync(conwipFile, "utf8"));
+  assert.equal(sweepConwip.readyCount, 1);
 });

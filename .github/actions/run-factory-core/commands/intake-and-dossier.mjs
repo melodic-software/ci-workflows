@@ -94,9 +94,9 @@ function handleEvaluateIntakeDedup(ctx) {
   const decision = evaluateIntakeDeduplication({
     title: String(payload.title ?? ""),
     body: String(payload.body ?? ""),
-    labels: Array.isArray(payload.labels)
-      ? payload.labels.map((l) => String(l ?? ""))
-      : [],
+    ...(typeof payload.workStatus === "string"
+      ? { workStatus: payload.workStatus }
+      : {}),
     comments: Array.isArray(payload.comments) ? payload.comments : [],
     ...(Array.isArray(payload.trustedBots)
       ? { trustedBots: payload.trustedBots.map((b) => String(b ?? "")) }

@@ -172,7 +172,7 @@ test("evaluateIntakeDeduplication suppresses duplicates, ignores forged comments
   const fresh = evaluateIntakeDeduplication({
     title,
     body,
-    labels: ["needs-triage"],
+    workStatus: "",
     comments: [],
   });
   assert.equal(fresh.alreadyTriaged, false);
@@ -181,7 +181,7 @@ test("evaluateIntakeDeduplication suppresses duplicates, ignores forged comments
   const forged = evaluateIntakeDeduplication({
     title,
     body,
-    labels: [],
+    workStatus: "",
     comments: [
       {
         ...trustedComment,
@@ -200,30 +200,47 @@ test("evaluateIntakeDeduplication suppresses duplicates, ignores forged comments
   assert.equal(forged.alreadyTriaged, false);
   assert.equal(forged.existingCommentId, null);
 
-  const dupNoLabel = evaluateIntakeDeduplication({
+  const dupSettledWorkStatus = evaluateIntakeDeduplication({
     title,
     body,
-    labels: ["bug"],
+    workStatus: "agent-ready",
     comments: [trustedComment],
     nowMs: Date.parse("2026-12-05T13:00:00Z"),
   });
-  assert.equal(dupNoLabel.alreadyTriaged, true);
-  assert.equal(dupNoLabel.existingCommentId, 4242);
+  assert.equal(dupSettledWorkStatus.alreadyTriaged, true);
+  assert.equal(dupSettledWorkStatus.reason, "already-triaged-work-status");
+  assert.equal(dupSettledWorkStatus.existingCommentId, 4242);
 
-  const dupWithinCooldown = evaluateIntakeDeduplication({
+  const dupWithinCooldownUnset = evaluateIntakeDeduplication({
     title,
     body,
-    labels: ["needs-triage"],
+    workStatus: "",
     comments: [trustedComment],
     nowMs: Date.parse("2026-12-05T12:03:00Z"),
   });
-  assert.equal(dupWithinCooldown.alreadyTriaged, true);
-  assert.equal(dupWithinCooldown.reason, "already-triaged-within-cooldown");
+  assert.equal(dupWithinCooldownUnset.alreadyTriaged, true);
+  assert.equal(
+    dupWithinCooldownUnset.reason,
+    "already-triaged-within-cooldown",
+  );
+
+  const dupWithinCooldownNeedsTriage = evaluateIntakeDeduplication({
+    title,
+    body,
+    workStatus: "needs-triage",
+    comments: [trustedComment],
+    nowMs: Date.parse("2026-12-05T12:03:00Z"),
+  });
+  assert.equal(dupWithinCooldownNeedsTriage.alreadyTriaged, true);
+  assert.equal(
+    dupWithinCooldownNeedsTriage.reason,
+    "already-triaged-within-cooldown",
+  );
 
   const manualAfterCooldown = evaluateIntakeDeduplication({
     title,
     body,
-    labels: ["needs-triage"],
+    workStatus: "needs-triage",
     comments: [trustedComment],
     nowMs: Date.parse("2026-12-05T12:06:00Z"),
   });
@@ -231,10 +248,23 @@ test("evaluateIntakeDeduplication suppresses duplicates, ignores forged comments
   assert.equal(manualAfterCooldown.reason, "manual-retriage-after-cooldown");
   assert.equal(manualAfterCooldown.existingCommentId, 4242);
 
+  const manualAfterCooldownUnset = evaluateIntakeDeduplication({
+    title,
+    body,
+    workStatus: "",
+    comments: [trustedComment],
+    nowMs: Date.parse("2026-12-05T12:06:00Z"),
+  });
+  assert.equal(manualAfterCooldownUnset.alreadyTriaged, false);
+  assert.equal(
+    manualAfterCooldownUnset.reason,
+    "manual-retriage-after-cooldown",
+  );
+
   const bodyChanged = evaluateIntakeDeduplication({
     title,
     body: `${body}\nExtra detail`,
-    labels: ["needs-triage"],
+    workStatus: "agent-ready",
     comments: [trustedComment],
     nowMs: Date.parse("2026-12-05T12:01:00Z"),
   });
@@ -382,7 +412,7 @@ test("preclassifyIntakeIssue deterministically classifies unambiguous Feature is
   const nativeFeature = preclassifyIntakeIssue({
     title: "Add export command",
     issueTypeName: "Feature",
-    labels: ["needs-triage"],
+    labels: [],
   });
   assert.equal(nativeFeature.matched, true);
   assert.equal(nativeFeature.skipLlm, true);
@@ -393,7 +423,7 @@ test("preclassifyIntakeIssue deterministically classifies unambiguous Feature is
 
   const labeledFeature = preclassifyIntakeIssue({
     title: "Support custom webhook retry",
-    labels: ["needs-triage", "type: feature"],
+    labels: ["type: feature"],
   });
   assert.equal(labeledFeature.matched, true);
   assert.equal(labeledFeature.skipLlm, true);
@@ -411,7 +441,7 @@ test("preclassifyIntakeIssue deterministically classifies unambiguous Feature is
 
   const plainIssue = preclassifyIntakeIssue({
     title: "Investigate intermittent failure",
-    labels: ["needs-triage"],
+    labels: [],
   });
   assert.equal(plainIssue.matched, false);
 

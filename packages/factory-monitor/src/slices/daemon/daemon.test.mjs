@@ -631,9 +631,9 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
   const daemon = createMonitorDaemon({
     repos: [],
     org: "acme",
-    token: null,
+    token: "ghs_org_monitor_token",
     nowMs: () => Date.parse("2026-12-05T12:00:00Z"),
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, init) => {
       const target = String(url);
       if (target.includes("/orgs/acme/repos")) {
         return new Response(
@@ -678,26 +678,75 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
           { status: 200 },
         );
       }
-      if (target.endsWith("/pulls/101")) {
-        return new Response(JSON.stringify({ number: 101, mergeable: true }), {
-          status: 200,
-        });
-      }
-      if (target.endsWith("/pulls/101/reviews?per_page=100")) {
+      if (target.endsWith("/graphql")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (String(body.query).includes("MonitorOpenPrs")) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                repository: {
+                  pullRequests: {
+                    nodes: [
+                      {
+                        number: 101,
+                        mergeable: "MERGEABLE",
+                        reviewDecision: "APPROVED",
+                        reviewThreads: { nodes: [] },
+                      },
+                    ],
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
         return new Response(
-          JSON.stringify([{ user: { login: "dev" }, state: "APPROVED" }]),
+          JSON.stringify({
+            data: {
+              repository: {
+                issues: {
+                  nodes: [
+                    {
+                      number: 1,
+                      issueFieldValues: {
+                        nodes: [
+                          {
+                            name: "agent-ready",
+                            field: { name: "Work status" },
+                          },
+                        ],
+                      },
+                    },
+                    {
+                      number: 2,
+                      issueFieldValues: {
+                        nodes: [
+                          {
+                            name: "agent-ready",
+                            field: { name: "Work status" },
+                          },
+                        ],
+                      },
+                    },
+                    {
+                      number: 3,
+                      issueFieldValues: {
+                        nodes: [
+                          { name: "backlog", field: { name: "Work status" } },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
           { status: 200 },
         );
       }
-      if (target.includes("/issues?state=open&labels=agent-ready")) {
-        return new Response(
-          JSON.stringify([
-            { number: 1 },
-            { number: 2 },
-            { number: 101, pull_request: {} },
-          ]),
-          { status: 200 },
-        );
+      if (target.includes("/issues?")) {
+        throw new Error(`unexpected legacy REST issues fetch: ${target}`);
       }
       return new Response(
         JSON.stringify({
@@ -745,9 +794,9 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
   const daemon = createMonitorDaemon({
     repos: [{ owner: "acme", repo: "pinned" }],
     org: "acme",
-    token: null,
+    token: "ghs_org_retry_token",
     discoveryIntervalCycles: 2,
-    fetchImpl: async (url) => {
+    fetchImpl: async (url, init) => {
       const target = String(url);
       if (target.includes("/orgs/acme/repos")) {
         orgCalls += 1;
@@ -800,11 +849,15 @@ test("createMonitorDaemon retries failed org discovery next cycle, preserves err
           { status: 200 },
         );
       }
-      if (target.includes("/repos/acme/pinned/issues?")) {
-        return new Response("issues unavailable", { status: 422 });
-      }
-      if (target.includes("/issues?")) {
-        return new Response(JSON.stringify([]), { status: 200 });
+      if (target.endsWith("/graphql")) {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        if (body.variables?.repo === "pinned") {
+          return new Response("issues unavailable", { status: 422 });
+        }
+        return new Response(
+          JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }),
+          { status: 200 },
+        );
       }
       return new Response(JSON.stringify([]), { status: 200 });
     },

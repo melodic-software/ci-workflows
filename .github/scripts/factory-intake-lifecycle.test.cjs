@@ -56,7 +56,7 @@ function evalWorkflowIf(expr, { vars = {}, needs = {} }) {
   );
 }
 
-test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agent-ready, posts sticky comment, and skips duplicates", async () => {
+test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky comment without touching retired needs-triage label, and skips duplicates", async () => {
   const { text, doc } = readIntakeWorkflow();
   const { executeCommand } = await import(
     path.join(REPO_ROOT, ".github", "actions", "run-factory-core", "cli.mjs")
@@ -66,6 +66,11 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
     text,
     /\u2014/u,
     "factory-intake.yml must contain zero em-dashes",
+  );
+  assert.doesNotMatch(
+    text,
+    /removeLabel|needs-triage/u,
+    "factory-intake.yml must not reference retired needs-triage label or removeLabel",
   );
   assert.equal(
     doc.concurrency?.group,
@@ -91,7 +96,8 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
     const contextDir = path.join(tmp, "ctx");
     const dedupInputFile = path.join(tmp, "dedup-input.json");
     const issueComments = [];
-    const issueLabels = ["needs-triage"];
+    const issueLabels = [];
+    let issueWorkStatus = "";
     const issueTitle = "Support custom webhook retry";
     let issueBody = "Please support custom retry backoff for webhooks.";
 
@@ -105,6 +111,14 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
               body: issueBody,
               user: { login: "human-author" },
               labels: issueLabels.map((name) => ({ name })),
+              issue_field_values: issueWorkStatus
+                ? [
+                    {
+                      issue_field_name: "Work status",
+                      single_select_option: { name: issueWorkStatus },
+                    },
+                  ]
+                : [],
             },
           }),
           listComments: () => {},
@@ -268,13 +282,11 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
     });
     assert.equal(createdComments.length, 1);
     assert.equal(updatedComments.length, 0);
-    assert.deepEqual(firstRunOrder, [
-      "createComment",
-      "removeLabel:needs-triage",
-    ]);
-    assert.deepEqual(removedLabels, ["needs-triage"]);
+    assert.deepEqual(firstRunOrder, ["createComment"]);
+    assert.deepEqual(removedLabels, []);
 
     issueLabels.splice(0, issueLabels.length, "enhancement", "needs-human");
+    issueWorkStatus = "backlog";
     issueComments.push({
       id: 5001,
       user: { login: "github-actions[bot]", type: "Bot" },
@@ -406,10 +418,7 @@ test("factory-intake.yml removes needs-triage, enforces needs-human, blocks agen
     assert.equal(createdComments.length, 1);
     assert.equal(updatedComments.length, 1);
     assert.equal(updatedComments[0].comment_id, 5001);
-    assert.deepEqual(retriageOrder, [
-      "updateComment",
-      "removeLabel:needs-triage",
-    ]);
+    assert.deepEqual(retriageOrder, ["updateComment"]);
 
     const failedOrder = [];
     await assert.rejects(
