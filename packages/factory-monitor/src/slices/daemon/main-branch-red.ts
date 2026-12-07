@@ -1,6 +1,7 @@
 /**
  * Default-branch (`main`) CI run extraction and 7-day red-interval duration calculator.
- * Reuses already-fetched GitHub Actions workflow runs with zero extra API calls.
+ * Preserves pre-window failure state across the 7-day boundary and fails closed (`null`)
+ * when 7-day run history coverage is incomplete.
  */
 
 import { parseIsoMs } from "./artifact-timing.ts";
@@ -9,7 +10,8 @@ import {
   FACTORY_WORKFLOW_MAP,
 } from "./telemetry-mappers.ts";
 
-const MAIN_RED_WINDOW_MS = 7 * 86_400_000;
+export const MAIN_RED_WINDOW_MS = 7 * 86_400_000;
+export const MAIN_BRANCH_RUNS_PER_PAGE = 100;
 
 const MAIN_CI_WORKFLOW_STEMS = new Set([
   "pr-require-checks",
@@ -41,6 +43,67 @@ function isExcludedWorkflowStem(stem: string): boolean {
     stem.startsWith("release-") ||
     stem.startsWith("dependabot")
   );
+}
+
+function resolveRunRecordedAt(
+  run: Record<string, unknown>,
+  fallbackIso: string,
+): string {
+  for (const candidate of [
+    run.updated_at,
+    run.run_started_at,
+    run.created_at,
+  ]) {
+    if (typeof candidate === "string" && candidate.trim() !== "") {
+      return candidate.trim();
+    }
+  }
+  return fallbackIso;
+}
+
+/**
+ * Determine whether a single page of completed default-branch runs reaches back
+ * to or beyond the 7-day window boundary. A full page (`>= pageSize`) whose oldest
+ * run is still newer than `windowStartMs` has incomplete 7-day coverage.
+ */
+export function hasCompleteMainWindowCoverage(
+  runs: readonly Record<string, unknown>[],
+  observedAt: string,
+  pageSize = MAIN_BRANCH_RUNS_PER_PAGE,
+): boolean {
+  if (runs.length < pageSize) return true;
+  const observedAtMs = parseIsoMs(observedAt) ?? Date.now();
+  const windowStartMs = observedAtMs - MAIN_RED_WINDOW_MS;
+  let oldestMs: number | null = null;
+  for (const run of runs) {
+    if (!run || typeof run !== "object") continue;
+    const ts = parseIsoMs(
+      run.updated_at ?? run.run_started_at ?? run.created_at,
+    );
+    if (ts !== null && (oldestMs === null || ts < oldestMs)) {
+      oldestMs = ts;
+    }
+  }
+  return oldestMs !== null && oldestMs <= windowStartMs;
+}
+
+/**
+ * Build a coverage marker event so `computeMainRedDurationMs` fails closed (`null`)
+ * when a repository's 7-day main-branch run history is incomplete.
+ */
+export function buildMainBranchCoverageEvent(
+  repoKey: string,
+  defaultBranch: string,
+  complete: boolean,
+  observedAt: string,
+): Record<string, unknown> {
+  return Object.freeze({
+    kind: "main-branch-ci-coverage",
+    repository: repoKey,
+    branch: defaultBranch.trim() || "main",
+    complete,
+    recordedAt: observedAt,
+  });
 }
 
 /**
@@ -82,18 +145,6 @@ export function extractMainBranchCiEvents(
       (event === "" || !NON_MAIN_CI_EVENTS.has(event));
     if (!isPushCi && !isNamedMainCi) continue;
 
-    const recordedAt =
-      (typeof run.updated_at === "string" && run.updated_at.trim() !== ""
-        ? run.updated_at.trim()
-        : null) ??
-      (typeof run.run_started_at === "string" &&
-      run.run_started_at.trim() !== ""
-        ? run.run_started_at.trim()
-        : null) ??
-      (typeof run.created_at === "string" && run.created_at.trim() !== ""
-        ? run.created_at.trim()
-        : observedAt);
-
     out.push(
       Object.freeze({
         kind: "main-branch-ci",
@@ -102,7 +153,7 @@ export function extractMainBranchCiEvents(
         branch: targetBranch,
         conclusion,
         ...(typeof run.id === "number" ? { runId: run.id } : {}),
-        recordedAt,
+        recordedAt: resolveRunRecordedAt(run, observedAt),
       }),
     );
   }
@@ -140,8 +191,9 @@ function mergeAndSumIntervals(
 
 /**
  * Sum contiguous failure-to-next-success red intervals across trailing 7-day
- * default-branch CI runs. Returns `null` when zero qualifying runs exist, `0` when
- * at least one run completed with zero failures, or total red duration in milliseconds.
+ * default-branch CI runs, preserving the last pre-window completed run state per
+ * `(repository, workflow)` and clipping boundary-crossing intervals to `windowStartMs`.
+ * Returns `null` when coverage is incomplete or zero qualifying runs/outages touch the 7d window.
  */
 export function computeMainRedDurationMs(
   events: readonly Record<string, unknown>[],
@@ -152,19 +204,21 @@ export function computeMainRedDurationMs(
   const windowStartMs = observedAtMs - MAIN_RED_WINDOW_MS;
 
   const byRepoWorkflow = new Map<string, Map<string, MainCiPoint[]>>();
-  let qualifyingRuns = 0;
 
   for (const ev of events) {
-    if (!ev || typeof ev !== "object" || ev.kind !== "main-branch-ci") continue;
+    if (!ev || typeof ev !== "object") continue;
+    if (ev.kind === "main-branch-ci-coverage" && ev.complete === false) {
+      return null;
+    }
+    if (ev.kind !== "main-branch-ci") continue;
     const conclusion =
       typeof ev.conclusion === "string"
         ? ev.conclusion.trim().toLowerCase()
         : "";
     if (!QUALIFYING_CONCLUSIONS.has(conclusion)) continue;
     const ts = parseIsoMs(ev.recordedAt);
-    if (ts === null || ts < windowStartMs) continue;
+    if (ts === null) continue;
 
-    qualifyingRuns += 1;
     const repoKey =
       typeof ev.repository === "string" && ev.repository.trim() !== ""
         ? ev.repository.trim()
@@ -189,28 +243,46 @@ export function computeMainRedDurationMs(
     workflows.set(workflow, list);
   }
 
-  if (qualifyingRuns === 0) return null;
-
+  let inWindowRuns = 0;
+  let hasOverlappingOutage = false;
   let totalRedMs = 0;
+
   for (const workflows of byRepoWorkflow.values()) {
     const repoIntervals: [number, number][] = [];
     for (const points of workflows.values()) {
       points.sort((a, b) => a.ts - b.ts || a.runId - b.runId);
       let redStart: number | null = null;
       for (const point of points) {
+        if (point.ts < windowStartMs) {
+          if (point.failed) {
+            if (redStart === null) redStart = point.ts;
+          } else {
+            redStart = null;
+          }
+          continue;
+        }
+        inWindowRuns += 1;
         if (point.failed) {
           if (redStart === null) redStart = point.ts;
         } else if (redStart !== null) {
-          repoIntervals.push([redStart, Math.max(redStart, point.ts)]);
+          const clippedStart = Math.max(windowStartMs, redStart);
+          repoIntervals.push([clippedStart, Math.max(clippedStart, point.ts)]);
+          hasOverlappingOutage = true;
           redStart = null;
         }
       }
       if (redStart !== null) {
-        repoIntervals.push([redStart, Math.max(redStart, observedAtMs)]);
+        const clippedStart = Math.max(windowStartMs, redStart);
+        repoIntervals.push([
+          clippedStart,
+          Math.max(clippedStart, observedAtMs),
+        ]);
+        hasOverlappingOutage = true;
       }
     }
     totalRedMs += mergeAndSumIntervals(repoIntervals);
   }
 
+  if (inWindowRuns === 0 && !hasOverlappingOutage) return null;
   return Math.round(totalRedMs);
 }

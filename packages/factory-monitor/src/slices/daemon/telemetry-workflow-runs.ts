@@ -13,7 +13,12 @@ import {
   type WorkflowRunTiming,
 } from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
-import { extractMainBranchCiEvents } from "./main-branch-red.ts";
+import {
+  buildMainBranchCoverageEvent,
+  extractMainBranchCiEvents,
+  hasCompleteMainWindowCoverage,
+  MAIN_BRANCH_RUNS_PER_PAGE,
+} from "./main-branch-red.ts";
 import {
   extractWorkflowStem,
   mapWorkflowRunsToEvents,
@@ -142,6 +147,39 @@ async function fetchWorkflowFileRuns(params: {
   }
 }
 
+async function fetchMainBranchRuns(params: {
+  readonly client: GitHubEtagClient;
+  readonly owner: string;
+  readonly repo: string;
+  readonly defaultBranch: string;
+  readonly onWarning?: (message: string) => void;
+}): Promise<{
+  readonly runs: Record<string, unknown>[];
+  readonly fetchFailed: boolean;
+}> {
+  const { client, owner, repo, defaultBranch, onWarning } = params;
+  try {
+    const res = await client.getJson<{
+      workflow_runs?: Record<string, unknown>[];
+    }>(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?branch=${encodeURIComponent(defaultBranch)}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`,
+    );
+    return {
+      runs: Array.isArray(res.data?.workflow_runs)
+        ? res.data.workflow_runs
+        : [],
+      fetchFailed: false,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes("HTTP 404")) {
+      return { runs: [], fetchFailed: false };
+    }
+    onWarning?.(`main-branch workflow runs fetch failed: ${msg}`);
+    return { runs: [], fetchFailed: true };
+  }
+}
+
 export interface CollectedWorkflowRunsResult {
   readonly events: Record<string, unknown>[];
   readonly runTimingById: ReadonlyMap<string, WorkflowRunTiming>;
@@ -175,23 +213,38 @@ export async function collectRepoWorkflowRunsWithTiming(
     ? `&created=${encodeURIComponent(`>=${cutoff.iso}`)}`
     : "";
 
-  let generalRuns: Record<string, unknown>[] = [];
-  try {
-    const res = await client.getJson<{
-      workflow_runs?: Record<string, unknown>[];
-    }>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}${createdQuery}`,
-    );
-    generalRuns = Array.isArray(res.data?.workflow_runs)
-      ? res.data.workflow_runs
-      : [];
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (!msg.includes("HTTP 404")) {
-      onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
-    }
+  const resolvedBranch = defaultBranch?.trim() || "main";
+  const [generalResult, mainBranchResult] = await Promise.all([
+    client
+      .getJson<{ workflow_runs?: Record<string, unknown>[] }>(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}${createdQuery}`,
+      )
+      .then((res) => ({
+        ok: true as const,
+        runs: Array.isArray(res.data?.workflow_runs)
+          ? res.data.workflow_runs
+          : [],
+      }))
+      .catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (!msg.includes("HTTP 404")) {
+          onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
+        }
+        return { ok: false as const, runs: [] as Record<string, unknown>[] };
+      }),
+    fetchMainBranchRuns({
+      client,
+      owner,
+      repo,
+      defaultBranch: resolvedBranch,
+      ...(onWarning ? { onWarning: (msg) => onWarning(repoKey, msg) } : {}),
+    }),
+  ]);
+
+  if (!generalResult.ok) {
     return { events: [], runTimingById: new Map() };
   }
+  const generalRuns = generalResult.runs;
 
   const neededStages = DEDICATED_STAGE_WORKFLOWS.filter((item) =>
     shouldFetchStageWorkflow(
@@ -232,12 +285,28 @@ export async function collectRepoWorkflowRunsWithTiming(
     artifactLaneOutcomeRunIds,
     observedAt,
   );
-  const mainCiEvents = extractMainBranchCiEvents(
-    mergedRuns,
-    repoKey,
-    defaultBranch ?? "main",
-    observedAt,
-  );
+  const mainCoverageComplete =
+    !mainBranchResult.fetchFailed &&
+    hasCompleteMainWindowCoverage(
+      mainBranchResult.runs,
+      observedAt,
+      MAIN_BRANCH_RUNS_PER_PAGE,
+    );
+  const mainCiEvents = mainCoverageComplete
+    ? extractMainBranchCiEvents(
+        mainBranchResult.runs,
+        repoKey,
+        resolvedBranch,
+        observedAt,
+      )
+    : [
+        buildMainBranchCoverageEvent(
+          repoKey,
+          resolvedBranch,
+          false,
+          observedAt,
+        ),
+      ];
   return {
     events: [...runEvents, ...mainCiEvents],
     runTimingById: collectPositiveRunTimings(mergedRuns),

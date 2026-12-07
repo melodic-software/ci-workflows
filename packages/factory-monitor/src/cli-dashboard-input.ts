@@ -33,6 +33,7 @@ const TELEMETRY_EVENT_KINDS = new Set([
   "pr-merge",
   "perf-check",
   "main-branch-ci",
+  "main-branch-ci-coverage",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
