@@ -26,7 +26,6 @@ const NON_MAIN_CI_EVENTS = new Set([
   "pull_request",
   "pull_request_target",
   "merge_group",
-  "schedule",
   "issues",
   "issue_comment",
   "workflow_dispatch",

@@ -586,7 +586,7 @@ test("createMonitorDaemon fetches dedicated branch=main completed runs and fails
       const target = String(url);
       if (
         target.includes(
-          "/actions/runs?branch=main&status=completed&per_page=100",
+          "/actions/workflows/pr-require-checks.yml/runs?branch=main&status=completed&per_page=100",
         )
       ) {
         mainRunUrls.push(target);
@@ -704,7 +704,7 @@ async function runPaginatedMainCycle(opts) {
       const target = String(url);
       if (
         target.includes(
-          "/actions/runs?branch=main&status=completed&per_page=100",
+          "/actions/workflows/pr-require-checks.yml/runs?branch=main&status=completed&per_page=100",
         )
       ) {
         const page = Number(new URL(target).searchParams.get("page"));

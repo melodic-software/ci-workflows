@@ -34,6 +34,7 @@ export { parseSinceCutoff, type SinceCutoff };
 const GENERAL_RUNS_PER_PAGE = 50;
 const STAGE_RUNS_PER_PAGE = 10;
 const MAIN_BRANCH_RUNS_MAX_PAGES = 5;
+const PRIMARY_MAIN_CI_WORKFLOW_FILE = "pr-require-checks.yml";
 const DEDICATED_STAGE_WORKFLOWS = Object.freeze([
   Object.freeze({
     stage: "intake" as const,
@@ -153,17 +154,14 @@ interface FetchMainBranchRunsResult {
   readonly incompleteCoverage: boolean;
 }
 
-async function fetchMainBranchRuns(params: {
-  readonly client: GitHubEtagClient;
-  readonly owner: string;
-  readonly repo: string;
-  readonly defaultBranch: string;
-  readonly observedAt: string;
-  readonly onWarning?: (message: string) => void;
-}): Promise<FetchMainBranchRunsResult> {
-  const { client, owner, repo, defaultBranch, observedAt, onWarning } = params;
+async function paginateMainBranchRuns(
+  client: GitHubEtagClient,
+  basePath: string,
+  observedAt: string,
+  signalMissingOnFirstPage: boolean,
+  onWarning?: (message: string) => void,
+): Promise<FetchMainBranchRunsResult & { readonly missingWorkflow?: boolean }> {
   const pageLists: Record<string, unknown>[][] = [];
-  const basePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?branch=${encodeURIComponent(defaultBranch)}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
 
   for (let page = 1; page <= MAIN_BRANCH_RUNS_MAX_PAGES; page += 1) {
     let pageRuns: Record<string, unknown>[];
@@ -177,6 +175,9 @@ async function fetchMainBranchRuns(params: {
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes("HTTP 404")) {
+        if (signalMissingOnFirstPage && page === 1) {
+          return { runs: [], incompleteCoverage: false, missingWorkflow: true };
+        }
         return {
           runs: mergeAndDedupeRuns(pageLists),
           incompleteCoverage: false,
@@ -207,6 +208,43 @@ async function fetchMainBranchRuns(params: {
     runs: mergeAndDedupeRuns(pageLists),
     incompleteCoverage: true,
   };
+}
+
+async function fetchMainBranchRuns(params: {
+  readonly client: GitHubEtagClient;
+  readonly owner: string;
+  readonly repo: string;
+  readonly defaultBranch: string;
+  readonly observedAt: string;
+  readonly onWarning?: (message: string) => void;
+}): Promise<FetchMainBranchRunsResult> {
+  const { client, owner, repo, defaultBranch, observedAt, onWarning } = params;
+  const repoPrefix = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const branchParam = encodeURIComponent(defaultBranch);
+  const primaryPath = `${repoPrefix}/actions/workflows/${encodeURIComponent(PRIMARY_MAIN_CI_WORKFLOW_FILE)}/runs?branch=${branchParam}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
+
+  const primary = await paginateMainBranchRuns(
+    client,
+    primaryPath,
+    observedAt,
+    true,
+    onWarning,
+  );
+  if (!primary.missingWorkflow) {
+    return {
+      runs: primary.runs,
+      incompleteCoverage: primary.incompleteCoverage,
+    };
+  }
+
+  const fallbackPath = `${repoPrefix}/actions/runs?branch=${branchParam}&event=push&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
+  return paginateMainBranchRuns(
+    client,
+    fallbackPath,
+    observedAt,
+    false,
+    onWarning,
+  );
 }
 
 export interface CollectedWorkflowRunsResult {
