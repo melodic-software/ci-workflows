@@ -10,6 +10,7 @@ const SIGNALS = new Map([
   ["/v1/traces", "resourceSpans"],
   ["/v1/logs", "resourceLogs"],
 ]);
+const STRIPPED_ATTRIBUTE_KEY = "user.id";
 
 class Refused extends Error {
   constructor(status, message) {
@@ -37,6 +38,45 @@ function decompressed(body, encoding) {
   });
 }
 
+function isStrippedOtlpAttribute(entry) {
+  return (
+    entry !== null &&
+    typeof entry === "object" &&
+    !Array.isArray(entry) &&
+    entry.key === STRIPPED_ATTRIBUTE_KEY
+  );
+}
+
+function stripUserIdAttributes(root) {
+  let stripped = false;
+  const stack = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (node === null || typeof node !== "object") continue;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (item !== null && typeof item === "object") stack.push(item);
+      }
+      continue;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "attributes" && Array.isArray(value)) {
+        const filtered = value.filter(
+          (entry) => !isStrippedOtlpAttribute(entry),
+        );
+        if (filtered.length !== value.length) {
+          node[key] = filtered;
+          stripped = true;
+        }
+        stack.push(filtered);
+      } else if (value !== null && typeof value === "object") {
+        stack.push(value);
+      }
+    }
+  }
+  return stripped;
+}
+
 function lineOf(text, field) {
   let request;
   try {
@@ -56,6 +96,9 @@ function lineOf(text, field) {
     return "";
   }
   if (!Array.isArray(items)) throw new Refused(400, "request is malformed");
+  if (stripUserIdAttributes(request)) {
+    return `${JSON.stringify(request)}\n`;
+  }
   return `${text.replace(/[\r\n]+/gu, " ").trim()}\n`;
 }
 
