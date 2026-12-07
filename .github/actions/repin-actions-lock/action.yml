@@ -1,0 +1,52 @@
+name: Repin Actions Lock
+description: >-
+  Re-resolve moved GitHub Actions refs in .github/workflows/actions.lock using
+  gh actions-lock --relock --no-narrow --no-interactive --no-onboard, or open
+  and arm auto-merge on the refresh pull request.
+
+inputs:
+  command:
+    description: relock or publish-pr.
+    required: true
+  branch:
+    description: Branch name for the refresh pull request.
+    required: false
+    default: chore/refresh-actions-lock
+  base:
+    description: Base branch for the refresh pull request.
+    required: false
+    default: main
+  dry-run:
+    description: Resolve only without emitting a patch or opening a pull request.
+    required: false
+    default: 'false'
+  token:
+    description: GitHub token (read-only for relock; App token for publish-pr).
+    required: true
+  title:
+    description: Pull request title for publish-pr.
+    required: false
+    default: 'chore(ci): refresh actions.lock pins'
+
+outputs:
+  changed:
+    description: "'true' when .github/workflows/actions.lock changed."
+    value: ${{ steps.run.outputs.changed }}
+  patch-file:
+    description: Path to the unified diff patch for publish-verified-commit.
+    value: ${{ steps.run.outputs.patch-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run repin-actions-lock command
+      id: run
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        RELOCK_COMMAND: ${{ inputs.command }}
+        RELOCK_BRANCH: ${{ inputs.branch }}
+        RELOCK_BASE: ${{ inputs.base }}
+        RELOCK_DRY_RUN: ${{ inputs.dry-run }}
+        RELOCK_TITLE: ${{ inputs.title }}
+      run: bash "$GITHUB_ACTION_PATH/relock.sh"
