@@ -33,6 +33,7 @@ export { parseSinceCutoff, type SinceCutoff };
 
 const GENERAL_RUNS_PER_PAGE = 50;
 const STAGE_RUNS_PER_PAGE = 10;
+const MAIN_BRANCH_RUNS_MAX_PAGES = 5;
 const DEDICATED_STAGE_WORKFLOWS = Object.freeze([
   Object.freeze({
     stage: "intake" as const,
@@ -147,37 +148,65 @@ async function fetchWorkflowFileRuns(params: {
   }
 }
 
+interface FetchMainBranchRunsResult {
+  readonly runs: Record<string, unknown>[];
+  readonly incompleteCoverage: boolean;
+}
+
 async function fetchMainBranchRuns(params: {
   readonly client: GitHubEtagClient;
   readonly owner: string;
   readonly repo: string;
   readonly defaultBranch: string;
+  readonly observedAt: string;
   readonly onWarning?: (message: string) => void;
-}): Promise<{
-  readonly runs: Record<string, unknown>[];
-  readonly fetchFailed: boolean;
-}> {
-  const { client, owner, repo, defaultBranch, onWarning } = params;
-  try {
-    const res = await client.getJson<{
-      workflow_runs?: Record<string, unknown>[];
-    }>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?branch=${encodeURIComponent(defaultBranch)}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`,
-    );
-    return {
-      runs: Array.isArray(res.data?.workflow_runs)
+}): Promise<FetchMainBranchRunsResult> {
+  const { client, owner, repo, defaultBranch, observedAt, onWarning } = params;
+  const pageLists: Record<string, unknown>[][] = [];
+  const basePath = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?branch=${encodeURIComponent(defaultBranch)}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`;
+
+  for (let page = 1; page <= MAIN_BRANCH_RUNS_MAX_PAGES; page += 1) {
+    let pageRuns: Record<string, unknown>[];
+    try {
+      const res = await client.getJson<{
+        workflow_runs?: Record<string, unknown>[];
+      }>(`${basePath}&page=${page}`);
+      pageRuns = Array.isArray(res.data?.workflow_runs)
         ? res.data.workflow_runs
-        : [],
-      fetchFailed: false,
-    };
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (msg.includes("HTTP 404")) {
-      return { runs: [], fetchFailed: false };
+        : [];
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes("HTTP 404")) {
+        return {
+          runs: mergeAndDedupeRuns(pageLists),
+          incompleteCoverage: false,
+        };
+      }
+      onWarning?.(
+        `main-branch workflow runs fetch failed (page ${page}): ${msg}`,
+      );
+      return { runs: [], incompleteCoverage: true };
     }
-    onWarning?.(`main-branch workflow runs fetch failed: ${msg}`);
-    return { runs: [], fetchFailed: true };
+
+    pageLists.push(pageRuns);
+    if (
+      hasCompleteMainWindowCoverage(
+        pageRuns,
+        observedAt,
+        MAIN_BRANCH_RUNS_PER_PAGE,
+      )
+    ) {
+      return {
+        runs: mergeAndDedupeRuns(pageLists),
+        incompleteCoverage: false,
+      };
+    }
   }
+
+  return {
+    runs: mergeAndDedupeRuns(pageLists),
+    incompleteCoverage: true,
+  };
 }
 
 export interface CollectedWorkflowRunsResult {
@@ -237,6 +266,7 @@ export async function collectRepoWorkflowRunsWithTiming(
       owner,
       repo,
       defaultBranch: resolvedBranch,
+      observedAt,
       ...(onWarning ? { onWarning: (msg) => onWarning(repoKey, msg) } : {}),
     }),
   ]);
@@ -285,13 +315,7 @@ export async function collectRepoWorkflowRunsWithTiming(
     artifactLaneOutcomeRunIds,
     observedAt,
   );
-  const mainCoverageComplete =
-    !mainBranchResult.fetchFailed &&
-    hasCompleteMainWindowCoverage(
-      mainBranchResult.runs,
-      observedAt,
-      MAIN_BRANCH_RUNS_PER_PAGE,
-    );
+  const mainCoverageComplete = !mainBranchResult.incompleteCoverage;
   const mainCiEvents = mainCoverageComplete
     ? extractMainBranchCiEvents(
         mainBranchResult.runs,
