@@ -30,6 +30,8 @@ const SIGNAL_FIELDS: ReadonlyMap<string, string> = new Map([
   ["/v1/logs", "resourceLogs"],
 ]);
 
+const STRIPPED_ATTRIBUTE_KEY = "user.id";
+
 const OTLP_WARNINGS = Object.freeze({
   start:
     "the telemetry receiver did not start, so this leg ran without telemetry",
@@ -95,6 +97,46 @@ function decompressBody(
   });
 }
 
+function isStrippedOtlpAttribute(entry: unknown): boolean {
+  return (
+    entry !== null &&
+    typeof entry === "object" &&
+    !Array.isArray(entry) &&
+    (entry as Record<string, unknown>).key === STRIPPED_ATTRIBUTE_KEY
+  );
+}
+
+function stripUserIdAttributes(root: unknown): boolean {
+  let stripped = false;
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (node === null || typeof node !== "object") continue;
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (item !== null && typeof item === "object") stack.push(item);
+      }
+      continue;
+    }
+    const record = node as Record<string, unknown>;
+    for (const [key, value] of Object.entries(record)) {
+      if (key === "attributes" && Array.isArray(value)) {
+        const filtered = value.filter(
+          (entry) => !isStrippedOtlpAttribute(entry),
+        );
+        if (filtered.length !== value.length) {
+          record[key] = filtered;
+          stripped = true;
+        }
+        stack.push(filtered);
+      } else if (value !== null && typeof value === "object") {
+        stack.push(value);
+      }
+    }
+  }
+  return stripped;
+}
+
 function normalizeOtlpLine(text: string, field: string): string {
   let parsed: unknown;
   try {
@@ -111,6 +153,9 @@ function normalizeOtlpLine(text: string, field: string): string {
   }
   if (!Array.isArray(items)) {
     throw new ReceiverRefusedError(400, "request is malformed");
+  }
+  if (stripUserIdAttributes(parsed)) {
+    return `${JSON.stringify(parsed)}\n`;
   }
   return `${text.replace(/[\r\n]+/gu, " ").trim()}\n`;
 }
