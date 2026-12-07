@@ -8,6 +8,10 @@ import {
   parseRateLimitDelayMs,
 } from "@melodic-software/factory-core";
 import type { RateLimitBudgetState } from "../../shared/types.ts";
+import {
+  createRateLimitTracker,
+  resolveQuotaPool,
+} from "./rate-limit-tracker.ts";
 import { scrubToken } from "./token-provider.ts";
 
 function normalizeHeaders(
@@ -79,32 +83,10 @@ export function createGitHubEtagClient(
   const maxRetryDelayMs = Math.max(1000, options.maxRetryDelayMs ?? 60_000);
 
   const etagCache = new Map<string, { etag: string; body: unknown }>();
+  const quotaTracker = createRateLimitTracker();
   let requestsSent = 0;
   let notModifiedHits = 0;
-  let remaining: number | null = null;
-  let limit: number | null = null;
-  let resetAtMs: number | null = null;
-  let peakUtilizationRatio = 0;
   let blockedUntilMs = 0;
-
-  function updateQuota(hdrs: Record<string, string>): void {
-    const remRaw = hdrs["x-ratelimit-remaining"];
-    const limRaw = hdrs["x-ratelimit-limit"];
-    const rstRaw = hdrs["x-ratelimit-reset"];
-    if (remRaw !== undefined && /^\d+$/u.test(remRaw)) {
-      remaining = Number(remRaw);
-    }
-    if (limRaw !== undefined && /^\d+$/u.test(limRaw)) {
-      limit = Number(limRaw);
-    }
-    if (rstRaw !== undefined && /^\d+$/u.test(rstRaw)) {
-      resetAtMs = Number(rstRaw) * 1000;
-    }
-    if (limit !== null && limit > 0 && remaining !== null) {
-      const ratio = Math.round(((limit - remaining) / limit) * 10_000) / 10_000;
-      if (ratio > peakUtilizationRatio) peakUtilizationRatio = ratio;
-    }
-  }
 
   async function sendRequest<T>(req: {
     readonly url: string;
@@ -167,7 +149,11 @@ export function createGitHubEtagClient(
       }
 
       const hdrs = normalizeHeaders(response.headers);
-      updateQuota(hdrs);
+      quotaTracker.update(
+        resolveQuotaPool(req.routeLabel, req.url, hdrs),
+        hdrs,
+        nowMs(),
+      );
 
       if (response.status === 304 && cached) {
         notModifiedHits += 1;
@@ -302,7 +288,7 @@ export function createGitHubEtagClient(
     }
 
     const hdrs = normalizeHeaders(response.headers);
-    updateQuota(hdrs);
+    quotaTracker.update(resolveQuotaPool(routePath, url, hdrs), hdrs, nowMs());
     requestsSent += 1;
 
     let finalResponse = response;
@@ -373,14 +359,7 @@ export function createGitHubEtagClient(
   }
 
   function getBudgetState(): RateLimitBudgetState {
-    return Object.freeze({
-      requestsSent,
-      notModifiedHits,
-      remaining,
-      limit,
-      resetAtIso: resetAtMs !== null ? new Date(resetAtMs).toISOString() : null,
-      peakUtilizationRatio,
-    });
+    return quotaTracker.getBudgetState(nowMs(), requestsSent, notModifiedHits);
   }
 
   return Object.freeze({

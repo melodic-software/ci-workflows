@@ -8,7 +8,17 @@ import type {
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
+import {
+  collectPositiveRunTimings,
+  type WorkflowRunTiming,
+} from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import {
+  buildMainBranchCoverageEvent,
+  extractMainBranchCiEvents,
+  hasCompleteMainWindowCoverage,
+  MAIN_BRANCH_RUNS_PER_PAGE,
+} from "./main-branch-red.ts";
 import {
   extractWorkflowStem,
   mapWorkflowRunsToEvents,
@@ -41,6 +51,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly owner: string;
   readonly repo: string;
   readonly repoKey: string;
+  readonly defaultBranch?: string;
   readonly snapshot?: RepoSnapshotInput;
   readonly convention?: RepoConventionSummary;
   readonly artifactSpanRunIds: ReadonlySet<string>;
@@ -136,19 +147,59 @@ async function fetchWorkflowFileRuns(params: {
   }
 }
 
+async function fetchMainBranchRuns(params: {
+  readonly client: GitHubEtagClient;
+  readonly owner: string;
+  readonly repo: string;
+  readonly defaultBranch: string;
+  readonly onWarning?: (message: string) => void;
+}): Promise<{
+  readonly runs: Record<string, unknown>[];
+  readonly fetchFailed: boolean;
+}> {
+  const { client, owner, repo, defaultBranch, onWarning } = params;
+  try {
+    const res = await client.getJson<{
+      workflow_runs?: Record<string, unknown>[];
+    }>(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?branch=${encodeURIComponent(defaultBranch)}&status=completed&per_page=${MAIN_BRANCH_RUNS_PER_PAGE}`,
+    );
+    return {
+      runs: Array.isArray(res.data?.workflow_runs)
+        ? res.data.workflow_runs
+        : [],
+      fetchFailed: false,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes("HTTP 404")) {
+      return { runs: [], fetchFailed: false };
+    }
+    onWarning?.(`main-branch workflow runs fetch failed: ${msg}`);
+    return { runs: [], fetchFailed: true };
+  }
+}
+
+export interface CollectedWorkflowRunsResult {
+  readonly events: Record<string, unknown>[];
+  readonly runTimingById: ReadonlyMap<string, WorkflowRunTiming>;
+}
+
 /**
  * Fetch recent general workflow runs plus dedicated `factory-intake.yml` /
  * `factory-dossier.yml` runs (when enabled or missing from top-50), dedupe by `run.id`,
- * apply optional `since` cutover filtering, and map into canonical telemetry events.
+ * apply optional `since` cutover filtering, and return canonical telemetry events,
+ * default-branch `main-branch-ci` events, and positive run timings by `runId`.
  */
-export async function collectRepoWorkflowRuns(
+export async function collectRepoWorkflowRunsWithTiming(
   params: CollectRepoWorkflowRunsParams,
-): Promise<Record<string, unknown>[]> {
+): Promise<CollectedWorkflowRunsResult> {
   const {
     client,
     owner,
     repo,
     repoKey,
+    defaultBranch,
     snapshot,
     artifactSpanRunIds,
     artifactLaneOutcomeRunIds,
@@ -162,23 +213,38 @@ export async function collectRepoWorkflowRuns(
     ? `&created=${encodeURIComponent(`>=${cutoff.iso}`)}`
     : "";
 
-  let generalRuns: Record<string, unknown>[] = [];
-  try {
-    const res = await client.getJson<{
-      workflow_runs?: Record<string, unknown>[];
-    }>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}${createdQuery}`,
-    );
-    generalRuns = Array.isArray(res.data?.workflow_runs)
-      ? res.data.workflow_runs
-      : [];
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (!msg.includes("HTTP 404")) {
-      onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
-    }
-    return [];
+  const resolvedBranch = defaultBranch?.trim() || "main";
+  const [generalResult, mainBranchResult] = await Promise.all([
+    client
+      .getJson<{ workflow_runs?: Record<string, unknown>[] }>(
+        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}${createdQuery}`,
+      )
+      .then((res) => ({
+        ok: true as const,
+        runs: Array.isArray(res.data?.workflow_runs)
+          ? res.data.workflow_runs
+          : [],
+      }))
+      .catch((error: unknown) => {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (!msg.includes("HTTP 404")) {
+          onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
+        }
+        return { ok: false as const, runs: [] as Record<string, unknown>[] };
+      }),
+    fetchMainBranchRuns({
+      client,
+      owner,
+      repo,
+      defaultBranch: resolvedBranch,
+      ...(onWarning ? { onWarning: (msg) => onWarning(repoKey, msg) } : {}),
+    }),
+  ]);
+
+  if (!generalResult.ok) {
+    return { events: [], runTimingById: new Map() };
   }
+  const generalRuns = generalResult.runs;
 
   const neededStages = DEDICATED_STAGE_WORKFLOWS.filter((item) =>
     shouldFetchStageWorkflow(
@@ -212,11 +278,47 @@ export async function collectRepoWorkflowRuns(
   const mergedRuns = cutoff
     ? dedupedRuns.filter((run) => isRunAtOrAfterCutoff(run, cutoff.ms))
     : dedupedRuns;
-  return mapWorkflowRunsToEvents(
+  const runEvents = mapWorkflowRunsToEvents(
     mergedRuns,
     repoKey,
     artifactSpanRunIds,
     artifactLaneOutcomeRunIds,
     observedAt,
   );
+  const mainCoverageComplete =
+    !mainBranchResult.fetchFailed &&
+    hasCompleteMainWindowCoverage(
+      mainBranchResult.runs,
+      observedAt,
+      MAIN_BRANCH_RUNS_PER_PAGE,
+    );
+  const mainCiEvents = mainCoverageComplete
+    ? extractMainBranchCiEvents(
+        mainBranchResult.runs,
+        repoKey,
+        resolvedBranch,
+        observedAt,
+      )
+    : [
+        buildMainBranchCoverageEvent(
+          repoKey,
+          resolvedBranch,
+          false,
+          observedAt,
+        ),
+      ];
+  return {
+    events: [...runEvents, ...mainCiEvents],
+    runTimingById: collectPositiveRunTimings(mergedRuns),
+  };
+}
+
+/**
+ * Fetch recent general and dedicated stage workflow runs and map into canonical telemetry events.
+ */
+export async function collectRepoWorkflowRuns(
+  params: CollectRepoWorkflowRunsParams,
+): Promise<Record<string, unknown>[]> {
+  const result = await collectRepoWorkflowRunsWithTiming(params);
+  return result.events;
 }

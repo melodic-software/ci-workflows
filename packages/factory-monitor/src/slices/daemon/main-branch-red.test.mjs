@@ -1,0 +1,651 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { deflateRawSync } from "node:zlib";
+
+import {
+  buildFactorySpanAttributes,
+  buildLaneOutcomeEvent,
+  buildOtlpSpanRecord,
+  computeKpiRollup,
+  deriveTraceContext,
+} from "@melodic-software/factory-core";
+import { summarizeLifecycleStages } from "../dashboard/index.mjs";
+import { computeFleetStatus } from "../status/index.mjs";
+import { queryTraces } from "../trace/index.mjs";
+import {
+  buildSnapshotPrCiHoldEvents,
+  computeMainRedDurationMs,
+  createGitHubEtagClient,
+  createMonitorDaemon,
+  createTelemetryCollector,
+  extractMainBranchCiEvents,
+  hasCompleteMainWindowCoverage,
+  mapClosedPrsToEvents,
+} from "./index.mjs";
+
+const SHA = "a".repeat(40);
+
+/**
+ * Build a minimal valid ZIP archive for OTel telemetry artifact tests.
+ * @param {readonly { name: string; content: string }[]} entries
+ * @returns {Uint8Array}
+ */
+function buildTestZip(entries) {
+  /** @type {Buffer[]} */
+  const localParts = [];
+  /** @type {Buffer[]} */
+  const centralParts = [];
+  let offset = 0;
+
+  for (const item of entries) {
+    const nameBuf = Buffer.from(item.name, "utf8");
+    const rawBuf = Buffer.from(item.content, "utf8");
+    const compBuf = deflateRawSync(rawBuf);
+
+    const localHeader = Buffer.alloc(30);
+    localHeader.writeUInt32LE(0x04034b50, 0);
+    localHeader.writeUInt16LE(20, 4);
+    localHeader.writeUInt16LE(8, 8);
+    localHeader.writeUInt32LE(compBuf.length, 18);
+    localHeader.writeUInt32LE(rawBuf.length, 22);
+    localHeader.writeUInt16LE(nameBuf.length, 26);
+
+    const centralHeader = Buffer.alloc(46);
+    centralHeader.writeUInt32LE(0x02014b50, 0);
+    centralHeader.writeUInt16LE(20, 4);
+    centralHeader.writeUInt16LE(20, 6);
+    centralHeader.writeUInt16LE(8, 10);
+    centralHeader.writeUInt32LE(compBuf.length, 20);
+    centralHeader.writeUInt32LE(rawBuf.length, 24);
+    centralHeader.writeUInt16LE(nameBuf.length, 28);
+    centralHeader.writeUInt32LE(offset, 42);
+
+    localParts.push(localHeader, nameBuf, compBuf);
+    centralParts.push(centralHeader, nameBuf);
+    offset += localHeader.length + nameBuf.length + compBuf.length;
+  }
+
+  const centralDir = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+
+  return new Uint8Array(Buffer.concat([...localParts, centralDir, eocd]));
+}
+
+test("buildSnapshotPrCiHoldEvents does not flag green PRs with hadPreviousPassingCi as CI holds", () => {
+  const events = buildSnapshotPrCiHoldEvents(
+    [
+      {
+        owner: "acme",
+        repo: "app",
+        observedAt: "2026-12-06T12:00:00Z",
+        prs: [
+          {
+            number: 10,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+          {
+            number: 11,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: true,
+            ownerGatePending: false,
+          },
+          {
+            number: 12,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [{ name: "CI Status", kind: "check", state: "FAILURE" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+    "2026-12-06T12:00:00Z",
+  );
+
+  assert.equal(events.length, 3);
+  assert.equal(events[0]?.held, false);
+  assert.equal(events[0]?.holdCount, 0);
+  assert.equal(events[0]?.recheckCount, 0);
+  assert.equal(events[1]?.held, true);
+  assert.equal(events[1]?.holdCount, 1);
+  assert.equal(events[1]?.recheckCount, 1);
+  assert.equal(events[2]?.held, true);
+  assert.equal(events[2]?.holdCount, 1);
+  assert.equal(events[2]?.recheckCount, 0);
+
+  const rollup = computeKpiRollup(events, {
+    generatedAt: "2026-12-06T12:00:00Z",
+  });
+  assert.equal(rollup.prCiHoldChurn.totalPrs, 3);
+  assert.equal(rollup.prCiHoldChurn.ciHoldEvents, 2);
+  assert.equal(rollup.prCiHoldChurn.rechecksAfterHold, 1);
+});
+
+test("createTelemetryCollector backfills 0ms pr-pipeline artifact spans from real workflow run durations and created_at fallback", async () => {
+  const ctx = deriveTraceContext({
+    entityKind: "pr",
+    entityId: 55,
+    stage: "pr-pipeline",
+    runId: 4001,
+    runAttempt: 1,
+  });
+  const zeroNs = String(
+    BigInt(Date.parse("2026-12-06T11:02:00Z")) * 1_000_000n,
+  );
+  const zeroSpan = buildOtlpSpanRecord({
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    name: "factory.pr-pipeline.pr-pipeline",
+    startTimeUnixNano: zeroNs,
+    endTimeUnixNano: zeroNs,
+    status: "ok",
+    attributes: buildFactorySpanAttributes({
+      pipelineName: "factory-pr-pipeline",
+      taskName: "publish-pipeline-verdict",
+      runId: 4001,
+      taskResult: "success",
+      stage: "pr-pipeline",
+      entityKind: "pr",
+      entityId: 55,
+    }),
+  });
+  const zeroOutcome = buildLaneOutcomeEvent({
+    lane: "pr-pipeline",
+    stage: "pr-pipeline",
+    outcome: "success",
+    traceId: ctx.traceId,
+    spanId: ctx.spanId,
+    runId: 4001,
+    entityKind: "pr",
+    entityId: 55,
+    durationMs: 0,
+    recordedAt: "2026-12-06T11:02:00Z",
+  });
+  const zipBytes = buildTestZip([
+    {
+      name: "telemetry.jsonl",
+      content: `${JSON.stringify(zeroSpan)}\n${JSON.stringify(zeroOutcome)}\n`,
+    },
+  ]);
+
+  const client = createGitHubEtagClient({
+    token: "ghs_duration_backfill_token",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("/actions/artifacts?")) {
+        return new Response(
+          JSON.stringify({
+            artifacts: [
+              {
+                id: 8801,
+                name: "factory-telemetry-pr-pipeline-55-1",
+                expired: false,
+                workflow_run: { id: 4001 },
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.endsWith("/actions/artifacts/8801/zip")) {
+        return new Response(Buffer.from(zipBytes), { status: 200 });
+      }
+      if (target.includes("/actions/runs?per_page=")) {
+        return new Response(
+          JSON.stringify({
+            workflow_runs: [
+              {
+                id: 4001,
+                path: ".github/workflows/factory-pr-pipeline.yml",
+                status: "completed",
+                conclusion: "success",
+                created_at: "2026-12-06T11:00:00Z",
+                run_started_at: "2026-12-06T11:00:30Z",
+                updated_at: "2026-12-06T11:02:00Z",
+                pull_requests: [{ number: 55 }],
+              },
+              {
+                id: 4002,
+                path: ".github/workflows/factory-pr-pipeline.yml",
+                status: "completed",
+                conclusion: "success",
+                created_at: "2026-12-06T11:05:00Z",
+                run_started_at: "2026-12-06T11:06:00Z",
+                updated_at: "2026-12-06T11:06:00Z",
+                pull_requests: [{ number: 56 }],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.includes("/actions/runs?branch=")) {
+        return new Response(JSON.stringify({ workflow_runs: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    },
+  });
+
+  const collector = createTelemetryCollector({ client });
+  const events = await collector.collectCycle({
+    targets: [{ owner: "acme", repo: "app" }],
+    snapshots: [],
+    observedAt: "2026-12-06T12:00:00Z",
+  });
+
+  const traces = queryTraces(events, { observedAt: "2026-12-06T12:00:00Z" });
+  const status = computeFleetStatus([], { observedAt: "2026-12-06T12:00:00Z" });
+  const rollup = computeKpiRollup(events, {
+    generatedAt: "2026-12-06T12:00:00Z",
+  });
+  const stages = summarizeLifecycleStages(traces, status, rollup);
+  const prStage = stages.find((s) => s.id === "pr-pipeline");
+
+  assert.ok(prStage);
+  assert.equal(prStage.p90DurationMs, 90_000);
+  assert.ok(prStage.durationsMs.includes(90_000));
+  assert.ok(prStage.durationsMs.includes(60_000));
+});
+
+test("mapClosedPrsToEvents classifies version-bump and sync-standards branches as autonomous and ignores dead auto_merge field", () => {
+  const events = mapClosedPrsToEvents(
+    [
+      {
+        number: 101,
+        title: "chore(deps): bump biome",
+        created_at: "2026-12-06T10:00:00Z",
+        merged_at: "2026-12-06T10:10:00Z",
+        head: { ref: "version-bump/biome" },
+        user: { type: "User", login: "automation-user" },
+        auto_merge: null,
+      },
+      {
+        number: 102,
+        title: "chore: sync org standards",
+        created_at: "2026-12-06T10:00:00Z",
+        merged_at: "2026-12-06T10:15:00Z",
+        head: { ref: "sync-standards/main" },
+        user: { type: "User", login: "automation-user" },
+        auto_merge: null,
+      },
+      {
+        number: 103,
+        title: "chore: standards sync PR",
+        created_at: "2026-12-06T10:00:00Z",
+        merged_at: "2026-12-06T10:16:00Z",
+        head: { ref: "chore/standards-sync" },
+        user: { type: "User", login: "automation-user" },
+        auto_merge: null,
+      },
+      {
+        number: 104,
+        title: "fix: manual interactive change",
+        created_at: "2026-12-06T10:00:00Z",
+        merged_at: "2026-12-06T10:20:00Z",
+        head: { ref: "fix/human-branch" },
+        user: { type: "User", login: "owner" },
+        auto_merge: { enabled_by: { login: "owner" } },
+      },
+    ],
+    "acme/app",
+  );
+
+  const merges = events.filter((e) => e.kind === "pr-merge");
+  assert.equal(merges.length, 4);
+  assert.equal(merges[0]?.autonomous, true);
+  assert.equal(merges[1]?.autonomous, true);
+  assert.equal(merges[2]?.autonomous, true);
+  assert.equal(merges[3]?.autonomous, false);
+});
+
+test("computeMainRedDurationMs preserves pre-window failure state across the 7d boundary and evaluates 0-failure, <15m, >=15m, ongoing, and no-runs", () => {
+  const observedAt = "2026-12-07T12:00:00Z";
+
+  assert.equal(computeMainRedDurationMs([], observedAt), null);
+
+  const nonMainOnly = extractMainBranchCiEvents(
+    [
+      {
+        id: 1,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "feat/branch",
+        event: "pull_request",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-12-06T10:00:00Z",
+      },
+      {
+        id: 2,
+        path: ".github/workflows/factory-sweep.yml",
+        head_branch: "main",
+        event: "schedule",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-12-06T10:00:00Z",
+      },
+    ],
+    "acme/app",
+    "main",
+    observedAt,
+  );
+  assert.equal(nonMainOnly.length, 0);
+  assert.equal(computeMainRedDurationMs(nonMainOnly, observedAt), null);
+
+  const greenAfterRecoveredPreWindow = extractMainBranchCiEvents(
+    [
+      {
+        id: 10,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-11-20T10:00:00Z",
+      },
+      {
+        id: 11,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "success",
+        updated_at: "2026-11-20T10:15:00Z",
+      },
+      {
+        id: 12,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "success",
+        updated_at: "2026-12-06T10:00:00Z",
+      },
+    ],
+    "acme/app",
+    "main",
+    observedAt,
+  );
+  assert.equal(
+    computeMainRedDurationMs(greenAfterRecoveredPreWindow, observedAt),
+    0,
+  );
+
+  const boundaryCrossingEvents = extractMainBranchCiEvents(
+    [
+      {
+        id: 15,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-11-30T11:30:00Z",
+      },
+      {
+        id: 16,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "success",
+        updated_at: "2026-11-30T13:00:00Z",
+      },
+    ],
+    "acme/app",
+    "main",
+    observedAt,
+  );
+  assert.equal(
+    computeMainRedDurationMs(boundaryCrossingEvents, observedAt),
+    3_600_000,
+  );
+
+  const ongoingPreWindowEvents = extractMainBranchCiEvents(
+    [
+      {
+        id: 18,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-11-29T10:00:00Z",
+      },
+    ],
+    "acme/app",
+    "main",
+    observedAt,
+  );
+  assert.equal(
+    computeMainRedDurationMs(ongoingPreWindowEvents, observedAt),
+    7 * 86_400_000,
+  );
+
+  const shortRedEvents = extractMainBranchCiEvents(
+    [
+      {
+        id: 20,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-12-06T10:00:00Z",
+      },
+      {
+        id: 21,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "success",
+        updated_at: "2026-12-06T10:10:00Z",
+      },
+    ],
+    "acme/app",
+    "main",
+    observedAt,
+  );
+  assert.equal(computeMainRedDurationMs(shortRedEvents, observedAt), 600_000);
+
+  const longRedEvents = extractMainBranchCiEvents(
+    [
+      {
+        id: 30,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-12-06T10:00:00Z",
+      },
+      {
+        id: 31,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "timed_out",
+        updated_at: "2026-12-06T10:08:00Z",
+      },
+      {
+        id: 32,
+        path: ".github/workflows/pr-require-checks.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "success",
+        updated_at: "2026-12-06T10:20:00Z",
+      },
+    ],
+    "acme/app",
+    "main",
+    observedAt,
+  );
+  assert.equal(computeMainRedDurationMs(longRedEvents, observedAt), 1_200_000);
+
+  const ongoingInWindowEvents = extractMainBranchCiEvents(
+    [
+      {
+        id: 40,
+        path: ".github/workflows/ci.yml",
+        head_branch: "main",
+        event: "push",
+        status: "completed",
+        conclusion: "failure",
+        updated_at: "2026-12-07T11:45:00Z",
+      },
+    ],
+    "acme/app",
+    "main",
+    observedAt,
+  );
+  assert.equal(
+    computeMainRedDurationMs(ongoingInWindowEvents, observedAt),
+    900_000,
+  );
+});
+
+test("createMonitorDaemon fetches dedicated branch=main completed runs and fails closed (null) when 7d coverage is incomplete", async () => {
+  const observedAt = "2026-12-07T12:00:00Z";
+  const incompleteRuns = Array.from({ length: 100 }, (_, idx) => ({
+    id: 9000 + idx,
+    path: ".github/workflows/pr-require-checks.yml",
+    head_branch: "main",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    updated_at: new Date(
+      Date.parse(observedAt) - idx * 30 * 60_000,
+    ).toISOString(),
+  }));
+  assert.equal(
+    hasCompleteMainWindowCoverage(incompleteRuns, observedAt, 100),
+    false,
+  );
+
+  const completeRuns = [
+    ...incompleteRuns.slice(0, 99),
+    {
+      id: 9999,
+      path: ".github/workflows/pr-require-checks.yml",
+      head_branch: "main",
+      event: "push",
+      status: "completed",
+      conclusion: "success",
+      updated_at: "2026-11-30T11:00:00Z",
+    },
+  ];
+  assert.equal(
+    hasCompleteMainWindowCoverage(completeRuns, observedAt, 100),
+    true,
+  );
+
+  let mode = "complete-red";
+  /** @type {string[]} */
+  const mainRunUrls = [];
+
+  const daemon = createMonitorDaemon({
+    repos: [{ owner: "acme", repo: "app", defaultBranch: "main" }],
+    token: "ghs_main_red_coverage_token",
+    nowMs: () => Date.parse(observedAt),
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (
+        target.includes(
+          "/actions/runs?branch=main&status=completed&per_page=100",
+        )
+      ) {
+        mainRunUrls.push(target);
+        if (mode === "incomplete") {
+          return new Response(
+            JSON.stringify({ workflow_runs: incompleteRuns }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            workflow_runs: [
+              {
+                id: 8001,
+                path: ".github/workflows/pr-require-checks.yml",
+                head_branch: "main",
+                event: "push",
+                status: "completed",
+                conclusion: "failure",
+                updated_at: "2026-12-06T10:00:00Z",
+              },
+              {
+                id: 8002,
+                path: ".github/workflows/pr-require-checks.yml",
+                head_branch: "main",
+                event: "push",
+                status: "completed",
+                conclusion: "success",
+                updated_at: "2026-12-06T10:10:00Z",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (target.includes("/actions/runs?per_page=")) {
+        return new Response(JSON.stringify({ workflow_runs: [] }), {
+          status: 200,
+        });
+      }
+      if (target.includes("/actions/artifacts?")) {
+        return new Response(JSON.stringify({ artifacts: [] }), { status: 200 });
+      }
+      if (target.endsWith("/graphql")) {
+        return new Response(
+          JSON.stringify({ data: { repository: { issues: { nodes: [] } } } }),
+          { status: 200 },
+        );
+      }
+      if (target.includes("/contents/.factory.json")) {
+        return new Response("not found", { status: 404 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    },
+  });
+
+  const liveState = await daemon.runCycle();
+  assert.equal(mainRunUrls.length, 1);
+  assert.equal(liveState.mainRedDurationMs, 600_000);
+
+  mode = "incomplete";
+  const incompleteState = await daemon.runCycle();
+  assert.equal(mainRunUrls.length, 2);
+  assert.equal(incompleteState.mainRedDurationMs, null);
+  daemon.stop();
+});

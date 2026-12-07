@@ -181,12 +181,23 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
     observedAt: "2026-12-05T12:00:00Z",
   });
 
-  const runsUrls = requestedUrls.filter((u) => u.includes("/actions/runs?"));
+  const runsUrls = requestedUrls.filter((u) =>
+    u.includes("/actions/runs?per_page="),
+  );
   assert.equal(runsUrls.length, 1);
   assert.match(
     runsUrls[0] ?? "",
     /created=%3E%3D2026-12-05T10%3A00%3A00\.000Z/u,
     "workflow runs query must include GitHub created>= cutover filter",
+  );
+  const mainRunsUrls = requestedUrls.filter((u) =>
+    u.includes("/actions/runs?branch="),
+  );
+  assert.equal(mainRunsUrls.length, 1);
+  assert.match(
+    mainRunsUrls[0] ?? "",
+    /branch=main&status=completed&per_page=100/u,
+    "main-branch 7d coverage query must target completed runs on default branch",
   );
   assert.deepEqual(
     downloadedArtifactIds,

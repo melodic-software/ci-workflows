@@ -561,9 +561,9 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
     snapshots,
     observedAt: "2026-12-05T12:01:00Z",
   });
-  assert.equal(runsCalls, 2);
+  assert.equal(runsCalls, 4);
   assert.equal(zipDownloads, 1);
-  assert.equal(client.getBudgetState().notModifiedHits, 3);
+  assert.equal(client.getBudgetState().notModifiedHits, 4);
   const rollup2 = computeKpiRollup(events2, {
     generatedAt: "2026-12-05T12:01:00Z",
   });

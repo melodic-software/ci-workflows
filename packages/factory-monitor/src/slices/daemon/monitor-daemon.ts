@@ -15,8 +15,6 @@ import type {
   CollectorErrorEntry,
   CollectorMetadata,
   FleetStatusReport,
-  MonitoredRepoConfig,
-  RateLimitBudgetState,
   RepoConventionSummary,
   RepoSnapshotInput,
   TraceQueryReport,
@@ -27,19 +25,19 @@ import { computeFleetStatus } from "../status/index.mjs";
 import { queryTraces } from "../trace/index.mjs";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
 import { createLocalWorktreeCollector } from "./local-worktree-collector.ts";
+import { computeMainRedDurationMs } from "./main-branch-red.ts";
 import {
   type LoadedMonitorConfig,
   loadMonitorConfig,
   loadMonitoredRepos,
+  type MonitorDaemonOptions,
+  type MonitorDaemonState,
 } from "./monitor-config.ts";
 import {
   type RefreshTargetsState,
   refreshMonitoredTargets,
 } from "./org-discovery.ts";
-import {
-  createGitHubRepoConfigProvider,
-  type RepoConfigProvider,
-} from "./repo-config-provider.ts";
+import { createGitHubRepoConfigProvider } from "./repo-config-provider.ts";
 import { collectRepoSnapshotsBatch } from "./repo-snapshot-batch.ts";
 import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
 import { createTelemetryCollector } from "./telemetry-collector.ts";
@@ -57,49 +55,9 @@ export {
   type LoadedMonitorConfig,
   loadMonitorConfig,
   loadMonitoredRepos,
+  type MonitorDaemonOptions,
+  type MonitorDaemonState,
 };
-
-export interface MonitorDaemonOptions {
-  readonly repos: readonly MonitoredRepoConfig[];
-  readonly org?: string;
-  readonly telemetryFile?: string;
-  readonly pollIntervalMs?: number;
-  readonly perfBudgetMs?: number;
-  readonly fetchImpl?: typeof fetch;
-  readonly nowMs?: () => number;
-  readonly token?: string | null;
-  readonly tokenCmd?: string;
-  readonly configProvider?: RepoConfigProvider;
-  readonly discoveryConcurrency?: number;
-  readonly repoFetchConcurrency?: number;
-  readonly discoveryIntervalCycles?: number;
-  readonly reposRoot?: string;
-  readonly staleDays?: number;
-  readonly worktreeAuditIntervalCycles?: number;
-  readonly runGit?: (cwd: string, args: readonly string[]) => string;
-  readonly resolveGhqRoot?: () => string | null;
-  readonly enableLiveTelemetry?: boolean;
-  readonly since?: string;
-  readonly fetchRepo?: (
-    target: MonitoredRepoConfig,
-    observedAt: string,
-  ) => Promise<RepoSnapshotInput>;
-}
-
-export interface MonitorDaemonState {
-  readonly snapshots: readonly RepoSnapshotInput[];
-  readonly status: FleetStatusReport;
-  readonly bottlenecks: BottlenecksReport;
-  readonly traces: TraceQueryReport;
-  readonly worktrees: WorktreeAuditReport | null;
-  readonly budget: RateLimitBudgetState;
-  readonly repoConventions: readonly RepoConventionSummary[];
-  readonly history: readonly KpiRollup[];
-  readonly collector: CollectorMetadata;
-  readonly tokenSource: string;
-  readonly errors: readonly CollectorErrorEntry[];
-  readonly lastError: string | null;
-}
 
 /**
  * Create an event-driven multi-repo monitor daemon with conditional ETag fallback,
@@ -163,6 +121,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let lastErrors: readonly CollectorErrorEntry[] = Object.freeze([]);
   let lastError: string | null = null;
   let lastWorktrees: WorktreeAuditReport | null = null;
+  let lastMainRedDurationMs: number | null = null;
   let cycleCount = 0;
   let activeCycleErrors: CollectorErrorEntry[] = [];
   const rollupHistory: KpiRollup[] = [];
@@ -281,6 +240,10 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
           : {}),
       });
       traceReport = queryTraces(telemetryRecords, { observedAt });
+      lastMainRedDurationMs = computeMainRedDurationMs(
+        telemetryRecords,
+        observedAt,
+      );
       rollupHistory.push(bottlenecksReport.kpiRollup);
       if (rollupHistory.length > MAX_HISTORY_ROLLUPS) {
         rollupHistory.shift();
@@ -342,6 +305,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       repoConventions: lastConventions,
       history: Object.freeze([...rollupHistory]),
       collector,
+      mainRedDurationMs: lastMainRedDurationMs,
       tokenSource: resolved.source,
       errors: lastErrors,
       lastError,

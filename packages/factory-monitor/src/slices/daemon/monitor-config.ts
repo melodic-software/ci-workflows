@@ -4,7 +4,63 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import type { MonitoredRepoConfig } from "../../shared/types.ts";
+import type { KpiRollup } from "@melodic-software/factory-core";
+import type {
+  BottlenecksReport,
+  CollectorErrorEntry,
+  CollectorMetadata,
+  FleetStatusReport,
+  MonitoredRepoConfig,
+  RateLimitBudgetState,
+  RepoConventionSummary,
+  RepoSnapshotInput,
+  TraceQueryReport,
+  WorktreeAuditReport,
+} from "../../shared/types.ts";
+import type { RepoConfigProvider } from "./repo-config-provider.ts";
+
+export interface MonitorDaemonOptions {
+  readonly repos: readonly MonitoredRepoConfig[];
+  readonly org?: string;
+  readonly telemetryFile?: string;
+  readonly pollIntervalMs?: number;
+  readonly perfBudgetMs?: number;
+  readonly fetchImpl?: typeof fetch;
+  readonly nowMs?: () => number;
+  readonly token?: string | null;
+  readonly tokenCmd?: string;
+  readonly configProvider?: RepoConfigProvider;
+  readonly discoveryConcurrency?: number;
+  readonly repoFetchConcurrency?: number;
+  readonly discoveryIntervalCycles?: number;
+  readonly reposRoot?: string;
+  readonly staleDays?: number;
+  readonly worktreeAuditIntervalCycles?: number;
+  readonly runGit?: (cwd: string, args: readonly string[]) => string;
+  readonly resolveGhqRoot?: () => string | null;
+  readonly enableLiveTelemetry?: boolean;
+  readonly since?: string;
+  readonly fetchRepo?: (
+    target: MonitoredRepoConfig,
+    observedAt: string,
+  ) => Promise<RepoSnapshotInput>;
+}
+
+export interface MonitorDaemonState {
+  readonly snapshots: readonly RepoSnapshotInput[];
+  readonly status: FleetStatusReport;
+  readonly bottlenecks: BottlenecksReport;
+  readonly traces: TraceQueryReport;
+  readonly worktrees: WorktreeAuditReport | null;
+  readonly budget: RateLimitBudgetState;
+  readonly repoConventions: readonly RepoConventionSummary[];
+  readonly history: readonly KpiRollup[];
+  readonly collector: CollectorMetadata;
+  readonly mainRedDurationMs: number | null;
+  readonly tokenSource: string;
+  readonly errors: readonly CollectorErrorEntry[];
+  readonly lastError: string | null;
+}
 
 export interface LoadedMonitorConfig {
   readonly org?: string;

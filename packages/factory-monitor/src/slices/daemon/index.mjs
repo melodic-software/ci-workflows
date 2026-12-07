@@ -1,8 +1,19 @@
+export {
+  collectPositiveRunTimings,
+  enrichArtifactRecordsWithRunTiming,
+  extractWorkflowRunTiming,
+} from "./artifact-timing.ts";
 export { createGitHubEtagClient } from "./github-etag-client.ts";
 export {
   createLocalWorktreeCollector,
   resolveLocalRepoCloneDir,
 } from "./local-worktree-collector.ts";
+export {
+  buildMainBranchCoverageEvent,
+  computeMainRedDurationMs,
+  extractMainBranchCiEvents,
+  hasCompleteMainWindowCoverage,
+} from "./main-branch-red.ts";
 export {
   createMonitorDaemon,
   fetchRepoSnapshot,

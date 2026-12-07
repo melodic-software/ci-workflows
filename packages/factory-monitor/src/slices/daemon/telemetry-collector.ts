@@ -8,6 +8,10 @@ import type {
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
+import {
+  collectCoveredCiHoldKeys,
+  enrichArtifactRecordsWithRunTiming,
+} from "./artifact-timing.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import {
@@ -21,7 +25,7 @@ import {
   isIsoAtOrAfterCutoff,
   parseSinceCutoff,
 } from "./telemetry-since.ts";
-import { collectRepoWorkflowRuns } from "./telemetry-workflow-runs.ts";
+import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
 import { parseTelemetryArtifactZip } from "./zip-extractor.ts";
 
 const MAX_ARTIFACT_CACHE_SIZE = 400;
@@ -311,21 +315,29 @@ export function createTelemetryCollector(
           collectRepoClosedPrs(target.owner, target.repo, repoKey, cutoffMs),
         ]);
 
-        const runEvents = await collectRepoWorkflowRuns({
-          client,
-          owner: target.owner,
-          repo: target.repo,
-          repoKey,
-          ...(snapshot ? { snapshot } : {}),
-          ...(convention ? { convention } : {}),
-          artifactSpanRunIds: artifactData.spanRunIds,
-          artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
-          observedAt: input.observedAt,
-          ...(cutoff ? { since: cutoff.iso } : {}),
-          ...(onWarning ? { onWarning } : {}),
-        });
+        const { events: runEvents, runTimingById } =
+          await collectRepoWorkflowRunsWithTiming({
+            client,
+            owner: target.owner,
+            repo: target.repo,
+            repoKey,
+            ...(target.defaultBranch
+              ? { defaultBranch: target.defaultBranch }
+              : {}),
+            ...(snapshot ? { snapshot } : {}),
+            ...(convention ? { convention } : {}),
+            artifactSpanRunIds: artifactData.spanRunIds,
+            artifactLaneOutcomeRunIds: artifactData.laneOutcomeRunIds,
+            observedAt: input.observedAt,
+            ...(cutoff ? { since: cutoff.iso } : {}),
+            ...(onWarning ? { onWarning } : {}),
+          });
 
-        return [...artifactData.records, ...runEvents, ...prEvents];
+        const enrichedArtifacts = enrichArtifactRecordsWithRunTiming(
+          artifactData.records,
+          runTimingById,
+        );
+        return [...enrichedArtifacts, ...runEvents, ...prEvents];
       },
     );
 
@@ -333,26 +345,7 @@ export function createTelemetryCollector(
       combined.push(...batch);
     }
 
-    const coveredCiHoldKeys = new Set<string>();
-    for (const ev of combined) {
-      if (!ev || typeof ev !== "object" || ev.kind !== "pr-ci-hold") continue;
-      const rawPr =
-        ev.prNumber ??
-        (ev.entityKind === "pr" ? ev.entityId : undefined) ??
-        ev.pr;
-      const prNum =
-        typeof rawPr === "number"
-          ? rawPr
-          : typeof rawPr === "string" && /^\d+$/u.test(rawPr.trim())
-            ? Number(rawPr.trim())
-            : null;
-      if (prNum === null || !Number.isFinite(prNum)) continue;
-      const repoName =
-        typeof ev.repository === "string" && ev.repository.trim() !== ""
-          ? ev.repository.trim()
-          : "*";
-      coveredCiHoldKeys.add(`${repoName}#${prNum}`);
-    }
+    const coveredCiHoldKeys = collectCoveredCiHoldKeys(combined);
     if (input.snapshots.length > 0) {
       combined.push(
         ...buildSnapshotPrCiHoldEvents(

@@ -32,10 +32,16 @@ query MonitorOpenPrs($owner: String!, $repo: String!) {
   }
 }`;
 
+const MAX_READY_ISSUE_PAGES = 5;
+
 const GRAPHQL_OPEN_READY_ISSUES_QUERY = `
-query MonitorOpenReadyIssues($owner: String!, $repo: String!) {
+query MonitorOpenReadyIssues($owner: String!, $repo: String!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
-    issues(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
+    issues(states: OPEN, first: 100, after: $endCursor, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
       nodes {
         number
         issueFieldValues(first: 10) {
@@ -54,6 +60,62 @@ query MonitorOpenReadyIssues($owner: String!, $repo: String!) {
     }
   }
 }`;
+
+interface GraphqlIssuesPageResponse {
+  readonly repository?: {
+    readonly issues?: {
+      readonly pageInfo?: {
+        readonly hasNextPage?: unknown;
+        readonly endCursor?: unknown;
+      } | null;
+      readonly nodes?: readonly (GraphqlIssueNode | null)[];
+    } | null;
+  } | null;
+}
+
+async function fetchOpenReadyIssueCount(
+  client: GitHubEtagClient,
+  owner: string,
+  repo: string,
+  onWarning?: (message: string) => void,
+): Promise<number> {
+  if (!client.hasToken || typeof client.postGraphql !== "function") {
+    return 0;
+  }
+  let count = 0;
+  let endCursor: string | null = null;
+  try {
+    for (let page = 0; page < MAX_READY_ISSUE_PAGES; page += 1) {
+      const gqlIssues: GraphqlIssuesPageResponse =
+        await client.postGraphql<GraphqlIssuesPageResponse>(
+          GRAPHQL_OPEN_READY_ISSUES_QUERY,
+          { owner, repo, endCursor },
+        );
+      const issues = gqlIssues?.repository?.issues;
+      const nodes = issues?.nodes;
+      if (Array.isArray(nodes)) {
+        for (const node of nodes) {
+          if (isGraphqlIssueAgentReady(node)) count += 1;
+        }
+      }
+      const pageInfo = issues?.pageInfo;
+      const hasNextPage = pageInfo?.hasNextPage === true;
+      const nextCursor =
+        typeof pageInfo?.endCursor === "string" && pageInfo.endCursor !== ""
+          ? pageInfo.endCursor
+          : null;
+      if (!hasNextPage || nextCursor === null || nextCursor === endCursor) {
+        break;
+      }
+      endCursor = nextCursor;
+    }
+    return count;
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    onWarning?.(`agent-ready issues fetch failed: ${msg}`);
+    return 0;
+  }
+}
 
 interface GraphqlIssueNode {
   readonly number?: unknown;
@@ -258,26 +320,12 @@ export async function fetchRepoSnapshot(
     );
   }
 
-  let openReadyIssues = 0;
-  if (client.hasToken && typeof client.postGraphql === "function") {
-    try {
-      const gqlIssues = await client.postGraphql<{
-        repository?: {
-          issues?: { nodes?: (GraphqlIssueNode | null)[] };
-        };
-      }>(GRAPHQL_OPEN_READY_ISSUES_QUERY, { owner, repo });
-      const nodes = gqlIssues?.repository?.issues?.nodes;
-      if (Array.isArray(nodes)) {
-        openReadyIssues = nodes.filter((node) =>
-          isGraphqlIssueAgentReady(node),
-        ).length;
-      }
-    } catch (error) {
-      openReadyIssues = 0;
-      const msg = error instanceof Error ? error.message : String(error);
-      onWarning?.(`agent-ready issues fetch failed: ${msg}`);
-    }
-  }
+  const openReadyIssues = await fetchOpenReadyIssueCount(
+    client,
+    owner,
+    repo,
+    onWarning,
+  );
 
   const maxConcurrent = target.maxConcurrent ?? 4;
 
