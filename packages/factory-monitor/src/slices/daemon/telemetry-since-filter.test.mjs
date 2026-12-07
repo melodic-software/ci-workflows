@@ -191,7 +191,7 @@ test("createTelemetryCollector applies since cutover filter to workflow runs, ar
     "workflow runs query must include GitHub created>= cutover filter",
   );
   const mainRunsUrls = requestedUrls.filter((u) =>
-    u.includes("/actions/runs?branch="),
+    u.includes("/actions/workflows/pr-require-checks.yml/runs?branch="),
   );
   assert.equal(mainRunsUrls.length, 1);
   assert.match(
