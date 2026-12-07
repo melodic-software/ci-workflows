@@ -2,7 +2,7 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-relock_sh="$script_dir/../actions/relock-actions/relock.sh"
+relock_sh="$script_dir/../actions/repin-actions-lock/relock.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -93,4 +93,4 @@ EXISTING_PR_URL='https://github.com/o/r/pull/42' RELOCK_COMMAND=publish-pr RELOC
 if grep -q '^pr create ' "$tmp/log5"; then fail "must not create duplicate PR when one is open"; fi
 grep -q '^pr merge https://github.com/o/r/pull/42 --squash --auto$' "$tmp/log5" || fail "expected auto-merge on existing PR"
 
-echo 'all maintenance-relock-actions tests passed'
+echo 'all maintenance-repin-actions-lock tests passed'

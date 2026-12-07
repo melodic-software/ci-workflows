@@ -1,4 +1,4 @@
-name: Relock Actions
+name: Repin Actions Lock
 description: >-
   Re-resolve moved GitHub Actions refs in .github/workflows/actions.lock using
   gh actions-lock --relock --no-narrow --no-interactive --no-onboard, or open
@@ -39,7 +39,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Run relock-actions command
+    - name: Run repin-actions-lock command
       id: run
       shell: bash
       env:
