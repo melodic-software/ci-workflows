@@ -472,7 +472,16 @@ test("factory-work.yml select-wip-slot counts earlier in-progress runs for CONWI
           pulls: { list: async () => ({ data: [] }) },
           issues: {
             get: async ({ issue_number }) => ({
-              data: { number: issue_number, labels: [{ name: "agent-ready" }] },
+              data: {
+                number: issue_number,
+                labels: [],
+                issue_field_values: [
+                  {
+                    issue_field_name: "Work status",
+                    single_select_option: { name: "agent-ready" },
+                  },
+                ],
+              },
             }),
           },
           actions: {

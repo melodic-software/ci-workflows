@@ -569,11 +569,6 @@ test("factory-monitor dashboard --serve --org continuously refreshes live state 
             { status: 200 },
           );
         }
-        if (target.includes("/issues?state=open&labels=agent-ready")) {
-          return new Response(JSON.stringify([{ number: 11 }]), {
-            status: 200,
-          });
-        }
         return new Response(
           JSON.stringify({
             check_runs: [

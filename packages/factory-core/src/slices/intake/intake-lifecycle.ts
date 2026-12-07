@@ -32,7 +32,7 @@ export interface IntakeCommentSnapshot {
 export interface IntakeDeduplicationInput {
   readonly title: string;
   readonly body: string;
-  readonly labels: readonly string[];
+  readonly workStatus?: string | null;
   readonly comments: readonly IntakeCommentSnapshot[];
   readonly trustedBots?: readonly string[];
   readonly nowMs?: number;
@@ -143,7 +143,8 @@ export function findTrustedIntakeComment(
 /**
  * Decide whether an issue is already triaged for its current title + body.
  * Skips duplicate runs when a trusted sticky comment has the same body hash and
- * either `needs-triage` is already removed or triage completed within the cooldown window.
+ * either native `Work status` has moved past `needs-triage` or triage completed
+ * within the cooldown window.
  */
 export function evaluateIntakeDeduplication(
   input: IntakeDeduplicationInput,
@@ -176,14 +177,16 @@ export function evaluateIntakeDeduplication(
     });
   }
 
-  const hasNeedsTriage = input.labels.some(
-    (label) => String(label).trim().toLowerCase() === "needs-triage",
-  );
-  if (!hasNeedsTriage) {
+  const normalizedWorkStatus = String(input.workStatus ?? "")
+    .trim()
+    .toLowerCase();
+  const pendingTriage =
+    normalizedWorkStatus === "" || normalizedWorkStatus === "needs-triage";
+  if (!pendingTriage) {
     return Object.freeze({
       alreadyTriaged: true,
       bodySha256,
-      reason: "already-triaged-no-needs-triage",
+      reason: "already-triaged-work-status",
       existingCommentId,
     });
   }

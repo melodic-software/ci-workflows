@@ -89,7 +89,7 @@ test("Q3 fail-closed: factory-intake emits dossier handoff artifact strictly for
     authorLogin,
     authorType,
     authorAssociation,
-    issueLabels = ["needs-triage"],
+    issueLabels = [],
     dossierEnabled = "true",
   }) {
     const scenarioDir = makeTemporaryDirectory("w3-q3-case-");
@@ -106,6 +106,9 @@ test("Q3 fail-closed: factory-intake emits dossier handoff artifact strictly for
     await runGithubScript(stageStep.with.script, {
       github: {
         paginate: async () => [],
+        graphql: async () => ({
+          repository: { issue: { issueFieldValues: { nodes: [] } } },
+        }),
         rest: {
           issues: {
             get: async () => ({
@@ -265,7 +268,7 @@ test("Q3 fail-closed: factory-intake emits dossier handoff artifact strictly for
       authorLogin: "kyle-sexton",
       authorType: "User",
       authorAssociation: "OWNER",
-      issueLabels: ["needs-triage", "provenance: untrusted"],
+      issueLabels: ["provenance: untrusted"],
     },
   ]) {
     const denied = await runIntakeHandoffScenario(untrusted);

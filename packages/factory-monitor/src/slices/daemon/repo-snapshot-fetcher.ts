@@ -11,8 +11,6 @@ import type {
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 
-const MAX_READY_ISSUES_PER_PAGE = 100;
-
 const GRAPHQL_OPEN_PRS_QUERY = `
 query MonitorOpenPrs($owner: String!, $repo: String!) {
   repository(owner: $owner, name: $repo) {
@@ -40,11 +38,6 @@ query MonitorOpenReadyIssues($owner: String!, $repo: String!) {
     issues(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
       nodes {
         number
-        labels(first: 25) {
-          nodes {
-            name
-          }
-        }
         issueFieldValues(first: 10) {
           nodes {
             ... on IssueFieldSingleSelectValue {
@@ -64,9 +57,6 @@ query MonitorOpenReadyIssues($owner: String!, $repo: String!) {
 
 interface GraphqlIssueNode {
   readonly number?: unknown;
-  readonly labels?: {
-    readonly nodes?: readonly ({ readonly name?: unknown } | null)[];
-  } | null;
   readonly issueFieldValues?: {
     readonly nodes?: readonly ({
       readonly name?: unknown;
@@ -77,15 +67,6 @@ interface GraphqlIssueNode {
 
 function isGraphqlIssueAgentReady(node: GraphqlIssueNode | null): boolean {
   if (!node || typeof node !== "object") return false;
-  const labels = node.labels?.nodes ?? [];
-  for (const label of labels) {
-    if (
-      typeof label?.name === "string" &&
-      label.name.trim().toLowerCase() === "agent-ready"
-    ) {
-      return true;
-    }
-  }
   const fields = node.issueFieldValues?.nodes ?? [];
   for (const fieldVal of fields) {
     const fieldName =
@@ -278,7 +259,6 @@ export async function fetchRepoSnapshot(
   }
 
   let openReadyIssues = 0;
-  let countedViaGraphql = false;
   if (client.hasToken && typeof client.postGraphql === "function") {
     try {
       const gqlIssues = await client.postGraphql<{
@@ -290,23 +270,6 @@ export async function fetchRepoSnapshot(
       if (Array.isArray(nodes)) {
         openReadyIssues = nodes.filter((node) =>
           isGraphqlIssueAgentReady(node),
-        ).length;
-        countedViaGraphql = true;
-      }
-    } catch {
-      countedViaGraphql = false;
-    }
-  }
-
-  if (!countedViaGraphql) {
-    try {
-      const issuesRes = await client.getJson<Record<string, unknown>[]>(
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues?state=open&labels=agent-ready&per_page=${MAX_READY_ISSUES_PER_PAGE}`,
-      );
-      if (Array.isArray(issuesRes.data)) {
-        openReadyIssues = issuesRes.data.filter(
-          (item) =>
-            item && typeof item === "object" && !("pull_request" in item),
         ).length;
       }
     } catch (error) {

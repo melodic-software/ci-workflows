@@ -23,7 +23,7 @@ test("evaluate-intake-dedup and render-intake-comment round-trip body hash and s
       payload: {
         title,
         body,
-        labels: ["needs-triage"],
+        workStatus: "",
         comments: [],
         trustedBots: ["github-actions", "melodic-automation-lanes"],
       },
@@ -57,7 +57,7 @@ test("evaluate-intake-dedup and render-intake-comment round-trip body hash and s
       JSON.stringify({
         title,
         body,
-        labels: ["bug", "priority: high"],
+        workStatus: "",
         trustedBots: ["github-actions", "melodic-automation-lanes"],
         comments: [
           {
@@ -82,7 +82,34 @@ test("evaluate-intake-dedup and render-intake-comment round-trip body hash and s
     assert.equal(secondDedup.outputs["existing-comment-id"], "7001");
     assert.equal(
       secondDedup.outputs["dedup-reason"],
-      "already-triaged-no-needs-triage",
+      "already-triaged-within-cooldown",
+    );
+
+    const settledDedup = executeCommand({
+      command: "evaluate-intake-dedup",
+      workspaceDir: dir,
+      payload: {
+        title,
+        body,
+        workStatus: "agent-ready",
+        trustedBots: ["github-actions", "melodic-automation-lanes"],
+        comments: [
+          {
+            id: 7001,
+            authorLogin: "melodic-automation-lanes[bot]",
+            authorType: "Bot",
+            body: commentBody,
+            createdAt: "2026-12-05T12:00:00Z",
+            updatedAt: "2026-12-05T12:00:00Z",
+          },
+        ],
+        nowMs: Date.parse("2026-12-05T13:00:00Z"),
+      },
+    });
+    assert.equal(settledDedup.outputs["already-triaged"], "true");
+    assert.equal(
+      settledDedup.outputs["dedup-reason"],
+      "already-triaged-work-status",
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

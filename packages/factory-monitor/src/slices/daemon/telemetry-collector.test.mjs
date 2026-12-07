@@ -570,7 +570,7 @@ test("createTelemetryCollector collects all 7 lifecycle runs, OTel artifact ZIPs
   assert.equal(rollup2.concurrencySaturation.samples, 2);
 });
 
-test("fetchRepoSnapshot counts native Work status = agent-ready via GraphQL, falls back to REST, and uses target.maxConcurrent ?? 4", async () => {
+test("fetchRepoSnapshot counts strictly native Work status = agent-ready via GraphQL with zero REST label fallback", async () => {
   let restIssuesCalled = false;
   const gqlClient = createGitHubEtagClient({
     token: "ghs_native_field_token",
@@ -582,6 +582,7 @@ test("fetchRepoSnapshot counts native Work status = agent-ready via GraphQL, fal
       if (target.endsWith("/graphql")) {
         const body = JSON.parse(String(init?.body ?? "{}"));
         assert.match(String(body.query), /issueFieldValues/u);
+        assert.doesNotMatch(String(body.query), /labels\(/u);
         return new Response(
           JSON.stringify({
             data: {
@@ -590,7 +591,6 @@ test("fetchRepoSnapshot counts native Work status = agent-ready via GraphQL, fal
                   nodes: [
                     {
                       number: 1,
-                      labels: { nodes: [] },
                       issueFieldValues: {
                         nodes: [
                           {
@@ -607,7 +607,6 @@ test("fetchRepoSnapshot counts native Work status = agent-ready via GraphQL, fal
                     },
                     {
                       number: 3,
-                      labels: { nodes: [{ name: "bug" }] },
                       issueFieldValues: {
                         nodes: [
                           { name: "backlog", field: { name: "Work status" } },
@@ -650,7 +649,7 @@ test("fetchRepoSnapshot counts native Work status = agent-ready via GraphQL, fal
     },
   );
   assert.equal(restIssuesCalled, false);
-  assert.equal(snap.openReadyIssues, 2);
+  assert.equal(snap.openReadyIssues, 1);
   assert.equal(snap.maxConcurrent, 4);
 
   const explicitCapSnap = await fetchRepoSnapshot(
@@ -659,6 +658,39 @@ test("fetchRepoSnapshot counts native Work status = agent-ready via GraphQL, fal
     "2026-12-05T12:00:00Z",
   );
   assert.equal(explicitCapSnap.maxConcurrent, 6);
+
+  /** @type {string[]} */
+  const warnings = [];
+  let errorRestIssuesCalled = false;
+  const failingGqlClient = createGitHubEtagClient({
+    token: "ghs_failing_token",
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.endsWith("/pulls?state=open&per_page=50")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (target.endsWith("/graphql")) {
+        return new Response("upstream error", { status: 422 });
+      }
+      if (target.includes("/issues?")) {
+        errorRestIssuesCalled = true;
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    },
+  });
+  const failedSnap = await fetchRepoSnapshot(
+    failingGqlClient,
+    { owner: "acme", repo: "broken" },
+    "2026-12-05T12:00:00Z",
+    undefined,
+    (msg) => warnings.push(msg),
+  );
+  assert.equal(errorRestIssuesCalled, false);
+  assert.equal(failedSnap.openReadyIssues, 0);
+  assert.equal(
+    warnings.some((m) => m.includes("agent-ready issues fetch failed")),
+    true,
+  );
 });
 
 test("mapWorkflowRunsToEvents scopes synthetic traceId by repository so identical PR/issue numbers across repos never collide", () => {
