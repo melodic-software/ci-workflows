@@ -251,6 +251,7 @@ export interface FactoryDashboardSnapshotInput {
   readonly history?: readonly KpiRollup[];
   readonly repoConventions?: readonly RepoConventionSummary[];
   readonly collector?: CollectorMetadata | null;
+  readonly mainRedDurationMs?: number | null;
 }
 
 export type FactoryDashboardInput =

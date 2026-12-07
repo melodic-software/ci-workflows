@@ -20,8 +20,18 @@ const DOD_E2E_P50_TARGET_MS = 45 * 60_000;
 const DOD_E2E_P90_TARGET_MS = 3 * 3_600_000;
 const DOD_PR_CI_FAIL_MAX = 0.15;
 const DOD_MQ_EVICTION_MAX = 0.05;
+const DOD_MAIN_RED_MAX_MS = 15 * 60_000;
 const DOD_TOKEN_PEAK_MAX = 0.5;
 const DOD_AUTONOMOUS_MERGE_MIN = 0.98;
+
+interface MakeDodItemInput {
+  readonly id: string;
+  readonly label: string;
+  readonly target: string;
+  readonly currentValue: string;
+  readonly status: DodStatus;
+  readonly detail: string;
+}
 
 function statusTone(status: DodStatus): MetricTone {
   if (status === "pass") return "ok";
@@ -29,22 +39,10 @@ function statusTone(status: DodStatus): MetricTone {
   return "neutral";
 }
 
-function makeItem(
-  id: string,
-  label: string,
-  target: string,
-  currentValue: string,
-  status: DodStatus,
-  detail: string,
-): DodKpiItem {
+function makeItem(input: MakeDodItemInput): DodKpiItem {
   return Object.freeze({
-    id,
-    label,
-    target,
-    currentValue,
-    status,
-    tone: statusTone(status),
-    detail,
+    ...input,
+    tone: statusTone(input.status),
   });
 }
 
@@ -54,25 +52,25 @@ function evaluateE2eLeadTime(
   const lead = snapshot.bottlenecks.kpiRollup.e2eLeadTime;
   const target = "p50 < 45m / p90 < 3h";
   if (lead.count === 0 || lead.p50Ms === null || lead.p90Ms === null) {
-    return makeItem(
-      "e2e-lead-time",
-      "E2E Lead Time",
+    return makeItem({
+      id: "e2e-lead-time",
+      label: "E2E Lead Time",
       target,
-      "Pending (n=0)",
-      "pending",
-      "Awaiting merged PR lead-time telemetry",
-    );
+      currentValue: "Pending (n=0)",
+      status: "pending",
+      detail: "Awaiting merged PR lead-time telemetry",
+    });
   }
   const pass =
     lead.p50Ms < DOD_E2E_P50_TARGET_MS && lead.p90Ms < DOD_E2E_P90_TARGET_MS;
-  return makeItem(
-    "e2e-lead-time",
-    "E2E Lead Time",
+  return makeItem({
+    id: "e2e-lead-time",
+    label: "E2E Lead Time",
     target,
-    `${formatDurationMs(lead.p50Ms)} / ${formatDurationMs(lead.p90Ms)}`,
-    pass ? "pass" : "fail",
-    `n=${lead.count} merged PRs (target ${target})`,
-  );
+    currentValue: `${formatDurationMs(lead.p50Ms)} / ${formatDurationMs(lead.p90Ms)}`,
+    status: pass ? "pass" : "fail",
+    detail: `n=${lead.count} merged PRs (target ${target})`,
+  });
 }
 
 function evaluatePrCiReliability(
@@ -83,73 +81,111 @@ function evaluatePrCiReliability(
   const prStage = stages.find((s) => s.id === "pr-pipeline");
   const target = "raw fail < 15% & circular holds 0";
 
-  let rawFailRate: number | null = null;
-  let sampleDetail = "";
-  if (prStage && prStage.spanCount > 0) {
-    rawFailRate = prStage.failureCount / prStage.spanCount;
-    sampleDetail = `${prStage.failureCount}/${prStage.spanCount} pipeline runs failed`;
-  } else if (churn.totalPrs > 0) {
-    rawFailRate = Math.min(1, churn.ciHoldEvents / churn.totalPrs);
-    sampleDetail = `${churn.ciHoldEvents}/${churn.totalPrs} PRs held`;
-  }
-
-  const hasData =
-    rawFailRate !== null ||
-    churn.totalPrs > 0 ||
-    churn.ciHoldEvents > 0 ||
-    churn.rechecksAfterHold > 0;
-  if (!hasData) {
-    return makeItem(
-      "pr-ci-reliability",
-      "PR CI Fail & Circular Holds",
-      target,
-      "Pending (n=0)",
-      "pending",
-      "Awaiting PR pipeline runs and CI-hold telemetry",
-    );
-  }
-
+  const hasRunTelemetry = prStage !== undefined && prStage.spanCount > 0;
+  const rawFailRate = hasRunTelemetry
+    ? prStage.failureCount / prStage.spanCount
+    : null;
+  const hasHoldTelemetry =
+    churn.totalPrs > 0 || churn.ciHoldEvents > 0 || churn.rechecksAfterHold > 0;
   const circularHolds = churn.rechecksAfterHold;
-  const failRatio = rawFailRate ?? 0;
-  const pass = failRatio < DOD_PR_CI_FAIL_MAX && circularHolds === 0;
-  return makeItem(
-    "pr-ci-reliability",
-    "PR CI Fail & Circular Holds",
+
+  if (!hasRunTelemetry && !hasHoldTelemetry) {
+    return makeItem({
+      id: "pr-ci-reliability",
+      label: "PR CI Fail & Circular Holds",
+      target,
+      currentValue: "Pending (n=0)",
+      status: "pending",
+      detail: "Awaiting PR pipeline runs and CI-hold telemetry",
+    });
+  }
+
+  const rawFailViolated =
+    rawFailRate !== null && rawFailRate >= DOD_PR_CI_FAIL_MAX;
+  const circularViolated = circularHolds > 0;
+  const status: DodStatus =
+    rawFailViolated || circularViolated
+      ? "fail"
+      : !hasRunTelemetry || !hasHoldTelemetry
+        ? "pending"
+        : "pass";
+
+  const failLabel =
+    rawFailRate !== null
+      ? `${formatPercent(rawFailRate)} fail`
+      : "runs pending";
+  const holdLabel = hasHoldTelemetry
+    ? `${circularHolds} circular holds`
+    : "holds pending";
+  const runDetail = hasRunTelemetry
+    ? `${prStage.failureCount}/${prStage.spanCount} pipeline runs failed`
+    : "PR-pipeline run telemetry unavailable";
+  const holdDetail = hasHoldTelemetry
+    ? `${circularHolds} circular recheck(s) across ${churn.totalPrs} PR(s)`
+    : "CI-hold telemetry unavailable";
+
+  return makeItem({
+    id: "pr-ci-reliability",
+    label: "PR CI Fail & Circular Holds",
     target,
-    `${rawFailRate !== null ? formatPercent(rawFailRate) : "n/a"} fail / ${circularHolds} holds`,
-    pass ? "pass" : "fail",
-    `${sampleDetail || "CI hold sample recorded"}, ${circularHolds} circular recheck(s)`,
-  );
+    currentValue: `${failLabel} / ${holdLabel}`,
+    status,
+    detail: `${runDetail}; ${holdDetail}`,
+  });
 }
 
 function evaluateMergeQueueHealth(
   snapshot: NormalizedDashboardSnapshot,
 ): DodKpiItem {
   const mq = snapshot.bottlenecks.kpiRollup.mergeQueue;
-  const rev = snapshot.bottlenecks.kpiRollup.postMergeRevert;
+  const mainRedMs = snapshot.mainRedDurationMs;
   const target = "MQ eviction < 5% & main red < 15m/7d";
 
-  if (mq.enqueuedCount === 0 && rev.revertedMerges === 0) {
-    return makeItem(
-      "merge-queue-health",
-      "MQ Eviction & Main Red",
+  const hasMqTelemetry = mq.enqueuedCount > 0;
+  const hasMainRedTelemetry = mainRedMs !== null;
+
+  if (!hasMqTelemetry && !hasMainRedTelemetry) {
+    return makeItem({
+      id: "merge-queue-health",
+      label: "MQ Eviction & Main Red",
       target,
-      "Pending (n=0)",
-      "pending",
-      "Awaiting merge-queue events and main-branch telemetry",
-    );
+      currentValue: "Pending (n=0)",
+      status: "pending",
+      detail: "Awaiting merge-queue and main-branch 7d red duration telemetry",
+    });
   }
 
-  const pass =
-    mq.evictionRate < DOD_MQ_EVICTION_MAX && rev.revertedMerges === 0;
-  return makeItem(
-    "merge-queue-health",
-    "MQ Eviction & Main Red",
+  const mqViolated = hasMqTelemetry && mq.evictionRate >= DOD_MQ_EVICTION_MAX;
+  const mainRedViolated =
+    hasMainRedTelemetry && mainRedMs >= DOD_MAIN_RED_MAX_MS;
+  const status: DodStatus =
+    mqViolated || mainRedViolated
+      ? "fail"
+      : !hasMqTelemetry || !hasMainRedTelemetry
+        ? "pending"
+        : "pass";
+
+  const mqLabel = hasMqTelemetry
+    ? `${formatPercent(mq.evictionRate)} evict`
+    : "MQ pending";
+  const redLabel = hasMainRedTelemetry
+    ? `${formatDurationMs(mainRedMs)} red`
+    : "main red pending";
+  const mqDetail = hasMqTelemetry
+    ? `${mq.evictedCount}/${mq.enqueuedCount} MQ evicted (target < 5%)`
+    : "merge-queue telemetry unavailable";
+  const redDetail = hasMainRedTelemetry
+    ? `main red ${formatDurationMs(mainRedMs)}/7d (target < 15m/7d)`
+    : "main-branch 7d red duration telemetry unavailable";
+
+  return makeItem({
+    id: "merge-queue-health",
+    label: "MQ Eviction & Main Red",
     target,
-    `${formatPercent(mq.evictionRate)} evict / ${rev.revertedMerges} reverts`,
-    pass ? "pass" : "fail",
-    `${mq.evictedCount}/${mq.enqueuedCount} MQ evicted, ${rev.revertedMerges} post-merge revert(s)`,
-  );
+    currentValue: `${mqLabel} / ${redLabel}`,
+    status,
+    detail: `${mqDetail}; ${redDetail}`,
+  });
 }
 
 function evaluateGithubTokenPeak(
@@ -163,24 +199,24 @@ function evaluateGithubTokenPeak(
       budget.limit !== null ||
       budget.peakUtilizationRatio > 0);
   if (!hasBudgetData) {
-    return makeItem(
-      "github-token-peak",
-      "GITHUB_TOKEN Peak",
+    return makeItem({
+      id: "github-token-peak",
+      label: "GITHUB_TOKEN Peak",
       target,
-      "Pending (offline)",
-      "pending",
-      "No live GitHub API rate-limit budget attached",
-    );
+      currentValue: "Pending (offline)",
+      status: "pending",
+      detail: "No live GitHub API rate-limit budget attached",
+    });
   }
   const pass = budget.peakUtilizationRatio < DOD_TOKEN_PEAK_MAX;
-  return makeItem(
-    "github-token-peak",
-    "GITHUB_TOKEN Peak",
+  return makeItem({
+    id: "github-token-peak",
+    label: "GITHUB_TOKEN Peak",
     target,
-    formatPercent(budget.peakUtilizationRatio),
-    pass ? "pass" : "fail",
-    `${budget.remaining ?? "n/a"}/${budget.limit ?? "n/a"} remaining, ${budget.notModifiedHits} ETag 304 hits`,
-  );
+    currentValue: formatPercent(budget.peakUtilizationRatio),
+    status: pass ? "pass" : "fail",
+    detail: `${budget.remaining ?? "n/a"}/${budget.limit ?? "n/a"} remaining, ${budget.notModifiedHits} ETag 304 hits`,
+  });
 }
 
 function evaluateAutonomousMerge(
@@ -189,24 +225,24 @@ function evaluateAutonomousMerge(
   const auto = snapshot.bottlenecks.kpiRollup.autonomousMerge;
   const target = ">= 98%";
   if (auto.totalMerges === 0) {
-    return makeItem(
-      "autonomous-merge-share",
-      "Autonomous Merge Share",
+    return makeItem({
+      id: "autonomous-merge-share",
+      label: "Autonomous Merge Share",
       target,
-      "Pending (n=0)",
-      "pending",
-      "Awaiting merged PR autonomy telemetry",
-    );
+      currentValue: "Pending (n=0)",
+      status: "pending",
+      detail: "Awaiting merged PR autonomy telemetry",
+    });
   }
   const pass = auto.autonomousMergeShare >= DOD_AUTONOMOUS_MERGE_MIN;
-  return makeItem(
-    "autonomous-merge-share",
-    "Autonomous Merge Share",
+  return makeItem({
+    id: "autonomous-merge-share",
+    label: "Autonomous Merge Share",
     target,
-    formatPercent(auto.autonomousMergeShare),
-    pass ? "pass" : "fail",
-    `${auto.autonomousMerges}/${auto.totalMerges} autonomous merges`,
-  );
+    currentValue: formatPercent(auto.autonomousMergeShare),
+    status: pass ? "pass" : "fail",
+    detail: `${auto.autonomousMerges}/${auto.totalMerges} autonomous merges`,
+  });
 }
 
 function evaluateIssueBurndown(
@@ -215,14 +251,14 @@ function evaluateIssueBurndown(
   const { status, bottlenecks } = snapshot;
   const target = "0 open ready issues / 0 high blockers";
   if (status.summary.repoCount === 0) {
-    return makeItem(
-      "issue-burndown",
-      "Org Issue Burn-Down",
+    return makeItem({
+      id: "issue-burndown",
+      label: "Org Issue Burn-Down",
       target,
-      "Pending (0 repos)",
-      "pending",
-      "No monitored repositories attached yet",
-    );
+      currentValue: "Pending (0 repos)",
+      status: "pending",
+      detail: "No monitored repositories attached yet",
+    });
   }
 
   const totalReadyIssues = status.repositories.reduce(
@@ -238,14 +274,14 @@ function evaluateIssueBurndown(
   ).length;
 
   if (totalReadyIssues === 0 && highBlockers === 0) {
-    return makeItem(
-      "issue-burndown",
-      "Org Issue Burn-Down",
+    return makeItem({
+      id: "issue-burndown",
+      label: "Org Issue Burn-Down",
       target,
-      "0 ready / 0 high blockers",
-      "pass",
-      `${status.summary.repoCount} repos drained (${status.summary.totalPrs} open PRs)`,
-    );
+      currentValue: "0 ready / 0 high blockers",
+      status: "pass",
+      detail: `${status.summary.repoCount} repos drained (${status.summary.totalPrs} open PRs)`,
+    });
   }
 
   if (
@@ -254,24 +290,24 @@ function evaluateIssueBurndown(
       totalActiveWip === 0 &&
       status.summary.totalPrs === 0)
   ) {
-    return makeItem(
-      "issue-burndown",
-      "Org Issue Burn-Down",
+    return makeItem({
+      id: "issue-burndown",
+      label: "Org Issue Burn-Down",
       target,
-      `${totalReadyIssues} ready / ${highBlockers} high blockers`,
-      "fail",
-      `${status.summary.repoCount} repos, ${totalActiveWip} active WIP, ${status.summary.totalPrs} open PRs`,
-    );
+      currentValue: `${totalReadyIssues} ready / ${highBlockers} high blockers`,
+      status: "fail",
+      detail: `${status.summary.repoCount} repos, ${totalActiveWip} active WIP, ${status.summary.totalPrs} open PRs`,
+    });
   }
 
-  return makeItem(
-    "issue-burndown",
-    "Org Issue Burn-Down",
+  return makeItem({
+    id: "issue-burndown",
+    label: "Org Issue Burn-Down",
     target,
-    `${totalReadyIssues} ready / ${totalActiveWip} WIP`,
-    "pending",
-    `Actively draining across ${status.summary.repoCount} repos (${status.summary.totalPrs} open PRs)`,
-  );
+    currentValue: `${totalReadyIssues} ready / ${totalActiveWip} WIP`,
+    status: "pending",
+    detail: `Actively draining across ${status.summary.repoCount} repos (${status.summary.totalPrs} open PRs)`,
+  });
 }
 
 /**

@@ -137,6 +137,7 @@ export function normalizeDashboardSnapshot(
   let history: readonly KpiRollup[] = [];
   let repoConventions: readonly RepoConventionSummary[] = [];
   let collector: CollectorMetadata | null = null;
+  let mainRedDurationMs: number | null = null;
 
   if (isRecord(input)) {
     if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
@@ -192,6 +193,13 @@ export function normalizeDashboardSnapshot(
       if (isRecord(snap.collector)) {
         collector = snap.collector as CollectorMetadata;
       }
+      if (
+        typeof snap.mainRedDurationMs === "number" &&
+        Number.isFinite(snap.mainRedDurationMs) &&
+        snap.mainRedDurationMs >= 0
+      ) {
+        mainRedDurationMs = snap.mainRedDurationMs;
+      }
     }
   }
 
@@ -244,6 +252,7 @@ export function normalizeDashboardSnapshot(
     history: Object.freeze([...resolvedHistory]),
     repoConventions: resolvedConventions,
     collector: resolvedCollector,
+    mainRedDurationMs,
   });
 }
 

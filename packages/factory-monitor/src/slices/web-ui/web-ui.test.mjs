@@ -327,11 +327,27 @@ test("web-ui exposes dodScorecard on /api/state and renders DoD scorecard + micr
       },
     ],
   });
+  const prPipelineTraces = queryTraces(
+    [
+      {
+        kind: "lane-outcome",
+        traceId: "a".repeat(32),
+        spanId: "b".repeat(16),
+        lane: "factory-pr-pipeline",
+        stage: "pr-pipeline",
+        outcome: "success",
+        durationMs: 25_000,
+        recordedAt: observedAt,
+      },
+    ],
+    { observedAt },
+  );
   const server = await startDashboardServer({
     getSnapshot: () => ({
       status,
       bottlenecks,
-      traces: queryTraces([], { observedAt }),
+      traces: prPipelineTraces,
+      mainRedDurationMs: 180_000,
       budget: {
         requestsSent: 20,
         notModifiedHits: 15,

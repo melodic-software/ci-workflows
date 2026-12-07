@@ -804,6 +804,7 @@ test("buildDashboardViewModel computes 6-KPI Program DoD Scorecard across pendin
       status: passStatus,
       bottlenecks: passBottlenecks,
       traces: buildSampleTraces(),
+      mainRedDurationMs: 120_000,
       budget: {
         requestsSent: 40,
         notModifiedHits: 30,
@@ -880,6 +881,43 @@ test("buildDashboardViewModel computes 6-KPI Program DoD Scorecard across pendin
   assert.equal(failVm.dodScorecard.overallStatus, "fail");
   assert.equal(failVm.dodScorecard.failedCount, 6);
   assert.equal(failVm.dodScorecard.passedCount, 0);
+
+  const partialVm = buildDashboardViewModel(
+    {
+      bottlenecks: analyzeBottlenecks({
+        observedAt,
+        events: [
+          { kind: "pr-ci-hold", held: true, holdCount: 1, recheckCount: 0 },
+          { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
+          { kind: "pr-merge", autonomous: true, reverted: false },
+        ],
+      }),
+    },
+    { generatedAt: observedAt },
+  );
+  const partialById = new Map(
+    partialVm.dodScorecard.items.map((item) => [item.id, item]),
+  );
+  assert.equal(partialById.get("pr-ci-reliability")?.status, "pending");
+  assert.equal(partialById.get("merge-queue-health")?.status, "pending");
+
+  const redMainVm = buildDashboardViewModel(
+    {
+      bottlenecks: analyzeBottlenecks({
+        observedAt,
+        events: [
+          { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
+          { kind: "pr-merge", autonomous: true, reverted: false },
+        ],
+      }),
+      mainRedDurationMs: 1_200_000,
+    },
+    { generatedAt: observedAt },
+  );
+  const redMainItem = redMainVm.dodScorecard.items.find(
+    (item) => item.id === "merge-queue-health",
+  );
+  assert.equal(redMainItem?.status, "fail");
 });
 
 test("renderFactoryDashboardHtml renders Program DoD Scorecard and Micro Perf-Budget Top Offenders with strict XSS escaping", () => {
