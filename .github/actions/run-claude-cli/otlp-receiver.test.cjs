@@ -653,10 +653,8 @@ test("the step never prints telemetry, and its warning reaches the runner", () =
 });
 
 test("the receiver strips user.id from OTLP attributes arrays while keeping traceId, gen_ai, and non-user.id secrets intact", async () => {
-  const benignUserId =
-    "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
-  const r2SecretHex =
-    "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+  const benignUserId = "a1b2c3d4".repeat(8);
+  const nonUserHexValue = "0f1e2d3c".repeat(8);
   const r2KeyPairRule = /^(?=.*\b[0-9a-f]{32}\b)(?=.*\b[0-9a-f]{64}\b)/im;
 
   const receiver = await startOtlpReceiver();
@@ -713,7 +711,7 @@ test("the receiver strips user.id from OTLP attributes arrays while keeping trac
         resource: {
           attributes: [
             { key: "user.id", value: { stringValue: benignUserId } },
-            { key: "r2.secret", value: { stringValue: r2SecretHex } },
+            { key: "r2.secret", value: { stringValue: nonUserHexValue } },
           ],
         },
         scopeLogs: [
@@ -766,6 +764,6 @@ test("the receiver strips user.id from OTLP attributes arrays while keeping trac
 
   assert.equal(lines[1].includes("user.id"), false);
   assert.equal(lines[1].includes(benignUserId), false);
-  assert.equal(lines[1].includes(r2SecretHex), true);
+  assert.equal(lines[1].includes(nonUserHexValue), true);
   assert.equal(r2KeyPairRule.test(lines[1]), true);
 });

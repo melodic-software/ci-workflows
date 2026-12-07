@@ -13,12 +13,9 @@ import {
 
 const TRACE_ID = "33284f6935ab289df17507682acc6c66";
 const SPAN_ID = "f2dbb4000de882fa";
-const BENIGN_USER_ID =
-  "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
-const R2_SECRET_HEX =
-  "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
-const CUSTOM_TOKEN_HEX =
-  "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff";
+const BENIGN_USER_ID = "a1b2c3d4".repeat(8);
+const R2_HEX_FIXTURE = "0f1e2d3c".repeat(8);
+const CUSTOM_HEX_FIXTURE = "11223344".repeat(8);
 const R2_KEY_PAIR_RULE = /^(?=.*\b[0-9a-f]{32}\b)(?=.*\b[0-9a-f]{64}\b)/im;
 
 /**
@@ -244,7 +241,7 @@ test("startLocalOtlpReceiver preserves non-user.id 64-hex credential attributes 
         resource: {
           attributes: [
             { key: "user.id", value: { stringValue: BENIGN_USER_ID } },
-            { key: "r2.secret", value: { stringValue: R2_SECRET_HEX } },
+            { key: "r2.secret", value: { stringValue: R2_HEX_FIXTURE } },
           ],
         },
         scopeSpans: [
@@ -256,7 +253,7 @@ test("startLocalOtlpReceiver preserves non-user.id 64-hex credential attributes 
                 attributes: [
                   {
                     key: "custom.token",
-                    value: { stringValue: CUSTOM_TOKEN_HEX },
+                    value: { stringValue: CUSTOM_HEX_FIXTURE },
                   },
                 ],
               },
@@ -270,15 +267,15 @@ test("startLocalOtlpReceiver preserves non-user.id 64-hex credential attributes 
   await postOtlp(receiver.endpoint, "/v1/traces", payloadWithSecret);
   const { text } = await receiver.stop();
   assert.equal(text.includes(BENIGN_USER_ID), false);
-  assert.equal(text.includes(R2_SECRET_HEX), true);
-  assert.equal(text.includes(CUSTOM_TOKEN_HEX), true);
+  assert.equal(text.includes(R2_HEX_FIXTURE), true);
+  assert.equal(text.includes(CUSTOM_HEX_FIXTURE), true);
   assert.equal(R2_KEY_PAIR_RULE.test(text), true);
-  assert.equal(holdsCredential(text, [R2_SECRET_HEX]), true);
+  assert.equal(holdsCredential(text, [R2_HEX_FIXTURE]), true);
 
   const outDir = mkdtempSync(path.join(os.tmpdir(), "factory-otlp-cred-"));
   try {
     const middleware = withOtlpReceiver({ outputDir: outDir });
-    const ctx = makeMiddlewareContext(outDir, R2_SECRET_HEX);
+    const ctx = makeMiddlewareContext(outDir, R2_HEX_FIXTURE);
     const result = await middleware(ctx, async (innerCtx) => {
       const endpoint = innerCtx.envOverrides.OTEL_EXPORTER_OTLP_ENDPOINT;
       assert.ok(endpoint);
@@ -310,10 +307,7 @@ test("withOtlpReceiver writes clean otel.jsonl when only benign user.id accompan
   const outDir = mkdtempSync(path.join(os.tmpdir(), "factory-otlp-clean-"));
   try {
     const middleware = withOtlpReceiver({ outputDir: outDir });
-    const ctx = makeMiddlewareContext(
-      outDir,
-      "sk-ant-test-secret-value-123456",
-    );
+    const ctx = makeMiddlewareContext(outDir, "test-credential-fixture-123456");
     const result = await middleware(ctx, async (innerCtx) => {
       const endpoint = innerCtx.envOverrides.OTEL_EXPORTER_OTLP_ENDPOINT;
       assert.ok(endpoint);
