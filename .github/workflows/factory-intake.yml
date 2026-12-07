@@ -191,59 +191,63 @@ jobs:
             const fs = require('node:fs');
             const path = require('node:path');
             const issueNumber = Number(process.env.ISSUE_NUMBER);
-            const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
-            const comments = await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issueNumber, per_page: 100 });
+            const fieldQuery =
+              'query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }';
+            const [issueRes, comments, fieldData] = await Promise.all([
+              github.rest.issues.get({ ...context.repo, issue_number: issueNumber }),
+              github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: issueNumber, per_page: 100 }),
+              github.graphql(fieldQuery, { owner: context.repo.owner, repo: context.repo.repo, number: issueNumber }),
+            ]);
+            const issue = issueRes.data;
+            const title = issue.title || '';
+            const body = issue.body || '';
             const labels = (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean);
-            const payload = {
-              kind: 'intake-triage',
-              issue_number: issueNumber,
-              title: issue.title || '',
-              body: issue.body || '',
-              author_login: issue.user?.login || '',
-              labels,
-              comments: comments.slice(0, 30).map((c) => ({
-                author_login: c.user?.login || '',
-                author_type: c.user?.type || 'User',
-                body: c.body || '',
-              })),
-            };
-            fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
-            fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
+            const fieldNodes = fieldData?.repository?.issue?.issueFieldValues?.nodes || [];
             const workStatus = String(
-              (issue.issue_field_values || []).find((f) => f?.issue_field_name === 'Work status')
-                ?.single_select_option?.name || '',
+              fieldNodes.find((n) => String(n?.field?.name || '').trim().toLowerCase() === 'work status')?.name || '',
             ).trim();
-            fs.writeFileSync(
-              process.env.DEDUP_INPUT_FILE,
-              JSON.stringify({
-                title: issue.title || '',
-                body: issue.body || '',
-                workStatus,
-                trustedBots: ['github-actions', 'melodic-automation-lanes'],
-                comments: comments.map((c) => ({
-                  id: c.id,
-                  authorLogin: c.user?.login || '',
-                  authorType: c.user?.type || 'User',
+            const writeJson = (file, value, indent) => fs.writeFileSync(file, JSON.stringify(value, null, indent), 'utf8');
+            fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
+            writeJson(
+              path.join(process.env.CONTEXT_DIR, 'context.json'),
+              {
+                kind: 'intake-triage',
+                issue_number: issueNumber,
+                title,
+                body,
+                author_login: issue.user?.login || '',
+                labels,
+                comments: comments.slice(0, 30).map((c) => ({
+                  author_login: c.user?.login || '',
+                  author_type: c.user?.type || 'User',
                   body: c.body || '',
-                  createdAt: c.created_at || '',
-                  updatedAt: c.updated_at || '',
                 })),
-              }),
-              'utf8',
+              },
+              2,
             );
+            writeJson(process.env.DEDUP_INPUT_FILE, {
+              title,
+              body,
+              workStatus,
+              trustedBots: ['github-actions', 'melodic-automation-lanes'],
+              comments: comments.map((c) => ({
+                id: c.id,
+                authorLogin: c.user?.login || '',
+                authorType: c.user?.type || 'User',
+                body: c.body || '',
+                createdAt: c.created_at || '',
+                updatedAt: c.updated_at || '',
+              })),
+            });
             if (process.env.PRECHECK_INPUT_FILE) {
-              fs.writeFileSync(
-                process.env.PRECHECK_INPUT_FILE,
-                JSON.stringify({
-                  title: issue.title || '',
-                  issueTypeName: issue.type?.name || '',
-                  labels,
-                  authorLogin: issue.user?.login || '',
-                  authorType: issue.user?.type || 'User',
-                  authorAssociation: issue.author_association || '',
-                }),
-                'utf8',
-              );
+              writeJson(process.env.PRECHECK_INPUT_FILE, {
+                title,
+                issueTypeName: issue.type?.name || '',
+                labels,
+                authorLogin: issue.user?.login || '',
+                authorType: issue.user?.type || 'User',
+                authorAssociation: issue.author_association || '',
+              });
             }
             if (process.env.ADMISSION_INPUT_FILE) {
               let scopeMemoryPaths = ['.out-of-scope/', 'SCOPE.md'];
@@ -251,17 +255,7 @@ jobs:
                 const parsed = JSON.parse(process.env.SCOPE_MEMORY_PATHS || '[]');
                 if (Array.isArray(parsed)) scopeMemoryPaths = parsed;
               } catch {}
-              fs.writeFileSync(
-                process.env.ADMISSION_INPUT_FILE,
-                JSON.stringify({
-                  title: issue.title || '',
-                  body: issue.body || '',
-                  labels,
-                  needsHuman: false,
-                  scopeMemoryPaths,
-                }),
-                'utf8',
-              );
+              writeJson(process.env.ADMISSION_INPUT_FILE, { title, body, labels, needsHuman: false, scopeMemoryPaths });
             }
             core.setOutput('artifact-name', `factory-intake-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
 

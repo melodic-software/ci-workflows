@@ -103,6 +103,26 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
 
     const makeStageGithub = () => ({
       paginate: async () => issueComments,
+      graphql: async (query, vars) => {
+        assert.match(query, /issueFieldValues/u);
+        assert.equal(vars.number, 42);
+        return {
+          repository: {
+            issue: {
+              issueFieldValues: {
+                nodes: issueWorkStatus
+                  ? [
+                      {
+                        name: issueWorkStatus,
+                        field: { name: "Work status" },
+                      },
+                    ]
+                  : [],
+              },
+            },
+          },
+        };
+      },
       rest: {
         issues: {
           get: async () => ({
@@ -111,14 +131,6 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
               body: issueBody,
               user: { login: "human-author" },
               labels: issueLabels.map((name) => ({ name })),
-              issue_field_values: issueWorkStatus
-                ? [
-                    {
-                      issue_field_name: "Work status",
-                      single_select_option: { name: issueWorkStatus },
-                    },
-                  ]
-                : [],
             },
           }),
           listComments: () => {},

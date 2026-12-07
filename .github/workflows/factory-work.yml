@@ -216,20 +216,28 @@ jobs:
               const labels = (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || ''));
               candidates = [{ number: issue.number, priority: 'critical', labels, blockedByCount: 0 }];
             } else {
-              const issues = await withRetry(() =>
-                github.paginate(github.rest.issues.listForRepo, {
-                  ...context.repo,
-                  state: 'open',
-                  per_page: 100,
-                }),
-              );
-              const validPrios = new Set(['critical', 'high', 'medium', 'low']);
-              const isAgentReady = (item) =>
-                (item.issue_field_values || []).some(
-                  (f) =>
-                    f?.issue_field_name === 'Work status' &&
-                    String(f?.single_select_option?.name || '').toLowerCase() === 'agent-ready',
+              const readyQuery =
+                'query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } } }';
+              const issues = [];
+              let cursor = null;
+              for (let page = 0; page < 20; page += 1) {
+                const data = await withRetry(() =>
+                  github.graphql(readyQuery, { owner: context.repo.owner, repo: context.repo.repo, cursor }),
                 );
+                const conn = data?.repository?.issues;
+                issues.push(...(conn?.nodes || []));
+                if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
+                cursor = conn.pageInfo.endCursor;
+              }
+              const validPrios = new Set(['critical', 'high', 'medium', 'low']);
+              const readField = (item, fieldName) =>
+                String(
+                  (item?.issueFieldValues?.nodes || []).find(
+                    (f) => String(f?.field?.name || '').trim().toLowerCase() === fieldName,
+                  )?.name || '',
+                )
+                  .trim()
+                  .toLowerCase();
               const readPriority = (item, labels) => {
                 const labelVal = labels
                   .find((l) => /^priority:\s*/iu.test(l))
@@ -237,24 +245,14 @@ jobs:
                   .trim()
                   .toLowerCase();
                 if (labelVal && validPrios.has(labelVal)) return labelVal;
-                const fieldVal = String(
-                  (item.issue_field_values || []).find((f) => f?.issue_field_name === 'Priority')?.single_select_option
-                    ?.name || '',
-                )
-                  .trim()
-                  .toLowerCase();
+                const fieldVal = readField(item, 'priority');
                 return validPrios.has(fieldVal) ? fieldVal : 'none';
               };
               candidates = issues
-                .filter((item) => !item.pull_request && isAgentReady(item))
+                .filter((item) => item && readField(item, 'work status') === 'agent-ready')
                 .map((item) => {
-                  const labels = (item.labels || []).map((l) => (typeof l === 'string' ? l : l.name || ''));
-                  return {
-                    number: item.number,
-                    priority: readPriority(item, labels),
-                    labels,
-                    blockedByCount: 0,
-                  };
+                  const labels = (item.labels?.nodes || []).map((l) => l?.name || '').filter(Boolean);
+                  return { number: item.number, priority: readPriority(item, labels), labels, blockedByCount: 0 };
                 });
             }
             const payload = {

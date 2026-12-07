@@ -94,6 +94,9 @@ test("factory-intake.yml enforces .out-of-scope/ and SCOPE.md exclusion before t
   await runGithubScript(stageStep.with.script, {
     github: {
       paginate: async () => [],
+      graphql: async () => ({
+        repository: { issue: { issueFieldValues: { nodes: [] } } },
+      }),
       rest: {
         issues: {
           get: async () => ({
@@ -412,69 +415,82 @@ test("factory-dossier.yml wires plan-dossier-compensation and rolls back labels 
   assert.deepEqual(restoredLabels, []);
 });
 
-test("factory-work.yml and factory-sweep.yml select ready issues strictly by native Work status field without legacy agent-ready label fallback", async () => {
+test("factory-work.yml and factory-sweep.yml select ready issues strictly via GraphQL issueFieldValues without legacy agent-ready label fallback", async () => {
   const workDoc = readWorkflow("factory-work.yml").doc;
   const fetchStep = workDoc.jobs["select-wip-slot"].steps.find(
     (s) => s.name === "Fetch candidate queue with bounded retry",
   );
   assert.ok(fetchStep?.with?.script);
 
-  const issuesFixture = [
+  const page1Nodes = [
     {
       number: 10,
-      labels: [],
-      issue_field_values: [
-        {
-          issue_field_name: "Work status",
-          single_select_option: { name: "agent-ready" },
-        },
-        {
-          issue_field_name: "Priority",
-          single_select_option: { name: "high" },
-        },
-      ],
+      labels: { nodes: [] },
+      issueFieldValues: {
+        nodes: [
+          { name: "agent-ready", field: { name: "Work status" } },
+          { name: "high", field: { name: "Priority" } },
+        ],
+      },
     },
     {
       number: 11,
-      labels: [{ name: "agent-ready" }],
-      issue_field_values: [],
-    },
-    {
-      number: 12,
-      labels: [{ name: "bug" }],
-      issue_field_values: [
-        {
-          issue_field_name: "Work status",
-          single_select_option: { name: "backlog" },
-        },
-      ],
-    },
-    {
-      number: 13,
-      pull_request: {},
-      labels: [],
-      issue_field_values: [
-        {
-          issue_field_name: "Work status",
-          single_select_option: { name: "agent-ready" },
-        },
-      ],
+      labels: { nodes: [{ name: "agent-ready" }] },
+      issueFieldValues: { nodes: [] },
     },
   ];
+  const page2Nodes = [
+    {
+      number: 12,
+      labels: { nodes: [{ name: "bug" }] },
+      issueFieldValues: {
+        nodes: [{ name: "backlog", field: { name: "Work status" } }],
+      },
+    },
+    {
+      number: 14,
+      labels: { nodes: [{ name: "bug" }] },
+      issueFieldValues: {
+        nodes: [
+          { name: "agent-ready", field: { name: "Work status" } },
+          { name: "medium", field: { name: "Priority" } },
+        ],
+      },
+    },
+  ];
+  const makeGraphql = () => async (query, vars) => {
+    assert.match(query, /issueFieldValues/u);
+    if (!vars.cursor) {
+      return {
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: true, endCursor: "cursor-2" },
+            nodes: page1Nodes,
+          },
+        },
+      };
+    }
+    assert.equal(vars.cursor, "cursor-2");
+    return {
+      repository: {
+        issues: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: page2Nodes,
+        },
+      },
+    };
+  };
 
   const tmpDir = makeTemporaryDirectory("w12a-native-ready-");
   const workPayloadFile = path.join(tmpDir, "work-candidates.json");
   await runGithubScript(fetchStep.with.script, {
     github: {
-      paginate: async (fn) => fn(),
+      graphql: makeGraphql(),
       rest: {
         pulls: { list: async () => ({ data: [] }) },
         actions: {
           getWorkflowRun: async () => ({ data: { workflow_id: 1 } }),
           listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
-        },
-        issues: {
-          listForRepo: async () => issuesFixture,
         },
       },
     },
@@ -496,7 +512,10 @@ test("factory-work.yml and factory-sweep.yml select ready issues strictly by nat
       number: c.number,
       priority: c.priority,
     })),
-    [{ number: 10, priority: "high" }],
+    [
+      { number: 10, priority: "high" },
+      { number: 14, priority: "medium" },
+    ],
   );
 
   const sweepDoc = readWorkflow("factory-sweep.yml").doc;
@@ -507,10 +526,9 @@ test("factory-work.yml and factory-sweep.yml select ready issues strictly by nat
   const conwipFile = path.join(tmpDir, "sweep-conwip.json");
   await runGithubScript(windowStep.with.script, {
     github: {
-      paginate: async (fn) => fn(),
+      graphql: makeGraphql(),
       rest: {
         repos: { listCommits: async () => ({ data: [] }) },
-        issues: { listForRepo: async () => issuesFixture },
         pulls: { list: async () => ({ data: [] }) },
       },
     },
@@ -529,5 +547,5 @@ test("factory-work.yml and factory-sweep.yml select ready issues strictly by nat
     },
   });
   const sweepConwip = JSON.parse(fs.readFileSync(conwipFile, "utf8"));
-  assert.equal(sweepConwip.readyCount, 1);
+  assert.equal(sweepConwip.readyCount, 2);
 });

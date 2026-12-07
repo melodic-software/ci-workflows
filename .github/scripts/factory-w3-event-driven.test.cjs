@@ -106,6 +106,9 @@ test("Q3 fail-closed: factory-intake emits dossier handoff artifact strictly for
     await runGithubScript(stageStep.with.script, {
       github: {
         paginate: async () => [],
+        graphql: async () => ({
+          repository: { issue: { issueFieldValues: { nodes: [] } } },
+        }),
         rest: {
           issues: {
             get: async () => ({

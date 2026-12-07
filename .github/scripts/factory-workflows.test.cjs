@@ -977,13 +977,14 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
       /labels\.some\(\(l\) => l\.toLowerCase\(\) === 'agent-ready'\)/u,
       `${wfName} must not fall back to retired 'agent-ready' label`,
     );
-    assert.match(
-      wfText,
-      /github\.paginate\(\s*github\.rest\.issues\.listForRepo/u,
-    );
-    assert.match(wfText, /issue_field_values/u);
-    assert.match(wfText, /Work status/u);
+    assert.match(wfText, /github\.graphql\(/u);
+    assert.match(wfText, /issueFieldValues\(first:\s*20\)/u);
+    assert.match(wfText, /work status/iu);
   }
+  assert.match(
+    readWorkflow("factory-intake.yml").text,
+    /issueFieldValues\(first:\s*20\)/u,
+  );
   assert.doesNotMatch(
     readWorkflow("factory-sweep.yml").text,
     /needs-triage/u,
@@ -991,6 +992,6 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
   );
   assert.match(
     readWorkflow("factory-work.yml").text,
-    /issue_field_name === 'Priority'/u,
+    /readField\(item,\s*'priority'\)/u,
   );
 });
