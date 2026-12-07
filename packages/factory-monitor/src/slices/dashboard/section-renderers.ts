@@ -5,6 +5,7 @@
 
 import type {
   BottlenecksReport,
+  DodScorecard,
   TraceQueryReport,
   WorktreeAuditEntry,
   WorktreeAuditReport,
@@ -28,6 +29,98 @@ export function escapeHtml(value: unknown): string {
 
 export function tonePillClass(tone: MetricTone): string {
   return `pill pill-${tone}`;
+}
+
+function sanitizeExternalHref(url: string | undefined): string | null {
+  if (typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  if (/^https?:\/\//iu.test(trimmed)) return trimmed;
+  return null;
+}
+
+export function renderDodScorecardSection(scorecard: DodScorecard): string {
+  const overallTone: MetricTone =
+    scorecard.overallStatus === "pass"
+      ? "ok"
+      : scorecard.overallStatus === "fail"
+        ? "danger"
+        : "neutral";
+  const badges = [
+    `<span class="${tonePillClass(overallTone)}">Overall: ${escapeHtml(scorecard.overallStatus)}</span>`,
+    `<span class="${tonePillClass(scorecard.passedCount > 0 ? "ok" : "neutral")}">Pass: ${escapeHtml(scorecard.passedCount)}/${escapeHtml(scorecard.totalCount)}</span>`,
+    `<span class="${tonePillClass(scorecard.failedCount > 0 ? "danger" : "neutral")}">Fail: ${escapeHtml(scorecard.failedCount)}</span>`,
+    `<span class="pill pill-neutral">Pending: ${escapeHtml(scorecard.pendingCount)}</span>`,
+  ].join(" ");
+
+  const cards = scorecard.items
+    .map(
+      (
+        item,
+      ) => `<article class="check-card tone-${escapeHtml(item.tone)}" data-dod-kpi="${escapeHtml(item.id)}">
+    <div class="kpi-label">
+      <span>${escapeHtml(item.label)}</span>
+      <span class="${tonePillClass(item.tone)}">${escapeHtml(item.status)}</span>
+    </div>
+    <div class="check-value">${escapeHtml(item.currentValue)}</div>
+    <div class="kpi-detail">Target: ${escapeHtml(item.target)}</div>
+    <div class="kpi-detail">${escapeHtml(item.detail)}</div>
+  </article>`,
+    )
+    .join("\n");
+
+  return `<section aria-labelledby="dod-heading" data-section="dod-scorecard">
+      <div class="section-head">
+        <h2 id="dod-heading">Program DoD Scorecard (${escapeHtml(scorecard.programRef)})</h2>
+        <div class="badge-strip">${badges}</div>
+      </div>
+      <div class="checks-grid">
+        ${cards}
+      </div>
+    </section>`;
+}
+
+export function renderPerfOffendersSection(
+  bottlenecks: BottlenecksReport,
+): string {
+  const perfFinding = bottlenecks.bottlenecks.find(
+    (item) => item.id === "kpi-perf-budget" || item.category === "perf-budget",
+  );
+  const offenders = perfFinding?.topOffenders ?? [];
+  const thresholdMs =
+    perfFinding?.threshold ?? bottlenecks.kpiRollup.perfBudget.budgetMs;
+  const thresholdSec = Math.round(thresholdMs / 1000);
+  const totalBreaches = bottlenecks.kpiRollup.perfBudget.budgetBreaches;
+
+  const badge =
+    offenders.length === 0
+      ? `<span class="pill pill-ok">0 offenders (&gt;${escapeHtml(thresholdSec)}s)</span>`
+      : `<span class="pill pill-warn">Top ${escapeHtml(offenders.length)} of ${escapeHtml(Math.max(totalBreaches, offenders.length))} (&gt;${escapeHtml(thresholdSec)}s)</span>`;
+
+  const rows = offenders
+    .map((offender, idx) => {
+      const overMs = Math.max(0, offender.durationMs - thresholdMs);
+      const safeUrl = sanitizeExternalHref(offender.url);
+      const linkCell = safeUrl
+        ? `<a class="action-link" href="${escapeHtml(safeUrl)}" rel="noopener noreferrer" target="_blank">View run</a>`
+        : '<span class="empty">n/a</span>';
+      return `<tr><td>#${escapeHtml(idx + 1)}</td><td><code>${escapeHtml(offender.job)}</code></td><td>${escapeHtml(offender.repository)}</td><td>${escapeHtml(formatDurationMs(offender.durationMs))}</td><td>+${escapeHtml(formatDurationMs(overMs))}</td><td>${linkCell}</td></tr>`;
+    })
+    .join("");
+
+  return `<section aria-labelledby="perf-offenders-heading" data-section="perf-offenders">
+      <div class="section-head">
+        <h2 id="perf-offenders-heading">Micro Perf-Budget Top Offenders (&gt;${escapeHtml(thresholdSec)}s)</h2>
+        <div class="badge-strip">${badge}</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Rank</th><th>Job / Check</th><th>Repository</th><th>Duration</th><th>Over Budget</th><th>Run / Check</th></tr></thead>
+          <tbody>${rows || `<tr><td colspan="6" class="empty">No checks exceeding ${escapeHtml(formatDurationMs(thresholdMs))} (${escapeHtml(thresholdSec)}s) perf budget</td></tr>`}</tbody>
+        </table>
+      </div>
+    </section>`;
 }
 
 export function renderBottlenecksSection(

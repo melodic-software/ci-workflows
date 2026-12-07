@@ -1,5 +1,6 @@
 export {
   buildDashboardViewModel,
+  buildDodScorecard,
   formatCompactCount,
   formatDurationMs,
   formatPercent,

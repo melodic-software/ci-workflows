@@ -8,6 +8,9 @@ import type {
   BottlenecksReport,
   CollectorMetadata,
   DashboardTheme,
+  DodKpiItem,
+  DodScorecard,
+  DodStatus,
   FactoryDashboardInput,
   FactoryDashboardOptions,
   FactoryDashboardSnapshotInput,
@@ -20,6 +23,7 @@ import type {
 import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
 import { computeFleetStatus } from "../status/index.mjs";
 import { queryTraces } from "../trace/index.mjs";
+import { buildDodScorecard } from "./dod-scorecard.ts";
 import {
   formatCompactCount,
   formatDurationMs,
@@ -50,6 +54,9 @@ import { buildValidationChecks } from "./validation-checks.ts";
 
 export type {
   DashboardTheme,
+  DodKpiItem,
+  DodScorecard,
+  DodStatus,
   FactoryDashboardInput,
   FactoryDashboardOptions,
   FactoryDashboardSnapshotInput,
@@ -58,7 +65,12 @@ export type {
   NormalizedDashboardSnapshot,
   ValidationCheckItem,
 };
-export { formatCompactCount, formatDurationMs, formatPercent };
+export {
+  buildDodScorecard,
+  formatCompactCount,
+  formatDurationMs,
+  formatPercent,
+};
 
 export interface DashboardViewModel {
   readonly schemaVersion: 1;
@@ -72,6 +84,7 @@ export interface DashboardViewModel {
   readonly apiStateUrl: string | null;
   readonly snapshot: NormalizedDashboardSnapshot;
   readonly stages: readonly StageMetricsSummary[];
+  readonly dodScorecard: DodScorecard;
   readonly kpiCards: readonly KpiCardViewModel[];
   readonly validationChecks: readonly ValidationCheckItem[];
   readonly repoConventions: readonly RepoConventionSummary[];
@@ -124,6 +137,7 @@ export function normalizeDashboardSnapshot(
   let history: readonly KpiRollup[] = [];
   let repoConventions: readonly RepoConventionSummary[] = [];
   let collector: CollectorMetadata | null = null;
+  let mainRedDurationMs: number | null = null;
 
   if (isRecord(input)) {
     if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
@@ -179,6 +193,13 @@ export function normalizeDashboardSnapshot(
       if (isRecord(snap.collector)) {
         collector = snap.collector as CollectorMetadata;
       }
+      if (
+        typeof snap.mainRedDurationMs === "number" &&
+        Number.isFinite(snap.mainRedDurationMs) &&
+        snap.mainRedDurationMs >= 0
+      ) {
+        mainRedDurationMs = snap.mainRedDurationMs;
+      }
     }
   }
 
@@ -231,6 +252,7 @@ export function normalizeDashboardSnapshot(
     history: Object.freeze([...resolvedHistory]),
     repoConventions: resolvedConventions,
     collector: resolvedCollector,
+    mainRedDurationMs,
   });
 }
 
@@ -248,6 +270,7 @@ export function buildDashboardViewModel(
     snapshot.bottlenecks.kpiRollup,
     snapshot.repoConventions,
   );
+  const dodScorecard = buildDodScorecard(snapshot, stages);
   const kpiCards = buildKpiCards(snapshot);
   const validationChecks = buildValidationChecks(snapshot);
 
@@ -311,6 +334,7 @@ export function buildDashboardViewModel(
     apiStateUrl: options.apiStateUrl ?? null,
     snapshot,
     stages,
+    dodScorecard,
     kpiCards,
     validationChecks,
     repoConventions: snapshot.repoConventions,

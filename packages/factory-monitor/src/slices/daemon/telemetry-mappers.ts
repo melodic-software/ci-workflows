@@ -224,6 +224,15 @@ export function mapWorkflowRunsToEvents(
       );
     }
 
+    const htmlUrl =
+      typeof run.html_url === "string" && run.html_url.trim() !== ""
+        ? run.html_url.trim()
+        : undefined;
+    const runName =
+      typeof run.name === "string" && run.name.trim() !== ""
+        ? run.name.trim()
+        : undefined;
+
     if (status !== "completed") continue;
     const stem = extractWorkflowStem(run);
     if (PERF_CHECK_WORKFLOWS.has(stem) && durationMs !== null) {
@@ -233,6 +242,8 @@ export function mapWorkflowRunsToEvents(
           repository: repoKey,
           runId,
           workflow: stem,
+          ...(runName ? { name: runName } : {}),
+          ...(htmlUrl ? { url: htmlUrl } : {}),
           durationMs,
           recordedAt,
         }),
@@ -250,6 +261,8 @@ export function mapWorkflowRunsToEvents(
           repository: repoKey,
           lane: mapped.lane,
           stage: mapped.stage,
+          ...(runName ? { name: runName } : {}),
+          ...(htmlUrl ? { url: htmlUrl } : {}),
           outcome: result.outcome,
           skipped: result.skipped,
           runId,

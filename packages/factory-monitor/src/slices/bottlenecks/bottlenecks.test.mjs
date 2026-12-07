@@ -79,3 +79,161 @@ test("bottlenecks slice emits low (>=4h), medium (>=24h), and high (>=72h) PR-ag
   assert.equal(byId.get("pr-age-acme/svc-3")?.severity, "medium");
   assert.equal(byId.get("pr-age-acme/svc-4")?.severity, "high");
 });
+
+test("bottlenecks collapses duplicate failing check names and downgrades draft PRs to low draft-pr", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-06T12:00:00Z",
+    repoSnapshots: [
+      {
+        owner: "acme",
+        repo: "api",
+        observedAt: "2026-12-06T12:00:00Z",
+        prs: [
+          {
+            number: 21,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: false,
+            mergeable: "MERGEABLE",
+            reviewDecision: "APPROVED",
+            checks: [
+              { name: "CI Status", kind: "check", state: "FAILURE" },
+              { name: "CI Status", kind: "check", state: "FAILURE" },
+              { name: "CI Status", kind: "check", state: "FAILURE" },
+              { name: "CI Status", kind: "check", state: "FAILURE" },
+              { name: "Lint", kind: "check", state: "FAILURE" },
+            ],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+          {
+            number: 22,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: true,
+            mergeable: "MERGEABLE",
+            reviewDecision: null,
+            checks: [
+              { name: "CI Status", kind: "check", state: "FAILURE" },
+              { name: "CI Status", kind: "check", state: "FAILURE" },
+            ],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+          {
+            number: 23,
+            headSha: SHA,
+            baseRef: "main",
+            state: "OPEN",
+            isDraft: true,
+            mergeable: "MERGEABLE",
+            reviewDecision: null,
+            checks: [{ name: "CI Status", kind: "check", state: "SUCCESS" }],
+            unresolvedThreads: [],
+            hadPreviousPassingCi: false,
+            ownerGatePending: false,
+          },
+        ],
+      },
+    ],
+  });
+
+  const byId = new Map(report.bottlenecks.map((b) => [b.id, b]));
+  const readyPr = byId.get("pr-blocked-acme/api-21");
+  assert.equal(readyPr?.category, "pr-blocker");
+  assert.equal(readyPr?.severity, "high");
+  assert.equal(
+    readyPr?.summary,
+    "PR #21 blocked on ci: CI Status failed (x4); Lint failed",
+  );
+
+  const draftCiPr = byId.get("pr-blocked-acme/api-22");
+  assert.equal(draftCiPr?.category, "draft-pr");
+  assert.equal(draftCiPr?.severity, "low");
+  assert.match(draftCiPr?.summary ?? "", /CI Status failed \(x2\)/u);
+
+  const draftCleanPr = byId.get("pr-blocked-acme/api-23");
+  assert.equal(draftCleanPr?.category, "draft-pr");
+  assert.equal(draftCleanPr?.severity, "low");
+
+  const highBlockers = report.bottlenecks.filter((b) => b.severity === "high");
+  assert.deepEqual(
+    highBlockers.map((b) => b.id),
+    ["pr-blocked-acme/api-21"],
+  );
+});
+
+test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, and top 10 slowest offenders", () => {
+  const events = [
+    {
+      kind: "perf-check",
+      repository: "acme/api",
+      workflow: "fast-check",
+      durationMs: 120_000,
+    },
+    {
+      kind: "perf-check",
+      repository: "acme/api",
+      workflow: "at-budget",
+      durationMs: 300_000,
+    },
+    ...Array.from({ length: 12 }, (_, idx) => ({
+      kind: idx % 2 === 0 ? "perf-check" : "workflow-run",
+      repository: idx % 3 === 0 ? "acme/api" : "acme/web",
+      job: `job-slow-${String(idx + 1).padStart(2, "0")}`,
+      durationMs: 310_000 + idx * 15_000,
+      ...(idx === 11
+        ? { url: "https://github.com/acme/web/actions/runs/9012" }
+        : {}),
+    })),
+  ];
+
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-06T12:00:00Z",
+    events,
+  });
+
+  const perfFinding = report.bottlenecks.find(
+    (b) => b.id === "kpi-perf-budget",
+  );
+  assert.ok(perfFinding, "expected kpi-perf-budget finding");
+  assert.equal(perfFinding.repository, "fleet");
+  assert.equal(perfFinding.metric, "perfBudget.durationMs");
+  assert.equal(perfFinding.threshold, 300_000);
+  assert.equal(perfFinding.topOffenders?.length, 10);
+  assert.equal(perfFinding.topOffenders?.[0]?.job, "job-slow-12");
+  assert.equal(perfFinding.topOffenders?.[0]?.repository, "acme/web");
+  assert.equal(perfFinding.topOffenders?.[0]?.durationMs, 475_000);
+  assert.equal(
+    perfFinding.topOffenders?.[0]?.url,
+    "https://github.com/acme/web/actions/runs/9012",
+  );
+  assert.equal(perfFinding.topOffenders?.[9]?.job, "job-slow-03");
+  assert.equal(perfFinding.topOffenders?.[9]?.durationMs, 340_000);
+  assert.equal("url" in (perfFinding.topOffenders?.[9] ?? {}), false);
+
+  const singleRepoReport = analyzeBottlenecks({
+    observedAt: "2026-12-06T12:00:00Z",
+    events: [
+      {
+        kind: "perf-check",
+        repository: "acme/solo",
+        workflow: "pr-require-checks",
+        durationMs: 420_000,
+      },
+    ],
+  });
+  const soloPerf = singleRepoReport.bottlenecks.find(
+    (b) => b.id === "kpi-perf-budget",
+  );
+  assert.equal(soloPerf?.repository, "acme/solo");
+  assert.equal(soloPerf?.topOffenders?.length, 1);
+
+  const pretty = renderBottlenecksOutput(report, { pretty: true });
+  assert.match(pretty, /Perf Budget Top Offenders/u);
+  assert.match(pretty, /job-slow-12/u);
+});
