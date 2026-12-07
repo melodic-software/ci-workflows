@@ -9,6 +9,7 @@ import {
   deriveTraceContext,
 } from "@melodic-software/factory-core";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
+import { extractWorkflowRunTiming, parseIsoMs } from "./artifact-timing.ts";
 
 const NANOS_PER_MS = 1_000_000n;
 
@@ -38,16 +39,20 @@ export const FACTORY_WORKFLOW_MAP: Readonly<
 
 const PERF_CHECK_WORKFLOWS = new Set(["pr-require-checks", "factory-checks"]);
 
+const AUTONOMOUS_BRANCH_PREFIXES: readonly string[] = Object.freeze([
+  "factory/",
+  "dependabot/",
+  "release/",
+  "version-bump/",
+  "sync-standards/",
+  "chore/standards-sync",
+  "chore/sweep-simplify",
+]);
+
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
-}
-
-function parseIsoMs(raw: unknown): number | null {
-  if (typeof raw !== "string" || raw.trim() === "") return null;
-  const ms = Date.parse(raw);
-  return Number.isFinite(ms) ? ms : null;
 }
 
 export function extractWorkflowStem(run: Record<string, unknown>): string {
@@ -195,12 +200,7 @@ export function mapWorkflowRunsToEvents(
     if (runId === null) continue;
     const status =
       typeof run.status === "string" ? run.status.toLowerCase() : "";
-    const startMs = parseIsoMs(run.run_started_at ?? run.created_at);
-    const endMs = parseIsoMs(run.updated_at);
-    const durationMs =
-      startMs !== null && endMs !== null && endMs >= startMs
-        ? endMs - startMs
-        : null;
+    const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
     const recordedAt =
       typeof run.updated_at === "string" && run.updated_at
         ? run.updated_at
@@ -266,7 +266,9 @@ export function mapWorkflowRunsToEvents(
           outcome: result.outcome,
           skipped: result.skipped,
           runId,
-          ...(durationMs !== null ? { durationMs } : {}),
+          ...(durationMs !== null && (durationMs > 0 || !result.skipped)
+            ? { durationMs }
+            : {}),
           recordedAt,
         }),
       );
@@ -316,16 +318,17 @@ export function mapClosedPrsToEvents(
       typeof asRecord(pr.head)?.ref === "string"
         ? String(asRecord(pr.head)?.ref)
         : "";
+    const author = asRecord(pr.user);
     const authorType =
-      typeof asRecord(pr.user)?.type === "string"
-        ? String(asRecord(pr.user)?.type)
+      typeof author?.type === "string" ? String(author.type) : "";
+    const authorLogin =
+      typeof author?.login === "string"
+        ? String(author.login).toLowerCase()
         : "";
     const autonomous =
-      headRef.startsWith("factory/") ||
-      headRef.startsWith("dependabot/") ||
-      headRef.startsWith("release/") ||
+      AUTONOMOUS_BRANCH_PREFIXES.some((prefix) => headRef.startsWith(prefix)) ||
       authorType === "Bot" ||
-      (pr.auto_merge !== null && pr.auto_merge !== undefined);
+      authorLogin.endsWith("[bot]");
     const title = typeof pr.title === "string" ? pr.title : "";
     out.push(
       Object.freeze({
@@ -362,7 +365,7 @@ export function buildSnapshotPrCiHoldEvents(
       const failingChecks = pr.checks.filter(
         (c) => c.state === "FAILURE",
       ).length;
-      const held = failingChecks > 0 || pr.hadPreviousPassingCi === true;
+      const held = failingChecks > 0;
       out.push(
         Object.freeze({
           kind: "pr-ci-hold",

@@ -302,7 +302,7 @@ export function summarizeLifecycleStages(
       if (
         typeof span.durationMs === "number" &&
         Number.isFinite(span.durationMs) &&
-        span.durationMs >= 0
+        span.durationMs > 0
       ) {
         bucket.durationsMs.push(span.durationMs);
       }

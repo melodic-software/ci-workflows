@@ -241,7 +241,7 @@ function evaluateAutonomousMerge(
     target,
     currentValue: formatPercent(auto.autonomousMergeShare),
     status: pass ? "pass" : "fail",
-    detail: `${auto.autonomousMerges}/${auto.totalMerges} autonomous merges`,
+    detail: `${auto.autonomousMerges}/${auto.totalMerges} autonomous merges (${auto.humanAssistedMerges} human-authored/manual included)`,
   });
 }
 

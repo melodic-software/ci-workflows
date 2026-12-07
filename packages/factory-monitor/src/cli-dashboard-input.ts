@@ -13,7 +13,10 @@ import type {
   RepoSnapshotInput,
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
-import { filterRecordsSince } from "./slices/daemon/index.mjs";
+import {
+  computeMainRedDurationMs,
+  filterRecordsSince,
+} from "./slices/daemon/index.mjs";
 import { computeFleetStatus } from "./slices/status/index.mjs";
 import { queryTraces } from "./slices/trace/index.mjs";
 
@@ -29,6 +32,7 @@ const TELEMETRY_EVENT_KINDS = new Set([
   "concurrency-sample",
   "pr-merge",
   "perf-check",
+  "main-branch-ci",
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -94,6 +98,7 @@ function buildTelemetryDashboardInput(
       ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
     }),
     traces: queryTraces(filteredRecords, { observedAt }),
+    mainRedDurationMs: computeMainRedDurationMs(filteredRecords, observedAt),
   };
 }
 

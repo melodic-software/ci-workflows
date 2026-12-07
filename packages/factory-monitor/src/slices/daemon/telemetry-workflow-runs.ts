@@ -8,7 +8,12 @@ import type {
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
+import {
+  collectPositiveRunTimings,
+  type WorkflowRunTiming,
+} from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import { extractMainBranchCiEvents } from "./main-branch-red.ts";
 import {
   extractWorkflowStem,
   mapWorkflowRunsToEvents,
@@ -41,6 +46,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly owner: string;
   readonly repo: string;
   readonly repoKey: string;
+  readonly defaultBranch?: string;
   readonly snapshot?: RepoSnapshotInput;
   readonly convention?: RepoConventionSummary;
   readonly artifactSpanRunIds: ReadonlySet<string>;
@@ -136,19 +142,26 @@ async function fetchWorkflowFileRuns(params: {
   }
 }
 
+export interface CollectedWorkflowRunsResult {
+  readonly events: Record<string, unknown>[];
+  readonly runTimingById: ReadonlyMap<string, WorkflowRunTiming>;
+}
+
 /**
  * Fetch recent general workflow runs plus dedicated `factory-intake.yml` /
  * `factory-dossier.yml` runs (when enabled or missing from top-50), dedupe by `run.id`,
- * apply optional `since` cutover filtering, and map into canonical telemetry events.
+ * apply optional `since` cutover filtering, and return canonical telemetry events,
+ * default-branch `main-branch-ci` events, and positive run timings by `runId`.
  */
-export async function collectRepoWorkflowRuns(
+export async function collectRepoWorkflowRunsWithTiming(
   params: CollectRepoWorkflowRunsParams,
-): Promise<Record<string, unknown>[]> {
+): Promise<CollectedWorkflowRunsResult> {
   const {
     client,
     owner,
     repo,
     repoKey,
+    defaultBranch,
     snapshot,
     artifactSpanRunIds,
     artifactLaneOutcomeRunIds,
@@ -177,7 +190,7 @@ export async function collectRepoWorkflowRuns(
     if (!msg.includes("HTTP 404")) {
       onWarning?.(repoKey, `workflow runs fetch failed: ${msg}`);
     }
-    return [];
+    return { events: [], runTimingById: new Map() };
   }
 
   const neededStages = DEDICATED_STAGE_WORKFLOWS.filter((item) =>
@@ -212,11 +225,31 @@ export async function collectRepoWorkflowRuns(
   const mergedRuns = cutoff
     ? dedupedRuns.filter((run) => isRunAtOrAfterCutoff(run, cutoff.ms))
     : dedupedRuns;
-  return mapWorkflowRunsToEvents(
+  const runEvents = mapWorkflowRunsToEvents(
     mergedRuns,
     repoKey,
     artifactSpanRunIds,
     artifactLaneOutcomeRunIds,
     observedAt,
   );
+  const mainCiEvents = extractMainBranchCiEvents(
+    mergedRuns,
+    repoKey,
+    defaultBranch ?? "main",
+    observedAt,
+  );
+  return {
+    events: [...runEvents, ...mainCiEvents],
+    runTimingById: collectPositiveRunTimings(mergedRuns),
+  };
+}
+
+/**
+ * Fetch recent general and dedicated stage workflow runs and map into canonical telemetry events.
+ */
+export async function collectRepoWorkflowRuns(
+  params: CollectRepoWorkflowRunsParams,
+): Promise<Record<string, unknown>[]> {
+  const result = await collectRepoWorkflowRunsWithTiming(params);
+  return result.events;
 }

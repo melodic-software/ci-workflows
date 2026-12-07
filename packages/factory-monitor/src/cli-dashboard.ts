@@ -21,6 +21,7 @@ import type {
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
 import {
+  computeMainRedDurationMs,
   createMonitorDaemon,
   filterRecordsSince,
   parseSinceCutoff,
@@ -128,6 +129,7 @@ export async function runDashboardCommand(
             history: live.history,
             repoConventions: live.repoConventions,
             collector: live.collector,
+            mainRedDurationMs: live.mainRedDurationMs,
           };
         },
         renderOptions: liveRenderOptions,
@@ -213,6 +215,7 @@ export async function runDashboardCommand(
           : {}),
       }),
       traces: queryTraces(events, { observedAt: opts.observedAt }),
+      mainRedDurationMs: computeMainRedDurationMs(events, opts.observedAt),
     };
   } else if (hasLiveTarget) {
     const parsedObservedAtMs = Date.parse(opts.observedAt);
@@ -245,6 +248,7 @@ export async function runDashboardCommand(
       history: state.history,
       repoConventions: state.repoConventions,
       collector: state.collector,
+      mainRedDurationMs: state.mainRedDurationMs,
     };
   } else if (opts.telemetryPath) {
     const events = filterRecordsSince(
@@ -264,6 +268,7 @@ export async function runDashboardCommand(
           : {}),
       }),
       traces: queryTraces(events, { observedAt: opts.observedAt }),
+      mainRedDurationMs: computeMainRedDurationMs(events, opts.observedAt),
     };
   }
 
@@ -283,6 +288,7 @@ export async function runDashboardCommand(
         history: normalized.history,
         repoConventions: normalized.repoConventions,
         collector: normalized.collector,
+        mainRedDurationMs: normalized.mainRedDurationMs,
       }),
       renderOptions: {
         ...renderOptions,
