@@ -386,3 +386,84 @@ test("web-ui exposes dodScorecard on /api/state and renders DoD scorecard + micr
     await server.close();
   }
 });
+
+test("web-ui exposes per-repo mainRedByRepo and runnerQueueWait on /api/state, /api/bottlenecks, and HTML scorecard", async () => {
+  const observedAt = "2026-12-09T12:00:00Z";
+  const mainRedByRepo = [
+    {
+      repository: "acme/core",
+      durationMs: 1_200_000,
+      intervals: [
+        {
+          startAt: "2026-12-08T10:00:00.000Z",
+          endAt: "2026-12-08T10:20:00.000Z",
+          durationMs: 1_200_000,
+        },
+      ],
+    },
+  ];
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    mainRedDurationMs: 1_200_000,
+    mainRedByRepo,
+    events: [
+      { kind: "merge-queue", evicted: false, residencyMs: 60_000 },
+      {
+        kind: "runner-queue-wait",
+        repository: "acme/core",
+        runId: 3001,
+        workflow: "pr-require-checks",
+        queueWaitMs: 360_000,
+      },
+      {
+        kind: "runner-queue-wait",
+        repository: "acme/core",
+        runId: 3002,
+        workflow: "pr-require-checks",
+        queueWaitMs: 420_000,
+      },
+    ],
+  });
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status: computeFleetStatus([], { observedAt }),
+      bottlenecks,
+      traces: queryTraces([], { observedAt }),
+      mainRedDurationMs: 1_200_000,
+      mainRedByRepo,
+    }),
+  });
+  try {
+    const stateRes = await fetch(`${server.url}/api/state`);
+    assert.equal(stateRes.status, 200);
+    const state = await stateRes.json();
+    assert.equal(state.snapshot.mainRedDurationMs, 1_200_000);
+    assert.equal(state.snapshot.mainRedByRepo.length, 1);
+    assert.equal(state.snapshot.mainRedByRepo[0].repository, "acme/core");
+    const mqCard = state.dodScorecard.items.find(
+      (/** @type {{ id: string }} */ i) => i.id === "merge-queue-health",
+    );
+    assert.equal(mqCard?.status, "fail");
+    assert.match(mqCard?.detail ?? "", /acme\/core 20\.0m \(1\)/u);
+
+    const bRes = await fetch(`${server.url}/api/bottlenecks`);
+    assert.equal(bRes.status, 200);
+    const bJson = await bRes.json();
+    assert.equal(bJson.mainRedDurationMs, 1_200_000);
+    assert.equal(bJson.mainRedByRepo.length, 1);
+    assert.equal(bJson.mainRedByRepo[0].repository, "acme/core");
+    assert.equal(bJson.runnerQueueWait.sustained, true);
+    assert.equal(bJson.runnerQueueWait.breachCount, 2);
+
+    const htmlRes = await fetch(`${server.url}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /acme\/core 20\.0m \(1\)/u);
+    assert.match(html, /Sustained runner queue wait/u);
+    assert.doesNotMatch(html, /\bNaN\b/u);
+    assert.doesNotMatch(html, /\bundefined\b/u);
+    assert.doesNotMatch(html, /\u2014/u);
+  } finally {
+    await server.close();
+  }
+});

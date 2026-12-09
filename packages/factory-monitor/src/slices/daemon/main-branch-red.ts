@@ -4,6 +4,10 @@
  * when 7-day run history coverage is incomplete.
  */
 
+import type {
+  MainRedInterval,
+  RepoMainRedBreakdown,
+} from "../../shared/types.ts";
 import { parseIsoMs } from "./artifact-timing.ts";
 import {
   extractWorkflowStem,
@@ -165,11 +169,20 @@ interface MainCiPoint {
   readonly failed: boolean;
 }
 
-function mergeAndSumIntervals(
-  intervals: readonly (readonly [number, number])[],
-): number {
-  if (intervals.length === 0) return 0;
+export interface MainRedBreakdownResult {
+  readonly mainRedDurationMs: number | null;
+  readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
+}
+
+function mergeRedIntervals(intervals: readonly (readonly [number, number])[]): {
+  readonly durationMs: number;
+  readonly intervals: readonly MainRedInterval[];
+} {
+  if (intervals.length === 0) {
+    return { durationMs: 0, intervals: Object.freeze([]) };
+  }
   const sorted = [...intervals].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const merged: MainRedInterval[] = [];
   let total = 0;
   let curStart = sorted[0]?.[0] ?? 0;
   let curEnd = sorted[0]?.[1] ?? 0;
@@ -179,25 +192,46 @@ function mergeAndSumIntervals(
     if (next[0] <= curEnd) {
       if (next[1] > curEnd) curEnd = next[1];
     } else {
-      total += Math.max(0, curEnd - curStart);
+      const spanMs = Math.round(Math.max(0, curEnd - curStart));
+      if (spanMs > 0) {
+        total += spanMs;
+        merged.push(
+          Object.freeze({
+            startAt: new Date(curStart).toISOString(),
+            endAt: new Date(curEnd).toISOString(),
+            durationMs: spanMs,
+          }),
+        );
+      }
       curStart = next[0];
       curEnd = next[1];
     }
   }
-  total += Math.max(0, curEnd - curStart);
-  return total;
+  const finalSpanMs = Math.round(Math.max(0, curEnd - curStart));
+  if (finalSpanMs > 0) {
+    total += finalSpanMs;
+    merged.push(
+      Object.freeze({
+        startAt: new Date(curStart).toISOString(),
+        endAt: new Date(curEnd).toISOString(),
+        durationMs: finalSpanMs,
+      }),
+    );
+  }
+  return { durationMs: total, intervals: Object.freeze(merged) };
 }
 
 /**
  * Sum contiguous failure-to-next-success red intervals across trailing 7-day
- * default-branch CI runs, preserving the last pre-window completed run state per
- * `(repository, workflow)` and clipping boundary-crossing intervals to `windowStartMs`.
- * Returns `null` when coverage is incomplete or zero qualifying runs/outages touch the 7d window.
+ * default-branch CI runs, returning both the aggregate `mainRedDurationMs` and
+ * per-repo `mainRedByRepo` breakdown sorted descending by `durationMs`.
+ * Fails closed (`mainRedDurationMs: null`, `mainRedByRepo: []`) when coverage
+ * is incomplete or zero qualifying runs/outages touch the 7d window.
  */
-export function computeMainRedDurationMs(
+export function computeMainRedBreakdown(
   events: readonly Record<string, unknown>[],
   observedAt: string,
-): number | null {
+): MainRedBreakdownResult {
   const parsedObservedMs = parseIsoMs(observedAt);
   const observedAtMs = parsedObservedMs ?? Date.now();
   const windowStartMs = observedAtMs - MAIN_RED_WINDOW_MS;
@@ -207,7 +241,10 @@ export function computeMainRedDurationMs(
   for (const ev of events) {
     if (!ev || typeof ev !== "object") continue;
     if (ev.kind === "main-branch-ci-coverage" && ev.complete === false) {
-      return null;
+      return Object.freeze({
+        mainRedDurationMs: null,
+        mainRedByRepo: Object.freeze([]),
+      });
     }
     if (ev.kind !== "main-branch-ci") continue;
     const conclusion =
@@ -245,8 +282,9 @@ export function computeMainRedDurationMs(
   let inWindowRuns = 0;
   let hasOverlappingOutage = false;
   let totalRedMs = 0;
+  const perRepo: RepoMainRedBreakdown[] = [];
 
-  for (const workflows of byRepoWorkflow.values()) {
+  for (const [repository, workflows] of byRepoWorkflow.entries()) {
     const repoIntervals: [number, number][] = [];
     for (const points of workflows.values()) {
       points.sort((a, b) => a.ts - b.ts || a.runId - b.runId);
@@ -279,9 +317,46 @@ export function computeMainRedDurationMs(
         hasOverlappingOutage = true;
       }
     }
-    totalRedMs += mergeAndSumIntervals(repoIntervals);
+    const merged = mergeRedIntervals(repoIntervals);
+    if (merged.durationMs > 0) {
+      totalRedMs += merged.durationMs;
+      perRepo.push(
+        Object.freeze({
+          repository,
+          durationMs: merged.durationMs,
+          intervals: merged.intervals,
+        }),
+      );
+    }
   }
 
-  if (inWindowRuns === 0 && !hasOverlappingOutage) return null;
-  return Math.round(totalRedMs);
+  if (inWindowRuns === 0 && !hasOverlappingOutage) {
+    return Object.freeze({
+      mainRedDurationMs: null,
+      mainRedByRepo: Object.freeze([]),
+    });
+  }
+
+  perRepo.sort(
+    (a, b) =>
+      b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
+  );
+
+  return Object.freeze({
+    mainRedDurationMs: Math.round(totalRedMs),
+    mainRedByRepo: Object.freeze(perRepo),
+  });
+}
+
+/**
+ * Sum contiguous failure-to-next-success red intervals across trailing 7-day
+ * default-branch CI runs, preserving the last pre-window completed run state per
+ * `(repository, workflow)` and clipping boundary-crossing intervals to `windowStartMs`.
+ * Returns `null` when coverage is incomplete or zero qualifying runs/outages touch the 7d window.
+ */
+export function computeMainRedDurationMs(
+  events: readonly Record<string, unknown>[],
+  observedAt: string,
+): number | null {
+  return computeMainRedBreakdown(events, observedAt).mainRedDurationMs;
 }

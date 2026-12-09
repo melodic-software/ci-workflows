@@ -14,7 +14,7 @@ import type {
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
 import {
-  computeMainRedDurationMs,
+  computeMainRedBreakdown,
   filterRecordsSince,
 } from "./slices/daemon/index.mjs";
 import { computeFleetStatus } from "./slices/status/index.mjs";
@@ -32,6 +32,7 @@ const TELEMETRY_EVENT_KINDS = new Set([
   "concurrency-sample",
   "pr-merge",
   "perf-check",
+  "runner-queue-wait",
   "main-branch-ci",
   "main-branch-ci-coverage",
 ]);
@@ -92,14 +93,18 @@ function buildTelemetryDashboardInput(
       history: rollups,
     };
   }
+  const mainRed = computeMainRedBreakdown(filteredRecords, observedAt);
   return {
     bottlenecks: analyzeBottlenecks({
       events: filteredRecords,
       observedAt,
+      mainRedDurationMs: mainRed.mainRedDurationMs,
+      mainRedByRepo: mainRed.mainRedByRepo,
       ...(perfBudgetMs !== undefined ? { perfBudgetMs } : {}),
     }),
     traces: queryTraces(filteredRecords, { observedAt }),
-    mainRedDurationMs: computeMainRedDurationMs(filteredRecords, observedAt),
+    mainRedDurationMs: mainRed.mainRedDurationMs,
+    mainRedByRepo: mainRed.mainRedByRepo,
   };
 }
 

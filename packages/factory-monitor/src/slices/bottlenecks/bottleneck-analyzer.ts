@@ -14,12 +14,15 @@ import {
 import type {
   BottleneckFinding,
   BottlenecksReport,
+  RepoMainRedBreakdown,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
 import { computeFleetStatus } from "../status/index.mjs";
 import {
+  analyzeRunnerQueueWait,
   collapseDuplicateReasons,
   extractPerfBudgetOffenders,
+  RUNNER_QUEUE_WAIT_THRESHOLD_MS,
 } from "./perf-offenders.ts";
 
 const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> =
@@ -32,12 +35,16 @@ const PR_AGE_MEDIUM_MS = 86_400_000;
 const PR_AGE_HIGH_MS = 259_200_000;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
+const MAIN_RED_DOD_LIMIT_MS = 15 * MS_PER_MINUTE;
 
 export interface AnalyzeBottlenecksInput {
   readonly events?: readonly Record<string, unknown>[];
   readonly repoSnapshots?: readonly RepoSnapshotInput[];
   readonly observedAt?: string;
   readonly perfBudgetMs?: number;
+  readonly queueWaitThresholdMs?: number;
+  readonly mainRedDurationMs?: number | null;
+  readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
 }
 
 export interface RenderBottlenecksOptions {
@@ -166,6 +173,74 @@ export function analyzeBottlenecks(
     );
   }
 
+  const queueWaitThresholdMs =
+    typeof input.queueWaitThresholdMs === "number" &&
+    Number.isFinite(input.queueWaitThresholdMs) &&
+    input.queueWaitThresholdMs > 0
+      ? input.queueWaitThresholdMs
+      : RUNNER_QUEUE_WAIT_THRESHOLD_MS;
+  const queueWait = analyzeRunnerQueueWait(events, queueWaitThresholdMs);
+  if (queueWait.summary.sustained) {
+    const q = queueWait.summary;
+    const p50Sec = Math.round((q.p50Ms ?? 0) / 1000);
+    const p95Sec = Math.round((q.p95Ms ?? 0) / 1000);
+    const maxSec = Math.round((q.maxMs ?? 0) / 1000);
+    const limitMin = Math.round(q.thresholdMs / MS_PER_MINUTE);
+    findings.push(
+      Object.freeze({
+        id: "kpi-runner-queue-wait",
+        category: "runner-queue-wait" as const,
+        severity: "medium" as const,
+        repository: queueWait.repository,
+        metric: "runnerQueueWait.p95Ms",
+        threshold: q.thresholdMs,
+        topOffenders: queueWait.topOffenders,
+        summary: `Sustained runner queue wait: ${q.breachCount}/${q.sampleCount} run(s) >${limitMin}m (p50 ${p50Sec}s, p95 ${p95Sec}s, max ${maxSec}s)`,
+        metricValue: q.p95Ms ?? q.maxMs ?? 0,
+      }),
+    );
+  }
+
+  const mainRedByRepo = [...(input.mainRedByRepo ?? [])].sort(
+    (a, b) =>
+      b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
+  );
+  const mainRedDurationMs =
+    typeof input.mainRedDurationMs === "number" &&
+    Number.isFinite(input.mainRedDurationMs) &&
+    input.mainRedDurationMs >= 0
+      ? Math.round(input.mainRedDurationMs)
+      : null;
+  if (
+    mainRedDurationMs !== null &&
+    mainRedDurationMs >= MAIN_RED_DOD_LIMIT_MS &&
+    mainRedByRepo.length > 0
+  ) {
+    const repoScope =
+      mainRedByRepo.length === 1
+        ? (mainRedByRepo[0]?.repository ?? "fleet")
+        : "fleet";
+    const repoDetail = mainRedByRepo
+      .slice(0, 3)
+      .map(
+        (r) =>
+          `${r.repository} ${(r.durationMs / MS_PER_MINUTE).toFixed(1)}m (${r.intervals.length})`,
+      )
+      .join(", ");
+    findings.push(
+      Object.freeze({
+        id: "kpi-main-red",
+        category: "merge-queue" as const,
+        severity: "medium" as const,
+        repository: repoScope,
+        metric: "mainRedDurationMs",
+        threshold: MAIN_RED_DOD_LIMIT_MS,
+        summary: `Main branch red ${(mainRedDurationMs / MS_PER_MINUTE).toFixed(1)}m/7d: ${repoDetail}`,
+        metricValue: mainRedDurationMs,
+      }),
+    );
+  }
+
   const draftPrKeys = new Set<string>();
   for (const snap of input.repoSnapshots ?? []) {
     const repoKey = `${snap.owner}/${snap.repo}`;
@@ -250,6 +325,9 @@ export function analyzeBottlenecks(
     observedAt,
     kpiRollup,
     bottlenecks: Object.freeze(findings),
+    mainRedDurationMs,
+    mainRedByRepo: Object.freeze(mainRedByRepo),
+    runnerQueueWait: queueWait.summary,
   });
 }
 

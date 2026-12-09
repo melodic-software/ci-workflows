@@ -14,6 +14,7 @@ import type {
   FleetStatusReport,
   RateLimitBudgetState,
   RepoConventionSummary,
+  RepoMainRedBreakdown,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -48,6 +49,7 @@ export interface DashboardSnapshot {
   readonly repoConventions?: readonly RepoConventionSummary[];
   readonly collector?: CollectorMetadata | null;
   readonly mainRedDurationMs?: number | null;
+  readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
 }
 
 export interface StartDashboardServerOptions {
@@ -171,11 +173,21 @@ export function startDashboardServer(
       return;
     }
     if (url.pathname === "/api/bottlenecks") {
+      const payload = {
+        ...snap.bottlenecks,
+        mainRedDurationMs:
+          snap.bottlenecks.mainRedDurationMs ?? snap.mainRedDurationMs ?? null,
+        mainRedByRepo:
+          snap.bottlenecks.mainRedByRepo &&
+          snap.bottlenecks.mainRedByRepo.length > 0
+            ? snap.bottlenecks.mainRedByRepo
+            : (snap.mainRedByRepo ?? []),
+      };
       sendResponse(
         res,
         200,
         "application/json; charset=utf-8",
-        JSON.stringify(snap.bottlenecks),
+        JSON.stringify(payload),
         headOnly,
       );
       return;

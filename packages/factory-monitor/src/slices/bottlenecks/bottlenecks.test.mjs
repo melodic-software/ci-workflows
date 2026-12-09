@@ -316,3 +316,114 @@ test("bottlenecks preserves distinct multi-shard agent-leg spans so breaching sh
   assert.equal(perfFinding.topOffenders?.length, 1);
   assert.equal(perfFinding.topOffenders?.[0]?.durationMs, 600_000);
 });
+
+test("bottlenecks distinguishes sustained (>5m) from transient runner queue wait and deduplicates per (repo, runId)", () => {
+  const transientReport = analyzeBottlenecks({
+    observedAt: "2026-12-09T12:00:00Z",
+    events: [
+      {
+        kind: "runner-queue-wait",
+        repository: "acme/api",
+        runId: 1001,
+        workflow: "pr-require-checks",
+        queueWaitMs: 360_000,
+      },
+      {
+        kind: "perf-check",
+        repository: "acme/api",
+        runId: 1001,
+        workflow: "pr-require-checks",
+        durationMs: 45_000,
+        queueWaitMs: 360_000,
+      },
+      ...Array.from({ length: 5 }, (_, idx) => ({
+        kind: "runner-queue-wait",
+        repository: "acme/api",
+        runId: 1002 + idx,
+        workflow: "pr-require-checks",
+        queueWaitMs: 15_000,
+      })),
+    ],
+  });
+  assert.equal(transientReport.runnerQueueWait?.sampleCount, 6);
+  assert.equal(transientReport.runnerQueueWait?.breachCount, 1);
+  assert.equal(transientReport.runnerQueueWait?.sustained, false);
+  assert.equal(
+    transientReport.bottlenecks.some((b) => b.id === "kpi-runner-queue-wait"),
+    false,
+  );
+  assert.equal(transientReport.kpiRollup.perfBudget.budgetBreaches, 0);
+
+  const sustainedReport = analyzeBottlenecks({
+    observedAt: "2026-12-09T12:00:00Z",
+    events: [
+      {
+        kind: "runner-queue-wait",
+        repository: "acme/api",
+        runId: 2001,
+        name: "PR Require Checks",
+        queueWaitMs: 420_000,
+        url: "https://github.com/acme/api/actions/runs/2001",
+      },
+      {
+        kind: "runner-queue-wait",
+        repository: "acme/api",
+        runId: 2002,
+        name: "PR Require Checks",
+        queueWaitMs: 600_000,
+        url: "https://github.com/acme/api/actions/runs/2002",
+      },
+      {
+        kind: "runner-queue-wait",
+        repository: "acme/api",
+        runId: 2003,
+        name: "PR Require Checks",
+        queueWaitMs: 20_000,
+      },
+    ],
+    mainRedDurationMs: 1_500_000,
+    mainRedByRepo: [
+      {
+        repository: "acme/web",
+        durationMs: 300_000,
+        intervals: [
+          {
+            startAt: "2026-12-08T10:00:00.000Z",
+            endAt: "2026-12-08T10:05:00.000Z",
+            durationMs: 300_000,
+          },
+        ],
+      },
+      {
+        repository: "acme/api",
+        durationMs: 1_200_000,
+        intervals: [
+          {
+            startAt: "2026-12-08T08:00:00.000Z",
+            endAt: "2026-12-08T08:20:00.000Z",
+            durationMs: 1_200_000,
+          },
+        ],
+      },
+    ],
+  });
+
+  assert.equal(sustainedReport.runnerQueueWait?.sustained, true);
+  assert.equal(sustainedReport.runnerQueueWait?.breachCount, 2);
+  const queueFinding = sustainedReport.bottlenecks.find(
+    (b) => b.id === "kpi-runner-queue-wait",
+  );
+  assert.ok(queueFinding);
+  assert.equal(queueFinding.category, "runner-queue-wait");
+  assert.equal(queueFinding.repository, "acme/api");
+  assert.equal(queueFinding.topOffenders?.[0]?.durationMs, 600_000);
+
+  assert.equal(sustainedReport.mainRedDurationMs, 1_500_000);
+  assert.equal(sustainedReport.mainRedByRepo?.[0]?.repository, "acme/api");
+  assert.equal(sustainedReport.mainRedByRepo?.[1]?.repository, "acme/web");
+  const mainRedFinding = sustainedReport.bottlenecks.find(
+    (b) => b.id === "kpi-main-red",
+  );
+  assert.ok(mainRedFinding);
+  assert.match(mainRedFinding.summary, /acme\/api 20\.0m/u);
+});

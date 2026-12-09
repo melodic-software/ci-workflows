@@ -16,6 +16,7 @@ import type {
   CollectorMetadata,
   FleetStatusReport,
   RepoConventionSummary,
+  RepoMainRedBreakdown,
   RepoSnapshotInput,
   TraceQueryReport,
   WorktreeAuditReport,
@@ -25,7 +26,7 @@ import { computeFleetStatus } from "../status/index.mjs";
 import { queryTraces } from "../trace/index.mjs";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
 import { createLocalWorktreeCollector } from "./local-worktree-collector.ts";
-import { computeMainRedDurationMs } from "./main-branch-red.ts";
+import { computeMainRedBreakdown } from "./main-branch-red.ts";
 import {
   type LoadedMonitorConfig,
   loadMonitorConfig,
@@ -122,6 +123,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let lastError: string | null = null;
   let lastWorktrees: WorktreeAuditReport | null = null;
   let lastMainRedDurationMs: number | null = null;
+  let lastMainRedByRepo: readonly RepoMainRedBreakdown[] = Object.freeze([]);
   let cycleCount = 0;
   let activeCycleErrors: CollectorErrorEntry[] = [];
   const rollupHistory: KpiRollup[] = [];
@@ -231,19 +233,23 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       lastErrors = Object.freeze(cycleErrors);
       lastError = cycleErrors[0]?.message ?? null;
       statusReport = computeFleetStatus(snapshots, { observedAt });
+      const mainRedBreakdown = computeMainRedBreakdown(
+        telemetryRecords,
+        observedAt,
+      );
+      lastMainRedDurationMs = mainRedBreakdown.mainRedDurationMs;
+      lastMainRedByRepo = mainRedBreakdown.mainRedByRepo;
       bottlenecksReport = analyzeBottlenecks({
         events: telemetryRecords,
         repoSnapshots: snapshots,
         observedAt,
+        mainRedDurationMs: lastMainRedDurationMs,
+        mainRedByRepo: lastMainRedByRepo,
         ...(options.perfBudgetMs !== undefined
           ? { perfBudgetMs: options.perfBudgetMs }
           : {}),
       });
       traceReport = queryTraces(telemetryRecords, { observedAt });
-      lastMainRedDurationMs = computeMainRedDurationMs(
-        telemetryRecords,
-        observedAt,
-      );
       rollupHistory.push(bottlenecksReport.kpiRollup);
       if (rollupHistory.length > MAX_HISTORY_ROLLUPS) {
         rollupHistory.shift();
@@ -306,6 +312,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       history: Object.freeze([...rollupHistory]),
       collector,
       mainRedDurationMs: lastMainRedDurationMs,
+      mainRedByRepo: lastMainRedByRepo,
       tokenSource: resolved.source,
       errors: lastErrors,
       lastError,

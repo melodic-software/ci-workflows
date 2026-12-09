@@ -10,6 +10,7 @@ import type {
   FleetStatusReport,
   RateLimitBudgetState,
   RepoConventionSummary,
+  RepoMainRedBreakdown,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -27,6 +28,7 @@ export interface NormalizedDashboardSnapshot {
   readonly repoConventions: readonly RepoConventionSummary[];
   readonly collector: CollectorMetadata | null;
   readonly mainRedDurationMs: number | null;
+  readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
 }
 
 export interface KpiCardViewModel {

@@ -3,10 +3,17 @@
  * Zero I/O.
  */
 
-import { selectPerfBudgetEvents } from "@melodic-software/factory-core";
-import type { PerfBudgetOffender } from "../../shared/types.ts";
+import {
+  computePercentile,
+  selectPerfBudgetEvents,
+} from "@melodic-software/factory-core";
+import type {
+  PerfBudgetOffender,
+  RunnerQueueWaitSummary,
+} from "../../shared/types.ts";
 
 export const MAX_PERF_BUDGET_OFFENDERS = 10;
+export const RUNNER_QUEUE_WAIT_THRESHOLD_MS = 300_000;
 
 function firstNonEmptyString(
   record: Record<string, unknown>,
@@ -117,5 +124,135 @@ export function extractPerfBudgetOffenders(
   return Object.freeze({
     repository,
     topOffenders: Object.freeze(candidates.slice(0, Math.max(0, maxOffenders))),
+  });
+}
+
+const QUEUE_WAIT_EVENT_KINDS = new Set([
+  "runner-queue-wait",
+  "perf-check",
+  "workflow-run",
+]);
+
+interface QueueWaitSample {
+  readonly job: string;
+  readonly repository: string;
+  readonly queueWaitMs: number;
+  readonly url?: string;
+  readonly priority: number;
+}
+
+/**
+ * Aggregate runner queue-wait telemetry (`created_at -> run_started_at`) separately
+ * from job execution time, flagging sustained runner queue wait above `thresholdMs` (default 5m).
+ */
+export function analyzeRunnerQueueWait(
+  events: readonly Record<string, unknown>[],
+  thresholdMs = RUNNER_QUEUE_WAIT_THRESHOLD_MS,
+  maxOffenders = MAX_PERF_BUDGET_OFFENDERS,
+): {
+  readonly summary: RunnerQueueWaitSummary;
+  readonly repository: string;
+  readonly topOffenders: readonly PerfBudgetOffender[];
+} {
+  const dedupedByRun = new Map<string, QueueWaitSample>();
+  const unkeyed: QueueWaitSample[] = [];
+
+  for (const ev of events) {
+    if (!ev || typeof ev !== "object") continue;
+    const kind = typeof ev.kind === "string" ? ev.kind : "";
+    if (!QUEUE_WAIT_EVENT_KINDS.has(kind)) continue;
+    const queueWaitMs =
+      typeof ev.queueWaitMs === "number" &&
+      Number.isFinite(ev.queueWaitMs) &&
+      ev.queueWaitMs >= 0
+        ? ev.queueWaitMs
+        : null;
+    if (queueWaitMs === null) continue;
+
+    const job =
+      firstNonEmptyString(ev, ["name", "workflow", "job", "lane", "stage"]) ??
+      "workflow-run";
+    const repository =
+      firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
+    const url = firstNonEmptyString(ev, [
+      "url",
+      "htmlUrl",
+      "html_url",
+      "runUrl",
+    ]);
+    const priority =
+      (kind === "runner-queue-wait" ? 4 : 0) +
+      (repository !== "unknown" ? 2 : 0) +
+      (url !== undefined ? 1 : 0);
+    const sample: QueueWaitSample = {
+      job,
+      repository,
+      queueWaitMs,
+      ...(url !== undefined ? { url } : {}),
+      priority,
+    };
+
+    const rawRunId = ev.runId;
+    const runKey =
+      typeof rawRunId === "number" ||
+      (typeof rawRunId === "string" && rawRunId.trim() !== "")
+        ? `${repository}:${String(rawRunId).trim()}`
+        : null;
+    if (runKey !== null) {
+      const prev = dedupedByRun.get(runKey);
+      if (!prev || sample.priority > prev.priority) {
+        dedupedByRun.set(runKey, sample);
+      }
+    } else {
+      unkeyed.push(sample);
+    }
+  }
+
+  const samples = [...dedupedByRun.values(), ...unkeyed];
+  const waits = samples.map((s) => s.queueWaitMs);
+  const p50Ms = computePercentile(waits, 50);
+  const p95Ms = computePercentile(waits, 95);
+  const maxMs = waits.length > 0 ? Math.max(...waits) : null;
+
+  const breaching: PerfBudgetOffender[] = [];
+  const breachRepos = new Set<string>();
+  for (const s of samples) {
+    if (s.queueWaitMs <= thresholdMs) continue;
+    if (s.repository !== "unknown") breachRepos.add(s.repository);
+    breaching.push(
+      Object.freeze({
+        job: s.job,
+        repository: s.repository,
+        durationMs: s.queueWaitMs,
+        ...(s.url !== undefined ? { url: s.url } : {}),
+      }),
+    );
+  }
+  breaching.sort(
+    (a, b) =>
+      b.durationMs - a.durationMs ||
+      a.repository.localeCompare(b.repository) ||
+      a.job.localeCompare(b.job),
+  );
+
+  const breachCount = breaching.length;
+  const sustained =
+    breachCount >= 2 ||
+    (samples.length > 0 && p50Ms !== null && p50Ms > thresholdMs);
+  const repository =
+    breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";
+
+  return Object.freeze({
+    summary: Object.freeze({
+      sampleCount: samples.length,
+      breachCount,
+      p50Ms,
+      p95Ms,
+      maxMs,
+      thresholdMs,
+      sustained,
+    }),
+    repository,
+    topOffenders: Object.freeze(breaching.slice(0, Math.max(0, maxOffenders))),
   });
 }

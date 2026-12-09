@@ -8,19 +8,27 @@ import {
   buildOtlpSpanRecord,
   deriveTraceContext,
 } from "@melodic-software/factory-core";
-import type { RepoSnapshotInput } from "../../shared/types.ts";
 import {
   extractExecutionDurationMs,
+  extractQueueWaitMs,
   extractWorkflowRunTiming,
-  parseIsoMs,
 } from "./artifact-timing.ts";
 import {
   isMergeQueueEvictionConclusion,
   isMergeQueueGateWorkflow,
   MERGE_QUEUE_NON_GATING_WORKFLOWS,
 } from "./merge-queue-gates.ts";
+import {
+  buildSnapshotPrCiHoldEvents,
+  mapClosedPrsToEvents,
+} from "./pr-event-mappers.ts";
 
-export { isMergeQueueGateWorkflow, MERGE_QUEUE_NON_GATING_WORKFLOWS };
+export {
+  buildSnapshotPrCiHoldEvents,
+  isMergeQueueGateWorkflow,
+  MERGE_QUEUE_NON_GATING_WORKFLOWS,
+  mapClosedPrsToEvents,
+};
 
 const NANOS_PER_MS = 1_000_000n;
 
@@ -49,16 +57,6 @@ export const FACTORY_WORKFLOW_MAP: Readonly<
 });
 
 const PERF_CHECK_WORKFLOWS = new Set(["pr-require-checks", "factory-checks"]);
-
-const AUTONOMOUS_BRANCH_PREFIXES: readonly string[] = Object.freeze([
-  "factory/",
-  "dependabot/",
-  "release/",
-  "version-bump/",
-  "sync-standards/",
-  "chore/standards-sync",
-  "chore/sweep-simplify",
-]);
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -213,6 +211,7 @@ export function mapWorkflowRunsToEvents(
       typeof run.status === "string" ? run.status.toLowerCase() : "";
     const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
     const execDurationMs = extractExecutionDurationMs(run);
+    const queueWaitMs = extractQueueWaitMs(run);
     const recordedAt =
       typeof run.updated_at === "string" && run.updated_at
         ? run.updated_at
@@ -245,6 +244,21 @@ export function mapWorkflowRunsToEvents(
 
     if (status !== "completed") continue;
     const result = mapConclusion(run.conclusion);
+    if (!result.skipped && queueWaitMs !== null) {
+      out.push(
+        Object.freeze({
+          kind: "runner-queue-wait",
+          repository: repoKey,
+          runId,
+          workflow: stem || "default",
+          ...(runName ? { name: runName } : {}),
+          ...(htmlUrl ? { url: htmlUrl } : {}),
+          queueWaitMs,
+          ...(execDurationMs !== null ? { execDurationMs } : {}),
+          recordedAt,
+        }),
+      );
+    }
     if (
       PERF_CHECK_WORKFLOWS.has(stem) &&
       execDurationMs !== null &&
@@ -259,6 +273,8 @@ export function mapWorkflowRunsToEvents(
           ...(runName ? { name: runName } : {}),
           ...(htmlUrl ? { url: htmlUrl } : {}),
           durationMs: execDurationMs,
+          execDurationMs,
+          ...(queueWaitMs !== null ? { queueWaitMs } : {}),
           recordedAt,
         }),
       );
@@ -280,8 +296,9 @@ export function mapWorkflowRunsToEvents(
           skipped: result.skipped,
           runId,
           ...(execDurationMs !== null && (execDurationMs > 0 || !result.skipped)
-            ? { durationMs: execDurationMs }
+            ? { durationMs: execDurationMs, execDurationMs }
             : {}),
+          ...(queueWaitMs !== null ? { queueWaitMs } : {}),
           recordedAt,
         }),
       );
@@ -296,99 +313,6 @@ export function mapWorkflowRunsToEvents(
           startMs,
           endMs,
           observedAt,
-        }),
-      );
-    }
-  }
-  return out;
-}
-
-/**
- * Map recently closed/merged PRs into `e2e-lead-time` and `pr-merge` KPI events.
- */
-export function mapClosedPrsToEvents(
-  pulls: readonly Record<string, unknown>[],
-  repoKey: string,
-): Record<string, unknown>[] {
-  const out: Record<string, unknown>[] = [];
-  for (const pr of pulls) {
-    const mergedMs = parseIsoMs(pr?.merged_at);
-    if (mergedMs === null) continue;
-    const createdMs = parseIsoMs(pr?.created_at);
-    const mergedAt = String(pr.merged_at);
-    if (createdMs !== null && mergedMs >= createdMs) {
-      out.push(
-        Object.freeze({
-          kind: "e2e-lead-time",
-          repository: repoKey,
-          prNumber: pr.number,
-          leadTimeMs: mergedMs - createdMs,
-          recordedAt: mergedAt,
-        }),
-      );
-    }
-    const headRef =
-      typeof asRecord(pr.head)?.ref === "string"
-        ? String(asRecord(pr.head)?.ref)
-        : "";
-    const author = asRecord(pr.user);
-    const authorType =
-      typeof author?.type === "string" ? String(author.type) : "";
-    const authorLogin =
-      typeof author?.login === "string"
-        ? String(author.login).toLowerCase()
-        : "";
-    const autonomous =
-      AUTONOMOUS_BRANCH_PREFIXES.some((prefix) => headRef.startsWith(prefix)) ||
-      authorType === "Bot" ||
-      authorLogin.endsWith("[bot]");
-    const title = typeof pr.title === "string" ? pr.title : "";
-    out.push(
-      Object.freeze({
-        kind: "pr-merge",
-        repository: repoKey,
-        prNumber: pr.number,
-        autonomous,
-        reverted: /^revert\b/iu.test(title),
-        recordedAt: mergedAt,
-      }),
-    );
-  }
-  return out;
-}
-
-/**
- * Emit `pr-ci-hold` events derived from live open PR snapshots when OTel artifacts do not supply them.
- */
-export function buildSnapshotPrCiHoldEvents(
-  snapshots: readonly RepoSnapshotInput[],
-  observedAt: string,
-  coveredKeys?: ReadonlySet<string>,
-): Record<string, unknown>[] {
-  const out: Record<string, unknown>[] = [];
-  for (const snap of snapshots) {
-    const repoKey = `${snap.owner}/${snap.repo}`;
-    for (const pr of snap.prs) {
-      if (
-        coveredKeys?.has(`${repoKey}#${pr.number}`) ||
-        coveredKeys?.has(`*#${pr.number}`)
-      ) {
-        continue;
-      }
-      const failingChecks = pr.checks.filter(
-        (c) => c.state === "FAILURE",
-      ).length;
-      const held = failingChecks > 0;
-      out.push(
-        Object.freeze({
-          kind: "pr-ci-hold",
-          repository: repoKey,
-          prNumber: pr.number,
-          held,
-          holdCount: held ? 1 : 0,
-          recheckCount:
-            pr.hadPreviousPassingCi === true && failingChecks > 0 ? 1 : 0,
-          recordedAt: observedAt,
         }),
       );
     }
