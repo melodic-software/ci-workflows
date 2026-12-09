@@ -54,6 +54,10 @@ function handleDeriveTraceContext(ctx) {
       typeof payload.credentialSecretName === "string"
         ? payload.credentialSecretName
         : "",
+    legId:
+      typeof payload.legId === "string"
+        ? payload.legId
+        : process.env.FACTORY_LEG_ID || "",
   });
   return {
     outputs: {
@@ -95,6 +99,10 @@ async function handleEmitTelemetry(ctx) {
     typeof payload.entityId === "string" || typeof payload.entityId === "number"
       ? payload.entityId
       : process.env.FACTORY_ENTITY_ID || "";
+  const legId =
+    typeof payload.legId === "string"
+      ? payload.legId.trim()
+      : (process.env.FACTORY_LEG_ID || "").trim();
   const trace = deriveTraceContext({
     parentTraceparent:
       typeof payload.parentTraceparent === "string"
@@ -114,6 +122,7 @@ async function handleEmitTelemetry(ctx) {
       typeof payload.credentialSecretName === "string"
         ? payload.credentialSecretName
         : "",
+    ...(legId ? { legId } : {}),
   });
 
   const rawResult =
@@ -186,6 +195,7 @@ async function handleEmitTelemetry(ctx) {
   const outcomeEvent = buildLaneOutcomeEvent({
     lane,
     stage,
+    ...(legId ? { legId } : {}),
     outcome: laneOutcome,
     failureClass:
       typeof payload.failureClass === "string" && payload.failureClass

@@ -652,12 +652,18 @@ test("factory-work.yml publish-work opens ready PRs (draft: false) via run-facto
   assert.ok(prepareStep?.run, "expected prepare-pr-body step");
   assert.equal(normalizeStep?.uses, "$/.github/actions/run-factory-core");
   assert.equal(normalizeStep?.with?.command, "normalize-pr-body");
-  assert.ok(publishStep?.with?.script);
-  assert.doesNotMatch(publishStep.with.script, /draft:\s*true/u);
-  assert.doesNotMatch(
-    publishStep.with.script,
-    /hasNonEmptySection|stripNonProse/u,
+  assert.equal(publishStep?.uses, "$/.github/actions/publish-factory-work");
+  const publishModulePath = path.join(
+    REPO_ROOT,
+    ".github",
+    "actions",
+    "publish-factory-work",
+    "publish.cjs",
   );
+  const publishSource = fs.readFileSync(publishModulePath, "utf8");
+  assert.doesNotMatch(publishSource, /draft:\s*true/u);
+  assert.doesNotMatch(publishSource, /hasNonEmptySection|stripNonProse/u);
+  const { publishWork } = require(publishModulePath);
 
   const tmp = makeTemporaryDirectory("factory-work-publish-");
   const runCase = async (data, requiredSections = "") => {
@@ -696,7 +702,7 @@ test("factory-work.yml publish-work opens ready PRs (draft: false) via run-facto
     }
     let createdPayload = null;
     const outputs = {};
-    await runGithubScript(publishStep.with.script, {
+    await publishWork({
       github: {
         rest: {
           pulls: {

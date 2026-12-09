@@ -758,21 +758,21 @@ test("a failed listing warns, marks failed, and does not throw", async () => {
 const job = queueWorkflow.jobs["automerge-dependabot-prs"];
 const step = (name) => job.steps.find((candidate) => candidate.name === name);
 
-test("the queue runs on workflow_run, merge_group, daily safety schedule, and dispatch with a preflight gate", () => {
+test("the queue runs on workflow_run, daily safety schedule, and dispatch with a preflight gate and no merge_group trigger", () => {
   assert.deepEqual(Object.keys(queueWorkflow.on).sort(), [
-    "merge_group",
     "schedule",
     "workflow_dispatch",
     "workflow_run",
   ]);
+  assert.equal(
+    queueWorkflow.on.merge_group,
+    undefined,
+    "merge_group runs on gh-readonly-queue refs that cannot satisfy plugin-release branch protection",
+  );
   assert.deepEqual(queueWorkflow.on.workflow_run.workflows, [
     "PR Require Checks",
   ]);
   assert.deepEqual(queueWorkflow.on.workflow_run.types, ["completed"]);
-  assert.deepEqual(queueWorkflow.on.merge_group.types, [
-    "checks_requested",
-    "destroyed",
-  ]);
   assert.equal(queueWorkflow.on.schedule.length, 1);
   assert.doesNotMatch(
     queueWorkflow.on.schedule[0].cron,
@@ -791,6 +791,7 @@ test("the queue runs on workflow_run, merge_group, daily safety schedule, and di
     "preflight must check open Dependabot PRs without checking out the repo",
   );
   assert.match(preflight.if, /github\.ref == 'refs\/heads\/main'/u);
+  assert.doesNotMatch(preflight.if, /merge_group/u);
   assert.match(
     preflight.if,
     /startsWith\(github\.event\.workflow_run\.head_branch, 'dependabot\/'\)/u,
@@ -804,7 +805,7 @@ test("the queue runs on workflow_run, merge_group, daily safety schedule, and di
   assert.equal(
     checkoutStep.with.ref,
     `\${{ github.event.repository.default_branch }}`,
-    "checkout must pin to default_branch so workflow_run/merge_group never checks out PR code",
+    "checkout must pin to default_branch so workflow_run never checks out PR code",
   );
   assert.equal(queueWorkflow.concurrency["cancel-in-progress"], false);
 });

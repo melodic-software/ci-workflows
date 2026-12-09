@@ -108,6 +108,7 @@ export interface DeriveTraceContextInput {
   readonly entityKind?: string | undefined;
   readonly entityId?: string | number | undefined;
   readonly credentialSecretName?: string | undefined;
+  readonly legId?: string | undefined;
 }
 
 /**
@@ -125,6 +126,7 @@ export function deriveTraceContext(
   const entityKind = input.entityKind ?? "";
   const entityId = input.entityId ?? "";
   const cred = input.credentialSecretName ?? "";
+  const legId = typeof input.legId === "string" ? input.legId.trim() : "";
 
   const traceId = parsedParent
     ? parsedParent.traceId
@@ -133,7 +135,8 @@ export function deriveTraceContext(
       : nonZeroHex(`lane-outcome:${runId}:${runAttempt}`, 32);
   const parentSpanId = parsedParent ? parsedParent.parentSpanId : null;
   const parentSpanSeed = parentSpanId ?? "root";
-  const spanSeed = `${traceId}:${parentSpanSeed}:${runId}:${runAttempt}:${stage}:${job}:${lane}:${entityKind}:${entityId}:${cred}`;
+  const baseSpanSeed = `${traceId}:${parentSpanSeed}:${runId}:${runAttempt}:${stage}:${job}:${lane}:${entityKind}:${entityId}:${cred}`;
+  const spanSeed = legId ? `${baseSpanSeed}:${legId}` : baseSpanSeed;
   let spanId = nonZeroHex(spanSeed, 16);
   if (parentSpanId !== null && spanId === parentSpanId) {
     spanId = nonZeroHex(`${spanSeed}:child`, 16);
@@ -262,6 +265,7 @@ export function buildOtlpSpanRecord(span: {
 export interface LaneOutcomeEventInput {
   readonly lane: string;
   readonly stage: string;
+  readonly legId?: string | null;
   readonly outcome: "success" | "failure" | "timeout" | "skip" | "cancellation";
   readonly failureClass?: string | null;
   readonly traceId: string;
@@ -293,12 +297,14 @@ export function buildLaneOutcomeEvent(input: LaneOutcomeEventInput) {
       : rawOutcome === "cancelled"
         ? "cancellation"
         : input.outcome;
+  const legId = typeof input.legId === "string" ? input.legId.trim() : "";
   return Object.freeze({
     schemaVersion: 1 as const,
     kind: "lane-outcome" as const,
     recordedAt: input.recordedAt,
     lane: input.lane,
     stage: input.stage,
+    ...(legId ? { legId } : {}),
     outcome: normalizedOutcome,
     ...(input.failureClass ? { failureClass: input.failureClass } : {}),
     traceId: input.traceId,

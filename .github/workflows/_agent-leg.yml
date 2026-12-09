@@ -297,6 +297,7 @@ jobs:
         env:
           FACTORY_ADAPTER: ${{ inputs.adapter }}
           FACTORY_ADAPTER_COMMAND: ${{ inputs.adapter-command }}
+          FACTORY_LEG_ID: ${{ inputs.leg-id }}
         with:
           command: batch
           config-path: ${{ inputs.config-path }}
@@ -555,6 +556,7 @@ jobs:
           task-name: ${{ inputs.lane }}
           stage: agent-leg
           lane: ${{ inputs.lane }}
+          leg-id: ${{ inputs.leg-id }}
           task-result: ${{ steps.agent.outputs.outcome == 'success' && 'success' || 'failure' }}
           failure-class: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
           parent-traceparent: ${{ steps.prepare-leg.outputs.traceparent }}
