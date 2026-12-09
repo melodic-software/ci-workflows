@@ -7,6 +7,18 @@ const WORK_STATUS_FIELD_NAME = "work status";
 const HOLD_WORK_STATUS_OPTION = "needs-owner-decision";
 const FIELD_API_VERSION = "2026-03-10";
 const OUTCOME_COMMENT_MARKER = "<!-- factory-work-outcome -->";
+const ALLOWED_WORK_STATUSES = new Set([
+  "ready",
+  "already-fixed",
+  "needs-human",
+  "blocked",
+  "skipped",
+]);
+
+function normalizeWorkStatus(raw) {
+  const value = String(raw || "").trim();
+  return ALLOWED_WORK_STATUSES.has(value) ? value : "needs-human";
+}
 
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { id issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { id name } } } } } } issueFields(first: 50) { nodes { ... on IssueFieldSingleSelect { id fullDatabaseId name options { id name } } } } } }";
@@ -40,21 +52,28 @@ function buildIssueOutcomeComment({
   escalationReason,
   verificationCommands,
   runUrl,
+  workStatusTransition,
 }) {
+  const safeStatus = sanitizeCommentText(status) || "needs-human";
   const heading =
-    status === "already-fixed"
+    safeStatus === "already-fixed"
       ? "### Factory Work: Already Fixed"
-      : `### Factory Work: Escalated (${status})`;
-  const actionLine =
-    status === "already-fixed"
-      ? "Closing this issue as completed because the fix is already present."
-      : `Transitioning \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` so this issue is not re-queued automatically.`;
+      : `### Factory Work: Escalated (${safeStatus})`;
+  let actionLine = `Transitioned \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` so this issue is not re-queued automatically.`;
+  if (safeStatus === "already-fixed") {
+    actionLine =
+      "Closing this issue as completed because the fix is already present.";
+  } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
+    actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
+  } else if (workStatusTransition && !workStatusTransition.updated) {
+    actionLine = `Could not transition \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` because the repository field or option is unavailable.`;
+  }
 
   const lines = [
     OUTCOME_COMMENT_MARKER,
     heading,
     "",
-    `- **Status:** \`${status}\``,
+    `- **Status:** \`${safeStatus}\``,
     `- **Slot:** \`${slotId || "none"}\``,
   ];
   if (runUrl) {
@@ -88,6 +107,15 @@ function buildIssueOutcomeComment({
   return `${lines.join("\n")}\n`;
 }
 
+function findByLowerName(items, selector, target) {
+  return (items || []).find(
+    (item) =>
+      String(selector(item) || "")
+        .trim()
+        .toLowerCase() === target,
+  );
+}
+
 async function transitionWorkStatusToNeedsOwnerDecision({
   github,
   context,
@@ -101,12 +129,10 @@ async function transitionWorkStatusToNeedsOwnerDecision({
   });
 
   const issueNode = data?.repository?.issue || null;
-  const currentNodes = issueNode?.issueFieldValues?.nodes || [];
-  const existingWorkStatusNode = currentNodes.find(
-    (node) =>
-      String(node?.field?.name || "")
-        .trim()
-        .toLowerCase() === WORK_STATUS_FIELD_NAME,
+  const existingWorkStatusNode = findByLowerName(
+    issueNode?.issueFieldValues?.nodes,
+    (node) => node?.field?.name,
+    WORK_STATUS_FIELD_NAME,
   );
   const currentValue = String(existingWorkStatusNode?.name || "")
     .trim()
@@ -119,71 +145,64 @@ async function transitionWorkStatusToNeedsOwnerDecision({
     };
   }
 
-  const fields = data?.repository?.issueFields?.nodes || [];
-  const workStatusField = fields.find(
-    (field) =>
-      String(field?.name || "")
-        .trim()
-        .toLowerCase() === WORK_STATUS_FIELD_NAME,
+  const workStatusField = findByLowerName(
+    data?.repository?.issueFields?.nodes,
+    (f) => f?.name,
+    WORK_STATUS_FIELD_NAME,
   );
-  const targetOption = (workStatusField?.options || []).find(
-    (option) =>
-      String(option?.name || "")
-        .trim()
-        .toLowerCase() === HOLD_WORK_STATUS_OPTION,
+  const targetOption = findByLowerName(
+    workStatusField?.options,
+    (o) => o?.name,
+    HOLD_WORK_STATUS_OPTION,
   );
 
   if (!workStatusField || !targetOption) {
     core?.warning?.(
       `Could not transition issue #${issueNumber} Work status to ${HOLD_WORK_STATUS_OPTION}: repository issue field or option not found.`,
     );
-    return {
-      updated: false,
-      reason: "field-or-option-missing",
-      value: "",
-    };
+    return { updated: false, reason: "field-or-option-missing", value: "" };
   }
 
   const numericFieldId = Number(workStatusField.fullDatabaseId);
-  if (
+  const canRest =
     Number.isSafeInteger(numericFieldId) &&
     numericFieldId > 0 &&
-    typeof github.request === "function"
-  ) {
-    await github.request(
-      "POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values",
-      {
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-        issue_number: issueNumber,
-        headers: { "X-GitHub-Api-Version": FIELD_API_VERSION },
-        issue_field_values: [
-          { field_id: numericFieldId, value: targetOption.name },
-        ],
-      },
-    );
-    return {
-      updated: true,
-      mechanism: "rest",
-      value: targetOption.name,
-    };
-  }
-
+    typeof github.request === "function";
   const issueId = issueNode?.id;
-  if (!issueId || !workStatusField.id || !targetOption.id) {
+  const canGraphql = Boolean(issueId && workStatusField.id && targetOption.id);
+  if (canRest) {
+    try {
+      await github.request(
+        "POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values",
+        {
+          owner: context.repo.owner,
+          repo: context.repo.repo,
+          issue_number: issueNumber,
+          headers: { "X-GitHub-Api-Version": FIELD_API_VERSION },
+          issue_field_values: [
+            { field_id: numericFieldId, value: targetOption.name },
+          ],
+        },
+      );
+      return { updated: true, mechanism: "rest", value: targetOption.name };
+    } catch (restError) {
+      if (!canGraphql) throw restError;
+      core?.warning?.(
+        `REST issue-field-values write failed for issue #${issueNumber} (${restError?.message || restError}); falling back to GraphQL mutation.`,
+      );
+    }
+  }
+  if (!canGraphql) {
     throw new Error(
       `Cannot update Work status on issue #${issueNumber}: missing GraphQL IDs and REST field_id.`,
     );
   }
-
-  const mutation = existingWorkStatusNode
-    ? UPDATE_ISSUE_FIELD_MUTATION
-    : CREATE_ISSUE_FIELD_MUTATION;
-  await github.graphql(mutation, {
-    issueId,
-    fieldId: workStatusField.id,
-    optionId: targetOption.id,
-  });
+  await github.graphql(
+    existingWorkStatusNode
+      ? UPDATE_ISSUE_FIELD_MUTATION
+      : CREATE_ISSUE_FIELD_MUTATION,
+    { issueId, fieldId: workStatusField.id, optionId: targetOption.id },
+  );
   return {
     updated: true,
     mechanism: existingWorkStatusNode ? "graphql-update" : "graphql-create",
@@ -219,7 +238,7 @@ async function publishWork({
     const filePath = path.join(env.OUTPUT_DIR || "", env.ARTIFACT_NAME);
     if (fs.existsSync(filePath)) {
       const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-      status = String(data.status || "needs-human").trim() || "needs-human";
+      status = normalizeWorkStatus(data.status);
       const tdd = data.tdd_proof || {};
       tddVerified = String(
         !tdd.applicable ||
@@ -299,6 +318,12 @@ async function publishWork({
         status !== "skipped" &&
         issueNumber !== null
       ) {
+        const transition = await transitionWorkStatusToNeedsOwnerDecision({
+          github: issueClient,
+          context,
+          core,
+          issueNumber,
+        });
         const body = buildIssueOutcomeComment({
           status,
           slotId: env.SLOT_ID,
@@ -306,19 +331,18 @@ async function publishWork({
           escalationReason,
           verificationCommands,
           runUrl,
+          workStatusTransition: transition,
         });
         await issueClient.rest.issues.createComment({
           ...context.repo,
           issue_number: issueNumber,
           body,
         });
-        await transitionWorkStatusToNeedsOwnerDecision({
-          github: issueClient,
-          context,
-          core,
-          issueNumber,
-        });
-        issueAction = "escalated-needs-owner-decision";
+        issueAction = transition.updated
+          ? "escalated-needs-owner-decision"
+          : transition.reason === "already-needs-owner-decision"
+            ? "escalated-already-needs-owner-decision"
+            : "escalated-work-status-missing";
       }
     }
   }
@@ -353,14 +377,7 @@ async function publishWork({
     );
   }
 
-  return {
-    status,
-    prNumber,
-    tddVerified,
-    tidyDiff,
-    summary,
-    issueAction,
-  };
+  return { status, prNumber, tddVerified, tidyDiff, summary, issueAction };
 }
 
 module.exports = {

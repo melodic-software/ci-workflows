@@ -28,6 +28,8 @@ function makeHarness({
     ],
   },
   includeRestRequest = true,
+  restError = null,
+  graphqlMutationError = null,
   existingPrs = [],
 } = {}) {
   const calls = [];
@@ -59,6 +61,7 @@ function makeHarness({
     graphql: async (query, variables) => {
       calls.push(["graphql", query, variables]);
       if (/updateIssueFieldValue|createIssueFieldValue/u.test(query)) {
+        if (graphqlMutationError) throw graphqlMutationError;
         return {
           updateIssueFieldValue: {
             issueFieldValue: { name: HOLD_WORK_STATUS_OPTION },
@@ -90,6 +93,7 @@ function makeHarness({
       ? {
           request: async (route, params) => {
             calls.push(["request", route, params]);
+            if (restError) throw restError;
             return { data: [] };
           },
         }
@@ -310,6 +314,14 @@ for (const statusCase of ["needs-human", "blocked"]) {
         { field_id: 48484079, value: "needs-owner-decision" },
       ],
     });
+    const restIndex = h.calls.findIndex(([name]) => name === "request");
+    const commentIndex = h.calls.findIndex(
+      ([name]) => name === "issues.createComment",
+    );
+    assert.ok(
+      restIndex >= 0 && commentIndex > restIndex,
+      "Work status must transition before posting the escalation comment",
+    );
     assert.equal(
       h.calls.some(([name]) => name === "issues.update"),
       false,
@@ -395,4 +407,162 @@ test("factory-work.yml delegates publish-work declaratively to publish-factory-w
     `\${{ steps.mint.outputs.token || github.token }}`,
   );
   assert.equal(publishStep?.with?.["issue-token"], `\${{ github.token }}`);
+});
+
+test("missing Work status field warns gracefully, posts comment, and reports escalated-work-status-missing", async () => {
+  const tmp = makeTemporaryDirectory("publish-work-missing-field-");
+  const { artifactName, summaryPayload } = writeWorkArtifact(tmp, {
+    status: "needs-human",
+    summary: "Needs maintainer decision.",
+    tdd_proof: {
+      applicable: false,
+      failed_before_fix: false,
+      passed_after_fix: false,
+    },
+    tidy_diff_applied: false,
+  });
+  const h = makeHarness({ currentWorkStatus: "", workStatusField: null });
+  const res = await publishWork({
+    github: h.github,
+    context: h.context,
+    core: h.core,
+    env: {
+      SELECTED_ISSUE: "20309",
+      SLOT_ID: "slot-1",
+      ARTIFACT_NAME: artifactName,
+      OUTPUT_DIR: tmp,
+      PUSHED: "false",
+      BRANCH: "",
+      SUMMARY_PAYLOAD: summaryPayload,
+    },
+  });
+
+  assert.equal(res.status, "needs-human");
+  assert.equal(res.issueAction, "escalated-work-status-missing");
+  assert.equal(h.warnings.length, 1);
+  assert.match(h.warnings[0], /repository issue field or option not found/u);
+  assert.equal(
+    h.calls.some(([name]) => name === "request"),
+    false,
+  );
+  const commentCall = h.calls.find(([name]) => name === "issues.createComment");
+  assert.ok(commentCall);
+  assert.match(commentCall[1].body, /field or option is unavailable/u);
+});
+
+test("REST issue-field-values throw logs warning and falls back to GraphQL mutation, rethrowing only if both fail", async () => {
+  const tmp = makeTemporaryDirectory("publish-work-rest-fallback-");
+  const { artifactName, summaryPayload } = writeWorkArtifact(tmp, {
+    status: "needs-human",
+    summary: "REST endpoint returned 403.",
+    tdd_proof: {
+      applicable: false,
+      failed_before_fix: false,
+      passed_after_fix: false,
+    },
+    tidy_diff_applied: false,
+  });
+  const h = makeHarness({
+    currentWorkStatus: "agent-ready",
+    restError: new Error("HTTP 403 Forbidden"),
+  });
+  const res = await publishWork({
+    github: h.github,
+    context: h.context,
+    core: h.core,
+    env: {
+      SELECTED_ISSUE: "20309",
+      SLOT_ID: "slot-1",
+      ARTIFACT_NAME: artifactName,
+      OUTPUT_DIR: tmp,
+      PUSHED: "false",
+      BRANCH: "",
+      SUMMARY_PAYLOAD: summaryPayload,
+    },
+  });
+
+  assert.equal(res.issueAction, "escalated-needs-owner-decision");
+  assert.equal(h.warnings.length, 1);
+  assert.match(h.warnings[0], /falling back to GraphQL mutation/u);
+  const restIdx = h.calls.findIndex(([name]) => name === "request");
+  const gqlMutIdx = h.calls.findIndex(
+    ([name, query]) =>
+      name === "graphql" && /updateIssueFieldValue/u.test(String(query)),
+  );
+  const commentIdx = h.calls.findIndex(
+    ([name]) => name === "issues.createComment",
+  );
+  assert.ok(restIdx >= 0 && gqlMutIdx > restIdx && commentIdx > gqlMutIdx);
+
+  const bothFail = makeHarness({
+    currentWorkStatus: "agent-ready",
+    restError: new Error("REST 500"),
+    graphqlMutationError: new Error("GraphQL 500"),
+  });
+  await assert.rejects(
+    publishWork({
+      github: bothFail.github,
+      context: bothFail.context,
+      core: bothFail.core,
+      env: {
+        SELECTED_ISSUE: "20309",
+        SLOT_ID: "slot-1",
+        ARTIFACT_NAME: artifactName,
+        OUTPUT_DIR: tmp,
+        PUSHED: "false",
+        BRANCH: "",
+        SUMMARY_PAYLOAD: summaryPayload,
+      },
+    }),
+    /GraphQL 500/u,
+  );
+});
+
+test("already needs-owner-decision skips redundant write and arbitrary status maps to needs-human", async () => {
+  const tmp = makeTemporaryDirectory("publish-work-already-held-");
+  const { artifactName, summaryPayload } = writeWorkArtifact(tmp, {
+    status: "unexpected\u2014@evil-status",
+    summary: "Unknown status from agent output.",
+    tdd_proof: {
+      applicable: false,
+      failed_before_fix: false,
+      passed_after_fix: false,
+    },
+    tidy_diff_applied: false,
+  });
+  const h = makeHarness({ currentWorkStatus: "needs-owner-decision" });
+  const res = await publishWork({
+    github: h.github,
+    context: h.context,
+    core: h.core,
+    env: {
+      SELECTED_ISSUE: "20309",
+      SLOT_ID: "slot-1",
+      ARTIFACT_NAME: artifactName,
+      OUTPUT_DIR: tmp,
+      PUSHED: "false",
+      BRANCH: "",
+      SUMMARY_PAYLOAD: summaryPayload,
+    },
+  });
+
+  assert.equal(res.status, "needs-human");
+  assert.equal(h.outputs["work-status"], "needs-human");
+  assert.equal(res.issueAction, "escalated-already-needs-owner-decision");
+  assert.equal(
+    h.calls.some(([name]) => name === "request"),
+    false,
+  );
+  assert.equal(
+    h.calls.some(
+      ([name, query]) =>
+        name === "graphql" &&
+        /updateIssueFieldValue|createIssueFieldValue/u.test(String(query)),
+    ),
+    false,
+  );
+  const commentCall = h.calls.find(([name]) => name === "issues.createComment");
+  assert.ok(commentCall);
+  assert.match(commentCall[1].body, /Escalated \(needs-human\)/u);
+  assert.doesNotMatch(commentCall[1].body, /@evil-status|\u2014/u);
 });
