@@ -37,35 +37,10 @@ runs:
       shell: pwsh
       env:
         REQUIRED: ${{ inputs.analyzer-version }}
+        ACTION_PATH: ${{ github.action_path }}
       run: |
-        $required = $env:REQUIRED
-        $have = Get-Module -ListAvailable PSScriptAnalyzer |
-            Where-Object { $_.Version -eq [version]$required }
-        if (-not $have) {
-            try {
-                $module = @{
-                    Name               = 'PSScriptAnalyzer'
-                    RequiredVersion    = $required
-                    Scope              = 'CurrentUser'
-                    Force              = $true
-                    SkipPublisherCheck = $true
-                    ErrorAction        = 'Stop'
-                }
-                Install-Module @module
-            } catch {
-                $resource = @{
-                    Name            = 'PSScriptAnalyzer'
-                    Version         = $required
-                    Scope           = 'CurrentUser'
-                    TrustRepository = $true
-                    Reinstall       = $true
-                    ErrorAction     = 'Stop'
-                }
-                Install-PSResource @resource
-            }
-        }
-        Import-Module PSScriptAnalyzer -RequiredVersion $required -ErrorAction Stop
-        Write-Output "PSScriptAnalyzer $((Get-Module PSScriptAnalyzer).Version) on pwsh $($PSVersionTable.PSVersion)"
+        & "$env:ACTION_PATH/Ensure-Pssa.ps1" -AnalyzerVersion $env:REQUIRED
+        exit $LASTEXITCODE
 
     - name: Analyze
       shell: pwsh

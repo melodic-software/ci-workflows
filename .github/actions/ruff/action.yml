@@ -38,32 +38,4 @@ runs:
         CONFIG: ${{ inputs.config }}
         EXCLUDE: ${{ inputs.exclude }}
         VERSION: ${{ inputs.version }}
-      run: |
-        set -euo pipefail
-        if [[ ! -f "$CONFIG" ]]; then
-          echo "::error::ruff: config file not found: $CONFIG"
-          exit 2
-        fi
-        args=(--config "$CONFIG")
-        # extend-exclude via --config is the one additive exclude both `check` and
-        # `format` honor; `ruff format` has no --extend-exclude flag.
-        if [[ -n "${EXCLUDE// }" ]]; then
-          quoted=()
-          # set -f: entries are Ruff PATTERNS (e.g. fixtures/**) that bash would
-          # otherwise pathname-expand before Ruff sees them.
-          set -f
-          for e in $EXCLUDE; do quoted+=("'$e'"); done
-          set +f
-          IFS=,; joined="${quoted[*]}"; unset IFS
-          args+=(--config "extend-exclude=[$joined]")
-        fi
-        # -d '' takes the whole value so a multi-line input still splits; read hits
-        # EOF without finding that delimiter, hence the `|| true`.
-        paths=()
-        read -r -d '' -a paths <<<"$PATHS" || true
-        rc=0
-        # Run both checks even if the first fails, so a single run surfaces
-        # every issue; only `check` has a GitHub annotation format.
-        uvx "ruff@${VERSION}" check "${paths[@]}" "${args[@]}" --output-format=github || rc=1
-        uvx "ruff@${VERSION}" format --check "${paths[@]}" "${args[@]}" || rc=1
-        exit $rc
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

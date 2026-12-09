@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PATHS="${PATHS:-.}"
+: "${CONFIG:?}"
+EXCLUDE="${EXCLUDE:-}"
+: "${VERSION:?}"
+
+if [[ ! -f "$CONFIG" ]]; then
+  echo "::error::ruff: config file not found: $CONFIG"
+  exit 2
+fi
+
+args=(--config "$CONFIG")
+if [[ -n "${EXCLUDE// /}" ]]; then
+  quoted=()
+  set -f
+  for e in $EXCLUDE; do quoted+=("'$e'"); done
+  set +f
+  IFS=,
+  joined="${quoted[*]}"
+  unset IFS
+  args+=(--config "extend-exclude=[$joined]")
+fi
+
+paths=()
+read -r -d '' -a paths <<<"$PATHS" || true
+rc=0
+uvx "ruff@${VERSION}" check "${paths[@]}" "${args[@]}" --output-format=github || rc=1
+uvx "ruff@${VERSION}" format --check "${paths[@]}" "${args[@]}" || rc=1
+exit "$rc"

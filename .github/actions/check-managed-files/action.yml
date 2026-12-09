@@ -161,28 +161,11 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         script: |
-          require(`${process.env.ACTION_PATH}/../report-api-budget/api-budget.cjs`).watch(github, process.env.BUDGET_TOKEN);
-          const fs = require("node:fs");
           const path = require("node:path");
-          const { resolveMergeGroup } = require(`${process.env.ACTION_PATH}/merge-group.cjs`);
-          const pathsDir = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, "managed-files-guard-"));
-          const mode = await resolveMergeGroup({
-            github,
-            core,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            headRef: process.env.QUEUE_HEAD_REF,
-            baseRef: process.env.QUEUE_BASE_REF,
-            baseSha: process.env.QUEUE_BASE_SHA,
-            headSha: process.env.QUEUE_HEAD_SHA,
-            workspace: process.env.GITHUB_WORKSPACE,
-            pathsDir,
-          });
-          if (mode) {
-            core.setOutput("mode", mode);
-            core.setOutput("paths-dir", pathsDir);
-            core.info(`managed-files-guard merge-group mode: ${mode}`);
-          }
+          const { runMergeGroupStep } = require(
+            path.join(process.env.ACTION_PATH, "check.cjs"),
+          );
+          await runMergeGroupStep({ github, context, core, env: process.env });
 
     - name: Check out standards manifest source
       if: (steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'

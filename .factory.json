@@ -13,7 +13,12 @@
       "go",
       "markdown",
       "yaml"
-    ]
+    ],
+    "ratchets": {
+      "maxInlineRunLines": 25,
+      "maxInlineScriptLines": 15,
+      "bidiUnicode": "error"
+    }
   },
   "stages": {
     "code-review": {

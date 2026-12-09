@@ -500,14 +500,12 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     `\${{ steps.reconcile.outputs.status || 'skipped' }}`,
   );
 
+  const reconcileDir = path.join(
+    REPO_ROOT,
+    ".github/actions/reconcile-auto-merge",
+  );
   const actionText = fs.readFileSync(
-    path.join(
-      REPO_ROOT,
-      ".github",
-      "actions",
-      "reconcile-auto-merge",
-      "action.yml",
-    ),
+    path.join(reconcileDir, "action.yml"),
     "utf8",
   );
   const actionDoc = parseWorkflow(actionText);
@@ -543,6 +541,10 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
         step.with?.command === "evaluate-auto-merge",
     ),
   );
+  const reconcileOpsText = fs.readFileSync(
+    path.join(reconcileDir, "reconcile.cjs"),
+    "utf8",
+  );
   for (const [id, flag, mutation] of [
     ["arm", "should-enable", "enablePullRequestAutoMerge"],
     ["enqueue", "should-enqueue", "enqueuePullRequest"],
@@ -551,12 +553,13 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     ["disarm", "should-disable", "disablePullRequestAutoMerge"],
   ]) {
     const step = actionSteps.find((item) => item.id === id);
-    assert.ok(
-      step !== undefined,
-      `reconcile-auto-merge must define ${id} step`,
-    );
+    assert.ok(step, `reconcile-auto-merge must define ${id} step`);
     assert.match(String(step.if), new RegExp(`${flag} == 'true'`, "u"));
-    assert.match(String(step.with?.script), new RegExp(mutation, "u"));
+    assert.match(
+      String(step.with?.script),
+      new RegExp(`reconcile\\.${id}\\(`, "u"),
+    );
+    assert.match(reconcileOpsText, new RegExp(mutation, "u"));
   }
 
   const intakeOpsText = readScript("factory-intake-ops.cjs");
