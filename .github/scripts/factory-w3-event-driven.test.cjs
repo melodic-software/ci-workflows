@@ -6,31 +6,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
 function readWorkflow(name) {
   const file = path.join(REPO_ROOT, ".github", "workflows", name);
   const text = fs.readFileSync(file, "utf8");
   return { text, doc: parseWorkflow(text) };
-}
-
-function runGithubScript(script, { github, context, core, env }) {
-  const prev = {};
-  for (const [k, v] of Object.entries(env)) {
-    prev[k] = process.env[k];
-    process.env[k] = v;
-  }
-  const fn = new AsyncFunction("require", "github", "context", "core", script);
-  return Promise.resolve(fn(require, github, context, core)).finally(() => {
-    for (const [k, v] of Object.entries(prev)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  });
 }
 
 function evalWorkflowIf(
@@ -103,7 +88,7 @@ test("Q3 fail-closed: factory-intake emits dossier handoff artifact strictly for
     const handoffOutFile = path.join(scenarioDir, "handoff.json");
     const artifactName = "triage.json";
 
-    await runGithubScript(stageStep.with.script, {
+    await runFactoryScriptStep(stageStep, {
       github: {
         paginate: async () => [],
         graphql: async () => ({
@@ -155,7 +140,7 @@ test("Q3 fail-closed: factory-intake emits dossier handoff artifact strictly for
 
     const addedLabels = [];
     const applyOutputs = {};
-    await runGithubScript(applyStep.with.script, {
+    await runFactoryScriptStep(applyStep, {
       github: {
         paginate: async () => [
           { name: "bug" },
@@ -426,7 +411,7 @@ test("deterministic Feature pre-classifier skips intake LLM legs and escalates c
   const tmpDir = makeTemporaryDirectory("w3-det-feature-");
   const addedLabels = [];
   const outputs = {};
-  await runGithubScript(applyStep.with.script, {
+  await runFactoryScriptStep(applyStep, {
     github: {
       paginate: async () => [{ name: "needs-human" }],
       rest: {
@@ -499,7 +484,7 @@ test("deterministic verify-existing-fix pre-check skips dossier LLM legs and set
   );
   const tmpDir = makeTemporaryDirectory("w3-dossier-pivot-");
   const out = {};
-  await runGithubScript(stagePublish.with.script, {
+  await runFactoryScriptStep(stagePublish, {
     github: {},
     context: {},
     core: {
@@ -533,7 +518,7 @@ test("factory-sweep.yml checks .factory.json enabled before fetch-depth: 50 chec
 
   const runPreflight = async (getContentImpl) => {
     const out = {};
-    await runGithubScript(steps[preflightIdx].with.script, {
+    await runFactoryScriptStep(steps[preflightIdx], {
       github: { rest: { repos: { getContent: getContentImpl } } },
       context: { repo: { owner: "acme", repo: "demo" } },
       core: {

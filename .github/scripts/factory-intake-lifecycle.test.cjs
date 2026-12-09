@@ -6,6 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -19,27 +20,6 @@ function readIntakeWorkflow() {
   );
   const text = fs.readFileSync(file, "utf8");
   return { text, doc: parseWorkflow(text) };
-}
-
-function runGithubScript(script, { github, context, core, env }) {
-  const prev = {};
-  for (const [k, v] of Object.entries(env)) {
-    prev[k] = process.env[k];
-    process.env[k] = v;
-  }
-  const fn = new Function(
-    "require",
-    "github",
-    "context",
-    "core",
-    `return (async () => {\n${script}\n})();`,
-  );
-  return Promise.resolve(fn(require, github, context, core)).finally(() => {
-    for (const [k, v] of Object.entries(prev)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  });
 }
 
 function evalWorkflowIf(expr, { vars = {}, needs = {} }) {
@@ -138,7 +118,7 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
       },
     });
 
-    await runGithubScript(stageStep.with.script, {
+    await runFactoryScriptStep(stageStep, {
       github: makeStageGithub(),
       context: { repo: { owner: "acme", repo: "demo" } },
       core: { setOutput: () => {} },
@@ -191,7 +171,7 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
     const commentOutFile = path.join(tmp, "comment.md");
     const summaryPayloadFile = path.join(tmp, "summary.json");
 
-    await runGithubScript(applyStep.with.script, {
+    await runFactoryScriptStep(applyStep, {
       github: {
         paginate: async () => [
           { name: "enhancement" },
@@ -265,7 +245,7 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
     const createdComments = [];
     const updatedComments = [];
     const firstRunOrder = [];
-    await runGithubScript(commentStep.with.script, {
+    await runFactoryScriptStep(commentStep, {
       github: {
         rest: {
           issues: {
@@ -306,7 +286,7 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
-    await runGithubScript(stageStep.with.script, {
+    await runFactoryScriptStep(stageStep, {
       github: makeStageGithub(),
       context: { repo: { owner: "acme", repo: "demo" } },
       core: { setOutput: () => {} },
@@ -340,7 +320,7 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
     );
 
     issueBody = `${issueBody}\nAdded concrete API spec.`;
-    await runGithubScript(stageStep.with.script, {
+    await runFactoryScriptStep(stageStep, {
       github: makeStageGithub(),
       context: { repo: { owner: "acme", repo: "demo" } },
       core: { setOutput: () => {} },
@@ -359,7 +339,7 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
     assert.equal(dedup3.outputs["already-triaged"], "false");
     assert.equal(dedup3.outputs["existing-comment-id"], "5001");
 
-    await runGithubScript(applyStep.with.script, {
+    await runFactoryScriptStep(applyStep, {
       github: {
         paginate: async () => [
           { name: "enhancement" },
@@ -398,7 +378,7 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
       payloadFile: commentPayloadFile,
     });
     const retriageOrder = [];
-    await runGithubScript(commentStep.with.script, {
+    await runFactoryScriptStep(commentStep, {
       github: {
         rest: {
           issues: {
@@ -434,7 +414,7 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
 
     const failedOrder = [];
     await assert.rejects(
-      runGithubScript(commentStep.with.script, {
+      runFactoryScriptStep(commentStep, {
         github: {
           rest: {
             issues: {

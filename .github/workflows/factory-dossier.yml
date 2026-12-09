@@ -141,78 +141,27 @@ jobs:
 
       - name: Plan disjoint dossier phases
         id: plan
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           COMMAND_LABEL: ${{ inputs.command-label }}
           STAGE_ENABLED: ${{ steps.config.outputs.stage-enabled }}
           DOSSIER_ENABLED: ${{ steps.config.outputs.dossier-enabled }}
           BRANCH_PREFIX: ${{ steps.config.outputs.dossier-branch-prefix }}
-        run: |
-          set -euo pipefail
-          if [[ ! "$ISSUE_NUMBER" =~ ^[1-9][0-9]*$ ]]; then
-            echo "issue-number must be a positive integer." >&2
-            exit 1
-          fi
-          enabled="false"
-          if [[ "$STAGE_ENABLED" == "true" || "$DOSSIER_ENABLED" == "true" ]]; then
-            enabled="true"
-          fi
-          run_explore="false"
-          run_research="false"
-          run_prune="false"
-          if [[ "$enabled" == "true" ]]; then
-            case "$COMMAND_LABEL" in
-              needs-exploration) run_explore="true" ;;
-              needs-research) run_research="true" ;;
-              all|needs-prototype) run_explore="true"; run_research="true" ;;
-              prune) run_prune="true" ;;
-              *)
-                echo "Unsupported command-label: $COMMAND_LABEL" >&2
-                exit 1
-                ;;
-            esac
-          fi
-          {
-            echo "enabled=$enabled"
-            echo "dossier-branch=${BRANCH_PREFIX}${ISSUE_NUMBER}"
-            echo "run-explore=$run_explore"
-            echo "run-research=$run_research"
-            echo "run-prune=$run_prune"
-          } >>"$GITHUB_OUTPUT"
+        with:
+          runner: bash
+          script: factory-dossier-plan-phases.sh
 
       - name: Fetch open PRs and recent commits for existing-fix pre-check
         id: precheck-fetch
         if: ${{ steps.plan.outputs.run-explore == 'true' || steps.plan.outputs.run-research == 'true' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
           PRECHECK_INPUT: ${{ runner.temp }}/factory-dossier-precheck-input.json
         with:
-          script: |
-            const fs = require('node:fs');
-            const [prsRes, commitsRes] = await Promise.all([
-              github.rest.pulls.list({ ...context.repo, state: 'open', per_page: 50 }),
-              github.rest.repos.listCommits({ ...context.repo, sha: process.env.DEFAULT_BRANCH || 'main', per_page: 30 }),
-            ]);
-            const openPullRequests = (prsRes.data || []).map((pr) => ({
-              number: pr.number,
-              authorLogin: pr.user?.login || '',
-              title: pr.title || '',
-              body: pr.body || '',
-              headRef: pr.head?.ref || '',
-              isDraft: Boolean(pr.draft),
-            }));
-            const recentCommits = (commitsRes.data || []).map((c) => ({
-              sha: c.sha || '',
-              message: c.commit?.message || '',
-            }));
-            fs.writeFileSync(
-              process.env.PRECHECK_INPUT,
-              JSON.stringify({ issueNumber: Number(process.env.ISSUE_NUMBER), openPullRequests, recentCommits }),
-              'utf8',
-            );
+          script: dossier:precheck-fetch
 
       - name: Evaluate deterministic existing-fix pre-check
         id: precheck
@@ -226,7 +175,7 @@ jobs:
       - name: Stage issue context for dossier legs
         id: stage
         if: ${{ (steps.plan.outputs.run-explore == 'true' || steps.plan.outputs.run-research == 'true') && steps.precheck.outputs.existing-fix-pivot != 'true' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           COMMAND_LABEL: ${{ inputs.command-label }}
@@ -234,47 +183,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/factory-dossier-context
         with:
-          script: |
-            const fs = require('node:fs');
-            const path = require('node:path');
-            const MAX_COMMENTS = 30;
-            const MAX_COMMENT_BODY_CHARS = 4000;
-            const TRUNCATION_SUFFIX = '\n...[truncated]';
-            const truncateCommentBody = (raw) => {
-              const text = typeof raw === 'string' ? raw : '';
-              if (text.length <= MAX_COMMENT_BODY_CHARS) return text;
-              let cut = MAX_COMMENT_BODY_CHARS - TRUNCATION_SUFFIX.length;
-              const code = text.charCodeAt(cut - 1);
-              if (code >= 0xd800 && code <= 0xdbff) cut -= 1;
-              return `${text.slice(0, cut)}${TRUNCATION_SUFFIX}`;
-            };
-            const issueNumber = Number(process.env.ISSUE_NUMBER);
-            const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
-            const rawComments = await github.paginate(github.rest.issues.listComments, {
-              ...context.repo,
-              issue_number: issueNumber,
-              per_page: 100,
-            });
-            const comments = rawComments.slice(-MAX_COMMENTS).map((c) => ({
-              id: typeof c.id === 'number' ? c.id : null,
-              author: c.user?.login || '',
-              author_type: c.user?.type || 'User',
-              created_at: c.created_at || '',
-              body: truncateCommentBody(c.body),
-            }));
-            const payload = {
-              kind: 'dossier',
-              issue_number: issueNumber,
-              command_label: process.env.COMMAND_LABEL,
-              dossier_branch: process.env.DOSSIER_BRANCH,
-              title: issue.title || '',
-              body: issue.body || '',
-              labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),
-              comments,
-            };
-            fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
-            fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
-            core.setOutput('artifact-name', `factory-dossier-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
+          script: dossier:stage-context
 
       - name: Upload dossier context artifact
         if: ${{ steps.stage.outputs.artifact-name != '' }}
@@ -646,7 +555,7 @@ jobs:
       - name: Stage disjoint dossier files and check pivot
         id: stage
         if: ${{ needs.resolve-config.outputs.run-prune != 'true' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           EXPLORE_ART: ${{ steps.select.outputs.explore }}
           RESEARCH_ART: ${{ steps.select.outputs.research }}
@@ -654,29 +563,7 @@ jobs:
           ARTIFACT_DIR: ${{ runner.temp }}/dossier-artifacts
           STAGE_DIR: ${{ runner.temp }}/dossier-staged
         with:
-          script: |
-            const fs = require('node:fs');
-            const path = require('node:path');
-            fs.mkdirSync(process.env.STAGE_DIR, { recursive: true });
-            let pivot = process.env.PRECHECK_PIVOT === 'true';
-            const events = [];
-            for (const [envKey, targetName, evt] of [
-              ['EXPLORE_ART', 'explore.md', 'explored'],
-              ['RESEARCH_ART', 'research.md', 'researched'],
-            ]) {
-              const name = process.env[envKey];
-              if (!name) continue;
-              const full = path.join(process.env.ARTIFACT_DIR, name);
-              if (!fs.existsSync(full)) continue;
-              const payload = JSON.parse(fs.readFileSync(full, 'utf8'));
-              if (payload.existing_fix_detected === true) pivot = true;
-              if (typeof payload.markdown === 'string' && payload.markdown.trim() !== '') {
-                fs.writeFileSync(path.join(process.env.STAGE_DIR, targetName), `${payload.markdown.trim()}\n`, 'utf8');
-                events.push(evt);
-              }
-            }
-            core.setOutput('pivot', String(pivot));
-            core.setOutput('events', events.join(','));
+          script: dossier:stage-files
 
       - name: Create verified dossier branch commit atomically
         id: push
@@ -730,48 +617,16 @@ jobs:
         id: comment
         if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
         continue-on-error: true
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           COMMENT_OUT: ${{ runner.temp }}/factory-dossier-comment.md
         with:
-          script: |
-            const fs = require('node:fs');
-            const MARKER = '<!-- factory-dossier-summary -->';
-            const TRUSTED_BOTS = new Set(['github-actions', 'melodic-automation-lanes']);
-            const issueNumber = Number(process.env.ISSUE_NUMBER);
-            if (!process.env.COMMENT_OUT || !fs.existsSync(process.env.COMMENT_OUT)) return;
-            const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
-            const comments = await github.paginate(github.rest.issues.listComments, {
-              ...context.repo,
-              issue_number: issueNumber,
-              per_page: 100,
-            });
-            const existing = comments.findLast((c) => {
-              const baseLogin = String(c.user?.login || '').replace(/\[bot\]$/iu, '').toLowerCase();
-              return (
-                c.user?.type === 'Bot' &&
-                TRUSTED_BOTS.has(baseLogin) &&
-                typeof c.body === 'string' &&
-                c.body.includes(MARKER)
-              );
-            });
-            let persisted = false;
-            if (existing && Number.isInteger(existing.id) && existing.id > 0) {
-              try {
-                await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
-                persisted = true;
-              } catch (err) {
-                if (err?.status !== 404 && err?.response?.status !== 404) throw err;
-              }
-            }
-            if (!persisted) {
-              await github.rest.issues.createComment({ ...context.repo, issue_number: issueNumber, body });
-            }
+          script: dossier:post-comment
 
       - name: Emit past-tense events and stage step summary
         id: emit
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           COMMAND_LABEL: ${{ inputs.command-label }}
@@ -783,78 +638,7 @@ jobs:
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-dossier-summary.json
           COMPENSATION_PAYLOAD: ${{ runner.temp }}/factory-dossier-compensation-input.json
         with:
-          script: |
-            const fs = require('node:fs');
-            const issueNumber = Number(process.env.ISSUE_NUMBER);
-            const rawEvents = (process.env.EVENTS || '').split(',').filter(Boolean);
-            if (process.env.COMMAND_LABEL === 'needs-prototype' && rawEvents.length > 0 && !rawEvents.includes('prototyped')) {
-              rawEvents.push('prototyped');
-            }
-            const labelsAdded = [];
-            const labelsRemoved = [];
-            let emittedEvents = [];
-            let trackerWriteError = null;
-            try {
-              const [repoLabels, issueLabels] = await Promise.all([
-                github.paginate(github.rest.issues.listLabelsForRepo, { ...context.repo, per_page: 100 }),
-                github.paginate(github.rest.issues.listLabelsOnIssue, { ...context.repo, issue_number: issueNumber, per_page: 100 }),
-              ]);
-              const existing = new Set(repoLabels.map((l) => l.name));
-              const alreadyOnIssue = new Set(issueLabels.map((l) => l.name));
-              emittedEvents = rawEvents.filter((l) => existing.has(l));
-              const newlyAdded = emittedEvents.filter((l) => !alreadyOnIssue.has(l));
-              if (newlyAdded.length > 0) {
-                await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels: newlyAdded });
-                labelsAdded.push(...newlyAdded);
-              }
-              if (process.env.COMMAND_LABEL && process.env.COMMAND_LABEL !== 'prune' && process.env.COMMAND_LABEL !== 'all') {
-                try {
-                  await github.rest.issues.removeLabel({ ...context.repo, issue_number: issueNumber, name: process.env.COMMAND_LABEL });
-                  labelsRemoved.push(process.env.COMMAND_LABEL);
-                } catch (error) {
-                  if (error.status !== 404) throw error;
-                }
-              }
-            } catch (error) {
-              trackerWriteError = error instanceof Error ? error.message : String(error);
-            }
-            if (trackerWriteError) {
-              if (process.env.COMPENSATION_PAYLOAD) {
-                fs.writeFileSync(
-                  process.env.COMPENSATION_PAYLOAD,
-                  JSON.stringify({
-                    issueNumber,
-                    dossierBranch: process.env.DOSSIER_BRANCH || '',
-                    branchPushed: process.env.BRANCH_PUSHED === 'true',
-                    labelsAdded,
-                    labelsRemoved,
-                    trackerWriteError,
-                  }),
-                  'utf8',
-                );
-              }
-              core.setOutput('emitted-events', '');
-              core.setOutput('compensation-needed', 'true');
-              return;
-            }
-            core.setOutput('compensation-needed', 'false');
-            core.setOutput('emitted-events', emittedEvents.join(','));
-            fs.writeFileSync(
-              process.env.SUMMARY_PAYLOAD,
-              JSON.stringify({
-                stageId: `factory-dossier (#${issueNumber})`,
-                status: 'pass',
-                summary: `Dossier command '${process.env.COMMAND_LABEL}' completed (${emittedEvents.join(', ') || 'no events'})`,
-                metrics: {
-                  branch: process.env.DOSSIER_BRANCH || 'none',
-                  command: process.env.COMMAND_LABEL || 'none',
-                  eventsEmitted: emittedEvents.join(', ') || 'none',
-                  verifyExistingFixPivot: process.env.PIVOT === 'true',
-                  pruned: process.env.PRUNED === 'true',
-                },
-              }),
-              'utf8',
-            );
+          script: dossier:emit-events
 
       - name: Plan dossier tracker compensation
         id: plan-compensation
@@ -867,33 +651,13 @@ jobs:
       - name: Execute dossier tracker compensation and fail closed
         id: compensate-tracker
         if: ${{ !cancelled() && steps.plan-compensation.outputs.compensation-required == 'true' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
           COMPENSATION_ACTIONS: ${{ steps.plan-compensation.outputs.compensation-actions }}
           COMPENSATION_SUMMARY: ${{ steps.plan-compensation.outputs.compensation-summary }}
         with:
-          script: |
-            const issueNumber = Number(process.env.ISSUE_NUMBER);
-            const actions = JSON.parse(process.env.COMPENSATION_ACTIONS || '[]');
-            for (const action of Array.isArray(actions) ? actions : []) {
-              if (typeof action !== 'string') continue;
-              if (action.startsWith('revert-added-labels:')) {
-                for (const name of action.slice('revert-added-labels:'.length).split(',').filter(Boolean)) {
-                  try {
-                    await github.rest.issues.removeLabel({ ...context.repo, issue_number: issueNumber, name });
-                  } catch (err) {
-                    if (err?.status !== 404) core.warning(`Compensation failed removing label ${name}: ${err?.message || err}`);
-                  }
-                }
-              } else if (action.startsWith('restore-command-labels:')) {
-                const labels = action.slice('restore-command-labels:'.length).split(',').filter(Boolean);
-                if (labels.length > 0) {
-                  await github.rest.issues.addLabels({ ...context.repo, issue_number: issueNumber, labels });
-                }
-              }
-            }
-            throw new Error(process.env.COMPENSATION_SUMMARY || 'Dossier tracker write failed and required compensation.');
+          script: dossier:compensate
 
       - name: Write dossier step summary
         if: ${{ !cancelled() && steps.emit.outcome == 'success' && steps.emit.outputs.compensation-needed != 'true' }}

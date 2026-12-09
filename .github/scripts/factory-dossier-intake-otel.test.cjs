@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -121,7 +122,7 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
     },
   ];
 
-  await runGithubScript(commentStep.with.script, {
+  await runFactoryScriptStep(commentStep, {
     github: {
       paginate: async () => existingComments,
       rest: {
@@ -220,7 +221,7 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
     },
   });
 
-  await runGithubScript(commentStep.with.script, {
+  await runFactoryScriptStep(commentStep, {
     github: {
       paginate: async () => existingComments,
       rest: {
@@ -248,7 +249,7 @@ test("factory-dossier.yml posts and updates a sanitized sticky summary comment r
   assert.equal(updated[0].comment_id, 202);
   assert.ok(updated[0].body.includes("`false`"));
 
-  await runGithubScript(commentStep.with.script, {
+  await runFactoryScriptStep(commentStep, {
     github: {
       paginate: async () => existingComments,
       rest: {
@@ -329,7 +330,7 @@ test("factory-intake.yml exposes dossier-command output for 0, 1, and multiple m
       "utf8",
     );
     const outputs = {};
-    await runGithubScript(applyStep.with.script, {
+    await runFactoryScriptStep(applyStep, {
       github: {
         paginate: async () => allRepoLabels.map((name) => ({ name })),
         rest: {
@@ -743,7 +744,7 @@ test("factory-dossier.yml stages latest 30 issue comments with 4000-char truncat
 
   const paginateCalls = [];
   const outputs = {};
-  await runGithubScript(stageStep.with.script, {
+  await runFactoryScriptStep(stageStep, {
     github: {
       paginate: async (fn, params) => {
         paginateCalls.push({ fn, params });

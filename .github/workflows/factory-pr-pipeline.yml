@@ -273,7 +273,7 @@ jobs:
 
       - name: Fetch PR metadata and GraphQL review threads
         id: fetch
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ inputs.head-sha }}
@@ -286,61 +286,11 @@ jobs:
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
         with:
-          script: |
-            const fs = require('node:fs');
-            const pullNumber = Number(process.env.PR_NUMBER);
-            const pr = (await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })).data;
-            const repoFull = `${context.repo.owner}/${context.repo.repo}`;
-            const apiSameRepo = Boolean(
-              pr.head?.repo?.full_name === repoFull &&
-              pr.base?.repo?.full_name === repoFull &&
-              String(pr.head?.repo?.id ?? '') === String(process.env.GITHUB_REPOSITORY_ID ?? '') &&
-              pr.head?.repo?.id === pr.base?.repo?.id,
-            );
-            const eventSameRepo =
-              process.env.EVENT_HAS_PR !== 'true' ||
-              (process.env.EVENT_HEAD_REPO_FULL_NAME === repoFull &&
-                String(process.env.EVENT_HEAD_REPO_ID ?? '') === String(process.env.GITHUB_REPOSITORY_ID ?? ''));
-            core.setOutput('is-same-repo', String(apiSameRepo && eventSameRepo));
-            const isDependabot = String(pr.user?.login || '').toLowerCase() === 'dependabot[bot]';
-            core.setOutput('is-dependabot', String(isDependabot));
-            fs.writeFileSync(
-              process.env.META_FILE,
-              JSON.stringify({
-                pullNumber, baseSha: pr.base?.sha || '', baseRef: pr.base?.ref || 'main',
-                title: pr.title || '', body: pr.body || '', commitsCount: pr.commits || 1,
-                commitsTruncated: (pr.commits || 0) > 250,
-              }),
-              'utf8',
-            );
-            if (isDependabot) {
-              const commits = await github.paginate(github.rest.pulls.listCommits, { ...context.repo, pull_number: pullNumber, per_page: 100 });
-              fs.writeFileSync(
-                process.env.DEPENDABOT_FILE,
-                JSON.stringify({
-                  repository: repoFull,
-                  pr: { authorLogin: pr.user?.login || '', authorId: pr.user?.id, title: pr.title || '', body: pr.body || '', headSha: process.env.HEAD_SHA, headRef: pr.head?.ref || '' },
-                  commits: commits.map((c) => ({ sha: c.sha, authorId: c.author?.id, authorLogin: c.author?.login || '', committerId: c.committer?.id, verified: c.commit?.verification?.verified === true, verificationReason: c.commit?.verification?.reason || '', message: c.commit?.message || '' })),
-                  commitsTruncated: commits.length !== (pr.commits || 0),
-                }),
-                'utf8',
-              );
-            }
-            core.setOutput('context-artifact', `factory-pr-context-${pullNumber}-${process.env.RUN_ATTEMPT}`);
-            core.setOutput('threads-artifact', `factory-pr-threads-${pullNumber}-${process.env.RUN_ATTEMPT}`);
-            core.setOutput('shard-artifact-prefix', `factory-pr-shard-${pullNumber}-${process.env.RUN_ATTEMPT}`);
-            const query = `query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }`;
-            const gql = await github.graphql(query, { owner: context.repo.owner, repo: context.repo.repo, number: pullNumber });
-            const rawThreads = gql?.repository?.pullRequest?.reviewThreads?.nodes || [];
-            const threads = rawThreads.map((t) => {
-              const first = t.comments?.nodes?.[0] || {};
-              return { id: String(t.id), authorLogin: first.author?.login || '', authorType: first.author?.__typename || 'User', body: first.body || '', path: t.path || '', isOutdated: Boolean(t.isOutdated), resolved: Boolean(t.isResolved) };
-            });
-            fs.writeFileSync(process.env.THREADS_FILE, JSON.stringify({ threads }), 'utf8');
+          script: pr-pipeline:fetch-metadata
 
       - name: Compute local git diff raw and numstat metadata
         id: git-diff
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
@@ -352,50 +302,9 @@ jobs:
           NUMSTAT_FILE: ${{ runner.temp }}/diff-numstat.bin
           PATHS_FILE: ${{ runner.temp }}/diff-paths.bin
           SELECT_PAYLOAD: ${{ runner.temp }}/select-paths-payload.json
-        run: |
-          set -euo pipefail
-          basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          echo "::add-mask::$basic"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
-          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
-
-          base_sha="$(node -e 'const fs = require("node:fs"); const m = JSON.parse(fs.readFileSync(process.env.META_FILE, "utf8")); process.stdout.write(m.baseSha || "");')"
-          if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
-            base_sha="$CHECKED_OUT_SHA"
-          fi
-          git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$HEAD_SHA"
-          if ! git cat-file -e "$base_sha^{commit}" 2>/dev/null; then
-            git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base_sha"
-          fi
-
-          merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
-          if [[ -z "$merge_base" ]]; then
-            git fetch --quiet --no-tags --filter=blob:none origin "$base_sha" "$HEAD_SHA" || true
-            merge_base="$(git merge-base "$base_sha" "$HEAD_SHA" 2>/dev/null || true)"
-          fi
-          if [[ -z "$merge_base" ]]; then
-            merge_base="$(gh api "repos/$REPO/compare/$base_sha...$HEAD_SHA" --jq .merge_base_commit.sha 2>/dev/null || true)"
-            if [[ "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
-              git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$merge_base"
-            fi
-          fi
-          if [[ ! "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "Could not resolve merge base between $base_sha and $HEAD_SHA." >&2
-            exit 1
-          fi
-
-          git --literal-pathspecs -c core.quotePath=false diff --raw --no-abbrev -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$RAW_FILE"
-          git --literal-pathspecs -c core.quotePath=false diff --numstat -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$NUMSTAT_FILE"
-          echo "merge-base=$merge_base" >>"$GITHUB_OUTPUT"
-          node -e '
-            const fs = require("node:fs");
-            fs.writeFileSync(process.env.SELECT_PAYLOAD, JSON.stringify({
-              rawFile: process.env.RAW_FILE,
-              numstatFile: process.env.NUMSTAT_FILE,
-              pathsOutputFile: process.env.PATHS_FILE,
-            }));
-          '
+        with:
+          runner: bash
+          script: factory-pr-pipeline-git-diff.sh
 
       - name: Select reviewable paths for patch extraction
         if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
@@ -1163,7 +1072,7 @@ jobs:
 
       - name: Enforce fail-closed gates and publish sticky verdict comment
         id: verdict
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ inputs.head-sha }}
@@ -1182,119 +1091,7 @@ jobs:
           COMMENT_OUT: ${{ runner.temp }}/factory-pr-verdict-comment.md
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-pr-pipeline-summary.json
         with:
-          script: |
-            const fs = require('node:fs');
-            const reduced = JSON.parse(process.env.REDUCED_JSON || '{}');
-            let resolvedCount = 0;
-
-            if (process.env.CTX_RESULT === 'success') {
-              const autoIds = JSON.parse(process.env.AUTO_RESOLVE_IDS || '[]');
-              const resolveMutation = `
-                mutation($threadId: ID!) {
-                  resolveReviewThread(input: { threadId: $threadId }) {
-                    thread { id isResolved }
-                  }
-                }
-              `;
-              for (const threadId of autoIds) {
-                if (typeof threadId !== 'string' || threadId === '') continue;
-                try {
-                  const res = await github.graphql(resolveMutation, { threadId });
-                  if (res?.resolveReviewThread?.thread?.isResolved) resolvedCount += 1;
-                } catch (error) {
-                  core.info(`Could not resolve thread ${threadId}: ${error.message}`);
-                }
-              }
-            }
-
-            const codeVerdict = String(reduced.codeVerdict || 'fail');
-            const codeProvenance = String(reduced.codeProvenance || '');
-            const secVerdict = String(reduced.securityVerdict || 'fail');
-            const secProvenance = String(reduced.securityProvenance || '');
-            const secSkipReason = String(reduced.securitySkipReason || '');
-            const specStatus = String(reduced.specStatus || 'hold');
-            const specProvenance = String(reduced.specProvenance || '');
-            const verifyHold = Boolean(reduced.verifyHold);
-            const outcome = String(reduced.pipelineOutcome || 'fail');
-            const reasons = Array.isArray(reduced.failureReasons) ? reduced.failureReasons : [];
-            const holdReasons = Array.isArray(reduced.holdReasons) ? reduced.holdReasons : [];
-
-            core.setOutput('code-review-verdict', codeVerdict);
-            core.setOutput('security-review-verdict', secVerdict);
-            core.setOutput('spec-verify-status', specStatus);
-            core.setOutput('verify-hold', String(verifyHold));
-            core.setOutput('auto-resolved-threads', String(resolvedCount));
-            core.setOutput('pipeline-outcome', outcome);
-
-            const stageStatus = outcome === 'pass' ? 'pass' : outcome === 'hold' ? 'hold' : 'fail';
-            const summaryFindings = Array.isArray(reduced.findingsSummary) ? reduced.findingsSummary : [];
-            const codeMetric = codeProvenance
-              ? `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s), provenance: ${codeProvenance})`
-              : `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s))`;
-            const secMetric = secVerdict === 'skip' && secSkipReason
-              ? `skip (reason: ${secSkipReason})`
-              : secProvenance
-                ? `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s), provenance: ${secProvenance})`
-                : `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s))`;
-            fs.writeFileSync(
-              process.env.SUMMARY_PAYLOAD,
-              JSON.stringify({
-                stageId: `factory-pr-pipeline (PR #${process.env.PR_NUMBER})`,
-                status: stageStatus,
-                summary:
-                  reasons.length > 0
-                    ? reasons.join('; ')
-                    : holdReasons.length > 0
-                      ? holdReasons.join('; ')
-                      : `Pipeline ${outcome} at ${(process.env.HEAD_SHA || '').slice(0, 7)}`,
-                metrics: {
-                  headSha: (process.env.HEAD_SHA || '').slice(0, 7),
-                  diffCoverage: `${process.env.COVERAGE_MODE || 'full'} (${process.env.SHARD_COUNT || '1'} shard(s))`,
-                  mergeRisk: `${process.env.RISK_TIER || 'unknown'} (${process.env.RISK_SCORE || '0'}/100, escalated=${process.env.RISK_ESC || 'false'})`,
-                  dependabotTier:
-                    process.env.DEPENDABOT_TIER && process.env.DEPENDABOT_TIER !== 'not-dependabot'
-                      ? `${process.env.DEPENDABOT_TIER}${process.env.DEPENDABOT_REASONS ? ` (${process.env.DEPENDABOT_REASONS})` : ''}`
-                      : 'n/a',
-                  codeReview: codeMetric,
-                  securityReview: secMetric,
-                  specVerify: specProvenance ? `${specStatus} (verifyHold=${verifyHold}, provenance: ${specProvenance})` : `${specStatus} (verifyHold=${verifyHold})`,
-                  botThreadsResolved: `${resolvedCount} (invariant-protected: ${process.env.INVARIANT_COUNT || '0'})`,
-                  pipelineOutcome: outcome,
-                },
-              }),
-              'utf8',
-            );
-
-            const prNum = Number(process.env.PR_NUMBER || '0');
-            if (Number.isInteger(prNum) && prNum > 0 && fs.existsSync(process.env.COMMENT_OUT)) {
-              try {
-                const marker = '<!-- factory-pr-pipeline-verdict -->';
-                const comments = fs.existsSync(process.env.COMMENTS_FILE)
-                  ? JSON.parse(fs.readFileSync(process.env.COMMENTS_FILE, 'utf8'))
-                  : await github.paginate(github.rest.issues.listComments, { ...context.repo, issue_number: prNum, per_page: 100 });
-                const existing = comments.find(
-                  (c) => c.user?.type === 'Bot' && c.user?.login === 'github-actions[bot]' && typeof c.body === 'string' && c.body.includes(marker),
-                );
-                if (existing || outcome !== 'pass' || summaryFindings.length > 0 || codeProvenance !== '' || secProvenance !== '' || specProvenance !== '' || secSkipReason !== '') {
-                  const body = fs.readFileSync(process.env.COMMENT_OUT, 'utf8');
-                  if (existing) {
-                    await github.rest.issues.updateComment({ ...context.repo, comment_id: existing.id, body });
-                  } else {
-                    await github.rest.issues.createComment({ ...context.repo, issue_number: prNum, body });
-                  }
-                }
-              } catch (error) {
-                core.warning(`Could not publish verdict PR comment: ${error.message}`);
-              }
-            }
-
-            if (reduced.shouldSetFailed || outcome === 'fail') {
-              core.setFailed(
-                reasons.length > 0
-                  ? `Factory PR Pipeline failed: ${reasons.join('; ')}`
-                  : 'Factory PR Pipeline failed (fail-closed gate triggered).',
-              );
-            }
+          script: pr-pipeline:publish-verdict
 
       - name: Write pipeline step summary
         if: ${{ always() && !cancelled() }}

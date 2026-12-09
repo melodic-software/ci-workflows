@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -225,42 +226,6 @@ test("intake-triage, dossier-explore, and dossier-research prompts instruct read
   }
 });
 
-async function runWorkflowGithubScript(
-  script,
-  {
-    env = {},
-    github = {},
-    context = { repo: { owner: "acme", repo: "demo" } },
-  } = {},
-) {
-  const prev = {};
-  for (const [key, value] of Object.entries(env)) {
-    prev[key] = process.env[key];
-    process.env[key] = String(value);
-  }
-  const outputs = {};
-  const core = {
-    setOutput: (k, v) => {
-      outputs[k] = String(v);
-    },
-    info: () => {},
-  };
-  try {
-    await new AsyncFunction("require", "core", "github", "context", script)(
-      require,
-      core,
-      github,
-      context,
-    );
-  } finally {
-    for (const [key, value] of Object.entries(prev)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-  return { outputs };
-}
-
 test("factory-pr-pipeline-unblock.yml omits round marker on mint/push failure so head SHA can be retried cleanly", async () => {
   const { text, doc } = readWorkflow("factory-pr-pipeline-unblock.yml");
   assert.doesNotMatch(
@@ -353,8 +318,17 @@ test("factory-pr-pipeline-unblock.yml omits round marker on mint/push failure so
       },
     };
 
-    const stageRes = await runWorkflowGithubScript(stageStep.with.script, {
+    const stageOutputs = {};
+    await runFactoryScriptStep(stageStep, {
       github,
+      context: { repo: { owner: "melodic-software", repo: "demo" } },
+      core: {
+        setOutput: (key, value) => {
+          stageOutputs[key] = String(value);
+        },
+        info: () => {},
+        warning: () => {},
+      },
       env: {
         PR_NUMBER: "21239",
         ELIGIBLE: "true",
@@ -379,6 +353,7 @@ test("factory-pr-pipeline-unblock.yml omits round marker on mint/push failure so
         SUMMARY_PAYLOAD: summaryPayloadPath,
       },
     });
+    const stageRes = { outputs: stageOutputs };
 
     const commentPayload = fs.existsSync(commentPayloadPath)
       ? JSON.parse(fs.readFileSync(commentPayloadPath, "utf8"))
@@ -395,8 +370,17 @@ test("factory-pr-pipeline-unblock.yml omits round marker on mint/push failure so
       );
     }
 
-    const publishRes = await runWorkflowGithubScript(publishStep.with.script, {
+    const publishOutputs = {};
+    await runFactoryScriptStep(publishStep, {
       github,
+      context: { repo: { owner: "melodic-software", repo: "demo" } },
+      core: {
+        setOutput: (key, value) => {
+          publishOutputs[key] = String(value);
+        },
+        info: () => {},
+        warning: () => {},
+      },
       env: {
         PR_NUMBER: "21239",
         UNBLOCK_STATUS: stageRes.outputs["unblock-status"],
@@ -410,6 +394,7 @@ test("factory-pr-pipeline-unblock.yml omits round marker on mint/push failure so
         COMMENT_OUT: commentOutPath,
       },
     });
+    const publishRes = { outputs: publishOutputs };
 
     const body = updatedComments[0]?.body ?? postedComments[0]?.body ?? "";
     return {
