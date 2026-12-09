@@ -52,36 +52,15 @@ runs:
       id: changed-files
       if: github.event_name == 'pull_request'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
       with:
         script: |
-          const fs = require("node:fs");
-          const outputPath = `${process.env.RUNNER_TEMP}/change-detection-files.txt`;
-          try {
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
-              per_page: 100,
-            });
-            // The endpoint reports at most 3,000 files; at that cap the
-            // listing may be incomplete, and matching an incomplete listing
-            // could read a lane as out-of-scope when an unlisted file needed
-            // it. Fail OPEN instead.
-            if (files.length >= 3000) {
-              core.warning(
-                `PR file listing hit the 3,000-file API cap (${files.length} files); treating every filter group as relevant.`,
-              );
-              core.setOutput("failed", "true");
-              return;
-            }
-            const names = files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
-            fs.writeFileSync(outputPath, names.length > 0 ? `${names.join("\n")}\n` : "", "utf8");
-            core.setOutput("path", outputPath);
-            core.setOutput("failed", "false");
-          } catch (error) {
-            core.warning(`Could not list PR files: ${error.message}`);
-            core.setOutput("failed", "true");
-          }
+          const path = require("node:path");
+          const { listChangedFiles } = require(
+            path.join(process.env.ACTION_PATH, "detect.cjs"),
+          );
+          await listChangedFiles({ github, context, core, env: process.env });
 
     - name: Match changed files against filters
       id: match

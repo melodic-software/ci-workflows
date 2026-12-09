@@ -349,6 +349,7 @@ test("the action writes only zero api-calls and api-routes lines for a job that 
 test("nothing in the action or the workflow reads GET /rate_limit", () => {
   const sources = [
     ACTION_TEXT,
+    fs.readFileSync(path.join(ACTION_DIR, "report.sh"), "utf8"),
     fs.readFileSync(LIB, "utf8"),
     fs.readFileSync(path.join(ACTION_DIR, "api-budget.cjs"), "utf8"),
     WORKFLOW_TEXT,

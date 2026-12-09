@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+FILES="${FILES:-}"
+BUILTIN="${BUILTIN:-}"
+SCHEMAFILE="${SCHEMAFILE:-}"
+NO_CACHE="${NO_CACHE:-false}"
+OUTPUT_FORMAT="${OUTPUT_FORMAT:-}"
+DEFAULT_FILETYPE="${DEFAULT_FILETYPE:-}"
+: "${VERSION:?}"
+
+if [[ -z "${FILES// /}" ]]; then
+  echo '::error::files is required.'
+  exit 1
+fi
+if [[ -n "${BUILTIN// /}" && -n "${SCHEMAFILE// /}" ]]; then
+  echo '::error::Set only one of builtin-schema or schemafile, not both.'
+  exit 1
+fi
+if [[ -z "${BUILTIN// /}" && -z "${SCHEMAFILE// /}" ]]; then
+  echo '::error::Set one of builtin-schema or schemafile.'
+  exit 1
+fi
+
+args=()
+if [[ -n "${BUILTIN// /}" ]]; then args+=(--builtin-schema "$BUILTIN"); fi
+if [[ -n "${SCHEMAFILE// /}" ]]; then args+=(--schemafile "$SCHEMAFILE"); fi
+if [[ "$NO_CACHE" == "true" ]]; then args+=(--no-cache); fi
+if [[ -n "${OUTPUT_FORMAT// /}" ]]; then args+=(--output-format "$OUTPUT_FORMAT"); fi
+if [[ -n "${DEFAULT_FILETYPE// /}" ]]; then args+=(--default-filetype "$DEFAULT_FILETYPE"); fi
+
+shopt -s nullglob
+# shellcheck disable=SC2206
+targets=($FILES)
+shopt -u nullglob
+if [[ ${#targets[@]} -eq 0 ]]; then
+  echo "::error::files expanded to no existing paths: ${FILES}"
+  exit 1
+fi
+
+uvx "check-jsonschema@${VERSION}" "${args[@]}" "${targets[@]}"
