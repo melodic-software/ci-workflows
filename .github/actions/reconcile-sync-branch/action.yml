@@ -1,0 +1,53 @@
+name: Reconcile Sync Branch
+description: >-
+  Delete and replace the standards-sync branch when target repository branch
+  rules forbid updating it in place and the prepared tree differs.
+
+inputs:
+  token:
+    description: Target-scoped GitHub App token used to read rules and delete the sync branch.
+    required: true
+  base-sha:
+    description: Commit SHA of the target repository default branch head.
+    required: true
+  base-tree:
+    description: Tree SHA of the target repository default branch head.
+    required: true
+  branch:
+    description: Sync branch name on the target repository.
+    required: true
+  owner:
+    description: Target repository owner login.
+    required: true
+  prepared-tree:
+    description: Tree SHA of the prepared sync working tree.
+    required: true
+  repo:
+    description: Target repository name.
+    required: true
+
+outputs:
+  branch-operation:
+    description: Outcome of branch reconciliation ('kept', 'replaced', or 'closed').
+    value: ${{ steps.replace.outputs.branch-operation }}
+
+runs:
+  using: composite
+  steps:
+    - name: Replace the sync branch when the target refuses its update
+      id: replace
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        BASE_SHA: ${{ inputs.base-sha }}
+        BASE_TREE: ${{ inputs.base-tree }}
+        BRANCH: ${{ inputs.branch }}
+        OWNER: ${{ inputs.owner }}
+        PREPARED_TREE: ${{ inputs.prepared-tree }}
+        REPO: ${{ inputs.repo }}
+      with:
+        github-token: ${{ inputs.token }}
+        script: |
+          const path = require("node:path");
+          const { reconcileSyncBranch } = require(path.join(process.env.ACTION_PATH, "reconcile-branch.cjs"));
+          await reconcileSyncBranch({ github, core, env: process.env });

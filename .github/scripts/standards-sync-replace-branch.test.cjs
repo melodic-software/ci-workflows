@@ -7,7 +7,6 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 const workflowPath = path.join(
   __dirname,
   "..",
@@ -22,24 +21,19 @@ function stepIndex(name) {
 
 const STEP = "Replace the sync branch when the target refuses its update";
 const replaceStepIndex = stepIndex(STEP);
-
-function extractReplaceScript() {
-  assert.notEqual(replaceStepIndex, -1, "replace step must exist");
-  const scriptIndex = workflowLines.findIndex(
-    (line, index) =>
-      index > replaceStepIndex && /^ {10}script: \|$/u.test(line),
-  );
-  assert.notEqual(scriptIndex, -1, "replace script block must exist");
-  const body = [];
-  for (let index = scriptIndex + 1; index < workflowLines.length; index += 1) {
-    const line = workflowLines[index];
-    if (line.length > 0 && !line.startsWith("            ")) break;
-    body.push(line.startsWith("            ") ? line.slice(12) : "");
-  }
-  return body.join("\n");
-}
-
-const replaceScript = extractReplaceScript();
+const replaceActionDir = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "reconcile-sync-branch",
+);
+const replaceScript = fs.readFileSync(
+  path.join(replaceActionDir, "reconcile-branch.cjs"),
+  "utf8",
+);
+const { reconcileSyncBranch } = require(
+  path.join(replaceActionDir, "reconcile-branch.cjs"),
+);
 const stepBlock = (index) => workflowLines.slice(index, index + 14).join("\n");
 
 test("the replace step runs after the components apply and right before the PR step", () => {
@@ -57,7 +51,7 @@ test("the replace step runs after the components apply and right before the PR s
 });
 
 test("the replace step deletes only the branch the PR step pushes, with the target token", () => {
-  const replaceBranch = /BRANCH: (\S+)/u.exec(stepBlock(replaceStepIndex))?.[1];
+  const replaceBranch = /branch: (\S+)/u.exec(stepBlock(replaceStepIndex))?.[1];
   const prBranch = /branch: (\S+)/u.exec(
     workflowLines
       .slice(stepIndex("Open or update reviewed sync PR"))
@@ -67,7 +61,11 @@ test("the replace step deletes only the branch the PR step pushes, with the targ
   assert.equal(prBranch, replaceBranch);
   assert.match(
     stepBlock(replaceStepIndex),
-    /github-token: \$\{\{ steps\.token\.outputs\.token \}\}/u,
+    /uses: \$\/\.github\/actions\/reconcile-sync-branch/u,
+  );
+  assert.match(
+    stepBlock(replaceStepIndex),
+    /token: \$\{\{ steps\.token\.outputs\.token \}\}/u,
   );
   assert.match(replaceScript, /ref: `heads\/\$\{branch\}`/u);
   assert.doesNotMatch(replaceScript, /updateRef|force/u);
@@ -240,7 +238,7 @@ async function runReplace({
         write: async () => {},
       },
     };
-    await new AsyncFunction("github", "core", replaceScript)(github, core);
+    await reconcileSyncBranch({ github, core, env: process.env });
     return { calls, outputs, infos, warnings, failures, summaries };
   } finally {
     for (const key of keys) {

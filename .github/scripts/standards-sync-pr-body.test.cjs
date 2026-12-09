@@ -20,23 +20,13 @@ function stepIndex(name) {
   return workflowLines.findIndex((line) => line.includes(`- name: ${name}`));
 }
 
-function extractRunScript(name) {
-  const start = stepIndex(name);
-  assert.notEqual(start, -1, `step "${name}" must exist`);
-  const runIndex = workflowLines.findIndex(
-    (line, index) => index > start && /^ {8}run: \|$/u.test(line),
-  );
-  assert.notEqual(runIndex, -1, `run block for "${name}" must exist`);
-  const body = [];
-  for (let index = runIndex + 1; index < workflowLines.length; index += 1) {
-    const line = workflowLines[index];
-    if (line.length > 0 && !line.startsWith("          ")) break;
-    body.push(line.startsWith("          ") ? line.slice(10) : "");
-  }
-  return body.join("\n");
-}
-
-const buildBodyScript = extractRunScript("Build reviewed sync PR body");
+const buildBodyScript = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "build-sync-pr-body",
+  "build-body.sh",
+);
 
 function runBuildBody({ refs = "", targetCount = "1" } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-pr-body-"));
@@ -48,7 +38,7 @@ function runBuildBody({ refs = "", targetCount = "1" } = {}) {
   );
   const prBody = path.join(dir, "body.md");
   try {
-    execFileSync("bash", ["-c", buildBodyScript], {
+    execFileSync("bash", [buildBodyScript], {
       cwd: dir,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -80,10 +70,11 @@ test("workflow_call declares an optional refs string input wired to the PR body 
   );
   const start = stepIndex("Build reviewed sync PR body");
   const stepBlock = workflowLines.slice(start, start + 14).join("\n");
-  assert.match(stepBlock, /REFS: \$\{\{ inputs\.refs \}\}/u);
+  assert.match(stepBlock, /uses: \$\/\.github\/actions\/build-sync-pr-body/u);
+  assert.match(stepBlock, /refs: \$\{\{ inputs\.refs \}\}/u);
   assert.match(
     stepBlock,
-    /TARGET_COUNT: \$\{\{ needs\.build-sync-matrix\.outputs\.target-count \}\}/u,
+    /target-count: \$\{\{ needs\.build-sync-matrix\.outputs\.target-count \}\}/u,
   );
 });
 

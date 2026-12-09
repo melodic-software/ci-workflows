@@ -1,0 +1,43 @@
+name: Build Sync PR Body
+description: >-
+  Validate optional issue references and write the reviewed standards-sync pull
+  request body Markdown file for a target repository.
+
+inputs:
+  manifest:
+    description: Repository-relative sync manifest path inside .standards-src.
+    required: true
+  pr-body:
+    description: Output path where the rendered pull request body Markdown is written.
+    required: true
+  refs:
+    description: Optional comma- or newline-separated issue references to emit as Refs lines.
+    required: false
+    default: ''
+  standards-ref:
+    description: Requested standards ref (branch, tag, or SHA) distributed by this sync.
+    required: true
+  standards-sha:
+    description: Resolved 40-character standards commit SHA distributed by this sync.
+    required: true
+  target:
+    description: Target repository in owner/name form.
+    required: true
+  target-count:
+    description: Total number of targets selected in the sync matrix.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Build reviewed sync PR body
+      shell: bash
+      env:
+        MANIFEST: ${{ inputs.manifest }}
+        PR_BODY: ${{ inputs.pr-body }}
+        REFS: ${{ inputs.refs }}
+        STANDARDS_REF: ${{ inputs.standards-ref }}
+        STANDARDS_SHA: ${{ inputs.standards-sha }}
+        TARGET: ${{ inputs.target }}
+        TARGET_COUNT: ${{ inputs.target-count }}
+      run: bash "$GITHUB_ACTION_PATH/build-body.sh"

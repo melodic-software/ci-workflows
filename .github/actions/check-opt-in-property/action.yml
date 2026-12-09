@@ -1,0 +1,30 @@
+name: Check Opt In Property
+description: >-
+  Gate scheduled runs on an organization true_false custom property while
+  allowing manual or non-scheduled events to run unconditionally.
+
+inputs:
+  opt-in-property:
+    description: Org custom property name that enables scheduled runs when set to true.
+    required: false
+    default: ''
+
+outputs:
+  run:
+    description: "'true' when the workflow should proceed, 'false' when a scheduled run is skipped."
+    value: ${{ steps.gate.outputs.run }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the opt-in property
+      id: gate
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        OPT_IN_PROPERTY: ${{ inputs.opt-in-property }}
+      with:
+        script: |
+          const path = require("node:path");
+          const { readOptInProperty } = require(path.join(process.env.ACTION_PATH, "read-property.cjs"));
+          await readOptInProperty({ github, context, core, env: process.env });

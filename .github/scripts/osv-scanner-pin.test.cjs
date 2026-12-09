@@ -16,6 +16,32 @@ const workflow = fs.readFileSync(
   path.join(repositoryRoot, ".github", "workflows", "pr-scan-dependencies.yml"),
   "utf8",
 );
+const actionDir = path.join(
+  repositoryRoot,
+  ".github",
+  "actions",
+  "osv-scanner",
+);
+const actionMetadata = fs.readFileSync(
+  path.join(actionDir, "action.yml"),
+  "utf8",
+);
+const installScript = fs.readFileSync(
+  path.join(actionDir, "install.sh"),
+  "utf8",
+);
+const scanScript = fs.readFileSync(path.join(actionDir, "scan.sh"), "utf8");
+const validateScript = fs.readFileSync(
+  path.join(actionDir, "validate.sh"),
+  "utf8",
+);
+const combinedSurface = [
+  workflow,
+  actionMetadata,
+  installScript,
+  scanScript,
+  validateScript,
+].join("\n");
 
 test("OSV pin is a complete native release and provenance contract", () => {
   assert.equal(pin.schemaVersion, 2);
@@ -56,24 +82,28 @@ test("workflow runs the native binary on a caller-selected runner and verifies S
     workflow,
     new RegExp(`SLSA_VERIFIER_SHA256: ${pin.verifier.sha256}`, "u"),
   );
-  assert.match(workflow, /verify-artifact "\$binary"/u);
-  assert.match(workflow, /--source-uri github\.com\/google\/osv-scanner/u);
-  assert.match(workflow, /--source-tag "v\$OSV_VERSION"/u);
-  assert.match(workflow, /"\$OSV_BINARY" scan source/u);
-  assert.match(workflow, /--format=sarif/u);
-  assert.doesNotMatch(workflow, /\bdocker\s+(?:run|pull|image|buildx)\b/iu);
-  assert.doesNotMatch(workflow, /actions\/upload-artifact/u);
-  assert.doesNotMatch(workflow, /continue-on-error/u);
+  assert.match(workflow, /uses: \$\/\.github\/actions\/osv-scanner/u);
+  assert.match(installScript, /verify-artifact "\$binary"/u);
+  assert.match(installScript, /--source-uri github\.com\/google\/osv-scanner/u);
+  assert.match(installScript, /--source-tag "v\$OSV_VERSION"/u);
+  assert.match(scanScript, /"\$OSV_BINARY" scan source/u);
+  assert.match(scanScript, /--format=sarif/u);
+  assert.doesNotMatch(
+    combinedSurface,
+    /\bdocker\s+(?:run|pull|image|buildx)\b/iu,
+  );
+  assert.doesNotMatch(combinedSurface, /actions\/upload-artifact/u);
+  assert.doesNotMatch(combinedSurface, /continue-on-error/u);
 });
 
 test("OSV result handling fails closed", () => {
   assert.match(
-    workflow,
+    validateScript,
     /operationally \(exit \$SCAN_EXIT\); results are not trusted/u,
   );
   assert.match(
-    workflow,
+    validateScript,
     /exit \$SCAN_EXIT disagrees with SARIF finding count/u,
   );
-  assert.doesNotMatch(workflow, /retention-days|Upload SARIF artifact/u);
+  assert.doesNotMatch(combinedSurface, /retention-days|Upload SARIF artifact/u);
 });

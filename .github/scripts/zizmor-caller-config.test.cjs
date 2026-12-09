@@ -19,6 +19,13 @@ const { steps } = parseWorkflow(
 ).jobs.zizmor;
 const step = steps.find((entry) => entry?.id === "config");
 const checkout = steps.find((entry) => entry?.id === "checkout");
+const actionDir = path.join(
+  repositoryRoot,
+  ".github",
+  "actions",
+  "resolve-zizmor-config",
+);
+const findCallerConfigScript = path.join(actionDir, "find-caller-config.sh");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-caller-config-"));
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -98,7 +105,7 @@ function run(dir, baseSha, mode = "not-found") {
   const calls = path.join(temp, "calls");
   fs.writeFileSync(output, "");
   fs.writeFileSync(calls, "");
-  const result = spawnSync("bash", ["-c", step.run], {
+  const result = spawnSync("bash", [findCallerConfigScript], {
     cwd: dir,
     encoding: "utf8",
     env: {
@@ -121,6 +128,26 @@ function run(dir, baseSha, mode = "not-found") {
     calls: fs.readFileSync(calls, "utf8").split("\n").filter(Boolean),
   };
 }
+
+test("the workflow delegates caller zizmor config resolution to the resolve-zizmor-config action", () => {
+  assert.equal(step.uses, "$/.github/actions/resolve-zizmor-config");
+  assert.equal(
+    step.with["base-sha"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    "${{ github.event.pull_request.base.sha }}",
+  );
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+  assert.equal(step.with.repository, "${{ github.repository }}");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+  assert.equal(step.with.token, "${{ github.token }}");
+  const actionDoc = parseWorkflow(
+    fs.readFileSync(path.join(actionDir, "action.yml"), "utf8"),
+  );
+  assert.equal(
+    actionDoc.runs.steps[0].run.trim(),
+    'bash "$GITHUB_ACTION_PATH/find-caller-config.sh"',
+  );
+});
 
 test("the checkout fetches the merge commit's parents, so the base commit is local", () => {
   assert.equal(checkout.with["fetch-depth"], 2);

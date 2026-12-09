@@ -1,0 +1,50 @@
+name: Check Sync Merge Queue
+description: >-
+  Check whether an open standards-sync pull request on the target repository is
+  already in the merge queue so the sync defers cleanly without waiting.
+
+inputs:
+  token:
+    description: Target-scoped GitHub App token used to query pull request queue state.
+    required: true
+  branch:
+    description: Head branch name of the standards sync pull request.
+    required: true
+  owner:
+    description: Target repository owner login.
+    required: true
+  repo:
+    description: Target repository name.
+    required: true
+
+outputs:
+  queued:
+    description: "'true' when an open sync PR is already in the merge queue, else 'false'."
+    value: ${{ steps.merge-queue.outputs.queued }}
+  merge-queue-state:
+    description: Observed merge-queue state ('queued', 'clear', or 'unknown').
+    value: ${{ steps.merge-queue.outputs.merge-queue-state }}
+  pr-number:
+    description: Comma-separated queued sync PR number(s) when queued.
+    value: ${{ steps.merge-queue.outputs.pr-number }}
+  pr-url:
+    description: Comma-separated queued sync PR URL(s) when queued.
+    value: ${{ steps.merge-queue.outputs.pr-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check whether a sync PR is in the merge queue
+      id: merge-queue
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        BRANCH: ${{ inputs.branch }}
+        OWNER: ${{ inputs.owner }}
+        REPO: ${{ inputs.repo }}
+      with:
+        github-token: ${{ inputs.token }}
+        script: |
+          const path = require("node:path");
+          const { checkSyncMergeQueue } = require(path.join(process.env.ACTION_PATH, "check-queue.cjs"));
+          await checkSyncMergeQueue({ github, core, env: process.env });

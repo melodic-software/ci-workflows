@@ -9,7 +9,22 @@ const test = require("node:test");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+const { readOptInProperty } = require(
+  path.join(
+    __dirname,
+    "..",
+    "actions",
+    "check-opt-in-property",
+    "read-property.cjs",
+  ),
+);
+const reportActionDir = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "report-online-links",
+);
+const reportScript = path.join(reportActionDir, "write-report.sh");
 
 const source = fs.readFileSync(
   path.join(__dirname, "..", "workflows", "maintenance-check-links-online.yml"),
@@ -20,41 +35,37 @@ const job = workflow.jobs["check-links"];
 const [gate, checkout, config, standards, lychee, report, dead, upload] =
   job.steps;
 
-async function runGate({ eventName, properties }) {
-  const original = process.env.OPT_IN_PROPERTY;
-  process.env.OPT_IN_PROPERTY = "link-check-online";
+async function runGate({
+  eventName,
+  properties,
+  optInProperty = "link-check-online",
+}) {
   const outputs = {};
   const failed = [];
   const requests = [];
-  try {
-    const github = {
-      request: async (route, params) => {
-        requests.push({ route, params });
-        if (properties instanceof Error) throw properties;
-        return { data: properties };
-      },
-    };
-    const core = {
-      info: () => {},
-      notice: () => {},
-      setOutput: (name, value) => {
-        outputs[name] = value;
-      },
-      setFailed: (message) => failed.push(message),
-    };
-    const context = { eventName, repo: { owner: "o", repo: "r" } };
-    await new AsyncFunction(
-      "github",
-      "context",
-      "core",
-      "process",
-      gate.with.script,
-    )(github, context, core, process);
-    return { outputs, failed, requests };
-  } finally {
-    if (original === undefined) delete process.env.OPT_IN_PROPERTY;
-    else process.env.OPT_IN_PROPERTY = original;
-  }
+  const github = {
+    request: async (route, params) => {
+      requests.push({ route, params });
+      if (properties instanceof Error) throw properties;
+      return { data: properties };
+    },
+  };
+  const core = {
+    info: () => {},
+    notice: () => {},
+    setOutput: (name, value) => {
+      outputs[name] = value;
+    },
+    setFailed: (message) => failed.push(message),
+  };
+  const context = { eventName, repo: { owner: "o", repo: "r" } };
+  await readOptInProperty({
+    github,
+    context,
+    core,
+    env: { OPT_IN_PROPERTY: optInProperty },
+  });
+  return { outputs, failed, requests };
 }
 
 test("the workflow is reusable only, read-only, and declares no secrets", () => {
@@ -78,9 +89,16 @@ test("lychee uses the GITHUB_TOKEN and hands a verbose JSON report to the report
   assert.equal(lychee.with.failIfEmpty, false);
   assert.match(lychee.with.args, /(^|\s)--verbose(\s|$)/u);
   assert.doesNotMatch(lychee.with.args, /--offline|--format|--output/u);
-  assert.equal(report.env.REPORT, lychee.with.output);
+  assert.equal(gate.uses, "$/.github/actions/check-opt-in-property");
   // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(report.env.LYCHEE_EXIT, "${{ steps.lychee.outputs.exit_code }}");
+  assert.equal(gate.with["opt-in-property"], "${{ inputs.opt-in-property }}");
+  assert.equal(report.uses, "$/.github/actions/report-online-links");
+  assert.equal(report.with.report, lychee.with.output);
+  assert.equal(
+    report.with["lychee-exit"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    "${{ steps.lychee.outputs.exit_code }}",
+  );
   assert.equal(checkout.with["persist-credentials"], false);
 });
 
@@ -204,13 +222,13 @@ const recorded = {
   detailed_stats: true,
 };
 
-function runReport(reportBody, lycheeExit, maxRows = report.env.MAX_ROWS) {
+function runReport(reportBody, lycheeExit, maxRows = report.with["max-rows"]) {
   const directory = makeTemporaryDirectory("check-links-online-");
   const reportPath = path.join(directory, "report.json");
   const summaryPath = path.join(directory, "summary.md");
   fs.writeFileSync(reportPath, reportBody);
   fs.writeFileSync(summaryPath, "");
-  const result = spawnSync("bash", ["-c", report.run], {
+  const result = spawnSync("bash", [reportScript], {
     encoding: "utf8",
     env: {
       ...process.env,

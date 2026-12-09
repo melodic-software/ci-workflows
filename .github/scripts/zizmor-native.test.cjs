@@ -18,6 +18,19 @@ const workflow = parseWorkflow(
 const action = parseWorkflow(
   read(".github", "actions", "zizmor", "action.yml"),
 );
+const resolveConfigScriptPath = path.join(
+  repositoryRoot,
+  ".github",
+  "actions",
+  "resolve-zizmor-config",
+  "find-caller-config.sh",
+);
+const resolveConfigScript = read(
+  ".github",
+  "actions",
+  "resolve-zizmor-config",
+  "find-caller-config.sh",
+);
 const steps = workflow.jobs.zizmor.steps;
 const step = (id) => steps.find((entry) => entry?.id === id);
 
@@ -38,8 +51,8 @@ test("the reusable takes only runner, paths and fail-on-severity, and grants con
 });
 
 test("the reusable runs zizmor once, through the zizmor action, with no SARIF path", () => {
-  const zizmorSteps = steps.filter((entry) =>
-    String(entry?.uses ?? "").includes("zizmor"),
+  const zizmorSteps = steps.filter(
+    (entry) => String(entry?.uses ?? "") === "$/.github/actions/zizmor",
   );
   assert.deepEqual(
     zizmorSteps.map((entry) => entry.uses),
@@ -156,18 +169,22 @@ test("the caller's config found, else standards', becomes the action's config", 
 
 test("standards is checked out only when the caller's checkout has no zizmor config", () => {
   const find = step("config");
+  assert.equal(find.uses, "$/.github/actions/resolve-zizmor-config");
   for (const candidate of [
     ".github/zizmor.yml",
     ".github/zizmor.yaml",
     "zizmor.yml",
     "zizmor.yaml",
   ]) {
-    assert.ok(find.run.includes(candidate), candidate);
+    assert.ok(resolveConfigScript.includes(candidate), candidate);
   }
   const standards = step("standards");
   assert.equal(standards.uses, "$/.github/actions/download-standards");
   assert.equal(standards.if, `\${{ steps.config.outputs.file == '' }}`);
-  assert.equal(find.env.BASE_SHA, `\${{ github.event.pull_request.base.sha }}`);
+  assert.equal(
+    find.with["base-sha"],
+    `\${{ github.event.pull_request.base.sha }}`,
+  );
   const resolve = step("resolve");
   assert.equal(resolve.env.CALLER_CONFIG, `\${{ steps.config.outputs.file }}`);
   assert.equal(
@@ -209,7 +226,7 @@ process.stdout.write(entry);
       { mode: 0o755 },
     );
     const result = runStep(
-      step("config"),
+      { run: `bash "${resolveConfigScriptPath}"` },
       {
         PATH: `${bin}:${process.env.PATH}`,
         RUNNER_TEMP: path.join(root, "tmp"),

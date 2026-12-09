@@ -9,13 +9,15 @@ const test = require("node:test");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+const REPO_ROOT = path.join(__dirname, "..", "..");
 const workflow = parseWorkflow(
   fs.readFileSync(
-    path.join(__dirname, "..", "workflows", "release-tag.yml"),
+    path.join(REPO_ROOT, ".github", "workflows", "release-tag.yml"),
     "utf8",
   ),
 );
 const compute = workflow.jobs.tag.steps.find((s) => s.id === "ver");
+const computeScript = path.join(__dirname, "compute-release-tag-version.sh");
 
 function run(answers, bump = "minor") {
   const dir = makeTemporaryDirectory("release-tag-");
@@ -41,7 +43,7 @@ function run(answers, bump = "minor") {
   });
   const output = path.join(dir, "output");
   fs.writeFileSync(output, "");
-  const result = spawnSync("bash", ["-c", compute.run], {
+  const result = spawnSync("bash", [computeScript], {
     encoding: "utf8",
     env: {
       PATH: `${bin}:${process.env.PATH}`,
@@ -53,6 +55,23 @@ function run(answers, bump = "minor") {
   const calls = Number(fs.readFileSync(path.join(dir, "calls"), "utf8"));
   return { ...result, calls, output: fs.readFileSync(output, "utf8") };
 }
+
+test("the workflow delegates version computation to the standalone script", () => {
+  assert.equal(
+    compute.run.trim(),
+    "bash .github/scripts/compute-release-tag-version.sh",
+  );
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+  assert.equal(compute.env.BUMP, "${{ inputs.bump }}");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+  assert.equal(compute.env.GH_TOKEN, "${{ github.token }}");
+});
+
+test("an unsupported bump value fails closed", () => {
+  const result = run(["v1.2.3\n"], "invalid");
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /::error::Unsupported bump value 'invalid'/u);
+});
 
 test("the next version is the newest published vX.Y.Z release plus the bump", () => {
   const result = run(["v0.9.0\nv0.61.0\nv0.10.3\nnot-semver\n"]);

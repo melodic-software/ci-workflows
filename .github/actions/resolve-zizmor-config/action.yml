@@ -1,0 +1,33 @@
+name: Resolve Zizmor Config
+description: >-
+  Locate the caller's zizmor configuration file, reading from the pull request
+  base commit when present so a pull request cannot alter its own audit config.
+
+inputs:
+  base-sha:
+    description: Pull request base commit SHA, or empty for non-PR events.
+    required: false
+    default: ''
+  repository:
+    description: Caller repository in owner/name form for base-commit API reads.
+    required: true
+  token:
+    description: GitHub token used to read a symlinked or uncached base config via the contents API.
+    required: true
+
+outputs:
+  file:
+    description: Resolved path to the caller's zizmor config file, or empty when absent.
+    value: ${{ steps.config.outputs.file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Find the caller's zizmor config
+      id: config
+      shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        REPOSITORY: ${{ inputs.repository }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/find-caller-config.sh"

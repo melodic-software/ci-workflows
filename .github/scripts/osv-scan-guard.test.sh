@@ -1,19 +1,17 @@
 # shellcheck shell=bash
 set -euo pipefail
 
-workflow="$(cd "$(dirname "${BASH_SOURCE[0]}")/../workflows" && pwd)/pr-scan-dependencies.yml"
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+workflow="$root/workflows/pr-scan-dependencies.yml"
+guard="$root/actions/osv-scanner/validate.sh"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
-guard="$temporary_directory/guard.sh"
-awk '
-  /^      - name: Validate and classify OSV result$/ { step = 1; next }
-  step && !body && /^      - name: / { step = 0 }
-  step && /^        run: \|$/ { body = 1; next }
-  body && NF && !/^          / { exit }
-  body { sub(/^          /, ""); print }
-' "$workflow" >"$guard"
+if ! grep -Fq 'uses: $/.github/actions/osv-scanner' "$workflow"; then
+  echo "workflow $workflow must delegate to the osv-scanner action" >&2
+  exit 1
+fi
 if ! grep -q 'set -euo pipefail' "$guard" || ! grep -q 'results are not trusted' "$guard"; then
-  echo "could not extract the OSV guard block from $workflow" >&2
+  echo "expected OSV guard script at $guard" >&2
   exit 1
 fi
 results="$temporary_directory/results.sarif"

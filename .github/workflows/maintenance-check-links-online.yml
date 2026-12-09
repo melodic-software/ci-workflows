@@ -76,37 +76,9 @@ jobs:
     steps:
       - name: Read the opt-in property
         id: gate
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          OPT_IN_PROPERTY: ${{ inputs.opt-in-property }}
+        uses: $/.github/actions/check-opt-in-property
         with:
-          script: |
-            const property = process.env.OPT_IN_PROPERTY || "";
-            if (context.eventName !== "schedule") {
-              core.info(`Event '${context.eventName}' always runs.`);
-              core.setOutput("run", "true");
-              return;
-            }
-            if (property.length === 0) {
-              core.setFailed("The 'opt-in-property' input must be non-empty.");
-              return;
-            }
-            // An error here throws and fails the job: a gate that cannot read
-            // the property must not pass as an opted-out skip.
-            const { data } = await github.request(
-              "GET /repos/{owner}/{repo}/properties/values",
-              context.repo,
-            );
-            const value = data.find((entry) => entry.property_name === property)?.value;
-            if (value !== "true") {
-              core.notice(
-                `Property '${property}' is ${JSON.stringify(value ?? null)}, not "true"; ` +
-                  "skipping the scheduled online link check.",
-              );
-              core.setOutput("run", "false");
-              return;
-            }
-            core.setOutput("run", "true");
+          opt-in-property: ${{ inputs.opt-in-property }}
 
       - name: Check out
         if: steps.gate.outputs.run == 'true'
@@ -167,61 +139,11 @@ jobs:
       # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#step-isolation-and-limits
       - name: Write the report
         if: steps.gate.outputs.run == 'true' && !cancelled()
-        env:
-          REPORT: ${{ runner.temp }}/lychee/report.json
-          LYCHEE_EXIT: ${{ steps.lychee.outputs.exit_code }}
-          MAX_ROWS: 200
-        run: |
-          set -euo pipefail
-          if [ ! -s "$REPORT" ]; then
-            echo "::error::lychee exited ${LYCHEE_EXIT} without writing a report: see the 'Check links (online)' step log."
-            exit 1
-          fi
-          if ! jq -e 'type == "object"' "$REPORT" >/dev/null 2>&1; then
-            echo "::error::lychee exited ${LYCHEE_EXIT} and its report is not JSON: see the 'Check links (online)' step log."
-            exit 1
-          fi
-          jq -r --argjson max "$MAX_ROWS" '
-            # A code span whose fence is longer than any backtick run inside it.
-            def code: ([scan("`+") | length] | max // 0) as $n
-              | ("`" * ($n + 1)) as $fence
-              | if $n > 0 then "\($fence) \(.) \($fence)" else "\($fence)\(.)\($fence)" end;
-            def rows($map):
-              [$map | to_entries | sort_by(.key)[] | .key as $input
-                | .value | sort_by(.url)[]
-                | "* [\(.status.code // .status.text)] <\(.url)> in \($input | code)"
-                  + (if .span then " at \(.span.line)" + (if .span.column then ":\(.span.column)" else "" end) else "" end)
-                  + " | \(.status.details // .status.text | gsub("[\r\n]+"; " "))"];
-            def section($title; $map):
-              rows($map)
-              | if length == 0 then empty
-                else "\n## \($title)\n\n" + (.[:$max] | join("\n"))
-                  + (if length > $max then "\n* +\(length - $max) more" else "" end)
-                end;
-            "# Online link check\n",
-            "| Total | OK | Broken | Timeouts | Excluded |",
-            "| --- | --- | --- | --- | --- |",
-            "| \(.total) | \(.successful) | \(.errors) | \(.timeouts) | \(.excludes) |",
-            section("Broken links (fail the run)"; .error_map),
-            section("Timeouts"; .timeout_map),
-            section("Accepted 429 and 5xx responses (do not fail the run)";
-              .success_map
-              | map_values(map(select(.status.code == 429
-                  or (.status.code >= 500 and .status.code <= 599))))
-              | with_entries(select(.value | length > 0)))
-          ' "$REPORT" >>"$GITHUB_STEP_SUMMARY"
-          if ! jq -e '.total > 0' "$REPORT" >/dev/null; then
-            echo "::error::No links were found. This usually indicates a configuration error."
-            exit 1
-          fi
-          if [ "$LYCHEE_EXIT" != 0 ]; then
-            if jq -e '.errors == 0 and .timeouts > 0' "$REPORT" >/dev/null; then
-              echo "::error::lychee exited ${LYCHEE_EXIT}: timeouts failed the run: the config does not set accept_timeouts."
-            else
-              echo "::error::lychee exited ${LYCHEE_EXIT}: see the broken links in the job summary."
-            fi
-            exit 1
-          fi
+        uses: $/.github/actions/report-online-links
+        with:
+          report: ${{ runner.temp }}/lychee/report.json
+          lychee-exit: ${{ steps.lychee.outputs.exit_code }}
+          max-rows: '200'
 
       - name: Extract the dead links
         id: dead

@@ -25,7 +25,12 @@ test("immutable release assets have a bounded exponential retry budget", () => {
       read(".github/workflows/maintenance-sync-standards.yml"),
       0,
     ],
-    ["go quality", read(".github/workflows/pr-run-checks-go.yml"), 2],
+    ["go quality linux", read(".github/workflows/pr-run-checks-go.yml"), 1],
+    [
+      "go quality windows",
+      read(".github/actions/install-golangci-lint/install-windows.ps1"),
+      1,
+    ],
     ["shared installer", read(".github/actions/_shared/install-release.sh"), 1],
     [
       "Node installer",
@@ -182,19 +187,19 @@ test("every shared-installer consumer caches its verified release asset", () => 
 
 test("OSV native release downloads are bounded", () => {
   const workflow = read(".github/workflows/pr-scan-dependencies.yml");
+  const install = read(".github/actions/osv-scanner/install.sh");
+  assert.match(workflow, /uses: \$\/\.github\/actions\/osv-scanner/u);
   assert.equal(
-    occurrences(workflow, /--connect-timeout 10 --max-time 180/gu),
+    occurrences(install, /--connect-timeout 10 --max-time 180/gu),
     1,
   );
   assert.equal(
-    occurrences(
-      workflow,
-      /--retry 8 --retry-all-errors --retry-max-time 360/gu,
-    ),
+    occurrences(install, /--retry 8 --retry-all-errors --retry-max-time 360/gu),
     1,
   );
-  assert.match(workflow, /download\(\)[\s\S]*?curl --fail/u);
+  assert.match(install, /download\(\)[\s\S]*?curl --fail/u);
   assert.doesNotMatch(workflow, /\bdocker\s+(?:run|pull|image|buildx)\b/iu);
+  assert.doesNotMatch(install, /\bdocker\s+(?:run|pull|image|buildx)\b/iu);
 });
 
 test("Pulumi stack export has an explicit freshness boundary", () => {
@@ -213,24 +218,26 @@ test("Pulumi stack export has an explicit freshness boundary", () => {
 
 test("Standards App attestation uses bounded fresh API reads", () => {
   const workflow = read(".github/workflows/maintenance-sync-standards.yml");
+  const attest = read(".github/actions/attest-standards-sync-app/attest.cjs");
 
-  assert.match(workflow, /const REQUEST_TIMEOUT_MILLISECONDS = 30_000;/u);
+  assert.match(
+    workflow,
+    /uses: \$\/\.github\/actions\/attest-standards-sync-app/u,
+  );
+  assert.match(attest, /const REQUEST_TIMEOUT_MILLISECONDS = 30_000;/u);
   assert.equal(
     occurrences(
-      workflow,
+      attest,
       /request: \{ timeout: REQUEST_TIMEOUT_MILLISECONDS \}/gu,
     ),
     1,
   );
   assert.equal(
     occurrences(
-      workflow,
-      /AbortSignal\.timeout\(REQUEST_TIMEOUT_MILLISECONDS\)/gu,
+      attest,
+      /abortSignalImpl\.timeout\(REQUEST_TIMEOUT_MILLISECONDS\)/gu,
     ),
     1,
   );
-  assert.doesNotMatch(
-    workflow,
-    /attest:[\s\S]*?(?:retryCount|requestWithRetry)/iu,
-  );
+  assert.doesNotMatch(attest, /retryCount|requestWithRetry/iu);
 });
