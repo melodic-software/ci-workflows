@@ -5,6 +5,7 @@ export {
   formatKpiRollupNdjson,
   readJsonlRecords,
   renderKpiRollupMarkdown,
+  selectPerfBudgetEvents,
 } from "./kpi-rollup.ts";
 export {
   formatVerdictNdjson,

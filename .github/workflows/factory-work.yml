@@ -179,12 +179,11 @@ jobs:
             const prs = await withRetry(() =>
               github.rest.pulls.list({ ...context.repo, state: 'open', per_page: 50 }),
             );
-            const activeWork = prs.data
-              .map((pr, index) => {
-                const m = /(?:closes|fixes|refs:?)\s+#(\d+)/iu.exec(pr.body || '');
-                return m ? { issueNumber: Number(m[1]), slotId: `slot-${index + 1}` } : null;
-              })
-              .filter(Boolean);
+            const openPullRequests = (prs.data || []).map((pr) => ({
+              number: pr.number, body: pr.body || '', headRef: pr.head?.ref || '',
+              authorLogin: pr.user?.login || '', authorType: pr.user?.type || '', isDraft: Boolean(pr.draft),
+            }));
+            const activeWork = [];
             try {
               const currentRun = await withRetry(() =>
                 github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId }),
@@ -258,6 +257,7 @@ jobs:
             const payload = {
               candidates,
               activeWork,
+              openPullRequests,
               maxConcurrent: Number(process.env.MAX_CONCURRENT || 4),
               conwip: {
                 enabled: process.env.CONWIP_ENABLED === 'true',

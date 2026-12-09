@@ -311,6 +311,7 @@ export {
   renderPrVerdictComment,
   renderStageStepSummary,
   renderUnblockStickyComment,
+  selectPerfBudgetEvents,
   UNBLOCK_STICKY_COMMENT_MARKER,
   validateOtlpEndpoint,
   writeStepSummary,
@@ -382,4 +383,7 @@ export {
   UNBLOCK_PROMPT_MAX_BYTES,
   validateResolvedThreads,
 } from "./slices/unblock/index.mjs";
-export { allocateWipSlots } from "./slices/work/index.mjs";
+export {
+  allocateWipSlots,
+  classifyOpenPullRequestsForWip,
+} from "./slices/work/index.mjs";

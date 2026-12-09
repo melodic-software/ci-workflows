@@ -3,15 +3,10 @@
  * Zero I/O.
  */
 
+import { selectPerfBudgetEvents } from "@melodic-software/factory-core";
 import type { PerfBudgetOffender } from "../../shared/types.ts";
 
 export const MAX_PERF_BUDGET_OFFENDERS = 10;
-
-const PERF_EVENT_KINDS = new Set([
-  "perf-check",
-  "workflow-run",
-  "lane-outcome",
-]);
 
 function firstNonEmptyString(
   record: Record<string, unknown>,
@@ -57,10 +52,8 @@ export function extractPerfBudgetOffenders(
   const candidates: PerfBudgetOffender[] = [];
   const breachRepos = new Set<string>();
 
-  for (const ev of events) {
-    if (!ev || typeof ev !== "object") continue;
+  for (const ev of selectPerfBudgetEvents(events)) {
     const kind = typeof ev.kind === "string" ? ev.kind : "";
-    if (!PERF_EVENT_KINDS.has(kind)) continue;
     const durationMs =
       typeof ev.durationMs === "number" &&
       Number.isFinite(ev.durationMs) &&

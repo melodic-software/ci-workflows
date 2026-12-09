@@ -9,7 +9,10 @@ import type {
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
+import { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+
+export { deduplicateLatestCheckRuns };
 
 const GRAPHQL_OPEN_PRS_QUERY = `
 query MonitorOpenPrs($owner: String!, $repo: String!) {
@@ -261,9 +264,10 @@ export async function fetchRepoSnapshot(
     }>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/check-runs?per_page=100`,
     );
-    const checkRuns = Array.isArray(checksRes.data?.check_runs)
+    const rawCheckRuns = Array.isArray(checksRes.data?.check_runs)
       ? checksRes.data.check_runs
       : [];
+    const checkRuns = deduplicateLatestCheckRuns(rawCheckRuns);
 
     const gqlNode = graphqlByNumber.get(pr.number);
     let mergeable =

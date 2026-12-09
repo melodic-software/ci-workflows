@@ -1,6 +1,7 @@
 export {
   collectPositiveRunTimings,
   enrichArtifactRecordsWithRunTiming,
+  extractExecutionDurationMs,
   extractWorkflowRunTiming,
 } from "./artifact-timing.ts";
 export { createGitHubEtagClient } from "./github-etag-client.ts";
@@ -25,12 +26,17 @@ export {
   createGitHubRepoConfigProvider,
   summarizeFactoryConfig,
 } from "./repo-config-provider.ts";
+export { deduplicateLatestCheckRuns } from "./repo-snapshot-fetcher.ts";
 export {
   buildSnapshotPrCiHoldEvents,
   createTelemetryCollector,
   mapClosedPrsToEvents,
   mapWorkflowRunsToEvents,
 } from "./telemetry-collector.ts";
+export {
+  isMergeQueueGateWorkflow,
+  MERGE_QUEUE_GATE_WORKFLOWS,
+} from "./telemetry-mappers.ts";
 export { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 export {
   parseTokenCommand,

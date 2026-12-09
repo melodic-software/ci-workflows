@@ -8,6 +8,7 @@ import {
   parseRateLimitDelayMs,
 } from "@melodic-software/factory-core";
 import type { RateLimitBudgetState } from "../../shared/types.ts";
+import { createLruCache } from "./lru-cache.ts";
 import {
   createRateLimitTracker,
   resolveQuotaPool,
@@ -32,6 +33,8 @@ function normalizeHeaders(
   return out;
 }
 
+const DEFAULT_MAX_ETAG_CACHE_ENTRIES = 2000;
+
 export interface GitHubEtagClientOptions {
   readonly apiBaseUrl?: string;
   readonly token?: string | null;
@@ -40,6 +43,7 @@ export interface GitHubEtagClientOptions {
   readonly sleep?: (ms: number) => Promise<void>;
   readonly maxRetries?: number;
   readonly maxRetryDelayMs?: number;
+  readonly maxEtagCacheEntries?: number;
 }
 
 export interface GitHubEtagClient {
@@ -57,6 +61,7 @@ export interface GitHubEtagClient {
   ) => Promise<T>;
   readonly downloadBinary?: (routePath: string) => Promise<Uint8Array>;
   readonly getBudgetState: () => RateLimitBudgetState;
+  readonly getEtagCacheSize?: () => number;
 }
 
 /**
@@ -81,8 +86,16 @@ export function createGitHubEtagClient(
       }));
   const maxRetries = Math.max(0, options.maxRetries ?? 2);
   const maxRetryDelayMs = Math.max(1000, options.maxRetryDelayMs ?? 60_000);
+  const rawMaxCacheEntries = options.maxEtagCacheEntries;
+  const maxEtagCacheEntries =
+    typeof rawMaxCacheEntries === "number" &&
+    Number.isFinite(rawMaxCacheEntries)
+      ? Math.max(1, Math.trunc(rawMaxCacheEntries))
+      : DEFAULT_MAX_ETAG_CACHE_ENTRIES;
 
-  const etagCache = new Map<string, { etag: string; body: unknown }>();
+  const etagCache = createLruCache<string, { etag: string; body: unknown }>(
+    maxEtagCacheEntries,
+  );
   const quotaTracker = createRateLimitTracker();
   let requestsSent = 0;
   let notModifiedHits = 0;
@@ -157,6 +170,7 @@ export function createGitHubEtagClient(
 
       if (response.status === 304 && cached) {
         notModifiedHits += 1;
+        etagCache.set(req.url, cached);
         return {
           data: cached.body as T,
           fromCache: true,
@@ -368,5 +382,6 @@ export function createGitHubEtagClient(
     postGraphql,
     downloadBinary,
     getBudgetState,
+    getEtagCacheSize: () => etagCache.size(),
   });
 }

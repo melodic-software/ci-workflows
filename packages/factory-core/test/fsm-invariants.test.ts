@@ -273,3 +273,77 @@ test("FSM invariant: allocateWipSlots exhaustive capacity ceiling, uniqueness, a
 
   assert.equal(statesChecked, 240);
 });
+
+test("FSM invariant: claimedIssues prevents duplicate allocation without consuming autonomous WIP slots", () => {
+  const maxConcurrentValues = [1, 2, 4];
+  const activeCounts = [0, 1, 2, 4];
+  const claimedCounts = [0, 2, 4, 6];
+  let statesChecked = 0;
+
+  for (const maxConcurrent of maxConcurrentValues) {
+    for (const activeCount of activeCounts) {
+      for (const claimedCount of claimedCounts) {
+        const activeWork = Array.from({ length: activeCount }, (_, idx) => ({
+          issueNumber: 100 + idx,
+          slotId: `slot-${idx + 1}`,
+        }));
+        const claimedIssues = Array.from(
+          { length: claimedCount },
+          (_, idx) => 200 + idx,
+        );
+        const claimedSet = new Set([
+          ...activeWork.map((a) => a.issueNumber),
+          ...claimedIssues,
+        ]);
+        const candidates = [
+          ...claimedIssues.slice(0, 2).map((num) => ({
+            number: num,
+            priority: "critical" as const,
+            labels: ["main-red"],
+            blockedByCount: 0,
+          })),
+          {
+            number: 500,
+            priority: "high" as const,
+            labels: [],
+            blockedByCount: 0,
+          },
+          {
+            number: 501,
+            priority: "low" as const,
+            labels: [],
+            blockedByCount: 0,
+          },
+        ];
+
+        const result = allocateWipSlots({
+          candidates,
+          activeWork,
+          claimedIssues,
+          maxConcurrent,
+        });
+        statesChecked += 1;
+
+        assert.equal(result.activeCount, activeCount);
+        assert.equal(
+          result.availableSlots,
+          Math.max(0, maxConcurrent - activeCount),
+        );
+        assert.equal(result.saturated, activeCount >= maxConcurrent);
+        for (const assignment of result.assignments) {
+          assert.equal(claimedSet.has(assignment.issueNumber), false);
+        }
+        if (activeCount < maxConcurrent) {
+          assert.ok(
+            result.assignments.length >= 1,
+            "unclaimed ready candidates must allocate even when claimedIssues >= maxConcurrent",
+          );
+        } else {
+          assert.equal(result.assignments.length, 0);
+        }
+      }
+    }
+  }
+
+  assert.equal(statesChecked, 48);
+});
