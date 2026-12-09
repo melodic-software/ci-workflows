@@ -145,15 +145,17 @@ export function validateStateJson(probe) {
     );
   }
   /** @type {unknown} */
-  let parsed = null;
+  let parsed;
+  let parsedOk = false;
   try {
     parsed = JSON.parse(probe.body);
+    parsedOk = true;
   } catch (err) {
     errors.push(
       `invalid JSON: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  if (parsed !== null) {
+  if (parsedOk) {
     if (!isRecord(parsed)) {
       errors.push("root payload must be a JSON object");
     } else {
@@ -228,15 +230,17 @@ export function validateBottlenecksJson(probe) {
     );
   }
   /** @type {unknown} */
-  let parsed = null;
+  let parsed;
+  let parsedOk = false;
   try {
     parsed = JSON.parse(probe.body);
+    parsedOk = true;
   } catch (err) {
     errors.push(
       `invalid JSON: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  if (parsed !== null) {
+  if (parsedOk) {
     if (!isRecord(parsed)) {
       errors.push("root payload must be a JSON object");
     } else {

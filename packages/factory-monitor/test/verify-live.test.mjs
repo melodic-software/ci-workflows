@@ -138,6 +138,34 @@ test("validateStateJson and validateBottlenecksJson enforce schema contracts and
   assert.equal(invalidJson.ok, false);
   assert.ok(invalidJson.errors.some((e) => e.includes("invalid JSON")));
 
+  for (const nonObjectBody of ["null", "[]", "42"]) {
+    const stateNonObj = validateStateJson({
+      status: 200,
+      body: nonObjectBody,
+      latencyMs: 15,
+      maxLatencyMs: 1000,
+    });
+    assert.equal(stateNonObj.ok, false);
+    assert.ok(
+      stateNonObj.errors.some((e) =>
+        e.includes("root payload must be a JSON object"),
+      ),
+    );
+
+    const bottlenecksNonObj = validateBottlenecksJson({
+      status: 200,
+      body: nonObjectBody,
+      latencyMs: 15,
+      maxLatencyMs: 1000,
+    });
+    assert.equal(bottlenecksNonObj.ok, false);
+    assert.ok(
+      bottlenecksNonObj.errors.some((e) =>
+        e.includes("root payload must be a JSON object"),
+      ),
+    );
+  }
+
   assert.equal(
     validateBottlenecksJson({
       status: 200,
