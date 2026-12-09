@@ -35,7 +35,7 @@ export {
 } from "./telemetry-collector.ts";
 export {
   isMergeQueueGateWorkflow,
-  MERGE_QUEUE_GATE_WORKFLOWS,
+  MERGE_QUEUE_NON_GATING_WORKFLOWS,
 } from "./telemetry-mappers.ts";
 export { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 export {

@@ -260,18 +260,174 @@ test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled
   );
 });
 
-test("mapWorkflowRunsToEvents scopes merge-queue evictions to actual CI gate workflows and excludes non-gating helpers", () => {
+test("deduplicateLatestCheckRuns groups by (app, name) across suites while keeping distinct apps with identical check names", () => {
+  const actionsOlderSuiteCancelled = {
+    id: 5001,
+    name: "build",
+    status: "completed",
+    conclusion: "cancelled",
+    app: { id: 15368, slug: "github-actions" },
+    check_suite: { id: 8001 },
+    started_at: "2026-12-09T09:00:00Z",
+    completed_at: "2026-12-09T09:01:00Z",
+  };
+  const actionsNewerSuiteSuccess = {
+    id: 5002,
+    name: "build",
+    status: "completed",
+    conclusion: "success",
+    app: { id: 15368, slug: "github-actions" },
+    check_suite: { id: 8002 },
+    started_at: "2026-12-09T09:05:00Z",
+    completed_at: "2026-12-09T09:06:00Z",
+  };
+  const otherAppFailure = {
+    id: 5003,
+    name: "build",
+    status: "completed",
+    conclusion: "failure",
+    app: { id: 99999, slug: "external-ci" },
+    check_suite: { id: 8003 },
+    started_at: "2026-12-09T09:04:00Z",
+    completed_at: "2026-12-09T09:05:00Z",
+  };
+
+  for (const order of [
+    [actionsOlderSuiteCancelled, actionsNewerSuiteSuccess, otherAppFailure],
+    [otherAppFailure, actionsNewerSuiteSuccess, actionsOlderSuiteCancelled],
+  ]) {
+    const deduped = deduplicateLatestCheckRuns(order);
+    assert.equal(deduped.length, 2);
+    const byAppSlug = new Map(
+      deduped.map((c) => [/** @type {any} */ (c.app)?.slug, c]),
+    );
+    assert.equal(byAppSlug.get("github-actions")?.conclusion, "success");
+    assert.equal(byAppSlug.get("external-ci")?.conclusion, "failure");
+  }
+
+  const slugOnly = deduplicateLatestCheckRuns([
+    {
+      id: 6001,
+      name: "deploy-preview",
+      status: "completed",
+      conclusion: "success",
+      app: { slug: "netlify" },
+    },
+    {
+      id: 6002,
+      name: "deploy-preview",
+      status: "completed",
+      conclusion: "failure",
+      app: { slug: "vercel" },
+    },
+  ]);
+  assert.equal(slugOnly.length, 2);
+  assert.deepEqual(
+    slugOnly.map((c) => [/** @type {any} */ (c.app)?.slug, c.conclusion]),
+    [
+      ["netlify", "success"],
+      ["vercel", "failure"],
+    ],
+  );
+
+  const appNameFallback = deduplicateLatestCheckRuns([
+    {
+      id: 7001,
+      name: "lint",
+      status: "completed",
+      conclusion: "success",
+      app: { name: "App One" },
+    },
+    {
+      id: 7002,
+      name: "lint",
+      status: "completed",
+      conclusion: "failure",
+      app: { name: "App Two" },
+    },
+  ]);
+  assert.equal(appNameFallback.length, 2);
+
+  for (const order of [
+    [
+      {
+        id: 8001,
+        name: "build",
+        status: "completed",
+        conclusion: "cancelled",
+        app: { slug: "github-actions" },
+        check_suite: { id: 9001 },
+      },
+      {
+        id: 8002,
+        name: "build",
+        status: "completed",
+        conclusion: "success",
+        app: { id: 15368, slug: "github-actions" },
+        check_suite: { id: 9002 },
+      },
+    ],
+    [
+      {
+        id: 8002,
+        name: "build",
+        status: "completed",
+        conclusion: "success",
+        app: { id: 15368, slug: "github-actions" },
+        check_suite: { id: 9002 },
+      },
+      {
+        id: 8001,
+        name: "build",
+        status: "completed",
+        conclusion: "cancelled",
+        app: { id: "", slug: "github-actions" },
+        app_id: 15368,
+        check_suite: { id: 9001 },
+      },
+    ],
+  ]) {
+    const mixed = deduplicateLatestCheckRuns(order);
+    assert.equal(mixed.length, 1);
+    assert.equal(mixed[0]?.id, 8002);
+    assert.equal(mixed[0]?.conclusion, "success");
+  }
+});
+
+test("mapWorkflowRunsToEvents tracks all merge_group CI gate workflows via denylist and excludes non-gating automerge helpers", () => {
   assert.equal(isMergeQueueGateWorkflow("pr-require-checks"), true);
   assert.equal(isMergeQueueGateWorkflow("PR-Require-Checks.yml"), true);
-  assert.equal(isMergeQueueGateWorkflow("pr-check-managed-files"), true);
+  assert.equal(isMergeQueueGateWorkflow("pr-check-managed-files.yml"), true);
   assert.equal(isMergeQueueGateWorkflow("factory-checks"), true);
   assert.equal(isMergeQueueGateWorkflow("ci"), true);
+  assert.equal(isMergeQueueGateWorkflow("lint.yml"), true);
+  assert.equal(isMergeQueueGateWorkflow(".github/workflows/lint.yml"), true);
+  assert.equal(isMergeQueueGateWorkflow("validate.yml"), true);
+  assert.equal(isMergeQueueGateWorkflow("e2e.yml"), true);
+  assert.equal(isMergeQueueGateWorkflow(""), false);
+  assert.equal(isMergeQueueGateWorkflow(".github/workflows/"), false);
+  assert.equal(isMergeQueueGateWorkflow(".github/workflows/.yml"), false);
   assert.equal(
     isMergeQueueGateWorkflow("pr-automerge-dependabot-queue"),
     false,
   );
+  assert.equal(
+    isMergeQueueGateWorkflow("pr-automerge-dependabot-queue.yml"),
+    false,
+  );
+  assert.equal(
+    isMergeQueueGateWorkflow(
+      ".github/workflows/pr-automerge-dependabot-queue.yml",
+    ),
+    false,
+  );
   assert.equal(isMergeQueueGateWorkflow("pr-automerge-dependabot"), false);
-  assert.equal(isMergeQueueGateWorkflow("factory-pr-pipeline"), false);
+  assert.equal(
+    isMergeQueueGateWorkflow(".github/workflows/pr-automerge-dependabot.yaml"),
+    false,
+  );
+  assert.equal(isMergeQueueGateWorkflow("automerge-dependabot-queue"), false);
+  assert.equal(isMergeQueueGateWorkflow("automerge-dependabot"), false);
 
   const events = mapWorkflowRunsToEvents(
     [
@@ -295,7 +451,7 @@ test("mapWorkflowRunsToEvents scopes merge-queue evictions to actual CI gate wor
       },
       {
         id: 2003,
-        path: ".github/workflows/pr-automerge-dependabot-queue.yml",
+        path: ".github/workflows/pr-automerge-dependabot.yml",
         status: "completed",
         conclusion: "cancelled",
         event: "merge_group",
@@ -304,7 +460,7 @@ test("mapWorkflowRunsToEvents scopes merge-queue evictions to actual CI gate wor
       },
       {
         id: 2004,
-        path: ".github/workflows/ci.yml",
+        path: ".github/workflows/lint.yml",
         status: "completed",
         conclusion: "timed_out",
         event: "merge_group",
@@ -313,12 +469,30 @@ test("mapWorkflowRunsToEvents scopes merge-queue evictions to actual CI gate wor
       },
       {
         id: 2005,
-        path: ".github/workflows/pr-check-managed-files.yml",
+        path: ".github/workflows/validate.yml",
         status: "completed",
         conclusion: "startup_failure",
         event: "merge_group",
         run_started_at: "2026-12-09T10:16:00Z",
         updated_at: "2026-12-09T10:16:05Z",
+      },
+      {
+        id: 2006,
+        path: ".github/workflows/e2e.yml",
+        status: "completed",
+        conclusion: "failure",
+        event: "merge_group",
+        run_started_at: "2026-12-09T10:17:00Z",
+        updated_at: "2026-12-09T10:19:00Z",
+      },
+      {
+        id: 2007,
+        path: ".github/workflows/pr-check-managed-files.yml",
+        status: "completed",
+        conclusion: "success",
+        event: "merge_group",
+        run_started_at: "2026-12-09T10:19:00Z",
+        updated_at: "2026-12-09T10:19:30Z",
       },
     ],
     "acme/app",
@@ -328,13 +502,15 @@ test("mapWorkflowRunsToEvents scopes merge-queue evictions to actual CI gate wor
   );
 
   const mqEvents = events.filter((e) => e.kind === "merge-queue");
-  assert.equal(mqEvents.length, 3);
+  assert.equal(mqEvents.length, 5);
   assert.deepEqual(
     mqEvents.map((e) => [e.runId, e.workflow, e.evicted]),
     [
       [2001, "pr-require-checks", false],
-      [2004, "ci", true],
-      [2005, "pr-check-managed-files", true],
+      [2004, "lint", true],
+      [2005, "validate", true],
+      [2006, "e2e", true],
+      [2007, "pr-check-managed-files", false],
     ],
   );
 

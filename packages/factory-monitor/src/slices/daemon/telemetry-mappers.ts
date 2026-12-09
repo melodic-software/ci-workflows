@@ -17,10 +17,10 @@ import {
 import {
   isMergeQueueEvictionConclusion,
   isMergeQueueGateWorkflow,
-  MERGE_QUEUE_GATE_WORKFLOWS,
+  MERGE_QUEUE_NON_GATING_WORKFLOWS,
 } from "./merge-queue-gates.ts";
 
-export { isMergeQueueGateWorkflow, MERGE_QUEUE_GATE_WORKFLOWS };
+export { isMergeQueueGateWorkflow, MERGE_QUEUE_NON_GATING_WORKFLOWS };
 
 const NANOS_PER_MS = 1_000_000n;
 

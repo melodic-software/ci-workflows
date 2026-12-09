@@ -1,18 +1,15 @@
 /**
- * Actual CI gate workflow allowlist for `merge_group` eviction telemetry.
- * Excludes non-gating helper workflows such as `pr-automerge-dependabot-queue`.
+ * Denylist of known non-gating `merge_group` helper workflows excluded from
+ * merge-queue eviction telemetry so any repository's custom `merge_group`
+ * CI gate workflow (`lint`, `validate`, `e2e`, `pr-check-managed-files`, etc.)
+ * is tracked automatically.
  */
 
-export const MERGE_QUEUE_GATE_WORKFLOWS: ReadonlySet<string> = new Set([
-  "pr-require-checks",
-  "pr-check-managed-files",
-  "factory-checks",
-  "ci",
-  "ci-status",
-  "checks",
-  "pr-checks",
-  "build",
-  "test",
+export const MERGE_QUEUE_NON_GATING_WORKFLOWS: ReadonlySet<string> = new Set([
+  "pr-automerge-dependabot-queue",
+  "pr-automerge-dependabot",
+  "automerge-dependabot-queue",
+  "automerge-dependabot",
 ]);
 
 const MERGE_QUEUE_EVICTION_CONCLUSIONS: ReadonlySet<string> = new Set([
@@ -23,11 +20,11 @@ const MERGE_QUEUE_EVICTION_CONCLUSIONS: ReadonlySet<string> = new Set([
 ]);
 
 export function isMergeQueueGateWorkflow(stem: string): boolean {
-  const normalized = stem
-    .trim()
-    .toLowerCase()
-    .replace(/\.ya?ml$/iu, "");
-  return MERGE_QUEUE_GATE_WORKFLOWS.has(normalized);
+  if (typeof stem !== "string") return false;
+  const base = stem.trim().replaceAll("\\", "/").split("/").pop() ?? "";
+  const normalized = base.toLowerCase().replace(/\.ya?ml$/iu, "");
+  if (normalized === "") return false;
+  return !MERGE_QUEUE_NON_GATING_WORKFLOWS.has(normalized);
 }
 
 export function isMergeQueueEvictionConclusion(conclusion: unknown): boolean {
