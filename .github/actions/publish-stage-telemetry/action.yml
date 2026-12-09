@@ -16,6 +16,10 @@ inputs:
   lane:
     description: Lane identifier associated with the telemetry event.
     required: true
+  leg-id:
+    description: Optional leg or matrix shard identifier included in W3C spanId derivation and lane-outcome records.
+    required: false
+    default: ''
   task-result:
     description: Task outcome (`success`, `failure`, `skipped`, `cancelled`, or non-success token mapped to `failure`).
     required: true
@@ -122,6 +126,7 @@ runs:
         TASK_NAME: ${{ inputs.task-name }}
         STAGE: ${{ inputs.stage }}
         LANE: ${{ inputs.lane }}
+        LEG_ID: ${{ inputs.leg-id }}
         TASK_RESULT: ${{ inputs.task-result }}
         FAILURE_CLASS: ${{ inputs.failure-class }}
         ENTITY_KIND: ${{ inputs.entity-kind }}

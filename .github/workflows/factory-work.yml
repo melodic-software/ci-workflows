@@ -631,89 +631,19 @@ jobs:
 
       - name: Publish PR and stage step summary
         id: publish
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        env:
-          SELECTED_ISSUE: ${{ needs.select-wip-slot.outputs.selected-issue }}
-          SLOT_ID: ${{ needs.select-wip-slot.outputs.slot-id }}
-          ARTIFACT_NAME: ${{ needs.push-work.outputs.artifact || needs.resolve-issue.outputs.structured-output-artifact }}
-          OUTPUT_DIR: ${{ runner.temp }}/factory-work
-          PUSHED: ${{ needs.push-work.outputs.pushed }}
-          BRANCH: ${{ needs.push-work.outputs.branch }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
-          NORMALIZED_BODY_FILE: ${{ runner.temp }}/factory-work-pr-body.md
-          SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-work-summary.json
+        uses: $/.github/actions/publish-factory-work
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: |
-            const fs = require('node:fs');
-            const path = require('node:path');
-            let status = 'skipped';
-            let tddVerified = 'false';
-            let tidyDiff = 'false';
-            let prNumber = '';
-            let summary = 'No work executed';
-            if (process.env.ARTIFACT_NAME) {
-              const filePath = path.join(process.env.OUTPUT_DIR, process.env.ARTIFACT_NAME);
-              if (fs.existsSync(filePath)) {
-                const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-                status = String(data.status || 'needs-human');
-                const tdd = data.tdd_proof || {};
-                tddVerified = String(!tdd.applicable || Boolean(tdd.failed_before_fix && tdd.passed_after_fix));
-                tidyDiff = String(Boolean(data.tidy_diff_applied));
-                summary = String(data.summary || '');
-                if (status === 'ready') {
-                  if (process.env.PUSHED !== 'true' || !process.env.BRANCH) {
-                    status = 'needs-human';
-                    summary = 'Work leg reported ready without an applicable exported patch';
-                  } else {
-                    const bodyFile = process.env.NORMALIZED_BODY_FILE || '';
-                    if (!bodyFile || !fs.existsSync(bodyFile)) {
-                      throw new Error('Normalized PR body file missing; run-factory-core normalize-pr-body must precede publish.');
-                    }
-                    const safeBody = fs.readFileSync(bodyFile, 'utf8');
-                    const existing = await github.rest.pulls.list({
-                      ...context.repo,
-                      head: `${context.repo.owner}:${process.env.BRANCH}`,
-                      state: 'open',
-                    });
-                    if (existing.data.length > 0) {
-                      prNumber = String(existing.data[0].number);
-                    } else {
-                      const created = await github.rest.pulls.create({
-                        ...context.repo,
-                        title: String(data.pr_title || `feat: resolve issue #${process.env.SELECTED_ISSUE}`),
-                        head: process.env.BRANCH,
-                        base: process.env.DEFAULT_BRANCH || 'main',
-                        body: safeBody,
-                        draft: false,
-                      });
-                      prNumber = String(created.data.number);
-                    }
-                  }
-                }
-              }
-            }
-            core.setOutput('work-status', status);
-            core.setOutput('pr-number', prNumber);
-            core.setOutput('tdd-verified', tddVerified);
-            core.setOutput('tidy-diff-applied', tidyDiff);
-            fs.writeFileSync(
-              process.env.SUMMARY_PAYLOAD,
-              JSON.stringify({
-                stageId: `factory-work (${process.env.SLOT_ID || 'idle'})`,
-                status: status === 'skipped' ? 'skip' : status === 'ready' || status === 'already-fixed' ? 'pass' : 'hold',
-                summary: summary || 'Work completed',
-                metrics: {
-                  issue: process.env.SELECTED_ISSUE ? `#${process.env.SELECTED_ISSUE}` : 'none',
-                  slot: process.env.SLOT_ID || 'none',
-                  workStatus: status,
-                  pr: prNumber ? `#${prNumber}` : 'none',
-                  tddVerified: tddVerified === 'true',
-                  prePushTidyDiff: tidyDiff === 'true',
-                },
-              }),
-              'utf8',
-            );
+          issue-token: ${{ github.token }}
+          selected-issue: ${{ needs.select-wip-slot.outputs.selected-issue }}
+          slot-id: ${{ needs.select-wip-slot.outputs.slot-id }}
+          artifact-name: ${{ needs.push-work.outputs.artifact || needs.resolve-issue.outputs.structured-output-artifact }}
+          output-dir: ${{ runner.temp }}/factory-work
+          pushed: ${{ needs.push-work.outputs.pushed }}
+          branch: ${{ needs.push-work.outputs.branch }}
+          default-branch: ${{ github.event.repository.default_branch || 'main' }}
+          normalized-body-file: ${{ runner.temp }}/factory-work-pr-body.md
+          summary-payload: ${{ runner.temp }}/factory-work-summary.json
 
       - name: Write work step summary
         if: ${{ !cancelled() }}

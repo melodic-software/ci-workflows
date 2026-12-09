@@ -1,0 +1,93 @@
+name: Publish Factory Work
+description: >-
+  Publish the outcome of a Factory Work leg: open or reuse a PR when ready with
+  an exported patch, comment and close as completed when already-fixed, or
+  comment and transition native Work status to needs-owner-decision on hold
+  outcomes (needs-human, blocked, or ready without an exported patch).
+
+inputs:
+  github-token:
+    description: GitHub token used for pull request operations (for example OIDC open-pr token or repository GITHUB_TOKEN).
+    required: false
+    default: ${{ github.token }}
+  issue-token:
+    description: Optional GitHub token with issues write permission used for issue comments, closing already-fixed issues, and Work status transitions.
+    required: false
+    default: ""
+  selected-issue:
+    description: Positive integer issue number allocated to the Factory Work run.
+    required: false
+    default: ""
+  slot-id:
+    description: Dynamic WIP slot identifier for summary reporting.
+    required: false
+    default: ""
+  artifact-name:
+    description: Structured output artifact filename written by the agent leg.
+    required: false
+    default: ""
+  output-dir:
+    description: Directory containing the downloaded structured output artifact.
+    required: false
+    default: ""
+  pushed:
+    description: "'true' when Push Work Branch pushed a verified commit."
+    required: false
+    default: "false"
+  branch:
+    description: Head branch pushed by Push Work Branch.
+    required: false
+    default: ""
+  default-branch:
+    description: Repository default branch used as the pull request base.
+    required: false
+    default: main
+  normalized-body-file:
+    description: Path to the normalized pull request body Markdown produced by run-factory-core.
+    required: false
+    default: ""
+  summary-payload:
+    description: Path where the rendered step-summary JSON payload is written.
+    required: false
+    default: ""
+
+outputs:
+  work-status:
+    description: Effective work status (ready, already-fixed, needs-human, blocked, or skipped).
+    value: ${{ steps.run.outputs.work-status }}
+  pr-number:
+    description: Opened or reused pull request number, or empty when no pull request was opened.
+    value: ${{ steps.run.outputs.pr-number }}
+  tdd-verified:
+    description: "'true' when TDD proof passed or was not applicable."
+    value: ${{ steps.run.outputs.tdd-verified }}
+  tidy-diff-applied:
+    description: "'true' when pre-push tidy-diff was applied."
+    value: ${{ steps.run.outputs.tidy-diff-applied }}
+
+runs:
+  using: composite
+  steps:
+    - name: Publish Factory Work outcome
+      id: run
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        ISSUE_TOKEN: ${{ inputs.issue-token }}
+        SELECTED_ISSUE: ${{ inputs.selected-issue }}
+        SLOT_ID: ${{ inputs.slot-id }}
+        ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        OUTPUT_DIR: ${{ inputs.output-dir }}
+        PUSHED: ${{ inputs.pushed }}
+        BRANCH: ${{ inputs.branch }}
+        DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        NORMALIZED_BODY_FILE: ${{ inputs.normalized-body-file }}
+        SUMMARY_PAYLOAD: ${{ inputs.summary-payload }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const path = require("node:path");
+          const { publishWork } = require(path.join(process.env.ACTION_PATH, "publish.cjs"));
+          const issueToken = (process.env.ISSUE_TOKEN || "").trim();
+          const issueGithub = issueToken ? getOctokit(issueToken) : github;
+          await publishWork({ github, issueGithub, context, core, env: process.env });

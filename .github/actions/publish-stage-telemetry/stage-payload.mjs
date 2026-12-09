@@ -73,6 +73,10 @@ export function buildTelemetryPayload(env) {
     otelOutputFile: env.OTEL_FILE || "",
   };
 
+  const legId = (env.LEG_ID || "").trim();
+  if (legId) {
+    payload.legId = legId;
+  }
   if (env.FAILURE_CLASS) {
     payload.failureClass = env.FAILURE_CLASS;
   } else if (env.PIPELINE_NAME === "agent-leg") {

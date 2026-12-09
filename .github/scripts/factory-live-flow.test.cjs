@@ -415,8 +415,18 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
       workspaceDir: tmp,
       payloadFile: normalizeInput,
     });
+    assert.equal(publishStep?.uses, "$/.github/actions/publish-factory-work");
+    const { publishWork } = require(
+      path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "publish-factory-work",
+        "publish.cjs",
+      ),
+    );
     let createdPayload = null;
-    await runGithubScript(publishStep.with.script, {
+    await publishWork({
       github: {
         rest: {
           pulls: {
