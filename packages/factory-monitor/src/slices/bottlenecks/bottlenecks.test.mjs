@@ -237,3 +237,43 @@ test("bottlenecks enriches kpi-perf-budget with repository, metric, threshold, a
   assert.match(pretty, /Perf Budget Top Offenders/u);
   assert.match(pretty, /job-slow-12/u);
 });
+
+test("bottlenecks deduplicates OTel checks lane-outcomes missing repository against matching perf-check workflow runs", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-09T12:00:00Z",
+    events: [
+      {
+        kind: "lane-outcome",
+        lane: "checks",
+        stage: "checks",
+        outcome: "success",
+        runId: 9001,
+        durationMs: 450_000,
+      },
+      {
+        kind: "perf-check",
+        repository: "acme/api",
+        workflow: "pr-require-checks",
+        name: "PR Require Checks",
+        url: "https://github.com/acme/api/actions/runs/9001",
+        runId: 9001,
+        durationMs: 450_000,
+      },
+    ],
+  });
+
+  assert.equal(report.kpiRollup.perfBudget.checksCount, 1);
+  assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
+  const perfFinding = report.bottlenecks.find(
+    (b) => b.id === "kpi-perf-budget",
+  );
+  assert.ok(perfFinding);
+  assert.equal(perfFinding.repository, "acme/api");
+  assert.equal(perfFinding.topOffenders?.length, 1);
+  assert.equal(perfFinding.topOffenders?.[0]?.job, "PR Require Checks");
+  assert.equal(perfFinding.topOffenders?.[0]?.repository, "acme/api");
+  assert.equal(
+    perfFinding.topOffenders?.[0]?.url,
+    "https://github.com/acme/api/actions/runs/9001",
+  );
+});

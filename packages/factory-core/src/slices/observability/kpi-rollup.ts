@@ -4,6 +4,9 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { selectPerfBudgetEvents } from "./perf-budget-dedupe.ts";
+
+export { selectPerfBudgetEvents };
 
 const DEFAULT_PERF_BUDGET_MS = 300_000;
 
@@ -176,10 +179,6 @@ export function computeKpiRollup(
         }
       }
       totalCostUsd += nonNegNum(ev.costUsd);
-      if (typeof ev.durationMs === "number" && ev.durationMs >= 0) {
-        perfDurationsMs.push(ev.durationMs);
-        if (ev.durationMs > perfBudgetMs) perfBudgetBreaches += 1;
-      }
     } else if (kind === "e2e-lead-time") {
       if (typeof ev.leadTimeMs === "number" && ev.leadTimeMs >= 0) {
         leadTimesMs.push(ev.leadTimeMs);
@@ -205,10 +204,18 @@ export function computeKpiRollup(
       totalMerges += 1;
       if (ev.autonomous === true) autonomousMerges += 1;
       if (ev.reverted === true) revertedMerges += 1;
-    } else if (kind === "perf-check") {
+    }
+  }
+
+  for (const ev of selectPerfBudgetEvents(events)) {
+    const kind = typeof ev.kind === "string" ? ev.kind : "";
+    if (kind === "perf-check") {
       const d = nonNegNum(ev.durationMs);
       perfDurationsMs.push(d);
       if (d > nonNegNum(ev.budgetMs || perfBudgetMs)) perfBudgetBreaches += 1;
+    } else if (typeof ev.durationMs === "number" && ev.durationMs >= 0) {
+      perfDurationsMs.push(ev.durationMs);
+      if (ev.durationMs > perfBudgetMs) perfBudgetBreaches += 1;
     }
   }
 

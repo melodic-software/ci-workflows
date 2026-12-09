@@ -30,6 +30,7 @@ import {
   renderPrVerdictComment,
   renderStageStepSummary,
   renderUnblockStickyComment,
+  selectPerfBudgetEvents,
   UNBLOCK_STICKY_COMMENT_MARKER,
   validateOtlpEndpoint,
   writeStepSummary,
@@ -539,4 +540,115 @@ test("renderUnblockStickyComment preserves prior round markers and folds history
   const parsedTruncated = parseUnblockRoundMarkers([{ body: truncated }]);
   assert.equal(parsedTruncated.totalRounds, 2);
   assert.deepEqual(parsedTruncated.attemptedHeads, [sha1, sha2]);
+});
+
+test("selectPerfBudgetEvents and computeKpiRollup deduplicate OTel checks outcomes against workflow runs without dropping distinct lanes", () => {
+  const events = [
+    {
+      kind: "lane-outcome",
+      lane: "checks",
+      stage: "checks",
+      outcome: "success",
+      runId: "9001",
+      durationMs: 420_000,
+    },
+    {
+      kind: "perf-check",
+      repository: "acme/app",
+      workflow: "pr-require-checks",
+      name: "PR Require Checks",
+      url: "https://github.com/acme/app/actions/runs/9001",
+      runId: 9001,
+      durationMs: 420_000,
+    },
+    {
+      kind: "perf-check",
+      workflow: "pr-require-checks",
+      runId: 9001,
+      durationMs: 420_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "pr-pipeline",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 5001,
+      durationMs: 45_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "security-review",
+      stage: "pr-pipeline",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 5001,
+      durationMs: 60_000,
+    },
+  ];
+
+  const selected = selectPerfBudgetEvents(events);
+  assert.equal(selected.length, 3);
+  assert.equal(selected[0]?.kind, "perf-check");
+  assert.equal(selected[0]?.repository, "acme/app");
+  assert.equal(selected[1]?.lane, "code-review");
+  assert.equal(selected[2]?.lane, "security-review");
+
+  const rollup = computeKpiRollup(events, {
+    perfBudgetMs: 300_000,
+    generatedAt: "2026-12-09T12:00:00Z",
+  });
+  assert.equal(rollup.perfBudget.checksCount, 3);
+  assert.equal(rollup.perfBudget.budgetBreaches, 1);
+  assert.equal(rollup.perfBudget.maxDurationMs, 420_000);
+
+  const duplicateLaneEvents = [
+    {
+      kind: "lane-outcome",
+      lane: "checks",
+      stage: "checks",
+      outcome: "success",
+      repository: "unknown",
+      runId: 9901,
+      durationMs: 480_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "checks",
+      stage: "checks",
+      outcome: "success",
+      repository: "acme/app",
+      url: "https://github.com/acme/app/actions/runs/9901",
+      runId: "9901",
+      durationMs: 95_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "pr-pipeline",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 9902,
+      durationMs: 40_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "security-review",
+      stage: "pr-pipeline",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 9902,
+      durationMs: 55_000,
+    },
+  ];
+  const dedupedLanes = selectPerfBudgetEvents(duplicateLaneEvents);
+  assert.equal(dedupedLanes.length, 3);
+  assert.equal(dedupedLanes[0]?.repository, "acme/app");
+  assert.equal(dedupedLanes[0]?.durationMs, 95_000);
+  const dedupedRollup = computeKpiRollup(duplicateLaneEvents, {
+    perfBudgetMs: 300_000,
+    generatedAt: "2026-12-09T12:00:00Z",
+  });
+  assert.equal(dedupedRollup.perfBudget.checksCount, 3);
+  assert.equal(dedupedRollup.perfBudget.budgetBreaches, 0);
 });

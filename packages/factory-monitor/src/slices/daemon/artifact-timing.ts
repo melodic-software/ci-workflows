@@ -8,6 +8,9 @@ export interface WorkflowRunTiming {
   readonly startMs: number;
   readonly endMs: number;
   readonly durationMs: number;
+  readonly execStartMs?: number | null;
+  readonly execDurationMs?: number | null;
+  readonly url?: string;
 }
 
 export interface ExtractedRunTiming {
@@ -57,6 +60,22 @@ export function extractWorkflowRunTiming(
 }
 
 /**
+ * Extract actual job execution duration (`run_started_at -> updated_at`) without
+ * falling back to `created_at -> updated_at` (which conflates runner queue wait
+ * with slow test execution). Returns `null` if either timestamp is missing or inverted.
+ */
+export function extractExecutionDurationMs(
+  run: Record<string, unknown>,
+): number | null {
+  const startedMs = parseIsoMs(run.run_started_at);
+  const endMs = parseIsoMs(run.updated_at);
+  if (startedMs === null || endMs === null || endMs < startedMs) {
+    return null;
+  }
+  return endMs - startedMs;
+}
+
+/**
  * Build a map of positive workflow run timings keyed by stringified `run.id`.
  */
 export function collectPositiveRunTimings(
@@ -70,6 +89,12 @@ export function collectPositiveRunTimings(
       typeof run.status === "string" ? run.status.toLowerCase() : "";
     if (status !== "completed") continue;
     const timing = extractWorkflowRunTiming(run);
+    const execStartMs = parseIsoMs(run.run_started_at);
+    const execDurationMs = extractExecutionDurationMs(run);
+    const htmlUrl =
+      typeof run.html_url === "string" && run.html_url.trim() !== ""
+        ? run.html_url.trim()
+        : undefined;
     if (
       timing.startMs !== null &&
       timing.endMs !== null &&
@@ -80,6 +105,9 @@ export function collectPositiveRunTimings(
         startMs: timing.startMs,
         endMs: timing.endMs,
         durationMs: timing.durationMs,
+        execStartMs,
+        execDurationMs,
+        ...(htmlUrl ? { url: htmlUrl } : {}),
       });
     }
   }
@@ -135,11 +163,20 @@ function enrichResourceSpansRecord(
         if (!runId) return spEntry;
         const timing = runTimingById.get(runId);
         if (!timing) return spEntry;
+        const backfillStartMs =
+          timing.execDurationMs !== undefined
+            ? timing.execDurationMs !== null &&
+              timing.execDurationMs > 0 &&
+              timing.execStartMs != null
+              ? timing.execStartMs
+              : null
+            : timing.startMs;
+        if (backfillStartMs === null) return spEntry;
         ssChanged = true;
         return Object.freeze({
           ...sp,
           startTimeUnixNano: String(
-            BigInt(Math.max(0, Math.round(timing.startMs))) * NANOS_PER_MS,
+            BigInt(Math.max(0, Math.round(backfillStartMs))) * NANOS_PER_MS,
           ),
           endTimeUnixNano: String(
             BigInt(Math.max(0, Math.round(timing.endMs))) * NANOS_PER_MS,
@@ -180,12 +217,26 @@ export function enrichArtifactRecordsWithRunTiming(
       return enrichResourceSpansRecord(rec, runTimingById);
     }
     if (rec.kind === "lane-outcome" && rec.runId != null) {
-      const currentDur =
-        typeof rec.durationMs === "number" ? rec.durationMs : 0;
-      if (currentDur <= 0) {
-        const timing = runTimingById.get(String(rec.runId).trim());
-        if (timing) {
-          return Object.freeze({ ...rec, durationMs: timing.durationMs });
+      const timing = runTimingById.get(String(rec.runId).trim());
+      if (timing) {
+        const currentDur =
+          typeof rec.durationMs === "number" ? rec.durationMs : 0;
+        const backfillDur =
+          timing.execDurationMs !== undefined
+            ? timing.execDurationMs
+            : timing.durationMs;
+        const shouldBackfillDur =
+          currentDur <= 0 && backfillDur !== null && backfillDur > 0;
+        const shouldBackfillUrl =
+          typeof rec.url !== "string" &&
+          typeof timing.url === "string" &&
+          timing.url !== "";
+        if (shouldBackfillDur || shouldBackfillUrl) {
+          return Object.freeze({
+            ...rec,
+            ...(shouldBackfillDur ? { durationMs: backfillDur } : {}),
+            ...(shouldBackfillUrl ? { url: timing.url } : {}),
+          });
         }
       }
     }

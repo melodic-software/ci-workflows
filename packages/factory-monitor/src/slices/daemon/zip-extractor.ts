@@ -293,8 +293,10 @@ export function parseTelemetryArtifactZip(
       if (rec.kind === "kpi-rollup") continue;
       const normalized = normalizeArtifactRecord(rec);
       if (
-        normalized.kind === "pr-ci-hold" &&
-        typeof normalized.repository !== "string"
+        !Array.isArray(normalized.resourceSpans) &&
+        (typeof normalized.repository !== "string" ||
+          normalized.repository.trim() === "" ||
+          normalized.repository.trim().toLowerCase() === "unknown")
       ) {
         parsedRecords.push(
           Object.freeze({ ...normalized, repository: repoKey }),

@@ -9,7 +9,18 @@ import {
   deriveTraceContext,
 } from "@melodic-software/factory-core";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
-import { extractWorkflowRunTiming, parseIsoMs } from "./artifact-timing.ts";
+import {
+  extractExecutionDurationMs,
+  extractWorkflowRunTiming,
+  parseIsoMs,
+} from "./artifact-timing.ts";
+import {
+  isMergeQueueEvictionConclusion,
+  isMergeQueueGateWorkflow,
+  MERGE_QUEUE_GATE_WORKFLOWS,
+} from "./merge-queue-gates.ts";
+
+export { isMergeQueueGateWorkflow, MERGE_QUEUE_GATE_WORKFLOWS };
 
 const NANOS_PER_MS = 1_000_000n;
 
@@ -201,21 +212,22 @@ export function mapWorkflowRunsToEvents(
     const status =
       typeof run.status === "string" ? run.status.toLowerCase() : "";
     const { startMs, endMs, durationMs } = extractWorkflowRunTiming(run);
+    const execDurationMs = extractExecutionDurationMs(run);
     const recordedAt =
       typeof run.updated_at === "string" && run.updated_at
         ? run.updated_at
         : observedAt;
+    const stem = extractWorkflowStem(run);
 
-    if (run.event === "merge_group") {
-      const conc =
-        typeof run.conclusion === "string" ? run.conclusion.toLowerCase() : "";
+    if (run.event === "merge_group" && isMergeQueueGateWorkflow(stem)) {
       out.push(
         Object.freeze({
           kind: "merge-queue",
           repository: repoKey,
           runId,
+          workflow: stem,
           enqueued: true,
-          evicted: conc === "failure" || conc === "cancelled",
+          evicted: isMergeQueueEvictionConclusion(run.conclusion),
           ...(durationMs !== null && status === "completed"
             ? { residencyMs: durationMs }
             : {}),
@@ -225,17 +237,19 @@ export function mapWorkflowRunsToEvents(
     }
 
     const htmlUrl =
-      typeof run.html_url === "string" && run.html_url.trim() !== ""
-        ? run.html_url.trim()
+      typeof run.html_url === "string"
+        ? run.html_url.trim() || undefined
         : undefined;
     const runName =
-      typeof run.name === "string" && run.name.trim() !== ""
-        ? run.name.trim()
-        : undefined;
+      typeof run.name === "string" ? run.name.trim() || undefined : undefined;
 
     if (status !== "completed") continue;
-    const stem = extractWorkflowStem(run);
-    if (PERF_CHECK_WORKFLOWS.has(stem) && durationMs !== null) {
+    const result = mapConclusion(run.conclusion);
+    if (
+      PERF_CHECK_WORKFLOWS.has(stem) &&
+      execDurationMs !== null &&
+      (execDurationMs > 0 || !result.skipped)
+    ) {
       out.push(
         Object.freeze({
           kind: "perf-check",
@@ -244,7 +258,7 @@ export function mapWorkflowRunsToEvents(
           workflow: stem,
           ...(runName ? { name: runName } : {}),
           ...(htmlUrl ? { url: htmlUrl } : {}),
-          durationMs,
+          durationMs: execDurationMs,
           recordedAt,
         }),
       );
@@ -253,7 +267,6 @@ export function mapWorkflowRunsToEvents(
     if (!mapped) continue;
 
     const runIdStr = String(runId);
-    const result = mapConclusion(run.conclusion);
     if (!artifactLaneOutcomeRunIds.has(runIdStr)) {
       out.push(
         Object.freeze({
@@ -266,8 +279,8 @@ export function mapWorkflowRunsToEvents(
           outcome: result.outcome,
           skipped: result.skipped,
           runId,
-          ...(durationMs !== null && (durationMs > 0 || !result.skipped)
-            ? { durationMs }
+          ...(execDurationMs !== null && (execDurationMs > 0 || !result.skipped)
+            ? { durationMs: execDurationMs }
             : {}),
           recordedAt,
         }),

@@ -1,1 +1,4 @@
-export { allocateWipSlots } from "./wip-slots.ts";
+export {
+  allocateWipSlots,
+  classifyOpenPullRequestsForWip,
+} from "./wip-slots.ts";
