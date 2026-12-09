@@ -6,7 +6,10 @@
 import type {
   CollectorErrorEntry,
   CollectorMetadata,
+  MainRedInterval,
   RepoConventionSummary,
+  RepoMainRedBreakdown,
+  RunnerQueueWaitSummary,
 } from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 
@@ -94,5 +97,60 @@ export function sanitizeCollectorMetadata(
       : {}),
     ...(cycleCount !== null ? { cycleCount: toFiniteNumber(cycleCount) } : {}),
     errors,
+  });
+}
+
+export function sanitizeMainRedByRepo(
+  raw: unknown,
+): readonly RepoMainRedBreakdown[] {
+  if (!Array.isArray(raw)) return Object.freeze([]);
+  const out: RepoMainRedBreakdown[] = [];
+  for (const entry of raw) {
+    const rec = asRecord(entry);
+    const repository = toStr(rec.repository).trim();
+    const durationMs = toNullableFiniteNumber(rec.durationMs);
+    if (!repository || durationMs === null || durationMs < 0) continue;
+    const rawIntervals = Array.isArray(rec.intervals) ? rec.intervals : [];
+    const intervals: MainRedInterval[] = [];
+    for (const iv of rawIntervals) {
+      const ivRec = asRecord(iv);
+      const startAt = toStr(ivRec.startAt).trim();
+      const endAt = toStr(ivRec.endAt).trim();
+      const spanMs = toNullableFiniteNumber(ivRec.durationMs);
+      if (!startAt || !endAt || spanMs === null || spanMs < 0) continue;
+      intervals.push(
+        Object.freeze({ startAt, endAt, durationMs: Math.round(spanMs) }),
+      );
+    }
+    out.push(
+      Object.freeze({
+        repository,
+        durationMs: Math.round(durationMs),
+        intervals: Object.freeze(intervals),
+      }),
+    );
+  }
+  out.sort(
+    (a, b) =>
+      b.durationMs - a.durationMs || a.repository.localeCompare(b.repository),
+  );
+  return Object.freeze(out);
+}
+
+export function sanitizeRunnerQueueWait(
+  raw: unknown,
+): RunnerQueueWaitSummary | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const rec = asRecord(raw);
+  const sampleCount = toNullableFiniteNumber(rec.sampleCount);
+  if (sampleCount === null || sampleCount < 0) return undefined;
+  return Object.freeze({
+    sampleCount: Math.round(sampleCount),
+    breachCount: Math.max(0, Math.round(toFiniteNumber(rec.breachCount))),
+    p50Ms: toNullableFiniteNumber(rec.p50Ms),
+    p95Ms: toNullableFiniteNumber(rec.p95Ms),
+    maxMs: toNullableFiniteNumber(rec.maxMs),
+    thresholdMs: toFiniteNumber(rec.thresholdMs, 300_000),
+    sustained: rec.sustained === true,
   });
 }

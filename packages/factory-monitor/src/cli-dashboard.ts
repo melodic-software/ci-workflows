@@ -21,7 +21,7 @@ import type {
 } from "./shared/types.ts";
 import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
 import {
-  computeMainRedDurationMs,
+  computeMainRedBreakdown,
   createMonitorDaemon,
   filterRecordsSince,
   parseSinceCutoff,
@@ -130,6 +130,7 @@ export async function runDashboardCommand(
             repoConventions: live.repoConventions,
             collector: live.collector,
             mainRedDurationMs: live.mainRedDurationMs,
+            mainRedByRepo: live.mainRedByRepo,
           };
         },
         renderOptions: liveRenderOptions,
@@ -202,6 +203,7 @@ export async function runDashboardCommand(
     const events = opts.telemetryPath
       ? filterRecordsSince(readJsonlRecords(opts.telemetryPath), sinceCutoffMs)
       : [];
+    const mainRed = computeMainRedBreakdown(events, opts.observedAt);
     dashboardInput = {
       status: computeFleetStatus(repoSnapshots, {
         observedAt: opts.observedAt,
@@ -210,12 +212,15 @@ export async function runDashboardCommand(
         events,
         repoSnapshots,
         observedAt: opts.observedAt,
+        mainRedDurationMs: mainRed.mainRedDurationMs,
+        mainRedByRepo: mainRed.mainRedByRepo,
         ...(opts.perfBudgetMs !== undefined
           ? { perfBudgetMs: opts.perfBudgetMs }
           : {}),
       }),
       traces: queryTraces(events, { observedAt: opts.observedAt }),
-      mainRedDurationMs: computeMainRedDurationMs(events, opts.observedAt),
+      mainRedDurationMs: mainRed.mainRedDurationMs,
+      mainRedByRepo: mainRed.mainRedByRepo,
     };
   } else if (hasLiveTarget) {
     const parsedObservedAtMs = Date.parse(opts.observedAt);
@@ -249,12 +254,14 @@ export async function runDashboardCommand(
       repoConventions: state.repoConventions,
       collector: state.collector,
       mainRedDurationMs: state.mainRedDurationMs,
+      mainRedByRepo: state.mainRedByRepo,
     };
   } else if (opts.telemetryPath) {
     const events = filterRecordsSince(
       readJsonlRecords(opts.telemetryPath),
       sinceCutoffMs,
     );
+    const mainRed = computeMainRedBreakdown(events, opts.observedAt);
     dashboardInput = {
       status: computeFleetStatus([], {
         observedAt: opts.observedAt,
@@ -263,12 +270,15 @@ export async function runDashboardCommand(
         events,
         repoSnapshots: [],
         observedAt: opts.observedAt,
+        mainRedDurationMs: mainRed.mainRedDurationMs,
+        mainRedByRepo: mainRed.mainRedByRepo,
         ...(opts.perfBudgetMs !== undefined
           ? { perfBudgetMs: opts.perfBudgetMs }
           : {}),
       }),
       traces: queryTraces(events, { observedAt: opts.observedAt }),
-      mainRedDurationMs: computeMainRedDurationMs(events, opts.observedAt),
+      mainRedDurationMs: mainRed.mainRedDurationMs,
+      mainRedByRepo: mainRed.mainRedByRepo,
     };
   }
 
@@ -289,6 +299,7 @@ export async function runDashboardCommand(
         repoConventions: normalized.repoConventions,
         collector: normalized.collector,
         mainRedDurationMs: normalized.mainRedDurationMs,
+        mainRedByRepo: normalized.mainRedByRepo,
       }),
       renderOptions: {
         ...renderOptions,

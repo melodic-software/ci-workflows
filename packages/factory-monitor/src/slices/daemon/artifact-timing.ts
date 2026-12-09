@@ -72,7 +72,22 @@ export function extractExecutionDurationMs(
   if (startedMs === null || endMs === null || endMs < startedMs) {
     return null;
   }
-  return endMs - startedMs;
+  return Math.max(0, endMs - startedMs);
+}
+
+/**
+ * Extract runner queue wait duration (`created_at -> run_started_at`), clamped at `>= 0`.
+ * Returns `null` if either timestamp is missing.
+ */
+export function extractQueueWaitMs(
+  run: Record<string, unknown>,
+): number | null {
+  const createdMs = parseIsoMs(run.created_at);
+  const startedMs = parseIsoMs(run.run_started_at);
+  if (createdMs === null || startedMs === null) {
+    return null;
+  }
+  return Math.max(0, startedMs - createdMs);
 }
 
 /**

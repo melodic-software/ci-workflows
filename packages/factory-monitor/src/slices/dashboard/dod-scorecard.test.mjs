@@ -79,7 +79,8 @@ test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green P
   const autoCard = passZeroRedVm.dodScorecard.items.find(
     (item) => item.id === "autonomous-merge-share",
   );
-  assert.match(autoCard?.detail ?? "", /human-authored\/manual included/u);
+  assert.match(autoCard?.detail ?? "", /lane-eligible auto/u);
+  assert.match(autoCard?.detail ?? "", /all-PR 50\.0%/u);
 
   const underThresholdVm = buildDashboardViewModel(
     {
@@ -121,5 +122,118 @@ test("dashboard accuracy: 0ms spans do not collapse stage p90DurationMs, green P
       (item) => item.id === "merge-queue-health",
     )?.status,
     "pending",
+  );
+});
+
+test("DoD Autonomous Merge Share gates on lane-eligible PRs (>=98%) while reporting all-PR share in detail", () => {
+  const observedAt = "2026-12-09T12:00:00Z";
+
+  const mixedPassEvents = [
+    ...Array.from({ length: 49 }, () => ({
+      kind: "pr-merge",
+      laneEligible: true,
+      humanAuthored: false,
+      autonomous: true,
+      reverted: false,
+    })),
+    {
+      kind: "pr-merge",
+      laneEligible: true,
+      humanAuthored: false,
+      autonomous: false,
+      manualIntervention: true,
+      reverted: false,
+    },
+    ...Array.from({ length: 20 }, () => ({
+      kind: "pr-merge",
+      laneEligible: false,
+      humanAuthored: true,
+      autonomous: false,
+      reverted: false,
+    })),
+  ];
+  const passVm = buildDashboardViewModel(
+    {
+      bottlenecks: analyzeBottlenecks({ observedAt, events: mixedPassEvents }),
+    },
+    { generatedAt: observedAt },
+  );
+  const passCard = passVm.dodScorecard.items.find(
+    (item) => item.id === "autonomous-merge-share",
+  );
+  assert.equal(passCard?.status, "pass");
+  assert.equal(passCard?.currentValue, "98.0%");
+  assert.match(
+    passCard?.detail ?? "",
+    /49\/50 lane-eligible auto \(1 manual\)/u,
+  );
+  assert.match(
+    passCard?.detail ?? "",
+    /all-PR 70\.0% \(49\/70, 20 human-authored excluded\)/u,
+  );
+
+  const failEvents = [
+    ...Array.from({ length: 48 }, () => ({
+      kind: "pr-merge",
+      laneEligible: true,
+      humanAuthored: false,
+      autonomous: true,
+      reverted: false,
+    })),
+    ...Array.from({ length: 2 }, () => ({
+      kind: "pr-merge",
+      laneEligible: true,
+      humanAuthored: false,
+      autonomous: false,
+      manualIntervention: true,
+      reverted: false,
+    })),
+  ];
+  const failVm = buildDashboardViewModel(
+    {
+      bottlenecks: analyzeBottlenecks({ observedAt, events: failEvents }),
+    },
+    { generatedAt: observedAt },
+  );
+  const failCard = failVm.dodScorecard.items.find(
+    (item) => item.id === "autonomous-merge-share",
+  );
+  assert.equal(failCard?.status, "fail");
+  assert.equal(failCard?.currentValue, "96.0%");
+  assert.match(
+    failCard?.detail ?? "",
+    /48\/50 lane-eligible auto \(2 manual\)/u,
+  );
+
+  const humanOnlyVm = buildDashboardViewModel(
+    {
+      bottlenecks: analyzeBottlenecks({
+        observedAt,
+        events: [
+          {
+            kind: "pr-merge",
+            laneEligible: false,
+            humanAuthored: true,
+            autonomous: false,
+          },
+          {
+            kind: "pr-merge",
+            laneEligible: false,
+            humanAuthored: true,
+            autonomous: false,
+          },
+        ],
+      }),
+    },
+    { generatedAt: observedAt },
+  );
+  const humanOnlyCard = humanOnlyVm.dodScorecard.items.find(
+    (item) => item.id === "autonomous-merge-share",
+  );
+  assert.equal(humanOnlyCard?.status, "pending");
+  assert.equal(humanOnlyCard?.currentValue, "Pending (0 lane-eligible)");
+  assert.match(
+    humanOnlyCard?.detail ?? "",
+    /all-PR 0\.0% \(0\/2, 2 human-authored excluded\)/u,
   );
 });

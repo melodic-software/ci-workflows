@@ -47,8 +47,8 @@ export function buildKpiCards(
     .map((h) => h.e2eLeadTime.p90Ms ?? h.e2eLeadTime.p50Ms)
     .filter((v): v is number => typeof v === "number");
   const autoSpark = history
-    .filter((h) => h.autonomousMerge.totalMerges > 0)
-    .map((h) => h.autonomousMerge.autonomousMergeShare);
+    .filter((h) => h.autonomousMerge.laneEligibleMerges > 0)
+    .map((h) => h.autonomousMerge.laneEligibleAutonomousMergeShare);
   const wipSpark = history
     .filter((h) => h.concurrencySaturation.samples > 0)
     .map((h) => h.concurrencySaturation.avgUtilization);
@@ -115,11 +115,11 @@ export function buildKpiCards(
           : "ok";
 
   const autoTone: MetricTone =
-    kpi.autonomousMerge.totalMerges === 0
+    kpi.autonomousMerge.laneEligibleMerges === 0
       ? "neutral"
       : kpi.postMergeRevert.revertedMerges > 0
         ? "danger"
-        : kpi.autonomousMerge.autonomousMergeShare >= 0.8
+        : kpi.autonomousMerge.laneEligibleAutonomousMergeShare >= 0.8
           ? "ok"
           : "warn";
 
@@ -209,17 +209,19 @@ export function buildKpiCards(
       id: "autonomous-merge",
       label: "Autonomous Merge Share",
       primaryValue:
-        kpi.autonomousMerge.totalMerges > 0
-          ? formatPercent(kpi.autonomousMerge.autonomousMergeShare)
-          : "No data yet",
+        kpi.autonomousMerge.laneEligibleMerges > 0
+          ? formatPercent(kpi.autonomousMerge.laneEligibleAutonomousMergeShare)
+          : kpi.autonomousMerge.totalMerges > 0
+            ? "0 lane-eligible"
+            : "No data yet",
       detail:
         kpi.autonomousMerge.totalMerges > 0
-          ? `${kpi.autonomousMerge.autonomousMerges}/${kpi.autonomousMerge.totalMerges} auto (n=${kpi.autonomousMerge.totalMerges}, %), ${kpi.postMergeRevert.revertedMerges} reverts (${formatPercent(kpi.postMergeRevert.revertRate)})`
+          ? `${kpi.autonomousMerge.laneEligibleAutonomousMerges}/${kpi.autonomousMerge.laneEligibleMerges} lane-eligible auto; all-PR ${formatPercent(kpi.autonomousMerge.autonomousMergeShare)} (${kpi.autonomousMerge.autonomousMerges}/${kpi.autonomousMerge.totalMerges}, ${kpi.autonomousMerge.humanAuthoredMerges} human-authored), ${kpi.postMergeRevert.revertedMerges} reverts (${formatPercent(kpi.postMergeRevert.revertRate)})`
           : "0 merges recorded (n=0; unit: %; needs pr-merge telemetry)",
       tone: autoTone,
       ratio:
-        kpi.autonomousMerge.totalMerges > 0
-          ? kpi.autonomousMerge.autonomousMergeShare
+        kpi.autonomousMerge.laneEligibleMerges > 0
+          ? kpi.autonomousMerge.laneEligibleAutonomousMergeShare
           : null,
       sparkline: Object.freeze(autoSpark),
     }),

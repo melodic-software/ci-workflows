@@ -13,6 +13,7 @@ import type {
   MonitoredRepoConfig,
   RateLimitBudgetState,
   RepoConventionSummary,
+  RepoMainRedBreakdown,
   RepoSnapshotInput,
   TraceQueryReport,
   WorktreeAuditReport,
@@ -57,6 +58,7 @@ export interface MonitorDaemonState {
   readonly history: readonly KpiRollup[];
   readonly collector: CollectorMetadata;
   readonly mainRedDurationMs: number | null;
+  readonly mainRedByRepo: readonly RepoMainRedBreakdown[];
   readonly tokenSource: string;
   readonly errors: readonly CollectorErrorEntry[];
   readonly lastError: string | null;

@@ -15,6 +15,10 @@ import type {
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
+import {
+  sanitizeMainRedByRepo,
+  sanitizeRunnerQueueWait,
+} from "./sanitize-conventions.ts";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -96,12 +100,48 @@ export function sanitizeKpiRollup(
       peakRunTokens: toFiniteNumber(tok.peakRunTokens),
       totalCostUsd: toFiniteNumber(tok.totalCostUsd),
     }),
-    autonomousMerge: Object.freeze({
-      totalMerges: toFiniteNumber(auto.totalMerges),
-      autonomousMerges: toFiniteNumber(auto.autonomousMerges),
-      humanAssistedMerges: toFiniteNumber(auto.humanAssistedMerges),
-      autonomousMergeShare: toFiniteNumber(auto.autonomousMergeShare),
-    }),
+    autonomousMerge: Object.freeze(
+      (() => {
+        const totalMerges = toFiniteNumber(auto.totalMerges);
+        const autonomousMerges = toFiniteNumber(auto.autonomousMerges);
+        const humanAssistedMerges = toFiniteNumber(
+          auto.humanAssistedMerges,
+          Math.max(0, totalMerges - autonomousMerges),
+        );
+        const autonomousMergeShare = toFiniteNumber(auto.autonomousMergeShare);
+        const laneEligibleMerges = toFiniteNumber(
+          auto.laneEligibleMerges,
+          totalMerges,
+        );
+        const laneEligibleAutonomousMerges = toFiniteNumber(
+          auto.laneEligibleAutonomousMerges,
+          autonomousMerges,
+        );
+        const laneEligibleManualMerges = toFiniteNumber(
+          auto.laneEligibleManualMerges,
+          Math.max(0, laneEligibleMerges - laneEligibleAutonomousMerges),
+        );
+        const humanAuthoredMerges = toFiniteNumber(
+          auto.humanAuthoredMerges,
+          Math.max(0, totalMerges - laneEligibleMerges),
+        );
+        const laneEligibleAutonomousMergeShare = toFiniteNumber(
+          auto.laneEligibleAutonomousMergeShare,
+          autonomousMergeShare,
+        );
+        return {
+          totalMerges,
+          autonomousMerges,
+          humanAssistedMerges,
+          autonomousMergeShare,
+          laneEligibleMerges,
+          laneEligibleAutonomousMerges,
+          laneEligibleManualMerges,
+          humanAuthoredMerges,
+          laneEligibleAutonomousMergeShare,
+        };
+      })(),
+    ),
     postMergeRevert: Object.freeze({
       totalMerges: toFiniteNumber(rev.totalMerges),
       revertedMerges: toFiniteNumber(rev.revertedMerges),
@@ -236,11 +276,22 @@ export function sanitizeBottlenecksReport(
     }),
   );
 
+  const mainRedDurationMs = toNullableFiniteNumber(r.mainRedDurationMs);
+  const mainRedByRepo = sanitizeMainRedByRepo(r.mainRedByRepo);
+  const runnerQueueWait = sanitizeRunnerQueueWait(r.runnerQueueWait);
+
   return Object.freeze({
     schemaVersion: 1 as const,
     observedAt: toStr(r.observedAt, fallbackObservedAt) || fallbackObservedAt,
     kpiRollup: sanitizeKpiRollup(raw.kpiRollup, fallbackObservedAt),
     bottlenecks,
+    ...(mainRedDurationMs !== null && mainRedDurationMs >= 0
+      ? { mainRedDurationMs }
+      : r.mainRedDurationMs === null
+        ? { mainRedDurationMs: null }
+        : {}),
+    ...(Array.isArray(r.mainRedByRepo) ? { mainRedByRepo } : {}),
+    ...(runnerQueueWait !== undefined ? { runnerQueueWait } : {}),
   });
 }
 

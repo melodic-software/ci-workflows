@@ -120,6 +120,28 @@ export interface PerfBudgetOffender {
   readonly url?: string;
 }
 
+export interface MainRedInterval {
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly durationMs: number;
+}
+
+export interface RepoMainRedBreakdown {
+  readonly repository: string;
+  readonly durationMs: number;
+  readonly intervals: readonly MainRedInterval[];
+}
+
+export interface RunnerQueueWaitSummary {
+  readonly sampleCount: number;
+  readonly breachCount: number;
+  readonly p50Ms: number | null;
+  readonly p95Ms: number | null;
+  readonly maxMs: number | null;
+  readonly thresholdMs: number;
+  readonly sustained: boolean;
+}
+
 export interface BottleneckFinding {
   readonly id: string;
   readonly category:
@@ -131,6 +153,7 @@ export interface BottleneckFinding {
     | "tokens"
     | "revert-rate"
     | "perf-budget"
+    | "runner-queue-wait"
     | "pr-blocker"
     | "draft-pr"
     | "pr-age";
@@ -170,6 +193,9 @@ export interface BottlenecksReport {
   readonly observedAt: string;
   readonly kpiRollup: KpiRollup;
   readonly bottlenecks: readonly BottleneckFinding[];
+  readonly mainRedDurationMs?: number | null;
+  readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
+  readonly runnerQueueWait?: RunnerQueueWaitSummary;
 }
 
 export interface TraceSpanNode {
@@ -252,6 +278,7 @@ export interface FactoryDashboardSnapshotInput {
   readonly repoConventions?: readonly RepoConventionSummary[];
   readonly collector?: CollectorMetadata | null;
   readonly mainRedDurationMs?: number | null;
+  readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
 }
 
 export type FactoryDashboardInput =

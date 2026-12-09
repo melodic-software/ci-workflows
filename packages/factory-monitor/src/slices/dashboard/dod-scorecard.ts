@@ -174,8 +174,22 @@ function evaluateMergeQueueHealth(
   const mqDetail = hasMqTelemetry
     ? `${mq.evictedCount}/${mq.enqueuedCount} MQ evicted (target < 5%)`
     : "merge-queue telemetry unavailable";
+  const formatRedAttribution = (): string => {
+    if (snapshot.mainRedByRepo.length === 0) return "";
+    const top = snapshot.mainRedByRepo
+      .slice(0, 3)
+      .map(
+        (item) =>
+          `${item.repository} ${formatDurationMs(item.durationMs)} (${item.intervals.length})`,
+      );
+    const extra =
+      snapshot.mainRedByRepo.length > 3
+        ? `, +${snapshot.mainRedByRepo.length - 3} more`
+        : "";
+    return ` [${top.join(", ")}${extra}]`;
+  };
   const redDetail = hasMainRedTelemetry
-    ? `main red ${formatDurationMs(mainRedMs)}/7d (target < 15m/7d)`
+    ? `main red ${formatDurationMs(mainRedMs)}/7d${formatRedAttribution()} (target < 15m/7d)`
     : "main-branch 7d red duration telemetry unavailable";
 
   return makeItem({
@@ -223,7 +237,7 @@ function evaluateAutonomousMerge(
   snapshot: NormalizedDashboardSnapshot,
 ): DodKpiItem {
   const auto = snapshot.bottlenecks.kpiRollup.autonomousMerge;
-  const target = ">= 98%";
+  const target = ">= 98% (lane-eligible)";
   if (auto.totalMerges === 0) {
     return makeItem({
       id: "autonomous-merge-share",
@@ -234,14 +248,25 @@ function evaluateAutonomousMerge(
       detail: "Awaiting merged PR autonomy telemetry",
     });
   }
-  const pass = auto.autonomousMergeShare >= DOD_AUTONOMOUS_MERGE_MIN;
+  if (auto.laneEligibleMerges === 0) {
+    return makeItem({
+      id: "autonomous-merge-share",
+      label: "Autonomous Merge Share",
+      target,
+      currentValue: "Pending (0 lane-eligible)",
+      status: "pending",
+      detail: `0 lane-eligible merges; all-PR ${formatPercent(auto.autonomousMergeShare)} (${auto.autonomousMerges}/${auto.totalMerges}, ${auto.humanAuthoredMerges} human-authored excluded)`,
+    });
+  }
+  const pass =
+    auto.laneEligibleAutonomousMergeShare >= DOD_AUTONOMOUS_MERGE_MIN;
   return makeItem({
     id: "autonomous-merge-share",
     label: "Autonomous Merge Share",
     target,
-    currentValue: formatPercent(auto.autonomousMergeShare),
+    currentValue: formatPercent(auto.laneEligibleAutonomousMergeShare),
     status: pass ? "pass" : "fail",
-    detail: `${auto.autonomousMerges}/${auto.totalMerges} autonomous merges (${auto.humanAssistedMerges} human-authored/manual included)`,
+    detail: `${auto.laneEligibleAutonomousMerges}/${auto.laneEligibleMerges} lane-eligible auto (${auto.laneEligibleManualMerges} manual); all-PR ${formatPercent(auto.autonomousMergeShare)} (${auto.autonomousMerges}/${auto.totalMerges}, ${auto.humanAuthoredMerges} human-authored excluded)`,
   });
 }
 

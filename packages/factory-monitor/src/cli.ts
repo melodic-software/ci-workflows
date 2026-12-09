@@ -22,6 +22,7 @@ import {
   renderBottlenecksOutput,
 } from "./slices/bottlenecks/index.mjs";
 import {
+  computeMainRedBreakdown,
   createMonitorDaemon,
   filterRecordsSince,
   loadMonitorConfig,
@@ -171,10 +172,13 @@ export async function runCli(
         stderr: "",
       };
     }
+    const mainRed = computeMainRedBreakdown(events, observedAt);
     const report = analyzeBottlenecks({
       events,
       repoSnapshots,
       observedAt,
+      mainRedDurationMs: mainRed.mainRedDurationMs,
+      mainRedByRepo: mainRed.mainRedByRepo,
       ...(values["perf-budget-ms"]
         ? { perfBudgetMs: Number(values["perf-budget-ms"]) }
         : {}),

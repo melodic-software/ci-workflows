@@ -89,6 +89,11 @@ export interface KpiRollup {
     readonly autonomousMerges: number;
     readonly humanAssistedMerges: number;
     readonly autonomousMergeShare: number;
+    readonly laneEligibleMerges: number;
+    readonly laneEligibleAutonomousMerges: number;
+    readonly laneEligibleManualMerges: number;
+    readonly humanAuthoredMerges: number;
+    readonly laneEligibleAutonomousMergeShare: number;
   };
   readonly postMergeRevert: {
     readonly totalMerges: number;
@@ -142,6 +147,9 @@ export function computeKpiRollup(
   let totalCostUsd = 0;
   let totalMerges = 0;
   let autonomousMerges = 0;
+  let laneEligibleMerges = 0;
+  let laneEligibleAutonomousMerges = 0;
+  let humanAuthoredMerges = 0;
   let revertedMerges = 0;
   let perfBudgetBreaches = 0;
 
@@ -202,7 +210,17 @@ export function computeKpiRollup(
       if (active >= maxC) saturatedCount += 1;
     } else if (kind === "pr-merge") {
       totalMerges += 1;
-      if (ev.autonomous === true) autonomousMerges += 1;
+      const isHumanAuthored =
+        ev.humanAuthored === true || ev.laneEligible === false;
+      const isAutonomous =
+        ev.autonomous === true && ev.manualIntervention !== true;
+      if (isAutonomous) autonomousMerges += 1;
+      if (isHumanAuthored) {
+        humanAuthoredMerges += 1;
+      } else {
+        laneEligibleMerges += 1;
+        if (isAutonomous) laneEligibleAutonomousMerges += 1;
+      }
       if (ev.reverted === true) revertedMerges += 1;
     }
   }
@@ -279,6 +297,15 @@ export function computeKpiRollup(
       autonomousMerges,
       humanAssistedMerges: totalMerges - autonomousMerges,
       autonomousMergeShare: ratio(autonomousMerges, totalMerges),
+      laneEligibleMerges,
+      laneEligibleAutonomousMerges,
+      laneEligibleManualMerges:
+        laneEligibleMerges - laneEligibleAutonomousMerges,
+      humanAuthoredMerges,
+      laneEligibleAutonomousMergeShare: ratio(
+        laneEligibleAutonomousMerges,
+        laneEligibleMerges,
+      ),
     }),
     postMergeRevert: Object.freeze({
       totalMerges,
@@ -315,7 +342,7 @@ export function renderKpiRollupMarkdown(rollup: KpiRollup): string {
     `| Merge queue eviction / residency p90 | \`${pct(rollup.mergeQueue.evictionRate)}\` / \`${fmtMs(rollup.mergeQueue.residencyP90Ms)}\` |`,
     `| Concurrency saturation | \`${pct(rollup.concurrencySaturation.saturationRate)}\` (avg util \`${pct(rollup.concurrencySaturation.avgUtilization)}\`) |`,
     `| Token peak usage (leg / run) | \`${rollup.tokenUsage.peakLegTokens}\` / \`${rollup.tokenUsage.peakRunTokens}\` |`,
-    `| Autonomous merge share | \`${pct(rollup.autonomousMerge.autonomousMergeShare)}\` (${rollup.autonomousMerge.autonomousMerges}/${rollup.autonomousMerge.totalMerges}) |`,
+    `| Autonomous merge share | \`${pct(rollup.autonomousMerge.laneEligibleAutonomousMergeShare)}\` lane-eligible (${rollup.autonomousMerge.laneEligibleAutonomousMerges}/${rollup.autonomousMerge.laneEligibleMerges}); all-PR \`${pct(rollup.autonomousMerge.autonomousMergeShare)}\` (${rollup.autonomousMerge.autonomousMerges}/${rollup.autonomousMerge.totalMerges}) |`,
     `| Post-merge revert rate | \`${pct(rollup.postMergeRevert.revertRate)}\` (${rollup.postMergeRevert.revertedMerges}/${rollup.postMergeRevert.totalMerges}) |`,
     `| Perf budget breaches | \`${rollup.perfBudget.budgetBreaches}\`/${rollup.perfBudget.checksCount} (p95 \`${fmtMs(rollup.perfBudget.p95DurationMs)}\`) |`,
     "",

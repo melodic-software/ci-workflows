@@ -2,6 +2,7 @@ export {
   collectPositiveRunTimings,
   enrichArtifactRecordsWithRunTiming,
   extractExecutionDurationMs,
+  extractQueueWaitMs,
   extractWorkflowRunTiming,
 } from "./artifact-timing.ts";
 export { createGitHubEtagClient } from "./github-etag-client.ts";
@@ -11,6 +12,7 @@ export {
 } from "./local-worktree-collector.ts";
 export {
   buildMainBranchCoverageEvent,
+  computeMainRedBreakdown,
   computeMainRedDurationMs,
   extractMainBranchCiEvents,
   hasCompleteMainWindowCoverage,

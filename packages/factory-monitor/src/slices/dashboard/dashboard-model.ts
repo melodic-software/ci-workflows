@@ -17,6 +17,7 @@ import type {
   FleetStatusReport,
   RateLimitBudgetState,
   RepoConventionSummary,
+  RepoMainRedBreakdown,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -44,6 +45,7 @@ import {
 } from "./sanitize.ts";
 import {
   sanitizeCollectorMetadata,
+  sanitizeMainRedByRepo,
   sanitizeRepoConventions,
 } from "./sanitize-conventions.ts";
 import {
@@ -138,6 +140,7 @@ export function normalizeDashboardSnapshot(
   let repoConventions: readonly RepoConventionSummary[] = [];
   let collector: CollectorMetadata | null = null;
   let mainRedDurationMs: number | null = null;
+  let mainRedByRepo: readonly RepoMainRedBreakdown[] = Object.freeze([]);
 
   if (isRecord(input)) {
     if (input.kind === "kpi-rollup" && isKpiRollup(input.rollup)) {
@@ -200,6 +203,9 @@ export function normalizeDashboardSnapshot(
       ) {
         mainRedDurationMs = snap.mainRedDurationMs;
       }
+      if (Array.isArray(snap.mainRedByRepo)) {
+        mainRedByRepo = sanitizeMainRedByRepo(snap.mainRedByRepo);
+      }
     }
   }
 
@@ -242,6 +248,17 @@ export function normalizeDashboardSnapshot(
     ? sanitizeCollectorMetadata(collector)
     : null;
 
+  const resolvedMainRedDurationMs =
+    mainRedDurationMs !== null
+      ? mainRedDurationMs
+      : typeof resolvedBottlenecks.mainRedDurationMs === "number"
+        ? resolvedBottlenecks.mainRedDurationMs
+        : null;
+  const resolvedMainRedByRepo =
+    mainRedByRepo.length > 0
+      ? mainRedByRepo
+      : sanitizeMainRedByRepo(resolvedBottlenecks.mainRedByRepo);
+
   return Object.freeze({
     observedAt,
     status: resolvedStatus,
@@ -252,7 +269,8 @@ export function normalizeDashboardSnapshot(
     history: Object.freeze([...resolvedHistory]),
     repoConventions: resolvedConventions,
     collector: resolvedCollector,
-    mainRedDurationMs,
+    mainRedDurationMs: resolvedMainRedDurationMs,
+    mainRedByRepo: resolvedMainRedByRepo,
   });
 }
 
