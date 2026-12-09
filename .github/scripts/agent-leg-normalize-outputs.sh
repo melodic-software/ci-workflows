@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${GITHUB_OUTPUT:?}"
+claude_outcome="${CLAUDE_OUTCOME:-}"
+if [[ -n "$claude_outcome" && "$claude_outcome" != "skipped" ]]; then
+  {
+    echo "outcome=${claude_outcome:-failure}"
+    echo "lane-class=${CLAUDE_CLASS:-}"
+    echo "handoff=${CLAUDE_HANDOFF:-false}"
+    echo "handoff-reason=${CLAUDE_HANDOFF_REASON:-}"
+    echo "lane-resets=${CLAUDE_RESETS:-}"
+    echo "lane-turns=${CLAUDE_TURNS:-0}"
+    echo "lane-models=${CLAUDE_MODELS:-}"
+    echo "credential=${CLAUDE_CRED:-}"
+    echo "execution-file=${CLAUDE_EXEC_FILE:-}"
+    echo "execution-file-clean=${CLAUDE_EXEC_CLEAN:-false}"
+    echo "otel-file=${CLAUDE_OTEL_FILE:-}"
+    echo "log-file=${CLAUDE_LOG_FILE:-}"
+    echo "structured-output-file=${CLAUDE_STRUCTURED:-}"
+  } >>"$GITHUB_OUTPUT"
+else
+  effective_outcome="${ADAPTER_OUTCOME:-}"
+  if [[ "${ADAPTER_STEP_OUTCOME:-}" != "success" || "$effective_outcome" != "success" ]]; then
+    effective_outcome="failure"
+  fi
+  {
+    echo "outcome=$effective_outcome"
+    echo "lane-class=${ADAPTER_CLASS:-}"
+    echo "handoff=${ADAPTER_HANDOFF:-false}"
+    echo "handoff-reason=${ADAPTER_HANDOFF_REASON:-}"
+    echo "lane-resets=${ADAPTER_RESETS:-}"
+    echo "lane-turns=${ADAPTER_TURNS:-0}"
+    echo "lane-models=${ADAPTER_MODELS:-}"
+    echo "credential=${ADAPTER_CRED:-}"
+    echo "execution-file=${ADAPTER_EXEC_FILE:-}"
+    echo "execution-file-clean=${ADAPTER_EXEC_CLEAN:-false}"
+    echo "otel-file=${ADAPTER_OTEL_FILE:-}"
+    echo "log-file=${ADAPTER_LOG_FILE:-}"
+    echo "structured-output-file=${ADAPTER_STRUCTURED:-}"
+  } >>"$GITHUB_OUTPUT"
+fi

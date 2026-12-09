@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -298,7 +299,7 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
     const tplPayloadFile = path.join(tmp, "pr-template-input.json");
     const orgTemplateMd =
       "<!-- ## Ignored -->\n## Motivation\n\n## Testing (unit + e2e)\n\n## Rollout\n";
-    await runGithubScript(fetchTplStep.with.script, {
+    await runFactoryScriptStep(fetchTplStep, {
       github: {
         rest: {
           repos: {
@@ -337,7 +338,7 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
 
     const contextDir = path.join(tmp, "ctx");
     const stageOutputs = {};
-    await runGithubScript(stageStep.with.script, {
+    await runFactoryScriptStep(stageStep, {
       github: {
         rest: {
           issues: {
@@ -509,7 +510,7 @@ test("factory-work.yml select-wip-slot counts earlier in-progress runs for CONWI
           },
         },
       };
-      await runGithubScript(fetchStep.with.script, {
+      await runFactoryScriptStep(fetchStep, {
         github,
         context: { repo: { owner: "acme", repo: "demo" }, runId },
         core: { info: (msg) => infoLogs.push(msg) },
@@ -805,9 +806,16 @@ test("factory-pr-pipeline-unblock.yml validate-threads + resolve-threads enforce
   );
   assert.equal(validateStep?.uses, "$/.github/actions/run-factory-core");
   assert.equal(validateStep?.with?.command, "validate-resolved-threads");
-  assert.ok(resolveStep?.with?.script);
+  assert.equal(resolveStep?.uses, "$/.github/actions/run-factory-script");
+  assert.equal(resolveStep?.with?.script, "unblock:resolve-threads");
   assert.equal(resolveStep?.env?.MINT_TOKEN, undefined);
-  assert.doesNotMatch(resolveStep.with.script, /\bgetOctokit\b/u);
+  assert.doesNotMatch(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github", "scripts", "factory-unblock-ops.cjs"),
+      "utf8",
+    ),
+    /\bgetOctokit\b/u,
+  );
 
   const tmp = fs.mkdtempSync(
     path.join(os.tmpdir(), "factory-unblock-threads-"),
@@ -860,7 +868,7 @@ test("factory-pr-pipeline-unblock.yml validate-threads + resolve-threads enforce
 
     const calls = [];
     const outputs = {};
-    await runGithubScript(resolveStep.with.script, {
+    await runFactoryScriptStep(resolveStep, {
       github: {
         graphql: async (query, vars) => {
           calls.push({ query, vars });

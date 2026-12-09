@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -15,27 +16,6 @@ function readWorkflow(name) {
   const file = path.join(REPO_ROOT, ".github", "workflows", name);
   const text = fs.readFileSync(file, "utf8");
   return { text, doc: parseWorkflow(text) };
-}
-
-function runGithubScript(script, { github, context, core, env }) {
-  const prev = {};
-  for (const [k, v] of Object.entries(env)) {
-    prev[k] = process.env[k];
-    process.env[k] = v;
-  }
-  const fn = new Function(
-    "require",
-    "github",
-    "context",
-    "core",
-    `return (async () => {\n${script}\n})();`,
-  );
-  return Promise.resolve(fn(require, github, context, core)).finally(() => {
-    for (const [k, v] of Object.entries(prev)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  });
 }
 
 async function loadAllocateWipSlots() {
@@ -142,7 +122,7 @@ test("factory-work.yml separates human/draft PR claimedIssues from autonomous ac
       }),
     });
 
-    await runGithubScript(fetchStep.with.script, {
+    await runFactoryScriptStep(fetchStep, {
       github: makeGithub(),
       context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
       core: { info: () => {} },
@@ -168,7 +148,7 @@ test("factory-work.yml separates human/draft PR claimedIssues from autonomous ac
       [["slot-1", 21400]],
     );
 
-    await runGithubScript(fetchStep.with.script, {
+    await runFactoryScriptStep(fetchStep, {
       github: makeGithub(),
       context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
       core: { info: () => {} },
@@ -286,7 +266,7 @@ test("factory-work.yml counts autonomous factory PRs and earlier in-progress run
       }),
     };
 
-    await runGithubScript(fetchStep.with.script, {
+    await runFactoryScriptStep(fetchStep, {
       github,
       context: { repo: { owner: "acme", repo: "demo" }, runId: 1000 },
       core: { info: () => {} },

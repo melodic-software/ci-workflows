@@ -1,0 +1,226 @@
+name: Run Factory Script
+description: >-
+  Execute an allowlisted factory workflow helper script from .github/scripts/
+  either via actions/github-script (JavaScript operations) or bash (shell
+  helpers) so reusable factory workflows remain thin and unit-tested.
+
+inputs:
+  script:
+    description: Allowlisted factory operation ID (for runner=github-script) or shell script filename (for runner=bash).
+    required: true
+  runner:
+    description: Execution runner (`github-script` or `bash`).
+    required: false
+    default: github-script
+  github-token:
+    description: GitHub token passed to actions/github-script for GitHub API calls.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  outcome:
+    description: Normalized agent leg outcome (`success` or `failure`).
+    value: ${{ steps.bash.outputs.outcome }}
+  lane-class:
+    description: Normalized agent leg failure class, or empty on success.
+    value: ${{ steps.bash.outputs.lane-class }}
+  handoff:
+    description: "`true` when the agent leg requested credential handoff."
+    value: ${{ steps.bash.outputs.handoff }}
+  handoff-reason:
+    description: Normalized credential handoff reason, or empty.
+    value: ${{ steps.bash.outputs.handoff-reason }}
+  lane-resets:
+    description: Normalized rate-limit reset timestamp, or empty.
+    value: ${{ steps.bash.outputs.lane-resets }}
+  lane-turns:
+    description: Normalized agent leg turn count.
+    value: ${{ steps.bash.outputs.lane-turns }}
+  lane-models:
+    description: Normalized agent leg model identifier string.
+    value: ${{ steps.bash.outputs.lane-models }}
+  credential:
+    description: Normalized credential identifier used by the agent leg.
+    value: ${{ steps.bash.outputs.credential }}
+  execution-file:
+    description: Normalized path to scrubbed execution transcript, or empty.
+    value: ${{ steps.bash.outputs.execution-file }}
+  execution-file-clean:
+    description: "`true` when scrubbed execution transcript is clean."
+    value: ${{ steps.bash.outputs.execution-file-clean }}
+  otel-file:
+    description: Normalized path to OTLP JSONL file, or empty.
+    value: ${{ steps.bash.outputs.otel-file }}
+  log-file:
+    description: Normalized path to JSONL execution log, or empty.
+    value: ${{ steps.bash.outputs.log-file }}
+  structured-output-file:
+    description: Normalized path to structured output JSON file, or empty.
+    value: ${{ steps.bash.outputs.structured-output-file }}
+  enabled:
+    description: "`true` when the stage or dossier phase is enabled."
+    value: ${{ steps.js.outputs.enabled || steps.bash.outputs.enabled }}
+  dossier-branch:
+    description: Computed dossier branch name.
+    value: ${{ steps.bash.outputs.dossier-branch }}
+  run-explore:
+    description: "`true` when dossier exploration phase should run."
+    value: ${{ steps.bash.outputs.run-explore }}
+  run-research:
+    description: "`true` when dossier research phase should run."
+    value: ${{ steps.bash.outputs.run-research }}
+  run-prune:
+    description: "`true` when dossier prune phase should run."
+    value: ${{ steps.bash.outputs.run-prune }}
+  merge-base:
+    description: Resolved 40-hex git merge-base SHA for PR diff computation.
+    value: ${{ steps.bash.outputs.merge-base }}
+  artifact-name:
+    description: Staged context artifact name.
+    value: ${{ steps.js.outputs.artifact-name }}
+  pivot:
+    description: "`true` when an existing-fix pivot was detected."
+    value: ${{ steps.js.outputs.pivot }}
+  events:
+    description: Comma-separated staged dossier events.
+    value: ${{ steps.js.outputs.events }}
+  emitted-events:
+    description: Comma-separated dossier past-tense labels emitted on the issue.
+    value: ${{ steps.js.outputs.emitted-events }}
+  compensation-needed:
+    description: "`true` when a dossier tracker write failed and requires compensation."
+    value: ${{ steps.js.outputs.compensation-needed }}
+  triage-applied:
+    description: "`true` when intake triage outputs were applied."
+    value: ${{ steps.js.outputs.triage-applied }}
+  needs-human:
+    description: "`true` when intake escalated the issue for human review."
+    value: ${{ steps.js.outputs.needs-human }}
+  conwip-admitted:
+    description: "`true` when intake marked the issue CONWIP-eligible."
+    value: ${{ steps.js.outputs.conwip-admitted }}
+  dossier-command:
+    description: Matched dossier command label from intake triage, or empty.
+    value: ${{ steps.js.outputs.dossier-command }}
+  dossier-chain-allowed:
+    description: "`true` when intake authorizes dossier handoff."
+    value: ${{ steps.js.outputs.dossier-chain-allowed }}
+  dossier-chain-reason:
+    description: Machine-readable dossier chain decision reason.
+    value: ${{ steps.js.outputs.dossier-chain-reason }}
+  should-comment:
+    description: "`true` when intake should render and post its sticky comment."
+    value: ${{ steps.js.outputs.should-comment }}
+  is-same-repo:
+    description: "`true` when the PR head and base belong to the same repository."
+    value: ${{ steps.js.outputs.is-same-repo }}
+  is-dependabot:
+    description: "`true` when the PR author is dependabot[bot]."
+    value: ${{ steps.js.outputs.is-dependabot }}
+  context-artifact:
+    description: Context artifact name for PR pipeline or sweep runs.
+    value: ${{ steps.js.outputs.context-artifact }}
+  threads-artifact:
+    description: Review threads artifact name for PR pipeline runs.
+    value: ${{ steps.js.outputs.threads-artifact }}
+  shard-artifact-prefix:
+    description: Diff shard artifact prefix for PR pipeline runs.
+    value: ${{ steps.js.outputs.shard-artifact-prefix }}
+  code-review-verdict:
+    description: Reduced code review verdict (`pass`, `fail`, or `skip`).
+    value: ${{ steps.js.outputs.code-review-verdict }}
+  security-review-verdict:
+    description: Reduced security review verdict (`pass`, `fail`, or `skip`).
+    value: ${{ steps.js.outputs.security-review-verdict }}
+  spec-verify-status:
+    description: Reduced spec verification status (`pass`, `fail`, `hold`, or `skip`).
+    value: ${{ steps.js.outputs.spec-verify-status }}
+  verify-hold:
+    description: "`true` when spec verification placed a hold."
+    value: ${{ steps.js.outputs.verify-hold }}
+  auto-resolved-threads:
+    description: Count of bot review threads auto-resolved during verdict publication.
+    value: ${{ steps.js.outputs.auto-resolved-threads }}
+  pipeline-outcome:
+    description: Aggregated PR pipeline outcome (`pass`, `hold`, or `fail`).
+    value: ${{ steps.js.outputs.pipeline-outcome }}
+  resolved-thread-count:
+    description: Count of allowlisted review threads resolved by unblock.
+    value: ${{ steps.js.outputs.resolved-thread-count }}
+  unblock-status:
+    description: Effective unblock publish status.
+    value: ${{ steps.js.outputs.unblock-status }}
+  unblock-summary:
+    description: Effective unblock summary text.
+    value: ${{ steps.js.outputs.unblock-summary }}
+  should-post:
+    description: "`true` when unblock should render and post a sticky PR comment."
+    value: ${{ steps.js.outputs.should-post }}
+  round-marker:
+    description: HTML round marker comment to embed in the sticky unblock comment.
+    value: ${{ steps.js.outputs.round-marker }}
+  existing-comment-id:
+    description: Existing sticky unblock comment ID, or empty.
+    value: ${{ steps.js.outputs.existing-comment-id }}
+  needs-human-label:
+    description: "`true` when unblock should apply the needs-human label."
+    value: ${{ steps.js.outputs.needs-human-label }}
+  merges-since-sweep:
+    description: Number of commits since the last sweep commit.
+    value: ${{ steps.js.outputs.merges-since-sweep }}
+  open-sweep-pr:
+    description: "`true` when a chore/sweep-simplify PR is already open."
+    value: ${{ steps.js.outputs.open-sweep-pr }}
+  last-sweep-timestamp:
+    description: ISO timestamp of the last sweep commit, or empty.
+    value: ${{ steps.js.outputs.last-sweep-timestamp }}
+  sweep-status:
+    description: Effective sweep PR publication status.
+    value: ${{ steps.js.outputs.sweep-status }}
+  pr-number:
+    description: Opened or reused sweep PR number, or empty.
+    value: ${{ steps.js.outputs.pr-number }}
+  buffered-count:
+    description: Count of buffered findings issues collected by sweep.
+    value: ${{ steps.js.outputs.buffered-count }}
+  proposals-opened:
+    description: Count of deduplicated root-cause proposal issues opened by sweep.
+    value: ${{ steps.js.outputs.proposals-opened }}
+  proposals-deduped:
+    description: Count of root-cause proposal drafts skipped as already open.
+    value: ${{ steps.js.outputs.proposals-deduped }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run allowlisted factory shell script
+      id: bash
+      if: ${{ inputs.runner == 'bash' }}
+      shell: bash
+      env:
+        FACTORY_SCRIPT: ${{ inputs.script }}
+      run: |
+        set -euo pipefail
+        case "$FACTORY_SCRIPT" in
+          agent-leg-normalize-outputs.sh|factory-dossier-plan-phases.sh|factory-pr-pipeline-git-diff.sh)
+            exec bash "$GITHUB_ACTION_PATH/../../scripts/$FACTORY_SCRIPT"
+            ;;
+          *)
+            echo "Unsupported factory shell script: $FACTORY_SCRIPT" >&2
+            exit 1
+            ;;
+        esac
+
+    - name: Run allowlisted factory github-script operation
+      id: js
+      if: ${{ inputs.runner == 'github-script' }}
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        FACTORY_SCRIPT: ${{ inputs.script }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const path = require("node:path");
+          const { dispatchFactoryScript } = require(path.join(process.env.ACTION_PATH, "dispatch.cjs"));
+          await dispatchFactoryScript(process.env.FACTORY_SCRIPT, { github, context, core, env: process.env });

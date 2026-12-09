@@ -5,31 +5,16 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 
 function readWorkflow(name) {
   const file = path.join(REPO_ROOT, ".github", "workflows", name);
   const text = fs.readFileSync(file, "utf8");
   return { text, doc: parseWorkflow(text) };
-}
-
-function runGithubScript(script, { github, context, core, env }) {
-  const prev = {};
-  for (const [k, v] of Object.entries(env)) {
-    prev[k] = process.env[k];
-    process.env[k] = v;
-  }
-  const fn = new AsyncFunction("require", "github", "context", "core", script);
-  return Promise.resolve(fn(require, github, context, core)).finally(() => {
-    for (const [k, v] of Object.entries(prev)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
-  });
 }
 
 function evalWorkflowIf(expr, { inputs = {}, vars = {}, needs = {} }) {
@@ -91,7 +76,7 @@ test("factory-intake.yml enforces .out-of-scope/ and SCOPE.md exclusion before t
   );
   const stageStep = resolveJob.steps.find((s) => s.id === "stage");
   const admissionFile = path.join(tmpDir, "admission.json");
-  await runGithubScript(stageStep.with.script, {
+  await runFactoryScriptStep(stageStep, {
     github: {
       paginate: async () => [],
       graphql: async () => ({
@@ -138,7 +123,7 @@ test("factory-intake.yml enforces .out-of-scope/ and SCOPE.md exclusion before t
   const applyOutputs = {};
   const addedLabels = [];
   const commentPayloadFile = path.join(tmpDir, "comment-payload.json");
-  await runGithubScript(applyStep.with.script, {
+  await runFactoryScriptStep(applyStep, {
     github: {
       paginate: async () => [{ name: "needs-human" }],
       rest: {
@@ -205,7 +190,7 @@ test("factory-sweep.yml promote-conwip emits marker-deduped root-cause proposal 
   const existingMarker = "<!-- factory-findings-proposal:1111111111111111 -->";
   const newMarker = "<!-- factory-findings-proposal:2222222222222222 -->";
   const thirdMarker = "<!-- factory-findings-proposal:3333333333333333 -->";
-  await runGithubScript(emitStep.with.script, {
+  await runFactoryScriptStep(emitStep, {
     github: {
       paginate: async (fn) => fn(),
       rest: {
@@ -268,7 +253,7 @@ test("factory-work.yml runs deterministic verify-existing-fix pre-check and stag
   const stageStep = selectJob.steps.find((s) => s.id === "stage");
   const tmpDir = makeTemporaryDirectory("w3-work-pivot-");
   const contextDir = path.join(tmpDir, "ctx");
-  await runGithubScript(stageStep.with.script, {
+  await runFactoryScriptStep(stageStep, {
     github: {
       rest: {
         issues: {
@@ -338,7 +323,7 @@ test("factory-dossier.yml wires plan-dossier-compensation and rolls back labels 
   const tmpDir = makeTemporaryDirectory("w3-dossier-comp-");
   const compPayloadFile = path.join(tmpDir, "comp-payload.json");
   const emitOutputs = {};
-  await runGithubScript(emitStep.with.script, {
+  await runFactoryScriptStep(emitStep, {
     github: {
       paginate: async (fn) => fn(),
       rest: {
@@ -388,7 +373,7 @@ test("factory-dossier.yml wires plan-dossier-compensation and rolls back labels 
   const restoredLabels = [];
   await assert.rejects(
     () =>
-      runGithubScript(compStep.with.script, {
+      runFactoryScriptStep(compStep, {
         github: {
           rest: {
             issues: {
@@ -483,7 +468,7 @@ test("factory-work.yml and factory-sweep.yml select ready issues strictly via Gr
 
   const tmpDir = makeTemporaryDirectory("w12a-native-ready-");
   const workPayloadFile = path.join(tmpDir, "work-candidates.json");
-  await runGithubScript(fetchStep.with.script, {
+  await runFactoryScriptStep(fetchStep, {
     github: {
       graphql: makeGraphql(),
       rest: {
@@ -524,7 +509,7 @@ test("factory-work.yml and factory-sweep.yml select ready issues strictly via Gr
   );
   assert.ok(windowStep?.with?.script);
   const conwipFile = path.join(tmpDir, "sweep-conwip.json");
-  await runGithubScript(windowStep.with.script, {
+  await runFactoryScriptStep(windowStep, {
     github: {
       graphql: makeGraphql(),
       rest: {

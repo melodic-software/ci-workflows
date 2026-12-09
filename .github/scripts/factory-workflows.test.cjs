@@ -385,8 +385,12 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
 
   const prText = readWorkflow("factory-pr-pipeline.yml").text;
   const prDoc = readWorkflow("factory-pr-pipeline.yml").doc;
+  const readScript = (name) =>
+    fs.readFileSync(path.join(REPO_ROOT, ".github", "scripts", name), "utf8");
+  const prOpsText = readScript("factory-pr-pipeline-ops.cjs");
   assert.doesNotMatch(prText, /pulls\.listFiles/u);
-  assert.match(prText, /core\.setFailed\(/u);
+  assert.doesNotMatch(prOpsText, /pulls\.listFiles/u);
+  assert.match(prOpsText, /core\.setFailed\(/u);
   const shardedStageDoc = readWorkflow("_sharded-three-leg-stage.yml").doc;
   const threeLegStageDoc = readWorkflow("_three-leg-stage.yml").doc;
   assert.equal(
@@ -555,10 +559,10 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     assert.match(String(step.with?.script), new RegExp(mutation, "u"));
   }
 
-  const intakeText = readWorkflow("factory-intake.yml").text;
-  assert.match(intakeText, /allow\.size > 0/u);
-  assert.match(intakeText, /work-class:/u);
-  assert.match(intakeText, /issue_type === 'Feature'/u);
+  const intakeOpsText = readScript("factory-intake-ops.cjs");
+  assert.match(intakeOpsText, /allow\.size > 0/u);
+  assert.match(intakeOpsText, /work-class:/u);
+  assert.match(intakeOpsText, /issue_type === "Feature"/u);
   assert.match(prText, /command:\s*render-verdict-comment/u);
 
   const workDoc = readWorkflow("factory-work.yml").doc;
@@ -617,10 +621,11 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     `\${{ needs.resolve-unblock.outputs.head-sha }}`,
   );
   assert.equal(publishStep?.if, `\${{ !cancelled() }}`);
-  assert.match(unblockWorkflow.text, /needs-human/u);
-  assert.match(unblockWorkflow.text, /<!-- factory-pr-pipeline-unblock -->/u);
+  const unblockOpsText = readScript("factory-unblock-ops.cjs");
+  assert.match(unblockOpsText, /needs-human/u);
+  assert.match(unblockOpsText, /<!-- factory-pr-pipeline-unblock -->/u);
   assert.match(unblockWorkflow.text, /command:\s*render-unblock-comment/u);
-  assert.match(unblockWorkflow.text, /updateComment/u);
+  assert.match(unblockOpsText, /updateComment/u);
 
   for (const [wfFile, jobId] of [
     ["factory-pr-pipeline-unblock.yml", "publish-unblock"],
@@ -965,33 +970,25 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     `\${{ inputs.config-path }}`,
   );
 
-  for (const wfName of ["factory-work.yml", "factory-sweep.yml"]) {
-    const wfText = readWorkflow(wfName).text;
-    assert.doesNotMatch(
-      wfText,
-      /labels:\s*'agent-ready'/u,
-      `${wfName} must not filter issues exclusively by label 'agent-ready' (misses native Work status Issue Field)`,
-    );
-    assert.doesNotMatch(
-      wfText,
-      /labels\.some\(\(l\) => l\.toLowerCase\(\) === 'agent-ready'\)/u,
-      `${wfName} must not fall back to retired 'agent-ready' label`,
-    );
-    assert.match(wfText, /github\.graphql\(/u);
-    assert.match(wfText, /issueFieldValues\(first:\s*20\)/u);
-    assert.match(wfText, /work status/iu);
+  const readScript = (n) =>
+    fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
+  for (const [wf, file] of [
+    ["factory-work.yml", "factory-work-ops.cjs"],
+    ["factory-sweep.yml", "factory-sweep-ops.cjs"],
+  ]) {
+    const wfText = readWorkflow(wf).text;
+    const ops = readScript(file);
+    assert.doesNotMatch(wfText, /labels:\s*'agent-ready'/u);
+    assert.doesNotMatch(ops, /labels:\s*['"]agent-ready['"]/u);
+    assert.doesNotMatch(wfText, /l\.toLowerCase\(\) === 'agent-ready'/u);
+    assert.match(ops, /github\.graphql\(/u);
+    assert.match(ops, /issueFieldValues\(first:\s*20\)/u);
+    assert.match(ops, /work status/iu);
   }
-  assert.match(
-    readWorkflow("factory-intake.yml").text,
-    /issueFieldValues\(first:\s*20\)/u,
-  );
-  assert.doesNotMatch(
-    readWorkflow("factory-sweep.yml").text,
-    /needs-triage/u,
-    "factory-sweep.yml must not write retired 'needs-triage' label",
-  );
-  assert.match(
-    readWorkflow("factory-work.yml").text,
-    /readField\(item,\s*'priority'\)/u,
-  );
+  const intakeOps = readScript("factory-intake-ops.cjs");
+  assert.match(intakeOps, /issueFieldValues\(first:\s*20\)/u);
+  assert.doesNotMatch(readWorkflow("factory-sweep.yml").text, /needs-triage/u);
+  assert.doesNotMatch(readScript("factory-sweep-ops.cjs"), /needs-triage/u);
+  const workOps = readScript("factory-work-ops.cjs");
+  assert.match(workOps, /readIssueField\(item,\s*"priority"\)/u);
 });

@@ -138,7 +138,7 @@ jobs:
 
       - name: Fetch candidate queue with bounded retry
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           EXPLICIT_ISSUE: ${{ inputs.issue-number }}
           MAX_CONCURRENT: ${{ inputs.max-concurrent }}
@@ -148,125 +148,7 @@ jobs:
           BYPASS_LABELS: ${{ steps.config.outputs.conwip-bypass-labels }}
           PAYLOAD_FILE: ${{ runner.temp }}/wip-candidates.json
         with:
-          script: |
-            const fs = require('node:fs');
-            async function withRetry(fn) {
-              for (let attempt = 1; attempt <= 4; attempt += 1) {
-                try {
-                  return await fn();
-                } catch (error) {
-                  const status = error.status;
-                  const headers = error.response?.headers || {};
-                  const rateLimited = status === 429 || (status === 403 && headers['x-ratelimit-remaining'] === '0');
-                  const retryable = rateLimited || (status >= 500 && status <= 599);
-                  if (!retryable || attempt === 4) throw error;
-                  const retryAfter = Number(headers['retry-after'] || 0);
-                  const resetSec = Number(headers['x-ratelimit-reset'] || 0);
-                  const waitMs = retryAfter > 0
-                    ? retryAfter * 1000
-                    : resetSec > 0
-                      ? Math.max(1000, resetSec * 1000 - Date.now() + 1000)
-                      : 1000 * (2 ** (attempt - 1));
-                  if (waitMs > 60000) throw error;
-                  await new Promise((r) => setTimeout(r, waitMs));
-                }
-              }
-            }
-            const explicitRaw = (process.env.EXPLICIT_ISSUE || '').trim();
-            if (explicitRaw !== '' && !/^[1-9][0-9]*$/u.test(explicitRaw)) {
-              throw new Error('issue-number must be a positive integer.');
-            }
-            const prs = await withRetry(() =>
-              github.rest.pulls.list({ ...context.repo, state: 'open', per_page: 50 }),
-            );
-            const openPullRequests = (prs.data || []).map((pr) => ({
-              number: pr.number, body: pr.body || '', headRef: pr.head?.ref || '',
-              authorLogin: pr.user?.login || '', authorType: pr.user?.type || '', isDraft: Boolean(pr.draft),
-            }));
-            const activeWork = [];
-            try {
-              const currentRun = await withRetry(() =>
-                github.rest.actions.getWorkflowRun({ ...context.repo, run_id: context.runId }),
-              );
-              const workflowId = currentRun.data?.workflow_id;
-              if (workflowId) {
-                const activeRuns = await withRetry(() =>
-                  github.rest.actions.listWorkflowRuns({
-                    ...context.repo,
-                    workflow_id: workflowId,
-                    status: 'in_progress',
-                    per_page: 50,
-                  }),
-                );
-                for (const run of activeRuns.data.workflow_runs || []) {
-                  if (run.id !== context.runId && run.id < context.runId) {
-                    activeWork.push({ issueNumber: -run.id, slotId: `slot-${activeWork.length + 1}` });
-                  }
-                }
-              }
-            } catch (error) {
-              core.info(`Skipping active workflow-run CONWIP check: ${error.message || error}`);
-            }
-            let candidates = [];
-            if (explicitRaw !== '') {
-              const issue = (await withRetry(() =>
-                github.rest.issues.get({ ...context.repo, issue_number: Number(explicitRaw) }),
-              )).data;
-              const labels = (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || ''));
-              candidates = [{ number: issue.number, priority: 'critical', labels, blockedByCount: 0 }];
-            } else {
-              const readyQuery =
-                'query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } } }';
-              const issues = [];
-              let cursor = null;
-              for (let page = 0; page < 20; page += 1) {
-                const data = await withRetry(() =>
-                  github.graphql(readyQuery, { owner: context.repo.owner, repo: context.repo.repo, cursor }),
-                );
-                const conn = data?.repository?.issues;
-                issues.push(...(conn?.nodes || []));
-                if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
-                cursor = conn.pageInfo.endCursor;
-              }
-              const validPrios = new Set(['critical', 'high', 'medium', 'low']);
-              const readField = (item, fieldName) =>
-                String(
-                  (item?.issueFieldValues?.nodes || []).find(
-                    (f) => String(f?.field?.name || '').trim().toLowerCase() === fieldName,
-                  )?.name || '',
-                )
-                  .trim()
-                  .toLowerCase();
-              const readPriority = (item, labels) => {
-                const labelVal = labels
-                  .find((l) => /^priority:\s*/iu.test(l))
-                  ?.replace(/^priority:\s*/iu, '')
-                  .trim()
-                  .toLowerCase();
-                if (labelVal && validPrios.has(labelVal)) return labelVal;
-                const fieldVal = readField(item, 'priority');
-                return validPrios.has(fieldVal) ? fieldVal : 'none';
-              };
-              candidates = issues
-                .filter((item) => item && readField(item, 'work status') === 'agent-ready')
-                .map((item) => {
-                  const labels = (item.labels?.nodes || []).map((l) => l?.name || '').filter(Boolean);
-                  return { number: item.number, priority: readPriority(item, labels), labels, blockedByCount: 0 };
-                });
-            }
-            const payload = {
-              candidates,
-              activeWork,
-              openPullRequests,
-              maxConcurrent: Number(process.env.MAX_CONCURRENT || 4),
-              conwip: {
-                enabled: process.env.CONWIP_ENABLED === 'true',
-                lowWater: Number(process.env.LOW_WATER || 10),
-                highWater: Number(process.env.HIGH_WATER || 25),
-                bypassLabels: JSON.parse(process.env.BYPASS_LABELS || '[]'),
-              },
-            };
-            fs.writeFileSync(process.env.PAYLOAD_FILE, JSON.stringify(payload), 'utf8');
+          script: work:fetch-queue
 
       - name: Allocate dynamic WIP slot
         id: allocate
@@ -279,35 +161,13 @@ jobs:
       - name: Fetch open PRs and recent commits for existing-fix pre-check
         id: precheck-fetch
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
           PRECHECK_INPUT: ${{ runner.temp }}/factory-work-precheck-input.json
         with:
-          script: |
-            const fs = require('node:fs');
-            const [prsRes, commitsRes] = await Promise.all([
-              github.rest.pulls.list({ ...context.repo, state: 'open', per_page: 50 }),
-              github.rest.repos.listCommits({ ...context.repo, sha: process.env.DEFAULT_BRANCH || 'main', per_page: 30 }),
-            ]);
-            const openPullRequests = (prsRes.data || []).map((pr) => ({
-              number: pr.number,
-              authorLogin: pr.user?.login || '',
-              title: pr.title || '',
-              body: pr.body || '',
-              headRef: pr.head?.ref || '',
-              isDraft: Boolean(pr.draft),
-            }));
-            const recentCommits = (commitsRes.data || []).map((c) => ({
-              sha: c.sha || '',
-              message: c.commit?.message || '',
-            }));
-            fs.writeFileSync(
-              process.env.PRECHECK_INPUT,
-              JSON.stringify({ issueNumber: Number(process.env.SELECTED_ISSUE), openPullRequests, recentCommits }),
-              'utf8',
-            );
+          script: work:precheck-fetch
 
       - name: Evaluate deterministic existing-fix pre-check
         id: precheck
@@ -340,31 +200,11 @@ jobs:
       - name: Fetch org PR template fallback
         id: fetch-pr-template
         if: ${{ steps.allocate.outputs.selected-issue != '' && steps.local-pr-template.outputs.pr-template-source != 'repo' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           TEMPLATE_PAYLOAD: ${{ runner.temp }}/pr-template-input.json
         with:
-          script: |
-            const fs = require('node:fs');
-            let orgTemplate = null;
-            for (const orgPath of ['.github/PULL_REQUEST_TEMPLATE.md', 'PULL_REQUEST_TEMPLATE.md']) {
-              try {
-                const res = await github.rest.repos.getContent({
-                  owner: context.repo.owner,
-                  repo: '.github',
-                  path: orgPath,
-                });
-                if (res?.data && !Array.isArray(res.data) && typeof res.data.content === 'string') {
-                  orgTemplate = Buffer.from(res.data.content, 'base64').toString('utf8');
-                  break;
-                }
-              } catch (error) {
-                if (error?.status !== 404) {
-                  core.info(`Org PR template lookup (${orgPath}) skipped: ${error?.message || error}`);
-                }
-              }
-            }
-            fs.writeFileSync(process.env.TEMPLATE_PAYLOAD, JSON.stringify({ orgTemplate }), 'utf8');
+          script: work:fetch-org-pr-template
 
       - name: Resolve org PR template fallback
         id: pr-template
@@ -378,7 +218,7 @@ jobs:
       - name: Stage assigned issue context
         id: stage
         if: ${{ steps.allocate.outputs.selected-issue != '' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-factory-script
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           SLOT_ID: ${{ steps.allocate.outputs.slot-id }}
@@ -391,33 +231,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/factory-work-context
         with:
-          script: |
-            const fs = require('node:fs');
-            const path = require('node:path');
-            const issueNumber = Number(process.env.SELECTED_ISSUE);
-            const issue = (await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })).data;
-            let requiredSections = ['Summary', 'Fix', 'Verification', 'Related'];
-            try {
-              const parsed = JSON.parse(process.env.REQUIRED_SECTIONS || '[]');
-              if (Array.isArray(parsed) && parsed.length > 0) requiredSections = parsed;
-            } catch {}
-            const payload = {
-              kind: 'work-resolve',
-              issue_number: issueNumber,
-              slot_id: process.env.SLOT_ID,
-              pre_push_simplify: process.env.PRE_PUSH_SIMPLIFY === 'true',
-              existing_fix_pivot: process.env.EXISTING_FIX_PIVOT === 'true',
-              existing_fix_mode: process.env.EXISTING_FIX_MODE || 'author-fix',
-              existing_fix_evidence: (process.env.EXISTING_FIX_EVIDENCE || '').split(',').filter(Boolean),
-              title: issue.title || '',
-              body: issue.body || '',
-              labels: (issue.labels || []).map((l) => (typeof l === 'string' ? l : l.name || '')).filter(Boolean),
-              pr_template: process.env.PR_TEMPLATE || '',
-              required_sections: requiredSections,
-            };
-            fs.mkdirSync(process.env.CONTEXT_DIR, { recursive: true });
-            fs.writeFileSync(path.join(process.env.CONTEXT_DIR, 'context.json'), JSON.stringify(payload, null, 2), 'utf8');
-            core.setOutput('artifact-name', `factory-work-context-${issueNumber}-${process.env.RUN_ATTEMPT}`);
+          script: work:stage-context
 
       - name: Upload work context artifact
         if: ${{ steps.stage.outputs.artifact-name != '' }}
