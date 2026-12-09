@@ -1,6 +1,6 @@
 /**
- * Deduplicate GitHub REST `/commits/{sha}/check-runs` entries by check `name`
- * to match GitHub's `statusCheckRollup` semantics.
+ * Deduplicate GitHub REST `/commits/{sha}/check-runs` entries by `(app, name)`
+ * to match GitHub's `statusCheckRollup` semantics across check suites.
  */
 
 function parseCheckRunMs(raw: unknown): number | null {
@@ -18,6 +18,65 @@ function readCheckRunId(run: Record<string, unknown>): number | null {
     return Number.isSafeInteger(parsed) ? parsed : null;
   }
   return null;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function readNormalizedAppId(value: unknown): string | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value === "string" && value.trim() !== "") {
+    return value.trim().toLowerCase();
+  }
+  return null;
+}
+
+function readNormalizedText(value: unknown): string | null {
+  if (typeof value === "string" && value.trim() !== "") {
+    return value.trim().toLowerCase();
+  }
+  return null;
+}
+
+function readCheckRunAppIdentity(run: Record<string, unknown>): {
+  readonly id: string | null;
+  readonly slug: string | null;
+  readonly name: string | null;
+} {
+  const suite = asRecord(run.check_suite) ?? asRecord(run.checkSuite);
+  const app = asRecord(run.app) ?? asRecord(suite?.app);
+  const id =
+    readNormalizedAppId(app?.id) ??
+    readNormalizedAppId(run.app_id) ??
+    readNormalizedAppId(run.appId);
+  const slug =
+    readNormalizedText(app?.slug) ??
+    readNormalizedText(run.app_slug) ??
+    readNormalizedText(run.appSlug);
+  const name =
+    readNormalizedText(app?.name) ??
+    readNormalizedText(run.app_name) ??
+    readNormalizedText(run.appName);
+  return { id, slug, name };
+}
+
+function resolveCheckRunAppKey(
+  identity: ReturnType<typeof readCheckRunAppIdentity>,
+  slugToId: ReadonlyMap<string, string | null>,
+): string {
+  if (identity.id !== null) return `id:${identity.id}`;
+  if (identity.slug !== null) {
+    const mappedId = slugToId.get(identity.slug);
+    if (mappedId) return `id:${mappedId}`;
+    return `slug:${identity.slug}`;
+  }
+  if (identity.name !== null) return `name:${identity.name}`;
+  return "";
 }
 
 function isCheckRunNewer(
@@ -58,14 +117,30 @@ function isCheckRunNewer(
 }
 
 /**
- * Deduplicate GitHub check runs by check `name`, keeping the latest run per name
- * (highest `id`, falling back to latest `completed_at` / `started_at`) so
- * superseded `cancelled` suites do not flag clean PRs as blocked.
+ * Deduplicate GitHub check runs by `(app, name)`, keeping the latest run per app+name
+ * (highest `id`, falling back to latest `started_at` / `completed_at`).
+ * Intentionally does NOT key by `check_suite.id` so superseded `cancelled` runs from an
+ * earlier suite for the same app+name are still replaced by the newer suite's run, while
+ * distinct apps emitting the same check `name` both survive.
  */
 export function deduplicateLatestCheckRuns(
   checkRuns: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {
-  const indexByName = new Map<string, number>();
+  const slugToId = new Map<string, string | null>();
+  for (const run of checkRuns) {
+    if (!run || typeof run !== "object") continue;
+    const identity = readCheckRunAppIdentity(run);
+    if (identity.id !== null && identity.slug !== null) {
+      const existingId = slugToId.get(identity.slug);
+      if (existingId === undefined) {
+        slugToId.set(identity.slug, identity.id);
+      } else if (existingId !== identity.id) {
+        slugToId.set(identity.slug, null);
+      }
+    }
+  }
+
+  const indexByKey = new Map<string, number>();
   const latest: Record<string, unknown>[] = [];
   for (const run of checkRuns) {
     if (!run || typeof run !== "object") continue;
@@ -74,9 +149,14 @@ export function deduplicateLatestCheckRuns(
       latest.push(run);
       continue;
     }
-    const existingIdx = indexByName.get(name);
+    const appKey = resolveCheckRunAppKey(
+      readCheckRunAppIdentity(run),
+      slugToId,
+    );
+    const dedupeKey = JSON.stringify([appKey, name]);
+    const existingIdx = indexByKey.get(dedupeKey);
     if (existingIdx === undefined) {
-      indexByName.set(name, latest.length);
+      indexByKey.set(dedupeKey, latest.length);
       latest.push(run);
       continue;
     }

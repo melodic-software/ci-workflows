@@ -652,3 +652,264 @@ test("selectPerfBudgetEvents and computeKpiRollup deduplicate OTel checks outcom
   assert.equal(dedupedRollup.perfBudget.checksCount, 3);
   assert.equal(dedupedRollup.perfBudget.budgetBreaches, 0);
 });
+
+test("selectPerfBudgetEvents preserves distinct matrix shard and fallback lane-outcome executions while deduplicating identical spans", () => {
+  const shardedEvents = [
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 7701,
+      runAttempt: 1,
+      spanId: "1111111111111111",
+      durationMs: 1_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "unknown",
+      runId: 7701,
+      runAttempt: 1,
+      spanId: "2222222222222222",
+      durationMs: 600_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      url: "https://github.com/acme/app/actions/runs/7701",
+      runId: 7701,
+      runAttempt: 1,
+      spanId: "2222222222222222",
+      durationMs: 600_000,
+    },
+  ];
+
+  const selected = selectPerfBudgetEvents(shardedEvents);
+  assert.equal(selected.length, 2);
+  assert.deepEqual(
+    selected.map((ev) => [ev.spanId, ev.repository, ev.durationMs]),
+    [
+      ["1111111111111111", "acme/app", 1_000],
+      ["2222222222222222", "acme/app", 600_000],
+    ],
+  );
+
+  const rollup = computeKpiRollup(shardedEvents, {
+    perfBudgetMs: 300_000,
+    generatedAt: "2026-12-09T12:00:00Z",
+  });
+  assert.equal(rollup.perfBudget.checksCount, 2);
+  assert.equal(rollup.perfBudget.budgetBreaches, 1);
+  assert.equal(rollup.perfBudget.maxDurationMs, 600_000);
+
+  const fallbackAndShardEvents = [
+    {
+      kind: "lane-outcome",
+      lane: "security-review",
+      stage: "agent-leg",
+      outcome: "failure",
+      repository: "acme/app",
+      runId: 7702,
+      shard: "01",
+      leg: "s01-api-key",
+      credentialKind: "api-key",
+      attempt: 1,
+      durationMs: 2_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "security-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 7702,
+      shard: "01",
+      leg: "s01-subscription",
+      credentialKind: "subscription",
+      attempt: 1,
+      durationMs: 420_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "security-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 7702,
+      shard: "02",
+      leg: "s02-subscription",
+      credentialKind: "subscription",
+      attempt: 1,
+      durationMs: 15_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "security-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 7702,
+      shard: "02",
+      leg: "s02-subscription",
+      credentialKind: "subscription",
+      attempt: 2,
+      durationMs: 25_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "security-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "unknown",
+      runId: 7702,
+      shard: "02",
+      leg: "s02-subscription",
+      credentialKind: "subscription",
+      attempt: 2,
+      durationMs: 25_000,
+    },
+  ];
+  const selectedFallbacks = selectPerfBudgetEvents(fallbackAndShardEvents);
+  assert.equal(selectedFallbacks.length, 4);
+  const fallbackRollup = computeKpiRollup(fallbackAndShardEvents, {
+    perfBudgetMs: 300_000,
+    generatedAt: "2026-12-09T12:00:00Z",
+  });
+  assert.equal(fallbackRollup.perfBudget.checksCount, 4);
+  assert.equal(fallbackRollup.perfBudget.budgetBreaches, 1);
+  assert.equal(fallbackRollup.perfBudget.maxDurationMs, 420_000);
+
+  const objectCredEvents = [
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "failure",
+      repository: "acme/app",
+      runId: 7703,
+      credential: { kind: "api-key", secret: "REVIEWS_CLAUDE_API_KEY" },
+      durationMs: 3_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 7703,
+      credential: { kind: "oauth-token", secret: "CLAUDE_CODE_OAUTH_TOKEN" },
+      durationMs: 350_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "unknown",
+      runId: 7703,
+      credential: { kind: "oauth-token", secret: "CLAUDE_CODE_OAUTH_TOKEN" },
+      durationMs: 350_000,
+    },
+  ];
+  const selectedObjCred = selectPerfBudgetEvents(objectCredEvents);
+  assert.equal(selectedObjCred.length, 2);
+  assert.equal(selectedObjCred[0]?.durationMs, 3_000);
+  assert.equal(selectedObjCred[1]?.repository, "acme/app");
+  assert.equal(selectedObjCred[1]?.durationMs, 350_000);
+
+  const zeroAndMissingDurationDuplicates = [
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      url: "https://github.com/acme/app/actions/runs/7704",
+      runId: 7704,
+      spanId: "3333333333333333",
+      durationMs: 0,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 7704,
+      spanId: "3333333333333333",
+      durationMs: 600_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      url: "https://github.com/acme/app/actions/runs/7704",
+      runId: 7704,
+      spanId: "4444444444444444",
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "unknown",
+      runId: 7704,
+      spanId: "4444444444444444",
+      durationMs: 450_000,
+    },
+  ];
+  const durationWinnerRollup = computeKpiRollup(
+    zeroAndMissingDurationDuplicates,
+    {
+      perfBudgetMs: 300_000,
+      generatedAt: "2026-12-09T12:00:00Z",
+    },
+  );
+  assert.equal(durationWinnerRollup.perfBudget.checksCount, 2);
+  assert.equal(durationWinnerRollup.perfBudget.budgetBreaches, 2);
+  assert.equal(durationWinnerRollup.perfBudget.maxDurationMs, 600_000);
+
+  const emptyPrimaryAliasShards = [
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 7705,
+      spanId: "",
+      span_id: "5555555555555551",
+      shard: " ",
+      shard_id: "01",
+      durationMs: 1_000,
+    },
+    {
+      kind: "lane-outcome",
+      lane: "code-review",
+      stage: "agent-leg",
+      outcome: "success",
+      repository: "acme/app",
+      runId: 7705,
+      spanId: "",
+      span_id: "5555555555555552",
+      shard: "",
+      shard_id: "02",
+      durationMs: 600_000,
+    },
+  ];
+  const aliasRollup = computeKpiRollup(emptyPrimaryAliasShards, {
+    perfBudgetMs: 300_000,
+    generatedAt: "2026-12-09T12:00:00Z",
+  });
+  assert.equal(aliasRollup.perfBudget.checksCount, 2);
+  assert.equal(aliasRollup.perfBudget.budgetBreaches, 1);
+});

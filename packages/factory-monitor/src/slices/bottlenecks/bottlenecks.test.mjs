@@ -277,3 +277,42 @@ test("bottlenecks deduplicates OTel checks lane-outcomes missing repository agai
     "https://github.com/acme/api/actions/runs/9001",
   );
 });
+
+test("bottlenecks preserves distinct multi-shard agent-leg spans so breaching shards surface as offenders", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-09T12:00:00Z",
+    events: [
+      {
+        kind: "lane-outcome",
+        lane: "code-review",
+        stage: "agent-leg",
+        outcome: "success",
+        repository: "acme/api",
+        runId: 9100,
+        spanId: "aaaa000000000001",
+        durationMs: 1_000,
+      },
+      {
+        kind: "lane-outcome",
+        lane: "code-review",
+        stage: "agent-leg",
+        outcome: "success",
+        repository: "acme/api",
+        runId: 9100,
+        spanId: "aaaa000000000002",
+        durationMs: 600_000,
+      },
+    ],
+  });
+
+  assert.equal(report.kpiRollup.perfBudget.checksCount, 2);
+  assert.equal(report.kpiRollup.perfBudget.budgetBreaches, 1);
+  assert.equal(report.kpiRollup.perfBudget.maxDurationMs, 600_000);
+  const perfFinding = report.bottlenecks.find(
+    (b) => b.id === "kpi-perf-budget",
+  );
+  assert.ok(perfFinding);
+  assert.equal(perfFinding.repository, "acme/api");
+  assert.equal(perfFinding.topOffenders?.length, 1);
+  assert.equal(perfFinding.topOffenders?.[0]?.durationMs, 600_000);
+});
