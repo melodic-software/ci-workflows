@@ -1,0 +1,27 @@
+name: Report Online Links
+description: >-
+  Render a bounded Markdown step summary from lychee's JSON report and fail
+  closed on missing reports, empty link scans, broken links, or timeouts.
+
+inputs:
+  report:
+    description: Path to lychee's JSON report file.
+    required: true
+  lychee-exit:
+    description: Exit code returned by the lychee-action step.
+    required: true
+  max-rows:
+    description: Maximum rows rendered per summary section to stay under the step summary limit.
+    required: false
+    default: '200'
+
+runs:
+  using: composite
+  steps:
+    - name: Write the report
+      shell: bash
+      env:
+        REPORT: ${{ inputs.report }}
+        LYCHEE_EXIT: ${{ inputs.lychee-exit }}
+        MAX_ROWS: ${{ inputs.max-rows }}
+      run: bash "$GITHUB_ACTION_PATH/write-report.sh"

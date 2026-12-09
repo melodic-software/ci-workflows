@@ -1,0 +1,27 @@
+name: Validate Go Paths
+description: >-
+  Validate that caller-supplied Go working directory, go-version-file, and
+  golangci-lint config are non-empty repository-relative paths pointing to
+  existing files and directories on Windows runners.
+
+inputs:
+  config:
+    description: Path, relative to working-directory, to the Standards-managed golangci-lint config.
+    required: true
+  go-version-file:
+    description: Repository-relative file owning the exact Go patch version.
+    required: true
+  working-directory:
+    description: Repository-relative Go module directory.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Validate caller paths
+      shell: pwsh
+      env:
+        CONFIG: ${{ inputs.config }}
+        GO_VERSION_FILE: ${{ inputs.go-version-file }}
+        WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      run: '& "$env:GITHUB_ACTION_PATH/validate-paths.ps1"'

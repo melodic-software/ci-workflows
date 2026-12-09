@@ -1,0 +1,55 @@
+name: Enable Sync Automerge
+description: >-
+  Arm squash auto-merge at the verified head commit of a standards-sync pull
+  request, disarming and re-arming when the sync updated the branch head.
+
+inputs:
+  token:
+    description: Target-scoped GitHub App token used to read and arm pull request auto-merge.
+    required: true
+  head-sha:
+    description: Head commit SHA pushed by peter-evans/create-pull-request.
+    required: false
+    default: ''
+  head-retry-seconds:
+    description: Delay in seconds before re-reading a trailing pull request head OID once.
+    required: false
+    default: '5'
+  operation:
+    description: Pull request operation emitted by create-pull-request ('created', 'updated', or 'none').
+    required: true
+  owner:
+    description: Target repository owner login.
+    required: true
+  pr-number:
+    description: Pull request number on the target repository.
+    required: true
+  repo:
+    description: Target repository name.
+    required: true
+
+outputs:
+  armed:
+    description: "'true' when squash auto-merge is armed after the step, else 'false'."
+    value: ${{ steps.arm.outputs.armed }}
+
+runs:
+  using: composite
+  steps:
+    - name: Arm auto-merge on the sync PR
+      id: arm
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        HEAD_RETRY_SECONDS: ${{ inputs.head-retry-seconds }}
+        OPERATION: ${{ inputs.operation }}
+        OWNER: ${{ inputs.owner }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        REPO: ${{ inputs.repo }}
+      with:
+        github-token: ${{ inputs.token }}
+        script: |
+          const path = require("node:path");
+          const { enableSyncAutomerge } = require(path.join(process.env.ACTION_PATH, "arm-automerge.cjs"));
+          await enableSyncAutomerge({ github, core, env: process.env });

@@ -1,0 +1,67 @@
+name: Osv Scanner
+description: >-
+  Install and SLSA-verify the pinned native OSV-Scanner release, execute source
+  scanning to SARIF, and validate and classify findings fail-closed.
+
+inputs:
+  osv-version:
+    description: Exact OSV-Scanner release version to download and verify.
+    required: true
+  osv-asset:
+    description: Exact OSV-Scanner Linux X64 release asset filename.
+    required: true
+  osv-sha256:
+    description: Lowercase SHA-256 digest of the OSV-Scanner binary asset.
+    required: true
+  osv-provenance-sha256:
+    description: Lowercase SHA-256 digest of the OSV-Scanner SLSA provenance file.
+    required: true
+  slsa-verifier-version:
+    description: Exact slsa-verifier release version used to verify OSV-Scanner provenance.
+    required: true
+  slsa-verifier-sha256:
+    description: Lowercase SHA-256 digest of the slsa-verifier Linux X64 binary.
+    required: true
+  scan-args:
+    description: Newline-delimited OSV-Scanner source arguments.
+    required: true
+  fail-on-vuln:
+    description: Fail the step when vulnerabilities or undeclared empty scans occur.
+    required: true
+  allow-no-lockfiles:
+    description: Accept exit 128 when the caller declares the repository dependency-less.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install and verify OSV-Scanner
+      id: osv
+      shell: bash
+      env:
+        OSV_VERSION: ${{ inputs.osv-version }}
+        OSV_ASSET: ${{ inputs.osv-asset }}
+        OSV_SHA256: ${{ inputs.osv-sha256 }}
+        OSV_PROVENANCE_SHA256: ${{ inputs.osv-provenance-sha256 }}
+        SLSA_VERIFIER_VERSION: ${{ inputs.slsa-verifier-version }}
+        SLSA_VERIFIER_SHA256: ${{ inputs.slsa-verifier-sha256 }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
+
+    - name: Run OSV-Scanner
+      id: scan
+      shell: bash
+      env:
+        ALLOW_NO_LOCKFILES: ${{ inputs.allow-no-lockfiles }}
+        OSV_BINARY: ${{ steps.osv.outputs.binary }}
+        OSV_RESULTS: ${{ steps.osv.outputs.results }}
+        SCAN_ARGS: ${{ inputs.scan-args }}
+      run: bash "$GITHUB_ACTION_PATH/scan.sh"
+
+    - name: Validate and classify OSV result
+      shell: bash
+      env:
+        ALLOW_NO_LOCKFILES: ${{ inputs.allow-no-lockfiles }}
+        FAIL_ON_VULN: ${{ inputs.fail-on-vuln }}
+        OSV_RESULTS: ${{ steps.osv.outputs.results }}
+        SCAN_EXIT: ${{ steps.scan.outputs.exit-code }}
+      run: bash "$GITHUB_ACTION_PATH/validate.sh"

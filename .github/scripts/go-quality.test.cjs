@@ -15,7 +15,19 @@ const ciWorkflow = read(".github/workflows/pr-require-checks.yml");
 const windowsFixtureTest = read(
   "fixtures/go/windows-race/windows_race_test.go",
 );
-const guard = read(".github/scripts/govulncheck-sarif-guard.sh");
+const windowsValidateScript = read(
+  ".github/actions/validate-go-paths/validate-paths.ps1",
+);
+const windowsInstallScript = read(
+  ".github/actions/install-golangci-lint/install-windows.ps1",
+);
+const guard = read(".github/actions/govulncheck/sarif-guard.sh");
+const combinedGoSurface = [
+  workflow,
+  windowsValidateScript,
+  windowsInstallScript,
+  guard,
+].join("\n");
 
 function occurrences(source, pattern) {
   return [...source.matchAll(pattern)].length;
@@ -67,15 +79,18 @@ test("native Linux and Windows analyzer lanes use immutable verified binaries", 
   for (const sum of golangciSums) assert.match(sum, /^[0-9a-f]{64}$/u);
   assert.notEqual(golangciSums[0], golangciSums[1]);
   assert.match(workflow, /golangci-lint-\$\{version\}-linux-amd64\.tar\.gz/u);
-  assert.match(workflow, /golangci-lint-\$version-windows-amd64\.zip/u);
+  assert.match(
+    windowsInstallScript,
+    /golangci-lint-\$version-windows-amd64\.zip/u,
+  );
   assert.match(workflow, /sha256sum --check --strict/u);
-  assert.match(workflow, /Get-FileHash[^\n]+SHA256/u);
-  assert.equal(occurrences(workflow, /version --short/gu), 2);
+  assert.match(windowsInstallScript, /Get-FileHash[^\n]+SHA256/u);
+  assert.equal(occurrences(combinedGoSurface, /version --short/gu), 2);
   assert.equal(occurrences(workflow, /config verify --config/gu), 2);
   assert.equal(occurrences(workflow, /--issues-exit-code=42/gu), 2);
   assert.equal(occurrences(workflow, /--max-issues-per-linter=0/gu), 2);
   assert.equal(occurrences(workflow, /--max-same-issues=0/gu), 2);
-  assert.doesNotMatch(workflow, /\bstaticcheck\b/iu);
+  assert.doesNotMatch(combinedGoSurface, /\bstaticcheck\b/iu);
   assert.doesNotMatch(workflow, /@(?:main|master|v\d+)\b/u);
   assert.equal(
     occurrences(workflow, /continue-on-error/gu),
@@ -169,28 +184,41 @@ test("govulncheck is authenticated, bounded, structured, and separate", () => {
   );
 });
 
-test("generated govulncheck guard matches the behavioral source", () => {
-  const indentation = "          ";
-  const begin = `${indentation}# BEGIN GENERATED: govulncheck-sarif-guard.sh\n`;
-  const end = `${indentation}# END GENERATED: govulncheck-sarif-guard.sh`;
-  const start = workflow.indexOf(begin);
-  const finish = workflow.indexOf(end);
-  assert.ok(
-    start >= 0 && finish > start,
-    "missing generated govulncheck guard",
+test("Windows validation, golangci-lint install, and govulncheck guard delegate to composite actions", () => {
+  const parsed = parseWorkflow(workflow);
+  const windowsSteps = parsed.jobs["check-windows"].steps;
+  const validateStep = windowsSteps.find(
+    (step) => step.name === "Validate caller paths",
   );
+  assert.equal(validateStep?.uses, "$/.github/actions/validate-go-paths");
+  const installStep = windowsSteps.find(
+    (step) => step.id === "install-golangci",
+  );
+  assert.equal(installStep?.uses, "$/.github/actions/install-golangci-lint");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+  assert.equal(installStep?.with?.version, "${{ env.GOLANGCI_LINT_VERSION }}");
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+  assert.equal(installStep?.with?.sha256, "${{ env.GOLANGCI_LINT_SHA256 }}");
 
-  const embedded = workflow
-    .slice(start + begin.length, finish)
-    .split("\n")
-    .map((line) => {
-      assert.ok(
-        line === "" || line.startsWith(indentation),
-        `generated line lost indentation: ${line}`,
-      );
-      return line.slice(indentation.length);
-    })
-    .join("\n");
-  const source = guard.replace(/^#!\/usr\/bin\/env bash\r?\n/u, "");
-  assert.equal(embedded, source);
+  const govulnSteps = parsed.jobs.govulncheck.steps;
+  const classifyStep = govulnSteps.find(
+    (step) => step.name === "Classify govulncheck result",
+  );
+  assert.equal(classifyStep?.uses, "$/.github/actions/govulncheck");
+  assert.equal(
+    classifyStep?.with?.["exit-code"],
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    "${{ steps.govulncheck.outputs.exit-code }}",
+  );
+  assert.equal(
+    classifyStep?.with?.sarif,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    "${{ steps.govulncheck.outputs.sarif }}",
+  );
+  assert.equal(
+    classifyStep?.with?.version,
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
+    "${{ env.GOVULNCHECK_VERSION }}",
+  );
+  assert.match(guard, /^#!\/usr\/bin\/env bash$/mu);
 });

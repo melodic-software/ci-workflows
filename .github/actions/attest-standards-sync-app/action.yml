@@ -1,0 +1,73 @@
+name: Attest Standards Sync App
+description: >-
+  Verify the standards sync GitHub App installation metadata via a signed App
+  JWT and attest repository access against the full sync manifest.
+
+inputs:
+  token:
+    description: Read-only GitHub App installation token for repository inventory reads.
+    required: true
+  app-client-id:
+    description: GitHub App client ID used as JWT issuer for installation metadata attestation.
+    required: true
+  app-private-key:
+    description: GitHub App private key PEM used to sign the short-lived attestation JWT.
+    required: true
+  app-slug:
+    description: App slug emitted by actions/create-github-app-token.
+    required: true
+  expected-app-slug:
+    description: Approved GitHub App slug required for standards synchronization.
+    required: true
+  expected-installation-id:
+    description: Approved GitHub App installation ID required for standards synchronization.
+    required: true
+  expected-owner:
+    description: Approved organization owner login for all target repositories.
+    required: true
+  expected-repositories:
+    description: JSON array of full repository names expected from the full sync manifest.
+    required: true
+  trust-root-repositories:
+    description: Comma-separated full repository names that must never be reachable by this App.
+    required: true
+  source-repository:
+    description: Full repository name of the sync source allowed alongside manifest targets.
+    required: true
+  github-api-url:
+    description: GitHub REST API base URL for installation metadata attestation.
+    required: true
+  installation-id:
+    description: Installation ID emitted by actions/create-github-app-token.
+    required: true
+
+outputs:
+  unreachable-repositories:
+    description: JSON array of manifest target repositories unreachable by the App installation.
+    value: ${{ steps.attestation.outputs.unreachable-repositories }}
+
+runs:
+  using: composite
+  steps:
+    - name: Attest App identity and target repository access
+      id: attestation
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        APP_CLIENT_ID: ${{ inputs.app-client-id }}
+        APP_PRIVATE_KEY: ${{ inputs.app-private-key }}
+        APP_SLUG: ${{ inputs.app-slug }}
+        EXPECTED_APP_SLUG: ${{ inputs.expected-app-slug }}
+        EXPECTED_INSTALLATION_ID: ${{ inputs.expected-installation-id }}
+        EXPECTED_OWNER: ${{ inputs.expected-owner }}
+        EXPECTED_REPOSITORIES: ${{ inputs.expected-repositories }}
+        TRUST_ROOT_REPOSITORIES: ${{ inputs.trust-root-repositories }}
+        SOURCE_REPOSITORY: ${{ inputs.source-repository }}
+        GITHUB_API_URL: ${{ inputs.github-api-url }}
+        INSTALLATION_ID: ${{ inputs.installation-id }}
+      with:
+        github-token: ${{ inputs.token }}
+        script: |
+          const path = require("node:path");
+          const { attestStandardsSyncApp } = require(path.join(process.env.ACTION_PATH, "attest.cjs"));
+          await attestStandardsSyncApp({ github, core, env: process.env });

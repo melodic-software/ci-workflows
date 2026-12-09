@@ -7,7 +7,6 @@ const test = require("node:test");
 const { spawnSync } = require("node:child_process");
 const { generateKeyPairSync } = require("node:crypto");
 
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 const workflowPath = path.join(
   __dirname,
   "..",
@@ -15,29 +14,21 @@ const workflowPath = path.join(
   "maintenance-sync-standards.yml",
 );
 const workflow = fs.readFileSync(workflowPath, "utf8");
+const attestActionDir = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "attest-standards-sync-app",
+);
+const attestationSource = fs.readFileSync(
+  path.join(attestActionDir, "attest.cjs"),
+  "utf8",
+);
+const { attestStandardsSyncApp } = require(
+  path.join(attestActionDir, "attest.cjs"),
+);
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const privateKeyPem = privateKey.export({ type: "pkcs8", format: "pem" });
-
-function extractAttestationScript() {
-  const lines = workflow.split(/\r?\n/u);
-  const stepIndex = lines.findIndex((line) =>
-    line.includes("- name: Attest App identity and target repository access"),
-  );
-  assert.notEqual(stepIndex, -1, "attestation step must exist");
-  const scriptIndex = lines.findIndex(
-    (line, index) => index > stepIndex && /^ {10}script: \|$/u.test(line),
-  );
-  assert.notEqual(scriptIndex, -1, "attestation script block must exist");
-  const body = [];
-  for (let index = scriptIndex + 1; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (line.length > 0 && !line.startsWith("            ")) break;
-    body.push(line.startsWith("            ") ? line.slice(12) : "");
-  }
-  return body.join("\n");
-}
-
-const attestationScript = extractAttestationScript();
 
 function repositoryEntry(fullName, id) {
   return { id, full_name: fullName, owner: { login: "melodic-software" } };
@@ -169,16 +160,13 @@ async function runAttestation({
       setSecret: (value) => secrets.push(value),
       warning: (message) => warnings.push(message),
     };
-    const execute = new AsyncFunction(
-      "github",
-      "core",
-      "require",
-      "Buffer",
-      "fetch",
-      "AbortSignal",
-      attestationScript,
-    );
-    await execute(github, core, require, Buffer, fetchMetadata, abortSignal);
+    await attestStandardsSyncApp({
+      github,
+      core,
+      env: process.env,
+      fetchImpl: fetchMetadata,
+      abortSignalImpl: abortSignal,
+    });
     return {
       abortTimeouts,
       calls,
@@ -313,14 +301,14 @@ test("an over-grant that reaches azure-iac fails the whole attestation", async (
 test("the workflow names azure-iac as a trust root", () => {
   assert.match(
     workflow,
-    /TRUST_ROOT_REPOSITORIES: melodic-software\/azure-iac\n/u,
+    /trust-root-repositories: melodic-software\/azure-iac\n/u,
   );
 });
 
 test("the workflow passes the calling repository as the sync source", () => {
   assert.match(
     workflow,
-    /SOURCE_REPOSITORY: \$\{\{ github\.repository \}\}\n/u,
+    /source-repository: \$\{\{ github\.repository \}\}\n/u,
   );
 });
 
@@ -427,9 +415,11 @@ test("paginates a full exact repository set", async () => {
 });
 
 test("accepts the escaped-newline private-key form used by the token action", async () => {
-  await runAttestation({
+  const result = await runAttestation({
     env: { APP_PRIVATE_KEY: privateKeyPem.replace(/\n/gu, "\\n") },
   });
+  assert.equal(result.metadataCalls.length, 1);
+  assert.equal(result.outputs["unreachable-repositories"], "[]");
 });
 
 for (const [name, options, pattern] of [
@@ -683,10 +673,17 @@ test("workflow gates every target mutation behind full-manifest attestation", ()
   assert.match(attest, /owner: melodic-software/u);
   assert.match(attest, /permission-metadata: read/u);
   assert.doesNotMatch(attest, /permission-contents:/u);
-  assert.match(attest, /await fetch\(/u);
-  assert.match(attest, /AbortSignal\.timeout\(REQUEST_TIMEOUT_MILLISECONDS\)/u);
-  assert.doesNotMatch(
+  assert.match(
     attest,
+    /uses: \$\/\.github\/actions\/attest-standards-sync-app/u,
+  );
+  assert.match(attestationSource, /await fetchImpl\(/u);
+  assert.match(
+    attestationSource,
+    /abortSignalImpl\.timeout\(REQUEST_TIMEOUT_MILLISECONDS\)/u,
+  );
+  assert.doesNotMatch(
+    attestationSource,
     /github\.request\(\s*['"]GET \/app\/installations/u,
   );
   assert.doesNotMatch(attest, /^\s+repositories:/mu);

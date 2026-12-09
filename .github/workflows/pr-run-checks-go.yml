@@ -208,38 +208,11 @@ jobs:
           persist-credentials: false
 
       - name: Validate caller paths
-        shell: pwsh
-        env:
-          CONFIG: ${{ inputs.config }}
-          GO_VERSION_FILE: ${{ inputs.go-version-file }}
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          function Assert-RelativePath([string] $Name, [string] $Value) {
-            if ([string]::IsNullOrWhiteSpace($Value) -or
-                [IO.Path]::IsPathRooted($Value) -or
-                $Value.Contains('\') -or
-                (($Value -split '/') -contains '..')) {
-              throw "$Name must be a non-empty repository-relative path using forward slashes."
-            }
-          }
-          Assert-RelativePath 'working-directory' $env:WORKING_DIRECTORY
-          Assert-RelativePath 'go-version-file' $env:GO_VERSION_FILE
-          Assert-RelativePath 'config' $env:CONFIG
-          if (-not (Test-Path -LiteralPath $env:WORKING_DIRECTORY -PathType Container)) {
-            throw 'working-directory is missing.'
-          }
-          if (-not (Test-Path -LiteralPath $env:GO_VERSION_FILE -PathType Leaf)) {
-            throw 'go-version-file must be a regular reviewed file.'
-          }
-          $config = Join-Path $env:WORKING_DIRECTORY $env:CONFIG
-          if (-not (Test-Path -LiteralPath $config -PathType Leaf)) {
-            throw 'config must be a regular Standards-managed file.'
-          }
-          $goMod = Join-Path $env:WORKING_DIRECTORY 'go.mod'
-          if (-not (Test-Path -LiteralPath $goMod -PathType Leaf)) {
-            throw 'working-directory must contain a regular go.mod.'
-          }
+        uses: $/.github/actions/validate-go-paths
+        with:
+          config: ${{ inputs.config }}
+          go-version-file: ${{ inputs.go-version-file }}
+          working-directory: ${{ inputs.working-directory }}
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -250,43 +223,10 @@ jobs:
 
       - name: Install verified golangci-lint
         id: install-golangci
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $version = $env:GOLANGCI_LINT_VERSION
-          $archiveName = "golangci-lint-$version-windows-amd64.zip"
-          $memberRoot = "golangci-lint-$version-windows-amd64"
-          $url = "https://github.com/golangci/golangci-lint/releases/download/v$version/$archiveName"
-          $runtimeRoot = Join-Path $env:RUNNER_TEMP 'ci-workflows\golangci-lint'
-          $destination = Join-Path $runtimeRoot 'golangci-lint.exe'
-          $work = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetRandomFileName())
-          New-Item -ItemType Directory -Path $runtimeRoot, $work -Force | Out-Null
-          try {
-            $archive = Join-Path $work $archiveName
-            & curl.exe -q --fail --silent --show-error --location `
-              --proto '=https' --proto-redir '=https' `
-              --connect-timeout 10 --max-time 120 `
-              --retry 8 --retry-all-errors --retry-max-time 300 `
-              --output $archive -- $url
-            if ($LASTEXITCODE -ne 0) { throw "curl failed with status $LASTEXITCODE" }
-            $actualHash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actualHash -ne $env:GOLANGCI_LINT_SHA256) {
-              throw "golangci-lint checksum mismatch: $actualHash"
-            }
-            Expand-Archive -LiteralPath $archive -DestinationPath $work
-            $source = Join-Path $work "$memberRoot\golangci-lint.exe"
-            if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-              throw 'Verified archive is missing golangci-lint.exe.'
-            }
-            Copy-Item -LiteralPath $source -Destination $destination -Force
-          } finally {
-            Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
-          }
-          $actual = (& $destination version --short).Trim()
-          if ($LASTEXITCODE -ne 0 -or $actual -ne $version) {
-            throw "Expected golangci-lint $version, got $actual."
-          }
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "binary=$destination"
+        uses: $/.github/actions/install-golangci-lint
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          sha256: ${{ env.GOLANGCI_LINT_SHA256 }}
 
       - name: Verify config and run golangci-lint
         shell: pwsh
@@ -395,76 +335,8 @@ jobs:
           echo "sarif=$sarif" >>"$GITHUB_OUTPUT"
 
       - name: Classify govulncheck result
-        shell: bash
-        env:
-          GOVULNCHECK_EXIT_CODE: ${{ steps.govulncheck.outputs.exit-code }}
-          GOVULNCHECK_SARIF: ${{ steps.govulncheck.outputs.sarif }}
-        run: |
-          # BEGIN GENERATED: govulncheck-sarif-guard.sh
-          set -euo pipefail
-
-          fail_infrastructure() {
-            printf '::error::govulncheck infrastructure failure: %s; rerun the job.\n' "$*" >&2
-            exit 2
-          }
-
-          : "${GOVULNCHECK_EXIT_CODE:?GOVULNCHECK_EXIT_CODE is required}"
-          : "${GOVULNCHECK_SARIF:?GOVULNCHECK_SARIF is required}"
-          : "${GOVULNCHECK_VERSION:?GOVULNCHECK_VERSION is required}"
-
-          [[ "$GOVULNCHECK_EXIT_CODE" =~ ^[0-9]+$ ]] ||
-            fail_infrastructure "process exit code is malformed"
-          ((GOVULNCHECK_EXIT_CODE == 0)) ||
-            fail_infrastructure "scanner exited $GOVULNCHECK_EXIT_CODE"
-          [[ -f "$GOVULNCHECK_SARIF" && ! -L "$GOVULNCHECK_SARIF" ]] ||
-            fail_infrastructure "SARIF output is missing or is not a regular file"
-
-          expected_version="v${GOVULNCHECK_VERSION#v}"
-          if ! jq -e --arg version "$expected_version" '
-            type == "object" and
-            .version == "2.1.0" and
-            (.runs | type == "array" and length == 1) and
-            (.runs[0].tool.driver | type == "object") and
-            .runs[0].tool.driver.name == "govulncheck" and
-            .runs[0].tool.driver.semanticVersion == $version and
-            (.runs[0].tool.driver.rules | type == "array") and
-            (.runs[0].tool.driver.properties | type == "object") and
-            .runs[0].tool.driver.properties.protocol_version == "v1.0.0" and
-            .runs[0].tool.driver.properties.scanner_name == "govulncheck" and
-            .runs[0].tool.driver.properties.scanner_version == $version and
-            .runs[0].tool.driver.properties.db == "https://vuln.go.dev" and
-            .runs[0].tool.driver.properties.scan_level == "symbol" and
-            .runs[0].tool.driver.properties.scan_mode == "source" and
-            ((.runs[0].tool.driver.properties.db_last_modified? // "") | type == "string") and
-            (.runs[0].results | type == "array") and
-            all(.runs[0].results[];
-              type == "object" and
-              (.ruleId | type == "string" and length > 0) and
-              (.level == "error" or .level == "warning" or .level == "note") and
-              (.message.text | type == "string" and length > 0)
-            )
-          ' "$GOVULNCHECK_SARIF" >/dev/null 2>&1; then
-            fail_infrastructure "SARIF is malformed or violates the pinned provenance schema"
-          fi
-
-          read -r error_count warning_count note_count < <(jq -r '
-            [
-              ([.runs[0].results[] | select(.level == "error")] | length),
-              ([.runs[0].results[] | select(.level == "warning")] | length),
-              ([.runs[0].results[] | select(.level == "note")] | length)
-            ] | @tsv
-          ' "$GOVULNCHECK_SARIF")
-
-          if ((warning_count > 0 || note_count > 0)); then
-            printf '::notice::govulncheck reported %s imported-package warning(s) and %s vulnerable-module note(s); neither is a reachable symbol finding.\n' \
-              "$warning_count" "$note_count"
-          fi
-          if ((error_count > 0)); then
-            ids="$(jq -r '[.runs[0].results[] | select(.level == "error") | .ruleId] | unique | join(", ")' "$GOVULNCHECK_SARIF")"
-            printf '::error::govulncheck found %s reachable vulnerable-symbol result(s): %s\n' \
-              "$error_count" "$ids" >&2
-            exit 1
-          fi
-
-          printf 'govulncheck completed with no reachable vulnerable-symbol findings.\n'
-          # END GENERATED: govulncheck-sarif-guard.sh
+        uses: $/.github/actions/govulncheck
+        with:
+          exit-code: ${{ steps.govulncheck.outputs.exit-code }}
+          sarif: ${{ steps.govulncheck.outputs.sarif }}
+          version: ${{ env.GOVULNCHECK_VERSION }}

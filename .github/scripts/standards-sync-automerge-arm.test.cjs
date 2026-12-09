@@ -5,7 +5,6 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 const workflowPath = path.join(
   __dirname,
   "..",
@@ -17,23 +16,19 @@ const workflowLines = workflow.split(/\r?\n/u);
 const armingStepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Arm auto-merge on the sync PR"),
 );
-
-function extractArmingScript() {
-  assert.notEqual(armingStepIndex, -1, "arming step must exist");
-  const scriptIndex = workflowLines.findIndex(
-    (line, index) => index > armingStepIndex && /^ {10}script: \|$/u.test(line),
-  );
-  assert.notEqual(scriptIndex, -1, "arming script block must exist");
-  const body = [];
-  for (let index = scriptIndex + 1; index < workflowLines.length; index += 1) {
-    const line = workflowLines[index];
-    if (line.length > 0 && !line.startsWith("            ")) break;
-    body.push(line.startsWith("            ") ? line.slice(12) : "");
-  }
-  return body.join("\n");
-}
-
-const armingScript = extractArmingScript();
+const armActionDir = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "enable-sync-automerge",
+);
+const armingScript = fs.readFileSync(
+  path.join(armActionDir, "arm-automerge.cjs"),
+  "utf8",
+);
+const { enableSyncAutomerge } = require(
+  path.join(armActionDir, "arm-automerge.cjs"),
+);
 
 test("the arming step runs for any existing sync PR, gated on matrix.automerge", () => {
   const ifLine = workflowLines[armingStepIndex + 1];
@@ -46,10 +41,8 @@ test("the arming step uses the target-scoped App token, not the caller's default
   const block = workflowLines
     .slice(armingStepIndex, armingStepIndex + 13)
     .join("\n");
-  assert.match(
-    block,
-    /github-token: \$\{\{ steps\.token\.outputs\.token \}\}/u,
-  );
+  assert.match(block, /uses: \$\/\.github\/actions\/enable-sync-automerge/u);
+  assert.match(block, /token: \$\{\{ steps\.token\.outputs\.token \}\}/u);
 });
 
 test("the arming history is read from filtered nodes, never totalCount", () => {
@@ -180,13 +173,7 @@ async function runArming({
         outputs[name] = value;
       },
     };
-    const execute = new AsyncFunction(
-      "github",
-      "core",
-      "require",
-      armingScript,
-    );
-    await execute(github, core, require);
+    await enableSyncAutomerge({ github, core, env: process.env });
     return { graphqlCalls, warnings, infos, failures, outputs };
   } finally {
     for (const key of keys) {
@@ -214,11 +201,11 @@ test("the workflow hands the arming step the PR operation and head sha", () => {
     .join("\n");
   assert.match(
     block,
-    /OPERATION: \$\{\{ steps\.cpr\.outputs\.pull-request-operation \}\}/u,
+    /operation: \$\{\{ steps\.cpr\.outputs\.pull-request-operation \}\}/u,
   );
   assert.match(
     block,
-    /HEAD_SHA: \$\{\{ steps\.cpr\.outputs\.pull-request-head-sha \}\}/u,
+    /head-sha: \$\{\{ steps\.cpr\.outputs\.pull-request-head-sha \}\}/u,
   );
 });
 

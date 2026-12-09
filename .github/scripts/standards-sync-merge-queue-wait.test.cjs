@@ -7,7 +7,6 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
 const workflowPath = path.join(
   __dirname,
   "..",
@@ -19,23 +18,19 @@ const workflowLines = workflow.split(/\r?\n/u);
 const queueStepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Check whether a sync PR is in the merge queue"),
 );
-
-function extractQueueScript() {
-  assert.notEqual(queueStepIndex, -1, "merge-queue check step must exist");
-  const scriptIndex = workflowLines.findIndex(
-    (line, index) => index > queueStepIndex && /^ {10}script: \|$/u.test(line),
-  );
-  assert.notEqual(scriptIndex, -1, "merge-queue check script block must exist");
-  const body = [];
-  for (let index = scriptIndex + 1; index < workflowLines.length; index += 1) {
-    const line = workflowLines[index];
-    if (line.length > 0 && !line.startsWith("            ")) break;
-    body.push(line.startsWith("            ") ? line.slice(12) : "");
-  }
-  return body.join("\n");
-}
-
-const queueScript = extractQueueScript();
+const queueActionDir = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "check-sync-merge-queue",
+);
+const queueScript = fs.readFileSync(
+  path.join(queueActionDir, "check-queue.cjs"),
+  "utf8",
+);
+const { checkSyncMergeQueue } = require(
+  path.join(queueActionDir, "check-queue.cjs"),
+);
 
 function stepIndex(name) {
   return workflowLines.findIndex((line) => line.includes(`- name: ${name}`));
@@ -64,7 +59,7 @@ test("the merge-queue check runs before the target checkout", () => {
 });
 
 test("the merge-queue check watches the same branch the PR step pushes", () => {
-  const queueBranch = /BRANCH: (\S+)/u.exec(
+  const queueBranch = /branch: (\S+)/u.exec(
     workflowLines.slice(queueStepIndex, queueStepIndex + 10).join("\n"),
   )?.[1];
   const prBranch = /branch: (\S+)/u.exec(
@@ -80,6 +75,7 @@ test("the merge-queue check performs no active polling loop and keeps sync timeo
   const block = workflowLines
     .slice(queueStepIndex, queueStepIndex + 12)
     .join("\n");
+  assert.match(block, /uses: \$\/\.github\/actions\/check-sync-merge-queue/u);
   assert.doesNotMatch(block, /MAX_POLLS|POLL_SECONDS/u);
   assert.doesNotMatch(queueScript, /\bsetTimeout\b/u);
   const syncJob = workflow.slice(workflow.indexOf("\n  sync:\n"));
@@ -93,10 +89,7 @@ test("the merge-queue check uses the target-scoped App token", () => {
   const block = workflowLines
     .slice(queueStepIndex, queueStepIndex + 12)
     .join("\n");
-  assert.match(
-    block,
-    /github-token: \$\{\{ steps\.token\.outputs\.token \}\}/u,
-  );
+  assert.match(block, /token: \$\{\{ steps\.token\.outputs\.token \}\}/u);
 });
 
 test("all target checkout, PR, and arming steps skip when a sync PR is already queued", () => {
@@ -160,7 +153,7 @@ async function runQueueCheck({ response }) {
         write: async () => {},
       },
     };
-    await new AsyncFunction("github", "core", queueScript)(github, core);
+    await checkSyncMergeQueue({ github, core, env: process.env });
     return { queries, infos, warnings, failures, outputs, summaries };
   } finally {
     for (const key of keys) {

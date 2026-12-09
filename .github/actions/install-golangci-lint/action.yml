@@ -1,0 +1,28 @@
+name: Install Golangci Lint
+description: >-
+  Download, SHA-256 verify, extract, and version-check the pinned Windows
+  golangci-lint binary into RUNNER_TEMP.
+
+inputs:
+  version:
+    description: Exact golangci-lint release version to download and verify.
+    required: true
+  sha256:
+    description: Lowercase SHA-256 digest of the Windows AMD64 release archive.
+    required: true
+
+outputs:
+  binary:
+    description: Absolute path to the verified golangci-lint.exe binary.
+    value: ${{ steps.install.outputs.binary }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install verified golangci-lint
+      id: install
+      shell: pwsh
+      env:
+        GOLANGCI_LINT_VERSION: ${{ inputs.version }}
+        GOLANGCI_LINT_SHA256: ${{ inputs.sha256 }}
+      run: '& "$env:GITHUB_ACTION_PATH/install-windows.ps1"'
