@@ -7,7 +7,77 @@ const MAX_COMMENTS = 30;
 const MAX_COMMENT_BODY_CHARS = 4000;
 const TRUNCATION_SUFFIX = "\n...[truncated]";
 const DOSSIER_SUMMARY_MARKER = "<!-- factory-dossier-summary -->";
+const DOSSIER_FAILURE_MARKER = "<!-- factory-dossier-failure -->";
 const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
+
+function sanitizeFailureToken(raw) {
+  return String(raw || "")
+    .replace(/[\r\n]+/gu, " ")
+    .replace(/`/gu, "'")
+    .replaceAll("\u2014", "-")
+    .replace(/<!--|-->/gu, "")
+    .replace(/@/gu, "@\u200b")
+    .trim()
+    .slice(0, 120);
+}
+
+function buildDossierRunUrl(context) {
+  const serverUrl = String(context?.serverUrl || "").replace(/\/+$/u, "");
+  const owner = context?.repo?.owner;
+  const repo = context?.repo?.repo;
+  const runId = context?.runId;
+  if (!serverUrl || !owner || !repo || !runId) return "";
+  return `${serverUrl}/${owner}/${repo}/actions/runs/${runId}`;
+}
+
+function buildDossierFailureComment({
+  commandLabel,
+  runExplore,
+  runResearch,
+  exploreFailureClass,
+  researchFailureClass,
+  exploreOutcome,
+  researchOutcome,
+  runUrl,
+}) {
+  const phases = [];
+  if (runExplore) {
+    const detail = exploreFailureClass || exploreOutcome || "no output";
+    phases.push(`explore (${sanitizeFailureToken(detail)})`);
+  }
+  if (runResearch) {
+    const detail = researchFailureClass || researchOutcome || "no output";
+    phases.push(`research (${sanitizeFailureToken(detail)})`);
+  }
+  if (phases.length === 0) {
+    const fallback =
+      exploreFailureClass ||
+      researchFailureClass ||
+      exploreOutcome ||
+      researchOutcome ||
+      "no output";
+    phases.push(`dossier (${sanitizeFailureToken(fallback)})`);
+  }
+  const hitMaxTurns =
+    exploreFailureClass === "max-turns" || researchFailureClass === "max-turns";
+  const safeCommand = sanitizeFailureToken(commandLabel || "dossier");
+  const lines = [
+    DOSSIER_FAILURE_MARKER,
+    `### Factory Dossier: Failed (\`${safeCommand}\`)`,
+    "",
+    hitMaxTurns
+      ? `Dossier execution hit \`max-turns\` without producing structured output (${phases.join(", ")}).`
+      : `Dossier execution produced no output (${phases.join(", ")}).`,
+  ];
+  if (runUrl) {
+    lines.push("", `- **Run:** ${runUrl}`);
+  }
+  lines.push(
+    "",
+    `Removing \`${safeCommand}\` so this run does not stall silently. Re-apply the label or inspect the workflow run logs to retry.`,
+  );
+  return `${lines.join("\n")}\n`;
+}
 
 function truncateCommentBody(raw) {
   const text = typeof raw === "string" ? raw : "";
@@ -146,6 +216,32 @@ async function emitDossierEvents({ github, context, core, env = process.env }) {
   ) {
     rawEvents.push("prototyped");
   }
+  const exploreFailureClass = String(env.EXPLORE_FAILURE_CLASS || "")
+    .trim()
+    .toLowerCase();
+  const researchFailureClass = String(env.RESEARCH_FAILURE_CLASS || "")
+    .trim()
+    .toLowerCase();
+  const exploreOutcome = String(env.EXPLORE_OUTCOME || "")
+    .trim()
+    .toLowerCase();
+  const researchOutcome = String(env.RESEARCH_OUTCOME || "")
+    .trim()
+    .toLowerCase();
+  const runExplore = env.RUN_EXPLORE === "true";
+  const runResearch = env.RUN_RESEARCH === "true";
+  const anyLegFailed =
+    env.ANY_LEG_FAILED === "true" ||
+    exploreOutcome === "failure" ||
+    researchOutcome === "failure" ||
+    Boolean(exploreFailureClass) ||
+    Boolean(researchFailureClass);
+  const dossierFailedEmpty =
+    rawEvents.length === 0 &&
+    env.PRUNED !== "true" &&
+    env.COMMAND_LABEL !== "prune" &&
+    env.PIVOT !== "true" &&
+    (anyLegFailed || runExplore || runResearch);
   const labelsAdded = [];
   const labelsRemoved = [];
   let emittedEvents = [];
@@ -173,6 +269,32 @@ async function emitDossierEvents({ github, context, core, env = process.env }) {
         labels: newlyAdded,
       });
       labelsAdded.push(...newlyAdded);
+    }
+    if (
+      dossierFailedEmpty &&
+      typeof github?.rest?.issues?.createComment === "function"
+    ) {
+      const failureBody = buildDossierFailureComment({
+        commandLabel: env.COMMAND_LABEL,
+        runExplore,
+        runResearch,
+        exploreFailureClass,
+        researchFailureClass,
+        exploreOutcome,
+        researchOutcome,
+        runUrl: buildDossierRunUrl(context),
+      });
+      try {
+        await github.rest.issues.createComment({
+          ...context.repo,
+          issue_number: issueNumber,
+          body: failureBody,
+        });
+      } catch (commentError) {
+        core?.warning?.(
+          `Could not post dossier failure comment on issue #${issueNumber}: ${commentError?.message || commentError}`,
+        );
+      }
     }
     if (
       env.COMMAND_LABEL &&
@@ -218,8 +340,10 @@ async function emitDossierEvents({ github, context, core, env = process.env }) {
     env.SUMMARY_PAYLOAD,
     JSON.stringify({
       stageId: `factory-dossier (#${issueNumber})`,
-      status: "pass",
-      summary: `Dossier command '${env.COMMAND_LABEL}' completed (${emittedEvents.join(", ") || "no events"})`,
+      status: dossierFailedEmpty ? "fail" : "pass",
+      summary: dossierFailedEmpty
+        ? `Dossier command '${env.COMMAND_LABEL}' failed without output (${exploreFailureClass || researchFailureClass || "no events"})`
+        : `Dossier command '${env.COMMAND_LABEL}' completed (${emittedEvents.join(", ") || "no events"})`,
       metrics: {
         branch: env.DOSSIER_BRANCH || "none",
         command: env.COMMAND_LABEL || "none",
@@ -283,6 +407,8 @@ async function compensateDossierTracker({
 }
 
 module.exports = {
+  DOSSIER_FAILURE_MARKER,
+  buildDossierFailureComment,
   compensateDossierTracker,
   emitDossierEvents,
   postDossierComment,

@@ -32,7 +32,7 @@ const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 export function parseLatestWorkFailureMarker(
   comments: readonly (string | { readonly body?: string })[],
 ): WipCandidateFailureMarker | null {
-  let latest: WipCandidateFailureMarker | null = null;
+  const markers: WipCandidateFailureMarker[] = [];
   for (const comment of comments) {
     const body =
       typeof comment === "string" ? comment : String(comment?.body ?? "");
@@ -45,7 +45,7 @@ export function parseLatestWorkFailureMarker(
         if (key && val) attrs[key] = val;
       }
       const attemptRaw = Number.parseInt(attrs.attempt ?? "", 10);
-      latest = Object.freeze({
+      markers.push({
         failureClass: String(attrs.class ?? "")
           .trim()
           .toLowerCase(),
@@ -55,7 +55,46 @@ export function parseLatestWorkFailureMarker(
       });
     }
   }
-  return latest;
+  if (markers.length === 0) return null;
+
+  let sawMaxTurns = false;
+  let maxAttempt = 0;
+  let latestNonRateLimit: WipCandidateFailureMarker | null = null;
+  let bestNextAfter = "";
+  let bestNextAfterMs = Number.NEGATIVE_INFINITY;
+  let bestNextAfterClass = "";
+
+  for (let i = markers.length - 1; i >= 0; i -= 1) {
+    const marker = markers[i];
+    if (!marker) continue;
+    if (marker.failureClass === "max-turns") sawMaxTurns = true;
+    if ((marker.attempt ?? 0) > maxAttempt) maxAttempt = marker.attempt ?? 0;
+    if (!latestNonRateLimit && marker.failureClass !== "rate-limit") {
+      latestNonRateLimit = marker;
+    }
+    if (marker.nextAfter) {
+      const parsedMs = Date.parse(marker.nextAfter);
+      if (Number.isFinite(parsedMs) && parsedMs > bestNextAfterMs) {
+        bestNextAfterMs = parsedMs;
+        bestNextAfter = marker.nextAfter;
+        bestNextAfterClass = marker.failureClass ?? "";
+      }
+    }
+  }
+
+  const newest = markers[markers.length - 1];
+  const failureClass = sawMaxTurns
+    ? "max-turns"
+    : maxAttempt >= FAILURE_MAX_ATTEMPTS
+      ? (latestNonRateLimit?.failureClass ?? newest?.failureClass ?? "")
+      : bestNextAfterClass ||
+        (latestNonRateLimit?.failureClass ?? newest?.failureClass ?? "");
+
+  return Object.freeze({
+    failureClass,
+    attempt: maxAttempt,
+    nextAfter: bestNextAfter,
+  });
 }
 
 export function getWipCandidateSkipReason(

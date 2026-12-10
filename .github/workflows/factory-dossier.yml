@@ -635,6 +635,13 @@ jobs:
           EVENTS: ${{ steps.stage.outputs.events }}
           PIVOT: ${{ steps.stage.outputs.pivot }}
           PRUNED: ${{ steps.prune.outputs.pruned }}
+          RUN_EXPLORE: ${{ needs.resolve-config.outputs.run-explore }}
+          RUN_RESEARCH: ${{ needs.resolve-config.outputs.run-research }}
+          EXPLORE_FAILURE_CLASS: ${{ needs.collect-exploration-fallback.outputs.failure-class || needs.collect-exploration-fallback.outputs.lane-class || needs.collect-exploration-subscription.outputs.failure-class || needs.collect-exploration-subscription.outputs.lane-class || needs.collect-exploration.outputs.failure-class || needs.collect-exploration.outputs.lane-class }}
+          RESEARCH_FAILURE_CLASS: ${{ needs.collect-research-fallback.outputs.failure-class || needs.collect-research-fallback.outputs.lane-class || needs.collect-research-subscription.outputs.failure-class || needs.collect-research-subscription.outputs.lane-class || needs.collect-research.outputs.failure-class || needs.collect-research.outputs.lane-class }}
+          EXPLORE_OUTCOME: ${{ needs.collect-exploration-fallback.outputs.outcome || needs.collect-exploration-subscription.outputs.outcome || needs.collect-exploration.outputs.outcome }}
+          RESEARCH_OUTCOME: ${{ needs.collect-research-fallback.outputs.outcome || needs.collect-research-subscription.outputs.outcome || needs.collect-research.outputs.outcome }}
+          ANY_LEG_FAILED: ${{ needs.collect-exploration.result == 'failure' || needs.collect-exploration-subscription.result == 'failure' || needs.collect-exploration-fallback.result == 'failure' || needs.collect-research.result == 'failure' || needs.collect-research-subscription.result == 'failure' || needs.collect-research-fallback.result == 'failure' }}
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-dossier-summary.json
           COMPENSATION_PAYLOAD: ${{ runner.temp }}/factory-dossier-compensation-input.json
         with:

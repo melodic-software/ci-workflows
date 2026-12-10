@@ -15,7 +15,10 @@ import {
   buildUnblockPrompt,
   DEFAULT_UNBLOCK_MAX_ROUNDS,
   evaluateUnblockEligibility,
+  formatUnblockPushFailureMarker,
   formatUnblockRoundMarker,
+  MAX_UNBLOCK_PUSH_FAILURES_PER_HEAD,
+  parseUnblockPushFailureMarkers,
   parseUnblockRoundMarkers,
   validateUnblockPatch,
 } from "./unblock.ts";
@@ -205,6 +208,59 @@ test("evaluateUnblockEligibility never runs same head SHA twice and escalates af
   assert.equal(maxed.eligible, false);
   assert.equal(maxed.shouldEscalate, true);
   assert.equal(maxed.priorRounds, 3);
+});
+
+test("push-failure markers cap retries at 2 per head SHA while ignoring spoofed users and allowing fresh heads", () => {
+  assert.equal(MAX_UNBLOCK_PUSH_FAILURES_PER_HEAD, 2);
+  const pf1 = formatUnblockPushFailureMarker({ count: 1, headSha: HEAD_A });
+  const pf2 = formatUnblockPushFailureMarker({ count: 2, headSha: HEAD_A });
+  assert.equal(pf1, `<!-- factory-unblock-push-failures: 1 head=${HEAD_A} -->`);
+  assert.equal(pf2, `<!-- factory-unblock-push-failures: 2 head=${HEAD_A} -->`);
+
+  const parsed = parseUnblockPushFailureMarkers([
+    { body: pf1, user: { login: "github-actions[bot]", type: "Bot" } },
+    { body: pf2, user: { login: "spoof-user", type: "User" } },
+    {
+      body: formatUnblockPushFailureMarker({ count: 9, headSha: HEAD_C }),
+      user: { login: "github-actions[bot]", type: "User" },
+    },
+  ]);
+  assert.deepEqual(parsed, { [HEAD_A]: 1 });
+
+  const oneFailure = evaluateUnblockEligibility(
+    makeEligibleInput({
+      headSha: HEAD_A,
+      comments: [
+        { body: pf1, user: { login: "github-actions[bot]", type: "Bot" } },
+      ],
+    }),
+  );
+  assert.equal(oneFailure.status, "eligible");
+  assert.equal(oneFailure.eligible, true);
+
+  const twoFailures = evaluateUnblockEligibility(
+    makeEligibleInput({
+      headSha: HEAD_A,
+      comments: [
+        { body: pf2, user: { login: "github-actions[bot]", type: "Bot" } },
+      ],
+    }),
+  );
+  assert.equal(twoFailures.status, "escalate-max-rounds");
+  assert.equal(twoFailures.eligible, false);
+  assert.equal(twoFailures.shouldEscalate, true);
+  assert.match(twoFailures.reason, /push failures/iu);
+
+  const freshHead = evaluateUnblockEligibility(
+    makeEligibleInput({
+      headSha: HEAD_B,
+      comments: [
+        { body: pf2, user: { login: "github-actions[bot]", type: "Bot" } },
+      ],
+    }),
+  );
+  assert.equal(freshHead.status, "eligible");
+  assert.equal(freshHead.eligible, true);
 });
 
 test("buildUnblockPrompt stays strictly under 3 KB and names failing checks, findings, and threads", () => {

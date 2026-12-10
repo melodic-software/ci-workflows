@@ -227,3 +227,51 @@ test("evaluateSimplifyCadence supports pre-review, post-merge-count, and post-me
   assert.equal(openPrBlocks.shouldRunPostMerge, false);
   assert.equal(openPrBlocks.reason, "open-sweep-pr-exists");
 });
+
+test("evaluateSimplifyCadence skips same-head max-turns, failed, and clean checkpoints until main advances", () => {
+  const headA = "a".repeat(40);
+  const headB = "b".repeat(40);
+
+  for (const status of ["max-turns", "failed", "clean"]) {
+    const blocked = evaluateSimplifyCadence({
+      trigger: "post-merge-count",
+      everyMerges: 15,
+      mergesSinceSweep: 25,
+      headSha: headA,
+      lastCheckpoint: {
+        headSha: headA.toUpperCase(),
+        status,
+        recordedAt: "2026-12-09T00:00:00Z",
+      },
+    });
+    assert.equal(blocked.shouldRunPostMerge, false);
+    assert.equal(blocked.reason, `checkpoint-${status}-same-head`);
+  }
+
+  const advancedAfterMaxTurns = evaluateSimplifyCadence({
+    trigger: "post-merge-count",
+    everyMerges: 15,
+    mergesSinceSweep: 16,
+    headSha: headB,
+    lastCheckpoint: {
+      headSha: headA,
+      status: "max-turns",
+      recordedAt: "2026-12-09T00:00:00Z",
+    },
+  });
+  assert.equal(advancedAfterMaxTurns.shouldRunPostMerge, true);
+  assert.match(advancedAfterMaxTurns.reason, /merge-count-reached:16\/15/u);
+
+  const openedNotBlockedWhenNoOpenPr = evaluateSimplifyCadence({
+    trigger: "post-merge-count",
+    everyMerges: 15,
+    mergesSinceSweep: 15,
+    headSha: headA,
+    lastCheckpoint: {
+      headSha: headA,
+      status: "opened",
+      recordedAt: "2026-12-09T00:00:00Z",
+    },
+  });
+  assert.equal(openedNotBlockedWhenNoOpenPr.shouldRunPostMerge, true);
+});

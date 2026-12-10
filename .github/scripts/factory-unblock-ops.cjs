@@ -16,7 +16,38 @@ const RESOLVE_MUTATION = `mutation($threadId: ID!) {
 }`;
 
 const STICKY_MARKER = "<!-- factory-pr-pipeline-unblock -->";
+const PUSH_FAILURE_MARKER_RE =
+  /<!--\s*factory-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
+const SHA_RE = /^[0-9a-f]{40}$/u;
+const MAX_PUSH_FAILURES_PER_HEAD = 2;
 const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
+
+function isTrustedBotComment(comment) {
+  const baseLogin = String(comment?.user?.login || "")
+    .replace(/\[bot\]$/iu, "")
+    .toLowerCase();
+  return comment?.user?.type === "Bot" && TRUSTED_BOTS.has(baseLogin);
+}
+
+function countPushFailuresForHead(comments, headSha) {
+  if (!SHA_RE.test(headSha)) return 0;
+  let maxCount = 0;
+  let occurrences = 0;
+  for (const comment of comments || []) {
+    if (!isTrustedBotComment(comment) || typeof comment.body !== "string") {
+      continue;
+    }
+    PUSH_FAILURE_MARKER_RE.lastIndex = 0;
+    for (const match of comment.body.matchAll(PUSH_FAILURE_MARKER_RE)) {
+      if (String(match[2] || "").toLowerCase() !== headSha) continue;
+      const parsed = Number.parseInt(match[1] || "0", 10);
+      if (Number.isInteger(parsed) && parsed > maxCount) maxCount = parsed;
+      occurrences += 1;
+    }
+  }
+  return Math.max(maxCount, occurrences);
+}
 
 function sanitizeFallback(value, maxLen) {
   return String(value || "")
@@ -67,6 +98,10 @@ async function stageUnblockPublish({
     env.MINT_OUTCOME === "failure" ||
     env.PUSH_OUTCOME === "failure" ||
     (hasPatch && env.PUSHED !== "true");
+  const failureClass = String(env.FAILURE_CLASS || "")
+    .trim()
+    .toLowerCase();
+  const isMaxTurns = env.ELIGIBLE === "true" && failureClass === "max-turns";
   let status = env.EVAL_STATUS || "skipped";
   let summary = env.REASON || "Skipped unblock run";
   let verificationCommand = "";
@@ -82,6 +117,10 @@ async function stageUnblockPublish({
       if (env.PUSH_REJECTED_REASON) {
         status = "needs-human";
         escalationReason = env.PUSH_REJECTED_REASON;
+      } else if (isMaxTurns && env.PUSHED !== "true") {
+        status = "needs-human";
+        escalationReason =
+          escalationReason || "unblock agent exceeded max-turns cap";
       } else if (data.status === "needs-human") {
         status = "needs-human";
       } else if (pushFailed) {
@@ -93,55 +132,88 @@ async function stageUnblockPublish({
       }
     }
   } else if (env.ELIGIBLE === "true") {
-    status =
-      env.PUSHED === "true"
-        ? "unblocked"
-        : pushFailed
-          ? "push-failed"
-          : "no-changes";
-  }
-
-  if (status === "push-failed") {
-    const pushNote =
-      env.MINT_OUTCOME === "failure"
-        ? "OIDC push token mint failed"
-        : "exported patch was not pushed";
-    summary = `${summary} (${pushNote}; round marker omitted for retry)`;
+    if (isMaxTurns && env.PUSHED !== "true") {
+      status = "needs-human";
+      escalationReason = "unblock agent exceeded max-turns cap";
+      summary =
+        "Unblock agent exceeded max-turns cap without completing remediation";
+    } else {
+      status =
+        env.PUSHED === "true"
+          ? "unblocked"
+          : pushFailed
+            ? "push-failed"
+            : "no-changes";
+    }
   }
 
   const isRoundPost = env.ELIGIBLE === "true" && Boolean(env.MARKER);
-  const roundMarker = isRoundPost && !pushFailed ? env.MARKER : "";
   const isEscalatePost = !isRoundPost && env.SHOULD_ESCALATE === "true";
   const shouldPost =
     Number.isInteger(prNumber) &&
     prNumber > 0 &&
     (isRoundPost || isEscalatePost);
-  const needsHumanLabel =
-    (isRoundPost && status === "needs-human") || isEscalatePost;
 
+  let comments = [];
   let existingId = "";
   let previousBody = "";
   if (shouldPost) {
-    const comments = await github.paginate(github.rest.issues.listComments, {
+    comments = await github.paginate(github.rest.issues.listComments, {
       ...context.repo,
       issue_number: prNumber,
       per_page: 100,
     });
-    const existing = comments.find((c) => {
-      const baseLogin = String(c.user?.login || "")
-        .replace(/\[bot\]$/iu, "")
-        .toLowerCase();
-      return (
-        c.user?.type === "Bot" &&
-        TRUSTED_BOTS.has(baseLogin) &&
+    const existing = comments.find(
+      (c) =>
+        isTrustedBotComment(c) &&
         typeof c.body === "string" &&
-        c.body.includes(STICKY_MARKER)
-      );
-    });
+        c.body.includes(STICKY_MARKER),
+    );
     if (existing) {
       existingId = String(existing.id);
       previousBody = existing.body || "";
     }
+  }
+
+  let pushFailureMarker = "";
+  let pushFailureCapReached = false;
+  if (status === "push-failed") {
+    const pushNote =
+      env.MINT_OUTCOME === "failure"
+        ? "OIDC push token mint failed"
+        : "exported patch was not pushed";
+    const rawOldHead = String(env.OLD_HEAD_SHA || "")
+      .trim()
+      .toLowerCase();
+    const markerHeadMatch = MARKER_HEAD_RE.exec(String(env.MARKER || ""));
+    const targetHeadSha = SHA_RE.test(rawOldHead)
+      ? rawOldHead
+      : markerHeadMatch
+        ? markerHeadMatch[1].toLowerCase()
+        : "";
+    const nextPushFailures =
+      countPushFailuresForHead(comments, targetHeadSha) + 1;
+    if (SHA_RE.test(targetHeadSha)) {
+      pushFailureMarker = `<!-- factory-unblock-push-failures: ${nextPushFailures} head=${targetHeadSha} -->`;
+    }
+    if (nextPushFailures >= MAX_PUSH_FAILURES_PER_HEAD) {
+      pushFailureCapReached = true;
+      status = "needs-human";
+      escalationReason = `${pushNote} ${nextPushFailures}/${MAX_PUSH_FAILURES_PER_HEAD} times for head ${targetHeadSha.slice(0, 7) || "unknown"}`;
+      summary = `${summary} (${pushNote}; push failure cap ${nextPushFailures}/${MAX_PUSH_FAILURES_PER_HEAD} reached, escalating to needs-human)`;
+    } else {
+      summary = `${summary} (${pushNote}; push failure ${nextPushFailures}/${MAX_PUSH_FAILURES_PER_HEAD}, round marker omitted for bounded retry)`;
+    }
+  }
+
+  const roundMarker =
+    isRoundPost && (!pushFailed || pushFailureCapReached || isMaxTurns)
+      ? env.MARKER
+      : "";
+  const needsHumanLabel =
+    (isRoundPost && status === "needs-human") || isEscalatePost;
+
+  if (shouldPost) {
     fs.writeFileSync(
       env.COMMENT_PAYLOAD,
       JSON.stringify({
@@ -157,6 +229,7 @@ async function stageUnblockPublish({
         escalationReason,
         escalated: isEscalatePost,
         marker: roundMarker,
+        pushFailureMarker,
         previousBody,
         outputFile: env.COMMENT_OUT,
       }),
@@ -194,6 +267,7 @@ async function stageUnblockPublish({
   core.setOutput("unblock-summary", summary);
   core.setOutput("should-post", String(shouldPost));
   core.setOutput("round-marker", roundMarker);
+  core.setOutput("push-failure-marker", pushFailureMarker);
   core.setOutput("existing-comment-id", existingId);
   core.setOutput("needs-human-label", String(needsHumanLabel));
 }
@@ -222,6 +296,9 @@ async function publishUnblockUpdate({
       const fallbackLines = [safeHeading, "", safeSummary];
       if (env.MARKER) {
         fallbackLines.push("", env.MARKER);
+      }
+      if (env.PUSH_FAILURE_MARKER) {
+        fallbackLines.push("", env.PUSH_FAILURE_MARKER);
       }
       const body = renderedExists
         ? fs.readFileSync(env.COMMENT_OUT, "utf8")
@@ -253,6 +330,8 @@ async function publishUnblockUpdate({
 }
 
 module.exports = {
+  MAX_PUSH_FAILURES_PER_HEAD,
+  countPushFailuresForHead,
   publishUnblockUpdate,
   resolveAllowlistedThreads,
   sanitizeFallback,

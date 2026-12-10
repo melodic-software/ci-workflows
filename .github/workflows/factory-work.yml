@@ -141,6 +141,7 @@ jobs:
         uses: $/.github/actions/run-factory-script
         env:
           EXPLICIT_ISSUE: ${{ inputs.issue-number }}
+          IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
           MAX_CONCURRENT: ${{ inputs.max-concurrent }}
           CONWIP_ENABLED: ${{ steps.config.outputs.conwip-enabled }}
           LOW_WATER: ${{ steps.config.outputs.conwip-low-water }}

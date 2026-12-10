@@ -103,11 +103,13 @@ jobs:
     timeout-minutes: 10
     cache-mode: none
     permissions:
+      actions: read
       contents: read
       issues: read
       pull-requests: read
     outputs:
       enabled: ${{ steps.preflight.outputs.enabled == 'true' && steps.config.outputs.stage-enabled || 'false' }}
+      head-sha: ${{ steps.window.outputs.head-sha }}
       merges-since-sweep: ${{ steps.window.outputs.merges-since-sweep || '0' }}
       threshold: ${{ steps.config.outputs.post-merge-simplify-every || '15' }}
       run-simplify: ${{ steps.plan.outputs.run-simplify || 'false' }}
@@ -515,6 +517,34 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+
+      - name: Stage sweep checkpoint
+        id: checkpoint
+        if: ${{ !cancelled() && needs.select-sweep-window.outputs.run-simplify == 'true' && needs.simplify-batch.result != 'skipped' && needs.select-sweep-window.outputs.head-sha != '' }}
+        uses: $/.github/actions/run-factory-script
+        env:
+          HEAD_SHA: ${{ needs.select-sweep-window.outputs.head-sha }}
+          RUN_SIMPLIFY: ${{ needs.select-sweep-window.outputs.run-simplify }}
+          SIMPLIFY_RESULT: ${{ needs.simplify-batch.result }}
+          SIMPLIFY_OUTCOME: ${{ needs.simplify-batch.outputs.outcome }}
+          SIMPLIFY_FAILURE_CLASS: ${{ needs.simplify-batch.outputs.failure-class || needs.simplify-batch.outputs.lane-class }}
+          PUSH_RESULT: ${{ needs.push-sweep.result }}
+          PUBLISH_RESULT: ${{ needs.publish-sweep.result }}
+          SWEEP_STATUS: ${{ needs.publish-sweep.outputs.sweep-status }}
+          SWEEP_PR: ${{ needs.publish-sweep.outputs.pr-number }}
+          CHECKPOINT_FILE: ${{ runner.temp }}/factory-sweep-checkpoint.json
+        with:
+          script: sweep:stage-checkpoint
+
+      - name: Upload sweep checkpoint artifact
+        if: ${{ !cancelled() && steps.checkpoint.outputs.checkpoint-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: factory-sweep-checkpoint
+          path: ${{ steps.checkpoint.outputs.checkpoint-path }}
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: false
 
       - name: Stage sweep step summary payload
         shell: bash

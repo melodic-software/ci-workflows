@@ -114,6 +114,12 @@ function handleEvaluateSimplifyCadence(ctx) {
       : {}),
     ...(typeof payload.nowIso === "string" ? { nowIso: payload.nowIso } : {}),
     hasOpenSweepPr: Boolean(payload.hasOpenSweepPr),
+    ...(typeof payload.headSha === "string"
+      ? { headSha: payload.headSha }
+      : {}),
+    ...(payload.lastCheckpoint && typeof payload.lastCheckpoint === "object"
+      ? { lastCheckpoint: payload.lastCheckpoint }
+      : {}),
   });
   return {
     outputs: {

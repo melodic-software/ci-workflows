@@ -227,9 +227,51 @@ test("allocateWipSlots excludes Size: large issues and circuit-breaker failure m
   ]);
   assert.deepEqual(parsedLatest, {
     failureClass: "rate-limit",
-    attempt: 0,
+    attempt: 1,
     nextAfter: "2026-12-10T01:15:00.000Z",
   });
+
+  const rateLimitAfterMaxTurns = parseLatestWorkFailureMarker([
+    {
+      body: "<!-- factory-work-failure class=max-turns attempt=1 -->",
+    },
+    {
+      body: "<!-- factory-work-failure class=rate-limit next-after=2026-12-10T00:15:00.000Z -->",
+    },
+  ]);
+  assert.deepEqual(rateLimitAfterMaxTurns, {
+    failureClass: "max-turns",
+    attempt: 1,
+    nextAfter: "2026-12-10T00:15:00.000Z",
+  });
+  assert.equal(
+    getWipCandidateSkipReason(
+      { number: 99, labels: [], latestFailure: rateLimitAfterMaxTurns },
+      nowMs,
+    ),
+    "failure-max-turns",
+  );
+
+  const rateLimitAfterCircuitOpen = parseLatestWorkFailureMarker([
+    {
+      body: "<!-- factory-work-failure class=push-work attempt=2 next-after=2026-12-09T20:00:00.000Z -->",
+    },
+    {
+      body: "<!-- factory-work-failure class=rate-limit next-after=2026-12-10T00:15:00.000Z -->",
+    },
+  ]);
+  assert.deepEqual(rateLimitAfterCircuitOpen, {
+    failureClass: "push-work",
+    attempt: 2,
+    nextAfter: "2026-12-10T00:15:00.000Z",
+  });
+  assert.equal(
+    getWipCandidateSkipReason(
+      { number: 98, labels: [], latestFailure: rateLimitAfterCircuitOpen },
+      nowMs,
+    ),
+    "failure-max-attempts",
+  );
 
   assert.equal(
     getWipCandidateSkipReason({ number: 1, labels: [], size: "Large" }, nowMs),

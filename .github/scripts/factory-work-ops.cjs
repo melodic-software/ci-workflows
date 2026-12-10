@@ -4,7 +4,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 10) { nodes { body } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body } } } } } }";
+
+const WORK_EXPLICIT_ISSUE_QUERY =
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body } } } } }";
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
@@ -77,7 +80,7 @@ function readIssueSize(item, labels) {
 }
 
 function parseLatestFailureMarker(commentNodes) {
-  let latest = null;
+  const markers = [];
   for (const node of commentNodes || []) {
     const body = typeof node === "string" ? node : String(node?.body || "");
     FAILURE_MARKER_PATTERN.lastIndex = 0;
@@ -87,17 +90,60 @@ function parseLatestFailureMarker(commentNodes) {
         attrs[token[1].toLowerCase()] = token[2];
       }
       const attemptRaw = Number.parseInt(attrs.attempt || "", 10);
-      latest = {
+      markers.push({
         failureClass: String(attrs.class || "")
           .trim()
           .toLowerCase(),
         attempt:
           Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
         nextAfter: String(attrs["next-after"] || "").trim(),
-      };
+      });
     }
   }
-  return latest;
+  if (markers.length === 0) return null;
+
+  let sawMaxTurns = false;
+  let maxAttempt = 0;
+  let latestNonRateLimit = null;
+  let bestNextAfter = "";
+  let bestNextAfterMs = Number.NEGATIVE_INFINITY;
+  let bestNextAfterClass = "";
+
+  for (let i = markers.length - 1; i >= 0; i -= 1) {
+    const marker = markers[i];
+    if (marker.failureClass === "max-turns") {
+      sawMaxTurns = true;
+    }
+    if (marker.attempt > maxAttempt) {
+      maxAttempt = marker.attempt;
+    }
+    if (!latestNonRateLimit && marker.failureClass !== "rate-limit") {
+      latestNonRateLimit = marker;
+    }
+    if (marker.nextAfter) {
+      const parsedMs = Date.parse(marker.nextAfter);
+      if (Number.isFinite(parsedMs) && parsedMs > bestNextAfterMs) {
+        bestNextAfterMs = parsedMs;
+        bestNextAfter = marker.nextAfter;
+        bestNextAfterClass = marker.failureClass;
+      }
+    }
+  }
+
+  const newest = markers[markers.length - 1];
+  const failureClass = sawMaxTurns
+    ? "max-turns"
+    : maxAttempt >= FAILURE_MAX_ATTEMPTS
+      ? latestNonRateLimit?.failureClass || newest.failureClass
+      : bestNextAfterClass ||
+        latestNonRateLimit?.failureClass ||
+        newest.failureClass;
+
+  return {
+    failureClass,
+    attempt: maxAttempt,
+    nextAfter: bestNextAfter,
+  };
 }
 
 function getCandidateSkipReason({ size, latestFailure, nowMs }) {
@@ -245,21 +291,100 @@ async function fetchCandidateQueue({
     );
   }
   let candidates = [];
+  const isManualDispatch =
+    String(env.IS_MANUAL_DISPATCH || "")
+      .trim()
+      .toLowerCase() === "true";
   if (explicitRaw !== "") {
-    const issue = (
-      await withBoundedRetry(() =>
-        github.rest.issues.get({
-          ...context.repo,
-          issue_number: Number(explicitRaw),
-        }),
-      )
-    ).data;
-    const labels = (issue.labels || []).map((l) =>
-      typeof l === "string" ? l : l.name || "",
-    );
-    candidates = [
-      { number: issue.number, priority: "critical", labels, blockedByCount: 0 },
-    ];
+    const explicitNumber = Number(explicitRaw);
+    if (isManualDispatch) {
+      const issue = (
+        await withBoundedRetry(() =>
+          github.rest.issues.get({
+            ...context.repo,
+            issue_number: explicitNumber,
+          }),
+        )
+      ).data;
+      const labels = (issue.labels || []).map((l) =>
+        typeof l === "string" ? l : l.name || "",
+      );
+      candidates = [
+        {
+          number: issue.number,
+          priority: "critical",
+          labels,
+          blockedByCount: 0,
+        },
+      ];
+    } else {
+      let gqlIssue = null;
+      if (typeof github.graphql === "function") {
+        const data = await withBoundedRetry(() =>
+          github.graphql(WORK_EXPLICIT_ISSUE_QUERY, {
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            number: explicitNumber,
+          }),
+        );
+        gqlIssue = data?.repository?.issue || null;
+      }
+      let issueNumber = explicitNumber;
+      let labels = [];
+      let size = "";
+      let latestFailure = null;
+      if (gqlIssue) {
+        issueNumber = gqlIssue.number ?? explicitNumber;
+        labels = (gqlIssue.labels?.nodes || [])
+          .map((l) => l?.name || "")
+          .filter(Boolean);
+        size = readIssueSize(gqlIssue, labels);
+        latestFailure = parseLatestFailureMarker(gqlIssue.comments?.nodes);
+      } else {
+        const issue = (
+          await withBoundedRetry(() =>
+            github.rest.issues.get({
+              ...context.repo,
+              issue_number: explicitNumber,
+            }),
+          )
+        ).data;
+        issueNumber = issue.number ?? explicitNumber;
+        labels = (issue.labels || [])
+          .map((l) => (typeof l === "string" ? l : l.name || ""))
+          .filter(Boolean);
+        size = readIssueSize(issue, labels);
+        if (typeof github.rest?.issues?.listComments === "function") {
+          const commentsRes = await withBoundedRetry(() =>
+            github.rest.issues.listComments({
+              ...context.repo,
+              issue_number: explicitNumber,
+              per_page: 30,
+            }),
+          );
+          latestFailure = parseLatestFailureMarker(commentsRes?.data || []);
+        }
+      }
+      const skipReason = getCandidateSkipReason({
+        size,
+        latestFailure,
+        nowMs,
+      });
+      if (skipReason) {
+        core?.info?.(`Skipping explicit issue #${issueNumber}: ${skipReason}.`);
+      } else {
+        candidates = [
+          {
+            number: issueNumber,
+            priority: "critical",
+            labels,
+            blockedByCount: 0,
+            ...(size ? { size } : {}),
+            ...(latestFailure ? { latestFailure } : {}),
+          },
+        ];
+      }
+    }
   } else {
     const issues = [];
     let cursor = null;
@@ -398,6 +523,7 @@ async function stageWorkContext({ github, context, core, env = process.env }) {
 }
 
 module.exports = {
+  WORK_EXPLICIT_ISSUE_QUERY,
   WORK_READY_ISSUES_QUERY,
   fetchCandidateQueue,
   fetchOrgPrTemplate,

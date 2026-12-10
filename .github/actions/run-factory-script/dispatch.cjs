@@ -25,6 +25,7 @@ const {
   measureSweepWindow,
   openSweepPullRequest,
   preflightSweepEnablement,
+  stageSweepCheckpoint,
 } = require("../../scripts/factory-sweep-ops.cjs");
 const {
   publishUnblockUpdate,
@@ -56,6 +57,7 @@ const OPERATIONS = Object.freeze({
   "sweep:measure-window": measureSweepWindow,
   "sweep:open-pr": openSweepPullRequest,
   "sweep:preflight": preflightSweepEnablement,
+  "sweep:stage-checkpoint": stageSweepCheckpoint,
   "unblock:publish-update": publishUnblockUpdate,
   "unblock:resolve-threads": resolveAllowlistedThreads,
   "unblock:stage-publish": stageUnblockPublish,

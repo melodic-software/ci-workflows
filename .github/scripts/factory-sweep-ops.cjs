@@ -2,12 +2,174 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const zlib = require("node:zlib");
+
+const SWEEP_CHECKPOINT_ARTIFACT_NAME = "factory-sweep-checkpoint";
+const SWEEP_CHECKPOINT_STATUSES = new Set([
+  "clean",
+  "max-turns",
+  "failed",
+  "opened",
+]);
+const SHA_PATTERN = /^[0-9a-f]{40}$/u;
+const MAX_CHECKPOINT_BYTES = 64 * 1024;
+const ZIP_EOCD_SIG = 0x06054b50;
+const ZIP_CD_SIG = 0x02014b50;
+const ZIP_LOCAL_SIG = 0x04034b50;
 
 const SWEEP_READY_ISSUES_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } } }";
 
 function writeJson(file, value, indent) {
   fs.writeFileSync(file, JSON.stringify(value, null, indent), "utf8");
+}
+
+function toBuffer(raw) {
+  if (Buffer.isBuffer(raw)) return raw;
+  if (raw instanceof ArrayBuffer) return Buffer.from(raw);
+  if (ArrayBuffer.isView(raw)) {
+    return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+  if (typeof raw === "string") return Buffer.from(raw, "utf8");
+  return null;
+}
+
+function extractFirstJsonFromZip(raw) {
+  if (
+    raw &&
+    typeof raw === "object" &&
+    !Buffer.isBuffer(raw) &&
+    !(raw instanceof ArrayBuffer) &&
+    !ArrayBuffer.isView(raw)
+  ) {
+    return raw;
+  }
+  const buf = toBuffer(raw);
+  if (!buf || buf.length === 0) return null;
+  if (buf[0] === 0x7b) {
+    return JSON.parse(buf.toString("utf8"));
+  }
+  const minOffset = Math.max(0, buf.length - 65557);
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
+    if (buf.readUInt32LE(i) === ZIP_EOCD_SIG) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) return null;
+  const cdEntries = buf.readUInt16LE(eocdOffset + 10);
+  const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+  let pos = cdOffset;
+  let fallbackEntry = null;
+  let chosenEntry = null;
+  for (let idx = 0; idx < cdEntries && pos + 46 <= buf.length; idx += 1) {
+    if (buf.readUInt32LE(pos) !== ZIP_CD_SIG) break;
+    const method = buf.readUInt16LE(pos + 10);
+    const compressedSize = buf.readUInt32LE(pos + 20);
+    const uncompressedSize = buf.readUInt32LE(pos + 24);
+    const nameLen = buf.readUInt16LE(pos + 28);
+    const extraLen = buf.readUInt16LE(pos + 30);
+    const commentLen = buf.readUInt16LE(pos + 32);
+    const localOffset = buf.readUInt32LE(pos + 42);
+    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+    pos += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith("/")) continue;
+    const entry = { method, compressedSize, uncompressedSize, localOffset };
+    if (!fallbackEntry) fallbackEntry = entry;
+    if (name.endsWith(".json")) {
+      chosenEntry = entry;
+      break;
+    }
+  }
+  const target = chosenEntry || fallbackEntry;
+  if (
+    !target ||
+    target.compressedSize > MAX_CHECKPOINT_BYTES ||
+    target.uncompressedSize > MAX_CHECKPOINT_BYTES ||
+    target.localOffset + 30 > buf.length ||
+    buf.readUInt32LE(target.localOffset) !== ZIP_LOCAL_SIG
+  ) {
+    return null;
+  }
+  const localNameLen = buf.readUInt16LE(target.localOffset + 26);
+  const localExtraLen = buf.readUInt16LE(target.localOffset + 28);
+  const dataStart = target.localOffset + 30 + localNameLen + localExtraLen;
+  const dataEnd = dataStart + target.compressedSize;
+  if (dataEnd > buf.length) return null;
+  const slice = buf.subarray(dataStart, dataEnd);
+  const decoded =
+    target.method === 0
+      ? slice
+      : target.method === 8
+        ? zlib.inflateRawSync(slice, { maxOutputLength: MAX_CHECKPOINT_BYTES })
+        : null;
+  if (!decoded) return null;
+  return JSON.parse(decoded.toString("utf8"));
+}
+
+async function readLatestSweepCheckpoint({ github, context, core }) {
+  if (
+    typeof github?.rest?.actions?.listArtifactsForRepo !== "function" ||
+    typeof github?.rest?.actions?.downloadArtifact !== "function"
+  ) {
+    return null;
+  }
+  try {
+    const listRes = await github.rest.actions.listArtifactsForRepo({
+      ...context.repo,
+      name: SWEEP_CHECKPOINT_ARTIFACT_NAME,
+      per_page: 10,
+    });
+    const artifacts = (listRes?.data?.artifacts || [])
+      .filter(
+        (a) => a && !a.expired && a.name === SWEEP_CHECKPOINT_ARTIFACT_NAME,
+      )
+      .sort((a, b) => {
+        const timeDiff =
+          (Date.parse(b.created_at || "") || 0) -
+          (Date.parse(a.created_at || "") || 0);
+        if (timeDiff !== 0) return timeDiff;
+        return Number(b.id || 0) - Number(a.id || 0);
+      });
+    const latest = artifacts[0];
+    if (!latest?.id) return null;
+    const dlRes = await github.rest.actions.downloadArtifact({
+      ...context.repo,
+      artifact_id: latest.id,
+      archive_format: "zip",
+    });
+    const parsed = extractFirstJsonFromZip(dlRes?.data);
+    if (!parsed || typeof parsed !== "object") return null;
+    const headSha = String(parsed.headSha || "")
+      .trim()
+      .toLowerCase();
+    const status = String(parsed.status || "")
+      .trim()
+      .toLowerCase();
+    const recordedAt = String(parsed.recordedAt || "").trim();
+    if (!SHA_PATTERN.test(headSha) || !SWEEP_CHECKPOINT_STATUSES.has(status)) {
+      return null;
+    }
+    return { headSha, status, recordedAt };
+  } catch (err) {
+    core?.info?.(
+      `Could not read ${SWEEP_CHECKPOINT_ARTIFACT_NAME} artifact: ${err?.message || err}`,
+    );
+    return null;
+  }
+}
+
+function pickNewerIso(firstIso, secondIso) {
+  const firstMs = firstIso ? Date.parse(firstIso) : Number.NaN;
+  const secondMs = secondIso ? Date.parse(secondIso) : Number.NaN;
+  if (
+    Number.isFinite(secondMs) &&
+    (!Number.isFinite(firstMs) || secondMs > firstMs)
+  ) {
+    return secondIso;
+  }
+  return firstIso;
 }
 
 async function preflightSweepEnablement({
@@ -53,6 +215,9 @@ async function measureSweepWindow({
     sha: env.BASE_BRANCH || "main",
     per_page: 50,
   });
+  const headSha = String(commits.data[0]?.sha || "")
+    .trim()
+    .toLowerCase();
   const windowCommits = [];
   let lastSweepTimestampIso = "";
   for (const item of commits.data) {
@@ -63,6 +228,24 @@ async function measureSweepWindow({
       break;
     }
     windowCommits.push({ sha: item.sha, title });
+  }
+  const checkpoint = await readLatestSweepCheckpoint({ github, context, core });
+  if (checkpoint && checkpoint.status === "clean") {
+    const checkpointIdx = commits.data.findIndex(
+      (item) =>
+        String(item.sha || "")
+          .trim()
+          .toLowerCase() === checkpoint.headSha,
+    );
+    if (checkpointIdx >= 0 && checkpointIdx < windowCommits.length) {
+      windowCommits.length = checkpointIdx;
+    }
+    if (checkpoint.recordedAt) {
+      lastSweepTimestampIso = pickNewerIso(
+        lastSweepTimestampIso,
+        checkpoint.recordedAt,
+      );
+    }
   }
   let readyCount = 0;
   let cursor = null;
@@ -95,6 +278,7 @@ async function measureSweepWindow({
     per_page: 1,
   });
   const hasOpenSweepPr = openPrs.data.length > 0;
+  core.setOutput("head-sha", headSha);
   core.setOutput("merges-since-sweep", String(windowCommits.length));
   core.setOutput("open-sweep-pr", String(hasOpenSweepPr));
   core.setOutput("last-sweep-timestamp", lastSweepTimestampIso);
@@ -107,8 +291,10 @@ async function measureSweepWindow({
     {
       kind: "sweep-simplify",
       base_branch: env.BASE_BRANCH || "main",
+      head_sha: headSha,
       merges_since_sweep: windowCommits.length,
       last_sweep_timestamp: lastSweepTimestampIso,
+      ...(checkpoint ? { last_checkpoint: checkpoint } : {}),
       commits: windowCommits,
     },
     2,
@@ -117,6 +303,8 @@ async function measureSweepWindow({
     mergesSinceSweep: windowCommits.length,
     lastSweepTimestampIso,
     hasOpenSweepPr,
+    headSha,
+    lastCheckpoint: checkpoint,
   });
   writeJson(env.CONWIP_FILE, {
     enabled: env.CONWIP_ENABLED === "true",
@@ -295,10 +483,63 @@ async function emitSweepProposals({
   core.setOutput("proposals-deduped", String(deduped));
 }
 
+function stageSweepCheckpoint({
+  core,
+  env = process.env,
+  now = () => new Date().toISOString(),
+}) {
+  const headSha = String(env.HEAD_SHA || "")
+    .trim()
+    .toLowerCase();
+  if (
+    env.RUN_SIMPLIFY !== "true" ||
+    env.SIMPLIFY_RESULT === "skipped" ||
+    !SHA_PATTERN.test(headSha) ||
+    !env.CHECKPOINT_FILE
+  ) {
+    core.setOutput("checkpoint-path", "");
+    core.setOutput("checkpoint-status", "");
+    return null;
+  }
+  const failureClass = String(env.SIMPLIFY_FAILURE_CLASS || "")
+    .trim()
+    .toLowerCase();
+  const sweepPr = String(env.SWEEP_PR || "").trim();
+  const sweepStatus = String(env.SWEEP_STATUS || "")
+    .trim()
+    .toLowerCase();
+  let status = "clean";
+  if (sweepPr !== "" || sweepStatus === "changes-proposed") {
+    status = "opened";
+  } else if (failureClass === "max-turns") {
+    status = "max-turns";
+  } else if (
+    env.SIMPLIFY_RESULT !== "success" ||
+    env.SIMPLIFY_OUTCOME === "failure" ||
+    env.PUSH_RESULT === "failure" ||
+    env.PUBLISH_RESULT === "failure"
+  ) {
+    status = "failed";
+  }
+  const record = {
+    headSha,
+    status,
+    recordedAt: now(),
+  };
+  writeJson(env.CHECKPOINT_FILE, record, 2);
+  core.setOutput("checkpoint-path", env.CHECKPOINT_FILE);
+  core.setOutput("checkpoint-status", status);
+  return record;
+}
+
 module.exports = {
+  SWEEP_CHECKPOINT_ARTIFACT_NAME,
   collectBufferedFindings,
   emitSweepProposals,
+  extractFirstJsonFromZip,
   measureSweepWindow,
   openSweepPullRequest,
   preflightSweepEnablement,
+  readLatestSweepCheckpoint,
+  stageSweepCheckpoint,
 };
