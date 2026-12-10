@@ -159,6 +159,9 @@ outputs:
   round-marker:
     description: HTML round marker comment to embed in the sticky unblock comment.
     value: ${{ steps.js.outputs.round-marker }}
+  push-failure-marker:
+    description: HTML push-failure counter marker comment to embed in the sticky unblock comment.
+    value: ${{ steps.js.outputs.push-failure-marker }}
   existing-comment-id:
     description: Existing sticky unblock comment ID, or empty.
     value: ${{ steps.js.outputs.existing-comment-id }}
@@ -168,6 +171,15 @@ outputs:
   merges-since-sweep:
     description: Number of commits since the last sweep commit.
     value: ${{ steps.js.outputs.merges-since-sweep }}
+  head-sha:
+    description: 40-hex commit SHA measured at the tip of the sweep base branch.
+    value: ${{ steps.js.outputs.head-sha }}
+  checkpoint-path:
+    description: Local path to the staged sweep checkpoint JSON artifact, or empty when skipped.
+    value: ${{ steps.js.outputs.checkpoint-path }}
+  checkpoint-status:
+    description: Classified sweep checkpoint status (`clean`, `max-turns`, `failed`, or `opened`).
+    value: ${{ steps.js.outputs.checkpoint-status }}
   open-sweep-pr:
     description: "`true` when a chore/sweep-simplify PR is already open."
     value: ${{ steps.js.outputs.open-sweep-pr }}

@@ -307,7 +307,7 @@ test("factory-work-ops skips Size: large issues and failure-blocked issues while
   } = require("./factory-work-ops.cjs");
   assert.match(
     WORK_READY_ISSUES_QUERY,
-    /comments\(last:\s*10\)\s*\{\s*nodes\s*\{\s*body\s*\}\s*\}/u,
+    /comments\(last:\s*30\)\s*\{\s*nodes\s*\{\s*body\s*\}\s*\}/u,
   );
 
   const nowMs = Date.parse("2026-12-10T01:00:00.000Z");

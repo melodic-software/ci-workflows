@@ -8,6 +8,9 @@ import { SHA_PATTERN } from "../../shared/constants.mjs";
 
 const ROUND_MARKER_REGEX =
   /<!--\s*factory-unblock-round:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+const PUSH_FAILURE_MARKER_REGEX =
+  /<!--\s*factory-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+export const MAX_UNBLOCK_PUSH_FAILURES_PER_HEAD = 2;
 const TRUSTED_MARKER_BOTS = new Set([
   "github-actions",
   "melodic-automation-lanes",
@@ -120,4 +123,60 @@ export function parseUnblockRoundMarkers(
     attemptedHeads: Object.freeze(attemptedHeads),
     lastHeadSha,
   });
+}
+
+/**
+ * Format the bounded push-failure counter HTML marker for a PR head SHA.
+ */
+export function formatUnblockPushFailureMarker({
+  count,
+  headSha,
+}: {
+  readonly count: number;
+  readonly headSha: string;
+}): string {
+  const safeCount =
+    typeof count === "number" && Number.isInteger(count) && count > 0
+      ? count
+      : 1;
+  const sha = String(headSha ?? "")
+    .trim()
+    .toLowerCase();
+  return `<!-- factory-unblock-push-failures: ${safeCount} head=${sha} -->`;
+}
+
+/**
+ * Parse trusted bot push-failure counter markers into a map of head SHA -> count.
+ */
+export function parseUnblockPushFailureMarkers(
+  comments: readonly (string | UnblockComment)[] | undefined,
+): Readonly<Record<string, number>> {
+  const maxByHead = new Map<string, number>();
+  const seenByHead = new Map<string, number>();
+  if (!Array.isArray(comments)) return Object.freeze({});
+
+  for (const item of comments) {
+    if (!isTrustedMarkerComment(item)) continue;
+    const body =
+      typeof item === "string"
+        ? item
+        : item && typeof item === "object" && "body" in item
+          ? String(item.body ?? "")
+          : "";
+    if (body === "") continue;
+    for (const match of body.matchAll(PUSH_FAILURE_MARKER_REGEX)) {
+      const count = Number.parseInt(match[1] ?? "0", 10);
+      const sha = String(match[2] ?? "").toLowerCase();
+      if (!SHA_PATTERN.test(sha)) continue;
+      const safeCount = Number.isInteger(count) && count > 0 ? count : 1;
+      maxByHead.set(sha, Math.max(maxByHead.get(sha) ?? 0, safeCount));
+      seenByHead.set(sha, (seenByHead.get(sha) ?? 0) + 1);
+    }
+  }
+
+  const out: Record<string, number> = {};
+  for (const [sha, maxCount] of maxByHead.entries()) {
+    out[sha] = Math.max(maxCount, seenByHead.get(sha) ?? 0);
+  }
+  return Object.freeze(out);
 }

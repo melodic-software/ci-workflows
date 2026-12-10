@@ -540,6 +540,29 @@ test("renderUnblockStickyComment preserves prior round markers and folds history
   const parsedTruncated = parseUnblockRoundMarkers([{ body: truncated }]);
   assert.equal(parsedTruncated.totalRounds, 2);
   assert.deepEqual(parsedTruncated.attemptedHeads, [sha1, sha2]);
+
+  const pf1 = `<!-- factory-unblock-push-failures: 1 head=${sha1} -->`;
+  const pf2 = `<!-- factory-unblock-push-failures: 2 head=${sha1} -->`;
+  const firstPushFail = renderUnblockStickyComment({
+    status: "push-failed",
+    round: 1,
+    maxRounds: 3,
+    summary: "First push failure",
+    pushFailureMarker: pf1,
+  });
+  assert.ok(firstPushFail.includes(pf1));
+  const secondPushFail = renderUnblockStickyComment({
+    status: "needs-human",
+    round: 1,
+    maxRounds: 3,
+    summary: "Second push failure escalated",
+    marker: m1,
+    pushFailureMarker: pf2,
+    previousBody: firstPushFail,
+  });
+  assert.ok(secondPushFail.includes(m1));
+  assert.ok(secondPushFail.includes(pf2));
+  assert.equal(secondPushFail.includes(pf1), false);
 });
 
 test("selectPerfBudgetEvents and computeKpiRollup deduplicate OTel checks outcomes against workflow runs without dropping distinct lanes", () => {

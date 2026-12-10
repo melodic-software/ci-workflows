@@ -34,10 +34,13 @@ const UNBLOCK_HISTORY_START = "<!-- factory-unblock-history:start -->";
 const UNBLOCK_HISTORY_END = "<!-- factory-unblock-history:end -->";
 const UNBLOCK_ROUND_MARKER_RE =
   /<!--\s*factory-unblock-round:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+const UNBLOCK_PUSH_FAILURE_MARKER_RE =
+  /<!--\s*factory-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MAX_COMMENT_LENGTH = 60000;
 
 function extractUnblockStickyState(previousBody: string): {
   readonly markers: readonly string[];
+  readonly pushFailureCounts: ReadonlyMap<string, number>;
   readonly history: readonly string[];
 } {
   const markers: string[] = [];
@@ -49,6 +52,18 @@ function extractUnblockStickyState(previousBody: string): {
     if (!seenMarkers.has(canonical)) {
       seenMarkers.add(canonical);
       markers.push(canonical);
+    }
+  }
+
+  const pushFailureCounts = new Map<string, number>();
+  for (const match of previousBody.matchAll(UNBLOCK_PUSH_FAILURE_MARKER_RE)) {
+    const count = Number.parseInt(match[1] ?? "0", 10);
+    const sha = String(match[2] ?? "").toLowerCase();
+    if (Number.isInteger(count) && count > 0) {
+      pushFailureCounts.set(
+        sha,
+        Math.max(pushFailureCounts.get(sha) ?? 0, count),
+      );
     }
   }
 
@@ -67,7 +82,7 @@ function extractUnblockStickyState(previousBody: string): {
       }
     }
   }
-  return { markers, history };
+  return { markers, pushFailureCounts, history };
 }
 
 export interface UnblockStickyCommentInput {
@@ -82,6 +97,7 @@ export interface UnblockStickyCommentInput {
   readonly escalationReason?: string;
   readonly escalated?: boolean;
   readonly marker?: string;
+  readonly pushFailureMarker?: string;
   readonly previousBody?: string;
   readonly resolvedThreadCount?: number;
 }
@@ -94,6 +110,32 @@ export function renderUnblockStickyComment(
   const currentMarker = String(input.marker ?? "").trim();
   if (currentMarker !== "" && !markers.includes(currentMarker)) {
     markers.push(currentMarker);
+  }
+  const pushFailureCounts = new Map(prev.pushFailureCounts);
+  const currentPushMarker = String(input.pushFailureMarker ?? "").trim();
+  if (currentPushMarker !== "") {
+    let matched = false;
+    for (const match of currentPushMarker.matchAll(
+      UNBLOCK_PUSH_FAILURE_MARKER_RE,
+    )) {
+      const count = Number.parseInt(match[1] ?? "0", 10);
+      const sha = String(match[2] ?? "").toLowerCase();
+      if (Number.isInteger(count) && count > 0) {
+        pushFailureCounts.set(
+          sha,
+          Math.max(pushFailureCounts.get(sha) ?? 0, count),
+        );
+        matched = true;
+      }
+    }
+    if (!matched && !markers.includes(currentPushMarker)) {
+      markers.push(currentPushMarker);
+    }
+  }
+  for (const [sha, count] of pushFailureCounts.entries()) {
+    markers.push(
+      `<!-- factory-unblock-push-failures: ${count} head=${sha} -->`,
+    );
   }
 
   const safeSummary = sanitizeInlineCommentText(input.summary);

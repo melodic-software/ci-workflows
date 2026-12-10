@@ -275,6 +275,13 @@ jobs:
           ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
 
+      - name: Record checkout base SHA
+        id: base-sha
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
       - name: Ensure requested check tools
         if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
         uses: $/.github/actions/run-factory-core
@@ -457,15 +464,17 @@ jobs:
           LANE: ${{ inputs.lane }}
           LEG_ID: ${{ inputs.leg-id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          BASE_SHA: ${{ steps.base-sha.outputs.sha }}
         run: |
           set -euo pipefail
           rm -rf .factory-context
+          base_ref="${BASE_SHA:-HEAD}"
           tmp_index="$RUNNER_TEMP/factory-index-${LANE}-${LEG_ID}-${RUN_ATTEMPT}"
           cp .git/index "$tmp_index"
           GIT_INDEX_FILE="$tmp_index" git add -A
           patch_name="factory-patch-${LANE}-${LEG_ID}-${RUN_ATTEMPT}.patch"
           patch_path="$RUNNER_TEMP/$patch_name"
-          GIT_INDEX_FILE="$tmp_index" git diff --cached --binary HEAD >"$patch_path"
+          GIT_INDEX_FILE="$tmp_index" git diff --cached --binary "$base_ref" >"$patch_path"
           rm -f "$tmp_index"
           if [[ -s "$patch_path" ]]; then
             echo "artifact-name=$patch_name" >>"$GITHUB_OUTPUT"

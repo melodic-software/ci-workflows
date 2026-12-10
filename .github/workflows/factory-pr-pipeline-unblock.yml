@@ -386,6 +386,8 @@ jobs:
           MARKER: ${{ needs.resolve-unblock.outputs.marker }}
           ARTIFACT_NAME: ${{ needs.unblock-pr.outputs.structured-output-artifact }}
           PATCH_NAME: ${{ needs.unblock-pr.outputs.patch-artifact }}
+          FAILURE_CLASS: ${{ needs.unblock-pr.outputs.failure-class || needs.unblock-pr.outputs.lane-class }}
+          AGENT_OUTCOME: ${{ needs.unblock-pr.outputs.outcome }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-unblock
           MINT_OUTCOME: ${{ steps.mint.outcome }}
           PUSHED: ${{ steps.push.outputs.pushed }}
@@ -420,6 +422,7 @@ jobs:
           ROUND: ${{ needs.resolve-unblock.outputs.round }}
           MAX_ROUNDS: ${{ needs.resolve-unblock.outputs.max-rounds }}
           MARKER: ${{ steps.stage-publish.outputs.round-marker }}
+          PUSH_FAILURE_MARKER: ${{ steps.stage-publish.outputs.push-failure-marker }}
           SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
           EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
           NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}

@@ -2,7 +2,10 @@ export {
   buildUnblockPrompt,
   DEFAULT_UNBLOCK_MAX_ROUNDS,
   evaluateUnblockEligibility,
+  formatUnblockPushFailureMarker,
   formatUnblockRoundMarker,
+  MAX_UNBLOCK_PUSH_FAILURES_PER_HEAD,
+  parseUnblockPushFailureMarkers,
   parseUnblockRoundMarkers,
   UNBLOCK_PROMPT_MAX_BYTES,
 } from "./unblock.ts";

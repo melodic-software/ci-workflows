@@ -8,6 +8,12 @@
 
 import type { SimplifyTrigger } from "../../shared/types.ts";
 
+export interface SimplifyCheckpoint {
+  readonly headSha: string;
+  readonly status: string;
+  readonly recordedAt?: string;
+}
+
 export interface SimplifyCadenceInput {
   readonly trigger?: SimplifyTrigger;
   readonly everyMerges?: number;
@@ -16,6 +22,8 @@ export interface SimplifyCadenceInput {
   readonly lastSweepTimestampIso?: string | null;
   readonly nowIso?: string;
   readonly hasOpenSweepPr?: boolean;
+  readonly headSha?: string;
+  readonly lastCheckpoint?: SimplifyCheckpoint | null;
 }
 
 export interface SimplifyCadenceDecision {
@@ -62,6 +70,30 @@ export function evaluateSimplifyCadence(
       preReviewEnabled: true,
       trigger,
       reason: "pre-review-cadence-active",
+      elapsedHours: null,
+    });
+  }
+
+  const headSha = String(input.headSha ?? "")
+    .trim()
+    .toLowerCase();
+  const cpHead = String(input.lastCheckpoint?.headSha ?? "")
+    .trim()
+    .toLowerCase();
+  const cpStatus = String(input.lastCheckpoint?.status ?? "")
+    .trim()
+    .toLowerCase();
+  if (
+    headSha !== "" &&
+    cpHead !== "" &&
+    headSha === cpHead &&
+    (cpStatus === "max-turns" || cpStatus === "failed" || cpStatus === "clean")
+  ) {
+    return Object.freeze({
+      shouldRunPostMerge: false,
+      preReviewEnabled: false,
+      trigger,
+      reason: `checkpoint-${cpStatus}-same-head`,
       elapsedHours: null,
     });
   }
