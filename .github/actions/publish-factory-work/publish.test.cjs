@@ -452,3 +452,87 @@ test("missing needs-spec option warns gracefully and still posts max-turns marke
     { failureClass: "max-turns", attempt: 1, nextAfter: "" },
   ]);
 });
+
+test("Work status transition throw still posts failure marker comment for both max-turns and attempt 2 escalation", async () => {
+  const tmp = makeTemporaryDirectory("publish-transition-error-");
+
+  const makeFailingGraphqlHarness = (existingComments = []) => {
+    const h = makeHarness({ existingComments });
+    h.github.graphql = async (query, variables) => {
+      h.calls.push(["graphql", query, variables]);
+      throw new Error("GraphQL 502 Bad Gateway");
+    };
+    return h;
+  };
+
+  const hMaxTurns = makeFailingGraphqlHarness();
+  const resMaxTurns = await publishWork({
+    github: hMaxTurns.github,
+    context: hMaxTurns.context,
+    core: hMaxTurns.core,
+    now: () => FIXED_NOW_MS,
+    env: {
+      SELECTED_ISSUE: "42",
+      SLOT_ID: "slot-1",
+      ARTIFACT_NAME: "",
+      OUTPUT_DIR: tmp,
+      PUSHED: "false",
+      BRANCH: "",
+      RESOLVE_OUTCOME: "failure",
+      RESOLVE_FAILURE_CLASS: "max-turns",
+      PUSH_WORK_RESULT: "skipped",
+    },
+  });
+  assert.equal(resMaxTurns.status, "needs-spec");
+  assert.equal(resMaxTurns.issueAction, "escalated-work-status-error");
+  assert.equal(hMaxTurns.warnings.length, 1);
+  assert.match(hMaxTurns.warnings[0], /GraphQL 502 Bad Gateway/u);
+  const maxTurnsComment = hMaxTurns.calls.find(
+    ([name]) => name === "issues.createComment",
+  )?.[1]?.body;
+  assert.ok(
+    maxTurnsComment,
+    "expected max-turns comment even when transition throws",
+  );
+  assert.match(
+    maxTurnsComment,
+    /^<!-- factory-work-failure class=max-turns attempt=1 -->\n/u,
+  );
+  assert.match(maxTurnsComment, /due to an API error/u);
+
+  const hInfra = makeFailingGraphqlHarness([
+    "<!-- factory-work-failure class=push-work attempt=1 next-after=2026-12-10T00:00:00.000Z -->",
+  ]);
+  const resInfra = await publishWork({
+    github: hInfra.github,
+    context: hInfra.context,
+    core: hInfra.core,
+    now: () => FIXED_NOW_MS,
+    env: {
+      SELECTED_ISSUE: "42",
+      SLOT_ID: "slot-1",
+      ARTIFACT_NAME: "",
+      OUTPUT_DIR: tmp,
+      PUSHED: "false",
+      BRANCH: "",
+      RESOLVE_OUTCOME: "success",
+      RESOLVE_FAILURE_CLASS: "",
+      PUSH_WORK_RESULT: "failure",
+    },
+  });
+  assert.equal(resInfra.status, "needs-human");
+  assert.equal(resInfra.issueAction, "escalated-work-status-error");
+  assert.equal(hInfra.warnings.length, 1);
+  assert.match(hInfra.warnings[0], /GraphQL 502 Bad Gateway/u);
+  const infraComment = hInfra.calls.find(
+    ([name]) => name === "issues.createComment",
+  )?.[1]?.body;
+  assert.ok(
+    infraComment,
+    "expected attempt-2 failure comment even when transition throws",
+  );
+  assert.match(
+    infraComment,
+    /^<!-- factory-work-failure class=push-work attempt=2 next-after=2026-12-10T03:00:00\.000Z -->\n/u,
+  );
+});

@@ -579,3 +579,93 @@ test("factory-work-ops extracts active issue numbers from earlier run context ar
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("factory-work-ops matches context artifacts to active run_attempt and falls back to -run.id before current attempt uploads", async () => {
+  const {
+    fetchCandidateQueue,
+    resolveActiveRunIssueNumber,
+  } = require("./factory-work-ops.cjs");
+  const repo = { owner: "acme", repo: "demo" };
+  const makeArtifactsGithub = (byRunId) => ({
+    rest: {
+      actions: {
+        listWorkflowRunArtifacts: async ({ run_id }) => ({
+          data: { artifacts: byRunId[run_id] || [] },
+        }),
+      },
+    },
+  });
+
+  const github = makeArtifactsGithub({
+    701: [
+      { name: "factory-work-context-201-1" },
+      { name: "factory-work-context-209-2" },
+    ],
+    702: [{ name: "factory-work-context-201-1" }],
+  });
+
+  assert.equal(
+    await resolveActiveRunIssueNumber(github, repo, 701, { info: () => {} }, 2),
+    209,
+  );
+  assert.equal(
+    await resolveActiveRunIssueNumber(github, repo, 702, { info: () => {} }, 2),
+    -702,
+  );
+  assert.equal(
+    await resolveActiveRunIssueNumber(github, repo, 702, { info: () => {} }),
+    201,
+  );
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-work-attempt-"));
+  try {
+    const payloadFile = path.join(tmp, "wip-candidates.json");
+    await fetchCandidateQueue({
+      github: {
+        rest: {
+          pulls: { list: async () => ({ data: [] }) },
+          actions: {
+            getWorkflowRun: async () => ({ data: { workflow_id: 777 } }),
+            listWorkflowRuns: async () => ({
+              data: {
+                workflow_runs: [
+                  { id: 701, run_attempt: 2 },
+                  { id: 702, run_attempt: 2 },
+                  { id: 900, run_attempt: 1 },
+                ],
+              },
+            }),
+            listWorkflowRunArtifacts:
+              github.rest.actions.listWorkflowRunArtifacts,
+          },
+        },
+        graphql: async () => ({
+          repository: {
+            issues: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [],
+            },
+          },
+        }),
+      },
+      context: { repo, runId: 900 },
+      core: { info: () => {} },
+      env: {
+        EXPLICIT_ISSUE: "",
+        MAX_CONCURRENT: "4",
+        CONWIP_ENABLED: "false",
+        LOW_WATER: "10",
+        HIGH_WATER: "25",
+        BYPASS_LABELS: "[]",
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.deepEqual(payload.activeWork, [
+      { issueNumber: 209, slotId: "slot-1" },
+      { issueNumber: -702, slotId: "slot-2" },
+    ]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

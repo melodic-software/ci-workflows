@@ -190,6 +190,8 @@ function buildFailureComment({
   if (targetWorkStatus) {
     if (workStatusTransition?.reason === `already-${targetWorkStatus}`) {
       transitionLine = `\`Work status\` is already \`${targetWorkStatus}\`; leaving this issue parked.`;
+    } else if (workStatusTransition?.reason === "transition-error") {
+      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` due to an API error; the failure marker prevents automatic re-queuing.`;
     } else if (workStatusTransition && !workStatusTransition.updated) {
       transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` because the repository field or option is unavailable.`;
     } else {
@@ -368,6 +370,29 @@ async function transitionWorkStatusToNeedsOwnerDecision({
   });
 }
 
+async function safeTransitionWorkStatus({
+  github,
+  context,
+  core,
+  issueNumber,
+  targetOptionName,
+}) {
+  try {
+    return await transitionWorkStatus({
+      github,
+      context,
+      core,
+      issueNumber,
+      targetOptionName,
+    });
+  } catch (error) {
+    core?.warning?.(
+      `Could not transition issue #${issueNumber} Work status to ${targetOptionName}: ${error?.message || error}`,
+    );
+    return { updated: false, reason: "transition-error", value: "" };
+  }
+}
+
 async function recordWorkFailure({
   issueClient,
   context,
@@ -402,7 +427,7 @@ async function recordWorkFailure({
 
   if (failureClass === "max-turns") {
     targetWorkStatus = NEEDS_SPEC_WORK_STATUS_OPTION;
-    transition = await transitionWorkStatus({
+    transition = await safeTransitionWorkStatus({
       github: issueClient,
       context,
       core,
@@ -415,7 +440,9 @@ async function recordWorkFailure({
       ? "escalated-needs-spec"
       : transition.reason === "already-needs-spec"
         ? "escalated-already-needs-spec"
-        : "escalated-work-status-missing";
+        : transition.reason === "transition-error"
+          ? "escalated-work-status-error"
+          : "escalated-work-status-missing";
   } else if (failureClass === "rate-limit") {
     nextAfter = new Date(nowMs + RATE_LIMIT_COOLDOWN_MS).toISOString();
     status = "rate-limited";
@@ -429,7 +456,7 @@ async function recordWorkFailure({
     nextAfter = new Date(nowMs + cooldownMs).toISOString();
     if (attempt >= INFRA_ESCALATION_ATTEMPT_THRESHOLD) {
       targetWorkStatus = HOLD_WORK_STATUS_OPTION;
-      transition = await transitionWorkStatus({
+      transition = await safeTransitionWorkStatus({
         github: issueClient,
         context,
         core,
@@ -442,7 +469,9 @@ async function recordWorkFailure({
         ? "escalated-needs-owner-decision"
         : transition.reason === "already-needs-owner-decision"
           ? "escalated-already-needs-owner-decision"
-          : "escalated-work-status-missing";
+          : transition.reason === "transition-error"
+            ? "escalated-work-status-error"
+            : "escalated-work-status-missing";
     } else {
       status = "failed";
       summary = `Factory Work failed (${failureClass}, attempt ${attempt}); cooling down until ${nextAfter}.`;
