@@ -268,6 +268,8 @@ export interface LaneOutcomeEventInput {
   readonly legId?: string | null;
   readonly outcome: "success" | "failure" | "timeout" | "skip" | "cancellation";
   readonly failureClass?: string | null;
+  readonly handoff?: boolean | null;
+  readonly handoffReason?: string | null;
   readonly traceId: string;
   readonly spanId: string;
   readonly parentSpanId?: string | null;
@@ -298,6 +300,8 @@ export function buildLaneOutcomeEvent(input: LaneOutcomeEventInput) {
         ? "cancellation"
         : input.outcome;
   const legId = typeof input.legId === "string" ? input.legId.trim() : "";
+  const handoffReason =
+    typeof input.handoffReason === "string" ? input.handoffReason.trim() : "";
   return Object.freeze({
     schemaVersion: 1 as const,
     kind: "lane-outcome" as const,
@@ -307,6 +311,8 @@ export function buildLaneOutcomeEvent(input: LaneOutcomeEventInput) {
     ...(legId ? { legId } : {}),
     outcome: normalizedOutcome,
     ...(input.failureClass ? { failureClass: input.failureClass } : {}),
+    ...(typeof input.handoff === "boolean" ? { handoff: input.handoff } : {}),
+    ...(handoffReason ? { handoffReason } : {}),
     traceId: input.traceId,
     spanId: input.spanId,
     ...(input.parentSpanId ? { parentSpanId: input.parentSpanId } : {}),

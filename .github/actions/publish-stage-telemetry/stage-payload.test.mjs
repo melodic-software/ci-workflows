@@ -134,3 +134,33 @@ test("buildTelemetryPayload parses real token, cost, and duration metrics and ig
   assert.equal(invalidPayload.cacheReadTokens, undefined);
   assert.equal(invalidPayload.costUsd, undefined);
 });
+
+test("buildTelemetryPayload parses explicit handoff boolean and handoffReason", () => {
+  const handoffTrue = buildTelemetryPayload({
+    PIPELINE_NAME: "agent-leg",
+    TASK_NAME: "code-review",
+    STAGE: "agent-leg",
+    LANE: "code-review",
+    TASK_RESULT: "failure",
+    FAILURE_CLASS: "rate-limit",
+    HANDOFF: "true",
+    HANDOFF_REASON: "limit-stop",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+  assert.equal(handoffTrue.handoff, true);
+  assert.equal(handoffTrue.handoffReason, "limit-stop");
+
+  const handoffFalse = buildTelemetryPayload({
+    PIPELINE_NAME: "agent-leg",
+    TASK_NAME: "code-review",
+    STAGE: "agent-leg",
+    LANE: "code-review",
+    TASK_RESULT: "failure",
+    FAILURE_CLASS: "max-turns",
+    HANDOFF: "false",
+    HANDOFF_REASON: "",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+  assert.equal(handoffFalse.handoff, false);
+  assert.equal(handoffFalse.handoffReason, undefined);
+});

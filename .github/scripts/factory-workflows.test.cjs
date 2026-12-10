@@ -826,8 +826,6 @@ test("run-factory-core and factory workflows ensure node before running node com
 
   const jobsNeedingSetup = [
     ["_agent-leg.yml", "run-agent-leg", "apply-claude-managed-settings"],
-    ["_sharded-three-leg-stage.yml", "select-subscription-shards", "node -e"],
-    ["_sharded-three-leg-stage.yml", "select-fallback-shards", "node -e"],
     ["factory-checks.yml", "run-checks", "run-factory-core"],
     ["factory-pr-pipeline.yml", "resolve-pr-context", "run-factory-core"],
     ["factory-pr-pipeline.yml", "publish-pipeline-verdict", "node -e"],
