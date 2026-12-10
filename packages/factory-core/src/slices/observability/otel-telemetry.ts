@@ -8,8 +8,12 @@ export {
   deriveTraceContext,
   type FactorySpanAttributesInput,
   isValidTraceparent,
+  type LaneOutcomeEvent,
   type LaneOutcomeEventInput,
+  type LaneOutcomeUsage,
   type ParsedTraceparent,
   parseTraceparent,
+  sanitizeClosedToken,
+  sanitizeCredentialName,
   type TraceContext,
 } from "../../shared/otel-telemetry.ts";

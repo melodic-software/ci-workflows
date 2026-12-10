@@ -164,3 +164,46 @@ test("buildTelemetryPayload parses explicit handoff boolean and handoffReason", 
   assert.equal(handoffFalse.handoff, false);
   assert.equal(handoffFalse.handoffReason, undefined);
 });
+
+test("buildTelemetryPayload parses cacheCreationTokens, stopReason, and fallbackReason", () => {
+  const payload = buildTelemetryPayload({
+    PIPELINE_NAME: "agent-leg",
+    TASK_NAME: "work-resolve",
+    STAGE: "agent-leg",
+    LANE: "work-resolve",
+    TASK_RESULT: "success",
+    CACHE_CREATION_TOKENS: "1250",
+    STOP_REASON: "end_turn",
+    FALLBACK_REASON: "credit-stop",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+  assert.equal(payload.cacheCreationTokens, 1250);
+  assert.equal(payload.stopReason, "end_turn");
+  assert.equal(payload.fallbackReason, "credit-stop");
+
+  const zeroPayload = buildTelemetryPayload({
+    PIPELINE_NAME: "agent-leg",
+    TASK_NAME: "work-resolve",
+    STAGE: "agent-leg",
+    LANE: "work-resolve",
+    TASK_RESULT: "success",
+    CACHE_CREATION_TOKENS: "0",
+    STOP_REASON: "  ",
+    FALLBACK_REASON: "",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+  assert.equal(zeroPayload.cacheCreationTokens, 0);
+  assert.equal(zeroPayload.stopReason, undefined);
+  assert.equal(zeroPayload.fallbackReason, undefined);
+
+  const invalidPayload = buildTelemetryPayload({
+    PIPELINE_NAME: "agent-leg",
+    TASK_NAME: "work-resolve",
+    STAGE: "agent-leg",
+    LANE: "work-resolve",
+    TASK_RESULT: "success",
+    CACHE_CREATION_TOKENS: "-42",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+  });
+  assert.equal(invalidPayload.cacheCreationTokens, undefined);
+});

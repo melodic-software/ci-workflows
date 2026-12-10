@@ -10,6 +10,7 @@ import {
   extractModelsUsed,
   extractRateLimitWindows,
   extractResetTimestamp,
+  extractStopReason,
   parseJsonStructuredCandidate,
 } from "./stream-metadata.ts";
 
@@ -350,6 +351,7 @@ export function parseAgentStream(ndjsonText) {
   const resetsAt = extractResetTimestamp(messages, streamError?.message);
   const modelsUsed = extractModelsUsed(messages);
   const { durationMs, costUsd } = extractCostAndDuration(messages);
+  const stopReason = extractStopReason(messages);
 
   return Object.freeze({
     usage,
@@ -363,5 +365,6 @@ export function parseAgentStream(ndjsonText) {
     resetsAt,
     durationMs,
     costUsd,
+    stopReason,
   });
 }

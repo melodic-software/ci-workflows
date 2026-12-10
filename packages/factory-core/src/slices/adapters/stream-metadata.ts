@@ -223,6 +223,45 @@ export function extractCostAndDuration(
   return Object.freeze({ durationMs: null, costUsd: null });
 }
 
+const STOP_REASON_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,63}$/iu;
+
+/**
+ * Extract closed `stop_reason` token from the final `result` or last `assistant` message.
+ */
+export function extractStopReason(
+  messages: readonly Record<string, unknown>[],
+): string | null {
+  let resultMsg: Record<string, unknown> | undefined;
+  let assistantMsg: Record<string, unknown> | undefined;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (!resultMsg && msg?.type === "result") resultMsg = msg;
+    if (!assistantMsg && msg?.type === "assistant") assistantMsg = msg;
+    if (resultMsg && assistantMsg) break;
+  }
+  const inner =
+    assistantMsg?.message &&
+    typeof assistantMsg.message === "object" &&
+    !Array.isArray(assistantMsg.message)
+      ? (assistantMsg.message as Record<string, unknown>)
+      : null;
+  const subtype =
+    typeof resultMsg?.subtype === "string" && resultMsg.subtype !== "success"
+      ? resultMsg.subtype
+      : null;
+  for (const candidate of [
+    resultMsg?.stop_reason,
+    inner?.stop_reason,
+    subtype,
+  ]) {
+    if (typeof candidate === "string") {
+      const trimmed = candidate.trim();
+      if (STOP_REASON_PATTERN.test(trimmed)) return trimmed;
+    }
+  }
+  return null;
+}
+
 /**
  * Build a structured JSONL leg log record compatible with `report-lane-outcome`'s `log-file`.
  */

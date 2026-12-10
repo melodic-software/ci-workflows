@@ -256,6 +256,7 @@ const MODEL_PATTERN = /^[\w.:@[\]-]{1,100}$/u;
 const COUNT_PATTERN = /^\d{1,6}$/u;
 const COUNT_MAX = 999999;
 const CLASS_PATTERN = /^[a-z][a-z-]{0,39}$/u;
+const STOP_REASON_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,63}$/iu;
 const WINDOW_PATTERN = /^[a-z0-9_]{1,40}$/u;
 const FALLBACK_REASONS = [
   "credit-stop",
@@ -419,6 +420,31 @@ function readExecutionUsage(executionFilePath) {
     ["cacheRead", count(usage.cache_read_input_tokens)],
     ["cacheCreation", count(usage.cache_creation_input_tokens)],
   ]);
+}
+
+function stopReasonFromMessages(messages) {
+  if (!Array.isArray(messages)) return null;
+  const result = resultOf(messages);
+  const lastAssistant = messages.findLast((m) => m?.type === "assistant");
+  const subtype =
+    typeof result?.subtype === "string" && result.subtype !== "success"
+      ? result.subtype
+      : null;
+  for (const candidate of [
+    result?.stop_reason,
+    lastAssistant?.message?.stop_reason,
+    subtype,
+  ]) {
+    if (typeof candidate === "string") {
+      const trimmed = candidate.trim();
+      if (STOP_REASON_PATTERN.test(trimmed)) return trimmed;
+    }
+  }
+  return null;
+}
+
+function readStopReason(executionFilePath) {
+  return stopReasonFromMessages(readMessages(executionFilePath));
 }
 
 const MAX_MODELS = 8;
@@ -701,6 +727,9 @@ module.exports = {
   readLegLog,
   readMessages,
   readRunRecord,
+  readStopReason,
   recordText,
+  STOP_REASON_PATTERN,
+  stopReasonFromMessages,
   WINDOW_PATTERN,
 };

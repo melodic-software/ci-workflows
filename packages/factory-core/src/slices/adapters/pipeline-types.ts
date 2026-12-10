@@ -159,6 +159,7 @@ export interface StandardAdapterOptions {
   readonly otlpReceiverOptions?: OtlpReceiverConfig;
   readonly sealTranscript?: TranscriptSealingConfig;
   readonly lane?: string;
+  readonly legId?: string;
   readonly role?: string;
   readonly middlewares?: readonly AgentMiddleware[];
   readonly now?: () => number;

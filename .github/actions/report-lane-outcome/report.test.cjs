@@ -137,3 +137,65 @@ test("reportLaneOutcome classifies timeout via injected clock and downgrades han
   assert.equal(notices.length, 1);
   assert.match(notices[0], /not a security signal/u);
 });
+
+test("reportLaneOutcome emits cache_creation_tokens, stop_reason, and fallback_reason outputs", () => {
+  const actionYml = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
+  for (const name of [
+    "cache-creation-tokens",
+    "stop-reason",
+    "fallback-reason",
+  ]) {
+    assert.match(
+      actionYml,
+      new RegExp(`^\\s{2}${name}:`, "mu"),
+      `report-lane-outcome/action.yml must declare output ${name}`,
+    );
+  }
+
+  const dir = makeTemporaryDirectory("report-lane-otel-");
+  const executionFile = path.join(dir, "execution.json");
+  fs.writeFileSync(
+    executionFile,
+    JSON.stringify([
+      {
+        type: "assistant",
+        message: {
+          stop_reason: "max_tokens",
+          content: [{ type: "text", text: "Partial review." }],
+        },
+      },
+      {
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        num_turns: 3,
+        duration_ms: 8100,
+        total_cost_usd: 0.065,
+        usage: {
+          input_tokens: 900,
+          output_tokens: 300,
+          cache_read_input_tokens: 2000,
+          cache_creation_input_tokens: 450,
+        },
+      },
+    ]),
+    "utf8",
+  );
+
+  const { core, outputs } = createFakeCore();
+  reportLaneOutcome({
+    core,
+    env: {
+      LANE_OUTCOME: "success",
+      LANE_NAME: "Claude review",
+      EXECUTION_FILE: executionFile,
+      LANE_ID: "code-review",
+      CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
+      FALLBACK_REASON: "credit-stop",
+    },
+  });
+
+  assert.equal(outputs.cache_creation_tokens, "450");
+  assert.equal(outputs.stop_reason, "max_tokens");
+  assert.equal(outputs.fallback_reason, "credit-stop");
+});

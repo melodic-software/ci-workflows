@@ -88,3 +88,115 @@ test("publish-stage-telemetry and emit-telemetry thread leg-id into distinct sha
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("publish-stage-telemetry, _agent-leg.yml, and emit-telemetry thread credential name, cacheCreationTokens, stopReason, fallbackReason, and 7d retention", async () => {
+  const agentLegYaml = readFileSync(
+    path.join(REPO_ROOT, ".github", "workflows", "_agent-leg.yml"),
+    "utf8",
+  );
+  assert.match(
+    agentLegYaml,
+    /cache-creation-tokens:\s*\$\{\{\s*steps\.review-outcome\.outputs\.cache-creation-tokens\s*\}\}/u,
+  );
+  assert.match(
+    agentLegYaml,
+    /stop-reason:\s*\$\{\{\s*steps\.review-outcome\.outputs\.stop-reason\s*\}\}/u,
+  );
+  assert.match(
+    agentLegYaml,
+    /fallback-reason:\s*\$\{\{\s*steps\.review-outcome\.outputs\.fallback-reason\s*\|\|\s*inputs\.fallback-reason\s*\}\}/u,
+  );
+  const telemetryIdx = agentLegYaml.indexOf("id: emit-telemetry");
+  const summaryIdx = agentLegYaml.indexOf("Write leg step summary");
+  assert.ok(telemetryIdx !== -1 && summaryIdx > telemetryIdx);
+  const telemetryBlock = agentLegYaml.slice(telemetryIdx, summaryIdx);
+  assert.match(telemetryBlock, /retention-days:\s*'7'/u);
+
+  const publishActionYaml = readFileSync(
+    path.join(
+      REPO_ROOT,
+      ".github",
+      "actions",
+      "publish-stage-telemetry",
+      "action.yml",
+    ),
+    "utf8",
+  );
+  for (const inputName of [
+    "cache-creation-tokens",
+    "stop-reason",
+    "fallback-reason",
+  ]) {
+    assert.match(publishActionYaml, new RegExp(`^\\s{2}${inputName}:`, "mu"));
+  }
+
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "telemetry-schema-18a2-"));
+  try {
+    const payloadFile = path.join(tmp, "payload.json");
+    const otelFile = path.join(tmp, "telemetry.jsonl");
+    const staged = buildTelemetryPayload({
+      PIPELINE_NAME: "agent-leg",
+      TASK_NAME: "work-resolve",
+      STAGE: "agent-leg",
+      LANE: "work-resolve",
+      LEG_ID: "subscription",
+      TASK_RESULT: "success",
+      PARENT_TRACEPARENT: `00-${"c".repeat(32)}-${"d".repeat(16)}-01`,
+      RUN_ID: "55599",
+      RUN_ATTEMPT: "1",
+      JOB_ID: "run-agent-leg",
+      CREDENTIAL: "WORK_CLAUDE_CODE_OAUTH_TOKEN",
+      MODELS: "claude-sonnet-4-6",
+      INPUT_TOKENS: "3000",
+      OUTPUT_TOKENS: "750",
+      CACHE_READ_TOKENS: "14000",
+      CACHE_CREATION_TOKENS: "920",
+      STOP_REASON: "end_turn",
+      FALLBACK_REASON: "credit-stop",
+      COST_USD: "0.14",
+      DURATION_MS: "12340",
+      OTEL_FILE: otelFile,
+    });
+    writeFileSync(payloadFile, JSON.stringify(staged), "utf8");
+    await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: tmp,
+      payloadFile,
+    });
+    const records = readFileSync(otelFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const span = records[0].resourceSpans[0].scopeSpans[0].spans[0];
+    const attrs = Object.fromEntries(
+      span.attributes.map((a) => [
+        a.key,
+        a.value.intValue ??
+          a.value.doubleValue ??
+          a.value.stringValue ??
+          a.value.boolValue,
+      ]),
+    );
+    assert.equal(
+      attrs["factory.credential.name"],
+      "WORK_CLAUDE_CODE_OAUTH_TOKEN",
+    );
+    assert.equal(attrs["gen_ai.usage.cache_creation.input_tokens"], "920");
+    assert.equal(attrs["gen_ai.response.finish_reason"], "end_turn");
+    assert.equal(attrs["factory.fallback.reason"], "credit-stop");
+    assert.equal(attrs["gen_ai.request.model"], "claude-sonnet-4-6");
+
+    const outcome = records.find((r) => r.kind === "lane-outcome");
+    assert.equal(outcome?.credential, "WORK_CLAUDE_CODE_OAUTH_TOKEN");
+    assert.equal(outcome?.stopReason, "end_turn");
+    assert.equal(outcome?.fallbackReason, "credit-stop");
+    assert.deepEqual(outcome?.usage, {
+      input: 3000,
+      output: 750,
+      cacheRead: 14000,
+      cacheCreation: 920,
+    });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

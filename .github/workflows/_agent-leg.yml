@@ -534,6 +534,8 @@ jobs:
           failure-class: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
           handoff: ${{ steps.agent.outputs.handoff }}
           handoff-reason: ${{ steps.agent.outputs.handoff-reason }}
+          fallback-reason: ${{ steps.review-outcome.outputs.fallback-reason || inputs.fallback-reason }}
+          stop-reason: ${{ steps.review-outcome.outputs.stop-reason }}
           parent-traceparent: ${{ steps.prepare-leg.outputs.traceparent }}
           credential: ${{ steps.agent.outputs.credential }}
           models: ${{ steps.agent.outputs.lane-models }}
@@ -543,11 +545,12 @@ jobs:
           input-tokens: ${{ steps.review-outcome.outputs.input-tokens }}
           output-tokens: ${{ steps.review-outcome.outputs.output-tokens }}
           cache-read-tokens: ${{ steps.review-outcome.outputs.cache-read-tokens }}
+          cache-creation-tokens: ${{ steps.review-outcome.outputs.cache-creation-tokens }}
           cost-usd: ${{ steps.review-outcome.outputs.cost-usd }}
           artifact-name: factory-otel-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           file-stem: ${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           include-rollup: 'true'
-          retention-days: '1'
+          retention-days: '7'
 
       - name: Write leg step summary
         if: ${{ !cancelled() }}

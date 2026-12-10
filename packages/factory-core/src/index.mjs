@@ -293,6 +293,7 @@ export {
   buildLaneOutcomeEvent,
   buildOtlpSpanRecord,
   buildTraceContext,
+  classifySpendCategory,
   computeKpiRollup,
   computePercentile,
   deriveTraceContext,
