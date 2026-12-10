@@ -338,6 +338,21 @@ outputs:
       with fallback-ready `true` or `handoff-only`; empty when handoff is not `true`. The next job
       passes it as report-lane-outcome's fallback-reason.
     value: ${{ steps.run.outputs.handoff-reason }}
+  fallback-reason:
+    description: >-
+      Closed fallback reason token matching `handoff-reason` when this leg hands
+      off to a fallback credential; empty otherwise.
+    value: ${{ steps.run.outputs.fallback-reason }}
+  cache-creation-tokens:
+    description: >-
+      Non-negative integer cache-creation input token count from the leg's
+      final CLI result, or empty when unavailable.
+    value: ${{ steps.run.outputs.cache-creation-tokens }}
+  stop-reason:
+    description: >-
+      Closed stop reason token from the leg's final CLI result or assistant
+      message, or empty when unavailable.
+    value: ${{ steps.run.outputs.stop-reason }}
   credential:
     description: Secret NAME the leg ran on, never its value.
     value: ${{ steps.run.outputs.credential }}

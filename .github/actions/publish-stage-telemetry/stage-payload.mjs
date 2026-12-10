@@ -50,6 +50,7 @@ export function buildTelemetryPayload(env) {
   const inputTokens = parseNonNegInt(env.INPUT_TOKENS);
   const outputTokens = parseNonNegInt(env.OUTPUT_TOKENS);
   const cacheReadTokens = parseNonNegInt(env.CACHE_READ_TOKENS);
+  const cacheCreationTokens = parseNonNegInt(env.CACHE_CREATION_TOKENS);
   const costUsd = parseNonNegNumber(env.COST_USD);
   const rawResult = (env.TASK_RESULT || "failure").trim();
   const taskResult =
@@ -92,6 +93,14 @@ export function buildTelemetryPayload(env) {
   if (handoffReason) {
     payload.handoffReason = handoffReason;
   }
+  const fallbackReason = (env.FALLBACK_REASON || "").trim();
+  if (fallbackReason) {
+    payload.fallbackReason = fallbackReason;
+  }
+  const stopReason = (env.STOP_REASON || "").trim();
+  if (stopReason) {
+    payload.stopReason = stopReason;
+  }
   if (env.ENTITY_KIND) {
     payload.entityKind = env.ENTITY_KIND;
   }
@@ -121,6 +130,9 @@ export function buildTelemetryPayload(env) {
   }
   if (cacheReadTokens !== null) {
     payload.cacheReadTokens = cacheReadTokens;
+  }
+  if (cacheCreationTokens !== null) {
+    payload.cacheCreationTokens = cacheCreationTokens;
   }
   if (costUsd !== null) {
     payload.costUsd = costUsd;

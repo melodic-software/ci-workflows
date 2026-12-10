@@ -116,6 +116,10 @@ export function withStreamParser(
     ctx.metadata.turnsUsed = parsed.turnsUsed;
     ctx.metadata.durationMs = parsed.durationMs;
     ctx.metadata.costUsd = parsed.costUsd;
+    ctx.metadata.cacheCreationTokens = parsed.cacheCreationTokens;
+    if (parsed.stopReason !== null) {
+      ctx.metadata.stopReason = parsed.stopReason;
+    }
 
     if (failure !== null) {
       if (failure.handoffReason !== undefined) {

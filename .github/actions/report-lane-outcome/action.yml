@@ -243,6 +243,21 @@ outputs:
       Non-negative integer cache-read input token count parsed from the leg
       log or execution result, or empty when unavailable.
     value: ${{ steps.outcome.outputs.cache_read_tokens }}
+  cache-creation-tokens:
+    description: >-
+      Non-negative integer cache-creation input token count parsed from the leg
+      log or execution result, or empty when unavailable.
+    value: ${{ steps.outcome.outputs.cache_creation_tokens }}
+  stop-reason:
+    description: >-
+      Closed stop reason token parsed from the execution result or final
+      assistant message, or empty when unavailable.
+    value: ${{ steps.outcome.outputs.stop_reason }}
+  fallback-reason:
+    description: >-
+      Validated closed fallback reason token passed to this step, or empty when
+      not running as a fallback leg.
+    value: ${{ steps.outcome.outputs.fallback_reason }}
   cost-usd:
     description: >-
       Non-negative USD cost parsed from the execution result, or empty when

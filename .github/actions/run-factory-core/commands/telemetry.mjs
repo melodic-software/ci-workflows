@@ -103,6 +103,14 @@ async function handleEmitTelemetry(ctx) {
     typeof payload.legId === "string"
       ? payload.legId.trim()
       : (process.env.FACTORY_LEG_ID || "").trim();
+  const credentialSecretName =
+    typeof payload.credentialSecretName === "string" &&
+    payload.credentialSecretName.trim() !== ""
+      ? payload.credentialSecretName.trim()
+      : typeof payload.credential === "string" &&
+          payload.credential.trim() !== ""
+        ? payload.credential.trim()
+        : "";
   const trace = deriveTraceContext({
     parentTraceparent:
       typeof payload.parentTraceparent === "string"
@@ -118,10 +126,7 @@ async function handleEmitTelemetry(ctx) {
     stage,
     entityKind,
     entityId,
-    credentialSecretName:
-      typeof payload.credentialSecretName === "string"
-        ? payload.credentialSecretName
-        : "",
+    credentialSecretName,
     ...(legId ? { legId } : {}),
   });
 
@@ -147,6 +152,20 @@ async function handleEmitTelemetry(ctx) {
   const startNs = `${Math.trunc(startMs)}000000`;
   const endNs = `${Math.trunc(endMs)}000000`;
 
+  const modelsList = Array.isArray(payload.models)
+    ? payload.models.filter((m) => typeof m === "string" && m.trim() !== "")
+    : [];
+  const primaryModel =
+    typeof payload.model === "string" && payload.model.trim() !== ""
+      ? payload.model.trim()
+      : (modelsList[0] ?? "");
+  const stopReason =
+    typeof payload.stopReason === "string" ? payload.stopReason.trim() : "";
+  const fallbackReason =
+    typeof payload.fallbackReason === "string"
+      ? payload.fallbackReason.trim()
+      : "";
+
   const attrs = buildFactorySpanAttributes({
     pipelineName:
       typeof payload.pipelineName === "string"
@@ -161,9 +180,10 @@ async function handleEmitTelemetry(ctx) {
     ...(typeof payload.providerSystem === "string" && payload.providerSystem
       ? { providerSystem: payload.providerSystem }
       : {}),
-    ...(typeof payload.model === "string" && payload.model
-      ? { model: payload.model }
-      : {}),
+    ...(primaryModel ? { model: primaryModel } : {}),
+    ...(credentialSecretName ? { credential: credentialSecretName } : {}),
+    ...(stopReason ? { stopReason } : {}),
+    ...(fallbackReason ? { fallbackReason } : {}),
     ...(typeof payload.inputTokens === "number"
       ? { inputTokens: payload.inputTokens }
       : {}),
@@ -172,6 +192,9 @@ async function handleEmitTelemetry(ctx) {
       : {}),
     ...(typeof payload.cacheReadTokens === "number"
       ? { cacheReadTokens: payload.cacheReadTokens }
+      : {}),
+    ...(typeof payload.cacheCreationTokens === "number"
+      ? { cacheCreationTokens: payload.cacheCreationTokens }
       : {}),
   });
   const spanRecord = buildOtlpSpanRecord({
@@ -208,6 +231,9 @@ async function handleEmitTelemetry(ctx) {
     payload.handoffReason.trim()
       ? { handoffReason: payload.handoffReason.trim() }
       : {}),
+    ...(fallbackReason ? { fallbackReason } : {}),
+    ...(stopReason ? { stopReason } : {}),
+    ...(credentialSecretName ? { credential: credentialSecretName } : {}),
     traceId: trace.traceId,
     spanId: trace.spanId,
     parentSpanId: trace.parentSpanId,
@@ -218,9 +244,7 @@ async function handleEmitTelemetry(ctx) {
     durationMs,
     turns: typeof payload.turns === "number" ? payload.turns : null,
     maxTurns: typeof payload.maxTurns === "number" ? payload.maxTurns : null,
-    models: Array.isArray(payload.models)
-      ? payload.models.filter((m) => typeof m === "string")
-      : [],
+    models: modelsList,
     inputTokens:
       typeof payload.inputTokens === "number" ? payload.inputTokens : null,
     outputTokens:
@@ -228,6 +252,10 @@ async function handleEmitTelemetry(ctx) {
     cacheReadTokens:
       typeof payload.cacheReadTokens === "number"
         ? payload.cacheReadTokens
+        : null,
+    cacheCreationTokens:
+      typeof payload.cacheCreationTokens === "number"
+        ? payload.cacheCreationTokens
         : null,
     costUsd: typeof payload.costUsd === "number" ? payload.costUsd : null,
     recordedAt,

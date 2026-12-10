@@ -11,17 +11,25 @@ const {
   readLegLog,
   readMessages,
   readRunRecord,
+  readStopReason,
   recordText,
   runContext,
 } = require("./classify.cjs");
 
-function emitTelemetryOutputs(core, runRecord, executionUsage) {
+function emitTelemetryOutputs(
+  core,
+  runRecord,
+  executionUsage,
+  { stopReason = null, fallbackReason = "" } = {},
+) {
   const telemetryUsage =
     runRecord.usage || executionUsage
       ? {
           input: runRecord.usage?.input ?? executionUsage?.input,
           output: runRecord.usage?.output ?? executionUsage?.output,
           cacheRead: runRecord.usage?.cacheRead ?? executionUsage?.cacheRead,
+          cacheCreation:
+            runRecord.usage?.cacheCreation ?? executionUsage?.cacheCreation,
         }
       : null;
   if (runRecord.durationMs !== null) {
@@ -38,6 +46,18 @@ function emitTelemetryOutputs(core, runRecord, executionUsage) {
   }
   if (telemetryUsage?.cacheRead !== undefined) {
     core.setOutput("cache_read_tokens", String(telemetryUsage.cacheRead));
+  }
+  if (telemetryUsage?.cacheCreation !== undefined) {
+    core.setOutput(
+      "cache_creation_tokens",
+      String(telemetryUsage.cacheCreation),
+    );
+  }
+  if (stopReason !== null) {
+    core.setOutput("stop_reason", stopReason);
+  }
+  if (fallbackReason !== "") {
+    core.setOutput("fallback_reason", fallbackReason);
   }
 }
 
@@ -73,7 +93,11 @@ function reportLaneOutcome({ core, env = process.env, now = Date.now }) {
   const credential = env.CREDENTIAL ?? "";
   const executionUsage =
     laneId !== "" ? readExecutionUsage(executionFile) : null;
-  emitTelemetryOutputs(core, runRecord, executionUsage);
+  const stopReason = laneId !== "" ? readStopReason(executionFile) : null;
+  emitTelemetryOutputs(core, runRecord, executionUsage, {
+    stopReason,
+    fallbackReason: laneId !== "" ? fallbackReason : "",
+  });
 
   const runCtx = runContext({
     runId: env.RUN_ID ?? "",

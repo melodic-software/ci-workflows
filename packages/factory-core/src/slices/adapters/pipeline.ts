@@ -343,6 +343,7 @@ export function createStandardAgentAdapter(
     }),
     withOtelTelemetry({
       ...(options.lane !== undefined ? { lane: options.lane } : {}),
+      ...(options.legId !== undefined ? { legId: options.legId } : {}),
       ...(options.onTelemetry !== undefined
         ? { onTelemetry: options.onTelemetry }
         : {}),

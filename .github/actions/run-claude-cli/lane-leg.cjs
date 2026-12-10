@@ -8,6 +8,7 @@ const {
   isCreditStop,
   readMessages,
   readRunRecord,
+  stopReasonFromMessages,
 } = require("../report-lane-outcome/classify.cjs");
 const {
   apiErrorStatus,
@@ -233,6 +234,8 @@ async function runLeg(config, options = {}) {
     }
   }
   const run = readRunRecord(executionFile);
+  const stopReason = stopReasonFromMessages(judged.messages);
+  const cacheCreationTokens = record.usage.cache_creation_input_tokens;
   return {
     records: [record],
     ...(telemetryOn ? { telemetryWarning: telemetry.warning } : {}),
@@ -245,6 +248,11 @@ async function runLeg(config, options = {}) {
       credential: leg.name,
       "handoff-reason": reason,
       "execution-file": executionFile,
+      ...(cacheCreationTokens !== null
+        ? { "cache-creation-tokens": String(cacheCreationTokens) }
+        : {}),
+      ...(stopReason !== null ? { "stop-reason": stopReason } : {}),
+      ...(reason !== "" ? { "fallback-reason": reason } : {}),
       ...(telemetryOn ? { "otel-file": telemetry.file } : {}),
       ...(config.requireSlashCommand ? { "slash-command": slashCommand } : {}),
     },

@@ -35,6 +35,14 @@ inputs:
     description: Optional closed handoff reason token (`credit-stop`, `limit-stop`, `auth`, `no-key`, or `api-keys-disabled`).
     required: false
     default: ''
+  fallback-reason:
+    description: Optional closed fallback reason token (`credit-stop`, `auth`, `no-key`, `limit-stop`, or `api-keys-disabled`).
+    required: false
+    default: ''
+  stop-reason:
+    description: Optional closed stop reason token (for example `end_turn`, `max_tokens`, or `error_max_turns`).
+    required: false
+    default: ''
   entity-kind:
     description: Optional factory entity kind (`pr`, `issue`, `repo`, `sweep`).
     required: false
@@ -77,6 +85,10 @@ inputs:
     default: ''
   cache-read-tokens:
     description: Optional non-negative integer cache-read input token count.
+    required: false
+    default: ''
+  cache-creation-tokens:
+    description: Optional non-negative integer cache-creation input token count.
     required: false
     default: ''
   cost-usd:
@@ -139,6 +151,8 @@ runs:
         FAILURE_CLASS: ${{ inputs.failure-class }}
         HANDOFF: ${{ inputs.handoff }}
         HANDOFF_REASON: ${{ inputs.handoff-reason }}
+        FALLBACK_REASON: ${{ inputs.fallback-reason }}
+        STOP_REASON: ${{ inputs.stop-reason }}
         ENTITY_KIND: ${{ inputs.entity-kind }}
         ENTITY_ID: ${{ inputs.entity-id }}
         PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
@@ -153,6 +167,7 @@ runs:
         INPUT_TOKENS: ${{ inputs.input-tokens }}
         OUTPUT_TOKENS: ${{ inputs.output-tokens }}
         CACHE_READ_TOKENS: ${{ inputs.cache-read-tokens }}
+        CACHE_CREATION_TOKENS: ${{ inputs.cache-creation-tokens }}
         COST_USD: ${{ inputs.cost-usd }}
         VERIFY_HOLD: ${{ inputs.verify-hold }}
         PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json

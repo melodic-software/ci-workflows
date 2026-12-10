@@ -1,5 +1,6 @@
 export {
   appendJsonlRecord,
+  classifySpendCategory,
   computeKpiRollup,
   computePercentile,
   formatKpiRollupNdjson,

@@ -31,6 +31,7 @@ const ZERO_USAGE: AgentUsage = Object.freeze({
 export interface OtelTelemetryMiddlewareOptions {
   readonly pipelineName?: string;
   readonly lane?: string;
+  readonly legId?: string;
   readonly runId?: string | number;
   readonly runAttempt?: string | number;
   readonly otelOutputFile?: string;
@@ -73,9 +74,41 @@ export function withOtelTelemetry(
     const runId = options.runId ?? process.env.GITHUB_RUN_ID ?? "0";
     const runAttempt =
       options.runAttempt ?? process.env.GITHUB_RUN_ATTEMPT ?? "1";
-    const handoffReason = ctx.metadata.handoffReason as
-      | HandoffReason
-      | undefined;
+    const handoffReason =
+      (ctx.metadata.handoffReason as HandoffReason | undefined) ??
+      (result.ok ? result.value.handoffReason : undefined);
+    const handoff =
+      typeof ctx.metadata.handoff === "boolean"
+        ? ctx.metadata.handoff
+        : handoffReason !== undefined
+          ? true
+          : undefined;
+    const legId = (
+      options.legId ??
+      (typeof ctx.metadata.legId === "string"
+        ? ctx.metadata.legId
+        : undefined) ??
+      process.env.FACTORY_LEG_ID ??
+      ""
+    ).trim();
+    const credential = ctx.request.credential.secretName;
+    const costUsd =
+      (result.ok ? result.value.costUsd : undefined) ??
+      (typeof ctx.metadata.costUsd === "number"
+        ? ctx.metadata.costUsd
+        : undefined) ??
+      ctx.parsedStream?.costUsd ??
+      null;
+    const cacheCreationTokens =
+      typeof ctx.metadata.cacheCreationTokens === "number"
+        ? ctx.metadata.cacheCreationTokens
+        : ctx.parsedStream?.cacheCreationTokens;
+    const stopReason =
+      (typeof ctx.metadata.stopReason === "string"
+        ? ctx.metadata.stopReason
+        : undefined) ??
+      ctx.parsedStream?.stopReason ??
+      undefined;
     const modelsUsed =
       (ctx.metadata.modelsUsed as readonly string[] | undefined) ?? [];
     const transcriptPath =
@@ -110,6 +143,8 @@ export function withOtelTelemetry(
       ...(telemetryWarning ? { telemetryWarning } : {}),
     });
 
+    const effectiveModels =
+      modelsUsed.length > 0 ? modelsUsed : model !== "" ? [model] : [];
     const attrs = buildFactorySpanAttributes({
       pipelineName,
       taskName: lane,
@@ -118,9 +153,14 @@ export function withOtelTelemetry(
       stage: "agent-adapter",
       providerSystem,
       ...(model !== "" ? { model } : {}),
+      ...(credential !== "" ? { credential } : {}),
+      ...(stopReason ? { stopReason } : {}),
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,
       cacheReadTokens: usage.cacheReadTokens,
+      ...(typeof cacheCreationTokens === "number"
+        ? { cacheCreationTokens }
+        : {}),
     });
     const spanRecord = buildOtlpSpanRecord({
       traceId: ctx.trace.traceId,
@@ -135,8 +175,13 @@ export function withOtelTelemetry(
     const laneOutcomeEvent = buildLaneOutcomeEvent({
       lane,
       stage: "agent-adapter",
+      ...(legId !== "" ? { legId } : {}),
       outcome,
       failureClass,
+      ...(handoff !== undefined ? { handoff } : {}),
+      ...(handoffReason !== undefined ? { handoffReason } : {}),
+      ...(stopReason ? { stopReason } : {}),
+      ...(credential !== "" ? { credential } : {}),
       traceId: ctx.trace.traceId,
       spanId: ctx.trace.spanId,
       parentSpanId: ctx.trace.parentSpanId,
@@ -145,10 +190,14 @@ export function withOtelTelemetry(
       durationMs,
       turns: turnsUsed,
       maxTurns: ctx.request.maxTurns,
-      ...(model !== "" ? { models: [model] } : {}),
+      ...(effectiveModels.length > 0 ? { models: effectiveModels } : {}),
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,
       cacheReadTokens: usage.cacheReadTokens,
+      ...(typeof cacheCreationTokens === "number"
+        ? { cacheCreationTokens }
+        : {}),
+      ...(typeof costUsd === "number" ? { costUsd } : {}),
       recordedAt: new Date(endMs).toISOString(),
     });
 
