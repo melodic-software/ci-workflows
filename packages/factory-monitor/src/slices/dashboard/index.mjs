@@ -8,7 +8,9 @@ export {
 } from "./dashboard-model.ts";
 export { escapeHtml, renderFactoryDashboardHtml } from "./html-renderer.ts";
 export {
+  AI_AUXILIARY_WORKFLOW_CATEGORIES,
   FACTORY_LIFECYCLE_STAGES,
+  resolveAiWorkflowCategory,
   resolveLifecycleStageId,
   summarizeLifecycleStages,
 } from "./stage-taxonomy.ts";

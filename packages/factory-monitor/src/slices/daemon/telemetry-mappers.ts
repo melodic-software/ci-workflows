@@ -56,6 +56,48 @@ export const FACTORY_WORKFLOW_MAP: Readonly<
   "factory-sweep": Object.freeze({ stage: "sweep", lane: "factory-sweep" }),
 });
 
+export const AI_WORKFLOW_MAP: Readonly<
+  Record<
+    string,
+    {
+      readonly stage: string;
+      readonly lane: string;
+      readonly category: "evals" | "maintenance";
+    }
+  >
+> = Object.freeze({
+  "pr-run-plugin-evals": Object.freeze({
+    stage: "evals",
+    lane: "pr-run-plugin-evals",
+    category: "evals" as const,
+  }),
+  "upstream-apply-changelog": Object.freeze({
+    stage: "maintenance",
+    lane: "upstream-apply-changelog",
+    category: "maintenance" as const,
+  }),
+  "post-merge-test-mutation": Object.freeze({
+    stage: "maintenance",
+    lane: "post-merge-test-mutation",
+    category: "maintenance" as const,
+  }),
+  "maintenance-tidy-code-upkeep": Object.freeze({
+    stage: "maintenance",
+    lane: "maintenance-tidy-code-upkeep",
+    category: "maintenance" as const,
+  }),
+  "maintenance-scan-architecture": Object.freeze({
+    stage: "maintenance",
+    lane: "maintenance-scan-architecture",
+    category: "maintenance" as const,
+  }),
+  "maintenance-measure-skill-edit": Object.freeze({
+    stage: "maintenance",
+    lane: "maintenance-measure-skill-edit",
+    category: "maintenance" as const,
+  }),
+});
+
 const PERF_CHECK_WORKFLOWS = new Set(["pr-require-checks", "factory-checks"]);
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
@@ -279,8 +321,9 @@ export function mapWorkflowRunsToEvents(
         }),
       );
     }
-    const mapped = FACTORY_WORKFLOW_MAP[stem];
+    const mapped = FACTORY_WORKFLOW_MAP[stem] ?? AI_WORKFLOW_MAP[stem];
     if (!mapped) continue;
+    const spendCategory = "category" in mapped ? mapped.category : undefined;
 
     const runIdStr = String(runId);
     if (!artifactLaneOutcomeRunIds.has(runIdStr)) {
@@ -290,6 +333,7 @@ export function mapWorkflowRunsToEvents(
           repository: repoKey,
           lane: mapped.lane,
           stage: mapped.stage,
+          ...(spendCategory ? { spendCategory } : {}),
           ...(runName ? { name: runName } : {}),
           ...(htmlUrl ? { url: htmlUrl } : {}),
           outcome: result.outcome,

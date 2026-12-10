@@ -7,9 +7,11 @@ import type {
   CollectorErrorEntry,
   CollectorMetadata,
   MainRedInterval,
+  RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
   RunnerQueueWaitSummary,
+  WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 
@@ -152,5 +154,56 @@ export function sanitizeRunnerQueueWait(
     maxMs: toNullableFiniteNumber(rec.maxMs),
     thresholdMs: toFiniteNumber(rec.thresholdMs, 300_000),
     sustained: rec.sustained === true,
+  });
+}
+
+export function sanitizeBudgetState(
+  raw: RateLimitBudgetState,
+): RateLimitBudgetState {
+  const r = asRecord(raw);
+  return Object.freeze({
+    requestsSent: toFiniteNumber(r.requestsSent),
+    notModifiedHits: toFiniteNumber(r.notModifiedHits),
+    remaining: toNullableFiniteNumber(r.remaining),
+    limit: toNullableFiniteNumber(r.limit),
+    resetAtIso: typeof r.resetAtIso === "string" ? r.resetAtIso : null,
+    peakUtilizationRatio: toFiniteNumber(r.peakUtilizationRatio),
+  });
+}
+
+export function sanitizeWorktreeReport(
+  raw: WorktreeAuditReport,
+  fallbackObservedAt: string,
+): WorktreeAuditReport {
+  const r = asRecord(raw);
+  const rawEntries = Array.isArray(r.entries) ? r.entries : [];
+  const entries = Object.freeze(
+    rawEntries.map((entry) => {
+      const wt = asRecord(entry);
+      const reasons = Array.isArray(wt.reasons)
+        ? wt.reasons.map((item) => String(item ?? ""))
+        : [];
+      return Object.freeze({
+        path: toStr(wt.path),
+        branch: toStr(wt.branch),
+        headSha: toStr(wt.headSha),
+        dirty: wt.dirty === true,
+        detached: wt.detached === true,
+        locked: wt.locked === true,
+        stale: wt.stale === true,
+        reasons: Object.freeze(reasons),
+      });
+    }),
+  );
+
+  return Object.freeze({
+    schemaVersion: 1 as const,
+    observedAt: toStr(r.observedAt, fallbackObservedAt) || fallbackObservedAt,
+    readOnly: true as const,
+    totalWorktrees: toFiniteNumber(r.totalWorktrees, entries.length),
+    dirtyCount: toFiniteNumber(r.dirtyCount),
+    staleCount: toFiniteNumber(r.staleCount),
+    lockedCount: toFiniteNumber(r.lockedCount),
+    entries,
   });
 }

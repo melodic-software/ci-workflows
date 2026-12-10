@@ -13,7 +13,56 @@ import {
 } from "../scripts/verify-live.mjs";
 
 const CLEAN_HTML =
-  '<!doctype html><html lang="en"><body><section data-section="dod-scorecard"><span class="pill">Pending: 0</span></section></body></html>';
+  '<!doctype html><html lang="en"><body><section data-section="dod-scorecard"><span class="pill">Pending: 0</span></section><section data-section="spend-waste"></section></body></html>';
+
+const SAMPLE_SPEND_FIELDS = {
+  tokenUsage: {
+    totalInputTokens: 1000,
+    totalOutputTokens: 200,
+    totalCacheReadTokens: 500,
+    totalCacheCreationTokens: 150,
+    peakLegTokens: 1200,
+    peakRunTokens: 1200,
+    totalCostUsd: 0.05,
+  },
+  spendByCategory: {
+    factory: {
+      costUsd: 0.05,
+      runs: 1,
+      inputTokens: 1000,
+      outputTokens: 200,
+      cacheReadTokens: 500,
+      cacheCreationTokens: 150,
+    },
+    evals: {
+      costUsd: 0,
+      runs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    },
+    maintenance: {
+      costUsd: 0,
+      runs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    },
+  },
+  spendByLane: [],
+  spendByCredential: {},
+  spendByModel: {},
+  wasteSummary: {
+    maxTurnsCount: 0,
+    maxTurnsCostUsd: 0,
+    fallbackHandoffCount: 0,
+    fallbackCostUsd: 0,
+    failedRunCostUsd: 0,
+    handoffReasons: {},
+  },
+};
 
 const VALID_STATE = JSON.stringify({
   schemaVersion: 1,
@@ -29,9 +78,25 @@ const VALID_STATE = JSON.stringify({
     overallStatus: "pass",
     items: [],
   },
+  spendBreakdown: {
+    totalCostUsd: 0.05,
+    totalInputTokens: 1000,
+    totalOutputTokens: 200,
+    totalCacheReadTokens: 500,
+    totalCacheCreationTokens: 150,
+    spendByCategory: SAMPLE_SPEND_FIELDS.spendByCategory,
+    spendByLane: [],
+    spendByCredential: {},
+    spendByModel: {},
+  },
+  wasteSummary: SAMPLE_SPEND_FIELDS.wasteSummary,
   snapshot: {
     status: { schemaVersion: 1, summary: { repoCount: 1 }, repositories: [] },
-    bottlenecks: { schemaVersion: 1, kpiRollup: {}, bottlenecks: [] },
+    bottlenecks: {
+      schemaVersion: 1,
+      kpiRollup: SAMPLE_SPEND_FIELDS,
+      bottlenecks: [],
+    },
     mainRedDurationMs: 0,
     mainRedByRepo: [],
   },
@@ -48,7 +113,20 @@ const VALID_BOTTLENECKS = JSON.stringify({
       laneEligibleAutonomousMergeShare: 1,
     },
     perfBudget: { checksCount: 1, budgetBreaches: 0 },
+    ...SAMPLE_SPEND_FIELDS,
   },
+  spendBreakdown: {
+    totalCostUsd: 0.05,
+    totalInputTokens: 1000,
+    totalOutputTokens: 200,
+    totalCacheReadTokens: 500,
+    totalCacheCreationTokens: 150,
+    spendByCategory: SAMPLE_SPEND_FIELDS.spendByCategory,
+    spendByLane: [],
+    spendByCredential: {},
+    spendByModel: {},
+  },
+  wasteSummary: SAMPLE_SPEND_FIELDS.wasteSummary,
   bottlenecks: [],
   mainRedDurationMs: 0,
   mainRedByRepo: [],
@@ -102,6 +180,7 @@ test("validateHtmlEndpoint enforces HTTP 200, bounded latency, Pending: 0, and z
   assert.ok(bad.errors.some((e) => e.includes("NaN")));
   assert.ok(bad.errors.some((e) => e.includes("undefined")));
   assert.ok(bad.errors.some((e) => e.includes("em-dash")));
+  assert.ok(bad.errors.some((e) => e.includes("spend-waste")));
 });
 
 test("validateStateJson and validateBottlenecksJson enforce schema contracts and pendingCount === 0", () => {
@@ -199,6 +278,8 @@ test("validateStateJson and validateBottlenecksJson enforce schema contracts and
       e.includes("laneEligibleAutonomousMergeShare"),
     ),
   );
+  assert.ok(badBottlenecks.errors.some((e) => e.includes("spendByCategory")));
+  assert.ok(badBottlenecks.errors.some((e) => e.includes("wasteSummary")));
 });
 
 test("verifyLiveMonitor probes all 4 routes with injected fetchImpl and formats PASS/FAIL summary", async () => {

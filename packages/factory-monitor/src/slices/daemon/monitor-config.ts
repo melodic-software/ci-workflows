@@ -40,6 +40,9 @@ export interface MonitorDaemonOptions {
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly resolveGhqRoot?: () => string | null;
   readonly enableLiveTelemetry?: boolean;
+  readonly cacheFilePath?: string | null;
+  readonly maxColdArtifactsPerRepo?: number;
+  readonly maxArtifactPages?: number;
   readonly since?: string;
   readonly fetchRepo?: (
     target: MonitoredRepoConfig,

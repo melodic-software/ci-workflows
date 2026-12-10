@@ -1,9 +1,26 @@
 import type {
+  KpiCredentialSpend,
+  KpiLaneSpend,
+  KpiModelSpend,
   KpiRollup,
+  KpiSpendByCategory,
+  KpiWasteSummary,
   PrSnapshotIR,
   PrVerdict,
   StackFrontierVerdict,
 } from "@melodic-software/factory-core";
+
+export interface SpendBreakdownSummary {
+  readonly totalCostUsd: number;
+  readonly totalInputTokens: number;
+  readonly totalOutputTokens: number;
+  readonly totalCacheReadTokens: number;
+  readonly totalCacheCreationTokens: number;
+  readonly spendByCategory: KpiSpendByCategory;
+  readonly spendByLane: readonly KpiLaneSpend[];
+  readonly spendByCredential: Readonly<Record<string, KpiCredentialSpend>>;
+  readonly spendByModel: Readonly<Record<string, KpiModelSpend>>;
+}
 
 export interface MonitoredRepoConfig {
   readonly owner: string;
@@ -196,6 +213,8 @@ export interface BottlenecksReport {
   readonly mainRedDurationMs?: number | null;
   readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
   readonly runnerQueueWait?: RunnerQueueWaitSummary;
+  readonly spendBreakdown?: SpendBreakdownSummary;
+  readonly wasteSummary?: KpiWasteSummary;
 }
 
 export interface TraceSpanNode {

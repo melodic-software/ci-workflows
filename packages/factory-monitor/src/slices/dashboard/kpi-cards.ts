@@ -66,10 +66,18 @@ export function buildKpiCards(
 
   const totalTokens =
     kpi.tokenUsage.totalInputTokens + kpi.tokenUsage.totalOutputTokens;
+  const cacheCreateTokens = kpi.tokenUsage.totalCacheCreationTokens ?? 0;
   const hasTokenData =
     totalTokens > 0 ||
     kpi.tokenUsage.totalCacheReadTokens > 0 ||
+    cacheCreateTokens > 0 ||
     kpi.tokenUsage.totalCostUsd > 0;
+  const factoryCost = kpi.spendByCategory?.factory.costUsd ?? 0;
+  const evalsCost = kpi.spendByCategory?.evals.costUsd ?? 0;
+  const maintCost = kpi.spendByCategory?.maintenance.costUsd ?? 0;
+  const hasWaste =
+    (kpi.wasteSummary?.maxTurnsCount ?? 0) > 0 ||
+    (kpi.wasteSummary?.fallbackHandoffCount ?? 0) > 0;
 
   const hasChurnData =
     kpi.prCiHoldChurn.totalPrs > 0 || kpi.prCiHoldChurn.ciHoldEvents > 0;
@@ -277,9 +285,9 @@ export function buildKpiCards(
         ? `${formatCompactCount(totalTokens)} tokens`
         : "No data yet",
       detail: hasTokenData
-        ? `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)} / Cache ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)} USD; peak ${formatCompactCount(kpi.tokenUsage.peakLegTokens)}/${formatCompactCount(kpi.tokenUsage.peakRunTokens)} tokens)`
+        ? `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)} / CacheRead ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} / CacheCreate ${formatCompactCount(cacheCreateTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)} USD; Factory $${factoryCost.toFixed(2)} / Evals $${evalsCost.toFixed(2)} / Maint $${maintCost.toFixed(2)}; peak ${formatCompactCount(kpi.tokenUsage.peakLegTokens)}/${formatCompactCount(kpi.tokenUsage.peakRunTokens)} tokens)`
         : "0 token events recorded (n=0; units: tokens / USD)",
-      tone: hasTokenData ? "ok" : "neutral",
+      tone: !hasTokenData ? "neutral" : hasWaste ? "warn" : "ok",
       ratio:
         kpi.tokenUsage.peakRunTokens > 0
           ? Math.min(

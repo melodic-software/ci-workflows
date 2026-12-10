@@ -5,6 +5,9 @@
  */
 
 import { inflateRawSync } from "node:zlib";
+import { normalizeArtifactRecord } from "./artifact-normalizer.ts";
+
+export { normalizeArtifactRecord };
 
 const EOCD_SIGNATURE = 0x06054b50;
 const CENTRAL_DIR_SIGNATURE = 0x02014b50;
@@ -195,28 +198,6 @@ function asObj(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
-}
-
-/**
- * Normalize artifact JSONL records so `tokenUsage` fields feed canonical KPI rollups.
- */
-export function normalizeArtifactRecord(
-  rec: Record<string, unknown>,
-): Record<string, unknown> {
-  const tokenUsage = asObj(rec.tokenUsage);
-  if (!tokenUsage || rec.usage) return rec;
-  return Object.freeze({
-    ...rec,
-    kind: typeof rec.kind === "string" ? rec.kind : "lane-outcome",
-    usage: Object.freeze({
-      input: tokenUsage.input ?? tokenUsage.inputTokens ?? 0,
-      output: tokenUsage.output ?? tokenUsage.outputTokens ?? 0,
-      cacheRead: tokenUsage.cacheRead ?? tokenUsage.cacheReadTokens ?? 0,
-    }),
-    ...(rec.costUsd === undefined && typeof tokenUsage.costUsd === "number"
-      ? { costUsd: tokenUsage.costUsd }
-      : {}),
-  });
 }
 
 /**

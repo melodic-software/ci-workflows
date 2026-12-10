@@ -427,3 +427,75 @@ test("bottlenecks distinguishes sustained (>5m) from transient runner queue wait
   assert.ok(mainRedFinding);
   assert.match(mainRedFinding.summary, /acme\/api 20\.0m/u);
 });
+
+test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spendBreakdown + wasteSummary", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-10T12:00:00Z",
+    events: [
+      {
+        kind: "lane-outcome",
+        lane: "factory-work",
+        stage: "work",
+        outcome: "failure",
+        failureClass: "max-turns",
+        stopReason: "error_max_turns",
+        handoff: true,
+        handoffReason: "quota-exhausted",
+        credential: "CLAUDE_PRIMARY_KEY",
+        models: ["claude-opus-4-6"],
+        runId: 1001,
+        costUsd: 2.5,
+        usage: {
+          input: 10_000,
+          output: 2_000,
+          cacheRead: 5_000,
+          cacheCreation: 1_500,
+        },
+      },
+      {
+        kind: "lane-outcome",
+        lane: "pr-run-plugin-evals",
+        stage: "evals",
+        outcome: "failure",
+        stopReason: "error_max_turns",
+        handoff: true,
+        handoffReason: "rate-limit",
+        credential: "CLAUDE_EVAL_KEY",
+        models: ["claude-sonnet-4-6"],
+        runId: 1002,
+        costUsd: 3.0,
+        usage: {
+          input: 12_000,
+          output: 3_000,
+          cacheRead: 6_000,
+          cacheCreation: 2_000,
+        },
+      },
+    ],
+  });
+
+  const maxTurnsFinding = report.bottlenecks.find(
+    (b) => b.id === "kpi-max-turns",
+  );
+  assert.ok(maxTurnsFinding);
+  assert.equal(maxTurnsFinding.category, "tokens");
+  assert.equal(maxTurnsFinding.severity, "high");
+  assert.equal(maxTurnsFinding.metricValue, 2);
+  assert.match(maxTurnsFinding.summary, /2 run\(s\) hit max-turns/u);
+  assert.match(maxTurnsFinding.summary, /\$5\.50 wasted/u);
+
+  const handoffFinding = report.bottlenecks.find(
+    (b) => b.id === "kpi-fallback-handoffs",
+  );
+  assert.ok(handoffFinding);
+  assert.equal(handoffFinding.category, "tokens");
+  assert.equal(handoffFinding.severity, "high");
+  assert.equal(handoffFinding.metricValue, 2);
+  assert.match(handoffFinding.summary, /quota-exhausted \(1\)/u);
+
+  assert.equal(report.spendBreakdown?.totalCacheCreationTokens, 3_500);
+  assert.equal(report.spendBreakdown?.spendByCategory.factory.costUsd, 2.5);
+  assert.equal(report.spendBreakdown?.spendByCategory.evals.costUsd, 3);
+  assert.equal(report.wasteSummary?.maxTurnsCount, 2);
+  assert.equal(report.wasteSummary?.fallbackHandoffCount, 2);
+});

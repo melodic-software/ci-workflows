@@ -1,4 +1,16 @@
 export {
+  ARTIFACT_CACHE_TTL_MS,
+  loadArtifactDiskCache,
+  MAX_ARTIFACT_CACHE_SIZE,
+  resolveDefaultArtifactCachePath,
+  saveArtifactDiskCache,
+} from "./artifact-disk-cache.ts";
+export {
+  ARTIFACTS_PER_PAGE,
+  DEFAULT_MAX_ARTIFACT_PAGES,
+  DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
+} from "./artifact-pagination.ts";
+export {
   collectPositiveRunTimings,
   enrichArtifactRecordsWithRunTiming,
   extractExecutionDurationMs,
@@ -36,6 +48,8 @@ export {
   mapWorkflowRunsToEvents,
 } from "./telemetry-collector.ts";
 export {
+  AI_WORKFLOW_MAP,
+  FACTORY_WORKFLOW_MAP,
   isMergeQueueGateWorkflow,
   MERGE_QUEUE_NON_GATING_WORKFLOWS,
 } from "./telemetry-mappers.ts";
@@ -45,4 +59,9 @@ export {
   resolveGitHubToken,
   scrubToken,
 } from "./token-provider.ts";
-export { extractZipEntries, parseJsonlText } from "./zip-extractor.ts";
+export {
+  extractZipEntries,
+  normalizeArtifactRecord,
+  parseJsonlText,
+  parseTelemetryArtifactZip,
+} from "./zip-extractor.ts";
