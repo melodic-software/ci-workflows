@@ -307,7 +307,7 @@ test("factory-work-ops skips Size: large issues and failure-blocked issues while
   } = require("./factory-work-ops.cjs");
   assert.match(
     WORK_READY_ISSUES_QUERY,
-    /comments\(last:\s*30\)\s*\{\s*nodes\s*\{\s*body\s*\}\s*\}/u,
+    /comments\(last:\s*30\)\s*\{\s*nodes\s*\{\s*body\s+author\s*\{\s*__typename\s+login\s*\}\s*\}\s*\}/u,
   );
 
   const nowMs = Date.parse("2026-12-10T01:00:00.000Z");
@@ -356,6 +356,7 @@ test("factory-work-ops skips Size: large issues and failure-blocked issues while
                   nodes: [
                     {
                       body: "<!-- factory-work-failure class=max-turns attempt=1 -->\nExceeded maxTurns.",
+                      author: { __typename: "Bot", login: "github-actions" },
                     },
                   ],
                 },
@@ -373,6 +374,7 @@ test("factory-work-ops skips Size: large issues and failure-blocked issues while
                   nodes: [
                     {
                       body: "<!-- factory-work-failure class=push-work attempt=2 next-after=2026-12-09T20:00:00.000Z -->\nEscalated.",
+                      author: { __typename: "Bot", login: "github-actions" },
                     },
                   ],
                 },
@@ -390,6 +392,7 @@ test("factory-work-ops skips Size: large issues and failure-blocked issues while
                   nodes: [
                     {
                       body: "<!-- factory-work-failure class=rate-limit next-after=2026-12-10T01:10:00.000Z -->\nCooling down.",
+                      author: { __typename: "Bot", login: "github-actions" },
                     },
                   ],
                 },
@@ -408,6 +411,7 @@ test("factory-work-ops skips Size: large issues and failure-blocked issues while
                   nodes: [
                     {
                       body: "<!-- factory-work-failure class=other attempt=1 next-after=2026-12-10T00:30:00.000Z -->\nCooldown elapsed.",
+                      author: { __typename: "Bot", login: "github-actions" },
                     },
                   ],
                 },

@@ -12,6 +12,10 @@ const SWEEP_CHECKPOINT_STATUSES = new Set([
   "opened",
 ]);
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
+const STRICT_ISO_UTC_PATTERN =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u;
+const MAX_RECORDED_AT_LENGTH = 30;
+const MAX_FUTURE_SKEW_MS = 5 * 60_000;
 const MAX_CHECKPOINT_BYTES = 64 * 1024;
 const ZIP_EOCD_SIG = 0x06054b50;
 const ZIP_CD_SIG = 0x02014b50;
@@ -108,7 +112,54 @@ function extractFirstJsonFromZip(raw) {
   return JSON.parse(decoded.toString("utf8"));
 }
 
-async function readLatestSweepCheckpoint({ github, context, core }) {
+function isTrustedSweepCheckpointArtifact(artifact, baseBranch) {
+  if (
+    !artifact ||
+    artifact.expired ||
+    artifact.name !== SWEEP_CHECKPOINT_ARTIFACT_NAME
+  ) {
+    return false;
+  }
+  const run = artifact.workflow_run;
+  if (!run || typeof run !== "object") return false;
+  const repoId = run.repository_id;
+  if (
+    typeof repoId !== "number" ||
+    !Number.isSafeInteger(repoId) ||
+    repoId <= 0
+  ) {
+    return false;
+  }
+  if (run.head_repository_id !== repoId) return false;
+  return String(run.head_branch || "") === baseBranch;
+}
+
+function sanitizeRecordedAt(raw, nowMs) {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (
+    value === "" ||
+    value.length > MAX_RECORDED_AT_LENGTH ||
+    !STRICT_ISO_UTC_PATTERN.test(value)
+  ) {
+    return "";
+  }
+  const parsedMs = Date.parse(value);
+  if (!Number.isFinite(parsedMs) || parsedMs > nowMs + MAX_FUTURE_SKEW_MS) {
+    return "";
+  }
+  if (!new Date(parsedMs).toISOString().startsWith(value.slice(0, 19))) {
+    return "";
+  }
+  return value;
+}
+
+async function readLatestSweepCheckpoint({
+  github,
+  context,
+  core,
+  baseBranch = "main",
+  now = () => Date.now(),
+}) {
   if (
     typeof github?.rest?.actions?.listArtifactsForRepo !== "function" ||
     typeof github?.rest?.actions?.downloadArtifact !== "function"
@@ -122,9 +173,7 @@ async function readLatestSweepCheckpoint({ github, context, core }) {
       per_page: 10,
     });
     const artifacts = (listRes?.data?.artifacts || [])
-      .filter(
-        (a) => a && !a.expired && a.name === SWEEP_CHECKPOINT_ARTIFACT_NAME,
-      )
+      .filter((a) => isTrustedSweepCheckpointArtifact(a, baseBranch))
       .sort((a, b) => {
         const timeDiff =
           (Date.parse(b.created_at || "") || 0) -
@@ -147,10 +196,10 @@ async function readLatestSweepCheckpoint({ github, context, core }) {
     const status = String(parsed.status || "")
       .trim()
       .toLowerCase();
-    const recordedAt = String(parsed.recordedAt || "").trim();
     if (!SHA_PATTERN.test(headSha) || !SWEEP_CHECKPOINT_STATUSES.has(status)) {
       return null;
     }
+    const recordedAt = sanitizeRecordedAt(parsed.recordedAt, now());
     return { headSha, status, recordedAt };
   } catch (err) {
     core?.info?.(
@@ -209,10 +258,12 @@ async function measureSweepWindow({
   context,
   core,
   env = process.env,
+  now = () => Date.now(),
 }) {
+  const baseBranch = env.BASE_BRANCH || "main";
   const commits = await github.rest.repos.listCommits({
     ...context.repo,
-    sha: env.BASE_BRANCH || "main",
+    sha: baseBranch,
     per_page: 50,
   });
   const headSha = String(commits.data[0]?.sha || "")
@@ -229,7 +280,13 @@ async function measureSweepWindow({
     }
     windowCommits.push({ sha: item.sha, title });
   }
-  const checkpoint = await readLatestSweepCheckpoint({ github, context, core });
+  const checkpoint = await readLatestSweepCheckpoint({
+    github,
+    context,
+    core,
+    baseBranch,
+    now,
+  });
   if (checkpoint && checkpoint.status === "clean") {
     const checkpointIdx = commits.data.findIndex(
       (item) =>
