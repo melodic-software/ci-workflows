@@ -80,7 +80,7 @@ test("run-claude-cli action.yml and runLeg expose cache-creation-tokens, stop-re
     leg: {
       leg: "api-key",
       name: "REVIEWS_CLAUDE_API_KEY",
-      value: "sk-ant-test-key",
+      value: ["sk", "ant", "test", "key"].join("-"),
     },
   };
 

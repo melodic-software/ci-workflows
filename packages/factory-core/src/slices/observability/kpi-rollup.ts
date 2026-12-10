@@ -113,11 +113,12 @@ export function computeKpiRollup(
   const runHasSkip = new Set<string>();
   const runHasNonSkip = new Set<string>();
   const seenExecutionKeys = new Set<string>();
+  const repeatedRunKeys = new Set<string>();
   const spendAcc = createSpendBreakdownAccumulator();
 
   let anonymousRuns = 0;
   let anonymousSkippedRuns = 0;
-  let repeatRuns = 0;
+  let anonymousRepeatRuns = 0;
   let totalPrs = 0;
   let ciHoldEvents = 0;
   let rechecksAfterHold = 0;
@@ -160,8 +161,11 @@ export function computeKpiRollup(
         if (isSkipped) anonymousSkippedRuns += 1;
       }
 
-      if (ev.repeated === true) repeatRuns += 1;
-      if (runId !== "") {
+      if (ev.repeated === true) {
+        if (workflowRunKey !== null) repeatedRunKeys.add(workflowRunKey);
+        else anonymousRepeatRuns += 1;
+      }
+      if (workflowRunKey !== null) {
         const lane = readCleanId(ev.lane);
         const stage = readCleanId(ev.stage);
         const legOrSpan =
@@ -174,8 +178,8 @@ export function computeKpiRollup(
             "shard_id",
           ]) || readFirstId(ev, ["spanId", "span_id"]);
         const executionKey = `${repoPrefix}:${lane}:${runId}:${legOrSpan}:${stage}`;
-        if (seenExecutionKeys.has(executionKey) && ev.repeated !== true) {
-          repeatRuns += 1;
+        if (seenExecutionKeys.has(executionKey)) {
+          repeatedRunKeys.add(workflowRunKey);
         }
         seenExecutionKeys.add(executionKey);
       }
@@ -280,6 +284,7 @@ export function computeKpiRollup(
         ) / 10_000;
 
   const totalRuns = seenRunKeys.size + anonymousRuns;
+  const repeatRuns = repeatedRunKeys.size + anonymousRepeatRuns;
   let skippedRuns = anonymousSkippedRuns;
   for (const key of runHasSkip) {
     if (!runHasNonSkip.has(key)) skippedRuns += 1;

@@ -11,7 +11,9 @@ test("withOtelTelemetry emits costUsd, handoff, handoffReason, legId, credential
   const promptPath = path.join(dir, "prompt.md");
   writeFileSync(promptPath, "Review the diff.\n", "utf8");
 
-  const secretValue = "sk-ant-api03-super-secret-value-never-emit";
+  const secretValue = ["sk", "ant", "api03", "super", "secret", "value"].join(
+    "-",
+  );
   /** @type {any[]} */
   const telemetryRecords = [];
 

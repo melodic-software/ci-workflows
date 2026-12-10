@@ -39,11 +39,12 @@ test("buildLaneOutcomeEvent and buildFactorySpanAttributes include cacheCreation
     cacheCreation: 1500,
   });
 
+  const fakeAnthropicKey = ["sk", "ant", "api03", "never-emit"].join("-");
   const redactedEvent = buildLaneOutcomeEvent({
     lane: "work-resolve",
     stage: "agent-leg",
     outcome: "success",
-    credential: "sk-ant-api03-never-emit-this-secret",
+    credential: fakeAnthropicKey,
     stopReason: "invalid stop reason with spaces",
     fallbackReason: "not valid!",
     traceId: "a".repeat(32),
@@ -86,12 +87,13 @@ test("buildLaneOutcomeEvent and buildFactorySpanAttributes include cacheCreation
   assert.equal(attrs["factory.fallback.reason"], "credit-stop");
   assert.equal(attrs["gen_ai.usage.cache_creation.input_tokens"], 1500);
 
+  const fakeGitHubToken = `${"gh"}${"p_"}${"a".repeat(36)}`;
   const leakedAttrs = buildFactorySpanAttributes({
     pipelineName: "agent-leg",
     taskName: "work-resolve",
     runId: 9102,
     taskResult: "success",
-    credential: "ghp_1234567890abcdef",
+    credential: fakeGitHubToken,
   });
   assert.equal("factory.credential.name" in leakedAttrs, false);
 });
@@ -240,6 +242,28 @@ test("computeKpiRollup avoids repeatRuns inflation across shards, fallback legs,
   assert.equal(repeatRollup.workflowSkipRepeat.totalRuns, 4);
   assert.equal(repeatRollup.workflowSkipRepeat.repeatRuns, 2);
   assert.equal(repeatRollup.workflowSkipRepeat.repeatRate, 0.5);
+
+  const rerunThreeShardEvents = [1, 2].flatMap((attempt) =>
+    ["s1-api-key", "s2-api-key", "s3-api-key"].map((legId, idx) =>
+      buildLaneOutcomeEvent({
+        lane: "code-review",
+        stage: "agent-leg",
+        legId,
+        outcome: "success",
+        traceId: "4".repeat(32),
+        spanId: `${attempt}${idx}`.padEnd(16, "0"),
+        runId: 7777,
+        runAttempt: attempt,
+        recordedAt: `2026-12-10T10:1${attempt}:0${idx}Z`,
+      }),
+    ),
+  );
+  const rerunRollup = computeKpiRollup(rerunThreeShardEvents, {
+    generatedAt: "2026-12-10T11:00:00Z",
+  });
+  assert.equal(rerunRollup.workflowSkipRepeat.totalRuns, 1);
+  assert.equal(rerunRollup.workflowSkipRepeat.repeatRuns, 1);
+  assert.equal(rerunRollup.workflowSkipRepeat.repeatRate, 1);
 });
 
 test("computeKpiRollup computes spendByCategory, spendByLane, spendByCredential, spendByModel, and wasteSummary", () => {
