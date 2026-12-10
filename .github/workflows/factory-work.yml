@@ -356,10 +356,7 @@ jobs:
     needs: [select-wip-slot, resolve-issue, push-work]
     if: >-
       ${{ always() && !cancelled()
-      && needs.select-wip-slot.outputs.selected-issue != ''
-      && (needs.resolve-issue.outputs.structured-output-artifact != ''
-          || needs.push-work.outputs.pushed == 'true')
-      && (needs.push-work.result == 'success' || needs.push-work.result == 'skipped') }}
+      && needs.select-wip-slot.outputs.selected-issue != '' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -390,7 +387,7 @@ jobs:
 
       - name: Mint OIDC pull-request token
         id: mint
-        if: ${{ needs.push-work.outputs.pushed == 'true' && needs.push-work.outputs.branch != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ needs.push-work.result == 'success' && needs.push-work.outputs.pushed == 'true' && needs.push-work.outputs.branch != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ inputs.broker-url }}
@@ -458,6 +455,9 @@ jobs:
           default-branch: ${{ github.event.repository.default_branch || 'main' }}
           normalized-body-file: ${{ runner.temp }}/factory-work-pr-body.md
           summary-payload: ${{ runner.temp }}/factory-work-summary.json
+          resolve-outcome: ${{ needs.resolve-issue.outputs.outcome || needs.resolve-issue.result }}
+          resolve-failure-class: ${{ needs.resolve-issue.outputs.failure-class || needs.resolve-issue.outputs.lane-class }}
+          push-work-result: ${{ needs.push-work.result }}
 
       - name: Write work step summary
         if: ${{ !cancelled() }}

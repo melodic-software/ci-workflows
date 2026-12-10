@@ -298,3 +298,284 @@ test("factory-work.yml counts autonomous factory PRs and earlier in-progress run
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("factory-work-ops skips Size: large issues and failure-blocked issues while logging skip reasons", async () => {
+  const allocateWipSlots = await loadAllocateWipSlots();
+  const {
+    WORK_READY_ISSUES_QUERY,
+    fetchCandidateQueue,
+  } = require("./factory-work-ops.cjs");
+  assert.match(
+    WORK_READY_ISSUES_QUERY,
+    /comments\(last:\s*10\)\s*\{\s*nodes\s*\{\s*body\s*\}\s*\}/u,
+  );
+
+  const nowMs = Date.parse("2026-12-10T01:00:00.000Z");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-work-filter-"));
+  try {
+    const payloadFile = path.join(tmp, "wip-candidates.json");
+    const infoLogs = [];
+    const github = {
+      rest: {
+        pulls: { list: async () => ({ data: [] }) },
+        actions: {
+          getWorkflowRun: async () => ({ data: { workflow_id: 777 } }),
+          listWorkflowRuns: async () => ({
+            data: { workflow_runs: [{ id: 1000 }] },
+          }),
+        },
+      },
+      graphql: async () => ({
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 101,
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                    { name: "large", field: { name: "Size" } },
+                    { name: "critical", field: { name: "Priority" } },
+                  ],
+                },
+                comments: { nodes: [] },
+              },
+              {
+                number: 102,
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                    { name: "medium", field: { name: "Size" } },
+                    { name: "critical", field: { name: "Priority" } },
+                  ],
+                },
+                comments: {
+                  nodes: [
+                    {
+                      body: "<!-- factory-work-failure class=max-turns attempt=1 -->\nExceeded maxTurns.",
+                    },
+                  ],
+                },
+              },
+              {
+                number: 103,
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                    { name: "small", field: { name: "Size" } },
+                  ],
+                },
+                comments: {
+                  nodes: [
+                    {
+                      body: "<!-- factory-work-failure class=push-work attempt=2 next-after=2026-12-09T20:00:00.000Z -->\nEscalated.",
+                    },
+                  ],
+                },
+              },
+              {
+                number: 104,
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                    { name: "small", field: { name: "Size" } },
+                  ],
+                },
+                comments: {
+                  nodes: [
+                    {
+                      body: "<!-- factory-work-failure class=rate-limit next-after=2026-12-10T01:10:00.000Z -->\nCooling down.",
+                    },
+                  ],
+                },
+              },
+              {
+                number: 105,
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                    { name: "medium", field: { name: "Size" } },
+                    { name: "high", field: { name: "Priority" } },
+                  ],
+                },
+                comments: {
+                  nodes: [
+                    {
+                      body: "<!-- factory-work-failure class=other attempt=1 next-after=2026-12-10T00:30:00.000Z -->\nCooldown elapsed.",
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      }),
+    };
+
+    await fetchCandidateQueue({
+      github,
+      context: { repo: { owner: "acme", repo: "demo" }, runId: 1000 },
+      core: { info: (msg) => infoLogs.push(msg) },
+      now: () => nowMs,
+      env: {
+        EXPLICIT_ISSUE: "",
+        MAX_CONCURRENT: "4",
+        CONWIP_ENABLED: "false",
+        LOW_WATER: "10",
+        HIGH_WATER: "25",
+        BYPASS_LABELS: "[]",
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.deepEqual(
+      payload.candidates.map((c) => c.number),
+      [105],
+    );
+    assert.ok(
+      infoLogs.some((m) => m.includes("#101") && m.includes("large")),
+      infoLogs.join("\n"),
+    );
+    assert.ok(
+      infoLogs.some((m) => m.includes("#102") && m.includes("max-turns")),
+      infoLogs.join("\n"),
+    );
+    assert.ok(
+      infoLogs.some((m) => m.includes("#103") && m.includes("attempt=2")),
+      infoLogs.join("\n"),
+    );
+    assert.ok(
+      infoLogs.some((m) => m.includes("#104") && m.includes("cooldown")),
+      infoLogs.join("\n"),
+    );
+
+    const alloc = allocateWipSlots(payload);
+    assert.deepEqual(
+      alloc.assignments.map((a) => [a.slotId, a.issueNumber]),
+      [["slot-1", 105]],
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("factory-work-ops extracts active issue numbers from earlier run context artifacts and falls back to -run.id", async () => {
+  const allocateWipSlots = await loadAllocateWipSlots();
+  const { fetchCandidateQueue } = require("./factory-work-ops.cjs");
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-work-dedupe-"));
+  try {
+    const payloadFile = path.join(tmp, "wip-candidates.json");
+    const infoLogs = [];
+    const github = {
+      rest: {
+        pulls: { list: async () => ({ data: [] }) },
+        actions: {
+          getWorkflowRun: async () => ({ data: { workflow_id: 777 } }),
+          listWorkflowRuns: async () => ({
+            data: {
+              workflow_runs: [
+                { id: 801 },
+                { id: 802 },
+                { id: 803 },
+                { id: 900 },
+              ],
+            },
+          }),
+          listWorkflowRunArtifacts: async ({ run_id }) => {
+            if (run_id === 801) {
+              return {
+                data: {
+                  artifacts: [
+                    { name: "unrelated-artifact" },
+                    { name: "factory-work-context-201-1" },
+                  ],
+                },
+              };
+            }
+            if (run_id === 802) {
+              return { data: { artifacts: [] } };
+            }
+            if (run_id === 803) {
+              throw new Error("transient artifacts read error");
+            }
+            throw new Error(`unexpected run_id ${run_id}`);
+          },
+        },
+      },
+      graphql: async () => ({
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 201,
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                    { name: "critical", field: { name: "Priority" } },
+                  ],
+                },
+                comments: { nodes: [] },
+              },
+              {
+                number: 202,
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                    { name: "medium", field: { name: "Priority" } },
+                  ],
+                },
+                comments: { nodes: [] },
+              },
+            ],
+          },
+        },
+      }),
+    };
+
+    await fetchCandidateQueue({
+      github,
+      context: { repo: { owner: "acme", repo: "demo" }, runId: 900 },
+      core: { info: (msg) => infoLogs.push(msg) },
+      env: {
+        EXPLICIT_ISSUE: "",
+        MAX_CONCURRENT: "4",
+        CONWIP_ENABLED: "false",
+        LOW_WATER: "10",
+        HIGH_WATER: "25",
+        BYPASS_LABELS: "[]",
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.deepEqual(payload.activeWork, [
+      { issueNumber: 201, slotId: "slot-1" },
+      { issueNumber: -802, slotId: "slot-2" },
+      { issueNumber: -803, slotId: "slot-3" },
+    ]);
+    assert.ok(
+      infoLogs.some((m) => m.includes("803")),
+      "expected fallback log for artifact query error",
+    );
+
+    const alloc = allocateWipSlots(payload);
+    assert.equal(alloc.activeCount, 3);
+    assert.equal(alloc.availableSlots, 1);
+    assert.deepEqual(
+      alloc.assignments.map((a) => [a.slotId, a.issueNumber]),
+      [["slot-4", 202]],
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

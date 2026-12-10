@@ -67,11 +67,19 @@ export interface RetrySuccess<T> {
 
 export type IssuePriority = "critical" | "high" | "medium" | "low" | "none";
 
+export interface WipCandidateFailureMarker {
+  readonly failureClass?: string;
+  readonly attempt?: number;
+  readonly nextAfter?: string;
+}
+
 export interface WipCandidateIssue {
   readonly number: number;
   readonly priority?: IssuePriority;
   readonly labels: readonly string[];
   readonly blockedByCount?: number;
+  readonly size?: string;
+  readonly latestFailure?: WipCandidateFailureMarker | null;
   readonly isHumanAuthored?: boolean;
   readonly isMainRed?: boolean;
   readonly isChangelog?: boolean;

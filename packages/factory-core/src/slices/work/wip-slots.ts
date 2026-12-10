@@ -11,6 +11,7 @@ import type {
   ActiveWipItem,
   IssuePriority,
   WipAllocationResult,
+  WipCandidateFailureMarker,
   WipCandidateIssue,
   WipSlotAssignment,
 } from "../../shared/policy-types.ts";
@@ -24,6 +25,72 @@ const PRIORITY_RANK: Readonly<Record<IssuePriority, number>> = Object.freeze({
 });
 
 const DEFAULT_MAX_CONCURRENT = 4;
+const FAILURE_MAX_ATTEMPTS = 2;
+const FAILURE_MARKER_PATTERN = /<!--\s*factory-work-failure\b([^>]*?)-->/giu;
+const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
+
+export function parseLatestWorkFailureMarker(
+  comments: readonly (string | { readonly body?: string })[],
+): WipCandidateFailureMarker | null {
+  let latest: WipCandidateFailureMarker | null = null;
+  for (const comment of comments) {
+    const body =
+      typeof comment === "string" ? comment : String(comment?.body ?? "");
+    FAILURE_MARKER_PATTERN.lastIndex = 0;
+    for (const match of body.matchAll(FAILURE_MARKER_PATTERN)) {
+      const attrs: Record<string, string> = {};
+      for (const token of (match[1] ?? "").matchAll(FAILURE_TOKEN_PATTERN)) {
+        const key = token[1]?.toLowerCase();
+        const val = token[2];
+        if (key && val) attrs[key] = val;
+      }
+      const attemptRaw = Number.parseInt(attrs.attempt ?? "", 10);
+      latest = Object.freeze({
+        failureClass: String(attrs.class ?? "")
+          .trim()
+          .toLowerCase(),
+        attempt:
+          Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
+        nextAfter: String(attrs["next-after"] ?? "").trim(),
+      });
+    }
+  }
+  return latest;
+}
+
+export function getWipCandidateSkipReason(
+  issue: WipCandidateIssue,
+  nowMs: number,
+): string | null {
+  const size = String(issue.size ?? "")
+    .trim()
+    .toLowerCase();
+  if (size === "large") {
+    return "size-large";
+  }
+  const latestFailure = issue.latestFailure;
+  if (!latestFailure) return null;
+  const failureClass = String(latestFailure.failureClass ?? "")
+    .trim()
+    .toLowerCase();
+  if (failureClass === "max-turns") {
+    return "failure-max-turns";
+  }
+  if (
+    typeof latestFailure.attempt === "number" &&
+    Number.isFinite(latestFailure.attempt) &&
+    latestFailure.attempt >= FAILURE_MAX_ATTEMPTS
+  ) {
+    return "failure-max-attempts";
+  }
+  if (latestFailure.nextAfter) {
+    const nextAfterMs = Date.parse(latestFailure.nextAfter);
+    if (Number.isFinite(nextAfterMs) && nextAfterMs > nowMs) {
+      return "failure-cooldown";
+    }
+  }
+  return null;
+}
 
 export interface WipOpenPullRequest {
   readonly number?: number;
@@ -164,6 +231,7 @@ export interface AllocateWipSlotsParams {
   readonly claimedIssues?: readonly number[];
   readonly openPullRequests?: readonly WipOpenPullRequest[];
   readonly maxConcurrent?: number;
+  readonly nowIso?: string;
   readonly conwip?: {
     readonly enabled?: boolean;
     readonly lowWater: number;
@@ -189,8 +257,11 @@ export function allocateWipSlots({
   claimedIssues = [],
   openPullRequests = [],
   maxConcurrent = DEFAULT_MAX_CONCURRENT,
+  nowIso,
   conwip = { enabled: true, lowWater: 10, highWater: 25, bypassLabels: [] },
 }: AllocateWipSlotsParams): WipAllocationResult {
+  const parsedNowMs = nowIso ? Date.parse(nowIso) : Number.NaN;
+  const nowMs = Number.isFinite(parsedNowMs) ? parsedNowMs : Date.now();
   const safeMax = Math.max(1, Math.trunc(maxConcurrent));
   const classifiedPrs = classifyOpenPullRequestsForWip(openPullRequests);
   const claimedIssueSet = new Set<number>();
@@ -237,7 +308,8 @@ export function allocateWipSlots({
         Number.isInteger(issue.number) &&
         issue.number > 0 &&
         !claimedIssueSet.has(issue.number) &&
-        (issue.blockedByCount ?? 0) === 0,
+        (issue.blockedByCount ?? 0) === 0 &&
+        getWipCandidateSkipReason(issue, nowMs) === null,
     )
     .map((issue) => {
       const priority: IssuePriority = issue.priority ?? "none";

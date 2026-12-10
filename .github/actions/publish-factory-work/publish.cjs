@@ -5,8 +5,15 @@ const path = require("node:path");
 
 const WORK_STATUS_FIELD_NAME = "work status";
 const HOLD_WORK_STATUS_OPTION = "needs-owner-decision";
+const NEEDS_SPEC_WORK_STATUS_OPTION = "needs-spec";
 const FIELD_API_VERSION = "2026-03-10";
 const OUTCOME_COMMENT_MARKER = "<!-- factory-work-outcome -->";
+const FAILURE_MARKER_PATTERN = /<!--\s*factory-work-failure\b([^>]*?)-->/giu;
+const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
+const RATE_LIMIT_COOLDOWN_MS = 15 * 60 * 1000;
+const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
+const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
+const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",
   "already-fixed",
@@ -18,6 +25,48 @@ const ALLOWED_WORK_STATUSES = new Set([
 function normalizeWorkStatus(raw) {
   const value = String(raw || "").trim();
   return ALLOWED_WORK_STATUSES.has(value) ? value : "needs-human";
+}
+
+function normalizeFailureClass(raw) {
+  const cleaned = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+  return cleaned || "other";
+}
+
+function parseFailureMarkers(commentBodies) {
+  const markers = [];
+  for (const body of commentBodies || []) {
+    const text = String(body || "");
+    FAILURE_MARKER_PATTERN.lastIndex = 0;
+    for (const match of text.matchAll(FAILURE_MARKER_PATTERN)) {
+      const attrs = {};
+      const attrText = match[1] || "";
+      for (const token of attrText.matchAll(FAILURE_TOKEN_PATTERN)) {
+        attrs[token[1].toLowerCase()] = token[2];
+      }
+      const attemptRaw = Number.parseInt(attrs.attempt || "", 10);
+      markers.push({
+        failureClass: attrs.class ? normalizeFailureClass(attrs.class) : "",
+        attempt:
+          Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
+        nextAfter: attrs["next-after"] || "",
+      });
+    }
+  }
+  return markers;
+}
+
+function formatFailureMarker({ failureClass, attempt, nextAfter }) {
+  const parts = ["factory-work-failure"];
+  if (failureClass) parts.push(`class=${failureClass}`);
+  if (Number.isSafeInteger(attempt) && attempt > 0) {
+    parts.push(`attempt=${attempt}`);
+  }
+  if (nextAfter) parts.push(`next-after=${nextAfter}`);
+  return `<!-- ${parts.join(" ")} -->`;
 }
 
 const ISSUE_WORK_STATUS_QUERY =
@@ -107,6 +156,96 @@ function buildIssueOutcomeComment({
   return `${lines.join("\n")}\n`;
 }
 
+function buildFailureComment({
+  failureClass,
+  attempt,
+  nextAfter,
+  slotId,
+  runUrl,
+  targetWorkStatus,
+  workStatusTransition,
+}) {
+  const marker = formatFailureMarker({
+    failureClass,
+    attempt: failureClass === "rate-limit" ? 0 : attempt,
+    nextAfter,
+  });
+  let heading = `### Factory Work: Failure (${failureClass})`;
+  let detailLine = "";
+  if (failureClass === "max-turns") {
+    heading = "### Factory Work: Exceeded maxTurns (Needs Split)";
+    detailLine =
+      "Factory Work exceeded its `maxTurns` budget without producing a completed patch. Split this issue into smaller, single-scope work items before re-queuing.";
+  } else if (failureClass === "rate-limit") {
+    heading = "### Factory Work: Rate-Limited (Cooldown)";
+    detailLine = `Factory Work hit a provider rate limit. Leaving \`Work status\` unchanged and cooling down until \`${nextAfter}\` before retrying.`;
+  } else if (targetWorkStatus) {
+    heading = `### Factory Work: Circuit Breaker Escalated (${failureClass})`;
+    detailLine = `Factory Work failed on attempt ${attempt} (${failureClass}) with cooldown until \`${nextAfter}\`.`;
+  } else {
+    detailLine = `Factory Work failed on attempt ${attempt} (${failureClass}). Cooling down until \`${nextAfter}\` before automatic retry.`;
+  }
+
+  let transitionLine = "";
+  if (targetWorkStatus) {
+    if (workStatusTransition?.reason === `already-${targetWorkStatus}`) {
+      transitionLine = `\`Work status\` is already \`${targetWorkStatus}\`; leaving this issue parked.`;
+    } else if (workStatusTransition && !workStatusTransition.updated) {
+      transitionLine = `Could not transition \`Work status\` to \`${targetWorkStatus}\` because the repository field or option is unavailable.`;
+    } else {
+      transitionLine = `Transitioned \`Work status\` to \`${targetWorkStatus}\` so this issue is not re-queued automatically.`;
+    }
+  }
+
+  const lines = [
+    marker,
+    heading,
+    "",
+    `- **Failure Class:** \`${failureClass}\``,
+    `- **Slot:** \`${slotId || "none"}\``,
+  ];
+  if (failureClass !== "rate-limit") {
+    lines.push(`- **Attempt:** \`${attempt}\``);
+  }
+  if (nextAfter) {
+    lines.push(`- **Next Retry After:** \`${nextAfter}\``);
+  }
+  if (runUrl) {
+    lines.push(`- **Run:** ${runUrl}`);
+  }
+  lines.push("", detailLine);
+  if (transitionLine) {
+    lines.push("", transitionLine);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+async function listIssueComments(issueClient, repo, issueNumber) {
+  if (
+    typeof issueClient?.paginate === "function" &&
+    typeof issueClient?.rest?.issues?.listComments === "function"
+  ) {
+    const comments = await issueClient.paginate(
+      issueClient.rest.issues.listComments,
+      {
+        ...repo,
+        issue_number: issueNumber,
+        per_page: 100,
+      },
+    );
+    return Array.isArray(comments) ? comments : [];
+  }
+  if (typeof issueClient?.rest?.issues?.listComments === "function") {
+    const res = await issueClient.rest.issues.listComments({
+      ...repo,
+      issue_number: issueNumber,
+      per_page: 100,
+    });
+    return Array.isArray(res?.data) ? res.data : [];
+  }
+  return [];
+}
+
 function findByLowerName(items, selector, target) {
   return (items || []).find(
     (item) =>
@@ -116,12 +255,16 @@ function findByLowerName(items, selector, target) {
   );
 }
 
-async function transitionWorkStatusToNeedsOwnerDecision({
+async function transitionWorkStatus({
   github,
   context,
   core,
   issueNumber,
+  targetOptionName = HOLD_WORK_STATUS_OPTION,
 }) {
+  const normalizedTarget = String(targetOptionName || "")
+    .trim()
+    .toLowerCase();
   const data = await github.graphql(ISSUE_WORK_STATUS_QUERY, {
     owner: context.repo.owner,
     repo: context.repo.repo,
@@ -137,11 +280,11 @@ async function transitionWorkStatusToNeedsOwnerDecision({
   const currentValue = String(existingWorkStatusNode?.name || "")
     .trim()
     .toLowerCase();
-  if (currentValue === HOLD_WORK_STATUS_OPTION) {
+  if (currentValue === normalizedTarget) {
     return {
       updated: false,
-      reason: "already-needs-owner-decision",
-      value: HOLD_WORK_STATUS_OPTION,
+      reason: `already-${normalizedTarget}`,
+      value: normalizedTarget,
     };
   }
 
@@ -153,12 +296,12 @@ async function transitionWorkStatusToNeedsOwnerDecision({
   const targetOption = findByLowerName(
     workStatusField?.options,
     (o) => o?.name,
-    HOLD_WORK_STATUS_OPTION,
+    normalizedTarget,
   );
 
   if (!workStatusField || !targetOption) {
     core?.warning?.(
-      `Could not transition issue #${issueNumber} Work status to ${HOLD_WORK_STATUS_OPTION}: repository issue field or option not found.`,
+      `Could not transition issue #${issueNumber} Work status to ${normalizedTarget}: repository issue field or option not found.`,
     );
     return { updated: false, reason: "field-or-option-missing", value: "" };
   }
@@ -210,12 +353,128 @@ async function transitionWorkStatusToNeedsOwnerDecision({
   };
 }
 
+async function transitionWorkStatusToNeedsOwnerDecision({
+  github,
+  context,
+  core,
+  issueNumber,
+}) {
+  return transitionWorkStatus({
+    github,
+    context,
+    core,
+    issueNumber,
+    targetOptionName: HOLD_WORK_STATUS_OPTION,
+  });
+}
+
+async function recordWorkFailure({
+  issueClient,
+  context,
+  core,
+  env,
+  issueNumber,
+  failureClass,
+  nowMs,
+}) {
+  const comments = await listIssueComments(
+    issueClient,
+    context.repo,
+    issueNumber,
+  );
+  const priorMarkers = parseFailureMarkers(comments.map((c) => c?.body || ""));
+  const nonRateLimitMarkers = priorMarkers.filter(
+    (m) => m.failureClass !== "rate-limit",
+  );
+  const priorAttempts = nonRateLimitMarkers.reduce(
+    (max, m, idx) => Math.max(max, m.attempt || 0, idx + 1),
+    0,
+  );
+  const attempt = priorAttempts + 1;
+  const runUrl = buildRunUrl(context);
+
+  let status = "failed";
+  let summary = "";
+  let issueAction = "recorded-failure-cooldown";
+  let nextAfter = "";
+  let targetWorkStatus = "";
+  let transition = null;
+
+  if (failureClass === "max-turns") {
+    targetWorkStatus = NEEDS_SPEC_WORK_STATUS_OPTION;
+    transition = await transitionWorkStatus({
+      github: issueClient,
+      context,
+      core,
+      issueNumber,
+      targetOptionName: targetWorkStatus,
+    });
+    status = "needs-spec";
+    summary = `Factory Work exceeded maxTurns (attempt ${attempt}); split issue into smaller work items.`;
+    issueAction = transition.updated
+      ? "escalated-needs-spec"
+      : transition.reason === "already-needs-spec"
+        ? "escalated-already-needs-spec"
+        : "escalated-work-status-missing";
+  } else if (failureClass === "rate-limit") {
+    nextAfter = new Date(nowMs + RATE_LIMIT_COOLDOWN_MS).toISOString();
+    status = "rate-limited";
+    summary = `Factory Work hit rate-limit; cooling down until ${nextAfter}.`;
+    issueAction = "recorded-rate-limit-cooldown";
+  } else {
+    const cooldownMs =
+      attempt >= INFRA_ESCALATION_ATTEMPT_THRESHOLD
+        ? INFRA_ESCALATED_COOLDOWN_MS
+        : INFRA_FIRST_COOLDOWN_MS;
+    nextAfter = new Date(nowMs + cooldownMs).toISOString();
+    if (attempt >= INFRA_ESCALATION_ATTEMPT_THRESHOLD) {
+      targetWorkStatus = HOLD_WORK_STATUS_OPTION;
+      transition = await transitionWorkStatus({
+        github: issueClient,
+        context,
+        core,
+        issueNumber,
+        targetOptionName: targetWorkStatus,
+      });
+      status = "needs-human";
+      summary = `Factory Work failed (${failureClass}, attempt ${attempt}); escalated to ${HOLD_WORK_STATUS_OPTION}.`;
+      issueAction = transition.updated
+        ? "escalated-needs-owner-decision"
+        : transition.reason === "already-needs-owner-decision"
+          ? "escalated-already-needs-owner-decision"
+          : "escalated-work-status-missing";
+    } else {
+      status = "failed";
+      summary = `Factory Work failed (${failureClass}, attempt ${attempt}); cooling down until ${nextAfter}.`;
+      issueAction = "recorded-failure-cooldown";
+    }
+  }
+
+  const body = buildFailureComment({
+    failureClass,
+    attempt,
+    nextAfter,
+    slotId: env.SLOT_ID,
+    runUrl,
+    targetWorkStatus,
+    workStatusTransition: transition,
+  });
+  await issueClient.rest.issues.createComment({
+    ...context.repo,
+    issue_number: issueNumber,
+    body,
+  });
+
+  return { status, summary, issueAction };
+}
+
 async function publishWork({
   github,
   issueGithub,
   context,
   core,
   env = process.env,
+  now = () => Date.now(),
 }) {
   const prClient = github;
   const issueClient = issueGithub || github;
@@ -234,117 +493,140 @@ async function publishWork({
       ? parsedIssue
       : null;
 
-  if (env.ARTIFACT_NAME) {
-    const filePath = path.join(env.OUTPUT_DIR || "", env.ARTIFACT_NAME);
-    if (fs.existsSync(filePath)) {
-      const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
-      status = normalizeWorkStatus(data.status);
-      const tdd = data.tdd_proof || {};
-      tddVerified = String(
-        !tdd.applicable ||
-          Boolean(tdd.failed_before_fix && tdd.passed_after_fix),
-      );
-      tidyDiff = String(Boolean(data.tidy_diff_applied));
-      const rawSummary = String(data.summary || "").trim();
-      summary = rawSummary;
-      const escalationReason = String(data.escalation_reason || "").trim();
-      const verificationCommands = Array.isArray(data.verification_commands)
-        ? data.verification_commands
-        : [];
-      const runUrl = buildRunUrl(context);
+  const pushWorkFailed =
+    String(env.PUSH_WORK_RESULT || "").trim() === "failure";
+  const resolveOutcome = String(env.RESOLVE_OUTCOME || "").trim();
+  const filePath = env.ARTIFACT_NAME
+    ? path.join(env.OUTPUT_DIR || "", env.ARTIFACT_NAME)
+    : "";
+  const hasArtifact = Boolean(filePath && fs.existsSync(filePath));
 
-      if (status === "ready") {
-        if (env.PUSHED !== "true" || !env.BRANCH) {
-          status = "needs-human";
-          summary = rawSummary
-            ? `Work leg reported ready without an applicable exported patch. ${rawSummary}`
-            : "Work leg reported ready without an applicable exported patch";
-        } else {
-          const bodyFile = env.NORMALIZED_BODY_FILE || "";
-          if (!bodyFile || !fs.existsSync(bodyFile)) {
-            throw new Error(
-              "Normalized PR body file missing; run-factory-core normalize-pr-body must precede publish.",
-            );
-          }
-          const safeBody = fs.readFileSync(bodyFile, "utf8");
-          const existing = await prClient.rest.pulls.list({
-            ...context.repo,
-            head: `${context.repo.owner}:${env.BRANCH}`,
-            state: "open",
-          });
-          if (existing.data.length > 0) {
-            prNumber = String(existing.data[0].number);
-          } else {
-            const created = await prClient.rest.pulls.create({
-              ...context.repo,
-              title: String(
-                data.pr_title || `feat: resolve issue #${env.SELECTED_ISSUE}`,
-              ),
-              head: env.BRANCH,
-              base: env.DEFAULT_BRANCH || "main",
-              body: safeBody,
-              draft: false,
-            });
-            prNumber = String(created.data.number);
-          }
-          issueAction = "pr-opened";
+  if (hasArtifact && !pushWorkFailed) {
+    const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    status = normalizeWorkStatus(data.status);
+    const tdd = data.tdd_proof || {};
+    tddVerified = String(
+      !tdd.applicable || Boolean(tdd.failed_before_fix && tdd.passed_after_fix),
+    );
+    tidyDiff = String(Boolean(data.tidy_diff_applied));
+    const rawSummary = String(data.summary || "").trim();
+    summary = rawSummary;
+    const escalationReason = String(data.escalation_reason || "").trim();
+    const verificationCommands = Array.isArray(data.verification_commands)
+      ? data.verification_commands
+      : [];
+    const runUrl = buildRunUrl(context);
+
+    if (status === "ready") {
+      if (env.PUSHED !== "true" || !env.BRANCH) {
+        status = "needs-human";
+        summary = rawSummary
+          ? `Work leg reported ready without an applicable exported patch. ${rawSummary}`
+          : "Work leg reported ready without an applicable exported patch";
+      } else {
+        const bodyFile = env.NORMALIZED_BODY_FILE || "";
+        if (!bodyFile || !fs.existsSync(bodyFile)) {
+          throw new Error(
+            "Normalized PR body file missing; run-factory-core normalize-pr-body must precede publish.",
+          );
         }
-      }
-
-      if (status === "already-fixed" && issueNumber !== null) {
-        const body = buildIssueOutcomeComment({
-          status,
-          slotId: env.SLOT_ID,
-          summary,
-          escalationReason,
-          verificationCommands,
-          runUrl,
-        });
-        await issueClient.rest.issues.createComment({
+        const safeBody = fs.readFileSync(bodyFile, "utf8");
+        const existing = await prClient.rest.pulls.list({
           ...context.repo,
-          issue_number: issueNumber,
-          body,
+          head: `${context.repo.owner}:${env.BRANCH}`,
+          state: "open",
         });
-        await issueClient.rest.issues.update({
-          ...context.repo,
-          issue_number: issueNumber,
-          state: "closed",
-          state_reason: "completed",
-        });
-        issueAction = "closed-already-fixed";
-      } else if (
-        status !== "ready" &&
-        status !== "already-fixed" &&
-        status !== "skipped" &&
-        issueNumber !== null
-      ) {
-        const transition = await transitionWorkStatusToNeedsOwnerDecision({
-          github: issueClient,
-          context,
-          core,
-          issueNumber,
-        });
-        const body = buildIssueOutcomeComment({
-          status,
-          slotId: env.SLOT_ID,
-          summary,
-          escalationReason,
-          verificationCommands,
-          runUrl,
-          workStatusTransition: transition,
-        });
-        await issueClient.rest.issues.createComment({
-          ...context.repo,
-          issue_number: issueNumber,
-          body,
-        });
-        issueAction = transition.updated
-          ? "escalated-needs-owner-decision"
-          : transition.reason === "already-needs-owner-decision"
-            ? "escalated-already-needs-owner-decision"
-            : "escalated-work-status-missing";
+        if (existing.data.length > 0) {
+          prNumber = String(existing.data[0].number);
+        } else {
+          const created = await prClient.rest.pulls.create({
+            ...context.repo,
+            title: String(
+              data.pr_title || `feat: resolve issue #${env.SELECTED_ISSUE}`,
+            ),
+            head: env.BRANCH,
+            base: env.DEFAULT_BRANCH || "main",
+            body: safeBody,
+            draft: false,
+          });
+          prNumber = String(created.data.number);
+        }
+        issueAction = "pr-opened";
       }
     }
+
+    if (status === "already-fixed" && issueNumber !== null) {
+      const body = buildIssueOutcomeComment({
+        status,
+        slotId: env.SLOT_ID,
+        summary,
+        escalationReason,
+        verificationCommands,
+        runUrl,
+      });
+      await issueClient.rest.issues.createComment({
+        ...context.repo,
+        issue_number: issueNumber,
+        body,
+      });
+      await issueClient.rest.issues.update({
+        ...context.repo,
+        issue_number: issueNumber,
+        state: "closed",
+        state_reason: "completed",
+      });
+      issueAction = "closed-already-fixed";
+    } else if (
+      status !== "ready" &&
+      status !== "already-fixed" &&
+      status !== "skipped" &&
+      issueNumber !== null
+    ) {
+      const transition = await transitionWorkStatusToNeedsOwnerDecision({
+        github: issueClient,
+        context,
+        core,
+        issueNumber,
+      });
+      const body = buildIssueOutcomeComment({
+        status,
+        slotId: env.SLOT_ID,
+        summary,
+        escalationReason,
+        verificationCommands,
+        runUrl,
+        workStatusTransition: transition,
+      });
+      await issueClient.rest.issues.createComment({
+        ...context.repo,
+        issue_number: issueNumber,
+        body,
+      });
+      issueAction = transition.updated
+        ? "escalated-needs-owner-decision"
+        : transition.reason === "already-needs-owner-decision"
+          ? "escalated-already-needs-owner-decision"
+          : "escalated-work-status-missing";
+    }
+  } else if (
+    issueNumber !== null &&
+    (pushWorkFailed || resolveOutcome !== "skipped")
+  ) {
+    const failureClass = pushWorkFailed
+      ? "push-work"
+      : normalizeFailureClass(env.RESOLVE_FAILURE_CLASS);
+    const recorded = await recordWorkFailure({
+      issueClient,
+      context,
+      core,
+      env,
+      issueNumber,
+      failureClass,
+      nowMs: now(),
+    });
+    status = recorded.status;
+    summary = recorded.summary;
+    issueAction = recorded.issueAction;
   }
 
   core.setOutput("work-status", status);
@@ -383,9 +665,18 @@ async function publishWork({
 module.exports = {
   FIELD_API_VERSION,
   HOLD_WORK_STATUS_OPTION,
+  INFRA_ESCALATED_COOLDOWN_MS,
+  INFRA_ESCALATION_ATTEMPT_THRESHOLD,
+  INFRA_FIRST_COOLDOWN_MS,
+  NEEDS_SPEC_WORK_STATUS_OPTION,
   OUTCOME_COMMENT_MARKER,
+  RATE_LIMIT_COOLDOWN_MS,
+  buildFailureComment,
   buildIssueOutcomeComment,
+  formatFailureMarker,
+  parseFailureMarkers,
   publishWork,
   sanitizeCommentText,
+  transitionWorkStatus,
   transitionWorkStatusToNeedsOwnerDecision,
 };
