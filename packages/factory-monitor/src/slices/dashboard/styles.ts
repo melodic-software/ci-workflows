@@ -176,6 +176,17 @@ h2 { margin: 1.75rem 0 0.75rem; font-size: 1.15rem; color: var(--text-primary); 
   gap: 0.85rem;
   margin-bottom: 1.5rem;
 }
+.spend-category-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+.spend-split-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0.85rem;
+}
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);

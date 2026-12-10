@@ -173,15 +173,21 @@ export function startDashboardServer(
       return;
     }
     if (url.pathname === "/api/bottlenecks") {
+      const viewModel = buildDashboardViewModel(snap, effectiveRenderOptions);
+      const sanitizedBottlenecks = viewModel.snapshot.bottlenecks;
       const payload = {
-        ...snap.bottlenecks,
+        ...sanitizedBottlenecks,
         mainRedDurationMs:
-          snap.bottlenecks.mainRedDurationMs ?? snap.mainRedDurationMs ?? null,
+          sanitizedBottlenecks.mainRedDurationMs ??
+          viewModel.snapshot.mainRedDurationMs ??
+          null,
         mainRedByRepo:
-          snap.bottlenecks.mainRedByRepo &&
-          snap.bottlenecks.mainRedByRepo.length > 0
-            ? snap.bottlenecks.mainRedByRepo
-            : (snap.mainRedByRepo ?? []),
+          sanitizedBottlenecks.mainRedByRepo &&
+          sanitizedBottlenecks.mainRedByRepo.length > 0
+            ? sanitizedBottlenecks.mainRedByRepo
+            : viewModel.snapshot.mainRedByRepo,
+        spendBreakdown: viewModel.spendBreakdown,
+        wasteSummary: viewModel.wasteSummary,
       };
       sendResponse(
         res,

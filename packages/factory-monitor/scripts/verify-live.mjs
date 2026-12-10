@@ -81,6 +81,60 @@ function isRecord(value) {
 }
 
 /**
+ * Validate spend/waste KPI rollup fields shared across `/api/state` and `/api/bottlenecks`.
+ * @param {Record<string, unknown>} rollup
+ * @param {string} prefix
+ * @param {string[]} errors
+ */
+function validateSpendRollupFields(rollup, prefix, errors) {
+  const tokenUsage = rollup.tokenUsage;
+  if (!isRecord(tokenUsage)) {
+    errors.push(`missing ${prefix}.tokenUsage`);
+  } else if (typeof tokenUsage.totalCacheCreationTokens !== "number") {
+    errors.push(`missing ${prefix}.tokenUsage.totalCacheCreationTokens`);
+  }
+
+  const byCat = rollup.spendByCategory;
+  if (!isRecord(byCat)) {
+    errors.push(`missing ${prefix}.spendByCategory`);
+  } else {
+    for (const cat of ["factory", "evals", "maintenance"]) {
+      if (!isRecord(byCat[cat])) {
+        errors.push(`missing ${prefix}.spendByCategory.${cat}`);
+      }
+    }
+  }
+  if (!Array.isArray(rollup.spendByLane)) {
+    errors.push(`${prefix}.spendByLane must be an array`);
+  }
+  if (!isRecord(rollup.spendByCredential)) {
+    errors.push(`missing ${prefix}.spendByCredential`);
+  }
+  if (!isRecord(rollup.spendByModel)) {
+    errors.push(`missing ${prefix}.spendByModel`);
+  }
+  const waste = rollup.wasteSummary;
+  if (!isRecord(waste)) {
+    errors.push(`missing ${prefix}.wasteSummary`);
+  } else {
+    for (const key of [
+      "maxTurnsCount",
+      "maxTurnsCostUsd",
+      "fallbackHandoffCount",
+      "fallbackCostUsd",
+      "failedRunCostUsd",
+    ]) {
+      if (typeof waste[key] !== "number") {
+        errors.push(`missing ${prefix}.wasteSummary.${key}`);
+      }
+    }
+    if (!isRecord(waste.handoffReasons)) {
+      errors.push(`missing ${prefix}.wasteSummary.handoffReasons`);
+    }
+  }
+}
+
+/**
  * Validate rendered HTML response from `/` or `/lane-factory-trends.html`.
  * @param {string} route
  * @param {{ readonly status: number; readonly body: string; readonly latencyMs: number; readonly maxLatencyMs: number }} probe
@@ -104,6 +158,9 @@ export function validateHtmlEndpoint(route, probe) {
   }
   if (!probe.body.includes('data-section="dod-scorecard"')) {
     errors.push("missing DoD scorecard section");
+  }
+  if (!probe.body.includes('data-section="spend-waste"')) {
+    errors.push("missing spend-waste breakdown section");
   }
   if (!/Pending:\s*0\b/u.test(probe.body)) {
     errors.push("expected Pending: 0 in rendered DoD scorecard");
@@ -188,6 +245,12 @@ export function validateStateJson(probe) {
           );
         }
       }
+      if (!isRecord(parsed.spendBreakdown)) {
+        errors.push("missing spendBreakdown object");
+      }
+      if (!isRecord(parsed.wasteSummary)) {
+        errors.push("missing wasteSummary object");
+      }
       const snap = parsed.snapshot;
       if (!isRecord(snap)) {
         errors.push("missing snapshot object");
@@ -195,6 +258,14 @@ export function validateStateJson(probe) {
         if (!isRecord(snap.status)) errors.push("missing snapshot.status");
         if (!isRecord(snap.bottlenecks)) {
           errors.push("missing snapshot.bottlenecks");
+        } else if (isRecord(snap.bottlenecks.kpiRollup)) {
+          validateSpendRollupFields(
+            snap.bottlenecks.kpiRollup,
+            "snapshot.bottlenecks.kpiRollup",
+            errors,
+          );
+        } else {
+          errors.push("missing snapshot.bottlenecks.kpiRollup");
         }
         if (!Array.isArray(snap.mainRedByRepo)) {
           errors.push("snapshot.mainRedByRepo must be an array");
@@ -281,6 +352,13 @@ export function validateBottlenecksJson(probe) {
             "missing kpiRollup.autonomousMerge.laneEligibleAutonomousMergeShare",
           );
         }
+        validateSpendRollupFields(rollup, "kpiRollup", errors);
+      }
+      if (!isRecord(parsed.spendBreakdown)) {
+        errors.push("missing spendBreakdown object");
+      }
+      if (!isRecord(parsed.wasteSummary)) {
+        errors.push("missing wasteSummary object");
       }
     }
   }

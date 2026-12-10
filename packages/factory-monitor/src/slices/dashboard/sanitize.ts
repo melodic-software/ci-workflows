@@ -3,22 +3,31 @@
  * Zero I/O. Ensures every numeric field is a finite number (or null) before view-model calculation or rendering.
  */
 
-import type { KpiRollup } from "@melodic-software/factory-core";
+import type {
+  ComputedKpiRollup,
+  KpiRollup,
+} from "@melodic-software/factory-core";
 import type {
   BottleneckFinding,
   BottlenecksReport,
   FleetStatusReport,
   PerfBudgetOffender,
-  RateLimitBudgetState,
   RepoFleetStatus,
   TraceQueryReport,
-  WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 import {
+  sanitizeBudgetState,
   sanitizeMainRedByRepo,
   sanitizeRunnerQueueWait,
+  sanitizeWorktreeReport,
 } from "./sanitize-conventions.ts";
+import {
+  buildSanitizedSpendBreakdown,
+  sanitizeSpendBreakdowns,
+} from "./sanitize-spend.ts";
+
+export { sanitizeBudgetState, sanitizeWorktreeReport };
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -42,7 +51,7 @@ function toFiniteNumberArray(value: unknown): readonly number[] {
 export function sanitizeKpiRollup(
   raw: KpiRollup,
   fallbackObservedAt: string,
-): KpiRollup {
+): ComputedKpiRollup {
   const r = asRecord(raw);
   const lead = asRecord(r.e2eLeadTime);
   const skip = asRecord(r.workflowSkipRepeat);
@@ -53,6 +62,7 @@ export function sanitizeKpiRollup(
   const auto = asRecord(r.autonomousMerge);
   const rev = asRecord(r.postMergeRevert);
   const perf = asRecord(r.perfBudget);
+  const spendBreakdowns = sanitizeSpendBreakdowns(r);
 
   return Object.freeze({
     schemaVersion: 1 as const,
@@ -96,6 +106,7 @@ export function sanitizeKpiRollup(
       totalInputTokens: toFiniteNumber(tok.totalInputTokens),
       totalOutputTokens: toFiniteNumber(tok.totalOutputTokens),
       totalCacheReadTokens: toFiniteNumber(tok.totalCacheReadTokens),
+      totalCacheCreationTokens: toFiniteNumber(tok.totalCacheCreationTokens),
       peakLegTokens: toFiniteNumber(tok.peakLegTokens),
       peakRunTokens: toFiniteNumber(tok.peakRunTokens),
       totalCostUsd: toFiniteNumber(tok.totalCostUsd),
@@ -154,6 +165,7 @@ export function sanitizeKpiRollup(
       p95DurationMs: toNullableFiniteNumber(perf.p95DurationMs),
       budgetMs: toFiniteNumber(perf.budgetMs, 300_000),
     }),
+    ...spendBreakdowns,
   });
 }
 
@@ -279,11 +291,12 @@ export function sanitizeBottlenecksReport(
   const mainRedDurationMs = toNullableFiniteNumber(r.mainRedDurationMs);
   const mainRedByRepo = sanitizeMainRedByRepo(r.mainRedByRepo);
   const runnerQueueWait = sanitizeRunnerQueueWait(r.runnerQueueWait);
+  const kpiRollup = sanitizeKpiRollup(raw.kpiRollup, fallbackObservedAt);
 
   return Object.freeze({
     schemaVersion: 1 as const,
     observedAt: toStr(r.observedAt, fallbackObservedAt) || fallbackObservedAt,
-    kpiRollup: sanitizeKpiRollup(raw.kpiRollup, fallbackObservedAt),
+    kpiRollup,
     bottlenecks,
     ...(mainRedDurationMs !== null && mainRedDurationMs >= 0
       ? { mainRedDurationMs }
@@ -292,6 +305,8 @@ export function sanitizeBottlenecksReport(
         : {}),
     ...(Array.isArray(r.mainRedByRepo) ? { mainRedByRepo } : {}),
     ...(runnerQueueWait !== undefined ? { runnerQueueWait } : {}),
+    spendBreakdown: buildSanitizedSpendBreakdown(kpiRollup),
+    wasteSummary: kpiRollup.wasteSummary,
   });
 }
 
@@ -341,56 +356,5 @@ export function sanitizeTraceReport(
     schemaVersion: 1 as const,
     observedAt: toStr(r.observedAt, fallbackObservedAt) || fallbackObservedAt,
     traces,
-  });
-}
-
-export function sanitizeBudgetState(
-  raw: RateLimitBudgetState,
-): RateLimitBudgetState {
-  const r = asRecord(raw);
-  return Object.freeze({
-    requestsSent: toFiniteNumber(r.requestsSent),
-    notModifiedHits: toFiniteNumber(r.notModifiedHits),
-    remaining: toNullableFiniteNumber(r.remaining),
-    limit: toNullableFiniteNumber(r.limit),
-    resetAtIso: typeof r.resetAtIso === "string" ? r.resetAtIso : null,
-    peakUtilizationRatio: toFiniteNumber(r.peakUtilizationRatio),
-  });
-}
-
-export function sanitizeWorktreeReport(
-  raw: WorktreeAuditReport,
-  fallbackObservedAt: string,
-): WorktreeAuditReport {
-  const r = asRecord(raw);
-  const rawEntries = Array.isArray(r.entries) ? r.entries : [];
-  const entries = Object.freeze(
-    rawEntries.map((entry) => {
-      const wt = asRecord(entry);
-      const reasons = Array.isArray(wt.reasons)
-        ? wt.reasons.map((item) => String(item ?? ""))
-        : [];
-      return Object.freeze({
-        path: toStr(wt.path),
-        branch: toStr(wt.branch),
-        headSha: toStr(wt.headSha),
-        dirty: wt.dirty === true,
-        detached: wt.detached === true,
-        locked: wt.locked === true,
-        stale: wt.stale === true,
-        reasons: Object.freeze(reasons),
-      });
-    }),
-  );
-
-  return Object.freeze({
-    schemaVersion: 1 as const,
-    observedAt: toStr(r.observedAt, fallbackObservedAt) || fallbackObservedAt,
-    readOnly: true as const,
-    totalWorktrees: toFiniteNumber(r.totalWorktrees, entries.length),
-    dirtyCount: toFiniteNumber(r.dirtyCount),
-    staleCount: toFiniteNumber(r.staleCount),
-    lockedCount: toFiniteNumber(r.lockedCount),
-    entries,
   });
 }

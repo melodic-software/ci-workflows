@@ -131,7 +131,17 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const sinceCutoffMs = parseSinceCutoff(options.since)?.ms ?? null;
   const telemetryCollector = createTelemetryCollector({
     client,
+    nowMs,
     ...(options.since ? { since: options.since } : {}),
+    ...(options.cacheFilePath !== undefined
+      ? { cacheFilePath: options.cacheFilePath }
+      : {}),
+    ...(options.maxColdArtifactsPerRepo !== undefined
+      ? { maxColdArtifactsPerRepo: options.maxColdArtifactsPerRepo }
+      : {}),
+    ...(options.maxArtifactPages !== undefined
+      ? { maxArtifactPages: options.maxArtifactPages }
+      : {}),
     onWarning: (repository, message) => {
       activeCycleErrors.push(
         Object.freeze({

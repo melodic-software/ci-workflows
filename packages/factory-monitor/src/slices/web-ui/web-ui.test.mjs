@@ -467,3 +467,130 @@ test("web-ui exposes per-repo mainRedByRepo and runnerQueueWait on /api/state, /
     await server.close();
   }
 });
+
+test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/Waste HTML section with zero secret leakage", async () => {
+  const observedAt = "2026-12-10T12:00:00Z";
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      {
+        kind: "lane-outcome",
+        lane: "factory-work",
+        stage: "work",
+        outcome: "failure",
+        failureClass: "max-turns",
+        handoff: true,
+        handoffReason: "quota-exhausted",
+        credential: "CLAUDE_PRIMARY_OAUTH",
+        models: ["claude-opus-4-6"],
+        runId: 5001,
+        costUsd: 1.75,
+        usage: {
+          input: 18_000,
+          output: 4_000,
+          cacheRead: 9_000,
+          cacheCreation: 2_500,
+        },
+      },
+      {
+        kind: "lane-outcome",
+        lane: "pr-run-plugin-evals",
+        stage: "evals",
+        outcome: "success",
+        credential: "CLAUDE_EVAL_KEY",
+        models: ["claude-sonnet-4-6"],
+        runId: 5002,
+        costUsd: 0.65,
+        usage: {
+          input: 8_000,
+          output: 2_000,
+          cacheRead: 3_000,
+          cacheCreation: 1_200,
+        },
+      },
+      {
+        kind: "lane-outcome",
+        lane: "upstream-apply-changelog",
+        stage: "maintenance",
+        spendCategory: "maintenance",
+        outcome: "success",
+        credential: "sk-ant-should-never-appear-in-output",
+        models: ["claude-sonnet-4-6"],
+        runId: 5003,
+        costUsd: 0.25,
+        usage: {
+          input: 4_000,
+          output: 1_000,
+          cacheRead: 1_000,
+          cacheCreation: 300,
+        },
+      },
+    ],
+  });
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status: computeFleetStatus([], { observedAt }),
+      bottlenecks,
+      traces: queryTraces([], { observedAt }),
+    }),
+  });
+  try {
+    const stateRes = await fetch(`${server.url}/api/state`);
+    assert.equal(stateRes.status, 200);
+    const state = await stateRes.json();
+    assert.equal(
+      state.snapshot.bottlenecks.kpiRollup.tokenUsage.totalCacheCreationTokens,
+      4_000,
+    );
+    assert.equal(state.spendBreakdown.totalCacheCreationTokens, 4_000);
+    assert.equal(state.spendBreakdown.spendByCategory.factory.costUsd, 1.75);
+    assert.equal(state.spendBreakdown.spendByCategory.evals.costUsd, 0.65);
+    assert.equal(
+      state.spendBreakdown.spendByCategory.maintenance.costUsd,
+      0.25,
+    );
+    assert.equal(state.spendBreakdown.spendByLane.length, 3);
+    assert.equal(
+      state.spendBreakdown.spendByCredential.CLAUDE_PRIMARY_OAUTH?.costUsd,
+      1.75,
+    );
+    assert.equal(
+      state.spendBreakdown.spendByModel["claude-opus-4-6"]?.costUsd,
+      1.75,
+    );
+    assert.equal(state.wasteSummary.maxTurnsCount, 1);
+    assert.equal(state.wasteSummary.fallbackHandoffCount, 1);
+    assert.equal(
+      JSON.stringify(state).includes("sk-ant-should-never-appear"),
+      false,
+    );
+
+    const bRes = await fetch(`${server.url}/api/bottlenecks`);
+    assert.equal(bRes.status, 200);
+    const bJson = await bRes.json();
+    assert.equal(bJson.kpiRollup.tokenUsage.totalCacheCreationTokens, 4_000);
+    assert.equal(bJson.spendBreakdown.spendByCategory.evals.costUsd, 0.65);
+    assert.equal(bJson.wasteSummary.maxTurnsCount, 1);
+    assert.equal(
+      JSON.stringify(bJson).includes("sk-ant-should-never-appear"),
+      false,
+    );
+
+    const htmlRes = await fetch(`${server.url}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /data-section="spend-waste"/u);
+    assert.match(html, /Quota, Spend &amp; Waste Breakdown/u);
+    assert.match(html, /CacheCreate 4\.0k/u);
+    assert.match(html, /Factory \$1\.75 \/ Evals \$0\.65 \/ Maint \$0\.25/u);
+    assert.match(html, /CLAUDE_PRIMARY_OAUTH/u);
+    assert.match(html, /claude-opus-4-6/u);
+    assert.match(html, /quota-exhausted: 1/u);
+    assert.equal(html.includes("sk-ant-should-never-appear"), false);
+    assert.doesNotMatch(html, /\bNaN\b/u);
+    assert.doesNotMatch(html, /\bundefined\b/u);
+    assert.doesNotMatch(html, /\u2014/u);
+  } finally {
+    await server.close();
+  }
+});

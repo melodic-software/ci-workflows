@@ -319,6 +319,7 @@ test("createTelemetryCollector parallelizes repos and artifact downloads (cap 20
 
   const collector = createTelemetryCollector({
     client,
+    maxColdArtifactsPerRepo: 20,
     onWarning: (repository, message) => warnings.push({ repository, message }),
   });
 

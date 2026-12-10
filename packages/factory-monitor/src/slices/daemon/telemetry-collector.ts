@@ -1,6 +1,7 @@
 /**
- * Live GitHub Actions workflow runs, OTel artifact ZIPs, merged PR lead times,
- * open PR CI-hold churn, and WIP concurrency collector for `slices/daemon`.
+ * Live GitHub Actions workflow runs, paginated OTel artifact ZIPs, bounded on-disk
+ * artifact cache, merged PR lead times, open PR CI-hold churn, and WIP concurrency
+ * collector for `slices/daemon`.
  */
 
 import type {
@@ -8,6 +9,18 @@ import type {
   RepoConventionSummary,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
+import {
+  ARTIFACT_CACHE_TTL_MS,
+  type CachedArtifactEntry,
+  loadArtifactDiskCache,
+  MAX_ARTIFACT_CACHE_SIZE,
+  saveArtifactDiskCache,
+} from "./artifact-disk-cache.ts";
+import {
+  collectRepoArtifactsBatch,
+  DEFAULT_MAX_ARTIFACT_PAGES,
+  DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
+} from "./artifact-pagination.ts";
 import {
   collectCoveredCiHoldKeys,
   enrichArtifactRecordsWithRunTiming,
@@ -22,23 +35,13 @@ import {
 import {
   filterMergedPrsSince,
   filterRecordsSince,
-  isIsoAtOrAfterCutoff,
   parseSinceCutoff,
 } from "./telemetry-since.ts";
 import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts";
-import { parseTelemetryArtifactZip } from "./zip-extractor.ts";
 
-const MAX_ARTIFACT_CACHE_SIZE = 400;
 const MAX_CONCURRENCY_HISTORY = 24;
 const DEFAULT_REPO_CONCURRENCY = 4;
 const DEFAULT_ARTIFACT_CONCURRENCY = 4;
-const DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO = 20;
-
-interface CachedArtifact {
-  readonly records: readonly Record<string, unknown>[];
-  readonly spanRunIds: readonly string[];
-  readonly laneOutcomeRunIds: readonly string[];
-}
 
 export interface TelemetryCollectorOptions {
   readonly client: GitHubEtagClient;
@@ -46,6 +49,10 @@ export interface TelemetryCollectorOptions {
   readonly repoConcurrency?: number;
   readonly artifactConcurrency?: number;
   readonly maxColdArtifactsPerRepo?: number;
+  readonly maxArtifactPages?: number;
+  readonly cacheFilePath?: string | null;
+  readonly artifactCacheTtlMs?: number;
+  readonly nowMs?: () => number;
   readonly since?: string;
   readonly onWarning?: (repository: string, message: string) => void;
 }
@@ -74,18 +81,28 @@ export {
 
 /**
  * Create a live GitHub telemetry collector with ETag caching, bounded concurrency,
- * cold-start artifact capping, optional `since` cutover filtering, and dedicated
- * Intake/Dossier workflow stage coverage.
+ * paginated artifact discovery, optional on-disk JSONL persistence, `since` cutover
+ * filtering, and dedicated Intake/Dossier workflow stage coverage.
  */
 export function createTelemetryCollector(
   options: TelemetryCollectorOptions,
 ): TelemetryCollector {
   const { client, onWarning } = options;
+  const nowMs = options.nowMs ?? Date.now;
   const defaultCutoff = parseSinceCutoff(options.since);
   const maxCacheSize = Math.max(
     1,
     options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE,
   );
+  const cacheTtlMs = Math.max(
+    1,
+    options.artifactCacheTtlMs ?? ARTIFACT_CACHE_TTL_MS,
+  );
+  const cacheFilePath =
+    typeof options.cacheFilePath === "string" &&
+    options.cacheFilePath.trim() !== ""
+      ? options.cacheFilePath.trim()
+      : null;
   const repoConcurrency = Math.max(
     1,
     options.repoConcurrency ?? DEFAULT_REPO_CONCURRENCY,
@@ -98,18 +115,41 @@ export function createTelemetryCollector(
     1,
     options.maxColdArtifactsPerRepo ?? DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO,
   );
-  const artifactCache = new Map<number, CachedArtifact>();
+  const maxArtifactPages = Math.max(
+    1,
+    options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES,
+  );
+  const artifactCache = new Map<number, CachedArtifactEntry>();
   const concurrencyHistory: Record<string, unknown>[] = [];
+  let cacheDirty = false;
 
-  function getCachedArtifact(id: number): CachedArtifact | undefined {
+  if (cacheFilePath !== null) {
+    const hydrated = loadArtifactDiskCache({
+      filePath: cacheFilePath,
+      maxEntries: maxCacheSize,
+      ttlMs: cacheTtlMs,
+      nowMs,
+      ...(onWarning ? { onWarning } : {}),
+    });
+    for (const entry of hydrated) {
+      artifactCache.set(entry.id, entry);
+    }
+  }
+
+  function getCachedArtifact(id: number): CachedArtifactEntry | undefined {
     const hit = artifactCache.get(id);
     if (!hit) return undefined;
+    if (cacheFilePath !== null && nowMs() - hit.cachedAtMs > cacheTtlMs) {
+      artifactCache.delete(id);
+      cacheDirty = true;
+      return undefined;
+    }
     artifactCache.delete(id);
     artifactCache.set(id, hit);
     return hit;
   }
 
-  function setCachedArtifact(id: number, entry: CachedArtifact): void {
+  function setCachedArtifact(id: number, entry: CachedArtifactEntry): void {
     if (artifactCache.has(id)) artifactCache.delete(id);
     artifactCache.set(id, entry);
     while (artifactCache.size > maxCacheSize) {
@@ -117,150 +157,9 @@ export function createTelemetryCollector(
       if (oldestKey === undefined) break;
       artifactCache.delete(oldestKey);
     }
-  }
-
-  async function downloadSingleArtifact(
-    owner: string,
-    repo: string,
-    repoKey: string,
-    art: Record<string, unknown>,
-    id: number,
-  ): Promise<CachedArtifact | null> {
-    try {
-      const zipBytes = await client.downloadBinary?.(
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts/${id}/zip`,
-      );
-      if (!zipBytes) return null;
-      const parsed = parseTelemetryArtifactZip(zipBytes, art, repoKey);
-      setCachedArtifact(id, parsed);
-      return parsed;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (msg.includes("HTTP 404") || msg.includes("HTTP 410")) {
-        setCachedArtifact(
-          id,
-          Object.freeze({
-            records: Object.freeze([]),
-            spanRunIds: Object.freeze([]),
-            laneOutcomeRunIds: Object.freeze([]),
-          }),
-        );
-      } else if (!msg.includes("HTTP 403")) {
-        onWarning?.(repoKey, `artifact ${id} download failed: ${msg}`);
-      }
-      return null;
+    if (entry.records.length > 0) {
+      cacheDirty = true;
     }
-  }
-
-  async function collectRepoArtifacts(
-    owner: string,
-    repo: string,
-    repoKey: string,
-    cutoffMs: number | null,
-  ): Promise<{
-    readonly records: Record<string, unknown>[];
-    readonly spanRunIds: Set<string>;
-    readonly laneOutcomeRunIds: Set<string>;
-  }> {
-    const records: Record<string, unknown>[] = [];
-    const spanRunIds = new Set<string>();
-    const laneOutcomeRunIds = new Set<string>();
-
-    let rawArtifacts: Record<string, unknown>[] = [];
-    try {
-      const res = await client.getJson<{
-        artifacts?: Record<string, unknown>[];
-      }>(
-        `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/artifacts?per_page=30`,
-      );
-      if (Array.isArray(res.data?.artifacts)) {
-        rawArtifacts = res.data.artifacts;
-      }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      if (!msg.includes("HTTP 404") && !msg.includes("HTTP 403")) {
-        onWarning?.(repoKey, `actions artifacts fetch failed: ${msg}`);
-      }
-      return { records, spanRunIds, laneOutcomeRunIds };
-    }
-
-    const eligible: {
-      readonly id: number;
-      readonly art: Record<string, unknown>;
-    }[] = [];
-    for (const art of rawArtifacts) {
-      if (art?.expired === true) continue;
-      if (
-        cutoffMs !== null &&
-        !isIsoAtOrAfterCutoff(
-          art?.updated_at || art?.created_at || "",
-          cutoffMs,
-        )
-      ) {
-        continue;
-      }
-      const id = typeof art?.id === "number" ? art.id : null;
-      const name = typeof art?.name === "string" ? art.name : "";
-      if (
-        id === null ||
-        (!name.startsWith("factory-telemetry-") &&
-          !name.startsWith("factory-otel-"))
-      ) {
-        continue;
-      }
-      eligible.push({ id, art });
-      if (eligible.length >= maxColdArtifactsPerRepo) break;
-    }
-
-    const resolvedById = new Map<number, CachedArtifact>();
-    const unseen: {
-      readonly id: number;
-      readonly art: Record<string, unknown>;
-    }[] = [];
-    for (const item of eligible) {
-      const cached = getCachedArtifact(item.id);
-      if (cached) {
-        resolvedById.set(item.id, cached);
-      } else if (
-        client.hasToken &&
-        typeof client.downloadBinary === "function"
-      ) {
-        unseen.push(item);
-      }
-    }
-
-    if (unseen.length > 0) {
-      const downloaded = await runWithConcurrency(
-        unseen,
-        artifactConcurrency,
-        async (item) => ({
-          id: item.id,
-          entry: await downloadSingleArtifact(
-            owner,
-            repo,
-            repoKey,
-            item.art,
-            item.id,
-          ),
-        }),
-      );
-      for (const item of downloaded) {
-        if (item.entry) resolvedById.set(item.id, item.entry);
-      }
-    }
-
-    for (const item of eligible) {
-      const entry = resolvedById.get(item.id);
-      if (!entry) continue;
-      const filteredRecords = filterRecordsSince(entry.records, cutoffMs);
-      records.push(...filteredRecords);
-      if (filteredRecords.length > 0 || cutoffMs === null) {
-        for (const rid of entry.spanRunIds) spanRunIds.add(rid);
-        for (const rid of entry.laneOutcomeRunIds) laneOutcomeRunIds.add(rid);
-      }
-    }
-
-    return { records, spanRunIds, laneOutcomeRunIds };
   }
 
   async function collectRepoClosedPrs(
@@ -311,7 +210,23 @@ export function createTelemetryCollector(
           input.conventions?.get(repoKey) ?? snapshot?.convention;
 
         const [artifactData, prEvents] = await Promise.all([
-          collectRepoArtifacts(target.owner, target.repo, repoKey, cutoffMs),
+          collectRepoArtifactsBatch({
+            client,
+            owner: target.owner,
+            repo: target.repo,
+            repoKey,
+            cutoffMs,
+            maxColdArtifactsPerRepo,
+            maxArtifactPages,
+            artifactConcurrency,
+            getCachedArtifact,
+            setCachedArtifact,
+            allCachedEntries: () => artifactCache.values(),
+            diskCacheEnabled: cacheFilePath !== null,
+            cacheTtlMs,
+            nowMs,
+            ...(onWarning ? { onWarning } : {}),
+          }),
           collectRepoClosedPrs(target.owner, target.repo, repoKey, cutoffMs),
         ]);
 
@@ -343,6 +258,18 @@ export function createTelemetryCollector(
 
     for (const batch of perRepoRecords) {
       combined.push(...batch);
+    }
+
+    if (cacheFilePath !== null && cacheDirty) {
+      cacheDirty = false;
+      saveArtifactDiskCache({
+        filePath: cacheFilePath,
+        entries: [...artifactCache.values()],
+        maxEntries: maxCacheSize,
+        ttlMs: cacheTtlMs,
+        nowMs,
+        ...(onWarning ? { onWarning } : {}),
+      });
     }
 
     const coveredCiHoldKeys = collectCoveredCiHoldKeys(combined);

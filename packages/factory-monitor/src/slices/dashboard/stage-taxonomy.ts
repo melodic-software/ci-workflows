@@ -15,6 +15,11 @@ import type {
   TraceQueryReport,
 } from "../../shared/types.ts";
 
+export {
+  AI_AUXILIARY_WORKFLOW_CATEGORIES,
+  resolveAiWorkflowCategory,
+} from "./ai-workflow-taxonomy.ts";
+
 export type FactoryLifecycleStageId =
   | "intake"
   | "dossier"

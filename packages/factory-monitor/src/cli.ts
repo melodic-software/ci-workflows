@@ -27,6 +27,7 @@ import {
   filterRecordsSince,
   loadMonitorConfig,
   parseSinceCutoff,
+  resolveDefaultArtifactCachePath,
 } from "./slices/daemon/index.mjs";
 import {
   computeFleetStatus,
@@ -45,6 +46,7 @@ export interface RunCliRuntime {
   readonly token?: string | null;
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly observedAt?: string;
+  readonly cacheFilePath?: string | null;
 }
 
 export interface RunCliResult {
@@ -263,6 +265,9 @@ export async function runCli(
       loadSnapshotFile,
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
       ...(runtime.token !== undefined ? { token: runtime.token } : {}),
+      ...(runtime.cacheFilePath !== undefined
+        ? { cacheFilePath: runtime.cacheFilePath }
+        : {}),
     });
   }
 
@@ -271,6 +276,12 @@ export async function runCli(
     const port = Number.parseInt(values.port ?? "0", 10);
     const host = values.bind ?? values.host ?? "127.0.0.1";
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
+    const cacheFilePath =
+      runtime.cacheFilePath !== undefined
+        ? runtime.cacheFilePath
+        : runtime.fetchImpl || process.env.NODE_TEST_CONTEXT
+          ? null
+          : resolveDefaultArtifactCachePath();
     const daemon = createMonitorDaemon({
       repos: configuredRepos,
       ...(org ? { org } : {}),
@@ -281,6 +292,7 @@ export async function runCli(
       ...(staleDays !== undefined ? { staleDays } : {}),
       ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
       pollIntervalMs,
+      cacheFilePath,
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
       ...(runtime.token !== undefined ? { token: runtime.token } : {}),
     });

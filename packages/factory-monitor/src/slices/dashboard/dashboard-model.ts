@@ -3,7 +3,11 @@
  * Zero I/O. Reuses canonical `factory-monitor` reports and `@melodic-software/factory-core` KPI rollups.
  */
 
-import type { KpiRollup } from "@melodic-software/factory-core";
+import type {
+  ComputedKpiRollup,
+  KpiRollup,
+  KpiWasteSummary,
+} from "@melodic-software/factory-core";
 import type {
   BottlenecksReport,
   CollectorMetadata,
@@ -18,6 +22,7 @@ import type {
   RateLimitBudgetState,
   RepoConventionSummary,
   RepoMainRedBreakdown,
+  SpendBreakdownSummary,
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
@@ -48,6 +53,7 @@ import {
   sanitizeMainRedByRepo,
   sanitizeRepoConventions,
 } from "./sanitize-conventions.ts";
+import { buildSanitizedSpendBreakdown } from "./sanitize-spend.ts";
 import {
   type StageMetricsSummary,
   summarizeLifecycleStages,
@@ -90,6 +96,8 @@ export interface DashboardViewModel {
   readonly kpiCards: readonly KpiCardViewModel[];
   readonly validationChecks: readonly ValidationCheckItem[];
   readonly repoConventions: readonly RepoConventionSummary[];
+  readonly spendBreakdown: SpendBreakdownSummary;
+  readonly wasteSummary: KpiWasteSummary;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -338,6 +346,16 @@ export function buildDashboardViewModel(
       ? Math.round(options.refreshIntervalSec)
       : null;
 
+  const sanitizedRollup = sanitizeKpiRollup(
+    snapshot.bottlenecks.kpiRollup,
+    snapshot.observedAt,
+  ) as ComputedKpiRollup;
+  const spendBreakdown =
+    snapshot.bottlenecks.spendBreakdown ??
+    buildSanitizedSpendBreakdown(sanitizedRollup);
+  const wasteSummary =
+    snapshot.bottlenecks.wasteSummary ?? sanitizedRollup.wasteSummary;
+
   return Object.freeze({
     schemaVersion: 1 as const,
     title: options.title ?? "Factory Monitor Dashboard",
@@ -356,5 +374,7 @@ export function buildDashboardViewModel(
     kpiCards,
     validationChecks,
     repoConventions: snapshot.repoConventions,
+    spendBreakdown,
+    wasteSummary,
   });
 }

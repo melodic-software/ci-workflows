@@ -54,18 +54,84 @@ function readOtlpAttributes(attrs: unknown): Record<string, string> {
   return out;
 }
 
+type SpanSourceKind = "otlp" | "lane-outcome";
+
+interface DedupedSpanEntry {
+  readonly source: SpanSourceKind;
+  readonly node: TraceSpanNode;
+}
+
+function isPositiveDuration(value: number | null): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function mergeSpanNodes(
+  existing: DedupedSpanEntry,
+  incomingSource: SpanSourceKind,
+  incoming: TraceSpanNode,
+): DedupedSpanEntry {
+  const preferIncoming =
+    existing.source === "lane-outcome" && incomingSource === "otlp";
+  const primary = preferIncoming ? incoming : existing.node;
+  const secondary = preferIncoming ? existing.node : incoming;
+
+  const durationMs = isPositiveDuration(primary.durationMs)
+    ? primary.durationMs
+    : isPositiveDuration(secondary.durationMs)
+      ? secondary.durationMs
+      : (primary.durationMs ?? secondary.durationMs);
+  const status =
+    primary.status && primary.status !== "unknown"
+      ? primary.status
+      : secondary.status;
+  const entityKind = primary.entityKind ?? secondary.entityKind;
+  const entityId = primary.entityId ?? secondary.entityId;
+
+  return {
+    source:
+      existing.source === "otlp" || incomingSource === "otlp"
+        ? "otlp"
+        : "lane-outcome",
+    node: Object.freeze({
+      spanId: primary.spanId,
+      parentSpanId: primary.parentSpanId ?? secondary.parentSpanId,
+      name: primary.name,
+      stage: primary.stage || secondary.stage,
+      lane: primary.lane || secondary.lane,
+      status,
+      durationMs,
+      recordedAt: primary.recordedAt || secondary.recordedAt,
+      ...(entityKind ? { entityKind } : {}),
+      ...(entityId ? { entityId } : {}),
+    }),
+  };
+}
+
 /**
- * Extract normalized `TraceSpanNode` records from OTLP `resourceSpans` or `lane-outcome` JSONL records.
+ * Extract normalized `TraceSpanNode` records from OTLP `resourceSpans` or `lane-outcome` JSONL records,
+ * deduplicating paired records that share `(traceId, spanId)`.
  */
 function collectSpansByTrace(
   records: readonly Record<string, unknown>[],
 ): Map<string, TraceSpanNode[]> {
-  const byTrace = new Map<string, TraceSpanNode[]>();
+  const byTrace = new Map<string, Map<string, DedupedSpanEntry>>();
 
-  const pushSpan = (traceId: string, node: TraceSpanNode): void => {
-    const existing = byTrace.get(traceId) ?? [];
-    existing.push(node);
-    byTrace.set(traceId, existing);
+  const pushSpan = (
+    traceId: string,
+    source: SpanSourceKind,
+    node: TraceSpanNode,
+  ): void => {
+    let traceSpans = byTrace.get(traceId);
+    if (!traceSpans) {
+      traceSpans = new Map<string, DedupedSpanEntry>();
+      byTrace.set(traceId, traceSpans);
+    }
+    const existing = traceSpans.get(node.spanId);
+    if (existing) {
+      traceSpans.set(node.spanId, mergeSpanNodes(existing, source, node));
+    } else {
+      traceSpans.set(node.spanId, { source, node });
+    }
   };
 
   for (const rec of records) {
@@ -100,6 +166,7 @@ function collectSpansByTrace(
             const spStatus = asRecord(sp.status);
             pushSpan(
               sp.traceId,
+              "otlp",
               Object.freeze({
                 spanId: sp.spanId,
                 parentSpanId:
@@ -140,6 +207,7 @@ function collectSpansByTrace(
     ) {
       pushSpan(
         rec.traceId,
+        "lane-outcome",
         Object.freeze({
           spanId: rec.spanId,
           parentSpanId:
@@ -163,7 +231,15 @@ function collectSpansByTrace(
       );
     }
   }
-  return byTrace;
+
+  const out = new Map<string, TraceSpanNode[]>();
+  for (const [traceId, spanMap] of byTrace.entries()) {
+    out.set(
+      traceId,
+      [...spanMap.values()].map((entry) => entry.node),
+    );
+  }
+  return out;
 }
 
 /**

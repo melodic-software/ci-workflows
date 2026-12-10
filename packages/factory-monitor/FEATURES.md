@@ -11,8 +11,8 @@ All routes are served exclusively over IPv4 loopback (`127.0.0.1`), read-only (`
 | `/` | `text/html; charset=utf-8` | Primary self-contained Factory Monitor dashboard |
 | `/index.html` | `text/html; charset=utf-8` | Alias for `/` |
 | `/lane-factory-trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the same live dashboard |
-| `/api/state` | `application/json; charset=utf-8` | Full `DashboardViewModel` (`schemaVersion: 1`, `stages`, `dodScorecard`, `kpiCards`, `validationChecks`, `repoConventions`, `snapshot` including `mainRedDurationMs` and `mainRedByRepo`) |
-| `/api/bottlenecks` | `application/json; charset=utf-8` | `BottlenecksReport` (`schemaVersion: 1`, `kpiRollup`, `bottlenecks`, `mainRedDurationMs`, `mainRedByRepo`, `runnerQueueWait`) |
+| `/api/state` | `application/json; charset=utf-8` | Full `DashboardViewModel` (`schemaVersion: 1`, `stages`, `dodScorecard`, `kpiCards`, `validationChecks`, `repoConventions`, `spendBreakdown`, `wasteSummary`, `snapshot` including `mainRedDurationMs`, `mainRedByRepo`, and `bottlenecks.kpiRollup` with `totalCacheCreationTokens`, `spendByCategory`, `spendByLane`, `spendByCredential`, `spendByModel`, and `wasteSummary`) |
+| `/api/bottlenecks` | `application/json; charset=utf-8` | `BottlenecksReport` (`schemaVersion: 1`, `kpiRollup`, `bottlenecks`, `mainRedDurationMs`, `mainRedByRepo`, `runnerQueueWait`, `spendBreakdown`, `wasteSummary`) |
 | `/api/status` | `application/json; charset=utf-8` | `FleetStatusReport` multi-repo PR frontier and WIP summary |
 | `/api/traces` | `application/json; charset=utf-8` | `TraceQueryReport` correlated OTLP spans and lane outcomes |
 | `/api/worktrees` | `application/json; charset=utf-8` | `WorktreeAuditReport` read-only local git worktree audit (or `null`) |
@@ -26,13 +26,14 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 2. **Live Validation & Health Checks**: 7 checks (`auth-token`, `repo-discovery`, `rate-limit`, `collector-health`, `config-conventions`, `pr-age`, `telemetry-freshness`).
 3. **Program DoD Scorecard (`control-hub#39`)** (`data-section="dod-scorecard"`): 6 exit-criteria KPI cards with overall `Pass`, `Fail`, and `Pending` counters.
 4. **Factory Lifecycle Stages**: All 7 active stages in canonical order (`intake`, `dossier`, `work`, `pr-pipeline`, `unblock`, `merge`, `sweep`) plus inline SVG pipeline chart.
-5. **KPI Scorecard**: 10 metric cards with inline SVG meter bars, stacked PR distribution bar, and history sparklines.
-6. **Repo Conventions & Stage Coverage (`.factory.json`)** (`data-section="repo-conventions"`): Per-repo config validity, enabled stages, CONWIP watermarks, default adapter, configured reviewers, and execution mode.
-7. **Multi-Repo Fleet Status**: Per-repo open PR count, frontier PR, ready/wait/blocked counts, CI regressions, WIP utilization, open ready issues, and oldest PR age.
-8. **Active Bottlenecks & PR-Age Alerts** (`data-section="bottlenecks"`): Severity-ranked findings (`high`, `medium`, `low`) covering KPI breaches, sustained runner queue wait, `main`-red attribution, aging PRs, and blocked/draft PRs.
-9. **Micro Perf-Budget Top Offenders** (`data-section="perf-offenders"`): Top 10 slowest checks/jobs exceeding execution `perfBudget.budgetMs`, with duration, overage, and sanitized external run link.
-10. **Correlated Traces** (`data-section="traces"`): Newest 60 correlated spans (with full dataset pointer to `/api/state`).
-11. **Worktree Audit (Read-Only)** (`data-section="worktrees"`): Top 50 actionable-first local worktrees (`dirty`, `locked`, `prunable`, `stale`, `detached`).
+5. **KPI Scorecard**: 10 metric cards with inline SVG meter bars, stacked PR distribution bar, and history sparklines (`token-usage` includes `In / Out / CacheRead / CacheCreate`, USD, and `Factory / Evals / Maint` split).
+6. **Quota, Spend & Waste Breakdown** (`data-section="spend-waste"`): Category split (`Factory`, `Evals`, `Maintenance`), waste and loop diagnostics (`max-turns` hits/cost, fallback handoffs/cost, failed-run spend, top `handoffReasons`), Spend by Lane table, and Spend by Credential / Spend by Model tables.
+7. **Repo Conventions & Stage Coverage (`.factory.json`)** (`data-section="repo-conventions"`): Per-repo config validity, enabled stages, CONWIP watermarks, default adapter, configured reviewers, and execution mode.
+8. **Multi-Repo Fleet Status**: Per-repo open PR count, frontier PR, ready/wait/blocked counts, CI regressions, WIP utilization, open ready issues, and oldest PR age.
+9. **Active Bottlenecks & PR-Age Alerts** (`data-section="bottlenecks"`): Severity-ranked findings (`high`, `medium`, `low`) covering KPI breaches, `max-turns` and fallback-handoff waste spikes, sustained runner queue wait, `main`-red attribution, aging PRs, and blocked/draft PRs.
+10. **Micro Perf-Budget Top Offenders** (`data-section="perf-offenders"`): Top 10 slowest checks/jobs exceeding execution `perfBudget.budgetMs`, with duration, overage, and sanitized external run link.
+11. **Correlated Traces** (`data-section="traces"`): Newest 60 correlated spans deduplicated by `(traceId, spanId)` (with full dataset pointer to `/api/state`).
+12. **Worktree Audit (Read-Only)** (`data-section="worktrees"`): Top 50 actionable-first local worktrees (`dirty`, `locked`, `prunable`, `stale`, `detached`).
 
 ## KPI Definitions
 
@@ -49,6 +50,12 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 
 - **Perf Budget (`perfBudget`)**: Measures actual job execution duration (`execDurationMs = Math.max(0, updatedMs - runStartedMs)`) against `budgetMs` (default `300_000ms` / 5m) after deduplicating OTel `checks` lane-outcomes against matching workflow runs.
 - **Runner Queue Wait (`runnerQueueWait`)**: Measures runner dispatch wait (`queueWaitMs = Math.max(0, runStartedMs - createdMs)`) separately from job execution so queue delays never inflate `perfBudget`. Emits `kpi-runner-queue-wait` bottleneck when sustained queue wait exceeds `300_000ms` (5m) (at least 2 breaching runs or `p50 > 300_000ms`).
+
+### Telemetry Collection & Spend/Waste Coverage
+
+- **Paginated OTel Artifacts & Disk Cache**: Paginates `/actions/artifacts?per_page=100&page=<n>` up to 10 pages (stopping early on expired or pre-cutoff pages, default cap 200 cold artifacts per repo) with ETag 304 caching and a bounded JSONL disk cache (`$XDG_STATE_HOME/factory-monitor/artifact-cache.jsonl` or `~/.local/state/factory-monitor/artifact-cache.jsonl`, max 2000 entries, 7-day TTL, atomic write, disabled in tests unless `cacheFilePath` is passed).
+- **AI Eval & Maintenance Workflows**: Maps `pr-run-plugin-evals`, `upstream-apply-changelog`, `post-merge-test-mutation`, `maintenance-tidy-code-upkeep`, `maintenance-scan-architecture`, and `maintenance-measure-skill-edit` into `spendByCategory` (`evals`, `maintenance`) and `spendByLane` without altering the 7 core conveyor lifecycle stages.
+- **Span Deduplication**: Correlated traces deduplicate paired OTLP `resourceSpans` and `lane-outcome` records sharing `(traceId, spanId)` so stage duration samples never double.
 
 ### KPI Scorecard Cards (10 Cards)
 

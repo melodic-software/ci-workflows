@@ -22,6 +22,7 @@ import {
   renderWorktreesSection,
   tonePillClass,
 } from "./section-renderers.ts";
+import { renderSpendWasteSection } from "./spend-renderer.ts";
 import type { StageMetricsSummary } from "./stage-taxonomy.ts";
 import { DASHBOARD_CSS } from "./styles.ts";
 import {
@@ -207,6 +208,10 @@ export function renderFactoryDashboardHtml(
       : "";
 
   const dodSectionHtml = renderDodScorecardSection(vm.dodScorecard);
+  const spendWasteSectionHtml = renderSpendWasteSection(
+    vm.spendBreakdown,
+    vm.wasteSummary,
+  );
   const bottlenecksSectionHtml = renderBottlenecksSection(bottlenecks);
   const perfOffendersSectionHtml = renderPerfOffendersSection(bottlenecks);
   const tracesSectionHtml = renderTracesSection(traces, safeApiUrl);
@@ -257,6 +262,8 @@ export function renderFactoryDashboardHtml(
         ${kpiCardsHtml}
       </div>
     </section>
+
+    ${spendWasteSectionHtml}
 
     <section aria-labelledby="conventions-heading" data-section="repo-conventions">
       <h2 id="conventions-heading">Repo Conventions &amp; Stage Coverage (.factory.json)</h2>

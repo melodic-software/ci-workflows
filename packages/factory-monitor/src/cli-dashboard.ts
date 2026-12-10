@@ -25,6 +25,7 @@ import {
   createMonitorDaemon,
   filterRecordsSince,
   parseSinceCutoff,
+  resolveDefaultArtifactCachePath,
 } from "./slices/daemon/index.mjs";
 import {
   FACTORY_LIFECYCLE_STAGES,
@@ -63,6 +64,7 @@ export interface RunDashboardCliOptions {
   ) => RepoSnapshotInput[];
   readonly fetchImpl?: typeof fetch;
   readonly token?: string | null;
+  readonly cacheFilePath?: string | null;
 }
 
 export interface DashboardCliResult {
@@ -86,12 +88,19 @@ export async function runDashboardCommand(
 
   if (isLiveServe) {
     const port = parseDashboardPort(opts.portRaw);
+    const cacheFilePath =
+      opts.cacheFilePath !== undefined
+        ? opts.cacheFilePath
+        : opts.fetchImpl || process.env.NODE_TEST_CONTEXT
+          ? null
+          : resolveDefaultArtifactCachePath();
     const daemon = createMonitorDaemon({
       repos: opts.configuredRepos,
       ...(opts.org ? { org: opts.org } : {}),
       ...(opts.since ? { since: opts.since } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
       pollIntervalMs: opts.pollIntervalMs,
+      cacheFilePath,
       ...(opts.perfBudgetMs !== undefined
         ? { perfBudgetMs: opts.perfBudgetMs }
         : {}),

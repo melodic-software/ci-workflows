@@ -24,6 +24,10 @@ import {
   extractPerfBudgetOffenders,
   RUNNER_QUEUE_WAIT_THRESHOLD_MS,
 } from "./perf-offenders.ts";
+import {
+  buildSpendBreakdownSummary,
+  buildWasteBottlenecks,
+} from "./spend-bottlenecks.ts";
 
 const SEVERITY_RANK: Readonly<Record<BottleneckFinding["severity"], number>> =
   Object.freeze({ high: 3, medium: 2, low: 1 });
@@ -313,6 +317,8 @@ export function analyzeBottlenecks(
     }
   }
 
+  findings.push(...buildWasteBottlenecks(kpiRollup));
+
   findings.sort(
     (a, b) =>
       SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity] ||
@@ -328,6 +334,8 @@ export function analyzeBottlenecks(
     mainRedDurationMs,
     mainRedByRepo: Object.freeze(mainRedByRepo),
     runnerQueueWait: queueWait.summary,
+    spendBreakdown: buildSpendBreakdownSummary(kpiRollup),
+    wasteSummary: kpiRollup.wasteSummary,
   });
 }
 
