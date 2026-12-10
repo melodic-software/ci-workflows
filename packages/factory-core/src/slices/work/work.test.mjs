@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { allocateWipSlots, classifyOpenPullRequestsForWip } from "./index.mjs";
+import {
+  allocateWipSlots,
+  classifyOpenPullRequestsForWip,
+  getWipCandidateSkipReason,
+  parseLatestWorkFailureMarker,
+} from "./index.mjs";
 
 test("allocateWipSlots assigns dynamic slots honoring human/main-red/changelog bypass, priority, and blocked counts", () => {
   const allocation = allocateWipSlots({
@@ -205,5 +210,140 @@ test("classifyOpenPullRequestsForWip excludes renovate and non-factory bots from
   assert.deepEqual(
     [...classified.claimedIssues].sort((a, b) => a - b),
     [701, 702, 704, 705, 706],
+  );
+});
+
+test("allocateWipSlots excludes Size: large issues and circuit-breaker failure markers while admitting expired cooldowns", () => {
+  const nowIso = "2026-12-10T01:00:00.000Z";
+  const nowMs = Date.parse(nowIso);
+
+  const parsedLatest = parseLatestWorkFailureMarker([
+    {
+      body: "<!-- factory-work-failure class=other attempt=1 next-after=2026-12-10T00:15:00.000Z -->",
+    },
+    {
+      body: "<!-- factory-work-failure class=rate-limit next-after=2026-12-10T01:15:00.000Z -->",
+    },
+  ]);
+  assert.deepEqual(parsedLatest, {
+    failureClass: "rate-limit",
+    attempt: 0,
+    nextAfter: "2026-12-10T01:15:00.000Z",
+  });
+
+  assert.equal(
+    getWipCandidateSkipReason({ number: 1, labels: [], size: "Large" }, nowMs),
+    "size-large",
+  );
+  assert.equal(
+    getWipCandidateSkipReason(
+      {
+        number: 2,
+        labels: [],
+        latestFailure: { failureClass: "max-turns", attempt: 1 },
+      },
+      nowMs,
+    ),
+    "failure-max-turns",
+  );
+  assert.equal(
+    getWipCandidateSkipReason(
+      {
+        number: 3,
+        labels: [],
+        latestFailure: {
+          failureClass: "push-work",
+          attempt: 2,
+          nextAfter: "2026-12-09T20:00:00.000Z",
+        },
+      },
+      nowMs,
+    ),
+    "failure-max-attempts",
+  );
+  assert.equal(
+    getWipCandidateSkipReason(
+      { number: 4, labels: [], latestFailure: parsedLatest },
+      nowMs,
+    ),
+    "failure-cooldown",
+  );
+  assert.equal(
+    getWipCandidateSkipReason(
+      {
+        number: 5,
+        labels: [],
+        size: "medium",
+        latestFailure: {
+          failureClass: "other",
+          attempt: 1,
+          nextAfter: "2026-12-10T01:00:00.000Z",
+        },
+      },
+      nowMs,
+    ),
+    null,
+  );
+
+  const alloc = allocateWipSlots({
+    maxConcurrent: 4,
+    activeWork: [],
+    nowIso,
+    candidates: [
+      { number: 10, priority: "critical", labels: [], size: "large" },
+      {
+        number: 11,
+        priority: "critical",
+        labels: [],
+        latestFailure: { failureClass: "max-turns", attempt: 1 },
+      },
+      {
+        number: 12,
+        priority: "critical",
+        labels: [],
+        latestFailure: {
+          failureClass: "other",
+          attempt: 2,
+          nextAfter: "2026-12-09T00:00:00.000Z",
+        },
+      },
+      {
+        number: 13,
+        priority: "critical",
+        labels: [],
+        latestFailure: {
+          failureClass: "rate-limit",
+          nextAfter: "2026-12-10T01:05:00.000Z",
+        },
+      },
+      {
+        number: 14,
+        priority: "high",
+        labels: [],
+        size: "small",
+        latestFailure: {
+          failureClass: "other",
+          attempt: 1,
+          nextAfter: "2026-12-10T00:59:59.000Z",
+        },
+      },
+      {
+        number: 15,
+        priority: "medium",
+        labels: [],
+        latestFailure: {
+          failureClass: "rate-limit",
+          nextAfter: "2026-12-10T00:45:00.000Z",
+        },
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    alloc.assignments.map((a) => [a.slotId, a.issueNumber]),
+    [
+      ["slot-1", 14],
+      ["slot-2", 15],
+    ],
   );
 });

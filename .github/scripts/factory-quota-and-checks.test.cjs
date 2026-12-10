@@ -80,7 +80,7 @@ test("_agent-leg.yml Write leg step summary emits explicit ::error:: on non-hand
   }
 });
 
-test("factory-work.yml guards push-work and publish-work when agent legs fail on quota or emit no artifacts", () => {
+test("factory-work.yml guards push-work when no patch exists while always running publish-work on selected issue failures", () => {
   const { doc } = readWorkflow("factory-work.yml");
   const pushJob = doc.jobs["push-work"];
   const publishJob = doc.jobs["publish-work"];
@@ -117,7 +117,7 @@ test("factory-work.yml guards push-work and publish-work when agent legs fail on
 
   const bothQuotaFailed = makeCtx();
   assert.equal(evaluate(pushJob.if, bothQuotaFailed), false);
-  assert.equal(evaluate(publishJob.if, bothQuotaFailed), false);
+  assert.equal(evaluate(publishJob.if, bothQuotaFailed), true);
 
   const idle = makeCtx({ selectedIssue: "" });
   assert.equal(evaluate(pushJob.if, idle), false);
@@ -147,7 +147,7 @@ test("factory-work.yml guards push-work and publish-work when agent legs fail on
     pushed: "false",
   });
   assert.equal(evaluate(pushJob.if, pushFailed), true);
-  assert.equal(evaluate(publishJob.if, pushFailed), false);
+  assert.equal(evaluate(publishJob.if, pushFailed), true);
 });
 
 test("factory-pr-pipeline.yml skips all Claude legs when Factory is off while keeping publish-pipeline-verdict active", () => {

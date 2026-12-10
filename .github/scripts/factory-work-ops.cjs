@@ -4,11 +4,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 10) { nodes { body } } } } } }";
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
+const CONTEXT_ARTIFACT_PATTERN = /^factory-work-context-([1-9][0-9]*)-/u;
+const FAILURE_MARKER_PATTERN = /<!--\s*factory-work-failure\b([^>]*?)-->/giu;
+const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
+const FAILURE_MAX_ATTEMPTS = 2;
 
 async function withBoundedRetry(fn) {
   for (let attempt = 1; attempt <= 4; attempt += 1) {
@@ -60,6 +64,90 @@ function readIssuePriority(item, labels) {
   return VALID_PRIOS.has(fieldVal) ? fieldVal : "none";
 }
 
+function readIssueSize(item, labels) {
+  const fieldVal = readIssueField(item, "size");
+  if (fieldVal) return fieldVal;
+  const labelVal = labels
+    .find((l) => /^size:\s*/iu.test(l))
+    ?.replace(/^size:\s*/iu, "")
+    .trim()
+    .toLowerCase();
+  return labelVal || "";
+}
+
+function parseLatestFailureMarker(commentNodes) {
+  let latest = null;
+  for (const node of commentNodes || []) {
+    const body = typeof node === "string" ? node : String(node?.body || "");
+    FAILURE_MARKER_PATTERN.lastIndex = 0;
+    for (const match of body.matchAll(FAILURE_MARKER_PATTERN)) {
+      const attrs = {};
+      for (const token of (match[1] || "").matchAll(FAILURE_TOKEN_PATTERN)) {
+        attrs[token[1].toLowerCase()] = token[2];
+      }
+      const attemptRaw = Number.parseInt(attrs.attempt || "", 10);
+      latest = {
+        failureClass: String(attrs.class || "")
+          .trim()
+          .toLowerCase(),
+        attempt:
+          Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
+        nextAfter: String(attrs["next-after"] || "").trim(),
+      };
+    }
+  }
+  return latest;
+}
+
+function getCandidateSkipReason({ size, latestFailure, nowMs }) {
+  if (size === "large") {
+    return "Size is 'large' (excluded from automatic slot allocation; split into smaller work items)";
+  }
+  if (!latestFailure) return "";
+  if (latestFailure.failureClass === "max-turns") {
+    return "latest factory-work-failure marker has class=max-turns (exceeded maxTurns cap)";
+  }
+  if (latestFailure.attempt >= FAILURE_MAX_ATTEMPTS) {
+    return `latest factory-work-failure marker reached attempt=${latestFailure.attempt} (circuit breaker open)`;
+  }
+  if (latestFailure.nextAfter) {
+    const nextAfterMs = Date.parse(latestFailure.nextAfter);
+    if (Number.isFinite(nextAfterMs) && nextAfterMs > nowMs) {
+      return `in failure cooldown until ${latestFailure.nextAfter} (class=${latestFailure.failureClass || "unknown"})`;
+    }
+  }
+  return "";
+}
+
+async function resolveActiveRunIssueNumber(github, repo, runId, core) {
+  if (typeof github?.rest?.actions?.listWorkflowRunArtifacts !== "function") {
+    return -runId;
+  }
+  try {
+    const res = await withBoundedRetry(() =>
+      github.rest.actions.listWorkflowRunArtifacts({
+        ...repo,
+        run_id: runId,
+        per_page: 100,
+      }),
+    );
+    const artifacts = res?.data?.artifacts || [];
+    for (const artifact of artifacts) {
+      const match = CONTEXT_ARTIFACT_PATTERN.exec(String(artifact?.name || ""));
+      if (!match) continue;
+      const issueNumber = Number.parseInt(match[1], 10);
+      if (Number.isSafeInteger(issueNumber) && issueNumber > 0) {
+        return issueNumber;
+      }
+    }
+  } catch (error) {
+    core?.info?.(
+      `Could not list artifacts for active run ${runId}; falling back to synthetic reservation: ${error?.message || error}`,
+    );
+  }
+  return -runId;
+}
+
 async function listAllOpenPullRequests(github, repo) {
   const openPullRequests = [];
   for (let page = 1; page <= MAX_OPEN_PR_PAGES; page += 1) {
@@ -92,7 +180,9 @@ async function fetchCandidateQueue({
   context,
   core,
   env = process.env,
+  now = () => Date.now(),
 }) {
+  const nowMs = now();
   const explicitRaw = (env.EXPLICIT_ISSUE || "").trim();
   if (explicitRaw !== "" && !/^[1-9][0-9]*$/u.test(explicitRaw)) {
     throw new Error("issue-number must be a positive integer.");
@@ -118,8 +208,14 @@ async function fetchCandidateQueue({
       );
       for (const run of activeRuns.data.workflow_runs || []) {
         if (run.id !== context.runId && run.id < context.runId) {
+          const issueNumber = await resolveActiveRunIssueNumber(
+            github,
+            context.repo,
+            run.id,
+            core,
+          );
           activeWork.push({
-            issueNumber: -run.id,
+            issueNumber,
             slotId: `slot-${activeWork.length + 1}`,
           });
         }
@@ -162,26 +258,36 @@ async function fetchCandidateQueue({
       if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
       cursor = conn.pageInfo.endCursor;
     }
-    candidates = issues
-      .filter(
-        (item) => item && readIssueField(item, "work status") === "agent-ready",
-      )
-      .map((item) => {
-        const labels = (item.labels?.nodes || [])
-          .map((l) => l?.name || "")
-          .filter(Boolean);
-        return {
-          number: item.number,
-          priority: readIssuePriority(item, labels),
-          labels,
-          blockedByCount: 0,
-        };
+    candidates = [];
+    for (const item of issues) {
+      if (!item || readIssueField(item, "work status") !== "agent-ready") {
+        continue;
+      }
+      const labels = (item.labels?.nodes || [])
+        .map((l) => l?.name || "")
+        .filter(Boolean);
+      const size = readIssueSize(item, labels);
+      const latestFailure = parseLatestFailureMarker(item.comments?.nodes);
+      const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
+      if (skipReason) {
+        core?.info?.(`Skipping issue #${item.number}: ${skipReason}.`);
+        continue;
+      }
+      candidates.push({
+        number: item.number,
+        priority: readIssuePriority(item, labels),
+        labels,
+        blockedByCount: 0,
+        ...(size ? { size } : {}),
+        ...(latestFailure ? { latestFailure } : {}),
       });
+    }
   }
   const payload = {
     candidates,
     activeWork,
     openPullRequests,
+    nowIso: new Date(nowMs).toISOString(),
     maxConcurrent: Number(env.MAX_CONCURRENT || 4),
     conwip: {
       enabled: env.CONWIP_ENABLED === "true",
@@ -274,9 +380,13 @@ async function stageWorkContext({ github, context, core, env = process.env }) {
 }
 
 module.exports = {
+  WORK_READY_ISSUES_QUERY,
   fetchCandidateQueue,
   fetchOrgPrTemplate,
+  getCandidateSkipReason,
   listAllOpenPullRequests,
+  parseLatestFailureMarker,
+  resolveActiveRunIssueNumber,
   stageWorkContext,
   withBoundedRetry,
 };

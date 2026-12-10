@@ -1,9 +1,10 @@
 name: Publish Factory Work
 description: >-
   Publish the outcome of a Factory Work leg: open or reuse a PR when ready with
-  an exported patch, comment and close as completed when already-fixed, or
-  comment and transition native Work status to needs-owner-decision on hold
-  outcomes (needs-human, blocked, or ready without an exported patch).
+  an exported patch, comment and close as completed when already-fixed,
+  escalate hold outcomes (needs-human, blocked, or ready without an exported
+  patch), or record structured failure cooldown/escalation markers when
+  resolve-issue or push-work fails.
 
 inputs:
   github-token:
@@ -50,10 +51,22 @@ inputs:
     description: Path where the rendered step-summary JSON payload is written.
     required: false
     default: ""
+  resolve-outcome:
+    description: Outcome of the resolve-issue stage (success, failure, skipped, or empty).
+    required: false
+    default: ""
+  resolve-failure-class:
+    description: Classified failure class from resolve-issue (for example max-turns, rate-limit, other).
+    required: false
+    default: ""
+  push-work-result:
+    description: Job result of push-work (success, failure, skipped, or cancelled).
+    required: false
+    default: ""
 
 outputs:
   work-status:
-    description: Effective work status (ready, already-fixed, needs-human, blocked, or skipped).
+    description: Effective work status (ready, already-fixed, needs-human, needs-spec, blocked, failed, rate-limited, or skipped).
     value: ${{ steps.run.outputs.work-status }}
   pr-number:
     description: Opened or reused pull request number, or empty when no pull request was opened.
@@ -83,6 +96,9 @@ runs:
         DEFAULT_BRANCH: ${{ inputs.default-branch }}
         NORMALIZED_BODY_FILE: ${{ inputs.normalized-body-file }}
         SUMMARY_PAYLOAD: ${{ inputs.summary-payload }}
+        RESOLVE_OUTCOME: ${{ inputs.resolve-outcome }}
+        RESOLVE_FAILURE_CLASS: ${{ inputs.resolve-failure-class }}
+        PUSH_WORK_RESULT: ${{ inputs.push-work-result }}
       with:
         github-token: ${{ inputs.github-token }}
         script: |

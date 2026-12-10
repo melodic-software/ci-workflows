@@ -386,4 +386,6 @@ export {
 export {
   allocateWipSlots,
   classifyOpenPullRequestsForWip,
+  getWipCandidateSkipReason,
+  parseLatestWorkFailureMarker,
 } from "./slices/work/index.mjs";
