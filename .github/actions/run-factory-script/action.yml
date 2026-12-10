@@ -189,6 +189,15 @@ outputs:
   proposals-deduped:
     description: Count of root-cause proposal drafts skipped as already open.
     value: ${{ steps.js.outputs.proposals-deduped }}
+  run:
+    description: "`true` when at least one pending shard requires execution on the next credential leg."
+    value: ${{ steps.js.outputs.run }}
+  pending-matrix:
+    description: JSON shard matrix (`{"shard":[...]}`) for the next sharded credential leg.
+    value: ${{ steps.js.outputs.pending-matrix }}
+  fallback-reason:
+    description: Closed handoff fallback reason for the next sharded credential leg, or empty.
+    value: ${{ steps.js.outputs.fallback-reason }}
 
 runs:
   using: composite

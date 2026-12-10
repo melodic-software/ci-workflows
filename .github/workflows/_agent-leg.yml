@@ -523,6 +523,8 @@ jobs:
           leg-id: ${{ inputs.leg-id }}
           task-result: ${{ steps.agent.outputs.outcome == 'success' && 'success' || 'failure' }}
           failure-class: ${{ steps.review-outcome.outputs.failure-class || steps.agent.outputs.lane-class }}
+          handoff: ${{ steps.agent.outputs.handoff }}
+          handoff-reason: ${{ steps.agent.outputs.handoff-reason }}
           parent-traceparent: ${{ steps.prepare-leg.outputs.traceparent }}
           credential: ${{ steps.agent.outputs.credential }}
           models: ${{ steps.agent.outputs.lane-models }}

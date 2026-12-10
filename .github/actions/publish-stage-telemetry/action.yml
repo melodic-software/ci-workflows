@@ -27,6 +27,14 @@ inputs:
     description: Optional closed failure class token.
     required: false
     default: ''
+  handoff:
+    description: Optional boolean (`true` or `false`) indicating whether the leg requested credential handoff.
+    required: false
+    default: ''
+  handoff-reason:
+    description: Optional closed handoff reason token (`credit-stop`, `limit-stop`, `auth`, `no-key`, or `api-keys-disabled`).
+    required: false
+    default: ''
   entity-kind:
     description: Optional factory entity kind (`pr`, `issue`, `repo`, `sweep`).
     required: false
@@ -129,6 +137,8 @@ runs:
         LEG_ID: ${{ inputs.leg-id }}
         TASK_RESULT: ${{ inputs.task-result }}
         FAILURE_CLASS: ${{ inputs.failure-class }}
+        HANDOFF: ${{ inputs.handoff }}
+        HANDOFF_REASON: ${{ inputs.handoff-reason }}
         ENTITY_KIND: ${{ inputs.entity-kind }}
         ENTITY_ID: ${{ inputs.entity-id }}
         PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}

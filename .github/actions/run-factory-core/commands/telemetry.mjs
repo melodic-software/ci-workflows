@@ -201,6 +201,13 @@ async function handleEmitTelemetry(ctx) {
       typeof payload.failureClass === "string" && payload.failureClass
         ? payload.failureClass
         : null,
+    ...(typeof payload.handoff === "boolean"
+      ? { handoff: payload.handoff }
+      : {}),
+    ...(typeof payload.handoffReason === "string" &&
+    payload.handoffReason.trim()
+      ? { handoffReason: payload.handoffReason.trim() }
+      : {}),
     traceId: trace.traceId,
     spanId: trace.spanId,
     parentSpanId: trace.parentSpanId,

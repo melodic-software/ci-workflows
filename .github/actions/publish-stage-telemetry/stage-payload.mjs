@@ -82,6 +82,16 @@ export function buildTelemetryPayload(env) {
   } else if (env.PIPELINE_NAME === "agent-leg") {
     payload.failureClass = null;
   }
+  const rawHandoff = (env.HANDOFF || "").trim();
+  if (rawHandoff === "true") {
+    payload.handoff = true;
+  } else if (rawHandoff === "false") {
+    payload.handoff = false;
+  }
+  const handoffReason = (env.HANDOFF_REASON || "").trim();
+  if (handoffReason) {
+    payload.handoffReason = handoffReason;
+  }
   if (env.ENTITY_KIND) {
     payload.entityKind = env.ENTITY_KIND;
   }

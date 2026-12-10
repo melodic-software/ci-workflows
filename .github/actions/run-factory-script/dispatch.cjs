@@ -36,6 +36,7 @@ const {
   fetchOrgPrTemplate,
   stageWorkContext,
 } = require("../../scripts/factory-work-ops.cjs");
+const { selectPendingShards } = require("../../scripts/sharded-leg-ops.cjs");
 
 const OPERATIONS = Object.freeze({
   "dossier:compensate": compensateDossierTracker,
@@ -49,6 +50,7 @@ const OPERATIONS = Object.freeze({
   "intake:stage-context": stageIntakeContext,
   "pr-pipeline:fetch-metadata": fetchPrMetadataAndThreads,
   "pr-pipeline:publish-verdict": publishPrVerdict,
+  "sharded-leg:select-pending": selectPendingShards,
   "sweep:collect-findings": collectBufferedFindings,
   "sweep:emit-proposals": emitSweepProposals,
   "sweep:measure-window": measureSweepWindow,
