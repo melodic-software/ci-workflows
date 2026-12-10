@@ -4,10 +4,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } } }";
 
 const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } }";
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
@@ -17,6 +17,10 @@ const CONTEXT_ARTIFACT_PATTERN =
 const FAILURE_MARKER_PATTERN = /<!--\s*factory-work-failure\b([^>]*?)-->/giu;
 const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const FAILURE_MAX_ATTEMPTS = 2;
+const TRUSTED_FAILURE_MARKER_BOTS = new Set([
+  "github-actions",
+  "melodic-automation-lanes",
+]);
 
 async function withBoundedRetry(fn) {
   for (let attempt = 1; attempt <= 4; attempt += 1) {
@@ -79,10 +83,27 @@ function readIssueSize(item, labels) {
   return labelVal || "";
 }
 
+function isTrustedFailureMarkerComment(node) {
+  if (!node || typeof node !== "object") return false;
+  const actor =
+    node.author && typeof node.author === "object"
+      ? { login: node.author.login, type: node.author.__typename }
+      : node.user && typeof node.user === "object"
+        ? { login: node.user.login, type: node.user.type }
+        : null;
+  if (actor?.type !== "Bot") return false;
+  const baseLogin = String(actor.login || "")
+    .trim()
+    .replace(/\[bot\]$/iu, "")
+    .toLowerCase();
+  return TRUSTED_FAILURE_MARKER_BOTS.has(baseLogin);
+}
+
 function parseLatestFailureMarker(commentNodes) {
   const markers = [];
   for (const node of commentNodes || []) {
-    const body = typeof node === "string" ? node : String(node?.body || "");
+    if (!isTrustedFailureMarkerComment(node)) continue;
+    const body = String(node.body || "");
     FAILURE_MARKER_PATTERN.lastIndex = 0;
     for (const match of body.matchAll(FAILURE_MARKER_PATTERN)) {
       const attrs = {};

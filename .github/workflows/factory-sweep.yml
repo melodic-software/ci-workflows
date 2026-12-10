@@ -544,7 +544,7 @@ jobs:
           path: ${{ steps.checkpoint.outputs.checkpoint-path }}
           retention-days: 30
           if-no-files-found: error
-          overwrite: false
+          overwrite: true
 
       - name: Stage sweep step summary payload
         shell: bash

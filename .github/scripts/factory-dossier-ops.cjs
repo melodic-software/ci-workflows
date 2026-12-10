@@ -72,10 +72,20 @@ function buildDossierFailureComment({
   if (runUrl) {
     lines.push("", `- **Run:** ${runUrl}`);
   }
-  lines.push(
-    "",
-    `Removing \`${safeCommand}\` so this run does not stall silently. Re-apply the label or inspect the workflow run logs to retry.`,
-  );
+  const rawCommand = String(commandLabel || "").trim();
+  const willRemoveLabel =
+    Boolean(rawCommand) && rawCommand !== "prune" && rawCommand !== "all";
+  if (willRemoveLabel) {
+    lines.push(
+      "",
+      `Removing \`${safeCommand}\` so this run does not stall silently. Re-apply the label or inspect the workflow run logs to retry.`,
+    );
+  } else {
+    lines.push(
+      "",
+      "Inspect the workflow run logs and re-run the dossier command to retry.",
+    );
+  }
   return `${lines.join("\n")}\n`;
 }
 
