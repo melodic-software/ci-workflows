@@ -9,7 +9,8 @@ const WORK_READY_ISSUES_QUERY =
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
-const CONTEXT_ARTIFACT_PATTERN = /^factory-work-context-([1-9][0-9]*)-/u;
+const CONTEXT_ARTIFACT_PATTERN =
+  /^factory-work-context-([1-9][0-9]*)-([1-9][0-9]*)$/u;
 const FAILURE_MARKER_PATTERN = /<!--\s*factory-work-failure\b([^>]*?)-->/giu;
 const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const FAILURE_MAX_ATTEMPTS = 2;
@@ -119,10 +120,21 @@ function getCandidateSkipReason({ size, latestFailure, nowMs }) {
   return "";
 }
 
-async function resolveActiveRunIssueNumber(github, repo, runId, core) {
+async function resolveActiveRunIssueNumber(
+  github,
+  repo,
+  runId,
+  core,
+  runAttempt = 1,
+) {
   if (typeof github?.rest?.actions?.listWorkflowRunArtifacts !== "function") {
     return -runId;
   }
+  const parsedAttempt = Number.parseInt(String(runAttempt ?? ""), 10);
+  const expectedAttempt =
+    Number.isSafeInteger(parsedAttempt) && parsedAttempt > 0
+      ? parsedAttempt
+      : 1;
   try {
     const res = await withBoundedRetry(() =>
       github.rest.actions.listWorkflowRunArtifacts({
@@ -136,7 +148,12 @@ async function resolveActiveRunIssueNumber(github, repo, runId, core) {
       const match = CONTEXT_ARTIFACT_PATTERN.exec(String(artifact?.name || ""));
       if (!match) continue;
       const issueNumber = Number.parseInt(match[1], 10);
-      if (Number.isSafeInteger(issueNumber) && issueNumber > 0) {
+      const artifactAttempt = Number.parseInt(match[2], 10);
+      if (
+        artifactAttempt === expectedAttempt &&
+        Number.isSafeInteger(issueNumber) &&
+        issueNumber > 0
+      ) {
         return issueNumber;
       }
     }
@@ -213,6 +230,7 @@ async function fetchCandidateQueue({
             context.repo,
             run.id,
             core,
+            run.run_attempt,
           );
           activeWork.push({
             issueNumber,
