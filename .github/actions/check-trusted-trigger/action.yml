@@ -1,0 +1,153 @@
+name: Check Trusted Trigger
+description: >-
+  Gate a CI lane on its trigger: verify event actors, re-runners, PR authors
+  and base branches, app-triggered labels or issue fields, or trusted
+  workflow_run upstreams against melodic-software/standards' trusted-actors
+  list. Always exits 0 with proceed and reason outputs; any read, parse or API
+  failure fails closed with proceed=false.
+
+inputs:
+  event-name:
+    description: The triggering event name.
+    required: false
+    default: ${{ github.event_name }}
+  event-path:
+    description: Path to the event payload file.
+    required: false
+    default: ${{ github.event_path }}
+  standards-path:
+    description: >-
+      Checkout path containing components/trusted-actors/trusted-actors.json
+      checked out before any PR code ran.
+    required: false
+    default: ""
+  pr-number:
+    description: The PR number on workflow_dispatch; ignored for other events.
+    required: false
+    default: ""
+  github-token:
+    description: Token that can read the PR, run records, and repository issue fields.
+    required: false
+    default: ${{ github.token }}
+  denied-actor-ids:
+    description: Comma- or space-separated user IDs rejected even if listed.
+    required: false
+    default: ""
+  lanes-app-id:
+    description: The lanes App bot's numeric user ID permitted for app-triggered events.
+    required: false
+    default: ""
+  require-kind:
+    description: Empty accepts any listed actor; `human` narrows actor-only checks to kind `human`.
+    required: false
+    default: ""
+  app-label:
+    description: Comma- or space-separated label names the lanes App may apply on issues labeled events.
+    required: false
+    default: ""
+  app-field-id:
+    description: Optional numeric single-select issue field ID admitted on issues field_added events.
+    required: false
+    default: ""
+  app-field-option:
+    description: Optional numeric option ID paired with app-field-id.
+    required: false
+    default: ""
+  app-field-name:
+    description: >-
+      Single-select issue field name (for example `Work status`) resolved via
+      GraphQL repository.issueFields (or app-field-config when set).
+    required: false
+    default: ""
+  app-field-option-name:
+    description: Single-select option name (for example `agent-ready`) paired with app-field-name.
+    required: false
+    default: ""
+  app-field-config:
+    description: >-
+      Optional trusted .json or .yaml config override mapping field names (for
+      example issueFields['Work status'] or models.issue-status) to IDs.
+    required: false
+    default: ""
+  bot-sender-ids:
+    description: Comma- or space-separated bot IDs admitted on attempt 1 when require-pr is false.
+    required: false
+    default: ""
+  trusted-workflow-run-path:
+    description: Exact workflow path whose successful default-branch workflow_run may trigger the lane.
+    required: false
+    default: ""
+  trusted-workflow-run-job:
+    description: Optional job name (exact or prefix match) required to succeed on trusted workflow_run.
+    required: false
+    default: ""
+  issue-author:
+    description: When `'true'` with require-pr `'false'`, admit only issues opened by the issue author.
+    required: false
+    default: ""
+  fault-reason:
+    description: When `'true'`, report `read-fault` on transient read failures instead of the gate stop reason.
+    required: false
+    default: ""
+  require-pr:
+    description: "`true` validates a PR and its author; `false` validates event actors only."
+    required: false
+    default: "true"
+
+outputs:
+  proceed:
+    description: "`true` when the lane may proceed, otherwise `false`."
+    value: ${{ steps.check.outputs.proceed }}
+  reason:
+    description: "`ok`, `fork`, `no-pr`, `head-lag`, `untrusted-base`, `bot-actor`, `untrusted-actor`, `untrusted-rerunner`, `untrusted-author`, `list-unreadable`, `upstream-job-skipped`, or `read-fault`."
+    value: ${{ steps.check.outputs.reason }}
+  pr-number:
+    description: The resolved PR number; empty unless proceed is `true` and require-pr is `true`.
+    value: ${{ steps.check.outputs.pr-number }}
+  head-ref:
+    description: The PR head branch; empty unless proceed is `true` and require-pr is `true`.
+    value: ${{ steps.check.outputs.head-ref }}
+  head-sha:
+    description: The PR head SHA; empty unless proceed is `true` and require-pr is `true`.
+    value: ${{ steps.check.outputs.head-sha }}
+  base-sha:
+    description: The PR base SHA; empty unless proceed is `true` and require-pr is `true`.
+    value: ${{ steps.check.outputs.base-sha }}
+  pr-base-sha:
+    description: The PR's own base SHA; empty unless proceed is `true` and require-pr is `true`.
+    value: ${{ steps.check.outputs.pr-base-sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Check the trigger
+      id: check
+      shell: bash
+      env:
+        EVENT_NAME: ${{ inputs.event-name }}
+        EVENT_PATH: ${{ inputs.event-path }}
+        STANDARDS_DIR: ${{ inputs.standards-path }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        DENIED_ACTOR_IDS: ${{ inputs.denied-actor-ids }}
+        LANES_APP_ID: ${{ inputs.lanes-app-id }}
+        REQUIRE_KIND: ${{ inputs.require-kind }}
+        APP_LABEL: ${{ inputs.app-label }}
+        APP_FIELD_ID: ${{ inputs.app-field-id }}
+        APP_FIELD_OPTION: ${{ inputs.app-field-option }}
+        APP_FIELD_NAME: ${{ inputs.app-field-name }}
+        APP_FIELD_OPTION_NAME: ${{ inputs.app-field-option-name }}
+        APP_FIELD_CONFIG: ${{ inputs.app-field-config }}
+        BOT_SENDER_IDS: ${{ inputs.bot-sender-ids }}
+        TRUSTED_WORKFLOW_RUN_PATH: ${{ inputs.trusted-workflow-run-path }}
+        TRUSTED_WORKFLOW_RUN_JOB: ${{ inputs.trusted-workflow-run-job }}
+        ISSUE_AUTHOR: ${{ inputs.issue-author }}
+        FAULT_REASON: ${{ inputs.fault-reason }}
+        REQUIRE_PR: ${{ inputs.require-pr }}
+        REPOSITORY: ${{ github.repository }}
+        API_BUDGET_HOLD: "1"
+      run: node "$GITHUB_ACTION_PATH/check-trusted-trigger.mjs"

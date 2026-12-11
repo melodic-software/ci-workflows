@@ -1,0 +1,99 @@
+name: Factory Gate
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for the gate job. Required with no default so private
+          callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      app-label:
+        description: Comma- or space-separated label names the lanes App may apply to trigger the caller.
+        type: string
+        required: false
+        default: ""
+      app-field-name:
+        description: Issue field name resolved via GraphQL repository.issueFields (or optional config).
+        type: string
+        required: false
+        default: ""
+      app-field-option-name:
+        description: Single-select option name resolved alongside app-field-name.
+        type: string
+        required: false
+        default: ""
+      bot-sender-ids:
+        description: Comma- or space-separated bot user IDs admitted on first attempt.
+        type: string
+        required: false
+        default: ""
+      trusted-workflow-run-path:
+        description: Workflow path whose successful default-branch workflow_run in this repo may trigger the caller.
+        type: string
+        required: false
+        default: ""
+      trusted-workflow-run-job:
+        description: Optional upstream job name (or reusable job prefix) that must succeed on the trusted workflow_run attempt.
+        type: string
+        required: false
+        default: ""
+    outputs:
+      proceed:
+        description: "`true` when the trigger passes trusted-actor checks."
+        value: ${{ jobs.verify-trigger.outputs.proceed }}
+      reason:
+        description: Machine-readable gate verdict reason (`ok`, `untrusted-actor`, `bot-actor`, `list-unreadable`, etc.).
+        value: ${{ jobs.verify-trigger.outputs.reason }}
+
+permissions: {}
+
+jobs:
+  verify-trigger:
+    name: Verify Trigger
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    env:
+      API_BUDGET_TOKEN: github-token
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+      reason: ${{ steps.gate.outputs.reason }}
+    steps:
+      - name: Set up pinned Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: "true"
+
+      - name: Download standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
+      - name: Check trusted trigger
+        id: gate
+        uses: $/.github/actions/check-trusted-trigger
+        with:
+          standards-path: ${{ steps.standards.outputs.path }}
+          require-pr: "false"
+          require-kind: human
+          lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID }}
+          app-label: ${{ inputs.app-label }}
+          app-field-name: ${{ inputs.app-field-name }}
+          app-field-option-name: ${{ inputs.app-field-option-name }}
+          bot-sender-ids: ${{ inputs.bot-sender-ids }}
+          trusted-workflow-run-path: ${{ inputs.trusted-workflow-run-path }}
+          trusted-workflow-run-job: ${{ inputs.trusted-workflow-run-job }}
+
+      - name: Report API budget
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/report-api-budget
+        with:
+          tokens: github-token

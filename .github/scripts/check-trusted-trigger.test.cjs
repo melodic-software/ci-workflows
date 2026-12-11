@@ -1,0 +1,611 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+
+const REPO_ROOT = path.join(__dirname, "..", "..");
+const ACTION_DIR = path.join(
+  REPO_ROOT,
+  ".github",
+  "actions",
+  "check-trusted-trigger",
+);
+
+const moduleUrl = (name) => pathToFileURL(path.join(ACTION_DIR, name)).href;
+
+const ACTORS = {
+  human: { id: 101, kind: "human", login: "owner-user" },
+  humanTwo: { id: 102, kind: "human", login: "maintainer-user" },
+  lanesApp: { id: 201, kind: "bot", login: "automation-lanes[bot]" },
+  deniedBot: { id: 202, kind: "bot", login: "noisy[bot]" },
+};
+
+const STRANGER = { id: 999901, type: "User", login: "stranger" };
+const SHA_MAIN = "1".repeat(40);
+const RUN_ID = "50000001";
+
+function parseOutputs(text) {
+  const out = {};
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = /^([A-Za-z0-9_-]+)<<(.+)$/u.exec(lines[i]);
+    if (!match) continue;
+    const [, key, delim] = match;
+    const body = [];
+    for (i += 1; i < lines.length && lines[i] !== delim; i += 1) {
+      body.push(lines[i]);
+    }
+    out[key] = body.join("\n");
+  }
+  return out;
+}
+
+function makeListFile(dir) {
+  const listPath = path.join(dir, "trusted-actors.json");
+  fs.writeFileSync(
+    listPath,
+    JSON.stringify({ version: 1, actors: Object.values(ACTORS) }),
+  );
+  return listPath;
+}
+
+function createFakeGitHub(routes, { GitHubError, onRequest } = {}) {
+  return async (method, apiPath, body) => {
+    onRequest?.({ method, apiPath, body });
+    const key = `${method} ${apiPath}`;
+    if (!(key in routes)) {
+      if (GitHubError) {
+        throw new GitHubError(404, key);
+      }
+      const err = new Error(`404 ${key}`);
+      err.name = "GitHubError";
+      err.status = 404;
+      throw err;
+    }
+    const entry = routes[key];
+    const value = typeof entry === "function" ? await entry(body) : entry;
+    if (value instanceof Error) throw value;
+    const cloned = structuredClone(value);
+    const link = value?.[Symbol.for("github.link")];
+    if (link && cloned !== null && typeof cloned === "object") {
+      Object.defineProperty(cloned, Symbol.for("github.link"), { value: link });
+    }
+    return cloned;
+  };
+}
+
+test("check-trusted-trigger GraphQL and config app-field resolution and fail-closed errors", async () => {
+  const dir = makeTemporaryDirectory("ctt-app-field-");
+  const { resolveAppFieldFromConfig, resolveAppFieldFromGraphQL } =
+    await import(moduleUrl("app-field.mjs"));
+  const { Stop } = await import(moduleUrl("pull-checks.mjs"));
+
+  const jsonPath = path.join(dir, "lane-config.json");
+  fs.writeFileSync(
+    jsonPath,
+    JSON.stringify({
+      issueStatus: {
+        "field-id": 44444444,
+        options: { 55555555: "agent-ready", 66666666: "needs-human" },
+      },
+    }),
+  );
+  assert.deepEqual(
+    resolveAppFieldFromConfig(jsonPath, {
+      name: "Work status",
+      option: "agent-ready",
+    }),
+    { id: "44444444", option: "55555555" },
+  );
+
+  const yamlPath = path.join(dir, "pr-pipeline.yaml");
+  fs.writeFileSync(
+    yamlPath,
+    "models:\n  issue-status:\n    field-id: 44444444\n    options:\n      55555555: agent-ready\n",
+  );
+  assert.deepEqual(
+    resolveAppFieldFromConfig(yamlPath, {
+      name: "Work status",
+      option: "agent-ready",
+    }),
+    { id: "44444444", option: "55555555" },
+  );
+
+  assert.throws(
+    () =>
+      resolveAppFieldFromConfig(jsonPath, {
+        name: "Other",
+        option: "agent-ready",
+      }),
+    (err) => err instanceof Stop && err.reason === "list-unreadable",
+  );
+
+  const customJsonPath = path.join(dir, "custom-fields.json");
+  fs.writeFileSync(
+    customJsonPath,
+    JSON.stringify({
+      issueFields: {
+        "Triage status": {
+          "field-id": 99990001,
+          options: { 11110001: "ready" },
+        },
+      },
+    }),
+  );
+  assert.deepEqual(
+    resolveAppFieldFromConfig(customJsonPath, {
+      name: "Triage status",
+      option: "ready",
+    }),
+    { id: "99990001", option: "11110001" },
+  );
+
+  const github = createFakeGitHub({
+    "POST /graphql": {
+      data: {
+        repository: {
+          issueFields: {
+            nodes: [
+              { __typename: "IssueFieldText", name: "Notes" },
+              {
+                __typename: "IssueFieldSingleSelect",
+                fullDatabaseId: "77777777",
+                name: "Work status",
+                options: [{ fullDatabaseId: "88888888", name: "agent-ready" }],
+              },
+            ],
+          },
+        },
+      },
+    },
+  });
+  assert.deepEqual(
+    await resolveAppFieldFromGraphQL(github, "acme/repo", {
+      name: "Work status",
+      option: "agent-ready",
+    }),
+    { id: "77777777", option: "88888888" },
+  );
+
+  const failingGithub = createFakeGitHub({
+    "POST /graphql": () => {
+      const err = new Error("502 Bad Gateway");
+      err.name = "GitHubError";
+      err.status = 502;
+      throw err;
+    },
+  });
+  await assert.rejects(
+    () =>
+      resolveAppFieldFromGraphQL(failingGithub, "acme/repo", {
+        name: "Work status",
+        option: "agent-ready",
+      }),
+    (err) =>
+      err instanceof Stop &&
+      err.reason === "list-unreadable" &&
+      err.fault === true,
+  );
+});
+
+test("evaluateActors admits human, app field_added via GraphQL, bot-sender attempt 1, and trusted workflow_run; rejects strangers/bots", async () => {
+  const dir = makeTemporaryDirectory("ctt-actors-");
+  const listPath = makeListFile(dir);
+  const { GitHubError } = await import(moduleUrl("github-client.mjs"));
+  const { loadTrustedList, main } = await import(
+    moduleUrl("check-trusted-trigger.mjs")
+  );
+  loadTrustedList(listPath);
+
+  const baseRoutes = {
+    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+      id: Number(RUN_ID),
+      run_attempt: 1,
+      triggering_actor: { id: ACTORS.human.id },
+    },
+  };
+
+  async function runCase({
+    eventName,
+    event,
+    routes = baseRoutes,
+    deniedActorIds = String(ACTORS.deniedBot.id),
+    lanesAppId = String(ACTORS.lanesApp.id),
+    appLabel = "",
+    appFieldName = "Work status",
+    appFieldOptionName = "agent-ready",
+    botSenderIds = "",
+    trustedWorkflowRunPath = "",
+    trustedWorkflowRunJob = "",
+    issueAuthor = "",
+    runAttempt = "1",
+    faultReason = "",
+  }) {
+    const eventPath = path.join(dir, `event-${Math.random()}.json`);
+    const outputPath = path.join(dir, `out-${Math.random()}`);
+    fs.writeFileSync(eventPath, JSON.stringify(event));
+    fs.writeFileSync(outputPath, "");
+    await main({
+      env: {
+        EVENT_NAME: eventName,
+        EVENT_PATH: eventPath,
+        REPOSITORY: "acme/repo",
+        TRUSTED_ACTORS_PATH: listPath,
+        DENIED_ACTOR_IDS: deniedActorIds,
+        LANES_APP_ID: lanesAppId,
+        REQUIRE_PR: "false",
+        REQUIRE_KIND: "human",
+        APP_LABEL: appLabel,
+        APP_FIELD_NAME: appFieldName,
+        APP_FIELD_OPTION_NAME: appFieldOptionName,
+        BOT_SENDER_IDS: botSenderIds,
+        TRUSTED_WORKFLOW_RUN_PATH: trustedWorkflowRunPath,
+        TRUSTED_WORKFLOW_RUN_JOB: trustedWorkflowRunJob,
+        ISSUE_AUTHOR: issueAuthor,
+        FAULT_REASON: faultReason,
+        GITHUB_RUN_ID: RUN_ID,
+        GITHUB_RUN_ATTEMPT: runAttempt,
+        GITHUB_OUTPUT: outputPath,
+      },
+      github: createFakeGitHub(routes, { GitHubError }),
+    });
+    return parseOutputs(fs.readFileSync(outputPath, "utf8"));
+  }
+
+  const humanOut = await runCase({
+    eventName: "issues",
+    event: {
+      action: "field_added",
+      sender: { id: ACTORS.human.id, type: "User" },
+      issue: { number: 12 },
+    },
+  });
+  assert.equal(humanOut.proceed, "true");
+  assert.equal(humanOut.reason, "ok");
+
+  const appRoutes = {
+    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+      id: Number(RUN_ID),
+      run_attempt: 1,
+      triggering_actor: { id: ACTORS.lanesApp.id },
+    },
+    "POST /graphql": {
+      data: {
+        repository: {
+          issueFields: {
+            nodes: [
+              {
+                __typename: "IssueFieldSingleSelect",
+                fullDatabaseId: "48000001",
+                name: "Work status",
+                options: [
+                  { fullDatabaseId: "84000001", name: "agent-ready" },
+                  { fullDatabaseId: "84000002", name: "needs-human" },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const appPass = await runCase({
+    eventName: "issues",
+    event: {
+      action: "field_added",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      issue: { number: 12 },
+      issue_field: { id: 48000001 },
+      issue_field_value: { option: { id: 84000001 } },
+    },
+    routes: appRoutes,
+  });
+  assert.equal(appPass.proceed, "true");
+
+  const appWrongOpt = await runCase({
+    eventName: "issues",
+    event: {
+      action: "field_added",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      issue: { number: 12 },
+      issue_field: { id: 48000001 },
+      issue_field_value: { option: { id: 84000002 } },
+    },
+    routes: appRoutes,
+  });
+  assert.equal(appWrongOpt.proceed, "false");
+  assert.equal(appWrongOpt.reason, "bot-actor");
+
+  const strangerOut = await runCase({
+    eventName: "issues",
+    event: {
+      action: "field_added",
+      sender: STRANGER,
+      issue: { number: 12 },
+    },
+  });
+  assert.equal(strangerOut.proceed, "false");
+  assert.equal(strangerOut.reason, "untrusted-actor");
+
+  const wrRoutes = {
+    "GET /repos/acme/repo/actions/runs/9001": {
+      id: 9001,
+      repository: { full_name: "acme/repo" },
+      head_repository: { full_name: "acme/repo" },
+      path: ".github/workflows/factory-pr-pipeline-merge.yml",
+      head_branch: "main",
+      head_sha: SHA_MAIN,
+      run_attempt: 1,
+      conclusion: "success",
+    },
+    "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100": {
+      jobs: [
+        {
+          name: "Merge / Reconcile Merge",
+          status: "completed",
+          conclusion: "success",
+        },
+        { name: "Merge / Cleanup", status: "completed", conclusion: "skipped" },
+      ],
+    },
+    "GET /repos/acme/repo/git/ref/heads/main": {
+      ref: "refs/heads/main",
+      object: { sha: SHA_MAIN },
+    },
+    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
+      status: "identical",
+    },
+    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+      id: Number(RUN_ID),
+      run_attempt: 1,
+      triggering_actor: { id: 41898282 },
+    },
+  };
+  const wrEvent = {
+    repository: { default_branch: "main" },
+    workflow_run: {
+      id: 9001,
+      run_attempt: 1,
+      repository: { full_name: "acme/repo" },
+      head_repository: { full_name: "acme/repo" },
+      path: ".github/workflows/factory-pr-pipeline-merge.yml",
+      head_branch: "main",
+      head_sha: SHA_MAIN,
+      conclusion: "success",
+    },
+  };
+  const wrPass = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: wrRoutes,
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(wrPass.proceed, "true");
+
+  const wrWrongJob = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: wrRoutes,
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "NonExistentJob",
+  });
+  assert.equal(wrWrongJob.proceed, "false");
+  assert.equal(wrWrongJob.reason, "upstream-job-skipped");
+
+  const botAttempt1 = await runCase({
+    eventName: "issues",
+    event: {
+      action: "opened",
+      sender: { id: 41898282, type: "Bot" },
+      issue: { number: 7 },
+    },
+    botSenderIds: "41898282",
+    routes: {
+      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+        id: Number(RUN_ID),
+        run_attempt: 1,
+        triggering_actor: { id: 41898282 },
+      },
+    },
+  });
+  assert.equal(botAttempt1.proceed, "true");
+
+  const botAttempt2 = await runCase({
+    eventName: "issues",
+    event: {
+      action: "opened",
+      sender: { id: 41898282, type: "Bot" },
+      issue: { number: 7 },
+    },
+    botSenderIds: "41898282",
+    runAttempt: "2",
+    routes: {
+      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+        id: Number(RUN_ID),
+        run_attempt: 2,
+        triggering_actor: { id: 41898282 },
+      },
+    },
+  });
+  assert.equal(botAttempt2.proceed, "false");
+  assert.equal(botAttempt2.reason, "untrusted-rerunner");
+
+  const deniedAppSender = await runCase({
+    eventName: "issues",
+    event: {
+      action: "field_added",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      issue: { number: 12 },
+      issue_field: { id: 48000001 },
+      issue_field_value: { option: { id: 84000001 } },
+    },
+    routes: appRoutes,
+    deniedActorIds: `${ACTORS.deniedBot.id},${ACTORS.lanesApp.id}`,
+  });
+  assert.equal(deniedAppSender.proceed, "false");
+  assert.equal(deniedAppSender.reason, "bot-actor");
+
+  const deniedAppRerunner = await runCase({
+    eventName: "issues",
+    event: {
+      action: "labeled",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      label: { name: "agent-ready" },
+      issue: { number: 12 },
+    },
+    appLabel: "agent-ready",
+    routes: {
+      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+        id: Number(RUN_ID),
+        run_attempt: 1,
+        triggering_actor: { id: ACTORS.deniedBot.id },
+      },
+    },
+  });
+  assert.equal(deniedAppRerunner.proceed, "false");
+  assert.equal(deniedAppRerunner.reason, "untrusted-rerunner");
+
+  const appLabelPass = await runCase({
+    eventName: "issues",
+    event: {
+      action: "labeled",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      label: { name: "agent-ready" },
+      issue: { number: 12 },
+    },
+    appLabel: "agent-ready",
+    routes: appRoutes,
+  });
+  assert.equal(appLabelPass.proceed, "true");
+
+  const deniedActorOut = await runCase({
+    eventName: "issues",
+    event: {
+      action: "opened",
+      sender: { id: ACTORS.deniedBot.id, type: "Bot" },
+      issue: { number: 12 },
+    },
+  });
+  assert.equal(deniedActorOut.proceed, "false");
+  assert.equal(deniedActorOut.reason, "bot-actor");
+
+  const issueAuthorPass = await runCase({
+    eventName: "issues",
+    event: {
+      action: "opened",
+      sender: { id: ACTORS.human.id, type: "User" },
+      issue: { number: 12, user: { id: ACTORS.human.id } },
+    },
+    issueAuthor: "true",
+  });
+  assert.equal(issueAuthorPass.proceed, "true");
+
+  const issueAuthorMismatch = await runCase({
+    eventName: "issues",
+    event: {
+      action: "opened",
+      sender: { id: ACTORS.human.id, type: "User" },
+      issue: { number: 12, user: { id: ACTORS.humanTwo.id } },
+    },
+    issueAuthor: "true",
+  });
+  assert.equal(issueAuthorMismatch.proceed, "false");
+  assert.equal(issueAuthorMismatch.reason, "untrusted-actor");
+
+  const page1Body = {
+    total_count: 2,
+    jobs: [
+      { name: "Other / Lint", status: "completed", conclusion: "success" },
+    ],
+  };
+  Object.defineProperty(page1Body, Symbol.for("github.link"), {
+    value: `<https://api.github.com/repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100&page=2>; rel="next"`,
+  });
+  const pagedPass = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      ...wrRoutes,
+      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100":
+        page1Body,
+      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100&page=2":
+        {
+          total_count: 2,
+          jobs: [
+            {
+              name: "Merge / Reconcile",
+              status: "completed",
+              conclusion: "success",
+            },
+          ],
+        },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(pagedPass.proceed, "true");
+
+  const truncatedJobs = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      ...wrRoutes,
+      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100": {
+        total_count: 2,
+        jobs: [],
+      },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(truncatedJobs.proceed, "false");
+  assert.equal(truncatedJobs.reason, "upstream-job-skipped");
+
+  const tagShadowed = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      ...wrRoutes,
+      "GET /repos/acme/repo/git/ref/tags/main": { ref: "refs/tags/main" },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(tagShadowed.proceed, "false");
+  assert.equal(tagShadowed.reason, "untrusted-actor");
+
+  const divergedCompare = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      ...wrRoutes,
+      [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
+        status: "diverged",
+      },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(divergedCompare.proceed, "false");
+  assert.equal(divergedCompare.reason, "untrusted-actor");
+
+  const faultReadOut = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      "GET /repos/acme/repo/actions/runs/9001": () => {
+        throw new GitHubError(502, "bad gateway");
+      },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    faultReason: "true",
+  });
+  assert.equal(faultReadOut.proceed, "false");
+  assert.equal(faultReadOut.reason, "read-fault");
+});
