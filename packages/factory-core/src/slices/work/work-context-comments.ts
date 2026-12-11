@@ -189,12 +189,7 @@ export function selectTrustedWorkComments(
     const rawBody = String(comment.body ?? "");
     if (trustKind === "org-bot") {
       if (isPureMachineNoiseBotComment(rawBody)) continue;
-      if (
-        normalizeBotBaseLogin(authorLogin) === "github-actions" &&
-        !hasSubstantiveFactoryBotMarker(rawBody)
-      ) {
-        continue;
-      }
+      if (!hasSubstantiveFactoryBotMarker(rawBody)) continue;
     }
 
     const sanitized = sanitizeWorkCommentBody(rawBody, {

@@ -708,22 +708,50 @@ test("selectTrustedWorkComments accepts only owner/member and trusted org bots, 
     },
     {
       id: 403,
+      user: { login: "FACTORY-DOSSIER-SUMMARY", type: "User" },
+      author_association: "NONE",
+      created_at: "2026-12-10T01:02:30Z",
+      body: "<!-- factory-dossier-summary -->\nExternal user impersonating marker must fail closed.",
+    },
+    {
+      id: 404,
+      user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
+      author_association: "CONTRIBUTOR",
+      created_at: "2026-12-10T01:02:45Z",
+      body: "Unmarkered melodic-automation-lanes comment must fail closed.",
+    },
+    {
+      id: 405,
+      user: { login: "melodic-release[bot]", type: "Bot" },
+      author_association: "NONE",
+      created_at: "2026-12-10T01:02:55Z",
+      body: "Unmarkered melodic-release note must fail closed.",
+    },
+    {
+      id: 406,
       user: { login: "github-actions[bot]", type: "Bot" },
       author_association: "CONTRIBUTOR",
       created_at: "2026-12-10T01:03:00Z",
       body: "<!-- FACTORY-DOSSIER-SUMMARY -->\nWrong case marker must fail closed.",
     },
     {
-      id: 404,
+      id: 407,
       user: { login: "github-actions[bot]", type: "Bot" },
       author_association: "CONTRIBUTOR",
       created_at: "2026-12-10T01:05:00Z",
       body: "<!-- factory-dossier-summary -->\nExplore summary confirmed root cause.",
     },
+    {
+      id: 408,
+      user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
+      author_association: "CONTRIBUTOR",
+      created_at: "2026-12-10T01:06:00Z",
+      body: "<!-- factory-work-outcome -->\nPrevious lane handoff note.",
+    },
   ]);
   assert.deepEqual(
     multiBotResults.comments.map((c) => c.id),
-    [404],
+    [407, 408],
   );
 
   const emojiBounded = selectTrustedWorkComments(emojiComment, {
