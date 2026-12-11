@@ -641,6 +641,27 @@ test("selectTrustedWorkComments accepts only owner/member and trusted org bots, 
       body: `Prefix ${"\u{1F680}".repeat(20)}`,
     },
   ];
+  const multiBotResults = selectTrustedWorkComments([
+    {
+      id: 401,
+      user: { login: "github-actions[bot]", type: "Bot" },
+      author_association: "CONTRIBUTOR",
+      created_at: "2026-12-10T01:00:00Z",
+      body: "Arbitrary workflow notice without factory marker.",
+    },
+    {
+      id: 402,
+      user: { login: "github-actions[bot]", type: "Bot" },
+      author_association: "CONTRIBUTOR",
+      created_at: "2026-12-10T01:05:00Z",
+      body: "<!-- factory-dossier-summary -->\nExplore summary confirmed root cause.",
+    },
+  ]);
+  assert.deepEqual(
+    multiBotResults.comments.map((c) => c.id),
+    [402],
+  );
+
   const emojiBounded = selectTrustedWorkComments(emojiComment, {
     maxCommentBytes: 30,
     maxTotalBytes: 30,
@@ -650,5 +671,5 @@ test("selectTrustedWorkComments accepts only owner/member and trusted org bots, 
     Buffer.byteLength(emojiBounded.comments[0]?.body ?? "", "utf8") <= 30,
     true,
   );
-  assert.equal(emojiBounded.comments[0]?.body.includes("\uFFFD"), false);
+  assert.equal(emojiBounded.comments[0]?.body.isWellFormed(), true);
 });

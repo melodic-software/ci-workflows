@@ -10,6 +10,7 @@ import {
 import { utf8ByteLength } from "../../shared/utf8.ts";
 import {
   boundCommentBody,
+  hasSubstantiveFactoryBotMarker,
   isPureMachineNoiseBotComment,
   type SanitizeWorkCommentOptions,
   sanitizeWorkCommentBody,
@@ -198,8 +199,14 @@ export function selectTrustedWorkComments(
         : ("org-member" as const);
 
     const rawBody = String(comment.body ?? "");
-    if (trustKind === "org-bot" && isPureMachineNoiseBotComment(rawBody)) {
-      continue;
+    if (trustKind === "org-bot") {
+      if (isPureMachineNoiseBotComment(rawBody)) continue;
+      if (
+        normalizeBotBaseLogin(authorLogin) === "github-actions" &&
+        !hasSubstantiveFactoryBotMarker(rawBody)
+      ) {
+        continue;
+      }
     }
 
     const sanitized = sanitizeWorkCommentBody(rawBody, {

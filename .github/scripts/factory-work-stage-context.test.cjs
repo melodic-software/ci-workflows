@@ -57,7 +57,57 @@ test("factory-work.yml Stage assigned issue context includes sanitized trusted c
                 comments:
                   cursor === null
                     ? {
-                        pageInfo: { hasNextPage: true, endCursor: "cursor-2" },
+                        pageInfo: {
+                          hasPreviousPage: true,
+                          startCursor: "cursor-older",
+                        },
+                        nodes: [
+                          {
+                            databaseId: 15,
+                            author: {
+                              __typename: "User",
+                              login: "kyle-sexton",
+                            },
+                            authorAssociation: "OWNER",
+                            editor: {
+                              __typename: "User",
+                              login: "collab-tamperer",
+                            },
+                            lastEditedAt: "2026-12-10T01:12:00Z",
+                            createdAt: "2026-12-10T01:11:00Z",
+                            body: "Collaborator tampered body must be dropped.",
+                          },
+                          {
+                            databaseId: 16,
+                            author: {
+                              __typename: "Bot",
+                              login: "github-actions",
+                            },
+                            authorAssociation: "CONTRIBUTOR",
+                            editor: null,
+                            lastEditedAt: null,
+                            createdAt: "2026-12-10T01:13:00Z",
+                            body: "Unmarkered CI workflow message must be dropped.",
+                          },
+                          {
+                            databaseId: 14,
+                            author: {
+                              __typename: "User",
+                              login: "kyle-sexton",
+                            },
+                            authorAssociation: "OWNER",
+                            editor: null,
+                            lastEditedAt: null,
+                            createdAt: "2026-12-10T01:15:00Z",
+                            body: "<!-- internal -->\u202EBinding decision: Option C\n\n```sh\n# keep <!-- comment --> inside fence\n```",
+                          },
+                        ],
+                      }
+                    : {
+                        pageInfo: {
+                          hasPreviousPage: false,
+                          startCursor: null,
+                        },
                         nodes: [
                           {
                             databaseId: 11,
@@ -91,38 +141,6 @@ test("factory-work.yml Stage assigned issue context includes sanitized trusted c
                             lastEditedAt: null,
                             createdAt: "2026-12-10T01:10:00Z",
                             body: "<!-- intake-triage refinement -->\nAcceptance criteria: preserve `--check` mode.\n---\n<sub>Automated by intake</sub>",
-                          },
-                          {
-                            databaseId: 15,
-                            author: {
-                              __typename: "User",
-                              login: "kyle-sexton",
-                            },
-                            authorAssociation: "OWNER",
-                            editor: {
-                              __typename: "User",
-                              login: "collab-tamperer",
-                            },
-                            lastEditedAt: "2026-12-10T01:12:00Z",
-                            createdAt: "2026-12-10T01:11:00Z",
-                            body: "Collaborator tampered body must be dropped.",
-                          },
-                        ],
-                      }
-                    : {
-                        pageInfo: { hasNextPage: false, endCursor: null },
-                        nodes: [
-                          {
-                            databaseId: 14,
-                            author: {
-                              __typename: "User",
-                              login: "kyle-sexton",
-                            },
-                            authorAssociation: "OWNER",
-                            editor: null,
-                            lastEditedAt: null,
-                            createdAt: "2026-12-10T01:15:00Z",
-                            body: "<!-- internal -->\u202EBinding decision: Option C\n\n```sh\n# keep <!-- comment --> inside fence\n```",
                           },
                         ],
                       },

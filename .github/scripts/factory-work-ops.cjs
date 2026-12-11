@@ -23,7 +23,7 @@ const WORK_EXPLICIT_ISSUE_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } }";
 
 const WORK_ISSUE_COMMENTS_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { databaseId author { __typename login } authorAssociation editor { __typename login } lastEditedAt createdAt body } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login } authorAssociation editor { __typename login } lastEditedAt createdAt body } } } } }";
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
@@ -521,7 +521,7 @@ async function fetchOrgPrTemplate({
 
 async function fetchIssueComments(github, repo, issueNumber) {
   if (typeof github?.graphql === "function") {
-    const comments = [];
+    const pages = [];
     let cursor = null;
     for (let page = 0; page < MAX_OPEN_PR_PAGES; page += 1) {
       const data = await withBoundedRetry(() =>
@@ -533,11 +533,17 @@ async function fetchIssueComments(github, repo, issueNumber) {
         }),
       );
       const conn = data?.repository?.issue?.comments;
-      comments.push(...(conn?.nodes || []));
-      if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
-      cursor = conn.pageInfo.endCursor;
+      pages.push(conn?.nodes || []);
+      if (!conn?.pageInfo?.hasPreviousPage || !conn?.pageInfo?.startCursor) {
+        break;
+      }
+      cursor = conn.pageInfo.startCursor;
     }
-    return comments;
+    const ordered = [];
+    for (let idx = pages.length - 1; idx >= 0; idx -= 1) {
+      ordered.push(...pages[idx]);
+    }
+    return ordered;
   }
   if (typeof github?.rest?.issues?.listComments !== "function") {
     return [];

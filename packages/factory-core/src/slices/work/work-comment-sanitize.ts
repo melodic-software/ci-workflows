@@ -16,6 +16,12 @@ const PURE_NOISE_BOT_MARKERS: readonly RegExp[] = Object.freeze([
   /<!--\s*factory-work-failure\b/iu,
   /<!--\s*factory-dossier-failure\b/iu,
 ]);
+const SUBSTANTIVE_FACTORY_BOT_MARKERS: readonly RegExp[] = Object.freeze([
+  /<!--\s*factory-intake-triage\b/iu,
+  /<!--\s*intake-triage\s+refinement\b/iu,
+  /<!--\s*factory-dossier-summary\b/iu,
+  /<!--\s*factory-work-outcome\b/iu,
+]);
 
 export interface SanitizeWorkCommentOptions {
   readonly stripBotFooter?: boolean | undefined;
@@ -221,4 +227,12 @@ export function sanitizeWorkCommentBody(
 export function isPureMachineNoiseBotComment(rawBody: string): boolean {
   const normalized = rawBody.replace(INVISIBLE_UNICODE_RE, "");
   return PURE_NOISE_BOT_MARKERS.some((pattern) => pattern.test(normalized));
+}
+
+/** Require a recognized factory marker before trusting shared GITHUB_TOKEN comments. */
+export function hasSubstantiveFactoryBotMarker(rawBody: string): boolean {
+  const normalized = rawBody.replace(INVISIBLE_UNICODE_RE, "");
+  return SUBSTANTIVE_FACTORY_BOT_MARKERS.some((pattern) =>
+    pattern.test(normalized),
+  );
 }
