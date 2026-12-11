@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 raw_tools="${FACTORY_CHECK_TOOLS:-}"
 if [[ -z "${raw_tools//[[:space:]]/}" || "$raw_tools" == "[]" ]]; then
@@ -12,6 +13,7 @@ installer="$actions_root/_shared/install-release.sh"
 runtime_root="${RUNNER_TEMP:-/tmp}/ci-workflows"
 bin_dir="$runtime_root/bin"
 cache_root="${RUNNER_TEMP:-/tmp}/ci-workflows-release-cache"
+pytest_version="9.2.0"
 
 read_action_default() {
   local file="$1"
@@ -72,6 +74,32 @@ tool_satisfies_floor() {
     shfmt)
       have="$(shfmt --version 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
       version_ge "$have" "3.14.1"
+      return
+      ;;
+    ruff)
+      local want=""
+      want="$(read_action_default "$actions_root/ruff/action.yml" version)"
+      have="$(ruff --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
+      [[ -n "$want" ]] && version_ge "$have" "$want"
+      return
+      ;;
+    markdownlint-cli2)
+      local want=""
+      want="$(read_action_default "$actions_root/markdownlint/action.yml" version)"
+      have="$(markdownlint-cli2 --help 2>/dev/null | awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }' || true)"
+      [[ -n "$want" ]] && version_ge "$have" "$want"
+      return
+      ;;
+    pyright)
+      local want=""
+      want="$(read_action_default "$actions_root/pyright/action.yml" version)"
+      have="$(pyright --version 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
+      [[ -n "$want" ]] && version_ge "$have" "$want"
+      return
+      ;;
+    pytest)
+      have="$(pytest --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
+      version_ge "$have" "$pytest_version"
       return
       ;;
     *)
@@ -181,6 +209,90 @@ install_zip_tool() {
   append_github_path "$bin_dir"
 }
 
+install_npm_tool() {
+  local tool="$1"
+  local action_name="$2"
+  local pkg="$3"
+  local action_file="$actions_root/$action_name/action.yml"
+  local version
+  version="$(read_action_default "$action_file" version)"
+  if [[ -z "$version" ]]; then
+    echo "Warning: missing pinned version for '$tool' in $action_file" >&2
+    return 1
+  fi
+  local prefix="$runtime_root/npm-${tool}-${version}"
+  local tool_bin="$prefix/node_modules/.bin"
+  if [[ -x "$tool_bin/$tool" ]]; then
+    append_github_path "$tool_bin"
+    return 0
+  fi
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "Warning: npm is unavailable to install ${pkg}@${version}" >&2
+    return 1
+  fi
+  install -d -m 0755 -- "$prefix"
+  (
+    cd "$prefix"
+    npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$prefix" "${pkg}@${version}" >/dev/null
+  )
+  if [[ ! -x "$tool_bin/$tool" ]]; then
+    echo "Warning: ${pkg}@${version} did not provide $tool" >&2
+    return 1
+  fi
+  append_github_path "$tool_bin"
+}
+
+install_pytest_tool() {
+  install -d -m 0755 -- "$bin_dir"
+  local work
+  work="$(mktemp -d "$runtime_root/install-pytest.XXXXXXXX")"
+  trap 'rm -rf -- "${work:-}"' RETURN
+  if command -v uv >/dev/null 2>&1; then
+    (
+      cd "$work"
+      UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "pytest==${pytest_version}"
+    )
+    append_github_path "$bin_dir"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    local venv_dir="$runtime_root/venv-pytest-${pytest_version}"
+    (
+      cd "$work"
+      PYTHONSAFEPATH=1 python3 -I -m venv "$venv_dir"
+      PYTHONSAFEPATH=1 "$venv_dir/bin/python" -I -m pip install --quiet --disable-pip-version-check "pytest==${pytest_version}"
+    )
+    if [[ -x "$venv_dir/bin/pytest" ]]; then
+      append_github_path "$venv_dir/bin"
+      return 0
+    fi
+  fi
+  echo "Warning: neither uv nor python3 is available to install pytest==${pytest_version}" >&2
+  return 1
+}
+
+ensure_optional_tool() {
+  local tool="$1"
+  shift
+  set +e
+  tool_satisfies_floor "$tool"
+  local sat=$?
+  set -e
+  if ((sat == 0)); then
+    return 0
+  fi
+  set +e
+  (
+    set -euo pipefail
+    "$@"
+  )
+  local rc=$?
+  set -e
+  if ((rc != 0)); then
+    echo "Warning: failed to install optional check tool '${tool}'; continuing without it." >&2
+  fi
+}
+
 cleaned="${raw_tools//[\[\]\"\']/ }"
 cleaned="${cleaned//,/ }"
 
@@ -193,53 +305,22 @@ for tool in $cleaned; do
 
   case "$tool" in
     shfmt | typos | shellcheck)
-      set +e
-      tool_satisfies_floor "$tool"
-      sat=$?
-      set -e
-      if ((sat == 0)); then
-        continue
-      fi
-      set +e
-      (
-        set -euo pipefail
-        install_release_tool "$tool"
-      )
-      rc=$?
-      set -e
-      if ((rc != 0)); then
-        echo "Warning: failed to install optional check tool '${tool}'; continuing without it." >&2
-      fi
+      ensure_optional_tool "$tool" install_release_tool "$tool"
       ;;
     ruff)
-      if command -v ruff >/dev/null 2>&1; then
-        continue
-      fi
-      set +e
-      (
-        set -euo pipefail
-        install_ruff_tool
-      )
-      rc=$?
-      set -e
-      if ((rc != 0)); then
-        echo "Warning: failed to install optional check tool 'ruff'; continuing without it." >&2
-      fi
+      ensure_optional_tool ruff install_ruff_tool
       ;;
     zip)
-      if command -v zip >/dev/null 2>&1; then
-        continue
-      fi
-      set +e
-      (
-        set -euo pipefail
-        install_zip_tool
-      )
-      rc=$?
-      set -e
-      if ((rc != 0)); then
-        echo "Warning: failed to install optional check tool 'zip'; continuing without it." >&2
-      fi
+      ensure_optional_tool zip install_zip_tool
+      ;;
+    markdownlint-cli2)
+      ensure_optional_tool markdownlint-cli2 install_npm_tool "markdownlint-cli2" "markdownlint" "markdownlint-cli2"
+      ;;
+    pyright)
+      ensure_optional_tool pyright install_npm_tool "pyright" "pyright" "pyright"
+      ;;
+    pytest)
+      ensure_optional_tool pytest install_pytest_tool
       ;;
     *)
       echo "Warning: ignoring unallowlisted check tool '${tool}'." >&2

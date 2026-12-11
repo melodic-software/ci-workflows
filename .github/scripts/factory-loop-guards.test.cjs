@@ -426,4 +426,40 @@ test("factory-pr-pipeline-unblock escalates max-turns immediately with round mar
     ],
   });
   assert.equal(afterCap.eligible, false);
+
+  const outputDir = fs.mkdtempSync(
+    path.join(require("node:os").tmpdir(), "unblock-rej-"),
+  );
+  try {
+    const artifactName = "unblock.json";
+    fs.writeFileSync(
+      path.join(outputDir, artifactName),
+      JSON.stringify({
+        status: "fixed",
+        summary: "Escaped table pipe",
+        verification_passed: false,
+        escalation_reason: "markdownlint-cli2 unavailable in sandbox",
+      }),
+      "utf8",
+    );
+    const rejected = await runCycle({
+      OUTPUT_DIR: outputDir,
+      ARTIFACT_NAME: artifactName,
+      PATCH_NAME: "fix.patch",
+      MINT_OUTCOME: "success",
+      PUSH_OUTCOME: "success",
+      PUSHED: "false",
+      PUSH_REJECTED_REASON:
+        "unverified fix: structured output reported verification_passed=false",
+    });
+    assert.equal(rejected.stageOutputs["unblock-status"], "needs-human");
+    assert.equal(rejected.stageOutputs["round-marker"], "");
+    assert.equal(rejected.stageOutputs["needs-human-label"], "true");
+    assert.equal(rejected.labels.length, 1);
+    assert.deepEqual(rejected.labels[0].labels, ["needs-human"]);
+    assert.match(rejected.body, /verification_passed=false/u);
+    assert.match(rejected.body, /markdownlint-cli2 unavailable in sandbox/u);
+  } finally {
+    fs.rmSync(outputDir, { recursive: true, force: true });
+  }
 });

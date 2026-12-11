@@ -56,7 +56,16 @@
           "uniqueItems": true,
           "default": [],
           "items": {
-            "enum": ["shfmt", "typos", "ruff", "shellcheck", "zip"]
+            "enum": [
+              "shfmt",
+              "typos",
+              "ruff",
+              "shellcheck",
+              "zip",
+              "markdownlint-cli2",
+              "pyright",
+              "pytest"
+            ]
           }
         },
         "affectedTestCommand": {

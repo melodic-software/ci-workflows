@@ -232,7 +232,15 @@ export interface ProviderTierRouting {
   readonly supportsEffortFlag: boolean;
 }
 
-export type CheckTool = "shfmt" | "typos" | "ruff" | "shellcheck" | "zip";
+export type CheckTool =
+  | "shfmt"
+  | "typos"
+  | "ruff"
+  | "shellcheck"
+  | "zip"
+  | "markdownlint-cli2"
+  | "pyright"
+  | "pytest";
 
 export type PipelineExecutionMode = "parallel" | "sync";
 

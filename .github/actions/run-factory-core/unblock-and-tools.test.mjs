@@ -206,6 +206,120 @@ test("install-check-tools.sh enforces strict allowlist, version floors, isolated
       run.stderr,
       /failed to install optional check tool 'shfmt'/u,
     );
+
+    const npmFakeBin = path.join(dir, "npm-bin");
+    mkdirSync(npmFakeBin, { recursive: true });
+    for (const sysTool of [
+      "bash",
+      "awk",
+      "grep",
+      "dirname",
+      "install",
+      "mkdir",
+      "chmod",
+      "mktemp",
+      "rm",
+    ]) {
+      const resolved = spawnSync("bash", ["-c", `command -v ${sysTool}`], {
+        encoding: "utf8",
+      }).stdout.trim();
+      if (resolved) symlinkSync(resolved, path.join(npmFakeBin, sysTool));
+    }
+    const npmLog = path.join(dir, "npm-check-tools.log");
+    writeFileSync(
+      path.join(npmFakeBin, "npm"),
+      [
+        "#!/usr/bin/env bash",
+        "set -euo pipefail",
+        `printf '%s\\n' "$*" >> "${npmLog}"`,
+        'prefix=""',
+        'pkg=""',
+        "while [[ $# -gt 0 ]]; do",
+        '  if [[ "$1" == "--prefix" ]]; then prefix="$2"; shift 2; else pkg="$1"; shift; fi',
+        "done",
+        'bin_name="$(printf "%s" "$pkg" | awk -F@ \'{print $1}\')"',
+        'mkdir -p "$prefix/node_modules/.bin"',
+        'printf "#!/usr/bin/env bash\\necho ok\\n" > "$prefix/node_modules/.bin/$bin_name"',
+        'chmod +x "$prefix/node_modules/.bin/$bin_name"',
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const npmGhPath = path.join(dir, "npm_github_path");
+    const npmRun = spawnSync(path.join(npmFakeBin, "bash"), [scriptPath], {
+      encoding: "utf8",
+      env: {
+        PATH: npmFakeBin,
+        RUNNER_TEMP: dir,
+        GITHUB_PATH: npmGhPath,
+        FACTORY_CHECK_TOOLS: '["markdownlint-cli2","pyright","pytest"]',
+      },
+    });
+    assert.equal(npmRun.status, 0, npmRun.stderr);
+    assert.match(
+      npmRun.stderr,
+      /failed to install optional check tool 'pytest'; continuing without it/u,
+    );
+    const npmLogText = readFileSync(npmLog, "utf8");
+    assert.match(npmLogText, /--ignore-scripts.*markdownlint-cli2@0\.23\.3/u);
+    assert.match(npmLogText, /--ignore-scripts.*pyright@1\.1\.414/u);
+    const ghPathLines = readFileSync(npmGhPath, "utf8").trim().split("\n");
+    assert.equal(ghPathLines.length, 2);
+    assert.match(
+      ghPathLines[0],
+      /npm-markdownlint-cli2-0\.23\.3\/node_modules\/\.bin$/u,
+    );
+    assert.match(
+      ghPathLines[1],
+      /npm-pyright-1\.1\.414\/node_modules\/\.bin$/u,
+    );
+
+    writeFileSync(
+      path.join(npmFakeBin, "ruff"),
+      "#!/usr/bin/env bash\necho 'ruff 0.1.0'\n",
+      { mode: 0o755 },
+    );
+    const staleRuffRun = spawnSync(
+      path.join(npmFakeBin, "bash"),
+      [scriptPath],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: npmFakeBin,
+          RUNNER_TEMP: dir,
+          GITHUB_PATH: npmGhPath,
+          FACTORY_CHECK_TOOLS: '["ruff"]',
+        },
+      },
+    );
+    assert.equal(staleRuffRun.status, 0, staleRuffRun.stderr);
+    assert.match(
+      staleRuffRun.stderr,
+      /failed to install optional check tool 'ruff'/u,
+    );
+
+    writeFileSync(
+      path.join(npmFakeBin, "ruff"),
+      "#!/usr/bin/env bash\necho 'ruff 0.16.10'\n",
+      { mode: 0o755 },
+    );
+    const freshRuffRun = spawnSync(
+      path.join(npmFakeBin, "bash"),
+      [scriptPath],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: npmFakeBin,
+          RUNNER_TEMP: dir,
+          GITHUB_PATH: npmGhPath,
+          FACTORY_CHECK_TOOLS: '["ruff"]',
+        },
+      },
+    );
+    assert.equal(freshRuffRun.status, 0, freshRuffRun.stderr);
+    assert.doesNotMatch(
+      freshRuffRun.stderr,
+      /failed to install optional check tool 'ruff'/u,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

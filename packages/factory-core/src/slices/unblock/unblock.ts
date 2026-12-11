@@ -272,7 +272,7 @@ export function buildUnblockPrompt(context: BuildUnblockPromptContext): string {
     "Rules:",
     "- Fix root causes cleanly; never retry blindly or ignore errors.",
     "- Do not weaken tests or security checks.",
-    "- Run affected tests locally before finishing and produce a clean git diff.",
+    "- Run affected tests locally before finishing and leave edits in the working tree (do not run git commit; the publisher creates the verified commit).",
   ].join("\n");
 
   const sections: string[] = [];
