@@ -26,6 +26,7 @@ const WORK_ISSUE_COMMENTS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login } authorAssociation editor { __typename login } lastEditedAt createdAt body } } } } }";
 
 const MAX_OPEN_PR_PAGES = 20;
+const MAX_ISSUE_COMMENT_PAGES = 10;
 const OPEN_PR_PAGE_SIZE = 100;
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
 const CONTEXT_ARTIFACT_PATTERN =
@@ -523,7 +524,7 @@ async function fetchIssueComments(github, repo, issueNumber) {
   if (typeof github?.graphql === "function") {
     const pages = [];
     let cursor = null;
-    for (let page = 0; page < MAX_OPEN_PR_PAGES; page += 1) {
+    for (let page = 0; page < MAX_ISSUE_COMMENT_PAGES; page += 1) {
       const data = await withBoundedRetry(() =>
         github.graphql(WORK_ISSUE_COMMENTS_QUERY, {
           owner: repo.owner,

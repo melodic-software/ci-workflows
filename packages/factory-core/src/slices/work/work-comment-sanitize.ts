@@ -17,11 +17,16 @@ const PURE_NOISE_BOT_MARKERS: readonly RegExp[] = Object.freeze([
   /<!--\s*factory-dossier-failure\b/iu,
 ]);
 const SUBSTANTIVE_FACTORY_BOT_MARKERS: readonly RegExp[] = Object.freeze([
-  /<!--\s*factory-intake-triage\b/iu,
-  /<!--\s*intake-triage\s+refinement\b/iu,
-  /<!--\s*factory-dossier-summary\b/iu,
-  /<!--\s*factory-work-outcome\b/iu,
+  /^<!--\s*factory-intake-triage(?:\s+[^>\r\n]*?)?\s*-->/u,
+  /^<!--\s*intake-triage\s+refinement(?:\s+[^>\r\n]*?)?\s*-->/u,
+  /^<!--\s*factory-dossier-summary(?:\s+[^>\r\n]*?)?\s*-->/u,
+  /^<!--\s*factory-work-outcome(?:\s+[^>\r\n]*?)?\s*-->/u,
 ]);
+
+interface SanitizedSegment {
+  readonly code: boolean;
+  text: string;
+}
 
 export interface SanitizeWorkCommentOptions {
   readonly stripBotFooter?: boolean | undefined;
@@ -103,7 +108,7 @@ function consumeLineFence(
     const nextNl = text.indexOf("\n", pos);
     const lineEnd = nextNl === -1 ? text.length : nextNl;
     if (isFenceClose(text.slice(pos, lineEnd), open.ch, open.len)) {
-      return { end: nextNl === -1 ? text.length : nextNl + 1 };
+      return { end: lineEnd };
     }
     if (nextNl === -1) break;
     pos = nextNl + 1;
@@ -111,9 +116,23 @@ function consumeLineFence(
   return { end: text.length };
 }
 
-function stripOutsideHtmlComments(markdown: string): string {
+function appendSegment(
+  segments: SanitizedSegment[],
+  code: boolean,
+  text: string,
+): void {
+  if (text === "") return;
+  const last = segments[segments.length - 1];
+  if (last && last.code === code) {
+    last.text += text;
+    return;
+  }
+  segments.push({ code, text });
+}
+
+function stripOutsideHtmlComments(markdown: string): SanitizedSegment[] {
   const text = markdown.replace(/\r\n?/gu, "\n");
-  const out: string[] = [];
+  const segments: SanitizedSegment[] = [];
   let i = 0;
   let inComment = false;
   const unmatchedTicks = new Set<number>();
@@ -131,7 +150,7 @@ function stripOutsideHtmlComments(markdown: string): string {
       if (text[i] === "\n") unmatchedTicks.clear();
       const fence = consumeLineFence(text, i);
       if (fence) {
-        out.push(text.slice(i, fence.end));
+        appendSegment(segments, true, text.slice(i, fence.end));
         i = fence.end;
         unmatchedTicks.clear();
         continue;
@@ -153,12 +172,12 @@ function stripOutsideHtmlComments(markdown: string): string {
         ? -1
         : findClosingBackticks(text, i + ticks, ticks);
       if (closeEnd !== -1) {
-        out.push(text.slice(i, closeEnd));
+        appendSegment(segments, true, text.slice(i, closeEnd));
         i = closeEnd;
         continue;
       }
       unmatchedTicks.add(ticks);
-      out.push(text.slice(i, i + ticks));
+      appendSegment(segments, false, text.slice(i, i + ticks));
       i += ticks;
       continue;
     }
@@ -166,10 +185,10 @@ function stripOutsideHtmlComments(markdown: string): string {
     if (text[i] === "\n" && text[i + 1] === "\n") {
       unmatchedTicks.clear();
     }
-    out.push(text[i] ?? "");
+    appendSegment(segments, false, text[i] ?? "");
     i += 1;
   }
-  return out.join("");
+  return segments;
 }
 
 function stripTrailingBotFooter(text: string): string {
@@ -213,13 +232,20 @@ export function sanitizeWorkCommentBody(
   options: SanitizeWorkCommentOptions = {},
 ): string {
   const noInvisible = String(rawBody ?? "").replace(INVISIBLE_UNICODE_RE, "");
-  let cleaned = stripOutsideHtmlComments(noInvisible);
+  const segments = stripOutsideHtmlComments(noInvisible);
   if (options.stripBotFooter) {
-    cleaned = stripTrailingBotFooter(cleaned);
+    const last = segments[segments.length - 1];
+    if (last && !last.code) {
+      last.text = stripTrailingBotFooter(last.text);
+    }
   }
-  return cleaned
-    .replace(/[ \t]+\n/gu, "\n")
-    .replace(/\n{3,}/gu, "\n\n")
+  return segments
+    .map((segment) =>
+      segment.code
+        ? segment.text
+        : segment.text.replace(/[ \t]+\n/gu, "\n").replace(/\n{3,}/gu, "\n\n"),
+    )
+    .join("")
     .trim();
 }
 
@@ -229,9 +255,9 @@ export function isPureMachineNoiseBotComment(rawBody: string): boolean {
   return PURE_NOISE_BOT_MARKERS.some((pattern) => pattern.test(normalized));
 }
 
-/** Require a recognized factory marker before trusting shared GITHUB_TOKEN comments. */
+/** Require a leading factory marker before trusting shared GITHUB_TOKEN comments. */
 export function hasSubstantiveFactoryBotMarker(rawBody: string): boolean {
-  const normalized = rawBody.replace(INVISIBLE_UNICODE_RE, "");
+  const normalized = rawBody.replace(INVISIBLE_UNICODE_RE, "").trimStart();
   return SUBSTANTIVE_FACTORY_BOT_MARKERS.some((pattern) =>
     pattern.test(normalized),
   );

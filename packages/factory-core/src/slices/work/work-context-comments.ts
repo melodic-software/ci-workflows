@@ -102,22 +102,10 @@ function isTrustedCommentEditor(input: {
   if (editorLogin === "") {
     return false;
   }
-  if (
+  return (
     editorType === authorType &&
     normalizeBotBaseLogin(editorLogin) === normalizeBotBaseLogin(authorLogin)
-  ) {
-    return true;
-  }
-  if (editorType === "Bot") {
-    return isTrustedOrgActor({
-      authorLogin: editorLogin,
-      authorType: "Bot",
-      ...(input.trustedOrgBots !== undefined
-        ? { trustedOrgBots: input.trustedOrgBots }
-        : {}),
-    }).trusted;
-  }
-  return false;
+  );
 }
 
 function normalizePositiveInt(

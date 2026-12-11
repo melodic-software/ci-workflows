@@ -456,6 +456,38 @@ test("sanitizeWorkCommentBody strips outside HTML comments and BiDi chars while 
   assert.equal(nestedFences.includes("<!-- keep-in-list -->"), true);
   assert.equal(nestedFences.includes("<!-- keep-in-blockquote -->"), true);
   assert.equal(nestedFences.includes("strip-outside"), false);
+
+  const verbatimFenceWhitespace = sanitizeWorkCommentBody(
+    [
+      "Before text   ",
+      "",
+      "",
+      "```ts",
+      "const keptTrailing = 1;  ",
+      "",
+      "",
+      "const keptDoubleBlank = 2;",
+      "```",
+      "",
+      "",
+      "After text",
+    ].join("\n"),
+  );
+  assert.equal(
+    verbatimFenceWhitespace,
+    [
+      "Before text",
+      "",
+      "```ts",
+      "const keptTrailing = 1;  ",
+      "",
+      "",
+      "const keptDoubleBlank = 2;",
+      "```",
+      "",
+      "After text",
+    ].join("\n"),
+  );
 });
 
 test("selectTrustedWorkComments rejects collaborator-edited comments and accepts unedited or verified-editor comments", () => {
@@ -499,16 +531,34 @@ test("selectTrustedWorkComments rejects collaborator-edited comments and accepts
       databaseId: 305,
       author: { __typename: "User", login: "maintainer-1" },
       authorAssociation: "MEMBER",
-      editor: { __typename: "Bot", login: "melodic-automation-lanes" },
+      editor: { __typename: "Bot", login: "github-actions" },
       lastEditedAt: "2026-12-10T02:15:00Z",
       createdAt: "2026-12-10T01:20:00Z",
-      body: "Member note updated by trusted org bot stays trusted.",
+      body: "Human comment edited by shared github-actions bot must fail closed.",
+    },
+    {
+      databaseId: 306,
+      author: { __typename: "User", login: "maintainer-1" },
+      authorAssociation: "MEMBER",
+      editor: { __typename: "Bot", login: "melodic-automation-lanes" },
+      lastEditedAt: "2026-12-10T02:16:00Z",
+      createdAt: "2026-12-10T01:21:00Z",
+      body: "Human comment edited by any other actor must fail closed.",
+    },
+    {
+      databaseId: 307,
+      author: { __typename: "Bot", login: "github-actions" },
+      authorAssociation: "NONE",
+      editor: { __typename: "Bot", login: "github-actions" },
+      lastEditedAt: "2026-12-10T02:17:00Z",
+      createdAt: "2026-12-10T01:22:00Z",
+      body: "<!-- factory-dossier-summary -->\nSelf-edited trusted bot summary stays trusted.",
     },
   ]);
 
   assert.deepEqual(
     result.comments.map((c) => c.id),
-    [304, 305],
+    [304, 307],
   );
 });
 
@@ -653,13 +703,27 @@ test("selectTrustedWorkComments accepts only owner/member and trusted org bots, 
       id: 402,
       user: { login: "github-actions[bot]", type: "Bot" },
       author_association: "CONTRIBUTOR",
+      created_at: "2026-12-10T01:02:00Z",
+      body: "Quoted attacker issue title:\n<!-- factory-dossier-summary -->",
+    },
+    {
+      id: 403,
+      user: { login: "github-actions[bot]", type: "Bot" },
+      author_association: "CONTRIBUTOR",
+      created_at: "2026-12-10T01:03:00Z",
+      body: "<!-- FACTORY-DOSSIER-SUMMARY -->\nWrong case marker must fail closed.",
+    },
+    {
+      id: 404,
+      user: { login: "github-actions[bot]", type: "Bot" },
+      author_association: "CONTRIBUTOR",
       created_at: "2026-12-10T01:05:00Z",
       body: "<!-- factory-dossier-summary -->\nExplore summary confirmed root cause.",
     },
   ]);
   assert.deepEqual(
     multiBotResults.comments.map((c) => c.id),
-    [402],
+    [404],
   );
 
   const emojiBounded = selectTrustedWorkComments(emojiComment, {
