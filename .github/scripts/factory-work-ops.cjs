@@ -22,6 +22,9 @@ const WORK_READY_ISSUES_QUERY =
 const WORK_EXPLICIT_ISSUE_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } }";
 
+const WORK_ISSUE_COMMENTS_QUERY =
+  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { databaseId author { __typename login } authorAssociation editor { __typename login } lastEditedAt createdAt body } } } } }";
+
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
@@ -517,6 +520,25 @@ async function fetchOrgPrTemplate({
 }
 
 async function fetchIssueComments(github, repo, issueNumber) {
+  if (typeof github?.graphql === "function") {
+    const comments = [];
+    let cursor = null;
+    for (let page = 0; page < MAX_OPEN_PR_PAGES; page += 1) {
+      const data = await withBoundedRetry(() =>
+        github.graphql(WORK_ISSUE_COMMENTS_QUERY, {
+          owner: repo.owner,
+          repo: repo.repo,
+          number: issueNumber,
+          cursor,
+        }),
+      );
+      const conn = data?.repository?.issue?.comments;
+      comments.push(...(conn?.nodes || []));
+      if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
+      cursor = conn.pageInfo.endCursor;
+    }
+    return comments;
+  }
   if (typeof github?.rest?.issues?.listComments !== "function") {
     return [];
   }
@@ -541,17 +563,6 @@ async function fetchIssueComments(github, repo, issueNumber) {
   return Array.isArray(res) ? res : res?.data || [];
 }
 
-function parseOptionalJsonStringArray(raw) {
-  if (!raw) return undefined;
-  try {
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.map((item) => String(item ?? "").trim()).filter(Boolean);
-    }
-  } catch {}
-  return undefined;
-}
-
 async function stageWorkContext({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.SELECTED_ISSUE);
   const [issueRes, rawComments, workSlice] = await Promise.all([
@@ -562,10 +573,7 @@ async function stageWorkContext({ github, context, core, env = process.env }) {
     import(pathToFileURL(WORK_SLICE_MODULE_PATH).href),
   ]);
   const issue = issueRes.data;
-  const trustedOrgBots = parseOptionalJsonStringArray(env.TRUSTED_ORG_BOTS);
-  const selectedComments = workSlice.selectTrustedWorkComments(rawComments, {
-    ...(trustedOrgBots !== undefined ? { trustedOrgBots } : {}),
-  });
+  const selectedComments = workSlice.selectTrustedWorkComments(rawComments);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
@@ -605,6 +613,7 @@ async function stageWorkContext({ github, context, core, env = process.env }) {
 
 module.exports = {
   WORK_EXPLICIT_ISSUE_QUERY,
+  WORK_ISSUE_COMMENTS_QUERY,
   WORK_READY_ISSUES_QUERY,
   fetchCandidateQueue,
   fetchOrgPrTemplate,

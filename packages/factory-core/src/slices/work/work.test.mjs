@@ -439,6 +439,77 @@ test("sanitizeWorkCommentBody strips outside HTML comments and BiDi chars while 
     multiTicks,
     "Keep `` <!-- two-tick-inline --> `` and drop  orphan close.",
   );
+
+  const nestedFences = sanitizeWorkCommentBody(
+    [
+      "- Example in list:",
+      "  ```ts",
+      '  const x = "<!-- keep-in-list -->";',
+      "  ```",
+      "> Blockquote example:",
+      "> ~~~md",
+      "> <!-- keep-in-blockquote -->",
+      "> ~~~",
+      "<!-- strip-outside -->",
+    ].join("\n"),
+  );
+  assert.equal(nestedFences.includes("<!-- keep-in-list -->"), true);
+  assert.equal(nestedFences.includes("<!-- keep-in-blockquote -->"), true);
+  assert.equal(nestedFences.includes("strip-outside"), false);
+});
+
+test("selectTrustedWorkComments rejects collaborator-edited comments and accepts unedited or verified-editor comments", () => {
+  const result = selectTrustedWorkComments([
+    {
+      databaseId: 301,
+      author: { __typename: "User", login: "kyle-sexton" },
+      authorAssociation: "OWNER",
+      editor: { __typename: "User", login: "ext-collaborator" },
+      lastEditedAt: "2026-12-10T02:00:00Z",
+      createdAt: "2026-12-10T01:00:00Z",
+      body: "Tampered by collaborator edit.",
+    },
+    {
+      databaseId: 302,
+      author: { __typename: "User", login: "kyle-sexton" },
+      authorAssociation: "OWNER",
+      editor: null,
+      lastEditedAt: "2026-12-10T02:05:00Z",
+      createdAt: "2026-12-10T01:05:00Z",
+      body: "Edited with missing editor must fail closed.",
+    },
+    {
+      id: 303,
+      user: { login: "kyle-sexton", type: "User" },
+      author_association: "OWNER",
+      created_at: "2026-12-10T01:10:00Z",
+      updated_at: "2026-12-10T01:20:00Z",
+      body: "REST-only edited comment without editor attribution must fail closed.",
+    },
+    {
+      databaseId: 304,
+      author: { __typename: "User", login: "kyle-sexton" },
+      authorAssociation: "OWNER",
+      editor: { __typename: "User", login: "kyle-sexton" },
+      lastEditedAt: "2026-12-10T02:10:00Z",
+      createdAt: "2026-12-10T01:15:00Z",
+      body: "Self-edited owner decision stays trusted.",
+    },
+    {
+      databaseId: 305,
+      author: { __typename: "User", login: "maintainer-1" },
+      authorAssociation: "MEMBER",
+      editor: { __typename: "Bot", login: "melodic-automation-lanes" },
+      lastEditedAt: "2026-12-10T02:15:00Z",
+      createdAt: "2026-12-10T01:20:00Z",
+      body: "Member note updated by trusted org bot stays trusted.",
+    },
+  ]);
+
+  assert.deepEqual(
+    result.comments.map((c) => c.id),
+    [304, 305],
+  );
 });
 
 test("selectTrustedWorkComments accepts only owner/member and trusted org bots, drops machine noise, and bounds newest comments chronologically", () => {

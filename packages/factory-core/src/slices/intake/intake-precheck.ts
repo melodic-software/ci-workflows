@@ -91,6 +91,11 @@ export interface IntakePreclassifyDecision {
   readonly escalationReason: string;
 }
 
+/**
+ * Enforce Q3 fail-closed chaining policy from `factory-intake.yml` to `factory-dossier.yml`:
+ * direct `workflow_call` chaining is permitted ONLY when the issue author is a verified
+ * trusted org actor AND explicit HTTPS broker grant minting inputs are configured.
+ */
 export function evaluateIntakeDossierChain(
   input: IntakeDossierChainInput,
 ): IntakeDossierChainDecision {
