@@ -14,7 +14,7 @@
       "markdown",
       "yaml"
     ],
-    "affectedTestCommand": "npm --prefix packages/factory-core test && node --test .github/scripts/actions-lock.test.cjs .github/scripts/repo-invariants.test.cjs .github/scripts/workflow-yaml.test.cjs .github/scripts/factory-workflows.test.cjs .github/scripts/factory-gate.test.cjs .github/scripts/check-trusted-trigger.test.cjs",
+    "affectedTestCommand": "npm --prefix packages/factory-core test && node --test .github/scripts/actions-lock.test.cjs .github/scripts/repo-invariants.test.cjs .github/scripts/workflow-yaml.test.cjs .github/scripts/factory-workflows.test.cjs .github/scripts/factory-gate.test.cjs .github/scripts/check-trusted-trigger.test.cjs .github/scripts/check-trusted-trigger-pr.test.cjs",
     "ratchets": {
       "maxInlineRunLines": 25,
       "maxInlineScriptLines": 15,
