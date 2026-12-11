@@ -490,22 +490,20 @@ test("Config loader resolves reviewers.trustedBots and checks.tools with strict 
   ]);
   assert.deepEqual(defaults.checks.tools, []);
 
+  const allCheckTools = [
+    "shfmt",
+    "typos",
+    "ruff",
+    "shellcheck",
+    "zip",
+    "markdownlint-cli2",
+    "pyright",
+    "pytest",
+  ];
   const custom = loadConfig({
     ".factory.json": JSON.stringify({
       schemaVersion: 1,
-      checks: {
-        tools: [
-          "shfmt",
-          "typos",
-          "ruff",
-          "shellcheck",
-          "zip",
-          "markdownlint-cli2",
-          "pyright",
-          "pytest",
-          "shfmt",
-        ],
-      },
+      checks: { tools: [...allCheckTools, "shfmt"] },
       reviewers: {
         trustedBots: [
           "cursor-bugbot[bot]",
@@ -516,16 +514,7 @@ test("Config loader resolves reviewers.trustedBots and checks.tools with strict 
       },
     }),
   });
-  assert.deepEqual(custom.checks.tools, [
-    "shfmt",
-    "typos",
-    "ruff",
-    "shellcheck",
-    "zip",
-    "markdownlint-cli2",
-    "pyright",
-    "pytest",
-  ]);
+  assert.deepEqual(custom.checks.tools, allCheckTools);
   assert.deepEqual(custom.reviewers.trustedBots, [
     "cursor-bugbot",
     "claude",

@@ -64,7 +64,7 @@ export function prepareStagedChanges({
     const data = JSON.parse(fs.readFileSync(structuredOutputFile, "utf8"));
     if (data.status === "fixed" && data.verification_passed !== true) {
       return skip(
-        "unverified fix: structured output reported verification_passed=false",
+        `unverified fix: structured output verification_passed=${JSON.stringify(data.verification_passed)}`,
       );
     }
     if (data.status !== "fixed") {
