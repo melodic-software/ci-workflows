@@ -68,19 +68,15 @@ export async function brokenBody(response) {
   }
 }
 
-export function retryServerErrors(
-  fetchImpl,
-  {
-    sleep = defaultSleep,
-    random = Math.random,
-    log = (line) => console.log(line),
-    now = () => Date.now(),
-    attemptTimeoutMs = ATTEMPT_TIMEOUT_MS,
-    latch = rateLimitLatch,
-    resendLimited = false,
-    floorGraceMs = 0,
-  } = {},
-) {
+export function retryServerErrors(fetchImpl, options = {}) {
+  const sleep = options.sleep ?? defaultSleep;
+  const random = options.random ?? Math.random;
+  const log = options.log ?? ((line) => console.log(line));
+  const now = options.now ?? (() => Date.now());
+  const attemptTimeoutMs = options.attemptTimeoutMs ?? ATTEMPT_TIMEOUT_MS;
+  const latch = options.latch ?? rateLimitLatch;
+  const resendLimited = options.resendLimited ?? false;
+  const floorGraceMs = options.floorGraceMs ?? 0;
   fetchImpl = latch.guard(fetchImpl, { sleep, floorGraceMs });
   let spent = 0;
   return async function send(url, init = {}) {
