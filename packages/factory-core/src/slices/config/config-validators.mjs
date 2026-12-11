@@ -32,6 +32,9 @@ const ALLOWED_CHECK_TOOLS = new Set([
   "ruff",
   "shellcheck",
   "zip",
+  "markdownlint-cli2",
+  "pyright",
+  "pytest",
 ]);
 const BOT_LOGIN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\[bot\])?$/u;
 const ALLOWED_ADAPTERS = new Set([

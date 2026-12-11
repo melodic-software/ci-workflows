@@ -116,7 +116,9 @@ async function stageUnblockPublish({
       escalationReason = String(data.escalation_reason || "");
       if (env.PUSH_REJECTED_REASON) {
         status = "needs-human";
-        escalationReason = env.PUSH_REJECTED_REASON;
+        escalationReason = escalationReason
+          ? `${env.PUSH_REJECTED_REASON}: ${escalationReason}`
+          : env.PUSH_REJECTED_REASON;
       } else if (isMaxTurns && env.PUSHED !== "true") {
         status = "needs-human";
         escalationReason =

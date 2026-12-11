@@ -58,9 +58,16 @@ export function prepareStagedChanges({
   });
 
   if (structuredOutputFile) {
-    if (!fs.existsSync(structuredOutputFile)) return skip();
+    if (!fs.existsSync(structuredOutputFile)) {
+      return skip("missing structured output file");
+    }
     const data = JSON.parse(fs.readFileSync(structuredOutputFile, "utf8"));
-    if (data.status !== "fixed" || data.verification_passed !== true) {
+    if (data.status === "fixed" && data.verification_passed !== true) {
+      return skip(
+        "unverified fix: structured output reported verification_passed=false",
+      );
+    }
+    if (data.status !== "fixed") {
       return skip();
     }
   }
@@ -73,7 +80,9 @@ export function prepareStagedChanges({
       cwd,
       encoding: "utf8",
     });
-    if (summaryRes.status !== 0) return skip();
+    if (summaryRes.status !== 0) {
+      return skip("patch failed git apply --summary");
+    }
     if (
       new RegExp(`(^|[^0-9])${SYMLINK_MODE}([^0-9]|$)`, "u").test(
         summaryRes.stdout || "",
@@ -85,7 +94,9 @@ export function prepareStagedChanges({
       cwd,
       stdio: "ignore",
     });
-    if (checkRes.status !== 0) return skip();
+    if (checkRes.status !== 0) {
+      return skip("patch failed git apply --check");
+    }
     execFileSync("git", ["apply", patchFile], { cwd, stdio: "inherit" });
     execFileSync("git", ["add", "-A"], { cwd, stdio: "inherit" });
   }

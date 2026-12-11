@@ -74,6 +74,13 @@ tool_satisfies_floor() {
       version_ge "$have" "3.14.1"
       return
       ;;
+    ruff)
+      local want=""
+      want="$(read_action_default "$actions_root/ruff/action.yml" version)"
+      have="$(ruff --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
+      [[ -n "$want" ]] && version_ge "$have" "$want"
+      return
+      ;;
     *)
       return 0
       ;;
@@ -181,6 +188,68 @@ install_zip_tool() {
   append_github_path "$bin_dir"
 }
 
+install_npm_tool() {
+  local tool="$1"
+  local action_name="$2"
+  local pkg="$3"
+  local action_file="$actions_root/$action_name/action.yml"
+  local version
+  version="$(read_action_default "$action_file" version)"
+  if [[ -z "$version" ]]; then
+    echo "Warning: missing pinned version for '$tool' in $action_file" >&2
+    return 1
+  fi
+  local prefix="$runtime_root/npm-${tool}-${version}"
+  local tool_bin="$prefix/node_modules/.bin"
+  if [[ -x "$tool_bin/$tool" ]]; then
+    append_github_path "$tool_bin"
+    return 0
+  fi
+  if ! command -v npm >/dev/null 2>&1; then
+    echo "Warning: npm is unavailable to install ${pkg}@${version}" >&2
+    return 1
+  fi
+  install -d -m 0755 -- "$prefix"
+  (
+    cd "$prefix"
+    npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$prefix" "${pkg}@${version}" >/dev/null
+  )
+  if [[ ! -x "$tool_bin/$tool" ]]; then
+    echo "Warning: ${pkg}@${version} did not provide $tool" >&2
+    return 1
+  fi
+  append_github_path "$tool_bin"
+}
+
+install_pytest_tool() {
+  install -d -m 0755 -- "$bin_dir"
+  local work
+  work="$(mktemp -d "$runtime_root/install-pytest.XXXXXXXX")"
+  trap 'rm -rf -- "${work:-}"' RETURN
+  if command -v uv >/dev/null 2>&1; then
+    (
+      cd "$work"
+      UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet pytest
+    )
+    append_github_path "$bin_dir"
+    return 0
+  fi
+  if command -v python3 >/dev/null 2>&1; then
+    local venv_dir="$runtime_root/venv-pytest"
+    (
+      cd "$work"
+      PYTHONSAFEPATH=1 python3 -I -m venv "$venv_dir"
+      PYTHONSAFEPATH=1 "$venv_dir/bin/python" -I -m pip install --quiet --disable-pip-version-check pytest
+    )
+    if [[ -x "$venv_dir/bin/pytest" ]]; then
+      append_github_path "$venv_dir/bin"
+      return 0
+    fi
+  fi
+  echo "Warning: neither uv nor python3 is available to install pytest" >&2
+  return 1
+}
+
 cleaned="${raw_tools//[\[\]\"\']/ }"
 cleaned="${cleaned//,/ }"
 
@@ -212,7 +281,11 @@ for tool in $cleaned; do
       fi
       ;;
     ruff)
-      if command -v ruff >/dev/null 2>&1; then
+      set +e
+      tool_satisfies_floor ruff
+      sat=$?
+      set -e
+      if ((sat == 0)); then
         continue
       fi
       set +e
@@ -239,6 +312,51 @@ for tool in $cleaned; do
       set -e
       if ((rc != 0)); then
         echo "Warning: failed to install optional check tool 'zip'; continuing without it." >&2
+      fi
+      ;;
+    markdownlint-cli2)
+      if command -v markdownlint-cli2 >/dev/null 2>&1; then
+        continue
+      fi
+      set +e
+      (
+        set -euo pipefail
+        install_npm_tool "markdownlint-cli2" "markdownlint" "markdownlint-cli2"
+      )
+      rc=$?
+      set -e
+      if ((rc != 0)); then
+        echo "Warning: failed to install optional check tool 'markdownlint-cli2'; continuing without it." >&2
+      fi
+      ;;
+    pyright)
+      if command -v pyright >/dev/null 2>&1; then
+        continue
+      fi
+      set +e
+      (
+        set -euo pipefail
+        install_npm_tool "pyright" "pyright" "pyright"
+      )
+      rc=$?
+      set -e
+      if ((rc != 0)); then
+        echo "Warning: failed to install optional check tool 'pyright'; continuing without it." >&2
+      fi
+      ;;
+    pytest)
+      if command -v pytest >/dev/null 2>&1; then
+        continue
+      fi
+      set +e
+      (
+        set -euo pipefail
+        install_pytest_tool
+      )
+      rc=$?
+      set -e
+      if ((rc != 0)); then
+        echo "Warning: failed to install optional check tool 'pytest'; continuing without it." >&2
       fi
       ;;
     *)

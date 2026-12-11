@@ -481,3 +481,73 @@ test("createVerifiedCommit with resetToBase never mutates live branch ref when c
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("createVerifiedCommit returns explicit rejectedReason when structured output has verification_passed=false or patch fails check", async () => {
+  const { dir, headSha } = createGitRepo({
+    "docs/guide.md": "# Guide\n",
+  });
+  const mock = await startMockGitHub(() => ({
+    status: 500,
+    body: { message: "must not call GitHub API when staging rejects" },
+  }));
+
+  try {
+    const structuredPath = path.join(dir, "structured.json");
+    const patchPath = path.join(dir, "fix.patch");
+    fs.writeFileSync(
+      structuredPath,
+      JSON.stringify({
+        status: "fixed",
+        verification_passed: false,
+        escalation_reason: "sandbox blocked registry",
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      patchPath,
+      "diff --git a/docs/guide.md b/docs/guide.md\n--- a/docs/guide.md\n+++ b/docs/guide.md\n@@ -1 +1 @@\n-# Guide\n+# Updated Guide\n",
+      "utf8",
+    );
+
+    const unverifiedRes = await createVerifiedCommit({
+      cwd: dir,
+      token: "ghs_test",
+      repository: "o/r",
+      apiUrl: mock.baseUrl,
+      graphqlUrl: `${mock.baseUrl}/graphql`,
+      branch: "feat/unblock",
+      expectedHeadOid: headSha,
+      headline: "fix(unblock): test",
+      structuredOutputFile: structuredPath,
+      patchFile: patchPath,
+    });
+    assert.equal(unverifiedRes.pushed, false);
+    assert.match(unverifiedRes.rejectedReason, /verification_passed=false/u);
+    assert.equal(mock.requests.length, 0);
+
+    fs.writeFileSync(
+      structuredPath,
+      JSON.stringify({ status: "fixed", verification_passed: true }),
+      "utf8",
+    );
+    fs.writeFileSync(patchPath, "not a valid git patch\n", "utf8");
+    const badPatchRes = await createVerifiedCommit({
+      cwd: dir,
+      token: "ghs_test",
+      repository: "o/r",
+      apiUrl: mock.baseUrl,
+      graphqlUrl: `${mock.baseUrl}/graphql`,
+      branch: "feat/unblock",
+      expectedHeadOid: headSha,
+      headline: "fix(unblock): test",
+      structuredOutputFile: structuredPath,
+      patchFile: patchPath,
+    });
+    assert.equal(badPatchRes.pushed, false);
+    assert.match(badPatchRes.rejectedReason, /patch failed git apply/u);
+    assert.equal(mock.requests.length, 0);
+  } finally {
+    await mock.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

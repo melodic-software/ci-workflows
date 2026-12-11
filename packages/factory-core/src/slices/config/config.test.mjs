@@ -494,7 +494,17 @@ test("Config loader resolves reviewers.trustedBots and checks.tools with strict 
     ".factory.json": JSON.stringify({
       schemaVersion: 1,
       checks: {
-        tools: ["shfmt", "typos", "ruff", "shellcheck", "zip", "shfmt"],
+        tools: [
+          "shfmt",
+          "typos",
+          "ruff",
+          "shellcheck",
+          "zip",
+          "markdownlint-cli2",
+          "pyright",
+          "pytest",
+          "shfmt",
+        ],
       },
       reviewers: {
         trustedBots: [
@@ -512,6 +522,9 @@ test("Config loader resolves reviewers.trustedBots and checks.tools with strict 
     "ruff",
     "shellcheck",
     "zip",
+    "markdownlint-cli2",
+    "pyright",
+    "pytest",
   ]);
   assert.deepEqual(custom.reviewers.trustedBots, [
     "cursor-bugbot",
