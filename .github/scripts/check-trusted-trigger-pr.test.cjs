@@ -403,11 +403,25 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
         token: "test-token",
         apiUrl: "https://api.example",
         sleep: async () => {},
-        fetchImpl: async () =>
-          new Response(JSON.stringify({ message: "rate limit" }), {
-            status: 200,
+        fetchImpl: async (url) => {
+          const pathPart = new URL(String(url)).pathname;
+          if (pathPart === "/repos/acme/repo/pulls/42") {
+            return new Response(JSON.stringify(goodPrEvent.pull_request), {
+              status: 200,
+              headers: makeHeaders("core", 0, 5000),
+            });
+          }
+          if (pathPart === "/repos/acme/repo/git/ref/heads/feat/x") {
+            return new Response(JSON.stringify({ object: { sha: SHA_PR } }), {
+              status: 200,
+              headers: makeHeaders("core", 0, 5000),
+            });
+          }
+          return new Response("{}", {
+            status: 404,
             headers: makeHeaders("core", 0, 5000),
-          }),
+          });
+        },
       });
       await main({
         env: {
@@ -428,7 +442,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
       assert.equal(process.exitCode, undefined);
       const firstRateOut = parseOutputs(fs.readFileSync(rateStopOut, "utf8"));
       assert.equal(firstRateOut.proceed, "false");
-      assert.equal(firstRateOut.reason, "fork");
+      assert.equal(firstRateOut.reason, "read-fault");
 
       const secondRateStopOut = path.join(dir, "rate-stop-out-2");
       fs.writeFileSync(secondRateStopOut, "");

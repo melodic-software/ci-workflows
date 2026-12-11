@@ -108,10 +108,10 @@ function parseYamlFieldConfig(text, appFieldName, ErrorCtor) {
       continue;
     }
     if (inOptions) {
-      const opt = /^\s*"?([1-9][0-9]{0,14})"?\s*:\s*([A-Za-z0-9_-]+)\s*$/.exec(
-        line,
-      );
-      if (opt && opt[2] === appFieldName.option) optionId = opt[1];
+      const opt = /^\s*"?([1-9][0-9]{0,14})"?\s*:\s*(.+?)\s*$/.exec(line);
+      if (opt && unquoteYamlKey(opt[2]) === appFieldName.option) {
+        optionId = opt[1];
+      }
     }
   }
   if (!fieldId || !optionId) {

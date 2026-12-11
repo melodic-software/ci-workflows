@@ -56,7 +56,6 @@ test("_factory-gate.yml enforces workflow_call, required runner input, least-pri
     "app-label",
     "app-field-name",
     "app-field-option-name",
-    "app-field-config",
     "bot-sender-ids",
     "trusted-workflow-run-path",
     "trusted-workflow-run-job",

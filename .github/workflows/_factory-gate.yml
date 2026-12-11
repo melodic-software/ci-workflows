@@ -24,11 +24,6 @@ on:
         type: string
         required: false
         default: ""
-      app-field-config:
-        description: Optional trusted .json or .yaml config override mapping field names (for example issueFields or models.issue-status) to IDs.
-        type: string
-        required: false
-        default: ""
       bot-sender-ids:
         description: Comma- or space-separated bot user IDs admitted on first attempt.
         type: string
@@ -91,7 +86,6 @@ jobs:
           app-label: ${{ inputs.app-label }}
           app-field-name: ${{ inputs.app-field-name }}
           app-field-option-name: ${{ inputs.app-field-option-name }}
-          app-field-config: ${{ inputs.app-field-config }}
           bot-sender-ids: ${{ inputs.bot-sender-ids }}
           trusted-workflow-run-path: ${{ inputs.trusted-workflow-run-path }}
           trusted-workflow-run-job: ${{ inputs.trusted-workflow-run-job }}

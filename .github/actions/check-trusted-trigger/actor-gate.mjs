@@ -178,16 +178,12 @@ export async function evaluateActors({
     });
   }
   const pool = requireKind === "human" ? list.humans : list.ids;
-  if (eventName !== "push") {
-    if (Number.isInteger(event.sender?.id) && deniedIds.has(event.sender.id)) {
-      throw new Stop("bot-actor");
-    }
-    if (
-      !isListed(pool, event.sender) &&
-      !(event.sender?.type === "Bot" && isListed(botSenderIds, event.sender))
-    ) {
-      throw new Stop("untrusted-actor");
-    }
+  if (
+    eventName !== "push" &&
+    !isListed(pool, event.sender) &&
+    !(event.sender?.type === "Bot" && isListed(botSenderIds, event.sender))
+  ) {
+    throw new Stop("untrusted-actor");
   }
   const first = String(runAttempt) === "1" && eventName !== "push";
   const rerunPool =
