@@ -6,16 +6,22 @@
  *   direct `factory-intake -> factory-dossier` `workflow_call` chaining.
  */
 
-export const DEFAULT_TRUSTED_ORG_ASSOCIATIONS = Object.freeze([
-  "OWNER",
-  "MEMBER",
-] as const);
+import {
+  DEFAULT_TRUSTED_ORG_ASSOCIATIONS,
+  DEFAULT_TRUSTED_ORG_BOTS,
+  isTrustedOrgActor,
+  normalizeLabels,
+  type TrustedOrgActorDecision,
+  type TrustedOrgActorInput,
+} from "../../shared/trusted-actors.ts";
 
-export const DEFAULT_TRUSTED_ORG_BOTS = Object.freeze([
-  "github-actions",
-  "melodic-automation-lanes",
-  "melodic-release",
-] as const);
+export {
+  DEFAULT_TRUSTED_ORG_ASSOCIATIONS,
+  DEFAULT_TRUSTED_ORG_BOTS,
+  isTrustedOrgActor,
+  type TrustedOrgActorDecision,
+  type TrustedOrgActorInput,
+};
 
 export const DETERMINISTIC_FEATURE_LABELS = Object.freeze([
   "feature",
@@ -49,28 +55,8 @@ const HTTPS_BROKER_URL_RE =
   /^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?(?:\/[A-Za-z0-9._/-]*)?$/u;
 const BROKER_AUDIENCE_RE = /^[A-Za-z0-9._:-]+$/u;
 
-const TRUSTED_ASSOC_SET = new Set<string>(DEFAULT_TRUSTED_ORG_ASSOCIATIONS);
 const FEATURE_LABEL_SET = new Set<string>(DETERMINISTIC_FEATURE_LABELS);
 const NON_FEATURE_LABEL_SET = new Set<string>(CONFLICTING_NON_FEATURE_LABELS);
-
-export interface TrustedOrgActorInput {
-  readonly authorLogin?: string | undefined;
-  readonly authorType?: string | undefined;
-  readonly authorAssociation?: string | undefined;
-  readonly labels?: readonly string[] | undefined;
-  readonly trustedOrgBots?: readonly string[] | undefined;
-}
-
-export interface TrustedOrgActorDecision {
-  readonly trusted: boolean;
-  readonly actorKind:
-    | "org-member"
-    | "org-bot"
-    | "untrusted-bot"
-    | "external"
-    | "untrusted";
-  readonly reason: string;
-}
 
 export interface IntakeDossierChainInput extends TrustedOrgActorInput {
   readonly dossierCommand?: string | undefined;
@@ -103,84 +89,6 @@ export interface IntakePreclassifyDecision {
   readonly reason: string;
   readonly summary: string;
   readonly escalationReason: string;
-}
-
-function normalizeBotBaseLogin(login: unknown): string {
-  return String(login ?? "")
-    .replace(/\[bot\]$/iu, "")
-    .trim()
-    .toLowerCase();
-}
-
-function normalizeLabels(labels: readonly string[] | undefined): string[] {
-  return (labels ?? [])
-    .map((label) =>
-      String(label ?? "")
-        .trim()
-        .toLowerCase(),
-    )
-    .filter(Boolean);
-}
-
-/**
- * Verify whether an issue author is a trusted org owner/member or trusted org bot.
- * Fails closed on external associations (`COLLABORATOR`, `CONTRIBUTOR`, `NONE`, etc.),
- * unverified bots, missing fields, or the `provenance: untrusted` label.
- */
-export function isTrustedOrgActor(
-  input: TrustedOrgActorInput,
-): TrustedOrgActorDecision {
-  const labels = normalizeLabels(input.labels);
-  if (labels.includes("provenance: untrusted")) {
-    return Object.freeze({
-      trusted: false,
-      actorKind: "untrusted",
-      reason: "untrusted-provenance-label",
-    });
-  }
-
-  const authorType = String(input.authorType ?? "").trim();
-  const baseLogin = normalizeBotBaseLogin(input.authorLogin);
-  if (authorType === "Bot") {
-    const trustedBots = new Set(
-      (input.trustedOrgBots ?? DEFAULT_TRUSTED_ORG_BOTS)
-        .map(normalizeBotBaseLogin)
-        .filter(Boolean),
-    );
-    if (baseLogin !== "" && trustedBots.has(baseLogin)) {
-      return Object.freeze({
-        trusted: true,
-        actorKind: "org-bot",
-        reason: "verified-org-bot",
-      });
-    }
-    return Object.freeze({
-      trusted: false,
-      actorKind: "untrusted-bot",
-      reason: "untrusted-bot-author",
-    });
-  }
-
-  const association = String(input.authorAssociation ?? "")
-    .trim()
-    .toUpperCase();
-  if (
-    (authorType === "User" || authorType === "") &&
-    baseLogin !== "" &&
-    TRUSTED_ASSOC_SET.has(association)
-  ) {
-    return Object.freeze({
-      trusted: true,
-      actorKind: "org-member",
-      reason: "verified-org-association",
-    });
-  }
-
-  return Object.freeze({
-    trusted: false,
-    actorKind: "external",
-    reason: "untrusted-author-association",
-  });
 }
 
 /**

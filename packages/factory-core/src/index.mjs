@@ -392,4 +392,6 @@ export {
   classifyOpenPullRequestsForWip,
   getWipCandidateSkipReason,
   parseLatestWorkFailureMarker,
+  sanitizeWorkCommentBody,
+  selectTrustedWorkComments,
 } from "./slices/work/index.mjs";
