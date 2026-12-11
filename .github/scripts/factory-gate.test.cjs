@@ -88,10 +88,10 @@ test("_factory-gate.yml enforces workflow_call, required runner input, least-pri
   const steps = job.steps ?? [];
   const usesList = steps.map((s) => s.uses);
   assert.deepEqual(usesList, [
-    "$/.github/actions/setup-pinned-node".replace("\\", ""),
-    "$/.github/actions/download-standards".replace("\\", ""),
-    "$/.github/actions/check-trusted-trigger".replace("\\", ""),
-    "$/.github/actions/report-api-budget".replace("\\", ""),
+    "$/.github/actions/setup-pinned-node",
+    "$/.github/actions/download-standards",
+    "$/.github/actions/check-trusted-trigger",
+    "$/.github/actions/report-api-budget",
   ]);
   const setupStep = steps[0];
   assert.match(String(setupStep.if), /runner\.environment == 'self-hosted'/u);
@@ -199,5 +199,13 @@ test(".factory.json configures a runnable affectedTestCommand for Factory Work",
     ],
     { cwd: REPO_ROOT, encoding: "utf8" },
   );
+  const testPaths = cmd.match(/\.github\/scripts\/[^\s]+\.test\.cjs/gu) ?? [];
+  assert.ok(testPaths.length > 0);
+  for (const rel of testPaths) {
+    assert.ok(
+      fs.existsSync(path.join(REPO_ROOT, rel)),
+      `affectedTestCommand script missing on disk: ${rel}`,
+    );
+  }
   assert.equal(out, "");
 });

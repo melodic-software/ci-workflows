@@ -25,6 +25,18 @@ export class Stop extends Error {
   }
 }
 
+export function stopped(reason) {
+  return {
+    proceed: "false",
+    reason,
+    "pr-number": "",
+    "head-ref": "",
+    "head-sha": "",
+    "base-sha": "",
+    "pr-base-sha": "",
+  };
+}
+
 async function headRefSha(github, pull) {
   const repository = pull.head?.repo?.full_name ?? "";
   const ref = pull.head?.ref;

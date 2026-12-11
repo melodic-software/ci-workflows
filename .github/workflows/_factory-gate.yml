@@ -25,7 +25,7 @@ on:
         required: false
         default: ""
       app-field-config:
-        description: Optional trusted config path override for resolving app-field-name and app-field-option-name.
+        description: Optional trusted .json or .yaml config override mapping field names (for example issueFields or models.issue-status) to IDs.
         type: string
         required: false
         default: ""

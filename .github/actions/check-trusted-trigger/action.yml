@@ -64,7 +64,9 @@ inputs:
     required: false
     default: ""
   app-field-config:
-    description: Optional trusted config path override (.json or .yaml) for resolving app-field-name.
+    description: >-
+      Optional trusted .json or .yaml config override mapping field names (for
+      example issueFields['Work status'] or models.issue-status) to IDs.
     required: false
     default: ""
   bot-sender-ids:
@@ -147,4 +149,5 @@ runs:
         FAULT_REASON: ${{ inputs.fault-reason }}
         REQUIRE_PR: ${{ inputs.require-pr }}
         REPOSITORY: ${{ github.repository }}
+        API_BUDGET_HOLD: "1"
       run: node "$GITHUB_ACTION_PATH/check-trusted-trigger.mjs"

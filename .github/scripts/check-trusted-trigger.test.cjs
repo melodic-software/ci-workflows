@@ -78,7 +78,12 @@ function createFakeGitHub(routes, { GitHubError, onRequest } = {}) {
     const entry = routes[key];
     const value = typeof entry === "function" ? await entry(body) : entry;
     if (value instanceof Error) throw value;
-    return structuredClone(value);
+    const cloned = structuredClone(value);
+    const link = value?.[Symbol.for("github.link")];
+    if (link && cloned !== null && typeof cloned === "object") {
+      Object.defineProperty(cloned, Symbol.for("github.link"), { value: link });
+    }
+    return cloned;
   };
 }
 
@@ -126,6 +131,26 @@ test("check-trusted-trigger GraphQL and config app-field resolution and fail-clo
         option: "agent-ready",
       }),
     (err) => err instanceof Stop && err.reason === "list-unreadable",
+  );
+
+  const customJsonPath = path.join(dir, "custom-fields.json");
+  fs.writeFileSync(
+    customJsonPath,
+    JSON.stringify({
+      issueFields: {
+        "Triage status": {
+          "field-id": 99990001,
+          options: { 11110001: "ready" },
+        },
+      },
+    }),
+  );
+  assert.deepEqual(
+    resolveAppFieldFromConfig(customJsonPath, {
+      name: "Triage status",
+      option: "ready",
+    }),
+    { id: "99990001", option: "11110001" },
   );
 
   const github = createFakeGitHub({
@@ -197,12 +222,15 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     eventName,
     event,
     routes = baseRoutes,
+    deniedActorIds = String(ACTORS.deniedBot.id),
     lanesAppId = String(ACTORS.lanesApp.id),
+    appLabel = "",
     appFieldName = "Work status",
     appFieldOptionName = "agent-ready",
     botSenderIds = "",
     trustedWorkflowRunPath = "",
     trustedWorkflowRunJob = "",
+    issueAuthor = "",
     runAttempt = "1",
     faultReason = "",
   }) {
@@ -216,15 +244,17 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
         EVENT_PATH: eventPath,
         REPOSITORY: "acme/repo",
         TRUSTED_ACTORS_PATH: listPath,
-        DENIED_ACTOR_IDS: String(ACTORS.deniedBot.id),
+        DENIED_ACTOR_IDS: deniedActorIds,
         LANES_APP_ID: lanesAppId,
         REQUIRE_PR: "false",
         REQUIRE_KIND: "human",
+        APP_LABEL: appLabel,
         APP_FIELD_NAME: appFieldName,
         APP_FIELD_OPTION_NAME: appFieldOptionName,
         BOT_SENDER_IDS: botSenderIds,
         TRUSTED_WORKFLOW_RUN_PATH: trustedWorkflowRunPath,
         TRUSTED_WORKFLOW_RUN_JOB: trustedWorkflowRunJob,
+        ISSUE_AUTHOR: issueAuthor,
         FAULT_REASON: faultReason,
         GITHUB_RUN_ID: RUN_ID,
         GITHUB_RUN_ATTEMPT: runAttempt,
@@ -413,6 +443,179 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   });
   assert.equal(botAttempt2.proceed, "false");
   assert.equal(botAttempt2.reason, "untrusted-rerunner");
+
+  const deniedAppSender = await runCase({
+    eventName: "issues",
+    event: {
+      action: "field_added",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      issue: { number: 12 },
+      issue_field: { id: 48000001 },
+      issue_field_value: { option: { id: 84000001 } },
+    },
+    routes: appRoutes,
+    deniedActorIds: `${ACTORS.deniedBot.id},${ACTORS.lanesApp.id}`,
+  });
+  assert.equal(deniedAppSender.proceed, "false");
+  assert.equal(deniedAppSender.reason, "bot-actor");
+
+  const deniedAppRerunner = await runCase({
+    eventName: "issues",
+    event: {
+      action: "labeled",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      label: { name: "agent-ready" },
+      issue: { number: 12 },
+    },
+    appLabel: "agent-ready",
+    routes: {
+      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+        id: Number(RUN_ID),
+        run_attempt: 1,
+        triggering_actor: { id: ACTORS.deniedBot.id },
+      },
+    },
+  });
+  assert.equal(deniedAppRerunner.proceed, "false");
+  assert.equal(deniedAppRerunner.reason, "untrusted-rerunner");
+
+  const appLabelPass = await runCase({
+    eventName: "issues",
+    event: {
+      action: "labeled",
+      sender: { id: ACTORS.lanesApp.id, type: "Bot" },
+      label: { name: "agent-ready" },
+      issue: { number: 12 },
+    },
+    appLabel: "agent-ready",
+    routes: appRoutes,
+  });
+  assert.equal(appLabelPass.proceed, "true");
+
+  const deniedActorOut = await runCase({
+    eventName: "issues",
+    event: {
+      action: "opened",
+      sender: { id: ACTORS.deniedBot.id, type: "Bot" },
+      issue: { number: 12 },
+    },
+  });
+  assert.equal(deniedActorOut.proceed, "false");
+  assert.equal(deniedActorOut.reason, "bot-actor");
+
+  const issueAuthorPass = await runCase({
+    eventName: "issues",
+    event: {
+      action: "opened",
+      sender: { id: ACTORS.human.id, type: "User" },
+      issue: { number: 12, user: { id: ACTORS.human.id } },
+    },
+    issueAuthor: "true",
+  });
+  assert.equal(issueAuthorPass.proceed, "true");
+
+  const issueAuthorMismatch = await runCase({
+    eventName: "issues",
+    event: {
+      action: "opened",
+      sender: { id: ACTORS.human.id, type: "User" },
+      issue: { number: 12, user: { id: ACTORS.humanTwo.id } },
+    },
+    issueAuthor: "true",
+  });
+  assert.equal(issueAuthorMismatch.proceed, "false");
+  assert.equal(issueAuthorMismatch.reason, "untrusted-actor");
+
+  const page1Body = {
+    total_count: 2,
+    jobs: [
+      { name: "Other / Lint", status: "completed", conclusion: "success" },
+    ],
+  };
+  Object.defineProperty(page1Body, Symbol.for("github.link"), {
+    value: `<https://api.github.com/repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100&page=2>; rel="next"`,
+  });
+  const pagedPass = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      ...wrRoutes,
+      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100":
+        page1Body,
+      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100&page=2":
+        {
+          total_count: 2,
+          jobs: [
+            {
+              name: "Merge / Reconcile",
+              status: "completed",
+              conclusion: "success",
+            },
+          ],
+        },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(pagedPass.proceed, "true");
+
+  const truncatedJobs = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      ...wrRoutes,
+      "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100": {
+        total_count: 2,
+        jobs: [],
+      },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(truncatedJobs.proceed, "false");
+  assert.equal(truncatedJobs.reason, "upstream-job-skipped");
+
+  const tagShadowed = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      ...wrRoutes,
+      "GET /repos/acme/repo/git/ref/tags/main": { ref: "refs/tags/main" },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(tagShadowed.proceed, "false");
+  assert.equal(tagShadowed.reason, "untrusted-actor");
+
+  const divergedCompare = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      ...wrRoutes,
+      [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
+        status: "diverged",
+      },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  assert.equal(divergedCompare.proceed, "false");
+  assert.equal(divergedCompare.reason, "untrusted-actor");
+
+  const faultReadOut = await runCase({
+    eventName: "workflow_run",
+    event: wrEvent,
+    routes: {
+      "GET /repos/acme/repo/actions/runs/9001": () => {
+        throw new GitHubError(502, "bad gateway");
+      },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    faultReason: "true",
+  });
+  assert.equal(faultReadOut.proceed, "false");
+  assert.equal(faultReadOut.reason, "read-fault");
 });
 
 test("evaluateTrigger require-pr=true validates PR fork, base branch, author, GraphQL fallback, and CLI + report-api-budget integration", async () => {
@@ -541,6 +744,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
   assert.equal(gqlFallback.proceed, "true");
   assert.equal(gqlFallback["pr-number"], "51");
 
+  const headLagRequested = [];
   await assert.rejects(
     () =>
       evaluateTrigger({
@@ -559,14 +763,21 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
           {
             ...pullRoutes,
             "GET /repos/acme/repo/pulls/42": goodPrEvent.pull_request,
-            "GET /repos/acme/repo/git/ref/heads/feat%2Fx": {
+            "GET /repos/acme/repo/git/ref/heads/feat/x": {
               object: { sha: SHA_MAIN },
             },
           },
-          { GitHubError },
+          {
+            GitHubError,
+            onRequest: ({ method, apiPath }) =>
+              headLagRequested.push(`${method} ${apiPath}`),
+          },
         ),
       }),
     (e) => e.reason === "head-lag",
+  );
+  assert.ok(
+    headLagRequested.includes("GET /repos/acme/repo/git/ref/heads/feat/x"),
   );
 
   const runnerTemp = path.join(dir, "runner-temp");
@@ -721,6 +932,70 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
       parseOutputs(fs.readFileSync(cliOutPath, "utf8")).reason,
       "no-pr",
     );
+
+    const prevExitCode = process.exitCode;
+    process.exitCode = undefined;
+    try {
+      const rateStopOut = path.join(dir, "rate-stop-out");
+      fs.writeFileSync(rateStopOut, "");
+      const rateLimitGitHub = createGitHub({
+        token: "test-token",
+        apiUrl: "https://api.example",
+        sleep: async () => {},
+        fetchImpl: async () =>
+          new Response(JSON.stringify({ message: "rate limit" }), {
+            status: 200,
+            headers: makeHeaders("core", 0, 5000),
+          }),
+      });
+      await main({
+        env: {
+          RUNNER_TEMP: runnerTemp,
+          API_BUDGET_TOKEN: "github-token",
+          EVENT_NAME: "workflow_dispatch",
+          EVENT_PATH: eventPath,
+          PR_NUMBER: "42",
+          REPOSITORY: "acme/repo",
+          TRUSTED_ACTORS_PATH: listPath,
+          FAULT_REASON: "true",
+          GITHUB_RUN_ID: RUN_ID,
+          GITHUB_RUN_ATTEMPT: "1",
+          GITHUB_OUTPUT: rateStopOut,
+        },
+        github: rateLimitGitHub,
+      });
+      assert.equal(process.exitCode, undefined);
+      const firstRateOut = parseOutputs(fs.readFileSync(rateStopOut, "utf8"));
+      assert.equal(firstRateOut.proceed, "false");
+      assert.equal(firstRateOut.reason, "fork");
+
+      const secondRateStopOut = path.join(dir, "rate-stop-out-2");
+      fs.writeFileSync(secondRateStopOut, "");
+      await main({
+        env: {
+          RUNNER_TEMP: runnerTemp,
+          API_BUDGET_TOKEN: "github-token",
+          EVENT_NAME: "workflow_dispatch",
+          EVENT_PATH: eventPath,
+          PR_NUMBER: "42",
+          REPOSITORY: "acme/repo",
+          TRUSTED_ACTORS_PATH: listPath,
+          FAULT_REASON: "true",
+          GITHUB_RUN_ID: RUN_ID,
+          GITHUB_RUN_ATTEMPT: "1",
+          GITHUB_OUTPUT: secondRateStopOut,
+        },
+        github: rateLimitGitHub,
+      });
+      assert.equal(process.exitCode, undefined);
+      const secondRateOut = parseOutputs(
+        fs.readFileSync(secondRateStopOut, "utf8"),
+      );
+      assert.equal(secondRateOut.proceed, "false");
+      assert.equal(secondRateOut.reason, "read-fault");
+    } finally {
+      process.exitCode = prevExitCode;
+    }
   } finally {
     if (prevRunnerTemp === undefined) delete process.env.RUNNER_TEMP;
     else process.env.RUNNER_TEMP = prevRunnerTemp;

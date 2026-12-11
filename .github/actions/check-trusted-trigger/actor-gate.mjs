@@ -11,12 +11,13 @@ import {
 import {
   checkRerunner,
   PR_NUMBER,
-  readOrRefuse,
   readRerunner,
-  requireOnDefaultBranch,
   Stop,
+  stopped,
 } from "./pull-checks.mjs";
 import { checkTrustedWorkflowRun } from "./trusted-workflow-run.mjs";
+
+export { stopped };
 
 export function writeOutputs(outputs, outputPath = process.env.GITHUB_OUTPUT) {
   if (!outputPath) {
@@ -44,18 +45,6 @@ export function parseDeniedIds(value = "") {
 
 export const isListed = (ids, user) =>
   Number.isInteger(user?.id) && ids.has(user.id);
-
-export function stopped(reason) {
-  return {
-    proceed: "false",
-    reason,
-    "pr-number": "",
-    "head-ref": "",
-    "head-sha": "",
-    "base-sha": "",
-    "pr-base-sha": "",
-  };
-}
 
 async function checkAppLabel({
   github,
@@ -96,8 +85,11 @@ async function checkAppLabel({
   }
   console.log(`check-trusted-trigger: ${trigger} from the lanes App`);
   const rerunnerId = await readRerunner(github, repository, runId, runAttempt);
+  if (deniedIds.has(rerunnerId)) {
+    throw new Stop("untrusted-rerunner");
+  }
   const isApp = rerunnerId === lanesAppId && list.ids.has(rerunnerId);
-  if (!isApp && (!list.humans.has(rerunnerId) || deniedIds.has(rerunnerId))) {
+  if (!isApp && !list.humans.has(rerunnerId)) {
     throw new Stop("untrusted-rerunner");
   }
   return { ...stopped("ok"), proceed: "true" };
@@ -136,13 +128,6 @@ export async function evaluateActors({
       trustedWorkflowRunJob,
       runId,
       runAttempt,
-      helpers: {
-        readOrRefuse,
-        requireOnDefaultBranch,
-        readRerunner,
-        Stop,
-        stopped,
-      },
     });
   }
   if (
@@ -151,6 +136,13 @@ export async function evaluateActors({
     eventName !== "push"
   ) {
     throw new Stop("no-pr");
+  }
+  if (
+    eventName !== "push" &&
+    Number.isInteger(event.sender?.id) &&
+    deniedIds.has(event.sender.id)
+  ) {
+    throw new Stop("bot-actor");
   }
   if (
     eventName === "issues" &&

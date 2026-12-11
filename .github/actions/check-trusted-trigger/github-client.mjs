@@ -1,5 +1,6 @@
 import process from "node:process";
 
+import { createRateLimitLatch } from "./rate-guard.mjs";
 import {
   ATTEMPT_TIMEOUT_MS,
   conditionalReads,
@@ -52,6 +53,23 @@ export async function responseDetail(response) {
 }
 
 export const ETAG = Symbol.for("github.etag");
+export const LINK = Symbol.for("github.link");
+
+export function nextLink(value) {
+  const header = value?.[LINK];
+  if (typeof header !== "string") return null;
+  for (const part of header.split(",")) {
+    const match = /<([^>]+)>;\s*rel="next"/i.exec(part);
+    if (!match) continue;
+    try {
+      const parsed = new URL(match[1], "https://api.github.com");
+      return `${parsed.pathname}${parsed.search}`;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
 
 export function createGitHub({
   token,
@@ -64,7 +82,7 @@ export function createGitHub({
   log,
   now,
   attemptTimeoutMs,
-  latch,
+  latch = createRateLimitLatch({ hold: true }),
   store = readStore(process.env.GITHUB_READ_STORE ?? ""),
 }) {
   const send = conditionalReads(
@@ -123,10 +141,9 @@ export function createGitHub({
         `${method} ${apiPath} (GraphQL errors)`,
       );
     }
-    if (Array.isArray(json)) {
-      Object.defineProperty(json, Symbol.for("github.link"), {
-        value: response.headers.get("link"),
-      });
+    const link = response.headers.get("link");
+    if (link && json !== null && typeof json === "object") {
+      Object.defineProperty(json, LINK, { value: link });
     }
     const etag = response.headers.get("etag");
     if (etag && json !== null && typeof json === "object") {

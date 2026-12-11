@@ -1,10 +1,47 @@
-const HEAD_REF = /^[A-Za-z0-9._/-]+$/;
-const SHA = /^[0-9a-f]{40}$/;
-const RUN_ID = /^[1-9][0-9]{0,19}$/;
-const ACTIONS_BOT_ID = 41898282; // magic-id: allow GitHub platform github-actions[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
+import { nextLink } from "./github-client.mjs";
+import {
+  HEAD_REF,
+  isPlainObject,
+  RUN_ID,
+  readOrRefuse,
+  readRerunner,
+  requireOnDefaultBranch,
+  SHA,
+  Stop,
+  stopped,
+} from "./pull-checks.mjs";
 
-const isPlainObject = (value) =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+const ACTIONS_BOT_ID = 41898282; // magic-id: allow GitHub platform github-actions[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
+const MAX_JOB_PAGES = 50;
+
+async function listAttemptJobs({ github, repository, runId, attempt }) {
+  const basePath = `/repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs`;
+  const jobs = [];
+  let apiPath = `${basePath}?per_page=100`;
+  let totalCount = null;
+  for (let page = 1; page <= MAX_JOB_PAGES; page += 1) {
+    const body = await readOrRefuse(github, apiPath);
+    const pageJobs = Array.isArray(body?.jobs) ? body.jobs : [];
+    jobs.push(...pageJobs);
+    if (typeof body?.total_count === "number") {
+      totalCount = body.total_count;
+    }
+    const next = nextLink(body);
+    if (next?.startsWith(basePath)) {
+      apiPath = next;
+      continue;
+    }
+    if (next || (totalCount !== null && jobs.length < totalCount)) {
+      if (next || pageJobs.length === 0 || page === MAX_JOB_PAGES) {
+        throw new Stop("upstream-job-skipped");
+      }
+      apiPath = `${basePath}?per_page=100&page=${page + 1}`;
+      continue;
+    }
+    return jobs;
+  }
+  throw new Stop("upstream-job-skipped");
+}
 
 async function requireSucceededUpstreamJob({
   github,
@@ -12,14 +49,8 @@ async function requireSucceededUpstreamJob({
   runId,
   attempt,
   jobName,
-  readOrRefuse,
-  Stop,
 }) {
-  const body = await readOrRefuse(
-    github,
-    `/repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs?per_page=100`,
-  );
-  const jobs = Array.isArray(body?.jobs) ? body.jobs : [];
+  const jobs = await listAttemptJobs({ github, repository, runId, attempt });
   const matched = jobs.filter(
     (job) =>
       typeof job?.name === "string" &&
@@ -52,13 +83,6 @@ export async function checkTrustedWorkflowRun({
   trustedWorkflowRunJob = "",
   runId,
   runAttempt,
-  helpers: {
-    readOrRefuse,
-    requireOnDefaultBranch,
-    readRerunner,
-    Stop,
-    stopped,
-  },
 }) {
   const defaultBranch = event.repository?.default_branch;
   const run = event.workflow_run;
@@ -102,8 +126,6 @@ export async function checkTrustedWorkflowRun({
       runId: String(run.id),
       attempt: run.run_attempt,
       jobName: trustedWorkflowRunJob,
-      readOrRefuse,
-      Stop,
     });
   }
   await requireOnDefaultBranch(

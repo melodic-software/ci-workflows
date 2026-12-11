@@ -30,12 +30,105 @@ export function parseAppLabels(appLabel) {
     .filter(Boolean);
 }
 
+function resolveFieldEntry(status, optionName, ErrorCtor) {
+  const rawFieldId = String(status?.["field-id"] ?? "");
+  const fieldId = NUMERIC_ID.test(rawFieldId) ? rawFieldId : null;
+  const options =
+    status?.options &&
+    typeof status.options === "object" &&
+    !Array.isArray(status.options)
+      ? status.options
+      : null;
+  let optionId = null;
+  if (options) {
+    for (const [id, name] of Object.entries(options)) {
+      if (NUMERIC_ID.test(id) && name === optionName) {
+        optionId = id;
+        break;
+      }
+    }
+  }
+  if (!fieldId || !optionId) {
+    console.log(
+      `check-trusted-trigger: app-field-config missing valid field-id or option "${optionName}"`,
+    );
+    throw new ErrorCtor("list-unreadable");
+  }
+  return { id: fieldId, option: optionId };
+}
+
+function unquoteYamlKey(raw) {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function parseYamlFieldConfig(text, appFieldName, ErrorCtor) {
+  const targets = new Set([appFieldName.name]);
+  if (appFieldName.name === "Work status") targets.add("issue-status");
+  const lines = text.split(/\r?\n/);
+  let sectionIndent = -1;
+  let inOptions = false;
+  let optionsIndent = -1;
+  let fieldId = null;
+  let optionId = null;
+  for (const raw of lines) {
+    const line = raw.replace(/#.*$/, "");
+    if (line.trim() === "") continue;
+    const indent = line.search(/\S/);
+    if (sectionIndent === -1) {
+      const hdr = /^(\s*)(.+?):\s*$/.exec(line);
+      if (hdr && targets.has(unquoteYamlKey(hdr[2]))) {
+        sectionIndent = hdr[1].length;
+      }
+      continue;
+    }
+    if (indent <= sectionIndent) break;
+    const fid = /^\s*field-id:\s*"?([1-9][0-9]{0,14})"?\s*$/.exec(line);
+    if (fid && (!inOptions || indent <= optionsIndent)) {
+      fieldId = fid[1];
+      inOptions = false;
+      continue;
+    }
+    if (
+      /^\s*options:\s*$/.test(line) &&
+      (!inOptions || indent <= optionsIndent)
+    ) {
+      inOptions = true;
+      optionsIndent = indent;
+      continue;
+    }
+    if (inOptions && indent <= optionsIndent) {
+      inOptions = false;
+      continue;
+    }
+    if (inOptions) {
+      const opt = /^\s*"?([1-9][0-9]{0,14})"?\s*:\s*([A-Za-z0-9_-]+)\s*$/.exec(
+        line,
+      );
+      if (opt && opt[2] === appFieldName.option) optionId = opt[1];
+    }
+  }
+  if (!fieldId || !optionId) {
+    console.log(
+      `check-trusted-trigger: YAML app-field-config missing section "${appFieldName.name}" or option "${appFieldName.option}"`,
+    );
+    throw new ErrorCtor("list-unreadable");
+  }
+  return { id: fieldId, option: optionId };
+}
+
 export function resolveAppFieldFromConfig(
   configPath,
   appFieldName,
   ErrorCtor = Stop,
 ) {
-  if (!configPath || appFieldName.name !== "Work status") {
+  if (!configPath || !appFieldName?.name || !appFieldName?.option) {
     throw new ErrorCtor("list-unreadable");
   }
   let text;
@@ -51,62 +144,13 @@ export function resolveAppFieldFromConfig(
     } catch {
       throw new ErrorCtor("list-unreadable");
     }
-    const status = doc?.issueStatus;
-    const rawFieldId = String(status?.["field-id"] ?? "");
-    const fieldId = NUMERIC_ID.test(rawFieldId) ? rawFieldId : null;
-    const options =
-      status?.options &&
-      typeof status.options === "object" &&
-      !Array.isArray(status.options)
-        ? status.options
-        : null;
-    let optionId = null;
-    if (options) {
-      for (const [id, name] of Object.entries(options)) {
-        if (NUMERIC_ID.test(id) && name === appFieldName.option) {
-          optionId = id;
-          break;
-        }
-      }
-    }
-    if (!fieldId || !optionId) throw new ErrorCtor("list-unreadable");
-    return { id: fieldId, option: optionId };
+    const status =
+      doc?.issueFields?.[appFieldName.name] ??
+      doc?.fields?.[appFieldName.name] ??
+      (appFieldName.name === "Work status" ? doc?.issueStatus : null);
+    return resolveFieldEntry(status, appFieldName.option, ErrorCtor);
   }
-  const lines = text.split(/\r?\n/);
-  let inIssueStatus = false;
-  let inOptions = false;
-  let fieldId = null;
-  let optionId = null;
-  for (const raw of lines) {
-    const line = raw.replace(/#.*$/, "");
-    if (!inIssueStatus) {
-      if (/^ {2}issue-status:\s*$/.test(line)) inIssueStatus = true;
-      continue;
-    }
-    if (/^\S|^ {2}\S/.test(line)) break;
-    const fid = /^ {4}field-id:\s*"?([1-9][0-9]{0,14})"?\s*$/.exec(line);
-    if (fid) {
-      fieldId = fid[1];
-      inOptions = false;
-      continue;
-    }
-    if (/^ {4}options:\s*$/.test(line)) {
-      inOptions = true;
-      continue;
-    }
-    if (/^ {4}\S/.test(line)) {
-      inOptions = false;
-      continue;
-    }
-    if (inOptions) {
-      const opt = /^ {6}"?([1-9][0-9]{0,14})"?\s*:\s*([A-Za-z0-9_-]+)\s*$/.exec(
-        line,
-      );
-      if (opt && opt[2] === appFieldName.option) optionId = opt[1];
-    }
-  }
-  if (!fieldId || !optionId) throw new ErrorCtor("list-unreadable");
-  return { id: fieldId, option: optionId };
+  return parseYamlFieldConfig(text, appFieldName, ErrorCtor);
 }
 
 export async function resolveAppFieldFromGraphQL(

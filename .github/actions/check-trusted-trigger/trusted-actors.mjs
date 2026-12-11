@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { isPlainObject } from "./pull-checks.mjs";
+
 export const STANDARDS_LIST_PATH =
   "components/trusted-actors/trusted-actors.json";
 
@@ -17,8 +19,6 @@ export function trustedListPath(env, given) {
 
 const ACTOR_KEYS = ["id", "kind", "login"];
 const KINDS = new Set(["human", "bot"]);
-const isPlainObject = (value) =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const readRawTrustedActors = (path) =>
   JSON.parse(readFileSync(path, "utf8"));
