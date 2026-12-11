@@ -4,6 +4,7 @@ export type * from "./shared/policy-types.js";
 export * from "./shared/pr-template.js";
 export * from "./shared/result.js";
 export * from "./shared/scope-filter.js";
+export * from "./shared/trusted-actors.js";
 export type * from "./shared/types.js";
 export * from "./shared/utf8.js";
 export * from "./slices/adapters/index.js";
@@ -47,6 +48,7 @@ export * from "./slices/sweep/simplify-cadence.js";
 export * from "./slices/unblock/unblock.js";
 export * from "./slices/unblock/unblock-helpers.js";
 export * from "./slices/work/wip-slots.js";
+export * from "./slices/work/work-context-comments.js";
 
 import type {
   PaginatedPullCommits,

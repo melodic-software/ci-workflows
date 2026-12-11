@@ -387,9 +387,4 @@ export {
   UNBLOCK_PROMPT_MAX_BYTES,
   validateResolvedThreads,
 } from "./slices/unblock/index.mjs";
-export {
-  allocateWipSlots,
-  classifyOpenPullRequestsForWip,
-  getWipCandidateSkipReason,
-  parseLatestWorkFailureMarker,
-} from "./slices/work/index.mjs";
+export * from "./slices/work/index.mjs";

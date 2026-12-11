@@ -2,6 +2,19 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+
+const WORK_SLICE_MODULE_PATH = path.join(
+  __dirname,
+  "..",
+  "..",
+  "packages",
+  "factory-core",
+  "src",
+  "slices",
+  "work",
+  "index.mjs",
+);
 
 const WORK_READY_ISSUES_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } } }";
@@ -503,11 +516,56 @@ async function fetchOrgPrTemplate({
   );
 }
 
+async function fetchIssueComments(github, repo, issueNumber) {
+  if (typeof github?.rest?.issues?.listComments !== "function") {
+    return [];
+  }
+  if (typeof github.paginate === "function") {
+    return (
+      (await withBoundedRetry(() =>
+        github.paginate(github.rest.issues.listComments, {
+          ...repo,
+          issue_number: issueNumber,
+          per_page: 100,
+        }),
+      )) || []
+    );
+  }
+  const res = await withBoundedRetry(() =>
+    github.rest.issues.listComments({
+      ...repo,
+      issue_number: issueNumber,
+      per_page: 100,
+    }),
+  );
+  return Array.isArray(res) ? res : res?.data || [];
+}
+
+function parseOptionalJsonStringArray(raw) {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.map((item) => String(item ?? "").trim()).filter(Boolean);
+    }
+  } catch {}
+  return undefined;
+}
+
 async function stageWorkContext({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.SELECTED_ISSUE);
-  const issue = (
-    await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })
-  ).data;
+  const [issueRes, rawComments, workSlice] = await Promise.all([
+    withBoundedRetry(() =>
+      github.rest.issues.get({ ...context.repo, issue_number: issueNumber }),
+    ),
+    fetchIssueComments(github, context.repo, issueNumber),
+    import(pathToFileURL(WORK_SLICE_MODULE_PATH).href),
+  ]);
+  const issue = issueRes.data;
+  const trustedOrgBots = parseOptionalJsonStringArray(env.TRUSTED_ORG_BOTS);
+  const selectedComments = workSlice.selectTrustedWorkComments(rawComments, {
+    ...(trustedOrgBots !== undefined ? { trustedOrgBots } : {}),
+  });
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
@@ -528,6 +586,8 @@ async function stageWorkContext({ github, context, core, env = process.env }) {
     labels: (issue.labels || [])
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean),
+    comments: selectedComments.comments,
+    comments_omitted: selectedComments.omittedCount,
     pr_template: env.PR_TEMPLATE || "",
     required_sections: requiredSections,
   };
