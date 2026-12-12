@@ -7,6 +7,7 @@ import json
 import subprocess
 import sys
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -42,12 +43,17 @@ def build_pipeline_verdict(sha: str, fields: dict[str, Any] | None = None) -> st
     return json.dumps(body) + "\n"
 
 
+def make_fake_run(comments: str) -> Callable[..., str]:
+    def fake_run(args: list[str], **_: Any) -> str:
+        return comments if "--paginate" in args else ""
+
+    return fake_run
+
+
 class FactoryPipelineVerdictGateTest(unittest.TestCase):
     """Auto-merge arms on a Factory PR Pipeline verdict only when both AI lanes pass clean."""
 
-    def test_publish_accepts_factory_pr_pipeline_verdict_only_when_clean_for_tip(
-        self,
-    ) -> None:
+    def test_pipeline_verdict_arms_only_when_clean(self) -> None:
         sha, old_sha = "c" * 40, "d" * 40
         cases = {
             "clean pipeline pass": (build_pipeline_verdict(sha), None),
@@ -97,17 +103,13 @@ class FactoryPipelineVerdictGateTest(unittest.TestCase):
         }
         rows = [{"tool": "x", "current": "1.0.0", "target": "1.0.1"}]
         for name, (comments, waiting) in cases.items():
-
-            def fake_run(args: list[str], *, _comments: str = comments, **_: Any) -> str:
-                if "--paginate" not in args:
-                    return ""
-                return _comments
-
             with (
                 self.subTest(name),
                 mock.patch.object(bump, "own_prs", return_value=[open_pr]),
                 mock.patch.object(bump, "branch_tip", return_value=tip),
-                mock.patch.object(runtime, "run", side_effect=fake_run) as run,
+                mock.patch.object(
+                    runtime, "run", side_effect=make_fake_run(comments)
+                ) as run,
                 mock.patch.object(runtime, "run_raw", return_value=DISARMED),
             ):
                 pin = {"branch": "b", "name": "n", "targets": "t"}
