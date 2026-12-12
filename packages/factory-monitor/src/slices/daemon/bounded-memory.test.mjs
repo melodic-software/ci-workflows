@@ -441,7 +441,12 @@ test("GitHubEtagClient keeps AbortSignal active through response body reads and 
           /** @type {unknown} */ ({
             ok: true,
             status: 200,
-            headers: new Headers(),
+            headers: new Headers({
+              "x-ratelimit-limit": "5000",
+              "x-ratelimit-remaining": "42",
+              "x-ratelimit-reset": "1800000000",
+              "x-ratelimit-resource": "core",
+            }),
             json: () =>
               new Promise((_resolve, reject) => {
                 if (signal.aborted) {
@@ -484,6 +489,9 @@ test("GitHubEtagClient keeps AbortSignal active through response body reads and 
     () => client.getJson("/repos/acme/app/stalled-json"),
     /aborted due to timeout/u,
   );
+  const budgetAfterStalledJson = client.getBudgetState();
+  assert.equal(budgetAfterStalledJson.requestsSent, 2);
+  assert.equal(budgetAfterStalledJson.remaining, 42);
   const downloadBinary = client.downloadBinary;
   assert.ok(downloadBinary, "client must expose downloadBinary");
   await assert.rejects(

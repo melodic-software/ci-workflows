@@ -187,10 +187,16 @@ export function createGitHubEtagClient(
             signal,
           });
           const hdrs = normalizeResponseHeaders(response.headers);
+          quotaTracker.update(
+            resolveQuotaPool(req.routeLabel, req.url, hdrs),
+            hdrs,
+            nowMs(),
+          );
           if (response.status === 304 && cached) {
             cancelResponseBody(response);
             return { kind: "304" as const, hdrs, cached };
           }
+          requestsSent += 1;
           if (response.ok) {
             const rawBody = await response.json();
             const body = req.project ? req.project(rawBody) : (rawBody as T);
@@ -213,11 +219,6 @@ export function createGitHubEtagClient(
       }
 
       const { hdrs } = outcome;
-      quotaTracker.update(
-        resolveQuotaPool(req.routeLabel, req.url, hdrs),
-        hdrs,
-        nowMs(),
-      );
 
       if (outcome.kind === "304") {
         notModifiedHits += 1;
@@ -230,7 +231,6 @@ export function createGitHubEtagClient(
       }
 
       if (outcome.kind === "ok") {
-        requestsSent += 1;
         if (req.useEtagCache && hdrs.etag) {
           const bytes =
             estimateJsonBytes(outcome.body) +
@@ -249,7 +249,6 @@ export function createGitHubEtagClient(
         };
       }
 
-      requestsSent += 1;
       if (isRetryableResponse(outcome.status, hdrs) && attempt <= maxRetries) {
         const plan = parseRateLimitDelayMs(hdrs, {
           attempt,
