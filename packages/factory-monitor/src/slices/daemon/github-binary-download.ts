@@ -3,7 +3,7 @@
  * safe redirect handling, response body cancellation, and 10 MiB size cap.
  */
 
-import { cancelResponseBody, fetchWithManagedTimeout } from "./lru-cache.ts";
+import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
 import {
   type RateLimitTracker,
   resolveQuotaPool,
@@ -35,6 +35,7 @@ export async function downloadGitHubBinary(params: {
   readonly fetchImpl: typeof fetch;
   readonly quotaTracker: RateLimitTracker;
   readonly nowMs: () => number;
+  readonly timeoutMs?: number;
   readonly onRequestSent: () => void;
 }): Promise<Uint8Array> {
   const {
@@ -44,6 +45,7 @@ export async function downloadGitHubBinary(params: {
     fetchImpl,
     quotaTracker,
     nowMs,
+    timeoutMs = 15_000,
     onRequestSent,
   } = params;
   const MAX_BINARY_BYTES = 10 * 1024 * 1024;
@@ -69,100 +71,104 @@ export async function downloadGitHubBinary(params: {
     reqHeaders.authorization = `Bearer ${token}`;
   }
 
-  let response: Response;
+  async function readBoundedBinary(response: Response): Promise<Uint8Array> {
+    if (!response.ok) {
+      cancelResponseBody(response);
+      throw new Error(
+        scrubToken(`GitHub API HTTP ${response.status} on ${routePath}`, token),
+      );
+    }
+    const lenHeader = normalizeResponseHeaders(response.headers)[
+      "content-length"
+    ];
+    if (
+      lenHeader !== undefined &&
+      /^\d+$/u.test(lenHeader) &&
+      Number(lenHeader) > MAX_BINARY_BYTES
+    ) {
+      cancelResponseBody(response);
+      throw new Error(
+        `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
+      );
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_BINARY_BYTES) {
+      throw new Error(
+        `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
+      );
+    }
+    return bytes;
+  }
+
+  let initialResult:
+    | { readonly kind: "bytes"; readonly bytes: Uint8Array }
+    | { readonly kind: "redirect"; readonly location: string };
   try {
-    response = await fetchWithManagedTimeout(
-      fetchImpl,
-      url,
-      {
+    initialResult = await withManagedTimeout(timeoutMs, async (signal) => {
+      const response = await fetchImpl(url, {
         method: "GET",
         headers: reqHeaders,
         redirect: "manual",
-      },
-      15_000,
-    );
+        signal,
+      });
+      const hdrs = normalizeResponseHeaders(response.headers);
+      quotaTracker.update(
+        resolveQuotaPool(routePath, url, hdrs),
+        hdrs,
+        nowMs(),
+      );
+      onRequestSent();
+      if (response.status >= 300 && response.status < 400) {
+        cancelResponseBody(response);
+        const location = hdrs.location;
+        if (!location) {
+          throw new Error(
+            scrubToken(
+              `GitHub API HTTP ${response.status} redirect missing Location on ${routePath}`,
+              token,
+            ),
+          );
+        }
+        return { kind: "redirect" as const, location };
+      }
+      return {
+        kind: "bytes" as const,
+        bytes: await readBoundedBinary(response),
+      };
+    });
   } catch (error) {
     throw new Error(
       scrubToken(error instanceof Error ? error.message : String(error), token),
     );
   }
 
-  const hdrs = normalizeResponseHeaders(response.headers);
-  quotaTracker.update(resolveQuotaPool(routePath, url, hdrs), hdrs, nowMs());
-  onRequestSent();
-
-  let finalResponse = response;
-  if (response.status >= 300 && response.status < 400) {
-    cancelResponseBody(response);
-    const location = hdrs.location;
-    if (!location) {
-      throw new Error(
-        scrubToken(
-          `GitHub API HTTP ${response.status} redirect missing Location on ${routePath}`,
-          token,
-        ),
-      );
-    }
-    const redirectUrl = new URL(location, url);
-    const isLoopbackHttp =
-      redirectUrl.protocol === "http:" &&
-      (redirectUrl.hostname === "127.0.0.1" ||
-        redirectUrl.hostname === "localhost");
-    if (redirectUrl.protocol !== "https:" && !isLoopbackHttp) {
-      throw new Error(
-        `Refused artifact redirect to unsupported protocol "${redirectUrl.protocol}"`,
-      );
-    }
-    try {
-      finalResponse = await fetchWithManagedTimeout(
-        fetchImpl,
-        redirectUrl.toString(),
-        {
-          method: "GET",
-          headers: { "user-agent": "factory-monitor/0.1.0" },
-          redirect: "follow",
-        },
-        15_000,
-      );
-    } catch (error) {
-      throw new Error(
-        scrubToken(
-          error instanceof Error ? error.message : String(error),
-          token,
-        ),
-      );
-    }
+  if (initialResult.kind === "bytes") {
+    return initialResult.bytes;
   }
 
-  if (!finalResponse.ok) {
-    cancelResponseBody(finalResponse);
+  const redirectUrl = new URL(initialResult.location, url);
+  const isLoopbackHttp =
+    redirectUrl.protocol === "http:" &&
+    (redirectUrl.hostname === "127.0.0.1" ||
+      redirectUrl.hostname === "localhost");
+  if (redirectUrl.protocol !== "https:" && !isLoopbackHttp) {
     throw new Error(
-      scrubToken(
-        `GitHub API HTTP ${finalResponse.status} on ${routePath}`,
-        token,
-      ),
+      `Refused artifact redirect to unsupported protocol "${redirectUrl.protocol}"`,
     );
   }
-
-  const lenHeader = normalizeResponseHeaders(finalResponse.headers)[
-    "content-length"
-  ];
-  if (
-    lenHeader !== undefined &&
-    /^\d+$/u.test(lenHeader) &&
-    Number(lenHeader) > MAX_BINARY_BYTES
-  ) {
-    cancelResponseBody(finalResponse);
+  try {
+    return await withManagedTimeout(timeoutMs, async (signal) => {
+      const finalResponse = await fetchImpl(redirectUrl.toString(), {
+        method: "GET",
+        headers: { "user-agent": "factory-monitor/0.1.0" },
+        redirect: "follow",
+        signal,
+      });
+      return readBoundedBinary(finalResponse);
+    });
+  } catch (error) {
     throw new Error(
-      `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
+      scrubToken(error instanceof Error ? error.message : String(error), token),
     );
   }
-
-  const bytes = new Uint8Array(await finalResponse.arrayBuffer());
-  if (bytes.byteLength > MAX_BINARY_BYTES) {
-    throw new Error(
-      `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
-    );
-  }
-  return bytes;
 }
