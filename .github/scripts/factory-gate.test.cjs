@@ -223,6 +223,17 @@ test("factory-work-hosted.yml calls local $/ _factory-gate and factory-work reus
   assert.equal(gate.uses, "$/.github/workflows/_factory-gate.yml");
   assert.equal(gate["cache-mode"], "none");
   assert.equal(gate.with?.runner, "ubuntu-24.04");
+  assert.equal(
+    gate.with?.["trusted-workflow-run-path"],
+    ".github/workflows/pr-require-checks.yml",
+  );
+  assert.equal(gate.with?.["trusted-workflow-run-job"], "CI Status");
+  assert.deepEqual(workflow.on?.workflow_run?.workflows, ["PR Require Checks"]);
+  assert.match(
+    String(workflow.concurrency?.group ?? ""),
+    /issue_field\.name != 'Work status'/u,
+  );
+  assert.match(String(gate.if ?? ""), /issue_field\.name == 'Work status'/u);
   const work = workflow.jobs["factory-work"];
   assert.equal(work.uses, "$/.github/workflows/factory-work.yml");
   assert.equal(work["cache-mode"], "none");
