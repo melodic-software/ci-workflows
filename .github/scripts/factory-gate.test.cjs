@@ -206,5 +206,29 @@ test(".factory.json configures a runnable affectedTestCommand for Factory Work",
       `affectedTestCommand script missing on disk: ${rel}`,
     );
   }
+  assert.equal(factoryConfig?.stages?.work?.enabled, true);
   assert.equal(out, "");
+});
+
+test("factory-work-hosted.yml calls local $/ _factory-gate and factory-work reusables with cache-mode none and OAuth-only secrets", () => {
+  const workflow = readYaml(".github/workflows/factory-work-hosted.yml");
+  assert.equal(workflow.name, "Factory Work Hosted");
+  assert.deepEqual(workflow.permissions, {});
+  assert.equal(workflow.concurrency?.["cancel-in-progress"], false);
+  assert.deepEqual(Object.keys(workflow.jobs ?? {}), [
+    "verify-trigger",
+    "factory-work",
+  ]);
+  const gate = workflow.jobs["verify-trigger"];
+  assert.equal(gate.uses, "$/.github/workflows/_factory-gate.yml");
+  assert.equal(gate["cache-mode"], "none");
+  assert.equal(gate.with?.runner, "ubuntu-24.04");
+  const work = workflow.jobs["factory-work"];
+  assert.equal(work.uses, "$/.github/workflows/factory-work.yml");
+  assert.equal(work["cache-mode"], "none");
+  assert.equal(work.with?.runner, "ubuntu-24.04");
+  assert.deepEqual(Object.keys(work.secrets ?? {}).sort(), [
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+  ]);
 });
