@@ -27,6 +27,8 @@ import {
 } from "./artifact-timing.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import { slimClosedPulls } from "./github-payload-slim.ts";
+import { createLruCache, estimateJsonBytes } from "./lru-cache.ts";
 import {
   buildSnapshotPrCiHoldEvents,
   mapClosedPrsToEvents,
@@ -42,10 +44,12 @@ import { collectRepoWorkflowRunsWithTiming } from "./telemetry-workflow-runs.ts"
 const MAX_CONCURRENCY_HISTORY = 24;
 const DEFAULT_REPO_CONCURRENCY = 4;
 const DEFAULT_ARTIFACT_CONCURRENCY = 4;
+const DEFAULT_MAX_ARTIFACT_CACHE_BYTES = 16 * 1024 * 1024;
 
 export interface TelemetryCollectorOptions {
   readonly client: GitHubEtagClient;
   readonly maxArtifactCacheSize?: number;
+  readonly maxArtifactCacheBytes?: number;
   readonly repoConcurrency?: number;
   readonly artifactConcurrency?: number;
   readonly maxColdArtifactsPerRepo?: number;
@@ -71,6 +75,7 @@ export interface TelemetryCollector {
     input: CollectCycleInput,
   ) => Promise<readonly Record<string, unknown>[]>;
   readonly getArtifactCacheSize: () => number;
+  readonly getArtifactCacheBytes: () => number;
 }
 
 export {
@@ -94,6 +99,11 @@ export function createTelemetryCollector(
     1,
     options.maxArtifactCacheSize ?? MAX_ARTIFACT_CACHE_SIZE,
   );
+  const rawMaxCacheBytes = options.maxArtifactCacheBytes;
+  const maxCacheBytes =
+    typeof rawMaxCacheBytes === "number" && Number.isFinite(rawMaxCacheBytes)
+      ? Math.max(1024, Math.trunc(rawMaxCacheBytes))
+      : DEFAULT_MAX_ARTIFACT_CACHE_BYTES;
   const cacheTtlMs = Math.max(
     1,
     options.artifactCacheTtlMs ?? ARTIFACT_CACHE_TTL_MS,
@@ -119,7 +129,10 @@ export function createTelemetryCollector(
     1,
     options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES,
   );
-  const artifactCache = new Map<number, CachedArtifactEntry>();
+  const artifactCache = createLruCache<number, CachedArtifactEntry>(
+    maxCacheSize,
+    maxCacheBytes,
+  );
   const concurrencyHistory: Record<string, unknown>[] = [];
   let cacheDirty = false;
 
@@ -132,32 +145,38 @@ export function createTelemetryCollector(
       ...(onWarning ? { onWarning } : {}),
     });
     for (const entry of hydrated) {
-      artifactCache.set(entry.id, entry);
+      artifactCache.set(entry.id, entry, estimateJsonBytes(entry));
+    }
+  }
+
+  function purgeExpiredArtifacts(): void {
+    const now = nowMs();
+    const expiredIds: number[] = [];
+    for (const [id, entry] of artifactCache.entries()) {
+      if (now - entry.cachedAtMs > cacheTtlMs) {
+        expiredIds.push(id);
+      }
+    }
+    for (const id of expiredIds) {
+      artifactCache.delete(id);
+      cacheDirty = true;
     }
   }
 
   function getCachedArtifact(id: number): CachedArtifactEntry | undefined {
     const hit = artifactCache.get(id);
     if (!hit) return undefined;
-    if (cacheFilePath !== null && nowMs() - hit.cachedAtMs > cacheTtlMs) {
+    if (nowMs() - hit.cachedAtMs > cacheTtlMs) {
       artifactCache.delete(id);
       cacheDirty = true;
       return undefined;
     }
-    artifactCache.delete(id);
-    artifactCache.set(id, hit);
     return hit;
   }
 
   function setCachedArtifact(id: number, entry: CachedArtifactEntry): void {
-    if (artifactCache.has(id)) artifactCache.delete(id);
-    artifactCache.set(id, entry);
-    while (artifactCache.size > maxCacheSize) {
-      const oldestKey = artifactCache.keys().next().value;
-      if (oldestKey === undefined) break;
-      artifactCache.delete(oldestKey);
-    }
-    if (entry.records.length > 0) {
+    const stored = artifactCache.set(id, entry, estimateJsonBytes(entry));
+    if (stored && entry.records.length > 0) {
       cacheDirty = true;
     }
   }
@@ -171,6 +190,7 @@ export function createTelemetryCollector(
     try {
       const res = await client.getJson<Record<string, unknown>[]>(
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=closed&sort=updated&direction=desc&per_page=30`,
+        { project: slimClosedPulls },
       );
       const rawPulls = Array.isArray(res.data) ? res.data : [];
       return mapClosedPrsToEvents(
@@ -189,6 +209,18 @@ export function createTelemetryCollector(
   async function collectCycle(
     input: CollectCycleInput,
   ): Promise<readonly Record<string, unknown>[]> {
+    purgeExpiredArtifacts();
+    const cachedByRepo = new Map<string, CachedArtifactEntry[]>();
+    if (cacheFilePath !== null) {
+      for (const [, entry] of artifactCache.entries()) {
+        let bucket = cachedByRepo.get(entry.repository);
+        if (!bucket) {
+          bucket = [];
+          cachedByRepo.set(entry.repository, bucket);
+        }
+        bucket.push(entry);
+      }
+    }
     const cutoff =
       input.since !== undefined ? parseSinceCutoff(input.since) : defaultCutoff;
     const cutoffMs = cutoff?.ms ?? null;
@@ -221,7 +253,7 @@ export function createTelemetryCollector(
             artifactConcurrency,
             getCachedArtifact,
             setCachedArtifact,
-            allCachedEntries: () => artifactCache.values(),
+            allCachedEntries: () => cachedByRepo.get(repoKey) ?? [],
             diskCacheEnabled: cacheFilePath !== null,
             cacheTtlMs,
             nowMs,
@@ -264,7 +296,7 @@ export function createTelemetryCollector(
       cacheDirty = false;
       saveArtifactDiskCache({
         filePath: cacheFilePath,
-        entries: [...artifactCache.values()],
+        entries: [...artifactCache.entries()].map(([, entry]) => entry),
         maxEntries: maxCacheSize,
         ttlMs: cacheTtlMs,
         nowMs,
@@ -309,6 +341,7 @@ export function createTelemetryCollector(
 
   return Object.freeze({
     collectCycle,
-    getArtifactCacheSize: () => artifactCache.size,
+    getArtifactCacheSize: () => artifactCache.size(),
+    getArtifactCacheBytes: () => artifactCache.bytes(),
   });
 }

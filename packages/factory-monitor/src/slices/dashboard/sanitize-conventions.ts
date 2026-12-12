@@ -11,6 +11,7 @@ import type {
   RepoConventionSummary,
   RepoMainRedBreakdown,
   RunnerQueueWaitSummary,
+  UnattendedMergeDemotion,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
@@ -124,11 +125,28 @@ export function sanitizeMainRedByRepo(
         Object.freeze({ startAt, endAt, durationMs: Math.round(spanMs) }),
       );
     }
+    const currentlyRed =
+      typeof rec.currentlyRed === "boolean" ? rec.currentlyRed : undefined;
+    const rollsOffAt =
+      typeof rec.rollsOffAt === "string" && rec.rollsOffAt.trim() !== ""
+        ? rec.rollsOffAt.trim()
+        : rec.rollsOffAt === null
+          ? null
+          : undefined;
+    const nextRollOffAt =
+      typeof rec.nextRollOffAt === "string" && rec.nextRollOffAt.trim() !== ""
+        ? rec.nextRollOffAt.trim()
+        : rec.nextRollOffAt === null
+          ? null
+          : undefined;
     out.push(
       Object.freeze({
         repository,
         durationMs: Math.round(durationMs),
         intervals: Object.freeze(intervals),
+        ...(currentlyRed !== undefined ? { currentlyRed } : {}),
+        ...(rollsOffAt !== undefined ? { rollsOffAt } : {}),
+        ...(nextRollOffAt !== undefined ? { nextRollOffAt } : {}),
       }),
     );
   }
@@ -169,6 +187,37 @@ export function sanitizeBudgetState(
     resetAtIso: typeof r.resetAtIso === "string" ? r.resetAtIso : null,
     peakUtilizationRatio: toFiniteNumber(r.peakUtilizationRatio),
   });
+}
+
+export function sanitizeUnattendedMergeDemotions(
+  raw: unknown,
+): readonly UnattendedMergeDemotion[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out: UnattendedMergeDemotion[] = [];
+  for (const entry of raw) {
+    const rec = asRecord(entry);
+    const num = toNullableFiniteNumber(rec.number);
+    if (num === null || num <= 0) continue;
+    const url =
+      typeof rec.url === "string" && /^https?:\/\//iu.test(rec.url.trim())
+        ? rec.url.trim()
+        : undefined;
+    const createdAt =
+      typeof rec.createdAt === "string" && rec.createdAt.trim() !== ""
+        ? rec.createdAt.trim()
+        : undefined;
+    out.push(
+      Object.freeze({
+        number: Math.trunc(num),
+        signal: toStr(rec.signal, "unknown").trim() || "unknown",
+        sha: toStr(rec.sha).trim(),
+        title: toStr(rec.title, `Demotion #${Math.trunc(num)}`),
+        ...(url ? { url } : {}),
+        ...(createdAt ? { createdAt } : {}),
+      }),
+    );
+  }
+  return out.length > 0 ? Object.freeze(out) : undefined;
 }
 
 export function sanitizeWorktreeReport(

@@ -96,6 +96,54 @@ export function startDashboardServer(
     res.end(headOnly ? "" : body);
   };
 
+  interface CachedRenderState {
+    readonly status: FleetStatusReport;
+    readonly bottlenecks: BottlenecksReport;
+    readonly traces: TraceQueryReport;
+    readonly worktrees: WorktreeAuditReport | null | undefined;
+    readonly budget: RateLimitBudgetState | null | undefined;
+    readonly errorsLen: number;
+    readonly lastErr: string | undefined;
+    readonly mainRedDurationMs: number | null | undefined;
+    readonly cycleCount: number | undefined;
+    readonly html?: string;
+    readonly stateJson?: string;
+    readonly bottlenecksJson?: string;
+  }
+  let renderCache: CachedRenderState | null = null;
+
+  const ensureRenderCache = (snap: DashboardSnapshot): CachedRenderState => {
+    const cycleCount = snap.collector?.cycleCount;
+    const errorsLen = snap.collector?.errors.length ?? 0;
+    const lastErr = snap.collector?.errors[0]?.message;
+    if (
+      renderCache &&
+      renderCache.status === snap.status &&
+      renderCache.bottlenecks === snap.bottlenecks &&
+      renderCache.traces === snap.traces &&
+      renderCache.worktrees === snap.worktrees &&
+      renderCache.budget === snap.budget &&
+      renderCache.errorsLen === errorsLen &&
+      renderCache.lastErr === lastErr &&
+      renderCache.mainRedDurationMs === snap.mainRedDurationMs &&
+      renderCache.cycleCount === cycleCount
+    ) {
+      return renderCache;
+    }
+    renderCache = {
+      status: snap.status,
+      bottlenecks: snap.bottlenecks,
+      traces: snap.traces,
+      worktrees: snap.worktrees,
+      budget: snap.budget,
+      errorsLen,
+      lastErr,
+      mainRedDurationMs: snap.mainRedDurationMs,
+      cycleCount,
+    };
+    return renderCache;
+  };
+
   const server = createServer((req, res) => {
     const method = (req.method ?? "GET").toUpperCase();
     if (method !== "GET" && method !== "HEAD") {
@@ -139,25 +187,31 @@ export function startDashboardServer(
     };
 
     if (HTML_ROUTES.has(url.pathname)) {
-      sendResponse(
-        res,
-        200,
-        "text/html; charset=utf-8",
-        renderDashboardHtml(snap, effectiveRenderOptions),
-        headOnly,
-      );
+      const cache = ensureRenderCache(snap);
+      const html =
+        cache.html ?? renderDashboardHtml(snap, effectiveRenderOptions);
+      if (cache.html === undefined) {
+        renderCache = { ...cache, html };
+      }
+      sendResponse(res, 200, "text/html; charset=utf-8", html, headOnly);
       return;
     }
     if (url.pathname === "/api/state") {
-      const viewModel = buildDashboardViewModel(snap, {
-        title: "Factory Monitor (Read-Only)",
-        ...effectiveRenderOptions,
-      });
+      const cache = ensureRenderCache(snap);
+      let stateJson = cache.stateJson;
+      if (stateJson === undefined) {
+        const viewModel = buildDashboardViewModel(snap, {
+          title: "Factory Monitor (Read-Only)",
+          ...effectiveRenderOptions,
+        });
+        stateJson = JSON.stringify(viewModel);
+        renderCache = { ...cache, stateJson };
+      }
       sendResponse(
         res,
         200,
         "application/json; charset=utf-8",
-        JSON.stringify(viewModel),
+        stateJson,
         headOnly,
       );
       return;
@@ -173,27 +227,33 @@ export function startDashboardServer(
       return;
     }
     if (url.pathname === "/api/bottlenecks") {
-      const viewModel = buildDashboardViewModel(snap, effectiveRenderOptions);
-      const sanitizedBottlenecks = viewModel.snapshot.bottlenecks;
-      const payload = {
-        ...sanitizedBottlenecks,
-        mainRedDurationMs:
-          sanitizedBottlenecks.mainRedDurationMs ??
-          viewModel.snapshot.mainRedDurationMs ??
-          null,
-        mainRedByRepo:
-          sanitizedBottlenecks.mainRedByRepo &&
-          sanitizedBottlenecks.mainRedByRepo.length > 0
-            ? sanitizedBottlenecks.mainRedByRepo
-            : viewModel.snapshot.mainRedByRepo,
-        spendBreakdown: viewModel.spendBreakdown,
-        wasteSummary: viewModel.wasteSummary,
-      };
+      const cache = ensureRenderCache(snap);
+      let bottlenecksJson = cache.bottlenecksJson;
+      if (bottlenecksJson === undefined) {
+        const viewModel = buildDashboardViewModel(snap, effectiveRenderOptions);
+        const sanitizedBottlenecks = viewModel.snapshot.bottlenecks;
+        const payload = {
+          ...sanitizedBottlenecks,
+          mainRedDurationMs:
+            sanitizedBottlenecks.mainRedDurationMs ??
+            viewModel.snapshot.mainRedDurationMs ??
+            null,
+          mainRedByRepo:
+            sanitizedBottlenecks.mainRedByRepo &&
+            sanitizedBottlenecks.mainRedByRepo.length > 0
+              ? sanitizedBottlenecks.mainRedByRepo
+              : viewModel.snapshot.mainRedByRepo,
+          spendBreakdown: viewModel.spendBreakdown,
+          wasteSummary: viewModel.wasteSummary,
+        };
+        bottlenecksJson = JSON.stringify(payload);
+        renderCache = { ...cache, bottlenecksJson };
+      }
       sendResponse(
         res,
         200,
         "application/json; charset=utf-8",
-        JSON.stringify(payload),
+        bottlenecksJson,
         headOnly,
       );
       return;

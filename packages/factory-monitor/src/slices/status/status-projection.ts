@@ -29,9 +29,13 @@ function computePrAgeStats(
   if (!Number.isFinite(refMs)) {
     return { oldestPrAgeMs: null, stalePrCount: 0 };
   }
+  const draftNumbers = new Set(
+    snap.prs.filter((pr) => pr.isDraft === true).map((pr) => pr.number),
+  );
   let oldestPrAgeMs: number | null = null;
   let stalePrCount = 0;
   for (const item of timestamps) {
+    if (draftNumbers.has(item.number)) continue;
     const rawTs = item.createdAt ?? item.updatedAt;
     if (!rawTs) continue;
     const tsMs = Date.parse(rawTs);
@@ -113,6 +117,10 @@ export function computeFleetStatus(
           : {}),
         ...(ageStats.stalePrCount > 0
           ? { stalePrCount: ageStats.stalePrCount }
+          : {}),
+        ...(snap.unattendedMergeDemotions &&
+        snap.unattendedMergeDemotions.length > 0
+          ? { unattendedMergeDemotions: snap.unattendedMergeDemotions }
           : {}),
         verdicts,
       }),

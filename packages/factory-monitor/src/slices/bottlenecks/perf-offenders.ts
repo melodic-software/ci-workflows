@@ -44,6 +44,24 @@ export function collapseDuplicateReasons(reasons: readonly string[]): string {
   return parts.join("; ");
 }
 
+const REPO_SLUG_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
+
+function synthesizeGitHubRunUrl(
+  repository: string,
+  runId: unknown,
+): string | undefined {
+  if (!REPO_SLUG_PATTERN.test(repository)) return undefined;
+  const idStr =
+    typeof runId === "number" && Number.isFinite(runId) && runId > 0
+      ? String(Math.trunc(runId))
+      : typeof runId === "string" && /^\d+$/u.test(runId.trim())
+        ? runId.trim()
+        : null;
+  return idStr
+    ? `https://github.com/${repository}/actions/runs/${idStr}`
+    : undefined;
+}
+
 /**
  * Extract the top N slowest perf-budget breaching checks/jobs (`durationMs > budgetMs`)
  * from telemetry events and determine their aggregated repository scope.
@@ -90,13 +108,14 @@ export function extractPerfBudgetOffenders(
       ]) ?? "unknown-check";
     const repository =
       firstNonEmptyString(ev, ["repository", "repo"]) ?? "unknown";
-    const url = firstNonEmptyString(ev, [
+    const explicitUrl = firstNonEmptyString(ev, [
       "url",
       "htmlUrl",
       "html_url",
       "runUrl",
       "checkUrl",
     ]);
+    const url = explicitUrl ?? synthesizeGitHubRunUrl(repository, ev.runId);
 
     if (repository !== "unknown") {
       breachRepos.add(repository);
@@ -236,8 +255,10 @@ export function analyzeRunnerQueueWait(
   );
 
   const breachCount = breaching.length;
+  const breachRate = samples.length > 0 ? breachCount / samples.length : 0;
   const sustained =
-    breachCount >= 2 ||
+    (breachCount >= 2 &&
+      ((p95Ms !== null && p95Ms > thresholdMs) || breachRate >= 0.02)) ||
     (samples.length > 0 && p50Ms !== null && p50Ms > thresholdMs);
   const repository =
     breachRepos.size === 1 ? ([...breachRepos][0] ?? "fleet") : "fleet";

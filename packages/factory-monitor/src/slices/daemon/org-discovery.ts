@@ -10,6 +10,7 @@ import type {
 } from "../../shared/types.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import { slimOrgRepos } from "./github-payload-slim.ts";
 import type { RepoConfigProvider } from "./repo-config-provider.ts";
 import { scrubToken } from "./token-provider.ts";
 
@@ -70,6 +71,7 @@ export async function discoverOrgRepositories(
   for (let page = 1; page <= maxPages; page += 1) {
     const res = await options.client.getJson<RawOrgRepo[]>(
       `/orgs/${encodeURIComponent(org)}/repos?type=all&sort=pushed&per_page=${PER_PAGE}&page=${page}`,
+      { project: slimOrgRepos },
     );
     const pageItems = Array.isArray(res.data) ? res.data : [];
     rawRepos.push(...pageItems);

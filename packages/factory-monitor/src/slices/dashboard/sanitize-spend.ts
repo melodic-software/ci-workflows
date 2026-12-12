@@ -165,6 +165,30 @@ export function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
   }
   reasonEntries.sort(([a], [b]) => a.localeCompare(b));
 
+  const rawByRepo = asRecord(w.maxTurnsByRepo);
+  const repoEntries: [
+    string,
+    { readonly count: number; readonly costUsd: number },
+  ][] = [];
+  for (const [repoKey, val] of Object.entries(rawByRepo)) {
+    const cleanRepo = repoKey.trim();
+    if (!cleanRepo) continue;
+    const rec = asRecord(val);
+    const count = Math.round(nonNeg(rec.count));
+    if (count > 0) {
+      repoEntries.push([
+        cleanRepo,
+        Object.freeze({ count, costUsd: roundUsd(rec.costUsd) }),
+      ]);
+    }
+  }
+  repoEntries.sort(
+    (a, b) =>
+      b[1].count - a[1].count ||
+      b[1].costUsd - a[1].costUsd ||
+      a[0].localeCompare(b[0]),
+  );
+
   return Object.freeze({
     maxTurnsCount: Math.round(nonNeg(w.maxTurnsCount)),
     maxTurnsCostUsd: roundUsd(w.maxTurnsCostUsd),
@@ -172,6 +196,9 @@ export function sanitizeWasteSummary(raw: unknown): KpiWasteSummary {
     fallbackCostUsd: roundUsd(w.fallbackCostUsd),
     failedRunCostUsd: roundUsd(w.failedRunCostUsd),
     handoffReasons: Object.freeze(Object.fromEntries(reasonEntries)),
+    ...(repoEntries.length > 0
+      ? { maxTurnsByRepo: Object.freeze(Object.fromEntries(repoEntries)) }
+      : {}),
   });
 }
 

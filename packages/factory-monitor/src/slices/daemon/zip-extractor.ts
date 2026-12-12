@@ -24,6 +24,7 @@ const METHOD_DEFLATED = 8;
 const MAX_ZIP_ENTRIES = 64;
 const MAX_ENTRY_UNCOMPRESSED_BYTES = 4 * 1024 * 1024;
 const MAX_TOTAL_UNCOMPRESSED_BYTES = 8 * 1024 * 1024;
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: false });
 
 export interface ExtractedZipEntry {
   readonly name: string;
@@ -98,7 +99,6 @@ export function extractZipEntries(
     throw new Error("Invalid ZIP archive: Central Directory out of bounds");
   }
 
-  const decoder = new TextDecoder("utf-8", { fatal: false });
   const entries: ExtractedZipEntry[] = [];
   let cursor = centralDirOffset;
   let totalUncompressed = 0;
@@ -122,7 +122,7 @@ export function extractZipEntries(
     const nameStart = cursor + CENTRAL_DIR_FIXED_SIZE;
     const nameEnd = nameStart + fileNameLen;
     if (nameEnd > zipBytes.length) break;
-    const name = decoder.decode(zipBytes.subarray(nameStart, nameEnd));
+    const name = UTF8_DECODER.decode(zipBytes.subarray(nameStart, nameEnd));
     cursor = nameEnd + extraLen + commentLen;
 
     if (name.endsWith("/") || name === "") continue;
@@ -266,11 +266,10 @@ export function parseTelemetryArtifactZip(
   readonly spanRunIds: readonly string[];
   readonly laneOutcomeRunIds: readonly string[];
 } {
-  const decoder = new TextDecoder("utf-8", { fatal: false });
   const parsedRecords: Record<string, unknown>[] = [];
   for (const entry of extractZipEntries(zipBytes)) {
     if (!entry.name.toLowerCase().endsWith(".jsonl")) continue;
-    for (const rec of parseJsonlText(decoder.decode(entry.data))) {
+    for (const rec of parseJsonlText(UTF8_DECODER.decode(entry.data))) {
       if (rec.kind === "kpi-rollup") continue;
       const normalized = normalizeArtifactRecord(rec);
       if (

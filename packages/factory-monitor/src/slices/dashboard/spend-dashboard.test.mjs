@@ -118,3 +118,169 @@ test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like cred
   assert.doesNotMatch(html, /\bundefined\b/u);
   assert.doesNotMatch(html, /\u2014/u);
 });
+
+test("dashboard surfaces unattended-merge demotions, main-red roll-off state, consistent KPI tones, and draft PR age isolation", () => {
+  const observedAt = "2026-12-12T12:00:00Z";
+  const events = [
+    ...Array.from({ length: 100 }, (_, i) => ({
+      kind: "pr-merge",
+      repository: "acme/app",
+      prNumber: i + 1,
+      autonomous: true,
+      laneEligible: true,
+      humanAuthored: false,
+      reverted: i === 0,
+      recordedAt: observedAt,
+    })),
+    ...Array.from({ length: 50 }, (_, i) => ({
+      kind: "perf-check",
+      repository: "acme/app",
+      runId: 5000 + i,
+      workflow: "pr-require-checks",
+      durationMs: i === 0 ? 420_000 : 60_000,
+      recordedAt: observedAt,
+    })),
+    {
+      kind: "lane-outcome",
+      repository: "acme/app",
+      lane: "work-resolve",
+      stage: "agent-leg",
+      outcome: "failure",
+      failureClass: "max-turns",
+      runId: 9001,
+      costUsd: 2.0,
+      usage: { input: 1000, output: 200, cacheRead: 0, cacheCreation: 0 },
+      recordedAt: observedAt,
+    },
+  ];
+  const repoSnapshots = [
+    {
+      owner: "acme",
+      repo: "app",
+      observedAt,
+      openReadyIssues: 0,
+      activeWipSlots: 1,
+      maxConcurrent: 4,
+      unattendedMergeDemotions: [
+        {
+          number: 404,
+          signal: "revert",
+          sha: "0123456789ab",
+          title: "Restore unattended merging",
+          url: "https://github.com/acme/app/issues/404",
+        },
+      ],
+      prTimestamps: [{ number: 11, createdAt: "2026-12-05T12:00:00Z" }],
+      prs: [
+        {
+          number: 11,
+          headSha: "a".repeat(40),
+          baseRef: "main",
+          state: /** @type {"OPEN"} */ ("OPEN"),
+          isDraft: true,
+          mergeable: /** @type {"MERGEABLE"} */ ("MERGEABLE"),
+          reviewDecision: /** @type {"APPROVED"} */ ("APPROVED"),
+          checks: [],
+          unresolvedThreads: [],
+          hadPreviousPassingCi: false,
+          ownerGatePending: false,
+        },
+      ],
+    },
+  ];
+  const mainRedByRepo = [
+    {
+      repository: "acme/app",
+      durationMs: 3_600_000,
+      currentlyRed: false,
+      rollsOffAt: "2026-12-18T12:00:00.000Z",
+      nextRollOffAt: "2026-12-18T12:00:00.000Z",
+      intervals: [
+        {
+          startAt: "2026-12-11T11:00:00.000Z",
+          endAt: "2026-12-11T12:00:00.000Z",
+          durationMs: 3_600_000,
+        },
+      ],
+    },
+  ];
+
+  const rollup = computeKpiRollup(events, { generatedAt: observedAt });
+  const vm = buildDashboardViewModel(
+    {
+      status: {
+        schemaVersion: 1,
+        observedAt,
+        summary: {
+          repoCount: 1,
+          totalPrs: 1,
+          readyPrs: 0,
+          waitingPrs: 0,
+          blockedPrs: 1,
+          ciRegressions: 0,
+          ownerGatePendingPrs: 0,
+        },
+        repositories: [
+          {
+            repository: "acme/app",
+            observedAt,
+            prCount: 1,
+            readyCount: 0,
+            waitingCount: 0,
+            blockedCount: 1,
+            frontierPr: 11,
+            ciRegressions: [],
+            ownerGatePendingPrs: [],
+            openReadyIssues: 0,
+            activeWipSlots: 1,
+            maxConcurrent: 4,
+            unattendedMergeDemotions:
+              repoSnapshots[0]?.unattendedMergeDemotions ?? [],
+            verdicts: [],
+          },
+        ],
+      },
+      bottlenecks: {
+        schemaVersion: 1,
+        observedAt,
+        kpiRollup: rollup,
+        bottlenecks: [],
+        mainRedDurationMs: 3_600_000,
+        mainRedByRepo,
+      },
+      mainRedDurationMs: 3_600_000,
+      mainRedByRepo,
+    },
+    { generatedAt: observedAt },
+  );
+
+  const autoCard = vm.kpiCards.find((c) => c.id === "autonomous-merge");
+  assert.equal(
+    autoCard?.tone,
+    "warn",
+    "1% revert rate with 100% autonomous share should warn, not turn danger red",
+  );
+  const perfCard = vm.kpiCards.find((c) => c.id === "perf-budget");
+  assert.equal(
+    perfCard?.ratio,
+    0.02,
+    "perf-budget meter ratio must represent breach rate (1/50 = 0.02), not inverted pass rate",
+  );
+  const demotionCheck = vm.validationChecks.find(
+    (c) => c.id === "unattended-merge",
+  );
+  assert.equal(demotionCheck?.status, "warn");
+  assert.match(demotionCheck?.detail ?? "", /#404/u);
+
+  const mqDod = vm.dodScorecard.items.find(
+    (i) => i.id === "merge-queue-health",
+  );
+  assert.match(mqDod?.detail ?? "", /all currently green; rolling off/u);
+
+  const html = renderFactoryDashboardHtml(vm.snapshot, {
+    generatedAt: observedAt,
+  });
+  assert.match(html, /demoted \(#404\)/u);
+  assert.match(html, /Repos: acme\/app \(1, \$2\.00\)/u);
+  assert.match(html, /All \$2\.00 from max-turns failures/u);
+});

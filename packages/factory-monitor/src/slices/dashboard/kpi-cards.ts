@@ -82,11 +82,14 @@ export function buildKpiCards(
   const hasChurnData =
     kpi.prCiHoldChurn.totalPrs > 0 || kpi.prCiHoldChurn.ciHoldEvents > 0;
 
-  const perfPassRatio =
+  const perfBreachRatio =
     kpi.perfBudget.checksCount > 0
       ? Math.max(
           0,
-          1 - kpi.perfBudget.budgetBreaches / kpi.perfBudget.checksCount,
+          Math.min(
+            1,
+            kpi.perfBudget.budgetBreaches / kpi.perfBudget.checksCount,
+          ),
         )
       : null;
 
@@ -125,11 +128,15 @@ export function buildKpiCards(
   const autoTone: MetricTone =
     kpi.autonomousMerge.laneEligibleMerges === 0
       ? "neutral"
-      : kpi.postMergeRevert.revertedMerges > 0
+      : kpi.postMergeRevert.revertRate >= 0.02
         ? "danger"
-        : kpi.autonomousMerge.laneEligibleAutonomousMergeShare >= 0.8
-          ? "ok"
-          : "warn";
+        : kpi.autonomousMerge.laneEligibleAutonomousMergeShare >= 0.98
+          ? kpi.postMergeRevert.revertedMerges > 0
+            ? "warn"
+            : "ok"
+          : kpi.autonomousMerge.laneEligibleAutonomousMergeShare >= 0.8
+            ? "warn"
+            : "danger";
 
   const hasWipData = kpi.concurrencySaturation.samples > 0 || totalMaxWip > 0;
   const wipTone: MetricTone = !hasWipData
@@ -309,7 +316,7 @@ export function buildKpiCards(
           ? `p95 ${formatDurationMs(kpi.perfBudget.p95DurationMs)} vs budget ${formatDurationMs(kpi.perfBudget.budgetMs)} (n=${kpi.perfBudget.checksCount}; ms/s/m/h)`
           : `0 perf-check samples (n=0; p95; budget ${formatDurationMs(kpi.perfBudget.budgetMs)}; ms/s/m/h)`,
       tone: perfTone,
-      ratio: perfPassRatio,
+      ratio: perfBreachRatio,
       sparkline: Object.freeze([]),
     }),
     Object.freeze({

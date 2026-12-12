@@ -47,7 +47,7 @@ import { resolveGitHubToken, scrubToken } from "./token-provider.ts";
 
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const DEFAULT_DISCOVERY_INTERVAL_CYCLES = 5;
-const DEFAULT_WORKTREE_INTERVAL_CYCLES = 5;
+const DEFAULT_WORKTREE_INTERVAL_CYCLES = 15;
 const DEFAULT_REPO_FETCH_CONCURRENCY = 4;
 const MAX_HISTORY_ROLLUPS = 24;
 
@@ -199,6 +199,12 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         cycleErrors,
       });
 
+      if (targets.length > 0) {
+        const targetKeys = new Set(targets.map((t) => `${t.owner}/${t.repo}`));
+        for (const key of conventionByRepo.keys()) {
+          if (!targetKeys.has(key)) conventionByRepo.delete(key);
+        }
+      }
       const snapshots = await collectRepoSnapshotsBatch({
         targets,
         client,
@@ -373,5 +379,15 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     start,
     stop,
     getState,
+    getMemoryStats: () =>
+      Object.freeze({
+        etagCacheSize: client.getEtagCacheSize?.() ?? 0,
+        etagCacheBytes: client.getEtagCacheBytes?.() ?? 0,
+        artifactCacheSize: telemetryCollector.getArtifactCacheSize(),
+        artifactCacheBytes: telemetryCollector.getArtifactCacheBytes(),
+        snapshotCount: snapshotByRepo.size,
+        conventionCount: conventionByRepo.size,
+        historyLength: rollupHistory.length,
+      }),
   });
 }

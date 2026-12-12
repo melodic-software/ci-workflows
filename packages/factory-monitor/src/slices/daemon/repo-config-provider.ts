@@ -14,6 +14,7 @@ import type {
   RepoConventionSummary,
 } from "../../shared/types.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import { slimRepoContents } from "./github-payload-slim.ts";
 
 const REVIEW_STAGE_NAMES = new Set([
   "code-review",
@@ -254,7 +255,9 @@ export function createGitHubRepoConfigProvider(
         .join("/");
       const route = `/repos/${encodeURIComponent(target.owner)}/${encodeURIComponent(target.repo)}/contents/${encodedPath}`;
       try {
-        const res = await client.getJson<Record<string, unknown>>(route);
+        const res = await client.getJson<Record<string, unknown>>(route, {
+          project: slimRepoContents,
+        });
         const decoded = decodeContentsPayload(res.data);
         return summarizeFactoryConfig(repository, decoded, configPath);
       } catch (error) {

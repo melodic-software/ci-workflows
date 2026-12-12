@@ -25,6 +25,7 @@ import {
   RUNNER_QUEUE_WAIT_THRESHOLD_MS,
 } from "./perf-offenders.ts";
 import {
+  buildMainRedAndDemotionFindings,
   buildSpendBreakdownSummary,
   buildWasteBottlenecks,
 } from "./spend-bottlenecks.ts";
@@ -39,7 +40,6 @@ const PR_AGE_MEDIUM_MS = 86_400_000;
 const PR_AGE_HIGH_MS = 259_200_000;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = 3_600_000;
-const MAIN_RED_DOD_LIMIT_MS = 15 * MS_PER_MINUTE;
 
 export interface AnalyzeBottlenecksInput {
   readonly events?: readonly Record<string, unknown>[];
@@ -190,6 +190,8 @@ export function analyzeBottlenecks(
     const p95Sec = Math.round((q.p95Ms ?? 0) / 1000);
     const maxSec = Math.round((q.maxMs ?? 0) / 1000);
     const limitMin = Math.round(q.thresholdMs / MS_PER_MINUTE);
+    const metricVal =
+      q.p95Ms !== null && q.p95Ms > 0 ? q.p95Ms : (q.maxMs ?? 0);
     findings.push(
       Object.freeze({
         id: "kpi-runner-queue-wait",
@@ -200,7 +202,7 @@ export function analyzeBottlenecks(
         threshold: q.thresholdMs,
         topOffenders: queueWait.topOffenders,
         summary: `Sustained runner queue wait: ${q.breachCount}/${q.sampleCount} run(s) >${limitMin}m (p50 ${p50Sec}s, p95 ${p95Sec}s, max ${maxSec}s)`,
-        metricValue: q.p95Ms ?? q.maxMs ?? 0,
+        metricValue: metricVal,
       }),
     );
   }
@@ -215,35 +217,13 @@ export function analyzeBottlenecks(
     input.mainRedDurationMs >= 0
       ? Math.round(input.mainRedDurationMs)
       : null;
-  if (
-    mainRedDurationMs !== null &&
-    mainRedDurationMs >= MAIN_RED_DOD_LIMIT_MS &&
-    mainRedByRepo.length > 0
-  ) {
-    const repoScope =
-      mainRedByRepo.length === 1
-        ? (mainRedByRepo[0]?.repository ?? "fleet")
-        : "fleet";
-    const repoDetail = mainRedByRepo
-      .slice(0, 3)
-      .map(
-        (r) =>
-          `${r.repository} ${(r.durationMs / MS_PER_MINUTE).toFixed(1)}m (${r.intervals.length})`,
-      )
-      .join(", ");
-    findings.push(
-      Object.freeze({
-        id: "kpi-main-red",
-        category: "merge-queue" as const,
-        severity: "medium" as const,
-        repository: repoScope,
-        metric: "mainRedDurationMs",
-        threshold: MAIN_RED_DOD_LIMIT_MS,
-        summary: `Main branch red ${(mainRedDurationMs / MS_PER_MINUTE).toFixed(1)}m/7d: ${repoDetail}`,
-        metricValue: mainRedDurationMs,
-      }),
-    );
-  }
+  findings.push(
+    ...buildMainRedAndDemotionFindings(
+      mainRedDurationMs,
+      mainRedByRepo,
+      input.repoSnapshots ?? [],
+    ),
+  );
 
   const draftPrKeys = new Set<string>();
   for (const snap of input.repoSnapshots ?? []) {
@@ -262,22 +242,27 @@ export function analyzeBottlenecks(
       if (!Number.isFinite(createdMs)) continue;
       const ageMs = Math.max(0, refMs - createdMs);
       if (ageMs >= PR_AGE_LOW_MS) {
+        const isDraft = draftPrKeys.has(`${repoKey}#${ts.number}`);
         const hours = Math.round(ageMs / MS_PER_HOUR);
         const ageText =
           hours >= 48 ? `${(hours / 24).toFixed(1)}d` : `${hours}h`;
-        const severity: BottleneckFinding["severity"] =
-          ageMs >= PR_AGE_HIGH_MS
+        const severity: BottleneckFinding["severity"] = isDraft
+          ? "low"
+          : ageMs >= PR_AGE_HIGH_MS
             ? "high"
             : ageMs >= PR_AGE_MEDIUM_MS
               ? "medium"
               : "low";
+        const prLabel = isDraft
+          ? `PR #${ts.number} (draft)`
+          : `PR #${ts.number}`;
         findings.push(
           Object.freeze({
             id: `pr-age-${repoKey}-${ts.number}`,
             category: "pr-age" as const,
             severity,
             repository: repoKey,
-            summary: `PR #${ts.number} has been open for ${ageText}`,
+            summary: `${prLabel} has been open for ${ageText}`,
             metricValue: ageMs,
           }),
         );
@@ -317,7 +302,7 @@ export function analyzeBottlenecks(
     }
   }
 
-  findings.push(...buildWasteBottlenecks(kpiRollup));
+  findings.push(...buildWasteBottlenecks(kpiRollup, events));
 
   findings.sort(
     (a, b) =>

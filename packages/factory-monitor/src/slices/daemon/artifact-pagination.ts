@@ -6,6 +6,7 @@
 import type { CachedArtifactEntry } from "./artifact-disk-cache.ts";
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import { slimArtifactsResponse } from "./github-payload-slim.ts";
 import { filterRecordsSince, isIsoAtOrAfterCutoff } from "./telemetry-since.ts";
 import { parseTelemetryArtifactZip } from "./zip-extractor.ts";
 
@@ -71,7 +72,9 @@ export async function fetchPaginatedEligibleArtifacts(
       const res = await client.getJson<{
         total_count?: number;
         artifacts?: Record<string, unknown>[];
-      }>(`${basePath}?per_page=${ARTIFACTS_PER_PAGE}&page=${page}`);
+      }>(`${basePath}?per_page=${ARTIFACTS_PER_PAGE}&page=${page}`, {
+        project: slimArtifactsResponse,
+      });
       pageArtifacts = Array.isArray(res.data?.artifacts)
         ? res.data.artifacts
         : [];

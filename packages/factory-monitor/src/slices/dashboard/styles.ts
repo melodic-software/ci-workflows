@@ -184,7 +184,7 @@ h2 { margin: 1.75rem 0 0.75rem; font-size: 1.15rem; color: var(--text-primary); 
 }
 .spend-split-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr));
   gap: 0.85rem;
 }
 .kpi-card {
@@ -218,23 +218,33 @@ h2 { margin: 1.75rem 0 0.75rem; font-size: 1.15rem; color: var(--text-primary); 
 table { width: 100%; border-collapse: collapse; }
 th, td {
   border-bottom: 1px solid var(--border);
-  padding: 0.55rem 0.75rem;
+  padding: 0.55rem 0.7rem;
   text-align: left;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
+  vertical-align: top;
 }
+td { overflow-wrap: anywhere; }
 tr:last-child td { border-bottom: none; }
 th {
   background: var(--surface-elevated);
   color: var(--text-muted);
   font-weight: 600;
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
 code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: var(--accent);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+@media (max-width: 900px) {
+  body { padding: 1rem; }
+  th, td { padding: 0.42rem 0.48rem; font-size: 0.78rem; }
+  th { font-size: 0.7rem; }
+  code { font-size: 0.74rem; }
 }
 .empty { color: var(--text-muted); font-style: italic; }
 .section-head {
