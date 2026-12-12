@@ -16,7 +16,7 @@ import {
   cancelResponseBody,
   createLruCache,
   estimateJsonBytes,
-  fetchWithManagedTimeout,
+  withManagedTimeout,
 } from "./lru-cache.ts";
 import {
   createRateLimitTracker,
@@ -37,6 +37,8 @@ export interface GitHubEtagClientOptions {
   readonly maxRetryDelayMs?: number;
   readonly maxEtagCacheEntries?: number;
   readonly maxEtagCacheBytes?: number;
+  readonly requestTimeoutMs?: number;
+  readonly binaryTimeoutMs?: number;
 }
 
 export interface GetJsonOptions<T> {
@@ -85,6 +87,18 @@ export function createGitHubEtagClient(
       }));
   const maxRetries = Math.max(0, options.maxRetries ?? 2);
   const maxRetryDelayMs = Math.max(1000, options.maxRetryDelayMs ?? 60_000);
+  const requestTimeoutMs =
+    typeof options.requestTimeoutMs === "number" &&
+    Number.isFinite(options.requestTimeoutMs) &&
+    options.requestTimeoutMs > 0
+      ? Math.trunc(options.requestTimeoutMs)
+      : 10_000;
+  const binaryTimeoutMs =
+    typeof options.binaryTimeoutMs === "number" &&
+    Number.isFinite(options.binaryTimeoutMs) &&
+    options.binaryTimeoutMs > 0
+      ? Math.trunc(options.binaryTimeoutMs)
+      : 15_000;
   const rawMaxCacheEntries = options.maxEtagCacheEntries;
   const maxEtagCacheEntries =
     typeof rawMaxCacheEntries === "number" &&
@@ -147,18 +161,50 @@ export function createGitHubEtagClient(
         reqHeaders["if-none-match"] = cached.etag;
       }
 
-      let response: Response;
+      let outcome:
+        | {
+            readonly kind: "ok";
+            readonly body: T;
+            readonly status: number;
+            readonly hdrs: Record<string, string>;
+          }
+        | {
+            readonly kind: "304";
+            readonly hdrs: Record<string, string>;
+            readonly cached: { etag: string; body: unknown; bytes: number };
+          }
+        | {
+            readonly kind: "err";
+            readonly status: number;
+            readonly hdrs: Record<string, string>;
+          };
       try {
-        response = await fetchWithManagedTimeout(
-          fetchImpl,
-          req.url,
-          {
+        outcome = await withManagedTimeout(requestTimeoutMs, async (signal) => {
+          const response = await fetchImpl(req.url, {
             method: req.method,
             headers: reqHeaders,
             ...(req.body !== undefined ? { body: req.body } : {}),
-          },
-          10_000,
-        );
+            signal,
+          });
+          const hdrs = normalizeResponseHeaders(response.headers);
+          quotaTracker.update(
+            resolveQuotaPool(req.routeLabel, req.url, hdrs),
+            hdrs,
+            nowMs(),
+          );
+          if (response.status === 304 && cached) {
+            cancelResponseBody(response);
+            return { kind: "304" as const, hdrs, cached };
+          }
+          requestsSent += 1;
+          if (response.ok) {
+            const rawBody = await response.json();
+            const body = req.project ? req.project(rawBody) : (rawBody as T);
+            return { kind: "ok" as const, body, status: response.status, hdrs };
+          }
+          cancelResponseBody(response);
+          return { kind: "err" as const, status: response.status, hdrs };
+        });
       } catch (error) {
         if (attempt > maxRetries) {
           throw new Error(
@@ -172,41 +218,38 @@ export function createGitHubEtagClient(
         continue;
       }
 
-      const hdrs = normalizeResponseHeaders(response.headers);
-      quotaTracker.update(
-        resolveQuotaPool(req.routeLabel, req.url, hdrs),
-        hdrs,
-        nowMs(),
-      );
+      const { hdrs } = outcome;
 
-      if (response.status === 304 && cached) {
-        cancelResponseBody(response);
+      if (outcome.kind === "304") {
         notModifiedHits += 1;
-        etagCache.set(req.url, cached, cached.bytes);
+        etagCache.set(req.url, outcome.cached, outcome.cached.bytes);
         return {
-          data: cached.body as T,
+          data: outcome.cached.body as T,
           fromCache: true,
           status: 304,
         };
       }
 
-      if (response.ok) {
-        requestsSent += 1;
-        const rawBody = await response.json();
-        const body = req.project ? req.project(rawBody) : (rawBody as T);
+      if (outcome.kind === "ok") {
         if (req.useEtagCache && hdrs.etag) {
           const bytes =
-            estimateJsonBytes(body) +
+            estimateJsonBytes(outcome.body) +
             Buffer.byteLength(req.url, "utf8") +
             Buffer.byteLength(hdrs.etag, "utf8");
-          etagCache.set(req.url, { etag: hdrs.etag, body, bytes }, bytes);
+          etagCache.set(
+            req.url,
+            { etag: hdrs.etag, body: outcome.body, bytes },
+            bytes,
+          );
         }
-        return { data: body, fromCache: false, status: response.status };
+        return {
+          data: outcome.body,
+          fromCache: false,
+          status: outcome.status,
+        };
       }
 
-      cancelResponseBody(response);
-      requestsSent += 1;
-      if (isRetryableResponse(response.status, hdrs) && attempt <= maxRetries) {
+      if (isRetryableResponse(outcome.status, hdrs) && attempt <= maxRetries) {
         const plan = parseRateLimitDelayMs(hdrs, {
           attempt,
           nowMs: nowMs(),
@@ -215,7 +258,7 @@ export function createGitHubEtagClient(
         if (plan.exceedsBudget) {
           blockedUntilMs = nowMs() + plan.delayMs;
           throw new Error(
-            `GitHub API throttled (${response.status}, ${plan.source}); wait ${plan.delayMs}ms exceeds budget`,
+            `GitHub API throttled (${outcome.status}, ${plan.source}); wait ${plan.delayMs}ms exceeds budget`,
           );
         }
         blockedUntilMs = nowMs() + plan.delayMs;
@@ -225,7 +268,7 @@ export function createGitHubEtagClient(
 
       throw new Error(
         scrubToken(
-          `GitHub API HTTP ${response.status} on ${req.routeLabel}`,
+          `GitHub API HTTP ${outcome.status} on ${req.routeLabel}`,
           token,
         ),
       );
@@ -290,6 +333,7 @@ export function createGitHubEtagClient(
       fetchImpl,
       quotaTracker,
       nowMs,
+      timeoutMs: binaryTimeoutMs,
       onRequestSent: () => {
         requestsSent += 1;
       },

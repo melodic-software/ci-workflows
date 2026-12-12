@@ -425,3 +425,77 @@ test("createMonitorDaemon retains strictly projected ETag payloads across repeat
   );
   daemon.stop();
 });
+
+test("GitHubEtagClient keeps AbortSignal active through response body reads and aborts stalled bodies", async () => {
+  const client = createGitHubEtagClient({
+    token: "tok",
+    maxRetries: 0,
+    requestTimeoutMs: 25,
+    binaryTimeoutMs: 25,
+    fetchImpl: async (url, init) => {
+      const signal = init?.signal;
+      assert.ok(signal, "fetchImpl must receive an AbortSignal");
+      const reqUrl = String(url);
+      if (reqUrl.includes("/stalled-json")) {
+        return /** @type {Response} */ (
+          /** @type {unknown} */ ({
+            ok: true,
+            status: 200,
+            headers: new Headers({
+              "x-ratelimit-limit": "5000",
+              "x-ratelimit-remaining": "42",
+              "x-ratelimit-reset": "1800000000",
+              "x-ratelimit-resource": "core",
+            }),
+            json: () =>
+              new Promise((_resolve, reject) => {
+                if (signal.aborted) {
+                  reject(signal.reason);
+                  return;
+                }
+                signal.addEventListener("abort", () => reject(signal.reason), {
+                  once: true,
+                });
+              }),
+          })
+        );
+      }
+      if (reqUrl.includes("/stalled-bin")) {
+        return /** @type {Response} */ (
+          /** @type {unknown} */ ({
+            ok: true,
+            status: 200,
+            headers: new Headers(),
+            arrayBuffer: () =>
+              new Promise((_resolve, reject) => {
+                if (signal.aborted) {
+                  reject(signal.reason);
+                  return;
+                }
+                signal.addEventListener("abort", () => reject(signal.reason), {
+                  once: true,
+                });
+              }),
+          })
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    },
+  });
+
+  const okRes = await client.getJson("/repos/acme/app/ok");
+  assert.deepEqual(okRes.data, { ok: true });
+  await assert.rejects(
+    () => client.getJson("/repos/acme/app/stalled-json"),
+    /aborted due to timeout/u,
+  );
+  const budgetAfterStalledJson = client.getBudgetState();
+  assert.equal(budgetAfterStalledJson.requestsSent, 2);
+  assert.equal(budgetAfterStalledJson.remaining, 42);
+  const downloadBinary = client.downloadBinary;
+  assert.ok(downloadBinary, "client must expose downloadBinary");
+  await assert.rejects(
+    () => downloadBinary("/repos/acme/app/stalled-bin"),
+    /aborted due to timeout/u,
+  );
+});
