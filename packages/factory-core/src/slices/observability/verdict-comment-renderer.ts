@@ -9,6 +9,13 @@ import { escapeMarkdownTableCell as escapeCell } from "../../shared/step-summary
 
 export const PR_VERDICT_COMMENT_MARKER = "<!-- factory-pr-pipeline-verdict -->";
 
+function sanitizeMetaToken(value: unknown, fallback: string): string {
+  const cleaned = sanitizeInlineCommentText(value || fallback)
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9._-]+/gu, "");
+  return cleaned || fallback;
+}
+
 const MAX_COMMENT_LENGTH = 60000;
 const PRE_AI_PROVENANCES = new Set([
   "factory-off-deterministic",
@@ -132,8 +139,21 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
     provenances.some((p) => PRE_AI_PROVENANCES.has(p));
   const hasProviderOutage = provenances.includes("degraded-deterministic");
 
+  const fullSha = sanitizeMetaToken(input.headSha, "unknown");
+  const verdictMeta = [
+    `sha=${fullSha}`,
+    `outcome=${sanitizeMetaToken(input.outcome, "fail")}`,
+    `code=${sanitizeMetaToken(input.codeVerdict, "fail")}`,
+    `code_findings=${Math.max(0, Math.trunc(Number(input.codeFindingsCount ?? 0) || 0))}`,
+    `code_provenance=${sanitizeMetaToken(input.codeProvenance, "none")}`,
+    `security=${sanitizeMetaToken(input.securityVerdict, "fail")}`,
+    `security_findings=${Math.max(0, Math.trunc(Number(input.securityFindingsCount ?? 0) || 0))}`,
+    `security_provenance=${sanitizeMetaToken(input.securityProvenance, "none")}`,
+  ].join(" ");
+
   const lines = [
     PR_VERDICT_COMMENT_MARKER,
+    `<!-- factory-pr-pipeline-verdict:v1 ${verdictMeta} -->`,
     `### Factory PR Pipeline: ${formatOutcomeBadge(input.outcome)} (\`${shortSha}\`)`,
   ];
 
