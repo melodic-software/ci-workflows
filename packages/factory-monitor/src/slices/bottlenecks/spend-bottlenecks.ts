@@ -20,7 +20,7 @@ const MS_PER_DAY = 86_400_000;
 const MAIN_RED_DOD_LIMIT_MS = 15 * MS_PER_MINUTE;
 
 function formatRedDuration(ms: number): string {
-  if (ms >= MS_PER_DAY) return `${(ms / MS_PER_DAY).toFixed(1)}d`;
+  if (ms >= 2 * MS_PER_DAY) return `${(ms / MS_PER_DAY).toFixed(1)}d`;
   if (ms >= 2 * MS_PER_HOUR) return `${(ms / MS_PER_HOUR).toFixed(1)}h`;
   return `${(ms / MS_PER_MINUTE).toFixed(1)}m`;
 }

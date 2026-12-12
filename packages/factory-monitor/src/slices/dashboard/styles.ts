@@ -169,6 +169,11 @@ h2 { margin: 1.75rem 0 0.75rem; font-size: 1.15rem; color: var(--text-primary); 
   padding: 0.85rem 1rem;
   margin-bottom: 1.5rem;
 }
+.chart-caption {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-bottom: 0.45rem;
+}
 .stage-chart { width: 100%; max-width: 620px; height: auto; display: block; }
 .kpi-grid {
   display: grid;

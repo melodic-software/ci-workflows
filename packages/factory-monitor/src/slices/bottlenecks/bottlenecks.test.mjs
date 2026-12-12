@@ -499,3 +499,28 @@ test("bottlenecks surfaces max-turns and fallback-handoff spikes and exposes spe
   assert.equal(report.wasteSummary?.maxTurnsCount, 2);
   assert.equal(report.wasteSummary?.fallbackHandoffCount, 2);
 });
+
+test("bottlenecks formats 24h-48h main-red durations in hours matching DoD scorecard and >=48h in days", () => {
+  const report = analyzeBottlenecks({
+    observedAt: "2026-12-12T12:00:00Z",
+    mainRedDurationMs: 50.4 * 3_600_000,
+    mainRedByRepo: [
+      {
+        repository: "acme/long",
+        durationMs: 35.2 * 3_600_000,
+        currentlyRed: false,
+        intervals: [
+          {
+            startAt: "2026-12-10T00:00:00.000Z",
+            endAt: "2026-12-11T11:12:00.000Z",
+            durationMs: 35.2 * 3_600_000,
+          },
+        ],
+      },
+    ],
+  });
+  const finding = report.bottlenecks.find((b) => b.id === "kpi-main-red");
+  assert.ok(finding);
+  assert.match(finding.summary, /2\.1d\/7d/u);
+  assert.match(finding.summary, /acme\/long 35\.2h/u);
+});

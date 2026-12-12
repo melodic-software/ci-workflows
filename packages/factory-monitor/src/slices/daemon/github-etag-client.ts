@@ -16,6 +16,7 @@ import {
   cancelResponseBody,
   createLruCache,
   estimateJsonBytes,
+  fetchWithManagedTimeout,
 } from "./lru-cache.ts";
 import {
   createRateLimitTracker,
@@ -148,12 +149,16 @@ export function createGitHubEtagClient(
 
       let response: Response;
       try {
-        response = await fetchImpl(req.url, {
-          method: req.method,
-          headers: reqHeaders,
-          ...(req.body !== undefined ? { body: req.body } : {}),
-          signal: AbortSignal.timeout(10_000),
-        });
+        response = await fetchWithManagedTimeout(
+          fetchImpl,
+          req.url,
+          {
+            method: req.method,
+            headers: reqHeaders,
+            ...(req.body !== undefined ? { body: req.body } : {}),
+          },
+          10_000,
+        );
       } catch (error) {
         if (attempt > maxRetries) {
           throw new Error(

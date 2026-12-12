@@ -54,6 +54,33 @@ export function cancelResponseBody(
 }
 
 /**
+ * Execute `fetchImpl` with an `AbortController` timeout whose timer is cleared
+ * immediately once the request settles so no pending timer handles linger.
+ */
+export async function fetchWithManagedTimeout(
+  fetchImpl: typeof fetch,
+  url: string,
+  init: Omit<RequestInit, "signal">,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      new DOMException(
+        "The operation was aborted due to timeout",
+        "TimeoutError",
+      ),
+    );
+  }, timeoutMs);
+  if (typeof timer.unref === "function") timer.unref();
+  try {
+    return await fetchImpl(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
  * Create a bounded LRU cache that promotes entries on read/write and evicts
  * least-recently-used keys once `maxEntries` or optional `maxBytes` is exceeded.
  * Returns `false` from `set` when a single entry exceeds `maxBytes`.

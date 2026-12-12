@@ -3,7 +3,7 @@
  * safe redirect handling, response body cancellation, and 10 MiB size cap.
  */
 
-import { cancelResponseBody } from "./lru-cache.ts";
+import { cancelResponseBody, fetchWithManagedTimeout } from "./lru-cache.ts";
 import {
   type RateLimitTracker,
   resolveQuotaPool,
@@ -71,12 +71,16 @@ export async function downloadGitHubBinary(params: {
 
   let response: Response;
   try {
-    response = await fetchImpl(url, {
-      method: "GET",
-      headers: reqHeaders,
-      redirect: "manual",
-      signal: AbortSignal.timeout(15_000),
-    });
+    response = await fetchWithManagedTimeout(
+      fetchImpl,
+      url,
+      {
+        method: "GET",
+        headers: reqHeaders,
+        redirect: "manual",
+      },
+      15_000,
+    );
   } catch (error) {
     throw new Error(
       scrubToken(error instanceof Error ? error.message : String(error), token),
@@ -110,12 +114,16 @@ export async function downloadGitHubBinary(params: {
       );
     }
     try {
-      finalResponse = await fetchImpl(redirectUrl.toString(), {
-        method: "GET",
-        headers: { "user-agent": "factory-monitor/0.1.0" },
-        redirect: "follow",
-        signal: AbortSignal.timeout(15_000),
-      });
+      finalResponse = await fetchWithManagedTimeout(
+        fetchImpl,
+        redirectUrl.toString(),
+        {
+          method: "GET",
+          headers: { "user-agent": "factory-monitor/0.1.0" },
+          redirect: "follow",
+        },
+        15_000,
+      );
     } catch (error) {
       throw new Error(
         scrubToken(
