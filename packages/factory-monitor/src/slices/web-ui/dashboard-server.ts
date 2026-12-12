@@ -96,15 +96,33 @@ export function startDashboardServer(
     res.end(headOnly ? "" : body);
   };
 
+  const isSameBudget = (
+    a: RateLimitBudgetState | null | undefined,
+    b: RateLimitBudgetState | null | undefined,
+  ): boolean => {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return (
+      a.requestsSent === b.requestsSent &&
+      a.notModifiedHits === b.notModifiedHits &&
+      a.remaining === b.remaining &&
+      a.limit === b.limit &&
+      a.resetAtIso === b.resetAtIso &&
+      a.peakUtilizationRatio === b.peakUtilizationRatio
+    );
+  };
+
   interface CachedRenderState {
     readonly status: FleetStatusReport;
     readonly bottlenecks: BottlenecksReport;
     readonly traces: TraceQueryReport;
     readonly worktrees: WorktreeAuditReport | null | undefined;
     readonly budget: RateLimitBudgetState | null | undefined;
+    readonly repoConventions: readonly RepoConventionSummary[] | undefined;
     readonly errorsLen: number;
     readonly lastErr: string | undefined;
     readonly mainRedDurationMs: number | null | undefined;
+    readonly mainRedByRepo: readonly RepoMainRedBreakdown[] | undefined;
     readonly cycleCount: number | undefined;
     readonly html?: string;
     readonly stateJson?: string;
@@ -122,10 +140,12 @@ export function startDashboardServer(
       renderCache.bottlenecks === snap.bottlenecks &&
       renderCache.traces === snap.traces &&
       renderCache.worktrees === snap.worktrees &&
-      renderCache.budget === snap.budget &&
+      isSameBudget(renderCache.budget, snap.budget) &&
+      renderCache.repoConventions === snap.repoConventions &&
       renderCache.errorsLen === errorsLen &&
       renderCache.lastErr === lastErr &&
       renderCache.mainRedDurationMs === snap.mainRedDurationMs &&
+      renderCache.mainRedByRepo === snap.mainRedByRepo &&
       renderCache.cycleCount === cycleCount
     ) {
       return renderCache;
@@ -136,9 +156,11 @@ export function startDashboardServer(
       traces: snap.traces,
       worktrees: snap.worktrees,
       budget: snap.budget,
+      repoConventions: snap.repoConventions,
       errorsLen,
       lastErr,
       mainRedDurationMs: snap.mainRedDurationMs,
+      mainRedByRepo: snap.mainRedByRepo,
       cycleCount,
     };
     return renderCache;
