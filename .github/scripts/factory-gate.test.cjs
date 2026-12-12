@@ -213,8 +213,20 @@ test(".factory.json configures a runnable affectedTestCommand for Factory Work",
 test("factory-work-hosted.yml calls local $/ _factory-gate and factory-work reusables with cache-mode none and OAuth-only secrets", () => {
   const workflow = readYaml(".github/workflows/factory-work-hosted.yml");
   assert.equal(workflow.name, "Factory Work Hosted");
+  assert.deepEqual(Object.keys(workflow.on ?? {}).sort(), [
+    "issues",
+    "workflow_dispatch",
+    "workflow_run",
+  ]);
+  assert.deepEqual(workflow.on.issues?.types, ["field_added"]);
+  assert.deepEqual(workflow.on.workflow_run?.workflows, ["PR Require Checks"]);
+  assert.deepEqual(workflow.on.workflow_run?.branches, ["main"]);
   assert.deepEqual(workflow.permissions, {});
   assert.equal(workflow.concurrency?.["cancel-in-progress"], false);
+  assert.match(
+    String(workflow.concurrency?.group),
+    /issue_field\.name != 'Work status'/u,
+  );
   assert.deepEqual(Object.keys(workflow.jobs ?? {}), [
     "verify-trigger",
     "factory-work",
@@ -223,10 +235,23 @@ test("factory-work-hosted.yml calls local $/ _factory-gate and factory-work reus
   assert.equal(gate.uses, "$/.github/workflows/_factory-gate.yml");
   assert.equal(gate["cache-mode"], "none");
   assert.equal(gate.with?.runner, "ubuntu-24.04");
+  const upstreamPath = gate.with?.["trusted-workflow-run-path"];
+  assert.equal(upstreamPath, ".github/workflows/pr-require-checks.yml");
+  assert.equal(gate.with?.["trusted-workflow-run-job"], "CI Status");
+  const upstreamWorkflow = readYaml(upstreamPath);
+  assert.equal(upstreamWorkflow.name, workflow.on.workflow_run.workflows[0]);
+  assert.ok(
+    Array.isArray(upstreamWorkflow.on?.push?.branches) &&
+      upstreamWorkflow.on.push.branches.includes("main"),
+  );
   const work = workflow.jobs["factory-work"];
   assert.equal(work.uses, "$/.github/workflows/factory-work.yml");
   assert.equal(work["cache-mode"], "none");
   assert.equal(work.with?.runner, "ubuntu-24.04");
+  assert.match(
+    String(work.if),
+    /needs\.verify-trigger\.outputs\.proceed == 'true'/u,
+  );
   assert.deepEqual(Object.keys(work.secrets ?? {}).sort(), [
     "CLAUDE_CODE_OAUTH_TOKEN",
     "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
