@@ -229,8 +229,12 @@ async function publishPrVerdict({ github, context, core, env = process.env }) {
           typeof c.body === "string" &&
           c.body.includes(marker),
       );
+      const headRef = String(
+        env.HEAD_REF || context?.payload?.pull_request?.head?.ref || "",
+      );
       if (
         existing ||
+        headRef.startsWith("version-bump/") ||
         outcome !== "pass" ||
         summaryFindings.length > 0 ||
         codeProvenance !== "" ||

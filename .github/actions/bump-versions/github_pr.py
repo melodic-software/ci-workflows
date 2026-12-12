@@ -21,6 +21,11 @@ MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
 LANE_AUTHOR = "github-actions[bot]"
+PIPELINE_VERDICT_MARKER = "<!-- factory-pr-pipeline-verdict -->"
+PIPELINE_VERDICT_META_RE = re.compile(
+    r"^<!-- factory-pr-pipeline-verdict:v1 ([^\n]+) -->$"
+)
+PRE_AI_PROVENANCES = frozenset({"factory-off-deterministic", "degraded-deterministic"})
 REVIEW_STALL_DAYS = 3
 SUMMARY_COLUMNS = (
     "Tool",
@@ -156,16 +161,34 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
     )
 
 
+def _pipeline_verdict_lane_clean(lane: str, sha: str, body: str) -> bool:
+    lines = body.splitlines()
+    if len(lines) < 2 or lines[0] != PIPELINE_VERDICT_MARKER:
+        return False
+    match = PIPELINE_VERDICT_META_RE.match(lines[1])
+    if not match:
+        return False
+    meta = dict(pair.split("=", 1) for pair in match.group(1).split() if "=" in pair)
+    if meta.get("sha") != sha or meta.get("outcome") != "pass":
+        return False
+    prefix = "code" if lane == "claude-review" else "security"
+    return (
+        meta.get(prefix) == "pass"
+        and meta.get(f"{prefix}_findings") == "0"
+        and meta.get(f"{prefix}_provenance", "none") not in PRE_AI_PROVENANCES
+    )
+
+
 def unreviewed_lanes(
     pr: int, repo: str, sha: str, ctx: RunContext | None = None
 ) -> list[str]:
     """The AI review lanes without a clean, complete verdict on ``sha`` of the pull request.
 
-    A lane counts only through a comment by LANE_AUTHOR that opens with pr-review-cli's
-    ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` marker and whose status line
-    reads ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``. That excludes a marker
-    anyone else wrote or quoted, a partial review, and findings the lane could only put in
-    its summary; a lane that could not run (a usage limit, a skip) posts none.
+    Counts either a Factory PR Pipeline sticky verdict comment by LANE_AUTHOR opening with
+    ``<!-- factory-pr-pipeline-verdict -->`` and ``<!-- factory-pr-pipeline-verdict:v1 ... -->``
+    showing ``outcome=pass``, zero findings, and non-degraded provenance for ``sha``, or a
+    legacy pr-review-cli ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` comment
+    whose status line reads ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``.
     """
     if ctx is not None:
         ctx.api_calls["rest"] += 1
@@ -178,6 +201,8 @@ def unreviewed_lanes(
     bodies = [json.loads(line) for line in lines.splitlines() if line]
 
     def clean(lane: str, body: str) -> bool:
+        if _pipeline_verdict_lane_clean(lane, sha, body):
+            return True
         head, _, rest = body.partition("\n")
         status = re.compile(
             rf"^\*\*{re.escape(lane)}\*\* reviewed `{sha}`: [^\n]*; 0 finding\(s\), ",

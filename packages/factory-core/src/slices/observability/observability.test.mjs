@@ -447,6 +447,13 @@ test("renderPrVerdictComment emits sticky marker, severity badges, and collapsib
   });
 
   assert.ok(body.startsWith(PR_VERDICT_COMMENT_MARKER));
+  assert.match(
+    body,
+    new RegExp(
+      `<!-- factory-pr-pipeline-verdict:v1 sha=${SHA} outcome=fail code=changes-requested code_findings=1 code_provenance=none security=fail security_findings=1 security_provenance=none -->`,
+      "u",
+    ),
+  );
   assert.match(body, /<details open>/u);
   assert.match(body, /<summary>Findings \(2\)<\/summary>/u);
   assert.match(body, /🔴 \*\*CRITICAL\*\*/u);

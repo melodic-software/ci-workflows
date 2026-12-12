@@ -559,6 +559,96 @@ test("factory-pr-pipeline-ops fetches metadata/threads and publishes verdicts wi
   assert.equal(verdictOut["pipeline-outcome"], "fail");
   assert.equal(createdComments.length, 1);
   assert.equal(failedMessages.length, 1);
+
+  const quietComments = [];
+  await publishPrVerdict({
+    github: {
+      graphql: async () => ({}),
+      paginate: async () => [],
+      rest: {
+        issues: {
+          listComments: () => {},
+          createComment: async (req) => quietComments.push(req),
+          updateComment: async () => {},
+        },
+      },
+    },
+    context: {
+      repo: { owner: "acme", repo: "demo" },
+      payload: { pull_request: { head: { ref: "feat/regular" } } },
+    },
+    core: {
+      setOutput: () => {},
+      setFailed: () => {},
+      info: () => {},
+      warning: () => {},
+    },
+    env: {
+      PR_NUMBER: "16",
+      HEAD_SHA: "2".repeat(40),
+      CTX_RESULT: "success",
+      REDUCED_JSON: JSON.stringify({
+        codeVerdict: "pass",
+        securityVerdict: "pass",
+        specStatus: "skip",
+        verifyHold: false,
+        pipelineOutcome: "pass",
+        codeFindingsCount: 0,
+        securityFindingsCount: 0,
+        findingsSummary: [],
+      }),
+      AUTO_RESOLVE_IDS: "[]",
+      COMMENT_OUT: commentOut,
+      SUMMARY_PAYLOAD: summaryPayload,
+    },
+  });
+  assert.equal(quietComments.length, 0);
+
+  const bumpComments = [];
+  await publishPrVerdict({
+    github: {
+      graphql: async () => ({}),
+      paginate: async () => [],
+      rest: {
+        issues: {
+          listComments: () => {},
+          createComment: async (req) => bumpComments.push(req),
+          updateComment: async () => {},
+        },
+      },
+    },
+    context: {
+      repo: { owner: "acme", repo: "demo" },
+      payload: {
+        pull_request: { head: { ref: "version-bump/winget-machine" } },
+      },
+    },
+    core: {
+      setOutput: () => {},
+      setFailed: () => {},
+      info: () => {},
+      warning: () => {},
+    },
+    env: {
+      PR_NUMBER: "17",
+      HEAD_SHA: "3".repeat(40),
+      CTX_RESULT: "success",
+      REDUCED_JSON: JSON.stringify({
+        codeVerdict: "pass",
+        securityVerdict: "pass",
+        specStatus: "skip",
+        verifyHold: false,
+        pipelineOutcome: "pass",
+        codeFindingsCount: 0,
+        securityFindingsCount: 0,
+        findingsSummary: [],
+      }),
+      AUTO_RESOLVE_IDS: "[]",
+      COMMENT_OUT: commentOut,
+      SUMMARY_PAYLOAD: summaryPayload,
+    },
+  });
+  assert.equal(bumpComments.length, 1);
 });
 
 test("factory-sweep-ops opens sweep PRs and collects buffered findings with symlink boundary protection", async () => {
