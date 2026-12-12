@@ -36,6 +36,12 @@ export interface CollectRepoSnapshotsBatchInput {
 export async function collectRepoSnapshotsBatch(
   input: CollectRepoSnapshotsBatchInput,
 ): Promise<RepoSnapshotInput[]> {
+  const targetKeys = new Set(input.targets.map((t) => `${t.owner}/${t.repo}`));
+  if (targetKeys.size > 0) {
+    for (const key of input.snapshotByRepo.keys()) {
+      if (!targetKeys.has(key)) input.snapshotByRepo.delete(key);
+    }
+  }
   const outcomes = await runWithConcurrency(
     input.targets,
     input.concurrency,

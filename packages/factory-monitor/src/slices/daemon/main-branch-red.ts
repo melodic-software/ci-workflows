@@ -286,6 +286,7 @@ export function computeMainRedBreakdown(
 
   for (const [repository, workflows] of byRepoWorkflow.entries()) {
     const repoIntervals: [number, number][] = [];
+    let repoCurrentlyRed = false;
     for (const points of workflows.values()) {
       points.sort((a, b) => a.ts - b.ts || a.runId - b.runId);
       let redStart: number | null = null;
@@ -309,6 +310,7 @@ export function computeMainRedBreakdown(
         }
       }
       if (redStart !== null) {
+        repoCurrentlyRed = true;
         const clippedStart = Math.max(windowStartMs, redStart);
         repoIntervals.push([
           clippedStart,
@@ -320,11 +322,24 @@ export function computeMainRedBreakdown(
     const merged = mergeRedIntervals(repoIntervals);
     if (merged.durationMs > 0) {
       totalRedMs += merged.durationMs;
+      const firstEndMs = parseIsoMs(merged.intervals[0]?.endAt);
+      const lastEndMs = parseIsoMs(
+        merged.intervals[merged.intervals.length - 1]?.endAt,
+      );
       perRepo.push(
         Object.freeze({
           repository,
           durationMs: merged.durationMs,
           intervals: merged.intervals,
+          currentlyRed: repoCurrentlyRed,
+          rollsOffAt:
+            !repoCurrentlyRed && lastEndMs !== null
+              ? new Date(lastEndMs + MAIN_RED_WINDOW_MS).toISOString()
+              : null,
+          nextRollOffAt:
+            firstEndMs !== null
+              ? new Date(firstEndMs + MAIN_RED_WINDOW_MS).toISOString()
+              : null,
         }),
       );
     }

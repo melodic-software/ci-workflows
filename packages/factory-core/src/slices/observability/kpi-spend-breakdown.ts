@@ -3,146 +3,38 @@
  * Zero I/O.
  */
 
+import { sanitizeClosedToken } from "../../shared/otel-telemetry.ts";
 import {
-  sanitizeClosedToken,
-  sanitizeCredentialName,
-} from "../../shared/otel-telemetry.ts";
+  classifySpendCategory,
+  type KpiCategorySpend,
+  type KpiCredentialSpend,
+  type KpiLaneSpend,
+  type KpiModelSpend,
+  type KpiRepoWasteEntry,
+  type KpiSpendBreakdowns,
+  type KpiSpendByCategory,
+  type KpiSpendCategory,
+  type KpiWasteSummary,
+  readCredentialName,
+  readLowerToken,
+  readModels,
+  roundUsd,
+  type SpendRecordMetrics,
+} from "./kpi-spend-types.ts";
 
-export type KpiSpendCategory = "factory" | "evals" | "maintenance";
-
-export interface KpiCategorySpend {
-  readonly costUsd: number;
-  readonly runs: number;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly cacheCreationTokens: number;
-}
-
-export interface KpiSpendByCategory {
-  readonly factory: KpiCategorySpend;
-  readonly evals: KpiCategorySpend;
-  readonly maintenance: KpiCategorySpend;
-}
-
-export interface KpiLaneSpend {
-  readonly lane: string;
-  readonly category: KpiSpendCategory;
-  readonly costUsd: number;
-  readonly runs: number;
-  readonly failedRuns: number;
-  readonly maxTurnsCount: number;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly cacheCreationTokens: number;
-}
-
-export interface KpiCredentialSpend {
-  readonly costUsd: number;
-  readonly runs: number;
-  readonly handoffs: number;
-}
-
-export interface KpiModelSpend {
-  readonly costUsd: number;
-  readonly runs: number;
-}
-
-export interface KpiWasteSummary {
-  readonly maxTurnsCount: number;
-  readonly maxTurnsCostUsd: number;
-  readonly fallbackHandoffCount: number;
-  readonly fallbackCostUsd: number;
-  readonly failedRunCostUsd: number;
-  readonly handoffReasons: Readonly<Record<string, number>>;
-}
-
-export interface KpiSpendBreakdowns {
-  readonly spendByCategory: KpiSpendByCategory;
-  readonly spendByLane: readonly KpiLaneSpend[];
-  readonly spendByCredential: Readonly<Record<string, KpiCredentialSpend>>;
-  readonly spendByModel: Readonly<Record<string, KpiModelSpend>>;
-  readonly wasteSummary: KpiWasteSummary;
-}
-
-export interface SpendRecordMetrics {
-  readonly workflowRunKey: string | null;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens: number;
-  readonly cacheCreationTokens: number;
-  readonly costUsd: number;
-}
-
-const EVAL_PATTERN =
-  /(?:^|[-_\s])(?:eval|evals|benchmark|ablation|harness)(?:$|[-_\s])/u;
-const MAINTENANCE_PATTERN =
-  /(?:^|[-_\s])(?:maintenance|dependabot|repin|bump|sync-standards|check-links|audit-workflows|hygiene|janitor|housekeeping|docs-sync|release)(?:$|[-_\s])/u;
-
-function roundUsd(value: number): number {
-  return Math.round(value * 1_000_000) / 1_000_000;
-}
-
-/**
- * Classify a lane/stage pair into a low-cardinality spend category.
- */
-export function classifySpendCategory(
-  lane: string,
-  stage = "",
-  explicitCategory?: unknown,
-): KpiSpendCategory {
-  if (
-    explicitCategory === "factory" ||
-    explicitCategory === "evals" ||
-    explicitCategory === "maintenance"
-  ) {
-    return explicitCategory;
-  }
-  const combined = `${lane.toLowerCase()} ${stage.toLowerCase()}`;
-  if (EVAL_PATTERN.test(combined)) return "evals";
-  if (MAINTENANCE_PATTERN.test(combined)) return "maintenance";
-  return "factory";
-}
-
-function readCredentialName(ev: Record<string, unknown>): string | null {
-  const rawCred = ev.credential;
-  if (typeof rawCred === "string") {
-    const safe = sanitizeCredentialName(rawCred);
-    if (safe) return safe;
-  } else if (
-    rawCred &&
-    typeof rawCred === "object" &&
-    !Array.isArray(rawCred)
-  ) {
-    const obj = rawCred as Record<string, unknown>;
-    const safe =
-      sanitizeCredentialName(obj.secret) ?? sanitizeCredentialName(obj.role);
-    if (safe) return safe;
-  }
-  return (
-    sanitizeCredentialName(ev.credentialSecretName) ??
-    sanitizeCredentialName(ev.credential_secret_name)
-  );
-}
-
-function readModels(ev: Record<string, unknown>): string[] {
-  const out = new Set<string>();
-  if (Array.isArray(ev.models)) {
-    for (const item of ev.models) {
-      if (typeof item === "string" && item.trim() !== "") {
-        out.add(item.trim());
-      }
-    }
-  } else if (typeof ev.model === "string" && ev.model.trim() !== "") {
-    out.add(ev.model.trim());
-  }
-  return [...out];
-}
-
-function readLowerToken(value: unknown): string {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
+export {
+  classifySpendCategory,
+  type KpiCategorySpend,
+  type KpiCredentialSpend,
+  type KpiLaneSpend,
+  type KpiModelSpend,
+  type KpiRepoWasteEntry,
+  type KpiSpendBreakdowns,
+  type KpiSpendByCategory,
+  type KpiSpendCategory,
+  type KpiWasteSummary,
+  type SpendRecordMetrics,
+};
 
 interface MutableCategoryBucket {
   costUsd: number;
@@ -206,6 +98,7 @@ export function createSpendBreakdownAccumulator() {
   >();
   const models = new Map<string, { costUsd: number; runs: number }>();
   const handoffReasons = new Map<string, number>();
+  const maxTurnsByRepo = new Map<string, { count: number; costUsd: number }>();
 
   let maxTurnsCount = 0;
   let maxTurnsCostUsd = 0;
@@ -248,6 +141,7 @@ export function createSpendBreakdownAccumulator() {
     const outcome = readLowerToken(ev.outcome);
     const failureClass = readLowerToken(ev.failureClass ?? ev.class);
     const stopReason = readLowerToken(ev.stopReason ?? ev.stop_reason);
+    const isSkipped = outcome === "skip" || ev.skipped === true;
     const isFailed =
       outcome === "failure" || outcome === "timeout" || outcome === "error";
     const isMaxTurns =
@@ -258,6 +152,12 @@ export function createSpendBreakdownAccumulator() {
     const isHandoff =
       ev.handoff === true ||
       (ev.handoff !== false && rawHandoffReason !== null);
+    const hasSpendOrTokens =
+      metrics.costUsd > 0 ||
+      metrics.inputTokens > 0 ||
+      metrics.outputTokens > 0 ||
+      metrics.cacheReadTokens > 0 ||
+      metrics.cacheCreationTokens > 0;
 
     if (isFailed) {
       laneBucket.failedRuns += 1;
@@ -267,6 +167,21 @@ export function createSpendBreakdownAccumulator() {
       laneBucket.maxTurnsCount += 1;
       maxTurnsCount += 1;
       maxTurnsCostUsd += metrics.costUsd;
+      const rawRepo =
+        typeof ev.repository === "string"
+          ? ev.repository.trim()
+          : typeof ev.repo === "string"
+            ? ev.repo.trim()
+            : "";
+      if (rawRepo !== "" && rawRepo.toLowerCase() !== "unknown") {
+        const repoBucket = maxTurnsByRepo.get(rawRepo) ?? {
+          count: 0,
+          costUsd: 0,
+        };
+        repoBucket.count += 1;
+        repoBucket.costUsd += metrics.costUsd;
+        maxTurnsByRepo.set(rawRepo, repoBucket);
+      }
     }
     if (isHandoff) {
       fallbackHandoffCount += 1;
@@ -275,8 +190,10 @@ export function createSpendBreakdownAccumulator() {
       handoffReasons.set(reasonKey, (handoffReasons.get(reasonKey) ?? 0) + 1);
     }
 
-    const credName = readCredentialName(ev);
-    if (credName !== null) {
+    const skipZeroMetricSkip = isSkipped && !hasSpendOrTokens && !isHandoff;
+    const credName =
+      readCredentialName(ev) ?? (hasSpendOrTokens ? "unattributed" : null);
+    if (credName !== null && !skipZeroMetricSkip) {
       const credBucket = credentials.get(credName) ?? {
         costUsd: 0,
         runs: 0,
@@ -288,7 +205,7 @@ export function createSpendBreakdownAccumulator() {
       credentials.set(credName, credBucket);
     }
 
-    const evModels = readModels(ev);
+    const evModels = skipZeroMetricSkip ? [] : readModels(ev);
     if (evModels.length > 0) {
       const costShare = metrics.costUsd / evModels.length;
       for (const modelName of evModels) {
@@ -369,6 +286,28 @@ export function createSpendBreakdownAccumulator() {
       ),
     );
 
+    const sortedMaxTurnsByRepo =
+      maxTurnsByRepo.size > 0
+        ? Object.freeze(
+            Object.fromEntries(
+              [...maxTurnsByRepo.entries()]
+                .sort(
+                  (a, b) =>
+                    b[1].count - a[1].count ||
+                    b[1].costUsd - a[1].costUsd ||
+                    a[0].localeCompare(b[0]),
+                )
+                .map(([k, v]) => [
+                  k,
+                  Object.freeze({
+                    count: v.count,
+                    costUsd: roundUsd(v.costUsd),
+                  }),
+                ]),
+            ),
+          )
+        : undefined;
+
     return Object.freeze({
       spendByCategory: Object.freeze({
         factory: freezeCategory(categories.factory),
@@ -385,6 +324,9 @@ export function createSpendBreakdownAccumulator() {
         fallbackCostUsd: roundUsd(fallbackCostUsd),
         failedRunCostUsd: roundUsd(failedRunCostUsd),
         handoffReasons: sortedHandoffReasons,
+        ...(sortedMaxTurnsByRepo
+          ? { maxTurnsByRepo: sortedMaxTurnsByRepo }
+          : {}),
       }),
     });
   }

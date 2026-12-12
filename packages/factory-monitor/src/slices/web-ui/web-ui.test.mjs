@@ -594,3 +594,62 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
     await server.close();
   }
 });
+
+test("web-ui render cache compares budget fields by value across fresh snapshot objects and invalidates when budget changes", async () => {
+  const observedAt = "2026-12-12T12:00:00Z";
+  const status = computeFleetStatus([], { observedAt });
+  const bottlenecks = analyzeBottlenecks({ observedAt, events: [] });
+  const traces = queryTraces([], { observedAt });
+  let remaining = 4800;
+  let historyReads = 0;
+
+  const server = await startDashboardServer({
+    getSnapshot: () => ({
+      status,
+      bottlenecks,
+      traces,
+      get history() {
+        historyReads += 1;
+        return [];
+      },
+      budget: Object.freeze({
+        requestsSent: 10,
+        notModifiedHits: 5,
+        remaining,
+        limit: 5000,
+        resetAtIso: "2026-12-12T13:00:00Z",
+        peakUtilizationRatio: 0.04,
+      }),
+    }),
+  });
+  try {
+    const r1 = await fetch(`${server.url}/api/state`);
+    assert.equal(r1.status, 200);
+    const s1 = await r1.json();
+    assert.equal(s1.snapshot.budget.remaining, 4800);
+    const readsAfterFirst = historyReads;
+    assert.ok(readsAfterFirst > 0);
+
+    const r2 = await fetch(`${server.url}/api/state`);
+    assert.equal(r2.status, 200);
+    const s2 = await r2.json();
+    assert.equal(s2.snapshot.budget.remaining, 4800);
+    assert.equal(
+      historyReads,
+      readsAfterFirst,
+      "second request with fresh equal budget object must hit render cache",
+    );
+
+    remaining = 4750;
+    const r3 = await fetch(`${server.url}/api/state`);
+    assert.equal(r3.status, 200);
+    const s3 = await r3.json();
+    assert.equal(s3.snapshot.budget.remaining, 4750);
+    assert.ok(
+      historyReads > readsAfterFirst,
+      "changing budget field value must invalidate render cache",
+    );
+  } finally {
+    await server.close();
+  }
+});

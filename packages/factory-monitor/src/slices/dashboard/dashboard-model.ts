@@ -303,7 +303,7 @@ export function buildDashboardViewModel(
   const hasHigh =
     snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "high") ||
     snapshot.status.summary.ciRegressions > 0 ||
-    stages.some((s) => s.failureCount > 0) ||
+    stages.some((s) => s.tone === "danger") ||
     validationChecks.some((c) => c.status === "fail");
   const hasWarn =
     snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "medium") ||

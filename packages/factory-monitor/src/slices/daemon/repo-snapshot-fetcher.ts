@@ -8,9 +8,17 @@ import type {
   PrTimestampInput,
   RepoConventionSummary,
   RepoSnapshotInput,
+  UnattendedMergeDemotion,
 } from "../../shared/types.ts";
 import { deduplicateLatestCheckRuns } from "./check-run-dedupe.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import {
+  extractUnattendedMergeDemotion,
+  slimCheckRunsResponse,
+  slimOpenPulls,
+  slimPullDetail,
+  slimPullReviews,
+} from "./github-payload-slim.ts";
 
 export { deduplicateLatestCheckRuns };
 
@@ -41,21 +49,18 @@ const GRAPHQL_OPEN_READY_ISSUES_QUERY = `
 query MonitorOpenReadyIssues($owner: String!, $repo: String!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
     issues(states: OPEN, first: 100, after: $endCursor, orderBy: { field: UPDATED_AT, direction: DESC }) {
-      pageInfo {
-        hasNextPage
-        endCursor
-      }
+      pageInfo { hasNextPage endCursor }
       nodes {
         number
+        title
+        url
+        createdAt
+        body
         issueFieldValues(first: 10) {
           nodes {
             ... on IssueFieldSingleSelectValue {
               name
-              field {
-                ... on IssueFieldSingleSelect {
-                  name
-                }
-              }
+              field { ... on IssueFieldSingleSelect { name } }
             }
           }
         }
@@ -76,16 +81,20 @@ interface GraphqlIssuesPageResponse {
   } | null;
 }
 
-async function fetchOpenReadyIssueCount(
+async function fetchOpenIssueSignals(
   client: GitHubEtagClient,
   owner: string,
   repo: string,
   onWarning?: (message: string) => void,
-): Promise<number> {
+): Promise<{
+  readonly openReadyIssues: number;
+  readonly unattendedMergeDemotions: readonly UnattendedMergeDemotion[];
+}> {
   if (!client.hasToken || typeof client.postGraphql !== "function") {
-    return 0;
+    return { openReadyIssues: 0, unattendedMergeDemotions: Object.freeze([]) };
   }
   let count = 0;
+  const demotions: UnattendedMergeDemotion[] = [];
   let endCursor: string | null = null;
   try {
     for (let page = 0; page < MAX_READY_ISSUE_PAGES; page += 1) {
@@ -99,6 +108,8 @@ async function fetchOpenReadyIssueCount(
       if (Array.isArray(nodes)) {
         for (const node of nodes) {
           if (isGraphqlIssueAgentReady(node)) count += 1;
+          const demotion = extractUnattendedMergeDemotion(node);
+          if (demotion) demotions.push(demotion);
         }
       }
       const pageInfo = issues?.pageInfo;
@@ -112,16 +123,23 @@ async function fetchOpenReadyIssueCount(
       }
       endCursor = nextCursor;
     }
-    return count;
+    return {
+      openReadyIssues: count,
+      unattendedMergeDemotions: Object.freeze(demotions),
+    };
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     onWarning?.(`agent-ready issues fetch failed: ${msg}`);
-    return 0;
+    return { openReadyIssues: 0, unattendedMergeDemotions: Object.freeze([]) };
   }
 }
 
 interface GraphqlIssueNode {
   readonly number?: unknown;
+  readonly title?: unknown;
+  readonly url?: unknown;
+  readonly createdAt?: unknown;
+  readonly body?: unknown;
   readonly issueFieldValues?: {
     readonly nodes?: readonly ({
       readonly name?: unknown;
@@ -210,6 +228,7 @@ export async function fetchRepoSnapshot(
   const { owner, repo } = target;
   const pullsRes = await client.getJson<Record<string, unknown>[]>(
     `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=open&per_page=50`,
+    { project: slimOpenPulls },
   );
   const rawPulls = Array.isArray(pullsRes.data) ? pullsRes.data : [];
 
@@ -263,6 +282,7 @@ export async function fetchRepoSnapshot(
       check_runs?: Record<string, unknown>[];
     }>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}/check-runs?per_page=100`,
+      { project: slimCheckRunsResponse },
     );
     const rawCheckRuns = Array.isArray(checksRes.data?.check_runs)
       ? checksRes.data.check_runs
@@ -286,6 +306,7 @@ export async function fetchRepoSnapshot(
     if (!gqlNode) {
       const detailRes = await client.getJson<Record<string, unknown>>(
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${pr.number}`,
+        { project: slimPullDetail },
       );
       const detail =
         detailRes.data &&
@@ -296,6 +317,7 @@ export async function fetchRepoSnapshot(
       mergeable = normalizeRestMergeable(detail);
       const reviewsRes = await client.getJson<Record<string, unknown>[]>(
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${pr.number}/reviews?per_page=100`,
+        { project: slimPullReviews },
       );
       const rawReviews = Array.isArray(reviewsRes.data) ? reviewsRes.data : [];
       reviewDecision = deriveRestReviewDecision(detail, rawReviews);
@@ -324,12 +346,8 @@ export async function fetchRepoSnapshot(
     );
   }
 
-  const openReadyIssues = await fetchOpenReadyIssueCount(
-    client,
-    owner,
-    repo,
-    onWarning,
-  );
+  const { openReadyIssues, unattendedMergeDemotions } =
+    await fetchOpenIssueSignals(client, owner, repo, onWarning);
 
   const maxConcurrent = target.maxConcurrent ?? 4;
 
@@ -345,5 +363,8 @@ export async function fetchRepoSnapshot(
     activeWipSlots: prs.length,
     maxConcurrent,
     ...(convention ? { convention } : {}),
+    ...(unattendedMergeDemotions.length > 0
+      ? { unattendedMergeDemotions }
+      : {}),
   });
 }

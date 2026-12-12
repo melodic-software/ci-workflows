@@ -333,9 +333,11 @@ export function summarizeLifecycleStages(
       const p90DurationMs = computePercentile(durations, 90);
 
       let tone: StageMetricsSummary["tone"] = "neutral";
-      if (failureCount > 0) {
+      const failureRate = spanCount > 0 ? failureCount / spanCount : 0;
+      if (failureCount > 0 && failureRate >= 0.15) {
         tone = "danger";
       } else if (
+        failureCount > 0 ||
         (def.id === "unblock" &&
           (status.summary.blockedPrs > 0 ||
             status.summary.ciRegressions > 0)) ||

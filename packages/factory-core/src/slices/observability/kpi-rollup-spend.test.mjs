@@ -435,3 +435,62 @@ test("computeKpiRollup computes spendByCategory, spendByLane, spendByCredential,
     },
   });
 });
+
+test("computeKpiRollup reconciles unattributed credential spend, omits zero-cost skipped fallback legs, classifies maintenance probes, and tracks maxTurnsByRepo", () => {
+  const rollup = computeKpiRollup(
+    [
+      {
+        kind: "lane-outcome",
+        repository: "acme/app",
+        lane: "eval-browser-dispatch",
+        stage: "evals",
+        legId: "oauth",
+        outcome: "success",
+        credential: "EVALS_OAUTH",
+        models: ["claude-sonnet-4-6"],
+        runId: 8001,
+        usage: { input: 1000, output: 200, cacheRead: 0, cacheCreation: 0 },
+        costUsd: 1.25,
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/app",
+        lane: "eval-browser-dispatch",
+        stage: "evals",
+        legId: "api-key",
+        outcome: "skip",
+        credential: "EVALS_API_KEY",
+        models: ["claude-sonnet-4-6"],
+        runId: 8001,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0 },
+        costUsd: 0,
+      },
+      {
+        kind: "lane-outcome",
+        repository: "acme/core",
+        lane: "upstream-apply-changelog-scrub-probe",
+        stage: "agent-leg",
+        outcome: "failure",
+        failureClass: "max-turns",
+        runId: 8002,
+        usage: { input: 500, output: 100, cacheRead: 0, cacheCreation: 0 },
+        costUsd: 0.75,
+      },
+    ],
+    { generatedAt: "2026-12-12T12:00:00Z" },
+  );
+
+  assert.equal(rollup.spendByCategory.maintenance.costUsd, 0.75);
+  assert.deepEqual(rollup.spendByCredential, {
+    EVALS_OAUTH: { costUsd: 1.25, runs: 1, handoffs: 0 },
+    unattributed: { costUsd: 0.75, runs: 1, handoffs: 0 },
+  });
+  assert.equal(
+    "EVALS_API_KEY" in rollup.spendByCredential,
+    false,
+    "zero-cost skipped fallback legs must not pollute spendByCredential",
+  );
+  assert.deepEqual(rollup.wasteSummary.maxTurnsByRepo, {
+    "acme/core": { count: 1, costUsd: 0.75 },
+  });
+});

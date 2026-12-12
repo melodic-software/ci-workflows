@@ -8,32 +8,23 @@ import {
   parseRateLimitDelayMs,
 } from "@melodic-software/factory-core";
 import type { RateLimitBudgetState } from "../../shared/types.ts";
-import { createLruCache } from "./lru-cache.ts";
+import {
+  downloadGitHubBinary,
+  normalizeResponseHeaders,
+} from "./github-binary-download.ts";
+import {
+  cancelResponseBody,
+  createLruCache,
+  estimateJsonBytes,
+} from "./lru-cache.ts";
 import {
   createRateLimitTracker,
   resolveQuotaPool,
 } from "./rate-limit-tracker.ts";
 import { scrubToken } from "./token-provider.ts";
 
-function normalizeHeaders(
-  headers: Headers | Readonly<Record<string, string | undefined>>,
-): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (headers instanceof Headers) {
-    headers.forEach((value, key) => {
-      out[key.toLowerCase()] = value;
-    });
-    return out;
-  }
-  for (const [key, value] of Object.entries(headers)) {
-    if (typeof value === "string") {
-      out[key.toLowerCase()] = value;
-    }
-  }
-  return out;
-}
-
-const DEFAULT_MAX_ETAG_CACHE_ENTRIES = 2000;
+const DEFAULT_MAX_ETAG_CACHE_ENTRIES = 512;
+const DEFAULT_MAX_ETAG_CACHE_BYTES = 16 * 1024 * 1024;
 
 export interface GitHubEtagClientOptions {
   readonly apiBaseUrl?: string;
@@ -44,12 +35,18 @@ export interface GitHubEtagClientOptions {
   readonly maxRetries?: number;
   readonly maxRetryDelayMs?: number;
   readonly maxEtagCacheEntries?: number;
+  readonly maxEtagCacheBytes?: number;
+}
+
+export interface GetJsonOptions<T> {
+  readonly project?: (raw: unknown) => T;
 }
 
 export interface GitHubEtagClient {
   readonly hasToken: boolean;
   readonly getJson: <T = unknown>(
     routePath: string,
+    options?: GetJsonOptions<T>,
   ) => Promise<{
     readonly data: T;
     readonly fromCache: boolean;
@@ -62,6 +59,7 @@ export interface GitHubEtagClient {
   readonly downloadBinary?: (routePath: string) => Promise<Uint8Array>;
   readonly getBudgetState: () => RateLimitBudgetState;
   readonly getEtagCacheSize?: () => number;
+  readonly getEtagCacheBytes?: () => number;
 }
 
 /**
@@ -93,9 +91,16 @@ export function createGitHubEtagClient(
       ? Math.max(1, Math.trunc(rawMaxCacheEntries))
       : DEFAULT_MAX_ETAG_CACHE_ENTRIES;
 
-  const etagCache = createLruCache<string, { etag: string; body: unknown }>(
-    maxEtagCacheEntries,
-  );
+  const rawMaxCacheBytes = options.maxEtagCacheBytes;
+  const maxEtagCacheBytes =
+    typeof rawMaxCacheBytes === "number" && Number.isFinite(rawMaxCacheBytes)
+      ? Math.max(1024, Math.trunc(rawMaxCacheBytes))
+      : DEFAULT_MAX_ETAG_CACHE_BYTES;
+
+  const etagCache = createLruCache<
+    string,
+    { etag: string; body: unknown; bytes: number }
+  >(maxEtagCacheEntries, maxEtagCacheBytes);
   const quotaTracker = createRateLimitTracker();
   let requestsSent = 0;
   let notModifiedHits = 0;
@@ -107,6 +112,7 @@ export function createGitHubEtagClient(
     readonly method: "GET" | "POST";
     readonly body?: string;
     readonly useEtagCache: boolean;
+    readonly project?: (raw: unknown) => T;
   }): Promise<{
     readonly data: T;
     readonly fromCache: boolean;
@@ -161,7 +167,7 @@ export function createGitHubEtagClient(
         continue;
       }
 
-      const hdrs = normalizeHeaders(response.headers);
+      const hdrs = normalizeResponseHeaders(response.headers);
       quotaTracker.update(
         resolveQuotaPool(req.routeLabel, req.url, hdrs),
         hdrs,
@@ -169,8 +175,9 @@ export function createGitHubEtagClient(
       );
 
       if (response.status === 304 && cached) {
+        cancelResponseBody(response);
         notModifiedHits += 1;
-        etagCache.set(req.url, cached);
+        etagCache.set(req.url, cached, cached.bytes);
         return {
           data: cached.body as T,
           fromCache: true,
@@ -180,13 +187,19 @@ export function createGitHubEtagClient(
 
       if (response.ok) {
         requestsSent += 1;
-        const body = (await response.json()) as T;
+        const rawBody = await response.json();
+        const body = req.project ? req.project(rawBody) : (rawBody as T);
         if (req.useEtagCache && hdrs.etag) {
-          etagCache.set(req.url, { etag: hdrs.etag, body });
+          const bytes =
+            estimateJsonBytes(body) +
+            Buffer.byteLength(req.url, "utf8") +
+            Buffer.byteLength(hdrs.etag, "utf8");
+          etagCache.set(req.url, { etag: hdrs.etag, body, bytes }, bytes);
         }
         return { data: body, fromCache: false, status: response.status };
       }
 
+      cancelResponseBody(response);
       requestsSent += 1;
       if (isRetryableResponse(response.status, hdrs) && attempt <= maxRetries) {
         const plan = parseRateLimitDelayMs(hdrs, {
@@ -218,7 +231,10 @@ export function createGitHubEtagClient(
     );
   }
 
-  async function getJson<T = unknown>(routePath: string) {
+  async function getJson<T = unknown>(
+    routePath: string,
+    getOpts?: GetJsonOptions<T>,
+  ) {
     const url = routePath.startsWith("https://")
       ? routePath
       : `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`;
@@ -227,6 +243,7 @@ export function createGitHubEtagClient(
       routeLabel: routePath,
       method: "GET",
       useEtagCache: true,
+      ...(getOpts?.project ? { project: getOpts.project } : {}),
     });
   }
 
@@ -261,115 +278,17 @@ export function createGitHubEtagClient(
   }
 
   async function downloadBinary(routePath: string): Promise<Uint8Array> {
-    const MAX_BINARY_BYTES = 10 * 1024 * 1024;
-    const baseOrigin = new URL(apiBaseUrl).origin;
-    const isAbsolute =
-      /^[a-z][a-z0-9+.-]*:/iu.test(routePath) || routePath.startsWith("//");
-    const resolvedUrl = isAbsolute
-      ? new URL(routePath, `${apiBaseUrl}/`)
-      : new URL(
-          `${apiBaseUrl}${routePath.startsWith("/") ? routePath : `/${routePath}`}`,
-        );
-    if (resolvedUrl.origin !== baseOrigin) {
-      throw new Error(
-        `Refused binary download for untrusted origin "${resolvedUrl.origin}"`,
-      );
-    }
-    const url = resolvedUrl.toString();
-    const reqHeaders: Record<string, string> = {
-      accept: "application/vnd.github+json",
-      "user-agent": "factory-monitor/0.1.0",
-    };
-    if (token) {
-      reqHeaders.authorization = `Bearer ${token}`;
-    }
-
-    let response: Response;
-    try {
-      response = await fetchImpl(url, {
-        method: "GET",
-        headers: reqHeaders,
-        redirect: "manual",
-        signal: AbortSignal.timeout(15_000),
-      });
-    } catch (error) {
-      throw new Error(
-        scrubToken(
-          error instanceof Error ? error.message : String(error),
-          token,
-        ),
-      );
-    }
-
-    const hdrs = normalizeHeaders(response.headers);
-    quotaTracker.update(resolveQuotaPool(routePath, url, hdrs), hdrs, nowMs());
-    requestsSent += 1;
-
-    let finalResponse = response;
-    if (response.status >= 300 && response.status < 400) {
-      const location = hdrs.location;
-      if (!location) {
-        throw new Error(
-          scrubToken(
-            `GitHub API HTTP ${response.status} redirect missing Location on ${routePath}`,
-            token,
-          ),
-        );
-      }
-      const redirectUrl = new URL(location, url);
-      const isLoopbackHttp =
-        redirectUrl.protocol === "http:" &&
-        (redirectUrl.hostname === "127.0.0.1" ||
-          redirectUrl.hostname === "localhost");
-      if (redirectUrl.protocol !== "https:" && !isLoopbackHttp) {
-        throw new Error(
-          `Refused artifact redirect to unsupported protocol "${redirectUrl.protocol}"`,
-        );
-      }
-      try {
-        finalResponse = await fetchImpl(redirectUrl.toString(), {
-          method: "GET",
-          headers: { "user-agent": "factory-monitor/0.1.0" },
-          redirect: "follow",
-          signal: AbortSignal.timeout(15_000),
-        });
-      } catch (error) {
-        throw new Error(
-          scrubToken(
-            error instanceof Error ? error.message : String(error),
-            token,
-          ),
-        );
-      }
-    }
-
-    if (!finalResponse.ok) {
-      throw new Error(
-        scrubToken(
-          `GitHub API HTTP ${finalResponse.status} on ${routePath}`,
-          token,
-        ),
-      );
-    }
-
-    const lenHeader = normalizeHeaders(finalResponse.headers)["content-length"];
-    if (
-      lenHeader !== undefined &&
-      /^\d+$/u.test(lenHeader) &&
-      Number(lenHeader) > MAX_BINARY_BYTES
-    ) {
-      throw new Error(
-        `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
-      );
-    }
-
-    const bytes = new Uint8Array(await finalResponse.arrayBuffer());
-    if (bytes.byteLength > MAX_BINARY_BYTES) {
-      throw new Error(
-        `Artifact download exceeds maximum size (${MAX_BINARY_BYTES} bytes)`,
-      );
-    }
-    return bytes;
+    return downloadGitHubBinary({
+      apiBaseUrl,
+      routePath,
+      token,
+      fetchImpl,
+      quotaTracker,
+      nowMs,
+      onRequestSent: () => {
+        requestsSent += 1;
+      },
+    });
   }
 
   function getBudgetState(): RateLimitBudgetState {
@@ -383,5 +302,6 @@ export function createGitHubEtagClient(
     downloadBinary,
     getBudgetState,
     getEtagCacheSize: () => etagCache.size(),
+    getEtagCacheBytes: () => etagCache.bytes(),
   });
 }

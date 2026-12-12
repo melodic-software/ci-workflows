@@ -20,6 +20,7 @@ import {
   sanitizeBudgetState,
   sanitizeMainRedByRepo,
   sanitizeRunnerQueueWait,
+  sanitizeUnattendedMergeDemotions,
   sanitizeWorktreeReport,
 } from "./sanitize-conventions.ts";
 import {
@@ -180,6 +181,9 @@ export function sanitizeFleetStatus(
   const repositories: readonly RepoFleetStatus[] = Object.freeze(
     rawRepos.map((entry) => {
       const repo = asRecord(entry);
+      const demotions = sanitizeUnattendedMergeDemotions(
+        repo.unattendedMergeDemotions,
+      );
       return Object.freeze({
         repository: toStr(repo.repository, "unknown"),
         observedAt: toStr(repo.observedAt, fallbackObservedAt),
@@ -199,6 +203,7 @@ export function sanitizeFleetStatus(
         ...(toFiniteNumber(repo.stalePrCount) > 0
           ? { stalePrCount: toFiniteNumber(repo.stalePrCount) }
           : {}),
+        ...(demotions ? { unattendedMergeDemotions: demotions } : {}),
         verdicts: Array.isArray(repo.verdicts) ? repo.verdicts : [],
       });
     }),

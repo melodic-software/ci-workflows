@@ -109,11 +109,38 @@ export function renderSpendWasteSection(
     ),
   ].join("\n");
 
+  const maxTurnsRepos = Object.entries(waste.maxTurnsByRepo ?? {}).sort(
+    (a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]),
+  );
+  const maxTurnsRepoDetail =
+    maxTurnsRepos.length > 0
+      ? `Repos: ${maxTurnsRepos
+          .slice(0, 3)
+          .map(
+            ([repo, stats]) =>
+              `${repo} (${stats.count}, ${formatUsd(stats.costUsd)})`,
+          )
+          .join(
+            ", ",
+          )}${maxTurnsRepos.length > 3 ? `, +${maxTurnsRepos.length - 3} more` : ""}`
+      : "Runs stopped by max-turns budget ceiling";
+
+  const nonMaxTurnsFailedUsd = Math.max(
+    0,
+    waste.failedRunCostUsd - waste.maxTurnsCostUsd,
+  );
+  const failedSpendDetail =
+    waste.failedRunCostUsd > 0 && waste.maxTurnsCostUsd > 0
+      ? nonMaxTurnsFailedUsd < 0.005
+        ? `All ${formatUsd(waste.failedRunCostUsd)} from max-turns failures (non-max-turns failures had $0 AI spend)`
+        : `${formatUsd(waste.maxTurnsCostUsd)} max-turns + ${formatUsd(nonMaxTurnsFailedUsd)} other failed runs`
+      : "Direct spend across failed or timed-out runs";
+
   const wasteCards = [
     `<article class="check-card tone-${maxTurnsTone}" data-waste-metric="max-turns">
       <div class="kpi-label"><span>Max-Turns Hits</span><span class="${tonePillClass(maxTurnsTone)}">${escapeHtml(waste.maxTurnsCount)}</span></div>
       <div class="check-value">${escapeHtml(formatUsd(waste.maxTurnsCostUsd))} wasted</div>
-      <div class="kpi-detail">Runs stopped by max-turns budget ceiling</div>
+      <div class="kpi-detail">${escapeHtml(maxTurnsRepoDetail)}</div>
     </article>`,
     `<article class="check-card tone-${handoffTone}" data-waste-metric="fallback-handoffs">
       <div class="kpi-label"><span>Fallback Handoffs</span><span class="${tonePillClass(handoffTone)}">${escapeHtml(waste.fallbackHandoffCount)}</span></div>
@@ -123,7 +150,7 @@ export function renderSpendWasteSection(
     `<article class="check-card tone-${failedSpendTone}" data-waste-metric="failed-spend">
       <div class="kpi-label"><span>Failed-Run Spend</span><span class="${tonePillClass(failedSpendTone)}">${escapeHtml(waste.failedRunCostUsd > 0 ? "warn" : "ok")}</span></div>
       <div class="check-value">${escapeHtml(formatUsd(waste.failedRunCostUsd))}</div>
-      <div class="kpi-detail">Direct spend across failed or timed-out runs</div>
+      <div class="kpi-detail">${escapeHtml(failedSpendDetail)}</div>
     </article>`,
     `<article class="check-card tone-${reasonEntries.length > 0 ? "warn" : "neutral"}" data-waste-metric="handoff-reasons">
       <div class="kpi-label"><span>Top Handoff Reasons</span><span class="pill pill-neutral">${escapeHtml(reasonEntries.length)}</span></div>
@@ -132,7 +159,29 @@ export function renderSpendWasteSection(
     </article>`,
   ].join("\n");
 
-  const laneRows = spend.spendByLane
+  const hasCostedLane = spend.spendByLane.some(
+    (lane) =>
+      lane.costUsd > 0 ||
+      lane.inputTokens > 0 ||
+      lane.outputTokens > 0 ||
+      lane.cacheReadTokens > 0 ||
+      lane.cacheCreationTokens > 0,
+  );
+  const visibleLanes = hasCostedLane
+    ? spend.spendByLane.filter(
+        (lane) =>
+          lane.costUsd > 0 ||
+          lane.inputTokens > 0 ||
+          lane.outputTokens > 0 ||
+          lane.cacheReadTokens > 0 ||
+          lane.cacheCreationTokens > 0 ||
+          lane.failedRuns > 0 ||
+          lane.maxTurnsCount > 0,
+      )
+    : spend.spendByLane;
+  const omittedZeroSpendLanes = spend.spendByLane.length - visibleLanes.length;
+
+  const laneRows = visibleLanes
     .map((lane) => {
       const failPill =
         lane.failedRuns > 0
@@ -183,6 +232,7 @@ export function renderSpendWasteSection(
           <tbody>${laneRows || '<tr><td colspan="8" class="empty">No lane spend recorded yet</td></tr>'}</tbody>
         </table>
       </div>
+      ${omittedZeroSpendLanes > 0 ? `<p class="section-note">${escapeHtml(omittedZeroSpendLanes)} zero-spend non-AI workflow lane(s) with 0 failures omitted from spend table.</p>` : ""}
       <div class="spend-split-grid">
         <div class="table-wrap">
           <table>

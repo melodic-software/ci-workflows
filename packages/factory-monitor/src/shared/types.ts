@@ -85,6 +85,15 @@ export interface CollectorMetadata {
   readonly errors: readonly CollectorErrorEntry[];
 }
 
+export interface UnattendedMergeDemotion {
+  readonly number: number;
+  readonly signal: string;
+  readonly sha: string;
+  readonly title: string;
+  readonly url?: string;
+  readonly createdAt?: string;
+}
+
 export interface RepoSnapshotInput {
   readonly owner: string;
   readonly repo: string;
@@ -95,6 +104,7 @@ export interface RepoSnapshotInput {
   readonly activeWipSlots?: number;
   readonly maxConcurrent?: number;
   readonly convention?: RepoConventionSummary;
+  readonly unattendedMergeDemotions?: readonly UnattendedMergeDemotion[];
 }
 
 export interface RepoFleetStatus {
@@ -112,6 +122,7 @@ export interface RepoFleetStatus {
   readonly maxConcurrent: number;
   readonly oldestPrAgeMs?: number | null;
   readonly stalePrCount?: number;
+  readonly unattendedMergeDemotions?: readonly UnattendedMergeDemotion[];
   readonly verdicts: readonly PrVerdict[];
 }
 
@@ -147,6 +158,9 @@ export interface RepoMainRedBreakdown {
   readonly repository: string;
   readonly durationMs: number;
   readonly intervals: readonly MainRedInterval[];
+  readonly currentlyRed?: boolean;
+  readonly rollsOffAt?: string | null;
+  readonly nextRollOffAt?: string | null;
 }
 
 export interface RunnerQueueWaitSummary {

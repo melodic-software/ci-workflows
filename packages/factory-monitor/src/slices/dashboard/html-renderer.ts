@@ -193,7 +193,17 @@ export function renderFactoryDashboardHtml(
           : repo.prCount === 0
             ? "clear"
             : "n/a";
-      return `<tr><td>${escapeHtml(repo.repository)}</td><td>${escapeHtml(repo.prCount)}</td><td>${frontier}</td><td>${escapeHtml(repo.readyCount)} / ${escapeHtml(repo.waitingCount)} / ${escapeHtml(repo.blockedCount)}</td><td>${escapeHtml(repo.ciRegressions.length)}</td><td>${escapeHtml(repo.activeWipSlots)}/${escapeHtml(repo.maxConcurrent)}</td><td>${escapeHtml(repo.openReadyIssues)}</td><td>${escapeHtml(oldestAge)}</td></tr>`;
+      const demotions = repo.unattendedMergeDemotions ?? [];
+      const demotionBadge =
+        demotions.length > 0
+          ? ` <span class="pill pill-warn">demoted (${escapeHtml(
+              demotions
+                .slice(0, 3)
+                .map((d) => `#${d.number}`)
+                .join(", "),
+            )})</span>`
+          : "";
+      return `<tr><td>${escapeHtml(repo.repository)}${demotionBadge}</td><td>${escapeHtml(repo.prCount)}</td><td>${frontier}</td><td>${escapeHtml(repo.readyCount)} / ${escapeHtml(repo.waitingCount)} / ${escapeHtml(repo.blockedCount)}</td><td>${escapeHtml(repo.ciRegressions.length)}</td><td>${escapeHtml(repo.activeWipSlots)}/${escapeHtml(repo.maxConcurrent)}</td><td>${escapeHtml(repo.openReadyIssues)}</td><td>${escapeHtml(oldestAge)}</td></tr>`;
     })
     .join("");
 

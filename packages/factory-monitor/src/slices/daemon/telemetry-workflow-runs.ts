@@ -13,6 +13,7 @@ import {
   type WorkflowRunTiming,
 } from "./artifact-timing.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
+import { slimWorkflowRunsResponse } from "./github-payload-slim.ts";
 import {
   buildMainBranchCoverageEvent,
   extractMainBranchCiEvents,
@@ -138,6 +139,7 @@ async function fetchWorkflowFileRuns(params: {
       workflow_runs?: Record<string, unknown>[];
     }>(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?per_page=${STAGE_RUNS_PER_PAGE}${createdQuery}`,
+      { project: slimWorkflowRunsResponse },
     );
     return Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [];
   } catch (error) {
@@ -168,7 +170,7 @@ async function paginateMainBranchRuns(
     try {
       const res = await client.getJson<{
         workflow_runs?: Record<string, unknown>[];
-      }>(`${basePath}&page=${page}`);
+      }>(`${basePath}&page=${page}`, { project: slimWorkflowRunsResponse });
       pageRuns = Array.isArray(res.data?.workflow_runs)
         ? res.data.workflow_runs
         : [];
@@ -285,6 +287,7 @@ export async function collectRepoWorkflowRunsWithTiming(
     client
       .getJson<{ workflow_runs?: Record<string, unknown>[] }>(
         `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/runs?per_page=${GENERAL_RUNS_PER_PAGE}${createdQuery}`,
+        { project: slimWorkflowRunsResponse },
       )
       .then((res) => ({
         ok: true as const,

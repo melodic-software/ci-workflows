@@ -117,6 +117,9 @@ export async function exportOtlpPayload(
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(timeoutMs),
     });
+    if (response.body && typeof response.body.cancel === "function") {
+      void Promise.resolve(response.body.cancel()).catch(() => {});
+    }
     if (!response.ok) {
       return Object.freeze({
         exported: false,

@@ -297,12 +297,50 @@ export function buildValidationChecks(
             "Awaiting workflow runs, OTel artifacts, or --telemetry JSONL",
           );
 
+  const demotedRepos = status.repositories.filter(
+    (repo) => (repo.unattendedMergeDemotions?.length ?? 0) > 0,
+  );
+  const demotionCheck =
+    status.summary.repoCount === 0
+      ? makeCheck(
+          "unattended-merge",
+          "Unattended Merge",
+          "info",
+          "No repos",
+          "No monitored repositories attached yet",
+        )
+      : demotedRepos.length > 0
+        ? makeCheck(
+            "unattended-merge",
+            "Unattended Merge",
+            "warn",
+            `${demotedRepos.length} repo(s) demoted`,
+            demotedRepos
+              .slice(0, 3)
+              .map(
+                (r) =>
+                  `${r.repository} (${(r.unattendedMergeDemotions ?? [])
+                    .slice(0, 3)
+                    .map((d) => `#${d.number}`)
+                    .join(", ")})`,
+              )
+              .join("; "),
+          )
+        : makeCheck(
+            "unattended-merge",
+            "Unattended Merge",
+            "pass",
+            "Active",
+            `0 open demotion records across ${status.summary.repoCount} repos`,
+          );
+
   return Object.freeze([
     authCheck,
     discoveryCheck,
     rateCheck,
     collectorCheck,
     configCheck,
+    demotionCheck,
     prAgeCheck,
     telemetryCheck,
   ]);

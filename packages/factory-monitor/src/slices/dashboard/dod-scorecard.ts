@@ -180,7 +180,7 @@ function evaluateMergeQueueHealth(
       .slice(0, 3)
       .map(
         (item) =>
-          `${item.repository} ${formatDurationMs(item.durationMs)} (${item.intervals.length})`,
+          `${item.repository} ${formatDurationMs(item.durationMs)} (${item.intervals.length}${item.currentlyRed ? ", RED NOW" : ""})`,
       );
     const extra =
       snapshot.mainRedByRepo.length > 3
@@ -188,8 +188,19 @@ function evaluateMergeQueueHealth(
         : "";
     return ` [${top.join(", ")}${extra}]`;
   };
+  const hasLiveMainState = snapshot.mainRedByRepo.some(
+    (item) => typeof item.currentlyRed === "boolean",
+  );
+  const activeRedRepos = snapshot.mainRedByRepo.filter(
+    (item) => item.currentlyRed === true,
+  ).length;
+  const mainStateNote = hasLiveMainState
+    ? activeRedRepos > 0
+      ? ` (${activeRedRepos} currently red)`
+      : " (all currently green; rolling off)"
+    : "";
   const redDetail = hasMainRedTelemetry
-    ? `main red ${formatDurationMs(mainRedMs)}/7d${formatRedAttribution()} (target < 15m/7d)`
+    ? `main red ${formatDurationMs(mainRedMs)}/7d${mainStateNote}${formatRedAttribution()} (target < 15m/7d)`
     : "main-branch 7d red duration telemetry unavailable";
 
   return makeItem({

@@ -47,11 +47,24 @@ export interface LocalWorktreeCollector {
 }
 
 function defaultRunGit(cwd: string, args: readonly string[]): string {
-  return execFileSync("git", ["--no-optional-locks", "-C", cwd, ...args], {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: GIT_TIMEOUT_MS,
-  });
+  return execFileSync(
+    "git",
+    [
+      "--no-optional-locks",
+      "-c",
+      "core.preloadindex=false",
+      "-c",
+      "core.fsmonitor=false",
+      "-C",
+      cwd,
+      ...args,
+    ],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: GIT_TIMEOUT_MS,
+    },
+  );
 }
 
 function defaultResolveGhqRoot(): string | null {
@@ -218,7 +231,11 @@ export function createLocalWorktreeCollector(
         reasons.push("missing or prunable worktree directory");
       } else if (statusCheckIndexSet.has(idx)) {
         try {
-          const statusOut = runGit(item.path, ["status", "--porcelain"]);
+          const statusOut = runGit(item.path, [
+            "status",
+            "--porcelain",
+            "--ignore-submodules=dirty",
+          ]);
           dirty = statusOut.trim() !== "";
           if (dirty) reasons.push("uncommitted changes");
         } catch {
