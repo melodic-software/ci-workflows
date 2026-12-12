@@ -283,4 +283,5 @@ test("dashboard surfaces unattended-merge demotions, main-red roll-off state, co
   assert.match(html, /demoted \(#404\)/u);
   assert.match(html, /Repos: acme\/app \(1, \$2\.00\)/u);
   assert.match(html, /All \$2\.00 from max-turns failures/u);
+  assert.match(html, /Span volume by lifecycle stage/u);
 });

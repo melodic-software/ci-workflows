@@ -262,6 +262,7 @@ export function renderFactoryDashboardHtml(
         ${stageCardsHtml}
       </div>
       <div class="chart-panel">
+        <div class="chart-caption">Span volume by lifecycle stage (bar color reflects stage health)</div>
         ${stageChartSvg}
       </div>
     </section>

@@ -110,12 +110,22 @@ export async function exportOtlpPayload(
     100,
     Math.trunc(options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
   );
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(
+      new DOMException(
+        "The operation was aborted due to timeout",
+        "TimeoutError",
+      ),
+    );
+  }, timeoutMs);
+  if (typeof timer.unref === "function") timer.unref();
   try {
     const response = await fetchImpl(targetUrl, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: controller.signal,
     });
     if (response.body && typeof response.body.cancel === "function") {
       void Promise.resolve(response.body.cancel()).catch(() => {});
@@ -144,5 +154,7 @@ export async function exportOtlpPayload(
       reason: "transport-error",
       error: error instanceof Error ? error.message : String(error),
     });
+  } finally {
+    clearTimeout(timer);
   }
 }
