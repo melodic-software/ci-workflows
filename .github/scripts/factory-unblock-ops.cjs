@@ -102,9 +102,10 @@ async function stageUnblockPublish({
     .trim()
     .toLowerCase();
   const isMaxTurns = env.ELIGIBLE === "true" && failureClass === "max-turns";
+  const agentOutcome = String(env.AGENT_OUTCOME || "").trim();
   const agentLegFailed =
     env.ELIGIBLE === "true" &&
-    env.AGENT_OUTCOME === "failure" &&
+    (agentOutcome === "failure" || agentOutcome === "") &&
     !env.ARTIFACT_NAME &&
     env.PUSHED !== "true" &&
     !pushFailed &&
