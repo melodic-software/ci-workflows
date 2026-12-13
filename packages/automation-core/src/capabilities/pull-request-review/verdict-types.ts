@@ -1,0 +1,163 @@
+/**
+ * Pure TypeScript contracts for `verdict-reducer.ts` and `soundness-guards.ts`.
+ * Zero Node builtins, zero I/O.
+ */
+
+import type { CodexCommentInput } from "./codex-comment-parser.ts";
+
+export interface StageLegOutcomeInput {
+  readonly leg: string;
+  readonly result?: string | undefined;
+  readonly failureClass?: string | undefined;
+  readonly laneClass?: string | undefined;
+  readonly handoff?: boolean | undefined;
+  readonly handoffReason?: string | undefined;
+}
+
+export type CoverageMode = "full" | "partitioned" | "risk-prioritized";
+
+export interface ReviewFindingRecord {
+  readonly severity?: unknown;
+  readonly path?: unknown;
+  readonly line?: unknown;
+  readonly message?: unknown;
+  readonly remediation?: unknown;
+  readonly suggestion?: unknown;
+}
+
+export interface PartitionReviewData {
+  readonly head_sha?: unknown;
+  readonly coverage_mode?: unknown;
+  readonly files_reviewed?: readonly unknown[];
+  readonly verdict?: unknown;
+  readonly findings?: readonly ReviewFindingRecord[];
+  readonly summary?: unknown;
+}
+
+export interface PartitionVerdictEntry {
+  readonly leg?: string | undefined;
+  readonly data?: PartitionReviewData | null | undefined;
+}
+
+export interface PartitionContract {
+  readonly partitionId: string;
+  readonly requiredFilesReviewed?: readonly string[] | undefined;
+}
+
+export interface IndexedPartitionContract extends PartitionContract {
+  readonly id: string;
+}
+
+export interface ValidatePartitionReviewParams {
+  readonly lane: "code-review" | "security-review";
+  readonly partition: PartitionContract;
+  readonly entry: PartitionVerdictEntry | null | undefined;
+  readonly headSha: string;
+  readonly expectedCoverageMode: CoverageMode;
+}
+
+export interface PartitionValidationResult {
+  readonly ok: boolean;
+  readonly verdict: string;
+  readonly reason: string;
+  readonly findings: readonly ReviewFindingRecord[];
+}
+
+export interface SpecArtifactCriterion {
+  readonly criterion?: unknown;
+  readonly status?: unknown;
+  readonly exit_code?: unknown;
+  readonly proof_command?: unknown;
+  readonly evidence?: unknown;
+}
+
+export interface SpecArtifactData {
+  readonly head_sha?: unknown;
+  readonly verdict?: unknown;
+  readonly criteria_checked?: readonly SpecArtifactCriterion[];
+  readonly summary?: unknown;
+  readonly harness_problems?: readonly unknown[];
+}
+
+export interface CodexFallbackInput {
+  readonly comments?: readonly CodexCommentInput[] | undefined;
+  readonly expectedBotUserId?: number | undefined;
+  readonly expectedBotLogin?: string | undefined;
+  readonly codeClaudeDisabled?: boolean | undefined;
+  readonly securityClaudeDisabled?: boolean | undefined;
+  readonly codeLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
+  readonly securityLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
+  readonly codePartitionFailureClasses?:
+    | Readonly<Record<string, string | null>>
+    | undefined;
+  readonly securityPartitionFailureClasses?:
+    | Readonly<Record<string, string | null>>
+    | undefined;
+}
+
+export interface DegradationContextInput {
+  readonly isSameRepo?: boolean | undefined;
+  readonly automationDisabled?: boolean | undefined;
+  readonly codeReviewDisabled?: boolean | undefined;
+  readonly securityReviewDisabled?: boolean | undefined;
+  readonly codeProviderDisabled?: boolean | undefined;
+  readonly securityProviderDisabled?: boolean | undefined;
+  readonly specProviderDisabled?: boolean | undefined;
+  readonly codexProviderDisabled?: boolean | undefined;
+  readonly specLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
+}
+
+export interface ReducePrPipelineVerdictsParams {
+  readonly headSha: string;
+  readonly ctxResult: string;
+  readonly stage: string;
+  readonly runCodeReview: boolean;
+  readonly runSecurityReview: boolean;
+  readonly runSpecVerify: boolean;
+  readonly specEnabled: boolean;
+  readonly specSkip: boolean;
+  readonly securitySkipReason?: string | undefined;
+  readonly partitions: readonly IndexedPartitionContract[];
+  readonly expectedCoverageMode: CoverageMode;
+  readonly codeVerdictsByPartition?:
+    | Readonly<Record<string, PartitionVerdictEntry | null>>
+    | undefined;
+  readonly securityVerdictsByPartition?:
+    | Readonly<Record<string, PartitionVerdictEntry | null>>
+    | undefined;
+  readonly specResult?: string | undefined;
+  readonly specArtifactData?: SpecArtifactData | null | undefined;
+  readonly dependabotTier?: string | undefined;
+  readonly codexFallback?: CodexFallbackInput | undefined;
+  readonly isSameRepo?: boolean | undefined;
+  readonly degradation?: DegradationContextInput | undefined;
+}
+
+export interface ReducedFindingSummary {
+  readonly lane: "security" | "code";
+  readonly severity: string;
+  readonly path: string;
+  readonly line: number;
+  readonly message: string;
+  readonly action: string;
+}
+
+export interface ReducedPipelineVerdicts {
+  readonly codeVerdict: string;
+  readonly codeProvenance: string;
+  readonly securityVerdict: string;
+  readonly securityProvenance: string;
+  readonly securitySkipReason: string;
+  readonly specStatus: string;
+  readonly specProvenance: string;
+  readonly verifyHold: boolean;
+  readonly pipelineOutcome: "fail" | "hold" | "pass";
+  readonly shouldSetFailed: boolean;
+  readonly failureReasons: readonly string[];
+  readonly holdReasons: readonly string[];
+  readonly degradedReasons: readonly string[];
+  readonly codeFindingsCount: number;
+  readonly securityFindingsCount: number;
+  readonly findingsSummary: readonly ReducedFindingSummary[];
+  readonly partitionsEvaluated: number;
+}

@@ -1,0 +1,154 @@
+name: Verify Trigger
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for the trigger verification job. Required with no
+          default so private callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      app-label:
+        description: Comma- or space-separated label names the lanes App may apply.
+        type: string
+        required: false
+        default: ""
+      app-field-name:
+        description: Issue single-select field name resolved via GraphQL repository.issueFields.
+        type: string
+        required: false
+        default: ""
+      app-field-option-name:
+        description: Single-select option name resolved alongside app-field-name.
+        type: string
+        required: false
+        default: ""
+      bot-sender-ids:
+        description: Comma- or space-separated bot user IDs admitted on first attempt.
+        type: string
+        required: false
+        default: ""
+      trusted-workflow-run-path:
+        description: Workflow path whose default-branch workflow_run may trigger the caller.
+        type: string
+        required: false
+        default: ""
+      trusted-workflow-run-job:
+        description: Optional upstream job name or prefix required on trusted workflow_run.
+        type: string
+        required: false
+        default: ""
+      switch-name:
+        description: Optional stage/provider switch variable name to verify (`true` means disabled unless opt-in).
+        type: string
+        required: false
+        default: ""
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        required: false
+        default: automation.json
+      traceparent:
+        description: Optional W3C `traceparent` propagated from the caller.
+        type: string
+        required: false
+        default: ""
+    outputs:
+      proceed:
+        description: "`true` when trigger passes trusted-actor and kill-switch checks."
+        value: ${{ jobs.verify-trigger.outputs.proceed }}
+      reason:
+        description: Machine-readable gate verdict reason (`ok`, `automation-lanes-disabled`, etc.).
+        value: ${{ jobs.verify-trigger.outputs.reason }}
+      switch-enabled:
+        description: "`true` when organization/repository automation switches and named switch permit execution."
+        value: ${{ jobs.verify-trigger.outputs.switch-enabled }}
+      traceparent:
+        description: Propagated or derived W3C `traceparent`.
+        value: ${{ jobs.verify-trigger.outputs.traceparent }}
+
+permissions: {}
+
+jobs:
+  verify-trigger:
+    name: Verify Trigger
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      issues: read
+    env:
+      API_BUDGET_TOKEN: github-token
+    outputs:
+      proceed: ${{ steps.switches.outputs.proceed }}
+      reason: ${{ steps.switches.outputs.reason }}
+      switch-enabled: ${{ steps.switches.outputs.switch-enabled }}
+      traceparent: ${{ inputs.traceparent }}
+    steps:
+      - name: Set up pinned Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: "true"
+
+      - name: Download standards
+        id: standards
+        uses: $/.github/actions/download-standards
+
+      - name: Check trusted trigger
+        id: gate
+        uses: $/.github/actions/check-trusted-trigger
+        with:
+          standards-path: ${{ steps.standards.outputs.path }}
+          require-pr: "false"
+          require-kind: human
+          lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID || vars.FACTORY_LANES_APP_SENDER_ID }}
+          app-label: ${{ inputs.app-label }}
+          app-field-name: ${{ inputs.app-field-name }}
+          app-field-option-name: ${{ inputs.app-field-option-name }}
+          bot-sender-ids: ${{ inputs.bot-sender-ids }}
+          trusted-workflow-run-path: ${{ inputs.trusted-workflow-run-path }}
+          trusted-workflow-run-job: ${{ inputs.trusted-workflow-run-job }}
+
+      - name: Evaluate automation switches
+        id: switches
+        shell: bash
+        env:
+          GATE_PROCEED: ${{ steps.gate.outputs.proceed }}
+          GATE_REASON: ${{ steps.gate.outputs.reason }}
+          SWITCH_NAME: ${{ inputs.switch-name }}
+          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED || vars.FACTORY_LANES_ENABLED }}
+          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED }}
+          METERED_ON: ${{ vars.METERED_API_KEYS_ENABLED }}
+          LEGACY_API_OFF: ${{ vars.CLAUDE_API_KEYS_DISABLED }}
+          NAMED_VAR: ${{ vars[inputs.switch-name] }}
+        run: |
+          set -euo pipefail
+          lanes_ok="false"
+          [[ "$ORG_ON" == "true" && ( -z "$REPO_ON" || "$REPO_ON" == "true" ) ]] && lanes_ok="true"
+          switch_ok="$lanes_ok"
+          if [[ "$SWITCH_NAME" == "METERED_API_KEYS_ENABLED" ]]; then
+            [[ "$lanes_ok" == "true" && ( "$METERED_ON" == "true" || ( -z "$METERED_ON" && -n "$LEGACY_API_OFF" && "$LEGACY_API_OFF" != "true" ) ) ]] && switch_ok="true" || switch_ok="false"
+          elif [[ -n "$SWITCH_NAME" && "$NAMED_VAR" == "true" ]]; then
+            switch_ok="false"
+          fi
+          proceed="false"; reason="$GATE_REASON"
+          if [[ "$GATE_PROCEED" == "true" && "$lanes_ok" == "true" && "$switch_ok" == "true" ]]; then
+            proceed="true"
+          elif [[ "$lanes_ok" != "true" ]]; then
+            reason="automation-lanes-disabled"
+          elif [[ "$switch_ok" != "true" ]]; then
+            reason="switch-disabled"
+          fi
+          printf 'proceed=%s\nreason=%s\nswitch-enabled=%s\n' "$proceed" "$reason" "$switch_ok" >>"$GITHUB_OUTPUT"
+
+      - name: Report API budget
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/report-api-budget
+        with:
+          tokens: github-token

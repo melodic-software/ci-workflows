@@ -1,21 +1,24 @@
 #!/usr/bin/env node
 /**
- * Fleet-safe static-analysis ratchet orchestrator for `factory-checks.yml`.
+ * Fleet-safe static-analysis ratchet orchestrator for `run-checks.yml`.
  * Supports single-tool (`--tool` / `STATIC_ANALYSIS_TOOL`) and single-pass batched
- * (`--tools=osv-scanner,biome,ruff,knip,vulture` / `STATIC_ANALYSIS_TOOLS`) execution
- * sharing one `git ls-files`, one `git diff`, and one base-ref resolution.
+ * (`--tools=osv-scanner,biome,ruff,knip,vulture,ast-grep,golangci` / `STATIC_ANALYSIS_TOOLS`)
+ * execution sharing one `git ls-files`, one `git diff`, and one base-ref resolution.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { STATIC_ANALYSIS_TOOLS } from "#factory-core/checks";
+import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+
+import { checkAstGrep } from "./tools/ast-grep.mjs";
 import { checkBiome } from "./tools/biome.mjs";
 import {
   createRepoSnapshot,
   resolveGitBaseRef,
 } from "./tools/git-snapshots.mjs";
+import { checkGolangci } from "./tools/golangci.mjs";
 import { checkKnip } from "./tools/knip.mjs";
 import { checkOsvScanner } from "./tools/osv.mjs";
 import { checkRuff } from "./tools/ruff.mjs";
@@ -30,7 +33,15 @@ const TOOL_RUNNERS = new Map([
   ["ruff", checkRuff],
   ["knip", checkKnip],
   ["vulture", checkVulture],
+  ["ast-grep", checkAstGrep],
+  ["golangci", checkGolangci],
 ]);
+
+function normalizeModeValue(mode) {
+  return mode === "enforcing" || mode === "advisory" || mode === "auto"
+    ? mode
+    : undefined;
+}
 
 /** @param {string} rootDir @param {string} configPath */
 function loadRatchetConfigDocument(rootDir, configPath) {
@@ -45,12 +56,7 @@ function loadRatchetConfigDocument(rootDir, configPath) {
     out[tool] = {
       maxFindings:
         typeof entry.maxFindings === "number" ? entry.maxFindings : undefined,
-      mode:
-        entry.mode === "enforcing" ||
-        entry.mode === "advisory" ||
-        entry.mode === "auto"
-          ? entry.mode
-          : undefined,
+      mode: normalizeModeValue(entry.mode),
     };
   }
   return out;
@@ -64,6 +70,19 @@ function normalizeExplicitMode(raw) {
     : undefined;
 }
 
+function readRawToolsArgument(argv, env) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] ?? "";
+    if (arg.startsWith("--tools=") || arg.startsWith("--tool=")) {
+      return arg.slice(arg.indexOf("=") + 1);
+    }
+    if ((arg === "--tools" || arg === "--tool") && i + 1 < argv.length) {
+      return argv[i + 1] ?? "";
+    }
+  }
+  return (env.STATIC_ANALYSIS_TOOLS || env.STATIC_ANALYSIS_TOOL || "").trim();
+}
+
 /**
  * Parse requested tools from CLI flags (`--tools=...` / `--tool=...`) or env vars.
  * @param {readonly string[]} argv
@@ -71,18 +90,7 @@ function normalizeExplicitMode(raw) {
  * @returns {string[]}
  */
 export function parseRequestedTools(argv, env = process.env) {
-  let raw = "";
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i] ?? "";
-    if (arg.startsWith("--tools=") || arg.startsWith("--tool=")) {
-      raw = arg.slice(arg.indexOf("=") + 1);
-    } else if ((arg === "--tools" || arg === "--tool") && i + 1 < argv.length) {
-      raw = argv[++i] ?? "";
-    }
-  }
-  if (!raw) {
-    raw = (env.STATIC_ANALYSIS_TOOLS || env.STATIC_ANALYSIS_TOOL || "").trim();
-  }
+  const raw = readRawToolsArgument(argv, env);
   const seen = new Set();
   /** @type {string[]} */
   const tools = [];
@@ -101,6 +109,47 @@ export function parseRequestedTools(argv, env = process.env) {
   return tools;
 }
 
+function buildExecutionErrorResult(tool, mode, error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return {
+    tool,
+    ok: false,
+    mode,
+    skipped: false,
+    blockingFindings: [],
+    advisoryFindings: [],
+    report: { summary: `execution error: ${message}` },
+    summaryMarkdown: `### ${tool} (${mode})\n\n- **Status:** fail\n- **Error:** ${message}\n`,
+    errorMessage: message,
+  };
+}
+
+function executeBatchTool(tool, shared) {
+  const runner = TOOL_RUNNERS.get(tool);
+  if (!runner) throw new Error(`unsupported tool "${tool}"`);
+  const ratchetCfg = shared.ratchetDoc[tool] ?? {};
+  const mode =
+    normalizeExplicitMode(shared.opts.modesByTool?.[tool]) ??
+    normalizeExplicitMode(shared.opts.mode) ??
+    ratchetCfg.mode ??
+    "auto";
+  try {
+    return runner({
+      rootDir: shared.rootDir,
+      env: shared.env,
+      mode,
+      maxFindings: ratchetCfg.maxFindings,
+      snapshot: shared.snapshot,
+      standardsDir: shared.standardsDir,
+      includePlugins: shared.includePlugins,
+      actionDir: ACTION_DIR,
+    });
+  } catch (error) {
+    if (!shared.opts.isolateErrors) throw error;
+    return buildExecutionErrorResult(tool, mode, error);
+  }
+}
+
 /**
  * Run one or more static-analysis tools in a single pass sharing one git snapshot.
  * @param {Record<string, any>} opts
@@ -117,50 +166,24 @@ export function runStaticAnalysisBatch(opts) {
       ? createRepoSnapshot(rootDir, opts.baseRef || "")
       : null;
   const standardsDir = (opts.standardsDir || "").trim();
-  const includePlugins = opts.includePlugins !== false;
+  const includePlugins =
+    typeof opts.includePlugins !== "boolean" || opts.includePlugins;
 
   /** @type {Record<string, any>} */
   const resultsByTool = {};
   let allOk = true;
-
   for (const tool of opts.tools) {
-    const runner = TOOL_RUNNERS.get(tool);
-    if (!runner) throw new Error(`unsupported tool "${tool}"`);
-    const ratchetCfg = ratchetDoc[tool] ?? {};
-    const mode =
-      normalizeExplicitMode(opts.modesByTool?.[tool]) ??
-      normalizeExplicitMode(opts.mode) ??
-      ratchetCfg.mode ??
-      "auto";
-    try {
-      const result = runner({
-        rootDir,
-        env,
-        mode,
-        maxFindings: ratchetCfg.maxFindings,
-        snapshot,
-        standardsDir,
-        includePlugins,
-        actionDir: ACTION_DIR,
-      });
-      resultsByTool[tool] = result;
-      if (!result.ok) allOk = false;
-    } catch (error) {
-      if (!opts.isolateErrors) throw error;
-      const message = error instanceof Error ? error.message : String(error);
-      allOk = false;
-      resultsByTool[tool] = {
-        tool,
-        ok: false,
-        mode,
-        skipped: false,
-        blockingFindings: [],
-        advisoryFindings: [],
-        report: { summary: `execution error: ${message}` },
-        summaryMarkdown: `### ${tool} (${mode})\n\n- **Status:** fail\n- **Error:** ${message}\n`,
-        errorMessage: message,
-      };
-    }
+    const result = executeBatchTool(tool, {
+      opts,
+      rootDir,
+      env,
+      ratchetDoc,
+      snapshot,
+      standardsDir,
+      includePlugins,
+    });
+    resultsByTool[tool] = result;
+    if (!result.ok) allOk = false;
   }
   return { ok: allOk, orderedTools: [...opts.tools], resultsByTool, snapshot };
 }
@@ -179,6 +202,48 @@ export function runStaticAnalysisCheck(opts) {
 
 /** @param {string} tool */
 const envKeyForTool = (tool) => tool.toUpperCase().replaceAll("-", "_");
+
+function writeGitHubOutputs(batch) {
+  if (!process.env.GITHUB_OUTPUT) return;
+  const lines = STATIC_ANALYSIS_TOOLS.map((tool) => {
+    const res = batch.resultsByTool[tool];
+    const outcome = res ? (res.ok ? "success" : "failure") : "skipped";
+    return `${tool}-outcome=${outcome}`;
+  });
+  fs.appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join("\n")}\n`, "utf8");
+}
+
+function writeToolBatchSummary(tool, result) {
+  if (process.env.GITHUB_STEP_SUMMARY && result.summaryMarkdown) {
+    fs.appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      `${result.summaryMarkdown}\n`,
+      "utf8",
+    );
+  }
+  if (result.errorMessage) {
+    process.stderr.write(`[error] ${tool}: ${result.errorMessage}\n`);
+  }
+  for (const item of result.blockingFindings) {
+    const loc = item.line ? `:${String(item.line)}` : "";
+    process.stderr.write(
+      `[error] ${item.file}${loc}: [${item.code}] ${item.message}\n`,
+    );
+  }
+  for (const item of result.advisoryFindings.slice(0, 25)) {
+    const loc = item.line ? `:${String(item.line)}` : "";
+    process.stdout.write(
+      `[advisory] ${item.file}${loc}: [${item.code}] ${item.message}\n`,
+    );
+  }
+  process.stdout.write(`${tool} (${result.mode}): ${result.report.summary}.\n`);
+}
+
+function writeBatchSummaries(batch) {
+  for (const tool of batch.orderedTools) {
+    writeToolBatchSummary(tool, batch.resultsByTool[tool]);
+  }
+}
 
 function main() {
   /** @type {string[]} */
@@ -219,45 +284,8 @@ function main() {
     isolateErrors: requestedTools.length > 1,
   });
 
-  if (process.env.GITHUB_OUTPUT) {
-    const lines = STATIC_ANALYSIS_TOOLS.map((tool) => {
-      const res = batch.resultsByTool[tool];
-      return `${tool}-outcome=${!res ? "skipped" : res.ok ? "success" : "failure"}`;
-    });
-    fs.appendFileSync(
-      process.env.GITHUB_OUTPUT,
-      `${lines.join("\n")}\n`,
-      "utf8",
-    );
-  }
-
-  for (const tool of batch.orderedTools) {
-    const result = batch.resultsByTool[tool];
-    if (process.env.GITHUB_STEP_SUMMARY && result.summaryMarkdown) {
-      fs.appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
-        `${result.summaryMarkdown}\n`,
-        "utf8",
-      );
-    }
-    if (result.errorMessage) {
-      process.stderr.write(`[error] ${tool}: ${result.errorMessage}\n`);
-    }
-    for (const item of result.blockingFindings) {
-      process.stderr.write(
-        `[error] ${item.file}${item.line ? `:${String(item.line)}` : ""}: [${item.code}] ${item.message}\n`,
-      );
-    }
-    for (const item of result.advisoryFindings.slice(0, 25)) {
-      process.stdout.write(
-        `[advisory] ${item.file}${item.line ? `:${String(item.line)}` : ""}: [${item.code}] ${item.message}\n`,
-      );
-    }
-    process.stdout.write(
-      `${tool} (${result.mode}): ${result.report.summary}.\n`,
-    );
-  }
-
+  writeGitHubOutputs(batch);
+  writeBatchSummaries(batch);
   if (!batch.ok) process.exit(1);
 }
 

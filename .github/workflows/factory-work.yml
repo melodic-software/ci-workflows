@@ -408,29 +408,8 @@ jobs:
           BRANCH: ${{ needs.push-work.outputs.branch }}
           NORMALIZE_INPUT: ${{ runner.temp }}/factory-work-pr-body-input.json
           NORMALIZED_BODY_FILE: ${{ runner.temp }}/factory-work-pr-body.md
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs"), path = require("node:path"), e = process.env;
-            let should = false;
-            const fp = e.ARTIFACT_NAME ? path.join(e.OUTPUT_DIR, e.ARTIFACT_NAME) : "";
-            if (fp && e.PUSHED === "true" && e.BRANCH && fs.existsSync(fp)) {
-              const data = JSON.parse(fs.readFileSync(fp, "utf8"));
-              if (String(data.status || "needs-human") === "ready") {
-                let requiredSections;
-                try { const p = JSON.parse(e.REQUIRED_SECTIONS || "[]"); if (Array.isArray(p) && p.length) requiredSections = p.map((s) => String(s || "").trim()).filter(Boolean); } catch {}
-                const tdd = data.tdd_proof || {}, cmd = tdd.test_command || tdd.proof_command, bt = String.fromCharCode(96);
-                const verificationNote = cmd ? "Ran " + bt + cmd + bt + " inside the isolated factory-work leg." : "Verified inside the isolated factory-work leg prior to patch export.";
-                fs.writeFileSync(e.NORMALIZE_INPUT, JSON.stringify({
-                  body: String(data.pr_body || ""), ...(requiredSections?.length ? { requiredSections } : {}),
-                  summary: String(data.summary || ""), issueNumber: (e.SELECTED_ISSUE || "").trim(),
-                  verificationNote, outputFile: e.NORMALIZED_BODY_FILE,
-                }), "utf8");
-                should = true;
-              }
-            }
-            fs.appendFileSync(e.GITHUB_OUTPUT, "should-normalize=" + String(should) + "\n");
-          '
+          LEG_LABEL: factory-work
+        run: node .github/scripts/stage-workflow-payload.mjs work-push-payload
 
       - name: Normalize PR body via factory-core
         id: normalize-pr-body

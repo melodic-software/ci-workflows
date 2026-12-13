@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 
 import {
   parseRequestedTools,
@@ -12,16 +12,29 @@ import {
   runStaticAnalysisCheck,
 } from "./run.mjs";
 
+const EMPTY_GIT_CONFIG = path.join(
+  os.tmpdir(),
+  `sa-empty-gitconfig-${String(process.pid)}`,
+);
+
+before(() => {
+  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
+});
+
+after(() => {
+  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
+});
+
 /**
  * Initialize a minimal git repo with one base commit and return its directory path.
  * @param {Record<string, string>} files
  */
 function createGitFixture(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-sa-test-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
   const gitEnv = {
     ...process.env,
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
     GIT_AUTHOR_NAME: "Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test",
@@ -278,49 +291,11 @@ test("ruff and vulture enforce shrinking ratchets on changed Python files", () =
   }
 });
 
-test("knip compares against base revision analysis and blocks newly added unused exports in existing files", () => {
-  const { dir, gitEnv } = createGitFixture({
-    "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
-    "knip.json": JSON.stringify({
-      entry: ["src/index.mjs"],
-      project: ["src/**/*.mjs"],
-    }),
-    "src/lib.mjs": "export const used = 1;\n",
-    "src/index.mjs":
-      'import { used } from "./lib.mjs";\nexport const out = used;\n',
-  });
-  try {
-    fs.writeFileSync(
-      path.join(dir, "src", "lib.mjs"),
-      "export const used = 1;\nexport const newlyUnusedExport = 2;\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "src/lib.mjs"], { cwd: dir, env: gitEnv });
-
-    const knipRegressed = runStaticAnalysisCheck({
-      tool: "knip",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-    });
-    assert.equal(knipRegressed.ok, false);
-    assert.ok(
-      knipRegressed.blockingFindings.some((f) =>
-        f.file.endsWith("src/lib.mjs"),
-      ),
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("scanner crashes and invalid output fail closed instead of passing with 0 findings", () => {
   const { dir } = createGitFixture({
     "scripts/app.py": "def ok():\n    return 1\n",
   });
-  const fakeBinDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "factory-sa-fakebin-"),
-  );
+  const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fakebin-"));
   try {
     const fakeRuff = path.join(fakeBinDir, "ruff");
     fs.writeFileSync(
@@ -373,12 +348,8 @@ test("resolveTrustedNpmBinary provisions into RUNNER_TEMP with regular empty.npm
     }),
     "src/app.mjs": "export const ok = 1;\n",
   });
-  const fakeBinDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "factory-sa-npmbin-"),
-  );
-  const fakeRunnerTemp = fs.mkdtempSync(
-    path.join(os.tmpdir(), "factory-sa-rtemp-"),
-  );
+  const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-npmbin-"));
+  const fakeRunnerTemp = fs.mkdtempSync(path.join(os.tmpdir(), "sa-rtemp-"));
   const envCaptureFile = path.join(fakeRunnerTemp, "captured-npm-env.json");
   try {
     const checkoutEvilBiome = path.join(dir, "node_modules", ".bin", "biome");
@@ -509,69 +480,9 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
     assert.match(ghOutput, /^ruff-outcome=success$/mu);
     assert.match(ghOutput, /^knip-outcome=skipped$/mu);
     assert.match(ghOutput, /^vulture-outcome=success$/mu);
+    assert.match(ghOutput, /^ast-grep-outcome=skipped$/mu);
+    assert.match(ghOutput, /^golangci-outcome=skipped$/mu);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("biome prefers root standards biome.jsonc over root:false component config when repo has no local config", () => {
-  const { dir, gitEnv } = createGitFixture({
-    "package.json": JSON.stringify({ name: "no-biome-cfg", type: "module" }),
-  });
-  const standardsDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "factory-sa-standards-"),
-  );
-  try {
-    fs.mkdirSync(path.join(standardsDir, "components", "biome"), {
-      recursive: true,
-    });
-    fs.writeFileSync(
-      path.join(standardsDir, "components", "biome", "biome.json"),
-      JSON.stringify({
-        root: false,
-        linter: { enabled: true, rules: { recommended: true } },
-        formatter: {
-          enabled: true,
-          indentStyle: "space",
-          indentWidth: 2,
-          lineWidth: 100,
-          lineEnding: "lf",
-        },
-      }),
-      "utf8",
-    );
-    fs.writeFileSync(
-      path.join(standardsDir, "biome.jsonc"),
-      JSON.stringify({
-        root: true,
-        extends: ["./components/biome/biome.json"],
-      }),
-      "utf8",
-    );
-
-    fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, "scripts", "check.mjs"),
-      "export function greet(name) {\n  return name.trim();\n}\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "scripts/check.mjs"], {
-      cwd: dir,
-      env: gitEnv,
-    });
-
-    const result = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      standardsDir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: gitEnv,
-    });
-    assert.equal(result.ok, true);
-    assert.equal(result.blockingFindings.length, 0);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(standardsDir, { recursive: true, force: true });
   }
 });

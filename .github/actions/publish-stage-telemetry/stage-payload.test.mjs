@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
 
+import { executeCommandAsync } from "../run-automation-core/cli.ts";
 import { buildTelemetryPayload } from "./stage-payload.mjs";
 
 test("buildTelemetryPayload builds agent-leg telemetry payload cleanly", () => {
@@ -208,4 +213,102 @@ test("buildTelemetryPayload parses cacheCreationTokens, stopReason, and fallback
     OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
   assert.equal(invalidPayload.cacheCreationTokens, undefined);
+});
+
+test("buildTelemetryPayload derives URLs and forwards provider, harness, and workType for automation core", async () => {
+  const payload = buildTelemetryPayload({
+    CORE_ENGINE: "automation",
+    PIPELINE_NAME: "run-agent-stage",
+    TASK_NAME: "code-review",
+    STAGE: "code-review",
+    CAPABILITY: "pull-request-review",
+    TASK_RESULT: "success",
+    ENTITY_KIND: "pr",
+    ENTITY_ID: "42",
+    GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+    GITHUB_SERVER_URL: "https://github.com",
+    RUN_ID: "99",
+    RUNNER_OS: "Linux",
+    PROVIDER: "openai",
+    HARNESS: "codex-cli",
+    WORK_TYPE: "review",
+    OTEL_FILE: "/tmp/telemetry/otel.jsonl",
+    LIFECYCLE_FILE: "/tmp/telemetry/lifecycle-event.v1.jsonl",
+  });
+  assert.equal(
+    payload.runUrl,
+    "https://github.com/melodic-software/ci-workflows/actions/runs/99",
+  );
+  assert.equal(
+    payload.entityUrl,
+    "https://github.com/melodic-software/ci-workflows/pull/42",
+  );
+  assert.equal(payload.runner, "Linux");
+  assert.equal(payload.provider, "openai");
+  assert.equal(payload.harness, "codex-cli");
+  assert.equal(payload.workType, "review");
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-telemetry-e2e-"));
+  try {
+    const otelFile = path.join(tmpDir, "otel.jsonl");
+    const lifecycleFile = path.join(tmpDir, "lifecycle-event.v1.jsonl");
+    const e2ePayload = buildTelemetryPayload({
+      CORE_ENGINE: "automation",
+      PIPELINE_NAME: "run-agent-stage",
+      TASK_NAME: "code-review",
+      STAGE: "code-review",
+      CAPABILITY: "pull-request-review",
+      TASK_RESULT: "success",
+      ENTITY_KIND: "pr",
+      ENTITY_ID: "42",
+      GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+      GITHUB_SERVER_URL: "https://github.com",
+      RUN_ID: "99",
+      RUNNER_OS: "Linux",
+      MODELS: "gpt-5.4",
+      OTEL_FILE: otelFile,
+      LIFECYCLE_FILE: lifecycleFile,
+    });
+    await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: process.cwd(),
+      stage: "code-review",
+      payload: e2ePayload,
+    });
+    const req = createRequire(import.meta.url);
+    const mod = req("ajv/dist/2020.js");
+    const Ajv2020 = typeof mod === "function" ? mod : mod.default;
+    const ajv = new Ajv2020({ allErrors: true, strict: false });
+    ajv.addFormat("uri", /^https?:\/\/\S+$/u);
+    ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
+    const schema = JSON.parse(
+      fs.readFileSync(
+        path.join(
+          process.cwd(),
+          "schemas",
+          "v1",
+          "lifecycle-event.schema.json",
+        ),
+        "utf8",
+      ),
+    );
+    const validate = ajv.compile(schema);
+    const events = fs
+      .readFileSync(lifecycleFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    assert.equal(events.length, 1);
+    assert.equal(validate(events[0]), true, JSON.stringify(validate.errors));
+    assert.equal(
+      events[0].workItemRef.url,
+      "https://github.com/melodic-software/ci-workflows/pull/42",
+    );
+    assert.equal(
+      events[0].runRef.url,
+      "https://github.com/melodic-software/ci-workflows/actions/runs/99",
+    );
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

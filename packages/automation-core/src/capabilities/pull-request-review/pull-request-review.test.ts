@@ -1,0 +1,403 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { ResolvedAutomationConfig } from "#shared/kernel/index.ts";
+
+import {
+  AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
+  assertSoundPrVerdict,
+  assertSoundSpecVerifyArtifact,
+  CODEX_CODE_REQUEST_MARKER_PREFIX,
+  detectOpenPrOverlap,
+  evaluatePrReadiness,
+  evaluateStackFrontier,
+  planStageExecution,
+  reducePrPipelineVerdicts,
+  runPipeline,
+  SoundnessViolationError,
+  scoreMergeRisk,
+  shouldSkipSecurityReview,
+  shouldSkipSpecVerify,
+} from "./index.ts";
+
+const HEAD_SHA = "a".repeat(40);
+
+test("D3 shouldSkipSpecVerify short-circuits missing linked-issue criteria before NEVER_SKIP_SPEC_PATTERNS", () => {
+  const workflowFiles = [
+    { filename: ".github/workflows/ci.yml" },
+    { filename: "AGENTS.md" },
+    {
+      filename:
+        "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
+    },
+  ];
+
+  const skipMissingBool = shouldSkipSpecVerify({
+    files: workflowFiles,
+    hasLinkedIssueCriteria: false,
+  });
+  assert.equal(skipMissingBool.skip, true);
+  assert.equal(skipMissingBool.verdict, "skip");
+
+  const skipZeroCount = shouldSkipSpecVerify({
+    files: workflowFiles,
+    linkedIssueCriteriaCount: 0,
+  });
+  assert.equal(skipZeroCount.skip, true);
+
+  const requireWhenPresent = shouldSkipSpecVerify({
+    files: workflowFiles,
+    hasLinkedIssueCriteria: true,
+    linkedIssueCriteriaCount: 2,
+  });
+  assert.equal(requireWhenPresent.skip, false);
+  assert.equal(requireWhenPresent.unskippedPaths.length, 3);
+  assert.equal(
+    shouldSkipSpecVerify({
+      files: [{ filename: "docs/guide.md" }],
+      filesTruncated: true,
+    }).skip,
+    false,
+  );
+  const noFiles = shouldSkipSpecVerify({
+    files: [],
+    hasLinkedIssueCriteria: true,
+    skipPaths: ["docs/*.md"],
+  });
+  assert.equal(noFiles.skip, false);
+  assert.match(noFiles.reason, /no files/iu);
+
+  const noSkipPaths = shouldSkipSpecVerify({
+    files: [{ filename: "docs/a.md" }],
+    hasLinkedIssueCriteria: true,
+    skipPaths: [],
+  });
+  assert.equal(noSkipPaths.skip, false);
+  assert.match(noSkipPaths.reason, /no skipPaths/iu);
+  assert.equal(
+    shouldSkipSpecVerify({
+      files: [{ filename: "docs/a.md" }],
+      hasLinkedIssueCriteria: true,
+      skipPaths: ["docs/*.md"],
+    }).skip,
+    true,
+  );
+  assert.equal(
+    shouldSkipSpecVerify({
+      files: [{ filename: "docs/nested/a.md" }],
+      hasLinkedIssueCriteria: true,
+      skipPaths: ["docs/*.md"],
+    }).skip,
+    false,
+  );
+  assert.equal(
+    shouldSkipSpecVerify({
+      files: [
+        { filename: "nested/dir/notes.md" },
+        { filename: "docs/v1.md" },
+        { filename: "changelogs/a/b.txt" },
+      ],
+      hasLinkedIssueCriteria: true,
+      skipPaths: ["**/notes.md", "docs/??.md", "changelogs/**"],
+    }).skip,
+    true,
+  );
+});
+
+test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", () => {
+  const risk = scoreMergeRisk({
+    files: [
+      {
+        filename: ".github/workflows/deploy.yml",
+        additions: 20,
+        deletions: 5,
+        changes: 25,
+      },
+    ],
+  });
+  assert.equal(risk.escalateToLlm, true);
+  assert.equal(risk.tier, "medium");
+
+  const highRisk = scoreMergeRisk({
+    files: [
+      { filename: "src/auth.ts", additions: 5, deletions: 0, changes: 5 },
+      { filename: "src/lock.ts", additions: 5, deletions: 0, changes: 5 },
+    ],
+    escalateOn: [],
+  });
+  assert.equal(highRisk.score, 55);
+  assert.equal(highRisk.tier, "high");
+  assert.equal(highRisk.escalateToLlm, false);
+
+  const criticalRisk = scoreMergeRisk({
+    files: [
+      { filename: "src/auth.ts", additions: 5, deletions: 0, changes: 5 },
+      { filename: "db/schema.sql", additions: 5, deletions: 0, changes: 5 },
+      { filename: "src/lock.ts", additions: 5, deletions: 0, changes: 5 },
+    ],
+    escalateOn: [],
+  });
+  assert.equal(criticalRisk.score, 80);
+  assert.equal(criticalRisk.tier, "critical");
+  assert.equal(criticalRisk.escalateToLlm, true);
+
+  const zeroOrDerivedChanges = scoreMergeRisk({
+    files: [
+      JSON.parse('{"filename":"src/app.ts","additions":300,"deletions":250}'),
+    ],
+  });
+  assert.equal(zeroOrDerivedChanges.totalChangedLines, 550);
+  assert.equal(
+    shouldSkipSecurityReview({
+      files: [{ filename: "AGENTS.md" }],
+      mergeRiskTier: "low",
+    }).skip,
+    false,
+  );
+  assert.equal(
+    shouldSkipSecurityReview({
+      files: [{ filename: "docs/guide.md" }],
+      mergeRiskTier: "low",
+    }).skip,
+    true,
+  );
+  for (const unsafeFile of [
+    { filename: "   " },
+    { filename: "docs\\guide.md" },
+    { filename: "docs/\0guide.md" },
+    { filename: "/docs/guide.md" },
+    { filename: "./docs/guide.md" },
+    { filename: "docs/sub/../guide.md" },
+    { filename: "src/app.ts" },
+    { filename: "docs/guide.md", isBinary: true },
+    { filename: "docs/guide.md", isSubmodule: true },
+    { filename: "docs/guide.md", oldMode: "120000" },
+    { filename: "docs/guide.md", newMode: "100755" },
+    { filename: "docs/guide.md", previousFilename: "src/app.ts" },
+  ]) {
+    assert.equal(
+      shouldSkipSecurityReview({
+        files: [unsafeFile],
+        mergeRiskTier: "low",
+      }).skip,
+      false,
+    );
+  }
+  assert.equal(
+    shouldSkipSecurityReview({
+      files: [JSON.parse("null")],
+      mergeRiskTier: "low",
+    }).skip,
+    false,
+  );
+  assert.equal(
+    shouldSkipSecurityReview({
+      files: [{ filename: "docs/guide.md" }],
+      mergeRiskTier: "low",
+      filesTruncated: true,
+    }).skip,
+    false,
+  );
+  assert.equal(
+    shouldSkipSecurityReview({
+      files: [{ filename: "docs/guide.md" }],
+      mergeRiskTier: "medium",
+    }).skip,
+    false,
+  );
+});
+
+test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates only on restricted paths", () => {
+  const advisory = detectOpenPrOverlap({
+    currentPrNumber: 10,
+    changedFiles: ["src/a.ts", "src/b.ts"],
+    openPrs: [
+      { prNumber: 10, changedFiles: [".github/workflows/ci.yml"] },
+      { prNumber: 12, changedFiles: ["src/b.ts", "src/c.ts"] },
+    ],
+  });
+  assert.equal(advisory.hasOverlap, true);
+  assert.equal(advisory.shouldEscalate, false);
+  assert.equal(advisory.severity, "advisory");
+
+  const escalated = detectOpenPrOverlap({
+    currentPrNumber: 10,
+    changedFiles: [
+      "schemas/v1/spec-verify.schema.json",
+      "packages/automation-core/src/shared/kernel/types.ts",
+    ],
+    openPrs: [
+      { prNumber: 15, changedFiles: ["schemas/v1/spec-verify.schema.json"] },
+    ],
+  });
+  assert.equal(escalated.hasOverlap, true);
+  assert.equal(escalated.shouldEscalate, true);
+  assert.equal(escalated.severity, "escalate");
+  assert.deepEqual(escalated.restrictedOverlappingFiles, [
+    "schemas/v1/spec-verify.schema.json",
+  ]);
+});
+
+test("Draft 2020-12 spec-verify soundness rejects empty criteria or missing evidence on pass", () => {
+  assert.throws(
+    () =>
+      assertSoundSpecVerifyArtifact(
+        { head_sha: HEAD_SHA, verdict: "pass", criteria_checked: [] },
+        HEAD_SHA,
+      ),
+    SoundnessViolationError,
+  );
+  assert.throws(
+    () =>
+      assertSoundSpecVerifyArtifact(
+        {
+          head_sha: HEAD_SHA,
+          verdict: "pass",
+          criteria_checked: [
+            {
+              status: "pass",
+              exit_code: 0,
+              proof_command: "node --test",
+              evidence: "   ",
+            },
+          ],
+        },
+        HEAD_SHA,
+      ),
+    SoundnessViolationError,
+  );
+  const valid = assertSoundSpecVerifyArtifact(
+    {
+      head_sha: HEAD_SHA,
+      verdict: "pass",
+      criteria_checked: [
+        {
+          status: "pass",
+          exit_code: 0,
+          proof_command: "node --test",
+          evidence: "5 passed",
+        },
+      ],
+    },
+    HEAD_SHA,
+  );
+  assert.equal(valid.verdict, "pass");
+});
+
+test("verdict reducer validates partitions cleanly and enforces spec-verify and degradation rules", () => {
+  const missingEvidenceOutcome = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: false,
+    runSpecVerify: true,
+    specEnabled: true,
+    specSkip: false,
+    partitions: [
+      {
+        id: "01",
+        partitionId: "partition-01",
+        requiredFilesReviewed: ["src/a.ts"],
+      },
+    ],
+    expectedCoverageMode: "partitioned",
+    codeVerdictsByPartition: {
+      "partition-01": {
+        data: {
+          head_sha: HEAD_SHA,
+          coverage_mode: "partitioned",
+          files_reviewed: ["src/a.ts"],
+          verdict: "pass",
+          findings: [],
+        },
+      },
+    },
+    specResult: "success",
+    specArtifactData: {
+      head_sha: HEAD_SHA,
+      verdict: "pass",
+      criteria_checked: [
+        {
+          status: "pass",
+          exit_code: 0,
+          proof_command: "node --test",
+          evidence: "",
+        },
+      ],
+    },
+  });
+  assert.equal(missingEvidenceOutcome.pipelineOutcome, "fail");
+  assert.equal(missingEvidenceOutcome.specStatus, "fail");
+
+  const sameRepoOff = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: false,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: [],
+    expectedCoverageMode: "full",
+    isSameRepo: true,
+    degradation: { isSameRepo: true, automationDisabled: true },
+  });
+  assert.equal(sameRepoOff.pipelineOutcome, "pass");
+  assert.equal(
+    sameRepoOff.codeProvenance,
+    AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
+  );
+  assert.ok(CODEX_CODE_REQUEST_MARKER_PREFIX.includes("automation-codex"));
+});
+
+test("PR readiness, frontier, DAG planner, and pipeline runner compose cleanly", async () => {
+  const readySnap = {
+    number: 42,
+    headSha: HEAD_SHA,
+    baseRef: "main",
+    state: "OPEN" as const,
+    isDraft: false,
+    mergeable: "MERGEABLE" as const,
+    reviewDecision: "APPROVED" as const,
+    ownerGatePending: false,
+    hadPreviousPassingCi: true,
+    unresolvedThreads: [],
+    checks: [{ kind: "check" as const, name: "ci", state: "SUCCESS" as const }],
+  };
+  const verdict = assertSoundPrVerdict(
+    readySnap,
+    evaluatePrReadiness(readySnap),
+  );
+  assert.equal(verdict.status, "READY");
+  assert.equal(evaluateStackFrontier([readySnap]).frontierPr, null);
+  assert.equal(
+    planStageExecution({
+      executionMode: "sync",
+      enabledStages: ["spec-verify", "code-review"],
+    }).waves.length,
+    2,
+  );
+  const res = await runPipeline({
+    handler: {
+      stageId: "code-review",
+      requiredEffect: "read-only",
+      execute: async () => ({
+        ok: true as const,
+        value: {
+          stageId: "code-review",
+          status: "pass" as const,
+          summary: "ok",
+        },
+      }),
+    },
+    ctx: {
+      repo: { owner: "melodic-software", name: "ci-workflows", id: "1" },
+      subject: { kind: "pr" as const, id: "42", number: 42, headSha: HEAD_SHA },
+      traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+      config: {} as ResolvedAutomationConfig,
+    },
+  });
+  assert.equal(res.ok, true);
+});

@@ -10,7 +10,8 @@ import path from "node:path";
 import {
   evaluateStaticAnalysisRatchet,
   parseOsvJsonFindings,
-} from "#factory-core/checks";
+} from "#automation-core/checks";
+
 import { LOCKFILE_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
@@ -40,7 +41,7 @@ function resolveOsvBinary(actionDir, env) {
 function runOsvScanner(cwd, env, binary) {
   const outFile = path.join(
     os.tmpdir(),
-    `factory-osv-${String(process.pid)}-${String(Date.now())}.json`,
+    `sa-osv-${String(process.pid)}-${String(process.hrtime.bigint())}.json`,
   );
   try {
     const res = spawnSync(
@@ -117,9 +118,9 @@ export function checkOsvScanner(ctx) {
   return evaluateStaticAnalysisRatchet({
     tool: "osv-scanner",
     findings,
-    ...(baseFindings !== undefined ? { baseFindings } : {}),
+    ...(baseFindings === undefined ? {} : { baseFindings }),
     ...(changedLocks ? { changedFiles: changedLocks } : {}),
-    ...(maxFindings !== undefined ? { maxFindings } : {}),
+    ...(maxFindings === undefined ? {} : { maxFindings }),
     mode,
   });
 }

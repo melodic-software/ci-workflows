@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, before, test } from "node:test";
+
+import { resolvePolicyConfigPath, runPolicyRatchets } from "./run.mjs";
+
+const EMPTY_GIT_CONFIG = path.join(
+  os.tmpdir(),
+  `policy-ratchets-gitconfig-${String(process.pid)}`,
+);
+
+before(() => {
+  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
+});
+
+after(() => {
+  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
+});
+
+function gitEnv() {
+  return {
+    ...process.env,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
+    GIT_AUTHOR_NAME: "Test",
+    GIT_AUTHOR_EMAIL: "test@example.invalid",
+    GIT_COMMITTER_NAME: "Test",
+    GIT_COMMITTER_EMAIL: "test@example.invalid",
+  };
+}
+
+function git(cwd, args) {
+  execFileSync("git", args, { cwd, env: gitEnv(), stdio: "ignore" });
+}
+
+test("resolvePolicyConfigPath probes automation.json, .github/automation.json, and .factory.json", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-probe-"));
+  try {
+    assert.equal(resolvePolicyConfigPath(dir, ""), "automation.json");
+
+    fs.writeFileSync(path.join(dir, ".factory.json"), "{}", "utf8");
+    assert.equal(resolvePolicyConfigPath(dir, ""), ".factory.json");
+
+    fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, ".github", "automation.json"),
+      "{}",
+      "utf8",
+    );
+    assert.equal(resolvePolicyConfigPath(dir, ""), ".github/automation.json");
+
+    fs.writeFileSync(path.join(dir, "automation.json"), "{}", "utf8");
+    assert.equal(resolvePolicyConfigPath(dir, ""), "automation.json");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("check-policy-ratchets enforces monotonic ratchets, all-10 BiDi/NUL rules, binary exclusion, and advisory mutant reporting", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-ratchets-"));
+  try {
+    git(dir, ["init", "-b", "main"]);
+    fs.mkdirSync(path.join(dir, ".github", "workflows"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "assets"), { recursive: true });
+
+    fs.writeFileSync(
+      path.join(dir, ".github", "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          ratchets: {
+            maxInlineRunLines: 4,
+            maxParams: 3,
+            bidiUnicode: "error",
+            contextBudgetsKb: { "AGENTS.md": 1, prompts: 1, spokes: 1 },
+          },
+        },
+      }),
+    );
+    fs.writeFileSync(path.join(dir, "AGENTS.md"), "# Short guide\n");
+    fs.writeFileSync(
+      path.join(dir, ".github", "workflows", "legacy.yml"),
+      "jobs:\n  a:\n    steps:\n      - run: |\n          echo 1\n          echo 2\n          echo 3\n          echo 4\n          echo 5\n",
+    );
+    fs.writeFileSync(
+      path.join(dir, "src", "clean.mjs"),
+      "export function ok(a, b) { return a + b; }\n",
+    );
+    fs.writeFileSync(
+      path.join(dir, "assets", "logo.png"),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]),
+    );
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "base"]);
+    git(dir, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    const mutationFile = path.join(dir, "mutation-report.json");
+    fs.writeFileSync(
+      mutationFile,
+      JSON.stringify({
+        files: [{ path: "src/clean.mjs", killed: 0, survived: 2 }],
+      }),
+    );
+
+    const unchanged = runPolicyRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+      mutationReportPath: mutationFile,
+    });
+    assert.equal(unchanged.ok, true);
+    assert.equal(unchanged.blockingFindings.length, 0);
+    assert.ok(
+      unchanged.advisoryFindings.some((f) => f.rule === "max-inline-run-lines"),
+    );
+
+    fs.writeFileSync(
+      path.join(dir, "src", "bad.mjs"),
+      "export function tooMany(a, b, c, d) { return a + b + c + d; }\n",
+    );
+    git(dir, ["add", "src/bad.mjs"]);
+    const regressed = runPolicyRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(regressed.ok, false);
+    assert.equal(regressed.blockingFindings[0]?.rule, "max-params");
+
+    fs.writeFileSync(
+      path.join(dir, "src", "bad.mjs"),
+      Buffer.from("export const z = '\u0000\u202E';\n", "utf8"),
+    );
+    const bidiNul = runPolicyRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(bidiNul.ok, false);
+    assert.equal(
+      bidiNul.blockingFindings.filter((f) => f.rule === "bidi-unicode").length,
+      2,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

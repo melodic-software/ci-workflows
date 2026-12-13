@@ -76,12 +76,20 @@ jobs:
           if [[ -n "$CALLER_CONFIG" ]]; then
             config=$CALLER_CONFIG
           else
-            config="$STANDARDS_CHECKOUT/.github/zizmor.yml"
-            if [[ ! -f "$config" ]]; then
-              echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yml."
+            config=""
+            config_name=""
+            for candidate in .github/zizmor.yaml .github/zizmor.yml; do
+              if [[ -f "$STANDARDS_CHECKOUT/$candidate" ]]; then
+                config="$STANDARDS_CHECKOUT/$candidate"
+                config_name="$candidate"
+                break
+              fi
+            done
+            if [[ -z "$config" ]]; then
+              echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yaml or .github/zizmor.yml."
               exit 2
             fi
-            echo "zizmor config: .github/zizmor.yml from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
+            echo "zizmor config: ${config_name} from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
           fi
           echo "config=$config" >>"$GITHUB_OUTPUT"
 

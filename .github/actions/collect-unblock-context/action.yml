@@ -32,6 +32,10 @@ inputs:
   eval-payload-file:
     description: Filesystem path where the collected unblock evaluation JSON payload is written.
     required: true
+  github-token:
+    description: Optional GitHub token used for API reads (defaults to github.token).
+    required: false
+    default: ${{ github.token }}
 
 outputs:
   head-sha:
@@ -60,6 +64,7 @@ runs:
         TRIGGER_EVENT: ${{ inputs.trigger-event }}
         EVAL_PAYLOAD_FILE: ${{ inputs.eval-payload-file }}
       with:
+        github-token: ${{ inputs.github-token }}
         script: |
           const path = require("node:path");
           const { collectUnblockContext } = require(path.join(process.env.ACTION_PATH, "collect.cjs"));

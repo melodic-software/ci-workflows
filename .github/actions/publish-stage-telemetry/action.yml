@@ -14,12 +14,25 @@ inputs:
     description: Factory stage identifier (for example `agent-leg` or `pr-pipeline`).
     required: true
   lane:
-    description: Lane identifier associated with the telemetry event.
-    required: true
-  leg-id:
-    description: Optional leg or matrix shard identifier included in W3C spanId derivation and lane-outcome records.
+    description: Capability or legacy lane identifier associated with the telemetry event.
     required: false
     default: ''
+  capability:
+    description: Automation capability identifier (preferred over `lane` for new callers).
+    required: false
+    default: ''
+  leg-id:
+    description: Optional leg or matrix shard identifier included in W3C spanId derivation.
+    required: false
+    default: ''
+  partition-id:
+    description: Optional matrix partition identifier included in W3C spanId derivation and lifecycle-event.v1.jsonl records.
+    required: false
+    default: ''
+  core-engine:
+    description: Telemetry core action engine (`factory` or `automation`).
+    required: false
+    default: factory
   task-result:
     description: Task outcome (`success`, `failure`, `skipped`, `cancelled`, or non-success token mapped to `failure`).
     required: true
@@ -49,6 +62,30 @@ inputs:
     default: ''
   entity-id:
     description: Optional factory entity identifier.
+    required: false
+    default: ''
+  entity-url:
+    description: Optional URL for the target issue, pull request, or workflow run entity.
+    required: false
+    default: ''
+  run-url:
+    description: Optional workflow run URL for canonical lifecycle-event links.
+    required: false
+    default: ''
+  work-type:
+    description: Optional automation work type override (`coding`, `review`, `triage`, etc.).
+    required: false
+    default: ''
+  provider:
+    description: Optional provider identifier (`anthropic`, `openai`, `google`, etc.).
+    required: false
+    default: ''
+  provider-system:
+    description: Optional OTel GenAI system identifier (`anthropic`, `openai`, `gcp.vertex_ai`, etc.).
+    required: false
+    default: ''
+  harness:
+    description: Optional agent harness identifier (`claude-code`, `codex-cli`, `gemini-cli`, etc.).
     required: false
     default: ''
   parent-traceparent:
@@ -128,14 +165,14 @@ inputs:
 
 outputs:
   traceparent:
-    description: Emitted W3C `traceparent` from `run-factory-core emit-telemetry`.
-    value: ${{ steps.emit.outputs.traceparent }}
+    description: Emitted W3C `traceparent` from core telemetry emission.
+    value: ${{ steps.emit-automation.outputs.traceparent || steps.emit.outputs.traceparent }}
   trace-id:
     description: 32-hex W3C trace identifier.
-    value: ${{ steps.emit.outputs.trace-id }}
+    value: ${{ steps.emit-automation.outputs.trace-id || steps.emit.outputs.trace-id }}
   span-id:
     description: 16-hex W3C span identifier.
-    value: ${{ steps.emit.outputs.span-id }}
+    value: ${{ steps.emit-automation.outputs.span-id || steps.emit.outputs.span-id }}
   artifact-name:
     description: Uploaded telemetry artifact name.
     value: ${{ inputs.artifact-name }}
@@ -150,11 +187,14 @@ runs:
     - name: Stage telemetry payload
       shell: bash
       env:
+        CORE_ENGINE: ${{ inputs.core-engine }}
         PIPELINE_NAME: ${{ inputs.pipeline-name }}
         TASK_NAME: ${{ inputs.task-name }}
         STAGE: ${{ inputs.stage }}
         LANE: ${{ inputs.lane }}
+        CAPABILITY: ${{ inputs.capability }}
         LEG_ID: ${{ inputs.leg-id }}
+        PARTITION_ID: ${{ inputs.partition-id }}
         TASK_RESULT: ${{ inputs.task-result }}
         FAILURE_CLASS: ${{ inputs.failure-class }}
         HANDOFF: ${{ inputs.handoff }}
@@ -163,6 +203,14 @@ runs:
         STOP_REASON: ${{ inputs.stop-reason }}
         ENTITY_KIND: ${{ inputs.entity-kind }}
         ENTITY_ID: ${{ inputs.entity-id }}
+        ENTITY_URL: ${{ inputs.entity-url }}
+        RUN_URL: ${{ inputs.run-url }}
+        WORK_TYPE: ${{ inputs.work-type }}
+        PROVIDER: ${{ inputs.provider }}
+        PROVIDER_SYSTEM: ${{ inputs.provider-system }}
+        HARNESS: ${{ inputs.harness }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+        RUNNER_OS: ${{ runner.os }}
         PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -182,13 +230,25 @@ runs:
         HARNESS_PROBLEMS: ${{ inputs.harness-problems }}
         PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
         OTEL_FILE: ${{ runner.temp }}/factory-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
+        LIFECYCLE_FILE: ${{ inputs.core-engine == 'automation' && format('{0}/factory-telemetry-{1}/lifecycle-event.v1.jsonl', runner.temp, inputs.file-stem) || '' }}
         ROLLUP_FILE: ${{ inputs.include-rollup == 'true' && format('{0}/factory-telemetry-{1}/rollup.jsonl', runner.temp, inputs.file-stem) || '' }}
       run: node "$GITHUB_ACTION_PATH/stage-payload.mjs"
 
-    - name: Emit trace telemetry
+    - name: Emit legacy factory trace telemetry
       id: emit
+      if: ${{ inputs.core-engine != 'automation' }}
       continue-on-error: true
       uses: $/.github/actions/run-factory-core
+      with:
+        command: emit-telemetry
+        payload-file: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
+        write-summary: ${{ inputs.write-summary }}
+
+    - name: Emit automation trace telemetry
+      id: emit-automation
+      if: ${{ inputs.core-engine == 'automation' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-automation-core
       with:
         command: emit-telemetry
         payload-file: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json

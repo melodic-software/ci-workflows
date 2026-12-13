@@ -3,7 +3,8 @@
 const fs = require("node:fs");
 
 const PR_REVIEW_THREADS_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100) { nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }";
+const MAX_REVIEW_THREAD_PAGES = 20;
 
 const RESOLVE_REVIEW_THREAD_MUTATION = `
   mutation($threadId: ID!) {
@@ -97,12 +98,20 @@ async function fetchPrMetadataAndThreads({
     "shard-artifact-prefix",
     `factory-pr-shard-${pullNumber}-${env.RUN_ATTEMPT}`,
   );
-  const gql = await github.graphql(PR_REVIEW_THREADS_QUERY, {
-    owner: context.repo.owner,
-    repo: context.repo.repo,
-    number: pullNumber,
-  });
-  const rawThreads = gql?.repository?.pullRequest?.reviewThreads?.nodes || [];
+  const rawThreads = [];
+  let cursor = null;
+  for (let page = 0; page < MAX_REVIEW_THREAD_PAGES; page += 1) {
+    const gql = await github.graphql(PR_REVIEW_THREADS_QUERY, {
+      owner: context.repo.owner,
+      repo: context.repo.repo,
+      number: pullNumber,
+      cursor,
+    });
+    const conn = gql?.repository?.pullRequest?.reviewThreads;
+    rawThreads.push(...(conn?.nodes || []));
+    if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
+    cursor = conn.pageInfo.endCursor;
+  }
   const threads = rawThreads.map((t) => {
     const first = t.comments?.nodes?.[0] || {};
     return {

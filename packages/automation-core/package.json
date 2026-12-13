@@ -1,0 +1,33 @@
+{
+  "name": "@melodic-software/automation-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Vertical-sliced automation-core capabilities, kernel contracts, configuration, presentation, secrets, telemetry, and 3-zone agent execution ACL.",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./checks": "./src/capabilities/repository-checks/index.ts",
+    "./config": "./src/shared/configuration/index.ts",
+    "./types": "./src/shared/kernel/index.ts",
+    "./agent-execution": "./src/shared/agent-execution/index.ts",
+    "./secrets": "./src/shared/secrets/index.ts",
+    "./telemetry": "./src/shared/telemetry/index.ts"
+  },
+  "imports": {
+    "#shared/*": "./src/shared/*"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
+  },
+  "scripts": {
+    "generate:capability-map": "node scripts/generate-capability-map.ts",
+    "test": "node --test 'test/**/*.test.ts' 'src/**/*.test.ts'",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "validate:prompts": "node scripts/validate-prompts.ts",
+    "verify": "npm run typecheck && npm test && npm run validate:prompts"
+  }
+}

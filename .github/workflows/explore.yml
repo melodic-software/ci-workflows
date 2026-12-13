@@ -1,0 +1,297 @@
+name: Explore
+
+on:
+  workflow_call:
+    inputs:
+      agent-runner:
+        description: Runner label for read-only exploration agent execution. Required with no default.
+        type: string
+        required: true
+      control-runner:
+        description: Runner label for staging and investigation branch commit jobs. Required with no default.
+        type: string
+        required: true
+      issue-number:
+        description: Positive integer issue number owning the investigation branch.
+        type: string
+        default: ''
+      work-item-id:
+        description: Optional opaque work item identifier.
+        type: string
+        default: ''
+      targets:
+        description: Optional target paths for scoping exploration.
+        type: string
+        default: ''
+      scope:
+        description: Optional scope hint for exploration.
+        type: string
+        default: ''
+      command-label:
+        description: Investigation command trigger (`needs-exploration` or `prune`).
+        type: string
+        default: needs-exploration
+      role:
+        description: Funding role (`automations`).
+        type: string
+        default: automations
+      model:
+        description: Optional model identifier override.
+        type: string
+        default: ''
+      preamble:
+        description: Optional unattended instruction preamble.
+        type: string
+        default: ''
+      plugin-dirs:
+        description: Optional JSON array or newline-separated plugin directories.
+        type: string
+        default: ''
+      block-outside-reads:
+        description: Restrict file reads strictly inside the checked-out repository.
+        type: boolean
+        default: false
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        default: automation.json
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
+      traceparent:
+        description: Optional incoming W3C `traceparent`.
+        type: string
+        default: ''
+    secrets:
+      AGENT_CREDENTIAL:
+        description: Generic BYO or role-synthesized agent credential.
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Automations Claude OAuth token.
+        required: false
+      CLAUDE_API_KEY:
+        description: Metered Claude API key secret.
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        description: Central fallback OAuth token.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Custom agent provider bearer token.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key.
+        required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key.
+        required: false
+    outputs:
+      investigation-branch:
+        description: Target investigation branch name (`investigation/item-<id>`).
+        value: ${{ jobs.resolve-config.outputs.investigation-branch }}
+      emitted-events:
+        description: Comma-separated past-tense labels emitted (`explored`).
+        value: ${{ jobs.publish-investigation.outputs.emitted-events }}
+      verify-existing-fix-pivot:
+        description: '`true` when exploration confirmed an existing fix on default branch.'
+        value: ${{ jobs.publish-investigation.outputs.verify-existing-fix-pivot }}
+      pruned:
+        description: '`true` when the investigation branch was pruned.'
+        value: ${{ jobs.publish-investigation.outputs.pruned }}
+      traceparent:
+        description: Propagated W3C `traceparent`.
+        value: ${{ jobs.publish-investigation.outputs.traceparent }}
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+
+jobs:
+  resolve-config:
+    name: Resolve Config
+    if: >-
+      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
+      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
+          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: read
+    outputs:
+      enabled: ${{ steps.plan.outputs.enabled }}
+      investigation-branch: ${{ steps.plan.outputs.investigation-branch }}
+      run-explore: ${{ steps.plan.outputs.run-explore }}
+      run-prune: ${{ steps.plan.outputs.run-prune }}
+      existing-fix-pivot: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}
+      context-artifact: ${{ steps.stage.outputs.artifact-name }}
+      provider: ${{ steps.config.outputs.provider || 'claude' }}
+      harness: ${{ steps.config.outputs.harness || 'claude-code' }}
+      adapter-command: ${{ steps.config.outputs.adapter-command }}
+      model: ${{ inputs.model || steps.config.outputs.model }}
+      effort: ${{ steps.config.outputs.effort }}
+      max-turns: ${{ steps.config.outputs.max-turns }}
+      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' || (!vars.METERED_API_KEYS_ENABLED && vars.CLAUDE_API_KEYS_DISABLED != '' && vars.CLAUDE_API_KEYS_DISABLED != 'true') }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Resolve exploration configuration
+        id: config
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: exploration
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: exploration
+          entity-kind: issue
+          entity-id: ${{ inputs.issue-number || inputs.work-item-id }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Plan exploration phase
+        id: plan
+        uses: $/.github/actions/run-automation-script
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          STAGE_ENABLED: ${{ steps.config.outputs.stage-enabled }}
+          INVESTIGATION_ENABLED: ${{ steps.config.outputs.investigation-enabled }}
+          BRANCH_PREFIX: ${{ steps.config.outputs.investigation-branch-prefix }}
+        with:
+          runner: bash
+          script: automation-investigation-plan-phases.sh
+
+      - name: Mint OIDC pre-check read token
+        id: mint
+        if: ${{ steps.plan.outputs.run-explore == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: explore
+          activity: explore
+          allow-kill-switch-skip: 'true'
+
+      - name: Fetch open PRs and recent commits
+        if: ${{ steps.plan.outputs.run-explore == 'true' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+          PRECHECK_INPUT: ${{ runner.temp }}/explore-precheck-input.json
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: investigation:precheck-fetch
+
+      - name: Evaluate existing-fix pre-check
+        id: precheck
+        if: ${{ steps.plan.outputs.run-explore == 'true' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: evaluate-existing-fix-precheck
+          payload-file: ${{ runner.temp }}/explore-precheck-input.json
+          write-summary: 'false'
+
+      - name: Stage issue exploration context
+        id: stage
+        if: ${{ steps.plan.outputs.run-explore == 'true' && steps.precheck.outputs.existing-fix-pivot != 'true' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          INVESTIGATION_BRANCH: ${{ steps.plan.outputs.investigation-branch }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          CONTEXT_DIR: ${{ runner.temp }}/explore-context
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: investigation:stage-context
+
+      - name: Upload exploration context artifact
+        if: ${{ steps.stage.outputs.artifact-name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.stage.outputs.artifact-name }}
+          path: ${{ runner.temp }}/explore-context/context.json
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: false
+
+  explore-issue:
+    name: Explore Issue
+    needs: resolve-config
+    if: ${{ needs.resolve-config.outputs.run-explore == 'true' && needs.resolve-config.outputs.existing-fix-pivot != 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_partitioned-agent-stage.yml
+    with:
+      agent-runner: ${{ inputs.agent-runner }}
+      control-runner: ${{ inputs.control-runner }}
+      stage: exploration
+      role: ${{ inputs.role }}
+      use-metered-api-keys: ${{ needs.resolve-config.outputs.use-metered-api-keys == 'true' }}
+      prompt-file: packages/automation-core/src/capabilities/exploration/explore.md
+      json-schema-file: packages/automation-core/src/capabilities/exploration/explore.schema.json
+      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
+      model: ${{ needs.resolve-config.outputs.model }}
+      effort: ${{ needs.resolve-config.outputs.effort }}
+      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
+      harness: ${{ needs.resolve-config.outputs.harness }}
+      provider: ${{ needs.resolve-config.outputs.provider }}
+      adapter-command: ${{ needs.resolve-config.outputs.adapter-command }}
+      block-outside-reads: ${{ inputs.block-outside-reads }}
+      plugin-dirs: ${{ inputs.plugin-dirs }}
+      checkout-ref: ${{ github.sha }}
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+    secrets:
+      AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+
+  publish-investigation:
+    name: Publish Investigation
+    needs: [resolve-config, explore-issue]
+    if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    uses: $/.github/workflows/_commit-investigation.yml
+    with:
+      runner: ${{ inputs.control-runner }}
+      issue-number: ${{ inputs.issue-number || inputs.work-item-id }}
+      command-label: ${{ inputs.command-label }}
+      investigation-branch: ${{ needs.resolve-config.outputs.investigation-branch }}
+      run-prune: ${{ needs.resolve-config.outputs.run-prune }}
+      existing-fix-pivot: ${{ needs.resolve-config.outputs.existing-fix-pivot }}
+      explore-artifact: ${{ needs.explore-issue.outputs.structured-output-artifact }}
+      broker-url: ${{ inputs.broker-url }}
+      broker-audience: ${{ inputs.broker-audience }}
+      traceparent: ${{ needs.resolve-config.outputs.traceparent }}

@@ -1,12 +1,15 @@
 name: Check Static Analysis
 description: >-
   Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, or `vulture`) individually or batched in a single pass with fleet-safe
-  auto-activation and shrinking-ratchet enforcement via `@factory/core`.
+  `knip`, `vulture`, `ast-grep`, or `golangci`) individually or batched in a
+  single pass with fleet-safe auto-activation and shrinking-ratchet enforcement
+  via `@melodic-software/automation-core`.
 
 inputs:
   tool:
-    description: Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`, `knip`, or `vulture`).
+    description: >-
+      Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`,
+      `knip`, `vulture`, `ast-grep`, or `golangci`).
     required: false
     default: ''
   tools:
@@ -36,6 +39,14 @@ inputs:
     description: Optional enforcement mode override for `biome`.
     required: false
     default: ''
+  biome-include-plugins:
+    description: Include `plugins/` when running `biome` if JS/TS files exist under `plugins/`.
+    required: false
+    default: 'true'
+  include-plugins:
+    description: Legacy alias for `biome-include-plugins` when running `biome`.
+    required: false
+    default: 'true'
   ruff-enabled:
     description: Enable `ruff` when included in `tools`.
     required: false
@@ -60,10 +71,22 @@ inputs:
     description: Optional enforcement mode override for `vulture`.
     required: false
     default: ''
-  include-plugins:
-    description: Include `plugins/` when running `biome` if JS/TS files exist under `plugins/`.
+  ast-grep-enabled:
+    description: Enable `ast-grep` when included in `tools`.
     required: false
     default: 'true'
+  ast-grep-mode:
+    description: Optional enforcement mode override for `ast-grep`.
+    required: false
+    default: ''
+  golangci-enabled:
+    description: Enable `golangci` when included in `tools`.
+    required: false
+    default: 'true'
+  golangci-mode:
+    description: Optional enforcement mode override for `golangci`.
+    required: false
+    default: ''
   ratchet-config:
     description: Optional repository-relative path to static-analysis ratchet ceilings JSON.
     required: false
@@ -95,6 +118,12 @@ outputs:
   vulture-outcome:
     description: Per-tool outcome (`success`, `failure`, or `skipped`) for `vulture`.
     value: ${{ steps.run.outputs.vulture-outcome }}
+  ast-grep-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `ast-grep`.
+    value: ${{ steps.run.outputs.ast-grep-outcome }}
+  golangci-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `golangci`.
+    value: ${{ steps.run.outputs.golangci-outcome }}
 
 runs:
   using: composite
@@ -108,7 +137,9 @@ runs:
       if: >-
         ${{
           (inputs.biome-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',biome,')) ||
-          (inputs.ruff-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ruff,'))
+          (inputs.ruff-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ruff,')) ||
+          (inputs.ast-grep-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ast-grep,')) ||
+          (inputs.golangci-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',golangci,'))
         }}
       uses: $/.github/actions/download-standards
 
@@ -144,6 +175,29 @@ runs:
       with:
         python-version: '3.14.10'
 
+    - name: Probe preinstalled golangci-lint
+      id: probe-golangci
+      if: >-
+        ${{
+          runner.os == 'Linux' && runner.arch == 'X64' &&
+          inputs.golangci-enabled != 'false' &&
+          contains(format(',{0},', inputs.tools || inputs.tool), ',golangci,')
+        }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        needs_install="false"
+        go_mods="$(git ls-files -- 'go.mod' '**/go.mod' 2>/dev/null || true)"
+        if [[ -n "$go_mods" ]] && ! command -v golangci-lint >/dev/null 2>&1; then
+          needs_install="true"
+        fi
+        echo "needs-golangci=${needs_install}" >>"$GITHUB_OUTPUT"
+
+    - name: Install verified golangci-lint
+      if: ${{ steps.probe-golangci.outputs.needs-golangci == 'true' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-golangci.sh"
+
     - name: Fetch PR base ref for ratchet comparison
       if: ${{ inputs.base-ref != '' }}
       shell: bash
@@ -170,7 +224,11 @@ runs:
         STATIC_ANALYSIS_MODE_KNIP: ${{ inputs.knip-mode }}
         STATIC_ANALYSIS_ENABLED_VULTURE: ${{ inputs.vulture-enabled }}
         STATIC_ANALYSIS_MODE_VULTURE: ${{ inputs.vulture-mode }}
-        INCLUDE_PLUGINS: ${{ inputs.include-plugins }}
+        STATIC_ANALYSIS_ENABLED_AST_GREP: ${{ inputs.ast-grep-enabled }}
+        STATIC_ANALYSIS_MODE_AST_GREP: ${{ inputs.ast-grep-mode }}
+        STATIC_ANALYSIS_ENABLED_GOLANGCI: ${{ inputs.golangci-enabled }}
+        STATIC_ANALYSIS_MODE_GOLANGCI: ${{ inputs.golangci-mode }}
+        INCLUDE_PLUGINS: ${{ (inputs.biome-include-plugins != 'false' && inputs.include-plugins != 'false') && 'true' || 'false' }}
         RATCHET_CONFIG: ${{ inputs.ratchet-config }}
         BASE_REF: ${{ inputs.base-ref }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}

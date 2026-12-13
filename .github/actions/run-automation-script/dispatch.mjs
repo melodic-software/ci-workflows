@@ -1,0 +1,76 @@
+import { compensateInvestigationTracker } from "../../scripts/automation-investigation-failure.mjs";
+import {
+  emitInvestigationEvents,
+  postInvestigationComment,
+  stageInvestigationContext,
+  stageInvestigationFiles,
+} from "../../scripts/automation-investigation-ops.mjs";
+import {
+  fetchPrMetadataAndThreads,
+  publishPrVerdict,
+} from "../../scripts/automation-pr-review-ops.mjs";
+import { fetchPrecheckContext } from "../../scripts/automation-precheck-fetch.mjs";
+import {
+  measureSimplifyWindow,
+  preflightSimplifyEnablement,
+  stageSimplifyCheckpoint,
+  stageSimplifySummary,
+} from "../../scripts/automation-simplify-ops.mjs";
+import {
+  collectBufferedFindings,
+  emitSimplifyProposals,
+  openSimplifyPullRequest,
+} from "../../scripts/automation-simplify-proposals.mjs";
+import {
+  publishUnblockUpdate,
+  resolveAllowlistedThreads,
+  stageUnblockPublish,
+} from "../../scripts/automation-unblock-ops.mjs";
+import {
+  fetchOrgPrTemplate,
+  stageWorkContext,
+} from "../../scripts/automation-work-ops.mjs";
+import { fetchCandidateQueue } from "../../scripts/automation-work-queue.mjs";
+import {
+  applyWorkTriage,
+  postWorkTriageComment,
+  stageWorkTriageContext,
+} from "../../scripts/automation-work-triage-ops.mjs";
+import { selectPendingPartitions } from "../../scripts/partitioned-leg-ops.mjs";
+
+export const OPERATIONS = Object.freeze({
+  "investigation:compensate": compensateInvestigationTracker,
+  "investigation:emit-events": emitInvestigationEvents,
+  "investigation:post-comment": postInvestigationComment,
+  "investigation:precheck-fetch": fetchPrecheckContext,
+  "investigation:stage-context": stageInvestigationContext,
+  "investigation:stage-files": stageInvestigationFiles,
+  "partitioned-stage:select-pending": selectPendingPartitions,
+  "pr-review:fetch-metadata": fetchPrMetadataAndThreads,
+  "pr-review:publish-verdict": publishPrVerdict,
+  "simplify:collect-findings": collectBufferedFindings,
+  "simplify:emit-proposals": emitSimplifyProposals,
+  "simplify:measure-window": measureSimplifyWindow,
+  "simplify:open-pr": openSimplifyPullRequest,
+  "simplify:preflight": preflightSimplifyEnablement,
+  "simplify:stage-checkpoint": stageSimplifyCheckpoint,
+  "simplify:stage-summary": stageSimplifySummary,
+  "unblock:publish-update": publishUnblockUpdate,
+  "unblock:resolve-threads": resolveAllowlistedThreads,
+  "unblock:stage-publish": stageUnblockPublish,
+  "work-triage:apply": applyWorkTriage,
+  "work-triage:post-comment": postWorkTriageComment,
+  "work-triage:stage-context": stageWorkTriageContext,
+  "work:fetch-org-pr-template": fetchOrgPrTemplate,
+  "work:fetch-queue": fetchCandidateQueue,
+  "work:precheck-fetch": fetchPrecheckContext,
+  "work:stage-context": stageWorkContext,
+});
+
+export async function dispatchAutomationScript(operationId, runtime) {
+  const key = typeof operationId === "string" ? operationId.trim() : "";
+  if (!Object.hasOwn(OPERATIONS, key)) {
+    throw new Error(`Unsupported automation github-script operation: ${key}`);
+  }
+  return await OPERATIONS[key](runtime);
+}

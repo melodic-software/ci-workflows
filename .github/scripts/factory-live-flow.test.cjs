@@ -396,6 +396,7 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
     const ghOut = path.join(tmp, "custom-gh-out");
     fs.writeFileSync(ghOut, "", "utf8");
     const prep = spawnSync("bash", ["-c", prepareStep.run], {
+      cwd: REPO_ROOT,
       encoding: "utf8",
       env: {
         ...process.env,
@@ -407,6 +408,7 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
         BRANCH: "factory/issue-42",
         NORMALIZE_INPUT: normalizeInput,
         NORMALIZED_BODY_FILE: normalizedBodyFile,
+        LEG_LABEL: "factory-work",
         GITHUB_OUTPUT: ghOut,
       },
     });

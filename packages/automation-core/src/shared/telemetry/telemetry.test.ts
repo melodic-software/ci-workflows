@@ -1,0 +1,350 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import http from "node:http";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { asWorkItemId, SoundnessViolationError } from "#shared/kernel/index.ts";
+import {
+  appendLifecycleEventJsonl,
+  buildAutomationSpanAttributes,
+  buildLifecycleEvent,
+  buildOtlpSpanRecord,
+  buildRunResult,
+  deriveTraceContext,
+  exportOtlpPayload,
+  OtlpEndpointError,
+  sanitizeCredentialName,
+  sanitizeHarnessProblems,
+  sha256Hex,
+  validateOtlpEndpoint,
+} from "./index.ts";
+
+interface JsonObject {
+  readonly [key: string]: unknown;
+}
+
+type SchemaValidator = ((data: unknown) => boolean) & {
+  errors?: readonly JsonObject[] | null | undefined;
+};
+
+function findRepoRoot(startDir: string): string {
+  let current = startDir;
+  for (let depth = 0; depth < 12; depth += 1) {
+    if (
+      fs.existsSync(path.join(current, "schemas", "v1")) &&
+      fs.existsSync(path.join(current, "package.json"))
+    ) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+  throw new Error(`Unable to locate repository root from ${startDir}`);
+}
+
+function createValidator(schemaPath: string): SchemaValidator {
+  const require = createRequire(import.meta.url);
+  const mod = require("ajv/dist/2020.js") as
+    | {
+        default?: new (
+          opts: JsonObject,
+        ) => {
+          addFormat?: (name: string, validator: RegExp) => void;
+          compile: (schema: JsonObject) => SchemaValidator;
+        };
+      }
+    | (new (
+        opts: JsonObject,
+      ) => {
+        addFormat?: (name: string, validator: RegExp) => void;
+        compile: (schema: JsonObject) => SchemaValidator;
+      });
+  const AjvConstructor = typeof mod === "function" ? mod : mod?.default;
+  if (AjvConstructor === undefined) {
+    throw new Error(
+      "Ajv 2020 constructor is required for telemetry schema tests",
+    );
+  }
+  const ajv = new AjvConstructor({ allErrors: true, strict: false });
+  if (ajv.addFormat !== undefined) {
+    ajv.addFormat("uri", /^https?:\/\/\S+$/u);
+    ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
+  }
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8")) as JsonObject;
+  return ajv.compile(schema);
+}
+
+const repoRoot = findRepoRoot(import.meta.dirname);
+const schemasDir = path.join(repoRoot, "schemas", "v1");
+
+test("otel-telemetry derives W3C traceparents, emits automation.* attributes without factory.*, and matches otel-span schema", () => {
+  const trace = deriveTraceContext({
+    runId: "gh-run-12345",
+    runAttempt: 2,
+    stage: "work-implementation",
+  });
+  assert.match(trace.traceparent, /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/u);
+  assert.equal(sanitizeCredentialName("OPENAI_API_KEY"), "OPENAI_API_KEY");
+  assert.equal(sanitizeCredentialName("sk-secret-abc123"), "redacted");
+  assert.equal(sanitizeCredentialName("a".repeat(64)), "redacted");
+
+  const attrs = buildAutomationSpanAttributes({
+    capability: "work-implementation",
+    stage: "work-implementation",
+    harness: "codex-cli",
+    provider: "openai",
+    workType: "coding",
+    capabilityTier: "balanced",
+    routingEnforcement: "catalog-enforced",
+    stopReason: "completed",
+    status: "pass",
+    credentialRef: "Bearer top-secret",
+    runId: "gh-run-12345",
+    model: "gpt-5.4",
+    genAiSystem: "openai",
+    turnsUsed: 4,
+    durationMs: 12500,
+    inputTokens: 1000,
+    outputTokens: 250,
+    cacheReadTokens: 400,
+  });
+
+  for (const key of Object.keys(attrs)) {
+    assert.equal(key.startsWith("factory."), false);
+  }
+  assert.equal(attrs["automation.credential_ref"], "redacted");
+  assert.equal(attrs["gen_ai.system"], "openai");
+
+  const spanRecord = buildOtlpSpanRecord({
+    traceparent: trace.traceparent,
+    spanName: "automation.stage.work-implementation",
+    startTimeUnixNano: "1734112800000000000",
+    endTimeUnixNano: "1734112812500000000",
+    statusCode: "OK",
+    attributes: attrs,
+  });
+
+  const validateSpan = createValidator(
+    path.join(schemasDir, "otel-span.schema.json"),
+  );
+  assert.equal(
+    validateSpan(spanRecord),
+    true,
+    JSON.stringify(validateSpan.errors),
+  );
+});
+
+test("buildRunResult builds valid run-result.v1.json, enforces judged provenance, and preserves #1456 limits/problems", () => {
+  assert.throws(
+    () =>
+      buildRunResult({
+        runId: "run-1",
+        stage: "code-review",
+        status: "pass",
+        harness: "claude-code",
+        provider: "anthropic",
+        model: "claude-opus-4-6",
+        authMode: "oauth-secret",
+        routing: {
+          workType: "review",
+          capabilityTier: "balanced",
+          enforcement: "catalog-enforced",
+        },
+        outcome: {
+          transcriptPath: "transcript.jsonl",
+          usage: {
+            inputTokens: 10,
+            outputTokens: 5,
+            cacheReadTokens: 0,
+            cacheWriteTokens: 0,
+            reasoningTokens: 0,
+            contextWindowTokens: 200000,
+          },
+          turnsUsed: 1,
+        },
+      }),
+    SoundnessViolationError,
+  );
+
+  const sanitized = sanitizeHarnessProblems([
+    "  line1\nwith-newline  ",
+    "   ",
+    "a".repeat(350),
+  ]);
+  assert.equal(sanitized?.length, 2);
+  assert.equal(sanitized?.[0], "line1 with-newline");
+  assert.equal(sanitized?.[1]?.length, 300);
+
+  const result = buildRunResult({
+    runId: "run-2",
+    runAttempt: 1,
+    capability: "pull-request-review",
+    stage: "code-review",
+    partition: { index: 0, count: 1, id: "core" },
+    status: "pass",
+    harness: "claude-code",
+    provider: "anthropic",
+    model: "claude-opus-4-6",
+    authMode: "oauth-secret",
+    routing: {
+      workType: "review",
+      capabilityTier: "balanced",
+      enforcement: "catalog-enforced",
+      catalogSha: "0123456789abcdef0123456789abcdef01234567",
+    },
+    judgeProvenance: {
+      catalogSha: "0123456789abcdef0123456789abcdef01234567",
+      resolvedModelId: "claude-opus-4-6",
+      rubricHash: sha256Hex("code-review-rubric-v1"),
+    },
+    workItemRef: {
+      provider: "github-issues",
+      id: asWorkItemId(42),
+      url: "https://github.com/org/repo/issues/42",
+    },
+    changeRef: {
+      provider: "github",
+      id: "99",
+      url: "https://github.com/org/repo/pull/99",
+      headSha: "fedcba9876543210fedcba9876543210fedcba98",
+    },
+    delivery: {
+      headSha: "fedcba9876543210fedcba9876543210fedcba98",
+      outcome: "success",
+      mergedAt: "2026-12-13T18:10:00Z",
+    },
+    rework: { revisionCount: 1, unblockRounds: 0, reverted: false },
+    remediationKind: "deterministic-check",
+    outcome: {
+      transcriptPath: "transcript.jsonl",
+      costUsd: null,
+      durationMs: 4200,
+      turnsUsed: 3,
+      harnessProblems: ["Tool stderr warning"],
+      discloseLimits: { maxTurns: true },
+      usage: {
+        inputTokens: 500,
+        outputTokens: 120,
+        cacheReadTokens: 100,
+        cacheWriteTokens: 50,
+        reasoningTokens: 0,
+        contextWindowTokens: 200000,
+      },
+    },
+    maxTurns: 20,
+    recordedAt: "2026-12-13T18:12:00Z",
+  });
+
+  assert.equal(result.cost.source, "subscription-included");
+  assert.equal(result.discloseLimits?.maxTurns, true);
+  assert.deepEqual(result.harnessProblems, ["Tool stderr warning"]);
+
+  const validateResult = createValidator(
+    path.join(schemasDir, "agent-execution-result.schema.json"),
+  );
+  assert.equal(
+    validateResult(result),
+    true,
+    JSON.stringify(validateResult.errors),
+  );
+});
+
+test("buildLifecycleEvent and appendLifecycleEventJsonl produce schema-valid NDJSON", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "auto-telemetry-"));
+  try {
+    const trace = deriveTraceContext({ runId: "run-3", stage: "work-triage" });
+    const event = buildLifecycleEvent({
+      eventType: "stage.completed",
+      timestamp: "2026-12-13T18:15:00Z",
+      traceparent: trace.traceparent,
+      repository: "org/repo",
+      stage: "work-triage",
+      status: "completed",
+      workItemRef: {
+        provider: "github-issues",
+        id: asWorkItemId("77"),
+        url: "https://github.com/org/repo/issues/77",
+      },
+      runRef: {
+        id: "run-3",
+        url: "https://github.com/org/repo/actions/runs/3",
+        runner: "ubuntu-latest",
+        attempt: 1,
+      },
+      deepLinks: [
+        { label: "Run", url: "https://github.com/org/repo/actions/runs/3" },
+      ],
+      dispatchMetadata: { capability: "work-triage" },
+    });
+
+    const outPath = path.join(tempDir, "lifecycle-event.v1.jsonl");
+    await appendLifecycleEventJsonl(outPath, event);
+    const parsed = JSON.parse(
+      fs.readFileSync(outPath, "utf8").trim(),
+    ) as JsonObject;
+
+    const validateEvent = createValidator(
+      path.join(schemasDir, "lifecycle-event.schema.json"),
+    );
+    assert.equal(
+      validateEvent(parsed),
+      true,
+      JSON.stringify(validateEvent.errors),
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("otlp-exporter blocks SSRF/metadata hosts and exports over loopback when opted in", async () => {
+  assert.throws(
+    () => validateOtlpEndpoint("http://169.254.169.254/latest/meta-data"),
+    OtlpEndpointError,
+  );
+  assert.throws(
+    () => validateOtlpEndpoint("http://10.0.0.5:4318/v1/traces"),
+    OtlpEndpointError,
+  );
+  assert.throws(
+    () => validateOtlpEndpoint("http://collector.example.com/v1/traces"),
+    OtlpEndpointError,
+  );
+
+  let receivedBody = "";
+  const server = http.createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => {
+      receivedBody = Buffer.concat(chunks).toString("utf8");
+      res.writeHead(200);
+      res.end("ok");
+    });
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+
+  try {
+    const address = server.address();
+    if (address === null || typeof address === "string") {
+      throw new Error("Expected numeric loopback address");
+    }
+    const res = await exportOtlpPayload({
+      endpoint: `http://127.0.0.1:${address.port}/v1/traces`,
+      payload: { hello: "otel" },
+      allowInsecureLocalHttp: true,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(receivedBody), { hello: "otel" });
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
+});

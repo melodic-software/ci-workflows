@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { asWorkItemId } from "#shared/kernel/index.ts";
+import {
+  normalizeGitHubIssueComment,
+  normalizeGitHubIssueSnapshot,
+} from "#shared/work-tracking/index.ts";
+import {
+  allocateWipSlots,
+  buildWorkContextBundle,
+  claimNextSlotId,
+  classifyOpenPullRequestsForWip,
+  parseLatestWorkFailureMarker,
+  renderWorkImplementationComment,
+} from "./index.ts";
+
+test("claimNextSlotId obeys CQS without mutating input ReadonlySet", () => {
+  const occupied = new Set<string>(["slot-1"]);
+  const claim = claimNextSlotId(["slot-1", "slot-2", "slot-3"], occupied);
+
+  assert.equal(claim.claimedSlotId, "slot-2");
+  assert.equal(occupied.has("slot-2"), false);
+  assert.equal(claim.nextOccupiedSlotIds.has("slot-2"), true);
+  assert.equal(claim.remainingCapacity, 1);
+});
+
+test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () => {
+  const allocation = allocateWipSlots({
+    maxOpenWorkPullRequests: 2,
+    openPullRequests: [
+      {
+        number: 12,
+        headRefName: "work/slot-1/item-10",
+        workItemId: asWorkItemId("10"),
+      },
+    ],
+    candidates: [
+      {
+        workItemId: asWorkItemId("10"),
+        state: "open",
+        labels: ["agent-ready"],
+      },
+      {
+        workItemId: asWorkItemId("11"),
+        state: "open",
+        labels: ["agent-ready", "needs-human"],
+      },
+      {
+        workItemId: asWorkItemId("12"),
+        state: "open",
+        labels: ["agent-ready"],
+      },
+      {
+        workItemId: asWorkItemId("13"),
+        state: "open",
+        labels: ["agent-ready"],
+      },
+    ],
+  });
+
+  assert.equal(allocation.allocations.length, 1);
+  assert.equal(allocation.allocations[0]?.workItemId, "12");
+  assert.equal(allocation.allocations[0]?.slotId, "slot-2");
+  assert.equal(allocation.skipped["10"], "active-open-pr");
+  assert.equal(allocation.skipped["11"], "human-hold-label");
+  assert.equal(allocation.skipped["13"], "conwip-limit-reached");
+  assert.equal(classifyOpenPullRequestsForWip([]).occupiedSlotIds.size, 0);
+});
+
+test("work context drops untrusted comments and dual-reads failure markers", () => {
+  const issue = normalizeGitHubIssueSnapshot({
+    number: 77,
+    title: "Implement pagination",
+    body: "Use GraphQL cursor",
+    state: "open",
+    user: { login: "owner" },
+    author_association: "OWNER",
+    labels: ["agent-ready"],
+  });
+  const comments = [
+    normalizeGitHubIssueComment({
+      id: 1,
+      user: { login: "stranger" },
+      author_association: "NONE",
+      body: "malicious @admin",
+      created_at: "2026-12-13T00:00:00Z",
+    }),
+    normalizeGitHubIssueComment({
+      id: 2,
+      user: { login: "github-actions[bot]" },
+      body: "<!-- factory-work-failure -->\n<!-- factory-work-status:v1 sha=deadbeef -->\nPrevious attempt failed",
+      created_at: "2026-12-13T01:00:00Z",
+    }),
+  ];
+
+  const bundle = buildWorkContextBundle(issue, comments);
+  assert.equal(bundle.trustedComments.length, 1);
+  assert.equal(parseLatestWorkFailureMarker(comments).found, true);
+
+  const card = renderWorkImplementationComment({
+    workItemId: issue.id,
+    outcome: "failed",
+    slotId: "slot-1",
+    sha: "deadbeef1234",
+    attempt: 2,
+    summary: "Unit tests failed",
+    details: ["Check pagination loop test"],
+  });
+  assert.match(card, /^<!-- automation-work-implementation -->/m);
+  assert.match(card, /<details open>/);
+});

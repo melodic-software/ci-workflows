@@ -1,0 +1,276 @@
+name: Run Agent Stage
+
+on:
+  workflow_call:
+    inputs:
+      agent-runner:
+        description: Runner label for executing agent jobs. Required with no default.
+        type: string
+        required: true
+      control-runner:
+        description: Runner label for config and coordination jobs. Required with no default.
+        type: string
+        required: true
+      stage:
+        description: Stage name in `automation.json` (for example `work-triage`, `work-implementation`).
+        type: string
+        required: true
+      provider:
+        description: Optional provider override (`claude`, `codex`, `gemini`, `opencode`, `openai-compatible-http`, `custom-command`).
+        type: string
+        required: false
+        default: ""
+      model:
+        description: Optional model identifier override.
+        type: string
+        required: false
+        default: ""
+      capability-tier:
+        description: Optional capability tier (`frontier`, `balanced`, `fast`).
+        type: string
+        required: false
+        default: ""
+      harness:
+        description: Optional harness override (`claude-code`, `codex-cli`, `gemini-cli`, etc.).
+        type: string
+        required: false
+        default: ""
+      effort:
+        description: Optional reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`).
+        type: string
+        required: false
+        default: ""
+      workload:
+        description: Optional workload label recorded on execution telemetry.
+        type: string
+        required: false
+        default: ""
+      preamble:
+        description: Optional unattended instruction preamble.
+        type: string
+        required: false
+        default: ""
+      prompt-file:
+        description: Optional repository-relative prompt path override.
+        type: string
+        required: false
+        default: ""
+      json-schema-file:
+        description: Optional repository-relative JSON schema path override.
+        type: string
+        required: false
+        default: ""
+      plugin-dirs:
+        description: Optional JSON array or newline-separated plugin directories.
+        type: string
+        required: false
+        default: ""
+      block-outside-reads:
+        description: Restrict file reads inside the checked-out repository.
+        type: boolean
+        required: false
+        default: false
+      export-patch:
+        description: Export non-empty working-tree diffs as a patch artifact when true.
+        type: boolean
+        required: false
+        default: false
+      max-turns:
+        description: Optional maximum turn limit override.
+        type: string
+        required: false
+        default: ""
+      partition:
+        description: Optional JSON partition matrix (`{"partition":[...]}`).
+        type: string
+        required: false
+        default: ""
+      partition-count:
+        description: Total partition count represented in `partition`.
+        type: string
+        required: false
+        default: "1"
+      role:
+        description: Funding role (`automations`, `issue-lane`, or `reviews`).
+        type: string
+        required: false
+        default: automations
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        required: false
+        default: automation.json
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL.
+        type: string
+        required: false
+        default: ""
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        required: false
+        default: ""
+      traceparent:
+        description: Optional incoming W3C `traceparent`.
+        type: string
+        required: false
+        default: ""
+    secrets:
+      AGENT_CREDENTIAL:
+        description: Generic BYO or synthesized agent credential.
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Role-scoped Claude OAuth token.
+        required: false
+      CLAUDE_API_KEY:
+        description: Role-scoped Claude API key (enabled only when METERED_API_KEYS_ENABLED is true).
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        description: Central fallback OAuth token.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Custom agent provider bearer token.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key.
+        required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key.
+        required: false
+    outputs:
+      outcome:
+        description: Stage execution outcome (`success`, `failure`, or empty).
+        value: ${{ jobs.run-stage.outputs.outcome }}
+      failure-class:
+        description: Closed failure class from the winning unit, or empty.
+        value: ${{ jobs.run-stage.outputs.failure-class }}
+      structured-output-artifact:
+        description: Winning structured output artifact name when single-partition.
+        value: ${{ jobs.run-stage.outputs.structured-output-artifact }}
+      patch-artifact:
+        description: Exported patch artifact name when `export-patch` is true.
+        value: ${{ jobs.run-stage.outputs.patch-artifact }}
+      partition-outcomes:
+        description: Semicolon-separated leg outcome rows for verdict reduction.
+        value: ${{ jobs.run-stage.outputs.partition-outcomes }}
+      traceparent:
+        description: Propagated W3C `traceparent`.
+        value: ${{ jobs.run-stage.outputs.traceparent }}
+
+permissions:
+  contents: read
+
+jobs:
+  resolve-stage:
+    name: Resolve Stage
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      enabled: ${{ steps.config.outputs.stage-enabled }}
+      provider: ${{ inputs.provider || steps.config.outputs.provider || 'claude' }}
+      harness: ${{ inputs.harness || steps.config.outputs.harness || 'claude-code' }}
+      adapter-command: ${{ steps.config.outputs.adapter-command }}
+      model: ${{ inputs.model || steps.config.outputs.model }}
+      effort: ${{ inputs.effort || steps.config.outputs.effort }}
+      max-turns: ${{ inputs.max-turns || steps.config.outputs.max-turns }}
+      prompt-file: ${{ inputs.prompt-file || steps.config.outputs.prompt }}
+      use-metered-api-keys: ${{ steps.switches.outputs.use-metered-api-keys }}
+      has-primary-credential: ${{ steps.switches.outputs.has-primary-credential }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Resolve stage configuration
+        id: config
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: ${{ inputs.stage }}
+          write-summary: 'false'
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: ${{ inputs.stage }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Evaluate credential and lane switches
+        id: switches
+        shell: bash
+        env:
+          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED || vars.FACTORY_LANES_ENABLED }}
+          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED }}
+          METERED_ON: ${{ vars.METERED_API_KEYS_ENABLED }}
+          LEGACY_API_OFF: ${{ vars.CLAUDE_API_KEYS_DISABLED }}
+          HAS_BYO: ${{ secrets.AGENT_CREDENTIAL != '' }}
+          HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
+          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          HAS_CUSTOM: ${{ secrets.CUSTOM_AGENT_TOKEN != '' }}
+          PROVIDER: ${{ inputs.provider || steps.config.outputs.provider || 'claude' }}
+        run: |
+          set -euo pipefail
+          lanes_ok="false"
+          [[ "$ORG_ON" == "true" && ( -z "$REPO_ON" || "$REPO_ON" == "true" ) ]] && lanes_ok="true"
+          metered="false"
+          [[ "$METERED_ON" == "true" || ( -z "$METERED_ON" && -n "$LEGACY_API_OFF" && "$LEGACY_API_OFF" != "true" ) ]] && metered="true"
+          has_cred="false"
+          if [[ "$lanes_ok" == "true" ]]; then
+            case "$PROVIDER" in
+              codex) [[ "$HAS_BYO" == "true" || "$HAS_OPENAI_KEY" == "true" ]] && has_cred="true" ;;
+              gemini) [[ "$HAS_BYO" == "true" || "$HAS_GEMINI_KEY" == "true" ]] && has_cred="true" ;;
+              custom-command) [[ "$HAS_BYO" == "true" || "$HAS_CUSTOM" == "true" ]] && has_cred="true" ;;
+              *) [[ "$HAS_BYO" == "true" || "$HAS_OAUTH" == "true" || ( "$metered" == "true" && "$HAS_CLAUDE_KEY" == "true" ) ]] && has_cred="true" ;;
+            esac
+          fi
+          printf 'use-metered-api-keys=%s\nhas-primary-credential=%s\n' "$metered" "$has_cred" >>"$GITHUB_OUTPUT"
+
+  run-stage:
+    name: Run Stage
+    needs: resolve-stage
+    if: ${{ needs.resolve-stage.outputs.enabled == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_partitioned-agent-stage.yml
+    with:
+      agent-runner: ${{ inputs.agent-runner }}
+      control-runner: ${{ inputs.control-runner }}
+      stage: ${{ inputs.stage }}
+      role: ${{ inputs.role }}
+      partition-matrix: ${{ inputs.partition }}
+      partition-count: ${{ inputs.partition-count }}
+      has-primary-credential: ${{ needs.resolve-stage.outputs.has-primary-credential == 'true' }}
+      use-metered-api-keys: ${{ needs.resolve-stage.outputs.use-metered-api-keys == 'true' }}
+      prompt-file: ${{ needs.resolve-stage.outputs.prompt-file }}
+      json-schema-file: ${{ inputs.json-schema-file }}
+      model: ${{ needs.resolve-stage.outputs.model }}
+      effort: ${{ needs.resolve-stage.outputs.effort }}
+      max-turns: ${{ needs.resolve-stage.outputs.max-turns }}
+      harness: ${{ needs.resolve-stage.outputs.harness }}
+      provider: ${{ needs.resolve-stage.outputs.provider }}
+      adapter-command: ${{ needs.resolve-stage.outputs.adapter-command }}
+      block-outside-reads: ${{ inputs.block-outside-reads }}
+      plugin-dirs: ${{ inputs.plugin-dirs }}
+      export-patch: ${{ inputs.export-patch }}
+      checkout-ref: ${{ github.sha }}
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ needs.resolve-stage.outputs.traceparent }}
+    secrets:
+      AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}

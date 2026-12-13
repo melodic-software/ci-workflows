@@ -1,0 +1,191 @@
+/**
+ * Zone 2 Claude Code CLI driver with isolated `0700` `$HOME`, `0600` settings/MCP configs,
+ * `--restricted --strict-mcp-config`, native `--json-schema`, and `#1456` `maxTurns` disclosure.
+ */
+
+import { SecurityGuardError } from "#shared/kernel/index.ts";
+import {
+  assertAllowedEffectsMatched,
+  resolveToolsForHarness,
+} from "../../capabilities.ts";
+import { formatLimitsNotice } from "../../limits-notice.ts";
+import {
+  buildIsolatedDriverEnv,
+  createIsolatedHomeLayout,
+} from "../isolated-home.ts";
+import { buildHarnessManifestSubset } from "../manifest-subset.ts";
+import {
+  selectMcpServersForStage,
+  writeMcpConfigForHarness,
+} from "../mcp-config.ts";
+import type {
+  HarnessDriver,
+  PreparedHarnessInvocation,
+  PrepareHarnessInput,
+} from "../types.ts";
+
+function pushOptionalClaudeFlags(
+  args: string[],
+  input: PrepareHarnessInput,
+  schemaJsonText: string | undefined,
+): void {
+  const { invocation } = input;
+  if (invocation.effort !== undefined) {
+    args.push("--effort", invocation.effort);
+  }
+  if (schemaJsonText !== undefined) {
+    args.push("--json-schema", schemaJsonText);
+  }
+  if (invocation.tools !== undefined && invocation.tools.length > 0) {
+    const tools = resolveToolsForHarness(invocation.tools, "claude-code");
+    if (tools.length > 0) {
+      args.push("--tools", tools.join(","));
+    }
+  }
+  const allowedTools = resolveToolsForHarness(
+    invocation.allowedTools,
+    "claude-code",
+  );
+  if (allowedTools.length > 0) {
+    args.push("--allowedTools", allowedTools.join(","));
+  }
+  if (
+    invocation.disallowedTools !== undefined &&
+    invocation.disallowedTools.length > 0
+  ) {
+    const disallowed = resolveToolsForHarness(
+      invocation.disallowedTools,
+      "claude-code",
+    );
+    args.push("--disallowedTools", disallowed.join(","));
+  }
+  if (invocation.pluginDirs !== undefined) {
+    for (const dir of invocation.pluginDirs) {
+      args.push("--plugin-dir", dir);
+    }
+  }
+}
+
+export const claudeCodeDriver: HarnessDriver = Object.freeze({
+  id: "claude-code" as const,
+  supportsNativeOutputSchema: true,
+  defaultEnvVar: "CLAUDE_CODE_OAUTH_TOKEN",
+  ownedConfigKeys: Object.freeze([
+    "permissionMode",
+    "strictMcpConfig",
+    "hooks",
+    "restricted",
+  ]),
+
+  prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
+    const { invocation } = input;
+    const allowedEffects = input.allowedEffects ?? ["read-only"];
+    assertAllowedEffectsMatched(invocation, allowedEffects);
+
+    if (invocation.permissionMode === "bypassPermissions") {
+      throw new SecurityGuardError(
+        "BYPASS_PERMISSIONS_FORBIDDEN",
+        "claude-code driver refuses permissionMode=bypassPermissions",
+      );
+    }
+
+    const layout = createIsolatedHomeLayout(input.tempRootDir);
+    const stage = invocation.stage ?? "execution";
+    const subset = buildHarnessManifestSubset({
+      harness: "claude-code",
+      stage,
+      model: invocation.model,
+      maxTurns: invocation.maxTurns,
+      allowedTools: resolveToolsForHarness(
+        invocation.allowedTools,
+        "claude-code",
+      ),
+      allowedEffects,
+      hasOutputSchema:
+        input.jsonSchema !== undefined ||
+        invocation.jsonSchemaPath !== undefined,
+      pluginDirs: invocation.pluginDirs,
+      skills: invocation.skills,
+    });
+    const manifestPath = layout.writeFile(
+      "home/.claude/manifest.json",
+      JSON.stringify(subset, null, 2),
+    );
+    const settingsPath = layout.writeFile(
+      "home/.claude/settings.json",
+      JSON.stringify(
+        {
+          disableAllHooks: true,
+          cleanupPeriodDays: 1,
+          permissions: {
+            defaultMode: invocation.permissionMode ?? "acceptEdits",
+          },
+        },
+        null,
+        2,
+      ),
+    );
+
+    const mcpEntries = selectMcpServersForStage({
+      servers: input.mcpServers,
+      stage,
+      mcpSecrets: input.mcpSecrets,
+      allowInsecureLocalHttp: input.allowInsecureLocalHttp,
+    });
+    const mcpResult = writeMcpConfigForHarness({
+      harness: "claude-code",
+      layout,
+      entries: mcpEntries,
+    });
+
+    const args = [
+      "-p",
+      "--verbose",
+      "--output-format",
+      "stream-json",
+      "--model",
+      invocation.model,
+      "--max-turns",
+      String(Math.max(1, Math.trunc(invocation.maxTurns))),
+      "--settings",
+      settingsPath,
+      "--strict-mcp-config",
+      "--restricted",
+    ];
+    if (mcpResult.configPath !== undefined) {
+      args.push("--mcp-config", mcpResult.configPath);
+    }
+
+    const schemaJsonText =
+      input.jsonSchema !== undefined
+        ? JSON.stringify(input.jsonSchema)
+        : undefined;
+    pushOptionalClaudeFlags(args, input, schemaJsonText);
+
+    const discloseLimits = Object.freeze({ maxTurns: true });
+    const stdinText =
+      input.promptText +
+      formatLimitsNotice(discloseLimits, invocation.maxTurns);
+    const env = buildIsolatedDriverEnv({
+      baseEnv: input.baseEnv,
+      layout,
+      invocation,
+      driverVars: { AUTOMATION_HARNESS_MANIFEST: manifestPath },
+    });
+
+    return Object.freeze({
+      harness: "claude-code" as const,
+      transportKind: "process" as const,
+      command: "claude",
+      args: Object.freeze(args),
+      stdinText,
+      cwd: invocation.workingDir,
+      env,
+      isolatedHomeDir: layout.homeDir,
+      settingsFiles: Object.freeze([...layout.createdFiles]),
+      supportsNativeOutputSchema: true,
+      discloseLimits,
+      cleanup: () => layout.cleanup(),
+    });
+  },
+});

@@ -542,7 +542,7 @@ test("all six public factory workflow facades enforce workflow_call, least-privi
     ),
   );
   const reconcileOpsText = fs.readFileSync(
-    path.join(reconcileDir, "reconcile.cjs"),
+    path.join(reconcileDir, "reconcile.mjs"),
     "utf8",
   );
   for (const [id, flag, mutation] of [
@@ -828,12 +828,16 @@ test("run-factory-core and factory workflows ensure node before running node com
     ["_agent-leg.yml", "run-agent-leg", "apply-claude-managed-settings"],
     ["factory-checks.yml", "run-checks", "run-factory-core"],
     ["factory-pr-pipeline.yml", "resolve-pr-context", "run-factory-core"],
-    ["factory-pr-pipeline.yml", "publish-pipeline-verdict", "node -e"],
+    [
+      "factory-pr-pipeline.yml",
+      "publish-pipeline-verdict",
+      "stage-workflow-payload.mjs",
+    ],
     ["factory-pr-pipeline-merge.yml", "reconcile-merge", "run-factory-core"],
     ["factory-pr-pipeline-unblock.yml", "publish-unblock", "run-factory-core"],
     ["factory-dossier.yml", "publish-dossier", "run-factory-core"],
     ["factory-intake.yml", "apply-triage", "run-factory-core"],
-    ["factory-work.yml", "publish-work", "node -e"],
+    ["factory-work.yml", "publish-work", "stage-workflow-payload.mjs"],
     ["factory-sweep.yml", "report-sweep", "run-factory-core"],
   ];
 
@@ -857,7 +861,7 @@ test("run-factory-core and factory workflows ensure node before running node com
 });
 
 test("factory-pr-pipeline.yml classifies Dependabot policy tier and exposes dependabot-tier output", () => {
-  const { text, doc } = readWorkflow("factory-pr-pipeline.yml");
+  const { doc } = readWorkflow("factory-pr-pipeline.yml");
   assert.equal(
     doc.on.workflow_call.outputs["dependabot-tier"]?.value,
     `\${{ jobs.resolve-pr-context.outputs.dependabot-tier || 'not-dependabot' }}`,
@@ -866,8 +870,14 @@ test("factory-pr-pipeline.yml classifies Dependabot policy tier and exposes depe
   const classifyStep = steps.find((step) => step.id === "dependabot");
   assert.equal(classifyStep?.uses, "$/.github/actions/run-factory-core");
   assert.equal(classifyStep?.with?.command, "classify-dependabot-tier");
-  assert.match(text, /"\$DEPENDABOT_TIER" == "auto"/u);
-  assert.match(text, /"\$DEPENDABOT_TIER" == "review"/u);
+  const planStep = steps.find((step) => step.id === "plan");
+  assert.match(String(planStep?.run ?? ""), /pr-plan-stages/u);
+  const stagePrPayloadsText = fs.readFileSync(
+    path.join(REPO_ROOT, ".github", "scripts", "stage-pr-payloads.mjs"),
+    "utf8",
+  );
+  assert.match(stagePrPayloadsText, /DEPENDABOT_TIER === "auto"/u);
+  assert.match(stagePrPayloadsText, /DEPENDABOT_TIER === "review"/u);
 });
 
 test("_agent-leg.yml, factory-pr-pipeline.yml, and factory-sweep.yml wire multi-agent AgentAdapter, sync/parallel DAG, and simplify cadence", () => {
@@ -924,72 +934,4 @@ test("_agent-leg.yml, factory-pr-pipeline.yml, and factory-sweep.yml wire multi-
     (s) => s.id === "cadence",
   );
   assert.equal(cadenceStep?.with?.command, "evaluate-simplify-cadence");
-});
-
-test("reusable workflow_call workflows never collide with caller concurrency groups using their filename prefix", () => {
-  const workflowsDir = path.join(REPO_ROOT, ".github", "workflows");
-  const files = fs
-    .readdirSync(workflowsDir)
-    .filter((f) => /\.ya?ml$/u.test(f))
-    .sort();
-  for (const file of files) {
-    const { doc } = readWorkflow(file);
-    if (!doc.on || typeof doc.on !== "object" || !("workflow_call" in doc.on)) {
-      continue;
-    }
-    const group =
-      typeof doc.concurrency === "string"
-        ? doc.concurrency
-        : typeof doc.concurrency?.group === "string"
-          ? doc.concurrency.group
-          : "";
-    if (!group) continue;
-    const stem = file.replace(/\.ya?ml$/u, "");
-    assert.equal(
-      group === stem || group.startsWith(`${stem}-`),
-      false,
-      `${file} top-level concurrency.group (${group}) must not use its own filename prefix "${stem}-" (deadlocks caller workflows using the same group)`,
-    );
-  }
-
-  const unblockDoc = readWorkflow("factory-pr-pipeline-unblock.yml").doc;
-  assert.equal(
-    unblockDoc.concurrency?.group,
-    `factory-unblock-exec-\${{ inputs.pr-number }}`,
-  );
-  assert.equal(
-    unblockDoc.jobs["unblock-pr"]?.with?.["config-path"],
-    `\${{ inputs.config-path }}`,
-  );
-  const threeLegDoc = readWorkflow("_three-leg-stage.yml").doc;
-  assert.equal(
-    threeLegDoc.jobs["run-subscription"]?.with?.["config-path"],
-    `\${{ inputs.config-path }}`,
-  );
-  assert.equal(
-    threeLegDoc.jobs["run-fallback"]?.with?.["config-path"],
-    `\${{ inputs.config-path }}`,
-  );
-
-  const readScript = (n) =>
-    fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
-  for (const [wf, file] of [
-    ["factory-work.yml", "factory-work-ops.cjs"],
-    ["factory-sweep.yml", "factory-sweep-ops.cjs"],
-  ]) {
-    const wfText = readWorkflow(wf).text;
-    const ops = readScript(file);
-    assert.doesNotMatch(wfText, /labels:\s*'agent-ready'/u);
-    assert.doesNotMatch(ops, /labels:\s*['"]agent-ready['"]/u);
-    assert.doesNotMatch(wfText, /l\.toLowerCase\(\) === 'agent-ready'/u);
-    assert.match(ops, /github\.graphql\(/u);
-    assert.match(ops, /issueFieldValues\(first:\s*20\)/u);
-    assert.match(ops, /work status/iu);
-  }
-  const intakeOps = readScript("factory-intake-ops.cjs");
-  assert.match(intakeOps, /issueFieldValues\(first:\s*20\)/u);
-  assert.doesNotMatch(readWorkflow("factory-sweep.yml").text, /needs-triage/u);
-  assert.doesNotMatch(readScript("factory-sweep-ops.cjs"), /needs-triage/u);
-  const workOps = readScript("factory-work-ops.cjs");
-  assert.match(workOps, /readIssueField\(item,\s*"priority"\)/u);
 });

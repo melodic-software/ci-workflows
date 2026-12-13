@@ -1,14 +1,13 @@
 name: Check Line Endings
 description: >-
-  Detect index-level line-ending drift: re-stage every tracked file through
-  git's clean filter (driven by the caller's .gitattributes) and fail if the
-  index changes — i.e. a blob is committed with stale EOL. Read-only: resets the
-  index afterward.
+  Read-only detection of index-level line-ending drift: inspects tracked files
+  via `git ls-files --eol` against `.gitattributes` rules and fails when any
+  committed blob has stale line endings without mutating the git index.
 
 inputs:
   paths:
     description: >-
-      Pathspec to renormalize, space-separated. Default '.' = whole repo.
+      Pathspec to inspect, space-separated. Default '.' = whole repo.
     default: '.'
 
 runs:
@@ -18,18 +17,4 @@ runs:
       shell: bash
       env:
         PATHS: ${{ inputs.paths }}
-      run: |
-        set -euo pipefail
-        # A bare `read -ra` stops at the first newline, silently checking fewer
-        # files; `read -d ''` returns non-zero at EOF, the expected case here.
-        read -r -d '' -a paths <<<"${PATHS:-.}" || true
-        git add --renormalize -- "${paths[@]}"
-        if git diff --cached --quiet; then
-          echo "Index EOL clean — no stale blobs."
-          git reset --quiet
-          exit 0
-        fi
-        echo "::error::Index-level EOL drift. Fix locally: 'git add --renormalize . && git commit'. Drifted files:"
-        git diff --cached --name-only
-        git reset --quiet
-        exit 1
+      run: bash "$GITHUB_ACTION_PATH/check-eol.sh"

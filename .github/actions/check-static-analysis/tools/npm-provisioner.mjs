@@ -18,7 +18,10 @@ export function hasCommand(name, env = process.env) {
   const res = spawnSync(
     "bash",
     ["-c", 'command -v "$1" >/dev/null 2>&1', "_", name],
-    { stdio: "ignore", env },
+    {
+      stdio: "ignore",
+      env,
+    },
   );
   return res.status === 0;
 }
@@ -34,6 +37,7 @@ export function hasCommand(name, env = process.env) {
 export function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
   if (hasCommand(binName, env)) return [binName];
   const toolsCacheRoot =
+    env.AUTOMATION_SA_TOOLS_CACHE_DIR ||
     env.FACTORY_SA_TOOLS_CACHE_DIR ||
     path.join(
       env.RUNNER_TEMP || os.tmpdir(),

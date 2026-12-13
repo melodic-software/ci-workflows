@@ -1,0 +1,467 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import test from "node:test";
+
+import { executeCommandAsync } from "./cli.ts";
+
+interface SchemaValidator {
+  (data: unknown): boolean;
+  errors?: unknown;
+}
+
+function createDraft2020Validator(schemaFileName: string): SchemaValidator {
+  const req = createRequire(import.meta.url);
+  const mod = req("ajv/dist/2020.js") as
+    | { default?: new (opts: Record<string, unknown>) => unknown }
+    | (new (
+        opts: Record<string, unknown>,
+      ) => unknown);
+  const AjvConstructor =
+    typeof mod === "function"
+      ? mod
+      : (mod?.default as
+          | (new (
+              opts: Record<string, unknown>,
+            ) => {
+              addFormat?: (name: string, re: RegExp) => void;
+              compile: (schema: Record<string, unknown>) => SchemaValidator;
+            })
+          | undefined);
+  if (AjvConstructor === undefined) {
+    throw new Error("Ajv 2020 constructor is required");
+  }
+  const ajv = new (
+    AjvConstructor as new (
+      opts: Record<string, unknown>,
+    ) => {
+      addFormat?: (name: string, re: RegExp) => void;
+      compile: (schema: Record<string, unknown>) => SchemaValidator;
+    }
+  )({ allErrors: true, strict: false });
+  ajv.addFormat?.("uri", /^https?:\/\/\S+$/u);
+  ajv.addFormat?.("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
+  const schema = JSON.parse(
+    readFileSync(
+      path.join(process.cwd(), "schemas", "v1", schemaFileName),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  return ajv.compile(schema);
+}
+
+function makeTempDir(prefix: string): string {
+  return mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+test("config, prompt, dag, and batch subcommands execute end-to-end", async () => {
+  const res = await executeCommandAsync({
+    command: "batch",
+    workspaceDir: process.cwd(),
+    payload: [
+      { id: "cfg", command: "resolve-config", stage: "work-triage" },
+      {
+        id: "prm",
+        command: "resolve-prompt",
+        promptFile:
+          "packages/automation-core/src/capabilities/work-triage/work-triage.md",
+        jsonSchemaFile:
+          "packages/automation-core/src/capabilities/work-triage/work-triage.schema.json",
+      },
+      {
+        id: "dag",
+        command: "plan-stage-dag",
+        payload: { enabledStages: ["code-review", "spec-verify"] },
+      },
+      { id: "adp", command: "resolve-adapter", stage: "code-review" },
+    ],
+  });
+  const parsed = JSON.parse(res.outputs["result-json"] ?? "{}");
+  assert.equal(parsed.results.cfg.outputs["stage-enabled"], "true");
+  assert.notEqual(parsed.results.cfg.outputs.model, "");
+  assert.match(
+    parsed.results.prm.outputs["resolved-prompt-file"],
+    /work-triage\.md$/,
+  );
+  assert.match(parsed.results.dag.outputs["pipeline-waves"], /code-review/);
+  assert.ok(
+    ["anthropic", "claude"].includes(parsed.results.adp.outputs.provider),
+  );
+});
+
+test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv output", async () => {
+  const tmp = makeTempDir("invoke-e2e-");
+  const prevToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-supersecret-value-123456";
+  let capturedArgs: readonly string[] = [];
+  let capturedHome = "";
+
+  try {
+    const promptPath = path.join(tmp, "prompt.md");
+    const schemaPath = path.join(tmp, "schema.json");
+    const outputDir = path.join(tmp, "out");
+    writeFileSync(promptPath, "Check repository changes.", "utf8");
+    writeFileSync(
+      schemaPath,
+      JSON.stringify({
+        type: "object",
+        required: ["verdict"],
+        additionalProperties: false,
+        properties: { verdict: { enum: ["pass", "fail"] } },
+      }),
+      "utf8",
+    );
+
+    const res = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: process.cwd(),
+      stage: "code-review",
+      runProcess: async (_cmd, args, opts) => {
+        capturedArgs = args;
+        capturedHome = opts.env.HOME ?? "";
+        return {
+          exitCode: 0,
+          stdout: `${JSON.stringify({
+            type: "result",
+            num_turns: 2,
+            structured_output: {
+              verdict: "pass",
+            },
+            result: "Echo sk-ant-oat01-supersecret-value-123456 clean",
+            usage: { input_tokens: 100, output_tokens: 20 },
+          })}\n`,
+          stderr: "",
+          timedOut: false,
+        };
+      },
+      payload: {
+        providerId: "claude",
+        model: "claude-sonnet-5-5",
+        promptPath,
+        jsonSchemaPath: schemaPath,
+        outputDir,
+        workingDir: process.cwd(),
+        tools: ["Read", "Grep"],
+        allowedTools: ["Read", "Grep"],
+      },
+    });
+
+    assert.equal(res.outputs.outcome, "success");
+    assert.equal(res.outputs["turns-used"], "2");
+    assert.ok(capturedArgs.includes("--tools"));
+    assert.ok(capturedArgs.some((a) => a.includes("Read,Grep")));
+    assert.notEqual(capturedHome, process.env.HOME);
+    const structuredPath = res.outputs["structured-output-file"] ?? "";
+    assert.deepEqual(JSON.parse(readFileSync(structuredPath, "utf8")), {
+      verdict: "pass",
+    });
+    const transcript = readFileSync(
+      path.join(outputDir, "transcript.jsonl"),
+      "utf8",
+    );
+    assert.ok(!transcript.includes("sk-ant-oat01-supersecret-value-123456"));
+  } finally {
+    if (prevToken === undefined) {
+      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    } else {
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = prevToken;
+    }
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("derive-trace-context and emit-telemetry await NDJSON files and produce canonical LifecycleEvent v1", async () => {
+  const tmp = makeTempDir("telemetry-e2e-");
+  try {
+    const otelOutputFile = path.join(tmp, "otel.jsonl");
+    const lifecycleOutputFile = path.join(tmp, "lifecycle.v1.jsonl");
+    const rollupOutputFile = path.join(tmp, "rollup.jsonl");
+
+    const traceRes = await executeCommandAsync({
+      command: "derive-trace-context",
+      workspaceDir: tmp,
+      stage: "code-review",
+      payload: { runId: "9001", runAttempt: 2 },
+    });
+    assert.match(
+      traceRes.outputs.traceparent ?? "",
+      /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/,
+    );
+
+    const emitRes = await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: tmp,
+      stage: "code-review",
+      traceparent: traceRes.outputs.traceparent,
+      payload: {
+        stage: "code-review",
+        capability: "pull-request-review",
+        partitionId: "01",
+        legId: "p01-primary",
+        repository: "melodic-software/ci-workflows",
+        entityKind: "pr",
+        entityId: "42",
+        taskResult: "success",
+        model: "claude-opus-5-5",
+        inputTokens: 120,
+        outputTokens: 30,
+        otelOutputFile,
+        lifecycleOutputFile,
+        rollupOutputFile,
+      },
+    });
+    assert.equal(emitRes.outputs.traceparent, traceRes.outputs.traceparent);
+    const validateLifecycle = createDraft2020Validator(
+      "lifecycle-event.schema.json",
+    );
+    const validateSpan = createDraft2020Validator("otel-span.schema.json");
+    const lifecycleLines = readFileSync(lifecycleOutputFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    assert.equal(lifecycleLines.length, 1);
+    const firstEvent = lifecycleLines[0];
+    assert.ok(firstEvent);
+    assert.equal(firstEvent.schemaVersion, 1);
+    assert.equal(firstEvent.eventType, "stage.completed");
+    assert.equal(
+      (firstEvent.dispatchMetadata as Record<string, unknown>).legId,
+      "p01-primary",
+    );
+    assert.equal(
+      validateLifecycle(firstEvent),
+      true,
+      JSON.stringify(validateLifecycle.errors),
+    );
+    const otelLines = readFileSync(otelOutputFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    assert.ok(otelLines.length >= 2);
+    const readSpanAttr = (
+      record: Record<string, unknown>,
+      key: string,
+    ): unknown => {
+      const spans = (
+        (
+          (record.resourceSpans as Array<Record<string, unknown>>)?.[0]
+            ?.scopeSpans as Array<Record<string, unknown>>
+        )?.[0]?.spans as Array<Record<string, unknown>>
+      )?.[0];
+      const attrs =
+        (spans?.attributes as Array<{
+          key: string;
+          value?: { stringValue?: string };
+        }>) ?? [];
+      return attrs.find((a) => a.key === key)?.value?.stringValue;
+    };
+    const firstSpan = otelLines[0];
+    assert.ok(firstSpan);
+    assert.equal(readSpanAttr(firstSpan, "automation.work_type"), "review");
+    assert.equal(
+      validateSpan(firstSpan),
+      true,
+      JSON.stringify(validateSpan.errors),
+    );
+
+    const inferredRes = await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: tmp,
+      stage: "code-review",
+      payload: {
+        stage: "code-review",
+        capability: "pull-request-review",
+        repository: "melodic-software/ci-workflows",
+        entityKind: "pr",
+        entityId: "42",
+        models: ["gpt-5.4"],
+        taskResult: "success",
+        otelOutputFile,
+        lifecycleOutputFile,
+        rollupOutputFile,
+      },
+    });
+    assert.ok(inferredRes.outputs.traceparent);
+    const eventsAfter = readFileSync(lifecycleOutputFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const secondEvent = eventsAfter[1];
+    assert.ok(secondEvent);
+    assert.equal(
+      validateLifecycle(secondEvent),
+      true,
+      JSON.stringify(validateLifecycle.errors),
+    );
+    const spansAfter = readFileSync(otelOutputFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const secondStageSpan = spansAfter[2];
+    assert.ok(secondStageSpan);
+    assert.equal(
+      validateSpan(secondStageSpan),
+      true,
+      JSON.stringify(validateSpan.errors),
+    );
+    assert.equal(
+      readSpanAttr(secondStageSpan, "automation.work_type"),
+      "review",
+    );
+    assert.equal(readSpanAttr(secondStageSpan, "gen_ai.system"), "openai");
+    assert.ok(readFileSync(rollupOutputFile, "utf8").trim().length > 0);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduction, auto-merge, Dependabot, and checks work E2E", async () => {
+  const tmp = makeTempDir("pr-e2e-");
+  try {
+    const rawSkipRes = await executeCommandAsync({
+      command: "score-merge-risk",
+      workspaceDir: tmp,
+      payload: {
+        files: [
+          {
+            filename: ".github/workflows/ci.yml",
+            additions: 5,
+            deletions: 2,
+            changes: 7,
+          },
+        ],
+        hasLinkedIssueCriteria: false,
+      },
+    });
+    assert.equal(rawSkipRes.outputs["spec-verify-skip"], "true");
+
+    const noSkipRes = await executeCommandAsync({
+      command: "score-merge-risk",
+      workspaceDir: tmp,
+      payload: {
+        files: [
+          {
+            filename: ".github/workflows/ci.yml",
+            additions: 5,
+            deletions: 2,
+            changes: 7,
+          },
+        ],
+        hasLinkedIssueCriteria: true,
+        linkedIssueCriteriaCount: 2,
+      },
+    });
+    assert.equal(noSkipRes.outputs["spec-verify-skip"], "false");
+    assert.equal(noSkipRes.outputs["security-review-skip"], "false");
+
+    const overlapRes = await executeCommandAsync({
+      command: "detect-open-pr-overlap",
+      workspaceDir: tmp,
+      payload: {
+        prNumber: 10,
+        changedFiles: ["packages/automation-core/src/shared/kernel/types.ts"],
+        openPullRequests: [
+          {
+            prNumber: 11,
+            headBranch: "feat/other",
+            changedFiles: [
+              "packages/automation-core/src/shared/kernel/types.ts",
+            ],
+          },
+        ],
+      },
+    });
+    assert.equal(overlapRes.outputs["overlap-detected"], "true");
+    assert.equal(overlapRes.outputs["overlap-count"], "1");
+
+    const commentFile = path.join(tmp, "verdict.md");
+    const commentRes = await executeCommandAsync({
+      command: "render-verdict-comment",
+      workspaceDir: tmp,
+      payload: {
+        outcome: "pass",
+        headSha: "abcdef1234567890",
+        summary: "All checks green",
+        outputFile: commentFile,
+      },
+    });
+    assert.match(
+      commentRes.outputs["comment-body"] ?? "",
+      /<!-- automation-review-pull-request -->/,
+    );
+
+    const reducedRes = await executeCommandAsync({
+      command: "reduce-pr-verdicts",
+      workspaceDir: tmp,
+      payload: {
+        headSha: "a".repeat(40),
+        ctxResult: "success",
+        stage: "all",
+        runCodeReview: false,
+        runSecurityReview: false,
+        runSpecVerify: false,
+        specEnabled: false,
+        specSkip: true,
+        securitySkipReason: "docs-only-low-risk",
+        partitionSummary: { partitions: [], coverage_mode: "full" },
+      },
+    });
+    assert.equal(
+      JSON.parse(reducedRes.outputs["result-json"] ?? "{}").pipelineOutcome,
+      "pass",
+    );
+
+    const mergeRes = await executeCommandAsync({
+      command: "evaluate-auto-merge",
+      workspaceDir: process.cwd(),
+      payload: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        headSha: "a".repeat(40),
+        pr: {
+          nodeId: "PR_node_1",
+          number: 5,
+          state: "OPEN",
+          mergeable: "MERGEABLE",
+          reviewDecision: "APPROVED",
+          checks: [{ name: "CI", state: "SUCCESS" }],
+          unresolvedThreads: [],
+        },
+      },
+    });
+    assert.equal(mergeRes.outputs["should-enable"], "true");
+
+    const depRes = await executeCommandAsync({
+      command: "classify-dependabot-tier",
+      workspaceDir: process.cwd(),
+      payload: {
+        pr: { authorLogin: "dependabot[bot]" },
+        dependencyName: "vitest",
+        dependencyType: "direct:development",
+        updateType: "version-update:semver-patch",
+        files: [{ filename: "package-lock.json" }],
+      },
+    });
+    assert.equal(depRes.outputs["dependabot-tier"], "auto-merge-candidate");
+    assert.equal(depRes.outputs["dependabot-skip-ai-review"], "true");
+
+    const summaryRes = await executeCommandAsync({
+      command: "render-summary",
+      workspaceDir: tmp,
+      payload: { stageId: "smoke", status: "pass", summary: "ok" },
+    });
+    assert.match(summaryRes.summaryMarkdown, /PASS/);
+
+    const checksRes = await executeCommandAsync({
+      command: "evaluate-checks",
+      workspaceDir: process.cwd(),
+      payload: { outcomes: { biome: "success", actionlint: "success" } },
+    });
+    assert.equal(checksRes.outputs.outcome, "success");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

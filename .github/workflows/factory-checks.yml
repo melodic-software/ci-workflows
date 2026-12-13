@@ -391,7 +391,7 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          CONFIG_PATH: ${{ inputs.config-path }}
+          CONFIG_PATH: ${{ inputs.config-path || '.factory.json' }}
           DETECT: ${{ steps.detect.outcome }}
           CONFIGURATION: ${{ steps.configuration.outcome }}
           COMMENT_LINT: ${{ steps.comment_lint.outcome }}
@@ -415,25 +415,7 @@ jobs:
           KNIP: ${{ steps.static_analysis.outputs.knip-outcome || steps.static_analysis.outcome }}
           VULTURE: ${{ steps.static_analysis.outputs.vulture-outcome || steps.static_analysis.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/factory-checks-outcome.json
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const e = process.env;
-            fs.writeFileSync(e.OUTCOME_PAYLOAD, JSON.stringify({
-              configPath: e.CONFIG_PATH || ".factory.json",
-              outcomes: {
-                "change-detection": e.DETECT, configuration: e.CONFIGURATION, "comment-lint": e.COMMENT_LINT,
-                typos: e.TYPOS, gitleaks: e.GITLEAKS, editorconfig: e.EDITORCONFIG, markdown: e.MARKDOWN,
-                shellcheck: e.SHELLCHECK, actionlint: e.ACTIONLINT, "exec-bit": e.EXEC_BIT,
-                "machine-specific-paths": e.MACHINE_SPECIFIC_PATHS, "eol-renormalize": e.EOL_RENORMALIZE,
-                "comment-hygiene": e.COMMENT_HYGIENE, "lychee-offline": e.LYCHEE_OFFLINE,
-                "check-jsonschema": e.CHECK_JSONSCHEMA, "max-file-lines": e.MAX_FILE_LINES,
-                "factory-ratchets": e.FACTORY_RATCHETS, "osv-scanner": e.OSV_SCANNER, biome: e.BIOME,
-                ruff: e.RUFF, knip: e.KNIP, vulture: e.VULTURE,
-              },
-            }));
-          '
+        run: node .github/scripts/stage-workflow-payload.mjs checks-outcome-payload
 
       - name: Join check outcomes and write step summary
         id: outcome

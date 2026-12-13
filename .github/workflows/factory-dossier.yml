@@ -593,16 +593,7 @@ jobs:
           STAGE_DIR: ${{ runner.temp }}/dossier-staged
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-dossier-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-dossier-comment.md
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs"), e = process.env;
-            fs.writeFileSync(e.COMMENT_PAYLOAD, JSON.stringify({
-              branch: e.DOSSIER_BRANCH || "", owner: e.OWNER || "", repo: e.REPO || "",
-              commandLabel: e.COMMAND_LABEL || "", events: (e.EVENTS || "").split(",").filter(Boolean),
-              pivot: e.PIVOT === "true", stageDir: e.STAGE_DIR || "", outputFile: e.COMMENT_OUT,
-            }));
-          '
+        run: node .github/scripts/stage-workflow-payload.mjs investigation-push-payload
 
       - name: Render sticky dossier comment
         if: ${{ needs.resolve-config.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}

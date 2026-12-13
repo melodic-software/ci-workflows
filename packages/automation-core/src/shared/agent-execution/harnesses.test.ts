@@ -1,0 +1,320 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import {
+  type AgentInvocation,
+  SecurityGuardError,
+} from "#shared/kernel/index.ts";
+import {
+  buildHarnessManifestSubset,
+  getHarnessDriver,
+  HARNESS_DRIVERS,
+  PROVIDER_CREDENTIAL_ENV,
+  resolveProviderCredentialBinding,
+  resolveStageAdapterConfig,
+  resolveToolsForHarness,
+} from "./index.ts";
+
+function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
+  return {
+    promptPath: "prompt.md",
+    workingDir: process.cwd(),
+    stage: "code-review",
+    model: "claude-opus-4-6",
+    effort: "high",
+    maxTurns: 12,
+    allowedTools: ["read", "search"],
+    sandbox: {
+      workspaceDir: process.cwd(),
+      allowNetworkHosts: ["api.anthropic.com"],
+      readOnlyPaths: [],
+      mode: "external",
+    },
+    traceparent: "00-11111111111111111111111111111111-2222222222222222-01",
+    credential: {
+      provider: "env",
+      authMode: "oauth-secret",
+      envVar: "CLAUDE_CODE_OAUTH_TOKEN",
+      secretName: "CLAUDE_CODE_OAUTH_TOKEN",
+      value: "oauth-secret-value-1234",
+    },
+    ...overrides,
+  };
+}
+
+test("all 5 harness drivers create 0700 isolated $HOME and strip ambient credentials", () => {
+  const ambient = {
+    PATH: "/usr/bin:/bin",
+    HOME: "/tmp/do-not-leak-host-home",
+    OPENAI_API_KEY: "ambient-openai-secret",
+    ANTHROPIC_API_KEY: "ambient-anthropic-secret",
+    GEMINI_API_KEY: "ambient-gemini-secret",
+  };
+
+  for (const harnessId of [
+    "claude-code",
+    "codex-cli",
+    "gemini-cli",
+    "opencode",
+    "openai-compatible-http",
+  ] as const) {
+    const driver = getHarnessDriver(harnessId);
+    const model =
+      harnessId === "codex-cli"
+        ? "gpt-5.4"
+        : harnessId === "gemini-cli"
+          ? "gemini-2.5-pro"
+          : "claude-opus-4-6";
+    const prepared = driver.prepareInvocation({
+      invocation: makeInvocation({
+        model,
+        credential: {
+          provider: "env",
+          authMode: "oauth-secret",
+          envVar: driver.defaultEnvVar,
+          secretName: driver.defaultEnvVar,
+          value: `active-${harnessId}-secret`,
+        },
+      }),
+      promptText: "Review diff cleanly.",
+      jsonSchema: {
+        type: "object",
+        required: ["verdict"],
+        properties: { verdict: { type: "string" } },
+      },
+      mcpServers: [
+        {
+          name: "docs",
+          transport: "stdio",
+          command: "npx",
+          args: ["docs-mcp"],
+          allowedStages: ["code-review"],
+        },
+        {
+          name: "blocked-stage-mcp",
+          transport: "stdio",
+          command: "npx",
+          args: ["other"],
+          allowedStages: ["work-implementation"],
+        },
+      ],
+      baseEnv: ambient,
+      endpointUrl: "http://127.0.0.1:11434/v1/chat/completions",
+      allowInsecureLocalHttp: true,
+    });
+
+    try {
+      assert.notEqual(prepared.env.HOME, ambient.HOME);
+      assert.equal(
+        prepared.env[driver.defaultEnvVar],
+        `active-${harnessId}-secret`,
+      );
+      const mode =
+        fs.statSync(path.dirname(prepared.isolatedHomeDir)).mode & 0o777;
+      assert.equal(mode, 0o700);
+      for (const settingsPath of prepared.settingsFiles) {
+        const fileMode = fs.statSync(settingsPath).mode & 0o777;
+        assert.equal(fileMode, 0o600);
+      }
+    } finally {
+      prepared.cleanup();
+    }
+  }
+});
+
+test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-config, maxTurns notice, and blocks bypassPermissions", () => {
+  const driver = HARNESS_DRIVERS["claude-code"];
+  assert.throws(
+    () =>
+      driver.prepareInvocation({
+        invocation: makeInvocation({ permissionMode: "bypassPermissions" }),
+        promptText: "hi",
+      }),
+    SecurityGuardError,
+  );
+
+  const prepared = driver.prepareInvocation({
+    invocation: makeInvocation(),
+    promptText: "Verify architecture.",
+    jsonSchema: { type: "object" },
+    mcpServers: [
+      {
+        name: "github",
+        transport: "stdio",
+        command: "node",
+        args: ["mcp.js"],
+        envSecretRefs: ["GH_TOKEN"],
+        allowedStages: ["code-review"],
+      },
+    ],
+    mcpSecrets: { GH_TOKEN: "gh-secret-999" },
+  });
+
+  try {
+    const args = prepared.args ?? [];
+    assert.ok(args.includes("--restricted"));
+    assert.ok(args.includes("--strict-mcp-config"));
+    assert.ok(args.includes("--mcp-config"));
+    assert.ok(args.includes("--settings"));
+    assert.ok(args.includes("--json-schema"));
+    assert.equal(prepared.discloseLimits?.maxTurns, true);
+    assert.match(prepared.stdinText, /max_turns=12/u);
+  } finally {
+    prepared.cleanup();
+  }
+});
+
+test("codex-cli uses verified flags and rejects Claude models; gemini-cli omits --output-schema", () => {
+  const codex = HARNESS_DRIVERS["codex-cli"];
+  assert.throws(
+    () =>
+      codex.prepareInvocation({
+        invocation: makeInvocation({ model: "claude-sonnet-4-6" }),
+        promptText: "hi",
+      }),
+    SecurityGuardError,
+  );
+
+  const codexPrepared = codex.prepareInvocation({
+    invocation: makeInvocation({ model: "gpt-5.4" }),
+    promptText: "Implement change",
+    jsonSchema: { type: "object", properties: { ok: { type: "boolean" } } },
+  });
+  try {
+    const args = codexPrepared.args ?? [];
+    assert.equal(args[0], "exec");
+    assert.ok(args.includes("--json"));
+    assert.ok(args.includes("--ephemeral"));
+    assert.ok(args.includes("--ignore-user-config"));
+    assert.ok(args.includes("--output-schema"));
+    assert.equal(args.at(-1), "-");
+  } finally {
+    codexPrepared.cleanup();
+  }
+
+  const gemini = HARNESS_DRIVERS["gemini-cli"];
+  const geminiPrepared = gemini.prepareInvocation({
+    invocation: makeInvocation({ model: "gemini-2.5-pro" }),
+    promptText: "Explore repository",
+    jsonSchema: { type: "object" },
+    allowedEffects: ["read-only"],
+  });
+  try {
+    const args = geminiPrepared.args ?? [];
+    assert.equal(args.includes("--output-schema"), false);
+    assert.ok(args.includes("--output-format"));
+    assert.ok(args.includes("stream-json"));
+    assert.ok(args.includes("--approval-mode"));
+    assert.ok(args.includes("plan"));
+    assert.ok(geminiPrepared.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH);
+    assert.ok(geminiPrepared.env.GEMINI_CLI_TRUSTED_FOLDERS_PATH);
+  } finally {
+    geminiPrepared.cleanup();
+  }
+});
+
+test("capability translation, D4 manifest subset, and provider credential binding work deterministically", () => {
+  assert.deepEqual(resolveToolsForHarness(["read", "edit"], "claude-code"), [
+    "Read",
+    "Edit",
+    "MultiEdit",
+  ]);
+  assert.deepEqual(resolveToolsForHarness(["read", "shell"], "gemini-cli"), [
+    "read_file",
+    "list_directory",
+    "run_shell_command",
+  ]);
+
+  const subset = buildHarnessManifestSubset({
+    harness: "opencode",
+    stage: "code-review",
+    model: "gpt-5.4",
+    maxTurns: 10,
+    allowedTools: ["read"],
+    allowedEffects: ["read-only"],
+    hasOutputSchema: true,
+  });
+  assert.equal(subset.schemaVersion, 1);
+  assert.equal(subset.harness, "opencode");
+
+  assert.equal(PROVIDER_CREDENTIAL_ENV.anthropic, "CLAUDE_CODE_OAUTH_TOKEN");
+  const binding = resolveProviderCredentialBinding({
+    provider: "anthropic",
+    authMode: "metered-api-key",
+  });
+  assert.equal(binding.envVar, "ANTHROPIC_API_KEY");
+
+  const stageCfg = resolveStageAdapterConfig({
+    stage: "code-review",
+    config: {
+      schemaVersion: 1,
+      policy: { path: "automation.json" },
+      secrets: { provider: "env", credentialModes: {}, envMapping: {} },
+      workTracking: { provider: "github-issues", statusField: "status" },
+      compute: {
+        agentRunner: "ubuntu-latest",
+        controlRunner: "ubuntu-latest",
+        tokenBrokerRunner: "ubuntu-latest",
+        harnessRunners: {},
+      },
+      checks: {
+        languages: [],
+        tools: [],
+        ratchets: {
+          maxInlineRunLines: 20,
+          maxInlineScriptLines: 40,
+          maxParams: 5,
+          bidiUnicode: "error",
+          noDeepParentTraversal: "error",
+          cantFailTests: "error",
+          contextBudgetsKb: {},
+        },
+        customChecks: [],
+      },
+      execution: {
+        catalogRef: "main",
+        blockedCapabilityTiers: ["fast"],
+        defaultHarness: "claude-code",
+        harnesses: ["claude-code", "codex-cli"],
+        mcpServers: [],
+        stages: {
+          "code-review": {
+            harness: "codex-cli",
+            model: "gpt-5.4",
+            effort: "xhigh",
+          },
+        },
+        promptOverrides: {},
+      },
+      stages: {},
+      pipeline: { executionMode: "parallel", stageOrder: ["code-review"] },
+      capabilities: {},
+      workAdmission: {
+        enabled: true,
+        lowWater: 10,
+        highWater: 25,
+        bypassTags: [],
+        scopeMemoryPaths: [],
+      },
+      investigation: { enabled: true, branchPrefix: "investigate/" },
+      implementation: { inlineRefine: { enabled: true } },
+      simplification: {
+        cadence: { kind: "merge-count", threshold: 5 },
+        trigger: "pre-review",
+        everyMerges: 5,
+        intervalHours: 24,
+      },
+      telemetry: { otel: true, stepSummary: true, sink: "step-summary" },
+      dependabot: {
+        autoTierEnabled: true,
+        reviewOnlyDependencies: [],
+        protectedPathPrefixes: [],
+      },
+      reviewers: { trustedBots: [] },
+      extensions: {},
+    },
+  });
+  assert.equal(stageCfg.harness, "codex-cli");
+  assert.equal(stageCfg.model, "gpt-5.4");
+});

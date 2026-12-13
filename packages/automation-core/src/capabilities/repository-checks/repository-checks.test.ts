@@ -1,0 +1,303 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  CODEPOINT_RULES,
+  DEFAULT_PARALLEL_CHECK_IDS,
+  evaluateBidiUnicode,
+  evaluateCantFailTests,
+  evaluateChecksOutcome,
+  evaluateContextBudgets,
+  evaluateDeepParentTraversals,
+  evaluateDiffMutationReport,
+  evaluateFunctionParams,
+  evaluateInlineRunLines,
+  evaluateInlineScriptLines,
+  evaluatePolicyRatchets,
+  evaluateStaticAnalysisRatchet,
+  parseAstGrepJsonFindings,
+  parseGolangciJsonFindings,
+  scanBytesForBidiUnicode,
+  scanRepositoryEntriesForBidiUnicode,
+} from "./index.ts";
+
+test("bidi-unicode covers all 10 standards codepoint rules, UTF-16, invalid UTF-8, and binary exclusions", () => {
+  assert.equal(CODEPOINT_RULES.length, 10);
+  const sampleCodePoints = [
+    0x0000, 0x061c, 0x200b, 0x202e, 0x2060, 0x2066, 0xfe0f, 0xfeff, 0xe0001,
+    0xe0100,
+  ];
+  const content = sampleCodePoints
+    .map((cp) => String.fromCodePoint(cp))
+    .join("\n");
+  const findings = evaluateBidiUnicode([{ path: "src/sample.ts", content }]);
+  assert.equal(findings.length, 10);
+  assert.deepEqual(
+    findings.map((f) => f.category),
+    CODEPOINT_RULES.map((r) => r.category),
+  );
+
+  const binarySkipped = scanRepositoryEntriesForBidiUnicode(
+    [
+      {
+        path: "assets/logo.png",
+        bytes: new Uint8Array([0x00, 0xff, 0xfe, 0x00]),
+      },
+      { path: "vendor/custom.binblob", bytes: new Uint8Array([0x00, 0xff]) },
+      { path: "notes/raw.data", bytes: new Uint8Array([0xff, 0xfe]) },
+    ],
+    "error",
+    new Set(["vendor/custom.binblob"]),
+  );
+  assert.equal(binarySkipped.skippedBinaryCount, 2);
+  assert.equal(binarySkipped.scannedCount, 1);
+
+  const invalidUtf8 = scanBytesForBidiUnicode(
+    new Uint8Array([0x80, 0x81]),
+    "unclassified/blob.xyz",
+  );
+  assert.equal(invalidUtf8.skipped, false);
+  assert.equal(invalidUtf8.findings[0]?.category, "unclassified-non-utf8");
+});
+
+test("cant-fail-scanner detects weak tests across all 6 languages and runner configs", () => {
+  const files = [
+    {
+      path: "src/a.test.ts",
+      content: [
+        'test("zero", () => { const a = 1; });',
+        'test("inert", () => { expect(true).toBe(true); expect(x).toBe(x); });',
+        'test("recomputed", () => { expect(sum(1, 2)).toBe(sum(1, 2)); });',
+        'test("conditional", () => { if (ok) { expect(1).toBe(2); } });',
+        'test("mockOnly", () => { expect(fn).toHaveBeenCalledWith(1); });',
+        'it.only("focused", () => { expect(1).toBe(1); });',
+        "function assertValid(v: number) { expect(v).toBeGreaterThan(0); }",
+        'test("usesHelper", () => { assertValid(5); });',
+        'test("mockCallbackEarlyReturn", async () => {\n  const fetchPage = async (n: number) => {\n    if (n === 0) {\n      return 1;\n    }\n    return 2;\n  };\n  expect(await fetchPage(0)).toBe(1);\n});',
+        'test("outerEarlyReturn", () => {\n  if (!ready) {\n    return;\n  }\n  expect(ready).toBe(true);\n});',
+      ].join("\n"),
+    },
+    {
+      path: "tests/test_sample.py",
+      content: [
+        "def test_empty():",
+        "    x = 1",
+        "",
+        "def test_ok_after_if():",
+        "    if True:",
+        "        x = 2",
+        "    assert x == 2",
+      ].join("\n"),
+    },
+    {
+      path: "tests/SampleTests.cs",
+      content: "[Fact]\npublic void EmptyTest() { var x = 1; }",
+    },
+    {
+      path: "pkg/sample_test.go",
+      content: "func TestEmpty(t *testing.T) { _ = 1 }",
+    },
+    {
+      path: "tests/sample_test.sh",
+      content: "test_empty() {\n  echo hi\n}",
+    },
+    {
+      path: "tests/Sample.Tests.ps1",
+      content: 'It "does nothing" {\n  $a = 1\n}',
+    },
+    {
+      path: "playwright.config.ts",
+      content: "export default { retries: 2 };",
+    },
+  ];
+  const findings = evaluateCantFailTests(files, "error");
+  const kinds = new Set(findings.map((f) => f.kind));
+  const languages = new Set(findings.map((f) => f.language));
+  assert.ok(kinds.has("zero-assertion"));
+  assert.ok(kinds.has("inert-assertion"));
+  assert.ok(kinds.has("recomputed-expectation"));
+  assert.ok(kinds.has("conditional-assertion"));
+  assert.ok(kinds.has("mock-only-oracle"));
+  assert.ok(kinds.has("flaky-passes-suite"));
+  assert.ok(kinds.has("only-not-forbidden"));
+  assert.deepEqual(
+    ["bash", "config", "csharp", "go", "js-ts", "python", "powershell"].every(
+      (lang) => languages.has(lang as never),
+    ),
+    true,
+  );
+  assert.equal(
+    findings.some((f) => f.name === "usesHelper"),
+    false,
+  );
+  assert.equal(
+    findings.some((f) => f.name === "test_ok_after_if"),
+    false,
+  );
+  assert.equal(
+    findings.some((f) => f.name === "mockCallbackEarlyReturn"),
+    false,
+  );
+  assert.equal(
+    findings.some(
+      (f) =>
+        f.name === "outerEarlyReturn" && f.kind === "conditional-assertion",
+    ),
+    true,
+  );
+});
+
+test("diff mutation report reports surviving mutants advisory-only without percentage gate", () => {
+  const report = evaluateDiffMutationReport({
+    changedFiles: ["src/changed.ts"],
+    mutationReport: {
+      files: [
+        {
+          path: "src/changed.ts",
+          killed: 0,
+          survived: 2,
+          survivingMutants: [
+            { mutator: "ConditionalExpression", line: 12 },
+            { mutator: "ArithmeticOperator", line: 15 },
+          ],
+        },
+        { path: "src/untouched.ts", killed: 0, survived: 10 },
+      ],
+    },
+  });
+  assert.equal(report.status, "reported");
+  assert.equal(report.survived, 2);
+  assert.equal(report.findings.length, 2);
+
+  const policy = evaluatePolicyRatchets({
+    files: [{ path: "src/changed.ts", content: "export const ok = 1;\n" }],
+    changedFiles: ["src/changed.ts"],
+    mutationReport: {
+      files: [{ path: "src/changed.ts", killed: 0, survived: 3 }],
+    },
+    mode: "enforcing",
+  });
+  assert.equal(policy.ok, true);
+  assert.equal(policy.blockingFindings.length, 0);
+  assert.equal(policy.advisoryFindings.length, 1);
+});
+
+test("monotonic ratchets block regressions against base while allowing existing baseline", () => {
+  const baseFiles = [
+    {
+      path: "src/app.ts",
+      content: "export function f(a, b, c, d, e, f) { return a; }\n",
+    },
+    {
+      path: ".github/workflows/ci.yml",
+      content: "steps:\n  - run: |\n      echo 1\n      echo 2\n",
+    },
+  ];
+  const headFiles = [
+    {
+      path: "src/app.ts",
+      content: "export function f(a, b, c, d, e, f, g) { return a; }\n",
+    },
+    {
+      path: ".github/workflows/ci.yml",
+      content: "steps:\n  - run: |\n      echo 1\n      echo 2\n",
+    },
+    {
+      path: "packages/automation-core/src/capabilities/repository-checks/README.md",
+      content: "x".repeat(6000),
+    },
+  ];
+  const result = evaluatePolicyRatchets({
+    files: headFiles,
+    baseFiles,
+    mode: "auto",
+  });
+  assert.equal(result.ok, false);
+  assert.equal(
+    result.blockingFindings.some((f) => f.rule === "max-params"),
+    true,
+  );
+  assert.equal(
+    result.blockingFindings.some((f) => f.rule === "context-budget"),
+    true,
+  );
+  assert.equal(evaluateContextBudgets(headFiles).length, 1);
+  assert.equal(evaluateFunctionParams(headFiles, 5).length, 1);
+  assert.equal(evaluateInlineRunLines(baseFiles, 1).length, 1);
+  assert.equal(
+    evaluateInlineScriptLines(
+      [
+        {
+          path: ".github/workflows/ci.yml",
+          content:
+            "steps:\n  - uses: actions/github-script@v7\n    with:\n      script: |\n        const a = 1;\n        const b = 2;\n",
+        },
+      ],
+      1,
+    ).length,
+    1,
+  );
+  assert.equal(
+    evaluateDeepParentTraversals([
+      {
+        path: "src/a.ts",
+        content: `import "${["..", "..", "..", "x"].join("/")}";`,
+      },
+    ]).length,
+    1,
+  );
+});
+
+test("static-analysis parsers handle ast-grep and golangci and checks-summary covers run-checks tools", () => {
+  const astFindings = parseAstGrepJsonFindings(
+    JSON.stringify([
+      {
+        file: "./src/x.ts",
+        ruleId: "no-boolean-literal-equality-ts",
+        message: "Avoid comparing booleans",
+        range: { start: { line: 6, column: 6 } },
+      },
+    ]),
+  );
+  assert.equal(astFindings.length, 1);
+  assert.equal(astFindings[0]?.line, 7);
+  assert.equal(astFindings[0]?.tool, "ast-grep");
+
+  const goFindings = parseGolangciJsonFindings(
+    JSON.stringify({
+      Issues: [
+        {
+          FromLinter: "gocyclo",
+          Text: "cyclomatic complexity 17 is high",
+          Pos: { Filename: "pkg/a.go", Line: 42 },
+        },
+      ],
+    }),
+  );
+  assert.equal(goFindings.length, 1);
+  assert.equal(goFindings[0]?.tool, "golangci");
+  assert.equal(goFindings[0]?.line, 42);
+
+  const ratchet = evaluateStaticAnalysisRatchet({
+    tool: "golangci",
+    findings: goFindings,
+    baseFindings: [],
+    changedFiles: ["pkg/a.go"],
+    mode: "auto",
+  });
+  assert.equal(ratchet.ok, false);
+  assert.equal(ratchet.blockingFindings.length, 1);
+
+  assert.ok(DEFAULT_PARALLEL_CHECK_IDS.includes("policy-ratchets"));
+  assert.ok(DEFAULT_PARALLEL_CHECK_IDS.includes("ast-grep"));
+  assert.ok(DEFAULT_PARALLEL_CHECK_IDS.includes("golangci"));
+  const summary = evaluateChecksOutcome({
+    outcomes: {
+      "policy-ratchets": "success",
+      "ast-grep": "failure",
+      golangci: "skipped",
+    },
+  });
+  assert.equal(summary.outcome, "failure");
+  assert.deepEqual(summary.failedChecks, ["ast-grep"]);
+});

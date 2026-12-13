@@ -1,0 +1,532 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
+  "title": "Automation Configuration v1",
+  "description": "Lossless, open-closed repository automation configuration contract across 4 orthogonal seams (provider/model, harness, secrets, compute), preserving legacy .factory.json operational keys and supporting ^x- consumer extensions.",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x-": {}
+  },
+  "required": ["schemaVersion"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": { "$ref": "#/$defs/secretProvider" },
+        "credentialModes": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/authMode" }
+        },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "envMapping": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "workTracking": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "enum": ["github-issues", "linear", "jira", "azure-devops", "custom"]
+        },
+        "statusField": { "type": "string", "minLength": 1 },
+        "project": { "type": "string", "minLength": 1 }
+      }
+    },
+    "compute": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "agentRunner": { "$ref": "#/$defs/runnerLabel" },
+        "controlRunner": { "$ref": "#/$defs/runnerLabel" },
+        "tokenBrokerRunner": { "$ref": "#/$defs/runnerLabel" },
+        "harnessRunners": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/runnerLabel" }
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "languages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "shell",
+              "javascript",
+              "typescript",
+              "python",
+              "dotnet",
+              "go",
+              "powershell",
+              "markdown",
+              "yaml",
+              "rust"
+            ]
+          }
+        },
+        "tools": {
+          "oneOf": [
+            {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "shfmt",
+                  "typos",
+                  "ruff",
+                  "shellcheck",
+                  "zip",
+                  "markdownlint-cli2",
+                  "pyright",
+                  "pytest",
+                  "biome",
+                  "ast-grep",
+                  "golangci-lint",
+                  "osv-scanner",
+                  "knip",
+                  "vulture",
+                  "actionlint",
+                  "zizmor",
+                  "gitleaks"
+                ]
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": { "type": "boolean" }
+            }
+          ]
+        },
+        "affectedTestCommand": { "type": "string", "minLength": 1 },
+        "mutation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "setupCommand": { "type": "string", "minLength": 1 },
+            "coveringTestCommand": { "type": "string", "minLength": 1 }
+          }
+        },
+        "ratchets": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "maxInlineRunLines": { "type": "integer", "minimum": 1, "maximum": 200 },
+            "maxInlineScriptLines": { "type": "integer", "minimum": 1, "maximum": 200 },
+            "maxParams": { "type": "integer", "minimum": 1, "maximum": 12 },
+            "bidiUnicode": { "enum": ["off", "warn", "error", true, false] },
+            "noDeepParentTraversal": { "enum": ["off", "warn", "error", true, false] },
+            "cantFailTests": { "enum": ["off", "warn", "error", true, false] },
+            "contextBudgetsKb": {
+              "type": "object",
+              "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 512 }
+            }
+          }
+        },
+        "customChecks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "command"],
+            "properties": {
+              "id": { "$ref": "#/$defs/kebabCase" },
+              "command": { "type": "string", "minLength": 1 },
+              "mode": { "enum": ["advisory", "enforcing"] },
+              "paths": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
+        "statefulVerification": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["command", "mode"],
+          "properties": {
+            "command": { "type": "string", "minLength": 1 },
+            "mode": { "enum": ["tui", "web", "api"] },
+            "seedFlag": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "catalogRef": { "type": "string", "minLength": 1 },
+        "policy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "blockedCapabilityTiers": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": { "$ref": "#/$defs/capabilityTier" }
+            }
+          }
+        },
+        "defaultHarness": { "$ref": "#/$defs/harnessId" },
+        "harnesses": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/harnessId" }
+        },
+        "mcpServers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "transport"],
+            "properties": {
+              "name": { "$ref": "#/$defs/kebabCase" },
+              "transport": { "enum": ["stdio", "http", "sse"] },
+              "command": { "type": "string", "minLength": 1 },
+              "args": { "type": "array", "items": { "type": "string" } },
+              "url": { "type": "string", "format": "uri" },
+              "envSecretRefs": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9_]*$" }
+              },
+              "allowedStages": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        },
+        "stages": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
+        },
+        "stageOverrides": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/stageExecutionConfig" }
+        },
+        "promptOverrides": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "stages": {
+      "type": "object",
+      "properties": {
+        "specVerify": { "$ref": "#/$defs/specVerifyStage" },
+        "spec-verify": { "$ref": "#/$defs/specVerifyStage" }
+      },
+      "additionalProperties": { "$ref": "#/$defs/stagePolicy" }
+    },
+    "pipeline": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "executionMode": { "enum": ["parallel", "sync"] },
+        "stageOrder": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/capabilityPolicy" }
+    },
+    "workAdmission": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "lowWater": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "highWater": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "bypassTags": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "scopeMemoryPaths": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "investigation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "branchPrefix": { "type": "string", "pattern": "^[a-z0-9][a-z0-9/_-]{0,63}$" }
+      }
+    },
+    "implementation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "inlineRefine": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "simplification": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cadence": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "enum": ["commit-count", "merge-count", "interval-hours"] },
+            "threshold": { "type": "integer", "minimum": 1, "maximum": 720 }
+          }
+        },
+        "trigger": { "enum": ["pre-review", "post-merge-count", "post-merge-interval"] },
+        "everyMerges": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "intervalHours": { "type": "integer", "minimum": 1, "maximum": 720 }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "otel": { "type": "boolean" },
+        "stepSummary": { "type": "boolean" },
+        "sink": { "enum": ["step-summary", "jsonl-artifact", "otlp-http"] }
+      }
+    },
+    "dependabot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "autoTierEnabled": { "type": "boolean" },
+        "reviewOnlyDependencies": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "protectedPathPrefixes": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "reviewers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "trustedBots": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,63}(?:\\[bot\\])?$"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "kebabCase": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+    },
+    "capabilityTier": {
+      "type": "string",
+      "enum": ["frontier", "balanced", "fast"]
+    },
+    "effort": {
+      "type": "string",
+      "enum": ["low", "medium", "high", "xhigh", "max"]
+    },
+    "workType": {
+      "type": "string",
+      "enum": [
+        "coding",
+        "security",
+        "review",
+        "triage",
+        "exploration",
+        "research",
+        "architecture",
+        "mutation-testing",
+        "simplification",
+        "tidying",
+        "telemetry",
+        "knowledge-work"
+      ]
+    },
+    "authMode": {
+      "type": "string",
+      "enum": ["oauth-secret", "local-session", "metered-api-key", "self-hosted-none"]
+    },
+    "secretProvider": {
+      "type": "string",
+      "enum": ["oidc-token-broker", "vault-exec", "custom-command", "env"]
+    },
+    "allowedEffects": {
+      "type": "string",
+      "enum": [
+        "read-only",
+        "comment",
+        "label",
+        "issue-write",
+        "branch-push",
+        "pull-request-write",
+        "merge-queue"
+      ]
+    },
+    "harnessId": {
+      "type": "string",
+      "enum": [
+        "claude-code",
+        "codex-cli",
+        "gemini-cli",
+        "opencode",
+        "openai-compatible-http"
+      ]
+    },
+    "runnerLabel": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "stagePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
+        "escalateOn": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "skipPaths": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "specVerifyStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mode": { "enum": ["off", "advisory", "enforcing"] },
+        "skipPaths": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "escalateOn": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "stageExecutionConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "harness": { "$ref": "#/$defs/harnessId" },
+        "provider": { "$ref": "#/$defs/kebabCase" },
+        "profile": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "workType": { "$ref": "#/$defs/workType" },
+            "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
+            "workload": { "$ref": "#/$defs/kebabCase" }
+          }
+        },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "model": { "type": "string", "minLength": 1 },
+        "effort": { "$ref": "#/$defs/effort" },
+        "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
+        "prompt": { "type": "string", "minLength": 1 },
+        "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
+        "escalateOn": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "skipPaths": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "prePushSimplify": { "type": "boolean" }
+      }
+    },
+    "capabilityPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "allowedEffects": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/allowedEffects" }
+        },
+        "activities": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["effect"],
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "effect": { "$ref": "#/$defs/allowedEffects" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

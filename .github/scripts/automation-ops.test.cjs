@@ -1,0 +1,489 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const {
+  fetchPrMetadataAndThreads: fetchLegacyPrMetadata,
+} = require("./factory-pr-pipeline-ops.cjs");
+const reconcile = require("../actions/reconcile-auto-merge/reconcile.mjs");
+
+async function loadEsm(relPath) {
+  return await import(pathToFileURL(path.join(__dirname, relPath)).href);
+}
+
+test("automation-pr-review-ops and factory-pr-pipeline-ops cursor-paginate reviewThreads past 100 entries", async () => {
+  const autoPrOps = await loadEsm("automation-pr-review-ops.mjs");
+  const firstPageNodes = Array.from({ length: 100 }, (_, i) => ({
+    id: `PRRT_${i + 1}`,
+    isResolved: true,
+    isOutdated: false,
+    path: `src/f${i}.ts`,
+    comments: {
+      nodes: [
+        { body: "ok", author: { __typename: "Bot", login: "cursor-bugbot" } },
+      ],
+    },
+  }));
+  const secondPageNodes = [
+    {
+      id: "PRRT_101",
+      isResolved: false,
+      isOutdated: false,
+      path: "src/last.ts",
+      comments: {
+        nodes: [
+          {
+            body: "Fix null deref",
+            author: { __typename: "Bot", login: "cursor-bugbot" },
+          },
+        ],
+      },
+    },
+  ];
+
+  for (const [label, fn] of [
+    ["automation-pr-review-ops", autoPrOps.fetchPrMetadataAndThreads],
+    ["factory-pr-pipeline-ops", fetchLegacyPrMetadata],
+  ]) {
+    const tmpDir = makeTemporaryDirectory(`pr-cursor-${label}-`);
+    const threadsFile = path.join(tmpDir, "threads.json");
+    const calls = [];
+    await fn({
+      github: {
+        graphql: async (query, vars) => {
+          calls.push({ query, vars });
+          if (query.includes("pullRequests(")) {
+            return {
+              repository: {
+                pullRequests: {
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [],
+                },
+              },
+            };
+          }
+          if (vars.cursor === null) {
+            return {
+              repository: {
+                pullRequest: {
+                  reviewThreads: {
+                    pageInfo: { hasNextPage: true, endCursor: "cursor-page-2" },
+                    nodes: firstPageNodes,
+                  },
+                },
+              },
+            };
+          }
+          return {
+            repository: {
+              pullRequest: {
+                reviewThreads: {
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: secondPageNodes,
+                },
+              },
+            },
+          };
+        },
+        rest: {
+          pulls: {
+            get: async () => ({
+              data: {
+                user: { login: "octocat", id: 1 },
+                title: "Large PR",
+                body: "Body",
+                commits: 2,
+                base: {
+                  sha: "a".repeat(40),
+                  ref: "main",
+                  repo: { full_name: "acme/demo", id: 10 },
+                },
+                head: {
+                  ref: "feat/x",
+                  repo: { full_name: "acme/demo", id: 10 },
+                },
+              },
+            }),
+          },
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: { setOutput: () => {} },
+      env: {
+        PR_NUMBER: "42",
+        HEAD_SHA: "b".repeat(40),
+        RUN_ATTEMPT: "1",
+        GITHUB_REPOSITORY_ID: "10",
+        EVENT_HAS_PR: "false",
+        META_FILE: path.join(tmpDir, "meta.json"),
+        THREADS_FILE: threadsFile,
+      },
+    });
+    const parsed = JSON.parse(fs.readFileSync(threadsFile, "utf8"));
+    assert.equal(
+      parsed.threads.length,
+      101,
+      `${label}: expected 101 threads across 2 pages`,
+    );
+    assert.equal(
+      parsed.threads[100].id,
+      "PRRT_101",
+      `${label}: missed page-2 thread`,
+    );
+    assert.equal(
+      calls.filter((c) => c.query.includes("reviewThreads")).length,
+      2,
+    );
+  }
+});
+
+test("reconcile.mjs fetchState paginates reviewThreads beyond 100", async () => {
+  const tmpDir = makeTemporaryDirectory("reconcile-cursor-");
+  const payloadFile = path.join(tmpDir, "payload.json");
+  let callIndex = 0;
+  await reconcile.fetchState({
+    github: {
+      graphql: async (query, vars) => {
+        callIndex += 1;
+        if (callIndex === 1) {
+          return {
+            repository: {
+              pullRequest: {
+                id: "PR_1",
+                state: "OPEN",
+                isDraft: false,
+                headRefOid: "c".repeat(40),
+                reviewThreads: {
+                  totalCount: 101,
+                  pageInfo: { hasNextPage: true, endCursor: "cur-2" },
+                  nodes: Array.from({ length: 100 }, () => ({
+                    isResolved: true,
+                  })),
+                },
+              },
+            },
+          };
+        }
+        assert.equal(vars.cursor, "cur-2");
+        assert.match(
+          query,
+          /reviewThreads\(first:\s*100,\s*after:\s*\$cursor\)/u,
+        );
+        return {
+          repository: {
+            pullRequest: {
+              reviewThreads: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [{ isResolved: false }],
+              },
+            },
+          },
+        };
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    env: {
+      PR_NUMBER: "99",
+      MERGE_ENABLED: "true",
+      PIPELINE_OUTCOME: "pass",
+      VERIFY_HOLD: "false",
+      HEAD_SHA: "c".repeat(40),
+      PAYLOAD_FILE: payloadFile,
+    },
+  });
+  const saved = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+  assert.equal(saved.pullRequest.reviewThreads.nodes.length, 101);
+  assert.equal(saved.pullRequest.reviewThreads.nodes[100].isResolved, false);
+});
+
+test("stage-workflow-payload replaces inline node -e and sed standards YAML parsing cleanly", async () => {
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const tmpDir = makeTemporaryDirectory("stage-payload-");
+  const scYaml = path.join(tmpDir, "source-control.yaml");
+  fs.writeFileSync(
+    scYaml,
+    'version: 1\nstandards_repository: "melodic-software/standards" # inline comment\n',
+    "utf8",
+  );
+  const ghOut = path.join(tmpDir, "gh.out");
+  fs.writeFileSync(ghOut, "", "utf8");
+  stageWorkflowPayload("standards-opt-in", {
+    SOURCE_CONTROL_FILE: scYaml,
+    GITHUB_OUTPUT: ghOut,
+  });
+  assert.match(fs.readFileSync(ghOut, "utf8"), /^opted-in=true$/mu);
+
+  const dagOut = path.join(tmpDir, "dag.json");
+  const ghOut2 = path.join(tmpDir, "gh2.out");
+  fs.writeFileSync(ghOut2, "", "utf8");
+  stageWorkflowPayload("pr-plan-stages", {
+    STAGE: "all",
+    CODE_EN: "true",
+    SEC_EN: "true",
+    SPEC_EN: "true",
+    MERGE_EN: "true",
+    SEC_SKIP: "false",
+    SPEC_SKIP: "false",
+    DEPENDABOT_TIER: "review",
+    DAG_PAYLOAD: dagOut,
+    GITHUB_OUTPUT: ghOut2,
+  });
+  assert.match(fs.readFileSync(ghOut2, "utf8"), /^run-spec-verify=false$/mu);
+  assert.deepEqual(JSON.parse(fs.readFileSync(dagOut, "utf8")).enabledStages, [
+    "code-review",
+    "security-review",
+    "bugbot-triage",
+  ]);
+});
+
+test("partitioned-leg-ops selects only incomplete handoff partitions", async () => {
+  const { selectPendingPartitionsPlan } = await loadEsm(
+    "partitioned-leg-ops.mjs",
+  );
+  const tmpDir = makeTemporaryDirectory("part-ops-");
+  const outDir = path.join(tmpDir, "out");
+  const otelDir = path.join(tmpDir, "otel");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.mkdirSync(otelDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(
+      outDir,
+      "automation-structured-output-code-review-p1-primary-1.json",
+    ),
+    "{}",
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(otelDir, "automation-otel-code-review-p2-primary-1.jsonl"),
+    `${JSON.stringify({
+      kind: "lifecycle-event",
+      stage: "code-review",
+      legId: "p2-primary",
+      handoff: true,
+      handoffReason: "credit-stop",
+      runAttempt: 1,
+    })}\n`,
+    "utf8",
+  );
+  const plan = selectPendingPartitionsPlan({
+    stage: "code-review",
+    priorLeg: "primary",
+    priorResult: "failure",
+    partitionMatrixJson: JSON.stringify({
+      partition: [{ id: "1" }, { id: "2" }],
+    }),
+    outputsDir: outDir,
+    otelDir,
+    runAttempt: "1",
+  });
+  assert.equal(plan.run, true);
+  assert.deepEqual(plan.pending, [{ id: "2" }]);
+  assert.equal(plan.fallbackReason, "credit-stop");
+});
+
+test("stage-pr-payloads parses -z NUL git diff raw output and builds valid render-verdict-comment payload", async () => {
+  const { runPrPayloadAction } = await loadEsm("stage-pr-payloads.mjs");
+  const { executeCommandAsync } = await import(
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
+      .href
+  );
+  const tmpDir = makeTemporaryDirectory("stage-pr-nul-");
+  const metaFile = path.join(tmpDir, "meta.json");
+  const rawFile = path.join(tmpDir, "raw.bin");
+  const openPrsFile = path.join(tmpDir, "open.json");
+  const overlapPayloadFile = path.join(tmpDir, "overlap.json");
+  const commentPayloadFile = path.join(tmpDir, "comment-payload.json");
+  const commentOutFile = path.join(tmpDir, "comment.md");
+
+  fs.writeFileSync(metaFile, JSON.stringify({ pullNumber: 99 }), "utf8");
+  fs.writeFileSync(
+    rawFile,
+    `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M\0src/alpha.ts\0` +
+      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} R100\0src/old.ts\0src/new.ts\0`,
+    "utf8",
+  );
+  fs.writeFileSync(
+    openPrsFile,
+    JSON.stringify({
+      openPullRequests: [{ prNumber: 100, changedFiles: ["src/new.ts"] }],
+    }),
+    "utf8",
+  );
+
+  runPrPayloadAction("pr-overlap-payload", {
+    META_FILE: metaFile,
+    RAW_FILE: rawFile,
+    OVERLAP_OPEN_PRS_FILE: openPrsFile,
+    OVERLAP_PAYLOAD: overlapPayloadFile,
+  });
+  const overlapInput = JSON.parse(fs.readFileSync(overlapPayloadFile, "utf8"));
+  assert.deepEqual(overlapInput.changedFiles, ["src/alpha.ts", "src/new.ts"]);
+
+  const overlapRes = await executeCommandAsync({
+    command: "detect-open-pr-overlap",
+    workspaceDir: tmpDir,
+    payload: overlapInput,
+  });
+  assert.equal(overlapRes.outputs["overlap-detected"], "true");
+
+  runPrPayloadAction("pr-verdict-comment-payload", {
+    REDUCED_JSON: JSON.stringify({
+      pipelineOutcome: "pass",
+      codeVerdict: "pass",
+      securityVerdict: "pass",
+      specStatus: "skipped",
+    }),
+    HEAD_SHA: "abcdef123456",
+    OVERLAP_FINDINGS_JSON: overlapRes.outputs["result-json"],
+    COMMENT_PAYLOAD: commentPayloadFile,
+    COMMENT_OUT: commentOutFile,
+  });
+  const commentRes = await executeCommandAsync({
+    command: "render-verdict-comment",
+    workspaceDir: tmpDir,
+    payloadFile: commentPayloadFile,
+  });
+  assert.match(
+    commentRes.outputs["comment-body"] ?? "",
+    /Pull Request Review Passed/,
+  );
+  assert.match(commentRes.outputs["comment-body"] ?? "", /src\/new\.ts/);
+});
+
+test("partitioned-leg-ops reads canonical LifecycleEvent v1 NDJSON from emit-telemetry", async () => {
+  const { selectPendingPartitionsPlan } = await loadEsm(
+    "partitioned-leg-ops.mjs",
+  );
+  const { executeCommandAsync } = await import(
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
+      .href
+  );
+  const tmpDir = makeTemporaryDirectory("part-v1-");
+  const outDir = path.join(tmpDir, "out");
+  const otelDir = path.join(tmpDir, "otel");
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.mkdirSync(otelDir, { recursive: true });
+
+  await executeCommandAsync({
+    command: "emit-telemetry",
+    workspaceDir: tmpDir,
+    stage: "code-review",
+    payload: {
+      stage: "code-review",
+      capability: "pull-request-review",
+      partitionId: "1",
+      legId: "p1-primary",
+      taskResult: "failure",
+      failureClass: "credit-stop",
+      handoff: true,
+      handoffReason: "credit-stop",
+      runAttempt: 1,
+      lifecycleOutputFile: path.join(
+        otelDir,
+        "automation-otel-code-review-p1-primary-1.jsonl",
+      ),
+    },
+  });
+
+  const plan = selectPendingPartitionsPlan({
+    stage: "code-review",
+    priorLeg: "primary",
+    priorResult: "failure",
+    partitionMatrixJson: JSON.stringify({ partition: [{ id: "1" }] }),
+    outputsDir: outDir,
+    otelDir,
+    runAttempt: "1",
+  });
+  assert.equal(plan.run, true);
+  assert.deepEqual(plan.pending, [{ id: "1" }]);
+  assert.equal(plan.fallbackReason, "credit-stop");
+});
+
+test("automation-unblock-ops omits roundMarker on first agent-failed retry (#1457) and renders sticky comment", async () => {
+  const { stageUnblockPublish } = await loadEsm("automation-unblock-ops.mjs");
+  const { executeCommandAsync } = await import(
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
+      .href
+  );
+  const tmpDir = makeTemporaryDirectory("unblock-agent-fail-");
+  const commentPayload = path.join(tmpDir, "comment-payload.json");
+  const commentOut = path.join(tmpDir, "comment.md");
+  const summaryPayload = path.join(tmpDir, "summary.json");
+  const headSha = "c".repeat(40);
+  const outputs = {};
+
+  await stageUnblockPublish({
+    github: {
+      paginate: async () => [],
+      rest: { issues: { listComments: async () => ({ data: [] }) } },
+    },
+    context: { repo: { owner: "o", repo: "r" } },
+    core: {
+      setOutput(k, v) {
+        outputs[k] = String(v);
+      },
+      info() {},
+    },
+    env: {
+      PR_NUMBER: "55",
+      ELIGIBLE: "true",
+      EVAL_STATUS: "eligible",
+      SHOULD_ESCALATE: "false",
+      ROUND: "1",
+      MAX_ROUNDS: "3",
+      REASON: "Failing check",
+      MARKER: `<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=1 -->`,
+      AGENT_OUTCOME: "failure",
+      FAILURE_CLASS: "tool-error",
+      OLD_HEAD_SHA: headSha,
+      COMMENT_PAYLOAD: commentPayload,
+      COMMENT_OUT: commentOut,
+      SUMMARY_PAYLOAD: summaryPayload,
+    },
+  });
+
+  assert.equal(outputs["unblock-status"], "agent-failed");
+  const commentInput = JSON.parse(fs.readFileSync(commentPayload, "utf8"));
+  assert.equal(commentInput.marker, "");
+  assert.match(
+    commentInput.pushFailureMarker,
+    /automation-unblock-push-failures: 1/,
+  );
+
+  const commentRes = await executeCommandAsync({
+    command: "render-unblock-comment",
+    workspaceDir: tmpDir,
+    payloadFile: commentPayload,
+  });
+  assert.match(commentRes.outputs["comment-body"] ?? "", /agent-failed/);
+});
+
+test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED and CLAUDE_API_KEYS_DISABLED are unset (B2)", () => {
+  const { execFileSync } = require("node:child_process");
+  const tmpDir = makeTemporaryDirectory("switch-matrix-");
+  const ghOut = path.join(tmpDir, "out.txt");
+  execFileSync(
+    "bash",
+    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
+    {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: ghOut,
+        ORG_ON: "true",
+        REPO_ON: "true",
+        HAS_CLAUDE_KEY: "true",
+        CODE_PROV: "claude",
+        SEC_PROV: "claude",
+        SPEC_PROV: "claude",
+      },
+    },
+  );
+  const out = fs.readFileSync(ghOut, "utf8");
+  assert.match(out, /use-metered-api-keys=false/);
+  assert.match(out, /code-has-primary-key=false/);
+});

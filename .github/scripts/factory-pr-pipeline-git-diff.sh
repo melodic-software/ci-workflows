@@ -10,13 +10,14 @@ set -euo pipefail
 : "${NUMSTAT_FILE:?}"
 : "${GITHUB_OUTPUT:?}"
 
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 basic="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
 echo "::add-mask::$basic"
 export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader"
 export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
 
-base_sha="$(node -e 'const fs = require("node:fs"); const m = JSON.parse(fs.readFileSync(process.env.META_FILE, "utf8")); process.stdout.write(m.baseSha || "");')"
+base_sha="$(node "$script_dir/stage-workflow-payload.mjs" diff-meta-base-sha)"
 if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
   base_sha="$CHECKED_OUT_SHA"
 fi
@@ -45,11 +46,4 @@ fi
 git --literal-pathspecs -c core.quotePath=false diff --raw --no-abbrev -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$RAW_FILE"
 git --literal-pathspecs -c core.quotePath=false diff --numstat -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$NUMSTAT_FILE"
 echo "merge-base=$merge_base" >>"$GITHUB_OUTPUT"
-node -e '
-  const fs = require("node:fs");
-  fs.writeFileSync(process.env.SELECT_PAYLOAD, JSON.stringify({
-    rawFile: process.env.RAW_FILE,
-    numstatFile: process.env.NUMSTAT_FILE,
-    pathsOutputFile: process.env.PATHS_FILE,
-  }));
-'
+node "$script_dir/stage-workflow-payload.mjs" diff-select-paths
