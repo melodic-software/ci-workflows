@@ -170,6 +170,7 @@ export interface AgentInvocation {
   readonly model: string;
   readonly effort?: "low" | "medium" | "high" | "xhigh" | "max";
   readonly maxTurns: number;
+  readonly tools?: readonly string[];
   readonly allowedTools: readonly string[];
   readonly disallowedTools?: readonly string[];
   readonly permissionMode?: string;
