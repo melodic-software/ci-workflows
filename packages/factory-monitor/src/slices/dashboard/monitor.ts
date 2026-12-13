@@ -1,3 +1,4 @@
+import { collectionBanner, collectionControls } from "./collection-banner.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
 import {
   collection,
@@ -110,7 +111,7 @@ function header(vm: Model, q: Query, repos: string[], live: boolean) {
  }</header>
  <div class="updates" data-live-refresh="${live ? sec : 0}">
  <span>${vm.snapshot.collector?.cycleCount === 0 ? "Starting" : "Collected"} <time datetime="${esc(timestamp)}">${esc(time)}</time></span>
- ${refresh}${live ? "" : `<a href="${url(q)}">Refresh now</a>`}</div>`;
+ ${refresh}${live ? "" : `<a href="${url(q)}">Refresh now</a>${collectionControls(vm, q)}`}</div>`;
 }
 function content(vm: Model, q: Query, repos: string[], live: boolean) {
   if (q.repo && !repos.includes(q.repo))
@@ -179,7 +180,7 @@ export function renderMonitor(vm: Model, params: URLSearchParams) {
 <title>${titles[q.view]} · ${esc(vm.title)}</title>
 <style>${REPORT_CSS}\n${MONITOR_CSS}</style></head>
 <body><a class="skip" href="#main">Skip to content</a>
-${header(vm, q, repos, live)}
+${header(vm, q, repos, live)}${collectionBanner(vm, q, live)}
 <div class="layout">${menu(vm, q)}<main id="main" tabindex="-1">${warning}${content(vm, q, repos, live)}
 <footer>Read-only · <a href="${target(q, "sources", { repo: "" })}">Data sources</a> · <a href="/api/state">JSON for all repositories</a> · <a href="/healthz">Health</a></footer>
 </main></div></body></html>`;

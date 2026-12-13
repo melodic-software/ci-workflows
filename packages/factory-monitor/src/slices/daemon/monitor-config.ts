@@ -26,6 +26,16 @@ export interface MonitorDaemonOptions {
   readonly telemetryFile?: string;
   readonly pollIntervalMs?: number;
   readonly perfBudgetMs?: number;
+  /** Configured on/off default; an app override persisted in `settingsFilePath` wins. */
+  readonly enabled?: boolean;
+  /** Skip or refuse GitHub requests while a pool's remaining budget is below this count. */
+  readonly budgetReserve?: number;
+  /** Defaults to `settings.json` beside `cacheFilePath`; `null` keeps app overrides in memory. */
+  readonly settingsFilePath?: string | null;
+  /** Defaults to `etag-cache.json` beside `cacheFilePath`; `null` keeps the cache in memory. */
+  readonly etagCacheFilePath?: string | null;
+  /** Receives one structured line per cycle, skip, failure, and settings change. */
+  readonly log?: (line: string) => void;
   readonly fetchImpl?: typeof fetch;
   readonly nowMs?: () => number;
   readonly token?: string | null;
@@ -71,11 +81,14 @@ export interface LoadedMonitorConfig {
   readonly org?: string;
   readonly repositories: readonly MonitoredRepoConfig[];
   readonly pollIntervalMs?: number;
+  readonly enabled?: boolean;
+  readonly budgetReserve?: number;
   readonly since?: string;
 }
 
 /**
- * Load monitor configuration JSON (`{ org?, repositories?, pollIntervalMs? }`).
+ * Load monitor configuration JSON
+ * (`{ org?, repositories?, pollIntervalMs?, enabled?, budgetReserve?, since? }`).
  */
 export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
   if (!configPath || !existsSync(configPath)) {
@@ -127,6 +140,12 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
     Number.isFinite(raw.pollIntervalMs)
       ? raw.pollIntervalMs
       : undefined;
+  const budgetReserve =
+    typeof raw?.budgetReserve === "number" &&
+    Number.isInteger(raw.budgetReserve) &&
+    raw.budgetReserve >= 0
+      ? raw.budgetReserve
+      : undefined;
   const since =
     typeof raw?.since === "string" && raw.since.trim() !== ""
       ? raw.since.trim()
@@ -141,6 +160,8 @@ export function loadMonitorConfig(configPath?: string): LoadedMonitorConfig {
     ...(org ? { org } : {}),
     repositories: Object.freeze(repositories),
     ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
+    ...(typeof raw?.enabled === "boolean" ? { enabled: raw.enabled } : {}),
+    ...(budgetReserve !== undefined ? { budgetReserve } : {}),
     ...(since ? { since } : {}),
   });
 }

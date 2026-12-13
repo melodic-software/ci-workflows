@@ -4,19 +4,31 @@ Living contract for `@melodic-software/factory-monitor` HTTP endpoints, UI secti
 
 ## HTTP Endpoints
 
-All routes are served exclusively over IPv4 loopback (`127.0.0.1`), read-only (`GET` / `HEAD` only; other methods return `405`), with `Cache-Control: no-store`, strict CSP (`default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and Host-header DNS rebinding validation (`421` on mismatch).
+All routes are served exclusively over IPv4 loopback (`127.0.0.1`) with `Cache-Control: no-store`, strict CSP (`default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and Host-header DNS rebinding validation (`421` on mismatch). Routes accept `GET` / `HEAD` only (other methods return `405`), except `POST /settings` on a live server (see [Collection controls](#collection-controls)).
 
 | Route | Content-Type | Purpose |
 | --- | --- | --- |
 | `/` | `text/html; charset=utf-8` | Primary self-contained Repository automation dashboard |
 | `/index.html` | `text/html; charset=utf-8` | Alias for `/` |
 | `/lane-factory-trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the same live dashboard |
-| `/api/state` | `application/json; charset=utf-8` | Full `DashboardViewModel` (`schemaVersion: 1`, `stages`, `dodScorecard`, `kpiCards`, `validationChecks`, `repoConventions`, `spendBreakdown`, `wasteSummary`, `snapshot` including `mainRedDurationMs`, `mainRedByRepo`, and `bottlenecks.kpiRollup` with `totalCacheCreationTokens`, `spendByCategory`, `spendByLane`, `spendByCredential`, `spendByModel`, and `wasteSummary`) |
+| `/api/state` | `application/json; charset=utf-8` | Full `DashboardViewModel` (`schemaVersion: 1`, `collection` (live collection state, `null` offline), `stages`, `dodScorecard`, `kpiCards`, `validationChecks`, `repoConventions`, `spendBreakdown`, `wasteSummary`, `snapshot` including `mainRedDurationMs`, `mainRedByRepo`, and `bottlenecks.kpiRollup` with `totalCacheCreationTokens`, `spendByCategory`, `spendByLane`, `spendByCredential`, `spendByModel`, and `wasteSummary`) |
 | `/api/bottlenecks` | `application/json; charset=utf-8` | `BottlenecksReport` (`schemaVersion: 1`, `kpiRollup`, `bottlenecks`, `mainRedDurationMs`, `mainRedByRepo`, `runnerQueueWait`, `spendBreakdown`, `wasteSummary`) |
 | `/api/status` | `application/json; charset=utf-8` | `FleetStatusReport` with per-repository coverage, PRs and limits |
 | `/api/traces` | `application/json; charset=utf-8` | `TraceQueryReport` correlated OTLP spans and lane outcomes |
 | `/api/worktrees` | `application/json; charset=utf-8` | `WorktreeAuditReport` read-only local git worktree audit (or `null`) |
-| `/healthz`, `/api/health` | `application/json; charset=utf-8` | Liveness, initialization state (`initializing`, `cycleCount`), rate-limit budget, and collector metadata |
+| `/healthz`, `/api/health` | `application/json; charset=utf-8` | Liveness, initialization state (`initializing`, `cycleCount`), `collection` state, rate-limit budget, and collector metadata |
+| `POST /settings` | `303` redirect | Live servers only: switch collection on or off, set the poll interval, or return to configured defaults |
+
+## Collection controls
+
+A live server collects on a timer that can be switched off or slowed down without a restart.
+
+- **Configured defaults**: `--interval` / `--interval-ms`, then `FACTORY_MONITOR_INTERVAL` (seconds), then the `--config` file's `pollIntervalMs`, then 60 s. `FACTORY_MONITOR_ENABLED` (`on` / `off`) or the config file's `enabled` sets whether collection starts on. `--budget-reserve`, `FACTORY_MONITOR_BUDGET_RESERVE`, or the config file's `budgetReserve` sets the reserve (default 2000).
+- **App changes**: The overview's controls post to `/settings`: turn collection off or on, choose an interval from 30 s to 1 h, or **Use configured defaults**. Changes take effect at once and persist in `settings.json` beside the artifact cache, overriding configured defaults across restarts until reset. `POST /settings` accepts only `application/x-www-form-urlencoded` bodies up to 2 KB, refuses a foreign `Origin` or a `Sec-Fetch-Site` other than `same-origin` with `403`, and redirects only to paths on this server.
+- **Paused banner**: While collection is off (`paused`) or waiting for the budget reserve (`budget-reserve`), every page shows a banner under the toolbar with the reason and the age of the data shown, and `/api/state` and `/healthz` report the same `collection` object (`state`, `enabled`, `pollIntervalMs`, `budgetReserve`, `source`, `message`, optional `resumeAt`).
+- **Budget reserve**: Before each request, the client refuses to spend the REST or GraphQL pool below the reserve (capped at half the window's limit) until the window resets. A cycle that starts below the reserve is skipped and logged.
+- **Cycle log**: Each live cycle writes one line to stderr: `factory-monitor: cycle v1 cycle=<n> outcome=ok|partial requests=<sent this cycle> not_modified=<304 hits this cycle> rest_remaining= rest_limit= rest_reset= graphql_remaining= graphql_limit= graphql_reset= errors= duration_ms= interval_s=`. Skipped and failed cycles and settings changes write `cycle v1 outcome=skipped|failed ...` and `settings v1 ...` lines.
+- **ETag cache persistence**: Conditional-request ETags and bodies persist in `etag-cache.json` beside the artifact cache (atomic write at cycle end and on stop), so the first cycle after a restart answers from `304` responses, which do not count against the GitHub rate limit.
 
 ## Live monitor
 
@@ -24,7 +36,7 @@ The overview lists active repositories, high priority alerts, and failed deliver
 
 - Historical totals include this collector's eligible cached artifacts. Two machines can report identical open PRs and different historical costs or check counts. Compare each total with its own snapshot and avoid adding overlapping histories together.
 - GET forms and links carry `view`, `repo`, `q`, `filter`, `group`, `open`, `page`, and `size` (6, 12, 24 or 48 rows). Searches match all words across visible cells and record details. The API is unfiltered.
-- Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), `signals` (palette, semantic), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. The palette covers backgrounds, text, controls, and charts. Status colors match it by default. Choose **Red, yellow and green** for failures, warnings, and successes. Labels and shapes distinguish states in both modes. Bookmark a URL to retain preferences. Inspection is manual. `live=1` opts into automatic reloads only on the overview without editable controls. `pause=1` always disables reloads. Collector polling continues independently.
+- Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), `signals` (palette, semantic), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. The palette covers backgrounds, text, controls, and charts. Status colors match it by default. Choose **Red, yellow and green** for failures, warnings, and successes. Labels and shapes distinguish states in both modes. Bookmark a URL to retain preferences. Inspection is manual. `live=1` opts into automatic reloads only on the overview without editable controls. `pause=1` always disables reloads. Collector polling continues independently unless collection is switched off.
 - Add a topic to `dashboard/query.ts` and register its listing in `dashboard/monitor.ts`. A listing reads the normalized view model and declares whether it requires combined data. Source adapters and collection stay outside the renderer.
 
 ## Full report and static export
@@ -62,7 +74,7 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 
 ### Telemetry Collection & Spend/Waste Coverage
 
-- **Paginated OTel Artifacts & Disk Cache**: Paginates `/actions/artifacts?per_page=100&page=<n>` up to 10 pages (stopping early on expired or pre-cutoff pages, default cap 200 cold artifacts per repo) with ETag 304 caching and a bounded JSONL disk cache (`$XDG_STATE_HOME/factory-monitor/artifact-cache.jsonl` or `~/.local/state/factory-monitor/artifact-cache.jsonl`, max 2000 entries, 7-day TTL, atomic write, disabled in tests unless `cacheFilePath` is passed).
+- **Paginated OTel Artifacts & Disk Cache**: Paginates `/actions/artifacts?per_page=100&page=<n>` up to 10 pages (stopping early on expired or pre-cutoff pages, default cap 200 cold artifacts per repo) with ETag 304 caching and a bounded JSONL disk cache (`$XDG_STATE_HOME/factory-monitor/artifact-cache.jsonl` or `~/.local/state/factory-monitor/artifact-cache.jsonl`, max 400 entries per repository and 6000 in total; when the total is full, the repository holding the most entries gives up its oldest, so one busy repository cannot evict the others; 7-day TTL, atomic write, disabled in tests unless `cacheFilePath` is passed).
 - **AI Eval & Maintenance Workflows**: Maps `pr-run-plugin-evals`, `upstream-apply-changelog`, `post-merge-test-mutation`, `maintenance-tidy-code-upkeep`, `maintenance-scan-architecture`, and `maintenance-measure-skill-edit` into `spendByCategory` (`evals`, `maintenance`) and `spendByLane` without altering the 7 core conveyor lifecycle stages.
 - **Span Deduplication**: Correlated traces deduplicate paired OTLP `resourceSpans` and `lane-outcome` records sharing `(traceId, spanId)` so stage duration samples never double.
 
@@ -83,4 +95,4 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 - The collector reads up to 50 open PRs in descending update order, 100 check runs, 100 review threads or 100 fallback reviews per PR, and five pages of 100 open issues with ten fields each. Review results require the same PR and head revision. Unverified results cannot establish readiness. Use the next collection to retry. An unchanged limit can continue to exclude older records.
 - Check repository `gaps`, `stale`, `lastSuccessAt` and `defaultLimit` before relying on counts. Existing numeric fields retain their shape. An unknown ready count can have a numeric placeholder of zero. PRs include drafts. They do not establish admission, claims or available capacity. A configured stage does not establish permission.
 - The collector records start, completion, last successful collection, elapsed milliseconds per step, cache size in entries and `historyLimits`. The latter lists sources limited by paging or download budgets. General runs cover 50 entries, dedicated workflows 10, closed PRs 30, main branch up to five pages, and artifacts the configured search and download limits. Historical usage totals can overlap across machines. Compare run and attempt IDs before aggregating.
-- Every JSON route ignores dashboard filters. Review credential references, trace IDs and local paths before sharing output. The UI and API remain read-only.
+- Every JSON route ignores dashboard filters. Review credential references, trace IDs and local paths before sharing output. The UI and API change nothing on GitHub; the only write is the local collection setting.

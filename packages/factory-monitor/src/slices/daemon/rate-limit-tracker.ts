@@ -77,6 +77,18 @@ function snapshotPool(
   };
 }
 
+export interface PoolBudget {
+  readonly pool: QuotaPoolName;
+  readonly remaining: number | null;
+  readonly limit: number | null;
+  readonly resetAtIso: string | null;
+}
+
+export interface BudgetReserveBreach extends PoolBudget {
+  readonly remaining: number;
+  readonly reserve: number;
+}
+
 export interface RateLimitTracker {
   readonly update: (
     poolName: QuotaPoolName,
@@ -88,6 +100,25 @@ export interface RateLimitTracker {
     requestsSent: number,
     notModifiedHits: number,
   ) => RateLimitBudgetState;
+  readonly getPoolBudget: (
+    poolName: QuotaPoolName,
+    nowMs: number,
+  ) => PoolBudget;
+  readonly findReserveBreach: (
+    poolName: QuotaPoolName,
+    nowMs: number,
+    reserve: number,
+  ) => BudgetReserveBreach | null;
+}
+
+/**
+ * Describe a reserve breach for logs, warnings, and the dashboard banner.
+ */
+export function describeReserveBreach(breach: BudgetReserveBreach): string {
+  const resume = breach.resetAtIso
+    ? ` Collection resumes after ${breach.resetAtIso}.`
+    : "";
+  return `GitHub API budget reserve: ${breach.remaining} of ${breach.limit ?? "unknown"} ${breach.pool} requests left, below the reserve of ${breach.reserve}.${resume}`;
 }
 
 /**
@@ -192,5 +223,40 @@ export function createRateLimitTracker(): RateLimitTracker {
     });
   }
 
-  return Object.freeze({ update, getBudgetState });
+  function getPoolBudget(poolName: QuotaPoolName, nowMs: number): PoolBudget {
+    const snap = snapshotPool(pools[poolName], nowMs);
+    return Object.freeze({
+      pool: poolName,
+      remaining: snap?.active ? snap.remaining : null,
+      limit: snap?.limit ?? null,
+      resetAtIso: snap?.active ? snap.resetAtIso : null,
+    });
+  }
+
+  function findReserveBreach(
+    poolName: QuotaPoolName,
+    nowMs: number,
+    reserve: number,
+  ): BudgetReserveBreach | null {
+    const budget = getPoolBudget(poolName, nowMs);
+    if (budget.remaining === null || reserve <= 0) return null;
+    const floor =
+      budget.limit !== null
+        ? Math.min(reserve, Math.floor(budget.limit / 2))
+        : reserve;
+    return budget.remaining < floor
+      ? Object.freeze({
+          ...budget,
+          remaining: budget.remaining,
+          reserve: floor,
+        })
+      : null;
+  }
+
+  return Object.freeze({
+    update,
+    getBudgetState,
+    getPoolBudget,
+    findReserveBreach,
+  });
 }

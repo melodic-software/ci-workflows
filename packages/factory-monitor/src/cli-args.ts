@@ -23,7 +23,7 @@ Options:
   --json                 Schema-versioned JSON output (default)
   --ndjson               Schema-versioned single-line NDJSON output
   --pretty               Human-readable Markdown table output
-  --config <path>        Monitor config JSON ({ org?, repositories?, pollIntervalMs? })
+  --config <path>        Monitor config JSON ({ org?, repositories?, pollIntervalMs?, enabled?, budgetReserve? })
   --org <org>            Discover active non-archived repos with .factory.json in GitHub org
   --token-cmd <cmd>      Command returning a GitHub token on stdout (no shell interpolation)
   --input <path>         Canonical snapshot, KPI rollup, or JSONL input for dashboard
@@ -47,11 +47,89 @@ Options:
   --port <n>             HTTP port for serve/daemon (default: 0; dashboard --serve default: 8775)
   --interval <sec>       Live refresh poll interval in seconds (default: 60)
   --interval-ms <n>      Live refresh poll interval in milliseconds (overrides default)
+  --budget-reserve <n>   Skip collection while fewer GitHub API requests remain this hour (default: 2000)
   --since <iso>          Ignore workflow runs, artifacts, and merged PRs before ISO-8601 cutover timestamp
   --once                 Run one monitor cycle and exit (for serve/daemon/dashboard --serve)
   -h, --help             Show help
   -v, --version          Show version
+
+Environment (used when the matching option is absent; overrides --config):
+  FACTORY_MONITOR_ENABLED         on or off: start with live collection switched on or off
+  FACTORY_MONITOR_INTERVAL        Live poll interval in seconds
+  FACTORY_MONITOR_BUDGET_RESERVE  Same as --budget-reserve
+
+Changes made in the live dashboard's collection controls are saved beside the artifact
+cache and override these defaults until "Use configured defaults" is chosen.
 `;
+
+export interface CollectionConfig {
+  readonly enabled: boolean;
+  readonly pollIntervalMs: number;
+  readonly budgetReserve?: number;
+}
+
+function parseWholeNumber(raw: string, name: string, min: number): number {
+  const value = Number(raw);
+  if (!/^\d+$/u.test(raw.trim()) || value < min) {
+    throw new RangeError(
+      `${name} must be a whole number >= ${min} (got "${raw}")`,
+    );
+  }
+  return value;
+}
+
+/**
+ * Resolve live collection defaults: command-line option, then environment, then the
+ * `--config` file (`enabled`, `pollIntervalMs`, `budgetReserve`), then built-in defaults.
+ */
+export function resolveCollectionConfig(
+  values: {
+    readonly interval?: string | undefined;
+    readonly "interval-ms"?: string | undefined;
+    readonly "budget-reserve"?: string | undefined;
+  },
+  env: Readonly<Record<string, string | undefined>>,
+  file: {
+    readonly enabled?: boolean;
+    readonly pollIntervalMs?: number;
+    readonly budgetReserve?: number;
+  },
+): CollectionConfig {
+  const envInterval = env.FACTORY_MONITOR_INTERVAL?.trim() || undefined;
+  const pollIntervalMs =
+    values.interval === undefined &&
+    values["interval-ms"] === undefined &&
+    envInterval !== undefined
+      ? parseWholeNumber(envInterval, "FACTORY_MONITOR_INTERVAL", 1) * 1000
+      : parsePollIntervalMs(
+          values.interval,
+          values["interval-ms"],
+          file.pollIntervalMs,
+        );
+  const envEnabled = env.FACTORY_MONITOR_ENABLED?.trim().toLowerCase() || "";
+  if (
+    envEnabled &&
+    !["on", "off", "true", "false", "1", "0"].includes(envEnabled)
+  ) {
+    throw new RangeError(
+      `FACTORY_MONITOR_ENABLED must be on or off (got "${envEnabled}")`,
+    );
+  }
+  const reserveRaw =
+    values["budget-reserve"] ??
+    (env.FACTORY_MONITOR_BUDGET_RESERVE?.trim() || undefined);
+  const budgetReserve =
+    reserveRaw !== undefined
+      ? parseWholeNumber(reserveRaw, "--budget-reserve", 0)
+      : file.budgetReserve;
+  return Object.freeze({
+    enabled: envEnabled
+      ? ["on", "true", "1"].includes(envEnabled)
+      : file.enabled !== false,
+    pollIntervalMs,
+    ...(budgetReserve !== undefined ? { budgetReserve } : {}),
+  });
+}
 
 export function parseMonitorCliArgs(argv: readonly string[]) {
   return parseArgs({
@@ -86,6 +164,7 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       port: { type: "string" },
       interval: { type: "string" },
       "interval-ms": { type: "string" },
+      "budget-reserve": { type: "string" },
       "perf-budget-ms": { type: "string" },
       since: { type: "string" },
       once: { type: "boolean", default: false },

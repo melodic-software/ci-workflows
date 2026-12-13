@@ -89,6 +89,11 @@ main{width:100%;max-width:93rem;min-width:0;margin-inline:auto;padding:var(--gap
 .note{margin-top:.65rem}
 .warning,.empty-state{padding:1rem;border-left:3px solid var(--edge);background:var(--surface)}
 .warning{border-color:var(--tone-danger);margin-bottom:var(--gap)}
+.collection-banner{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1.25rem;padding:.9rem clamp(1rem,2.4vw,2.25rem);background:color-mix(in srgb,var(--tone-danger) 14%,var(--bg));border-block:3px solid var(--tone-danger)}
+.collection-banner strong{font:650 1.1rem/1.3 var(--heading);color:var(--tone-danger)}
+.collection-banner p{flex:1 1 22rem}
+.collection,.collection form,.collection label{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.updates .collection button,.updates .collection select{min-height:1.9rem;padding:.2rem .55rem;font-size:.84rem}
 .filters{align-items:end;gap:.7rem;margin-bottom:1rem}
 .filters .search{flex:1 1 14rem}
 .filters select{width:100%;max-width:16rem}

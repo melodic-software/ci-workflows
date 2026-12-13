@@ -83,7 +83,7 @@ function buildTestZip(entries) {
 test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to maxArtifactPages and stops early on expired/pre-cutoff pages", async () => {
   assert.equal(DEFAULT_MAX_ARTIFACT_PAGES, 10);
   assert.equal(DEFAULT_MAX_COLD_ARTIFACTS_PER_REPO, 200);
-  assert.equal(MAX_ARTIFACT_CACHE_SIZE, 2000);
+  assert.equal(MAX_ARTIFACT_CACHE_SIZE, 6000);
 
   const page2OtelZip = buildTestZip([
     {

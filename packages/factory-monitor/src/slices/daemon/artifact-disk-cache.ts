@@ -15,7 +15,8 @@ import { homedir } from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-export const MAX_ARTIFACT_CACHE_SIZE = 2000;
+export const MAX_ARTIFACT_CACHE_SIZE = 6000;
+export const MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO = 400;
 export const ARTIFACT_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface CachedArtifactEntry {
@@ -47,6 +48,21 @@ export function resolveDefaultArtifactCachePath(
     ? xdgState
     : path.join(homedir(), ".local", "state");
   return path.join(stateBase, "factory-monitor", "artifact-cache.jsonl");
+}
+
+/**
+ * Resolve a state file beside the artifact cache: an explicit path (or `null`) wins,
+ * otherwise `<artifact cache dir>/<fileName>`, or `null` when the artifact cache is off.
+ */
+export function resolveSiblingStatePath(
+  cacheFilePath: string | null | undefined,
+  explicit: string | null | undefined,
+  fileName: string,
+): string | null {
+  if (explicit !== undefined) return explicit;
+  return typeof cacheFilePath === "string" && cacheFilePath.trim() !== ""
+    ? path.join(path.dirname(cacheFilePath.trim()), fileName)
+    : null;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

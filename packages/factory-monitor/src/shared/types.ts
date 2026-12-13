@@ -89,7 +89,23 @@ export interface RepositoryEvidence {
   readonly defaultLimit?: boolean;
 }
 
+/**
+ * Live collection state: `active` polls on schedule, `paused` was switched off,
+ * and `budget-reserve` waits for the GitHub API rate-limit window to reset.
+ */
+export interface CollectionStatus {
+  readonly state: "active" | "paused" | "budget-reserve";
+  readonly enabled: boolean;
+  readonly pollIntervalMs: number;
+  readonly budgetReserve: number;
+  readonly source: "app" | "config";
+  readonly message: string;
+  readonly updatedAt?: string;
+  readonly resumeAt?: string;
+}
+
 export interface CollectorMetadata {
+  readonly collection?: CollectionStatus;
   readonly completedAt?: string;
   readonly latestEventAt?: string;
   readonly lastSuccessAt?: string;
