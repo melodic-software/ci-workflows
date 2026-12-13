@@ -141,6 +141,11 @@ export interface StandardAdapterDefinition {
   readonly requireExternalSandbox: boolean;
   readonly egressDescription?: string;
   readonly fixedArgs?: readonly string[];
+  /**
+   * Prepend the invocation's hard limits to the prompt: the timeout, plus the
+   * turn cap when the provider CLI enforces `maxTurns`. Absent sends the prompt alone.
+   */
+  readonly discloseLimits?: { readonly maxTurns: boolean };
   readonly buildArgs: (request: AgentInvocation) => readonly string[];
   readonly prepareEnvironment: (
     request: AgentInvocation,

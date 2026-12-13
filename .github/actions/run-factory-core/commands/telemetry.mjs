@@ -259,6 +259,10 @@ async function handleEmitTelemetry(ctx) {
         ? payload.cacheCreationTokens
         : null,
     costUsd: typeof payload.costUsd === "number" ? payload.costUsd : null,
+    harnessProblems:
+      typeof payload.harnessProblems === "number"
+        ? payload.harnessProblems
+        : null,
     recordedAt,
   });
 

@@ -17,7 +17,8 @@ Verify that a pull request at `head_sha` satisfies its linked issue acceptance c
 3. Attach the exact `proof_command`, numeric `exit_code`, and observed `evidence` to every checked criterion; every failing criterion must carry a non-empty `proof_command`.
 4. Never emit `verdict: "pass"` if any criterion has `status: "fail"` or if checks were loosened without explicit justification.
 5. Stay strictly read-only with respect to git state: do not commit, push, or modify tracked files.
-6. Return valid JSON that matches the output schema supplied with this run.
+6. If the task or environment is broken (a missing or unreadable context file, a tool that fails without an error, a blocked command), list each problem in `harness_problems` so maintainers can fix the harness; omit the field otherwise.
+7. Return valid JSON that matches the output schema supplied with this run.
 
 ## Output
 

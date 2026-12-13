@@ -52,6 +52,7 @@ export function buildTelemetryPayload(env) {
   const cacheReadTokens = parseNonNegInt(env.CACHE_READ_TOKENS);
   const cacheCreationTokens = parseNonNegInt(env.CACHE_CREATION_TOKENS);
   const costUsd = parseNonNegNumber(env.COST_USD);
+  const harnessProblems = parseNonNegInt(env.HARNESS_PROBLEMS);
   const rawResult = (env.TASK_RESULT || "failure").trim();
   const taskResult =
     rawResult === "success" ||
@@ -139,6 +140,9 @@ export function buildTelemetryPayload(env) {
   }
   if (costUsd !== null) {
     payload.costUsd = costUsd;
+  }
+  if (harnessProblems !== null) {
+    payload.harnessProblems = harnessProblems;
   }
   if (
     env.ENTITY_KIND === "pr" ||

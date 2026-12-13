@@ -21,6 +21,11 @@
     },
     "verification_command": { "type": "string", "maxLength": 300 },
     "verification_passed": { "type": "boolean" },
-    "summary": { "type": "string", "minLength": 1, "maxLength": 800 }
+    "summary": { "type": "string", "minLength": 1, "maxLength": 800 },
+    "harness_problems": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    }
   }
 }

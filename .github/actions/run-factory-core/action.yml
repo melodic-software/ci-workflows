@@ -17,7 +17,7 @@ inputs:
       `build-intake-dossier-handoff`, `evaluate-existing-fix-precheck`, `plan-dossier-compensation`, `render-intake-comment`,
       `render-summary`, `render-verdict-comment`, `render-unblock-comment`,
       `resolve-pr-template`, `normalize-pr-body`,
-      `derive-trace-context`, `emit-telemetry`, or `batch`).
+      `derive-trace-context`, `emit-telemetry`, `report-harness-problems`, or `batch`).
     required: true
   config-path:
     description: Repository-relative path to `.factory.json`.
@@ -485,6 +485,9 @@ outputs:
   compensation-summary:
     description: Human-readable compensation summary emitted by `plan-dossier-compensation`.
     value: ${{ steps.run.outputs.compensation-summary }}
+  harness-problems:
+    description: Count of task or environment problems the lane listed in `harness_problems`, from `report-harness-problems`.
+    value: ${{ steps.run.outputs.harness-problems }}
 
 runs:
   using: composite

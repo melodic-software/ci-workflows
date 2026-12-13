@@ -464,6 +464,16 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Report harness problems the agent listed
+        id: harness-problems
+        if: ${{ steps.agent.outputs.structured-output-file != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-factory-core
+        with:
+          command: report-harness-problems
+          stage: ${{ inputs.lane }}
+          payload-file: ${{ steps.agent.outputs.structured-output-file }}
+
       - name: Export workspace patch for trusted publisher
         id: export-patch
         if: ${{ inputs.export-patch && steps.agent.outputs.outcome == 'success' && steps.agent.outputs.execution-file-clean == 'true' }}
@@ -556,6 +566,7 @@ jobs:
           cache-read-tokens: ${{ steps.review-outcome.outputs.cache-read-tokens }}
           cache-creation-tokens: ${{ steps.review-outcome.outputs.cache-creation-tokens }}
           cost-usd: ${{ steps.review-outcome.outputs.cost-usd }}
+          harness-problems: ${{ steps.harness-problems.outputs.harness-problems }}
           artifact-name: factory-otel-${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           file-stem: ${{ inputs.lane }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           include-rollup: 'true'
@@ -575,6 +586,7 @@ jobs:
           HANDOFF_REASON: ${{ steps.agent.outputs.handoff-reason }}
           TURNS: ${{ steps.agent.outputs.lane-turns }}
           MODELS: ${{ steps.agent.outputs.lane-models }}
+          HARNESS_PROBLEMS: ${{ steps.harness-problems.outputs.harness-problems }}
         run: |
           set -euo pipefail
           {
@@ -589,7 +601,11 @@ jobs:
             echo "| Handoff | \`${HANDOFF:-false}\` (${HANDOFF_REASON:-none}) |"
             echo "| Turns | \`${TURNS:-0}\` |"
             echo "| Models | \`${MODELS:-none}\` |"
+            echo "| Harness problems | \`${HARNESS_PROBLEMS:-0}\` |"
           } >>"$GITHUB_STEP_SUMMARY"
+          if [[ "${HARNESS_PROBLEMS:-0}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::warning title=Harness problems::lane=$LANE reported $HARNESS_PROBLEMS task or environment problem(s); see the job summary."
+          fi
           if [[ "$OUTCOME" != success && "$HANDOFF" != true ]]; then
             echo "::error::lane=$LANE class=${LANE_CLASS:-unknown} (leg=$LEG_ID outcome=${OUTCOME:-unknown})"
             exit 1

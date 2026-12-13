@@ -90,7 +90,10 @@ inputs:
     required: false
     default: ""
   preamble:
-    description: Text prepended to the prompt, separated by a blank line. Empty sends the prompt alone.
+    description: >-
+      Text prepended to the prompt, separated by a blank line and followed by
+      a line stating the leg's max-turns and leg-timeout-minutes limits. Empty
+      sends the prompt alone.
     required: false
     default: >-
       You are running unattended in GitHub Actions: no person can answer a

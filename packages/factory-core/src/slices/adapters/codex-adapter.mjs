@@ -63,6 +63,7 @@ export function createCodexAdapter(options = {}) {
       outDirPrefix: "factory-codex-out-",
       requireExternalSandbox: true,
       egressDescription: "OpenAI API egress",
+      discloseLimits: { maxTurns: false },
       buildArgs: buildCodexArgs,
       prepareEnvironment(request, traceparent) {
         const credEnvVar =

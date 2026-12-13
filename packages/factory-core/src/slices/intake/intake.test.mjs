@@ -123,7 +123,7 @@ test("bundled intake-triage prompt encodes strict fail-closed Q2 rules and stays
     Buffer.byteLength(prompt, "utf8") <= manifest.maxBytes,
     `intake-triage.md exceeds manifest maxBytes (${manifest.maxBytes})`,
   );
-  assert.match(prompt, /Features NEVER auto-promote/u);
+  assert.match(prompt, /Features never auto-promote/u);
   assert.match(prompt, /needs-owner-decision/u);
   assert.match(prompt, /needs-exploration.*explored/u);
   assert.match(prompt, /needs-research.*researched/u);

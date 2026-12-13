@@ -69,6 +69,7 @@ export function createGeminiAdapter(options = {}) {
       outDirPrefix: "factory-gemini-out-",
       requireExternalSandbox: true,
       egressDescription: "Gemini API egress",
+      discloseLimits: { maxTurns: false },
       buildArgs: buildGeminiArgs,
       prepareEnvironment(request, traceparent) {
         const credEnvVar =

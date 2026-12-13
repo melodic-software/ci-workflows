@@ -18,6 +18,7 @@ import type {
 } from "../../shared/types.ts";
 import { ADAPTER_ERROR_CODES } from "./adapter-constants.mjs";
 import { SecurityGuardError } from "./adapter-security.mjs";
+import { formatLimitsNotice } from "./limits-notice.ts";
 import {
   classifyExecutionFailure,
   handoffReasonForFailureClass,
@@ -218,7 +219,14 @@ export function createProcessTerminalAdapter(
   const invokeWithContext = async (
     ctx: AgentPipelineContext,
   ): Promise<Result<AgentOutcome>> => {
-    const promptText = readFileSync(ctx.request.promptPath, "utf8");
+    const prompt = readFileSync(ctx.request.promptPath, "utf8");
+    const notice = definition.discloseLimits
+      ? formatLimitsNotice(
+          definition.discloseLimits.maxTurns ? ctx.request.maxTurns : undefined,
+          options.timeoutMs,
+        )
+      : "";
+    const promptText = notice === "" ? prompt : `${notice}\n\n${prompt}`;
     const target = ctx.sandboxCommand ??
       ctx.commandSpec ?? {
         command: binary,

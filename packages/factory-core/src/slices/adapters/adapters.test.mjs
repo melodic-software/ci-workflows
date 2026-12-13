@@ -30,6 +30,7 @@ import {
   SecurityGuardError,
   SUPPORTED_PROVIDERS,
 } from "./index.mjs";
+import { formatLimitsNotice } from "./limits-notice.ts";
 
 test("Adapter registry exposes 3 first-class presets (claude, codex, gemini) plus custom-command", () => {
   assert.deepEqual(SUPPORTED_PROVIDERS, [
@@ -125,6 +126,84 @@ test("Stream parser detects stream-level errors and parses main-thread-only cont
   assert.equal(parsedMaxTurns.streamError?.retryable, false);
 });
 
+test("formatLimitsNotice names each limit set and nothing when none is", () => {
+  assert.equal(formatLimitsNotice(undefined, undefined), "");
+  assert.equal(formatLimitsNotice(0, 0), "");
+  assert.match(
+    formatLimitsNotice(1, 60_000),
+    /^This run is stopped at 1 turn or 1 minute, whichever comes first\./u,
+  );
+  assert.match(
+    formatLimitsNotice(undefined, 1500),
+    /^This run is stopped at 2 seconds\./u,
+  );
+});
+
+test("adapters tell the agent the timeout, and the turn cap only where the CLI enforces it", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "factory-adapter-limits-"));
+  try {
+    const promptPath = path.join(dir, "prompt.md");
+    writeFileSync(promptPath, "Do the task.", "utf8");
+    /** @type {string[]} */
+    const stdin = [];
+    /** @type {import("../../shared/types.js").ProcessRunner} */
+    const runProcess = async (_command, _args, opts) => {
+      stdin.push(opts.stdinText ?? "");
+      return { exitCode: 0, stdout: "", stderr: "" };
+    };
+    const request = {
+      promptPath,
+      workingDir: dir,
+      model: "",
+      maxTurns: 40,
+      allowedTools: [],
+      sandbox: {
+        workspaceDir: dir,
+        allowNetworkHosts: [],
+        readOnlyPaths: [],
+        mode: /** @type {const} */ ("external"),
+      },
+      traceparent: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
+      credential: { envVar: "", secretName: "S", value: "v" },
+    };
+    for (const providerId of /** @type {const} */ ([
+      "claude",
+      "codex",
+      "gemini",
+    ])) {
+      await resolveAgentAdapter({
+        providerId,
+        runProcess,
+        timeoutMs: 45 * 60_000,
+        hasBwrap: () => true,
+      }).invoke(request);
+    }
+    await resolveAgentAdapter({
+      providerId: "custom-command",
+      command: ["my-agent"],
+      runProcess,
+      timeoutMs: 45 * 60_000,
+      hasBwrap: () => true,
+    }).invoke({
+      ...request,
+      sandbox: { workspaceDir: dir, allowNetworkHosts: [], readOnlyPaths: [] },
+    });
+    assert.match(
+      stdin[0] ?? "",
+      /^This run is stopped at 40 turns or 45 minutes, whichever comes first\. [^\n]+\n\nDo the task\.$/u,
+    );
+    for (const text of stdin.slice(1, 3)) {
+      assert.match(
+        text,
+        /^This run is stopped at 45 minutes\. [^\n]+\n\nDo the task\.$/u,
+      );
+    }
+    assert.equal(stdin[3], "Do the task.");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub credentials", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "factory-adapter-"));
   try {
@@ -202,7 +281,10 @@ test("ClaudeAdapter and CustomCommandAdapter pipe prompts over stdin and scrub c
     const res1 = await claude.invoke(claudeExternalRequest);
     assert.equal(res1.ok, true);
     assert.equal(calls[0]?.command, "claude");
-    assert.equal(calls[0]?.stdinText, promptBody);
+    assert.equal(
+      calls[0]?.stdinText,
+      `This run is stopped at 10 turns. Use what the task needs within that; if it cannot all fit, leave the finished part coherent and say what remains.\n\n${promptBody}`,
+    );
     assert.equal(calls[0]?.args.includes(promptBody), false);
     if (res1.ok) {
       assert.equal(res1.value.usage.contextWindowTokens, 4200);
