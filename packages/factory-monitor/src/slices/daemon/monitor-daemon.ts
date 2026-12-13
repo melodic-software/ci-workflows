@@ -224,6 +224,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         cycleErrors,
       );
       mark("Worktrees");
+      client.persistEtagCache?.();
       cycleCount = nextCycle;
       lastSnapshots = Object.freeze(snapshots);
       lastConventions = Object.freeze(
@@ -261,7 +262,6 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         limits: activeLimits,
         records: telemetryRecords,
       });
-      client.persistEtagCache?.();
       options.log?.(
         formatCycleLog({
           cycle: cycleCount,
@@ -286,6 +286,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       }
       return state;
     } finally {
+      activeCycleErrors = [];
       running = false;
     }
   }

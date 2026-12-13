@@ -141,6 +141,32 @@ test("the ETag cache survives a restart, so the first cycle after it sends If-No
   }
 });
 
+test("an unwritable ETag cache file is reported as a cycle error instead of failing the cycle", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "fm-etag-unwritable-"));
+  try {
+    const blocker = path.join(dir, "not-a-directory");
+    writeFileSync(blocker, "");
+    const daemon = createMonitorDaemon({
+      ...BASE,
+      fetchImpl: createGitHub().fetchImpl,
+      cacheFilePath: null,
+      etagCacheFilePath: path.join(blocker, "etag-cache.json"),
+    });
+
+    const state = await daemon.runCycle();
+    daemon.stop();
+
+    assert.equal(state.collector.cycleCount, 1);
+    assert.ok(
+      state.collector.errors.some((e) =>
+        e.message.startsWith("ETag disk cache write failed:"),
+      ),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the client refuses requests below the budget reserve until the rate-limit window resets", async () => {
   let now = Date.parse("2026-12-13T19:00:00Z");
   let calls = 0;
