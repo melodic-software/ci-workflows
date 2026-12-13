@@ -617,6 +617,52 @@ function stageSweepCheckpoint({
   return record;
 }
 
+const SWEEP_JOB_RESULT_KEYS = Object.freeze({
+  "select-sweep-window": "SELECT_RESULT",
+  "simplify-batch": "SIMPLIFY_RESULT",
+  "push-sweep": "PUSH_RESULT",
+  "publish-sweep": "PUBLISH_RESULT",
+  "promote-conwip": "PROMOTE_RESULT",
+});
+
+function stageSweepSummary({ env = process.env }) {
+  const failedJobs = Object.entries(SWEEP_JOB_RESULT_KEYS)
+    .filter(([, key]) => !["success", "skipped"].includes(env[key]))
+    .map(([job]) => job);
+  if (
+    env.SIMPLIFY_OUTCOME === "failure" &&
+    !failedJobs.includes("simplify-batch")
+  ) {
+    failedJobs.push("simplify-batch");
+  }
+  const enabled = env.ENABLED === "true";
+  let status = "pass";
+  if (failedJobs.length > 0) {
+    status = "fail";
+  } else if (!enabled) {
+    status = "skip";
+  }
+  const kind = env.SWEEP_KIND || "simplify";
+  const merges = env.MERGES || "0";
+  const threshold = env.THRESHOLD || "15";
+  const failedNote =
+    failedJobs.length > 0 ? `; failed: ${failedJobs.join(", ")}` : "";
+  const payload = {
+    stageId: `factory-sweep (${kind})`,
+    status,
+    summary: `Merges since sweep: ${merges}/${threshold}${failedNote}`,
+    metrics: {
+      stageEnabled: enabled,
+      mergesSinceSweep: `${merges} (threshold ${threshold})`,
+      batchSimplifyTriggered: `${env.SIMPLIFY_RAN || "false"} (status ${env.SWEEP_STATUS || "skipped"}, PR ${env.SWEEP_PR || "none"})`,
+      conwipReplenishmentTriggered: `${env.REPLENISH_RAN || "false"} (target batch ${env.TARGET_BATCH || "0"})`,
+      findingsBufferCandidates: Number(env.BUFFERED || 0),
+    },
+  };
+  writeJson(env.SUMMARY_PAYLOAD, payload);
+  return payload;
+}
+
 module.exports = {
   SWEEP_CHECKPOINT_ARTIFACT_NAME,
   collectBufferedFindings,
@@ -627,4 +673,5 @@ module.exports = {
   preflightSweepEnablement,
   readLatestSweepCheckpoint,
   stageSweepCheckpoint,
+  stageSweepSummary,
 };

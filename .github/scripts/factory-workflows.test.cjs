@@ -834,7 +834,7 @@ test("run-factory-core and factory workflows ensure node before running node com
     ["factory-dossier.yml", "publish-dossier", "run-factory-core"],
     ["factory-intake.yml", "apply-triage", "run-factory-core"],
     ["factory-work.yml", "publish-work", "node -e"],
-    ["factory-sweep.yml", "report-sweep", "node -e"],
+    ["factory-sweep.yml", "report-sweep", "run-factory-core"],
   ];
 
   for (const [workflowFile, jobId, marker] of jobsNeedingSetup) {
