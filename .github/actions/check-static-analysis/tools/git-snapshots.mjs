@@ -107,6 +107,55 @@ export function listChangedFiles(rootDir, resolvedBaseRef) {
  */
 export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-sa-base-"));
+  return {
+    tmpDir,
+    staged: writeBaseFiles(rootDir, resolvedBaseRef, files, tmpDir),
+  };
+}
+
+/**
+ * Mirror the checked-out tracked tree into a temporary directory and overlay the
+ * `resolvedBaseRef` content of `files`, so the base scan sees the same config globs,
+ * `extends` chains and sibling modules as the head scan and differs only in `files`.
+ * @param {string} rootDir
+ * @param {string} resolvedBaseRef
+ * @param {readonly string[]} files
+ */
+export function stageBaseMirror(rootDir, resolvedBaseRef, files) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-sa-base-"));
+  const res = spawnSync(
+    "git",
+    ["checkout-index", "--all", "--force", `--prefix=${tmpDir}/`],
+    {
+      cwd: rootDir,
+      env: { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" },
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  if (res.status !== 0) {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw new Error(
+      `git checkout-index failed staging the base mirror: ${(res.stderr || "").trim() || `status ${res.status}`}`,
+    );
+  }
+  return {
+    tmpDir,
+    staged: writeBaseFiles(rootDir, resolvedBaseRef, files, tmpDir),
+  };
+}
+
+/**
+ * Write the `resolvedBaseRef` content of each of `files` under `destDir`, returning the
+ * paths that exist on the base ref.
+ * @param {string} rootDir
+ * @param {string} resolvedBaseRef
+ * @param {readonly string[]} files
+ * @param {string} destDir
+ * @returns {string[]}
+ */
+function writeBaseFiles(rootDir, resolvedBaseRef, files, destDir) {
+  const realDestDir = fs.realpathSync(destDir);
   /** @type {string[]} */
   const staged = [];
   for (const rel of files) {
@@ -116,12 +165,22 @@ export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
       maxBuffer: 8 * 1024 * 1024,
     });
     if (res.status !== 0 || !res.stdout) continue;
-    const dest = path.join(tmpDir, rel);
+    const dest = path.join(destDir, rel);
+    let existing = path.dirname(dest);
+    while (!fs.existsSync(existing)) existing = path.dirname(existing);
+    const realExisting = fs.realpathSync(existing);
+    if (
+      realExisting !== realDestDir &&
+      !realExisting.startsWith(`${realDestDir}${path.sep}`)
+    ) {
+      continue;
+    }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.rmSync(dest, { force: true });
     fs.writeFileSync(dest, res.stdout);
     staged.push(rel);
   }
-  return { tmpDir, staged };
+  return staged;
 }
 
 /**

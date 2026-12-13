@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { parseRuffJsonFindings } from "#factory-core/checks";
-import { runFileScopedRatchet } from "./file-scoped.mjs";
+import { rebaseConfigPath, runFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
@@ -86,7 +86,12 @@ export function checkRuff(ctx) {
     emptyMessage: "No Python files found",
     scanDir: (cwd, targets) => {
       if (!inv) inv = resolveRuffInvocation(rootDir, standardsDir, env);
-      return runRuff(cwd, targets, inv, env);
+      return runRuff(
+        cwd,
+        targets,
+        { ...inv, configPath: rebaseConfigPath(inv.configPath, rootDir, cwd) },
+        env,
+      );
     },
   });
 }

@@ -7,7 +7,23 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#factory-core/checks";
-import { SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
+import { SKIP_DIRS_PATTERN, stageBaseMirror } from "./git-snapshots.mjs";
+
+/**
+ * Map a `configPath` inside `rootDir` onto its copy under the scan `cwd` (the base mirror),
+ * so config-relative globs resolve against the files being scanned.
+ * @param {string} configPath
+ * @param {string} rootDir
+ * @param {string} cwd
+ * @returns {string}
+ */
+export function rebaseConfigPath(configPath, rootDir, cwd) {
+  if (!configPath || cwd === rootDir) return configPath;
+  const rel = path.relative(rootDir, configPath);
+  if (rel.startsWith("..") || path.isAbsolute(rel)) return configPath;
+  const mirrored = path.join(cwd, rel);
+  return fs.existsSync(mirrored) ? mirrored : configPath;
+}
 
 /**
  * Execute a file-scoped static-analysis tool with diff-scoped auto-mode optimization
@@ -76,7 +92,7 @@ export function runFileScopedRatchet({
   const headFindings = scanDir(rootDir, headTargets);
   let baseFindings;
   if (changedMatching && snapshot.resolvedBaseRef) {
-    const { tmpDir, staged } = stageBaseSnapshots(
+    const { tmpDir, staged } = stageBaseMirror(
       rootDir,
       snapshot.resolvedBaseRef,
       changedMatching,
