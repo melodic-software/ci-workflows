@@ -9,17 +9,25 @@ import {
 } from "@melodic-software/factory-core";
 import type { RateLimitBudgetState } from "../../shared/types.ts";
 import {
+  createEtagDiskStore,
+  type EtagCacheEntry,
+  etagEntryBytes,
+} from "./etag-disk-cache.ts";
+import {
   downloadGitHubBinary,
   normalizeResponseHeaders,
 } from "./github-binary-download.ts";
 import {
   cancelResponseBody,
   createLruCache,
-  estimateJsonBytes,
   withManagedTimeout,
 } from "./lru-cache.ts";
 import {
+  type BudgetReserveBreach,
   createRateLimitTracker,
+  describeReserveBreach,
+  type PoolBudget,
+  type QuotaPoolName,
   resolveQuotaPool,
 } from "./rate-limit-tracker.ts";
 import { scrubToken } from "./token-provider.ts";
@@ -39,6 +47,10 @@ export interface GitHubEtagClientOptions {
   readonly maxEtagCacheBytes?: number;
   readonly requestTimeoutMs?: number;
   readonly binaryTimeoutMs?: number;
+  /** Refuse requests while a pool's known remaining budget is below this count (0 disables). */
+  readonly budgetReserve?: number;
+  readonly etagCacheFilePath?: string | null;
+  readonly onWarning?: (repository: string, message: string) => void;
 }
 
 export interface GetJsonOptions<T> {
@@ -62,6 +74,9 @@ export interface GitHubEtagClient {
   ) => Promise<T>;
   readonly downloadBinary?: (routePath: string) => Promise<Uint8Array>;
   readonly getBudgetState: () => RateLimitBudgetState;
+  readonly getPoolBudgets?: () => readonly PoolBudget[];
+  readonly getReserveBreach?: () => BudgetReserveBreach | null;
+  readonly persistEtagCache?: () => boolean;
   readonly getEtagCacheSize?: () => number;
   readonly getEtagCacheBytes?: () => number;
 }
@@ -113,11 +128,19 @@ export function createGitHubEtagClient(
       ? Math.max(1024, Math.trunc(rawMaxCacheBytes))
       : DEFAULT_MAX_ETAG_CACHE_BYTES;
 
-  const etagCache = createLruCache<
-    string,
-    { etag: string; body: unknown; bytes: number; hasNextPage: boolean }
-  >(maxEtagCacheEntries, maxEtagCacheBytes);
+  const etagCache = createLruCache<string, EtagCacheEntry>(
+    maxEtagCacheEntries,
+    maxEtagCacheBytes,
+  );
+  const etagStore = createEtagDiskStore(
+    options.etagCacheFilePath?.trim() || null,
+    options.onWarning,
+  );
+  etagStore.hydrate(etagCache);
+  const budgetReserve = Math.max(0, Math.trunc(options.budgetReserve ?? 0));
   const quotaTracker = createRateLimitTracker();
+  const findBreach = (pool: QuotaPoolName) =>
+    quotaTracker.findReserveBreach(pool, nowMs(), budgetReserve);
   let requestsSent = 0;
   let notModifiedHits = 0;
   let blockedUntilMs = 0;
@@ -148,6 +171,8 @@ export function createGitHubEtagClient(
         }
         await sleep(waitMs);
       }
+      const breach = findBreach(resolveQuotaPool(req.routeLabel, req.url, {}));
+      if (breach) throw new Error(describeReserveBreach(breach));
 
       const reqHeaders: Record<string, string> = {
         accept: "application/vnd.github+json",
@@ -241,15 +266,13 @@ export function createGitHubEtagClient(
       if (outcome.kind === "ok") {
         const hasNextPage = /\brel="next"/iu.test(hdrs.link ?? "");
         if (req.useEtagCache && hdrs.etag) {
-          const bytes =
-            estimateJsonBytes(outcome.body) +
-            Buffer.byteLength(req.url, "utf8") +
-            Buffer.byteLength(hdrs.etag, "utf8");
+          const bytes = etagEntryBytes(req.url, hdrs.etag, outcome.body);
           etagCache.set(
             req.url,
             { etag: hdrs.etag, body: outcome.body, bytes, hasNextPage },
             bytes,
           );
+          etagStore.markDirty();
         }
         return {
           data: outcome.body,
@@ -332,6 +355,8 @@ export function createGitHubEtagClient(
   }
 
   async function downloadBinary(routePath: string): Promise<Uint8Array> {
+    const breach = findBreach("rest");
+    if (breach) throw new Error(describeReserveBreach(breach));
     return downloadGitHubBinary({
       apiBaseUrl,
       routePath,
@@ -356,6 +381,13 @@ export function createGitHubEtagClient(
     postGraphql,
     downloadBinary,
     getBudgetState,
+    getPoolBudgets: () =>
+      Object.freeze([
+        quotaTracker.getPoolBudget("rest", nowMs()),
+        quotaTracker.getPoolBudget("graphql", nowMs()),
+      ]),
+    getReserveBreach: () => findBreach("rest") ?? findBreach("graphql"),
+    persistEtagCache: () => etagStore.persist(etagCache),
     getEtagCacheSize: () => etagCache.size(),
     getEtagCacheBytes: () => etagCache.bytes(),
   });

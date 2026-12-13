@@ -10,8 +10,8 @@ import {
   HELP_TEXT,
   loadSnapshotFile,
   parseMonitorCliArgs,
-  parsePollIntervalMs,
   parseRepoFlags,
+  resolveCollectionConfig,
   VERSION,
 } from "./cli-args.ts";
 import { runDashboardCommand } from "./cli-dashboard.ts";
@@ -47,6 +47,8 @@ export interface RunCliRuntime {
   readonly runGit?: (cwd: string, args: readonly string[]) => string;
   readonly observedAt?: string;
   readonly cacheFilePath?: string | null;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  readonly log?: (line: string) => void;
 }
 
 export interface RunCliResult {
@@ -107,12 +109,13 @@ export async function runCli(
     parsedStaleDays !== undefined && Number.isFinite(parsedStaleDays)
       ? parsedStaleDays
       : undefined;
-  const resolvePollIntervalMs = () =>
-    parsePollIntervalMs(
-      values.interval,
-      values["interval-ms"],
-      fileConfig.pollIntervalMs,
-    );
+  const resolveCollection = () =>
+    resolveCollectionConfig(values, runtime.env ?? process.env, fileConfig);
+  const log =
+    runtime.log ??
+    ((line: string) => {
+      process.stderr.write(`${line}\n`);
+    });
 
   if (command === "status") {
     if (values.snapshot) {
@@ -236,7 +239,7 @@ export async function runCli(
   }
 
   if (command === "dashboard") {
-    const pollIntervalMs = resolvePollIntervalMs();
+    const collection = resolveCollection();
     return runDashboardCommand({
       ...(values.input ? { inputPath: values.input } : {}),
       ...(values.snapshot ? { snapshotPath: values.snapshot } : {}),
@@ -245,7 +248,8 @@ export async function runCli(
       serve: values.serve === true,
       host: values.bind ?? values.host ?? "127.0.0.1",
       ...(values.port !== undefined ? { portRaw: values.port } : {}),
-      pollIntervalMs,
+      collection,
+      log,
       once: values.once === true,
       pretty,
       ndjson,
@@ -272,7 +276,7 @@ export async function runCli(
   }
 
   if (command === "serve" || command === "daemon") {
-    const pollIntervalMs = resolvePollIntervalMs();
+    const collection = resolveCollection();
     const port = Number.parseInt(values.port ?? "0", 10);
     const host = values.bind ?? values.host ?? "127.0.0.1";
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
@@ -291,8 +295,9 @@ export async function runCli(
       ...(reposRoot ? { reposRoot } : {}),
       ...(staleDays !== undefined ? { staleDays } : {}),
       ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
-      pollIntervalMs,
+      ...collection,
       cacheFilePath,
+      log,
       ...(runtime.fetchImpl ? { fetchImpl: runtime.fetchImpl } : {}),
       ...(runtime.token !== undefined ? { token: runtime.token } : {}),
     });
@@ -315,8 +320,14 @@ export async function runCli(
       port: Number.isFinite(port) ? port : 0,
       getSnapshot: () => ({ ...daemon.getState(), worktrees: getWorktrees() }),
       renderOptions: {
-        refreshIntervalSec: Math.max(1, Math.round(pollIntervalMs / 1000)),
+        refreshIntervalSec: Math.max(
+          1,
+          Math.round(collection.pollIntervalMs / 1000),
+        ),
         apiStateUrl: "/api/state",
+      },
+      updateCollection: (change) => {
+        daemon.updateSettings(change);
       },
     });
 
@@ -326,7 +337,7 @@ export async function runCli(
       host: server.host,
       port: server.port,
       ...(org ? { org } : {}),
-      pollIntervalMs,
+      pollIntervalMs: daemon.getState().collector.pollIntervalMs,
       status: daemon.getState().status,
       budget: daemon.getState().budget,
     };

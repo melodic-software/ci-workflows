@@ -1,6 +1,7 @@
 /**
  * Loopback-only (`127.0.0.1`) HTTP dashboard server for `factory-monitor`.
- * Enforces strict Content-Security-Policy, XSS escaping, and read-only GET/HEAD semantics.
+ * Enforces strict Content-Security-Policy, XSS escaping, and GET/HEAD-only routes apart from
+ * the opt-in same-origin `POST /settings` collection control.
  * Serves native HTML on `/` and `/lane-factory-trends.html`, decoupled JSON view model on `/api/state`,
  * and health status on `/healthz` and `/api/health`.
  */
@@ -22,11 +23,16 @@ import {
   buildDashboardViewModel,
   renderDashboardHtml,
 } from "./html-renderer.ts";
+import {
+  type CollectionSettingsChange,
+  handleSettingsPost,
+} from "./settings-route.ts";
 
 const LOOPBACK_HOST = "127.0.0.1";
 const CSP_HEADER =
-  "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const HTML_ROUTES = new Set(["/", "/index.html", "/lane-factory-trends.html"]);
+const JSON_TYPE = "application/json; charset=utf-8";
 
 /**
  * Validate that the bind host is strictly IPv4 loopback `127.0.0.1`.
@@ -58,6 +64,8 @@ export interface StartDashboardServerOptions {
   readonly port?: number;
   readonly createServer?: typeof http.createServer;
   readonly renderOptions?: FactoryDashboardOptions;
+  /** Enables `POST /settings`; throws `RangeError` to reject a change. */
+  readonly updateCollection?: (change: CollectionSettingsChange) => void;
 }
 
 export interface DashboardServerHandle {
@@ -165,7 +173,12 @@ export function startDashboardServer(
 
   const server = createServer((req, res) => {
     const method = (req.method ?? "GET").toUpperCase();
-    if (method !== "GET" && method !== "HEAD") {
+    const updateCollection = options.updateCollection;
+    const settingsPost =
+      method === "POST" &&
+      updateCollection !== undefined &&
+      (req.url ?? "").split("?")[0] === "/settings";
+    if (method !== "GET" && method !== "HEAD" && !settingsPost) {
       sendResponse(
         res,
         405,
@@ -196,13 +209,30 @@ export function startDashboardServer(
       );
       return;
     }
+    if (settingsPost) {
+      handleSettingsPost(req, {
+        port: listeningPort,
+        apply: updateCollection,
+        sendJson: (code, error) =>
+          sendResponse(res, code, JSON_TYPE, JSON.stringify({ error }), false),
+        redirect: (location) => {
+          res.writeHead(303, { location, "cache-control": "no-store" });
+          res.end();
+        },
+      });
+      return;
+    }
 
     const url = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`);
     const snap = options.getSnapshot();
     const headOnly = method === "HEAD";
+    const liveIntervalMs = snap.collector?.collection?.pollIntervalMs;
     const effectiveRenderOptions: FactoryDashboardOptions = {
       apiStateUrl: "/api/state",
       ...options.renderOptions,
+      ...(options.renderOptions?.refreshIntervalSec && liveIntervalMs
+        ? { refreshIntervalSec: Math.max(1, Math.round(liveIntervalMs / 1000)) }
+        : {}),
     };
 
     if (HTML_ROUTES.has(url.pathname)) {
@@ -324,6 +354,7 @@ export function startDashboardServer(
           observedAt: snap.status.observedAt,
           repoCount: snap.status.summary.repoCount,
           budget: snap.budget ?? null,
+          collection: snap.collector?.collection ?? null,
           collector: snap.collector ?? null,
         }),
         headOnly,

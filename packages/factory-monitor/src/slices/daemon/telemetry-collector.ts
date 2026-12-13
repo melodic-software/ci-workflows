@@ -13,6 +13,7 @@ import {
   ARTIFACT_CACHE_TTL_MS,
   type CachedArtifactEntry,
   loadArtifactDiskCache,
+  MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
   MAX_ARTIFACT_CACHE_SIZE,
   saveArtifactDiskCache,
 } from "./artifact-disk-cache.ts";
@@ -28,7 +29,8 @@ import {
 import { runWithConcurrency } from "./concurrency.ts";
 import type { GitHubEtagClient } from "./github-etag-client.ts";
 import { slimClosedPulls } from "./github-payload-slim.ts";
-import { createLruCache, estimateJsonBytes } from "./lru-cache.ts";
+import { estimateJsonBytes } from "./lru-cache.ts";
+import { createRepoPartitionedCache } from "./repo-partitioned-cache.ts";
 import {
   buildSnapshotPrCiHoldEvents,
   mapClosedPrsToEvents,
@@ -49,6 +51,7 @@ const DEFAULT_MAX_ARTIFACT_CACHE_BYTES = 16 * 1024 * 1024;
 export interface TelemetryCollectorOptions {
   readonly client: GitHubEtagClient;
   readonly maxArtifactCacheSize?: number;
+  readonly maxArtifactCacheEntriesPerRepo?: number;
   readonly maxArtifactCacheBytes?: number;
   readonly repoConcurrency?: number;
   readonly artifactConcurrency?: number;
@@ -149,9 +152,16 @@ export function createTelemetryCollector(
     1,
     options.maxArtifactPages ?? DEFAULT_MAX_ARTIFACT_PAGES,
   );
-  const artifactCache = createLruCache<number, CachedArtifactEntry>(
-    maxCacheSize,
-    maxCacheBytes,
+  const artifactCache = createRepoPartitionedCache<number, CachedArtifactEntry>(
+    {
+      maxEntries: maxCacheSize,
+      maxEntriesPerRepo: Math.max(
+        maxColdArtifactsPerRepo,
+        options.maxArtifactCacheEntriesPerRepo ??
+          MAX_ARTIFACT_CACHE_ENTRIES_PER_REPO,
+      ),
+      maxBytes: maxCacheBytes,
+    },
   );
   const concurrencyHistory: Record<string, unknown>[] = [];
   let cacheDirty = false;

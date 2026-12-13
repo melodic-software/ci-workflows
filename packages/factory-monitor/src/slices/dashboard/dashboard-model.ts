@@ -10,6 +10,7 @@ import type {
 } from "@melodic-software/factory-core";
 import type {
   BottlenecksReport,
+  CollectionStatus,
   CollectorMetadata,
   DashboardTheme,
   DodKpiItem,
@@ -90,6 +91,8 @@ export interface DashboardViewModel {
   readonly overallLabel: string;
   readonly refreshIntervalSec: number | null;
   readonly apiStateUrl: string | null;
+  /** Live collection state; `null` for offline snapshots and static exports. */
+  readonly collection: CollectionStatus | null;
   readonly snapshot: NormalizedDashboardSnapshot;
   readonly stages: readonly StageMetricsSummary[];
   readonly dodScorecard: DodScorecard;
@@ -367,6 +370,7 @@ export function buildDashboardViewModel(
     overallLabel,
     refreshIntervalSec,
     apiStateUrl: options.apiStateUrl ?? null,
+    collection: snapshot.collector?.collection ?? null,
     snapshot,
     stages,
     dodScorecard,

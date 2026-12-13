@@ -4,6 +4,7 @@
  */
 
 import type {
+  CollectionStatus,
   CollectorErrorEntry,
   CollectorMetadata,
   MainRedInterval,
@@ -66,6 +67,25 @@ export function sanitizeRepoConventions(
 }
 
 const VALID_DISCOVERY_MODES = new Set(["org", "configured", "offline"]);
+const COLLECTION_STATES = new Set(["active", "paused", "budget-reserve"]);
+
+function sanitizeCollection(raw: unknown): CollectionStatus | null {
+  const r = asRecord(raw);
+  const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
+  if (!COLLECTION_STATES.has(String(r.state)) || pollIntervalMs === null) {
+    return null;
+  }
+  return Object.freeze({
+    state: r.state as CollectionStatus["state"],
+    enabled: r.enabled !== false,
+    pollIntervalMs,
+    budgetReserve: toFiniteNumber(r.budgetReserve),
+    source: r.source === "app" ? "app" : "config",
+    message: toStr(r.message),
+    ...(typeof r.updatedAt === "string" ? { updatedAt: r.updatedAt } : {}),
+    ...(typeof r.resumeAt === "string" ? { resumeAt: r.resumeAt } : {}),
+  });
+}
 
 export function sanitizeCollectorMetadata(
   raw: CollectorMetadata,
@@ -86,9 +106,11 @@ export function sanitizeCollectorMetadata(
   );
   const pollIntervalMs = toNullableFiniteNumber(r.pollIntervalMs);
   const cycleCount = toNullableFiniteNumber(r.cycleCount);
+  const collection = sanitizeCollection(r.collection);
 
   return Object.freeze({
     discoveryMode: mode,
+    ...(collection ? { collection } : {}),
     ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),
     ...(typeof r.latestEventAt === "string"
       ? { latestEventAt: r.latestEventAt }

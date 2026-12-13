@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { readJsonlRecords } from "@melodic-software/factory-core";
+import type { CollectionConfig } from "./cli-args.ts";
 import {
   loadDashboardInputPayload,
   parseDashboardPort,
@@ -44,7 +45,8 @@ export interface RunDashboardCliOptions {
   readonly serve: boolean;
   readonly host: string;
   readonly portRaw?: string;
-  readonly pollIntervalMs: number;
+  readonly collection: CollectionConfig;
+  readonly log: (line: string) => void;
   readonly once: boolean;
   readonly pretty: boolean;
   readonly ndjson: boolean;
@@ -99,8 +101,9 @@ export async function runDashboardCommand(
       ...(opts.org ? { org: opts.org } : {}),
       ...(opts.since ? { since: opts.since } : {}),
       ...(opts.telemetryPath ? { telemetryFile: opts.telemetryPath } : {}),
-      pollIntervalMs: opts.pollIntervalMs,
+      ...opts.collection,
       cacheFilePath,
+      log: opts.log,
       ...(opts.perfBudgetMs !== undefined
         ? { perfBudgetMs: opts.perfBudgetMs }
         : {}),
@@ -118,7 +121,10 @@ export async function runDashboardCommand(
     const liveRenderOptions: FactoryDashboardOptions = {
       ...(opts.title ? { title: opts.title } : {}),
       ...(theme ? { theme } : {}),
-      refreshIntervalSec: Math.max(1, Math.round(opts.pollIntervalMs / 1000)),
+      refreshIntervalSec: Math.max(
+        1,
+        Math.round(opts.collection.pollIntervalMs / 1000),
+      ),
       apiStateUrl: "/api/state",
     };
 
@@ -143,6 +149,9 @@ export async function runDashboardCommand(
           };
         },
         renderOptions: liveRenderOptions,
+        updateCollection: (change) => {
+          daemon.updateSettings(change);
+        },
       });
     } catch (error) {
       daemon.stop();
@@ -168,6 +177,8 @@ export async function runDashboardCommand(
 
     const initialState = daemon.getState();
     const initialCycleCount = initialState.collector.cycleCount ?? 0;
+    const pollIntervalMs =
+      initialState.collector.pollIntervalMs ?? opts.collection.pollIntervalMs;
     const payload = {
       kind: "dashboard-serve",
       live: true,
@@ -176,14 +187,15 @@ export async function runDashboardCommand(
       url: server.url,
       host: server.host,
       port: server.port,
-      pollIntervalMs: opts.pollIntervalMs,
+      pollIntervalMs,
+      collection: initialState.collector.collection?.state ?? "active",
       ...(opts.org ? { org: opts.org } : {}),
       observedAt: initialState.status.observedAt,
       repoCount: initialState.status.summary.repoCount,
       stageCount: FACTORY_LIFECYCLE_STAGES.length,
     };
     const stdout = opts.pretty
-      ? `Repository automation live dashboard at ${escapeTableCell(server.url)} (refresh ${Math.round(opts.pollIntervalMs / 1000)}s)\n`
+      ? `Repository automation live dashboard at ${escapeTableCell(server.url)} (refresh ${Math.round(pollIntervalMs / 1000)}s)\n`
       : formatSchemaJson(payload, { ndjson: opts.ndjson });
 
     if (opts.once) {
