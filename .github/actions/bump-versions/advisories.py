@@ -7,7 +7,8 @@ entries whose package name is exactly the one its `advisoryPackage` key names, e
 version that its vulnerable_version_range (`< 1.2.3`, `>= 1.0.0, <= v1.2.2`) holds; a range that
 does not parse is skipped, so an advisory counts only where its ranges say which versions it
 covers. A release fixes an advisory when no entry's range holds the release and an entry whose
-range holds the pin names a patched version (patched_versions) at or below the release.
+range holds the pin names a patched version (patched_versions) at or below the release; a
+release still exposed to an advisory the pin is not never skips the cooldown.
 """
 
 from __future__ import annotations
@@ -107,6 +108,15 @@ def fixes(
     )
 
 
+def exposed(advisory: dict[str, Any], version: tuple[int, ...], package: str) -> bool:
+    """An entry for package holds version and names no patched version at or below it."""
+    return any(
+        _holds(vuln, version)
+        and ((patched := _patched(vuln)) is None or patched > _key(version))
+        for vuln in _entries(advisory, package)
+    )
+
+
 def fixing_release(
     newer: Sequence[Release],
     current: str,
@@ -114,7 +124,8 @@ def fixing_release(
     package: str,
 ) -> tuple[Release | None, list[str]]:
     """The oldest of `newer` that fixes every advisory for package some release of `newer`
-    fixes, and those advisories' GHSA ids; (None, []) when none qualifies.
+    fixes and is exposed to no advisory the pin is not, and those advisories' GHSA ids;
+    (None, []) when none qualifies.
 
     The oldest, as Dependabot security updates move to the minimum version with the patch, so
     only that release skips the soak and any newer one still waits its cooldown.
@@ -126,16 +137,18 @@ def fixing_release(
     def version(release: Release) -> tuple[int, ...]:
         return parse_version(release.version) or ()
 
+    live = [a for a in advisories if not a.get("withdrawn_at")]
     fixable = [
-        a
-        for a in advisories
-        if not a.get("withdrawn_at")
-        and any(fixes(a, pin, version(r), package) for r in newer)
+        a for a in live if any(fixes(a, pin, version(r), package) for r in newer)
     ]
     if not fixable:
         return None, []
     for release in sorted(newer, key=version):
-        if all(fixes(a, pin, version(release), package) for a in fixable):
+        candidate = version(release)
+        if all(fixes(a, pin, candidate, package) for a in fixable) and not any(
+            exposed(a, candidate, package) and not exposed(a, pin, package)
+            for a in live
+        ):
             return release, sorted(str(a.get("ghsa_id")) for a in fixable)
     return None, []
 

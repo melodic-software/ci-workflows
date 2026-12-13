@@ -157,8 +157,9 @@ def prepare_bump(
     In a group, a tool whose move is major by its cooldown class, or whose release changes
     what the pin had (manifestChanges), gets its own bump on version-bump/<tool>, so the
     group's other moves keep auto-merge and the split one can be reviewed and reverted
-    alone. A tool whose name is another unit's keeps its place in the group rather than
-    share that unit's branch.
+    alone. So does a security fix (securityBypass), so no other row's wait from the bot's
+    commit (tag_cooldown) holds it. A tool whose name is another unit's keeps its place in
+    the group rather than share that unit's branch.
     """
     resolve_fn = run.hooks.resolve_tool or resolve_mod.resolve_tool
     list_prs = run.hooks.bot_prs or github_pr.bot_prs
@@ -199,14 +200,22 @@ def prepare_bump(
             for i in ready
             if grouped
             and i[0]["tool"] not in run.taken
-            and (policy_mod.is_major(i[0]) or i[0].get("manifestChanges"))
+            and (
+                policy_mod.is_major(i[0])
+                or i[0].get("manifestChanges")
+                or i[0].get("securityBypass")
+            )
         ]
         rest = [i for i in ready if i not in split]
         bumps: list[dict[str, Any]] = []
         for item in split:
             own = policy_mod.new_bump(item[0]["tool"], [item[0]["tool"]])
             own["split"] = (
-                "changed-manifest" if item[0].get("manifestChanges") else "major"
+                "changed-manifest"
+                if item[0].get("manifestChanges")
+                else "security-fix"
+                if item[0].get("securityBypass")
+                else "major"
             )
             finish_bump(own, [item], run)
             bumps.append(own)

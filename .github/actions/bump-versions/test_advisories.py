@@ -10,6 +10,7 @@ from typing import Any
 from unittest import mock
 
 import advisories
+import pins
 import runtime
 import sources
 from test_bump import NOW, POLICY, THIRD, Response, bump, release
@@ -107,6 +108,39 @@ class AdvisoryBypassTest(unittest.TestCase):
             with self.subTest(patched=patched):
                 unpatched = [advisory("GHSA-n", "<= 2.105.0", patched)]
                 self.assertIsNone(select(GH_RELEASES, "2.105.0", unpatched).chosen)
+
+    def test_a_release_exposed_to_an_advisory_the_pin_is_not_never_skips(self) -> None:
+        regression = advisory("GHSA-reg", ">= 2.106.0, < 2.106.1", "2.106.1")
+        sel = select(GH_RELEASES, "2.105.0", [*GH_ADVISORIES, regression])
+        self.assertEqual(sel.chosen.version, "2.106.1", "2.106.0 brings GHSA-reg")
+        self.assertEqual(sel.bypass, GH_FIXED_IN_2_106)
+        unfixed = advisory("GHSA-open", ">= 2.106.0", None)
+        self.assertIsNone(select(GH_RELEASES, "2.105.0", [*GH_ADVISORIES, unfixed]).chosen)
+
+    def test_a_security_fix_leaves_its_group_so_no_other_wait_holds_it(self) -> None:
+        tools = {n: {"class": "third-party", "file": "f"} for n in ("gh", "tag")}
+
+        def resolve(row: dict[str, Any], *_: Any, **__: Any) -> list[pins.PinEdit]:
+            fix = row["tool"] == "gh"
+            row["current"], row["target"] = ("2.105.0", "2.106.0") if fix else ("1.2.0", "1.3.0")
+            row["sourceType"], row["targetCooldown"] = "github-tag", 0 if fix else 7
+            if fix:
+                row["securityBypass"] = list(GH_FIXED_IN_2_106)
+            pin = pins.YqLinePin(Path("f"), row["tool"])
+            return [pins.PinEdit(pin, row["current"], row["target"], 1)]
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
+            mock.patch.object(bump, "bot_prs", return_value=[]),
+        ):
+            bumps, rows = bump.prepare_bump(
+                "g", ["gh", "tag"], tools, {"tools": tools}, NOW, Path(tmp), True, ()
+            )
+        own = next(b for b in bumps if b["name"] == "gh")
+        self.assertEqual(own["split"], "security-fix")
+        self.assertEqual({r["tool"]: r["bump"] for r in rows}, {"gh": "gh", "tag": "g"})
+        self.assertEqual(bump.tag_cooldown([r for r in rows if r["bump"] == "gh"]), 0)
 
     def test_no_bypass_once_aged_withdrawn_or_with_the_pin_unaffected(self) -> None:
         aged = [release("2.107.0", 5), release("2.106.0", 6)]

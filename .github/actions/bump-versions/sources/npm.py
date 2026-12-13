@@ -65,12 +65,18 @@ def provenance_changes(
     """A provenance attestation the pinned version carried and the chosen one lacks.
 
     A release without the provenance its predecessor had may have been published outside the
-    project's own build, as with a stolen token, so the bump waits for review.
+    project's own build, as with a stolen token, so the bump waits for review. So does one
+    whose pin the registry no longer lists, since what the pin carried cannot be read.
     """
-    pinned = _versions(ctx).get(source["package"], {}).get(current) or {}
-    dist = pinned.get("dist")
+    versions = _versions(ctx).get(source["package"], {})
+    has = bool(_meta(rel).dist.get("attestations"))
+    if versions and current not in versions:
+        old = f"unknown ({current} not listed)"
+        new = "present" if has else "absent"
+        return [{"field": "Provenance attestation", "old": old, "new": new}]
+    dist = (versions.get(current) or {}).get("dist")
     had = isinstance(dist, dict) and bool(dist.get("attestations"))
-    if had and not _meta(rel).dist.get("attestations"):
+    if had and not has:
         return [{"field": "Provenance attestation", "old": "present", "new": "absent"}]
     return []
 
