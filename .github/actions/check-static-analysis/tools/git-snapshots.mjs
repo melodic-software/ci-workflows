@@ -114,35 +114,77 @@ export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
 }
 
 /**
- * Mirror the checked-out tracked tree into a temporary directory and overlay the
- * `resolvedBaseRef` content of `files`, so the base scan sees the same config globs,
- * `extends` chains and sibling modules as the head scan and differs only in `files`.
+ * Mirror the tracked working-tree files the head scan reads into a temporary directory
+ * and overlay the `resolvedBaseRef` content of `files`, so the base scan sees the same
+ * config globs, `extends` chains and sibling modules and differs only in `files`.
  * @param {string} rootDir
  * @param {string} resolvedBaseRef
  * @param {readonly string[]} files
  */
 export function stageBaseMirror(rootDir, resolvedBaseRef, files) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-sa-base-"));
-  const res = spawnSync(
-    "git",
-    ["checkout-index", "--all", "--force", `--prefix=${tmpDir}/`],
-    {
-      cwd: rootDir,
-      env: { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" },
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
-  if (res.status !== 0) {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+  const res = spawnSync("git", ["ls-files", "-z"], {
+    cwd: rootDir,
+    encoding: "buffer",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (res.status !== 0 || !res.stdout) {
     throw new Error(
-      `git checkout-index failed staging the base mirror: ${(res.stderr || "").trim() || `status ${res.status}`}`,
+      `git ls-files failed staging the base mirror: ${(res.stderr?.toString("utf8") || "").trim() || `status ${res.status}`}`,
     );
   }
-  return {
-    tmpDir,
-    staged: writeBaseFiles(rootDir, resolvedBaseRef, files, tmpDir),
-  };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-sa-base-"));
+  try {
+    const realTmpDir = fs.realpathSync(tmpDir);
+    const tracked = new Set(
+      res.stdout
+        .toString("utf8")
+        .split("\0")
+        .filter((p) => p.length > 0),
+    );
+    for (const rel of tracked) {
+      const src = path.join(rootDir, rel);
+      let stat;
+      try {
+        stat = fs.lstatSync(src);
+      } catch {
+        continue;
+      }
+      if (!stat.isFile() && !stat.isSymbolicLink()) continue;
+      const dest = path.join(tmpDir, rel);
+      if (!prepareDestination(dest, realTmpDir)) continue;
+      if (stat.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(src), dest);
+      else fs.copyFileSync(src, dest);
+    }
+    return {
+      tmpDir,
+      staged: writeBaseFiles(rootDir, resolvedBaseRef, files, tmpDir),
+    };
+  } catch (error) {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+/**
+ * Create the parent directories of `dest` and remove any entry at `dest`, unless an
+ * existing ancestor resolves outside `realRoot` (a symlink escaping the mirror).
+ * @param {string} dest
+ * @param {string} realRoot
+ * @returns {boolean}
+ */
+function prepareDestination(dest, realRoot) {
+  let existing = path.dirname(dest);
+  while (!fs.existsSync(existing)) existing = path.dirname(existing);
+  const realExisting = fs.realpathSync(existing);
+  if (
+    realExisting !== realRoot &&
+    !realExisting.startsWith(`${realRoot}${path.sep}`)
+  ) {
+    return false;
+  }
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.rmSync(dest, { force: true });
+  return true;
 }
 
 /**
@@ -166,17 +208,7 @@ function writeBaseFiles(rootDir, resolvedBaseRef, files, destDir) {
     });
     if (res.status !== 0 || !res.stdout) continue;
     const dest = path.join(destDir, rel);
-    let existing = path.dirname(dest);
-    while (!fs.existsSync(existing)) existing = path.dirname(existing);
-    const realExisting = fs.realpathSync(existing);
-    if (
-      realExisting !== realDestDir &&
-      !realExisting.startsWith(`${realDestDir}${path.sep}`)
-    ) {
-      continue;
-    }
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.rmSync(dest, { force: true });
+    if (!prepareDestination(dest, realDestDir)) continue;
     fs.writeFileSync(dest, res.stdout);
     staged.push(rel);
   }

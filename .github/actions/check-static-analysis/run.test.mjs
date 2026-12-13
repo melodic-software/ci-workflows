@@ -176,6 +176,33 @@ test("biome base scan resolves config includes, extends and sibling imports like
   }
 });
 
+test("ruff base scan uses the unstaged working-tree config like the head scan", () => {
+  const { dir } = createGitFixture({
+    "ruff.toml": '[lint]\nselect = ["E"]\n',
+    "scripts/app.py": "import os\n",
+  });
+  try {
+    fs.writeFileSync(
+      path.join(dir, "ruff.toml"),
+      '[lint]\nselect = ["E", "F"]\n',
+    );
+    fs.writeFileSync(
+      path.join(dir, "scripts", "app.py"),
+      "import os\n\nX = 1\n",
+    );
+    const result = runStaticAnalysisCheck({
+      tool: "ruff",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.blockingFindings.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("ruff and vulture enforce shrinking ratchets on changed Python files", () => {
   const { dir, gitEnv } = createGitFixture({
     "scripts/legacy.py": "import os\n\ndef keep():\n    return 1\n",
