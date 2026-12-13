@@ -217,7 +217,7 @@ test("createTelemetryCollector paginates /actions/artifacts?per_page=100 up to m
 test("artifact disk cache persists across collector restarts, prunes expired/corrupt lines, respects XDG_STATE_HOME, and degrades gracefully", async () => {
   assert.equal(
     resolveDefaultArtifactCachePath({ XDG_STATE_HOME: "/tmp/custom-state" }),
-    "/tmp/custom-state/factory-monitor/artifact-cache.jsonl",
+    path.join("/tmp/custom-state", "factory-monitor", "artifact-cache.jsonl"),
   );
 
   const tempDir = mkdtempSync(path.join(tmpdir(), "fm-art-cache-"));

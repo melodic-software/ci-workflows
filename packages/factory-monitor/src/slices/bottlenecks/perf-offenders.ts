@@ -125,6 +125,9 @@ export function extractPerfBudgetOffenders(
         job,
         repository,
         durationMs,
+        ...(eventBudgetMs !== defaultBudgetMs
+          ? { budgetMs: eventBudgetMs }
+          : {}),
         ...(url !== undefined ? { url } : {}),
       }),
     );

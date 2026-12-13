@@ -7,6 +7,7 @@ export {
   normalizeDashboardSnapshot,
 } from "./dashboard-model.ts";
 export { escapeHtml, renderFactoryDashboardHtml } from "./html-renderer.ts";
+export { renderMonitor } from "./monitor.ts";
 export {
   AI_AUXILIARY_WORKFLOW_CATEGORIES,
   FACTORY_LIFECYCLE_STAGES,

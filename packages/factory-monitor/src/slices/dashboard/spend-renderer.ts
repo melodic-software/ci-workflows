@@ -15,7 +15,7 @@ import {
 } from "./formatters.ts";
 import { escapeHtml, tonePillClass } from "./section-renderers.ts";
 
-function formatUsd(value: number): string {
+export function formatUsd(value: number): string {
   const safe = Number.isFinite(value) && value >= 0 ? value : 0;
   return `$${safe.toFixed(2)}`;
 }

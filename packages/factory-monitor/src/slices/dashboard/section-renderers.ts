@@ -31,7 +31,7 @@ export function tonePillClass(tone: MetricTone): string {
   return `pill pill-${tone}`;
 }
 
-function sanitizeExternalHref(url: string | undefined): string | null {
+export function sanitizeExternalHref(url: string | undefined): string | null {
   if (typeof url !== "string") return null;
   const trimmed = url.trim();
   if (!trimmed) return null;
@@ -94,13 +94,18 @@ export function renderPerfOffendersSection(
   const totalBreaches = bottlenecks.kpiRollup.perfBudget.budgetBreaches;
 
   const badge =
-    offenders.length === 0
-      ? `<span class="pill pill-ok">0 offenders (&gt;${escapeHtml(thresholdSec)}s)</span>`
-      : `<span class="pill pill-warn">Top ${escapeHtml(offenders.length)} of ${escapeHtml(Math.max(totalBreaches, offenders.length))} (&gt;${escapeHtml(thresholdSec)}s)</span>`;
+    offenders.length === 0 && totalBreaches > 0
+      ? `<span class="pill pill-warn">${escapeHtml(totalBreaches)} ${totalBreaches === 1 ? "breach" : "breaches"} · job details unavailable</span>`
+      : offenders.length === 0
+        ? `<span class="pill pill-ok">0 offenders (&gt;${escapeHtml(thresholdSec)}s)</span>`
+        : `<span class="pill pill-warn">Top ${escapeHtml(offenders.length)} of ${escapeHtml(Math.max(totalBreaches, offenders.length))} (&gt;${escapeHtml(thresholdSec)}s)</span>`;
 
   const rows = offenders
     .map((offender, idx) => {
-      const overMs = Math.max(0, offender.durationMs - thresholdMs);
+      const overMs = Math.max(
+        0,
+        offender.durationMs - (offender.budgetMs ?? thresholdMs),
+      );
       const safeUrl = sanitizeExternalHref(offender.url);
       const linkCell = safeUrl
         ? `<a class="action-link" href="${escapeHtml(safeUrl)}" rel="noopener noreferrer" target="_blank">View run</a>`
@@ -117,7 +122,7 @@ export function renderPerfOffendersSection(
       <div class="table-wrap">
         <table>
           <thead><tr><th>Rank</th><th>Job / Check</th><th>Repository</th><th>Duration</th><th>Over Budget</th><th>Run / Check</th></tr></thead>
-          <tbody>${rows || `<tr><td colspan="6" class="empty">No checks exceeding ${escapeHtml(formatDurationMs(thresholdMs))} (${escapeHtml(thresholdSec)}s) perf budget</td></tr>`}</tbody>
+          <tbody>${rows || `<tr><td colspan="6" class="empty">${totalBreaches > 0 ? "Job details were not reported." : `No checks exceeding ${escapeHtml(formatDurationMs(thresholdMs))} (${escapeHtml(thresholdSec)}s) perf budget`}</td></tr>`}</tbody>
         </table>
       </div>
     </section>`;

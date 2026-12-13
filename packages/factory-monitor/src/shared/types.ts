@@ -142,6 +142,7 @@ export interface FleetStatusReport {
 }
 
 export interface PerfBudgetOffender {
+  readonly budgetMs?: number;
   readonly job: string;
   readonly repository: string;
   readonly durationMs: number;

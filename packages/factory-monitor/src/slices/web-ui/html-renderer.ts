@@ -1,6 +1,6 @@
 /**
  * XSS-safe HTML dashboard renderer facade for `factory-monitor` loopback Web UI.
- * Delegates to the pure `dashboard` vertical slice so live Web UI and static HTML exports share one renderer.
+ * Delegates to the pure dashboard slice for live views and static reports.
  */
 
 import type { KpiRollup } from "@melodic-software/factory-core";
@@ -19,6 +19,7 @@ import {
   buildDashboardViewModel,
   escapeHtml,
   renderFactoryDashboardHtml,
+  renderMonitor,
 } from "../dashboard/index.mjs";
 
 export { buildDashboardViewModel, escapeHtml, renderFactoryDashboardHtml };
@@ -42,9 +43,13 @@ export interface DashboardRenderData {
 export function renderDashboardHtml(
   data: DashboardRenderData,
   options: FactoryDashboardOptions = {},
+  params = new URLSearchParams(),
 ): string {
-  return renderFactoryDashboardHtml(data, {
-    title: "Factory Monitor (Read-Only)",
-    ...options,
-  });
+  return renderMonitor(
+    buildDashboardViewModel(data, {
+      title: "Factory Monitor (Read-Only)",
+      ...options,
+    }),
+    params,
+  );
 }

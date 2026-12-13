@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
+import { computeFleetStatus } from "../status/index.mjs";
+import { queryTraces } from "../trace/index.mjs";
+import { renderDashboardHtml, startDashboardServer } from "./index.mjs";
+
+const observedAt = "2026-12-08T01:23:45Z";
+function fixture() {
+  const status = computeFleetStatus(
+    Array.from({ length: 9 }, (_, i) => ({
+      owner: i === 0 ? "one" : "two",
+      repo: i <= 1 ? "common" : `unit-${i}`,
+      observedAt,
+      openReadyIssues: i,
+      prs:
+        i <= 1
+          ? [
+              {
+                number: 17,
+                headSha: String(i).repeat(40),
+                baseRef: "main",
+                state: "OPEN",
+                isDraft: false,
+                mergeable: "MERGEABLE",
+                reviewDecision: "APPROVED",
+                checks: [
+                  {
+                    name: "CI Status",
+                    kind: "check",
+                    state: i === 0 ? "SUCCESS" : "FAILURE",
+                  },
+                ],
+                unresolvedThreads: [],
+                hadPreviousPassingCi: false,
+                ownerGatePending: false,
+              },
+            ]
+          : [],
+    })),
+  );
+  const bottlenecks = analyzeBottlenecks({
+    observedAt,
+    events: [
+      {
+        kind: "perf-check",
+        repository: "one/common",
+        workflow: "test-job",
+        durationMs: 420000,
+        budgetMs: 370000,
+      },
+    ],
+  });
+  return { status, bottlenecks, traces: queryTraces([], { observedAt }) };
+}
+function render(query = "") {
+  return renderDashboardHtml(
+    fixture(),
+    { refreshIntervalSec: 60 },
+    new URLSearchParams(query),
+  );
+}
+/** @param {string} html */
+function main(html) {
+  return html.split("<main ")[1]?.split("<footer>")[0] ?? "";
+}
+
+test("the overview uses scoped counts and links, including duplicate repository names and PR numbers", () => {
+  const both = main(render());
+  assert.match(both, /2 of 9 repositories/u);
+  assert.match(both, /one\/common/u);
+  assert.match(both, /two\/common/u);
+  const one = main(render("repo=one%2Fcommon"));
+  assert.match(one, /Open PRs<\/span><strong class="">1</u);
+  assert.match(one, /Blocked PRs<\/span><strong class="">0</u);
+  assert.doesNotMatch(one, /two\/common|Requires action|Full report/u);
+  assert.match(one, /repo=one%2Fcommon/u);
+  const pulls = main(
+    render("view=pulls&repo=two%2Fcommon&open=two%2Fcommon%2317"),
+  );
+  assert.match(pulls, /Head commit/u);
+  assert.match(pulls, /1{40}/u);
+  assert.doesNotMatch(pulls, /0{40}|one\/common/u);
+  assert.match(
+    main(render("view=models&repo=one%2Fcommon")),
+    /View combined report/u,
+  );
+  assert.match(main(render("repo=missing")), /Repository unavailable/u);
+});
+test("all topic links render without scripts and retain preferences, search, page boundaries and pause", () => {
+  const html = render(
+    "theme=dark&type=mono&spacing=compact&accent=blue&pause=1",
+  );
+  assert.doesNotMatch(html, /http-equiv="refresh"/u);
+  const nav = html.split("<nav ")[1]?.split("</nav>")[0] ?? "";
+  const matches = [...nav.matchAll(/href="\/\?([^"]+)"/gu)];
+  assert.ok(matches.length >= 18);
+  for (const [, link] of matches) {
+    assert.ok(link);
+    const page = render(link.replaceAll("&amp;", "&"));
+    assert.match(
+      page,
+      /data-theme="dark" data-type="mono" data-accent="blue" data-spacing="compact"/u,
+    );
+    assert.doesNotMatch(
+      page,
+      /http-equiv="refresh"|<script\b|\bundefined\b|\bNaN\b/iu,
+    );
+  }
+  assert.match(main(render("view=repositories&page=200")), /7–9 of 9/u);
+  assert.match(
+    main(render("view=repositories&filter=Open+PRs&q=one%2Fcommon")),
+    /1–1 of 1/u,
+  );
+  assert.match(
+    main(render("view=repositories&q=missing")),
+    /No matching records/u,
+  );
+  const input = render(
+    "view=repositories&accent=bad&size=9999&q=%22%3E%3Cscript%3E",
+  );
+  assert.match(input, /data-accent="green"/u);
+  assert.match(input, /&quot;&gt;&lt;script&gt;/u);
+  assert.doesNotMatch(input, /<script>/u);
+  assert.match(render("view=constructor"), /Repository health/u);
+});
+test("budget overrides stay attached to jobs and missing detail does not erase breaches", () => {
+  const sample = fixture();
+  assert.match(main(render("view=slow")), /50\.0s/u);
+  const missing = { ...sample.bottlenecks, bottlenecks: [] };
+  const report = renderDashboardHtml({ ...sample, bottlenecks: missing });
+  assert.match(report, /1 breach · job details unavailable/u);
+  assert.doesNotMatch(report, /0 offenders/u);
+});
+test("filtered requests cannot replace the default page, and cache follows history and collector changes", async () => {
+  const data = fixture();
+  const errors = [
+    { repository: "one/common", message: "first" },
+    { repository: "two/common", message: "prior" },
+  ];
+  /** @type {import("./dashboard-server.ts").DashboardSnapshot} */
+  let snapshot = {
+    ...data,
+    history: [],
+    collector: { discoveryMode: "configured", errors, cycleCount: 1 },
+  };
+  const server = await startDashboardServer({ getSnapshot: () => snapshot });
+  try {
+    /** @param {string} path */
+    const get = async (path) => (await fetch(server.url + path)).text();
+    assert.match(await get("/?view=alerts&accent=blue"), /data-accent="blue"/u);
+    const base = await get("/");
+    assert.match(base, /data-accent="green"/u);
+    assert.match(base, /Repository health/u);
+    assert.match(
+      await get("/index.html?view=repositories&repo=two%2Fcommon"),
+      /two\/common/u,
+    );
+    assert.equal(await get("/"), base);
+    assert.match(await get("/api/state"), /prior/u);
+    snapshot = {
+      ...snapshot,
+      collector: {
+        discoveryMode: "configured",
+        cycleCount: 1,
+        errors: errors.map((e, i) => (i ? { ...e, message: "updated" } : e)),
+      },
+    };
+    assert.match(await get("/api/state"), /updated/u);
+    snapshot = { ...snapshot, history: [data.bottlenecks.kpiRollup] };
+    const api = JSON.parse(await get("/api/state?repo=two%2Fcommon"));
+    assert.equal(api.snapshot.history.length, 1);
+    assert.equal(api.snapshot.status.repositories.length, 9);
+  } finally {
+    await server.close();
+  }
+});

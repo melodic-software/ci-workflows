@@ -70,7 +70,7 @@ test("auditWorktrees operates strictly read-only on real git repository and work
     assert.equal(report.totalWorktrees, 2);
     assert.equal(report.dirtyCount, 1);
     const dirtyEntry = report.entries.find(
-      (e) => realpathSync(e.path) === realpathSync(wtDir),
+      (e) => realpathSync.native(e.path) === realpathSync.native(wtDir),
     );
     assert.ok(dirtyEntry !== undefined);
     assert.equal(dirtyEntry.dirty, true);

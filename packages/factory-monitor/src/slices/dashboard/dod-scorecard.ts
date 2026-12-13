@@ -285,7 +285,7 @@ function evaluateIssueBurndown(
   snapshot: NormalizedDashboardSnapshot,
 ): DodKpiItem {
   const { status, bottlenecks } = snapshot;
-  const target = "0 open ready issues / 0 high blockers";
+  const target = "0 open ready issues / 0 high alerts";
   if (status.summary.repoCount === 0) {
     return makeItem({
       id: "issue-burndown",
@@ -305,23 +305,23 @@ function evaluateIssueBurndown(
     (sum, r) => sum + r.activeWipSlots,
     0,
   );
-  const highBlockers = bottlenecks.bottlenecks.filter(
+  const highAlerts = bottlenecks.bottlenecks.filter(
     (b) => b.severity === "high",
   ).length;
 
-  if (totalReadyIssues === 0 && highBlockers === 0) {
+  if (totalReadyIssues === 0 && highAlerts === 0) {
     return makeItem({
       id: "issue-burndown",
       label: "Org Issue Burn-Down",
       target,
-      currentValue: "0 ready / 0 high blockers",
+      currentValue: "0 ready / 0 high alerts",
       status: "pass",
-      detail: `${status.summary.repoCount} repos drained (${status.summary.totalPrs} open PRs)`,
+      detail: `${status.summary.repoCount} repos with no ready issues (${status.summary.totalPrs} open PRs)`,
     });
   }
 
   if (
-    highBlockers > 0 ||
+    highAlerts > 0 ||
     (totalReadyIssues > 0 &&
       totalActiveWip === 0 &&
       status.summary.totalPrs === 0)
@@ -330,7 +330,7 @@ function evaluateIssueBurndown(
       id: "issue-burndown",
       label: "Org Issue Burn-Down",
       target,
-      currentValue: `${totalReadyIssues} ready / ${highBlockers} high blockers`,
+      currentValue: `${totalReadyIssues} ready / ${highAlerts} high alerts`,
       status: "fail",
       detail: `${status.summary.repoCount} repos, ${totalActiveWip} active WIP, ${status.summary.totalPrs} open PRs`,
     });
