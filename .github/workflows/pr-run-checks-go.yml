@@ -37,8 +37,8 @@ jobs:
     permissions:
       contents: read
     env:
-      GOLANGCI_LINT_VERSION: 2.15.0
-      GOLANGCI_LINT_SHA256: 9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
+      GOLANGCI_LINT_VERSION: 2.16.0
+      GOLANGCI_LINT_SHA256: 9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -199,8 +199,8 @@ jobs:
     permissions:
       contents: read
     env:
-      GOLANGCI_LINT_VERSION: 2.15.0
-      GOLANGCI_LINT_SHA256: cd7ea6063c95de245e17e5246e42bdc14bb221792c429dbd239ab3a6ade6ca6a
+      GOLANGCI_LINT_VERSION: 2.16.0
+      GOLANGCI_LINT_SHA256: 56481aba18cd0c47d93598c85e369090375e83c0ee1da0b4e08f381d6cec8219
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
