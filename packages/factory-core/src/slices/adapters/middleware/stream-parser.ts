@@ -74,11 +74,20 @@ export function withStreamParser(
       ctx.secretValues,
     );
 
-    const failure = classifyExecutionFailure({
-      providerLabel,
-      rawExecution: raw,
-      parsedStream: parsed,
-    });
+    const missingOutput: ReturnType<typeof classifyExecutionFailure> =
+      ctx.request.jsonSchemaPath && parsed.structuredOutput === undefined
+        ? {
+            code: "other",
+            message: `${providerLabel} ended without the requested structured output (stop reason: ${parsed.stopReason ?? "unknown"})`,
+            retryable: false,
+          }
+        : null;
+    const failure =
+      classifyExecutionFailure({
+        providerLabel,
+        rawExecution: raw,
+        parsedStream: parsed,
+      }) ?? missingOutput;
 
     const failureClass = failure?.code ?? "";
     const endedAt = new Date().toISOString();

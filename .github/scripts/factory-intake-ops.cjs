@@ -81,6 +81,10 @@ async function stageIntakeContext({
       body,
       author_login: issue.user?.login || "",
       labels,
+      allowed_labels: (env.ALLOWED_LABELS || "")
+        .split(",")
+        .map((l) => l.trim())
+        .filter(Boolean),
       comments: comments.slice(0, 30).map((c) => ({
         author_login: c.user?.login || "",
         author_type: c.user?.type || "User",
@@ -310,15 +314,21 @@ async function applyIntakeTriage({ github, context, core, env = process.env }) {
   core.setOutput("dossier-chain-allowed", out.dossierChainAllowed);
   core.setOutput("dossier-chain-reason", out.dossierChainReason);
   core.setOutput("should-comment", out.shouldComment);
+  const triageLegMissing =
+    env.ENABLED === "true" && !alreadyTriaged && data === null;
+  const triageFailed = triageLegMissing && env.TRIAGE_RESULT !== "skipped";
   writeJson(env.SUMMARY_PAYLOAD, {
     stageId: `factory-intake (#${env.ISSUE_NUMBER})`,
-    status:
-      env.ENABLED !== "true" || alreadyTriaged
+    status: triageFailed
+      ? "fail"
+      : env.ENABLED !== "true" || alreadyTriaged || triageLegMissing
         ? "skip"
         : out.needsHuman === "true"
           ? "hold"
           : "pass",
-    summary: out.summary,
+    summary: triageFailed
+      ? "The triage leg returned no output, so this issue was not triaged. See the leg's annotation for the failure class."
+      : out.summary,
     metrics: {
       enabled: env.ENABLED === "true",
       alreadyTriaged,

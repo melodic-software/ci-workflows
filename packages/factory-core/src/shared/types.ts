@@ -168,7 +168,7 @@ export interface AgentInvocation {
   readonly jsonSchemaPath?: string;
   readonly workingDir: string;
   readonly model: string;
-  readonly effort?: "low" | "medium" | "high" | "max";
+  readonly effort?: "low" | "medium" | "high" | "xhigh" | "max";
   readonly maxTurns: number;
   readonly allowedTools: readonly string[];
   readonly disallowedTools?: readonly string[];
@@ -365,7 +365,7 @@ export interface StageRoutingConfig {
   readonly adapter?: AgentProviderId;
   readonly command?: readonly string[];
   readonly model?: string;
-  readonly effort?: "low" | "medium" | "high" | "max";
+  readonly effort?: "low" | "medium" | "high" | "xhigh" | "max";
   readonly maxTurns?: number;
   readonly prompt?: string;
   readonly mode?: "deterministic" | "tiered" | "llm";

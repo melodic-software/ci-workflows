@@ -339,6 +339,27 @@ test("factory-pr-pipeline-unblock escalates max-turns immediately with round mar
   assert.equal(afterMaxTurns.status, "already-attempted-head");
   assert.equal(afterMaxTurns.eligible, false);
 
+  const legFailedRes = await runCycle({
+    FAILURE_CLASS: "timeout",
+    AGENT_OUTCOME: "failure",
+  });
+  assert.equal(
+    legFailedRes.stageOutputs["unblock-status"],
+    "agent-failed",
+    "a failed unblock leg with no artifact must not be reported as no-changes",
+  );
+  assert.match(legFailedRes.stageOutputs["unblock-summary"], /timeout/u);
+  assert.equal(
+    legFailedRes.stageOutputs["round-marker"],
+    marker1A,
+    "the round marker is still written, so the failed head is not retried",
+  );
+  assert.equal(legFailedRes.stageOutputs["needs-human-label"], "false");
+  assert.equal(legFailedRes.labels.length, 0);
+
+  const noChangesRes = await runCycle({ AGENT_OUTCOME: "success" });
+  assert.equal(noChangesRes.stageOutputs["unblock-status"], "no-changes");
+
   const pushFail1 = await runCycle(
     {
       PATCH_NAME: "fix.patch",

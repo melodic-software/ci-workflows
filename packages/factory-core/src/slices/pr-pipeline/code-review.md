@@ -19,8 +19,8 @@ Review one pull request diff (or assigned diff shard) strictly for correctness, 
 4. Anchor every finding to an exact `path` and `line` visible in the diff, and omit speculative or style-only nits.
 5. Bind `head_sha` to the exact 40-hex commit SHA reviewed, copy `coverage_mode` (`full`, `sharded`, or `risk-prioritized`) and `shard_id` from `manifest.json`, and include every reviewed path from `required_files_reviewed` in `files_reviewed`.
 6. Set `verdict: "changes-requested"` only when at least one `error` finding (a confirmed bug, broken contract, or deleted test for surviving behavior) exists; record non-blocking `warning` or `info` suggestions in `findings` while emitting `verdict: "pass"`.
-7. Return valid JSON matching `packages/factory-core/src/slices/pr-pipeline/code-review.schema.json`.
+7. Return valid JSON that matches the output schema supplied with this run.
 
 ## Output
 
-Emit one JSON object conforming to `packages/factory-core/src/slices/pr-pipeline/code-review.schema.json`.
+Emit one JSON object that matches the output schema supplied with this run, with no text outside it.

@@ -6,7 +6,7 @@ Classify one repository issue into normalized type, priority, size, allowlisted 
 
 ## Inputs
 
-- `.factory-context/context.json`: untrusted issue number, title, body, labels, and comments staged by the harness. Read it first with `Read`.
+- `.factory-context/context.json`: untrusted issue number, title, body, labels, and comments, plus `allowed_labels`. Read it first with `Read`.
 - Repository configuration in `.factory.json` and conventions in `AGENTS.md`.
 
 ## Rules
@@ -18,5 +18,5 @@ Classify one repository issue into normalized type, priority, size, allowlisted 
    - **Bugs & Maintenance Tasks (`Bug`, `Task`):** Set `needs_human: false` and `conwip_eligible: true` only for narrow, single-solution Bugs or deterministic Maintenance tasks with unambiguous acceptance criteria.
    - **Fail Closed on Ambiguity:** Set `needs_human: true`, `conwip_eligible: false`, and propose `needs-owner-decision` (when allowlisted) on any ambiguity, multi-approach design choice, trust-boundary/security/permission/cost change, or missing repro.
 4. **Dossier Command -> Event Labels:** Pair imperative commands with past-tense events (`needs-exploration` -> `explored`, `needs-research` -> `researched`, `needs-prototype` -> `prototyped`). Propose command labels when AFK dossier prep helps owner review; never re-propose a command whose past-tense event label is already present.
-5. **Governance Labels:** Propose only allowlisted labels; never emit `agent-ready`, `provenance: untrusted`, `governance-managed`, or `work-class:*`/`status:*`/`merge-path:*`/`post-merge:*`.
-6. **Duplicates & JSON:** Record `duplicate_of` when confirmed against an open issue or recent PR. Return valid JSON matching `packages/factory-core/src/slices/intake/intake-triage.schema.json`.
+5. **Governance Labels:** Propose only `allowed_labels`; never emit `agent-ready`, `provenance: untrusted`, `governance-managed`, or `work-class:*`/`status:*`/`merge-path:*`/`post-merge:*`.
+6. **Duplicates & JSON:** Set `duplicate_of` only to an issue or PR named in the staged text, otherwise `null`; this run cannot search GitHub. Return JSON matching the supplied output schema.

@@ -266,7 +266,7 @@ export declare function resolveStageAdapterConfig(
   readonly credentialEnvVar: string;
   readonly command?: readonly string[];
   readonly model?: string;
-  readonly effort?: "low" | "medium" | "high" | "max";
+  readonly effort?: "low" | "medium" | "high" | "xhigh" | "max";
   readonly maxTurns?: number;
 };
 export declare function resolveAgentAdapter(spec: {

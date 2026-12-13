@@ -20,6 +20,9 @@ const MAX_CHECKPOINT_BYTES = 64 * 1024;
 const ZIP_EOCD_SIG = 0x06054b50;
 const ZIP_CD_SIG = 0x02014b50;
 const ZIP_LOCAL_SIG = 0x04034b50;
+// https://docs.github.com/en/rest/commits/commits#get-a-commit
+const COMMIT_FILES_PER_PAGE = 100;
+const COMMIT_FILES_MAX_PAGES = 3;
 
 const SWEEP_READY_ISSUES_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } } }";
@@ -304,6 +307,29 @@ async function measureSweepWindow({
       );
     }
   }
+  const changedFiles = new Set();
+  let changedFilesTruncated = false;
+  for (const entry of windowCommits) {
+    for (let page = 1; ; page += 1) {
+      const detail = await github.rest.repos.getCommit({
+        ...context.repo,
+        ref: entry.sha,
+        per_page: COMMIT_FILES_PER_PAGE,
+        page,
+      });
+      const files = Array.isArray(detail.data?.files) ? detail.data.files : [];
+      for (const file of files) {
+        if (typeof file?.filename === "string" && file.filename !== "") {
+          changedFiles.add(file.filename);
+        }
+      }
+      if (files.length < COMMIT_FILES_PER_PAGE) break;
+      if (page >= COMMIT_FILES_MAX_PAGES) {
+        changedFilesTruncated = true;
+        break;
+      }
+    }
+  }
   let readyCount = 0;
   let cursor = null;
   for (let page = 0; page < 20; page += 1) {
@@ -353,6 +379,8 @@ async function measureSweepWindow({
       last_sweep_timestamp: lastSweepTimestampIso,
       ...(checkpoint ? { last_checkpoint: checkpoint } : {}),
       commits: windowCommits,
+      changed_files: [...changedFiles].sort(),
+      changed_files_truncated: changedFilesTruncated,
     },
     2,
   );

@@ -244,6 +244,7 @@ async function handleEmitTelemetry(ctx) {
     durationMs,
     turns: typeof payload.turns === "number" ? payload.turns : null,
     maxTurns: typeof payload.maxTurns === "number" ? payload.maxTurns : null,
+    effort: typeof payload.effort === "string" ? payload.effort : null,
     models: modelsList,
     inputTokens:
       typeof payload.inputTokens === "number" ? payload.inputTokens : null,

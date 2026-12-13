@@ -214,6 +214,7 @@ async function handleInvokeAgentAdapter(ctx) {
     ...(payload.effort === "low" ||
     payload.effort === "medium" ||
     payload.effort === "high" ||
+    payload.effort === "xhigh" ||
     payload.effort === "max"
       ? { effort: payload.effort }
       : {}),

@@ -139,6 +139,13 @@ async function stageUnblockPublish({
       escalationReason = "unblock agent exceeded max-turns cap";
       summary =
         "Unblock agent exceeded max-turns cap without completing remediation";
+    } else if (
+      env.AGENT_OUTCOME === "failure" &&
+      env.PUSHED !== "true" &&
+      !pushFailed
+    ) {
+      status = "agent-failed";
+      summary = `Unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)}) before returning a result; nothing was changed`;
     } else {
       status =
         env.PUSHED === "true"
@@ -242,7 +249,7 @@ async function stageUnblockPublish({
   const stageStatus =
     status === "unblocked"
       ? "pass"
-      : status === "push-failed"
+      : status === "push-failed" || status === "agent-failed"
         ? "fail"
         : status === "needs-human" || status === "escalate-max-rounds"
           ? "hold"

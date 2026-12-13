@@ -76,6 +76,85 @@ test("factory-pr-pipeline-unblock.yml, factory-work.yml, _three-leg-stage.yml, a
   );
 });
 
+test("_agent-leg.yml overrides the run-claude-cli preamble that asks a credential-less leg to comment and label", () => {
+  const cliStep = readWorkflow("_agent-leg.yml").doc.jobs[
+    "run-agent-leg"
+  ].steps.find((step) => step.id === "agent-claude");
+  const preamble = String(cliStep?.with?.preamble ?? "");
+  assert.match(preamble, /no GitHub credentials/u);
+  assert.match(preamble, /do not try to comment, label, commit, or push/u);
+  assert.doesNotMatch(preamble, /apply the repository's human-gated label/u);
+});
+
+test("_three-leg-stage.yml reports no failure class when a later leg succeeds after an earlier leg handed off", () => {
+  const { doc } = readWorkflow("_three-leg-stage.yml");
+  const outputs = doc.on.workflow_call.outputs;
+  const evaluate = (expr, jobs) =>
+    new Function(
+      `return (${String(expr)
+        .replace(/^\$\{\{\s*/u, "")
+        .replace(/\s*\}\}$/u, "")
+        .replace(/\bjobs\.([a-z0-9-]+)\.outputs\.([a-z0-9-]+)/gu, (_, j, o) =>
+          JSON.stringify(jobs[j]?.[o] ?? ""),
+        )});`,
+    )();
+
+  const subscriptionHandoffThenFallbackSuccess = {
+    "run-subscription": {
+      outcome: "failure",
+      "failure-class": "rate-limit",
+      "lane-class": "rate-limit",
+    },
+    "run-fallback": {
+      outcome: "success",
+      "failure-class": "",
+      "lane-class": "",
+    },
+  };
+  assert.equal(
+    evaluate(outputs.outcome.value, subscriptionHandoffThenFallbackSuccess),
+    "success",
+  );
+  assert.equal(
+    evaluate(
+      outputs["failure-class"].value,
+      subscriptionHandoffThenFallbackSuccess,
+    ),
+    "",
+    "a successful fallback leg must not inherit the subscription leg's rate-limit class",
+  );
+  assert.equal(
+    evaluate(
+      outputs["lane-class"].value,
+      subscriptionHandoffThenFallbackSuccess,
+    ),
+    "",
+  );
+
+  const fallbackFailed = {
+    "run-subscription": {
+      outcome: "failure",
+      "failure-class": "rate-limit",
+      "lane-class": "rate-limit",
+    },
+    "run-fallback": {
+      outcome: "failure",
+      "failure-class": "max-turns",
+      "lane-class": "max-turns",
+    },
+  };
+  assert.equal(
+    evaluate(outputs["failure-class"].value, fallbackFailed),
+    "max-turns",
+  );
+  assert.equal(
+    evaluate(outputs["lane-class"].value, fallbackFailed),
+    "max-turns",
+  );
+
+  assert.equal(evaluate(outputs["failure-class"].value, {}), "");
+});
+
 test("reusable workflow call graph never exceeds GitHub Actions 4-level nesting limit (external caller + <=3 internal levels)", () => {
   const workflowsDir = path.join(REPO_ROOT, ".github", "workflows");
   const files = fs

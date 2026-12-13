@@ -3,10 +3,16 @@ set -euo pipefail
 
 : "${GITHUB_OUTPUT:?}"
 claude_outcome="${CLAUDE_OUTCOME:-}"
+claude_class="${CLAUDE_CLASS:-}"
+if [[ "$claude_outcome" == "success" && -z "$claude_class" &&
+  -n "${JSON_SCHEMA_FILE:-}" && -z "${CLAUDE_STRUCTURED:-}" ]]; then
+  claude_outcome="failure"
+  claude_class="review-unposted"
+fi
 if [[ -n "$claude_outcome" && "$claude_outcome" != "skipped" ]]; then
   {
     echo "outcome=${claude_outcome:-failure}"
-    echo "lane-class=${CLAUDE_CLASS:-}"
+    echo "lane-class=${claude_class}"
     echo "handoff=${CLAUDE_HANDOFF:-false}"
     echo "handoff-reason=${CLAUDE_HANDOFF_REASON:-}"
     echo "lane-resets=${CLAUDE_RESETS:-}"
@@ -21,12 +27,18 @@ if [[ -n "$claude_outcome" && "$claude_outcome" != "skipped" ]]; then
   } >>"$GITHUB_OUTPUT"
 else
   effective_outcome="${ADAPTER_OUTCOME:-}"
+  adapter_class="${ADAPTER_CLASS:-}"
   if [[ "${ADAPTER_STEP_OUTCOME:-}" != "success" || "$effective_outcome" != "success" ]]; then
     effective_outcome="failure"
   fi
+  if [[ "$effective_outcome" == "success" && -z "$adapter_class" &&
+    -n "${JSON_SCHEMA_FILE:-}" && -z "${ADAPTER_STRUCTURED:-}" ]]; then
+    effective_outcome="failure"
+    adapter_class="review-unposted"
+  fi
   {
     echo "outcome=$effective_outcome"
-    echo "lane-class=${ADAPTER_CLASS:-}"
+    echo "lane-class=${adapter_class}"
     echo "handoff=${ADAPTER_HANDOFF:-false}"
     echo "handoff-reason=${ADAPTER_HANDOFF_REASON:-}"
     echo "lane-resets=${ADAPTER_RESETS:-}"

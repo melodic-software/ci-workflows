@@ -6,7 +6,9 @@ Verify that a pull request at `head_sha` satisfies its linked issue acceptance c
 
 ## Inputs
 
-- Pull request diff, `head_sha`, linked issue acceptance criteria, and repository checkout.
+- `.factory-context/pr-context.json`: pull request title, `body`, `head_sha`, and changed `files`. `.factory-context/pr.diff` holds the diff for smaller pull requests and is absent for larger ones.
+- Repository checkout at `head_sha`.
+- Linked issue acceptance criteria, when a file in `.factory-context/` holds them. When none does, return `verdict: "skip"` with an empty `criteria_checked` and say so in `summary`; do not infer criteria.
 
 ## Rules
 
@@ -15,8 +17,8 @@ Verify that a pull request at `head_sha` satisfies its linked issue acceptance c
 3. Attach the exact `proof_command`, numeric `exit_code`, and observed `evidence` to every checked criterion; every failing criterion must carry a non-empty `proof_command`.
 4. Never emit `verdict: "pass"` if any criterion has `status: "fail"` or if checks were loosened without explicit justification.
 5. Stay strictly read-only with respect to git state: do not commit, push, or modify tracked files.
-6. Return valid JSON matching `packages/factory-core/src/slices/pr-pipeline/spec-verify.schema.json`.
+6. Return valid JSON that matches the output schema supplied with this run.
 
 ## Output
 
-Emit one JSON object conforming to `packages/factory-core/src/slices/pr-pipeline/spec-verify.schema.json`.
+Emit one JSON object that matches the output schema supplied with this run, with no text outside it.
