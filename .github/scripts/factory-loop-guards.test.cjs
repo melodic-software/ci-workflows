@@ -351,11 +351,56 @@ test("factory-pr-pipeline-unblock escalates max-turns immediately with round mar
   assert.match(legFailedRes.stageOutputs["unblock-summary"], /timeout/u);
   assert.equal(
     legFailedRes.stageOutputs["round-marker"],
-    marker1A,
-    "the round marker is still written, so the failed head is not retried",
+    "",
+    "a failed leg leaves out the round marker so the head gets a bounded retry",
+  );
+  assert.equal(
+    legFailedRes.stageOutputs["push-failure-marker"],
+    `<!-- factory-unblock-push-failures: 1 head=${headA} -->`,
   );
   assert.equal(legFailedRes.stageOutputs["needs-human-label"], "false");
   assert.equal(legFailedRes.labels.length, 0);
+
+  const retryAfterLegFailure = evaluateUnblockEligibility({
+    unblockEnabled: true,
+    headSha: headA,
+    prState: "OPEN",
+    ciStatusFailed: true,
+    comments: [
+      {
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: legFailedRes.body,
+      },
+    ],
+  });
+  assert.equal(
+    retryAfterLegFailure.eligible,
+    true,
+    "one failed leg must not use up the head",
+  );
+
+  const legFailed2 = await runCycle(
+    { FAILURE_CLASS: "timeout", AGENT_OUTCOME: "failure" },
+    [
+      {
+        id: 43,
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: legFailedRes.body,
+      },
+    ],
+  );
+  assert.equal(
+    legFailed2.stageOutputs["unblock-status"],
+    "needs-human",
+    "a second failed leg on the same head escalates to needs-human",
+  );
+  assert.equal(legFailed2.stageOutputs["round-marker"], marker1A);
+  assert.equal(
+    legFailed2.stageOutputs["push-failure-marker"],
+    `<!-- factory-unblock-push-failures: 2 head=${headA} -->`,
+  );
+  assert.equal(legFailed2.stageOutputs["needs-human-label"], "true");
+  assert.deepEqual(legFailed2.labels[0]?.labels, ["needs-human"]);
 
   const noChangesRes = await runCycle({ AGENT_OUTCOME: "success" });
   assert.equal(noChangesRes.stageOutputs["unblock-status"], "no-changes");

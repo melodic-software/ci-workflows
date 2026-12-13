@@ -102,6 +102,13 @@ async function stageUnblockPublish({
     .trim()
     .toLowerCase();
   const isMaxTurns = env.ELIGIBLE === "true" && failureClass === "max-turns";
+  const agentLegFailed =
+    env.ELIGIBLE === "true" &&
+    env.AGENT_OUTCOME === "failure" &&
+    !env.ARTIFACT_NAME &&
+    env.PUSHED !== "true" &&
+    !pushFailed &&
+    !isMaxTurns;
   let status = env.EVAL_STATUS || "skipped";
   let summary = env.REASON || "Skipped unblock run";
   let verificationCommand = "";
@@ -139,11 +146,7 @@ async function stageUnblockPublish({
       escalationReason = "unblock agent exceeded max-turns cap";
       summary =
         "Unblock agent exceeded max-turns cap without completing remediation";
-    } else if (
-      env.AGENT_OUTCOME === "failure" &&
-      env.PUSHED !== "true" &&
-      !pushFailed
-    ) {
+    } else if (agentLegFailed) {
       status = "agent-failed";
       summary = `Unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)}) before returning a result; nothing was changed`;
     } else {
@@ -186,9 +189,10 @@ async function stageUnblockPublish({
 
   let pushFailureMarker = "";
   let pushFailureCapReached = false;
-  if (status === "push-failed") {
-    const pushNote =
-      env.MINT_OUTCOME === "failure"
+  if (status === "push-failed" || status === "agent-failed") {
+    const pushNote = agentLegFailed
+      ? `unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)})`
+      : env.MINT_OUTCOME === "failure"
         ? "OIDC push token mint failed"
         : "exported patch was not pushed";
     const rawOldHead = String(env.OLD_HEAD_SHA || "")
@@ -216,7 +220,8 @@ async function stageUnblockPublish({
   }
 
   const roundMarker =
-    isRoundPost && (!pushFailed || pushFailureCapReached || isMaxTurns)
+    isRoundPost &&
+    (!(pushFailed || agentLegFailed) || pushFailureCapReached || isMaxTurns)
       ? env.MARKER
       : "";
   const needsHumanLabel =
