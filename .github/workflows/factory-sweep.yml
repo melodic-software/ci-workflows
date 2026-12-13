@@ -547,7 +547,7 @@ jobs:
           overwrite: true
 
       - name: Stage sweep step summary payload
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           ENABLED: ${{ needs.select-sweep-window.outputs.enabled }}
           SWEEP_KIND: ${{ inputs.sweep-kind }}
@@ -559,33 +559,15 @@ jobs:
           REPLENISH_RAN: ${{ needs.select-sweep-window.outputs.run-replenish }}
           TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
           BUFFERED: ${{ needs.promote-conwip.outputs.findings-buffered }}
+          SELECT_RESULT: ${{ needs.select-sweep-window.result }}
+          SIMPLIFY_RESULT: ${{ needs.simplify-batch.result }}
+          SIMPLIFY_OUTCOME: ${{ needs.simplify-batch.outputs.outcome }}
+          PUSH_RESULT: ${{ needs.push-sweep.result }}
+          PUBLISH_RESULT: ${{ needs.publish-sweep.result }}
+          PROMOTE_RESULT: ${{ needs.promote-conwip.result }}
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-sweep-summary.json
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            const enabled = process.env.ENABLED === "true";
-            const kind = process.env.SWEEP_KIND || "simplify";
-            const merges = process.env.MERGES || "0";
-            const threshold = process.env.THRESHOLD || "15";
-            const simplifyRan = process.env.SIMPLIFY_RAN || "false";
-            const sweepStatus = process.env.SWEEP_STATUS || "skipped";
-            const sweepPr = process.env.SWEEP_PR || "none";
-            const replenishRan = process.env.REPLENISH_RAN || "false";
-            const targetBatch = process.env.TARGET_BATCH || "0";
-            fs.writeFileSync(process.env.SUMMARY_PAYLOAD, JSON.stringify({
-              stageId: "factory-sweep (" + kind + ")",
-              status: enabled ? "pass" : "skip",
-              summary: "Merges since sweep: " + merges + "/" + threshold,
-              metrics: {
-                stageEnabled: enabled,
-                mergesSinceSweep: merges + " (threshold " + threshold + ")",
-                batchSimplifyTriggered: simplifyRan + " (status " + sweepStatus + ", PR " + sweepPr + ")",
-                conwipReplenishmentTriggered: replenishRan + " (target batch " + targetBatch + ")",
-                findingsBufferCandidates: Number(process.env.BUFFERED || 0),
-              },
-            }));
-          '
+        with:
+          script: sweep:stage-summary
 
       - name: Write sweep step summary
         uses: $/.github/actions/run-factory-core
