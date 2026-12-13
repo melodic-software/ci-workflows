@@ -8,7 +8,7 @@ Verify that a pull request at `head_sha` satisfies its linked issue acceptance c
 
 - `.factory-context/pr-context.json`: pull request title, `body`, `head_sha`, and changed `files`. `.factory-context/pr.diff` holds the diff for smaller pull requests and is absent for larger ones.
 - Repository checkout at `head_sha`.
-- Linked issue acceptance criteria, when a file in `.factory-context/` holds them. When none does, return `verdict: "skip"` with an empty `criteria_checked` and say so in `summary`; do not infer criteria.
+- Linked issue acceptance criteria, when a file in `.factory-context/` holds them. When none does, return `verdict: "skip"` with an empty `criteria_checked` and say so in `summary`; do not infer criteria. Mark a criterion you have but cannot check `status: "unverifiable"`.
 
 ## Rules
 
