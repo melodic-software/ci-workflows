@@ -485,4 +485,4 @@ runs:
         AUTOMATION_TRACEPARENT: ${{ inputs.traceparent }}
         AUTOMATION_ENTITY_KIND: ${{ inputs.entity-kind }}
         AUTOMATION_ENTITY_ID: ${{ inputs.entity-id }}
-      run: node "$GITHUB_ACTION_PATH/cli.ts"
+      run: bash "$GITHUB_ACTION_PATH/run-cli.sh"

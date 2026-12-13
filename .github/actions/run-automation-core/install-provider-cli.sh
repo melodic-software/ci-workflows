@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-provider="${PROVIDER:-${ADAPTER:-}}"
+provider="${PROVIDER_NAME:-${PROVIDER:-${ADAPTER:-${AUTOMATION_PROVIDER:-}}}}"
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 manifest_path="${PROVIDER_CLI_MANIFEST:-${action_dir}/provider-cli-manifest.json}"
 cli_root="${AUTOMATION_PROVIDER_CLI_CACHE_DIR:-${RUNNER_TEMP:-/tmp}/automation-provider-cli}"

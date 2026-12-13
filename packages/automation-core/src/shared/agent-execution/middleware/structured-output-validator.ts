@@ -4,6 +4,8 @@
  */
 
 import { createRequire } from "node:module";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { parseAgentStream } from "../stream-parser.ts";
 import type { ExecutionMiddleware, SchemaValidateFn } from "./types.ts";
 
@@ -31,12 +33,32 @@ function attachFallbackFormats(ajv: AjvInstanceLike): void {
   );
 }
 
+function resolveExternalDepsAnchor(depsDir: string): string {
+  const normalized = path.resolve(depsDir);
+  const baseDir =
+    path.basename(normalized) === "node_modules"
+      ? path.dirname(normalized)
+      : normalized;
+  return path.join(baseDir, "_anchor.cjs");
+}
+
 async function loadNodeModule(specifier: string): Promise<unknown> {
   try {
     return await import(specifier);
-  } catch {
-    const require = createRequire(import.meta.url);
-    return require(specifier);
+  } catch (primaryError) {
+    const localRequire = createRequire(import.meta.url);
+    try {
+      return localRequire(specifier);
+    } catch {
+      const depsDir = process.env.AUTOMATION_CORE_DEPS_DIR?.trim();
+      if (depsDir) {
+        const depsRequire = createRequire(
+          pathToFileURL(resolveExternalDepsAnchor(depsDir)).href,
+        );
+        return depsRequire(specifier);
+      }
+      throw primaryError;
+    }
   }
 }
 
