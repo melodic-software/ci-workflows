@@ -330,10 +330,11 @@ jobs:
           PATCH_FILE: ${{ runner.temp }}/pr-full.patch
         run: |
           set -euo pipefail
+          : >"$PATCH_FILE"
           if [[ -s "$PATHS_FILE" ]]; then
-            git diff "$MERGE_BASE" "$HEAD_SHA" --no-renames --unified=3 --pathspec-from-file="$PATHS_FILE" --pathspec-file-nul >"$PATCH_FILE"
-          else
-            : >"$PATCH_FILE"
+            xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff \
+              --no-color --no-ext-diff --no-textconv --no-renames --unified=3 \
+              "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
           fi
 
       - name: Stage overlap and partition payloads
