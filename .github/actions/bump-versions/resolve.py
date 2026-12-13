@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import advisories
 import pins
 import policy as policy_mod
 import runtime
@@ -175,7 +176,15 @@ def resolve_tool(
     work: Path,
     run: ResolveContext,
 ) -> list[PinEdit] | None:
-    """Fill row in place, so a failure part way keeps what was measured; the edits, if any."""
+    """Fill row in place, so a failure part way keeps what was measured; the edits, if any.
+
+    Only while the cooldown holds a release back are the GitHub-reviewed global advisories of
+    the tool's package read (`advisoryPackage`, default: its source's `package` in its source
+    type's ecosystem), and only when it names one; a release they let skip the cooldown skips
+    the wait from the bot's commit too, and verification still runs. A failed read fails the
+    tool, so the run does not pass quietly and an open security-fix pull request is not closed
+    as stale.
+    """
     run_ctx = run.ctx
     scalar = pins.read_pin(tool["version"], Path(tool["file"]))
     row["current"] = policy_mod.pinned_version(tool, str(scalar))
@@ -191,6 +200,10 @@ def resolve_tool(
         lookup_digest=run.lookup_digest,
     )
     sel = policy_mod.select(releases, row["current"], run.policy, tool, run.now)
+    package = advisories.package_of(tool)
+    if package and sel.latest and sel.chosen != sel.latest:
+        found = advisories.reviewed(package, run_ctx)
+        sel = policy_mod.security_fix(sel, row["current"], found, package)
     if sel.beyond_line:
         row["latestOutsideLine"] = sel.beyond_line.version
     row |= {
@@ -209,9 +222,15 @@ def resolve_tool(
         row["outcome"] = "current" if sel.latest is None else "held-by-cooldown"
         return None
     row["sourceType"] = tool["source"]["type"]
-    row["targetCooldown"] = policy_mod.cooldown_days(
-        run.policy, tool, row["current"], sel.chosen.version
+    row["targetCooldown"] = (
+        0
+        if sel.bypass
+        else policy_mod.cooldown_days(
+            run.policy, tool, row["current"], sel.chosen.version
+        )
     )
+    if sel.bypass:
+        row["securityBypass"] = list(sel.bypass)
     work.mkdir(parents=True, exist_ok=True)
     edits, verification = planned_edits(tool, sel.chosen, work, run.policy, ctx=run_ctx)
     row["verification"] = verification

@@ -22,6 +22,8 @@ CURL_OPTIONS = [
     *["--proto", "=https", "--retry", "3"],
 ]
 UNDATED = dt.datetime.max.replace(tzinfo=dt.UTC)
+GITHUB_COMMITTER = "noreply@github.com"
+"""Committer email of a commit GitHub itself made and signed (API commit, squash merge)."""
 
 T = TypeVar("T")
 

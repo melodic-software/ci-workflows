@@ -77,4 +77,5 @@ SOURCE = SourceType(
     date=date_release,
     verify=verify,
     author_dated=True,
+    ecosystem="go",
 )

@@ -626,6 +626,7 @@ class PublishGuardTest(unittest.TestCase):
             {"sourceType": "goproxy", "targetCooldown": 3},
             {"sourceType": "github-tag", "targetCooldown": 7},
             {"sourceType": "npm", "targetCooldown": 9},
+            {"sourceType": "winget-pkgs", "targetCooldown": 9},
         ]
         self.assertEqual(bump.tag_cooldown(rows), 7)
         self.assertEqual(bump.tag_cooldown(rows[:1]), 3)
@@ -2033,6 +2034,15 @@ class StandardsCooldownTest(unittest.TestCase):
 
 
 WINGET = SCRIPT.parent / "fixtures" / "winget"
+EACH_YAML: dict[str, Any] = {
+    "file": str(WINGET / "records.yaml"),
+    "each": ".packages.windows.winget",
+    "key": "id",
+    "version": "version",
+    "source": {"type": "winget-pkgs"},
+    "group": "winget-user",
+}
+"""The winget records fixture as an each: entry (test_each.EachTest)."""
 JQ = {"type": "winget-pkgs", "package": "jqlang.jq"}
 JQ_182_DATE = dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC)
 JQ_182_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.2/16cd"
@@ -2074,6 +2084,19 @@ def winget_cdn(url: str) -> bytes:
             f"curl -fsSL failed (22): curl: (22) The requested URL returned error: 404 {url}"
         )
     return path.read_bytes().replace(b"\n", b"\r\n")
+
+
+def winget_commit(
+    date: str, *, email: str = "noreply@github.com", verified: bool = True
+) -> dict[str, Any]:
+    """One winget-pkgs commit as the commits API lists it; by default GitHub's squash commit."""
+    return {
+        "sha": "0" * 40,
+        "commit": {
+            "committer": {"email": email, "date": date},
+            "verification": {"verified": verified},
+        },
+    }
 
 
 def winget_api(path: str, **_kwargs: Any) -> tuple[int, dict[str, str], str]:
@@ -2268,11 +2291,29 @@ class WingetSourceTest(WingetCase):
         self.assertEqual(dated[1].date, JQ_182_DATE, "the 'New version' commit, not the later edit")
         self.assertEqual(again[1].date, JQ_182_DATE)
         self.assertEqual(dated[0].date, runtime.UNDATED, "the pin itself is not dated")
-        self.assertIn("winget-pkgs", sources.author_dated())
+        self.assertNotIn(
+            "winget-pkgs",
+            sources.author_dated(),
+            "GitHub dates the squash commit, so auto-merge waits no second cooldown",
+        )
+
+    def test_a_first_commit_github_did_not_make_and_sign_leaves_the_version_undated(self) -> None:
+        new = self.jq_release("1.8.2", ctx=self.ctx)
+        pushed = winget_commit("2026-01-02T03:04:05Z", email="someone@example.com")
+        unsigned = winget_commit("2026-01-02T03:04:05Z", verified=False)
+        for commit in (pushed, unsigned):
+            with (
+                self.subTest(commit=commit["commit"]),
+                mock.patch.object(
+                    runtime, "gh_response", return_value=(200, {}, json.dumps([commit]))
+                ),
+            ):
+                dated = bump.date_tags(JQ, [new], "1.8.1", ctx=runtime.RunContext())
+                self.assertEqual(dated[0].date, runtime.UNDATED, "it never ages past its cooldown")
 
     def test_a_full_commit_page_reads_the_next_for_the_first_commit(self) -> None:
-        newer = {"commit": {"committer": {"date": "2026-08-01T00:00:00Z"}}}
-        first = {"commit": {"committer": {"date": "2026-01-02T03:04:05Z"}}}
+        newer = winget_commit("2026-08-01T00:00:00Z")
+        first = winget_commit("2026-01-02T03:04:05Z")
         new = self.jq_release("1.8.2", ctx=self.ctx)
         pages: list[Response] = [
             (200, {}, json.dumps([newer] * 100)),
@@ -2419,7 +2460,7 @@ class WingetSourceTest(WingetCase):
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_resolving_a_winget_record_plans_its_edit_and_flags_the_change(self) -> None:
-        tool = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})[
+        tool = bump.expand_each({"w": {**EACH_YAML, "where": {"updates": "lock"}}})[
             "w/jqlang.jq"
         ]
         row: dict[str, Any] = {"tool": "w/jqlang.jq"}
@@ -2456,7 +2497,7 @@ class WingetSourceTest(WingetCase):
         shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
     )
     def test_a_record_at_the_newest_version_makes_no_github_request(self) -> None:
-        tool = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})[
+        tool = bump.expand_each({"w": {**EACH_YAML, "where": {"updates": "lock"}}})[
             "w/jqlang.jq"
         ]
         with tempfile.TemporaryDirectory() as tmp:
@@ -2622,7 +2663,7 @@ class DeferredOutcomeTest(WingetCase):
     """A rate limit that outlasts the backoff defers the record; other errors still fail it."""
 
     def prepare(self, response: tuple[int, dict[str, str], str]) -> dict[str, Any]:
-        tools = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})
+        tools = bump.expand_each({"w": {**EACH_YAML, "where": {"updates": "lock"}}})
         jq = {"w/jqlang.jq": tools["w/jqlang.jq"]}
         with (
             tempfile.TemporaryDirectory() as out,
@@ -2670,133 +2711,6 @@ class DeferredOutcomeTest(WingetCase):
         code, err = self.summary(row)
         self.assertEqual(code, 1)
         self.assertIn("::error::Version bump failed for: w/jqlang.jq", err)
-
-
-@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
-class EachTest(unittest.TestCase):
-    """`each:` expands one policy entry into a tool per record of a YAML or JSON list."""
-
-    YAML: ClassVar[dict[str, Any]] = {
-        "file": str(WINGET / "records.yaml"),
-        "each": ".packages.windows.winget",
-        "key": "id",
-        "version": "version",
-        "source": {"type": "winget-pkgs"},
-        "group": "winget-user",
-    }
-    JSON: ClassVar[dict[str, Any]] = {
-        **YAML,
-        "file": str(WINGET / "records.json"),
-        "each": ".packages",
-        "where": {"updates": "lock"},
-        "group": "winget-machine",
-    }
-
-    def test_yaml_records_become_tools_named_entry_slash_id(self) -> None:
-        entry = {**self.YAML, "where": {"updates": "lock"}}
-        tools = bump.expand_each({"winget-user": entry, "other": {"file": "f"}})
-        self.assertEqual(
-            list(tools),
-            [
-                "winget-user/jqlang.jq",
-                "winget-user/MikeFarah.yq",
-                "winget-user/GitHub.cli",
-                "winget-user/twpayne.chezmoi",
-                "winget-user/sharkdp.hyperfine",
-                "other",
-            ],
-        )
-        gh = tools["winget-user/GitHub.cli"]
-        self.assertEqual(gh["version"], ".packages.windows.winget[3].version")
-        self.assertEqual(gh["source"], {"type": "winget-pkgs", "package": "GitHub.cli"})
-        self.assertEqual(gh["group"], "winget-user")
-        self.assertEqual(gh["class"], "third-party")
-        self.assertNotIn("each", gh)
-        self.assertEqual(pins.read_pin(gh["version"], Path(gh["file"])), "2.97.0")
-
-    def test_where_keeps_only_records_matching_every_field(self) -> None:
-        everything = bump.expand_each({"w": self.YAML})
-        self.assertIn("w/Obsidian.Obsidian", everything)
-        self.assertEqual(len(everything), 6)
-        locked_everywhere = bump.expand_each(
-            {"w": {**self.YAML, "where": {"updates": "lock", "hosts": "all"}}}
-        )
-        self.assertEqual(
-            list(locked_everywhere),
-            ["w/jqlang.jq", "w/MikeFarah.yq", "w/GitHub.cli", "w/twpayne.chezmoi"],
-        )
-
-    def test_json_records_expand_and_their_pin_rewrites_in_place(self) -> None:
-        tools = bump.expand_each({"m": self.JSON})
-        self.assertNotIn("m/Mozilla.Firefox", tools)
-        zip7 = tools["m/7zip.7zip"]
-        self.assertEqual(zip7["version"], ".packages[2].version")
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "records.json")
-            shutil.copyfile(WINGET / "records.json", file)
-            text = runtime.read_exact(file)
-            pin = pins.pin_for(zip7["version"], file, by_path=True)
-            edit = pin.plan("26.06")
-            pins.rewrite([edit])
-            expected = json.loads(text)
-            expected["packages"][2]["version"] = "26.06"
-            self.assertEqual(json.loads(runtime.read_exact(file)), expected)
-            self.assertEqual(edit.old, "26.04")
-
-    def test_json_records_sharing_a_version_bump_only_the_named_one(self) -> None:
-        before = (
-            '{\n  "packages": [\n'
-            '    {\n      "id": "A.One",\n      "version": "1.0.0"\n    },\n'
-            '    {\n      "id": "B.Two",\n      "version": "1.0.0",\n      "hosts": ["h"]\n    },\n'
-            '    {"id": "C.Three", "version": "1.0.0", "commands": ["c"]}\n'
-            "  ]\n}\n"
-        )
-        after = before.replace(
-            '"B.Two",\n      "version": "1.0.0"', '"B.Two",\n      "version": "1.1.0"'
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "records.json")
-            file.write_text(before, encoding="utf-8")
-            entry = {**self.JSON, "file": str(file), "where": {}}
-            entry["source"] = {"type": "github-release"}
-            tool = bump.expand_each({"m": entry})["m/B.Two"]
-            rel = bump.Release("1.1.0", "v1.1.0", NOW)
-            edits, _ = bump.planned_edits(tool, rel, Path(tmp), POLICY)
-            pins.rewrite(edits)
-            self.assertEqual(file.read_bytes(), after.encode())
-
-    def test_a_json_pin_outside_each_is_still_edited_by_line(self) -> None:
-        before = '{\n  "inputs": {\n    "a-b": {\n      "default": "1.0.0"\n    }\n  }\n}\n'
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "action.json")
-            file.write_text(before, encoding="utf-8")
-            tool = {
-                "file": str(file),
-                "version": '.inputs["a-b"].default',
-                "source": {"type": "github-release"},
-            }
-            rel = bump.Release("1.1.0", "v1.1.0", NOW)
-            edits, _ = bump.planned_edits(tool, rel, Path(tmp), POLICY)
-            self.assertEqual(edits[0].line, 4)
-            pins.rewrite(edits)
-            self.assertEqual(file.read_text(encoding="utf-8"), before.replace("1.0.0", "1.1.0"))
-
-    def test_an_unquoted_float_like_yaml_version_fails_the_policy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "records.yaml")
-            file.write_text("l:\n  - {id: 7zip.7zip, version: 26.04}\n", encoding="utf-8")
-            with self.assertRaisesRegex(SystemExit, r"7zip\.7zip.*26\.04.*quote"):
-                bump.expand_each({"w": {**self.YAML, "file": str(file), "each": ".l"}})
-
-    def test_a_duplicate_id_fails_the_policy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "dup.yaml")
-            file.write_text(
-                "l:\n  - {id: a.b, version: 1.0.0}\n  - {id: a.b, version: 2.0.0}\n",
-                encoding="utf-8",
-            )
-            with self.assertRaisesRegex(SystemExit, "a.b"):
-                bump.expand_each({"w": {**self.YAML, "file": str(file), "each": ".l"}})
 
 
 class ChangedManifestTest(unittest.TestCase):
@@ -2895,7 +2809,7 @@ class ChangedManifestTest(unittest.TestCase):
             if not armed:
                 run.assert_not_called()
                 self.assertIn("--disable-auto", run_raw.call_args.args[0])
-                self.assertIn("installer manifest changed", pin["detail"])
+                self.assertIn("the release changes Installer count, Installers", pin["detail"])
 
     def test_the_pr_body_tables_old_and_new_values(self) -> None:
         _, rows = self.prepare()

@@ -5,11 +5,12 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
+import advisories as advisories_mod
 import runtime
 from runtime import BumpError, parse_version
 from sources.base import Release
@@ -19,6 +20,9 @@ STANDARDS_DEPENDABOT_POLICY = "components/dependabot-policy/policy.json"
 SOURCE_CONTROL = Path("docs/conventions/source-control.yaml")
 DOWNLOAD_STANDARDS = Path(__file__).resolve().parent.parent / "download-standards"
 COOLDOWN_CLASSES = ("own", "patch", "minor", "major")
+ENTRY_KEYS = frozenset(
+    {"each", "where", "key", "file", "version", "source", "overrides"}
+)
 
 
 def change_class(current: str, candidate: str) -> str:
@@ -35,6 +39,9 @@ def change_class(current: str, candidate: str) -> str:
 def cooldown_days(
     policy: dict[str, Any], tool: dict[str, Any], current: str, candidate: str
 ) -> int:
+    """A tool's own cooldownDays (an each record's, through its entry's overrides) wins for
+    every change class; it is also the wait auto-merge repeats from the bot's commit for an
+    author-dated source (tag_cooldown), so it sets both clocks."""
     if "cooldownDays" in tool:
         return int(tool["cooldownDays"])
     days = policy["cooldownDays"]
@@ -63,6 +70,8 @@ class Selection:
     oldest_newer: Release | None
     cooldown: int
     beyond_line: Release | None = None
+    bypass: tuple[str, ...] = ()
+    newer: tuple[Release, ...] = ()
 
 
 def select(
@@ -103,7 +112,25 @@ def select(
         oldest,
         cooldown_days(policy, tool, current, latest.version),
         beyond,
+        newer=tuple(newer),
     )
+
+
+def security_fix(
+    sel: Selection,
+    current: str,
+    advisories: Sequence[dict[str, Any]],
+    package: advisories_mod.Package,
+) -> Selection:
+    """sel, choosing instead the oldest release that fixes the GitHub-reviewed advisories
+    naming package and affecting the pin (advisories.fixing_release) when it is newer than the
+    release past its cooldown; bypass then names those advisories."""
+    fix, fixed = advisories_mod.fixing_release(sel.newer, current, advisories, package)
+    if fix is None or (
+        sel.chosen is not None and sel.newer.index(fix) >= sel.newer.index(sel.chosen)
+    ):
+        return sel
+    return replace(sel, chosen=fix, bypass=tuple(fixed))
 
 
 def fill(template: str, version: str, path: str = "") -> str:
@@ -238,7 +265,9 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     `where` keeps the records whose fields equal every value it names; a record's pin is
     `<each>[<index>].<version>` in the entry's file, edited by that path when the file is
     JSON (eachRecord), since records can share a version string. Records are third-party
-    unless the entry sets a class.
+    unless the entry sets a class. `overrides` maps a record key to tool keys for that record
+    alone, such as `cooldownDays: 1` for an official vendor's package or the `advisoryPackage`
+    its reviewed advisories name; a key naming no record in the list fails the policy.
     """
     out: dict[str, dict[str, Any]] = {}
     for name, entry in tools.items():
@@ -252,7 +281,20 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
             )
         records = cast("list[dict[str, Any]]", listed)
         where: dict[str, Any] = entry.get("where", {})
-        base = {k: v for k, v in entry.items() if k not in {"each", "where", "key"}}
+        overrides: dict[str, dict[str, Any]] = entry.get("overrides", {})
+        unknown = sorted(set(overrides) - {r.get(entry["key"]) for r in records})
+        if unknown:
+            raise SystemExit(
+                f"{name}: overrides name no record in {entry['file']}: {', '.join(unknown)}"
+            )
+        fixed = sorted({k for o in overrides.values() for k in o} & ENTRY_KEYS)
+        if fixed:
+            raise SystemExit(f"{name}: overrides cannot set {', '.join(fixed)}")
+        base = {
+            k: v
+            for k, v in entry.items()
+            if k not in {"each", "where", "key", "overrides"}
+        }
         for i, record in enumerate(records):
             if any(record.get(k) != v for k, v in where.items()):
                 continue
@@ -269,6 +311,7 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
             out[tool] = {
                 "class": "third-party",
                 **base,
+                **overrides.get(record[entry["key"]], {}),
                 "version": f"{entry['each']}[{i}].{entry['version']}",
                 "source": {**entry["source"], "package": record[entry["key"]]},
                 "eachRecord": True,

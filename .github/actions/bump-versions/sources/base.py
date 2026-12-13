@@ -45,7 +45,8 @@ class SourceType:
     date re-dates each release above the pin whose listing carries no usable date;
     author_dated marks a date set by whoever made the commit, so auto-merge also waits the
     cooldown from the bot's own commit (tag_cooldown); changes lists what the chosen release's
-    install changes against the pin, which sends the bump to review.
+    install changes against the pin, which sends the bump to review; ecosystem is the GitHub
+    Advisory Database ecosystem that names packages as this source's `package` does.
     """
 
     name: str
@@ -55,3 +56,4 @@ class SourceType:
     verify: RegistryCheck | None = None
     author_dated: bool = False
     changes: ManifestDiff | None = None
+    ecosystem: str | None = None
