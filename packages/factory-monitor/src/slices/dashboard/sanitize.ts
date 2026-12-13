@@ -238,6 +238,7 @@ function sanitizePerfOffenders(
   const out: PerfBudgetOffender[] = [];
   for (const entry of raw) {
     const rec = asRecord(entry);
+    const budgetMs = toNullableFiniteNumber(rec.budgetMs);
     const durationMs = toNullableFiniteNumber(rec.durationMs);
     if (durationMs === null || durationMs < 0) continue;
     const url =
@@ -249,6 +250,7 @@ function sanitizePerfOffenders(
         job: toStr(rec.job, "unknown-check") || "unknown-check",
         repository: toStr(rec.repository, "unknown") || "unknown",
         durationMs,
+        ...(budgetMs !== null && budgetMs > 0 ? { budgetMs } : {}),
         ...(url !== undefined ? { url } : {}),
       }),
     );

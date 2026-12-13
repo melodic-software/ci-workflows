@@ -6,6 +6,7 @@
 import type { RepoConventionSummary } from "../../shared/types.ts";
 import {
   buildDashboardViewModel,
+  type DashboardViewModel,
   type FactoryDashboardInput,
   type FactoryDashboardOptions,
   formatDurationMs,
@@ -164,14 +165,7 @@ function renderConventionRow(conv: RepoConventionSummary): string {
   </tr>`;
 }
 
-/**
- * Render a self-contained, zero-CDN, XSS-safe HTML dashboard from a canonical factory-monitor snapshot or KPI rollup.
- */
-export function renderFactoryDashboardHtml(
-  snapshot: FactoryDashboardInput,
-  options: FactoryDashboardOptions = {},
-): string {
-  const vm = buildDashboardViewModel(snapshot, options);
+export function renderReportSections(vm: DashboardViewModel): string {
   const { status, bottlenecks, traces, worktrees } = vm.snapshot;
 
   const stageCardsHtml = vm.stages.map(renderStageCard).join("\n");
@@ -207,16 +201,7 @@ export function renderFactoryDashboardHtml(
     })
     .join("");
 
-  const refreshMeta =
-    vm.refreshIntervalSec !== null
-      ? `\n  <meta http-equiv="refresh" content="${escapeHtml(vm.refreshIntervalSec)}">`
-      : "";
   const safeApiUrl = sanitizeRelativeHref(vm.apiStateUrl);
-  const liveControls =
-    vm.refreshIntervalSec !== null || safeApiUrl !== null
-      ? `<div class="live-bar" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${vm.refreshIntervalSec !== null ? `<span class="pill pill-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span>` : ""}<a class="action-link" href="/">Refresh now</a>${safeApiUrl ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>` : ""}<a class="action-link" href="/healthz">Health</a></div>`
-      : "";
-
   const dodSectionHtml = renderDodScorecardSection(vm.dodScorecard);
   const spendWasteSectionHtml = renderSpendWasteSection(
     vm.spendBreakdown,
@@ -227,27 +212,7 @@ export function renderFactoryDashboardHtml(
   const tracesSectionHtml = renderTracesSection(traces, safeApiUrl);
   const worktreesSectionHtml = renderWorktreesSection(worktrees, safeApiUrl);
 
-  return `<!doctype html>
-<html lang="en" data-theme="${escapeHtml(vm.theme)}">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">${refreshMeta}
-  <title>${escapeHtml(vm.title)}</title>
-  <style>${DASHBOARD_CSS}</style>
-</head>
-<body>
-  <div class="container">
-    <header class="hero">
-      <div>
-        <h1>${escapeHtml(vm.title)}</h1>
-        <p class="subtitle">${escapeHtml(vm.subtitle)}</p>
-        <p class="meta">Observed: ${escapeHtml(vm.observedAt)} | Repos: ${escapeHtml(status.summary.repoCount)} | PRs: ${escapeHtml(status.summary.totalPrs)} | Regressions: ${escapeHtml(status.summary.ciRegressions)}</p>
-        ${liveControls}
-      </div>
-      <span class="${tonePillClass(vm.overallTone)}">${escapeHtml(vm.overallLabel)}</span>
-    </header>
-
-    <section aria-labelledby="validation-heading">
+  return `<section aria-labelledby="validation-heading">
       <h2 id="validation-heading">Live Validation &amp; Health Checks</h2>
       <div class="checks-grid">
         ${validationHtml}
@@ -302,7 +267,49 @@ export function renderFactoryDashboardHtml(
 
     ${tracesSectionHtml}
 
-    ${worktreesSectionHtml}
+    ${worktreesSectionHtml}`;
+}
+
+/**
+ * Render a self-contained, zero-CDN, XSS-safe HTML dashboard from a canonical factory-monitor snapshot or KPI rollup.
+ */
+export function renderFactoryDashboardHtml(
+  snapshot: FactoryDashboardInput,
+  options: FactoryDashboardOptions = {},
+): string {
+  const vm = buildDashboardViewModel(snapshot, options);
+  const { status } = vm.snapshot;
+  const refreshMeta =
+    vm.refreshIntervalSec !== null
+      ? `\n  <meta http-equiv="refresh" content="${escapeHtml(vm.refreshIntervalSec)}">`
+      : "";
+  const safeApiUrl = sanitizeRelativeHref(vm.apiStateUrl);
+  const liveControls =
+    vm.refreshIntervalSec !== null || safeApiUrl !== null
+      ? `<div class="live-bar" data-live-refresh="${escapeHtml(vm.refreshIntervalSec ?? 0)}">${vm.refreshIntervalSec !== null ? `<span class="pill pill-ok">Auto-refresh: ${escapeHtml(vm.refreshIntervalSec)}s</span>` : ""}<a class="action-link" href="/">Refresh now</a>${safeApiUrl ? `<a class="action-link" href="${escapeHtml(safeApiUrl)}">JSON API</a>` : ""}<a class="action-link" href="/healthz">Health</a></div>`
+      : "";
+
+  return `<!doctype html>
+<html lang="en" data-theme="${escapeHtml(vm.theme)}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">${refreshMeta}
+  <title>${escapeHtml(vm.title)}</title>
+  <style>${DASHBOARD_CSS}</style>
+</head>
+<body>
+  <div class="container">
+    <header class="hero">
+      <div>
+        <h1>${escapeHtml(vm.title)}</h1>
+        <p class="subtitle">${escapeHtml(vm.subtitle)}</p>
+        <p class="meta">Observed: ${escapeHtml(vm.observedAt)} | Repos: ${escapeHtml(status.summary.repoCount)} | PRs: ${escapeHtml(status.summary.totalPrs)} | Regressions: ${escapeHtml(status.summary.ciRegressions)}</p>
+        ${liveControls}
+      </div>
+      <span class="${tonePillClass(vm.overallTone)}">${escapeHtml(vm.overallLabel)}</span>
+    </header>
+
+    ${renderReportSections(vm)}
 
     <footer>
       Generated by factory-monitor (read-only, zero external dependencies, strict CSP compatible).

@@ -276,7 +276,7 @@ export function buildValidationChecks(
     totalSpans > 0
       ? makeCheck(
           "telemetry-freshness",
-          "Telemetry & Spans",
+          "Telemetry coverage",
           "pass",
           `${traces.traces.length} traces / ${totalSpans} spans`,
           `${totalRuns} workflow runs, ${totalMerges} merged PRs tracked`,
@@ -284,14 +284,14 @@ export function buildValidationChecks(
       : totalRuns > 0 || totalMerges > 0
         ? makeCheck(
             "telemetry-freshness",
-            "Telemetry & Spans",
+            "Telemetry coverage",
             "pass",
             `${totalRuns} runs / ${totalMerges} merges`,
-            "Live KPI telemetry active (0 correlated trace spans yet)",
+            "KPI telemetry available (0 correlated trace spans yet)",
           )
         : makeCheck(
             "telemetry-freshness",
-            "Telemetry & Spans",
+            "Telemetry coverage",
             "info",
             "No spans yet",
             "Awaiting workflow runs, OTel artifacts, or --telemetry JSONL",

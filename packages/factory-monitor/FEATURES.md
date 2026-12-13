@@ -18,12 +18,20 @@ All routes are served exclusively over IPv4 loopback (`127.0.0.1`), read-only (`
 | `/api/worktrees` | `application/json; charset=utf-8` | `WorktreeAuditReport` read-only local git worktree audit (or `null`) |
 | `/healthz`, `/api/health` | `application/json; charset=utf-8` | Liveness, initialization state (`initializing`, `cycleCount`), rate-limit budget, and collector metadata |
 
-## Dashboard UI Sections
+## Live monitor
+
+The overview lists active repositories, high priority alerts, and failed delivery targets. Select a repository to apply that scope across topics. A combined report requires an explicit return to all repositories. Collection errors appear above the selected view.
+
+- GET forms and links carry `view`, `repo`, `q`, `filter`, `group`, `open`, `page`, and `size` (6, 12, 24 or 48 rows). Searches match all words across visible cells and record details. The API is unfiltered.
+- Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. Bookmark a URL to retain preferences. `pause=1` stops page refresh while collection continues.
+- Add a topic to `dashboard/query.ts` and register its listing in `dashboard/monitor.ts`. A listing reads the normalized view model and declares whether it requires combined data. Source adapters and collection stay outside the renderer.
+
+## Full report and static export
 
 Rendered in deterministic top-to-bottom order with zero external scripts, zero CDNs, and inline SVG visualizations:
 
 1. **Header & Live Controls**: Title, subtitle, observed timestamp, fleet totals, overall tone badge, optional `<meta http-equiv="refresh">`, and links to `/`, `/api/state`, and `/healthz`.
-2. **Live Validation & Health Checks**: 7 checks (`auth-token`, `repo-discovery`, `rate-limit`, `collector-health`, `config-conventions`, `pr-age`, `telemetry-freshness`).
+2. **Live Validation & Health Checks**: 8 checks (`auth-token`, `repo-discovery`, `rate-limit`, `collector-health`, `config-conventions`, `pr-age`, `telemetry-freshness`, `unattended-merge`).
 3. **Program DoD Scorecard (`control-hub#39`)** (`data-section="dod-scorecard"`): 6 exit-criteria KPI cards with overall `Pass`, `Fail`, and `Pending` counters.
 4. **Factory Lifecycle Stages**: All 7 active stages in canonical order (`intake`, `dossier`, `work`, `pr-pipeline`, `unblock`, `merge`, `sweep`) plus inline SVG pipeline chart.
 5. **KPI Scorecard**: 10 metric cards with inline SVG meter bars, stacked PR distribution bar, and history sparklines (`token-usage` includes `In / Out / CacheRead / CacheCreate`, USD, and `Factory / Evals / Maint` split).

@@ -74,6 +74,8 @@ h2 { margin: 1.75rem 0 0.75rem; font-size: 1.15rem; color: var(--text-primary); 
 .subtitle { margin: 0; color: var(--text-muted); font-size: 0.9rem; }
 .meta { margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.85rem; }
 .pill {
+  white-space: nowrap;
+  overflow-wrap: normal;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -229,6 +231,8 @@ th, td {
   vertical-align: top;
 }
 td { overflow-wrap: anywhere; }
+.table-wrap td:has(.pill) { overflow-wrap: normal; }
+.table-wrap td:has(.pill) code { overflow-wrap: anywhere; }
 tr:last-child td { border-bottom: none; }
 th {
   background: var(--surface-elevated);

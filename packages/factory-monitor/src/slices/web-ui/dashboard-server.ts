@@ -119,11 +119,10 @@ export function startDashboardServer(
     readonly worktrees: WorktreeAuditReport | null | undefined;
     readonly budget: RateLimitBudgetState | null | undefined;
     readonly repoConventions: readonly RepoConventionSummary[] | undefined;
-    readonly errorsLen: number;
-    readonly lastErr: string | undefined;
+    readonly collectorKey: string | undefined;
+    readonly history: DashboardSnapshot["history"];
     readonly mainRedDurationMs: number | null | undefined;
     readonly mainRedByRepo: readonly RepoMainRedBreakdown[] | undefined;
-    readonly cycleCount: number | undefined;
     readonly html?: string;
     readonly stateJson?: string;
     readonly bottlenecksJson?: string;
@@ -131,9 +130,9 @@ export function startDashboardServer(
   let renderCache: CachedRenderState | null = null;
 
   const ensureRenderCache = (snap: DashboardSnapshot): CachedRenderState => {
-    const cycleCount = snap.collector?.cycleCount;
-    const errorsLen = snap.collector?.errors.length ?? 0;
-    const lastErr = snap.collector?.errors[0]?.message;
+    const collectorKey = JSON.stringify(snap.collector);
+    const history: DashboardSnapshot["history"] =
+      Object.getOwnPropertyDescriptor(snap, "history")?.value;
     if (
       renderCache &&
       renderCache.status === snap.status &&
@@ -142,11 +141,10 @@ export function startDashboardServer(
       renderCache.worktrees === snap.worktrees &&
       isSameBudget(renderCache.budget, snap.budget) &&
       renderCache.repoConventions === snap.repoConventions &&
-      renderCache.errorsLen === errorsLen &&
-      renderCache.lastErr === lastErr &&
+      renderCache.history === history &&
+      renderCache.collectorKey === collectorKey &&
       renderCache.mainRedDurationMs === snap.mainRedDurationMs &&
-      renderCache.mainRedByRepo === snap.mainRedByRepo &&
-      renderCache.cycleCount === cycleCount
+      renderCache.mainRedByRepo === snap.mainRedByRepo
     ) {
       return renderCache;
     }
@@ -157,11 +155,10 @@ export function startDashboardServer(
       worktrees: snap.worktrees,
       budget: snap.budget,
       repoConventions: snap.repoConventions,
-      errorsLen,
-      lastErr,
+      collectorKey,
+      history,
       mainRedDurationMs: snap.mainRedDurationMs,
       mainRedByRepo: snap.mainRedByRepo,
-      cycleCount,
     };
     return renderCache;
   };
@@ -210,9 +207,10 @@ export function startDashboardServer(
 
     if (HTML_ROUTES.has(url.pathname)) {
       const cache = ensureRenderCache(snap);
-      const html =
-        cache.html ?? renderDashboardHtml(snap, effectiveRenderOptions);
-      if (cache.html === undefined) {
+      const html = url.search
+        ? renderDashboardHtml(snap, effectiveRenderOptions, url.searchParams)
+        : (cache.html ?? renderDashboardHtml(snap, effectiveRenderOptions));
+      if (!url.search && cache.html === undefined) {
         renderCache = { ...cache, html };
       }
       sendResponse(res, 200, "text/html; charset=utf-8", html, headOnly);

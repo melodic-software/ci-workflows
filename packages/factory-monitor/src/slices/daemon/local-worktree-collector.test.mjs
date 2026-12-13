@@ -15,7 +15,7 @@ const MS_PER_DAY = 86_400_000;
 
 test("createLocalWorktreeCollector runs on cycle 1 and interval cadence, bounds git status to 25 newest worktrees, and surfaces dirty/locked/prunable/stale first", () => {
   const now = Date.parse("2026-12-05T12:00:00Z");
-  const reposRoot = "/virtual/repos";
+  const reposRoot = path.resolve("/virtual/repos");
   const repoDir = path.join(reposRoot, "github.com", "acme", "mega");
   const existingPaths = new Set([path.join(repoDir, ".git")]);
   /** @type {Map<string, number>} */
