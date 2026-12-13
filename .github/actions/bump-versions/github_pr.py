@@ -58,7 +58,7 @@ def manifest_table(rows: list[dict[str, Any]]) -> str:
     lines = [
         "",
         "",
-        "The installer manifest changed, so this bump waits for review:",
+        "This release changes what the pin had, so this bump waits for review:",
         "",
         "| Tool | Field | Old | New |",
         "|---|---|---|---|",
@@ -79,7 +79,12 @@ def pr_body(
 ) -> str:
     summary = "\n".join(
         f"- {r['tool']} {r['current']} -> {r['target']} ([release]({r['releaseUrl']})),"
-        f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
+        + (
+            f" a {r['class']} release that fixes {', '.join(r['securityBypass'])}, the"
+            " security advisories its pin is affected by, so it skips the cooldown"
+            if r.get("securityBypass")
+            else f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
+        )
         for r in rows
     ) + manifest_table(rows)
     changes = "\n".join(
@@ -252,16 +257,18 @@ def arm_auto_merge(
     required checks do not wait for the lanes, so a later run arms it once both have; a tip
     still unreviewed after REVIEW_STALL_DAYS fails the bump, so the run's failure alert says
     the lanes are stalled (a usage limit, a broken lane) instead of updates stopping quietly. A bump
-    whose installer manifest changed (winget-pkgs) is never armed: the new install differs
-    from the one the lock was adopted with.
+    whose release changes what the pin had (manifestChanges: a winget-pkgs installer fact, or a
+    provenance attestation the pinned npm or PyPI release carried) is never armed: the new
+    install differs from the one the lock was adopted with.
     """
     lanes_fn = check_lanes or unreviewed_lanes
     missing = lanes_fn(bump["pr"], repo, tip["sha"])
+    changed = sorted({c["field"] for r in rows for c in r.get("manifestChanges", [])})
     held = (
         f"waits for {' and '.join(missing)} on {tip['sha'][:12]}"
         if missing
-        else "the installer manifest changed; waits for review"
-        if any(r.get("manifestChanges") for r in rows)
+        else f"the release changes {', '.join(changed)}; waits for review"
+        if changed
         else None
     )
     if held:
@@ -298,6 +305,7 @@ def render_summary(results: dict[str, Any]) -> str:
     for r in results["tools"]:
         cooldown = (
             f"{r['cooldownDays']}d{' (held)' if r.get('cooldownApplied') else ''}"
+            f"{' (security fix skips it)' if r.get('securityBypass') else ''}"
             if "cooldownDays" in r
             else ""
         )

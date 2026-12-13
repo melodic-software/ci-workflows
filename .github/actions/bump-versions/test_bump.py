@@ -29,6 +29,7 @@ bump = importlib.util.module_from_spec(_spec)
 sys.modules["version_bump"] = bump
 _spec.loader.exec_module(bump)
 
+import advisories
 import pins
 import runtime
 import sources
@@ -626,6 +627,7 @@ class PublishGuardTest(unittest.TestCase):
             {"sourceType": "goproxy", "targetCooldown": 3},
             {"sourceType": "github-tag", "targetCooldown": 7},
             {"sourceType": "npm", "targetCooldown": 9},
+            {"sourceType": "winget-pkgs", "targetCooldown": 9},
         ]
         self.assertEqual(bump.tag_cooldown(rows), 7)
         self.assertEqual(bump.tag_cooldown(rows[:1]), 3)
@@ -2076,6 +2078,19 @@ def winget_cdn(url: str) -> bytes:
     return path.read_bytes().replace(b"\n", b"\r\n")
 
 
+def winget_commit(
+    date: str, *, email: str = "noreply@github.com", verified: bool = True
+) -> dict[str, Any]:
+    """One winget-pkgs commit as the commits API lists it; by default GitHub's squash commit."""
+    return {
+        "sha": "0" * 40,
+        "commit": {
+            "committer": {"email": email, "date": date},
+            "verification": {"verified": verified},
+        },
+    }
+
+
 def winget_api(path: str, **_kwargs: Any) -> tuple[int, dict[str, str], str]:
     """Recorded winget-pkgs REST response: jq 1.8.2's folder commits."""
     if "path=manifests/j/jqlang/jq/1.8.2&" in path:
@@ -2268,11 +2283,29 @@ class WingetSourceTest(WingetCase):
         self.assertEqual(dated[1].date, JQ_182_DATE, "the 'New version' commit, not the later edit")
         self.assertEqual(again[1].date, JQ_182_DATE)
         self.assertEqual(dated[0].date, runtime.UNDATED, "the pin itself is not dated")
-        self.assertIn("winget-pkgs", sources.author_dated())
+        self.assertNotIn(
+            "winget-pkgs",
+            sources.author_dated(),
+            "GitHub dates the squash commit, so auto-merge waits no second cooldown",
+        )
+
+    def test_a_first_commit_github_did_not_make_and_sign_fails_the_record(self) -> None:
+        new = self.jq_release("1.8.2", ctx=self.ctx)
+        pushed = winget_commit("2026-01-02T03:04:05Z", email="someone@example.com")
+        unsigned = winget_commit("2026-01-02T03:04:05Z", verified=False)
+        for commit in (pushed, unsigned):
+            with (
+                self.subTest(commit=commit["commit"]),
+                mock.patch.object(
+                    runtime, "gh_response", return_value=(200, {}, json.dumps([commit]))
+                ),
+                self.assertRaisesRegex(bump.BumpError, "not one GitHub made and signed"),
+            ):
+                bump.date_tags(JQ, [new], "1.8.1", ctx=runtime.RunContext())
 
     def test_a_full_commit_page_reads_the_next_for_the_first_commit(self) -> None:
-        newer = {"commit": {"committer": {"date": "2026-08-01T00:00:00Z"}}}
-        first = {"commit": {"committer": {"date": "2026-01-02T03:04:05Z"}}}
+        newer = winget_commit("2026-08-01T00:00:00Z")
+        first = winget_commit("2026-01-02T03:04:05Z")
         new = self.jq_release("1.8.2", ctx=self.ctx)
         pages: list[Response] = [
             (200, {}, json.dumps([newer] * 100)),
@@ -2895,7 +2928,7 @@ class ChangedManifestTest(unittest.TestCase):
             if not armed:
                 run.assert_not_called()
                 self.assertIn("--disable-auto", run_raw.call_args.args[0])
-                self.assertIn("installer manifest changed", pin["detail"])
+                self.assertIn("the release changes Installer count, Installers", pin["detail"])
 
     def test_the_pr_body_tables_old_and_new_values(self) -> None:
         _, rows = self.prepare()
@@ -3091,6 +3124,224 @@ class LaneGateTest(unittest.TestCase):
         self.assertEqual(
             pin["detail"], f"mergeable still UNKNOWN after {bump.MERGEABLE_TRIES} reads"
         )
+
+
+class FastTrackTest(unittest.TestCase):
+    """An each: record's overrides give an official vendor's package a zero-day cooldown."""
+
+    ENTRY: ClassVar[dict[str, Any]] = {
+        **EachTest.YAML,
+        "where": {"updates": "lock"},
+        "overrides": {"GitHub.cli": {"cooldownDays": 0, "advisories": "cli/cli"}},
+    }
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_an_override_moves_only_its_record_on_both_clocks(self) -> None:
+        tools = bump.expand_each({"winget-user": self.ENTRY})
+        gh, jq = tools["winget-user/GitHub.cli"], tools["winget-user/jqlang.jq"]
+        self.assertEqual(gh["advisories"], "cli/cli")
+        self.assertEqual(gh["source"], {"type": "winget-pkgs", "package": "GitHub.cli"})
+        self.assertNotIn("overrides", gh)
+        self.assertNotIn("cooldownDays", jq)
+        sel = bump.select([release("2.98.0", 0)], "2.97.0", POLICY, gh, NOW)
+        self.assertEqual(sel.chosen.version, "2.98.0")  # type: ignore[union-attr]
+        self.assertIsNone(bump.select([release("1.8.2", 0)], "1.8.1", POLICY, jq, NOW).chosen)
+        row = {
+            "sourceType": "github-tag",
+            "targetCooldown": bump.cooldown_days(POLICY, gh, "2.97.0", "3.0.0"),
+        }
+        self.assertEqual(bump.tag_cooldown([row]), 0, "no wait from the bot's commit either")
+
+    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+    def test_an_override_naming_no_record_or_a_record_field_fails_the_policy(self) -> None:
+        typo = {**self.ENTRY, "overrides": {"GitHub.cIi": {"cooldownDays": 0}}}
+        with self.assertRaisesRegex(SystemExit, r"overrides name no record .*GitHub\.cIi"):
+            bump.expand_each({"w": typo})
+        moved = {**self.ENTRY, "overrides": {"GitHub.cli": {"version": "x", "file": "f"}}}
+        with self.assertRaisesRegex(SystemExit, "overrides cannot set file, version"):
+            bump.expand_each({"w": moved})
+        unlocked = {**self.ENTRY, "overrides": {"Obsidian.Obsidian": {"cooldownDays": 0}}}
+        self.assertNotIn("w/Obsidian.Obsidian", bump.expand_each({"w": unlocked}))
+
+
+GH_ADVISORIES: list[dict[str, Any]] = [
+    {
+        "ghsa_id": ghsa,
+        "withdrawn_at": None,
+        "vulnerabilities": [
+            {
+                "package": {"ecosystem": "go", "name": "github.com/cli/cli/v2"},
+                "vulnerable_version_range": vulnerable,
+                "patched_versions": patched,
+            }
+        ],
+    }
+    for ghsa, vulnerable, patched in (
+        ("GHSA-mjfw-qpmw-c8p9", "<= v2.105.0", "v2.106.0"),
+        ("GHSA-q2rq-2r2v-2jm5", ">= v2.90.0, <= v2.105.0", "v2.106.0"),
+        ("GHSA-mrhx-xw2w-4289", ">= v2.10.0", "v2.106.0"),
+        ("GHSA-wjmr-j3rp-mh2g", ">= v2.51.0, <= v2.101.0", "v2.102.0"),
+    )
+]
+"""cli/cli repository advisories as its security-advisories endpoint lists them: three fixed in
+2.106.0, one whose range covers every later release, one fixed before the pin."""
+GH_FIXED_IN_2_106 = ("GHSA-mjfw-qpmw-c8p9", "GHSA-q2rq-2r2v-2jm5")
+GH_RELEASES = [release("2.107.0", 0), release("2.106.1", 0.5), release("2.106.0", 1)]
+
+
+class AdvisoryBypassTest(unittest.TestCase):
+    """The oldest release fixing the advisories that affect the pin skips the cooldown."""
+
+    def test_a_range_holds_the_versions_its_constraints_name(self) -> None:
+        def affects(text: str | None, version: tuple[int, ...]) -> bool:
+            advisory = {"vulnerabilities": [{"vulnerable_version_range": text}]}
+            return advisories.affects(advisory, version)
+
+        both = ">= v2.90.0, <= v2.105.0"
+        self.assertTrue(affects(both, (2, 105, 0)))
+        self.assertTrue(affects(both, (2, 90)))
+        self.assertFalse(affects(both, (2, 106, 0)))
+        self.assertFalse(affects(both, (2, 89, 9)))
+        self.assertTrue(affects("<= 7.7.1", (7, 7, 1, 0)), "winget's 7.7.1.0 is 7.7.1")
+        self.assertFalse(affects("< 7.7.1", (7, 7, 1, 0)))
+        self.assertFalse(affects("< lychee-v0.24.0", (0, 1, 0)), "an unparsed range covers nothing")
+        self.assertFalse(affects(None, (0, 1, 0)))
+
+    def test_the_oldest_release_fixing_the_pins_advisories_skips_the_cooldown(self) -> None:
+        self.assertIsNone(bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW).chosen)
+        sel = bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW, GH_ADVISORIES)
+        self.assertEqual(sel.chosen.version, "2.106.0", "the minimum fixed version")  # type: ignore[union-attr]
+        self.assertEqual(sel.bypass, GH_FIXED_IN_2_106)
+        self.assertEqual(sel.latest.version, "2.107.0")  # type: ignore[union-attr]
+
+    def test_an_advisory_fixed_later_moves_the_bypass_to_that_release(self) -> None:
+        later = {"ghsa_id": "GHSA-late", "vulnerabilities": [{"vulnerable_version_range": "< 2.106.1"}]}
+        sel = bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW, [*GH_ADVISORIES, later])
+        self.assertEqual(sel.chosen.version, "2.106.1")  # type: ignore[union-attr]
+        self.assertEqual(sel.bypass, ("GHSA-late", *GH_FIXED_IN_2_106))
+
+    def test_no_bypass_once_aged_withdrawn_or_with_the_pin_unaffected(self) -> None:
+        aged = [release("2.107.0", 5), release("2.106.0", 6)]
+        sel = bump.select(aged, "2.105.0", POLICY, THIRD, NOW, GH_ADVISORIES)
+        self.assertEqual(sel.chosen.version, "2.107.0")  # type: ignore[union-attr]
+        self.assertEqual(sel.bypass, ())
+        withdrawn = [{**a, "withdrawn_at": "2026-12-01T00:00:00Z"} for a in GH_ADVISORIES]
+        self.assertIsNone(bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW, withdrawn).chosen)
+        self.assertIsNone(
+            bump.select(GH_RELEASES, "2.106.0", POLICY, THIRD, NOW, GH_ADVISORIES).chosen
+        )
+
+    def resolve(
+        self, tool: dict[str, Any], releases: list[sources.Release], answer: Response
+    ) -> tuple[dict[str, Any], mock.Mock]:
+        row: dict[str, Any] = {"tool": "gh"}
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(bump.resolve_mod, "list_releases", return_value=releases),
+            mock.patch.object(bump.resolve_mod, "planned_edits", return_value=([], "checked")),
+            mock.patch.object(runtime, "gh_response", return_value=answer) as gh,
+        ):
+            pin = Path(tmp, "pin.txt")
+            pin.write_text("gh=2.105.0\n", encoding="utf-8")
+            pinned = {**tool, "file": str(pin), "version": {"regex": r"^gh=([0-9.]+)$"}}
+            bump.resolve_tool(row, pinned, POLICY, NOW, Path(tmp) / "work")
+        return row, gh
+
+    def test_resolve_reads_advisories_only_while_the_cooldown_holds_a_release(self) -> None:
+        tool = {**THIRD, "source": {"type": "github-release", "repo": "cli/cli", "tagPrefix": "v"}}
+        listed: Response = (200, {}, json.dumps(GH_ADVISORIES))
+        row, gh = self.resolve(tool, GH_RELEASES, listed)
+        self.assertEqual(gh.call_count, 1)
+        self.assertTrue(gh.call_args.args[0].startswith("repos/cli/cli/security-advisories?"))
+        self.assertEqual(row["target"], "2.106.0")
+        self.assertEqual(row["securityBypass"], list(GH_FIXED_IN_2_106))
+        self.assertEqual(row["targetCooldown"], 0)
+        self.assertEqual(bump.tag_cooldown([{**row, "sourceType": "github-tag"}]), 0)
+        body = bump.pr_body(
+            {"paths": [], "targets": "t"}, [{**row, "class": "third-party", "edits": []}], "u", "p", []
+        )
+        self.assertIn(f"fixes {', '.join(GH_FIXED_IN_2_106)}", body)
+
+        _, gh = self.resolve(tool, [release("2.106.0", 10)], listed)
+        gh.assert_not_called()
+
+        no_repo = {**THIRD, "source": {"type": "npm", "package": "gh"}, "advisories": "cli/cli"}
+        row, gh = self.resolve(no_repo, GH_RELEASES, listed)
+        self.assertEqual(gh.call_count, 1)
+        self.assertEqual(row["target"], "2.106.0")
+
+    def test_an_unread_advisory_list_keeps_the_cooldown_and_says_so(self) -> None:
+        tool = {**THIRD, "source": {"type": "github-release", "repo": "cli/cli", "tagPrefix": "v"}}
+        row, _ = self.resolve(tool, GH_RELEASES, (403, {}, "{}"))
+        self.assertEqual(row["outcome"], "held-by-cooldown")
+        self.assertIsNone(row["target"])
+        self.assertEqual(row["detail"], "cooldown kept: cli/cli security advisories unread (HTTP 403)")
+
+
+class ProvenanceDropTest(unittest.TestCase):
+    """A release lacking the provenance attestation its pin carried waits for review."""
+
+    def setUp(self) -> None:
+        lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
+        lanes.start()
+        self.addCleanup(lanes.stop)
+        self.ctx = runtime.RunContext()
+
+    def test_npm_flags_a_lost_attestation_and_not_a_gained_one(self) -> None:
+        attested = {"dist": {"attestations": {"url": "u"}}}
+        doc = {
+            "time": {v: NOW.isoformat() for v in ("1.0.0", "1.1.0", "1.2.0")},
+            "versions": {"1.0.0": attested, "1.1.0": {"dist": {}}, "1.2.0": attested},
+        }
+        source = {"type": "npm", "package": "p"}
+        with mock.patch.object(runtime, "http_json", return_value=doc):
+            rels = {r.version: r for r in bump.list_releases(source, POLICY, NOW, ctx=self.ctx)}
+        lost = npm.provenance_changes(source, "1.0.0", rels["1.1.0"], self.ctx)
+        self.assertEqual(lost, [{"field": "Provenance attestation", "old": "present", "new": "absent"}])
+        self.assertEqual(npm.provenance_changes(source, "1.1.0", rels["1.2.0"], self.ctx), [])
+
+    def test_pypi_flags_fewer_attested_files_than_the_pin(self) -> None:
+        def files(version: str) -> list[dict[str, Any]]:
+            return [
+                {"filename": f"p-{version}{ext}", "upload_time_iso_8601": NOW.isoformat()}
+                for ext in (".tar.gz", "-py3-none-any.whl")
+            ]
+
+        doc = {"releases": {v: files(v) for v in ("1.0.0", "1.1.0", "1.2.0")}}
+        unattested = {"p-1.1.0-py3-none-any.whl"}
+        simple = {
+            "files": [
+                {"filename": f["filename"], "provenance": None if f["filename"] in unattested else "u"}
+                for v in doc["releases"].values()
+                for f in v
+            ]
+        }
+        source = {"type": "pypi", "package": "p"}
+
+        def http_json(url: str, *_: Any) -> Any:
+            return simple if "/simple/" in url else doc
+
+        with mock.patch.object(runtime, "http_json", side_effect=http_json):
+            rels = {r.version: r for r in bump.list_releases(source, POLICY, NOW, ctx=self.ctx)}
+            lost = pypi.provenance_changes(source, "1.0.0", rels["1.1.0"], self.ctx)
+            kept = pypi.provenance_changes(source, "1.0.0", rels["1.2.0"], self.ctx)
+        self.assertEqual(
+            lost, [{"field": "Provenance attestation", "old": "2 of 2 files", "new": "1 of 2 files"}]
+        )
+        self.assertEqual(kept, [])
+
+    def test_a_lost_attestation_is_never_armed(self) -> None:
+        row = {"manifestChanges": [{"field": "Provenance attestation", "old": "present", "new": "absent"}]}
+        pin: dict[str, Any] = {"pr": 9, "tagCooldown": 0}
+        now = dt.datetime.now(dt.UTC).isoformat()
+        with (
+            mock.patch.object(runtime, "run") as run,
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED),
+        ):
+            bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
+        run.assert_not_called()
+        self.assertFalse(pin["autoMerge"])
+        self.assertEqual(pin["detail"], "the release changes Provenance attestation; waits for review")
 
 
 if __name__ == "__main__":

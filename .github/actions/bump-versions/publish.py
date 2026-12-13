@@ -15,7 +15,7 @@ import prepare as prepare_mod
 import runtime
 from runtime import BumpError, failure_text
 
-SIGNER_EMAIL = "noreply@github.com"
+SIGNER_EMAIL = runtime.GITHUB_COMMITTER
 
 
 @dataclass(frozen=True)

@@ -10,6 +10,14 @@ publish  commits each prepared bump through the API (so GitHub signs it) to
 summary  writes the run's measurement table and fails when any tool failed or was deferred by
          a GitHub rate limit, so a throttled run never passes quietly.
 
+A release waits the policy's cooldownDays for its change class (own, patch, minor, major),
+else the standards dependabot policy's. A tool's own cooldownDays wins, and an each: entry's
+overrides give one record its own tool keys, so `cooldownDays: 0` moves an official vendor's
+release as soon as it publishes. The oldest release that fixes the published security
+advisories affecting the pin, read from the tool's `advisories` repository (default: its
+source's repo), skips the cooldown. Verification runs for every bump, and one whose release
+changes what the pin had (an installer fact, a provenance attestation) waits for review.
+
 Every run writes <out>/results.json: one row per tool with the current and latest version,
 release date, days behind, the cooldown or exception applied, and the outcome, and one row
 per bump with its tools, pull request and outcome.

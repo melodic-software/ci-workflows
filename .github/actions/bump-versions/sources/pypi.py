@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import runtime
@@ -36,17 +36,70 @@ def parse_releases(doc: dict[str, Any]) -> list[Release]:
     return out
 
 
+@dataclass
+class _PyPIState:
+    """One run's PyPI reads per package: JSON API `releases` and simple API files by name."""
+
+    releases: dict[str, Any] = field(default_factory=dict)
+    simple: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
+
+
+def _state(ctx: RunContext) -> _PyPIState:
+    return ctx.state("pypi", _PyPIState)
+
+
+def simple_files(package: str, ctx: RunContext) -> dict[str, dict[str, Any]]:
+    """The simple API's files for package by filename, read once per run."""
+    state = _state(ctx)
+    if package not in state.simple:
+        simple = runtime.http_json(
+            f"https://pypi.org/simple/{package}/", "application/vnd.pypi.simple.v1+json"
+        )
+        state.simple[package] = {f["filename"]: f for f in simple["files"]}
+    return state.simple[package]
+
+
 def list_releases(
-    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, _ctx: RunContext
+    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, ctx: RunContext
 ) -> list[Release]:
-    return parse_releases(runtime.http_json(f"https://pypi.org/pypi/{source['package']}/json"))
+    doc = runtime.http_json(f"https://pypi.org/pypi/{source['package']}/json")
+    _state(ctx).releases[source["package"]] = doc.get("releases", {})
+    return parse_releases(doc)
 
 
 def release_url(source: dict[str, Any], rel: Release) -> str:
     return f"https://pypi.org/project/{source['package']}/{rel.version}/"
 
 
-def verify(_verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> str:
+def provenance_changes(
+    source: dict[str, Any], current: str, rel: Release, ctx: RunContext
+) -> list[dict[str, str]]:
+    """Fewer of the chosen release's files carry a PEP 740 attestation than the pin's: from
+    all to some or none, or from some to none, so the bump waits for review."""
+    package = source["package"]
+    pinned = [
+        f["filename"]
+        for f in _state(ctx).releases.get(package, {}).get(current) or []
+        if not f.get("yanked")
+    ]
+    if not pinned:
+        return []
+    chosen = [f["filename"] for f in _meta(rel).files]
+    files = simple_files(package, ctx)
+
+    def attested(names: list[str]) -> tuple[int, str]:
+        """0 for no attested file, 1 for some, 2 for all; and how many of how many."""
+        n = sum(1 for name in names if files.get(name, {}).get("provenance"))
+        level = 0 if n == 0 else 2 if n == len(names) else 1
+        return level, f"{n} of {len(names)} files"
+
+    old, new = attested(pinned), attested(chosen)
+    if new[0] < old[0]:
+        return [{"field": "Provenance attestation", "old": old[1], "new": new[1]}]
+    return []
+
+
+def verify(verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> str:
     package = source["package"]
     meta = _meta(rel)
     files = [
@@ -56,11 +109,9 @@ def verify(_verifier: RegistryVerifier, source: dict[str, Any], rel: Release) ->
     ]
     if len(files) != len(meta.files):
         raise BumpError(f"PyPI lists a {package} {rel.version} file with no sha256")
-    simple = runtime.http_json(
-        f"https://pypi.org/simple/{package}/", "application/vnd.pypi.simple.v1+json"
-    )
+    simple = simple_files(package, verifier.ctx)
     names = {f["filename"] for f in files}
-    listed = {f["filename"]: f for f in simple["files"] if f["filename"] in names}
+    listed = {name: f for name, f in simple.items() if name in names}
     for f in files:
         if (
             listed.get(f["filename"], {}).get("hashes", {}).get("sha256")
@@ -80,4 +131,5 @@ SOURCE = SourceType(
     list=list_releases,
     url=release_url,
     verify=verify,
+    changes=provenance_changes,
 )

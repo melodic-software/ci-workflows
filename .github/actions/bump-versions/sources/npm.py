@@ -45,11 +45,34 @@ def parse_releases(doc: dict[str, Any]) -> list[Release]:
     return out
 
 
+def _versions(ctx: RunContext) -> dict[str, dict[str, Any]]:
+    """Each package's packument `versions`, as list_releases read them this run."""
+    return ctx.state("npm", dict)
+
+
 def list_releases(
-    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, _ctx: RunContext
+    source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, ctx: RunContext
 ) -> list[Release]:
     url = f"{NPM_REGISTRY}/{quote(source['package'], safe='@')}"
-    return parse_releases(runtime.http_json(url))
+    doc = runtime.http_json(url)
+    _versions(ctx)[source["package"]] = doc.get("versions", {})
+    return parse_releases(doc)
+
+
+def provenance_changes(
+    source: dict[str, Any], current: str, rel: Release, ctx: RunContext
+) -> list[dict[str, str]]:
+    """A provenance attestation the pinned version carried and the chosen one lacks.
+
+    A release without the provenance its predecessor had may have been published outside the
+    project's own build, as with a stolen token, so the bump waits for review.
+    """
+    pinned = _versions(ctx).get(source["package"], {}).get(current) or {}
+    dist = pinned.get("dist")
+    had = isinstance(dist, dict) and bool(dist.get("attestations"))
+    if had and not _meta(rel).dist.get("attestations"):
+        return [{"field": "Provenance attestation", "old": "present", "new": "absent"}]
+    return []
 
 
 def release_url(source: dict[str, Any], rel: Release) -> str:
@@ -112,4 +135,5 @@ SOURCE = SourceType(
     list=list_releases,
     url=release_url,
     verify=verify,
+    changes=provenance_changes,
 )
