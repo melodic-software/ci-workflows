@@ -22,6 +22,7 @@ All routes are served exclusively over IPv4 loopback (`127.0.0.1`), read-only (`
 
 The overview lists active repositories, high priority alerts, and failed delivery targets. Select a repository to apply that scope across topics. A combined report requires an explicit return to all repositories. Collection errors appear above the selected view.
 
+- Historical totals include this collector's eligible cached artifacts. Two machines can report identical open PRs and different historical costs or check counts. Compare each total with its own snapshot and avoid adding overlapping histories together.
 - GET forms and links carry `view`, `repo`, `q`, `filter`, `group`, `open`, `page`, and `size` (6, 12, 24 or 48 rows). Searches match all words across visible cells and record details. The API is unfiltered.
 - Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. Bookmark a URL to retain preferences. `pause=1` stops page refresh while collection continues.
 - Add a topic to `dashboard/query.ts` and register its listing in `dashboard/monitor.ts`. A listing reads the normalized view model and declares whether it requires combined data. Source adapters and collection stay outside the renderer.

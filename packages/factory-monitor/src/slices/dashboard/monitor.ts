@@ -44,23 +44,24 @@ import {
 interface Page {
   list: (vm: Model, q: Query) => Listing;
   combined?: boolean;
+  historical?: boolean;
 }
 const pages: Record<Exclude<Topic, "overview">, Page> = {
-  alerts: { list: alerts },
-  slow: { list: slowChecks },
+  alerts: { list: alerts, historical: true },
+  slow: { list: slowChecks, historical: true },
   main: { list: mainBranch },
   repositories: { list: repositories },
   pulls: { list: pulls },
   configuration: { list: configuration },
-  targets: { list: targets, combined: true },
-  activity: { list: activity },
-  metrics: { list: metrics },
-  workflows: { list: workflows, combined: true },
-  limits: { list: limits },
-  models: { list: costBy, combined: true },
-  credentials: { list: costBy, combined: true },
+  targets: { list: targets, combined: true, historical: true },
+  activity: { list: activity, historical: true },
+  metrics: { list: metrics, historical: true },
+  workflows: { list: workflows, combined: true, historical: true },
+  limits: { list: limits, historical: true },
+  models: { list: costBy, combined: true, historical: true },
+  credentials: { list: costBy, combined: true, historical: true },
   collection: { list: collection, combined: true },
-  traces: { list: traces },
+  traces: { list: traces, historical: true },
   worktrees: { list: worktrees },
   sources: { list: sources, combined: true },
 };
@@ -119,7 +120,18 @@ function content(vm: Model, q: Query, repos: string[]) {
       heading +
       `<p class="empty-state">This report combines all repositories. <a href="${target(q, q.view, { repo: "" })}">View combined report</a></p>`
     );
-  return heading + renderListing(q, page.list(vm, q));
+  const list = page.list(vm, q);
+  const local =
+    page.historical &&
+    vm.snapshot.collector &&
+    vm.snapshot.collector.discoveryMode !== "offline" &&
+    !(q.repo && (q.view === "metrics" || q.view === "activity"));
+  if (local) {
+    const note =
+      "Historical totals reflect records available to this collector and can vary by machine.";
+    list.note = [list.note, note].filter(Boolean).join(" ");
+  }
+  return heading + renderListing(q, list);
 }
 
 export function renderMonitor(vm: Model, params: URLSearchParams) {
