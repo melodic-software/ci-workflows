@@ -411,7 +411,7 @@ jobs:
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           CONFIG_PATH: ${{ inputs.config-path }}
           DETECT: ${{ steps.detect.outcome }}
@@ -439,7 +439,9 @@ jobs:
           VULTURE: ${{ steps.static_analysis.outputs.vulture-outcome || steps.static_analysis.outcome }}
           AST_GREP: ${{ steps.static_analysis.outputs.ast-grep-outcome || steps.static_analysis.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
-        run: node .github/scripts/stage-workflow-payload.mjs checks-outcome-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:checks-outcome-payload
 
       - name: Evaluate check outcomes and write summary
         id: outcome

@@ -386,6 +386,20 @@ jobs:
           - name: Test markdownlint config resolution
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
             run: bash .github/actions/markdownlint/run.test.sh
+      - name: Audit this repository with the zizmor action
+        id: zizmor
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
+        uses: $/.github/actions/zizmor
+        with:
+          paths: .github
+          config: .github/zizmor.yml
+      - name: Audit every public caller of pr-audit-workflows.yml
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
+        env:
+          ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
+          GH_TOKEN: ${{ github.token }}
+          SKIP_REPOSITORY: ${{ github.repository }}
+        run: bash .github/actions/zizmor/fleet-check.sh
       - name: Set up Node
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -524,20 +538,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           REPOSITORY: ${{ github.repository }}
         run: node .github/scripts/check-workflow-call-surface.cjs "$BASE_SHA" "$REPOSITORY"
-      - name: Audit this repository with the zizmor action
-        id: zizmor
-        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
-        uses: $/.github/actions/zizmor
-        with:
-          paths: .github
-          config: .github/zizmor.yml
-      - name: Audit every public caller of pr-audit-workflows.yml
-        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
-        env:
-          ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
-          GH_TOKEN: ${{ github.token }}
-          SKIP_REPOSITORY: ${{ github.repository }}
-        run: bash .github/actions/zizmor/fleet-check.sh
 
   pr-audit-workflows:
     name: PR Audit Workflows

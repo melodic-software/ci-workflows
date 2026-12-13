@@ -1,13 +1,15 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
+const {
+  runFactoryBashStep,
+  runFactoryScriptStep,
+} = require("./factory-script-test-helper.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -395,11 +397,9 @@ test("factory-work.yml resolves PR template in select-wip-slot and normalizes pu
     const normalizedBodyFile = path.join(tmp, "custom-pr-body.md");
     const ghOut = path.join(tmp, "custom-gh-out");
     fs.writeFileSync(ghOut, "", "utf8");
-    const prep = spawnSync("bash", ["-c", prepareStep.run], {
+    const prep = runFactoryBashStep(prepareStep, {
       cwd: REPO_ROOT,
-      encoding: "utf8",
       env: {
-        ...process.env,
         SELECTED_ISSUE: "42",
         REQUIRED_SECTIONS: resolvedFallback.outputs["required-sections"],
         ARTIFACT_NAME: artifactName,

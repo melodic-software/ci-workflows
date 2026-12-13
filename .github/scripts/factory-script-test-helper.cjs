@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -16,6 +17,7 @@ const ACTION_DIR = path.resolve(
 const ACTION_FILE = path.join(ACTION_DIR, "action.yml");
 
 let cachedWrapperScript = null;
+let cachedBashWrapperScript = null;
 
 function loadWrapperScript() {
   if (cachedWrapperScript === null) {
@@ -30,7 +32,20 @@ function loadWrapperScript() {
   return cachedWrapperScript;
 }
 
-async function runFactoryScriptStep(step, { github, context, core, env = {} }) {
+function loadBashWrapperScript() {
+  if (cachedBashWrapperScript === null) {
+    const doc = parseWorkflow(fs.readFileSync(ACTION_FILE, "utf8"));
+    const bashStep = doc.runs?.steps?.find((s) => s.id === "bash");
+    assert.ok(
+      bashStep?.run,
+      "run-factory-script action must define bash step run script",
+    );
+    cachedBashWrapperScript = bashStep.run;
+  }
+  return cachedBashWrapperScript;
+}
+
+function assertFactoryScriptStep(step) {
   assert.equal(
     step?.uses,
     `$/.github/actions/run-factory-script`,
@@ -41,6 +56,10 @@ async function runFactoryScriptStep(step, { github, context, core, env = {} }) {
     "string",
     `step "${step?.name || step?.id || "<unnamed>"}" must pass with.script`,
   );
+}
+
+async function runFactoryScriptStep(step, { github, context, core, env = {} }) {
+  assertFactoryScriptStep(step);
   const previous = {};
   const merged = {
     ACTION_PATH: ACTION_DIR,
@@ -75,4 +94,29 @@ async function runFactoryScriptStep(step, { github, context, core, env = {} }) {
   }
 }
 
-module.exports = { ACTION_DIR, loadWrapperScript, runFactoryScriptStep };
+function runFactoryBashStep(step, { cwd, env = {} } = {}) {
+  assertFactoryScriptStep(step);
+  assert.equal(
+    step?.with?.runner,
+    "bash",
+    `step "${step?.name || step?.id || "<unnamed>"}" must set with.runner: bash`,
+  );
+  return spawnSync("bash", ["-c", loadBashWrapperScript()], {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      ...env,
+      GITHUB_ACTION_PATH: ACTION_DIR,
+      FACTORY_SCRIPT: step.with.script,
+    },
+  });
+}
+
+module.exports = {
+  ACTION_DIR,
+  loadBashWrapperScript,
+  loadWrapperScript,
+  runFactoryBashStep,
+  runFactoryScriptStep,
+};

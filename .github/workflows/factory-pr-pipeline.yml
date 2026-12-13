@@ -4,9 +4,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: >-
-          Runner label for PR pipeline jobs. Required with no default so
-          private callers cannot silently bill GitHub-hosted runners.
+        description: Runner label for PR pipeline jobs (required; no default so private callers never bill GitHub-hosted runners).
         type: string
         required: true
       pr-number:
@@ -22,9 +20,7 @@ on:
         type: string
         default: ''
       stage:
-        description: >-
-          Composable stage selector (`all`, `code-review`, `security-review`,
-          `merge-risk`, `spec-verify`, or `bugbot-triage`).
+        description: Composable stage selector (`all`, `code-review`, `security-review`, `merge-risk`, `spec-verify`, or `bugbot-triage`).
         type: string
         default: all
       config-path:
@@ -314,7 +310,7 @@ jobs:
           payload-file: ${{ runner.temp }}/select-paths-payload.json
           write-summary: 'false'
 
-      - name: Extract local unified diff patches and stage partition payload
+      - name: Extract local unified diff patches
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -322,17 +318,8 @@ jobs:
           HEAD_SHA: ${{ inputs.head-sha }}
           MERGE_BASE: ${{ steps.git-diff.outputs.merge-base }}
           ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
-          META_FILE: ${{ runner.temp }}/pr-meta.json
-          RAW_FILE: ${{ runner.temp }}/diff-raw.bin
-          NUMSTAT_FILE: ${{ runner.temp }}/diff-numstat.bin
           PATHS_FILE: ${{ runner.temp }}/diff-paths.bin
           PATCH_FILE: ${{ runner.temp }}/diff-patches.patch
-          CONTEXT_DIR: ${{ runner.temp }}/pr-context-dir
-          SHARDS_DIR: ${{ runner.temp }}/pr-shards-dir
-          RISK_FILE: ${{ runner.temp }}/pr-risk-input.json
-          PARTITION_PAYLOAD: ${{ runner.temp }}/partition-payload.json
-          CONTEXT_ARTIFACT: ${{ steps.fetch.outputs.context-artifact }}
-          SHARD_PREFIX: ${{ steps.fetch.outputs.shard-artifact-prefix }}
         run: |
           set -euo pipefail
           : >"$PATCH_FILE"
@@ -344,7 +331,26 @@ jobs:
               xargs -0 -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff \
               --no-color --no-ext-diff --no-textconv --find-renames --find-copies-harder "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
           fi
-          node .github/scripts/stage-workflow-payload.mjs pr-partition-payload
+
+      - name: Stage PR partition payload
+        uses: $/.github/actions/run-factory-script
+        env:
+          HEAD_SHA: ${{ inputs.head-sha }}
+          MERGE_BASE: ${{ steps.git-diff.outputs.merge-base }}
+          ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
+          META_FILE: ${{ runner.temp }}/pr-meta.json
+          RAW_FILE: ${{ runner.temp }}/diff-raw.bin
+          NUMSTAT_FILE: ${{ runner.temp }}/diff-numstat.bin
+          PATCH_FILE: ${{ runner.temp }}/diff-patches.patch
+          CONTEXT_DIR: ${{ runner.temp }}/pr-context-dir
+          SHARDS_DIR: ${{ runner.temp }}/pr-shards-dir
+          RISK_FILE: ${{ runner.temp }}/pr-risk-input.json
+          PARTITION_PAYLOAD: ${{ runner.temp }}/partition-payload.json
+          CONTEXT_ARTIFACT: ${{ steps.fetch.outputs.context-artifact }}
+          SHARD_PREFIX: ${{ steps.fetch.outputs.shard-artifact-prefix }}
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-partition-payload
 
       - name: Partition PR diff into adaptive shards
         id: partition
@@ -413,7 +419,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 02 artifact
         if: ${{ steps.partition.outputs.shard-02-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -423,7 +428,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 03 artifact
         if: ${{ steps.partition.outputs.shard-03-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -433,7 +437,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 04 artifact
         if: ${{ steps.partition.outputs.shard-04-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -443,7 +446,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 05 artifact
         if: ${{ steps.partition.outputs.shard-05-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -453,7 +455,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 06 artifact
         if: ${{ steps.partition.outputs.shard-06-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -463,7 +464,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 07 artifact
         if: ${{ steps.partition.outputs.shard-07-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -473,7 +473,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 08 artifact
         if: ${{ steps.partition.outputs.shard-08-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -483,7 +482,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 09 artifact
         if: ${{ steps.partition.outputs.shard-09-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -493,7 +491,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 10 artifact
         if: ${{ steps.partition.outputs.shard-10-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -503,7 +500,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
           overwrite: false
-
       - name: Upload PR shard 11 artifact
         if: ${{ steps.partition.outputs.shard-11-dir != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -527,8 +523,10 @@ jobs:
       - name: Check standards repository opt-in for Dependabot policy
         id: standards-opt-in
         if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
-        shell: bash
-        run: node .github/scripts/stage-workflow-payload.mjs standards-opt-in
+        uses: $/.github/actions/run-factory-script
+        with:
+          runner: bash
+          script: stage-workflow-payload:standards-opt-in
 
       - name: Download standards Dependabot policy
         id: standards-policy
@@ -538,14 +536,16 @@ jobs:
 
       - name: Stage Dependabot tier payload
         if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
           RAW_FILE: ${{ runner.temp }}/diff-raw.bin
           PAYLOAD_FILE: ${{ runner.temp }}/dependabot-tier-payload.json
           STANDARDS_OPT_IN: ${{ steps.standards-opt-in.outputs.opted-in }}
           STANDARDS_DIR: ${{ steps.standards-policy.outputs.path }}
-        run: node .github/scripts/stage-workflow-payload.mjs dependabot-tier-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:dependabot-tier-payload
 
       - name: Classify Dependabot policy tier
         id: dependabot
@@ -560,7 +560,7 @@ jobs:
 
       - name: Compute composable stage plan
         id: plan
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           STAGE: ${{ inputs.stage }}
           CODE_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['stage-enabled'] }}
@@ -572,7 +572,9 @@ jobs:
           SEC_SKIP_REASON: ${{ steps.risk-and-trace.outputs.security-review-skip-reason }}
           DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
           DAG_PAYLOAD: ${{ runner.temp }}/stage-dag-payload.json
-        run: node .github/scripts/stage-workflow-payload.mjs pr-plan-stages
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-plan-stages
 
       - name: Plan PR pipeline stage DAG
         id: dag
@@ -846,14 +848,7 @@ jobs:
 
   publish-pipeline-verdict:
     name: Publish Pipeline Verdict
-    needs:
-      - resolve-pr-context
-      - review-code
-      - review-security
-      - review-security-sync
-      - verify-spec
-      - verify-spec-sync
-      - triage-bot-threads
+    needs: [resolve-pr-context, review-code, review-security, review-security-sync, verify-spec, verify-spec-sync, triage-bot-threads]
     if: ${{ always() && !cancelled() }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
@@ -906,7 +901,7 @@ jobs:
           allow-preinstalled: 'true'
 
       - name: Stage fallback wait and verdict reducer payload
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -935,7 +930,9 @@ jobs:
           OTEL_DIR: ${{ runner.temp }}/otel-outputs
           COMMENTS_FILE: ${{ runner.temp }}/pr-comments.json
           REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
-        run: node .github/scripts/stage-workflow-payload.mjs pr-reduce-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-reduce-payload
 
       - name: Await Codex fallback and fetch PR comments
         id: codex-wait
@@ -957,7 +954,7 @@ jobs:
 
       - name: Stage PR verdict comment payload
         if: ${{ !cancelled() }}
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           HEAD_SHA: ${{ inputs.head-sha }}
           REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
@@ -969,7 +966,9 @@ jobs:
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-pr-verdict-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-pr-verdict-comment.md
-        run: node .github/scripts/stage-workflow-payload.mjs pr-verdict-comment-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-verdict-comment-payload
 
       - name: Render PR verdict comment
         if: ${{ !cancelled() }}

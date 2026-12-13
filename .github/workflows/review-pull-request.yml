@@ -242,7 +242,7 @@ jobs:
 
       - name: Check configured switches and credentials
         id: cred
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           METERED_ON: ${{ vars.METERED_API_KEYS_ENABLED }}
           LEGACY_API_OFF: ${{ vars.CLAUDE_API_KEYS_DISABLED }}
@@ -263,7 +263,9 @@ jobs:
           CODE_PROV: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.provider }}
           SEC_PROV: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.provider }}
           SPEC_PROV: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.provider }}
-        run: bash .github/scripts/automation-pr-switch-matrix.sh
+        with:
+          runner: bash
+          script: automation-pr-switch-matrix.sh
 
       - name: Fetch PR metadata, review threads, and open PR files
         id: fetch
@@ -337,8 +339,8 @@ jobs:
               "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
           fi
 
-      - name: Stage overlap and partition payloads
-        shell: bash
+      - name: Stage diff partition payload
+        uses: $/.github/actions/run-automation-script
         env:
           ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
@@ -353,12 +355,19 @@ jobs:
           PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
           RISK_FILE: ${{ runner.temp }}/merge-risk-input.json
           PARTITION_PAYLOAD: ${{ runner.temp }}/partition-payload.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-partition-payload
+
+      - name: Stage open PR overlap payload
+        uses: $/.github/actions/run-automation-script
+        env:
+          RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           OVERLAP_PAYLOAD: ${{ runner.temp }}/pr-overlap-payload.json
-        run: |
-          set -euo pipefail
-          node .github/scripts/stage-workflow-payload.mjs pr-partition-payload
-          node .github/scripts/stage-workflow-payload.mjs pr-overlap-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-overlap-payload
 
       - name: Partition PR diff
         id: partition
@@ -394,23 +403,32 @@ jobs:
           command: detect-open-pr-overlap
           payload-file: ${{ runner.temp }}/pr-overlap-payload.json
 
-      - name: Resolve Dependabot policy tier
+      - name: Check standards repository opt-in for Dependabot policy
+        id: standards-opt-in
         if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
+        uses: $/.github/actions/run-automation-script
+        with:
+          runner: bash
+          script: stage-workflow-payload:standards-opt-in
+
+      - name: Resolve Dependabot policy tier
+        if: ${{ steps.fetch.outputs.is-dependabot == 'true' && steps.standards-opt-in.outputs.opted-in == 'true' }}
+        continue-on-error: true
         id: standards
         uses: $/.github/actions/download-standards
 
       - name: Stage Dependabot payload
         if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
+          STANDARDS_OPT_IN: ${{ steps.standards-opt-in.outputs.opted-in }}
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
           RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
           PAYLOAD_FILE: ${{ runner.temp }}/dependabot-tier-payload.json
-        run: |
-          set -euo pipefail
-          eval "$(node .github/scripts/stage-workflow-payload.mjs standards-opt-in | tr '\n' ' ')"
-          STANDARDS_OPT_IN="${opted-in:-false}" node .github/scripts/stage-workflow-payload.mjs dependabot-tier-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:dependabot-tier-payload
 
       - name: Classify Dependabot tier
         id: dependabot
@@ -424,7 +442,7 @@ jobs:
 
       - name: Plan enabled review stages
         id: plan
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           STAGE: ${{ inputs.stage }}
           CODE_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['stage-enabled'] }}
@@ -436,7 +454,9 @@ jobs:
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
           DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
           DAG_PAYLOAD: ${{ runner.temp }}/stage-dag-payload.json
-        run: node .github/scripts/stage-workflow-payload.mjs pr-plan-stages
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-plan-stages
 
       - name: Plan review stage execution DAG
         id: dag
@@ -643,7 +663,7 @@ jobs:
 
       - name: Stage reduction input and poll Codex fallback
         id: prepare-reduce
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -672,7 +692,9 @@ jobs:
           SWITCH_FLAGS: ${{ needs.resolve-pr-context.outputs.switch-flags }}
           IS_SAME_REPO: ${{ needs.resolve-pr-context.outputs.is-same-repo }}
           REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
-        run: node .github/scripts/stage-workflow-payload.mjs pr-reduce-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-reduce-payload
 
       - name: Await Codex fallback review when triggered
         if: ${{ !cancelled() }}
@@ -696,7 +718,7 @@ jobs:
 
       - name: Stage sticky verdict comment payload
         if: ${{ !cancelled() }}
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
           HEAD_SHA: ${{ needs.resolve-pr-context.outputs.head-sha }}
@@ -709,7 +731,9 @@ jobs:
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           COMMENT_PAYLOAD: ${{ runner.temp }}/pr-verdict-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/pr-verdict-comment.md
-        run: node .github/scripts/stage-workflow-payload.mjs pr-verdict-comment-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-verdict-comment-payload
 
       - name: Render sticky verdict comment
         if: ${{ !cancelled() }}

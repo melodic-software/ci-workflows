@@ -165,8 +165,36 @@ test("factory-checks.yml runs composite checks sequentially after comment_lint a
       "run-factory-core",
       "cli.mjs",
     );
+    const scriptActionDoc = parseWorkflow(
+      fs.readFileSync(
+        path.join(
+          REPO_ROOT,
+          ".github",
+          "actions",
+          "run-factory-script",
+          "action.yml",
+        ),
+        "utf8",
+      ),
+    );
+    const bashDispatcher = scriptActionDoc.runs.steps.find(
+      (step) => step.id === "bash",
+    );
+    assert.ok(bashDispatcher?.run);
+    assert.equal(stageStep.uses, "$/.github/actions/run-factory-script");
+    assert.equal(
+      stageStep.with?.script,
+      "stage-workflow-payload:checks-outcome-payload",
+    );
     const baseEnv = {
       ...process.env,
+      GITHUB_ACTION_PATH: path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "run-factory-script",
+      ),
+      FACTORY_SCRIPT: stageStep.with.script,
       CONFIG_PATH: ".factory.json",
       OUTCOME_PAYLOAD: payloadFile,
       ...Object.fromEntries(
@@ -175,7 +203,7 @@ test("factory-checks.yml runs composite checks sequentially after comment_lint a
           .map((k) => [k, "success"]),
       ),
     };
-    const stagePass = spawnSync("bash", ["-c", stageStep.run], {
+    const stagePass = spawnSync("bash", ["-c", bashDispatcher.run], {
       encoding: "utf8",
       env: baseEnv,
     });
@@ -198,7 +226,7 @@ test("factory-checks.yml runs composite checks sequentially after comment_lint a
     );
 
     fs.writeFileSync(outFile, "");
-    const stageFail = spawnSync("bash", ["-c", stageStep.run], {
+    const stageFail = spawnSync("bash", ["-c", bashDispatcher.run], {
       encoding: "utf8",
       env: { ...baseEnv, MARKDOWN: "failure" },
     });
@@ -831,13 +859,17 @@ test("run-factory-core and factory workflows ensure node before running node com
     [
       "factory-pr-pipeline.yml",
       "publish-pipeline-verdict",
-      "stage-workflow-payload.mjs",
+      "stage-workflow-payload:pr-reduce-payload",
     ],
     ["factory-pr-pipeline-merge.yml", "reconcile-merge", "run-factory-core"],
     ["factory-pr-pipeline-unblock.yml", "publish-unblock", "run-factory-core"],
     ["factory-dossier.yml", "publish-dossier", "run-factory-core"],
     ["factory-intake.yml", "apply-triage", "run-factory-core"],
-    ["factory-work.yml", "publish-work", "stage-workflow-payload.mjs"],
+    [
+      "factory-work.yml",
+      "publish-work",
+      "stage-workflow-payload:work-push-payload",
+    ],
     ["factory-sweep.yml", "report-sweep", "run-factory-core"],
   ];
 
@@ -851,6 +883,7 @@ test("run-factory-core and factory workflows ensure node before running node com
     const firstUseIdx = steps.findIndex(
       (s) =>
         String(s.uses ?? "").includes(marker) ||
+        String(s.with?.script ?? "").includes(marker) ||
         String(s.run ?? "").includes(marker),
     );
     assert.ok(
@@ -871,7 +904,8 @@ test("factory-pr-pipeline.yml classifies Dependabot policy tier and exposes depe
   assert.equal(classifyStep?.uses, "$/.github/actions/run-factory-core");
   assert.equal(classifyStep?.with?.command, "classify-dependabot-tier");
   const planStep = steps.find((step) => step.id === "plan");
-  assert.match(String(planStep?.run ?? ""), /pr-plan-stages/u);
+  assert.equal(planStep?.uses, "$/.github/actions/run-factory-script");
+  assert.equal(planStep?.with?.script, "stage-workflow-payload:pr-plan-stages");
   const stagePrPayloadsText = fs.readFileSync(
     path.join(REPO_ROOT, ".github", "scripts", "stage-pr-payloads.mjs"),
     "utf8",

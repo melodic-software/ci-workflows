@@ -203,12 +203,14 @@ jobs:
 
       - name: Stage CI log elision payload
         if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' }}
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
           ELIDE_PAYLOAD: ${{ runner.temp }}/unblock-elide-payload.json
           ELIDED_LOG_FILE: ${{ runner.temp }}/unblock-elided.log
-        run: node .github/scripts/stage-workflow-payload.mjs unblock-elide-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:unblock-elide-payload
 
       - name: Elide failing CI logs for remediation context
         if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' }}
@@ -221,7 +223,7 @@ jobs:
       - name: Stage unblock remediation context
         id: stage-context
         if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' }}
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
           ELIDED_LOG_FILE: ${{ runner.temp }}/unblock-elided.log
@@ -230,7 +232,9 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           ARTIFACT_PREFIX: automation-unblock-context
           CONTEXT_DIR: ${{ runner.temp }}/unblock-context
-        run: node .github/scripts/stage-workflow-payload.mjs unblock-stage-context
+        with:
+          runner: bash
+          script: stage-workflow-payload:unblock-stage-context
 
       - name: Upload unblock context artifact
         if: ${{ steps.stage-context.outputs.artifact-name != '' }}

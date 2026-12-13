@@ -425,11 +425,13 @@ jobs:
           payload-file: ${{ runner.temp }}/sweep-findings-input.json
 
       - name: Stage root-cause proposal drafts payload
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           AGGREGATE_RESULT_JSON: ${{ steps.aggregate.outputs.result-json }}
           PROPOSALS_INPUT: ${{ runner.temp }}/sweep-proposals-input.json
-        run: node .github/scripts/stage-workflow-payload.mjs simplify-gate-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:simplify-gate-payload
 
       - name: Render root-cause proposal issue drafts
         id: render-proposals
@@ -462,14 +464,16 @@ jobs:
 
       - name: Stage replenishment summary payload
         id: record
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           BUFFERED_COUNT: ${{ steps.collect.outputs.buffered-count }}
           TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
           PROPOSALS_OPENED: ${{ steps.emit-proposals.outputs.proposals-opened || '0' }}
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-sweep-conwip-summary.json
           STAGE_LABEL: factory-sweep
-        run: node .github/scripts/stage-workflow-payload.mjs simplify-open-pr-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:simplify-open-pr-payload
 
       - name: Write replenishment step summary
         uses: $/.github/actions/run-factory-core

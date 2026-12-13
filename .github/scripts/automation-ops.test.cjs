@@ -778,3 +778,49 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
   assert.match(patch, /src\/keep file\.ts/u);
   assert.doesNotMatch(patch, /src\/skip\.ts/u);
 });
+
+test("reusable workflows never invoke .github/scripts directly from caller workspace and resolve via GITHUB_ACTION_PATH", () => {
+  const { execFileSync } = require("node:child_process");
+  const { parseWorkflow } = require("./workflow-yaml.cjs");
+  const wfDir = path.join(__dirname, "../workflows");
+  for (const entry of fs.readdirSync(wfDir)) {
+    if (!entry.endsWith(".yml")) continue;
+    const content = fs.readFileSync(path.join(wfDir, entry), "utf8");
+    const doc = parseWorkflow(content);
+    if (!doc.on?.workflow_call) continue;
+    assert.doesNotMatch(
+      content,
+      /(?:^|\s)(?:node|bash)\s+\.github\/scripts\//mu,
+      `${entry} must invoke bundled scripts through run-automation-script or run-factory-script, never caller .github/scripts`,
+    );
+  }
+
+  const tmpDir = makeTemporaryDirectory("action-path-payload-");
+  const outFile = path.join(tmpDir, "out.txt");
+  const payloadFile = path.join(tmpDir, "work-body-input.json");
+  const automationAction = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../actions/run-automation-script/action.yml"),
+      "utf8",
+    ),
+  );
+  const bashStep = automationAction.runs.steps.find((s) => s.id === "bash");
+  assert.ok(bashStep?.run);
+  execFileSync("bash", ["-c", bashStep.run], {
+    cwd: tmpDir,
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_ACTION_PATH: path.join(
+        __dirname,
+        "../actions/run-automation-script",
+      ),
+      GITHUB_OUTPUT: outFile,
+      AUTOMATION_SCRIPT: "stage-workflow-payload:work-push-payload",
+      NORMALIZE_INPUT: payloadFile,
+      NORMALIZED_BODY_FILE: path.join(tmpDir, "body.md"),
+      OUTPUT_DIR: tmpDir,
+      PUSHED: "false",
+    },
+  });
+  assert.match(fs.readFileSync(outFile, "utf8"), /^should-normalize=false$/mu);
+});

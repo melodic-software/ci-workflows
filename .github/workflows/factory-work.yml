@@ -398,7 +398,7 @@ jobs:
 
       - name: Stage PR body normalization input
         id: prepare-pr-body
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           SELECTED_ISSUE: ${{ needs.select-wip-slot.outputs.selected-issue }}
           REQUIRED_SECTIONS: ${{ needs.select-wip-slot.outputs.required-sections }}
@@ -409,7 +409,9 @@ jobs:
           NORMALIZE_INPUT: ${{ runner.temp }}/factory-work-pr-body-input.json
           NORMALIZED_BODY_FILE: ${{ runner.temp }}/factory-work-pr-body.md
           LEG_LABEL: factory-work
-        run: node .github/scripts/stage-workflow-payload.mjs work-push-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:work-push-payload
 
       - name: Normalize PR body via factory-core
         id: normalize-pr-body

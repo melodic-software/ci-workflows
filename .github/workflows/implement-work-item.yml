@@ -416,7 +416,7 @@ jobs:
 
       - name: Stage PR body normalization input
         id: prepare-pr-body
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           SELECTED_ISSUE: ${{ needs.select-work-slot.outputs.selected-issue }}
           REQUIRED_SECTIONS: ${{ needs.select-work-slot.outputs.required-sections }}
@@ -426,7 +426,9 @@ jobs:
           BRANCH: ${{ needs.push-work.outputs.branch }}
           NORMALIZE_INPUT: ${{ runner.temp }}/work-pr-body-input.json
           NORMALIZED_BODY_FILE: ${{ runner.temp }}/work-pr-body.md
-        run: node .github/scripts/stage-workflow-payload.mjs work-push-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:work-push-payload
 
       - name: Normalize PR body
         if: ${{ steps.prepare-pr-body.outputs.should-normalize == 'true' }}

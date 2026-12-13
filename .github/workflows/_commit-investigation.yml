@@ -178,7 +178,7 @@ jobs:
       - name: Stage sticky investigation comment payload
         if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
         continue-on-error: true
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.event.repository.name }}
@@ -189,7 +189,9 @@ jobs:
           STAGE_DIR: ${{ runner.temp }}/investigation-staged
           COMMENT_PAYLOAD: ${{ runner.temp }}/investigation-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/investigation-comment.md
-        run: node .github/scripts/stage-workflow-payload.mjs investigation-push-payload
+        with:
+          runner: bash
+          script: stage-workflow-payload:investigation-push-payload
 
       - name: Render sticky investigation comment
         if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' }}

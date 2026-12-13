@@ -77,7 +77,64 @@ outputs:
     value: ${{ steps.bash.outputs.merge-base }}
   artifact-name:
     description: Staged context artifact name.
-    value: ${{ steps.js.outputs.artifact-name }}
+    value: ${{ steps.js.outputs.artifact-name || steps.bash.outputs.artifact-name }}
+  use-metered-api-keys:
+    description: "`true` when metered API keys are permitted."
+    value: ${{ steps.bash.outputs.use-metered-api-keys }}
+  code-has-primary-key:
+    description: "`true` when a primary credential exists for code-review."
+    value: ${{ steps.bash.outputs.code-has-primary-key }}
+  sec-has-primary-key:
+    description: "`true` when a primary credential exists for security-review."
+    value: ${{ steps.bash.outputs.sec-has-primary-key }}
+  spec-has-primary-key:
+    description: "`true` when a primary credential exists for spec-verify."
+    value: ${{ steps.bash.outputs.spec-has-primary-key }}
+  code-claude-disabled:
+    description: "`true` when code-review provider/lane switches disable execution."
+    value: ${{ steps.bash.outputs.code-claude-disabled }}
+  sec-claude-disabled:
+    description: "`true` when security-review provider/lane switches disable execution."
+    value: ${{ steps.bash.outputs.sec-claude-disabled }}
+  all-ai-disabled:
+    description: "`true` when all AI review stages are disabled."
+    value: ${{ steps.bash.outputs.all-ai-disabled }}
+  switch-flags:
+    description: Serialized JSON switch state for review pipeline stages.
+    value: ${{ steps.bash.outputs.switch-flags }}
+  opted-in:
+    description: "`true` when source-control.yaml opts into melodic-software/standards."
+    value: ${{ steps.bash.outputs.opted-in }}
+  run-code-review:
+    description: "`true` when code-review stage should execute."
+    value: ${{ steps.bash.outputs.run-code-review }}
+  run-security-review:
+    description: "`true` when security-review stage should execute."
+    value: ${{ steps.bash.outputs.run-security-review }}
+  run-spec-verify:
+    description: "`true` when spec-verify stage should execute."
+    value: ${{ steps.bash.outputs.run-spec-verify }}
+  spec-verify-skip:
+    description: "`true` when spec-verify was skipped deterministically."
+    value: ${{ steps.bash.outputs.spec-verify-skip }}
+  security-review-skip:
+    description: "`true` when security-review was skipped deterministically."
+    value: ${{ steps.bash.outputs.security-review-skip }}
+  security-review-skip-reason:
+    description: Reason code explaining deterministic security-review skip, or empty.
+    value: ${{ steps.bash.outputs.security-review-skip-reason }}
+  run-bugbot-triage:
+    description: "`true` when bot-thread triage should execute."
+    value: ${{ steps.bash.outputs.run-bugbot-triage }}
+  run-auto-merge:
+    description: "`true` when auto-merge evaluation should execute."
+    value: ${{ steps.bash.outputs.run-auto-merge }}
+  should-normalize:
+    description: "`true` when push-work body normalization should run."
+    value: ${{ steps.bash.outputs.should-normalize }}
+  findings-buffered:
+    description: Count of findings buffered during simplify replenishment.
+    value: ${{ steps.bash.outputs.findings-buffered }}
   pivot:
     description: "`true` when an existing-fix pivot was detected."
     value: ${{ steps.js.outputs.pivot }}
@@ -223,8 +280,12 @@ runs:
       run: |
         set -euo pipefail
         case "$AUTOMATION_SCRIPT" in
-          agent-stage-normalize-outputs.sh|automation-investigation-plan-phases.sh|automation-pr-diff-stage.sh)
+          agent-stage-normalize-outputs.sh|automation-investigation-plan-phases.sh|automation-pr-diff-stage.sh|automation-pr-switch-matrix.sh)
             exec bash "$GITHUB_ACTION_PATH/../../scripts/$AUTOMATION_SCRIPT"
+            ;;
+          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:unblock-stage-context|stage-workflow-payload:unblock-elide-payload|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:pr-overlap-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload)
+            bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+            exec node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" "${AUTOMATION_SCRIPT#stage-workflow-payload:}"
             ;;
           *)
             echo "Unsupported automation shell script: $AUTOMATION_SCRIPT" >&2
