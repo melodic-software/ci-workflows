@@ -30,14 +30,22 @@ export function startCollection(startedAt: string) {
     durationsMs[phase] = Math.round(next - last);
     last = next;
   }
-  function finish(
-    completedAt: string,
-    lastSuccessAt: string | undefined,
-    sinceCutoffMs: number | null,
-    cacheEntries: number,
-    limits: CollectorErrorEntry[],
-    records: readonly Record<string, unknown>[],
-  ): Partial<CollectorMetadata> {
+  function finish(input: {
+    completedAt: string;
+    lastSuccessAt: string | undefined;
+    sinceCutoffMs: number | null;
+    cacheEntries: number;
+    limits: CollectorErrorEntry[];
+    records: readonly Record<string, unknown>[];
+  }): Partial<CollectorMetadata> {
+    const {
+      completedAt,
+      lastSuccessAt,
+      sinceCutoffMs,
+      cacheEntries,
+      limits,
+      records,
+    } = input;
     mark("Aggregation");
     durationsMs.Total = Math.round(performance.now() - started);
     return {

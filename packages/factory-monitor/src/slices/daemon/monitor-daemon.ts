@@ -258,14 +258,14 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         cycleErrors.length || snapshots.some((s) => s.gaps?.length || s.stale)
           ? timing.lastSuccessAt
           : completedAt;
-      timing = finish(
+      timing = finish({
         completedAt,
         lastSuccessAt,
         sinceCutoffMs,
-        telemetryCollector.getArtifactCacheSize(),
-        activeLimits,
-        telemetryRecords,
-      );
+        cacheEntries: telemetryCollector.getArtifactCacheSize(),
+        limits: activeLimits,
+        records: telemetryRecords,
+      });
       const state = getState();
       events.emit("update", state);
       if (cycleErrors.length > 0) {
