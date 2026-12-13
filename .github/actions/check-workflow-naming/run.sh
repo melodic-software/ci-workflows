@@ -24,6 +24,13 @@ if [[ ! -f "$lint" ]]; then
   exit 1
 fi
 
+root_path="$(cd -- "$ROOT" && pwd -P)"
+standards_path="$(cd -- "$STANDARDS_ROOT" && pwd -P)"
+if [[ "$root_path" == / || "$standards_path/" == "$root_path/"* ]]; then
+  echo "::error::the standards checkout $STANDARDS_ROOT lies inside the checked root '$ROOT', so naming-lint would report standards' own files as findings; check standards out outside the root."
+  exit 1
+fi
+
 args=(--root "$ROOT" --mode "$MODE" --format text)
 if [[ -n "${REPOSITORY:-}" ]]; then
   args+=(--repository "$REPOSITORY")

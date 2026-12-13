@@ -26,33 +26,33 @@ inputs:
     default: ${{ github.repository }}
   standards-ref:
     description: >-
-      Git ref of melodic-software/standards to run naming-lint and its
-      vocabulary from. Defaults to `main` so a function word added to the
-      vocabulary reaches every consumer without a repin. A caller may pin a
-      full SHA to freeze the vocabulary and the analyzer.
+      Branch or full commit SHA of melodic-software/standards to run
+      naming-lint and its vocabulary from. Defaults to `main` so a function
+      word added to the vocabulary reaches every consumer without a repin. A
+      caller may pin a full SHA to freeze the vocabulary and the analyzer. The
+      checkout lands in $RUNNER_TEMP, outside the checked root, so naming-lint
+      never reads standards' own files as the caller's.
     default: main
 
 runs:
   using: composite
   steps:
-    - name: Check out the naming conventions source
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Download the naming conventions source
+      id: standards
+      uses: $/.github/actions/download-standards
       with:
-        repository: melodic-software/standards
         ref: ${{ inputs.standards-ref }}
-        path: .check-workflow-naming-standards
-        persist-credentials: false
 
     - name: Set up Node
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version-file: .check-workflow-naming-standards/.node-version
+        node-version-file: ${{ steps.standards.outputs.path }}/.node-version
         package-manager-cache: false
 
     - name: Install analyzer dependencies
       shell: bash
       env:
-        STANDARDS_ROOT: ${{ github.workspace }}/.check-workflow-naming-standards
+        STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
       run: |
         set -euo pipefail
         component="$STANDARDS_ROOT/components/github-actions-conventions"
@@ -71,5 +71,5 @@ runs:
         MODE: ${{ inputs.mode }}
         ROOT: ${{ inputs.root }}
         REPOSITORY: ${{ inputs.repository }}
-        STANDARDS_ROOT: ${{ github.workspace }}/.check-workflow-naming-standards
+        STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"
