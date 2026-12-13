@@ -41,8 +41,7 @@ def cooldown_days(
 ) -> int:
     """A tool's own cooldownDays (an each record's, through its entry's overrides) wins for
     every change class; it is also the wait auto-merge repeats from the bot's commit for an
-    author-dated source (tag_cooldown), so 0 moves an official vendor's release on both clocks
-    as soon as it publishes."""
+    author-dated source (tag_cooldown), so it sets both clocks."""
     if "cooldownDays" in tool:
         return int(tool["cooldownDays"])
     days = policy["cooldownDays"]
@@ -118,11 +117,14 @@ def select(
 
 
 def security_fix(
-    sel: Selection, current: str, advisories: Sequence[dict[str, Any]], package: str
+    sel: Selection,
+    current: str,
+    advisories: Sequence[dict[str, Any]],
+    package: advisories_mod.Package,
 ) -> Selection:
-    """sel, choosing instead the oldest release that fixes the security advisories naming
-    package and affecting the pin (advisories.fixing_release) when it is newer than the release
-    past its cooldown; bypass then names those advisories."""
+    """sel, choosing instead the oldest release that fixes the GitHub-reviewed advisories
+    naming package and affecting the pin (advisories.fixing_release) when it is newer than the
+    release past its cooldown; bypass then names those advisories."""
     fix, fixed = advisories_mod.fixing_release(sel.newer, current, advisories, package)
     if fix is None or (
         sel.chosen is not None and sel.newer.index(fix) >= sel.newer.index(sel.chosen)
@@ -264,8 +266,8 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     `<each>[<index>].<version>` in the entry's file, edited by that path when the file is
     JSON (eachRecord), since records can share a version string. Records are third-party
     unless the entry sets a class. `overrides` maps a record key to tool keys for that record
-    alone, such as `cooldownDays: 0` for an official vendor's package or the `advisories`
-    repository and `advisoryPackage`; a key naming no record in the list fails the policy.
+    alone, such as `cooldownDays: 1` for an official vendor's package or the `advisoryPackage`
+    its reviewed advisories name; a key naming no record in the list fails the policy.
     """
     out: dict[str, dict[str, Any]] = {}
     for name, entry in tools.items():

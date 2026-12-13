@@ -81,7 +81,8 @@ def pr_body(
         f"- {r['tool']} {r['current']} -> {r['target']} ([release]({r['releaseUrl']})),"
         + (
             f" a {r['class']} release that fixes {', '.join(r['securityBypass'])}, the"
-            " security advisories its pin is affected by, so it skips the cooldown"
+            " GitHub-reviewed security advisories its pin is affected by, so it skips the"
+            " cooldown"
             if r.get("securityBypass")
             else f" a {r['class']} release past its {r['targetCooldown']}-day cooldown"
         )

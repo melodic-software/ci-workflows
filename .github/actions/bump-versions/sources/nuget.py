@@ -76,4 +76,5 @@ SOURCE = SourceType(
     list=list_releases,
     url=release_url,
     verify=verify,
+    ecosystem="nuget",
 )

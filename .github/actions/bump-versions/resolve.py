@@ -178,11 +178,11 @@ def resolve_tool(
 ) -> list[PinEdit] | None:
     """Fill row in place, so a failure part way keeps what was measured; the edits, if any.
 
-    Only while the cooldown holds a release back are the security advisories of the tool's
-    `advisories` repository (default: its source's `repo`) read, and only when the tool names
-    the package they must name (`advisoryPackage`, default: its source's `package`); a release
-    they let skip the cooldown skips the wait from the bot's commit too, and verification still
-    runs. A failed read keeps the cooldown and says so in the row's detail.
+    Only while the cooldown holds a release back are the GitHub-reviewed global advisories of
+    the tool's package read (`advisoryPackage`, default: its source's `package` in its source
+    type's ecosystem), and only when it names one; a release they let skip the cooldown skips
+    the wait from the bot's commit too, and verification still runs. A failed read keeps the
+    cooldown and says so in the row's detail.
     """
     run_ctx = run.ctx
     scalar = pins.read_pin(tool["version"], Path(tool["file"]))
@@ -199,11 +199,10 @@ def resolve_tool(
         lookup_digest=run.lookup_digest,
     )
     sel = policy_mod.select(releases, row["current"], run.policy, tool, run.now)
-    repo = tool.get("advisories") or tool["source"].get("repo")
-    package = tool.get("advisoryPackage") or tool["source"].get("package")
-    if repo and package and sel.latest and sel.chosen != sel.latest:
+    package = advisories.package_of(tool)
+    if package and sel.latest and sel.chosen != sel.latest:
         try:
-            found = advisories.published(repo, run_ctx)
+            found = advisories.reviewed(package, run_ctx)
         except BumpError as exc:
             row["detail"] = f"cooldown kept: {exc}"
         else:

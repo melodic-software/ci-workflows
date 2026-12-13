@@ -13,57 +13,64 @@ import advisories
 import pins
 import runtime
 import sources
+from advisories import Package
+from runtime import BumpError
 from test_bump import NOW, POLICY, THIRD, Response, bump, release
 
-GH = "github.com/cli/cli/v2"
+GH = Package("go", "github.com/cli/cli/v2")
 GH_TOOL = {
     **THIRD,
     "source": {"type": "github-release", "repo": "cli/cli", "tagPrefix": "v"},
-    "advisoryPackage": GH,
+    "advisoryPackage": {"ecosystem": "go", "name": GH.name},
 }
 
 
 def advisory(
-    ghsa: str, vulnerable: str | None, patched: str | None, package: str = GH
+    ghsa: str,
+    vulnerable: str | None,
+    patched: str | None,
+    package: Package = GH,
+    kind: str = "reviewed",
 ) -> dict[str, Any]:
-    """One repository advisory as the security-advisories endpoint lists it."""
+    """One global advisory as GET /advisories lists it."""
     return {
         "ghsa_id": ghsa,
+        "type": kind,
         "withdrawn_at": None,
         "vulnerabilities": [
             {
-                "package": {"ecosystem": "go", "name": package},
+                "package": {"ecosystem": package.ecosystem, "name": package.name},
                 "vulnerable_version_range": vulnerable,
-                "patched_versions": patched,
+                "first_patched_version": patched,
             }
         ],
     }
 
 
 GH_ADVISORIES = [
-    advisory("GHSA-mjfw-qpmw-c8p9", "<= v2.105.0", "v2.106.0"),
-    advisory("GHSA-q2rq-2r2v-2jm5", ">= v2.90.0, <= v2.105.0", "v2.106.0"),
-    advisory("GHSA-mrhx-xw2w-4289", ">= v2.10.0", "v2.106.0"),
-    advisory("GHSA-wjmr-j3rp-mh2g", ">= v2.51.0, <= v2.101.0", "v2.102.0"),
+    advisory("GHSA-8cg3-r6g9-fpg2", ">= 2.10.0, < 2.96.0", "2.96.0"),
+    advisory("GHSA-mm27-mwq9-fr5g", "< 2.97.0", "2.97.0"),
+    advisory("GHSA-4fjg-2h4q-fwg3", "< 2.97.0", "2.97.0"),
+    advisory("GHSA-cg6r-mpgc-h9mm", "< 2.97.0", "2.97.0"),
 ]
-"""cli/cli repository advisories as its security-advisories endpoint lists them: two fixed in
-2.106.0, one whose range covers every later release, one fixed before the pin."""
-GH_FIXED_IN_2_106 = ("GHSA-mjfw-qpmw-c8p9", "GHSA-q2rq-2r2v-2jm5")
-GH_RELEASES = [release("2.107.0", 0), release("2.106.1", 0.5), release("2.106.0", 1)]
+"""github.com/cli/cli/v2's GitHub-reviewed advisories as GET /advisories?type=reviewed lists
+them: three fixed in 2.97.0, one fixed in the pin 2.96.0."""
+GH_FIXED_IN_2_97 = ("GHSA-4fjg-2h4q-fwg3", "GHSA-cg6r-mpgc-h9mm", "GHSA-mm27-mwq9-fr5g")
+GH_RELEASES = [release("2.98.0", 0), release("2.97.1", 0.5), release("2.97.0", 1)]
 
 
 def select(
     releases: list[sources.Release],
     current: str,
     found: list[dict[str, Any]],
-    package: str = GH,
+    package: Package = GH,
 ) -> Any:
     held = bump.select(releases, current, POLICY, THIRD, NOW)
     return bump.policy_mod.security_fix(held, current, found, package)
 
 
 class AdvisoryBypassTest(unittest.TestCase):
-    """The oldest release fixing the advisories that affect the pin skips the cooldown."""
+    """The oldest release fixing the reviewed advisories that affect the pin skips the cooldown."""
 
     def test_a_range_holds_the_versions_its_constraints_name(self) -> None:
         def affects(text: str | None, version: tuple[int, ...]) -> bool:
@@ -80,52 +87,74 @@ class AdvisoryBypassTest(unittest.TestCase):
         self.assertFalse(affects(None, (0, 1, 0)))
 
     def test_the_oldest_release_fixing_the_pins_advisories_skips_the_cooldown(self) -> None:
-        self.assertIsNone(bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW).chosen)
-        sel = select(GH_RELEASES, "2.105.0", GH_ADVISORIES)
-        self.assertEqual(sel.chosen.version, "2.106.0", "the minimum fixed version")
-        self.assertEqual(sel.bypass, GH_FIXED_IN_2_106)
-        self.assertEqual(sel.latest.version, "2.107.0")
+        self.assertIsNone(bump.select(GH_RELEASES, "2.96.0", POLICY, THIRD, NOW).chosen)
+        sel = select(GH_RELEASES, "2.96.0", GH_ADVISORIES)
+        self.assertEqual(sel.chosen.version, "2.97.0", "the minimum fixed version")
+        self.assertEqual(sel.bypass, GH_FIXED_IN_2_97)
+        self.assertEqual(sel.latest.version, "2.98.0")
 
     def test_an_advisory_fixed_later_moves_the_bypass_to_that_release(self) -> None:
-        later = advisory("GHSA-late", "< 2.106.1", "2.106.1")
-        sel = select(GH_RELEASES, "2.105.0", [*GH_ADVISORIES, later])
-        self.assertEqual(sel.chosen.version, "2.106.1")
-        self.assertEqual(sel.bypass, ("GHSA-late", *GH_FIXED_IN_2_106))
+        later = advisory("GHSA-late", "< 2.97.1", "2.97.1")
+        sel = select(GH_RELEASES, "2.96.0", [*GH_ADVISORIES, later])
+        self.assertEqual(sel.chosen.version, "2.97.1")
+        self.assertEqual(sel.bypass, tuple(sorted(("GHSA-late", *GH_FIXED_IN_2_97))))
 
-    def test_an_advisory_naming_another_package_of_the_repository_never_applies(self) -> None:
-        other = [advisory("GHSA-b", "< 2.107.0", "2.107.0", package="package-b")]
-        self.assertIsNone(select(GH_RELEASES, "2.105.0", other).chosen)
-        self.assertIsNone(select(GH_RELEASES, "2.105.0", GH_ADVISORIES, "github.com/cli/cli").chosen)
-        sel = select(GH_RELEASES, "2.105.0", other, "package-b")
-        self.assertEqual(sel.bypass, ("GHSA-b",))
+    def test_only_a_github_reviewed_advisory_skips_the_cooldown(self) -> None:
+        for kind in ("unreviewed", "malware", ""):
+            with self.subTest(kind=kind):
+                found = [{**a, "type": kind} for a in GH_ADVISORIES]
+                self.assertIsNone(select(GH_RELEASES, "2.96.0", found).chosen)
+        repository = [{k: v for k, v in a.items() if k != "type"} for a in GH_ADVISORIES]
+        self.assertIsNone(
+            select(GH_RELEASES, "2.96.0", repository).chosen,
+            "a repository advisory carries no reviewed type",
+        )
+
+    def test_an_advisory_naming_another_package_never_applies(self) -> None:
+        other = Package("go", "package-b")
+        found = [advisory("GHSA-b", "< 2.98.0", "2.98.0", package=other)]
+        self.assertIsNone(select(GH_RELEASES, "2.96.0", found).chosen)
+        self.assertIsNone(select(GH_RELEASES, "2.96.0", GH_ADVISORIES, Package("go", "github.com/cli/cli")).chosen)
+        self.assertIsNone(select(GH_RELEASES, "2.96.0", GH_ADVISORIES, Package("npm", GH.name)).chosen)
+        self.assertEqual(select(GH_RELEASES, "2.96.0", found, other).bypass, ("GHSA-b",))
+
+    def test_a_package_name_compares_as_its_ecosystem_compares_names(self) -> None:
+        def same(listed: Package, wanted: Package) -> bool:
+            return advisories.affects(advisory("GHSA-x", "< 2.0", None, listed), (1, 0), wanted)
+
+        self.assertTrue(same(Package("pip", "Django"), Package("pip", "django")))
+        self.assertTrue(same(Package("pip", "zope.interface"), Package("pip", "Zope_Interface")))
+        self.assertTrue(same(Package("nuget", "Newtonsoft.Json"), Package("nuget", "newtonsoft.json")))
+        self.assertFalse(same(Package("npm", "JSONStream"), Package("npm", "jsonstream")))
+        self.assertFalse(same(Package("go", "github.com/Cli/cli/v2"), GH))
 
     def test_the_patched_version_must_be_at_or_below_the_release(self) -> None:
-        later = [advisory("GHSA-p", "<= 2.105.0", "v2.107.0")]
-        sel = select(GH_RELEASES, "2.105.0", later)
-        self.assertEqual(sel.chosen.version, "2.107.0", "2.106.0 is outside the range, not patched")
+        later = [advisory("GHSA-p", "<= 2.96.0", "2.98.0")]
+        sel = select(GH_RELEASES, "2.96.0", later)
+        self.assertEqual(sel.chosen.version, "2.98.0", "2.97.0 is outside the range, not patched")
         self.assertEqual(sel.bypass, ("GHSA-p",))
-        for patched in (None, "", "2.106.0-rc1", "next"):
+        for patched in (None, "", "2.97.0-rc1", "next"):
             with self.subTest(patched=patched):
-                unpatched = [advisory("GHSA-n", "<= 2.105.0", patched)]
-                self.assertIsNone(select(GH_RELEASES, "2.105.0", unpatched).chosen)
+                unpatched = [advisory("GHSA-n", "<= 2.96.0", patched)]
+                self.assertIsNone(select(GH_RELEASES, "2.96.0", unpatched).chosen)
 
     def test_a_release_exposed_to_an_advisory_the_pin_is_not_never_skips(self) -> None:
-        regression = advisory("GHSA-reg", ">= 2.106.0, < 2.106.1", "2.106.1")
-        sel = select(GH_RELEASES, "2.105.0", [*GH_ADVISORIES, regression])
-        self.assertEqual(sel.chosen.version, "2.106.1", "2.106.0 brings GHSA-reg")
-        self.assertEqual(sel.bypass, GH_FIXED_IN_2_106)
-        unfixed = advisory("GHSA-open", ">= 2.106.0", None)
-        self.assertIsNone(select(GH_RELEASES, "2.105.0", [*GH_ADVISORIES, unfixed]).chosen)
+        regression = advisory("GHSA-reg", ">= 2.97.0, < 2.97.1", "2.97.1")
+        sel = select(GH_RELEASES, "2.96.0", [*GH_ADVISORIES, regression])
+        self.assertEqual(sel.chosen.version, "2.97.1", "2.97.0 brings GHSA-reg")
+        self.assertEqual(sel.bypass, GH_FIXED_IN_2_97)
+        unfixed = advisory("GHSA-open", ">= 2.97.0", None)
+        self.assertIsNone(select(GH_RELEASES, "2.96.0", [*GH_ADVISORIES, unfixed]).chosen)
 
     def test_a_security_fix_leaves_its_group_so_no_other_wait_holds_it(self) -> None:
         tools = {n: {"class": "third-party", "file": "f"} for n in ("gh", "tag")}
 
         def resolve(row: dict[str, Any], *_: Any, **__: Any) -> list[pins.PinEdit]:
             fix = row["tool"] == "gh"
-            row["current"], row["target"] = ("2.105.0", "2.106.0") if fix else ("1.2.0", "1.3.0")
+            row["current"], row["target"] = ("2.96.0", "2.97.0") if fix else ("1.2.0", "1.3.0")
             row["sourceType"], row["targetCooldown"] = "github-tag", 0 if fix else 7
             if fix:
-                row["securityBypass"] = list(GH_FIXED_IN_2_106)
+                row["securityBypass"] = list(GH_FIXED_IN_2_97)
             pin = pins.YqLinePin(Path("f"), row["tool"])
             return [pins.PinEdit(pin, row["current"], row["target"], 1)]
 
@@ -143,13 +172,13 @@ class AdvisoryBypassTest(unittest.TestCase):
         self.assertEqual(bump.tag_cooldown([r for r in rows if r["bump"] == "gh"]), 0)
 
     def test_no_bypass_once_aged_withdrawn_or_with_the_pin_unaffected(self) -> None:
-        aged = [release("2.107.0", 5), release("2.106.0", 6)]
-        sel = select(aged, "2.105.0", GH_ADVISORIES)
-        self.assertEqual(sel.chosen.version, "2.107.0")
+        aged = [release("2.98.0", 5), release("2.97.0", 6)]
+        sel = select(aged, "2.96.0", GH_ADVISORIES)
+        self.assertEqual(sel.chosen.version, "2.98.0")
         self.assertEqual(sel.bypass, ())
         withdrawn = [{**a, "withdrawn_at": "2026-12-01T00:00:00Z"} for a in GH_ADVISORIES]
-        self.assertIsNone(select(GH_RELEASES, "2.105.0", withdrawn).chosen)
-        self.assertIsNone(select(GH_RELEASES, "2.106.0", GH_ADVISORIES).chosen)
+        self.assertIsNone(select(GH_RELEASES, "2.96.0", withdrawn).chosen)
+        self.assertIsNone(select(GH_RELEASES, "2.97.0", GH_ADVISORIES).chosen)
 
     def resolve(
         self, tool: dict[str, Any], releases: list[sources.Release], answer: Response
@@ -162,7 +191,7 @@ class AdvisoryBypassTest(unittest.TestCase):
             mock.patch.object(runtime, "gh_response", return_value=answer) as gh,
         ):
             pin = Path(tmp, "pin.txt")
-            pin.write_text("gh=2.105.0\n", encoding="utf-8")
+            pin.write_text("gh=2.96.0\n", encoding="utf-8")
             pinned = {**tool, "file": str(pin), "version": {"regex": r"^gh=([0-9.]+)$"}}
             bump.resolve_tool(row, pinned, POLICY, NOW, Path(tmp) / "work")
         return row, gh
@@ -171,17 +200,20 @@ class AdvisoryBypassTest(unittest.TestCase):
         listed: Response = (200, {}, json.dumps(GH_ADVISORIES))
         row, gh = self.resolve(GH_TOOL, GH_RELEASES, listed)
         self.assertEqual(gh.call_count, 1)
-        self.assertTrue(gh.call_args.args[0].startswith("repos/cli/cli/security-advisories?"))
-        self.assertEqual(row["target"], "2.106.0")
-        self.assertEqual(row["securityBypass"], list(GH_FIXED_IN_2_106))
+        self.assertEqual(
+            gh.call_args.args[0],
+            "advisories?type=reviewed&ecosystem=go&affects=github.com%2Fcli%2Fcli%2Fv2&per_page=100",
+        )
+        self.assertEqual(row["target"], "2.97.0")
+        self.assertEqual(row["securityBypass"], list(GH_FIXED_IN_2_97))
         self.assertEqual(row["targetCooldown"], 0)
         self.assertEqual(bump.tag_cooldown([{**row, "sourceType": "github-tag"}]), 0)
         body = bump.pr_body(
             {"paths": [], "targets": "t"}, [{**row, "class": "third-party", "edits": []}], "u", "p", []
         )
-        self.assertIn(f"fixes {', '.join(GH_FIXED_IN_2_106)}", body)
+        self.assertIn(f"fixes {', '.join(GH_FIXED_IN_2_97)}, the GitHub-reviewed", body)
 
-        _, gh = self.resolve(GH_TOOL, [release("2.106.0", 10)], listed)
+        _, gh = self.resolve(GH_TOOL, [release("2.97.0", 10)], listed)
         gh.assert_not_called()
 
     def test_resolve_matches_the_advisories_to_the_tools_package(self) -> None:
@@ -191,16 +223,21 @@ class AdvisoryBypassTest(unittest.TestCase):
         gh.assert_not_called()
         self.assertEqual(row["outcome"], "held-by-cooldown")
 
-        named_by_source = {**THIRD, "source": {"type": "npm", "package": "gh"}, "advisories": "cli/cli"}
+        named_by_source = {**THIRD, "source": {"type": "npm", "package": "gh"}}
         row, gh = self.resolve(named_by_source, GH_RELEASES, listed)
-        self.assertEqual(gh.call_count, 1)
-        self.assertIsNone(row["target"], f"cli/cli's advisories name {GH}, not the npm package gh")
+        self.assertEqual(gh.call_args.args[0], "advisories?type=reviewed&ecosystem=npm&affects=gh&per_page=100")
+        self.assertIsNone(row["target"], f"the listed advisories name go {GH.name}, not npm gh")
+
+        with self.assertRaisesRegex(BumpError, "advisoryPackage needs an ecosystem and a name"):
+            self.resolve({**GH_TOOL, "advisoryPackage": GH.name}, GH_RELEASES, listed)
 
     def test_an_unread_advisory_list_keeps_the_cooldown_and_says_so(self) -> None:
         row, _ = self.resolve(GH_TOOL, GH_RELEASES, (403, {}, "{}"))
         self.assertEqual(row["outcome"], "held-by-cooldown")
         self.assertIsNone(row["target"])
-        self.assertEqual(row["detail"], "cooldown kept: cli/cli security advisories unread (HTTP 403)")
+        self.assertEqual(
+            row["detail"], f"cooldown kept: go {GH.name} reviewed advisories unread (HTTP 403)"
+        )
 
 
 if __name__ == "__main__":

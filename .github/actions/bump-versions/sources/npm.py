@@ -142,4 +142,5 @@ SOURCE = SourceType(
     url=release_url,
     verify=verify,
     changes=provenance_changes,
+    ecosystem="npm",
 )

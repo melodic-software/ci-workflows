@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from typing import Any, ClassVar
 
+import advisories
 import pins
 import runtime
 from test_bump import EACH_YAML, NOW, POLICY, WINGET, bump, release
@@ -143,8 +144,7 @@ class FastTrackTest(unittest.TestCase):
         "overrides": {
             "GitHub.cli": {
                 "cooldownDays": 0,
-                "advisories": "cli/cli",
-                "advisoryPackage": "github.com/cli/cli/v2",
+                "advisoryPackage": {"ecosystem": "go", "name": "github.com/cli/cli/v2"},
             }
         },
     }
@@ -153,8 +153,8 @@ class FastTrackTest(unittest.TestCase):
     def test_an_override_moves_only_its_record_on_both_clocks(self) -> None:
         tools = bump.expand_each({"winget-user": self.ENTRY})
         gh, jq = tools["winget-user/GitHub.cli"], tools["winget-user/jqlang.jq"]
-        self.assertEqual(gh["advisories"], "cli/cli")
-        self.assertEqual(gh["advisoryPackage"], "github.com/cli/cli/v2")
+        self.assertEqual(advisories.package_of(gh), ("go", "github.com/cli/cli/v2"))
+        self.assertIsNone(advisories.package_of(jq), "winget-pkgs names no ecosystem")
         self.assertEqual(gh["source"], {"type": "winget-pkgs", "package": "GitHub.cli"})
         self.assertNotIn("overrides", gh)
         self.assertNotIn("cooldownDays", jq)
