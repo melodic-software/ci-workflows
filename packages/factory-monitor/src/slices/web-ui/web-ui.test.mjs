@@ -192,7 +192,7 @@ test("web-ui serves live updates across /, /lane-factory-trends.html, /api/state
     assert.equal(aliasRes.status, 200);
     assert.equal(aliasRes.headers.get("cache-control"), "no-store");
     const aliasHtml = await aliasRes.text();
-    assert.match(aliasHtml, /<meta http-equiv="refresh" content="30">/u);
+    assert.doesNotMatch(aliasHtml, /http-equiv="refresh"/u);
     assert.match(aliasHtml, /acme\/web/u);
     assert.match(aliasHtml, /code-review:claude/u);
     assert.equal(aliasHtml.includes("lane-factory-trends"), false);
@@ -582,7 +582,7 @@ test("web-ui exposes spendBreakdown, wasteSummary, CacheCreate, and Quota/Spend/
     assert.match(html, /data-section="spend-waste"/u);
     assert.match(html, /Quota, Spend &amp; Waste Breakdown/u);
     assert.match(html, /CacheCreate 4\.0k/u);
-    assert.match(html, /Factory \$1\.75 \/ Evals \$0\.65 \/ Maint \$0\.25/u);
+    assert.match(html, /Automation \$1\.75 \/ Evals \$0\.65 \/ Maint \$0\.25/u);
     assert.match(html, /CLAUDE_PRIMARY_OAUTH/u);
     assert.match(html, /claude-opus-4-6/u);
     assert.match(html, /quota-exhausted: 1/u);

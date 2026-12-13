@@ -27,6 +27,7 @@ export interface FetchPaginatedArtifactsParams {
   readonly cutoffMs: number | null;
   readonly maxColdArtifactsPerRepo: number;
   readonly maxArtifactPages: number;
+  readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
@@ -120,6 +121,10 @@ export async function fetchPaginatedEligibleArtifacts(
       seenIds.add(id);
       eligible.push({ id, art });
       if (eligible.length >= maxColdArtifactsPerRepo) {
+        params.onLimit?.(
+          repoKey,
+          `Artifacts · ${eligible.length} matching entries reached the download limit`,
+        );
         return eligible;
       }
     }
@@ -127,6 +132,8 @@ export async function fetchPaginatedEligibleArtifacts(
     if (!hasFreshNonExpiredOnPage) break;
     if (pageArtifacts.length < ARTIFACTS_PER_PAGE) break;
     if (totalCount !== null && page * ARTIFACTS_PER_PAGE >= totalCount) break;
+    if (page === maxArtifactPages)
+      params.onLimit?.(repoKey, `Artifacts · ${page} pages searched`);
   }
 
   return eligible;

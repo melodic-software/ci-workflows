@@ -104,7 +104,7 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
       snapshotPath,
       "--pretty",
     ]);
-    assert.match(statusPretty.stdout, /Multi-Repo Factory Status/u);
+    assert.match(statusPretty.stdout, /Repository status/u);
 
     const bottlenecksJson = await runCli([
       "bottlenecks",
@@ -176,7 +176,11 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
         token: null,
         fetchImpl: async (url) => {
           const target = String(url);
-          if (target.endsWith("/pulls?state=open&per_page=50")) {
+          if (
+            target.endsWith(
+              "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+            )
+          ) {
             return new Response(
               JSON.stringify([
                 {
@@ -290,7 +294,11 @@ test("factory-monitor CLI executes status, bottlenecks, trace, worktree-audit, a
         token: null,
         fetchImpl: async (url) => {
           const target = String(url);
-          if (target.endsWith("/pulls?state=open&per_page=50")) {
+          if (
+            target.endsWith(
+              "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+            )
+          ) {
             return new Response(
               JSON.stringify([
                 {
@@ -521,7 +529,11 @@ test("factory-monitor dashboard --serve --org continuously refreshes live state 
             { status: 200, headers: { etag: '"cfg-live"' } },
           );
         }
-        if (target.endsWith("/pulls?state=open&per_page=50")) {
+        if (
+          target.endsWith(
+            "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+          )
+        ) {
           prPullCount += 1;
           const prs =
             prPullCount === 1
@@ -611,7 +623,7 @@ test("factory-monitor dashboard --serve --org continuously refreshes live state 
     const legacyRes = await fetch(`${meta.url}/lane-factory-trends.html`);
     assert.equal(legacyRes.status, 200);
     const legacyHtml = await legacyRes.text();
-    assert.match(legacyHtml, /<meta http-equiv="refresh" content="1">/u);
+    assert.doesNotMatch(legacyHtml, /http-equiv="refresh"/u);
     assert.match(legacyHtml, /acme\/live-app/u);
 
     let state2 = state1;

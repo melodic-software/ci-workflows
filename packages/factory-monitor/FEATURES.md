@@ -8,12 +8,12 @@ All routes are served exclusively over IPv4 loopback (`127.0.0.1`), read-only (`
 
 | Route | Content-Type | Purpose |
 | --- | --- | --- |
-| `/` | `text/html; charset=utf-8` | Primary self-contained Factory Monitor dashboard |
+| `/` | `text/html; charset=utf-8` | Primary self-contained Repository automation dashboard |
 | `/index.html` | `text/html; charset=utf-8` | Alias for `/` |
 | `/lane-factory-trends.html` | `text/html; charset=utf-8` | Canonical trends alias rendering the same live dashboard |
 | `/api/state` | `application/json; charset=utf-8` | Full `DashboardViewModel` (`schemaVersion: 1`, `stages`, `dodScorecard`, `kpiCards`, `validationChecks`, `repoConventions`, `spendBreakdown`, `wasteSummary`, `snapshot` including `mainRedDurationMs`, `mainRedByRepo`, and `bottlenecks.kpiRollup` with `totalCacheCreationTokens`, `spendByCategory`, `spendByLane`, `spendByCredential`, `spendByModel`, and `wasteSummary`) |
 | `/api/bottlenecks` | `application/json; charset=utf-8` | `BottlenecksReport` (`schemaVersion: 1`, `kpiRollup`, `bottlenecks`, `mainRedDurationMs`, `mainRedByRepo`, `runnerQueueWait`, `spendBreakdown`, `wasteSummary`) |
-| `/api/status` | `application/json; charset=utf-8` | `FleetStatusReport` multi-repo PR frontier and WIP summary |
+| `/api/status` | `application/json; charset=utf-8` | `FleetStatusReport` with per-repository coverage, PRs and limits |
 | `/api/traces` | `application/json; charset=utf-8` | `TraceQueryReport` correlated OTLP spans and lane outcomes |
 | `/api/worktrees` | `application/json; charset=utf-8` | `WorktreeAuditReport` read-only local git worktree audit (or `null`) |
 | `/healthz`, `/api/health` | `application/json; charset=utf-8` | Liveness, initialization state (`initializing`, `cycleCount`), rate-limit budget, and collector metadata |
@@ -24,7 +24,7 @@ The overview lists active repositories, high priority alerts, and failed deliver
 
 - Historical totals include this collector's eligible cached artifacts. Two machines can report identical open PRs and different historical costs or check counts. Compare each total with its own snapshot and avoid adding overlapping histories together.
 - GET forms and links carry `view`, `repo`, `q`, `filter`, `group`, `open`, `page`, and `size` (6, 12, 24 or 48 rows). Searches match all words across visible cells and record details. The API is unfiltered.
-- Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), `signals` (palette, semantic), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. The palette covers backgrounds, text, controls, and charts. Status colors match it by default. Choose **Red, yellow and green** for failures, warnings, and successes. Labels and shapes distinguish states in both modes. Bookmark a URL to retain preferences. `pause=1` stops page refresh while collection continues.
+- Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), `signals` (palette, semantic), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. The palette covers backgrounds, text, controls, and charts. Status colors match it by default. Choose **Red, yellow and green** for failures, warnings, and successes. Labels and shapes distinguish states in both modes. Bookmark a URL to retain preferences. Inspection is manual. `live=1` opts into automatic reloads only on the overview without editable controls. `pause=1` always disables reloads. Collector polling continues independently.
 - Add a topic to `dashboard/query.ts` and register its listing in `dashboard/monitor.ts`. A listing reads the normalized view model and declares whether it requires combined data. Source adapters and collection stay outside the renderer.
 
 ## Full report and static export
@@ -34,11 +34,11 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 1. **Header & Live Controls**: Title, subtitle, observed timestamp, fleet totals, overall tone badge, optional `<meta http-equiv="refresh">`, and links to `/`, `/api/state`, and `/healthz`.
 2. **Live Validation & Health Checks**: 8 checks (`auth-token`, `repo-discovery`, `rate-limit`, `collector-health`, `config-conventions`, `pr-age`, `telemetry-freshness`, `unattended-merge`).
 3. **Program DoD Scorecard (`control-hub#39`)** (`data-section="dod-scorecard"`): 6 exit-criteria KPI cards with overall `Pass`, `Fail`, and `Pending` counters.
-4. **Factory Lifecycle Stages**: All 7 active stages in canonical order (`intake`, `dossier`, `work`, `pr-pipeline`, `unblock`, `merge`, `sweep`) plus inline SVG pipeline chart.
+4. **Automation stages**: All 7 active stages in canonical order (`intake`, `dossier`, `work`, `pr-pipeline`, `unblock`, `merge`, `sweep`) plus inline SVG pipeline chart.
 5. **KPI Scorecard**: 10 metric cards with inline SVG meter bars, stacked PR distribution bar, and history sparklines (`token-usage` includes `In / Out / CacheRead / CacheCreate`, USD, and `Factory / Evals / Maint` split).
-6. **Quota, Spend & Waste Breakdown** (`data-section="spend-waste"`): Category split (`Factory`, `Evals`, `Maintenance`), waste and loop diagnostics (`max-turns` hits/cost, fallback handoffs/cost, failed-run spend, top `handoffReasons`), Spend by Lane table, and Spend by Credential / Spend by Model tables.
+6. **Quota, Spend & Waste Breakdown** (`data-section="spend-waste"`): Category split (`Automation`, `Evals`, `Maintenance`), waste and loop diagnostics (`max-turns` hits/cost, fallback handoffs/cost, failed-run spend, top `handoffReasons`), Spend by Lane table, and Spend by Credential / Spend by Model tables.
 7. **Repo Conventions & Stage Coverage (`.factory.json`)** (`data-section="repo-conventions"`): Per-repo config validity, enabled stages, CONWIP watermarks, default adapter, configured reviewers, and execution mode.
-8. **Multi-Repo Fleet Status**: Per-repo open PR count, frontier PR, ready/wait/blocked counts, CI regressions, WIP utilization, open ready issues, and oldest PR age.
+8. **Repository status**: Per-repo open PR count, next PR, ready/wait/blocked counts, CI regressions, open PRs relative to limits, open ready issues, and oldest PR age.
 9. **Active Bottlenecks & PR-Age Alerts** (`data-section="bottlenecks"`): Severity-ranked findings (`high`, `medium`, `low`) covering KPI breaches, `max-turns` and fallback-handoff waste spikes, sustained runner queue wait, `main`-red attribution, aging PRs, and blocked/draft PRs.
 10. **Micro Perf-Budget Top Offenders** (`data-section="perf-offenders"`): Top 10 slowest checks/jobs exceeding execution `perfBudget.budgetMs`, with duration, overage, and sanitized external run link.
 11. **Correlated Traces** (`data-section="traces"`): Newest 60 correlated spans deduplicated by `(traceId, spanId)` (with full dataset pointer to `/api/state`).
@@ -48,14 +48,14 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 
 ### Program DoD Scorecard (6 Exit KPIs)
 
-- **E2E Lead Time (`e2e-lead-time`)**: Target `p50 < 45m / p90 < 3h` over merged PRs (`created_at -> merged_at`).
-- **PR CI Fail & Circular Holds (`pr-ci-reliability`)**: Target `raw fail < 15% & circular holds 0` combining `pr-pipeline` stage run failure rate and `prCiHoldChurn.rechecksAfterHold`.
-- **MQ Eviction & Main Red (`merge-queue-health`)**: Target `MQ eviction < 5% & main red < 15m/7d`. Tracks merge-queue gate workflows via denylist and 7-day contiguous default-branch failure-to-recovery intervals with per-repo `mainRedByRepo` attribution (`[{ repository, durationMs, intervals }]`, sorted descending by `durationMs`). Fails closed (`pending`) when 7-day history coverage is incomplete.
-- **GITHUB_TOKEN Peak (`github-token-peak`)**: Target `peak < 50%` peak GitHub REST/GraphQL rate-limit utilization ratio.
+- **End-to-end lead time (`e2e-lead-time`)**: Target `p50 < 45m / p90 < 3h` over merged PRs (`created_at -> merged_at`).
+- **Failed and repeated PR checks (`pr-ci-reliability`)**: Target `raw fail < 15% & circular holds 0` combining `pr-pipeline` stage run failure rate and `prCiHoldChurn.rechecksAfterHold`.
+- **Queue removals and main branch failures (`merge-queue-health`)**: Target `MQ eviction < 5% & main red < 15m/7d`. Tracks merge-queue gate workflows via denylist and 7-day contiguous default-branch failure-to-recovery intervals with per-repo `mainRedByRepo` attribution (`[{ repository, durationMs, intervals }]`, sorted descending by `durationMs`). Fails closed (`pending`) when 7-day history coverage is incomplete.
+- **Peak GitHub API use (`github-token-peak`)**: Target `peak < 50%` peak GitHub REST/GraphQL rate-limit utilization ratio.
 - **Autonomous Merge Share (`autonomous-merge-share`)**: Target `>= 98% (lane-eligible)`. Gates on `laneEligibleAutonomousMergeShare` (autonomous/bot PRs merged without manual intervention divided by lane-eligible PRs, excluding human-authored PRs from the denominator) while surfacing all-PR autonomous merge share and excluded human-authored count as informational detail.
-- **Org Issue Burn-Down (`issue-burndown`)**: Target `0 open ready issues / 0 high blockers` across monitored repositories.
+- **Ready issues and high alerts (`issue-burndown`)**: Target `0 open ready issues / 0 high alerts` across monitored repositories.
 
-### Execution Perf Budget vs Runner Queue Wait
+### Execution Check duration budget vs Runner Queue Wait
 
 - **Perf Budget (`perfBudget`)**: Measures actual job execution duration (`execDurationMs = Math.max(0, updatedMs - runStartedMs)`) against `budgetMs` (default `300_000ms` / 5m) after deduplicating OTel `checks` lane-outcomes against matching workflow runs.
 - **Runner Queue Wait (`runnerQueueWait`)**: Measures runner dispatch wait (`queueWaitMs = Math.max(0, runStartedMs - createdMs)`) separately from job execution so queue delays never inflate `perfBudget`. Emits `kpi-runner-queue-wait` bottleneck when sustained queue wait exceeds `300_000ms` (5m) (at least 2 breaching runs or `p50 > 300_000ms`).
@@ -77,3 +77,10 @@ Rendered in deterministic top-to-bottom order with zero external scripts, zero C
 - **Size budgets**: Every `src/` module stays strictly `< 400 LOC`; every file in the package stays `<= 1000` lines.
 - **Rendering safety**: Strict HTML escaping on all dynamic fields, sanitized URL schemes (`https:`, `http:`, single-leading-slash relative paths), zero `<script>` tags, zero `NaN` or `undefined` strings, zero em-dashes (`U+2014`).
 - **Live verification gate**: Run `npm --workspace=@melodic-software/factory-monitor run verify -- --url http://127.0.0.1:8775` (or `node scripts/verify-live.mjs --url http://127.0.0.1:8775`) to verify HTTP 200, valid JSON schemas, `Pending: 0`, zero `NaN`/`undefined`, and bounded response latency across `/`, `/lane-factory-trends.html`, `/api/state`, and `/api/bottlenecks`.
+
+## Interpreting coverage
+
+- The collector reads up to 50 open PRs in descending update order, 100 check runs, 100 review threads or 100 fallback reviews per PR, and five pages of 100 open issues with ten fields each. Review results require the same PR and head revision. Unverified results cannot establish readiness. Use the next collection to retry. An unchanged limit can continue to exclude older records.
+- Check repository `gaps`, `stale`, `lastSuccessAt` and `defaultLimit` before relying on counts. Existing numeric fields retain their shape. An unknown ready count can have a numeric placeholder of zero. PRs include drafts. They do not establish admission, claims or available capacity. A configured stage does not establish permission.
+- The collector records start, completion, last successful collection, elapsed milliseconds per step, cache size in entries and `historyLimits`. The latter lists sources limited by paging or download budgets. General runs cover 50 entries, dedicated workflows 10, closed PRs 30, main branch up to five pages, and artifacts the configured search and download limits. Historical usage totals can overlap across machines. Compare run and attempt IDs before aggregating.
+- Every JSON route ignores dashboard filters. Review credential references, trace IDs and local paths before sharing output. The UI and API remain read-only.

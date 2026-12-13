@@ -12,7 +12,7 @@ export const DEFAULT_INTERVAL_MS = 60_000;
 export const HELP_TEXT = `Usage: factory-monitor <command> [options]
 
 Commands:
-  status           Multi-repo PR readiness, frontier, and WIP status
+  status           Multi-repo PR readiness, next PR, and open PR counts
   bottlenecks      Master Plan v3 §4 KPI scorecard and ranked bottlenecks
   trace            Correlated W3C trace timeline query (Issue -> Lane -> PR -> Merge)
   worktree-audit   Strictly read-only git worktree audit

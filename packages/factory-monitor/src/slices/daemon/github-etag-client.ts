@@ -52,6 +52,7 @@ export interface GitHubEtagClient {
     options?: GetJsonOptions<T>,
   ) => Promise<{
     readonly data: T;
+    readonly hasNextPage?: boolean;
     readonly fromCache: boolean;
     readonly status: number;
   }>;
@@ -114,7 +115,7 @@ export function createGitHubEtagClient(
 
   const etagCache = createLruCache<
     string,
-    { etag: string; body: unknown; bytes: number }
+    { etag: string; body: unknown; bytes: number; hasNextPage: boolean }
   >(maxEtagCacheEntries, maxEtagCacheBytes);
   const quotaTracker = createRateLimitTracker();
   let requestsSent = 0;
@@ -130,6 +131,7 @@ export function createGitHubEtagClient(
     readonly project?: (raw: unknown) => T;
   }): Promise<{
     readonly data: T;
+    readonly hasNextPage?: boolean;
     readonly fromCache: boolean;
     readonly status: number;
   }> {
@@ -171,7 +173,12 @@ export function createGitHubEtagClient(
         | {
             readonly kind: "304";
             readonly hdrs: Record<string, string>;
-            readonly cached: { etag: string; body: unknown; bytes: number };
+            readonly cached: {
+              etag: string;
+              body: unknown;
+              bytes: number;
+              hasNextPage: boolean;
+            };
           }
         | {
             readonly kind: "err";
@@ -225,12 +232,14 @@ export function createGitHubEtagClient(
         etagCache.set(req.url, outcome.cached, outcome.cached.bytes);
         return {
           data: outcome.cached.body as T,
+          hasNextPage: outcome.cached.hasNextPage,
           fromCache: true,
           status: 304,
         };
       }
 
       if (outcome.kind === "ok") {
+        const hasNextPage = /\brel="next"/iu.test(hdrs.link ?? "");
         if (req.useEtagCache && hdrs.etag) {
           const bytes =
             estimateJsonBytes(outcome.body) +
@@ -238,12 +247,13 @@ export function createGitHubEtagClient(
             Buffer.byteLength(hdrs.etag, "utf8");
           etagCache.set(
             req.url,
-            { etag: hdrs.etag, body: outcome.body, bytes },
+            { etag: hdrs.etag, body: outcome.body, bytes, hasNextPage },
             bytes,
           );
         }
         return {
           data: outcome.body,
+          hasNextPage,
           fromCache: false,
           status: outcome.status,
         };
@@ -310,11 +320,7 @@ export function createGitHubEtagClient(
       useEtagCache: false,
     });
     const payload = res.data;
-    if (
-      Array.isArray(payload?.errors) &&
-      payload.errors.length > 0 &&
-      !payload.data
-    ) {
+    if (Array.isArray(payload?.errors) && payload.errors.length > 0) {
       throw new Error(
         scrubToken(
           `GitHub GraphQL error: ${payload.errors.map((e) => e.message ?? "unknown").join("; ")}`,

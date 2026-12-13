@@ -125,7 +125,11 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
     token: null,
     fetchImpl: async (url) => {
       const target = String(url);
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(
           JSON.stringify([
             {
@@ -169,7 +173,10 @@ test("createMonitorDaemon updates multi-repo state on cycle and event wakeups", 
 
   const state = await daemon.runCycle();
   assert.equal(state.status.summary.repoCount, 1);
-  assert.equal(state.status.summary.readyPrs, 1);
+  assert.equal(state.status.summary.waitingPrs, 1);
+  assert.ok(
+    state.status.repositories[0]?.gaps?.some((g) => g.source === "Threads"),
+  );
   daemon.stop();
 });
 
@@ -186,7 +193,11 @@ test("createMonitorDaemon preserves UNKNOWN mergeability, detects GraphQL blocke
         return new Response("down", { status: 404 });
       }
       const target = String(url);
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(
           JSON.stringify([
             {
@@ -208,6 +219,7 @@ test("createMonitorDaemon preserves UNKNOWN mergeability, detects GraphQL blocke
                   nodes: [
                     {
                       number: 90,
+                      headRefOid: SHA,
                       mergeable: mergeableState ?? "UNKNOWN",
                       reviewDecision: "CHANGES_REQUESTED",
                       reviewThreads: {
@@ -305,7 +317,11 @@ test("createMonitorDaemon marks PR with unknown REST mergeability as WAITING rat
     token: null,
     fetchImpl: async (url) => {
       const target = String(url);
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(
           JSON.stringify([
             {
@@ -663,7 +679,11 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
           { status: 200 },
         );
       }
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(
           JSON.stringify([
             {
@@ -689,9 +709,13 @@ test("createMonitorDaemon with --org fetches PR ages, agent-ready issues, and co
                     nodes: [
                       {
                         number: 101,
+                        headRefOid: SHA,
                         mergeable: "MERGEABLE",
                         reviewDecision: "APPROVED",
-                        reviewThreads: { nodes: [] },
+                        reviewThreads: {
+                          pageInfo: { hasNextPage: false },
+                          nodes: [],
+                        },
                       },
                     ],
                   },

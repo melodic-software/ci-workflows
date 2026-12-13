@@ -306,6 +306,7 @@ export function buildDashboardViewModel(
     stages.some((s) => s.tone === "danger") ||
     validationChecks.some((c) => c.status === "fail");
   const hasWarn =
+    snapshot.status.repositories.some((r) => r.stale || r.gaps?.length) ||
     snapshot.bottlenecks.bottlenecks.some((b) => b.severity === "medium") ||
     snapshot.status.summary.blockedPrs > 0 ||
     stages.some((s) => s.tone === "warn") ||
@@ -358,10 +359,8 @@ export function buildDashboardViewModel(
 
   return Object.freeze({
     schemaVersion: 1 as const,
-    title: options.title ?? "Factory Monitor Dashboard",
-    subtitle:
-      options.subtitle ??
-      "Self-contained read-only telemetry and lifecycle dashboard",
+    title: options.title ?? "Repository automation",
+    subtitle: options.subtitle ?? "Read-only repository activity and checks",
     theme: options.theme ?? "auto",
     observedAt: snapshot.observedAt,
     overallTone,

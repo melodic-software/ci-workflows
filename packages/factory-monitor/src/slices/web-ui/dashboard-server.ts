@@ -207,12 +207,17 @@ export function startDashboardServer(
 
     if (HTML_ROUTES.has(url.pathname)) {
       const cache = ensureRenderCache(snap);
+      const renderStart = performance.now();
       const html = url.search
         ? renderDashboardHtml(snap, effectiveRenderOptions, url.searchParams)
         : (cache.html ?? renderDashboardHtml(snap, effectiveRenderOptions));
       if (!url.search && cache.html === undefined) {
         renderCache = { ...cache, html };
       }
+      res.setHeader(
+        "Server-Timing",
+        `render;dur=${(performance.now() - renderStart).toFixed(2)}`,
+      );
       sendResponse(res, 200, "text/html; charset=utf-8", html, headOnly);
       return;
     }
@@ -221,7 +226,7 @@ export function startDashboardServer(
       let stateJson = cache.stateJson;
       if (stateJson === undefined) {
         const viewModel = buildDashboardViewModel(snap, {
-          title: "Factory Monitor (Read-Only)",
+          title: "Repository automation",
           ...effectiveRenderOptions,
         });
         stateJson = JSON.stringify(viewModel);

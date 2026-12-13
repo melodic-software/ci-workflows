@@ -183,7 +183,7 @@ export async function runDashboardCommand(
       stageCount: FACTORY_LIFECYCLE_STAGES.length,
     };
     const stdout = opts.pretty
-      ? `Factory Monitor live dashboard at ${escapeTableCell(server.url)} (refresh ${Math.round(opts.pollIntervalMs / 1000)}s)\n`
+      ? `Repository automation live dashboard at ${escapeTableCell(server.url)} (refresh ${Math.round(opts.pollIntervalMs / 1000)}s)\n`
       : formatSchemaJson(payload, { ndjson: opts.ndjson });
 
     if (opts.once) {
@@ -325,7 +325,7 @@ export async function runDashboardCommand(
       stageCount: FACTORY_LIFECYCLE_STAGES.length,
     };
     const stdout = opts.pretty
-      ? `Factory Monitor dashboard preview at ${escapeTableCell(server.url)}\n`
+      ? `Repository automation dashboard preview at ${escapeTableCell(server.url)}\n`
       : formatSchemaJson(payload, { ndjson: opts.ndjson });
     if (opts.once) {
       await server.close();

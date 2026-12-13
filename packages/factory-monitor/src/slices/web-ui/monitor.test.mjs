@@ -206,3 +206,80 @@ test("filtered requests cannot replace the default page, and cache follows histo
     await server.close();
   }
 });
+
+test("inspection stays manual and automatic display mode has an exit and no form controls", () => {
+  for (const query of [
+    "",
+    "pause=1&live=1",
+    "view=alerts&live=1",
+    "open=row&live=1",
+    "q=draft&live=1",
+  ]) {
+    const html = render(query);
+    assert.doesNotMatch(html, /http-equiv="refresh"/u);
+    assert.match(html, /class="appearance"/u);
+  }
+  const live = render("live=1&accent=blue&repo=one%2Fcommon");
+  assert.match(live, /<meta http-equiv="refresh" content="60">/u);
+  assert.match(
+    live,
+    /href="[^"]*repo=one%2Fcommon[^"]*accent=blue[^"]*">Stop auto-refresh/u,
+  );
+  assert.doesNotMatch(live, /<form|<details|live=1/u);
+  assert.match(main(render()), /view=repositories[^"]*open=two%2Fcommon/u);
+});
+
+test("coverage gaps survive normalization, remain inspectable and prevent a false zero", async () => {
+  const sample = fixture();
+  const status = computeFleetStatus([
+    {
+      owner: "one",
+      repo: "common",
+      observedAt,
+      prs: [],
+      gaps: [{ source: "Issues", reason: "Issue fields unavailable" }],
+      defaultLimit: true,
+    },
+  ]);
+  const collector = {
+    discoveryMode: /** @type {const} */ ("configured"),
+    errors: [],
+    cycleCount: 1,
+    startedAt: observedAt,
+    completedAt: observedAt,
+    durationsMs: { Total: 802 },
+    historyLimits: [
+      { repository: "one/common", message: "Workflows · 50 recent runs" },
+    ],
+  };
+  const snapshot = {
+    ...sample,
+    status,
+    collector,
+  };
+  const server = await startDashboardServer({ getSnapshot: () => snapshot });
+  try {
+    const page = await (
+      await fetch(`${server.url}/?view=repositories&repo=one%2Fcommon`)
+    ).text();
+    assert.match(page, /Inspect collection/u);
+    assert.match(page, /Ready issues<\/dt><dd>Unknown/u);
+    assert.match(page, /default limit/u);
+    const json = await (await fetch(`${server.url}/api/state`)).json();
+    assert.equal(json.snapshot.collector.durationsMs.Total, 802);
+    assert.equal(json.snapshot.status.repositories[0].gaps[0].source, "Issues");
+    assert.equal(
+      json.dodScorecard.items.find(
+        /** @param {{id:string}} i */ (i) => i.id === "issue-burndown",
+      ).status,
+      "pending",
+    );
+    const history = await (
+      await fetch(`${server.url}/?view=collection&filter=History`)
+    ).text();
+    assert.match(history, /50 recent runs/u);
+    assert.doesNotMatch(page, /Factory Monitor|Work enabled/u);
+  } finally {
+    await server.close();
+  }
+});

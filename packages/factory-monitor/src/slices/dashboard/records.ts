@@ -38,7 +38,13 @@ export function details(row: Row) {
 }
 function rowHtml(q: Query, row: Row, columns: string[]) {
   const open = !!q.open && q.open === row.id;
-  const link = url(q, { open: open ? "" : row.id });
+  const link =
+    q.view === "overview"
+      ? target(q, q.repo ? "pulls" : "repositories", {
+          open: row.id,
+          q: row.id,
+        })
+      : url(q, { open: open ? "" : row.id });
   const cells = row.cells
     .map((cell, i) =>
       i === 0
@@ -52,7 +58,7 @@ export function table(q: Query, list: Listing, rows: Row[]) {
   const headers = list.columns
     .map((c) => `<th scope="col">${esc(c)}</th>`)
     .join("");
-  return `<table class="matrix${list.columns.length === 7 ? " counts" : ""}" id="results" aria-label="${esc(list.columns[0])}"><thead><tr>${headers}</tr></thead><tbody>${rows.map((r) => rowHtml(q, r, list.columns)).join("")}</tbody></table>`;
+  return `<table class="matrix${list.columns.length === 7 ? " counts" : ""}" id="results" tabindex="-1" aria-label="${esc(list.columns[0])}"><thead><tr>${headers}</tr></thead><tbody>${rows.map((r) => rowHtml(q, r, list.columns)).join("")}</tbody></table>`;
 }
 function values(v: string | string[] | undefined) {
   return v === undefined ? [] : [v].flat();
@@ -76,6 +82,7 @@ export function filterRows(rows: Row[], q: Query) {
   });
 }
 function filters(q: Query, list: Listing) {
+  const active = [q.filter, q.group].filter(Boolean).length;
   const menus = (["filter", "group"] as const)
     .map((k) => {
       const choices = [
@@ -88,8 +95,9 @@ function filters(q: Query, list: Listing) {
     .join("");
   return `<form class="filters" method="get">${hidden(q, ["filter", "group", "page", "open", "q", "size"])}
  <label class="search">Search ${esc(titles[q.view].toLowerCase())}<input name="q" type="search" maxlength="240" value="${esc(q.q)}" placeholder="Search words or IDs"></label>
- ${menus}${select(q, "size", ["6", "12", "24", "48"], "Rows")}
- <button>Apply</button><a href="${target(q, q.view)}">Clear</a></form>`;
+ <details${q.filter || q.group || q.size !== "6" ? " open" : ""}><summary>${menus ? "Filters and rows" : "Rows"}${active ? ` (${active})` : ""}</summary>
+ <div class="choices">${menus}${select(q, "size", ["6", "12", "24", "48"], "Rows")}</div></details>
+ <button aria-label="Apply ${esc(titles[q.view].toLowerCase())} filters">Apply</button><a href="${target(q, q.view)}">Clear</a></form>`;
 }
 function pagination(q: Query, total: number, page: number, size: number) {
   const pages = Math.ceil(total / size);
@@ -98,7 +106,7 @@ function pagination(q: Query, total: number, page: number, size: number) {
       ? ""
       : `<a href="${url(q, { page: String(n), open: "" })}#results">${label}</a>`;
   const info = `${(page - 1) * size + 1}–${Math.min(total, page * size)} of ${total}`;
-  return `<div class="paging"><span>${info}</span>${pages > 1 ? `<form method="get">${hidden(q, ["page", "open"])}${link("Previous", page - 1)}<label>Page <input name="page" type="number" min="1" max="${pages}" value="${page}"></label> of ${pages} <button>Go</button>${link("Next", page + 1)}</form>` : ""}</div>`;
+  return `<div class="paging"><span>${info}</span>${pages > 1 ? `<form method="get">${hidden(q, ["page", "open"])}${link("Previous", page - 1)}<label>Page <input name="page" type="number" min="1" max="${pages}" value="${page}"></label> of ${pages} <button aria-label="Go to page">Go</button>${link("Next", page + 1)}</form>` : ""}</div>`;
 }
 export function renderListing(q: Query, list: Listing) {
   const note = list.note ? `<p class="note">${esc(list.note)}</p>` : "";
@@ -124,12 +132,20 @@ export function renderListing(q: Query, list: Listing) {
       form +
       `<p class="empty-state">No matching records. <a href="${target(q, q.view)}">Clear filters</a></p>`
     );
-  const size = Number(q.size),
-    page = Math.min(Number(q.page), Math.ceil(matches.length / size));
+  const size = Number(q.size);
+  const selected = q.open ? matches.findIndex((r) => r.id === q.open) : -1;
+  const page =
+    selected >= 0
+      ? Math.floor(selected / size) + 1
+      : Math.min(Number(q.page), Math.ceil(matches.length / size));
   return (
     note +
     form +
-    table(q, list, matches.slice((page - 1) * size, page * size)) +
+    table(
+      { ...q, page: String(page) },
+      list,
+      matches.slice((page - 1) * size, page * size),
+    ) +
     pagination(q, matches.length, page, size)
   );
 }

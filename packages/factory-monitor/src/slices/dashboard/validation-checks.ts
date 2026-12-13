@@ -79,7 +79,7 @@ export function buildValidationChecks(
               "GitHub Auth",
               "pass",
               tokenSource,
-              "Authenticated via credential provider seam (token redacted)",
+              "Authentication available through the configured provider",
             );
 
   const discoveryMode = collector?.discoveryMode ?? "offline";
@@ -169,7 +169,7 @@ export function buildValidationChecks(
               "Collector Cycle",
               "info",
               "Initializing cycle #1...",
-              "Cold start in progress; live fleet status and telemetry will populate automatically",
+              "First collection in progress. Refresh to see results.",
             )
           : makeCheck(
               "collector-health",
@@ -301,38 +301,50 @@ export function buildValidationChecks(
     (repo) => (repo.unattendedMergeDemotions?.length ?? 0) > 0,
   );
   const demotionCheck =
-    status.summary.repoCount === 0
+    !demotedRepos.length &&
+    (errorCount ||
+      status.repositories.some(
+        (r) => r.stale || r.gaps?.some((g) => g.source === "Issues"),
+      ))
       ? makeCheck(
           "unattended-merge",
           "Unattended Merge",
           "info",
-          "No repos",
-          "No monitored repositories attached yet",
+          "Unknown",
+          "Issue coverage is incomplete",
         )
-      : demotedRepos.length > 0
+      : status.summary.repoCount === 0
         ? makeCheck(
             "unattended-merge",
             "Unattended Merge",
-            "warn",
-            `${demotedRepos.length} repo(s) demoted`,
-            demotedRepos
-              .slice(0, 3)
-              .map(
-                (r) =>
-                  `${r.repository} (${(r.unattendedMergeDemotions ?? [])
-                    .slice(0, 3)
-                    .map((d) => `#${d.number}`)
-                    .join(", ")})`,
-              )
-              .join("; "),
+            "info",
+            "No repos",
+            "No monitored repositories attached yet",
           )
-        : makeCheck(
-            "unattended-merge",
-            "Unattended Merge",
-            "pass",
-            "Active",
-            `0 open demotion records across ${status.summary.repoCount} repos`,
-          );
+        : demotedRepos.length > 0
+          ? makeCheck(
+              "unattended-merge",
+              "Unattended Merge",
+              "warn",
+              `${demotedRepos.length} repo(s) demoted`,
+              demotedRepos
+                .slice(0, 3)
+                .map(
+                  (r) =>
+                    `${r.repository} (${(r.unattendedMergeDemotions ?? [])
+                      .slice(0, 3)
+                      .map((d) => `#${d.number}`)
+                      .join(", ")})`,
+                )
+                .join("; "),
+            )
+          : makeCheck(
+              "unattended-merge",
+              "Unattended Merge",
+              "pass",
+              "No demotions observed",
+              `0 open demotion records across ${status.summary.repoCount} repos`,
+            );
 
   return Object.freeze([
     authCheck,

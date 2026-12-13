@@ -576,7 +576,11 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
     token: "ghs_native_field_token",
     fetchImpl: async (url, init) => {
       const target = String(url);
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
@@ -666,7 +670,11 @@ test("fetchRepoSnapshot counts strictly native Work status = agent-ready via Gra
     token: "ghs_failing_token",
     fetchImpl: async (url) => {
       const target = String(url);
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (target.endsWith("/graphql")) {

@@ -38,7 +38,7 @@ export interface DashboardRenderData {
 }
 
 /**
- * Render the read-only factory monitor HTML dashboard.
+ * Render the read-only repository automation monitor HTML dashboard.
  */
 export function renderDashboardHtml(
   data: DashboardRenderData,
@@ -47,7 +47,7 @@ export function renderDashboardHtml(
 ): string {
   return renderMonitor(
     buildDashboardViewModel(data, {
-      title: "Factory Monitor (Read-Only)",
+      title: "Repository automation",
       ...options,
     }),
     params,

@@ -89,32 +89,41 @@ function preferences(q: Query) {
  <form method="get">${hidden(q, keys)}${keys.map((k) => select(q, k, settings[k])).join("")}
  <button>Apply appearance</button><small>Bookmark this view to keep these settings.</small></form></details>`;
 }
-function header(vm: Model, q: Query, repos: string[]) {
+function header(vm: Model, q: Query, repos: string[], live: boolean) {
   const sec = vm.refreshIntervalSec;
-  const refresh = sec
-    ? `<a href="${url(q, { pause: q.pause ? "" : "1" })}">${q.pause ? "Resume" : "Pause"} ${sec}s refresh</a>`
-    : "";
-  const time = vm.observedAt.replace("T", " ").replace(/(\.\d+)?Z$/u, " UTC");
+  const refresh =
+    sec && q.view === "overview"
+      ? live
+        ? `<a href="${url(q)}">Stop auto-refresh (${sec}s)</a>`
+        : `<a href="${url(q, { pause: "" })}&amp;live=1">Auto-refresh every ${sec}s</a>`
+      : "";
+  const timestamp = vm.snapshot.collector?.completedAt ?? vm.observedAt;
+  const time = timestamp.replace("T", " ").replace(/(\.\d+)?Z$/u, " UTC");
   return `<header class="toolbar">
- <a href="${target(q, "overview")}" class="brand"><svg width="21" height="21" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M1 1h18v5H1zM1 8h12v5H1zM1 15h6v4H1z"/></svg>Factory Monitor</a>
+ <a href="${target(q, "overview")}" class="brand"><svg width="21" height="21" viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M1 1h18v5H1zM1 8h12v5H1zM1 15h6v4H1z"/></svg>Repository automation</a>
  <a class="jump" href="#topics" aria-controls="topics">Menu ↓</a>
- <form class="scope" method="get">${hidden(q, ["repo", "filter", "group", "page", "open", "q"])}${select(q, "repo", repos, "Repository", "All repositories")}<button>Apply</button></form>
- ${preferences(q)}</header>
- <div class="updates" data-live-refresh="${q.pause ? 0 : (sec ?? 0)}">
- <span>Observed <time datetime="${esc(vm.observedAt)}">${esc(time)}</time></span>
- ${refresh}<a href="${url(q)}">Refresh now</a></div>`;
+ ${
+   live
+     ? ""
+     : `<form class="scope" method="get">${hidden(q, ["repo", "filter", "group", "page", "open", "q"])}${select(q, "repo", repos, "Repository", "All repositories")}<button aria-label="Apply repository scope" title="Changing repository clears search and filters">Apply</button></form>
+ ${preferences(q)}`
+ }</header>
+ <div class="updates" data-live-refresh="${live ? sec : 0}">
+ <span>${vm.snapshot.collector?.cycleCount === 0 ? "Starting" : "Collected"} <time datetime="${esc(timestamp)}">${esc(time)}</time></span>
+ ${refresh}${live ? "" : `<a href="${url(q)}">Refresh now</a>`}</div>`;
 }
-function content(vm: Model, q: Query, repos: string[]) {
+function content(vm: Model, q: Query, repos: string[], live: boolean) {
   if (q.repo && !repos.includes(q.repo))
     return `<h1>Repository unavailable</h1><p class="empty-state">${esc(q.repo)} is missing from this snapshot. <a href="${target(q, q.view, { repo: "" })}">Show all repositories</a></p>`;
   if (q.view === "overview") {
-    const report = q.repo
-      ? ""
-      : `<details class="report"><summary>Full report for all repositories</summary>${renderReportSections(vm)}</details>`;
+    const report =
+      q.repo || live
+        ? ""
+        : `<details class="report"><summary>Full report for all repositories</summary>${renderReportSections(vm)}</details>`;
     return overview(vm, q) + report;
   }
   const page = pages[q.view];
-  const heading = `<h1>${titles[q.view]}</h1>`;
+  const heading = `<h1>${q.repo && q.view === "activity" ? "Stage activity" : titles[q.view]}</h1>`;
   if (q.repo && page.combined)
     return (
       heading +
@@ -125,11 +134,15 @@ function content(vm: Model, q: Query, repos: string[]) {
     page.historical &&
     vm.snapshot.collector &&
     vm.snapshot.collector.discoveryMode !== "offline" &&
-    !(q.repo && (q.view === "metrics" || q.view === "activity"));
+    !(q.repo && q.view === "metrics");
   if (local) {
+    const limited = vm.snapshot.collector?.historyLimits?.some(
+      (e) => !q.repo || q.repo === e.repository,
+    );
     const note =
-      "Historical totals reflect records available to this collector and can vary by machine.";
-    list.note = [list.note, note].filter(Boolean).join(" ");
+      "Historical totals reflect records available to this collector" +
+      (limited ? " · limited history." : " and can vary by machine.");
+    list.note = list.note ? `${list.note.replace(/[.]$/u, "")}. ${note}` : note;
   }
   return heading + renderListing(q, list);
 }
@@ -137,22 +150,37 @@ function content(vm: Model, q: Query, repos: string[]) {
 export function renderMonitor(vm: Model, params: URLSearchParams) {
   const q = parseQuery(params, vm.theme);
   const repos = vm.snapshot.status.repositories.map((r) => r.repository).sort();
-  const refresh =
-    vm.refreshIntervalSec && !q.pause
-      ? `<meta http-equiv="refresh" content="${vm.refreshIntervalSec}">`
-      : "";
-  const errors = vm.snapshot.collector?.errors.length;
-  const warning = errors
-    ? `<p class="warning">${errors} collection error(s). Data may be incomplete. <a href="${target(q, "collection", { repo: "" })}">Inspect collection</a></p>`
+  const live =
+    !!vm.refreshIntervalSec &&
+    params.get("live") === "1" &&
+    !q.pause &&
+    q.view === "overview" &&
+    !q.q &&
+    !q.open &&
+    !q.filter &&
+    !q.group;
+  const refresh = live
+    ? `<meta http-equiv="refresh" content="${vm.refreshIntervalSec}">`
     : "";
+  const errors =
+    vm.snapshot.collector?.errors.filter(
+      (e) => !q.repo || e.repository === "*" || e.repository === q.repo,
+    ) ?? [];
+  const partial = vm.snapshot.status.repositories.filter(
+    (r) => (!q.repo || q.repo === r.repository) && (r.stale || r.gaps?.length),
+  );
+  const warning =
+    errors.length || partial.length
+      ? `<p class="warning">Incomplete data · ${[...new Set([...partial.map((r) => r.repository), ...errors.map((e) => (e.repository === "*" ? "Collector" : e.repository))])].slice(0, 2).map(esc).join(", ")}. Counts may be partial or stale. <a href="${target(q, "collection", { repo: "", filter: "Incomplete" })}">Inspect collection</a></p>`
+      : "";
   return `<!doctype html>
 <html lang="en" data-theme="${esc(q.theme)}" data-type="${q.type}" data-accent="${q.accent}" data-spacing="${q.spacing}" data-signals="${q.signals}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh}
 <title>${titles[q.view]} · ${esc(vm.title)}</title>
 <style>${REPORT_CSS}\n${MONITOR_CSS}</style></head>
 <body><a class="skip" href="#main">Skip to content</a>
-${header(vm, q, repos)}
-<div class="layout">${menu(vm, q)}<main id="main" tabindex="-1">${warning}${content(vm, q, repos)}
-<footer>Read-only · <a href="${target(q, "sources", { repo: "" })}">Data sources</a> · <a href="/api/state">JSON API</a> · <a href="/healthz">Health</a></footer>
+${header(vm, q, repos, live)}
+<div class="layout">${menu(vm, q)}<main id="main" tabindex="-1">${warning}${content(vm, q, repos, live)}
+<footer>Read-only · <a href="${target(q, "sources", { repo: "" })}">Data sources</a> · <a href="/api/state">JSON for all repositories</a> · <a href="/healthz">Health</a></footer>
 </main></div></body></html>`;
 }

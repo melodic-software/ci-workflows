@@ -180,5 +180,5 @@ export function renderStagePipelineSvg(
     return `<g transform="translate(0, ${y})"><text x="${labelW - 10}" y="15" text-anchor="end" font-size="12" fill="var(--text-muted)">${stageLabel}</text><rect x="${labelW}" y="4" width="${barMaxW}" height="14" rx="4" fill="var(--surface-track)" />${barW > 0 ? `<rect x="${labelW}" y="4" width="${barW}" height="14" rx="4" fill="${color}" />` : ""}<text x="${labelW + barMaxW + 10}" y="15" font-size="11" fill="var(--text-primary)">${countLabel}</text></g>`;
   });
 
-  return `<svg class="stage-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Factory lifecycle stage span volume">${rows.join("")}</svg>`;
+  return `<svg class="stage-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Automation spans by stage">${rows.join("")}</svg>`;
 }

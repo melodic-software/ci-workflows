@@ -40,6 +40,10 @@ export const FACTORY_WORKFLOW_MAP: Readonly<
     stage: "dossier",
     lane: "factory-dossier",
   }),
+  "factory-work-hosted": Object.freeze({
+    stage: "work",
+    lane: "factory-work-hosted",
+  }),
   "factory-work": Object.freeze({ stage: "work", lane: "factory-work" }),
   "factory-pr-pipeline": Object.freeze({
     stage: "pr-pipeline",
