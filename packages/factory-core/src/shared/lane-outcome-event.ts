@@ -67,6 +67,7 @@ export type LaneOutcomeEvent = {
   readonly durationMs?: number;
   readonly turns?: number;
   readonly maxTurns?: number;
+  readonly effort?: string;
   readonly models?: readonly string[];
   readonly usage?: LaneOutcomeUsage;
   readonly costUsd?: number;
@@ -93,6 +94,7 @@ export interface LaneOutcomeEventInput {
   readonly durationMs?: number | null;
   readonly turns?: number | null;
   readonly maxTurns?: number | null;
+  readonly effort?: string | null;
   readonly models?: readonly string[];
   readonly inputTokens?: number | null;
   readonly outputTokens?: number | null;
@@ -120,6 +122,7 @@ export function buildLaneOutcomeEvent(
   const fallbackReason = sanitizeClosedToken(input.fallbackReason);
   const stopReason = sanitizeClosedToken(input.stopReason);
   const credential = sanitizeCredentialName(input.credential);
+  const effort = sanitizeClosedToken(input.effort);
   const hasUsage =
     typeof input.inputTokens === "number" ||
     typeof input.outputTokens === "number" ||
@@ -158,6 +161,7 @@ export function buildLaneOutcomeEvent(
       : {}),
     ...(typeof input.turns === "number" ? { turns: input.turns } : {}),
     ...(typeof input.maxTurns === "number" ? { maxTurns: input.maxTurns } : {}),
+    ...(effort ? { effort } : {}),
     ...(Array.isArray(input.models) && input.models.length > 0
       ? { models: Object.freeze(input.models.slice(0, 8)) }
       : {}),

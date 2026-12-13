@@ -190,6 +190,7 @@ export function withOtelTelemetry(
       durationMs,
       turns: turnsUsed,
       maxTurns: ctx.request.maxTurns,
+      ...(ctx.request.effort ? { effort: ctx.request.effort } : {}),
       ...(effectiveModels.length > 0 ? { models: effectiveModels } : {}),
       inputTokens: usage.inputTokens,
       outputTokens: usage.outputTokens,

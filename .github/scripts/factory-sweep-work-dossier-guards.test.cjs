@@ -223,6 +223,17 @@ test("factory-sweep persists 30-day checkpoint artifact and resets clean cadence
     checkpoint,
     commitList = commits,
     throwOnArtifact = false,
+    getCommit = async ({ ref, page }) => ({
+      data: {
+        files:
+          page === 1
+            ? [
+                { filename: "shared.js" },
+                { filename: `src/file-${Number.parseInt(ref, 16) % 2}.js` },
+              ]
+            : [],
+      },
+    }),
   }) {
     const cadenceFile = path.join(
       tmpDir,
@@ -255,7 +266,10 @@ test("factory-sweep persists 30-day checkpoint artifact and resets clean cadence
           },
         }),
         rest: {
-          repos: { listCommits: async () => ({ data: commitList }) },
+          repos: {
+            listCommits: async () => ({ data: commitList }),
+            getCommit,
+          },
           pulls: { list: async () => ({ data: [] }) },
           actions: {
             listArtifactsForRepo: async () => {
@@ -341,6 +355,41 @@ test("factory-sweep persists 30-day checkpoint artifact and resets clean cadence
   assert.equal(cleanAt3.outputs["merges-since-sweep"], "3");
   assert.equal(cleanAt3.outputs["head-sha"], commits[0].sha);
   assert.equal(cleanAt3.cadence["simplify-should-run"], "false");
+  const cleanAt3Context = JSON.parse(
+    fs.readFileSync(cleanAt3.contextFile, "utf8"),
+  );
+  assert.deepEqual(
+    cleanAt3Context.changed_files,
+    ["shared.js", "src/file-0.js", "src/file-1.js"],
+    "changed_files is the sorted union of files from the three window commits",
+  );
+  assert.equal(cleanAt3Context.changed_files_truncated, false);
+
+  const pagesRequested = [];
+  const oversized = await measureAndEval({
+    checkpoint: null,
+    commitList: commits.slice(0, 1),
+    getCommit: async ({ page }) => {
+      pagesRequested.push(page);
+      return {
+        data: {
+          files: Array.from({ length: 100 }, (_, i) => ({
+            filename: `big/p${page}-${i}.txt`,
+          })),
+        },
+      };
+    },
+  });
+  const oversizedContext = JSON.parse(
+    fs.readFileSync(oversized.contextFile, "utf8"),
+  );
+  assert.deepEqual(
+    pagesRequested,
+    [1, 2, 3],
+    "a commit with more files than three pages stops paging at the cap",
+  );
+  assert.equal(oversizedContext.changed_files.length, 300);
+  assert.equal(oversizedContext.changed_files_truncated, true);
 
   const validSha = commits[2].sha;
   const makeCheckpointGithub = (artifacts, payloadById) => ({

@@ -52,7 +52,7 @@ on:
         type: string
         default: ''
       effort:
-        description: Optional effort level (`low`, `medium`, `high`, `max`).
+        description: Optional effort level (`low`, `medium`, `high`, `xhigh`, `max`).
         type: string
         default: ''
       max-turns:
@@ -176,11 +176,11 @@ on:
         description: Winning exported workspace patch artifact name across legs.
         value: ${{ jobs.run-fallback.outputs.patch-artifact || jobs.run-subscription.outputs.patch-artifact || jobs.run-api-key.outputs.patch-artifact }}
       failure-class:
-        description: Winning classified failure class across legs; empty on success.
-        value: ${{ jobs.run-fallback.outputs.failure-class || jobs.run-subscription.outputs.failure-class || jobs.run-api-key.outputs.failure-class }}
+        description: Classified failure class from the winning leg; empty on success.
+        value: ${{ (jobs.run-fallback.outputs.outcome || jobs.run-subscription.outputs.outcome || jobs.run-api-key.outputs.outcome) != 'success' && (jobs.run-fallback.outputs.failure-class || jobs.run-subscription.outputs.failure-class || jobs.run-api-key.outputs.failure-class) || '' }}
       lane-class:
-        description: Winning raw failure class across legs; empty on success.
-        value: ${{ jobs.run-fallback.outputs.lane-class || jobs.run-subscription.outputs.lane-class || jobs.run-api-key.outputs.lane-class }}
+        description: Raw failure class from the winning leg; empty on success.
+        value: ${{ (jobs.run-fallback.outputs.outcome || jobs.run-subscription.outputs.outcome || jobs.run-api-key.outputs.outcome) != 'success' && (jobs.run-fallback.outputs.lane-class || jobs.run-subscription.outputs.lane-class || jobs.run-api-key.outputs.lane-class) || '' }}
       review-ran:
         description: '`true` when the winning leg confirmed execution evidence.'
         value: ${{ jobs.run-fallback.outputs.review-ran || jobs.run-subscription.outputs.review-ran || jobs.run-api-key.outputs.review-ran }}

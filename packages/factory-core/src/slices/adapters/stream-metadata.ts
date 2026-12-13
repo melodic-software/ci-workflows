@@ -223,6 +223,51 @@ export function extractCostAndDuration(
   return Object.freeze({ durationMs: null, costUsd: null });
 }
 
+/**
+ * Read run token totals from the last `result` message that reports any.
+ * Per-message output counts are placeholders and repeat for each block of one message:
+ * https://code.claude.com/docs/en/agent-sdk/cost-tracking
+ */
+export function extractResultUsage(
+  messages: readonly Record<string, unknown>[],
+): {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens: number;
+  readonly cacheCreationTokens: number;
+} | null {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (
+      msg?.type !== "result" ||
+      msg.usage === null ||
+      typeof msg.usage !== "object"
+    ) {
+      continue;
+    }
+    const usage = msg.usage as Record<string, unknown>;
+    const inputTokens = NON_NEGATIVE_INT(usage.input_tokens) ?? 0;
+    const outputTokens = NON_NEGATIVE_INT(usage.output_tokens) ?? 0;
+    const cacheReadTokens =
+      NON_NEGATIVE_INT(usage.cache_read_input_tokens) ?? 0;
+    const cacheCreationTokens =
+      NON_NEGATIVE_INT(usage.cache_creation_input_tokens) ?? 0;
+    if (
+      inputTokens + outputTokens + cacheReadTokens + cacheCreationTokens ===
+      0
+    ) {
+      continue;
+    }
+    return Object.freeze({
+      inputTokens,
+      outputTokens,
+      cacheReadTokens,
+      cacheCreationTokens,
+    });
+  }
+  return null;
+}
+
 const STOP_REASON_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,63}$/iu;
 
 /**

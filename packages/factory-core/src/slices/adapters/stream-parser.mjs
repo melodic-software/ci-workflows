@@ -10,6 +10,7 @@ import {
   extractModelsUsed,
   extractRateLimitWindows,
   extractResetTimestamp,
+  extractResultUsage,
   extractStopReason,
   parseJsonStructuredCandidate,
 } from "./stream-metadata.ts";
@@ -85,6 +86,7 @@ export function parseAgentStream(ndjsonText) {
   /** @type {number | null} */
   let contextWindowTokens = null;
   let turnsUsed = 0;
+  const seenMessageIds = new Set();
   /** @type {Record<string, unknown>[]} */
   const messages = [];
   /** @type {{ readonly message: string; readonly status?: number; readonly code: FailureClass; readonly retryable: boolean; readonly handoffReason?: "credit-stop" | "limit-stop" | "auth" } | null} */
@@ -128,6 +130,9 @@ export function parseAgentStream(ndjsonText) {
         rec.error && typeof rec.error === "object"
           ? /** @type {Record<string, unknown>} */ (rec.error)
           : undefined;
+      const errorList = Array.isArray(rec.errors)
+        ? rec.errors.filter((entry) => typeof entry === "string").join("; ")
+        : "";
       const msg =
         typeof errObj?.message === "string"
           ? errObj.message
@@ -137,7 +142,11 @@ export function parseAgentStream(ndjsonText) {
               ? rec.message
               : rec.subtype === "error_max_turns"
                 ? "error_max_turns"
-                : "agent stream reported an error";
+                : errorList !== ""
+                  ? errorList
+                  : typeof rec.subtype === "string" && rec.subtype !== "success"
+                    ? rec.subtype
+                    : "agent stream reported an error";
       const status =
         typeof rec.api_error_status === "number"
           ? rec.api_error_status
@@ -175,13 +184,17 @@ export function parseAgentStream(ndjsonText) {
     }
 
     if (rec.type === "assistant") {
-      turnsUsed += 1;
       const msg =
         rec.message && typeof rec.message === "object"
           ? /** @type {Record<string, unknown>} */ (rec.message)
           : undefined;
+      // https://code.claude.com/docs/en/agent-sdk/cost-tracking
+      const repeated =
+        typeof msg?.id === "string" && seenMessageIds.has(msg.id);
+      if (typeof msg?.id === "string") seenMessageIds.add(msg.id);
+      if (!repeated) turnsUsed += 1;
       const usage =
-        msg?.usage && typeof msg.usage === "object"
+        !repeated && msg?.usage && typeof msg.usage === "object"
           ? /** @type {Record<string, unknown>} */ (msg.usage)
           : undefined;
       if (usage) {
@@ -339,11 +352,12 @@ export function parseAgentStream(ndjsonText) {
     }
   }
 
+  const totals = extractResultUsage(messages);
   /** @type {AgentUsage} */
   const usage = Object.freeze({
-    inputTokens,
-    outputTokens,
-    cacheReadTokens,
+    inputTokens: totals?.inputTokens ?? inputTokens,
+    outputTokens: totals?.outputTokens ?? outputTokens,
+    cacheReadTokens: totals?.cacheReadTokens ?? cacheReadTokens,
     contextWindowTokens,
   });
 
@@ -355,7 +369,7 @@ export function parseAgentStream(ndjsonText) {
 
   return Object.freeze({
     usage,
-    cacheCreationTokens,
+    cacheCreationTokens: totals?.cacheCreationTokens ?? cacheCreationTokens,
     turnsUsed,
     streamError,
     structuredOutput,

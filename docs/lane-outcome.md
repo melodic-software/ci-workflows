@@ -176,7 +176,7 @@ emitter's copy; a test holds the two equal.
 | `sandbox-unavailable` | the subprocess sandbox probe kept the run from starting |
 | `skipped-validation` | the action skipped itself on its workflow-validation check |
 | `incomplete` | the run succeeded but the lane's completion check found no completed review |
-| `review-unposted` | the run succeeded but returned no review to post: no structured output, or no summary |
+| `review-unposted` | the run succeeded but returned nothing to publish: a lane given an output schema returned no structured output, or a review returned no summary |
 | `shell-failed` | no longer written; a run with no working shell is a `success` record with `shellFailed: true`. Kept so earlier records stay valid |
 | `no-credential` | the leg had no credential to run with |
 | `no-outcome` | the leg stopped before its outcome step |

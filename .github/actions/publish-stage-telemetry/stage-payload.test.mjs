@@ -19,6 +19,7 @@ test("buildTelemetryPayload builds agent-leg telemetry payload cleanly", () => {
     MODELS: "gpt-5.3-codex, gpt-5-mini",
     TURNS: "4",
     MAX_TURNS: "25",
+    EFFORT: " high ",
     OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
 
@@ -30,6 +31,7 @@ test("buildTelemetryPayload builds agent-leg telemetry payload cleanly", () => {
   assert.deepEqual(payload.models, ["gpt-5.3-codex", "gpt-5-mini"]);
   assert.equal(payload.turns, 4);
   assert.equal(payload.maxTurns, 25);
+  assert.equal(payload.effort, "high");
   assert.equal(payload.otelOutputFile, "/tmp/telemetry/otel.jsonl");
   assert.equal(payload.kpiEvents, undefined);
 });

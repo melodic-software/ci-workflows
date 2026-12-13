@@ -20,8 +20,8 @@ Review one pull request diff (or assigned diff shard) strictly for security, tru
 4. Anchor every finding to an exact `path`, `line`, `trust_boundary`, and actionable `remediation`, including `cwe` when applicable.
 5. Bind `head_sha` to the exact 40-hex commit SHA reviewed, copy `coverage_mode` (`full`, `sharded`, or `risk-prioritized`) and `shard_id` from `manifest.json`, and include every reviewed path from `required_files_reviewed` in `files_reviewed`.
 6. Set `verdict: "fail"` for any confirmed vulnerability or trust-boundary regression, `verdict: "escalate"` when a security-control change requires owner approval, and `verdict: "pass"` otherwise.
-7. Return valid JSON matching `packages/factory-core/src/slices/pr-pipeline/security-review.schema.json`.
+7. Return valid JSON that matches the output schema supplied with this run.
 
 ## Output
 
-Emit one JSON object conforming to `packages/factory-core/src/slices/pr-pipeline/security-review.schema.json`.
+Emit one JSON object that matches the output schema supplied with this run, with no text outside it.

@@ -186,6 +186,7 @@ jobs:
           PRECHECK_INPUT_FILE: ${{ runner.temp }}/factory-intake-precheck-input.json
           ADMISSION_INPUT_FILE: ${{ runner.temp }}/factory-intake-admission-input.json
           SCOPE_MEMORY_PATHS: ${{ steps.config.outputs.conwip-scope-memory-paths }}
+          ALLOWED_LABELS: ${{ inputs.allowed-labels }}
         with:
           script: intake:stage-context
 
@@ -323,6 +324,7 @@ jobs:
           BODY_SHA256: ${{ needs.resolve-config.outputs.body-sha256 }}
           ALLOWED_LABELS: ${{ inputs.allowed-labels }}
           ARTIFACT_NAME: ${{ needs.triage-issue.outputs.structured-output-artifact }}
+          TRIAGE_RESULT: ${{ needs.triage-issue.result }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-intake
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-intake-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-intake-comment.md

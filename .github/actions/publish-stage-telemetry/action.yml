@@ -71,6 +71,10 @@ inputs:
     description: Optional integer turn cap.
     required: false
     default: ''
+  effort:
+    description: Optional effort level the leg requested.
+    required: false
+    default: ''
   duration-ms:
     description: Optional non-negative integer run duration in milliseconds.
     required: false
@@ -163,6 +167,7 @@ runs:
         MODELS: ${{ inputs.models }}
         TURNS: ${{ inputs.turns }}
         MAX_TURNS: ${{ inputs.max-turns }}
+        EFFORT: ${{ inputs.effort }}
         DURATION_MS: ${{ inputs.duration-ms }}
         INPUT_TOKENS: ${{ inputs.input-tokens }}
         OUTPUT_TOKENS: ${{ inputs.output-tokens }}

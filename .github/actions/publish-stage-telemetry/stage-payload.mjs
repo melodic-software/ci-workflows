@@ -119,6 +119,9 @@ export function buildTelemetryPayload(env) {
   if (Number.isFinite(maxTurns)) {
     payload.maxTurns = maxTurns;
   }
+  if (env.EFFORT && env.EFFORT.trim() !== "") {
+    payload.effort = env.EFFORT.trim();
+  }
   if (durationMs !== null) {
     payload.durationMs = durationMs;
   }

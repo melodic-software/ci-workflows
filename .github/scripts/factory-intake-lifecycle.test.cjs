@@ -127,8 +127,19 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
         RUN_ATTEMPT: "1",
         CONTEXT_DIR: contextDir,
         DEDUP_INPUT_FILE: dedupInputFile,
+        ALLOWED_LABELS: " enhancement, needs-human,,area: security ",
       },
     });
+    assert.equal(
+      stageStep.env?.ALLOWED_LABELS,
+      `\${{ inputs.allowed-labels }}`,
+      "the triage leg must see the same allowlist the apply job enforces",
+    );
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(path.join(contextDir, "context.json"), "utf8"))
+        .allowed_labels,
+      ["enhancement", "needs-human", "area: security"],
+    );
 
     const dedup1 = executeCommand({
       command: "evaluate-intake-dedup",
@@ -440,6 +451,59 @@ test("factory-intake.yml enforces needs-human, blocks agent-ready, posts sticky 
       /GitHub 500/u,
     );
     assert.deepEqual(failedOrder, ["createComment:fail"]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("factory-intake apply-triage reports a failed triage leg as fail, and a provider-disabled leg as skip", async () => {
+  const { doc } = readIntakeWorkflow();
+  const applyStep = doc.jobs["apply-triage"].steps.find(
+    (s) => s.id === "apply",
+  );
+  assert.equal(
+    applyStep.env?.TRIAGE_RESULT,
+    `\${{ needs.triage-issue.result }}`,
+  );
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "factory-intake-fail-"));
+  const runApply = async (triageResult) => {
+    const summaryFile = path.join(tmp, `summary-${triageResult}.json`);
+    const outputs = {};
+    await runFactoryScriptStep(applyStep, {
+      github: { rest: { issues: {} } },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: {
+        setOutput: (k, v) => {
+          outputs[k] = v;
+        },
+      },
+      env: {
+        ISSUE_NUMBER: "42",
+        ENABLED: "true",
+        ALREADY_TRIAGED: "false",
+        TRIAGE_RESULT: triageResult,
+        ARTIFACT_NAME: "",
+        OUTPUT_DIR: tmp,
+        SUMMARY_PAYLOAD: summaryFile,
+      },
+    });
+    return {
+      outputs,
+      summary: JSON.parse(fs.readFileSync(summaryFile, "utf8")),
+    };
+  };
+  try {
+    const failed = await runApply("failure");
+    assert.equal(
+      failed.summary.status,
+      "fail",
+      "a triage leg that failed with no artifact must not be summarized as pass",
+    );
+    assert.match(failed.summary.summary, /not triaged/u);
+    assert.equal(failed.outputs["triage-applied"], "false");
+
+    const disabled = await runApply("skipped");
+    assert.equal(disabled.summary.status, "skip");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

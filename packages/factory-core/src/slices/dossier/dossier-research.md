@@ -12,12 +12,12 @@ Perform read-only design, contract, and standards research for one issue and syn
 ## Rules
 
 1. Stay strictly read-only; write no repository files and run no mutating commands.
-2. Ground every recommendation, API behavior, or standard constraint in an exact local `path:line` citation or authoritative documentation reference.
+2. Ground every recommendation, API behavior, or standard constraint in an exact local `path:line` citation. This run has no web access: when a claim rests on documentation outside the checkout, name the source, mark the claim as unverified, and add it to `open_questions`.
 3. Compare viable approaches with explicit trade-offs, security boundaries, and verification criteria.
 4. If research confirms the issue is already satisfied or superseded on the default branch, set `existing_fix_detected: true` with concrete evidence to trigger the `verify-existing-fix` pivot.
 5. Target strictly `dossier/research.md` so parallel `explore` and `research` outputs remain disjoint.
-6. Return valid JSON matching `packages/factory-core/src/slices/dossier/dossier-research.schema.json`.
+6. Return valid JSON that matches the output schema supplied with this run.
 
 ## Output
 
-Emit one JSON object conforming to `packages/factory-core/src/slices/dossier/dossier-research.schema.json`.
+Emit one JSON object that matches the output schema supplied with this run, with no text outside it.

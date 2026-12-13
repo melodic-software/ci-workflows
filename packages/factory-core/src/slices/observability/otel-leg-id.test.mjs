@@ -76,6 +76,7 @@ test("buildLaneOutcomeEvent records legId and both matrix shards survive selectP
     runId: 9002,
     runAttempt: 1,
     durationMs: 18_500,
+    effort: "xhigh",
     recordedAt: "2026-12-09T17:30:00Z",
   });
   const ev2 = buildLaneOutcomeEvent({
@@ -106,6 +107,12 @@ test("buildLaneOutcomeEvent records legId and both matrix shards survive selectP
   assert.equal(ev1.legId, "s1-api-key");
   assert.equal(ev2.legId, "s2-api-key");
   assert.equal("legId" in withoutLeg, false);
+  assert.equal(ev1.effort, "xhigh");
+  assert.equal(
+    "effort" in ev2,
+    false,
+    "a leg with no requested effort records no effort field",
+  );
 
   const kept = selectPerfBudgetEvents([ev1, ev2]);
   assert.equal(kept.length, 2);

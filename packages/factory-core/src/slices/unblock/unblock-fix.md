@@ -14,9 +14,9 @@ Fix actionable CI check failures, review findings, and unresolved review threads
 2. Never perform blind retries, suppress failures, skip or relax test assertions, or weaken security controls.
 3. Run the narrowest affected tests and linters after applying your fixes and verify every reported check passes.
 4. Keep edits minimal and scoped to the pull request branch; if root-cause fixes are blocked by missing credentials, impossible requirements, or design ambiguity, return `status: "needs-human"`.
-5. For `resolved_threads`, ONLY include a bot thread `id` from `.factory-context/context.json` (`unresolvedThreads[].id` where `autoResolvable` is `true`) after verifying the fix is committed in your diff or already present at HEAD and `verification_passed` is `true`. Human review threads stay open for human sign-off. Each `reply` must be concise (<= 400 chars, no em-dashes) and cite the exact file path or commit SHA verifying the fix. Omit any thread that remains unaddressed or uncertain.
-6. Emit one JSON object matching `packages/factory-core/src/slices/unblock/unblock-fix.schema.json`.
+5. For `resolved_threads`, ONLY include a bot thread `id` from `.factory-context/context.json` (`unresolvedThreads[].id` where `autoResolvable` is `true`) after verifying the fix is in your uncommitted working-tree edits or already present at HEAD and `verification_passed` is `true`. Human review threads stay open for human sign-off. Each `reply` must be concise (<= 400 chars, no em-dashes) and cite the exact file path of the fix, or the commit SHA when it was already at HEAD. Omit any thread that remains unaddressed or uncertain.
+6. Emit one JSON object that matches the output schema supplied with this run.
 
 ## Output
 
-Emit one JSON object conforming to `packages/factory-core/src/slices/unblock/unblock-fix.schema.json`.
+Emit one JSON object that matches the output schema supplied with this run, with no text outside it.

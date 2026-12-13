@@ -2,7 +2,7 @@
 
 ## Objective
 
-Perform read-only codebase exploration for one issue to map relevant files, symbols, tests, and blast radius, and detect whether an existing commit already fixed the issue.
+Perform read-only codebase exploration for one issue to map relevant files, symbols, tests, and blast radius, and detect whether the current code already resolves the issue.
 
 ## Inputs
 
@@ -13,10 +13,10 @@ Perform read-only codebase exploration for one issue to map relevant files, symb
 
 1. Stay strictly read-only; never edit tracked repository files or run mutating commands.
 2. Produce concise Markdown suitable for the disjoint dossier file `dossier/explore.md`, citing exact `path:line` references for every claim.
-3. Verify git history and current code to check whether the described bug or feature is already resolved on the default branch; if confirmed, set `existing_fix_detected: true` with the commit SHA and direct file evidence to trigger the `verify-existing-fix` pivot.
+3. Check the current code for whether the described bug or feature is already resolved on the default branch. Commit history is not available in this run: if the code confirms a fix, set `existing_fix_detected: true` with direct file evidence to trigger the `verify-existing-fix` pivot. Set `existing_fix_sha` only to a full 40-character commit SHA that appears in `context.json`, otherwise `null`.
 4. Keep findings actionable for downstream implementation: affected modules, entrypoints, existing test files, and constraints.
-5. Return valid JSON matching `packages/factory-core/src/slices/dossier/dossier-explore.schema.json` with no prose outside the JSON payload.
+5. Return valid JSON that matches the output schema supplied with this run, with no prose outside the JSON payload.
 
 ## Output
 
-Emit one JSON object conforming to `packages/factory-core/src/slices/dossier/dossier-explore.schema.json`.
+Emit one JSON object that matches the output schema supplied with this run, with no text outside it.

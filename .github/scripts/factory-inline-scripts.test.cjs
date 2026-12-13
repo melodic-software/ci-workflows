@@ -56,6 +56,7 @@ test("agent-leg-normalize-outputs.sh normalizes Claude and non-Claude adapter ou
       CLAUDE_MODELS: "claude-sonnet",
       CLAUDE_EXEC_CLEAN: "true",
       CLAUDE_STRUCTURED: "/tmp/out.json",
+      JSON_SCHEMA_FILE: "schema.json",
     },
   });
   assert.equal(res1.status, 0, res1.stderr);
@@ -103,6 +104,67 @@ test("agent-leg-normalize-outputs.sh normalizes Claude and non-Claude adapter ou
   });
   assert.equal(res3.status, 0, res3.stderr);
   assert.equal(parseKeyValueFile(out3).outcome, "failure");
+
+  const runNormalize = (name, env) => {
+    const outFile = path.join(tmpDir, name);
+    fs.writeFileSync(outFile, "", "utf8");
+    const res = spawnSync("bash", [script], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: outFile, ...env },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    return parseKeyValueFile(outFile);
+  };
+
+  const claudeNoOutput = runNormalize("out-claude-no-structured", {
+    CLAUDE_OUTCOME: "success",
+    JSON_SCHEMA_FILE: "schema.json",
+  });
+  assert.equal(
+    claudeNoOutput.outcome,
+    "failure",
+    "a schema leg that exits 0 without structured output has nothing to publish",
+  );
+  assert.equal(claudeNoOutput["lane-class"], "review-unposted");
+  assert.equal(
+    claudeNoOutput.handoff,
+    "false",
+    "the missing-output failure must not hand off to another credential leg",
+  );
+
+  const claudeNoSchema = runNormalize("out-claude-no-schema", {
+    CLAUDE_OUTCOME: "success",
+  });
+  assert.equal(claudeNoSchema.outcome, "success");
+  assert.equal(claudeNoSchema["lane-class"], "");
+
+  const claudeCredentialStop = runNormalize("out-claude-credential-stop", {
+    CLAUDE_OUTCOME: "failure",
+    CLAUDE_CLASS: "credential-stop",
+    JSON_SCHEMA_FILE: "schema.json",
+  });
+  assert.equal(claudeCredentialStop.outcome, "failure");
+  assert.equal(claudeCredentialStop["lane-class"], "credential-stop");
+
+  const adapterNoOutput = runNormalize("out-adapter-no-structured", {
+    CLAUDE_OUTCOME: "skipped",
+    ADAPTER_STEP_OUTCOME: "success",
+    ADAPTER_OUTCOME: "success",
+    JSON_SCHEMA_FILE: "schema.json",
+  });
+  assert.equal(adapterNoOutput.outcome, "failure");
+  assert.equal(adapterNoOutput["lane-class"], "review-unposted");
+  assert.equal(adapterNoOutput.handoff, "false");
+
+  const adapterWithOutput = runNormalize("out-adapter-structured", {
+    CLAUDE_OUTCOME: "skipped",
+    ADAPTER_STEP_OUTCOME: "success",
+    ADAPTER_OUTCOME: "success",
+    ADAPTER_STRUCTURED: "/tmp/adapter-out.json",
+    JSON_SCHEMA_FILE: "schema.json",
+  });
+  assert.equal(adapterWithOutput.outcome, "success");
+  assert.equal(adapterWithOutput["lane-class"], "");
 });
 
 test("factory-dossier-plan-phases.sh plans disjoint phases and rejects invalid inputs", () => {

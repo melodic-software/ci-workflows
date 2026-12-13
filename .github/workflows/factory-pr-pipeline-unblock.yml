@@ -81,7 +81,7 @@ on:
         required: false
     outputs:
       unblock-status:
-        description: Final unblock outcome (`unblocked`, `no-changes`, `push-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
+        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
         value: ${{ jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.

@@ -44,7 +44,7 @@ on:
         type: string
         default: ''
       effort:
-        description: Optional effort level (`low`, `medium`, `high`, `max`).
+        description: Optional effort level (`low`, `medium`, `high`, `xhigh`, `max`).
         type: string
         default: ''
       permission-mode:
