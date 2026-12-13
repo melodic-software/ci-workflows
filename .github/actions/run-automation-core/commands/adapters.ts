@@ -7,22 +7,22 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
+import { inferAgentEffectsForStage } from "#automation-core";
 import {
   createAgentPipeline,
   createProcessTransport,
   type ExecutionTransport,
   getHarnessDriver,
   getProviderMetadata,
-  resolveProviderCredentialBinding,
-  resolveRunnerCredentialValue,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
 import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
+import { loadAdapterCredential } from "./adapter-credential.ts";
 import {
   DEFAULT_MAX_TURNS,
   formatAdapterResult,
   inferWorkTypeForStage,
-  mapCredentialKindToAuthMode,
+  parseAllowedEffects,
   parseCapabilityTier,
   parseCommandArray,
   parseEffortLevel,
@@ -167,62 +167,23 @@ async function handleInvokeAgentAdapter(
     assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
   }
 
-  const authMode = mapCredentialKindToAuthMode(payload.credentialKind);
-  const binding = resolveProviderCredentialBinding({
-    provider: meta.id,
-    ...(authMode !== undefined ? { authMode } : {}),
-  });
-  const credentialEnvVar =
-    typeof payload.credentialEnvVar === "string" &&
-    payload.credentialEnvVar !== ""
-      ? payload.credentialEnvVar
-      : binding.envVar;
-  const secretName =
-    typeof payload.secretName === "string" && payload.secretName !== ""
-      ? payload.secretName
-      : binding.secretName;
-  const byoValue = String(process.env.AGENT_CREDENTIAL ?? "");
-  const credentialEnvOverlay =
-    byoValue.trim() !== "" && !(process.env[credentialEnvVar] ?? "").trim()
-      ? { ...process.env, [binding.envVar]: byoValue }
-      : process.env;
-  const resolvedCredential = await resolveRunnerCredentialValue({
-    provider: meta.id,
-    ...(authMode !== undefined ? { authMode } : {}),
-    env: credentialEnvOverlay,
-  });
-  const credential =
-    resolvedCredential.envVar === credentialEnvVar &&
-    resolvedCredential.secretName === secretName
-      ? resolvedCredential
-      : Object.freeze({
-          ...resolvedCredential,
-          envVar: credentialEnvVar,
-          secretName,
-        });
-
   const model =
     typeof payload.model === "string" && payload.model.trim() !== ""
       ? payload.model.trim()
       : "";
-
-  if (
-    meta.defaultAuthMode !== "self-hosted-none" &&
-    credential.value.trim() === ""
-  ) {
-    return formatAdapterResult({
-      resultJson: {
-        ok: false,
-        providerId: meta.id,
-        code: "auth",
-        message: `missing required credential ${credentialEnvVar} for ${meta.id} adapter`,
-      },
-      outcome: "failure",
-      failureClass: "auth",
-      modelsUsed: model,
-      credential: secretName,
-    });
+  const credResult = await loadAdapterCredential({
+    providerId: meta.id,
+    defaultAuthMode: meta.defaultAuthMode,
+    credentialKind: payload.credentialKind,
+    explicitEnvVar: payload.credentialEnvVar,
+    explicitSecretName: payload.secretName,
+    model,
+    env: process.env,
+  });
+  if (!credResult.ok) {
+    return credResult.failureResult;
   }
+  const effectiveCredential = credResult.credential;
 
   const stageName =
     typeof payload.stage === "string" && payload.stage !== ""
@@ -287,12 +248,16 @@ async function handleInvokeAgentAdapter(
       ? { processExecutor: ctx.runProcess }
       : {}),
   });
+  const allowedEffects =
+    parseAllowedEffects(payload.allowedEffects) ??
+    inferAgentEffectsForStage(stageName);
   const report = await pipeline.run({
     runId,
     stage: stageName,
     capability: stageName,
     harness: driver.id,
     provider: meta.id,
+    allowedEffects,
     routing: {
       workType: inferWorkTypeForStage(stageName),
       capabilityTier: parseCapabilityTier(payload.capabilityTier),
@@ -321,13 +286,13 @@ async function handleInvokeAgentAdapter(
         mode: sandboxMode,
       },
       traceparent,
-      credential,
+      credential: effectiveCredential,
     },
     outputDir,
     ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    ...(payload.exportPatchOnSuccess === true
-      ? { exportPatchOnSuccess: true }
+    ...(typeof payload.exportPatchOnSuccess === "boolean"
+      ? { exportPatchOnSuccess: payload.exportPatchOnSuccess }
       : {}),
     ...(customTransport !== undefined ? { transport: customTransport } : {}),
   });
@@ -378,7 +343,7 @@ async function handleInvokeAgentAdapter(
     resetsAt: report.outcome.resetsAt ?? "",
     turnsUsed: report.outcome.turnsUsed,
     modelsUsed,
-    credential: secretName,
+    credential: credResult.secretName,
     executionFile,
     executionFileClean,
     otelFile: report.outcome.otelFile ?? "",

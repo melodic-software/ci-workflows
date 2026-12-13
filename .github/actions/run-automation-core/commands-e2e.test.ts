@@ -163,6 +163,150 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
       "utf8",
     );
     assert.ok(!transcript.includes("sk-ant-oat01-supersecret-value-123456"));
+
+    const implOut = path.join(tmp, "out-impl");
+    let capturedFallbackToken = "";
+    const implRes = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: tmp,
+      stage: "work-implementation",
+      runProcess: async (_cmd, _args, opts) => {
+        capturedFallbackToken = opts.env.CLAUDE_CODE_OAUTH_TOKEN ?? "";
+        return {
+          exitCode: 0,
+          stdout: `${JSON.stringify({
+            type: "result",
+            num_turns: 1,
+            structured_output: { verdict: "pass" },
+            result: "Updated implementation cleanly",
+            usage: { input_tokens: 50, output_tokens: 15 },
+          })}\n`,
+          stderr: "",
+          timedOut: false,
+        };
+      },
+      payload: {
+        providerId: "claude",
+        credentialKind: "fallback",
+        promptPath,
+        jsonSchemaPath: schemaPath,
+        outputDir: implOut,
+        workingDir: tmp,
+        tools: ["Read", "Edit", "Write", "Bash"],
+        allowedTools: ["Read", "Edit", "Write", "Bash"],
+        exportPatchOnSuccess: true,
+      },
+    });
+    assert.equal(implRes.outputs.outcome, "failure");
+    assert.equal(implRes.outputs["failure-class"], "auth");
+    assert.equal(capturedFallbackToken, "");
+
+    const prevFallback = process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN;
+    process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN =
+      "sk-ant-oat01-fallback-credential-999999";
+    try {
+      const implOk = await executeCommandAsync({
+        command: "invoke-agent-adapter",
+        workspaceDir: tmp,
+        stage: "work-implementation",
+        runProcess: async (_cmd, _args, opts) => {
+          capturedFallbackToken = opts.env.CLAUDE_CODE_OAUTH_TOKEN ?? "";
+          return {
+            exitCode: 0,
+            stdout: `${JSON.stringify({
+              type: "result",
+              num_turns: 1,
+              structured_output: { verdict: "pass" },
+              result: "Patch ready",
+              usage: { input_tokens: 50, output_tokens: 15 },
+            })}\n`,
+            stderr: "",
+            timedOut: false,
+          };
+        },
+        payload: {
+          providerId: "claude",
+          credentialKind: "fallback",
+          promptPath,
+          jsonSchemaPath: schemaPath,
+          outputDir: path.join(tmp, "out-impl-ok"),
+          workingDir: tmp,
+          tools: ["Read", "Edit", "Write", "Bash"],
+          allowedTools: ["Read", "Edit", "Write", "Bash"],
+          exportPatchOnSuccess: true,
+        },
+      });
+      assert.equal(implOk.outputs.outcome, "success");
+      assert.equal(
+        implOk.outputs.credential,
+        "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
+      );
+      assert.equal(
+        capturedFallbackToken,
+        "sk-ant-oat01-fallback-credential-999999",
+      );
+
+      const unblockOk = await executeCommandAsync({
+        command: "invoke-agent-adapter",
+        workspaceDir: tmp,
+        stage: "pull-request-unblocking",
+        runProcess: async () => ({
+          exitCode: 0,
+          stdout: `${JSON.stringify({
+            type: "result",
+            num_turns: 1,
+            structured_output: { verdict: "pass" },
+            result: "Unblocked PR",
+            usage: { input_tokens: 30, output_tokens: 10 },
+          })}\n`,
+          stderr: "",
+          timedOut: false,
+        }),
+        payload: {
+          providerId: "claude",
+          credentialKind: "subscription",
+          promptPath,
+          jsonSchemaPath: schemaPath,
+          outputDir: path.join(tmp, "out-unblock-ok"),
+          workingDir: tmp,
+          tools: ["Read", "Edit", "Write", "Bash"],
+          allowedTools: ["Read", "Edit", "Write", "Bash"],
+        },
+      });
+      assert.equal(unblockOk.outputs.outcome, "success");
+
+      await assert.rejects(
+        () =>
+          executeCommandAsync({
+            command: "invoke-agent-adapter",
+            workspaceDir: tmp,
+            stage: "code-review",
+            runProcess: async () => ({
+              exitCode: 0,
+              stdout: "{}",
+              stderr: "",
+              timedOut: false,
+            }),
+            payload: {
+              providerId: "claude",
+              credentialKind: "subscription",
+              promptPath,
+              jsonSchemaPath: schemaPath,
+              outputDir: path.join(tmp, "out-readonly-deny"),
+              workingDir: tmp,
+              tools: ["Read", "Edit"],
+              allowedTools: ["Read", "Edit"],
+            },
+          }),
+        /READ_ONLY_CAPABILITY_VIOLATION|forbidden/,
+      );
+    } finally {
+      if (prevFallback === undefined) {
+        delete process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN;
+      } else {
+        process.env.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN = prevFallback;
+      }
+    }
   } finally {
     if (prevToken === undefined) {
       delete process.env.CLAUDE_CODE_OAUTH_TOKEN;

@@ -246,6 +246,7 @@ export function selectPendingPartitionsPlan({
   priorResult,
   priorHandoff = "",
   priorHandoffReason = "",
+  hasPrimaryKey = "true",
   partitionMatrixJson = '{"partition":[]}',
   outputsDir = "",
   otelDir = "",
@@ -259,6 +260,19 @@ export function selectPendingPartitionsPlan({
   const defaultMatrix = (pending) => ({
     partition: pending.length > 0 ? pending : candidatePartitions.slice(0, 1),
   });
+
+  const primaryKeyMissing =
+    hasPrimaryKey === false ||
+    String(hasPrimaryKey).trim().toLowerCase() === "false";
+  if (priorResult === "skipped" && primaryKeyMissing) {
+    const pending = [...candidatePartitions];
+    return {
+      run: pending.length > 0,
+      pending,
+      pendingMatrix: defaultMatrix(pending),
+      fallbackReason: pending.length > 0 ? "no-key" : "",
+    };
+  }
 
   if (priorResult !== "success" && priorResult !== "failure") {
     return {
@@ -336,6 +350,7 @@ export function selectPendingPartitions({ core, env = process.env }) {
     priorResult: env.PRIOR_RESULT || "",
     priorHandoff: env.PRIOR_HANDOFF || "",
     priorHandoffReason: env.PRIOR_HANDOFF_REASON || "",
+    hasPrimaryKey: env.HAS_PRIMARY_KEY ?? "true",
     partitionMatrixJson: env.PARTITION_MATRIX || '{"partition":[]}',
     outputsDir: env.OUT_DIR || "",
     otelDir: env.OTEL_DIR || "",

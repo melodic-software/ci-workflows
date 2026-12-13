@@ -6,6 +6,8 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 import {
+  ALLOWED_EFFECTS,
+  type AllowedEffect,
   type AuthMode,
   type CapabilityTier,
   type EffortLevel,
@@ -70,6 +72,23 @@ export function parseEffortLevel(rawEffort: unknown): EffortLevel | undefined {
     return rawEffort;
   }
   return undefined;
+}
+
+const ALLOWED_EFFECT_SET = new Set<string>(ALLOWED_EFFECTS);
+
+export function parseAllowedEffects(
+  rawEffects: unknown,
+): readonly AllowedEffect[] | undefined {
+  if (!Array.isArray(rawEffects) || rawEffects.length === 0) {
+    return undefined;
+  }
+  const filtered: AllowedEffect[] = [];
+  for (const item of rawEffects) {
+    if (typeof item === "string" && ALLOWED_EFFECT_SET.has(item.trim())) {
+      filtered.push(item.trim() as AllowedEffect);
+    }
+  }
+  return filtered.length > 0 ? filtered : undefined;
 }
 
 function splitNonEmptyLines(text: string | undefined): string[] {
@@ -145,6 +164,7 @@ export function readInvokePayload(
     allowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_ALLOWED_TOOLS),
     disallowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_DISALLOWED_TOOLS),
     trustedPromptsOnly: e.AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY === "true",
+    exportPatchOnSuccess: e.AUTOMATION_INVOKE_EXPORT_PATCH === "true",
     traceparent: e.AUTOMATION_INVOKE_TRACEPARENT || "",
     otelReceiver: e.AUTOMATION_INVOKE_OTEL_RECEIVER === "true",
     fallbackReady:

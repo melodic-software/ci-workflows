@@ -17,6 +17,7 @@ import {
   EFFORT_LEVELS,
   FAILURE_CLASSES,
   HARNESS_IDS,
+  inferAgentEffectsForStage,
   JUDGED_STAGE_IDS,
   LIFECYCLE_EVENT_TYPES,
   POLARITIES,
@@ -341,5 +342,26 @@ test("spec-verify and agent-execution-result schemas reject missing proof or jud
       },
     }),
     true,
+  );
+});
+
+test("inferAgentEffectsForStage enables write effects for coding stages and keeps reviews read-only", () => {
+  assert.deepEqual(inferAgentEffectsForStage("code-review"), ["read-only"]);
+  assert.deepEqual(inferAgentEffectsForStage("security-review"), ["read-only"]);
+  assert.deepEqual(inferAgentEffectsForStage("exploration"), ["read-only"]);
+  assert.deepEqual(inferAgentEffectsForStage("work-triage"), ["read-only"]);
+  assert.ok(
+    inferAgentEffectsForStage("work-implementation").includes("branch-push"),
+  );
+  assert.ok(
+    inferAgentEffectsForStage("pull-request-unblocking").includes(
+      "branch-push",
+    ),
+  );
+  assert.ok(
+    inferAgentEffectsForStage("unblock").includes("pull-request-write"),
+  );
+  assert.ok(
+    inferAgentEffectsForStage("code-simplification").includes("branch-push"),
   );
 });

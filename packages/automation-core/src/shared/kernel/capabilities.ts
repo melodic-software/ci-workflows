@@ -310,3 +310,55 @@ export function inferWorkTypeForStage(
 export function getCapabilityMetadata(id: CapabilityId): CapabilityMetadata {
   return CAPABILITY_METADATA[id];
 }
+
+const READ_ONLY_EFFECTS: readonly AllowedEffect[] = Object.freeze([
+  "read-only",
+]);
+
+const STAGE_AGENT_EFFECTS: Readonly<Record<string, readonly AllowedEffect[]>> =
+  Object.freeze({
+    "code-review": READ_ONLY_EFFECTS,
+    "security-review": READ_ONLY_EFFECTS,
+    "spec-verify": READ_ONLY_EFFECTS,
+    "review-pull-request": READ_ONLY_EFFECTS,
+    review: READ_ONLY_EFFECTS,
+    "work-triage": READ_ONLY_EFFECTS,
+    "triage-work-item": READ_ONLY_EFFECTS,
+    triage: READ_ONLY_EFFECTS,
+    exploration: READ_ONLY_EFFECTS,
+    explore: READ_ONLY_EFFECTS,
+    research: READ_ONLY_EFFECTS,
+    "architecture-scanning": READ_ONLY_EFFECTS,
+    "scan-architecture": READ_ONLY_EFFECTS,
+    "mutation-testing": READ_ONLY_EFFECTS,
+    "run-mutation-tests": READ_ONLY_EFFECTS,
+    "repository-checks": READ_ONLY_EFFECTS,
+    "run-checks": READ_ONLY_EFFECTS,
+    checks: READ_ONLY_EFFECTS,
+    "work-implementation":
+      CAPABILITY_METADATA["work-implementation"].allowedEffects,
+    "implement-work-item":
+      CAPABILITY_METADATA["work-implementation"].allowedEffects,
+    work: CAPABILITY_METADATA["work-implementation"].allowedEffects,
+    "resolve-issue": CAPABILITY_METADATA["work-implementation"].allowedEffects,
+    "pull-request-unblocking":
+      CAPABILITY_METADATA["pull-request-unblocking"].allowedEffects,
+    "unblock-pull-request":
+      CAPABILITY_METADATA["pull-request-unblocking"].allowedEffects,
+    unblock: CAPABILITY_METADATA["pull-request-unblocking"].allowedEffects,
+    "code-simplification":
+      CAPABILITY_METADATA["code-simplification"].allowedEffects,
+    "simplify-code": CAPABILITY_METADATA["code-simplification"].allowedEffects,
+    simplify: CAPABILITY_METADATA["code-simplification"].allowedEffects,
+    "code-tidying": CAPABILITY_METADATA["code-tidying"].allowedEffects,
+    "tidy-code": CAPABILITY_METADATA["code-tidying"].allowedEffects,
+    tidy: CAPABILITY_METADATA["code-tidying"].allowedEffects,
+  });
+
+/** Resolve the agent-execution `allowedEffects` bound for a capability or workflow stage. */
+export function inferAgentEffectsForStage(
+  stageOrCapability: string,
+): readonly AllowedEffect[] {
+  const key = stageOrCapability.trim().toLowerCase();
+  return STAGE_AGENT_EFFECTS[key] ?? READ_ONLY_EFFECTS;
+}

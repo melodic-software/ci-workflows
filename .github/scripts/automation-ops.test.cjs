@@ -284,6 +284,36 @@ test("partitioned-leg-ops selects only incomplete handoff partitions", async () 
   assert.equal(plan.run, true);
   assert.deepEqual(plan.pending, [{ id: "2" }]);
   assert.equal(plan.fallbackReason, "credit-stop");
+
+  const noPrimaryPlan = selectPendingPartitionsPlan({
+    stage: "code-review",
+    priorLeg: "primary",
+    priorResult: "skipped",
+    hasPrimaryKey: "false",
+    partitionMatrixJson: JSON.stringify({
+      partition: [{ id: "1" }, { id: "2" }],
+    }),
+    outputsDir: outDir,
+    otelDir,
+    runAttempt: "1",
+  });
+  assert.equal(noPrimaryPlan.run, true);
+  assert.deepEqual(noPrimaryPlan.pending, [{ id: "1" }, { id: "2" }]);
+  assert.equal(noPrimaryPlan.fallbackReason, "no-key");
+
+  const skippedWithPrimaryPlan = selectPendingPartitionsPlan({
+    stage: "code-review",
+    priorLeg: "primary",
+    priorResult: "skipped",
+    hasPrimaryKey: "true",
+    partitionMatrixJson: JSON.stringify({
+      partition: [{ id: "1" }, { id: "2" }],
+    }),
+    outputsDir: outDir,
+    otelDir,
+    runAttempt: "1",
+  });
+  assert.equal(skippedWithPrimaryPlan.run, false);
 });
 
 test("stage-pr-payloads parses -z NUL git diff raw output and builds valid render-verdict-comment payload", async () => {

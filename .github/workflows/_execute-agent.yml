@@ -371,6 +371,7 @@ jobs:
           AUTOMATION_INVOKE_ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
           AUTOMATION_INVOKE_DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
           AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}
+          AUTOMATION_INVOKE_EXPORT_PATCH: ${{ inputs.export-patch }}
           AUTOMATION_INVOKE_FALLBACK_READY: ${{ inputs.fallback-ready }}
           AUTOMATION_INVOKE_TRACEPARENT: ${{ steps.prepare.outputs.traceparent }}
           AUTOMATION_INVOKE_OTEL_RECEIVER: ${{ inputs.otel-receiver }}

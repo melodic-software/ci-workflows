@@ -111,7 +111,12 @@ function runBiome(cwd, targets, inv, env) {
       maxBuffer: 16 * 1024 * 1024,
     });
     assertProcessSucceeded("biome", res, [0, 1]);
-    assertValidJsonPayload("biome", res.stdout || "", "object");
+    assertValidJsonPayload(
+      "biome",
+      res.stdout || "",
+      "object",
+      res.stderr || "",
+    );
     return parseBiomeJsonFindings(res.stdout || "", cwd);
   } finally {
     if (tempConfigDir) {
