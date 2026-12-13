@@ -77,6 +77,24 @@ run_runner 1 "$stub_root" '' "$check_root" owner/name
 run_runner 1 "$stub_root" enforcing "$check_root/missing" owner/name
 run_runner 1 "$temporary_directory/no-standards" enforcing "$check_root" owner/name
 
+nested_standards="$check_root/.check-workflow-naming-standards"
+mkdir -p -- "$nested_standards"
+cp -R -- "$stub_root/components" "$nested_standards/"
+run_runner 1 "$nested_standards" enforcing "$check_root" owner/name
+[[ ! -e "$captures/args" ]] || fail "a standards checkout inside the checked root still ran the analyzer"
+grep -qF 'lies inside the checked root' "$captures/out" ||
+  fail "a standards checkout inside the checked root does not say why it failed"
+pushd -- "$check_root" >/dev/null
+run_runner 1 "$nested_standards" enforcing . owner/name
+popd >/dev/null
+rm -rf -- "$nested_standards"
+
+sibling_standards="$check_root-standards"
+mkdir -p -- "$sibling_standards"
+cp -R -- "$stub_root/components" "$sibling_standards/"
+run_runner 0 "$sibling_standards" enforcing "$check_root" owner/name
+args_are --root "$check_root" --mode enforcing --format text --repository owner/name
+
 if [[ -n "${REAL_STANDARDS_ROOT:-}" ]]; then
   fixtures="$repository_root/fixtures/workflow-naming"
   run_runner 0 "$REAL_STANDARDS_ROOT" enforcing "$fixtures/good" owner/name

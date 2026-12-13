@@ -398,9 +398,14 @@ jobs:
             echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
             exit 1
           fi
+      - name: Locate the naming conventions source
+        id: standards
+        uses: $/.github/actions/download-standards
+        with:
+          ref: 4142c79c50b15033c1ed3b430900948e3e20a92a
       - name: Test the runner against the real analyzer
         env:
-          REAL_STANDARDS_ROOT: ${{ github.workspace }}/.check-workflow-naming-standards
+          REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
         run: bash .github/actions/check-workflow-naming/run.test.sh
 
   check-managed-files:
