@@ -124,6 +124,89 @@ export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
   return { tmpDir, staged };
 }
 
+const DEFERRED_SIGNALS = /** @type {const} */ (["SIGINT", "SIGTERM", "SIGHUP"]);
+let signalsDeferred = false;
+
+/**
+ * Keep a termination signal from killing the process while files are swapped: the run is
+ * synchronous, so the handler only fires after the swap has been restored.
+ */
+function deferTerminationSignals() {
+  if (signalsDeferred) return;
+  signalsDeferred = true;
+  for (const signal of DEFERRED_SIGNALS) {
+    process.on(signal, () => process.exit(128 + os.constants.signals[signal]));
+  }
+}
+
+/**
+ * Write the `resolvedBaseRef` content of `files` over the checkout, run `scan` on the
+ * swapped paths, then restore the head bytes, so the base scan sees the same config,
+ * ignored files and `node_modules` as the head scan. Files that are absent on the base
+ * ref, not regular files, or resolve outside `rootDir` are left alone and not scanned.
+ * Throws if any file cannot be restored to its head content.
+ * @template T
+ * @param {string} rootDir
+ * @param {string} resolvedBaseRef
+ * @param {readonly string[]} files
+ * @param {(staged: string[]) => T} scan
+ * @returns {T}
+ */
+export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, scan) {
+  const realRoot = fs.realpathSync(rootDir);
+  /** @type {{ abs: string; head: Buffer }[]} */
+  const swapped = [];
+  /** @type {string[]} */
+  const staged = [];
+  deferTerminationSignals();
+  /** @type {{ ok: true; value: T } | { ok: false; error: unknown }} */
+  let outcome;
+  try {
+    for (const rel of files) {
+      const abs = path.join(rootDir, rel);
+      const stat = fs.lstatSync(abs, { throwIfNoEntry: false });
+      if (!stat?.isFile()) continue;
+      const realParent = fs.realpathSync(path.dirname(abs));
+      if (
+        realParent !== realRoot &&
+        !realParent.startsWith(`${realRoot}${path.sep}`)
+      ) {
+        continue;
+      }
+      const res = spawnSync("git", ["show", `${resolvedBaseRef}:${rel}`], {
+        cwd: rootDir,
+        encoding: "buffer",
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      if (res.status !== 0 || !res.stdout) continue;
+      const head = fs.readFileSync(abs);
+      swapped.push({ abs, head });
+      fs.writeFileSync(abs, res.stdout);
+      staged.push(rel);
+    }
+    outcome = { ok: true, value: scan(staged) };
+  } catch (error) {
+    outcome = { ok: false, error };
+  }
+  /** @type {string[]} */
+  const unrestored = [];
+  for (const { abs, head } of swapped) {
+    try {
+      fs.writeFileSync(abs, head);
+      if (!fs.readFileSync(abs).equals(head)) unrestored.push(abs);
+    } catch {
+      unrestored.push(abs);
+    }
+  }
+  if (unrestored.length > 0) {
+    throw new Error(
+      `failed to restore head content after the base scan: ${unrestored.join(", ")}`,
+    );
+  }
+  if (!outcome.ok) throw outcome.error;
+  return outcome.value;
+}
+
 /**
  * Build a shared repository snapshot computing `resolveGitBaseRef`, `git ls-files`,
  * `git diff --name-only`, and lazy `git ls-tree` at most once per invocation.

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#factory-core/checks";
-import { SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
+import { SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
 
 /**
  * Execute a file-scoped static-analysis tool with diff-scoped auto-mode optimization
@@ -76,16 +76,12 @@ export function runFileScopedRatchet({
   const headFindings = scanDir(rootDir, headTargets);
   let baseFindings;
   if (changedMatching && snapshot.resolvedBaseRef) {
-    const { tmpDir, staged } = stageBaseSnapshots(
+    baseFindings = withBaseContentInPlace(
       rootDir,
       snapshot.resolvedBaseRef,
       changedMatching,
+      (staged) => (staged.length > 0 ? scanDir(rootDir, staged) : []),
     );
-    try {
-      baseFindings = staged.length > 0 ? scanDir(tmpDir, staged) : [];
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
   }
 
   return evaluateStaticAnalysisRatchet({

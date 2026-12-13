@@ -122,6 +122,117 @@ test("resolveGitBaseRef resolves refs/remotes/origin/<baseRef> on detached PR ch
   }
 });
 
+test("biome base scan resolves config includes, extends and sibling imports like the head scan", () => {
+  const { dir, gitEnv } = createGitFixture({
+    "package.json": JSON.stringify({ name: "mirror-fixture", type: "module" }),
+    ".gitattributes": "config/ export-ignore\n",
+    "biome.json": JSON.stringify({
+      root: true,
+      extends: ["./config/biome-base.json"],
+      files: { includes: ["src/**/*.mjs"] },
+    }),
+    "config/biome-base.json": JSON.stringify({
+      root: false,
+      linter: {
+        enabled: true,
+        rules: { correctness: { noUnresolvedImports: "error" } },
+      },
+    }),
+    "src/lib.mjs": "export const y = 1;\n",
+    "src/app.mjs":
+      'import { x } from "missing-pkg";\nimport { y } from "./lib.mjs";\nexport const z = x + y;\n',
+  });
+  const appPath = path.join(dir, "src", "app.mjs");
+  const baseContent = fs.readFileSync(appPath, "utf8");
+  try {
+    fs.writeFileSync(appPath, `${baseContent}export const added = 2;\n`);
+    execFileSync("git", ["add", "src/app.mjs"], { cwd: dir, env: gitEnv });
+    const preexisting = runStaticAnalysisCheck({
+      tool: "biome",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+      env: gitEnv,
+    });
+    assert.equal(preexisting.ok, true);
+    assert.equal(preexisting.blockingFindings.length, 0);
+
+    fs.writeFileSync(
+      appPath,
+      `import { w } from "other-missing-pkg";\n${baseContent}export const added = w;\n`,
+    );
+    execFileSync("git", ["add", "src/app.mjs"], { cwd: dir, env: gitEnv });
+    const regressed = runStaticAnalysisCheck({
+      tool: "biome",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+      env: gitEnv,
+    });
+    assert.equal(regressed.ok, false);
+    assert.ok(regressed.blockingFindings.length >= 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ruff base scan uses the unstaged working-tree config like the head scan", () => {
+  const { dir } = createGitFixture({
+    "ruff.toml": '[lint]\nselect = ["E"]\n',
+    "scripts/app.py": "import os\n",
+  });
+  try {
+    fs.writeFileSync(
+      path.join(dir, "ruff.toml"),
+      '[lint]\nselect = ["E", "F"]\n',
+    );
+    fs.writeFileSync(
+      path.join(dir, "scripts", "app.py"),
+      "import os\n\nX = 1\n",
+    );
+    const result = runStaticAnalysisCheck({
+      tool: "ruff",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.blockingFindings.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ruff base scan resolves a config that extends an ignored generated file", () => {
+  const { dir, gitEnv } = createGitFixture({
+    ".gitignore": "generated/\n",
+    "ruff.toml": 'extend = "generated/ruff-base.toml"\n',
+    "generated/ruff-base.toml": '[lint]\nselect = ["F"]\n',
+    "scripts/app.py": "import os\n",
+  });
+  const appPath = path.join(dir, "scripts", "app.py");
+  try {
+    const tracked = execFileSync("git", ["ls-files"], {
+      cwd: dir,
+      env: gitEnv,
+      encoding: "utf8",
+    });
+    assert.doesNotMatch(tracked, /generated\//u);
+    fs.writeFileSync(appPath, "import os\n\nX = 1\n");
+    const result = runStaticAnalysisCheck({
+      tool: "ruff",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.blockingFindings.length, 0);
+    assert.equal(fs.readFileSync(appPath, "utf8"), "import os\n\nX = 1\n");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("ruff and vulture enforce shrinking ratchets on changed Python files", () => {
   const { dir, gitEnv } = createGitFixture({
     "scripts/legacy.py": "import os\n\ndef keep():\n    return 1\n",
