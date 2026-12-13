@@ -76,13 +76,13 @@ def provenance_changes(
 ) -> list[dict[str, str]]:
     """Fewer of the chosen release's files carry a PEP 740 attestation than the pin's: from
     all to some or none, or from some to none, so the bump waits for review. So does a release
-    whose pin PyPI no longer lists, since what the pin carried cannot be read."""
+    whose pin PyPI no longer lists, or lists with no file left unyanked, since what the pin
+    carried cannot be read."""
     package = source["package"]
     releases = _state(ctx).releases.get(package, {})
-    unlisted = bool(releases) and current not in releases
-    pinned = [f["filename"] for f in releases.get(current) or [] if not f.get("yanked")]
-    if not pinned and not unlisted:
+    if not releases:
         return []
+    pinned = [f["filename"] for f in releases.get(current) or [] if not f.get("yanked")]
     chosen = [f["filename"] for f in _meta(rel).files]
     files = simple_files(package, ctx)
 
@@ -92,8 +92,9 @@ def provenance_changes(
         level = 0 if n == 0 else 2 if n == len(names) else 1
         return level, f"{n} of {len(names)} files"
 
-    if unlisted:
-        old = f"unknown ({current} not listed)"
+    if not pinned:
+        why = "not listed" if current not in releases else "has no unyanked file"
+        old = f"unknown ({current} {why})"
         return [
             {"field": "Provenance attestation", "old": old, "new": attested(chosen)[1]}
         ]

@@ -245,7 +245,8 @@ def date_release(_source: dict[str, Any], rel: Release, ctx: RunContext) -> Rele
 
     winget-pkgs lands each pull request as a squash commit GitHub makes and signs, so the
     date is GitHub's, not an author's, and auto-merge does not wait the cooldown again from
-    the bot's commit. A first commit GitHub did not make and sign fails the record.
+    the bot's commit. A version whose first commit GitHub did not make and sign stays undated,
+    so it never ages past its cooldown and later versions still move.
     """
     state = _state(ctx)
     path = _meta(rel).path
@@ -260,14 +261,15 @@ def date_release(_source: dict[str, Any], rel: Release, ctx: RunContext) -> Rele
         if oldest is None:
             raise BumpError(f"no winget-pkgs commit touches {path}")
         commit = oldest["commit"]
-        if commit["committer"].get("email") != GITHUB_COMMITTER or not (
+        signed = commit["committer"].get("email") == GITHUB_COMMITTER and (
             commit.get("verification") or {}
-        ).get("verified"):
-            raise BumpError(
-                f"the first winget-pkgs commit to {path} ({oldest.get('sha', '?')[:12]}) is"
-                " not one GitHub made and signed, so its date is not GitHub's"
-            )
-        state.dates[path] = parse_date(commit["committer"]["date"])
+        ).get("verified")
+        if not signed:
+            event = {"event": "undated", "path": path, "commit": oldest.get("sha", "?")}
+            print(json.dumps(event), file=sys.stderr, flush=True)
+        state.dates[path] = (
+            parse_date(commit["committer"]["date"]) if signed else UNDATED
+        )
     return Release(rel.version, rel.tag, state.dates[path], rel.meta)
 
 

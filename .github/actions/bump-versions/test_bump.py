@@ -2297,7 +2297,7 @@ class WingetSourceTest(WingetCase):
             "GitHub dates the squash commit, so auto-merge waits no second cooldown",
         )
 
-    def test_a_first_commit_github_did_not_make_and_sign_fails_the_record(self) -> None:
+    def test_a_first_commit_github_did_not_make_and_sign_leaves_the_version_undated(self) -> None:
         new = self.jq_release("1.8.2", ctx=self.ctx)
         pushed = winget_commit("2026-01-02T03:04:05Z", email="someone@example.com")
         unsigned = winget_commit("2026-01-02T03:04:05Z", verified=False)
@@ -2307,9 +2307,9 @@ class WingetSourceTest(WingetCase):
                 mock.patch.object(
                     runtime, "gh_response", return_value=(200, {}, json.dumps([commit]))
                 ),
-                self.assertRaisesRegex(bump.BumpError, "not one GitHub made and signed"),
             ):
-                bump.date_tags(JQ, [new], "1.8.1", ctx=runtime.RunContext())
+                dated = bump.date_tags(JQ, [new], "1.8.1", ctx=runtime.RunContext())
+                self.assertEqual(dated[0].date, runtime.UNDATED, "it never ages past its cooldown")
 
     def test_a_full_commit_page_reads_the_next_for_the_first_commit(self) -> None:
         newer = winget_commit("2026-08-01T00:00:00Z")

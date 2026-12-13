@@ -128,6 +128,15 @@ class AdvisoryBypassTest(unittest.TestCase):
         self.assertFalse(same(Package("npm", "JSONStream"), Package("npm", "jsonstream")))
         self.assertFalse(same(Package("go", "github.com/Cli/cli/v2"), GH))
 
+    def test_a_range_that_does_not_parse_keeps_every_release_on_its_cooldown(self) -> None:
+        for vulnerable in (">= 2.97.0-0, < 2.97.2", None):
+            with self.subTest(vulnerable=vulnerable):
+                unknown = advisory("GHSA-pre", "< 2.96.5", "2.96.5")
+                unknown["vulnerabilities"].append({**unknown["vulnerabilities"][0], "vulnerable_version_range": vulnerable})
+                self.assertIsNone(select(GH_RELEASES, "2.96.0", [*GH_ADVISORIES, unknown]).chosen)
+        other = advisory("GHSA-o", ">= 1.0.0-rc1", None, Package("go", "package-b"))
+        self.assertEqual(select(GH_RELEASES, "2.96.0", [*GH_ADVISORIES, other]).bypass, GH_FIXED_IN_2_97)
+
     def test_the_patched_version_must_be_at_or_below_the_release(self) -> None:
         later = [advisory("GHSA-p", "<= 2.96.0", "2.98.0")]
         sel = select(GH_RELEASES, "2.96.0", later)
@@ -231,13 +240,30 @@ class AdvisoryBypassTest(unittest.TestCase):
         with self.assertRaisesRegex(BumpError, "advisoryPackage needs an ecosystem and a name"):
             self.resolve({**GH_TOOL, "advisoryPackage": GH.name}, GH_RELEASES, listed)
 
-    def test_an_unread_advisory_list_keeps_the_cooldown_and_says_so(self) -> None:
-        row, _ = self.resolve(GH_TOOL, GH_RELEASES, (403, {}, "{}"))
-        self.assertEqual(row["outcome"], "held-by-cooldown")
-        self.assertIsNone(row["target"])
-        self.assertEqual(
-            row["detail"], f"cooldown kept: go {GH.name} reviewed advisories unread (HTTP 403)"
-        )
+    def test_an_unread_advisory_list_fails_the_tool(self) -> None:
+        unread = f"go {GH.name} reviewed advisories unread \\(HTTP 403\\)"
+        with self.assertRaisesRegex(BumpError, unread):
+            self.resolve(GH_TOOL, GH_RELEASES, (403, {}, "{}"))
+        tools = {"gh": {**GH_TOOL, "file": "f"}, "tag": {"class": "third-party", "file": "f"}}
+
+        def resolve(row: dict[str, Any], *_: Any, **__: Any) -> None:
+            if row["tool"] == "gh":
+                raise BumpError("go github.com/cli/cli/v2 reviewed advisories unread (HTTP 403)")
+            row["outcome"] = "current"
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
+            mock.patch.object(
+                bump, "bot_prs", side_effect=lambda b: [{"number": 7}] if b.endswith("/gh") else []
+            ) as prs,
+        ):
+            bumps, rows = bump.prepare_bump(
+                "g", ["gh", "tag"], tools, {"tools": tools}, NOW, Path(tmp), True, ()
+            )
+        self.assertEqual(rows[0]["outcome"], "failed")
+        self.assertNotIn("version-bump/gh", [c.args[0] for c in prs.call_args_list])
+        self.assertNotIn(7, [b.get("stalePr") for b in bumps], "an open security fix stays open")
 
 
 if __name__ == "__main__":

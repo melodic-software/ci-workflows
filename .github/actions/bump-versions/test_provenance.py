@@ -48,6 +48,7 @@ class ProvenanceDropTest(unittest.TestCase):
             ]
 
         doc = {"releases": {v: files(v) for v in ("1.0.0", "1.1.0", "1.2.0")}}
+        doc["releases"]["0.8.0"] = [{**f, "yanked": True} for f in files("0.8.0")]
         unattested = {"p-1.1.0-py3-none-any.whl"}
         simple = {
             "files": [
@@ -66,6 +67,7 @@ class ProvenanceDropTest(unittest.TestCase):
             lost = pypi.provenance_changes(source, "1.0.0", rels["1.1.0"], self.ctx)
             kept = pypi.provenance_changes(source, "1.0.0", rels["1.2.0"], self.ctx)
             unlisted = pypi.provenance_changes(source, "0.9.0", rels["1.2.0"], self.ctx)
+            yanked = pypi.provenance_changes(source, "0.8.0", rels["1.2.0"], self.ctx)
         self.assertEqual(
             lost, [{"field": "Provenance attestation", "old": "2 of 2 files", "new": "1 of 2 files"}]
         )
@@ -73,6 +75,11 @@ class ProvenanceDropTest(unittest.TestCase):
         self.assertEqual(
             unlisted,
             [{"field": "Provenance attestation", "old": "unknown (0.9.0 not listed)", "new": "2 of 2 files"}],
+        )
+        self.assertEqual(
+            yanked,
+            [{"field": "Provenance attestation", "old": "unknown (0.8.0 has no unyanked file)", "new": "2 of 2 files"}],
+            "a pin whose every file is yanked cannot show what it carried",
         )
 
     def test_a_lost_attestation_is_never_armed(self) -> None:

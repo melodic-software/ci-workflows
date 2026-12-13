@@ -6,11 +6,12 @@ names (`{ecosystem: go, name: github.com/cli/cli/v2}`), else its source's `packa
 source type's ecosystem (npm, pip, nuget, go). An advisory counts only through its
 vulnerabilities entries naming exactly that ecosystem and package; a repository advisory GitHub
 has not reviewed, or an unreviewed or withdrawn one, never counts. An entry affects a version
-that its vulnerable_version_range (`< 1.2.3`, `>= 1.0.0, <= 1.2.2`) holds; a range that does
-not parse is skipped, so an advisory counts only where its ranges say which versions it covers.
-A release fixes an advisory when no entry's range holds the release and an entry whose range
-holds the pin names a first_patched_version at or below the release; a release still exposed
-to an advisory the pin is not never skips the cooldown.
+that its vulnerable_version_range (`< 1.2.3`, `>= 1.0.0, <= 1.2.2`) holds. A release fixes an
+advisory when no entry's range holds the release and an entry whose range holds the pin names
+a first_patched_version at or below the release; a release still exposed to an advisory the
+pin is not never skips the cooldown, and neither does any release while an entry's range does
+not parse (a prerelease bound such as `>= 2.0.0-rc1`), since which versions it covers is
+unknown.
 """
 
 from __future__ import annotations
@@ -155,7 +156,8 @@ def fixing_release(
 ) -> tuple[Release | None, list[str]]:
     """The oldest of `newer` that fixes every reviewed advisory for package some release of
     `newer` fixes and is exposed to no reviewed advisory the pin is not, and those advisories'
-    GHSA ids; (None, []) when none qualifies.
+    GHSA ids; (None, []) when none qualifies or a reviewed advisory's range for package does
+    not parse.
 
     The oldest, as Dependabot security updates move to the minimum version with the patch, so
     only that release skips the soak and any newer one still waits its cooldown.
@@ -172,6 +174,12 @@ def fixing_release(
         for a in advisories
         if a.get("type") == "reviewed" and not a.get("withdrawn_at")
     ]
+    if any(
+        parse_range(vuln.get("vulnerable_version_range")) is None
+        for a in live
+        for vuln in _entries(a, package)
+    ):
+        return None, []
     fixable = [
         a for a in live if any(fixes(a, pin, version(r), package) for r in newer)
     ]

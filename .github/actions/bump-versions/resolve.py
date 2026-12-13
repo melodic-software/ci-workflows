@@ -181,8 +181,9 @@ def resolve_tool(
     Only while the cooldown holds a release back are the GitHub-reviewed global advisories of
     the tool's package read (`advisoryPackage`, default: its source's `package` in its source
     type's ecosystem), and only when it names one; a release they let skip the cooldown skips
-    the wait from the bot's commit too, and verification still runs. A failed read keeps the
-    cooldown and says so in the row's detail.
+    the wait from the bot's commit too, and verification still runs. A failed read fails the
+    tool, so the run does not pass quietly and an open security-fix pull request is not closed
+    as stale.
     """
     run_ctx = run.ctx
     scalar = pins.read_pin(tool["version"], Path(tool["file"]))
@@ -201,12 +202,8 @@ def resolve_tool(
     sel = policy_mod.select(releases, row["current"], run.policy, tool, run.now)
     package = advisories.package_of(tool)
     if package and sel.latest and sel.chosen != sel.latest:
-        try:
-            found = advisories.reviewed(package, run_ctx)
-        except BumpError as exc:
-            row["detail"] = f"cooldown kept: {exc}"
-        else:
-            sel = policy_mod.security_fix(sel, row["current"], found, package)
+        found = advisories.reviewed(package, run_ctx)
+        sel = policy_mod.security_fix(sel, row["current"], found, package)
     if sel.beyond_line:
         row["latestOutsideLine"] = sel.beyond_line.version
     row |= {
