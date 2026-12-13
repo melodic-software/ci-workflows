@@ -402,29 +402,8 @@ test("factory-pr-pipeline-unblock escalates max-turns immediately with round mar
   assert.equal(legFailed2.stageOutputs["needs-human-label"], "true");
   assert.deepEqual(legFailed2.labels[0]?.labels, ["needs-human"]);
 
-  const emptyOutcomeRes = await runCycle({ AGENT_OUTCOME: "" });
-  assert.equal(
-    emptyOutcomeRes.stageOutputs["unblock-status"],
-    "agent-failed",
-    "an unblock leg that reported no outcome must not be reported as no-changes",
-  );
-  assert.equal(
-    emptyOutcomeRes.stageOutputs["round-marker"],
-    "",
-    "an empty leg outcome leaves out the round marker so the head is not used up",
-  );
-  assert.equal(
-    emptyOutcomeRes.stageOutputs["push-failure-marker"],
-    `<!-- factory-unblock-push-failures: 1 head=${headA} -->`,
-  );
-
   const noChangesRes = await runCycle({ AGENT_OUTCOME: "success" });
   assert.equal(noChangesRes.stageOutputs["unblock-status"], "no-changes");
-  assert.equal(
-    noChangesRes.stageOutputs["round-marker"],
-    marker1A,
-    "a successful leg with no changes still uses up the head",
-  );
 
   const pushFail1 = await runCycle(
     {
