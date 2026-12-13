@@ -192,7 +192,7 @@ test("_agent-leg.yml records base-sha after checkout and exports both local agen
   assert.doesNotMatch(fallbackPatch, /v2-from-commit/u);
 });
 
-test("factory-pr-pipeline-unblock escalates max-turns immediately with round marker and caps push-failed at 2 per head SHA", async () => {
+test("factory-pr-pipeline-unblock escalates max-turns immediately with round marker and caps push-failed at 2 per head SHA", async (t) => {
   const { doc } = readWorkflow("factory-pr-pipeline-unblock.yml");
   const steps = doc.jobs["publish-unblock"].steps;
   const stageStep = steps.find((s) => s.id === "stage-publish");
@@ -404,6 +404,75 @@ test("factory-pr-pipeline-unblock escalates max-turns immediately with round mar
 
   const noChangesRes = await runCycle({ AGENT_OUTCOME: "success" });
   assert.equal(noChangesRes.stageOutputs["unblock-status"], "no-changes");
+
+  await t.test("the stage step reads the unblock leg job result", () => {
+    assert.equal(stageStep.env?.LEG_RESULT, `\${{ needs.unblock-pr.result }}`);
+  });
+
+  for (const legResult of ["failure", "cancelled"]) {
+    await t.test(
+      `a leg job that ended ${legResult} with no outcome retries once`,
+      async () => {
+        const first = await runCycle({
+          AGENT_OUTCOME: "",
+          LEG_RESULT: legResult,
+        });
+        assert.equal(first.stageOutputs["unblock-status"], "agent-failed");
+        assert.equal(
+          first.stageOutputs["round-marker"],
+          "",
+          "a failed leg leaves out the round marker so the head gets a bounded retry",
+        );
+        assert.equal(
+          first.stageOutputs["push-failure-marker"],
+          `<!-- factory-unblock-push-failures: 1 head=${headA} -->`,
+        );
+        assert.equal(first.stageOutputs["needs-human-label"], "false");
+
+        const second = await runCycle(
+          { AGENT_OUTCOME: "", LEG_RESULT: legResult },
+          [
+            {
+              id: 44,
+              user: { login: "github-actions[bot]", type: "Bot" },
+              body: first.body,
+            },
+          ],
+        );
+        assert.equal(second.stageOutputs["unblock-status"], "needs-human");
+        assert.equal(second.stageOutputs["round-marker"], marker1A);
+        assert.deepEqual(second.labels[0]?.labels, ["needs-human"]);
+      },
+    );
+  }
+
+  for (const legResult of ["skipped", "success"]) {
+    await t.test(
+      `a leg job that ended ${legResult} with no outcome does not retry`,
+      async () => {
+        const res = await runCycle({
+          AGENT_OUTCOME: "",
+          LEG_RESULT: legResult,
+        });
+        assert.equal(res.stageOutputs["unblock-status"], "no-changes");
+        assert.equal(res.stageOutputs["round-marker"], marker1A);
+        assert.equal(res.stageOutputs["push-failure-marker"], "");
+      },
+    );
+  }
+
+  await t.test(
+    "a successful winning leg is not failed by an earlier leg job's failure",
+    async () => {
+      const res = await runCycle({
+        AGENT_OUTCOME: "success",
+        LEG_RESULT: "failure",
+      });
+      assert.equal(res.stageOutputs["unblock-status"], "no-changes");
+      assert.equal(res.stageOutputs["round-marker"], marker1A);
+      assert.equal(res.stageOutputs["push-failure-marker"], "");
+    },
+  );
 
   const pushFail1 = await runCycle(
     {

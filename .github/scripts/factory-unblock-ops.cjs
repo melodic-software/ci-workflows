@@ -102,9 +102,13 @@ async function stageUnblockPublish({
     .trim()
     .toLowerCase();
   const isMaxTurns = env.ELIGIBLE === "true" && failureClass === "max-turns";
+  const legFailed =
+    env.AGENT_OUTCOME === "failure" ||
+    (!env.AGENT_OUTCOME &&
+      (env.LEG_RESULT === "failure" || env.LEG_RESULT === "cancelled"));
   const agentLegFailed =
     env.ELIGIBLE === "true" &&
-    env.AGENT_OUTCOME === "failure" &&
+    legFailed &&
     !env.ARTIFACT_NAME &&
     env.PUSHED !== "true" &&
     !pushFailed &&
