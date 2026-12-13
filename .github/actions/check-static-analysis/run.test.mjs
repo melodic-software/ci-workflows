@@ -203,6 +203,36 @@ test("ruff base scan uses the unstaged working-tree config like the head scan", 
   }
 });
 
+test("ruff base scan resolves a config that extends an ignored generated file", () => {
+  const { dir, gitEnv } = createGitFixture({
+    ".gitignore": "generated/\n",
+    "ruff.toml": 'extend = "generated/ruff-base.toml"\n',
+    "generated/ruff-base.toml": '[lint]\nselect = ["F"]\n',
+    "scripts/app.py": "import os\n",
+  });
+  const appPath = path.join(dir, "scripts", "app.py");
+  try {
+    const tracked = execFileSync("git", ["ls-files"], {
+      cwd: dir,
+      env: gitEnv,
+      encoding: "utf8",
+    });
+    assert.doesNotMatch(tracked, /generated\//u);
+    fs.writeFileSync(appPath, "import os\n\nX = 1\n");
+    const result = runStaticAnalysisCheck({
+      tool: "ruff",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.blockingFindings.length, 0);
+    assert.equal(fs.readFileSync(appPath, "utf8"), "import os\n\nX = 1\n");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("ruff and vulture enforce shrinking ratchets on changed Python files", () => {
   const { dir, gitEnv } = createGitFixture({
     "scripts/legacy.py": "import os\n\ndef keep():\n    return 1\n",

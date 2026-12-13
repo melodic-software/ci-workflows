@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { parseBiomeJsonFindings } from "#factory-core/checks";
-import { rebaseConfigPath, runFileScopedRatchet } from "./file-scoped.mjs";
+import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
@@ -95,12 +95,7 @@ export function checkBiome(ctx) {
         : matchingFiles.filter((p) => !p.startsWith("plugins/")),
     scanDir: (cwd, targets) => {
       if (!inv) inv = resolveBiomeInvocation(rootDir, standardsDir, env);
-      return runBiome(
-        cwd,
-        targets,
-        { ...inv, configPath: rebaseConfigPath(inv.configPath, rootDir, cwd) },
-        env,
-      );
+      return runBiome(cwd, targets, inv, env);
     },
   });
 }
