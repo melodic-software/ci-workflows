@@ -1,9 +1,10 @@
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { repositorySpans } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, target } from "./query.ts";
 import { badge, type Listing } from "./records.ts";
 import { formatUsd as usd } from "./spend-renderer.ts";
-import { inScope, shortName } from "./work.ts";
+import { inScope, issueCount, shortName } from "./work.ts";
 
 export function targets(vm: Model): Listing {
   const score = vm.dodScorecard;
@@ -27,29 +28,44 @@ export function targets(vm: Model): Listing {
 export function activity(vm: Model, q: Query): Listing {
   if (q.repo) {
     const config = vm.repoConventions.find((c) => c.repository === q.repo);
+    const spans = repositorySpans(vm, q.repo);
+    const ids = [
+      ...new Set([
+        ...(config?.enabledStages ?? []),
+        ...(config?.disabledStages ?? []),
+        ...spans.map((s) => s.stage),
+      ]),
+    ];
     return {
-      columns: ["Stage", "Configuration", "Runner"],
+      columns: ["Stage", "Configuration", "Spans", "Latest span"],
       filter: "Configuration",
-      note: "Configuration for this repository. See Traces for reported activity.",
+      note: "Only spans attributed to this repository are counted. Configuration does not grant permission.",
       empty: "No stages reported for this repository.",
-      rows: config
-        ? [...config.enabledStages, ...config.disabledStages].map((id) => {
-            const status = config.enabledStages.includes(id)
-              ? "Enabled"
-              : "Disabled";
-            return {
-              id,
-              filter: status,
-              cells: [id, status, config.runnerDefault],
-              fields: {
-                Stage: id,
-                Mode: config.executionMode,
-                Reviewers: config.configuredReviewers.join(", ") || "None",
-              },
-              links: `<a href="${target(q, "traces", { q: id })}">Search traces</a>`,
-            };
-          })
-        : [],
+      rows: ids.map((id) => {
+        const matches = spans.filter((s) => s.stage === id);
+        const latest =
+          matches
+            .map((s) => s.recordedAt)
+            .sort()
+            .at(-1) ?? "Unknown";
+        const status = config?.enabledStages.includes(id)
+          ? "Enabled"
+          : config?.disabledStages.includes(id)
+            ? "Disabled"
+            : "Unknown";
+        return {
+          id,
+          filter: status,
+          cells: [id, status, matches.length, latest],
+          fields: {
+            Stage: id,
+            Mode: config?.executionMode ?? "Unknown",
+            Runner: config?.runnerDefault ?? "Unknown",
+            Reviewers: config?.configuredReviewers.join(", ") || "None",
+          },
+          links: `<a href="${target(q, "traces", { q: id })}">Search traces</a>`,
+        };
+      }),
     };
   }
   return {
@@ -88,9 +104,9 @@ export function metrics(vm: Model, q: Query): Listing {
       "Waiting PRs": repo.waitingCount,
       "Blocked PRs": repo.blockedCount,
       "CI regressions": repo.ciRegressions.length,
-      "Ready issues": repo.openReadyIssues,
-      "Work in progress": repo.activeWipSlots,
-      Capacity: repo.maxConcurrent,
+      "Ready issues": issueCount(repo),
+      "PR limit": `${repo.maxConcurrent}${repo.defaultLimit ? " (default)" : ""}`,
+      "Claimed / available": "Unknown",
       "Oldest PR": duration(repo.oldestPrAgeMs ?? null),
     };
     return {
@@ -149,16 +165,16 @@ export function workflows(vm: Model): Listing {
     group: "Activity",
     note:
       usd(spend.totalCostUsd) +
-      " total reported spend. Select a workflow for token counts.",
+      " in reported usage. Select a workflow for token counts.",
     rows: [...spend.spendByLane]
       .sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs)
       .map((l) => ({
         id: l.lane,
-        filter: l.category,
+        filter: l.category === "factory" ? "Automation" : l.category,
         group: l.costUsd > 0 ? "With cost" : "No cost reported",
         cells: [
           l.lane,
-          l.category,
+          l.category === "factory" ? "Automation" : l.category,
           l.runs,
           l.failedRuns,
           l.maxTurnsCount,
@@ -182,9 +198,7 @@ export function costBy(vm: Model, q: Query): Listing {
   const data = isModel ? spend.spendByModel : spend.spendByCredential;
   return {
     columns: [label, "Runs", "Cost (USD)"],
-    note:
-      usd(spend.totalCostUsd) +
-      " total reported spend across all repositories.",
+    note: `${usd(spend.totalCostUsd)} in reported usage across all repositories.`,
     rows: Object.entries(data)
       .sort((a, b) => b[1].costUsd - a[1].costUsd)
       .map(([id, v]) => ({

@@ -18,6 +18,7 @@ import type {
 import { toFiniteNumber, toNullableFiniteNumber } from "./formatters.ts";
 import {
   sanitizeBudgetState,
+  sanitizeEvidence,
   sanitizeMainRedByRepo,
   sanitizeRunnerQueueWait,
   sanitizeUnattendedMergeDemotions,
@@ -187,6 +188,7 @@ export function sanitizeFleetStatus(
       return Object.freeze({
         repository: toStr(repo.repository, "unknown"),
         observedAt: toStr(repo.observedAt, fallbackObservedAt),
+        ...sanitizeEvidence(repo),
         prCount: toFiniteNumber(repo.prCount),
         readyCount: toFiniteNumber(repo.readyCount),
         waitingCount: toFiniteNumber(repo.waitingCount),

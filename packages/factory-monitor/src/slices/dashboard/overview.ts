@@ -1,4 +1,5 @@
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { categoryName } from "./evidence.ts";
 import { type Query, type Topic, target } from "./query.ts";
 import { badge, show, table } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
@@ -44,11 +45,16 @@ function summary(vm: Model, q: Query) {
   const blocked = sum("blockedCount"),
     used = sum("activeWipSlots"),
     max = sum("maxConcurrent");
-  const limit = q.repo
-    ? over
-      ? `${used - max} over limit`
-      : `${max - used} available`
-    : `${count(over)} over limit`;
+  const defaults = rows.filter((r) => r.defaultLimit).length;
+  const limit = defaults
+    ? `Includes drafts · ${defaults} default ${defaults === 1 ? "limit" : "limits"}`
+    : "Open PRs include drafts";
+  const incomplete =
+    rows.some((r) => r.stale || r.gaps?.some((g) => g.source === "Issues")) ||
+    vm.snapshot.collector?.errors.some(
+      (e) => !q.repo || e.repository === q.repo || e.repository === "*",
+    );
+  const ready = sum("openReadyIssues");
   const title = q.repo ? shortName(vm, q.repo) : "Repository health";
   const subtitle =
     q.repo ||
@@ -57,8 +63,8 @@ function summary(vm: Model, q: Query) {
  <div class="totals">
  ${metric("Open PRs", sum("prCount"), `${sum("readyCount")} ready · ${sum("waitingCount")} waiting`, "pulls")}
  ${metric("Blocked PRs", blocked, q.repo ? (blocked ? "Requires action" : "None blocked") : `Across ${count(rows.filter((r) => r.blockedCount).length)}`, "pulls", blocked ? "Blocked" : "", blocked ? "danger" : "")}
- ${metric("Ready issues", sum("openReadyIssues"), q.repo ? "Open and ready" : count(rows.filter((r) => r.openReadyIssues).length), "repositories", !q.repo && sum("openReadyIssues") ? "Ready issues" : "")}
- ${metric("Work in progress", `${used} / ${max}`, limit, "repositories", over && !q.repo ? "Over limit" : "", over ? "warn" : "")}
+ ${metric("Ready issues", incomplete ? ready || "Unknown" : ready, incomplete ? "Incomplete coverage" : q.repo ? "Open and ready" : count(rows.filter((r) => r.openReadyIssues).length), "repositories", !q.repo && sum("openReadyIssues") ? "Ready issues" : "")}
+ ${metric("PRs / limit", `${used} / ${max}`, limit, "repositories", over && !q.repo ? "Over limit" : "", over ? "warn" : "")}
  </div>`;
 }
 function priorities(vm: Model, q: Query) {
@@ -77,7 +83,7 @@ function priorities(vm: Model, q: Query) {
           ? shortName(vm, a.repository)
           : "Combined";
       return `<a class="finding" href="${target(q, "alerts", { open: a.id, q: a.id })}#results">${show(badge(a.severity, tone))}
- <span><b>${esc(alertTitle(a))}</b><small>${esc(scope)} · ${esc(a.category)}</small></span><span aria-hidden="true">›</span></a>`;
+ <span><b>${esc(alertTitle(a))}</b><small>${esc(scope)} · ${esc(categoryName(a.category))}</small></span><span aria-hidden="true">›</span></a>`;
     })
     .join("");
   return section(
@@ -108,7 +114,7 @@ function delivery(vm: Model, q: Query) {
 }
 export function overview(vm: Model, q: Query) {
   if (!vm.snapshot.status.repositories.length)
-    return `<h1>Repository health</h1><p class="empty-state">No repository data yet. <a href="${target(q, "collection")}">Check data collection</a></p>`;
+    return `<h1>Repository health</h1><p class="empty-state">${vm.snapshot.collector?.cycleCount === 0 ? "Initializing. Refresh after the first collection." : "No repository data yet."} <a href="${target(q, "collection")}">Check data collection</a></p>`;
   const listing = q.repo ? pulls(vm, q) : repositories(vm, q);
   const active = listing.rows.filter(
     (r) => q.repo || r.filter?.includes("Open PRs"),
@@ -118,6 +124,7 @@ export function overview(vm: Model, q: Query) {
     : '<p class="note">No open pull requests.</p>';
   return (
     summary(vm, q) +
+    priorities(vm, q) +
     section(
       q.repo ? "Pull requests" : "Active repositories",
       target(q, q.repo ? "pulls" : "repositories"),
@@ -127,7 +134,6 @@ export function overview(vm: Model, q: Query) {
         ")",
       body,
     ) +
-    priorities(vm, q) +
     (q.repo ? "" : delivery(vm, q))
   );
 }

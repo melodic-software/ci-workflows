@@ -331,7 +331,7 @@ export async function runCli(
       budget: daemon.getState().budget,
     };
     const stdout = pretty
-      ? `Factory Monitor serving at ${escapeTableCell(server.url)}\n`
+      ? `Repository automation serving at ${escapeTableCell(server.url)}\n`
       : formatSchemaJson(payload, { ndjson });
 
     let closed = false;

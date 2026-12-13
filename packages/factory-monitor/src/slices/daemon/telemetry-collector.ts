@@ -58,6 +58,7 @@ export interface TelemetryCollectorOptions {
   readonly artifactCacheTtlMs?: number;
   readonly nowMs?: () => number;
   readonly since?: string;
+  readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
@@ -84,6 +85,25 @@ export {
   mapWorkflowRunsToEvents,
 };
 
+function distinctOutcomes(records: Record<string, unknown>[]) {
+  const seen = new Set<string>();
+  return records.filter((r) => {
+    if (r.kind !== "lane-outcome" || !r.repository || !r.runId || !r.spanId)
+      return true;
+    const key = JSON.stringify([
+      r.repository,
+      r.runId,
+      r.runAttempt,
+      r.lane,
+      r.legId,
+      r.spanId,
+    ]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * Create a live GitHub telemetry collector with ETag caching, bounded concurrency,
  * paginated artifact discovery, optional on-disk JSONL persistence, `since` cutover
@@ -92,7 +112,7 @@ export {
 export function createTelemetryCollector(
   options: TelemetryCollectorOptions,
 ): TelemetryCollector {
-  const { client, onWarning } = options;
+  const { client, onWarning, onLimit } = options;
   const nowMs = options.nowMs ?? Date.now;
   const defaultCutoff = parseSinceCutoff(options.since);
   const maxCacheSize = Math.max(
@@ -193,6 +213,11 @@ export function createTelemetryCollector(
         { project: slimClosedPulls },
       );
       const rawPulls = Array.isArray(res.data) ? res.data : [];
+      if (
+        res.hasNextPage ||
+        (res.hasNextPage === undefined && rawPulls.length >= 30)
+      )
+        onLimit?.(repoKey, `Closed PRs · ${rawPulls.length} latest updates`);
       return mapClosedPrsToEvents(
         filterMergedPrsSince(rawPulls, cutoffMs),
         repoKey,
@@ -258,6 +283,7 @@ export function createTelemetryCollector(
             cacheTtlMs,
             nowMs,
             ...(onWarning ? { onWarning } : {}),
+            ...(onLimit ? { onLimit } : {}),
           }),
           collectRepoClosedPrs(target.owner, target.repo, repoKey, cutoffMs),
         ]);
@@ -278,6 +304,7 @@ export function createTelemetryCollector(
             observedAt: input.observedAt,
             ...(cutoff ? { since: cutoff.iso } : {}),
             ...(onWarning ? { onWarning } : {}),
+            ...(onLimit ? { onLimit } : {}),
           });
 
         const enrichedArtifacts = enrichArtifactRecordsWithRunTiming(
@@ -336,7 +363,7 @@ export function createTelemetryCollector(
       combined.push(...concurrencyHistory);
     }
 
-    return Object.freeze(combined);
+    return Object.freeze(distinctOutcomes(combined));
   }
 
   return Object.freeze({

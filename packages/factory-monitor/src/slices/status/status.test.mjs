@@ -69,7 +69,7 @@ test("status slice projects sorted multi-repo fleet status and formats --json an
   assert.equal(json.summary.totalPrs, 2);
 
   const pretty = renderStatusOutput(report, { pretty: true });
-  assert.match(pretty, /Multi-Repo Factory Status/u);
+  assert.match(pretty, /Repository status/u);
   assert.match(pretty, /org\/repo-a/u);
   assert.match(pretty, /#5/u);
 });

@@ -89,6 +89,41 @@ export function sanitizeCollectorMetadata(
 
   return Object.freeze({
     discoveryMode: mode,
+    ...(typeof r.startedAt === "string" ? { startedAt: r.startedAt } : {}),
+    ...(typeof r.latestEventAt === "string"
+      ? { latestEventAt: r.latestEventAt }
+      : {}),
+    ...(typeof r.completedAt === "string"
+      ? { completedAt: r.completedAt }
+      : {}),
+    ...(typeof r.lastSuccessAt === "string"
+      ? { lastSuccessAt: r.lastSuccessAt }
+      : {}),
+    ...(typeof r.since === "string" ? { since: r.since } : {}),
+    ...(typeof r.cacheEntries === "number"
+      ? { cacheEntries: toFiniteNumber(r.cacheEntries) }
+      : {}),
+    ...(Array.isArray(r.historyLimits)
+      ? {
+          historyLimits: r.historyLimits.map((entry) => {
+            const e = asRecord(entry);
+            return {
+              repository: toStr(e.repository),
+              message: toStr(e.message),
+            };
+          }),
+        }
+      : {}),
+    ...(r.durationsMs
+      ? {
+          durationsMs: Object.fromEntries(
+            Object.entries(asRecord(r.durationsMs)).map(([k, v]) => [
+              k,
+              toFiniteNumber(v),
+            ]),
+          ),
+        }
+      : {}),
     ...(typeof r.org === "string" && r.org.trim() !== ""
       ? { org: r.org.trim() }
       : {}),
@@ -234,6 +269,12 @@ export function sanitizeWorktreeReport(
         : [];
       return Object.freeze({
         path: toStr(wt.path),
+        ...(typeof wt.repository === "string"
+          ? { repository: wt.repository }
+          : {}),
+        ...(typeof wt.statusChecked === "boolean"
+          ? { statusChecked: wt.statusChecked }
+          : {}),
         branch: toStr(wt.branch),
         headSha: toStr(wt.headSha),
         dirty: wt.dirty === true,
@@ -255,4 +296,28 @@ export function sanitizeWorktreeReport(
     lockedCount: toFiniteNumber(r.lockedCount),
     entries,
   });
+}
+
+export function sanitizeEvidence(repo: Record<string, unknown>) {
+  return {
+    ...(repo.stale === true ? { stale: true } : {}),
+    ...(repo.defaultLimit === true ? { defaultLimit: true } : {}),
+    ...(typeof repo.lastSuccessAt === "string"
+      ? { lastSuccessAt: repo.lastSuccessAt }
+      : {}),
+    ...(Array.isArray(repo.gaps)
+      ? {
+          gaps: repo.gaps.map((entry) => {
+            const g = asRecord(entry);
+            return {
+              source: toStr(g.source),
+              reason: toStr(g.reason),
+              ...(typeof g.pr === "number" && Number.isSafeInteger(g.pr)
+                ? { pr: g.pr }
+                : {}),
+            };
+          }),
+        }
+      : {}),
+  };
 }

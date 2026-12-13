@@ -1,9 +1,3 @@
-/**
- * Unattended, multi-repo, event-driven monitor daemon with conditional ETag fallback,
- * dynamic `--org` repository discovery, live GitHub telemetry/OTel artifact collection,
- * read-only local worktree auditing, and per-repo `.factory.json` convention tracking.
- */
-
 import { EventEmitter } from "node:events";
 import { existsSync, watch } from "node:fs";
 import {
@@ -24,15 +18,12 @@ import type {
 import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
 import { computeFleetStatus } from "../status/index.mjs";
 import { queryTraces } from "../trace/index.mjs";
+import { startCollection } from "./collection-time.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
-import { createLocalWorktreeCollector } from "./local-worktree-collector.ts";
 import { computeMainRedBreakdown } from "./main-branch-red.ts";
-import {
-  type LoadedMonitorConfig,
-  loadMonitorConfig,
-  loadMonitoredRepos,
-  type MonitorDaemonOptions,
-  type MonitorDaemonState,
+import type {
+  MonitorDaemonOptions,
+  MonitorDaemonState,
 } from "./monitor-config.ts";
 import {
   type RefreshTargetsState,
@@ -44,26 +35,23 @@ import { fetchRepoSnapshot } from "./repo-snapshot-fetcher.ts";
 import { createTelemetryCollector } from "./telemetry-collector.ts";
 import { filterRecordsSince, parseSinceCutoff } from "./telemetry-since.ts";
 import { resolveGitHubToken, scrubToken } from "./token-provider.ts";
+import { createWorktreeCycle } from "./worktree-cycle.ts";
 
 const DEFAULT_POLL_INTERVAL_MS = 60_000;
 const DEFAULT_DISCOVERY_INTERVAL_CYCLES = 5;
-const DEFAULT_WORKTREE_INTERVAL_CYCLES = 15;
 const DEFAULT_REPO_FETCH_CONCURRENCY = 4;
 const MAX_HISTORY_ROLLUPS = 24;
 
 export {
-  fetchRepoSnapshot,
   type LoadedMonitorConfig,
   loadMonitorConfig,
   loadMonitoredRepos,
   type MonitorDaemonOptions,
   type MonitorDaemonState,
-};
+} from "./monitor-config.ts";
+export { fetchRepoSnapshot };
 
-/**
- * Create an event-driven multi-repo monitor daemon with conditional ETag fallback,
- * live GitHub telemetry collection, and read-only local worktree auditing.
- */
+/** Run bounded read-only collection cycles and publish the resulting snapshots. */
 export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const events = new EventEmitter();
   const nowMs = options.nowMs ?? Date.now;
@@ -75,10 +63,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     1,
     options.discoveryIntervalCycles ?? DEFAULT_DISCOVERY_INTERVAL_CYCLES,
   );
-  const worktreeIntervalCycles = Math.max(
-    1,
-    options.worktreeAuditIntervalCycles ?? DEFAULT_WORKTREE_INTERVAL_CYCLES,
-  );
+
   const repoFetchConcurrency = Math.max(
     1,
     options.repoFetchConcurrency ?? DEFAULT_REPO_FETCH_CONCURRENCY,
@@ -98,19 +83,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     options.configProvider ?? createGitHubRepoConfigProvider(client);
   const enableLiveTelemetry =
     options.enableLiveTelemetry !== false && options.fetchRepo === undefined;
-  const worktreeCollector = createLocalWorktreeCollector({
-    ...(options.reposRoot ? { reposRoot: options.reposRoot } : {}),
-    ...(options.staleDays !== undefined
-      ? { staleDays: options.staleDays }
-      : {}),
-    auditIntervalCycles: worktreeIntervalCycles,
-    nowMs,
-    ...(options.runGit ? { runGit: options.runGit } : {}),
-    ...(options.resolveGhqRoot
-      ? { resolveGhqRoot: options.resolveGhqRoot }
-      : {}),
-  });
-
+  const auditCycle = createWorktreeCycle(options);
   const snapshotByRepo = new Map<string, RepoSnapshotInput>();
   const conventionByRepo = new Map<string, RepoConventionSummary>();
   const discoveryState: RefreshTargetsState = {
@@ -125,6 +98,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let lastMainRedDurationMs: number | null = null;
   let lastMainRedByRepo: readonly RepoMainRedBreakdown[] = Object.freeze([]);
   let cycleCount = 0;
+  let timing: Partial<CollectorMetadata> = {};
+  let activeLimits: CollectorErrorEntry[] = [];
   let activeCycleErrors: CollectorErrorEntry[] = [];
   let rollupHistory: readonly KpiRollup[] = Object.freeze([]);
 
@@ -142,6 +117,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
     ...(options.maxArtifactPages !== undefined
       ? { maxArtifactPages: options.maxArtifactPages }
       : {}),
+    onLimit: (repository, message) =>
+      activeLimits.push({ repository, message }),
     onWarning: (repository, message) => {
       activeCycleErrors.push(
         Object.freeze({
@@ -179,6 +156,8 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       const observedAt = new Date(nowMs()).toISOString();
       const cycleErrors: CollectorErrorEntry[] = [];
       activeCycleErrors = cycleErrors;
+      activeLimits = [];
+      const { mark, finish } = startCollection(observedAt);
 
       const targets = await refreshMonitoredTargets({
         client,
@@ -199,6 +178,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         cycleErrors,
       });
 
+      mark("Discovery");
       if (targets.length > 0) {
         const targetKeys = new Set(targets.map((t) => `${t.owner}/${t.repo}`));
         for (const key of conventionByRepo.keys()) {
@@ -217,6 +197,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
         cycleErrors,
       });
 
+      mark("Pull requests and issues");
       const fileTelemetryRecords =
         options.telemetryFile && existsSync(options.telemetryFile)
           ? filterRecordsSince(
@@ -234,11 +215,12 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
           })
         : fileTelemetryRecords;
 
-      lastWorktrees = worktreeCollector.auditIfDue({
-        targets,
-        cycleCount: nextCycle,
-        observedAt,
-      });
+      mark("History");
+      lastWorktrees = await auditCycle(
+        { targets, cycleCount: nextCycle, observedAt },
+        cycleErrors,
+      );
+      mark("Worktrees");
       cycleCount = nextCycle;
       lastSnapshots = Object.freeze(snapshots);
       lastConventions = Object.freeze(
@@ -271,6 +253,19 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
           -MAX_HISTORY_ROLLUPS,
         ),
       );
+      const completedAt = new Date(nowMs()).toISOString();
+      const lastSuccessAt =
+        cycleErrors.length || snapshots.some((s) => s.gaps?.length || s.stale)
+          ? timing.lastSuccessAt
+          : completedAt;
+      timing = finish({
+        completedAt,
+        lastSuccessAt,
+        sinceCutoffMs,
+        cacheEntries: telemetryCollector.getArtifactCacheSize(),
+        limits: activeLimits,
+        records: telemetryRecords,
+      });
       const state = getState();
       events.emit("update", state);
       if (cycleErrors.length > 0) {
@@ -317,6 +312,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       tokenSource: resolved.source,
       cycleCount,
       errors: lastErrors,
+      ...timing,
     });
     return Object.freeze({
       snapshots: lastSnapshots,

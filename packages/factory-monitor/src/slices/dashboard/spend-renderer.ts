@@ -91,7 +91,7 @@ export function renderSpendWasteSection(
   const categoryCards = [
     renderCategoryCard(
       "factory",
-      "Factory",
+      "Automation",
       spend.spendByCategory.factory,
       spend.totalCostUsd,
     ),

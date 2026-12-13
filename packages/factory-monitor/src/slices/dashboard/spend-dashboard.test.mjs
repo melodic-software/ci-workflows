@@ -99,7 +99,7 @@ test("dashboard sanitizes untrusted spend/waste rollups, strips secret-like cred
   assert.match(tokenCard.detail, /CacheCreate 3\.0k/u);
   assert.match(
     tokenCard.detail,
-    /Factory \$1\.50 \/ Evals \$0\.50 \/ Maint \$0\.00/u,
+    /Automation \$1\.50 \/ Evals \$0\.50 \/ Maint \$0\.00/u,
   );
 
   const html = renderFactoryDashboardHtml(taintedRollup, {

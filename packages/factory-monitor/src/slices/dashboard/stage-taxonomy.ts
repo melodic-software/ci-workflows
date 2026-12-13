@@ -40,13 +40,13 @@ const RAW_LIFECYCLE_STAGES: readonly FactoryLifecycleStageDef[] = [
   Object.freeze({
     id: "intake",
     workflowLane: "factory-intake",
-    label: "Intake",
+    label: "Issue intake",
     order: 1,
   }),
   Object.freeze({
     id: "dossier",
     workflowLane: "factory-dossier",
-    label: "Dossier",
+    label: "Issue context",
     order: 2,
   }),
   Object.freeze({
@@ -58,13 +58,13 @@ const RAW_LIFECYCLE_STAGES: readonly FactoryLifecycleStageDef[] = [
   Object.freeze({
     id: "pr-pipeline",
     workflowLane: "factory-pr-pipeline",
-    label: "PR Pipeline",
+    label: "Pull request checks",
     order: 4,
   }),
   Object.freeze({
     id: "unblock",
     workflowLane: "factory-pr-pipeline-unblock",
-    label: "Unblock",
+    label: "Resolve blockers",
     order: 5,
   }),
   Object.freeze({
@@ -76,7 +76,7 @@ const RAW_LIFECYCLE_STAGES: readonly FactoryLifecycleStageDef[] = [
   Object.freeze({
     id: "sweep",
     workflowLane: "factory-sweep",
-    label: "Sweep",
+    label: "Scheduled checks",
     order: 7,
   }),
 ];
@@ -238,8 +238,8 @@ function buildFleetSignal(
       return `${status.summary.repoCount} repos tracked${coverage}`;
     case "work":
       return maxWip > 0
-        ? `${activeWip}/${maxWip} WIP slots${coverage}`
-        : `0 WIP slots${coverage}`;
+        ? `${activeWip}/${maxWip} PRs / limit${coverage}`
+        : `0 PRs / limit${coverage}`;
     case "pr-pipeline":
       return `${status.summary.totalPrs} open PRs${coverage}`;
     case "unblock":

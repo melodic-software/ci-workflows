@@ -191,7 +191,11 @@ test("deduplicateLatestCheckRuns and fetchRepoSnapshot drop superseded cancelled
     token: "ghs_dedupe_checks_token",
     fetchImpl: async (url) => {
       const target = String(url);
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(
           JSON.stringify([
             {

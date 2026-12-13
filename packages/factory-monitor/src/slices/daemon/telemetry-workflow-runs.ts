@@ -33,7 +33,11 @@ import {
 export { parseSinceCutoff, type SinceCutoff };
 
 const GENERAL_RUNS_PER_PAGE = 50;
-const STAGE_RUNS_PER_PAGE = 10;
+
+import { fetchWorkflowFileRuns, mergeAndDedupeRuns } from "./workflow-pages.ts";
+
+export { mergeAndDedupeRuns };
+
 const MAIN_BRANCH_RUNS_MAX_PAGES = 5;
 const PRIMARY_MAIN_CI_WORKFLOW_FILE = "pr-require-checks.yml";
 const DEDICATED_STAGE_WORKFLOWS = Object.freeze([
@@ -61,6 +65,7 @@ export interface CollectRepoWorkflowRunsParams {
   readonly artifactLaneOutcomeRunIds: ReadonlySet<string>;
   readonly observedAt: string;
   readonly since?: string;
+  readonly onLimit?: (repository: string, message: string) => void;
   readonly onWarning?: (repository: string, message: string) => void;
 }
 
@@ -91,64 +96,12 @@ function shouldFetchStageWorkflow(
   );
 }
 
-/**
- * Merge multiple GitHub workflow run arrays and deduplicate by numeric `run.id`,
- * preserving first-seen order.
- */
-export function mergeAndDedupeRuns(
-  runLists: readonly (readonly Record<string, unknown>[])[],
-): Record<string, unknown>[] {
-  const seenIds = new Set<number>();
-  const merged: Record<string, unknown>[] = [];
-  for (const list of runLists) {
-    for (const run of list) {
-      if (!run || typeof run !== "object") continue;
-      const id = typeof run.id === "number" ? run.id : null;
-      if (id !== null) {
-        if (seenIds.has(id)) continue;
-        seenIds.add(id);
-      }
-      merged.push(run);
-    }
-  }
-  return merged;
-}
-
 function isRunAtOrAfterCutoff(
   run: Record<string, unknown>,
   cutoffMs: number,
 ): boolean {
   const raw = run.updated_at || run.run_started_at || run.created_at || "";
   return isIsoAtOrAfterCutoff(raw, cutoffMs);
-}
-
-async function fetchWorkflowFileRuns(params: {
-  readonly client: GitHubEtagClient;
-  readonly owner: string;
-  readonly repo: string;
-  readonly workflowFile: string;
-  readonly sinceIso?: string;
-  readonly onWarning?: (message: string) => void;
-}): Promise<Record<string, unknown>[]> {
-  const { client, owner, repo, workflowFile, sinceIso, onWarning } = params;
-  const createdQuery = sinceIso
-    ? `&created=${encodeURIComponent(`>=${sinceIso}`)}`
-    : "";
-  try {
-    const res = await client.getJson<{
-      workflow_runs?: Record<string, unknown>[];
-    }>(
-      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/actions/workflows/${encodeURIComponent(workflowFile)}/runs?per_page=${STAGE_RUNS_PER_PAGE}${createdQuery}`,
-      { project: slimWorkflowRunsResponse },
-    );
-    return Array.isArray(res.data?.workflow_runs) ? res.data.workflow_runs : [];
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    if (!msg.includes("HTTP 404")) {
-      onWarning?.(`workflow ${workflowFile} runs fetch failed: ${msg}`);
-    }
-    return [];
-  }
 }
 
 interface FetchMainBranchRunsResult {
@@ -291,6 +244,7 @@ export async function collectRepoWorkflowRunsWithTiming(
       )
       .then((res) => ({
         ok: true as const,
+        more: res.hasNextPage,
         runs: Array.isArray(res.data?.workflow_runs)
           ? res.data.workflow_runs
           : [],
@@ -316,6 +270,14 @@ export async function collectRepoWorkflowRunsWithTiming(
     return { events: [], runTimingById: new Map() };
   }
   const generalRuns = generalResult.runs;
+  if (
+    generalResult.more ||
+    (generalResult.more === undefined &&
+      generalRuns.length >= GENERAL_RUNS_PER_PAGE)
+  )
+    params.onLimit?.(repoKey, `Workflows · ${generalRuns.length} recent runs`);
+  if (mainBranchResult.incompleteCoverage)
+    params.onLimit?.(repoKey, "Main branch · incomplete history");
 
   const neededStages = DEDICATED_STAGE_WORKFLOWS.filter((item) =>
     shouldFetchStageWorkflow(
@@ -336,6 +298,7 @@ export async function collectRepoWorkflowRunsWithTiming(
               owner,
               repo,
               workflowFile: item.workflowFile,
+              onLimit: (msg) => params.onLimit?.(repoKey, msg),
               ...(cutoff ? { sinceIso: cutoff.iso } : {}),
               ...(onWarning
                 ? { onWarning: (msg) => onWarning(repoKey, msg) }

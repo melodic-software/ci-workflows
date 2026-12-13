@@ -4,16 +4,17 @@ import { test } from "node:test";
 import { createGitHubEtagClient, fetchRepoSnapshot } from "./index.mjs";
 
 test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multiple pages and caps at 5 pages", async () => {
+  let nextIssue = 0;
   /** @param {number} readyCount @param {number} nonReadyCount */
   const makeNodes = (readyCount, nonReadyCount) => [
-    ...Array.from({ length: readyCount }, (_, i) => ({
-      number: i + 1,
+    ...Array.from({ length: readyCount }, () => ({
+      number: ++nextIssue,
       issueFieldValues: {
         nodes: [{ name: "agent-ready", field: { name: "Work status" } }],
       },
     })),
-    ...Array.from({ length: nonReadyCount }, (_, i) => ({
-      number: 1000 + i,
+    ...Array.from({ length: nonReadyCount }, () => ({
+      number: ++nextIssue,
       issueFieldValues: {
         nodes: [{ name: "backlog", field: { name: "Work status" } }],
       },
@@ -26,7 +27,11 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
     token: "ghs_paginated_issues_token",
     fetchImpl: async (url, init) => {
       const target = String(url);
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
@@ -96,7 +101,11 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
     token: "ghs_capped_issues_token",
     fetchImpl: async (url) => {
       const target = String(url);
-      if (target.endsWith("/pulls?state=open&per_page=50")) {
+      if (
+        target.endsWith(
+          "/pulls?state=open&sort=updated&direction=desc&per_page=50",
+        )
+      ) {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (target.endsWith("/graphql")) {
@@ -129,6 +138,7 @@ test("fetchRepoSnapshot paginates GraphQL open agent-ready issues across multipl
   );
   assert.equal(cappedPageCalls, 5);
   assert.equal(cappedSnap.openReadyIssues, 50);
+  assert.ok(cappedSnap.gaps?.some((g) => g.reason.includes("500")));
 });
 
 test("GitHubEtagClient separates REST and GraphQL rate-limit pools and resets peak utilization on hourly window rollover", async () => {

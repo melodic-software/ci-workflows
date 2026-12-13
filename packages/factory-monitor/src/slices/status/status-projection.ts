@@ -86,7 +86,20 @@ export function computeFleetStatus(
 
   for (const snap of sorted) {
     const state = reduceWatchPrState(null, snap.prs, snap.observedAt);
-    const verdicts = state.frontier.verdicts;
+    const verdicts = state.frontier.verdicts.map((v) => {
+      const missing = snap.gaps?.filter((gap) => gap.pr === v.number);
+      if (v.status !== "READY" || (!snap.stale && !missing?.length)) return v;
+      return Object.freeze({
+        number: v.number,
+        headSha: v.headSha,
+        status: "WAITING" as const,
+        exitCode: 6 as const,
+        pendingChecks: snap.stale
+          ? ["Snapshot out of date"]
+          : (missing ?? []).map((g) => g.reason),
+        ownerGatePending: false,
+      });
+    });
     const readyCount = verdicts.filter((v) => v.status === "READY").length;
     const waitingCount = verdicts.filter((v) => v.status === "WAITING").length;
     const blockedCount = verdicts.filter((v) => v.status === "BLOCKED").length;
@@ -102,11 +115,21 @@ export function computeFleetStatus(
       Object.freeze({
         repository: `${snap.owner}/${snap.repo}`,
         observedAt: snap.observedAt,
+        ...(snap.stale ? { stale: true } : {}),
+        ...(snap.lastSuccessAt ? { lastSuccessAt: snap.lastSuccessAt } : {}),
+        ...(snap.defaultLimit ? { defaultLimit: true } : {}),
+        ...(snap.gaps?.length ? { gaps: snap.gaps } : {}),
         prCount: verdicts.length,
         readyCount,
         waitingCount,
         blockedCount,
-        frontierPr: state.frontier.frontierPr,
+        frontierPr:
+          snap.stale ||
+          snap.gaps?.some(
+            (g) => g.source === "Pull requests" || g.pr !== undefined,
+          )
+            ? null
+            : state.frontier.frontierPr,
         ciRegressions: state.ciRegressions,
         ownerGatePendingPrs: state.ownerGatePendingPrs,
         openReadyIssues: snap.openReadyIssues ?? 0,
@@ -157,15 +180,16 @@ export function renderStatusOutput(
     );
   }
   const lines = [
-    "### Multi-Repo Factory Status",
+    "### Repository status",
     "",
     `Observed: \`${report.observedAt}\` | Repos: \`${report.summary.repoCount}\` | PRs: \`${report.summary.totalPrs}\` (\`${report.summary.readyPrs}\` ready, \`${report.summary.waitingPrs}\` waiting, \`${report.summary.blockedPrs}\` blocked)`,
     "",
-    "| Repository | PRs | Frontier | Ready / Wait / Blocked | CI Regressions | WIP Slots |",
+    "| Repository | PRs | Next PR | Ready / Wait / Blocked | CI Regressions | PRs / limit |",
     "| --- | --- | --- | --- | --- | --- |",
   ];
   for (const repo of report.repositories) {
-    const frontier = repo.frontierPr === null ? "clear" : `#${repo.frontierPr}`;
+    const frontier =
+      repo.frontierPr === null ? "Unknown" : `#${repo.frontierPr}`;
     lines.push(
       `| ${escapeTableCell(repo.repository)} | ${repo.prCount} | ${frontier} | ${repo.readyCount} / ${repo.waitingCount} / ${repo.blockedCount} | ${repo.ciRegressions.length} | ${repo.activeWipSlots}/${repo.maxConcurrent} |`,
     );

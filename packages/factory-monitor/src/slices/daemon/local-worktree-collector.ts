@@ -180,6 +180,7 @@ export function createLocalWorktreeCollector(
   function auditSingleRepo(
     repoDir: string,
     currentNowMs: number,
+    repository: string,
   ): {
     readonly items: {
       readonly entry: WorktreeAuditEntry;
@@ -226,6 +227,7 @@ export function createLocalWorktreeCollector(
       const { item, mtimeMs, missingOrPrunable } = row;
       const reasons: string[] = [];
       let dirty = false;
+      let statusChecked = false;
 
       if (missingOrPrunable) {
         reasons.push("missing or prunable worktree directory");
@@ -236,6 +238,7 @@ export function createLocalWorktreeCollector(
             "--porcelain",
             "--ignore-submodules=dirty",
           ]);
+          statusChecked = true;
           dirty = statusOut.trim() !== "";
           if (dirty) reasons.push("uncommitted changes");
         } catch {
@@ -260,6 +263,8 @@ export function createLocalWorktreeCollector(
         prunable: missingOrPrunable,
         entry: Object.freeze({
           path: item.path,
+          repository,
+          statusChecked,
           branch: item.branch || "(detached)",
           headSha: item.headSha,
           dirty,
@@ -304,7 +309,11 @@ export function createLocalWorktreeCollector(
       if (!repoDir || seenRepoDirs.has(repoDir)) continue;
       seenRepoDirs.add(repoDir);
       try {
-        const result = auditSingleRepo(repoDir, currentNowMs);
+        const result = auditSingleRepo(
+          repoDir,
+          currentNowMs,
+          `${target.owner}/${target.repo}`,
+        );
         auditedRepoCount += 1;
         dirtyCount += result.dirtyCount;
         staleCount += result.staleCount;

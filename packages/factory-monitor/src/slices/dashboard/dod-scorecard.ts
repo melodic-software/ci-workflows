@@ -54,7 +54,7 @@ function evaluateE2eLeadTime(
   if (lead.count === 0 || lead.p50Ms === null || lead.p90Ms === null) {
     return makeItem({
       id: "e2e-lead-time",
-      label: "E2E Lead Time",
+      label: "End-to-end lead time",
       target,
       currentValue: "Pending (n=0)",
       status: "pending",
@@ -65,7 +65,7 @@ function evaluateE2eLeadTime(
     lead.p50Ms < DOD_E2E_P50_TARGET_MS && lead.p90Ms < DOD_E2E_P90_TARGET_MS;
   return makeItem({
     id: "e2e-lead-time",
-    label: "E2E Lead Time",
+    label: "End-to-end lead time",
     target,
     currentValue: `${formatDurationMs(lead.p50Ms)} / ${formatDurationMs(lead.p90Ms)}`,
     status: pass ? "pass" : "fail",
@@ -92,7 +92,7 @@ function evaluatePrCiReliability(
   if (!hasRunTelemetry && !hasHoldTelemetry) {
     return makeItem({
       id: "pr-ci-reliability",
-      label: "PR CI Fail & Circular Holds",
+      label: "Failed and repeated PR checks",
       target,
       currentValue: "Pending (n=0)",
       status: "pending",
@@ -126,7 +126,7 @@ function evaluatePrCiReliability(
 
   return makeItem({
     id: "pr-ci-reliability",
-    label: "PR CI Fail & Circular Holds",
+    label: "Failed and repeated PR checks",
     target,
     currentValue: `${failLabel} / ${holdLabel}`,
     status,
@@ -147,7 +147,7 @@ function evaluateMergeQueueHealth(
   if (!hasMqTelemetry && !hasMainRedTelemetry) {
     return makeItem({
       id: "merge-queue-health",
-      label: "MQ Eviction & Main Red",
+      label: "Queue removals and main branch failures",
       target,
       currentValue: "Pending (n=0)",
       status: "pending",
@@ -205,7 +205,7 @@ function evaluateMergeQueueHealth(
 
   return makeItem({
     id: "merge-queue-health",
-    label: "MQ Eviction & Main Red",
+    label: "Queue removals and main branch failures",
     target,
     currentValue: `${mqLabel} / ${redLabel}`,
     status,
@@ -226,7 +226,7 @@ function evaluateGithubTokenPeak(
   if (!hasBudgetData) {
     return makeItem({
       id: "github-token-peak",
-      label: "GITHUB_TOKEN Peak",
+      label: "Peak GitHub API use",
       target,
       currentValue: "Pending (offline)",
       status: "pending",
@@ -236,7 +236,7 @@ function evaluateGithubTokenPeak(
   const pass = budget.peakUtilizationRatio < DOD_TOKEN_PEAK_MAX;
   return makeItem({
     id: "github-token-peak",
-    label: "GITHUB_TOKEN Peak",
+    label: "Peak GitHub API use",
     target,
     currentValue: formatPercent(budget.peakUtilizationRatio),
     status: pass ? "pass" : "fail",
@@ -285,12 +285,14 @@ function evaluateIssueBurndown(
   snapshot: NormalizedDashboardSnapshot,
 ): DodKpiItem {
   const { status, bottlenecks } = snapshot;
-  const target = "0 open ready issues / 0 high alerts";
+  const measure = {
+    id: "issue-burndown",
+    label: "Ready issues and high alerts",
+    target: "0 open ready issues / 0 high alerts",
+  } as const;
   if (status.summary.repoCount === 0) {
     return makeItem({
-      id: "issue-burndown",
-      label: "Org Issue Burn-Down",
-      target,
+      ...measure,
       currentValue: "Pending (0 repos)",
       status: "pending",
       detail: "No monitored repositories attached yet",
@@ -309,11 +311,22 @@ function evaluateIssueBurndown(
     (b) => b.severity === "high",
   ).length;
 
+  if (
+    !totalReadyIssues &&
+    !highAlerts &&
+    (snapshot.collector?.errors.length ||
+      status.repositories.some((r) => r.stale || r.gaps?.length))
+  ) {
+    return makeItem({
+      ...measure,
+      currentValue: "Incomplete",
+      status: "pending",
+      detail: "Refresh after collection succeeds before confirming zero.",
+    });
+  }
   if (totalReadyIssues === 0 && highAlerts === 0) {
     return makeItem({
-      id: "issue-burndown",
-      label: "Org Issue Burn-Down",
-      target,
+      ...measure,
       currentValue: "0 ready / 0 high alerts",
       status: "pass",
       detail: `${status.summary.repoCount} repos with no ready issues (${status.summary.totalPrs} open PRs)`,
@@ -327,22 +340,18 @@ function evaluateIssueBurndown(
       status.summary.totalPrs === 0)
   ) {
     return makeItem({
-      id: "issue-burndown",
-      label: "Org Issue Burn-Down",
-      target,
+      ...measure,
       currentValue: `${totalReadyIssues} ready / ${highAlerts} high alerts`,
       status: "fail",
-      detail: `${status.summary.repoCount} repos, ${totalActiveWip} active WIP, ${status.summary.totalPrs} open PRs`,
+      detail: `${status.summary.repoCount} repos, ${totalActiveWip} reported active slots, ${status.summary.totalPrs} open PRs`,
     });
   }
 
   return makeItem({
-    id: "issue-burndown",
-    label: "Org Issue Burn-Down",
-    target,
-    currentValue: `${totalReadyIssues} ready / ${totalActiveWip} WIP`,
+    ...measure,
+    currentValue: `${totalReadyIssues} ready / ${totalActiveWip} reported active slots`,
     status: "pending",
-    detail: `Actively draining across ${status.summary.repoCount} repos (${status.summary.totalPrs} open PRs)`,
+    detail: `Open work across ${status.summary.repoCount} repos (${status.summary.totalPrs} open PRs)`,
   });
 }
 

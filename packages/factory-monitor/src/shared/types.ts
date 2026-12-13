@@ -76,7 +76,28 @@ export interface CollectorErrorEntry {
   readonly message: string;
 }
 
+export interface CoverageGap {
+  readonly source: string;
+  readonly reason: string;
+  readonly pr?: number;
+}
+
+export interface RepositoryEvidence {
+  readonly gaps?: readonly CoverageGap[];
+  readonly stale?: boolean;
+  readonly lastSuccessAt?: string;
+  readonly defaultLimit?: boolean;
+}
+
 export interface CollectorMetadata {
+  readonly completedAt?: string;
+  readonly latestEventAt?: string;
+  readonly lastSuccessAt?: string;
+  readonly startedAt?: string;
+  readonly since?: string;
+  readonly cacheEntries?: number;
+  readonly historyLimits?: readonly CollectorErrorEntry[];
+  readonly durationsMs?: Readonly<Record<string, number>>;
   readonly discoveryMode: "org" | "configured" | "offline";
   readonly org?: string;
   readonly pollIntervalMs?: number;
@@ -94,7 +115,7 @@ export interface UnattendedMergeDemotion {
   readonly createdAt?: string;
 }
 
-export interface RepoSnapshotInput {
+export interface RepoSnapshotInput extends RepositoryEvidence {
   readonly owner: string;
   readonly repo: string;
   readonly observedAt: string;
@@ -107,7 +128,7 @@ export interface RepoSnapshotInput {
   readonly unattendedMergeDemotions?: readonly UnattendedMergeDemotion[];
 }
 
-export interface RepoFleetStatus {
+export interface RepoFleetStatus extends RepositoryEvidence {
   readonly repository: string;
   readonly observedAt: string;
   readonly prCount: number;
@@ -260,6 +281,8 @@ export interface TraceQueryReport {
 }
 
 export interface WorktreeAuditEntry {
+  readonly repository?: string;
+  readonly statusChecked?: boolean;
   readonly path: string;
   readonly branch: string;
   readonly headSha: string;

@@ -84,8 +84,16 @@ export async function collectRepoSnapshotsBatch(
   for (const outcome of outcomes) {
     input.cycleErrors.push(...outcome.warnings);
     if (outcome.snap !== null) {
-      input.snapshotByRepo.set(outcome.repoKey, outcome.snap);
-      snapshots.push(outcome.snap);
+      const lastSuccessAt =
+        outcome.snap.gaps?.length || outcome.warnings.length
+          ? input.snapshotByRepo.get(outcome.repoKey)?.lastSuccessAt
+          : outcome.snap.observedAt;
+      const snapshot = Object.freeze({
+        ...outcome.snap,
+        ...(lastSuccessAt ? { lastSuccessAt } : {}),
+      });
+      input.snapshotByRepo.set(outcome.repoKey, snapshot);
+      snapshots.push(snapshot);
     } else if (outcome.error !== null) {
       input.cycleErrors.push(
         Object.freeze({
@@ -94,7 +102,7 @@ export async function collectRepoSnapshotsBatch(
         }),
       );
       const previous = input.snapshotByRepo.get(outcome.repoKey);
-      if (previous) snapshots.push(previous);
+      if (previous) snapshots.push(Object.freeze({ ...previous, stale: true }));
     }
   }
   return snapshots;

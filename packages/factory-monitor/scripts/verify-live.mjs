@@ -448,7 +448,7 @@ export function formatVerifySummary(report, options = {}) {
     return `${JSON.stringify(report, null, 2)}\n`;
   }
   const lines = [
-    `Factory Monitor Live Verification: ${report.ok ? "PASS" : "FAIL"} (${report.summary.passed}/${report.summary.total} checks)`,
+    `Repository automation Live Verification: ${report.ok ? "PASS" : "FAIL"} (${report.summary.passed}/${report.summary.total} checks)`,
     `Target: ${report.url} (latency budget: ${report.maxLatencyMs}ms)`,
     "",
   ];

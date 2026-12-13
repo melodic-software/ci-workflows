@@ -204,7 +204,7 @@ export function buildKpiCards(
   return Object.freeze([
     Object.freeze({
       id: "e2e-lead-time",
-      label: "E2E Lead Time (p50 / p90)",
+      label: "End-to-end lead time (p50 / p90)",
       primaryValue:
         kpi.e2eLeadTime.count > 0
           ? `${formatDurationMs(kpi.e2eLeadTime.p50Ms)} / ${formatDurationMs(kpi.e2eLeadTime.p90Ms)}`
@@ -242,20 +242,20 @@ export function buildKpiCards(
     }),
     Object.freeze({
       id: "wip-conwip",
-      label: "WIP / CONWIP Utilization",
+      label: "PRs relative to limits",
       primaryValue: hasWipData ? formatPercent(wipRatio) : "No data yet",
       detail: !hasWipData
         ? "0 samples (n=0; units: %, slots; no repositories tracked)"
         : kpi.concurrencySaturation.samples > 0
           ? `avg ${formatPercent(kpi.concurrencySaturation.avgUtilization)}, ${totalActiveWip}/${totalMaxWip} slots, sat ${formatPercent(kpi.concurrencySaturation.saturationRate)} (n=${kpi.concurrencySaturation.samples})`
-          : `${totalActiveWip}/${totalMaxWip} slots active PR WIP (live snapshot, unit: %)`,
+          : `${totalActiveWip}/${totalMaxWip} open PRs / limit (includes drafts and default limits)`,
       tone: wipTone,
       ratio: hasWipData ? wipRatio : null,
       sparkline: Object.freeze(wipSpark),
     }),
     Object.freeze({
       id: "ci-hold-churn",
-      label: "CI Hold Churn",
+      label: "Repeated CI holds",
       primaryValue: hasChurnData
         ? `${kpi.prCiHoldChurn.ciHoldEvents} holds`
         : "No data yet",
@@ -292,7 +292,7 @@ export function buildKpiCards(
         ? `${formatCompactCount(totalTokens)} tokens`
         : "No data yet",
       detail: hasTokenData
-        ? `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)} / CacheRead ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} / CacheCreate ${formatCompactCount(cacheCreateTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)} USD; Factory $${factoryCost.toFixed(2)} / Evals $${evalsCost.toFixed(2)} / Maint $${maintCost.toFixed(2)}; peak ${formatCompactCount(kpi.tokenUsage.peakLegTokens)}/${formatCompactCount(kpi.tokenUsage.peakRunTokens)} tokens)`
+        ? `In ${formatCompactCount(kpi.tokenUsage.totalInputTokens)} / Out ${formatCompactCount(kpi.tokenUsage.totalOutputTokens)} / CacheRead ${formatCompactCount(kpi.tokenUsage.totalCacheReadTokens)} / CacheCreate ${formatCompactCount(cacheCreateTokens)} ($${kpi.tokenUsage.totalCostUsd.toFixed(4)} USD; Automation $${factoryCost.toFixed(2)} / Evals $${evalsCost.toFixed(2)} / Maint $${maintCost.toFixed(2)}; peak ${formatCompactCount(kpi.tokenUsage.peakLegTokens)}/${formatCompactCount(kpi.tokenUsage.peakRunTokens)} tokens)`
         : "0 token events recorded (n=0; units: tokens / USD)",
       tone: !hasTokenData ? "neutral" : hasWaste ? "warn" : "ok",
       ratio:
@@ -306,7 +306,7 @@ export function buildKpiCards(
     }),
     Object.freeze({
       id: "perf-budget",
-      label: "Perf Budget",
+      label: "Check duration budget",
       primaryValue:
         kpi.perfBudget.checksCount > 0
           ? `${kpi.perfBudget.budgetBreaches}/${kpi.perfBudget.checksCount} breaches`
@@ -351,7 +351,7 @@ export function buildKpiCards(
     }),
     Object.freeze({
       id: "rate-limit-headroom",
-      label: "Rate-Limit Headroom",
+      label: "Remaining API requests",
       primaryValue:
         headroomRatio !== null && budget
           ? `${formatPercent(headroomRatio)} (${budget.remaining}/${budget.limit})`

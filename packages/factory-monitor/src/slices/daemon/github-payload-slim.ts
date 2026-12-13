@@ -80,7 +80,7 @@ export function slimRepoContents(raw: unknown): Record<string, unknown> {
 }
 
 export function slimOpenPulls(raw: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(raw)) return [];
+  if (!Array.isArray(raw)) throw new Error("Open PR list unavailable");
   const out: Record<string, unknown>[] = [];
   for (const item of raw) {
     const pr = asObj(item);
@@ -132,10 +132,11 @@ export function slimPullReviews(raw: unknown): Record<string, unknown>[] {
 }
 
 export function slimCheckRunsResponse(raw: unknown): {
+  total_count?: number;
   check_runs?: Record<string, unknown>[];
 } {
   const rec = asObj(raw);
-  if (!rec || !Array.isArray(rec.check_runs)) return { check_runs: [] };
+  if (!rec || !Array.isArray(rec.check_runs)) return {};
   const check_runs: Record<string, unknown>[] = [];
   for (const entry of rec.check_runs) {
     const run = asObj(entry);
@@ -151,7 +152,12 @@ export function slimCheckRunsResponse(raw: unknown): {
       ...(app ? { app: { id: app.id, slug: app.slug } } : {}),
     });
   }
-  return { check_runs };
+  return {
+    check_runs,
+    ...(typeof rec.total_count === "number"
+      ? { total_count: rec.total_count }
+      : {}),
+  };
 }
 
 export function slimClosedPulls(raw: unknown): Record<string, unknown>[] {

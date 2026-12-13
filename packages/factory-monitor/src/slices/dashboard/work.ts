@@ -4,6 +4,7 @@ import type {
   RepoFleetStatus,
 } from "../../shared/types.ts";
 import type { DashboardViewModel as Model } from "./dashboard-model.ts";
+import { categoryName, repositorySpans } from "./evidence.ts";
 import { formatDurationMs as duration } from "./formatters.ts";
 import { type Query, target } from "./query.ts";
 import { badge, type Listing, type Row } from "./records.ts";
@@ -27,10 +28,16 @@ function focus(q: Query, repo: string) {
 function configType(c: RepoConventionSummary) {
   if (!c.hasFactoryConfig) return "Not configured";
   if (!c.configValid) return "Invalid";
-  if (c.enabledStages.includes("work")) return "Work enabled";
+  if (c.enabledStages.includes("work")) return "Work configured";
   if (c.enabledStages.length === 1 && c.enabledStages[0] === "checks")
     return "Checks only";
   return "Other stages";
+}
+export function issueCount(r: RepoFleetStatus) {
+  if (r.stale) return `${r.openReadyIssues} (stale)`;
+  if (r.gaps?.some((g) => g.source === "Issues"))
+    return r.openReadyIssues ? `≥${r.openReadyIssues}` : "Unknown";
+  return r.openReadyIssues;
 }
 function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
   const repo = r.repository,
@@ -38,19 +45,21 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
   const wip = `${r.activeWipSlots}/${r.maxConcurrent}`;
   const over = r.activeWipSlots > r.maxConcurrent;
   const filters = [r.prCount ? "Open PRs" : "No PRs"];
+  if (r.gaps?.length || r.stale) filters.push("Incomplete");
   if (over) filters.push("Over limit");
   if (r.blockedCount) filters.push("Blocked");
   if (r.openReadyIssues) filters.push("Ready issues");
   return {
     id: repo,
     cells: [
-      shortName(vm, repo),
+      shortName(vm, repo) +
+        (r.stale ? " (stale)" : r.gaps?.length ? " (partial)" : ""),
       r.prCount,
       r.readyCount,
       r.waitingCount,
       r.blockedCount ? badge(r.blockedCount, "danger") : 0,
       over ? badge(wip, "warn") : wip,
-      r.openReadyIssues,
+      issueCount(r),
     ],
     filter: filters,
     group: config ? configType(config) : "Unknown",
@@ -58,9 +67,14 @@ function repoRow(vm: Model, q: Query, r: RepoFleetStatus): Row {
       Repository: repo,
       "Open PRs": r.prCount,
       "Ready / waiting / blocked": `${r.readyCount} / ${r.waitingCount} / ${r.blockedCount}`,
-      "Work in progress": wip,
-      "Ready issues": r.openReadyIssues,
-      "Next PR": r.frontierPr ? `#${r.frontierPr}` : "None",
+      "PRs / limit": wip + (r.defaultLimit ? " (default limit)" : ""),
+      Coverage: r.stale
+        ? "Stale"
+        : r.gaps?.map((g) => g.reason).join(" · ") || "No gaps reported",
+      "Last complete read": r.lastSuccessAt ?? "Unknown",
+      "Claimed / available": "Unknown · open PRs include drafts",
+      "Ready issues": issueCount(r),
+      "Next PR": r.frontierPr ? `#${r.frontierPr}` : "Not reported",
       "Oldest PR": duration(r.oldestPrAgeMs ?? null),
       "CI regressions": r.ciRegressions.join(", ") || "None",
       "Unattended merge disabled":
@@ -83,17 +97,32 @@ export function repositories(vm: Model, q: Query): Listing {
         a.repository.localeCompare(b.repository),
     );
   return {
-    columns: ["Repository", "PRs", "Ready", "Wait", "Blocked", "WIP", "Issues"],
+    columns: [
+      "Repository",
+      "PRs",
+      "Ready",
+      "Wait",
+      "Blocked",
+      "PRs / limit",
+      "Issues",
+    ],
     rows: rows.map((r) => repoRow(vm, q, r)),
     filter: "Activity",
     group: "Workflow",
   };
+}
+function latestWork(vm: Model, repo: string) {
+  const dates = repositorySpans(vm, repo)
+    .filter((s) => s.stage === "work")
+    .map((s) => s.recordedAt);
+  return dates.sort().at(-1) ?? "No attributed work in this history";
 }
 export function configuration(vm: Model, q: Query): Listing {
   return {
     columns: ["Repository", "Config", "Workflow", "Stages", "Runner"],
     filter: "Workflow",
     group: "Enabled stage",
+    note: "Configuration describes requested stages. Organization and repository permissions are not collected.",
     empty: "No configuration was reported for this scope.",
     rows: vm.repoConventions
       .filter((c) => inScope(q, c.repository))
@@ -118,6 +147,10 @@ export function configuration(vm: Model, q: Query): Listing {
           fields: {
             Repository: c.repository,
             Configuration: c.configError || status,
+            "Organization switch": "Unknown",
+            "Repository switch": "Unknown",
+            "Eligible to run": "Unknown",
+            "Last work span": latestWork(vm, c.repository),
             "Enabled stages": c.enabledStages.join(" · ") || "None",
             "Disabled stages": c.disabledStages.join(" · ") || "None",
             CONWIP: `${c.conwipEnabled ? "On" : "Off"} · low ${c.conwipLowWater ?? "n/a"} · high ${c.conwipHighWater ?? "n/a"}`,
@@ -193,14 +226,14 @@ export function alerts(vm: Model, q: Query): Listing {
                 : "neutral",
           ),
           repo ? shortName(vm, repo) : "Combined",
-          a.category,
+          categoryName(a.category),
         ],
         filter: a.severity,
-        group: a.category,
+        group: categoryName(a.category),
         fields: {
           Finding: a.summary,
           Scope: repo || "Combined",
-          Category: a.category,
+          "Category ID": a.category,
           ID: a.id,
         },
         links,
@@ -258,6 +291,13 @@ export function pulls(vm: Model, q: Query): Listing {
         fields: {
           Repository: repo,
           Status: status,
+          Evidence: r.stale
+            ? "Stale"
+            : r.gaps
+                ?.filter((g) => g.pr === v.number)
+                .map((g) => g.reason)
+                .join(" · ") || "No gaps reported",
+          Observed: r.observedAt,
           "Reported details": reason || "None reported",
           Alert: a?.summary ?? "None",
           "Head commit": v.headSha,
