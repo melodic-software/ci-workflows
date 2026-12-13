@@ -93,6 +93,12 @@ export function buildClaudeArgs(request) {
   if (request.effort) {
     args.push("--effort", request.effort);
   }
+  // --restricted removes Bash and WebFetch unless --tools names them.
+  // https://code.claude.com/docs/en/cli-reference
+  const tools = mapToolsToClaude(request.tools);
+  if (tools.length > 0) {
+    args.push("--tools", tools.join(","));
+  }
   const allowedTools = mapToolsToClaude(request.allowedTools);
   if (allowedTools.length > 0) {
     args.push("--allowedTools", allowedTools.join(","));

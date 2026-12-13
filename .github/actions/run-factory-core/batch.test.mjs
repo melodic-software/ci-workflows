@@ -410,3 +410,89 @@ test("invoke-agent-adapter reads FACTORY_INVOKE_* env, captures OTLP/log/resets 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("invoke-agent-adapter passes the leg's FACTORY_INVOKE_TOOLS to claude as --tools", async () => {
+  const dir = makeTempDir();
+  const promptPath = path.join(dir, "prompt.md");
+  writeFileSync(promptPath, "Fix the failing check.", "utf8");
+  const envKeys = [
+    "FACTORY_CLAUDE_CREDENTIAL",
+    "FACTORY_INVOKE_PROVIDER_ID",
+    "FACTORY_INVOKE_CREDENTIAL_KIND",
+    "FACTORY_INVOKE_PROMPT_PATH",
+    "FACTORY_INVOKE_MODEL",
+    "FACTORY_INVOKE_TOOLS",
+    "FACTORY_INVOKE_ALLOWED_TOOLS",
+    "FACTORY_INVOKE_OTEL_RECEIVER",
+  ];
+  const saved = Object.fromEntries(envKeys.map((k) => [k, process.env[k]]));
+  const cleanupDirs = [];
+  const invokeCapturingArgs = async () => {
+    let captured;
+    const res = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: dir,
+      runProcess: async (_cmd, args) => {
+        captured = args;
+        return {
+          exitCode: 0,
+          stdout: `${JSON.stringify({
+            type: "result",
+            subtype: "success",
+            is_error: false,
+            num_turns: 1,
+          })}\n`,
+          stderr: "",
+        };
+      },
+    });
+    cleanupDirs.push(path.dirname(res.outputs["execution-file"]));
+    assert.ok(Array.isArray(captured), "the claude process was spawned");
+    return captured;
+  };
+  try {
+    for (const k of envKeys) delete process.env[k];
+    Object.assign(process.env, {
+      FACTORY_CLAUDE_CREDENTIAL: "sk-ant-tools-parity-test-9999",
+      FACTORY_INVOKE_PROVIDER_ID: "claude",
+      FACTORY_INVOKE_CREDENTIAL_KIND: "subscription",
+      FACTORY_INVOKE_PROMPT_PATH: promptPath,
+      FACTORY_INVOKE_MODEL: "sonnet",
+      FACTORY_INVOKE_TOOLS: "Read\nGrep\nBash",
+      FACTORY_INVOKE_ALLOWED_TOOLS: "Read\nGrep\nBash(git status)",
+    });
+
+    const legArgs = await invokeCapturingArgs();
+    assert.ok(
+      legArgs.includes("--tools"),
+      `a leg that sets tools passes --tools; args were ${JSON.stringify(legArgs)}`,
+    );
+    assert.equal(
+      legArgs[legArgs.indexOf("--tools") + 1],
+      "Read,Grep,Bash",
+      "--tools carries the leg's base tool set, not its allowedTools rules",
+    );
+    assert.equal(
+      legArgs[legArgs.indexOf("--allowedTools") + 1],
+      "Read,Grep,Bash(git status)",
+      "--allowedTools still carries the leg's allowedTools rules",
+    );
+
+    delete process.env.FACTORY_INVOKE_TOOLS;
+    const noToolsArgs = await invokeCapturingArgs();
+    assert.equal(
+      noToolsArgs.includes("--tools"),
+      false,
+      "a leg that sets no tools keeps the restricted set (no --tools flag)",
+    );
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    for (const d of cleanupDirs) {
+      rmSync(d, { recursive: true, force: true });
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

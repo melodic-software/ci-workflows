@@ -84,6 +84,7 @@ export function readInvokePayload(ctx) {
         ? timeoutMin * MS_PER_MINUTE
         : DEFAULT_TIMEOUT_MINUTES * MS_PER_MINUTE,
     permissionMode: e.FACTORY_INVOKE_PERMISSION_MODE || "dontAsk",
+    tools: splitNonEmptyLines(e.FACTORY_INVOKE_TOOLS),
     allowedTools: splitNonEmptyLines(
       e.FACTORY_INVOKE_ALLOWED_TOOLS || e.FACTORY_INVOKE_TOOLS,
     ),

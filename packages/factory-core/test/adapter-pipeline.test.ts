@@ -298,6 +298,19 @@ test("Canonical capability vocabulary decouples Codex, Gemini, and Claude from l
       claudeCanonicalArgs[claudeCanonicalArgs.indexOf("--disallowedTools") + 1],
       "Bash,WebFetch,WebSearch,mcp__*",
     );
+    assert.equal(
+      claudeCanonicalArgs.includes("--tools"),
+      false,
+      "no --tools flag when the request names no base tool set",
+    );
+    const claudeShellArgs = buildClaudeArgs(
+      makeInvocation(ws.dir, ws.promptPath, { tools: ["Read", "Bash"] }),
+    );
+    assert.equal(
+      claudeShellArgs[claudeShellArgs.indexOf("--tools") + 1],
+      "Read,Bash",
+      "--tools names Bash so --restricted keeps the shell",
+    );
 
     const scopedEditReq = makeInvocation(ws.dir, ws.promptPath, {
       model: "gpt-5.3-codex",

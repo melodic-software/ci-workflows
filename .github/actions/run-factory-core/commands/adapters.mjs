@@ -184,6 +184,9 @@ async function handleInvokeAgentAdapter(ctx) {
 
   const maxTurns = Number(payload.maxTurns ?? DEFAULT_MAX_TURNS);
   const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
+  const tools = Array.isArray(payload.tools)
+    ? payload.tools.filter((t) => typeof t === "string" && t !== "")
+    : [];
   const allowedTools = Array.isArray(payload.allowedTools)
     ? payload.allowedTools.filter((t) => typeof t === "string" && t !== "")
     : [];
@@ -220,6 +223,7 @@ async function handleInvokeAgentAdapter(ctx) {
       : {}),
     maxTurns:
       Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS,
+    ...(tools.length > 0 ? { tools } : {}),
     allowedTools,
     ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
     ...(permissionMode !== undefined ? { permissionMode } : {}),
