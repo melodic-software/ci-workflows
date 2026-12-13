@@ -1,30 +1,13 @@
+import { PALETTE_CSS } from "./palette.ts";
+
 export const MONITOR_CSS = `
+${PALETTE_CSS}
 :root[data-theme]{
- color-scheme:light dark;
- --bg:light-dark(#fffefa,#191a18);
- --surface:light-dark(#f6f6f1,#20211f);
- --surface-elevated:light-dark(#f1f1eb,#292a27);
- --surface-track:light-dark(#dedfd6,#41423e);
- --border:var(--surface-track);
- --edge:light-dark(#85877e,#888a80);
- --text-primary:light-dark(#1c201c,#f3f2ed);
- --text-muted:light-dark(#5e635b,#bbbdb4);
- --tone-ok:light-dark(#226243,#96d7ae);
- --tone-warn:light-dark(#884b06,#f4c070);
- --tone-danger:light-dark(#ad3226,#ff9f91);
- --tone-neutral:var(--text-muted);
- --accent:light-dark(#135b43,#97d9b6);
- --ink:light-dark(white,#101410);
  --body:"Segoe UI",system-ui,sans-serif;
  --heading:Bahnschrift,var(--body);
  --step:.625rem;
  --gap:1.5rem;
 }
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
-:root[data-accent=blue]{--accent:light-dark(#1854a4,#92c4fa)}
-:root[data-accent=orange]{--accent:light-dark(#924019,#ffb684)}
-:root[data-accent=gray]{--accent:light-dark(#323331,#f1f0eb)}
 :root[data-type=mono]{--body:"Cascadia Mono",ui-monospace,monospace;--heading:var(--body)}
 :root[data-type=serif]{--body:Georgia,serif;--heading:var(--body)}
 :root[data-spacing=compact]{--step:.375rem;--gap:1rem}
@@ -58,7 +41,7 @@ button:hover{box-shadow:inset 0 0 0 2px var(--bg)}
 .scope label{display:flex;align-items:center;gap:.7rem}
 .scope select{width:clamp(14rem,24vw,25rem)}
 .toolbar details summary{padding:.5rem .62rem;background:var(--surface);border:1px solid var(--border)}
-.appearance form{display:grid;gap:.75rem;position:absolute;z-index:2;right:1rem;width:min(18rem,100% - 2rem);margin-top:.35rem;padding:1rem;background:var(--bg);border:1px solid var(--edge);border-radius:6px;box-shadow:0 8px 30px #0002}
+.appearance form{display:grid;gap:.75rem;position:absolute;z-index:2;right:1rem;width:min(19rem,100% - 2rem);max-height:calc(100dvh - 5rem);overflow-y:auto;margin-top:.35rem;padding:1rem;background:var(--bg);border:1px solid var(--edge);border-radius:6px;box-shadow:0 8px 30px #0002}
 .layout{display:grid;grid-template-columns:clamp(11rem,16vw,15rem) minmax(0,1fr);min-height:calc(100vh - 6.6rem)}
 nav{background:var(--surface);border-right:1px solid var(--border);padding:.95rem .7rem}
 nav h2{font:650 .76rem var(--body);text-transform:uppercase;letter-spacing:.075em;color:var(--text-muted);margin:.86rem .6rem .22rem}
@@ -90,8 +73,10 @@ main{width:100%;max-width:93rem;min-width:0;margin-inline:auto;padding:var(--gap
 .finding small{font-weight:400}
 .finding>span:last-child{font-size:1.4rem;color:var(--accent)}
 .signal{display:inline-flex;align-items:center;gap:.4rem;white-space:nowrap;font-weight:600;font-size:.86rem;text-transform:capitalize}
-.signal:before{content:"";width:.48rem;height:.48rem;border-radius:50%;background:currentColor}
-.signal.warn:before{background:light-dark(#eeaf00,#f4c070);box-shadow:0 0 0 1px currentColor}
+.signal:before{content:"";flex:none;width:.48rem;height:.48rem;border-radius:50%;background:currentColor}
+.signal.ok:before{width:.31rem;height:.54rem;border:solid currentColor;border-width:0 2px 2px 0;border-radius:0;background:none;transform:translateY(-1px) rotate(45deg)}
+.signal.warn:before{border-radius:1px;background:var(--warning-fill,currentColor);box-shadow:0 0 0 1px currentColor;transform:rotate(45deg)}
+.signal.danger:before{border-radius:0;width:.72rem;height:.66rem;clip-path:polygon(50% 0,100% 100%,0 100%)}
 .note{margin-top:.65rem}
 .warning,.empty-state{padding:1rem;border-left:3px solid var(--edge);background:var(--surface)}
 .warning{border-color:var(--tone-danger);margin-bottom:var(--gap)}

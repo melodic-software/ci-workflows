@@ -1,3 +1,4 @@
+import { paletteNames } from "./palette.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
 
 export const navigation = [
@@ -34,7 +35,8 @@ export const titles = {
 export const settings = {
   theme: ["auto", "light", "dark"],
   type: ["sans", "serif", "mono"],
-  accent: ["green", "blue", "orange", "gray"],
+  accent: paletteNames,
+  signals: ["palette", "semantic"],
   spacing: ["regular", "compact", "relaxed"],
 } as const;
 
@@ -50,6 +52,7 @@ const defaults = {
   theme: "auto",
   type: "sans",
   accent: "green",
+  signals: "palette",
   spacing: "regular",
   pause: "",
 };
@@ -77,6 +80,7 @@ export function parseQuery(params: URLSearchParams, theme: string): Query {
     theme: pick(params.get("theme"), settings.theme, theme),
     type: pick(params.get("type"), settings.type, defaults.type),
     accent: pick(params.get("accent"), settings.accent, defaults.accent),
+    signals: pick(params.get("signals"), settings.signals, defaults.signals),
     spacing: pick(params.get("spacing"), settings.spacing, defaults.spacing),
     pause: params.get("pause") === "1" ? "1" : "",
   };
@@ -115,7 +119,10 @@ const labels: Record<string, string> = {
   theme: "Theme",
   type: "Typeface",
   spacing: "Spacing",
-  accent: "Accent",
+  accent: "Color palette",
+  signals: "Status colors",
+  palette: "Match palette",
+  semantic: "Red, yellow and green",
 };
 export function select(
   q: Query,

@@ -32,7 +32,7 @@ import {
 } from "./query.ts";
 import { type Listing, renderListing } from "./records.ts";
 import { escapeHtml as esc } from "./section-renderers.ts";
-import { DASHBOARD_CSS } from "./styles.ts";
+import { REPORT_CSS } from "./styles.ts";
 import {
   alerts,
   alertsFor,
@@ -146,10 +146,10 @@ export function renderMonitor(vm: Model, params: URLSearchParams) {
     ? `<p class="warning">${errors} collection error(s). Data may be incomplete. <a href="${target(q, "collection", { repo: "" })}">Inspect collection</a></p>`
     : "";
   return `<!doctype html>
-<html lang="en" data-theme="${esc(q.theme)}" data-type="${q.type}" data-accent="${q.accent}" data-spacing="${q.spacing}">
+<html lang="en" data-theme="${esc(q.theme)}" data-type="${q.type}" data-accent="${q.accent}" data-spacing="${q.spacing}" data-signals="${q.signals}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh}
 <title>${titles[q.view]} · ${esc(vm.title)}</title>
-<style>${DASHBOARD_CSS}\n${MONITOR_CSS}</style></head>
+<style>${REPORT_CSS}\n${MONITOR_CSS}</style></head>
 <body><a class="skip" href="#main">Skip to content</a>
 ${header(vm, q, repos)}
 <div class="layout">${menu(vm, q)}<main id="main" tabindex="-1">${warning}${content(vm, q, repos)}
