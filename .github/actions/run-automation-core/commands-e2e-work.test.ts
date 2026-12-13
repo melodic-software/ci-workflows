@@ -353,6 +353,88 @@ test("work-triage, investigation, and findings-proposals execute cleanly and rou
       payload: { aggregateResultJson: aggRes.outputs["result-json"] },
     });
     assert.equal(propRes.outputs["proposals-count"], "1");
+
+    const fieldQueueRes = await executeCommandAsync({
+      command: "allocate-wip-slots",
+      workspaceDir: tmp,
+      payload: {
+        maxConcurrent: 2,
+        activeWork: [{ issueNumber: -900, slotId: "slot-1" }],
+        openPullRequests: [
+          {
+            number: 51,
+            headRef: "automation/issue-12",
+            body: "Automated PR",
+            authorLogin: "github-actions[bot]",
+            authorType: "Bot",
+            isDraft: false,
+          },
+          {
+            number: 52,
+            headRef: "dependabot/npm/biome",
+            body: "Resolves #15",
+            authorLogin: "dependabot[bot]",
+            authorType: "Bot",
+            isDraft: false,
+          },
+        ],
+        candidates: [
+          {
+            number: 12,
+            labels: [],
+            workStatus: "agent-ready",
+            ready: true,
+          },
+          {
+            number: 15,
+            labels: [],
+            workStatus: "agent-ready",
+            ready: true,
+          },
+        ],
+      },
+    });
+    assert.equal(fieldQueueRes.outputs["selected-issue"], "");
+    assert.equal(fieldQueueRes.outputs["work-admission-state"], "saturated");
+
+    const fieldSingleFreeRes = await executeCommandAsync({
+      command: "allocate-wip-slots",
+      workspaceDir: tmp,
+      payload: {
+        maxConcurrent: 2,
+        activeWork: [],
+        openPullRequests: [
+          {
+            number: 51,
+            headRef: "automation/issue-12",
+            body: "Automated PR",
+            authorLogin: "github-actions[bot]",
+            authorType: "Bot",
+            isDraft: false,
+          },
+        ],
+        candidates: [
+          {
+            number: 12,
+            labels: [],
+            workStatus: "agent-ready",
+            ready: true,
+          },
+          {
+            number: 15,
+            labels: ["enhancement"],
+            explicitManualDispatch: true,
+            ready: true,
+          },
+        ],
+      },
+    });
+    assert.equal(fieldSingleFreeRes.outputs["selected-issue"], "15");
+    assert.equal(fieldSingleFreeRes.outputs["slot-id"], "slot-2");
+    assert.equal(
+      fieldSingleFreeRes.outputs["work-admission-state"],
+      "admitted",
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

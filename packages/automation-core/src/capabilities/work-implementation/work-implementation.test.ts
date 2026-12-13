@@ -109,3 +109,83 @@ test("work context drops untrusted comments and dual-reads failure markers", () 
   assert.match(card, /^<!-- automation-work-implementation -->/m);
   assert.match(card, /<details open>/);
 });
+
+test("allocateWipSlots admits field-ready and manual-dispatch candidates while deriving PR identity and slot occupancy", () => {
+  const allocation = allocateWipSlots({
+    maxOpenWorkPullRequests: 3,
+    openPullRequests: [
+      {
+        number: 201,
+        headRefName: "automation/issue-500",
+        body: "Automated fix without slot branch suffix",
+        authorLogin: "github-actions[bot]",
+        authorType: "Bot",
+      },
+      {
+        number: 202,
+        headRefName: "fix/bot-cleanup",
+        body: "Resolves #501\nDoes not resolve #502",
+        authorLogin: "melodic-automation-lanes[bot]",
+        authorType: "Bot",
+      },
+      {
+        number: 203,
+        headRefName: "feat/human-draft",
+        body: "Refs: #600",
+        authorLogin: "alice",
+        authorType: "User",
+        isDraft: true,
+      },
+      {
+        number: 204,
+        headRefName: "dependabot/npm/ajv-8",
+        body: "Fixes #700",
+        authorLogin: "dependabot[bot]",
+        authorType: "Bot",
+      },
+    ],
+    activeWork: [{ issueNumber: 500, slotId: "slot-1" }],
+    candidates: [
+      {
+        workItemId: asWorkItemId("500"),
+        state: "open",
+        labels: [],
+        workStatus: "agent-ready",
+      },
+      {
+        workItemId: asWorkItemId("600"),
+        state: "open",
+        labels: [],
+        workStatus: "agent-ready",
+      },
+      {
+        workItemId: asWorkItemId("502"),
+        state: "open",
+        labels: [],
+        workStatus: "agent-ready",
+        priority: "medium",
+      },
+      {
+        workItemId: asWorkItemId("700"),
+        state: "open",
+        labels: [],
+        explicitManualDispatch: true,
+        priority: "low",
+      },
+      {
+        workItemId: asWorkItemId("800"),
+        state: "open",
+        labels: ["enhancement"],
+      },
+    ],
+  });
+
+  assert.equal(allocation.skipped["500"], "active-open-pr");
+  assert.equal(allocation.skipped["600"], "active-open-pr");
+  assert.equal(allocation.skipped["800"], "missing-ready-label");
+  assert.deepEqual(
+    allocation.allocations.map((entry) => [entry.workItemId, entry.slotId]),
+    [["700", "slot-3"]],
+  );
+  assert.equal(allocation.skipped["502"], "conwip-limit-reached");
+});

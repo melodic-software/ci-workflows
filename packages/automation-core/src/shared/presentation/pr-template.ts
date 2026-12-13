@@ -17,7 +17,7 @@ const CLOSING_KEYWORD_PATTERN =
 const NEGATED_CLOSING_PATTERN =
   /\b(?:do\s+not|don't|does\s+not|doesn't|not|never|won't|will\s+not|cannot|can't)\s+(?:auto-?)?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+|this\s+issue|issues?)/i;
 
-/** Detect negated closing phrases such as "does not close #123". */
+/** Detect negated closing phrases (for example a negated closing keyword before a numbered ticket). */
 export function containsNegatedClosingKeyword(body: string): boolean {
   const stripped = stripCodeFences(stripHtmlComments(body));
   return NEGATED_CLOSING_PATTERN.test(stripped);

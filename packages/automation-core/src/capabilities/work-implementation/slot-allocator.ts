@@ -1,24 +1,32 @@
-import type { WorkItemId } from "#shared/kernel/index.ts";
+import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
 import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
+import {
+  classifyOpenPullRequestsForWip,
+  type OpenWorkPullRequestInfo,
+  type WipClassificationResult,
+} from "./open-pr-classifier.ts";
 
-export interface OpenWorkPullRequestInfo {
-  readonly number: number;
-  readonly headRefName: string;
-  readonly slotId?: string;
+export {
+  classifyOpenPullRequestsForWip,
+  type OpenWorkPullRequestInfo,
+  type WipClassificationResult,
+};
+
+export interface ActiveWipWorkEntry {
   readonly workItemId?: WorkItemId;
-  readonly isDraft?: boolean;
-}
-
-export interface WipClassificationResult {
-  readonly activePrNumbers: readonly number[];
-  readonly occupiedSlotIds: ReadonlySet<string>;
-  readonly activeWorkItemIds: ReadonlySet<string>;
+  readonly issueNumber?: number;
+  readonly slotId?: string;
 }
 
 export interface WipCandidateWorkItem {
   readonly workItemId: WorkItemId;
   readonly state: "open" | "closed";
   readonly labels: readonly string[];
+  readonly workStatus?: string;
+  readonly ready?: boolean;
+  readonly explicitManualDispatch?: boolean;
+  readonly priority?: "critical" | "high" | "medium" | "low" | "none";
+  readonly blockedByCount?: number;
   readonly alreadyClaimed?: boolean;
   readonly activePullRequestExists?: boolean;
 }
@@ -40,9 +48,128 @@ export interface AllocateWipSlotsResult {
   readonly finalOccupiedSlotIds: ReadonlySet<string>;
 }
 
-function extractSlotIdFromBranch(headRefName: string): string | undefined {
-  const match = /(?:^|\/)(slot-\d+)(?:\/|-|$)/i.exec(headRefName);
-  return match?.[1]?.toLowerCase();
+const PRIORITY_RANK: Readonly<Record<string, number>> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  none: 4,
+};
+
+function isCandidateReady(
+  candidate: WipCandidateWorkItem,
+  readyLabels?: readonly string[],
+): boolean {
+  if (candidate.explicitManualDispatch === true) {
+    return true;
+  }
+  if (candidate.ready === true) {
+    return true;
+  }
+  if (candidate.ready === false) {
+    return false;
+  }
+  if (candidate.workStatus?.trim().toLowerCase() === "agent-ready") {
+    return true;
+  }
+  const requiredReady = readyLabels ?? ["agent-ready"];
+  if (requiredReady.length === 0) {
+    return true;
+  }
+  const lowerLabels = new Set(
+    candidate.labels.map((label) => label.trim().toLowerCase()),
+  );
+  return requiredReady.some((label) => lowerLabels.has(label.toLowerCase()));
+}
+
+function resolveActiveEntryWorkId(
+  entry: ActiveWipWorkEntry,
+): WorkItemId | undefined {
+  if (entry.workItemId !== undefined && entry.workItemId.trim().length > 0) {
+    return entry.workItemId;
+  }
+  if (
+    entry.issueNumber !== undefined &&
+    Number.isInteger(entry.issueNumber) &&
+    entry.issueNumber > 0
+  ) {
+    return asWorkItemId(String(entry.issueNumber));
+  }
+  return undefined;
+}
+
+function sortCandidatesByPriority(
+  candidates: readonly WipCandidateWorkItem[],
+): readonly WipCandidateWorkItem[] {
+  return [...candidates].sort((left, right) => {
+    const leftManual = left.explicitManualDispatch === true ? 0 : 1;
+    const rightManual = right.explicitManualDispatch === true ? 0 : 1;
+    if (leftManual !== rightManual) {
+      return leftManual - rightManual;
+    }
+    const leftRank = PRIORITY_RANK[left.priority ?? "none"] ?? 4;
+    const rightRank = PRIORITY_RANK[right.priority ?? "none"] ?? 4;
+    return leftRank - rightRank;
+  });
+}
+
+function reserveActiveSlotEntry(
+  entry: ActiveWipWorkEntry,
+  wipState: WipClassificationResult,
+  occupied: Set<string>,
+  claimedItems: Set<string>,
+): { deltaAdditional: number } {
+  const workId = resolveActiveEntryWorkId(entry);
+  const slotId = entry.slotId?.trim() || undefined;
+  if (workId !== undefined) {
+    claimedItems.add(workId);
+    if (wipState.unnamedAutonomousWorkItemIds.has(workId)) {
+      if (slotId !== undefined && !occupied.has(slotId)) {
+        occupied.add(slotId);
+        return { deltaAdditional: -1 };
+      }
+      return { deltaAdditional: 0 };
+    }
+    if (wipState.autonomousWorkItemIds.has(workId)) {
+      return { deltaAdditional: 0 };
+    }
+  }
+  if (slotId !== undefined && !occupied.has(slotId)) {
+    occupied.add(slotId);
+    return { deltaAdditional: 0 };
+  }
+  return { deltaAdditional: 1 };
+}
+
+function reservePreexistingSlots(
+  boundedPool: readonly string[],
+  wipState: WipClassificationResult,
+  activeWork: readonly ActiveWipWorkEntry[],
+  claimedItems: Set<string>,
+): { occupied: Set<string>; overflowSlots: number } {
+  let occupied = new Set(wipState.occupiedSlotIds);
+  let additionalSlots = wipState.unnamedAutonomousCount;
+
+  for (const entry of activeWork) {
+    const { deltaAdditional } = reserveActiveSlotEntry(
+      entry,
+      wipState,
+      occupied,
+      claimedItems,
+    );
+    additionalSlots = Math.max(0, additionalSlots + deltaAdditional);
+  }
+
+  let overflowSlots = 0;
+  for (let index = 0; index < additionalSlots; index += 1) {
+    const claim = claimNextSlotId(boundedPool, occupied);
+    if (claim.claimedSlotId === undefined) {
+      overflowSlots += 1;
+      continue;
+    }
+    occupied = new Set(claim.nextOccupiedSlotIds);
+  }
+  return { occupied, overflowSlots };
 }
 
 /**
@@ -74,32 +201,6 @@ export function claimNextSlotId(
   };
 }
 
-/** Classify currently open work pull requests to derive occupied slots and active work items. */
-export function classifyOpenPullRequestsForWip(
-  openPrs: readonly OpenWorkPullRequestInfo[],
-): WipClassificationResult {
-  const occupiedSlotIds = new Set<string>();
-  const activeWorkItemIds = new Set<string>();
-  const activePrNumbers: number[] = [];
-
-  for (const pr of openPrs) {
-    activePrNumbers.push(pr.number);
-    const slot = pr.slotId ?? extractSlotIdFromBranch(pr.headRefName);
-    if (slot !== undefined && slot.length > 0) {
-      occupiedSlotIds.add(slot);
-    }
-    if (pr.workItemId !== undefined) {
-      activeWorkItemIds.add(pr.workItemId);
-    }
-  }
-
-  return {
-    activePrNumbers,
-    occupiedSlotIds,
-    activeWorkItemIds,
-  };
-}
-
 /** Return deterministic skip reason if a candidate work item cannot enter a WIP slot. */
 export function getWipCandidateSkipReason(
   candidate: WipCandidateWorkItem,
@@ -124,14 +225,10 @@ export function getWipCandidateSkipReason(
   ) {
     return "active-open-pr";
   }
-  const requiredReady = options.readyLabels ?? ["agent-ready"];
-  const lowerLabels = new Set(
-    candidate.labels.map((label) => label.trim().toLowerCase()),
-  );
-  if (
-    requiredReady.length > 0 &&
-    !requiredReady.some((label) => lowerLabels.has(label.toLowerCase()))
-  ) {
+  if ((candidate.blockedByCount ?? 0) > 0) {
+    return "blocked";
+  }
+  if (!isCandidateReady(candidate, options.readyLabels)) {
     return "missing-ready-label";
   }
   return undefined;
@@ -141,6 +238,8 @@ export function getWipCandidateSkipReason(
 export function allocateWipSlots(input: {
   readonly candidates: readonly WipCandidateWorkItem[];
   readonly openPullRequests: readonly OpenWorkPullRequestInfo[];
+  readonly activeWork?: readonly ActiveWipWorkEntry[];
+  readonly claimedWorkItemIds?: readonly WorkItemId[];
   readonly maxOpenWorkPullRequests: number;
   readonly availableSlotIds?: readonly string[];
   readonly readyLabels?: readonly string[];
@@ -153,12 +252,21 @@ export function allocateWipSlots(input: {
   const boundedPool = pool.slice(0, limit);
   const wipState = classifyOpenPullRequestsForWip(input.openPullRequests);
 
-  let occupied = new Set(wipState.occupiedSlotIds);
-  const claimedItems = new Set(wipState.activeWorkItemIds);
+  const claimedItems = new Set(wipState.claimedWorkItemIds);
+  for (const claimedId of input.claimedWorkItemIds ?? []) {
+    claimedItems.add(claimedId);
+  }
+  const reserved = reservePreexistingSlots(
+    boundedPool,
+    wipState,
+    input.activeWork ?? [],
+    claimedItems,
+  );
+  let occupied = reserved.occupied;
   const allocations: AllocatedWipSlot[] = [];
   const skipped: Record<string, string> = {};
 
-  for (const candidate of input.candidates) {
+  for (const candidate of sortCandidatesByPriority(input.candidates)) {
     const skipReason = getWipCandidateSkipReason(candidate, {
       activeWorkItemIds: claimedItems,
       ...(input.readyLabels === undefined
@@ -172,7 +280,7 @@ export function allocateWipSlots(input: {
       skipped[candidate.workItemId] = skipReason;
       continue;
     }
-    if (occupied.size >= limit) {
+    if (occupied.size + reserved.overflowSlots >= limit) {
       skipped[candidate.workItemId] = "conwip-limit-reached";
       continue;
     }

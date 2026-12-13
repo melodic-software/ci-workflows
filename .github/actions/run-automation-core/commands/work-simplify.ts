@@ -13,19 +13,16 @@ import path from "node:path";
 
 import {
   allocateWipSlots,
-  asWorkItemId,
   type BotReviewThread,
   containsNegatedClosingKeyword,
   evaluateSimplifyCadence,
   extractClosingIssueNumbers,
   normalizePrBody,
-  type OpenWorkPullRequestInfo,
   parsePrTemplateSections,
   renderStageStepSummary,
   resolvePrTemplateMarkdown,
   type SimplifyTrigger,
   triageBotThreads,
-  type WipCandidateWorkItem,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
@@ -34,6 +31,13 @@ import {
   readPayload,
   safeResolveWithin,
 } from "./shared.ts";
+import {
+  normalizeActiveWork,
+  normalizeClaimedWorkIds,
+  normalizeOpenWorkPrs,
+  normalizeWipCandidates,
+  toStringArray,
+} from "./work-wip-normalize.ts";
 
 const PR_TEMPLATE_CANDIDATE_PATHS = Object.freeze([
   ".github/pull_request_template.md",
@@ -41,61 +45,6 @@ const PR_TEMPLATE_CANDIDATE_PATHS = Object.freeze([
   "docs/pull_request_template.md",
   "PULL_REQUEST_TEMPLATE.md",
 ]);
-
-function toStringArray(raw: unknown): readonly string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((v): v is string => typeof v === "string" && v !== "");
-}
-
-function normalizeWipCandidates(raw: unknown): readonly WipCandidateWorkItem[] {
-  if (!Array.isArray(raw)) return [];
-  const list: WipCandidateWorkItem[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const rec = entry as Record<string, unknown>;
-    const rawId = rec.workItemId ?? rec.number ?? rec.id;
-    if (rawId === undefined || rawId === null || String(rawId).trim() === "") {
-      continue;
-    }
-    list.push({
-      workItemId: asWorkItemId(String(rawId)),
-      state:
-        String(rec.state ?? "open").toLowerCase() === "closed"
-          ? "closed"
-          : "open",
-      labels: toStringArray(rec.labels),
-      alreadyClaimed: Boolean(rec.alreadyClaimed),
-      activePullRequestExists: Boolean(rec.activePullRequestExists),
-    });
-  }
-  return list;
-}
-
-function normalizeOpenWorkPrs(
-  raw: unknown,
-): readonly OpenWorkPullRequestInfo[] {
-  if (!Array.isArray(raw)) return [];
-  const list: OpenWorkPullRequestInfo[] = [];
-  for (const entry of raw) {
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
-    const rec = entry as Record<string, unknown>;
-    const rawWorkId = rec.workItemId ?? rec.issueNumber;
-    list.push({
-      number: Number(rec.number ?? 0),
-      headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
-      ...(typeof rec.slotId === "string" && rec.slotId
-        ? { slotId: rec.slotId }
-        : {}),
-      ...(rawWorkId !== undefined &&
-      rawWorkId !== null &&
-      String(rawWorkId).trim() !== ""
-        ? { workItemId: asWorkItemId(String(rawWorkId)) }
-        : {}),
-      isDraft: Boolean(rec.isDraft),
-    });
-  }
-  return list;
-}
 
 function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
@@ -105,6 +54,12 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
   const allocation = allocateWipSlots({
     candidates: normalizeWipCandidates(payload.candidates),
     openPullRequests: normalizeOpenWorkPrs(payload.openPullRequests),
+    ...(Array.isArray(payload.activeWork)
+      ? { activeWork: normalizeActiveWork(payload.activeWork) }
+      : {}),
+    ...(Array.isArray(payload.claimedIssues)
+      ? { claimedWorkItemIds: normalizeClaimedWorkIds(payload.claimedIssues) }
+      : {}),
     maxOpenWorkPullRequests,
     ...(Array.isArray(payload.availableSlotIds)
       ? { availableSlotIds: toStringArray(payload.availableSlotIds) }

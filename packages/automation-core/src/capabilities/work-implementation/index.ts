@@ -1,4 +1,5 @@
 export {
+  type ActiveWipWorkEntry,
   type AllocatedWipSlot,
   type AllocateWipSlotsResult,
   allocateWipSlots,

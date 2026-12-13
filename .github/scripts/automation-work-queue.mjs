@@ -136,12 +136,21 @@ async function resolveExplicitCandidate({
     const labels = (issue.labels || []).map((l) =>
       typeof l === "string" ? l : l.name || "",
     );
+    const state =
+      String(issue.state || "open")
+        .trim()
+        .toLowerCase() === "closed"
+        ? "closed"
+        : "open";
     return [
       {
         number: issue.number,
+        state,
         priority: "critical",
         labels,
         blockedByCount: 0,
+        ready: true,
+        explicitManualDispatch: true,
       },
     ];
   }
@@ -157,11 +166,14 @@ async function resolveExplicitCandidate({
     gqlIssue = data?.repository?.issue || null;
   }
   let issueNumber = explicitNumber;
+  let state = "open";
+  let workStatus = "";
   let labels = [];
   let size = "";
   let latestFailure = null;
   if (gqlIssue) {
     issueNumber = gqlIssue.number ?? explicitNumber;
+    workStatus = readIssueField(gqlIssue, "work status");
     labels = (gqlIssue.labels?.nodes || [])
       .map((l) => l?.name || "")
       .filter(Boolean);
@@ -174,6 +186,12 @@ async function resolveExplicitCandidate({
       )
     ).data;
     issueNumber = issue.number ?? explicitNumber;
+    state =
+      String(issue.state || "open")
+        .trim()
+        .toLowerCase() === "closed"
+        ? "closed"
+        : "open";
     labels = (issue.labels || [])
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean);
@@ -197,9 +215,12 @@ async function resolveExplicitCandidate({
   return [
     {
       number: issueNumber,
+      state,
       priority: "critical",
       labels,
       blockedByCount: 0,
+      ready: true,
+      ...(workStatus ? { workStatus } : {}),
       ...(size ? { size } : {}),
       ...(latestFailure ? { latestFailure } : {}),
     },
@@ -289,7 +310,8 @@ export async function fetchCandidateQueue({
       cursor = conn.pageInfo.endCursor;
     }
     for (const item of issues) {
-      if (!item || readIssueField(item, "work status") !== "agent-ready") {
+      const workStatus = readIssueField(item, "work status");
+      if (!item || workStatus !== "agent-ready") {
         continue;
       }
       const labels = (item.labels?.nodes || [])
@@ -304,6 +326,9 @@ export async function fetchCandidateQueue({
       }
       candidates.push({
         number: item.number,
+        state: "open",
+        workStatus,
+        ready: true,
         priority: readIssuePriority(item, labels),
         labels,
         blockedByCount: 0,
@@ -325,5 +350,9 @@ export async function fetchCandidateQueue({
       bypassLabels: JSON.parse(env.BYPASS_LABELS || "[]"),
     },
   };
-  fs.writeFileSync(env.PAYLOAD_FILE, JSON.stringify(payload), "utf8");
+  const payloadFile = env.PAYLOAD_FILE || env.ALLOCATION_PAYLOAD;
+  if (!payloadFile) {
+    throw new Error("PAYLOAD_FILE is required.");
+  }
+  fs.writeFileSync(payloadFile, JSON.stringify(payload), "utf8");
 }

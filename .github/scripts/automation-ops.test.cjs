@@ -487,3 +487,140 @@ test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED 
   assert.match(out, /use-metered-api-keys=false/);
   assert.match(out, /code-has-primary-key=false/);
 });
+
+test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
+  const { fetchCandidateQueue } = await loadEsm("automation-work-queue.mjs");
+  const { executeCommandAsync } = await import(
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
+      .href
+  );
+  const { parseWorkflow } = require("./workflow-yaml.cjs");
+  const workflowText = fs.readFileSync(
+    path.join(__dirname, "../workflows/implement-work-item.yml"),
+    "utf8",
+  );
+  const workflowDoc = parseWorkflow(workflowText);
+  const fetchStep = workflowDoc.jobs["select-work-slot"].steps.find(
+    (step) => step.name === "Fetch candidate queue and WIP counts",
+  );
+  assert.ok(fetchStep);
+  assert.equal(
+    fetchStep.env?.PAYLOAD_FILE,
+    `${"$"}{{ runner.temp }}/work-alloc-input.json`,
+  );
+  assert.equal(fetchStep.env?.ALLOCATION_PAYLOAD, undefined);
+
+  const tmpDir = makeTemporaryDirectory("work-queue-alloc-");
+  const payloadFile = path.join(tmpDir, "work-alloc-input.json");
+  const github = {
+    rest: {
+      pulls: {
+        list: async () => ({
+          data: [
+            {
+              number: 70,
+              head: { ref: "automation/issue-101" },
+              body: "Automated PR for issue",
+              user: { login: "github-actions[bot]", type: "Bot" },
+              draft: false,
+            },
+            {
+              number: 71,
+              head: { ref: "feat/human-wip" },
+              body: "Fixes #102",
+              user: { login: "maintainer", type: "User" },
+              draft: true,
+            },
+          ],
+        }),
+      },
+      issues: {
+        get: async ({ issue_number }) => ({
+          data: { number: issue_number, state: "open", labels: [] },
+        }),
+      },
+      actions: {
+        getWorkflowRun: async () => ({ data: { workflow_id: 1 } }),
+        listWorkflowRuns: async () => ({ data: { workflow_runs: [] } }),
+      },
+    },
+    graphql: async () => ({
+      repository: {
+        issues: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              number: 101,
+              labels: { nodes: [] },
+              issueFieldValues: {
+                nodes: [
+                  { name: "agent-ready", field: { name: "Work status" } },
+                ],
+              },
+              comments: { nodes: [] },
+            },
+            {
+              number: 102,
+              labels: { nodes: [] },
+              issueFieldValues: {
+                nodes: [
+                  { name: "agent-ready", field: { name: "Work status" } },
+                ],
+              },
+              comments: { nodes: [] },
+            },
+            {
+              number: 103,
+              labels: { nodes: [{ name: "priority: high" }] },
+              issueFieldValues: {
+                nodes: [
+                  { name: "agent-ready", field: { name: "Work status" } },
+                ],
+              },
+              comments: { nodes: [] },
+            },
+          ],
+        },
+      },
+    }),
+  };
+
+  await fetchCandidateQueue({
+    github,
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 500 },
+    core: { info() {} },
+    env: {
+      EXPLICIT_ISSUE: "",
+      IS_MANUAL_DISPATCH: "false",
+      MAX_CONCURRENT: "2",
+      PAYLOAD_FILE: payloadFile,
+    },
+  });
+  const allocRes = await executeCommandAsync({
+    command: "allocate-wip-slots",
+    workspaceDir: tmpDir,
+    payloadFile,
+  });
+  assert.equal(allocRes.outputs["selected-issue"], "103");
+  assert.equal(allocRes.outputs["slot-id"], "slot-2");
+
+  const manualPayloadFile = path.join(tmpDir, "work-manual-input.json");
+  await fetchCandidateQueue({
+    github,
+    context: { repo: { owner: "acme", repo: "demo" }, runId: 501 },
+    core: { info() {} },
+    env: {
+      EXPLICIT_ISSUE: "205",
+      IS_MANUAL_DISPATCH: "true",
+      MAX_CONCURRENT: "2",
+      PAYLOAD_FILE: manualPayloadFile,
+    },
+  });
+  const manualRes = await executeCommandAsync({
+    command: "allocate-wip-slots",
+    workspaceDir: tmpDir,
+    payloadFile: manualPayloadFile,
+  });
+  assert.equal(manualRes.outputs["selected-issue"], "205");
+  assert.equal(manualRes.outputs["slot-id"], "slot-2");
+});
