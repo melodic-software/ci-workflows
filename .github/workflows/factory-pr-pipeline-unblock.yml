@@ -388,6 +388,7 @@ jobs:
           PATCH_NAME: ${{ needs.unblock-pr.outputs.patch-artifact }}
           FAILURE_CLASS: ${{ needs.unblock-pr.outputs.failure-class || needs.unblock-pr.outputs.lane-class }}
           AGENT_OUTCOME: ${{ needs.unblock-pr.outputs.outcome }}
+          LEG_RESULT: ${{ needs.unblock-pr.result }}
           OUTPUT_DIR: ${{ runner.temp }}/factory-unblock
           MINT_OUTCOME: ${{ steps.mint.outcome }}
           PUSHED: ${{ steps.push.outputs.pushed }}
