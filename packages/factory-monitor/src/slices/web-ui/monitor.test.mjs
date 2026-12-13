@@ -89,7 +89,7 @@ test("the overview uses scoped counts and links, including duplicate repository 
 });
 test("all topic links render without scripts and retain preferences, search, page boundaries and pause", () => {
   const html = render(
-    "theme=dark&type=mono&spacing=compact&accent=blue&pause=1",
+    "theme=dark&type=mono&spacing=compact&accent=blue&signals=semantic&pause=1",
   );
   assert.doesNotMatch(html, /http-equiv="refresh"/u);
   const nav = html.split("<nav ")[1]?.split("</nav>")[0] ?? "";
@@ -100,7 +100,7 @@ test("all topic links render without scripts and retain preferences, search, pag
     const page = render(link.replaceAll("&amp;", "&"));
     assert.match(
       page,
-      /data-theme="dark" data-type="mono" data-accent="blue" data-spacing="compact"/u,
+      /data-theme="dark" data-type="mono" data-accent="blue" data-spacing="compact" data-signals="semantic"/u,
     );
     assert.doesNotMatch(
       page,
@@ -123,6 +123,29 @@ test("all topic links render without scripts and retain preferences, search, pag
   assert.match(input, /&quot;&gt;&lt;script&gt;/u);
   assert.doesNotMatch(input, /<script>/u);
   assert.match(render("view=constructor"), /Repository health/u);
+});
+test("status colors follow the palette by default and can be changed independently", () => {
+  const normal = render("view=configuration&accent=blue");
+  assert.match(normal, /data-accent="blue"[^>]+data-signals="palette"/u);
+  assert.match(normal, /Color palette<select name="accent">/u);
+  assert.match(
+    normal,
+    /Status colors<select name="signals"><option value="palette" selected>Match palette/u,
+  );
+  assert.match(normal, /--tone-ok:var\(--accent\)/u);
+  assert.match(normal, /--tone-warn:color-mix\(in srgb,var\(--accent\)/u);
+  assert.match(normal, /--tone-danger:color-mix\(in srgb,var\(--accent\)/u);
+  const semantic = render("view=repositories&accent=blue&signals=semantic");
+  assert.match(semantic, /value="semantic" selected>Red, yellow and green/u);
+  for (const form of semantic.matchAll(/<form[^>]*>([\s\S]*?)<\/form>/gu)) {
+    assert.match(
+      form[1] ?? "",
+      /name="signals" value="semantic"|name="signals"><option/u,
+    );
+  }
+  assert.match(semantic, /href="[^"]*page=2[^"]*signals=semantic/u);
+  assert.match(semantic, /href="[^"]*signals=semantic[^"]*">Refresh now/u);
+  assert.match(render("signals=other"), /data-signals="palette"/u);
 });
 test("budget overrides stay attached to jobs and missing detail does not erase breaches", () => {
   const sample = fixture();

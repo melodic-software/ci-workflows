@@ -24,7 +24,7 @@ The overview lists active repositories, high priority alerts, and failed deliver
 
 - Historical totals include this collector's eligible cached artifacts. Two machines can report identical open PRs and different historical costs or check counts. Compare each total with its own snapshot and avoid adding overlapping histories together.
 - GET forms and links carry `view`, `repo`, `q`, `filter`, `group`, `open`, `page`, and `size` (6, 12, 24 or 48 rows). Searches match all words across visible cells and record details. The API is unfiltered.
-- Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. Bookmark a URL to retain preferences. `pause=1` stops page refresh while collection continues.
+- Appearance uses `theme` (auto, light, dark), `type` (sans, serif, mono), `accent` (green, blue, orange, gray), `signals` (palette, semantic), and `spacing` (regular, compact, relaxed). The first value is the default unless the server sets a theme. The palette covers backgrounds, text, controls, and charts. Status colors match it by default. Choose **Red, yellow and green** for failures, warnings, and successes. Labels and shapes distinguish states in both modes. Bookmark a URL to retain preferences. `pause=1` stops page refresh while collection continues.
 - Add a topic to `dashboard/query.ts` and register its listing in `dashboard/monitor.ts`. A listing reads the normalized view model and declares whether it requires combined data. Source adapters and collection stay outside the renderer.
 
 ## Full report and static export

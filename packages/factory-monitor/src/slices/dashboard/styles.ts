@@ -3,7 +3,7 @@
  * Zero external fonts, zero external URLs, zero CDN references.
  */
 
-export const DASHBOARD_CSS = `
+const STANDALONE_THEME = `
 :root {
   --bg: #0b1120;
   --surface: #111827;
@@ -49,6 +49,9 @@ export const DASHBOARD_CSS = `
   --tone-danger: #dc2626;
   --tone-neutral: #64748b;
 }
+`;
+
+export const REPORT_CSS = `
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -284,3 +287,5 @@ footer {
   font-size: 0.78rem;
 }
 `;
+
+export const DASHBOARD_CSS = STANDALONE_THEME + REPORT_CSS;
