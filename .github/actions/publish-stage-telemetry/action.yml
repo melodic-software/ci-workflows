@@ -103,6 +103,10 @@ inputs:
     description: Optional PR pipeline `verifyHold` boolean (`true` or `false`) for `pr-ci-hold` KPI rollup.
     required: false
     default: ''
+  harness-problems:
+    description: Optional non-negative count of task or environment problems the agent reported (`harness_problems`).
+    required: false
+    default: ''
   artifact-name:
     description: Name of the uploaded GitHub Actions telemetry artifact.
     required: true
@@ -175,6 +179,7 @@ runs:
         CACHE_CREATION_TOKENS: ${{ inputs.cache-creation-tokens }}
         COST_USD: ${{ inputs.cost-usd }}
         VERIFY_HOLD: ${{ inputs.verify-hold }}
+        HARNESS_PROBLEMS: ${{ inputs.harness-problems }}
         PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
         OTEL_FILE: ${{ runner.temp }}/factory-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
         ROLLUP_FILE: ${{ inputs.include-rollup == 'true' && format('{0}/factory-telemetry-{1}/rollup.jsonl', runner.temp, inputs.file-stem) || '' }}

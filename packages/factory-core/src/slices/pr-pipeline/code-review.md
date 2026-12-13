@@ -19,7 +19,8 @@ Review one pull request diff (or assigned diff shard) strictly for correctness, 
 4. Anchor every finding to an exact `path` and `line` visible in the diff, and omit speculative or style-only nits.
 5. Bind `head_sha` to the exact 40-hex commit SHA reviewed, copy `coverage_mode` (`full`, `sharded`, or `risk-prioritized`) and `shard_id` from `manifest.json`, and include every reviewed path from `required_files_reviewed` in `files_reviewed`.
 6. Set `verdict: "changes-requested"` only when at least one `error` finding (a confirmed bug, broken contract, or deleted test for surviving behavior) exists; record non-blocking `warning` or `info` suggestions in `findings` while emitting `verdict: "pass"`.
-7. Return valid JSON that matches the output schema supplied with this run.
+7. If the task or environment is broken (a missing or unreadable context file, a tool that fails without an error, a blocked command), list each problem in `harness_problems` so maintainers can fix the harness; omit the field otherwise.
+8. Return valid JSON that matches the output schema supplied with this run.
 
 ## Output
 

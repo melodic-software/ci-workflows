@@ -122,6 +122,7 @@ export function createClaudeAdapter(options = {}) {
       outDirPrefix: "factory-claude-out-",
       requireExternalSandbox: true,
       egressDescription: "Anthropic API egress",
+      discloseLimits: { maxTurns: true },
       buildArgs: buildClaudeArgs,
       prepareEnvironment(request, traceparent) {
         const credEnvVar = resolveClaudeCredentialEnvVar(

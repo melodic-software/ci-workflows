@@ -126,11 +126,41 @@ function cliArgs(config) {
   return args;
 }
 
+function plural(count, unit) {
+  return `${count} ${unit}${count === 1 ? "" : "s"}`;
+}
+
+function limitsNotice(config) {
+  const limits = [];
+  const maxTurns = Number(config.maxTurns);
+  if (Number.isInteger(maxTurns) && maxTurns > 0) {
+    limits.push(plural(maxTurns, "turn"));
+  }
+  const timeoutMs = Number(config.legTimeoutMs);
+  if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    limits.push(
+      timeoutMs % 60_000 === 0
+        ? plural(timeoutMs / 60_000, "minute")
+        : plural(Math.ceil(timeoutMs / 1000), "second"),
+    );
+  }
+  if (limits.length === 0) return "";
+  const stop =
+    limits.length === 1
+      ? limits[0]
+      : `${limits.join(" or ")}, whichever comes first`;
+  return `This run is stopped at ${stop}. Use what the task needs within that; if it cannot all fit, leave the finished part coherent and say what remains.`;
+}
+
 function promptText(config, file = config.promptFile) {
   const prompt = fs.readFileSync(file, "utf8");
   if (prompt.trim() === "") throw new LaneError("prompt-file is empty");
   const preamble = config.preamble.trim();
-  return preamble === "" ? prompt : `${preamble}\n\n${prompt}`;
+  if (preamble === "") return prompt;
+  const notice = limitsNotice(config);
+  return notice === ""
+    ? `${preamble}\n\n${prompt}`
+    : `${preamble}\n\n${notice}\n\n${prompt}`;
 }
 
 function legCommand(config, readOnly) {
@@ -303,6 +333,7 @@ module.exports = {
   limitWatch,
   liveView,
   parseLine,
+  limitsNotice,
   promptText,
   runChild,
 };

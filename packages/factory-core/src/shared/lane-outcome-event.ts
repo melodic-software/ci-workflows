@@ -71,6 +71,8 @@ export type LaneOutcomeEvent = {
   readonly models?: readonly string[];
   readonly usage?: LaneOutcomeUsage;
   readonly costUsd?: number;
+  /** Count of task or environment problems the agent listed in `harness_problems`. */
+  readonly harnessProblems?: number;
 };
 
 export interface LaneOutcomeEventInput {
@@ -101,6 +103,7 @@ export interface LaneOutcomeEventInput {
   readonly cacheReadTokens?: number | null;
   readonly cacheCreationTokens?: number | null;
   readonly costUsd?: number | null;
+  readonly harnessProblems?: number | null;
   readonly recordedAt: string;
 }
 
@@ -178,5 +181,9 @@ export function buildLaneOutcomeEvent(
         }
       : {}),
     ...(typeof input.costUsd === "number" ? { costUsd: input.costUsd } : {}),
+    ...(Number.isSafeInteger(input.harnessProblems) &&
+    (input.harnessProblems as number) >= 0
+      ? { harnessProblems: input.harnessProblems as number }
+      : {}),
   });
 }

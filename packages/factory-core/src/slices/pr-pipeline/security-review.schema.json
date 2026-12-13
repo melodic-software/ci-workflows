@@ -39,6 +39,11 @@
           "remediation": { "type": "string", "minLength": 1, "maxLength": 600 }
         }
       }
+    },
+    "harness_problems": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
     }
   }
 }

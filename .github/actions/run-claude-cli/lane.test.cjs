@@ -1145,7 +1145,7 @@ test("each leg gets the scrub, a bounded watchdog, the flags and the preamble", 
     "Read",
     "Bash(git status:*)",
   ]);
-  assert.equal(call.stdin, "You run unattended.\n\nFix the failing check.\n");
+  assert.match(call.stdin, /^You run unattended\.\n\nThis .+\n\nFix the/u);
 });
 
 test("legEnv removes every inherited credential and sets exactly one", async () => {
@@ -4009,7 +4009,7 @@ test("a leg whose init does not list the required command is stopped there and r
     assert.match(cli.spawned[0].input, /Fix the failing check\./u);
     assert.match(
       cli.spawned[1].input,
-      /^You run unattended\.\n\nInvoke the skill\.\n$/u,
+      /^You run unattended\.\n\nThis run is stopped at 8 turns\.[^\n]*\n\nInvoke the skill\.\n$/u,
     );
     assert.deepEqual(cli.spawned[1].signals, []);
     assert.equal(outputs["slash-command"], "missing");

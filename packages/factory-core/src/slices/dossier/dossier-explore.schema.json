@@ -26,6 +26,11 @@
       "pattern": "^[0-9a-f]{40}$"
     },
     "existing_fix_evidence": { "type": "string", "maxLength": 1000 },
-    "markdown": { "type": "string", "minLength": 1, "maxLength": 12000 }
+    "markdown": { "type": "string", "minLength": 1, "maxLength": 12000 },
+    "harness_problems": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    }
   }
 }
