@@ -149,6 +149,14 @@ test("filtered requests cannot replace the default page, and cache follows histo
     /** @param {string} path */
     const get = async (path) => (await fetch(server.url + path)).text();
     assert.match(await get("/?view=alerts&accent=blue"), /data-accent="blue"/u);
+    assert.match(
+      await get("/?view=workflows"),
+      /totals reflect records available to this collector/u,
+    );
+    assert.doesNotMatch(
+      await get("/?view=pulls"),
+      /totals reflect records available to this collector/u,
+    );
     const base = await get("/");
     assert.match(base, /data-accent="green"/u);
     assert.match(base, /Repository health/u);

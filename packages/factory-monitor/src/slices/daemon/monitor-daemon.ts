@@ -126,7 +126,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   let lastMainRedByRepo: readonly RepoMainRedBreakdown[] = Object.freeze([]);
   let cycleCount = 0;
   let activeCycleErrors: CollectorErrorEntry[] = [];
-  const rollupHistory: KpiRollup[] = [];
+  let rollupHistory: readonly KpiRollup[] = Object.freeze([]);
 
   const sinceCutoffMs = parseSinceCutoff(options.since)?.ms ?? null;
   const telemetryCollector = createTelemetryCollector({
@@ -266,10 +266,11 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
           : {}),
       });
       traceReport = queryTraces(telemetryRecords, { observedAt });
-      rollupHistory.push(bottlenecksReport.kpiRollup);
-      if (rollupHistory.length > MAX_HISTORY_ROLLUPS) {
-        rollupHistory.shift();
-      }
+      rollupHistory = Object.freeze(
+        [...rollupHistory, bottlenecksReport.kpiRollup].slice(
+          -MAX_HISTORY_ROLLUPS,
+        ),
+      );
       const state = getState();
       events.emit("update", state);
       if (cycleErrors.length > 0) {
@@ -325,7 +326,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
       worktrees: lastWorktrees,
       budget: client.getBudgetState(),
       repoConventions: lastConventions,
-      history: Object.freeze([...rollupHistory]),
+      history: rollupHistory,
       collector,
       mainRedDurationMs: lastMainRedDurationMs,
       mainRedByRepo: lastMainRedByRepo,
