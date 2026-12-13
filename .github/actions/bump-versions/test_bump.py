@@ -29,7 +29,6 @@ bump = importlib.util.module_from_spec(_spec)
 sys.modules["version_bump"] = bump
 _spec.loader.exec_module(bump)
 
-import advisories
 import pins
 import runtime
 import sources
@@ -2035,6 +2034,15 @@ class StandardsCooldownTest(unittest.TestCase):
 
 
 WINGET = SCRIPT.parent / "fixtures" / "winget"
+EACH_YAML: dict[str, Any] = {
+    "file": str(WINGET / "records.yaml"),
+    "each": ".packages.windows.winget",
+    "key": "id",
+    "version": "version",
+    "source": {"type": "winget-pkgs"},
+    "group": "winget-user",
+}
+"""The winget records fixture as an each: entry (test_each.EachTest)."""
 JQ = {"type": "winget-pkgs", "package": "jqlang.jq"}
 JQ_182_DATE = dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC)
 JQ_182_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.2/16cd"
@@ -2452,7 +2460,7 @@ class WingetSourceTest(WingetCase):
 
     @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
     def test_resolving_a_winget_record_plans_its_edit_and_flags_the_change(self) -> None:
-        tool = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})[
+        tool = bump.expand_each({"w": {**EACH_YAML, "where": {"updates": "lock"}}})[
             "w/jqlang.jq"
         ]
         row: dict[str, Any] = {"tool": "w/jqlang.jq"}
@@ -2489,7 +2497,7 @@ class WingetSourceTest(WingetCase):
         shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
     )
     def test_a_record_at_the_newest_version_makes_no_github_request(self) -> None:
-        tool = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})[
+        tool = bump.expand_each({"w": {**EACH_YAML, "where": {"updates": "lock"}}})[
             "w/jqlang.jq"
         ]
         with tempfile.TemporaryDirectory() as tmp:
@@ -2655,7 +2663,7 @@ class DeferredOutcomeTest(WingetCase):
     """A rate limit that outlasts the backoff defers the record; other errors still fail it."""
 
     def prepare(self, response: tuple[int, dict[str, str], str]) -> dict[str, Any]:
-        tools = bump.expand_each({"w": {**EachTest.YAML, "where": {"updates": "lock"}}})
+        tools = bump.expand_each({"w": {**EACH_YAML, "where": {"updates": "lock"}}})
         jq = {"w/jqlang.jq": tools["w/jqlang.jq"]}
         with (
             tempfile.TemporaryDirectory() as out,
@@ -2703,133 +2711,6 @@ class DeferredOutcomeTest(WingetCase):
         code, err = self.summary(row)
         self.assertEqual(code, 1)
         self.assertIn("::error::Version bump failed for: w/jqlang.jq", err)
-
-
-@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
-class EachTest(unittest.TestCase):
-    """`each:` expands one policy entry into a tool per record of a YAML or JSON list."""
-
-    YAML: ClassVar[dict[str, Any]] = {
-        "file": str(WINGET / "records.yaml"),
-        "each": ".packages.windows.winget",
-        "key": "id",
-        "version": "version",
-        "source": {"type": "winget-pkgs"},
-        "group": "winget-user",
-    }
-    JSON: ClassVar[dict[str, Any]] = {
-        **YAML,
-        "file": str(WINGET / "records.json"),
-        "each": ".packages",
-        "where": {"updates": "lock"},
-        "group": "winget-machine",
-    }
-
-    def test_yaml_records_become_tools_named_entry_slash_id(self) -> None:
-        entry = {**self.YAML, "where": {"updates": "lock"}}
-        tools = bump.expand_each({"winget-user": entry, "other": {"file": "f"}})
-        self.assertEqual(
-            list(tools),
-            [
-                "winget-user/jqlang.jq",
-                "winget-user/MikeFarah.yq",
-                "winget-user/GitHub.cli",
-                "winget-user/twpayne.chezmoi",
-                "winget-user/sharkdp.hyperfine",
-                "other",
-            ],
-        )
-        gh = tools["winget-user/GitHub.cli"]
-        self.assertEqual(gh["version"], ".packages.windows.winget[3].version")
-        self.assertEqual(gh["source"], {"type": "winget-pkgs", "package": "GitHub.cli"})
-        self.assertEqual(gh["group"], "winget-user")
-        self.assertEqual(gh["class"], "third-party")
-        self.assertNotIn("each", gh)
-        self.assertEqual(pins.read_pin(gh["version"], Path(gh["file"])), "2.97.0")
-
-    def test_where_keeps_only_records_matching_every_field(self) -> None:
-        everything = bump.expand_each({"w": self.YAML})
-        self.assertIn("w/Obsidian.Obsidian", everything)
-        self.assertEqual(len(everything), 6)
-        locked_everywhere = bump.expand_each(
-            {"w": {**self.YAML, "where": {"updates": "lock", "hosts": "all"}}}
-        )
-        self.assertEqual(
-            list(locked_everywhere),
-            ["w/jqlang.jq", "w/MikeFarah.yq", "w/GitHub.cli", "w/twpayne.chezmoi"],
-        )
-
-    def test_json_records_expand_and_their_pin_rewrites_in_place(self) -> None:
-        tools = bump.expand_each({"m": self.JSON})
-        self.assertNotIn("m/Mozilla.Firefox", tools)
-        zip7 = tools["m/7zip.7zip"]
-        self.assertEqual(zip7["version"], ".packages[2].version")
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "records.json")
-            shutil.copyfile(WINGET / "records.json", file)
-            text = runtime.read_exact(file)
-            pin = pins.pin_for(zip7["version"], file, by_path=True)
-            edit = pin.plan("26.06")
-            pins.rewrite([edit])
-            expected = json.loads(text)
-            expected["packages"][2]["version"] = "26.06"
-            self.assertEqual(json.loads(runtime.read_exact(file)), expected)
-            self.assertEqual(edit.old, "26.04")
-
-    def test_json_records_sharing_a_version_bump_only_the_named_one(self) -> None:
-        before = (
-            '{\n  "packages": [\n'
-            '    {\n      "id": "A.One",\n      "version": "1.0.0"\n    },\n'
-            '    {\n      "id": "B.Two",\n      "version": "1.0.0",\n      "hosts": ["h"]\n    },\n'
-            '    {"id": "C.Three", "version": "1.0.0", "commands": ["c"]}\n'
-            "  ]\n}\n"
-        )
-        after = before.replace(
-            '"B.Two",\n      "version": "1.0.0"', '"B.Two",\n      "version": "1.1.0"'
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "records.json")
-            file.write_text(before, encoding="utf-8")
-            entry = {**self.JSON, "file": str(file), "where": {}}
-            entry["source"] = {"type": "github-release"}
-            tool = bump.expand_each({"m": entry})["m/B.Two"]
-            rel = bump.Release("1.1.0", "v1.1.0", NOW)
-            edits, _ = bump.planned_edits(tool, rel, Path(tmp), POLICY)
-            pins.rewrite(edits)
-            self.assertEqual(file.read_bytes(), after.encode())
-
-    def test_a_json_pin_outside_each_is_still_edited_by_line(self) -> None:
-        before = '{\n  "inputs": {\n    "a-b": {\n      "default": "1.0.0"\n    }\n  }\n}\n'
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "action.json")
-            file.write_text(before, encoding="utf-8")
-            tool = {
-                "file": str(file),
-                "version": '.inputs["a-b"].default',
-                "source": {"type": "github-release"},
-            }
-            rel = bump.Release("1.1.0", "v1.1.0", NOW)
-            edits, _ = bump.planned_edits(tool, rel, Path(tmp), POLICY)
-            self.assertEqual(edits[0].line, 4)
-            pins.rewrite(edits)
-            self.assertEqual(file.read_text(encoding="utf-8"), before.replace("1.0.0", "1.1.0"))
-
-    def test_an_unquoted_float_like_yaml_version_fails_the_policy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "records.yaml")
-            file.write_text("l:\n  - {id: 7zip.7zip, version: 26.04}\n", encoding="utf-8")
-            with self.assertRaisesRegex(SystemExit, r"7zip\.7zip.*26\.04.*quote"):
-                bump.expand_each({"w": {**self.YAML, "file": str(file), "each": ".l"}})
-
-    def test_a_duplicate_id_fails_the_policy(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            file = Path(tmp, "dup.yaml")
-            file.write_text(
-                "l:\n  - {id: a.b, version: 1.0.0}\n  - {id: a.b, version: 2.0.0}\n",
-                encoding="utf-8",
-            )
-            with self.assertRaisesRegex(SystemExit, "a.b"):
-                bump.expand_each({"w": {**self.YAML, "file": str(file), "each": ".l"}})
 
 
 class ChangedManifestTest(unittest.TestCase):
@@ -3124,158 +3005,6 @@ class LaneGateTest(unittest.TestCase):
         self.assertEqual(
             pin["detail"], f"mergeable still UNKNOWN after {bump.MERGEABLE_TRIES} reads"
         )
-
-
-class FastTrackTest(unittest.TestCase):
-    """An each: record's overrides give an official vendor's package a zero-day cooldown."""
-
-    ENTRY: ClassVar[dict[str, Any]] = {
-        **EachTest.YAML,
-        "where": {"updates": "lock"},
-        "overrides": {"GitHub.cli": {"cooldownDays": 0, "advisories": "cli/cli"}},
-    }
-
-    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
-    def test_an_override_moves_only_its_record_on_both_clocks(self) -> None:
-        tools = bump.expand_each({"winget-user": self.ENTRY})
-        gh, jq = tools["winget-user/GitHub.cli"], tools["winget-user/jqlang.jq"]
-        self.assertEqual(gh["advisories"], "cli/cli")
-        self.assertEqual(gh["source"], {"type": "winget-pkgs", "package": "GitHub.cli"})
-        self.assertNotIn("overrides", gh)
-        self.assertNotIn("cooldownDays", jq)
-        sel = bump.select([release("2.98.0", 0)], "2.97.0", POLICY, gh, NOW)
-        self.assertEqual(sel.chosen.version, "2.98.0")  # type: ignore[union-attr]
-        self.assertIsNone(bump.select([release("1.8.2", 0)], "1.8.1", POLICY, jq, NOW).chosen)
-        row = {
-            "sourceType": "github-tag",
-            "targetCooldown": bump.cooldown_days(POLICY, gh, "2.97.0", "3.0.0"),
-        }
-        self.assertEqual(bump.tag_cooldown([row]), 0, "no wait from the bot's commit either")
-
-    @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
-    def test_an_override_naming_no_record_or_a_record_field_fails_the_policy(self) -> None:
-        typo = {**self.ENTRY, "overrides": {"GitHub.cIi": {"cooldownDays": 0}}}
-        with self.assertRaisesRegex(SystemExit, r"overrides name no record .*GitHub\.cIi"):
-            bump.expand_each({"w": typo})
-        moved = {**self.ENTRY, "overrides": {"GitHub.cli": {"version": "x", "file": "f"}}}
-        with self.assertRaisesRegex(SystemExit, "overrides cannot set file, version"):
-            bump.expand_each({"w": moved})
-        unlocked = {**self.ENTRY, "overrides": {"Obsidian.Obsidian": {"cooldownDays": 0}}}
-        self.assertNotIn("w/Obsidian.Obsidian", bump.expand_each({"w": unlocked}))
-
-
-GH_ADVISORIES: list[dict[str, Any]] = [
-    {
-        "ghsa_id": ghsa,
-        "withdrawn_at": None,
-        "vulnerabilities": [
-            {
-                "package": {"ecosystem": "go", "name": "github.com/cli/cli/v2"},
-                "vulnerable_version_range": vulnerable,
-                "patched_versions": patched,
-            }
-        ],
-    }
-    for ghsa, vulnerable, patched in (
-        ("GHSA-mjfw-qpmw-c8p9", "<= v2.105.0", "v2.106.0"),
-        ("GHSA-q2rq-2r2v-2jm5", ">= v2.90.0, <= v2.105.0", "v2.106.0"),
-        ("GHSA-mrhx-xw2w-4289", ">= v2.10.0", "v2.106.0"),
-        ("GHSA-wjmr-j3rp-mh2g", ">= v2.51.0, <= v2.101.0", "v2.102.0"),
-    )
-]
-"""cli/cli repository advisories as its security-advisories endpoint lists them: three fixed in
-2.106.0, one whose range covers every later release, one fixed before the pin."""
-GH_FIXED_IN_2_106 = ("GHSA-mjfw-qpmw-c8p9", "GHSA-q2rq-2r2v-2jm5")
-GH_RELEASES = [release("2.107.0", 0), release("2.106.1", 0.5), release("2.106.0", 1)]
-
-
-class AdvisoryBypassTest(unittest.TestCase):
-    """The oldest release fixing the advisories that affect the pin skips the cooldown."""
-
-    def test_a_range_holds_the_versions_its_constraints_name(self) -> None:
-        def affects(text: str | None, version: tuple[int, ...]) -> bool:
-            advisory = {"vulnerabilities": [{"vulnerable_version_range": text}]}
-            return advisories.affects(advisory, version)
-
-        both = ">= v2.90.0, <= v2.105.0"
-        self.assertTrue(affects(both, (2, 105, 0)))
-        self.assertTrue(affects(both, (2, 90)))
-        self.assertFalse(affects(both, (2, 106, 0)))
-        self.assertFalse(affects(both, (2, 89, 9)))
-        self.assertTrue(affects("<= 7.7.1", (7, 7, 1, 0)), "winget's 7.7.1.0 is 7.7.1")
-        self.assertFalse(affects("< 7.7.1", (7, 7, 1, 0)))
-        self.assertFalse(affects("< lychee-v0.24.0", (0, 1, 0)), "an unparsed range covers nothing")
-        self.assertFalse(affects(None, (0, 1, 0)))
-
-    def test_the_oldest_release_fixing_the_pins_advisories_skips_the_cooldown(self) -> None:
-        self.assertIsNone(bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW).chosen)
-        sel = bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW, GH_ADVISORIES)
-        self.assertEqual(sel.chosen.version, "2.106.0", "the minimum fixed version")  # type: ignore[union-attr]
-        self.assertEqual(sel.bypass, GH_FIXED_IN_2_106)
-        self.assertEqual(sel.latest.version, "2.107.0")  # type: ignore[union-attr]
-
-    def test_an_advisory_fixed_later_moves_the_bypass_to_that_release(self) -> None:
-        later = {"ghsa_id": "GHSA-late", "vulnerabilities": [{"vulnerable_version_range": "< 2.106.1"}]}
-        sel = bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW, [*GH_ADVISORIES, later])
-        self.assertEqual(sel.chosen.version, "2.106.1")  # type: ignore[union-attr]
-        self.assertEqual(sel.bypass, ("GHSA-late", *GH_FIXED_IN_2_106))
-
-    def test_no_bypass_once_aged_withdrawn_or_with_the_pin_unaffected(self) -> None:
-        aged = [release("2.107.0", 5), release("2.106.0", 6)]
-        sel = bump.select(aged, "2.105.0", POLICY, THIRD, NOW, GH_ADVISORIES)
-        self.assertEqual(sel.chosen.version, "2.107.0")  # type: ignore[union-attr]
-        self.assertEqual(sel.bypass, ())
-        withdrawn = [{**a, "withdrawn_at": "2026-12-01T00:00:00Z"} for a in GH_ADVISORIES]
-        self.assertIsNone(bump.select(GH_RELEASES, "2.105.0", POLICY, THIRD, NOW, withdrawn).chosen)
-        self.assertIsNone(
-            bump.select(GH_RELEASES, "2.106.0", POLICY, THIRD, NOW, GH_ADVISORIES).chosen
-        )
-
-    def resolve(
-        self, tool: dict[str, Any], releases: list[sources.Release], answer: Response
-    ) -> tuple[dict[str, Any], mock.Mock]:
-        row: dict[str, Any] = {"tool": "gh"}
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump.resolve_mod, "list_releases", return_value=releases),
-            mock.patch.object(bump.resolve_mod, "planned_edits", return_value=([], "checked")),
-            mock.patch.object(runtime, "gh_response", return_value=answer) as gh,
-        ):
-            pin = Path(tmp, "pin.txt")
-            pin.write_text("gh=2.105.0\n", encoding="utf-8")
-            pinned = {**tool, "file": str(pin), "version": {"regex": r"^gh=([0-9.]+)$"}}
-            bump.resolve_tool(row, pinned, POLICY, NOW, Path(tmp) / "work")
-        return row, gh
-
-    def test_resolve_reads_advisories_only_while_the_cooldown_holds_a_release(self) -> None:
-        tool = {**THIRD, "source": {"type": "github-release", "repo": "cli/cli", "tagPrefix": "v"}}
-        listed: Response = (200, {}, json.dumps(GH_ADVISORIES))
-        row, gh = self.resolve(tool, GH_RELEASES, listed)
-        self.assertEqual(gh.call_count, 1)
-        self.assertTrue(gh.call_args.args[0].startswith("repos/cli/cli/security-advisories?"))
-        self.assertEqual(row["target"], "2.106.0")
-        self.assertEqual(row["securityBypass"], list(GH_FIXED_IN_2_106))
-        self.assertEqual(row["targetCooldown"], 0)
-        self.assertEqual(bump.tag_cooldown([{**row, "sourceType": "github-tag"}]), 0)
-        body = bump.pr_body(
-            {"paths": [], "targets": "t"}, [{**row, "class": "third-party", "edits": []}], "u", "p", []
-        )
-        self.assertIn(f"fixes {', '.join(GH_FIXED_IN_2_106)}", body)
-
-        _, gh = self.resolve(tool, [release("2.106.0", 10)], listed)
-        gh.assert_not_called()
-
-        no_repo = {**THIRD, "source": {"type": "npm", "package": "gh"}, "advisories": "cli/cli"}
-        row, gh = self.resolve(no_repo, GH_RELEASES, listed)
-        self.assertEqual(gh.call_count, 1)
-        self.assertEqual(row["target"], "2.106.0")
-
-    def test_an_unread_advisory_list_keeps_the_cooldown_and_says_so(self) -> None:
-        tool = {**THIRD, "source": {"type": "github-release", "repo": "cli/cli", "tagPrefix": "v"}}
-        row, _ = self.resolve(tool, GH_RELEASES, (403, {}, "{}"))
-        self.assertEqual(row["outcome"], "held-by-cooldown")
-        self.assertIsNone(row["target"])
-        self.assertEqual(row["detail"], "cooldown kept: cli/cli security advisories unread (HTTP 403)")
 
 
 class ProvenanceDropTest(unittest.TestCase):

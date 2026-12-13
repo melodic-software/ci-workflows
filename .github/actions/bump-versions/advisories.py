@@ -1,9 +1,13 @@
 """Upstream repository security advisories, so the release that fixes the pin skips the cooldown.
 
 A tool's advisories come from the repository security advisories of the GitHub repository its
-`advisories` key names, else its source's `repo`. An advisory affects a version that one of its
-vulnerable_version_range strings (`< 1.2.3`, `>= 1.0.0, <= v1.2.2`) holds; a range that does not
-parse is skipped, so an advisory counts only where its ranges say which versions it covers.
+`advisories` key names, else its source's `repo`, and count only through their vulnerabilities
+entries whose package name is exactly the one its `advisoryPackage` key names, else its source's
+`package`; a repository's advisory for another of its packages never applies. An entry affects a
+version that its vulnerable_version_range (`< 1.2.3`, `>= 1.0.0, <= v1.2.2`) holds; a range that
+does not parse is skipped, so an advisory counts only where its ranges say which versions it
+covers. A release fixes an advisory when no entry's range holds the release and an entry whose
+range holds the pin names a patched version (patched_versions) at or below the release.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ OPS: dict[str, Callable[[Any, Any], bool]] = {
     "!=": operator.ne,
 }
 CONSTRAINT = re.compile(r"\s*(<=|>=|!=|<|>|=)?\s*v?(\S+)\s*")
+PATCHED = re.compile(r"\s*(?:>=)?\s*v?(\S+)\s*")
 
 Range = list[tuple[Callable[[Any, Any], bool], tuple[int, ...]]]
 
@@ -53,19 +58,63 @@ def parse_range(text: str | None) -> Range | None:
     return constraints
 
 
-def affects(advisory: dict[str, Any], version: tuple[int, ...]) -> bool:
-    for vuln in advisory.get("vulnerabilities") or []:
-        constraints = parse_range(vuln.get("vulnerable_version_range"))
-        if constraints and all(op(_key(version), bound) for op, bound in constraints):
-            return True
-    return False
+def _entries(advisory: dict[str, Any], package: str) -> list[dict[str, Any]]:
+    return [
+        vuln
+        for vuln in advisory.get("vulnerabilities") or []
+        if (vuln.get("package") or {}).get("name") == package
+    ]
+
+
+def _holds(vuln: dict[str, Any], version: tuple[int, ...]) -> bool:
+    constraints = parse_range(vuln.get("vulnerable_version_range"))
+    return constraints is not None and all(
+        op(_key(version), bound) for op, bound in constraints
+    )
+
+
+def _patched(vuln: dict[str, Any]) -> tuple[int, ...] | None:
+    """The lowest version patched_versions names (`v2.106.0`, `>= 1.2.3, 2.0.1`), or None when
+    it names none or any part does not parse."""
+    found: list[tuple[int, ...]] = []
+    for part in str(vuln.get("patched_versions") or "").split(","):
+        match = PATCHED.fullmatch(part)
+        version = parse_version(match.group(1)) if match else None
+        if version is None:
+            return None
+        found.append(_key(version))
+    return min(found)
+
+
+def affects(advisory: dict[str, Any], version: tuple[int, ...], package: str) -> bool:
+    return any(_holds(vuln, version) for vuln in _entries(advisory, package))
+
+
+def fixes(
+    advisory: dict[str, Any],
+    pin: tuple[int, ...],
+    candidate: tuple[int, ...],
+    package: str,
+) -> bool:
+    """No entry for package affects candidate, and one affecting pin is patched at or below it."""
+    if affects(advisory, candidate, package):
+        return False
+    return any(
+        _holds(vuln, pin)
+        and (patched := _patched(vuln)) is not None
+        and patched <= _key(candidate)
+        for vuln in _entries(advisory, package)
+    )
 
 
 def fixing_release(
-    newer: Sequence[Release], current: str, advisories: Sequence[dict[str, Any]]
+    newer: Sequence[Release],
+    current: str,
+    advisories: Sequence[dict[str, Any]],
+    package: str,
 ) -> tuple[Release | None, list[str]]:
-    """The oldest of `newer` that every advisory affecting the pin and fixed by some release of
-    `newer` leaves behind, and those advisories' GHSA ids; (None, []) when none qualifies.
+    """The oldest of `newer` that fixes every advisory for package some release of `newer`
+    fixes, and those advisories' GHSA ids; (None, []) when none qualifies.
 
     The oldest, as Dependabot security updates move to the minimum version with the patch, so
     only that release skips the soak and any newer one still waits its cooldown.
@@ -81,13 +130,12 @@ def fixing_release(
         a
         for a in advisories
         if not a.get("withdrawn_at")
-        and affects(a, pin)
-        and any(not affects(a, version(r)) for r in newer)
+        and any(fixes(a, pin, version(r), package) for r in newer)
     ]
     if not fixable:
         return None, []
     for release in sorted(newer, key=version):
-        if not any(affects(a, version(release)) for a in fixable):
+        if all(fixes(a, pin, version(release), package) for a in fixable):
             return release, sorted(str(a.get("ghsa_id")) for a in fixable)
     return None, []
 

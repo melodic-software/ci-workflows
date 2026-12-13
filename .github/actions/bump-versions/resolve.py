@@ -179,9 +179,10 @@ def resolve_tool(
     """Fill row in place, so a failure part way keeps what was measured; the edits, if any.
 
     Only while the cooldown holds a release back are the security advisories of the tool's
-    `advisories` repository (default: its source's `repo`) read; a release they let skip the
-    cooldown skips the wait from the bot's commit too, and verification still runs. A failed
-    read keeps the cooldown and says so in the row's detail.
+    `advisories` repository (default: its source's `repo`) read, and only when the tool names
+    the package they must name (`advisoryPackage`, default: its source's `package`); a release
+    they let skip the cooldown skips the wait from the bot's commit too, and verification still
+    runs. A failed read keeps the cooldown and says so in the row's detail.
     """
     run_ctx = run.ctx
     scalar = pins.read_pin(tool["version"], Path(tool["file"]))
@@ -199,15 +200,14 @@ def resolve_tool(
     )
     sel = policy_mod.select(releases, row["current"], run.policy, tool, run.now)
     repo = tool.get("advisories") or tool["source"].get("repo")
-    if repo and sel.latest and sel.chosen != sel.latest:
+    package = tool.get("advisoryPackage") or tool["source"].get("package")
+    if repo and package and sel.latest and sel.chosen != sel.latest:
         try:
             found = advisories.published(repo, run_ctx)
         except BumpError as exc:
             row["detail"] = f"cooldown kept: {exc}"
         else:
-            sel = policy_mod.select(
-                releases, row["current"], run.policy, tool, run.now, found
-            )
+            sel = policy_mod.security_fix(sel, row["current"], found, package)
     if sel.beyond_line:
         row["latestOutsideLine"] = sel.beyond_line.version
     row |= {

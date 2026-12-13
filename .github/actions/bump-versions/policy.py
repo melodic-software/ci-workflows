@@ -6,7 +6,7 @@ import datetime as dt
 import json
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -72,6 +72,7 @@ class Selection:
     cooldown: int
     beyond_line: Release | None = None
     bypass: tuple[str, ...] = ()
+    newer: tuple[Release, ...] = ()
 
 
 def select(
@@ -80,13 +81,8 @@ def select(
     policy: dict[str, Any],
     tool: dict[str, Any],
     now: dt.datetime,
-    advisories: Sequence[dict[str, Any]] = (),
 ) -> Selection:
-    """Walk releases newer than the pin from newest down; take the first past its cooldown.
-
-    The oldest release that fixes the security advisories affecting the pin is taken inside
-    its cooldown too (advisories.fixing_release); bypass then names those advisories.
-    """
+    """Walk releases newer than the pin from newest down; take the first past its cooldown."""
     cur = parse_version(current)
     if cur is None:
         raise BumpError(f"pinned version {current!r} is not numeric")
@@ -101,13 +97,15 @@ def select(
     if not newer:
         return Selection(None, None, None, 0, beyond)
     latest = newer[0]
-
-    def aged(r: Release) -> bool:
-        wait = cooldown_days(policy, tool, current, r.version) * 86400
-        return (now - r.date).total_seconds() >= wait
-
-    fix, fixed = advisories_mod.fixing_release(newer, current, advisories)
-    chosen = next((r for r in newer if r is fix or aged(r)), None)
+    chosen = next(
+        (
+            r
+            for r in newer
+            if (now - r.date).total_seconds()
+            >= cooldown_days(policy, tool, current, r.version) * 86400
+        ),
+        None,
+    )
     oldest = min(newer, key=lambda r: r.date)
     return Selection(
         latest,
@@ -115,8 +113,22 @@ def select(
         oldest,
         cooldown_days(policy, tool, current, latest.version),
         beyond,
-        tuple(fixed) if chosen is not None and chosen is fix and not aged(fix) else (),
+        newer=tuple(newer),
     )
+
+
+def security_fix(
+    sel: Selection, current: str, advisories: Sequence[dict[str, Any]], package: str
+) -> Selection:
+    """sel, choosing instead the oldest release that fixes the security advisories naming
+    package and affecting the pin (advisories.fixing_release) when it is newer than the release
+    past its cooldown; bypass then names those advisories."""
+    fix, fixed = advisories_mod.fixing_release(sel.newer, current, advisories, package)
+    if fix is None or (
+        sel.chosen is not None and sel.newer.index(fix) >= sel.newer.index(sel.chosen)
+    ):
+        return sel
+    return replace(sel, chosen=fix, bypass=tuple(fixed))
 
 
 def fill(template: str, version: str, path: str = "") -> str:
@@ -253,7 +265,7 @@ def expand_each(tools: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     JSON (eachRecord), since records can share a version string. Records are third-party
     unless the entry sets a class. `overrides` maps a record key to tool keys for that record
     alone, such as `cooldownDays: 0` for an official vendor's package or the `advisories`
-    repository; a key naming no record in the list fails the policy.
+    repository and `advisoryPackage`; a key naming no record in the list fails the policy.
     """
     out: dict[str, dict[str, Any]] = {}
     for name, entry in tools.items():

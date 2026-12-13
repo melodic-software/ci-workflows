@@ -15,8 +15,9 @@ else the standards dependabot policy's. A tool's own cooldownDays wins, and an e
 overrides give one record its own tool keys, so `cooldownDays: 0` moves an official vendor's
 release as soon as it publishes. The oldest release that fixes the published security
 advisories affecting the pin, read from the tool's `advisories` repository (default: its
-source's repo), skips the cooldown. Verification runs for every bump, and one whose release
-changes what the pin had (an installer fact, a provenance attestation) waits for review.
+source's repo) and naming its `advisoryPackage` (default: its source's package), skips the
+cooldown. Verification runs for every bump, and one whose release changes what the pin had
+(an installer fact, a provenance attestation) waits for review.
 
 Every run writes <out>/results.json: one row per tool with the current and latest version,
 release date, days behind, the cooldown or exception applied, and the outcome, and one row
