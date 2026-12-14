@@ -1,5 +1,5 @@
 /**
- * PR unblock and D4 log elision subcommands for `run-automation-core`.
+ * PR unblock subcommands for `run-automation-core`.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -20,28 +20,50 @@ import {
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
 import {
-  handleElideCiLog,
   handleValidateResolvedThreads,
   normalizeReviewThreads,
   toStringArray,
 } from "./unblock-validate.ts";
 
+/**
+ * Order the evidence for `elideCiLog`, which keeps error lines and the last lines:
+ * failures, then the job log, then the other annotations on a single line, so that
+ * they cannot take the places of the end of the log.
+ */
 function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   const parts: string[] = [];
   if (typeof rec.excerpt === "string" && rec.excerpt) parts.push(rec.excerpt);
   if (typeof rec.logTail === "string" && rec.logTail) parts.push(rec.logTail);
   if (typeof rec.text === "string" && rec.text) parts.push(rec.text);
   if (typeof rec.summary === "string" && rec.summary) parts.push(rec.summary);
+  const failures: string[] = [];
+  const others: string[] = [];
   if (Array.isArray(rec.annotations)) {
     for (const ann of rec.annotations) {
       if (ann && typeof ann === "object" && "message" in ann) {
-        parts.push(
-          String((ann as { readonly message?: unknown }).message ?? ""),
-        );
+        const { annotation_level: level, message } = ann as {
+          readonly annotation_level?: unknown;
+          readonly message?: unknown;
+        };
+        const text = String(message ?? "");
+        if (level === "failure") {
+          failures.push(
+            ...text
+              .split(/\r?\n/u)
+              .filter((line) => line.trim() !== "")
+              .map((line) => `##[error]${line}`),
+          );
+        } else {
+          others.push(text);
+        }
       }
     }
   }
+  parts.push(...failures);
   if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
+  if (others.length > 0) {
+    parts.push(others.join(" | ").replaceAll(/\s+/gu, " "));
+  }
   return parts.join("\n");
 }
 
@@ -324,5 +346,4 @@ export const UNBLOCK_COMMANDS: readonly [
   ["evaluate-unblock", handleEvaluateUnblock],
   ["render-unblock-comment", handleRenderUnblockComment],
   ["validate-resolved-threads", handleValidateResolvedThreads],
-  ["elide-ci-log", handleElideCiLog],
 ];

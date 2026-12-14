@@ -514,6 +514,27 @@ test("redactSensitiveTokens and normalizeFailingChecks scrub token patterns befo
   assert.match(normalized[0]?.excerpt ?? "", /\[REDACTED\]/u);
 });
 
+test("normalizeFailingChecks puts failures and the job log ahead of warnings", () => {
+  const [check] = normalizeFailingChecks([
+    {
+      name: "Lint",
+      conclusion: "failure",
+      annotations: [
+        ...Array.from({ length: 10 }, () => ({
+          annotation_level: "warning",
+          message: "w".repeat(250),
+        })),
+        { annotation_level: "failure", message: "exit code 1" },
+      ],
+      rawLog: "##[error]src/a.ts: unused import",
+    },
+  ]);
+  assert.match(
+    check?.excerpt ?? "",
+    /exit code 1[\s\S]*unused import[\s\S]*\[warning\]/u,
+  );
+});
+
 test("evaluateAutoResolvableThreads never resolves human threads and requires verification_passed", () => {
   const threads = [
     { id: "PRRT_bot", authorLogin: "cursor-bugbot[bot]", authorIsBot: true },

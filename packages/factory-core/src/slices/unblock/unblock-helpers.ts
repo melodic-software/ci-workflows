@@ -227,16 +227,28 @@ export function normalizeFailingChecks(
       const existing = String(check?.excerpt ?? "").trim();
       let combined = existing;
       if (combined === "") {
-        const parts: string[] = [];
-        const ann = formatCheckAnnotationsExcerpt(check?.annotations, maxChars);
-        if (ann !== "") parts.push(ann);
-        if (typeof check?.rawLog === "string" && check.rawLog.trim() !== "") {
-          const logExcerpt = extractCiLogFailureExcerpt(check.rawLog, {
+        const annotations: readonly CheckAnnotationLike[] = Array.isArray(
+          check?.annotations,
+        )
+          ? check.annotations
+          : [];
+        const isFailure = (item: CheckAnnotationLike) =>
+          item?.annotation_level === "failure";
+        combined = [
+          formatCheckAnnotationsExcerpt(
+            annotations.filter((item) => isFailure(item)),
             maxChars,
-          });
-          if (logExcerpt !== "") parts.push(logExcerpt);
-        }
-        combined = parts.join("\n");
+          ),
+          typeof check?.rawLog === "string"
+            ? extractCiLogFailureExcerpt(check.rawLog, { maxChars })
+            : "",
+          formatCheckAnnotationsExcerpt(
+            annotations.filter((item) => !isFailure(item)),
+            maxChars,
+          ),
+        ]
+          .filter((part) => part !== "")
+          .join("\n");
       }
       return Object.freeze({
         name: String(check?.name || "check"),

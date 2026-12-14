@@ -201,32 +201,12 @@ jobs:
           command: evaluate-unblock
           payload-file: ${{ runner.temp }}/unblock-eval-payload.json
 
-      - name: Stage CI log elision payload
-        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' }}
-        uses: $/.github/actions/run-automation-script
-        env:
-          EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
-          ELIDE_PAYLOAD: ${{ runner.temp }}/unblock-elide-payload.json
-          ELIDED_LOG_FILE: ${{ runner.temp }}/unblock-elided.log
-        with:
-          runner: bash
-          script: stage-workflow-payload:unblock-elide-payload
-
-      - name: Elide failing CI logs for remediation context
-        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' }}
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: elide-ci-log
-          payload-file: ${{ runner.temp }}/unblock-elide-payload.json
-          write-summary: 'false'
-
       - name: Stage unblock remediation context
         id: stage-context
         if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
-          ELIDED_LOG_FILE: ${{ runner.temp }}/unblock-elided.log
           UNBLOCK_PROMPT: ${{ steps.evaluate.outputs.unblock-prompt }}
           PR_NUMBER: ${{ inputs.pr-number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}

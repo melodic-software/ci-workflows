@@ -241,15 +241,16 @@ test("stage-workflow-payload replaces inline node -e and sed standards YAML pars
   ]);
 });
 
-test("the collected job log survives evaluate-unblock into the elide payload", async () => {
+test("the unblock context holds the prompt and only shortened, redacted job logs", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const { executeCommandAsync } = await import(
     pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
       .href
   );
-  const tmpDir = makeTemporaryDirectory("unblock-elide-");
+  const tmpDir = makeTemporaryDirectory("unblock-context-");
   const evalPayload = path.join(tmpDir, "eval.json");
-  const elidePayload = path.join(tmpDir, "elide.json");
+  const contextDir = path.join(tmpDir, "context");
+  const token = ["ghs", "Ab1".repeat(12)].join("_");
   fs.writeFileSync(
     evalPayload,
     JSON.stringify({
@@ -261,24 +262,38 @@ test("the collected job log survives evaluate-unblock into the elide payload", a
           name: "lint",
           conclusion: "failure",
           annotations: [{ message: "Process completed with exit code 1." }],
-          rawLog: "##[error]src/a.ts: unused import",
+          rawLog: `##[error]src/a.ts: unused import ${token}`,
         },
       ],
     }),
     "utf8",
   );
-  await executeCommandAsync({
+  const evalRes = await executeCommandAsync({
     command: "evaluate-unblock",
     workspaceDir: tmpDir,
     payloadFile: evalPayload,
   });
-  stageWorkflowPayload("unblock-elide-payload", {
+  stageWorkflowPayload("unblock-stage-context", {
     EVAL_PAYLOAD_FILE: evalPayload,
-    ELIDE_PAYLOAD: elidePayload,
-    ELIDED_LOG_FILE: path.join(tmpDir, "elided.log"),
+    UNBLOCK_PROMPT: evalRes.outputs["unblock-prompt"],
+    CONTEXT_DIR: contextDir,
+    PR_NUMBER: "7",
+    RUN_ATTEMPT: "1",
+    GITHUB_OUTPUT: path.join(tmpDir, "output"),
   });
-  const { logText } = JSON.parse(fs.readFileSync(elidePayload, "utf8"));
-  assert.match(logText, /exit code 1[\s\S]*unused import/u);
+  const context = fs.readFileSync(
+    path.join(contextDir, "context.json"),
+    "utf8",
+  );
+  const prompt = fs.readFileSync(
+    path.join(contextDir, "unblock-context.md"),
+    "utf8",
+  );
+  const [check] = JSON.parse(context).failingChecks;
+  assert.match(check.elidedLog, /unused import[\s\S]*exit code 1/u);
+  assert.equal("rawLog" in check || "annotations" in check, false);
+  assert.match(prompt, /unused import/u);
+  assert.equal(`${context}${prompt}`.includes(token), false);
 });
 
 test("partitioned-leg-ops selects only incomplete handoff partitions", async () => {
@@ -374,13 +389,13 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
   fs.writeFileSync(
     rawFile,
     `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M\0src/alpha.ts\0` +
-      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} R100\0src/old.ts\0src/new.ts\0`,
+      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} R100\0src/old.ts\0src/new[id].ts\0`,
     "utf8",
   );
   fs.writeFileSync(
     openPrsFile,
     JSON.stringify({
-      openPullRequests: [{ prNumber: 100, changedFiles: ["src/new.ts"] }],
+      openPullRequests: [{ prNumber: 100, changedFiles: ["src/new[id].ts"] }],
     }),
     "utf8",
   );
@@ -392,7 +407,10 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     OVERLAP_PAYLOAD: overlapPayloadFile,
   });
   const overlapInput = JSON.parse(fs.readFileSync(overlapPayloadFile, "utf8"));
-  assert.deepEqual(overlapInput.changedFiles, ["src/alpha.ts", "src/new.ts"]);
+  assert.deepEqual(overlapInput.changedFiles, [
+    "src/alpha.ts",
+    "src/new[id].ts",
+  ]);
 
   const overlapRes = await executeCommandAsync({
     command: "detect-open-pr-overlap",
@@ -409,6 +427,9 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
       specStatus: "skipped",
       codeFindingsCount: 3,
       securityFindingsCount: 0,
+      failureReasons: ["[f](u)"],
+      holdReasons: ["[h](u)"],
+      degradedReasons: ["[d](u)"],
       findingsSummary: [
         {
           severity: "info",
@@ -420,6 +441,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
       ],
     }),
     HEAD_SHA: "abcdef123456",
+    HIGH_RISK_FILES: JSON.stringify(["[r](u).ts"]),
     OVERLAP_FINDINGS_JSON: overlapRes.outputs["result-json"],
     COMMENT_PAYLOAD: commentPayloadFile,
     COMMENT_OUT: commentOutFile,
@@ -433,14 +455,22 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     commentRes.outputs["comment-body"] ?? "",
     /Pull Request Review Passed/,
   );
-  assert.match(commentRes.outputs["comment-body"] ?? "", /src\/new\.ts/);
+  for (const line of [
+    "- Failure: &#91;f&#93;(u)",
+    "- Hold: &#91;h&#93;(u)",
+    "- Degraded: &#91;d&#93;(u)",
+    "- High-risk file: &#91;r&#93;(u).ts",
+    "- Overlap with PR #100: src/new&#91;id&#93;.ts",
+  ]) {
+    assert.ok(commentRes.outputs["comment-body"]?.includes(line), line);
+  }
   assert.match(
     commentRes.outputs["comment-body"] ?? "",
     /^- \(cut\) 2 more finding\(s\) not shown\.$/mu,
   );
   assert.ok(
     commentRes.outputs["comment-body"]?.includes(
-      "- [info] src/a.ts:4 n &lt;/details> !&#91;x](https://example.com/p) !&#91;y](https://example.com/q)\n",
+      "- [info] src/a.ts:4 n &lt;/details> !&#91;x&#93;(https://example.com/p) !&#91;y&#93;(https://example.com/q)\n",
     ),
   );
 });

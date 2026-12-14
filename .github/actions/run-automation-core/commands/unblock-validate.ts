@@ -1,14 +1,12 @@
 /**
- * Review-thread validation and D4 log elision subcommand handlers for `unblock.ts`.
+ * Review-thread validation subcommand handlers for `unblock.ts`.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 import {
   type AnnotatedReviewThread,
-  elideCiLog,
   evaluateAutoResolvableThreads,
   validateResolvedThreads,
 } from "#automation-core";
@@ -237,37 +235,6 @@ export function handleValidateResolvedThreads(
       "validated-threads-json": JSON.stringify(accepted),
       "rejected-thread-count": String(rejected.length),
       "skipped-reason": "",
-    },
-    summaryMarkdown: "",
-  };
-}
-
-export function handleElideCiLog(ctx: CommandExecutionContext): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const rawLog =
-    typeof payload.logFile === "string" &&
-    payload.logFile !== "" &&
-    existsSync(payload.logFile)
-      ? readFileSync(payload.logFile, "utf8")
-      : String(payload.logText ?? "");
-  const rawMaxBytes = payload.maxBytes ?? payload.maxChars;
-  const elided = elideCiLog(
-    rawLog,
-    typeof rawMaxBytes === "number" && Number.isFinite(rawMaxBytes)
-      ? { maxBytes: rawMaxBytes }
-      : undefined,
-  );
-  const text = elided.text;
-  if (
-    typeof payload.outputFile === "string" &&
-    payload.outputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
-    writeFileSync(payload.outputFile, text, "utf8");
-  }
-  return {
-    outputs: {
-      "result-json": JSON.stringify(elided),
     },
     summaryMarkdown: "",
   };

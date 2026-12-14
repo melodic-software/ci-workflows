@@ -182,40 +182,13 @@ export function stageWorkflowPayload(kind, env = process.env) {
       path.join(contextDir, "context.json"),
     );
     const basePrompt = env.UNBLOCK_PROMPT || "";
-    const elidedText =
-      env.ELIDED_LOG_FILE && fs.existsSync(env.ELIDED_LOG_FILE)
-        ? fs.readFileSync(env.ELIDED_LOG_FILE, "utf8").trim()
-        : "";
-    const combined = elidedText
-      ? `${basePrompt}\n\n## Elided CI Log\n\n\`\`\`\n${elidedText}\n\`\`\`\n`
-      : `${basePrompt}\n`;
     fs.writeFileSync(
       path.join(contextDir, "unblock-context.md"),
-      combined,
+      `${basePrompt}\n`,
       "utf8",
     );
     const artifact = `${env.ARTIFACT_PREFIX || "automation-unblock-context"}-${env.PR_NUMBER}-${env.RUN_ATTEMPT}`;
     writeGithubOutput(env.GITHUB_OUTPUT, `artifact-name=${artifact}\n`);
-    return "";
-  }
-
-  if (kind === "unblock-elide-payload") {
-    const evalData = JSON.parse(fs.readFileSync(env.EVAL_PAYLOAD_FILE, "utf8"));
-    const logs = (evalData.failingChecks || [])
-      .map(
-        (c) =>
-          `### ${c.name || "check"} (${c.conclusion || "failure"})\n${c.elidedLog || c.logExcerpt || c.summary || ""}`,
-      )
-      .join("\n\n");
-    fs.writeFileSync(
-      env.ELIDE_PAYLOAD,
-      JSON.stringify({
-        logText: logs,
-        maxChars: 12000,
-        outputFile: env.ELIDED_LOG_FILE,
-      }),
-      "utf8",
-    );
     return "";
   }
 
