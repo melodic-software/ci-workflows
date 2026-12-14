@@ -13,6 +13,8 @@ const STRICT_ISO_UTC_PATTERN =
 const MAX_RECORDED_AT_LENGTH = 30;
 const MAX_FUTURE_SKEW_MS = 5 * 60_000;
 const MAX_CHECKPOINT_BYTES = 64 * 1024;
+const ARTIFACTS_PER_PAGE = 100;
+const ARTIFACTS_MAX_PAGES = 10;
 const ZIP_EOCD_SIG = 0x06054b50;
 const ZIP_CD_SIG = 0x02014b50;
 const ZIP_LOCAL_SIG = 0x04034b50;
@@ -153,21 +155,33 @@ export async function readLatestTrustedArtifactJson({
     return null;
   }
   try {
-    const listRes = await github.rest.actions.listArtifactsForRepo({
-      ...context.repo,
-      name: artifactName,
-      per_page: 10,
-    });
-    const artifacts = (listRes?.data?.artifacts || [])
-      .filter((a) => isTrustedCheckpointArtifact(a, baseBranch, acceptedNames))
-      .sort((a, b) => {
-        const timeDiff =
-          (Date.parse(b.created_at || "") || 0) -
-          (Date.parse(a.created_at || "") || 0);
-        if (timeDiff !== 0) return timeDiff;
-        return Number(b.id || 0) - Number(a.id || 0);
+    let latest;
+    for (let page = 1; !latest && page <= ARTIFACTS_MAX_PAGES; page += 1) {
+      const listRes = await github.rest.actions.listArtifactsForRepo({
+        ...context.repo,
+        name: artifactName,
+        per_page: ARTIFACTS_PER_PAGE,
+        page,
       });
-    const latest = artifacts[0];
+      const artifacts = listRes?.data?.artifacts || [];
+      latest = artifacts
+        .filter((a) =>
+          isTrustedCheckpointArtifact(a, baseBranch, acceptedNames),
+        )
+        .sort((a, b) => {
+          const timeDiff =
+            (Date.parse(b.created_at || "") || 0) -
+            (Date.parse(a.created_at || "") || 0);
+          if (timeDiff !== 0) return timeDiff;
+          return Number(b.id || 0) - Number(a.id || 0);
+        })[0];
+      if (artifacts.length < ARTIFACTS_PER_PAGE) break;
+      if (!latest && page === ARTIFACTS_MAX_PAGES) {
+        core?.info?.(
+          `No trusted ${artifactName} artifact in the first ${page} pages`,
+        );
+      }
+    }
     if (!latest?.id) return null;
     const dlRes = await github.rest.actions.downloadArtifact({
       ...context.repo,
