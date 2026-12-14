@@ -1,3 +1,4 @@
+import { redactSensitiveTokens } from "./token-redaction.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "./utf8.ts";
 
 const DEFAULT_ELISION_MAX_BYTES = 8192;
@@ -50,14 +51,6 @@ const ERROR_ANCHOR_PATTERNS: readonly RegExp[] = [
 ];
 
 const STACK_FRAME_PATTERN = /^(?:\s+at\s+\S+|\s+File "[^"]+", line \d+)/;
-
-const REDACTION_PATTERNS: readonly [RegExp, string][] = [
-  [/\b(gh[pousr]_[A-Za-z0-9_]{20,})\b/g, "[REDACTED_GITHUB_TOKEN]"],
-  [/\b(github_pat_[A-Za-z0-9_]{20,})\b/g, "[REDACTED_GITHUB_TOKEN]"],
-  [/\b(sk-[A-Za-z0-9_-]{20,})\b/g, "[REDACTED_API_KEY]"],
-  [/(\bBearer\s+)[A-Za-z0-9._~+/-]{16,}/gi, "$1[REDACTED_BEARER]"],
-  [/(x-access-token:)[^\s@]+/gi, "$1[REDACTED_TOKEN]"],
-];
 
 export interface LogElisionOptions {
   readonly maxBytes?: number;
@@ -133,18 +126,10 @@ export function stripAnsiEscapes(input: string): string {
   return output;
 }
 
-function redactInlineTokens(line: string): string {
-  let current = line;
-  for (const [pattern, replacement] of REDACTION_PATTERNS) {
-    current = current.replace(pattern, replacement);
-  }
-  return current;
-}
-
 function normalizeLogLine(rawLine: string): string {
   const withoutAnsi = stripAnsiEscapes(rawLine).trimEnd();
   const withoutTimestamp = withoutAnsi.replace(GHA_TIMESTAMP_PREFIX, "");
-  return redactInlineTokens(withoutTimestamp);
+  return redactSensitiveTokens(withoutTimestamp);
 }
 
 function isErrorAnchor(line: string): boolean {

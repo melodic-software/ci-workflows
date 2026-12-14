@@ -237,7 +237,7 @@ test("log elision strips ANSI, timestamps, boilerplate, duplicates, and keeps er
   assert.match(result.text, /\[repeated 2 more times\]/);
   assert.match(result.text, /TypeError: expected config to include stage/);
   assert.match(result.text, /at main \(src\/cli\.ts:10:5\)/);
-  assert.match(result.text, /\[REDACTED_GITHUB_TOKEN\]/);
+  assert.match(result.text, /\[REDACTED\]/);
   assert.doesNotMatch(result.text, /2026-12-13T/);
 });
 

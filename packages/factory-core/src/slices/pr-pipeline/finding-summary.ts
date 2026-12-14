@@ -3,6 +3,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { redactSensitiveTokens } from "../../shared/token-redaction.ts";
 import { utf8ByteLength } from "../../shared/utf8.ts";
 import type {
   ReducedFindingSummary,
@@ -28,12 +29,12 @@ const SEVERITY_RANK: Readonly<Record<string, number>> = Object.freeze({
 });
 const UNKNOWN_SEVERITY_RANK = 4;
 
-/** Cut by code point, as JSON Schema counts `maxLength`, and mark the cut. */
+/** Redact, then cut by code point, as JSON Schema counts `maxLength`, and mark the cut. */
 function boundFindingText(
   value: unknown,
   maxLength = MAX_FINDING_TEXT_LENGTH,
 ): string {
-  const text = String(value ?? "");
+  const text = redactSensitiveTokens(String(value ?? ""));
   const codePoints = Array.from(text);
   if (codePoints.length <= maxLength) return text;
   const kept = codePoints.slice(0, maxLength - CUT_MARKER.length);

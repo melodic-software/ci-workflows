@@ -62,7 +62,9 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   parts.push(...failures);
   if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
   if (others.length > 0) {
-    parts.push(others.join(" | ").replaceAll(/\s+/gu, " "));
+    parts.push(
+      `Other annotations: ${others.join(" | ")}`.replaceAll(/\s+/gu, " "),
+    );
   }
   return parts.join("\n");
 }
