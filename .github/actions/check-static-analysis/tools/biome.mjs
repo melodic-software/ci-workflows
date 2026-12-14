@@ -8,13 +8,20 @@ import path from "node:path";
 
 import { parseBiomeJsonFindings } from "#automation-core/checks";
 
-import { runFileScopedRatchet } from "./file-scoped.mjs";
+import {
+  collectChangedMatching,
+  runFileScopedRatchet,
+} from "./file-scoped.mjs";
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
   assertValidJsonPayload,
   resolveTrustedNpmBinary,
 } from "./npm-provisioner.mjs";
+import {
+  installTouchedPackageDependencies,
+  removeDependencyLinks,
+} from "./package-deps.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.9";
 
@@ -142,37 +149,63 @@ function runBiome(cwd, targets, inv, env) {
   }
 }
 
+/** Files the biome ratchet scans, and whose packages get their dependencies installed. */
+const BIOME_FILE_PATTERN = JS_TS_PATTERN;
+
 /**
  * Run Biome ratchet check against `ctx.rootDir` using the shared repository snapshot.
  * @param {Record<string, any>} ctx
  */
 export function checkBiome(ctx) {
-  const {
-    rootDir,
-    env,
-    mode,
-    maxFindings,
-    snapshot,
-    standardsDir,
-    includePlugins,
-  } = ctx;
+  const { rootDir, env, snapshot, standardsDir } = ctx;
   /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string } | null} */
   let inv = null;
+  const changed = collectChangedMatching(
+    rootDir,
+    snapshot.changedAll,
+    BIOME_FILE_PATTERN,
+  );
+  const { links } =
+    changed && snapshot.resolvedBaseRef
+      ? installTouchedPackageDependencies(
+          rootDir,
+          {
+            ref: snapshot.resolvedBaseRef,
+            branch: snapshot.baseRef,
+            defaultBranch: env.STATIC_ANALYSIS_DEFAULT_BRANCH || "",
+          },
+          changed,
+          env,
+        )
+      : { links: [] };
+  try {
+    return scanBiome(ctx, () => {
+      if (!inv) inv = resolveBiomeInvocation(rootDir, standardsDir, env);
+      return inv;
+    });
+  } finally {
+    removeDependencyLinks(links);
+  }
+}
+
+/**
+ * @param {Record<string, any>} ctx
+ * @param {() => { readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string }} invocation
+ */
+function scanBiome(ctx, invocation) {
+  const { rootDir, env, mode, maxFindings, snapshot, includePlugins } = ctx;
   return runFileScopedRatchet({
     tool: "biome",
     rootDir,
     mode,
     maxFindings,
     snapshot,
-    filePattern: JS_TS_PATTERN,
+    filePattern: BIOME_FILE_PATTERN,
     emptyMessage: "No JS/TS files found",
     resolveFullTargets: (matchingFiles) =>
       includePlugins
         ? ["."]
         : matchingFiles.filter((p) => !p.startsWith("plugins/")),
-    scanDir: (cwd, targets) => {
-      if (!inv) inv = resolveBiomeInvocation(rootDir, standardsDir, env);
-      return runBiome(cwd, targets, inv, env);
-    },
+    scanDir: (cwd, targets) => runBiome(cwd, targets, invocation(), env),
   });
 }

@@ -256,5 +256,11 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
     return cachedBaseTree.filter(predicate);
   };
 
-  return { resolvedBaseRef, repoFiles, changedAll, listBaseTreeFiles };
+  return {
+    baseRef: String(rawBaseRef || "").trim(),
+    resolvedBaseRef,
+    repoFiles,
+    changedAll,
+    listBaseTreeFiles,
+  };
 }
