@@ -157,18 +157,53 @@ test("parseAgentStream normalizes Claude, Codex, Gemini, OpenCode, and OpenAI HT
   assert.deepEqual(geminiParsed.structuredOutput, { verdict: "fail" });
   assert.equal(geminiParsed.durationMs, 800);
 
-  const openAiHttp = JSON.stringify({
-    model: "qwen2.5-coder",
-    choices: [
-      {
-        message: { role: "assistant", content: '{"summary":"ok"}' },
-        finish_reason: "stop",
-      },
-    ],
-    usage: { prompt_tokens: 40, completion_tokens: 12 },
-  });
+  const openAiHttp = JSON.stringify(
+    {
+      model: "qwen2.5-coder",
+      choices: [
+        {
+          message: { role: "assistant", content: '{"summary":"ok"}' },
+          finish_reason: "stop",
+        },
+      ],
+      usage: { prompt_tokens: 40, completion_tokens: 12 },
+    },
+    null,
+    2,
+  );
   const httpParsed = parseAgentStream(openAiHttp, "openai-compatible-http");
   assert.deepEqual(httpParsed.structuredOutput, { summary: "ok" });
+  assert.equal(httpParsed.usage.inputTokens, 40);
+  assert.equal(httpParsed.usage.outputTokens, 12);
+
+  const codexProgressStream = [
+    JSON.stringify({ type: "turn.started" }),
+    JSON.stringify({
+      type: "item.completed",
+      item: { type: "agent_message", text: "Checking modified files first." },
+    }),
+    JSON.stringify({
+      type: "item.completed",
+      item: {
+        type: "agent_message",
+        text: '{"verdict":"pass","findings":[]}',
+      },
+    }),
+  ].join("\n");
+  const codexProgressParsed = parseAgentStream(
+    codexProgressStream,
+    "codex-cli",
+  );
+  assert.deepEqual(codexProgressParsed.structuredOutput, {
+    verdict: "pass",
+    findings: [],
+  });
+  assert.equal(
+    codexProgressParsed.canonicalEvents.filter(
+      (ev) => ev.kind === "turn.assistant",
+    ).length,
+    2,
+  );
 
   if (validateCanonical !== null) {
     for (const ev of [

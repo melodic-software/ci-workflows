@@ -96,23 +96,43 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       : fallbackDefaults;
 
   const enabled = stageExec?.enabled ?? stagePolicy?.enabled ?? stage === "";
+  const overrideProvider =
+    typeof payload.provider === "string" && payload.provider.trim() !== ""
+      ? payload.provider.trim()
+      : (process.env.AUTOMATION_PROVIDER ?? "").trim();
+  const overrideHarness =
+    typeof payload.harness === "string" && payload.harness.trim() !== ""
+      ? payload.harness.trim()
+      : (process.env.AUTOMATION_HARNESS ?? "").trim();
   const rawProvider =
-    stageExec?.provider ??
-    getProviderMetadata(stageExec?.harness ?? config.execution.defaultHarness)
-      .id;
+    overrideProvider ||
+    stageExec?.provider ||
+    getProviderMetadata(
+      overrideHarness || stageExec?.harness || config.execution.defaultHarness,
+    ).id;
   const providerMeta = getProviderMetadata(rawProvider);
-  const harness = stageExec?.harness ?? config.execution.defaultHarness;
+  const harness =
+    overrideHarness !== ""
+      ? getProviderMetadata(overrideHarness).defaultHarness
+      : overrideProvider !== ""
+        ? providerMeta.defaultHarness
+        : (stageExec?.harness ?? config.execution.defaultHarness);
   const requestedTier =
     normalizeCapabilityTier(stageExec?.profile?.capabilityTier ?? "") ??
     defaults.tier;
   const effectiveTier = resolveTierForAdapter(requestedTier, defaults.tier);
+  const preserveStageModel =
+    !overrideProvider && !overrideHarness && stageExec?.model !== undefined;
   const catalogEntry = resolveCatalogModel({
-    ...(stageExec?.model !== undefined ? { modelId: stageExec.model } : {}),
+    ...(preserveStageModel ? { modelId: stageExec.model } : {}),
     tier: effectiveTier,
     provider: providerMeta.id,
     harness,
   });
-  const model = stageExec?.model ?? catalogEntry?.id ?? defaults.model;
+  const model =
+    (preserveStageModel ? stageExec.model : undefined) ??
+    catalogEntry?.id ??
+    defaults.model;
   const escalateOn = stageExec?.escalateOn ?? defaults.escalateOn ?? [];
   const escalationEffort =
     (catalogEntry?.supportsEffort ?? true) && defaults.escalationEffort

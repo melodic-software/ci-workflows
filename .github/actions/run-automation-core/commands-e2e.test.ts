@@ -90,6 +90,16 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   assert.ok(
     ["anthropic", "claude"].includes(parsed.results.adp.outputs.provider),
   );
+
+  const codexCfg = await executeCommandAsync({
+    command: "resolve-config",
+    workspaceDir: process.cwd(),
+    stage: "code-review",
+    payload: { provider: "codex" },
+  });
+  assert.equal(codexCfg.outputs.provider, "codex");
+  assert.equal(codexCfg.outputs.harness, "codex-cli");
+  assert.doesNotMatch(codexCfg.outputs.model ?? "", /^claude-/u);
 });
 
 test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv output", async () => {

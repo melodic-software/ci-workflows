@@ -72,36 +72,58 @@ export function parseAgentStream(
     stopReasonHint: undefined,
   };
 
-  for (const rawLine of stdout.split(/\r?\n/u)) {
-    const trimmed = rawLine.trim();
-    if (trimmed === "") {
-      continue;
-    }
-    let record: Readonly<Record<string, unknown>> | null = null;
+  const trimmedWhole = stdout.trim();
+  let parsedWholeDocument = false;
+  if (harness === "openai-compatible-http" && trimmedWhole !== "") {
+    let wholeRecord: Readonly<Record<string, unknown>> | null = null;
     try {
-      record = asRecord(JSON.parse(trimmed));
+      wholeRecord = asRecord(JSON.parse(trimmedWhole));
     } catch {
-      record = null;
+      wholeRecord = null;
     }
-    if (record !== null) {
-      dispatchParsedObject(state, record);
-      continue;
+    if (wholeRecord !== null) {
+      dispatchParsedObject(state, wholeRecord);
+      parsedWholeDocument = true;
     }
-    state.events.push(
-      buildCanonicalEvent({
-        sequence: state.events.length,
-        harness,
-        kind: "log",
-        text: trimmed,
-      }),
-    );
+  }
+
+  if (!parsedWholeDocument) {
+    for (const rawLine of stdout.split(/\r?\n/u)) {
+      const trimmed = rawLine.trim();
+      if (trimmed === "") {
+        continue;
+      }
+      let record: Readonly<Record<string, unknown>> | null = null;
+      try {
+        record = asRecord(JSON.parse(trimmed));
+      } catch {
+        record = null;
+      }
+      if (record !== null) {
+        dispatchParsedObject(state, record);
+        continue;
+      }
+      state.events.push(
+        buildCanonicalEvent({
+          sequence: state.events.length,
+          harness,
+          kind: "log",
+          text: trimmed,
+        }),
+      );
+    }
   }
 
   const finalText = state.textChunks.join("\n").trim();
+  const lastChunk =
+    state.textChunks.length > 0
+      ? (state.textChunks[state.textChunks.length - 1] ?? "").trim()
+      : "";
   const structuredOutput =
     state.structuredOutput !== undefined
       ? state.structuredOutput
-      : parseJsonFromMarkdownText(finalText);
+      : (parseJsonFromMarkdownText(lastChunk) ??
+        parseJsonFromMarkdownText(finalText));
 
   return Object.freeze({
     harness,

@@ -108,6 +108,13 @@ function defaultSpawnExecutor(
       });
     });
 
+    child.stdin.on("error", (err: NodeJS.ErrnoException) => {
+      if (err.code !== "EPIPE" && err.code !== "ERR_STREAM_DESTROYED") {
+        stderrChunks.push(
+          Buffer.from(`\nstdin error: ${err.message}\n`, "utf8"),
+        );
+      }
+    });
     child.stdin.end(options.stdinText);
   });
 }

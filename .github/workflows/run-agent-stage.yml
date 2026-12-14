@@ -189,6 +189,9 @@ jobs:
       - name: Resolve stage configuration
         id: config
         uses: $/.github/actions/run-automation-core
+        env:
+          AUTOMATION_PROVIDER: ${{ inputs.provider }}
+          AUTOMATION_HARNESS: ${{ inputs.harness }}
         with:
           command: resolve-config
           config-path: ${{ inputs.config-path }}
@@ -228,8 +231,9 @@ jobs:
           has_cred="false"
           if [[ "$lanes_ok" == "true" ]]; then
             case "$PROVIDER" in
-              codex) [[ "$HAS_BYO" == "true" || "$HAS_OPENAI_KEY" == "true" ]] && has_cred="true" ;;
-              gemini) [[ "$HAS_BYO" == "true" || "$HAS_GEMINI_KEY" == "true" ]] && has_cred="true" ;;
+              codex|codex-cli|openai) [[ "$HAS_BYO" == "true" || "$HAS_OPENAI_KEY" == "true" ]] && has_cred="true" ;;
+              gemini|gemini-cli|google) [[ "$HAS_BYO" == "true" || "$HAS_GEMINI_KEY" == "true" ]] && has_cred="true" ;;
+              opencode|openai-compatible|openai-compatible-http|ollama|vllm) [[ "$HAS_BYO" == "true" || "$HAS_OPENAI_KEY" == "true" || "$HAS_CUSTOM" == "true" ]] && has_cred="true" ;;
               custom-command) [[ "$HAS_BYO" == "true" || "$HAS_CUSTOM" == "true" ]] && has_cred="true" ;;
               *) [[ "$HAS_BYO" == "true" || "$HAS_OAUTH" == "true" || ( "$metered" == "true" && "$HAS_CLAUDE_KEY" == "true" ) ]] && has_cred="true" ;;
             esac

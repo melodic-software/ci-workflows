@@ -845,4 +845,21 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
     adapterStep.env.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
     `\${{ inputs.block-outside-reads }}`,
   );
+
+  const stageWf = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/run-agent-stage.yml"),
+      "utf8",
+    ),
+  );
+  const cfgStep = stageWf.jobs["resolve-stage"].steps.find(
+    (s) => s.id === "config",
+  );
+  const switchStep = stageWf.jobs["resolve-stage"].steps.find(
+    (s) => s.id === "switches",
+  );
+  assert.equal(cfgStep?.env?.AUTOMATION_PROVIDER, `\${{ inputs.provider }}`);
+  assert.equal(cfgStep?.env?.AUTOMATION_HARNESS, `\${{ inputs.harness }}`);
+  assert.match(String(switchStep?.run), /codex\|codex-cli\|openai/u);
+  assert.match(String(switchStep?.run), /gemini\|gemini-cli\|google/u);
 });
