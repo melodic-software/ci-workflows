@@ -115,6 +115,11 @@ test("run-claude-cli action.yml and runLeg expose cache-creation-tokens, stop-re
   assert.equal(okOutcome.outputs["cache-creation-tokens"], "775");
   assert.equal(okOutcome.outputs["stop-reason"], "end_turn");
   assert.equal(okOutcome.outputs["fallback-reason"] ?? "", "");
+  assert.equal(
+    "effort" in okOutcome.records[0],
+    false,
+    "a leg with no requested effort records no effort field",
+  );
 
   const handoffOutcome = await runLeg(baseConfig, {
     baseEnv: {},

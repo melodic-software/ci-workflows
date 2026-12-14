@@ -141,6 +141,7 @@ function legRecord({
     secret: leg.name,
     cli_version: config.cliVersion,
     model: config.model,
+    ...(config.effort === "" ? {} : { effort: config.effort }),
     permission_mode: config.permissionMode,
     started_at: startedAt,
     ended_at: endedAt,
