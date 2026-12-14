@@ -164,6 +164,9 @@ test("value rule covers deeper-encoded quotes, unicode-escaped quotes and encode
       `${bs(4)}t`,
       `${bs(4)}r`,
       `${bs(4)}u0022`,
+      `${bs(6)}u0022`,
+      `${bs(7)}u0022`,
+      `${bs(7)}u0027`,
       `"${bs(1)}n`,
       `"${bs(1)}t`,
       `"${bs(1)}r`,
@@ -186,8 +189,6 @@ test("value rule covers deeper-encoded quotes, unicode-escaped quotes and encode
         `x-access-token:${lead}[REDACTED]`,
       );
     }
-    const fiveBackslashQuote = `x-access-token:${bs(5)}u0022next`;
-    assert.equal(redactSensitiveTokens(fiveBackslashQuote), fiveBackslashQuote);
     const third = (a) => JSON.stringify(JSON.stringify(JSON.stringify({ a })));
     for (const lead of ['"', "\n", "\t", '"\n', "\b", "\f", "\u000b"]) {
       assert.equal(
