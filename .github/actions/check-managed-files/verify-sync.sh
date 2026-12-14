@@ -6,6 +6,7 @@ set -euo pipefail
 : "${HEAD_REF:?HEAD_REF is required}"
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
 STANDARDS_SHA="$(git -C "$STANDARDS_ROOT" rev-parse HEAD 2>/dev/null)" || STANDARDS_SHA=""
+lock_changes="$(cd "$(dirname "${BASH_SOURCE[0]}")/../repin-actions-lock" && pwd)/lock-changes.cjs"
 
 escape() {
   local value="${1//'%'/%25}"
@@ -62,6 +63,20 @@ trap cleanup EXIT
 
 problems=()
 
+check_lock_moves_only_ci_workflows() {
+  local base changes change
+  if ! base="$(git merge-base "$BASE_REF" "$HEAD_REF")" ||
+    ! git show "$base:$1" >"$scratch/lock.base" ||
+    ! git show "$HEAD_REF:$1" >"$scratch/lock.head"; then
+    fail "could not read $1 at the merge base and the head"
+  fi
+  if ! changes="$(node "$lock_changes" "$scratch/lock.base" "$scratch/lock.head" melodic-software/ci-workflows)"; then
+    while IFS= read -r change; do
+      problems+=("$1: $change")
+    done <<<"${changes:-could not be compared with the merge base}"
+  fi
+}
+
 git diff --name-status -z --no-renames "$BASE_REF...$HEAD_REF" >"$scratch/diff" ||
   fail "could not diff $BASE_REF...$HEAD_REF"
 mapfile -d '' -t diff_fields <"$scratch/diff"
@@ -71,7 +86,14 @@ while ((i < ${#diff_fields[@]})); do
   path="${diff_fields[i + 1]}"
   ((i += 2))
   case "$status" in
-    A | M)
+    M)
+      if [[ "$path" == .github/workflows/actions.lock ]]; then
+        check_lock_moves_only_ci_workflows "$path"
+      elif [[ -z "${managed_set[$path]+x}" ]]; then
+        problems+=("$path: not a managed destination for $REPOSITORY")
+      fi
+      ;;
+    A)
       [[ -n "${managed_set[$path]+x}" ]] ||
         problems+=("$path: not a managed destination for $REPOSITORY")
       ;;

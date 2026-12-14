@@ -7,9 +7,12 @@ base="${RELOCK_BASE:-main}"
 dry_run="${RELOCK_DRY_RUN:-false}"
 title="${RELOCK_TITLE:-chore(ci): refresh actions.lock pins}"
 gh_bin="${RELOCK_GH_BIN:-gh}"
+lock_bin="${RELOCK_LOCK_BIN:-}"
 lockfile="${RELOCK_LOCKFILE:-.github/workflows/actions.lock}"
+repository="${RELOCK_REPOSITORY:-melodic-software/ci-workflows}"
 out_file="${GITHUB_OUTPUT:-/dev/null}"
 patch_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 die() {
   local rc="$1"
@@ -22,19 +25,20 @@ emit_output() {
   printf '%s=%s\n' "$1" "$2" >>"$out_file"
 }
 
-ensure_actions_lock_extension() {
-  if "$gh_bin" actions-lock --version >/dev/null 2>&1; then
-    return 0
-  fi
-  "$gh_bin" extension install github/gh-actions-lock >/dev/null ||
-    die 1 "failed to install github/gh-actions-lock extension"
+install_actions_lock() {
+  [[ -z "$lock_bin" ]] || return 0
+  URL="https://github.com/github/gh-actions-lock/releases/download/v${RELOCK_VERSION:?}/linux-amd64" \
+    SHA256="${RELOCK_SHA256:?}" BIN=gh-actions-lock \
+    bash "$script_dir/../_shared/install-release.sh" ||
+    die 1 "failed to install gh-actions-lock $RELOCK_VERSION"
+  lock_bin="${RUNNER_TEMP%/}/ci-workflows/bin/gh-actions-lock"
 }
 
 run_relock() {
   [[ -f "$lockfile" ]] || die 2 "lockfile not found: $lockfile"
-  ensure_actions_lock_extension
-  "$gh_bin" actions-lock --relock --no-narrow --no-interactive --no-onboard ||
-    die 1 "gh actions-lock --relock failed"
+  install_actions_lock
+  "$lock_bin" --relock --no-narrow --no-interactive --no-onboard ||
+    die 1 "gh-actions-lock --relock failed"
 
   if git diff --quiet -- "$lockfile"; then
     emit_output changed false
@@ -53,6 +57,61 @@ run_relock() {
   git diff -- "$lockfile" >"$patch_file"
   git checkout -- "$lockfile"
   emit_output patch-file "$patch_file"
+}
+
+copy_with_lock() {
+  rm -rf -- "$scratch/tree"
+  cp -R -- "$root" "$scratch/tree"
+  cp -- "$1" "$scratch/tree/$lockfile"
+  cd "$scratch/tree"
+}
+
+# Only a run without --relock keeps the locked commit of every other branch and partial version:
+# https://github.com/github/gh-actions-lock/blob/v0.5.1/docs/troubleshooting.md#ref-moved
+run_advance() {
+  if [[ ! -f "$lockfile" ]] || ! grep -qiF "    '$repository@" "$lockfile"; then
+    emit_output changed false
+    return 0
+  fi
+  root="$PWD"
+  scratch="$(mktemp -d "$patch_dir/advance-lock.XXXXXX")"
+  trap 'rm -rf -- "${scratch:?}"' EXIT
+  local -a workflows
+  mapfile -t workflows < <(sed -n "/^workflows:/,/^dependencies:/s/^    '\(.*\)':.*/\1/p" "$lockfile")
+  ((${#workflows[@]} > 0)) || die 1 "$lockfile lists no workflows"
+  local uses="uses:[[:space:]]+[\"']?${repository}[/@]"
+
+  install_actions_lock
+  "$lock_bin" --verify -- "${workflows[@]}" ||
+    die 1 "the committed lock does not verify; left unchanged"
+
+  copy_with_lock "$root/$lockfile"
+  grep -rliE --include='*.yml' --include='*.yaml' -- "$uses" . |
+    xargs -r -d '\n' sed -Ei "s#$uses#not-&#I" ||
+    die 1 "no workflow or action uses $repository, but the lock does"
+  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" ||
+    die 1 "could not drop $repository from the lock"
+  ! grep -qiF "    '$repository@" "$lockfile" ||
+    die 1 "the lock still holds $repository after its uses were dropped"
+  cp -- "$lockfile" "$scratch/without"
+
+  copy_with_lock "$scratch/without"
+  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" ||
+    die 1 "could not lock $repository at its current head"
+  cp -- "$lockfile" "$scratch/advanced"
+
+  copy_with_lock "$scratch/advanced"
+  "$lock_bin" --verify -- "${workflows[@]}" ||
+    die 1 "the advanced lock does not verify; left unchanged"
+  node "$script_dir/lock-changes.cjs" "$root/$lockfile" "$scratch/advanced" "$repository" >&2 ||
+    die 1 "the advanced lock changes more than $repository; left unchanged"
+
+  if cmp -s -- "$scratch/advanced" "$root/$lockfile"; then
+    emit_output changed false
+    return 0
+  fi
+  cp -- "$scratch/advanced" "$root/$lockfile"
+  emit_output changed true
 }
 
 run_publish_pr() {
@@ -104,6 +163,7 @@ EOF
 
 case "$command_name" in
   relock) run_relock ;;
+  advance) run_advance ;;
   publish-pr) run_publish_pr ;;
-  *) die 2 "unknown command: '${command_name}' (expected relock or publish-pr)" ;;
+  *) die 2 "unknown command: '${command_name}' (expected relock, advance or publish-pr)" ;;
 esac

@@ -135,6 +135,11 @@ jobs:
               .github/actions/_shared/install-release.sh
               .github/actions/download-standards/**
               .github/workflows/pr-audit-workflows.yml
+            # Gates the test that runs the pinned gh-actions-lock against the GitHub API.
+            repin-actions-lock:
+              .github/actions/_shared/install-release.sh
+              .github/actions/repin-actions-lock/**
+              .github/scripts/workflow-yaml.cjs
 
   pr-run-checks:
     name: PR Run Checks
@@ -484,6 +489,14 @@ jobs:
           - name: Test the apply-claude-managed-settings drop-in
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/apply-claude-managed-settings/*.test.cjs
+          - name: Test the repin-actions-lock relock and publish-pr commands
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: bash .github/scripts/maintenance-repin-actions-lock.test.sh
+          - name: Test repin-actions-lock's advance with the pinned gh-actions-lock
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' && fromJSON(needs.detect-changes.outputs.results || '{}')['repin-actions-lock'] != 'false' }}
+            env:
+              GH_TOKEN: ${{ github.token }}
+            run: bash .github/actions/repin-actions-lock/advance-live.test.sh
           - name: Test the check-managed-files action
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/check-managed-files/*.test.cjs

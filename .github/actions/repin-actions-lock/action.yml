@@ -1,13 +1,34 @@
 name: Repin Actions Lock
 description: >-
   Re-resolve moved GitHub Actions refs in .github/workflows/actions.lock using
-  gh actions-lock --relock --no-narrow --no-interactive --no-onboard, or open
-  and arm auto-merge on the refresh pull request.
+  gh actions-lock --relock --no-narrow --no-interactive --no-onboard, advance
+  one repository's entries alone, or open and arm auto-merge on the refresh pull
+  request.
 
 inputs:
   command:
-    description: relock or publish-pr.
+    description: >-
+      relock, advance or publish-pr. advance moves only `repository`'s entries,
+      in place, and changes nothing unless the result verifies.
     required: true
+  path:
+    description: Root of the checkout that holds .github/workflows/actions.lock.
+    required: false
+    default: .
+  repository:
+    description: OWNER/REPO whose locked entries advance moves.
+    required: false
+    default: melodic-software/ci-workflows
+  version:
+    description: Exact gh-actions-lock version to install.
+    required: false
+    default: 0.5.1
+  sha256:
+    description: >-
+      SHA-256 of the linux-amd64 release binary for `version`. Change together
+      with `version`.
+    required: false
+    default: 94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c29c3a
   branch:
     description: Branch name for the refresh pull request.
     required: false
@@ -21,7 +42,7 @@ inputs:
     required: false
     default: 'false'
   token:
-    description: GitHub token (read-only for relock; App token for publish-pr).
+    description: GitHub token (read-only for relock and advance; App token for publish-pr).
     required: true
   title:
     description: Pull request title for publish-pr.
@@ -33,7 +54,7 @@ outputs:
     description: "'true' when .github/workflows/actions.lock changed."
     value: ${{ steps.run.outputs.changed }}
   patch-file:
-    description: Path to the unified diff patch for publish-verified-commit.
+    description: Path to relock's unified diff patch for publish-verified-commit.
     value: ${{ steps.run.outputs.patch-file }}
 
 runs:
@@ -42,6 +63,7 @@ runs:
     - name: Run repin-actions-lock command
       id: run
       shell: bash
+      working-directory: ${{ inputs.path }}
       env:
         GH_TOKEN: ${{ inputs.token }}
         RELOCK_COMMAND: ${{ inputs.command }}
@@ -49,4 +71,7 @@ runs:
         RELOCK_BASE: ${{ inputs.base }}
         RELOCK_DRY_RUN: ${{ inputs.dry-run }}
         RELOCK_TITLE: ${{ inputs.title }}
+        RELOCK_REPOSITORY: ${{ inputs.repository }}
+        RELOCK_VERSION: ${{ inputs.version }}
+        RELOCK_SHA256: ${{ inputs.sha256 }}
       run: bash "$GITHUB_ACTION_PATH/relock.sh"

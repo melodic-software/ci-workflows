@@ -28,7 +28,11 @@ const buildBodyScript = path.join(
   "build-body.sh",
 );
 
-function runBuildBody({ refs = "", targetCount = "1" } = {}) {
+function runBuildBody({
+  refs = "",
+  targetCount = "1",
+  lockAdvanced = "",
+} = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-pr-body-"));
   const standardsDir = path.join(dir, ".standards-src", "distribution");
   fs.mkdirSync(standardsDir, { recursive: true });
@@ -44,6 +48,7 @@ function runBuildBody({ refs = "", targetCount = "1" } = {}) {
       stdio: ["ignore", "pipe", "pipe"],
       env: {
         ...process.env,
+        LOCK_ADVANCED: lockAdvanced,
         MANIFEST: "distribution/sync-manifest.yml",
         PR_BODY: prBody,
         REFS: refs,
@@ -148,4 +153,17 @@ test("invalid refs input fails closed instead of writing a malformed linkage lin
       `expected failure for ${bad}`,
     );
   }
+});
+
+test("the body names an advanced ci-workflows lock only when the sync advanced it", () => {
+  const note = /Also advances the locked `melodic-software\/ci-workflows`/u;
+  assert.match(runBuildBody({ lockAdvanced: "true" }), note);
+  for (const lockAdvanced of ["false", ""]) {
+    assert.doesNotMatch(runBuildBody({ lockAdvanced }), note);
+  }
+  const start = stepIndex("Build reviewed sync PR body");
+  assert.match(
+    workflowLines.slice(start, start + 14).join("\n"),
+    /lock-advanced: \$\{\{ steps\.advance-lock\.outputs\.changed \}\}/u,
+  );
 });
