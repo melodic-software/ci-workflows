@@ -47,7 +47,7 @@ const KNIP_CONFIG_FILES = [
 function knipField(content) {
   if (content === null) return undefined;
   try {
-    const pkg = JSON.parse(content.toString());
+    const pkg = JSON.parse(content.toString().replace(/^\uFEFF/u, ""));
     return JSON.stringify(
       pkg && typeof pkg === "object" ? pkg.knip : undefined,
     );
@@ -128,14 +128,7 @@ export function knipConfigChange(rootDir, snapshot) {
  */
 function hasExplicitKnipConfig(rootDir) {
   if (
-    [
-      "knip.json",
-      "knip.jsonc",
-      "knip.config.js",
-      "knip.config.mjs",
-      "knip.config.cjs",
-      "knip.config.ts",
-    ].some((name) => fs.existsSync(path.join(rootDir, name)))
+    KNIP_CONFIG_FILES.some((name) => fs.existsSync(path.join(rootDir, name)))
   ) {
     return true;
   }
@@ -197,7 +190,7 @@ export function checkKnip(ctx) {
       tool: "knip",
       findings: [],
       mode,
-      skippedReason: `Skipped: ${reason}`,
+      skippedReason: reason,
     });
   }
   const configured = hasExplicitKnipConfig(rootDir);

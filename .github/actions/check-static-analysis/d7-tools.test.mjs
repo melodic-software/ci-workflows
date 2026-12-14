@@ -552,9 +552,12 @@ test("knip is skipped with a warning when the change edits knip's configuration"
       "knip.json",
     ],
     [
-      "knip.ts is added",
-      write("knip.ts", 'throw new Error("knip.ts ran");\n'),
-      "knip.ts",
+      "knip.json is replaced by knip.ts",
+      (dir) => {
+        fs.rmSync(path.join(dir, "knip.json"));
+        write("knip.ts", 'throw new Error("knip.ts ran");\n')(dir);
+      },
+      "knip.json, knip.ts",
     ],
     [
       "the knip field of package.json is added",
@@ -574,7 +577,7 @@ test("knip is skipped with a warning when the change edits knip's configuration"
     assert.equal(result.ok, true, label);
     assert.equal(result.skipped, true, label);
     const reason = `knip runs only with the base branch's knip configuration, and this change edits ${named}`;
-    assert.equal(result.report.summary, `Skipped: ${reason}`, label);
+    assert.equal(result.report.summary, reason, label);
     assert.deepEqual(logs, [`[warn] knip: skipped: ${reason}`], label);
   }
 });
@@ -691,6 +694,12 @@ test("knipConfigChange compares the working tree's knip configuration with the b
       undefined,
       "a package.json edit outside the knip field",
     );
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      `\uFEFF${JSON.stringify(pkg)}`,
+      "utf8",
+    );
+    assert.equal(change(), undefined, "a byte-order mark is ignored");
     fs.writeFileSync(path.join(dir, "package.json"), "{", "utf8");
     assert.equal(change(), "this change edits the knip field of package.json");
   } finally {
