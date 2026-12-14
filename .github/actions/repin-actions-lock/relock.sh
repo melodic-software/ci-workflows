@@ -81,11 +81,13 @@ run_advance() {
     die 1 "$lockfile is reached through a symlink; left unchanged"
   scratch="$(mktemp -d "$patch_dir/advance-lock.XXXXXX")"
   trap 'rm -rf -- "${scratch:?}"' EXIT
-  local -a workflows
-  mapfile -t workflows < <(sed -n "/^workflows:/,/^dependencies:/s/^    '\(.*\)':.*/\1/p" "$lockfile")
-  ((${#workflows[@]} > 0)) || die 1 "$lockfile lists no workflows"
-  local uses="uses:[[:space:]]+[\"']?${repository}[/@]"
   if [[ "${RELOCK_SHOW_DETAILS:-false}" == "true" ]]; then exec 3>&2; else exec 3>/dev/null; fi
+  local names
+  names="$(node "$script_dir/read-lock.cjs" "$lockfile" 2>&3)" ||
+    die 1 "$lockfile is not one gh-actions-lock writes, or it names a file outside .github/workflows"
+  local -a workflows
+  mapfile -t workflows <<<"$names"
+  local uses="uses:[[:space:]]+[\"']?${repository}[/@]"
 
   install_actions_lock
   copy_without_links "$root/$lockfile"
@@ -116,7 +118,7 @@ run_advance() {
     emit_output changed false
     return 0
   fi
-  cp -- "$scratch/advanced" "$root/$lockfile"
+  mv -fT -- "$scratch/advanced" "$root/$lockfile"
   emit_output changed true
 }
 

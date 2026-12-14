@@ -122,6 +122,7 @@ function advance(
     driftOn,
     locked = true,
     quoted = true,
+    appended = "",
     files = {},
     linkOutside,
     showDetails = false,
@@ -151,11 +152,13 @@ function advance(
   );
   for (const [file, text] of Object.entries(files)) write(file, text);
   const rendered = renderLock(committed);
-  const before = quoted ? rendered : rendered.replaceAll("'", "");
+  const before = (quoted ? rendered : rendered.replaceAll("'", "")) + appended;
   const outside = path.join(dir, "outside");
   fs.writeFileSync(outside, linkOutside === LOCK ? before : "untouched");
   if (linkOutside) fs.symlinkSync(outside, path.join(target, linkOutside));
   if (locked && linkOutside !== LOCK) write(LOCK, before);
+
+  const inode = locked && fs.statSync(path.join(target, LOCK)).ino;
 
   const binary = path.join(dir, "gh-actions-lock");
   fs.writeFileSync(
@@ -191,6 +194,7 @@ function advance(
   return {
     ...result,
     dir,
+    replaced: locked && fs.statSync(lockFile).ino !== inode,
     outside: fs.readFileSync(outside, "utf8"),
     before,
     after: fs.existsSync(lockFile) ? fs.readFileSync(lockFile, "utf8") : null,
@@ -210,6 +214,7 @@ function assertBlocked(result, message) {
 test("a moved ci-workflows main advances while a moved third-party tag keeps its commit", (t) => {
   const result = advance(t);
   assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.replaced, "a rename leaves the whole old or new lock");
   assert.equal(
     result.after,
     renderLock({
@@ -277,7 +282,26 @@ test("a lock without a ci-workflows entry stays byte-identical and never runs th
 });
 
 test("a ci-workflows entry in a lock layout it cannot read blocks instead of passing as current", (t) => {
-  assertBlocked(advance(t, { quoted: false }), /lists no workflows/u);
+  const result = advance(t, { quoted: false });
+  assertBlocked(result, /not one gh-actions-lock writes/u);
+  assert.equal(result.calls, "");
+});
+
+test("a lock that names a file outside .github/workflows blocks before the tool opens it", (t) => {
+  const outside = "../../../x/.github/workflows/y.yml";
+  for (const options of [
+    { appended: `---\nworkflows:\n    '${outside}': []\n` },
+    ...[outside, "/dev/zero", ".github/workflows/../y.yml"].map((name) => ({
+      committed: {
+        ...COMMITTED,
+        workflows: { ...COMMITTED.workflows, [name]: [] },
+      },
+    })),
+  ]) {
+    const result = advance(t, options);
+    assertBlocked(result, /outside \.github\/workflows/u);
+    assert.equal(result.calls, "");
+  }
 });
 
 test("a target without a lock gets none", (t) => {

@@ -1,37 +1,9 @@
 "use strict";
 
 const { spawnSync } = require("node:child_process");
-const fs = require("node:fs");
-const path = require("node:path");
 const { isDeepStrictEqual } = require("node:util");
 
-const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
-
-// GitHub parses full YAML and parseWorkflow a subset; they agree on the lines gh-actions-lock writes:
-// https://github.com/github/gh-actions-lock/blob/v0.5.1/internal/lockfile/state_marshal.go
-const QUOTED = "'[ -&(-~]*'";
-const LOCK_LINE = new RegExp(
-  `^(?:#[ -~]*| *- ${QUOTED}| *[a-z_]+: (?:${QUOTED}|[1-9][0-9]{0,14})| *(?:[a-z_]+|${QUOTED}):(?: \\[\\])?)$`,
-  "u",
-);
-
-function readLock(file) {
-  const text = fs.readFileSync(file, "utf8");
-  const odd = text
-    .replace(/\n$/u, "")
-    .split("\n")
-    .findIndex((line) => !LOCK_LINE.test(line));
-  if (odd >= 0) {
-    throw new Error(
-      `${path.basename(file)} line ${odd + 1} is not one gh-actions-lock writes`,
-    );
-  }
-  const { dependencies, ...rest } = parseWorkflow(text);
-  if (dependencies === null || typeof dependencies !== "object") {
-    throw new Error(`${file} has no dependencies mapping`);
-  }
-  return { dependencies, rest };
-}
+const { readLock } = require("./read-lock.cjs");
 
 function keyFixesCommit(key, entry) {
   const sha = /@([0-9a-f]{40})$/u.exec(key)?.[1];
