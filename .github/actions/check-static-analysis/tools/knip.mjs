@@ -11,7 +11,11 @@ import {
   parseKnipJsonFindings,
 } from "#automation-core/checks";
 
-import { JS_TS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
+import {
+  baseFile,
+  JS_TS_PATTERN,
+  stageBaseSnapshots,
+} from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
   assertValidJsonPayload,
@@ -19,6 +23,65 @@ import {
 } from "./npm-provisioner.mjs";
 
 const PINNED_KNIP_VERSION = "6.49.0";
+
+/** Files knip reads as its configuration, plus the explicit-config forms this action detects. */
+const KNIP_CONFIG_FILES = [
+  "knip.json",
+  "knip.jsonc",
+  ".knip.json",
+  ".knip.jsonc",
+  "knip.ts",
+  "knip.js",
+  "knip.config.ts",
+  "knip.config.js",
+  "knip.config.mjs",
+  "knip.config.cjs",
+];
+
+/**
+ * The `knip` field of a `package.json`, serialized for comparison, or `null` when the file
+ * is not valid JSON.
+ * @param {Buffer | string | null} content
+ * @returns {string | undefined | null}
+ */
+function knipField(content) {
+  if (content === null) return undefined;
+  try {
+    const pkg = JSON.parse(content.toString());
+    return JSON.stringify(
+      pkg && typeof pkg === "object" ? pkg.knip : undefined,
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why this change can't be checked with the base branch's knip configuration, or
+ * `undefined` when it leaves that configuration as it is on the base branch.
+ * @param {string} rootDir
+ * @param {Record<string, any>} snapshot
+ * @returns {string | undefined}
+ */
+export function knipConfigChange(rootDir, snapshot) {
+  if (!snapshot.resolvedBaseRef) return undefined;
+  if (!snapshot.changedAll) return "the changed files could not be listed";
+  const changed = snapshot.changedAll.filter((p) =>
+    KNIP_CONFIG_FILES.includes(p),
+  );
+  if (changed.length > 0) return `this change edits ${changed.join(", ")}`;
+  if (!snapshot.changedAll.includes("package.json")) return undefined;
+  const pkgPath = path.join(rootDir, "package.json");
+  const head = knipField(
+    fs.existsSync(pkgPath) ? fs.readFileSync(pkgPath) : null,
+  );
+  const base = knipField(
+    baseFile(rootDir, snapshot.resolvedBaseRef, "package.json"),
+  );
+  return head === null || base === null || head !== base
+    ? "this change edits the knip field of package.json"
+    : undefined;
+}
 
 /**
  * Return true when `rootDir` declares an explicit Knip configuration.
@@ -84,6 +147,19 @@ export function checkKnip(ctx) {
       findings: [],
       mode,
       skippedReason: "No package.json with JS/TS source files found",
+    });
+  }
+  const configChange = knipConfigChange(rootDir, snapshot);
+  if (configChange !== undefined) {
+    const reason = `knip runs only with the base branch's knip configuration, and ${configChange}`;
+    (ctx.log ?? ((line) => process.stderr.write(`${line}\n`)))(
+      `[warn] knip: skipped: ${reason}`,
+    );
+    return evaluateStaticAnalysisRatchet({
+      tool: "knip",
+      findings: [],
+      mode,
+      skippedReason: `Skipped: ${reason}`,
     });
   }
   const configured = hasExplicitKnipConfig(rootDir);

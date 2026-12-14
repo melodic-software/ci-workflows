@@ -8,7 +8,9 @@ import { after, before, test } from "node:test";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveAstGrepConfig } from "./tools/ast-grep.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
+import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { resolveGolangciConfig } from "./tools/golangci.mjs";
+import { checkKnip, knipConfigChange } from "./tools/knip.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
 
 const EMPTY_GIT_CONFIG = path.join(
@@ -502,6 +504,130 @@ test("knip compares against base revision analysis and blocks newly added unused
       knipRegressed.blockingFindings.some((f) =>
         f.file.endsWith("src/lib.mjs"),
       ),
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const KNIP_FIXTURE = {
+  "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
+  "knip.json": JSON.stringify({
+    entry: ["src/index.mjs"],
+    project: ["src/**/*.mjs"],
+  }),
+  "src/lib.mjs": "export const used = 1;\n",
+  "src/index.mjs":
+    'import { used } from "./lib.mjs";\nexport const out = used;\n',
+};
+
+/** Apply `change` to a committed knip fixture, stage it, and run knip against `HEAD`. */
+function knipAfter(files, change) {
+  const { dir, gitEnv } = initFixtureRepo(files);
+  try {
+    change(dir);
+    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    const logs = [];
+    const result = checkKnip({
+      rootDir: dir,
+      env: gitEnv,
+      mode: "auto",
+      snapshot: createRepoSnapshot(dir, "HEAD"),
+      log: (line) => logs.push(line),
+    });
+    return { result, logs };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("knip is skipped with a warning when the change edits knip's configuration", () => {
+  const write = (rel, content) => (dir) =>
+    fs.writeFileSync(path.join(dir, rel), content, "utf8");
+  const cases = [
+    ["knip.json is edited", write("knip.json", '{"entry": 5}'), "knip.json"],
+    [
+      "knip.json is removed",
+      (dir) => fs.rmSync(path.join(dir, "knip.json")),
+      "knip.json",
+    ],
+    [
+      "knip.ts is added",
+      write("knip.ts", 'throw new Error("knip.ts ran");\n'),
+      "knip.ts",
+    ],
+    [
+      "the knip field of package.json is added",
+      write(
+        "package.json",
+        JSON.stringify({
+          name: "knip-fixture",
+          type: "module",
+          knip: { entry: 5 },
+        }),
+      ),
+      "the knip field of package.json",
+    ],
+  ];
+  for (const [label, change, named] of cases) {
+    const { result, logs } = knipAfter(KNIP_FIXTURE, change);
+    assert.equal(result.ok, true, label);
+    assert.equal(result.skipped, true, label);
+    const reason = `knip runs only with the base branch's knip configuration, and this change edits ${named}`;
+    assert.equal(result.report.summary, `Skipped: ${reason}`, label);
+    assert.deepEqual(logs, [`[warn] knip: skipped: ${reason}`], label);
+  }
+});
+
+test("knip still runs when package.json changes outside its knip field", () => {
+  const files = {
+    ...KNIP_FIXTURE,
+    "package.json": JSON.stringify({
+      name: "knip-fixture",
+      type: "module",
+      knip: { entry: ["src/index.mjs"], project: ["src/**/*.mjs"] },
+    }),
+  };
+  delete files["knip.json"];
+  const { result, logs } = knipAfter(files, (dir) => {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(dir, "package.json"), "utf8"),
+    );
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ ...pkg, description: "changed" }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(dir, "src", "lib.mjs"),
+      "export const used = 1;\nexport const newlyUnusedExport = 2;\n",
+      "utf8",
+    );
+  });
+  assert.deepEqual(logs, []);
+  assert.equal(result.skipped, false);
+  assert.equal(result.ok, false);
+  assert.ok(
+    result.blockingFindings.some((f) => f.file.endsWith("src/lib.mjs")),
+  );
+});
+
+test("knipConfigChange compares only knip's own configuration with the base branch", () => {
+  const { dir } = initFixtureRepo(KNIP_FIXTURE);
+  try {
+    const at = (changedAll, resolvedBaseRef = "HEAD") =>
+      knipConfigChange(dir, { resolvedBaseRef, changedAll });
+    assert.equal(at(["knip.json"], null), undefined);
+    assert.equal(at(null), "the changed files could not be listed");
+    assert.equal(
+      at(["src/lib.mjs", "packages/a/knip.json", "vite.config.ts"]),
+      undefined,
+    );
+    assert.equal(at(["package.json"]), undefined);
+    fs.writeFileSync(path.join(dir, "package.json"), "{", "utf8");
+    assert.equal(
+      at(["package.json"]),
+      "this change edits the knip field of package.json",
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

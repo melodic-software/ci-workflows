@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
+import { baseFile } from "./git-snapshots.mjs";
 import { buildIsolatedNpmEnv } from "./npm-provisioner.mjs";
 import { lockfileProblem, manifestProblem } from "./package-policy.mjs";
 
@@ -47,32 +48,6 @@ export function touchedNpmPackages(rootDir, changedFiles) {
     }
   }
   return [...packages].sort();
-}
-
-/**
- * The bytes of the regular file `relPath` (repository-root relative) on `baseRef`, or
- * `null` when it is absent there or is not a regular file.
- * @param {string} rootDir
- * @param {string} baseRef
- * @param {string} relPath
- * @returns {Buffer | null}
- */
-function baseFile(rootDir, baseRef, relPath) {
-  const tree = spawnSync(
-    "git",
-    ["ls-tree", "-z", "--full-tree", baseRef, "--", relPath],
-    { cwd: rootDir, encoding: "utf8" },
-  );
-  const match = /^(?:100644|100755) blob ([0-9a-f]+)\t/u.exec(
-    tree.status === 0 ? tree.stdout : "",
-  );
-  if (!match) return null;
-  const blob = spawnSync("git", ["cat-file", "blob", match[1]], {
-    cwd: rootDir,
-    encoding: "buffer",
-    maxBuffer: 32 * 1024 * 1024,
-  });
-  return blob.status === 0 ? blob.stdout : null;
 }
 
 /**
