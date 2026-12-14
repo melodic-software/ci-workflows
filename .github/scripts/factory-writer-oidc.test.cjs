@@ -153,3 +153,30 @@ test("all four factory writer workflows wire optional OIDC broker minting with l
     `\${{ steps.mint.outputs.token || github.token }}`,
   );
 });
+
+test("factory-dossier revokes its lane token in a warning-only last step", () => {
+  const steps = readWorkflow("factory-dossier.yml").doc.jobs["publish-dossier"]
+    .steps;
+  const revoke = steps.at(-1);
+  assert.equal(revoke.uses, "$/.github/actions/delete-lane-token");
+  assert.equal(revoke.if, `\${{ always() && steps.mint.outputs.token != '' }}`);
+  assert.equal(revoke["continue-on-error"], true);
+  assert.equal(revoke["timeout-minutes"], 1);
+  assert.deepEqual(revoke.with, { token: `\${{ steps.mint.outputs.token }}` });
+
+  const action = parseWorkflow(
+    fs.readFileSync(
+      path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "delete-lane-token",
+        "action.yml",
+      ),
+      "utf8",
+    ),
+  );
+  const [script] = action.runs.steps;
+  assert.equal(script.env?.LANE_TOKEN, `\${{ inputs.token }}`);
+  assert.equal(script.run, `bash "$GITHUB_ACTION_PATH/revoke.sh"`);
+});
