@@ -101,9 +101,9 @@ test("guard audits the complete personal allow set before exporting state", () =
   );
   assert.match(guard, /cmp -s "\$expected_policies" "\$actual_policies"/u);
   assert.match(guard, /\.count == 0 or \.count == 1/u);
-  assert.match(guard, /type == "array" and\n\s+length <= 32/u);
+  assert.match(guard, /type == "array" and\n\s+length <= 64/u);
   assert.match(guard, /length == 1 and/u);
-  assert.doesNotMatch(guard, /length >= 1 and length <= 32/u);
+  assert.doesNotMatch(guard, /length >= 1 and length <= 64/u);
   assert.doesNotMatch(guard, /--show-secrets/u);
   assert.doesNotMatch(guard, /set -x/u);
 });

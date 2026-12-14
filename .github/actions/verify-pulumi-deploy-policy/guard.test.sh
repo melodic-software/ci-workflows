@@ -362,4 +362,16 @@ grep -Fx 'existing-count=1' "$output" >/dev/null
 grep -Fx 'missing-count=1' "$output" >/dev/null
 printf 'PASS: a version-1 export carrying resources is not treated as empty\n'
 
+reset_valid_fixtures
+requested_urns="$(jq -cn '[range(0; 64) | "urn:pulumi:production::project::github:index/actionsVariable:ActionsVariable::var-\(.)"]')"
+run_guard
+grep -Fx 'existing-count=0' "$output" >/dev/null
+grep -Fx 'missing-count=64' "$output" >/dev/null
+printf 'PASS: maximum 64 operational URNs are accepted\n'
+
+reset_valid_fixtures
+requested_urns="$(jq -cn '[range(0; 65) | "urn:pulumi:production::project::github:index/actionsVariable:ActionsVariable::var-\(.)"]')"
+expect_failure '65 operational URNs fail before authentication'
+grep -F 'operational-resource-urns-json is invalid' "$stderr" >/dev/null
+
 printf 'Pulumi deployment guard contract tests passed.\n'
