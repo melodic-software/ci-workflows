@@ -69,6 +69,7 @@ export {
   type SwitchKind,
 } from "./switches.ts";
 export type {
+  ArchitectureScanningConfig,
   AuthMode,
   CapabilityGrantPolicy,
   CapabilityTier,
@@ -76,6 +77,8 @@ export type {
   EffortLevel,
   HarnessId,
   McpServerConfig,
+  MutationPartitionRule,
+  MutationTestingConfig,
   PipelineExecutionMode,
   ProviderId,
   RatchetMode,

@@ -151,6 +151,26 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageDefaultSpec>> =
       schema:
         "packages/automation-core/src/capabilities/code-simplification/simplify.schema.json",
     }),
+    "architecture-scanning": Object.freeze({
+      tier: "frontier",
+      model: FRONTIER_CLAUDE_MODEL,
+      effort: "high",
+      maxTurns: 30,
+      prompt:
+        "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md",
+      schema:
+        "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json",
+    }),
+    "mutation-testing": Object.freeze({
+      tier: "balanced",
+      model: BALANCED_CLAUDE_MODEL,
+      effort: "medium",
+      maxTurns: 20,
+      prompt:
+        "packages/automation-core/src/capabilities/mutation-testing/mutation-test.md",
+      schema:
+        "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
+    }),
   });
 
 export function writeOutputs(
@@ -289,7 +309,12 @@ export function loadWorkspaceConfig(
   };
 }
 
-export { readOptionalPayload, readPayload } from "./payload.ts";
+export {
+  collectJsonFiles,
+  readOptionalPayload,
+  readPayload,
+  writePrettyJsonFile,
+} from "./payload.ts";
 
 export function assertTrustedCustomCommandBinary(
   command: readonly string[],

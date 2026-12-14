@@ -92,15 +92,15 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
   },
   "architecture-scanning": {
     enabled: true,
-    profile: { capabilityTier: "balanced" },
-    effort: "medium",
-    maxTurns: 20,
+    profile: { capabilityTier: "frontier" },
+    effort: "high",
+    maxTurns: 30,
   },
   "mutation-testing": {
     enabled: true,
     profile: { capabilityTier: "balanced" },
-    effort: "low",
-    maxTurns: 15,
+    effort: "medium",
+    maxTurns: 20,
   },
   "telemetry-analysis": {
     enabled: true,

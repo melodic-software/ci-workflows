@@ -4,6 +4,11 @@ import {
   DEFAULT_STAGE_ROUTING,
 } from "./defaults.ts";
 import {
+  parseArchitectureStageConfig,
+  parseMutationTestingConfig,
+  pickStageExtensionPolicyFields,
+} from "./extension-stage-parsers.ts";
+import {
   validateStageEscalation,
   validateStageModel,
 } from "./routing-policy.ts";
@@ -177,6 +182,49 @@ export function parseSingleExecutionStage(
   const prePushSimplify =
     readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ??
     base.prePushSimplify;
+  const mutationExt = parseMutationTestingConfig(rawStage, path, rejections, {
+    ...(base.setupCommand === undefined
+      ? {}
+      : { setupCommand: base.setupCommand }),
+    ...(base.coveringTestCommand === undefined
+      ? {}
+      : { coveringTestCommand: base.coveringTestCommand }),
+    ...(base.mutateGlobs === undefined
+      ? {}
+      : { mutateGlobs: base.mutateGlobs }),
+    ...(base.excludePaths === undefined
+      ? {}
+      : { excludePaths: base.excludePaths }),
+    ...(base.partitionRules === undefined
+      ? {}
+      : { partitionRules: base.partitionRules }),
+    ...(base.maxMutants === undefined ? {} : { maxMutants: base.maxMutants }),
+    ...(base.maxMutantsPerPartition === undefined
+      ? {}
+      : { maxMutantsPerPartition: base.maxMutantsPerPartition }),
+    ...(base.timeoutMs === undefined ? {} : { timeoutMs: base.timeoutMs }),
+  });
+  const archExt = parseArchitectureStageConfig(rawStage, path, rejections, {
+    ...(base.maxOpenIssues === undefined
+      ? {}
+      : { maxOpenIssues: base.maxOpenIssues }),
+    ...(base.maxProposalsPerRun === undefined
+      ? {}
+      : { maxProposalsPerRun: base.maxProposalsPerRun }),
+    ...(base.cadenceDays === undefined
+      ? {}
+      : { cadenceDays: base.cadenceDays }),
+    ...(base.labels === undefined ? {} : { labels: base.labels }),
+    ...(base.telemetrySummaryEnabled === undefined
+      ? {}
+      : { telemetrySummaryEnabled: base.telemetrySummaryEnabled }),
+    ...(base.telemetrySummaryPath === undefined
+      ? {}
+      : { telemetrySummaryPath: base.telemetrySummaryPath }),
+    ...(base.sealPublicKey === undefined
+      ? {}
+      : { sealPublicKey: base.sealPublicKey }),
+  });
 
   return {
     ...(enabled === undefined ? {} : { enabled }),
@@ -192,6 +240,8 @@ export function parseSingleExecutionStage(
     ...(escalateOn === undefined ? {} : { escalateOn }),
     ...(skipPaths === undefined ? {} : { skipPaths }),
     ...(prePushSimplify === undefined ? {} : { prePushSimplify }),
+    ...mutationExt,
+    ...archExt,
   };
 }
 
@@ -216,7 +266,15 @@ function mergePolicyFromExecution(
       : prevPolicy.skipPaths === undefined
         ? {}
         : { skipPaths: prevPolicy.skipPaths }),
+    ...pickStageExtensionPolicyFields(execConfig, prevPolicy),
   };
+}
+
+function normalizeStageKey(stageId: string): string {
+  if (stageId === "specVerify") return "spec-verify";
+  if (stageId === "mutationTesting") return "mutation-testing";
+  if (stageId === "scanArchitecture") return "architecture-scanning";
+  return stageId;
 }
 
 /** Parse both `stages` (`StagePolicyEntry`) and stage execution overrides. */
@@ -259,7 +317,7 @@ export function parseStageConfigurations(
   }
   const overridden = new Set<string>();
   for (const [stageId, rawStage] of Object.entries(rawStages)) {
-    const canonicalId = stageId === "specVerify" ? "spec-verify" : stageId;
+    const canonicalId = normalizeStageKey(stageId);
     overridden.add(canonicalId);
     const baseExec =
       executionStages[canonicalId] ?? DEFAULT_STAGE_ROUTING[stageId] ?? {};

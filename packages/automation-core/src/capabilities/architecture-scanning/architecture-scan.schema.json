@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Architecture Scan Output v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proposals", "gaps"],
+  "properties": {
+    "proposals": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title",
+          "summary",
+          "rationale",
+          "target_paths",
+          "evidence",
+          "acceptance_criteria",
+          "category",
+          "security_sensitive"
+        ],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "rationale": { "type": "string", "minLength": 1, "maxLength": 1200 },
+          "target_paths": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 15,
+            "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+          },
+          "evidence": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 15,
+            "items": { "type": "string", "minLength": 1, "maxLength": 320 }
+          },
+          "acceptance_criteria": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+          },
+          "out_of_scope": {
+            "type": "array",
+            "maxItems": 8,
+            "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+          },
+          "category": {
+            "enum": [
+              "boundary-leak",
+              "shallow-module",
+              "duplication",
+              "coupling",
+              "reliability",
+              "complexity",
+              "security"
+            ]
+          },
+          "priority": { "enum": ["high", "medium", "low"] },
+          "security_sensitive": { "type": "boolean" }
+        }
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "maxItems": 30,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    },
+    "harness_problems": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "type": "string", "minLength": 1, "maxLength": 300 }
+    }
+  }
+}

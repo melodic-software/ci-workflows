@@ -1,3 +1,7 @@
+import {
+  fetchOpenArchitectureIssues,
+  publishArchitectureProposals,
+} from "../../scripts/automation-architecture-ops.mjs";
 import { compensateInvestigationTracker } from "../../scripts/automation-investigation-failure.mjs";
 import {
   emitInvestigationEvents,
@@ -5,6 +9,7 @@ import {
   stageInvestigationContext,
   stageInvestigationFiles,
 } from "../../scripts/automation-investigation-ops.mjs";
+import { publishMutationReport } from "../../scripts/automation-mutation-ops.mjs";
 import {
   fetchPrMetadataAndThreads,
   publishPrVerdict,
@@ -39,12 +44,15 @@ import {
 import { selectPendingPartitions } from "../../scripts/partitioned-leg-ops.mjs";
 
 export const OPERATIONS = Object.freeze({
+  "architecture:fetch-open-issues": fetchOpenArchitectureIssues,
+  "architecture:publish-proposals": publishArchitectureProposals,
   "investigation:compensate": compensateInvestigationTracker,
   "investigation:emit-events": emitInvestigationEvents,
   "investigation:post-comment": postInvestigationComment,
   "investigation:precheck-fetch": fetchPrecheckContext,
   "investigation:stage-context": stageInvestigationContext,
   "investigation:stage-files": stageInvestigationFiles,
+  "mutation:publish-report": publishMutationReport,
   "partitioned-stage:select-pending": selectPendingPartitions,
   "pr-review:fetch-metadata": fetchPrMetadataAndThreads,
   "pr-review:publish-verdict": publishPrVerdict,

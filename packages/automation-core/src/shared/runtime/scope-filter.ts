@@ -164,7 +164,7 @@ export function parseScopeKnowledgeBase(markdown: string): ScopeKnowledgeBase {
   return { title, rules };
 }
 
-function globMatchesPath(pattern: string, targetPath: string): boolean {
+export function globMatchesPath(pattern: string, targetPath: string): boolean {
   const normalizedPattern = pattern.replaceAll("\\", "/").replace(/^\.\//, "");
   const normalizedPath = targetPath.replaceAll("\\", "/").replace(/^\.\//, "");
   if (normalizedPattern === normalizedPath) {

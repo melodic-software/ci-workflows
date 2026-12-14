@@ -1,8 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { loadConfigStrict } from "#shared/configuration/index.ts";
 import {
+  applyValidatedMutantEdit,
+  buildClassificationChainLink,
   buildDiffMutationSummaryReport,
+  buildGenerationChainLink,
+  buildMergedExecutionReceipt,
+  buildPartitionExecutionReceipt,
+  classifySurvivingMutants,
   formatDiffMutationMarkdown,
+  type MutantCandidate,
+  normalizeAgentSurvivorTriage,
+  normalizeRawMutantCandidates,
+  partitionMutantCandidates,
+  renderMutationSummaryReport,
+  resolveEffectiveMutationSettings,
+  validateMutantCandidate,
+  verifyMutationChain,
 } from "./index.ts";
 
 test("mutation report scopes strictly to changed diff with zero numeric gate threshold", () => {
@@ -33,4 +48,220 @@ test("mutation report scopes strictly to changed diff with zero numeric gate thr
   assert.equal(report.diffScopedSurvivors.length, 1);
   assert.equal(report.suppressedOutsideDiffCount, 1);
   assert.match(formatDiffMutationMarkdown(report), /ConditionalExpression/);
+});
+
+test("mutant validation, partition planning, SHA-256 chain integrity, and tamper detection work fail-closed", () => {
+  const cfg = loadConfigStrict({
+    schemaVersion: 1,
+    stages: {
+      mutationTesting: {
+        setupCommand: "npm ci --offline",
+        coveringTestCommand: "npm test",
+        mutateGlobs: ["src/**/*.ts"],
+        excludePaths: ["**/*.test.ts"],
+        partitionRules: [
+          {
+            name: "core",
+            paths: ["src/core/**"],
+            coveringTestCommand: "npm --prefix src/core test",
+          },
+        ],
+        maxMutantsPerPartition: 1,
+      },
+    },
+  });
+
+  const settings = resolveEffectiveMutationSettings(cfg);
+  assert.equal(settings.hasGateThreshold, false);
+  assert.equal(settings.setupCommand, "npm ci --offline");
+
+  const fileSource = [
+    "export function isPositive(value: number): boolean {",
+    "  return value > 0;",
+    "}",
+  ].join("\n");
+
+  const rawNormalized = normalizeRawMutantCandidates({
+    mutants: [
+      {
+        id: "m-core-1",
+        path: "src/core/math.ts",
+        line: 2,
+        mutator: "RelationalOperator",
+        description: "Change > to >=",
+        old_string: "return value > 0;",
+        new_string: "return value >= 0;",
+        in_changed_diff: true,
+      },
+      {
+        id: "m-unsafe",
+        path: "../escape.ts",
+        line: 1,
+        mutator: "ConditionalExpression",
+        description: "Traversal",
+        old_string: "a",
+        new_string: "b",
+        in_changed_diff: true,
+      },
+    ],
+  });
+  const validCandidate = rawNormalized.mutants[0];
+  const unsafeCandidate = rawNormalized.mutants[1];
+  assert.ok(validCandidate);
+  assert.ok(unsafeCandidate);
+
+  const trackedFiles = new Set(["src/core/math.ts"]);
+  const fileContents = { "src/core/math.ts": fileSource };
+
+  assert.equal(
+    validateMutantCandidate(validCandidate, {
+      trackedFiles,
+      fileContents,
+      settings,
+    }).valid,
+    true,
+  );
+  assert.equal(
+    validateMutantCandidate(unsafeCandidate, {
+      trackedFiles,
+      fileContents,
+      settings,
+    }).valid,
+    false,
+  );
+
+  const mutated = applyValidatedMutantEdit(fileSource, validCandidate);
+  assert.equal(mutated.applied, true);
+  assert.match(mutated.content, />= 0/);
+
+  const validList: MutantCandidate[] = [validCandidate];
+  const partitions = partitionMutantCandidates(validList, settings);
+  assert.equal(partitions.length, 1);
+  assert.equal(
+    partitions[0]?.coveringTestCommand,
+    "npm --prefix src/core test",
+  );
+
+  const gen = buildGenerationChainLink({
+    baseSha: "1111111111111111111111111111111111111111",
+    headSha: "2222222222222222222222222222222222222222",
+    mutants: validList,
+  });
+  const outcomes = [
+    {
+      mutantId: validCandidate.id,
+      path: validCandidate.path,
+      line: validCandidate.line,
+      mutator: validCandidate.mutator,
+      status: "survived" as const,
+      exitCode: 0,
+      durationMs: 120,
+      restored: true,
+      inChangedDiff: true,
+      replacementPreview: "return value >= 0;",
+    },
+  ];
+  const partReceipt = buildPartitionExecutionReceipt({
+    generationDigest: gen.chainDigest,
+    partitionIndex: 0,
+    partitionId: "core",
+    preRunGitDiffClean: true,
+    partitionGitDiffClean: true,
+    outcomes,
+  });
+  const mergeReceipt = buildMergedExecutionReceipt({
+    partitionReceipts: [partReceipt],
+  });
+
+  const agentTriage = normalizeAgentSurvivorTriage({
+    triage: [
+      {
+        mutant_id: "m-core-1",
+        disposition: "actionable-gap",
+        rationale: "Boundary condition value === 0 is untested.",
+        test_recommendation: "Assert isPositive(0) === false.",
+      },
+    ],
+  });
+  const classification = classifySurvivingMutants({
+    outcomes,
+    agentTriage,
+    hasCoveringTestCommand: true,
+  });
+  assert.equal(classification.hasGateThreshold, false);
+  assert.equal(classification.actionableGapCount, 1);
+
+  const classLink = buildClassificationChainLink({
+    mergeDigest: mergeReceipt.chainDigest,
+    classifiedSurvivors: classification.diffScopedSurvivors.map((s) => ({
+      mutantId: s.mutantId,
+      disposition: s.disposition,
+    })),
+  });
+
+  const validVerify = verifyMutationChain({
+    generation: gen,
+    mutants: validList,
+    partitionReceipts: [partReceipt],
+    mergeReceipt,
+    classification: classLink,
+    classifiedSurvivors: classification.diffScopedSurvivors.map((s) => ({
+      mutantId: s.mutantId,
+      disposition: s.disposition,
+    })),
+  });
+  assert.equal(validVerify.valid, true, validVerify.errors.join("; "));
+
+  const report = renderMutationSummaryReport({
+    classification,
+    chainValid: validVerify.valid,
+    chainErrors: validVerify.errors,
+    chainFinalDigest: validVerify.finalDigest,
+    headSha: "2222222222222222222222222222222222222222",
+  });
+  assert.match(report.cardMarkdown, /<!-- automation-run-mutation-tests -->/);
+  assert.match(report.cardMarkdown, /zero numeric % kill-rate gate/);
+
+  const tamperedReceipt = { ...partReceipt, partitionGitDiffClean: false };
+  const tamperedVerify = verifyMutationChain({
+    generation: gen,
+    mutants: validList,
+    partitionReceipts: [tamperedReceipt],
+    mergeReceipt,
+    classification: classLink,
+    classifiedSurvivors: classification.diffScopedSurvivors.map((s) => ({
+      mutantId: s.mutantId,
+      disposition: s.disposition,
+    })),
+  });
+  assert.equal(tamperedVerify.valid, false);
+  assert.ok(tamperedVerify.errors.length >= 2);
+
+  const emptyMergeReceipt = buildMergedExecutionReceipt({
+    partitionReceipts: [],
+  });
+  const emptyClassLink = buildClassificationChainLink({
+    mergeDigest: emptyMergeReceipt.chainDigest,
+    classifiedSurvivors: [],
+  });
+  const missingReceiptVerify = verifyMutationChain({
+    generation: gen,
+    mutants: validList,
+    partitionReceipts: [],
+    expectedPartitionIds: ["core"],
+    mergeReceipt: emptyMergeReceipt,
+    classification: emptyClassLink,
+    classifiedSurvivors: [],
+  });
+  assert.equal(missingReceiptVerify.valid, false);
+  assert.ok(
+    missingReceiptVerify.errors.some((msg) =>
+      msg.includes('Missing execution receipt for partition "core"'),
+    ),
+  );
+  assert.ok(
+    missingReceiptVerify.errors.some((msg) =>
+      msg.includes('Missing execution outcome for mutant "m-core-1"'),
+    ),
+  );
 });
