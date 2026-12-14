@@ -409,6 +409,11 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - name: Set up uv for static-analysis tests
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' && fromJSON(needs.detect-changes.outputs.results || '{}')['python'] == 'false' }}
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.14.10'
       - name: Install test dependencies
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
         run: |
