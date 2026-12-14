@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -574,5 +575,132 @@ fs.writeFileSync(payloadPath, "ok\\n", "utf8");
   } finally {
     fs.rmSync(fakeBinDir, { recursive: true, force: true });
     fs.rmSync(fakeRunnerTemp, { recursive: true, force: true });
+  }
+});
+
+/**
+ * Pack a stand-in `vitest` into a private npm cache so `npm ci --offline` can install it
+ * from a lockfile entry that names the public registry tarball.
+ * @param {string} workDir
+ */
+function seedOfflineVitest(workDir) {
+  const srcDir = path.join(workDir, "vitest-src");
+  fs.mkdirSync(srcDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(srcDir, "package.json"),
+    JSON.stringify({
+      name: "vitest",
+      version: "0.0.1-fixture",
+      type: "module",
+      exports: "./index.mjs",
+    }),
+  );
+  fs.writeFileSync(
+    path.join(srcDir, "index.mjs"),
+    "export const it = () => undefined;\n",
+  );
+  const packed = execFileSync(
+    "npm",
+    ["pack", "--json", "--pack-destination", workDir],
+    { cwd: srcDir, encoding: "utf8" },
+  );
+  const tarball = path.join(workDir, JSON.parse(packed)[0].filename);
+  const cacheDir = path.join(workDir, "npm-cache");
+  execFileSync("npm", ["cache", "add", tarball, "--cache", cacheDir], {
+    stdio: "ignore",
+  });
+  const digest = createHash("sha512")
+    .update(fs.readFileSync(tarball))
+    .digest("base64");
+  return { cacheDir, integrity: `sha512-${digest}` };
+}
+
+test("biome resolves a new test file's imports from the dependencies of the package it touches", () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-deps-work-"));
+  const { cacheDir, integrity } = seedOfflineVitest(workDir);
+  /** @param {string} resolved */
+  const lockFor = (resolved) =>
+    JSON.stringify({
+      name: "fixture-pkg",
+      lockfileVersion: 3,
+      requires: true,
+      packages: {
+        "": {
+          name: "fixture-pkg",
+          devDependencies: { vitest: "0.0.1-fixture" },
+        },
+        "node_modules/vitest": {
+          version: "0.0.1-fixture",
+          resolved,
+          integrity,
+          dev: true,
+        },
+      },
+    });
+  /** @param {string} lock */
+  const run = (lock) => {
+    const { dir, gitEnv } = createGitFixture({
+      "biome.json": JSON.stringify({
+        root: true,
+        assist: { enabled: false },
+        formatter: { enabled: false },
+        linter: {
+          enabled: true,
+          rules: {
+            recommended: false,
+            correctness: { noUnresolvedImports: "error" },
+          },
+        },
+      }),
+      "pkg/package.json": JSON.stringify({
+        name: "fixture-pkg",
+        private: true,
+        type: "module",
+        devDependencies: { vitest: "0.0.1-fixture" },
+      }),
+      "pkg/package-lock.json": lock,
+      "pkg/src/lib.mjs": "export const one = 1;\n",
+    });
+    try {
+      fs.writeFileSync(
+        path.join(dir, "pkg", "src", "lib.test.mjs"),
+        'import { it } from "vitest";\nimport { one } from "./lib.mjs";\nit("one", () => one);\n',
+      );
+      execFileSync("git", ["add", "pkg/src/lib.test.mjs"], {
+        cwd: dir,
+        env: gitEnv,
+      });
+      return runStaticAnalysisCheck({
+        tool: "biome",
+        rootDir: dir,
+        mode: "auto",
+        baseRef: "HEAD",
+        env: {
+          ...gitEnv,
+          npm_config_cache: cacheDir,
+          npm_config_offline: "true",
+          RUNNER_TEMP: workDir,
+        },
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  try {
+    const installed = run(
+      lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz"),
+    );
+    assert.equal(installed.ok, true);
+    assert.equal(installed.blockingFindings.length, 0);
+
+    const refused = run(
+      lockFor("https://example.invalid/vitest-0.0.1-fixture.tgz"),
+    );
+    assert.equal(refused.ok, false);
+    assert.ok(
+      refused.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"),
+    );
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
   }
 });

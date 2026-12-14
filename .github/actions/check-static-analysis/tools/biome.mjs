@@ -9,12 +9,13 @@ import path from "node:path";
 import { parseBiomeJsonFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { JS_TS_PATTERN } from "./git-snapshots.mjs";
+import { JS_TS_PATTERN, SKIP_DIRS_PATTERN } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
   assertValidJsonPayload,
   resolveTrustedNpmBinary,
 } from "./npm-provisioner.mjs";
+import { installTouchedPackageDependencies } from "./package-deps.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.9";
 
@@ -158,6 +159,15 @@ export function checkBiome(ctx) {
   } = ctx;
   /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string } | null} */
   let inv = null;
+  if (snapshot.changedAll) {
+    installTouchedPackageDependencies(
+      rootDir,
+      snapshot.changedAll.filter(
+        (p) => JS_TS_PATTERN.test(p) && !SKIP_DIRS_PATTERN.test(p),
+      ),
+      env,
+    );
+  }
   return runFileScopedRatchet({
     tool: "biome",
     rootDir,

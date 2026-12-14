@@ -88,7 +88,12 @@ function withProvisionLock(lockDir, fn) {
   }
 }
 
-function buildIsolatedNpmEnv(env, emptyNpmrc) {
+/**
+ * Copy `env` for an npm run that reads no user or global config and runs no lifecycle scripts.
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string} emptyNpmrc
+ */
+export function buildIsolatedNpmEnv(env, emptyNpmrc) {
   /** @type {NodeJS.ProcessEnv} */
   const installEnv = { ...env };
   delete installEnv.NPM_CONFIG_GLOBALCONFIG;
