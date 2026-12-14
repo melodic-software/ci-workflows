@@ -427,8 +427,8 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
       specStatus: "skipped",
       codeFindingsCount: 3,
       securityFindingsCount: 0,
-      failureReasons: ["[f](u)"],
-      holdReasons: ["[h](u)"],
+      failureReasons: ["[f](u) *a_b*"],
+      holdReasons: ["[h](u)", ...Array.from({ length: 20 }, () => "h")],
       degradedReasons: ["[d](u)"],
       findingsSummary: [
         {
@@ -456,8 +456,9 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     /Pull Request Review Passed/,
   );
   for (const line of [
-    "- Failure: &#91;f&#93;(u)",
+    "- Failure: &#91;f&#93;(u) \\*a\\_b\\*",
     "- Hold: &#91;h&#93;(u)",
+    "- (cut) 1 more not shown.",
     "- Degraded: &#91;d&#93;(u)",
     "- High-risk file: &#91;r&#93;(u).ts",
     "- Overlap with PR #100: src/new&#91;id&#93;.ts",

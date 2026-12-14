@@ -107,6 +107,78 @@ test("published findings are redacted before they are cut", async () => {
   }
 });
 
+test("unblock prompts redact review context before it is cut", async () => {
+  const factory = await load(
+    "packages/factory-core/src/slices/unblock/unblock.ts",
+  );
+  const automation = await load(
+    "packages/automation-core/src/capabilities/pull-request-unblocking/index.ts",
+  );
+  const { parseGitHubPrSnapshot } = await load(
+    "packages/automation-core/src/shared/code-hosting/index.ts",
+  );
+  const snapshot = parseGitHubPrSnapshot({
+    number: 1,
+    headSha: "112233445566",
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    unresolvedThreads: [],
+  });
+  for (const token of TOKENS) {
+    for (const text of [token, `${"x ".repeat(102)}${token}`]) {
+      const prompts = [
+        factory.buildUnblockPrompt({
+          prNumber: 1,
+          headSha: "a".repeat(40),
+          round: 1,
+          failingChecks: [],
+          reviewFindings: [{ severity: "error", path: "a.ts", message: text }],
+          unresolvedThreads: [{ authorLogin: "r", path: "a.ts", body: text }],
+        }),
+        automation.buildUnblockPrompt({
+          snapshot,
+          targetMode: "fix-checks",
+          failingChecks: [],
+          unresolvedThreadNotes: [text],
+        }).promptText,
+      ];
+      for (const prompt of prompts) {
+        assert.ok(prompt.includes("[REDACTED]"), prompt);
+        assert.ok(!prompt.includes(token.slice(0, 8)), prompt);
+      }
+    }
+  }
+});
+
+test("adapter output scrubbing applies the shared rules", async () => {
+  const { scrubCredentials } = await load(
+    "packages/factory-core/src/slices/adapters/adapter-security.mjs",
+  );
+  for (const token of TOKENS) {
+    assert.equal(scrubCredentials(`a ${token} b`), "a [REDACTED] b");
+  }
+  const value = filler(24);
+  assert.equal(scrubCredentials(`Bearer ${value}`), "Bearer [REDACTED]");
+  assert.equal(
+    scrubCredentials(`https://x-access-token:${value}@github.com/a/b`),
+    "https://x-access-token:[REDACTED]@github.com/a/b",
+  );
+  const line = JSON.stringify({ a: `x-access-token:${value}`, b: "c\\d" });
+  assert.deepEqual(JSON.parse(scrubCredentials(line)), {
+    a: "x-access-token:[REDACTED]",
+    b: "c\\d",
+  });
+  const pretty = JSON.stringify(
+    { a: `see x-access-token:${value}\n` },
+    null,
+    2,
+  );
+  assert.deepEqual(JSON.parse(scrubCredentials(pretty)), {
+    a: "see x-access-token:[REDACTED]\n",
+  });
+});
+
 test("the automation job log is redacted with the same rules", async () => {
   const { elideCiLog } = await load(
     "packages/automation-core/src/shared/runtime/log-elision.ts",

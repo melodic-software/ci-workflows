@@ -11,7 +11,7 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}\b/gu, "[REDACTED]"],
   [/\bBearer[ \t]+[A-Za-z0-9._~+/=-]{8,}/gu, "Bearer [REDACTED]"],
   [/(\bBearer[^\S\n]+)[A-Za-z0-9._~+/=-]{16,}/giu, "$1[REDACTED]"],
-  [/(x-access-token:)[^\s@]+/giu, "$1[REDACTED]"],
+  [/(x-access-token:)[^\s@"'\\]+/giu, "$1[REDACTED]"],
   [/\bAKIA[0-9A-Z]{16}\b/gu, "[REDACTED]"],
   [/\bAIza[0-9A-Za-z_-]{30,}/gu, "[REDACTED]"],
 ];

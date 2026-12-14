@@ -18,6 +18,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { redactSensitiveTokens } from "../../shared/token-redaction.ts";
 
 const DEFAULT_OWNED_CONFIG_KEYS = Object.freeze([
   "sandbox",
@@ -185,7 +186,7 @@ export function scrubCredentials(text, secretValues = []) {
   for (const pattern of TOKEN_SHAPES) {
     out = out.replaceAll(pattern, "[REDACTED]");
   }
-  return out;
+  return redactSensitiveTokens(out);
 }
 
 /**

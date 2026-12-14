@@ -9,6 +9,7 @@ import {
   sanitizeMultilineText,
 } from "#shared/presentation/index.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
+import { redactSensitiveTokens } from "#shared/runtime/token-redaction.ts";
 import type { NormalizedFailingCheck } from "./check-normalizer.ts";
 import type { UnblockTargetMode } from "./unblock-eligibility.ts";
 
@@ -94,7 +95,7 @@ export function buildUnblockPrompt(
     input.unresolvedThreadNotes.length > 0
   ) {
     const items = input.unresolvedThreadNotes.map(
-      (note) => `- ${sanitizeInlineText(note)}`,
+      (note) => `- ${redactSensitiveTokens(sanitizeInlineText(note))}`,
     );
     sections.push(`## Unresolved review threads\n${items.join("\n")}`);
   }

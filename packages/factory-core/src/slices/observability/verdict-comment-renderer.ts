@@ -37,7 +37,16 @@ export function sanitizeInlineCommentText(value: unknown): string {
 function sanitizeMarkdownText(value: unknown): string {
   return sanitizeInlineCommentText(value)
     .replaceAll("<", "&lt;")
-    .replaceAll("[", "&#91;");
+    .replaceAll("[", "&#91;")
+    .replaceAll(/[\\*_]/gu, "\\$&");
+}
+
+const MAX_REASONS = 20;
+
+function reasonLines(reasons: readonly string[]): string[] {
+  const lines = reasons.slice(0, MAX_REASONS).map((reason) => `- ${reason}`);
+  const omitted = reasons.length - lines.length;
+  return omitted > 0 ? [...lines, `- (cut) ${omitted} more not shown.`] : lines;
 }
 
 function boundCommentBody(body: string): string {
@@ -211,7 +220,7 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
       "<details open>",
       `<summary>ℹ️ Skipped AI stages (${degradedReasons.length})</summary>`,
       "",
-      ...degradedReasons.map((reason) => `- ${reason}`),
+      ...reasonLines(degradedReasons),
       "",
       "</details>",
     );
@@ -249,7 +258,7 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
       "<details open>",
       `<summary>❌ Failure reasons (${failureReasons.length})</summary>`,
       "",
-      ...failureReasons.map((reason) => `- ${reason}`),
+      ...reasonLines(failureReasons),
       "",
       "</details>",
     );
@@ -261,7 +270,7 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
       "<details open>",
       `<summary>⏸️ Hold reasons (${holdReasons.length})</summary>`,
       "",
-      ...holdReasons.map((reason) => `- ${reason}`),
+      ...reasonLines(holdReasons),
       "",
       "</details>",
     );

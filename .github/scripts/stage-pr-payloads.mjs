@@ -15,7 +15,18 @@ function inlineText(value) {
     .replaceAll("`", "'")
     .replaceAll("<", "&lt;")
     .replaceAll("[", "&#91;")
-    .replaceAll("]", "&#93;");
+    .replaceAll("]", "&#93;")
+    .replaceAll(/[\\*_]/gu, "\\$&");
+}
+
+const MAX_REASONS = 20;
+
+function reasonLines(label, reasons) {
+  const lines = reasons
+    .slice(0, MAX_REASONS)
+    .map((reason) => `- ${label}: ${inlineText(reason)}`);
+  const omitted = reasons.length - lines.length;
+  return omitted > 0 ? [...lines, `- (cut) ${omitted} more not shown.`] : lines;
 }
 
 function parseStageLegs(raw) {
@@ -335,9 +346,9 @@ export function runPrPayloadAction(kind, env = process.env) {
       Number(r.securityFindingsCount ?? 0) -
       findingsSummary.length;
     const detailLines = [
-      ...failureReasons.map((reason) => `- Failure: ${inlineText(reason)}`),
-      ...holdReasons.map((reason) => `- Hold: ${inlineText(reason)}`),
-      ...degradedReasons.map((reason) => `- Degraded: ${inlineText(reason)}`),
+      ...reasonLines("Failure", failureReasons),
+      ...reasonLines("Hold", holdReasons),
+      ...reasonLines("Degraded", degradedReasons),
       ...arr(hr).map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
       ...overlaps.map(
         (m) =>
