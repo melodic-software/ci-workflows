@@ -1659,6 +1659,7 @@ test("the log has one object for the leg with the documented fields and no crede
     "secret",
     "cli_version",
     "model",
+    "effort",
     "permission_mode",
     "started_at",
     "ended_at",
@@ -1683,6 +1684,7 @@ test("the log has one object for the leg with the documented fields and no crede
   assert.equal(stopped.message, "Credit balance is too low");
   assert.equal(stopped.exit_code, 1);
   assert.equal(stopped.num_turns, 0);
+  assert.equal(records[0].effort, "high");
   assert.equal(records[0].message, null);
   assert.equal(records[0].duration_ms, 1200);
   assert.equal(records[0].total_cost_usd, 0.0033);
@@ -1937,10 +1939,8 @@ test("an empty effort leaves --effort out; an invalid one still fails", async ()
   assert.equal(cliArgs(config).includes("--effort"), false);
   const set = cliArgs(readConfig(configEnv()));
   assert.equal(set[set.indexOf("--effort") + 1], "medium");
-  assert.throws(
-    () => readConfig(configEnv({ LANE_EFFORT: "High" })),
-    /effort/u,
-  );
+  const invalid = configEnv({ LANE_EFFORT: "High" });
+  assert.throws(() => readConfig(invalid), /effort/u);
 });
 
 test("the sandbox settings pass by default; sandbox false omits them; other values fail", async () => {
