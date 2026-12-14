@@ -688,6 +688,7 @@ jobs:
       - name: Revoke dossier lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
+        timeout-minutes: 1
         uses: $/.github/actions/revoke-lane-token
         with:
           token: ${{ steps.mint.outputs.token }}

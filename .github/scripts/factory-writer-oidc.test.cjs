@@ -161,6 +161,22 @@ test("factory-dossier revokes its lane token in a warning-only last step", () =>
   assert.equal(revoke.uses, "$/.github/actions/revoke-lane-token");
   assert.equal(revoke.if, `\${{ always() && steps.mint.outputs.token != '' }}`);
   assert.equal(revoke["continue-on-error"], true);
+  assert.equal(revoke["timeout-minutes"], 1);
   assert.deepEqual(revoke.with, { token: `\${{ steps.mint.outputs.token }}` });
-  assert.equal(revoke.run, undefined);
+
+  const action = parseWorkflow(
+    fs.readFileSync(
+      path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "revoke-lane-token",
+        "action.yml",
+      ),
+      "utf8",
+    ),
+  );
+  const [script] = action.runs.steps;
+  assert.equal(script.env?.LANE_TOKEN, `\${{ inputs.token }}`);
+  assert.equal(script.run, `bash "$GITHUB_ACTION_PATH/revoke.sh"`);
 });

@@ -12,7 +12,7 @@ http_status() {
   local method=$1 url=$2 code
   code=$(
     printf 'Authorization: Bearer %s\n' "$LANE_TOKEN" |
-      curl -sS --proto '=https' --connect-timeout 10 --max-time 30 -o /dev/null -w '%{http_code}' \
+      curl -sS --proto '=https' --connect-timeout 10 --max-time 15-o /dev/null -w '%{http_code}' \
         -X "$method" -H @- -H 'Accept: application/vnd.github+json' \
         -H 'X-GitHub-Api-Version: 2022-11-28' "$url"
   ) || true

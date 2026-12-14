@@ -57,6 +57,9 @@ if [[ "$status" == fail ]]; then
   echo "curl: (7) Failed to connect" >&2
   exit 7
 fi
+if [[ "$status" == silent ]]; then
+  exit 2
+fi
 [[ "$write_out" != '%{http_code}' ]] || printf '%s' "$status"
 EOF
 chmod +x "$FAKE_BIN/curl"
@@ -68,16 +71,17 @@ STDIN_LOG="$TMP/stdin.log"
 CONFIRMED="the lane token is confirmed revoked (DELETE 204, GET 401)"
 
 run_revoke() {
-  local delete_status=$1 get_status=$2 token=$3
+  local delete_status=$1 get_status=$2 token=$3 api_url=${4-https://api.example.test}
+  local -a api_env=(-u GITHUB_API_URL)
+  [[ -z "$api_url" ]] || api_env=("GITHUB_API_URL=$api_url")
   : >"$ARGV_LOG"
   : >"$CALL_LOG"
   : >"$STDIN_LOG"
   set +e
   output=$(
-    PATH="$FAKE_BIN:$PATH" FAKE_ARGV_LOG="$ARGV_LOG" FAKE_CALL_LOG="$CALL_LOG" FAKE_STDIN_LOG="$STDIN_LOG" \
-      FAKE_DELETE_STATUS="$delete_status" FAKE_GET_STATUS="$get_status" \
-      GITHUB_API_URL="https://api.example.test" LANE_TOKEN="$token" \
-      bash "$REVOKE_SH" 2>&1
+    env "${api_env[@]}" PATH="$FAKE_BIN:$PATH" FAKE_ARGV_LOG="$ARGV_LOG" FAKE_CALL_LOG="$CALL_LOG" \
+      FAKE_STDIN_LOG="$STDIN_LOG" FAKE_DELETE_STATUS="$delete_status" FAKE_GET_STATUS="$get_status" \
+      LANE_TOKEN="$token" bash "$REVOKE_SH" 2>&1
   )
   rc=$?
   set -e
@@ -117,6 +121,21 @@ assert_eq 1 "$(grep -cxF 'DELETE /installation/token: 000; then GET /installatio
   "logs 000 statuses when curl cannot connect"
 assert_eq 1 "$(grep -cxF '::warning::the lane token was not revoked (DELETE 000); it expires within the hour' <<<"$output")" \
   "warns on a curl failure"
+
+run_revoke silent silent "$TOKEN"
+assert_eq 0 "$rc" "curl with no output exits 0"
+assert_eq 1 "$(grep -cxF 'DELETE /installation/token: 000; then GET /installation/repositories: 000' <<<"$output")" \
+  "logs 000 statuses when curl prints no status"
+assert_eq 1 "$(grep -cxF '::warning::the lane token was not revoked (DELETE 000); it expires within the hour' <<<"$output")" \
+  "warns when curl prints no status"
+
+run_revoke 204 401 "$TOKEN" ""
+assert_eq "$(printf 'DELETE https://api.github.com/installation/token\nGET https://api.github.com/installation/repositories?per_page=1')" \
+  "$(cat "$CALL_LOG")" "defaults to the public API base URL"
+
+run_revoke 204 401 "$TOKEN" "https://ghe.example.test/api/v3"
+assert_eq "$(printf 'DELETE https://ghe.example.test/api/v3/installation/token\nGET https://ghe.example.test/api/v3/installation/repositories?per_page=1')" \
+  "$(cat "$CALL_LOG")" "joins paths under a GHES API base URL"
 
 run_revoke 204 401 ""
 assert_eq 0 "$rc" "empty token exits 0"
