@@ -113,20 +113,24 @@ test("a prefix at the end of a JSON string keeps the JSON valid", async () => {
   }
 });
 
-test("value rules cover spaced, empty-quoted, @-led and escaped-tab forms", async () => {
+test("value rules cover spaced, empty-quoted, quoted-@ and escaped-space forms", async () => {
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
     const value = filler(24);
-    for (const lead of [" ", "  ", '""', "''", '"@', "@"]) {
+    for (const lead of [" ", "  ", '""', "''", '"@']) {
       const out = redactSensitiveTokens(`x-access-token:${lead}${value}`);
       assert.ok(!out.includes(value), out);
     }
-    for (const [scheme, secret] of [
-      ["Bearer", filler(10)],
-      ["bearer", filler(24)],
+    const empty = "https://x-access-token:@github.com/o/r";
+    assert.equal(redactSensitiveTokens(empty), empty);
+    for (const [prefix, secret] of [
+      ["x-access-token:\t", value],
+      ["Bearer\t", filler(10)],
+      ["bearer\t", filler(24)],
+      ["bearer\r", filler(24)],
     ]) {
-      const tabbed = JSON.stringify({ a: `${scheme}\t${secret}` });
-      const { a } = JSON.parse(redactSensitiveTokens(tabbed));
+      const json = JSON.stringify({ a: `${prefix}${secret}` });
+      const { a } = JSON.parse(redactSensitiveTokens(json));
       assert.ok(!a.includes(secret), a);
     }
   }
@@ -144,6 +148,7 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
     '"',
     "'",
     "\\",
+    '\\"',
     "@",
     ",",
     "}",
@@ -160,7 +165,7 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
   let seed = 0x2f6e2b1;
   const next = (n) => {
     seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
-    return seed % n;
+    return (seed >>> 16) % n;
   };
   const text = () =>
     Array.from({ length: 1 + next(8) }, () => pieces[next(pieces.length)]).join(
@@ -174,6 +179,7 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
         JSON.stringify(doc),
         JSON.stringify(doc, null, 2),
         `${JSON.stringify(doc)}\n${JSON.stringify([text()])}`,
+        JSON.stringify(JSON.stringify(doc)),
       ]) {
         const out = redactSensitiveTokens(json);
         for (const line of json.includes("\n  ") ? [out] : out.split("\n")) {

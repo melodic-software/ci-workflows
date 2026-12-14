@@ -31,13 +31,13 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   ],
   [
     new RegExp(
-      String.raw`(${START}Bearer(?:[^\S\n]|\\t)+)[A-Za-z0-9._~+/=-]{16,}`,
+      String.raw`(${START}Bearer(?:[^\S\n]|\\[tr])+)[A-Za-z0-9._~+/=-]{16,}`,
       "giu",
     ),
     "$1[REDACTED]",
   ],
   [
-    /(x-access-token:[ \t]*(?:(?:\\?["']){1,2}(?=@?[^\s@"'\\,:{}[\]]))?@?)[^\s@"'\\]+/giu,
+    /(x-access-token:(?:[ \t]|\\t)*(?:(?:\\?["']){1,2}@?(?=[^\s@"'\\,:{}[\]]))?)[^\s@"'\\]+/giu,
     "$1[REDACTED]",
   ],
   [new RegExp(String.raw`${START}AKIA[0-9A-Z]{16}\b`, "gu"), "[REDACTED]"],
