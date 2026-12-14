@@ -188,7 +188,13 @@ test("Check out target checks out the default branch head and prints none of the
     assert.equal(git(target, "status", "--porcelain"), "");
     assert.ok(!fs.existsSync(path.join(target, "stale.txt")));
     assert.equal(git(target, "rev-parse", "--is-shallow-repository"), "true");
-    assert.match(result.log, /^::add-mask::\S+$/mu);
+    const header = Buffer.from(`x-access-token:${FIXTURE_TOKEN}`).toString(
+      "base64",
+    );
+    assert.match(result.log, new RegExp(`^::add-mask::${header}$`, "mu"));
+    const config = fs.readFileSync(path.join(target, ".git", "config"), "utf8");
+    assert.doesNotMatch(config, /extraheader|AUTHORIZATION/iu);
+    assert.ok(!config.includes(header) && !config.includes(FIXTURE_TOKEN));
   }));
 
 test("Check out target fails with a message that names no target content", () =>
@@ -261,7 +267,7 @@ function octokitShapedErrorCarryingTargetContent(args) {
         method: "POST",
         url: `https://api.github.test/repos/fixture-owner/fixture-repo/git/refs/heads/${FIXTURE_BRANCH}`,
         headers: { authorization: "token [REDACTED]" },
-        body: JSON.stringify(args),
+        body: JSON.stringify({ ...args, note: FIXTURE_CONTENT }),
       },
       response: { status: 503, data: { message: FIXTURE_CONTENT } },
     },
@@ -273,6 +279,7 @@ function fakeGithub({
   headCommit,
   prExists = false,
   failAt,
+  refAfterRead,
 }) {
   const calls = [];
   const record = (name, result) => async (args) => {
@@ -292,10 +299,12 @@ function fakeGithub({
   const github = {
     rest: {
       git: {
-        getRef: record(
-          "getRef",
-          branchHead ? { object: { sha: branchHead } } : notFound,
-        ),
+        getRef: record("getRef", () => {
+          const reads = calls.filter((call) => call.name === "getRef").length;
+          const sha = reads > 1 && refAfterRead ? refAfterRead : branchHead;
+          if (!sha) throw notFound;
+          return { object: { sha } };
+        }),
         getCommit: record("getCommit", headCommit),
         createBlob: record("createBlob", () => ({
           sha: `${++blobs}`.padStart(40, "a"),
@@ -348,7 +357,7 @@ async function runPublish(root, prepared, fake) {
     fake.calls.push({ name: "createTree", args });
     if (fake.failAt === "createTree")
       throw octokitShapedErrorCarryingTargetContent(args);
-    return { data: { sha: prepared.outputs.tree } };
+    return { data: { sha: fake.apiTree ?? prepared.outputs.tree } };
   };
   const { publishSyncPr } = require(publishModule);
   await publishSyncPr({
@@ -512,8 +521,8 @@ test("Open or update reviewed sync PR resets the branch to the default branch an
       fakeGithub({ branchHead: "d".repeat(40) }),
     );
     assertQuiet(run.logs);
-    assert.deepEqual(callNames(run.calls), ["getRef", "updateRef"]);
-    assert.equal(run.calls[1].args.sha, prepared.baseSha);
+    assert.deepEqual(callNames(run.calls), ["getRef", "getRef", "updateRef"]);
+    assert.equal(run.calls[2].args.sha, prepared.baseSha);
     assert.equal(run.outputs["pull-request-operation"], "none");
     assert.equal(run.outputs["pull-request-number"], undefined);
 
@@ -575,3 +584,136 @@ for (const [
     }
   });
 }
+
+async function withPrepared(fn) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
+  try {
+    return await fn(root, prepareSync(root));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("a sync branch on the current base with a different tree is reset", () =>
+  withPrepared(async (root, prepared) => {
+    const run = await runPublish(
+      root,
+      prepared,
+      fakeGithub({
+        branchHead: "d".repeat(40),
+        headCommit: {
+          tree: { sha: "f".repeat(40) },
+          parents: [{ sha: prepared.baseSha }],
+        },
+        prExists: true,
+      }),
+    );
+    assert.equal(
+      run.calls.find((call) => call.name === "updateRef").args.sha,
+      "c".repeat(40),
+    );
+    assert.equal(run.outputs["pull-request-operation"], "updated");
+  }));
+
+test("a sync branch that moves before the reset is left as pushed and fails the step", () =>
+  withPrepared(async (root, prepared) => {
+    const run = await runPublish(
+      root,
+      prepared,
+      fakeGithub({
+        branchHead: "d".repeat(40),
+        refAfterRead: "9".repeat(40),
+        headCommit: {
+          tree: { sha: "f".repeat(40) },
+          parents: [{ sha: prepared.baseSha }],
+        },
+      }),
+    );
+    assert.ok(!callNames(run.calls).includes("updateRef"));
+    assert.ok(!callNames(run.calls).includes("pulls.create"));
+    assert.match(
+      run.logs,
+      /failed: Publishing the sync PR stopped: the sync branch moved from d{40} during this run and was left as pushed\.$/u,
+    );
+  }));
+
+test("a tree the API builds differently from the prepared tree fails before any commit", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({});
+    fake.apiTree = "8".repeat(40);
+    const run = await runPublish(root, prepared, fake);
+    assert.ok(!callNames(run.calls).includes("createCommit"));
+    assert.ok(!callNames(run.calls).includes("createRef"));
+    assert.match(
+      run.logs,
+      /failed: Publishing the sync PR stopped: the API built tree 8{40}/u,
+    );
+  }));
+
+test("a PR a retried create already made for a new branch reports as created", () =>
+  withPrepared(async (root, prepared) => {
+    const run = await runPublish(
+      root,
+      prepared,
+      fakeGithub({ prExists: true }),
+    );
+    assert.ok(callNames(run.calls).includes("pulls.update"));
+    assert.equal(run.outputs["pull-request-operation"], "created");
+    assert.equal(run.outputs["pull-request-number"], "17");
+  }));
+
+test("every github-script entry in the per-target job contains a failing API without logging its request", async () => {
+  const actions = path.join(repoRoot, ".github", "actions");
+  const entries = [
+    ["publish-sync-pr/publish-pr.cjs", "publishSyncPr"],
+    ["reconcile-sync-branch/reconcile-branch.cjs", "reconcileSyncBranch"],
+    ["check-sync-merge-queue/check-queue.cjs", "checkSyncMergeQueue"],
+    ["enable-sync-automerge/arm-automerge.cjs", "enableSyncAutomerge"],
+  ];
+  const throwing = () =>
+    new Proxy(async () => {}, {
+      get: (_target, key) => (key === "then" ? undefined : throwing()),
+      apply: async (_target, _this, args) => {
+        throw octokitShapedErrorCarryingTargetContent(args[0] ?? {});
+      },
+    });
+  for (const [file, name] of entries) {
+    const logs = [];
+    const core = {
+      info: (message) => logs.push(message),
+      warning: (message) => logs.push(message),
+      setFailed: (message) => logs.push(message),
+      setOutput: () => {},
+      summary: { addRaw: () => ({ write: async () => {} }) },
+    };
+    const entry = require(path.join(actions, file))[name];
+    await entry({
+      github: throwing(),
+      core,
+      sleep: async () => {},
+      env: {
+        OWNER: "fixture-owner",
+        REPO: "fixture-repo",
+        BRANCH: SYNC_BRANCH,
+        BASE_SHA: "a".repeat(40),
+        BASE_TREE: "b".repeat(40),
+        PREPARED_TREE: "c".repeat(40),
+        PR_NUMBER: "17",
+        OPERATION: "created",
+        HEAD_SHA: "d".repeat(40),
+        HEAD_RETRY_SECONDS: "0",
+      },
+    }).catch((error) => {
+      logs.push(
+        `github-script prints a rejected error whole: ${util.inspect(error, { depth: null })}`,
+      );
+    });
+    assert.ok(logs.length > 0, `${name} must report the failure`);
+    assertQuiet(logs.join("\n"));
+    assert.doesNotMatch(
+      logs.join("\n"),
+      /rejected error/u,
+      `${name} must not reject`,
+    );
+  }
+});

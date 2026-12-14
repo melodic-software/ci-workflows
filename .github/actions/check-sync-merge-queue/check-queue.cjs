@@ -6,6 +6,16 @@ const { describeApiFailure } = require(
 );
 
 async function checkSyncMergeQueue({ github, core, env = process.env }) {
+  try {
+    await checkQueue({ github, core, env });
+  } catch (error) {
+    core.setFailed(
+      `Checking the merge queue stopped: ${describeApiFailure("a GitHub API call", error)}.`,
+    );
+  }
+}
+
+async function checkQueue({ github, core, env }) {
   const owner = env.OWNER;
   const repo = env.REPO;
   const headRefName = env.BRANCH;

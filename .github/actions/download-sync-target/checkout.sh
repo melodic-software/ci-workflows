@@ -13,6 +13,7 @@ fail() {
 basic="$(printf 'x-access-token:%s' "${TOKEN:?}" | base64 | tr -d '\n')"
 printf '::add-mask::%s\n' "$basic"
 export GIT_TERMINAL_PROMPT=0
+export GIT_LFS_SKIP_SMUDGE=1
 export GIT_CONFIG_COUNT=1
 export GIT_CONFIG_KEY_0="http.${server}/.extraheader"
 export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${basic}"

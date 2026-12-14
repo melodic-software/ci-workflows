@@ -13,9 +13,13 @@ const MAX_BODY_LENGTH = 65536;
 const TREE_CHUNK_SIZE = 100;
 
 class PublishFailure extends Error {
-  constructor(operation, error) {
-    super(describeApiFailure(operation, error));
+  constructor(message) {
+    super(message);
     this.name = "PublishFailure";
+  }
+
+  static of(operation, error) {
+    return new PublishFailure(describeApiFailure(operation, error));
   }
 }
 
@@ -24,7 +28,7 @@ async function attempt(operation, fn) {
     return await fn();
   } catch (error) {
     if (error instanceof PublishFailure) throw error;
-    throw new PublishFailure(operation, error);
+    throw PublishFailure.of(operation, error);
   }
 }
 
@@ -113,8 +117,8 @@ async function createSyncCommit({ github, core, owner, repo, env }) {
     ));
   }
   if (tree !== env.PREPARED_TREE) {
-    core.warning(
-      `The tree created through the API (${tree}) differs from the prepared tree (${env.PREPARED_TREE}).`,
+    throw new PublishFailure(
+      `the API built tree ${tree}, not the prepared tree ${env.PREPARED_TREE}`,
     );
   }
 
@@ -145,7 +149,7 @@ async function readBranchHead({ github, owner, repo, branch }) {
     return data.object.sha;
   } catch (error) {
     if (error.status === 404) return null;
-    throw new PublishFailure("read sync branch", error);
+    throw PublishFailure.of("read sync branch", error);
   }
 }
 
@@ -157,14 +161,22 @@ async function retryUnresolvedNode(fn, { retry, sleep }) {
       const unresolved =
         error.status === 422 && error.message?.includes(NODE_NOT_RESOLVED);
       if (!retry || !unresolved || tries >= 2) {
-        throw new PublishFailure("add labels", error);
+        throw PublishFailure.of("add labels", error);
       }
       await sleep(1000 * 2 ** tries);
     }
   }
 }
 
-async function createOrUpdatePull({ github, core, owner, repo, env, base }) {
+async function createOrUpdatePull({
+  github,
+  core,
+  owner,
+  repo,
+  env,
+  base,
+  branchIsNew,
+}) {
   let body = await attempt("read pull request body", () =>
     fs.readFileSync(env.BODY_PATH, "utf8"),
   );
@@ -191,7 +203,7 @@ async function createOrUpdatePull({ github, core, owner, repo, env, base }) {
     return { number: pull.number, url: pull.html_url, created: true };
   } catch (error) {
     if (!error.message?.includes(PR_ALREADY_EXISTS)) {
-      throw new PublishFailure("create pull request", error);
+      throw PublishFailure.of("create pull request", error);
     }
   }
   const pulls = await attempt("list pull requests", () =>
@@ -206,7 +218,7 @@ async function createOrUpdatePull({ github, core, owner, repo, env, base }) {
   );
   const existing = pulls.find((pull) => pull.head?.label === head);
   if (!existing) {
-    throw new PublishFailure("find the open sync pull request");
+    throw new PublishFailure("no open sync pull request was found");
   }
   const { data: pull } = await attempt("update pull request", () =>
     github.rest.pulls.update({
@@ -218,7 +230,7 @@ async function createOrUpdatePull({ github, core, owner, repo, env, base }) {
     }),
   );
   core.info(`Updated pull request #${pull.number}.`);
-  return { number: pull.number, url: pull.html_url, created: false };
+  return { number: pull.number, url: pull.html_url, created: branchIsNew };
 }
 
 async function publishSyncPr({
@@ -287,6 +299,12 @@ async function publish({ github, core, env, sleep }) {
       );
       core.info(`Created branch ${branch} at ${headSha}.`);
     } else {
+      const movedTo = await readBranchHead({ github, owner, repo, branch });
+      if (movedTo !== remoteHead) {
+        throw new PublishFailure(
+          `the sync branch moved from ${remoteHead} during this run and was left as pushed`,
+        );
+      }
       await attempt("update sync branch", () =>
         github.rest.git.updateRef({
           owner,
@@ -322,6 +340,7 @@ async function publish({ github, core, env, sleep }) {
     repo,
     env,
     base: target.default_branch,
+    branchIsNew: remoteHead === null,
   });
   const labels = (env.LABELS ?? "")
     .split(/[\n,]/u)
