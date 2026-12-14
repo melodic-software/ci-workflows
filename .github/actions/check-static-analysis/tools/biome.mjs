@@ -4,7 +4,6 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { parseBiomeJsonFindings } from "#automation-core/checks";
@@ -75,6 +74,21 @@ export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   };
 }
 
+const LAYERED_CONFIG_DIR_PREFIX = ".sa-biome-cfg-";
+
+/**
+ * Keep only biome's `×` error lines so the config error survives the 300-character
+ * detail cap, which the leading info diagnostics would otherwise fill.
+ * @param {string} stderr
+ */
+function biomeErrorDetail(stderr) {
+  const errorLines = String(stderr || "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("×"));
+  return errorLines.length > 0 ? errorLines.join(" ") : stderr;
+}
+
 /**
  * Execute `biome check --reporter=json` over `targets` in `cwd`, layering
  * `biome-complexity.json` when available and failing closed on execution/parse errors.
@@ -92,11 +106,11 @@ function runBiome(cwd, targets, inv, env) {
       const extendsList = inv.configPath
         ? [inv.configPath, inv.complexityPath]
         : [inv.complexityPath];
-      tempConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-biome-cfg-"));
+      tempConfigDir = fs.mkdtempSync(path.join(cwd, LAYERED_CONFIG_DIR_PREFIX));
       const tempConfigPath = path.join(tempConfigDir, "biome.json");
       fs.writeFileSync(
         tempConfigPath,
-        JSON.stringify({ root: true, extends: extendsList }),
+        JSON.stringify({ root: false, extends: extendsList }),
         "utf8",
       );
       args.push(`--config-path=${tempConfigPath}`);
@@ -115,9 +129,12 @@ function runBiome(cwd, targets, inv, env) {
       "biome",
       res.stdout || "",
       "object",
-      res.stderr || "",
+      biomeErrorDetail(res.stderr || ""),
     );
-    return parseBiomeJsonFindings(res.stdout || "", cwd);
+    const findings = parseBiomeJsonFindings(res.stdout || "", cwd);
+    if (!tempConfigDir) return findings;
+    const tempConfigPrefix = `${path.basename(tempConfigDir)}/`;
+    return findings.filter((f) => !f.file.startsWith(tempConfigPrefix));
   } finally {
     if (tempConfigDir) {
       fs.rmSync(tempConfigDir, { recursive: true, force: true });
