@@ -29,7 +29,6 @@ import {
 function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   const parts: string[] = [];
   if (typeof rec.excerpt === "string" && rec.excerpt) parts.push(rec.excerpt);
-  if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
   if (typeof rec.logTail === "string" && rec.logTail) parts.push(rec.logTail);
   if (typeof rec.text === "string" && rec.text) parts.push(rec.text);
   if (typeof rec.summary === "string" && rec.summary) parts.push(rec.summary);
@@ -42,6 +41,7 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
       }
     }
   }
+  if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
   return parts.join("\n");
 }
 

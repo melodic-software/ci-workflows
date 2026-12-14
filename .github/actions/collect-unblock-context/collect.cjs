@@ -139,7 +139,9 @@ async function collectFailingChecks({ github, repo, core, headSha }) {
             });
             annotations = (
               Array.isArray(annRes.data) ? annRes.data : []
-            ).filter((ann) => ann?.annotation_level !== "notice");
+            ).filter(
+              (ann) => !isActionsCheck || ann?.annotation_level !== "notice",
+            );
           } catch (err) {
             core.info(
               `Check annotations fetch skipped for ${check.name}: ${err.message || err}`,

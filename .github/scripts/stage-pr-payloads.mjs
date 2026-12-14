@@ -4,13 +4,17 @@ import process from "node:process";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 
-/** Keep model-written finding text on one line, with no HTML, link or image. */
+/**
+ * Keep model-written finding text on one line, with no HTML, link or image.
+ * The card renderer strips invisible characters after this runs, so escape single
+ * characters: a pair such as `](` could be hidden here and rejoined there.
+ */
 function findingText(value) {
   return String(value ?? "")
     .replaceAll(/\s+/gu, " ")
     .replaceAll("`", "'")
     .replaceAll("<", "&lt;")
-    .replaceAll("](", "]\\(");
+    .replaceAll("[", "&#91;");
 }
 
 function parseStageLegs(raw) {

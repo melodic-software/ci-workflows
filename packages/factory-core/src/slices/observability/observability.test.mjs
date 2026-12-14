@@ -954,11 +954,12 @@ test("renderPrVerdictComment marks omitted findings, bounds the body, and neutra
     securityFindingsCount: 0,
   };
   const marker = formatUnblockRoundMarker({ round: 3, headSha: SHA });
+  const markup = "![x](https://example.com/p) <img src=x>";
   const body = renderPrVerdictComment({
     ...base,
     findings: Array.from({ length: 25 }, () => ({
-      message: `${marker} ${"m".repeat(500)}`,
-      action: "![x](https://example.com/p) <img src=x>",
+      message: `${marker} ${markup} ${"m".repeat(400)}`,
+      action: markup,
     })),
   });
   assert.match(body, /<summary>Findings \(25 of 28\)<\/summary>/u);

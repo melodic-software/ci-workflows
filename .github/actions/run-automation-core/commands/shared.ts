@@ -2,6 +2,7 @@
  * Shared helpers for `.github/actions/run-automation-core` subcommand modules.
  */
 
+import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
   existsSync,
@@ -9,7 +10,6 @@ import {
   realpathSync,
 } from "node:fs";
 import path from "node:path";
-import process from "node:process";
 
 import {
   applyVerifierRoutingPolicy,
@@ -191,7 +191,7 @@ export function writeOutputs(
   for (const [key, value] of Object.entries(outputs)) {
     const text = String(value);
     if (text.includes("\n") || text.includes("\r")) {
-      const delimiter = `EOF_${key}_${process.pid}`;
+      const delimiter = `EOF_${key}_${randomUUID()}`;
       lines.push(`${key}<<${delimiter}`, text, delimiter);
     } else {
       lines.push(`${key}=${text}`);

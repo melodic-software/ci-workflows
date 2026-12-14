@@ -241,6 +241,46 @@ test("stage-workflow-payload replaces inline node -e and sed standards YAML pars
   ]);
 });
 
+test("the collected job log survives evaluate-unblock into the elide payload", async () => {
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const { executeCommandAsync } = await import(
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
+      .href
+  );
+  const tmpDir = makeTemporaryDirectory("unblock-elide-");
+  const evalPayload = path.join(tmpDir, "eval.json");
+  const elidePayload = path.join(tmpDir, "elide.json");
+  fs.writeFileSync(
+    evalPayload,
+    JSON.stringify({
+      unblockEnabled: true,
+      prNumber: 7,
+      headSha: "b".repeat(40),
+      failingChecks: [
+        {
+          name: "lint",
+          conclusion: "failure",
+          annotations: [{ message: "Process completed with exit code 1." }],
+          rawLog: "##[error]src/a.ts: unused import",
+        },
+      ],
+    }),
+    "utf8",
+  );
+  await executeCommandAsync({
+    command: "evaluate-unblock",
+    workspaceDir: tmpDir,
+    payloadFile: evalPayload,
+  });
+  stageWorkflowPayload("unblock-elide-payload", {
+    EVAL_PAYLOAD_FILE: evalPayload,
+    ELIDE_PAYLOAD: elidePayload,
+    ELIDED_LOG_FILE: path.join(tmpDir, "elided.log"),
+  });
+  const { logText } = JSON.parse(fs.readFileSync(elidePayload, "utf8"));
+  assert.match(logText, /exit code 1[\s\S]*unused import/u);
+});
+
 test("partitioned-leg-ops selects only incomplete handoff partitions", async () => {
   const { selectPendingPartitionsPlan } = await loadEsm(
     "partitioned-leg-ops.mjs",
@@ -374,7 +414,8 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
           severity: "info",
           path: "src/a.ts",
           line: 4,
-          message: "n\n\n</details>\n![x](https://example.com/p)",
+          message:
+            "n\n\n</details>\n![x](https://example.com/p) ![y]\u200B(https://example.com/q)",
         },
       ],
     }),
@@ -399,7 +440,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
   );
   assert.ok(
     commentRes.outputs["comment-body"]?.includes(
-      "- [info] src/a.ts:4 n &lt;/details> ![x]\\(https://example.com/p)\n",
+      "- [info] src/a.ts:4 n &lt;/details> !&#91;x](https://example.com/p) !&#91;y](https://example.com/q)\n",
     ),
   );
 });
