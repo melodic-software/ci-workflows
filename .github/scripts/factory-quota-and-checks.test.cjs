@@ -472,6 +472,38 @@ test("factory-pr-pipeline.yml wires vendor-decoupled switches, stale verifier pr
   );
 });
 
+test("factory-pr-pipeline.yml passes the partition shard count to the verdict comment payload", () => {
+  const { doc } = readWorkflow("factory-pr-pipeline.yml");
+  const stageSteps = Object.values(doc.jobs).flatMap((job) =>
+    (job.steps ?? []).filter(
+      (s) => s.name === "Stage PR verdict comment payload",
+    ),
+  );
+  assert.equal(
+    stageSteps.length,
+    1,
+    "expected one Stage PR verdict comment payload step",
+  );
+  assert.equal(
+    evaluate(String(stageSteps[0].env?.SHARD_COUNT), {
+      needs: { "resolve-pr-context": { outputs: { "shard-count": "3" } } },
+    }),
+    "3",
+  );
+
+  const context = doc.jobs["resolve-pr-context"];
+  assert.equal(
+    evaluate(String(context.outputs?.["shard-count"]), {
+      steps: { partition: { outputs: { "shard-count": "3" } } },
+    }),
+    "3",
+  );
+  assert.ok(
+    context.steps.some((s) => s.id === "partition"),
+    "expected a partition step in resolve-pr-context",
+  );
+});
+
 test("factory verdict comment shows the staged shard count", async () => {
   const { runPrPayloadAction } = await import(
     pathToFileURL(path.join(__dirname, "stage-pr-payloads.mjs")).href
