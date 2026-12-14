@@ -1,12 +1,14 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
+const {
+  runFactoryBashStep,
+  runFactoryScriptStep,
+} = require("./factory-script-test-helper.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -634,7 +636,12 @@ test("factory-work.yml publish-work opens ready PRs (draft: false) via run-facto
   const publishStep = doc.jobs["publish-work"].steps.find(
     (s) => s.id === "publish",
   );
-  assert.ok(prepareStep?.run, "expected prepare-pr-body step");
+  assert.equal(prepareStep?.uses, "$/.github/actions/run-factory-script");
+  assert.equal(prepareStep?.with?.runner, "bash");
+  assert.equal(
+    prepareStep?.with?.script,
+    "stage-workflow-payload:work-push-payload",
+  );
   assert.equal(normalizeStep?.uses, "$/.github/actions/run-factory-core");
   assert.equal(normalizeStep?.with?.command, "normalize-pr-body");
   assert.equal(publishStep?.uses, "$/.github/actions/publish-factory-work");
@@ -662,10 +669,8 @@ test("factory-work.yml publish-work opens ready PRs (draft: false) via run-facto
     const normalizedBodyFile = path.join(tmp, "pr-body.md");
     const ghOut = path.join(tmp, "gh-out");
     fs.writeFileSync(ghOut, "", "utf8");
-    const prep = spawnSync("bash", ["-c", prepareStep.run], {
-      encoding: "utf8",
+    const prep = runFactoryBashStep(prepareStep, {
       env: {
-        ...process.env,
         SELECTED_ISSUE: "42",
         REQUIRED_SECTIONS: requiredSections,
         ARTIFACT_NAME: artifactName,

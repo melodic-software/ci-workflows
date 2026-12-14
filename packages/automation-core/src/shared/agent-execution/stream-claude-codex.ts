@@ -1,0 +1,255 @@
+/**
+ * Stream event handlers for Claude Code (`stream-json`) and Codex CLI (`codex exec --json`).
+ */
+
+import {
+  buildCanonicalEvent,
+  buildRateLimitEvent,
+  toCanonicalTranscriptUsage,
+} from "./canonical-transcript.ts";
+import {
+  emptyAgentUsage,
+  extractResultCostUsd,
+  extractResultDurationMs,
+  mergeAgentUsage,
+} from "./stream-metadata.ts";
+import {
+  asRecord,
+  extractUsageFromRecord,
+  type MutableParseState,
+} from "./stream-state.ts";
+
+function recordClaudeAssistantBlock(
+  state: MutableParseState,
+  block: Record<string, unknown>,
+  model: string | undefined,
+): void {
+  const blockType = typeof block.type === "string" ? block.type : "";
+  if (blockType === "text" && typeof block.text === "string") {
+    state.textChunks.push(block.text);
+    state.events.push(
+      buildCanonicalEvent({
+        sequence: state.events.length,
+        harness: state.harness,
+        kind: "turn.assistant",
+        role: "assistant",
+        turn: state.turnsUsed,
+        ...(model !== undefined ? { model } : {}),
+        text: block.text,
+      }),
+    );
+    return;
+  }
+  if (blockType === "tool_use") {
+    state.events.push(
+      buildCanonicalEvent({
+        sequence: state.events.length,
+        harness: state.harness,
+        kind: "tool.call",
+        role: "assistant",
+        turn: state.turnsUsed,
+        ...(typeof block.name === "string" ? { toolName: block.name } : {}),
+        ...(typeof block.id === "string" ? { toolUseId: block.id } : {}),
+      }),
+    );
+  }
+}
+
+function handleClaudeRateLimit(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  const info = asRecord(obj.rate_limit_info) ?? obj;
+  const rateEvent = buildRateLimitEvent({
+    sequence: state.events.length,
+    harness: state.harness,
+    window:
+      typeof info.rateLimitType === "string" ? info.rateLimitType : "default",
+    status: typeof info.status === "string" ? info.status : "warning",
+    utilization: typeof info.utilization === "number" ? info.utilization : null,
+    rawResetsAt: info.resetsAt ?? info.resets_at,
+  });
+  state.events.push(rateEvent);
+  const resetsAt = rateEvent.rateLimit?.resetsAt;
+  if (resetsAt !== undefined && resetsAt !== null) {
+    state.resetsAt = resetsAt;
+  }
+}
+
+function handleClaudeResult(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  const usage = mergeAgentUsage(
+    emptyAgentUsage(),
+    extractUsageFromRecord(obj.usage),
+  );
+  state.usage = usage;
+  state.costUsd = extractResultCostUsd(obj) ?? state.costUsd;
+  state.durationMs = extractResultDurationMs(obj) ?? state.durationMs;
+  if (typeof obj.num_turns === "number") {
+    state.turnsUsed = Math.max(state.turnsUsed, Math.trunc(obj.num_turns));
+  }
+  if (obj.structured_output !== undefined) {
+    state.structuredOutput = obj.structured_output;
+  }
+  if (typeof obj.result === "string" && obj.result !== "") {
+    state.textChunks.push(obj.result);
+  }
+  if (obj.subtype === "error_max_turns") {
+    state.stopReasonHint = "max-turns";
+  }
+  if (Array.isArray(obj.errors)) {
+    for (const errText of obj.errors) {
+      if (typeof errText === "string") {
+        state.problems.push(errText);
+      }
+    }
+  }
+  state.events.push(
+    buildCanonicalEvent({
+      sequence: state.events.length,
+      harness: state.harness,
+      kind: "session.result",
+      usage: toCanonicalTranscriptUsage(usage),
+      costUsd: state.costUsd,
+      durationMs: state.durationMs,
+      ...(typeof obj.result === "string" ? { text: obj.result } : {}),
+      ...(obj.is_error === true ? { isError: true } : {}),
+      ...(state.stopReasonHint !== undefined
+        ? { stopReason: state.stopReasonHint }
+        : {}),
+    }),
+  );
+}
+
+/** Handles one parsed JSON event line from Claude Code CLI. */
+export function handleClaudeEvent(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  const eventType = typeof obj.type === "string" ? obj.type : "";
+  if (eventType === "system") {
+    const model = typeof obj.model === "string" ? obj.model : undefined;
+    if (model !== undefined) {
+      state.modelsUsed.add(model);
+    }
+    state.events.push(
+      buildCanonicalEvent({
+        sequence: state.events.length,
+        harness: state.harness,
+        kind: "session.start",
+        role: "system",
+        ...(model !== undefined ? { model } : {}),
+      }),
+    );
+    return;
+  }
+  if (eventType === "assistant") {
+    state.turnsUsed += 1;
+    const msg = asRecord(obj.message);
+    const model = typeof msg?.model === "string" ? msg.model : undefined;
+    if (model !== undefined) {
+      state.modelsUsed.add(model);
+    }
+    const content = Array.isArray(msg?.content) ? msg.content : [];
+    for (const entry of content) {
+      const block = asRecord(entry);
+      if (block !== null) {
+        recordClaudeAssistantBlock(state, block, model);
+      }
+    }
+    return;
+  }
+  if (eventType === "rate_limit_event") {
+    handleClaudeRateLimit(state, obj);
+    return;
+  }
+  if (eventType === "result") {
+    handleClaudeResult(state, obj);
+  }
+}
+
+/** Handles one parsed JSON event line from Codex CLI (`codex exec --json`). */
+export function handleCodexEvent(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  const eventType = typeof obj.type === "string" ? obj.type : "";
+  if (eventType === "thread.started") {
+    state.events.push(
+      buildCanonicalEvent({
+        sequence: state.events.length,
+        harness: state.harness,
+        kind: "session.start",
+        role: "system",
+      }),
+    );
+    return;
+  }
+  if (eventType === "turn.started") {
+    state.turnsUsed += 1;
+    return;
+  }
+  if (eventType === "item.completed") {
+    const item = asRecord(obj.item);
+    if (item === null) {
+      return;
+    }
+    const itemType = typeof item.type === "string" ? item.type : "";
+    if (itemType === "agent_message" && typeof item.text === "string") {
+      state.textChunks.push(item.text);
+      state.events.push(
+        buildCanonicalEvent({
+          sequence: state.events.length,
+          harness: state.harness,
+          kind: "turn.assistant",
+          role: "assistant",
+          turn: state.turnsUsed,
+          text: item.text,
+        }),
+      );
+      return;
+    }
+    state.events.push(
+      buildCanonicalEvent({
+        sequence: state.events.length,
+        harness: state.harness,
+        kind: "tool.result",
+        role: "tool",
+        toolName: itemType,
+        ...(typeof item.output === "string" ? { text: item.output } : {}),
+      }),
+    );
+    return;
+  }
+  if (eventType === "turn.completed") {
+    state.usage = mergeAgentUsage(
+      state.usage,
+      extractUsageFromRecord(obj.usage),
+    );
+    state.events.push(
+      buildCanonicalEvent({
+        sequence: state.events.length,
+        harness: state.harness,
+        kind: "session.result",
+        usage: toCanonicalTranscriptUsage(state.usage),
+      }),
+    );
+    return;
+  }
+  if (eventType === "error") {
+    const msg =
+      typeof obj.message === "string" ? obj.message : "Codex execution error";
+    state.problems.push(msg);
+    state.events.push(
+      buildCanonicalEvent({
+        sequence: state.events.length,
+        harness: state.harness,
+        kind: "error",
+        isError: true,
+        error: { message: msg },
+      }),
+    );
+  }
+}

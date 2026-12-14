@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { asWorkItemId } from "#shared/kernel/index.ts";
+import {
+  computeWorkItemBodySha256,
+  normalizeGitHubIssueSnapshot,
+} from "#shared/work-tracking/index.ts";
+import {
+  buildTriageInvestigationHandoffPayload,
+  evaluateTriageInvestigationChain,
+  evaluateWorkTriageAdmission,
+  evaluateWorkTriageDeduplication,
+  preclassifyWorkTriage,
+  renderTriageComment,
+  resolveTriageInvestigationHandoff,
+} from "./index.ts";
+
+test("work triage deduplicates unchanged body and linked open PRs with opaque WorkItemId", () => {
+  const issue = normalizeGitHubIssueSnapshot({
+    number: 1454,
+    title: "Fix triage dedup",
+    body: "## Summary\nFix it\n\n## Acceptance Criteria\n- [ ] Works",
+    state: "open",
+    user: { login: "alice" },
+    author_association: "MEMBER",
+    labels: ["agent-ready"],
+  });
+
+  const sha = computeWorkItemBodySha256(issue.body);
+  const unchanged = evaluateWorkTriageDeduplication({
+    workItem: issue,
+    openPullRequests: [],
+    lastTriagedBodySha: sha,
+  });
+  assert.equal(unchanged.skipTriage, true);
+  assert.equal(unchanged.reason, "body-unchanged");
+
+  const activePr = evaluateWorkTriageDeduplication({
+    workItem: issue,
+    openPullRequests: [
+      { number: 55, title: "Addresses #1454", headRefName: "work/item-1454" },
+    ],
+  });
+  assert.equal(activePr.skipTriage, true);
+  assert.equal(activePr.reason, "active-open-pr");
+  assert.deepEqual(activePr.matchingPrNumbers, [55]);
+});
+
+test("work triage admission, preclassification, and handoff preserve #1454/#1456 chain", () => {
+  const issue = normalizeGitHubIssueSnapshot({
+    number: 99,
+    title: "Add security audit schema migration",
+    body: "## Summary\nNeed schema migration\n\n## Acceptance Criteria\n- [ ] Schema validates",
+    state: "open",
+    user: { login: "alice" },
+    author_association: "OWNER",
+    labels: ["agent-ready"],
+  });
+
+  const admission = evaluateWorkTriageAdmission(issue);
+  assert.equal(admission.admitted, true);
+  assert.equal(admission.outcome, "ready");
+
+  const pre = preclassifyWorkTriage(issue);
+  assert.equal(pre.workType, "security");
+  assert.equal(pre.recommendedTier, "frontier");
+  assert.notEqual(pre.recommendedTier, "fast");
+
+  const step1 = evaluateTriageInvestigationChain({
+    workItemId: asWorkItemId("GH-99"),
+    admitted: true,
+    explorationCompleted: false,
+    researchCompleted: false,
+    existingFixVerified: false,
+    requiresResearch: true,
+  });
+  assert.equal(step1.nextAction, "explore");
+  assert.equal(step1.ownerCapability, "exploration");
+
+  const step2 = evaluateTriageInvestigationChain({
+    workItemId: asWorkItemId("GH-99"),
+    admitted: true,
+    explorationCompleted: true,
+    researchCompleted: false,
+    existingFixVerified: false,
+    requiresResearch: true,
+  });
+  assert.equal(step2.nextAction, "research");
+  assert.equal(step2.ownerCapability, "research");
+
+  const payload = buildTriageInvestigationHandoffPayload({
+    workItemRef: { provider: "github-issues", id: issue.id, url: issue.url },
+    nextAction: step1.nextAction,
+    bodySha256: "abc123",
+    summary: "Proceed with codebase exploration",
+  });
+  const resolved = resolveTriageInvestigationHandoff(payload);
+  assert.equal(resolved.ok, true);
+
+  const comment = renderTriageComment({
+    workItemId: issue.id,
+    outcome: "ready",
+    nextAction: "explore",
+    bodySha256: "abcdef123456",
+    summary: "Ready for exploration",
+    reasons: ["Acceptance criteria verified"],
+  });
+  assert.match(comment, /^<!-- automation-work-triage -->/m);
+  assert.match(comment, /<details>/);
+
+  const clarifyComment = renderTriageComment({
+    workItemId: issue.id,
+    outcome: "needs-clarification",
+    nextAction: "hold-human",
+    bodySha256: "abcdef123456",
+    summary: "Missing acceptance criteria",
+    reasons: ["Add verifiable acceptance checks"],
+  });
+  assert.match(clarifyComment, /<details open>/);
+});

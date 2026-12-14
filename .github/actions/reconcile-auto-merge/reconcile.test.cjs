@@ -8,7 +8,7 @@ const test = require("node:test");
 const {
   makeTemporaryDirectory,
 } = require("../../scripts/temporary-directories.cjs");
-const reconcile = require("./reconcile.cjs");
+const reconcile = require("./reconcile.mjs");
 
 function createFakeCore() {
   const outputs = {};

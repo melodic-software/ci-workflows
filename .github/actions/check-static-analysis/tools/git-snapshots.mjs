@@ -8,20 +8,33 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { normalizeFindingPath } from "#factory-core/checks";
+import { normalizeFindingPath } from "#automation-core/checks";
 
 export const SKIP_DIRS_PATTERN =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__|__pycache__|\.venv|\.git)\//u;
 export const LOCKFILE_PATTERN =
   /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.sum|uv\.lock|poetry\.lock|requirements[^/]*\.txt|packages\.lock\.json|Cargo\.lock|Gemfile\.lock|composer\.lock|pom\.xml|build\.gradle(?:\.kts)?)$/u;
 export const JS_TS_PATTERN = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
+export const AST_GREP_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 export const PY_PATTERN = /\.py$/u;
+export const GO_PATTERN = /\.go$/u;
+export const GO_MODULE_PATTERN = /(?:^|\/)go\.(?:mod|sum)$/u;
 
 /**
  * List tracked repository files via `git ls-files -z`, falling back to a recursive walk.
  * @param {string} rootDir
  * @returns {string[]}
  */
+function collectWalkFiles(rootDir, relDir, out) {
+  const absDir = relDir ? path.join(rootDir, relDir) : rootDir;
+  for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+    const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
+    if (SKIP_DIRS_PATTERN.test(`${rel}/`)) continue;
+    if (entry.isDirectory()) collectWalkFiles(rootDir, rel, out);
+    else if (entry.isFile()) out.push(rel);
+  }
+}
+
 export function listRepoFiles(rootDir) {
   const res = spawnSync("git", ["ls-files", "-z"], {
     cwd: rootDir,
@@ -36,17 +49,7 @@ export function listRepoFiles(rootDir) {
   }
   /** @type {string[]} */
   const out = [];
-  /** @param {string} relDir */
-  const walk = (relDir) => {
-    const absDir = relDir ? path.join(rootDir, relDir) : rootDir;
-    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
-      const rel = relDir ? `${relDir}/${entry.name}` : entry.name;
-      if (SKIP_DIRS_PATTERN.test(`${rel}/`)) continue;
-      if (entry.isDirectory()) walk(rel);
-      else if (entry.isFile()) out.push(rel);
-    }
-  };
-  walk("");
+  collectWalkFiles(rootDir, "", out);
   return out;
 }
 
@@ -67,7 +70,10 @@ export function resolveGitBaseRef(rootDir, rawBaseRef) {
     const check = spawnSync(
       "git",
       ["rev-parse", "--verify", "--quiet", `${candidate}^{commit}`],
-      { cwd: rootDir, stdio: "ignore" },
+      {
+        cwd: rootDir,
+        stdio: "ignore",
+      },
     );
     if (check.status === 0) return candidate;
   }
@@ -106,7 +112,7 @@ export function listChangedFiles(rootDir, resolvedBaseRef) {
  * @param {readonly string[]} files
  */
 export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-sa-base-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-base-"));
   /** @type {string[]} */
   const staged = [];
   for (const rel of files) {
@@ -233,7 +239,11 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
       const res = spawnSync(
         "git",
         ["ls-tree", "-r", "--name-only", "-z", resolvedBaseRef],
-        { cwd: rootDir, encoding: "buffer", maxBuffer: 16 * 1024 * 1024 },
+        {
+          cwd: rootDir,
+          encoding: "buffer",
+          maxBuffer: 16 * 1024 * 1024,
+        },
       );
       cachedBaseTree =
         res.status === 0 && res.stdout

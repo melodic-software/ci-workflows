@@ -425,18 +425,13 @@ jobs:
           payload-file: ${{ runner.temp }}/sweep-findings-input.json
 
       - name: Stage root-cause proposal drafts payload
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           AGGREGATE_RESULT_JSON: ${{ steps.aggregate.outputs.result-json }}
           PROPOSALS_INPUT: ${{ runner.temp }}/sweep-proposals-input.json
-        run: |
-          set -euo pipefail
-          node -e '
-            const fs = require("node:fs");
-            fs.writeFileSync(process.env.PROPOSALS_INPUT, JSON.stringify({
-              aggregateResultJson: process.env.AGGREGATE_RESULT_JSON || "",
-            }), "utf8");
-          '
+        with:
+          runner: bash
+          script: stage-workflow-payload:simplify-gate-payload
 
       - name: Render root-cause proposal issue drafts
         id: render-proposals
@@ -469,31 +464,16 @@ jobs:
 
       - name: Stage replenishment summary payload
         id: record
-        shell: bash
+        uses: $/.github/actions/run-factory-script
         env:
           BUFFERED_COUNT: ${{ steps.collect.outputs.buffered-count }}
           TARGET_BATCH: ${{ needs.select-sweep-window.outputs.conwip-target-batch }}
           PROPOSALS_OPENED: ${{ steps.emit-proposals.outputs.proposals-opened || '0' }}
           SUMMARY_PAYLOAD: ${{ runner.temp }}/factory-sweep-conwip-summary.json
-        run: |
-          set -euo pipefail
-          echo "findings-buffered=${BUFFERED_COUNT:-0}" >>"$GITHUB_OUTPUT"
-          node -e '
-            const fs = require("node:fs");
-            const batch = process.env.TARGET_BATCH || "0";
-            const buffered = process.env.BUFFERED_COUNT || "0";
-            const opened = process.env.PROPOSALS_OPENED || "0";
-            fs.writeFileSync(process.env.SUMMARY_PAYLOAD, JSON.stringify({
-              stageId: "factory-sweep (conwip-replenishment)",
-              status: "pass",
-              summary: "Target replenishment batch " + batch + " with " + buffered + " buffered finding(s), " + opened + " proposal(s) opened",
-              metrics: {
-                targetReplenishmentBatch: Number(batch),
-                bufferedFindingsCandidates: Number(buffered),
-                rootCauseProposalsOpened: Number(opened),
-              },
-            }));
-          '
+          STAGE_LABEL: factory-sweep
+        with:
+          runner: bash
+          script: stage-workflow-payload:simplify-open-pr-payload
 
       - name: Write replenishment step summary
         uses: $/.github/actions/run-factory-core

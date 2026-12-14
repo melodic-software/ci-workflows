@@ -22,10 +22,28 @@ MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
 LANE_AUTHOR = "github-actions[bot]"
 PIPELINE_VERDICT_MARKER = "<!-- factory-pr-pipeline-verdict -->"
-PIPELINE_VERDICT_META_RE = re.compile(
-    r"^<!-- factory-pr-pipeline-verdict:v1 ([^\n]+) -->$"
+AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->"
+PIPELINE_VERDICT_MARKERS = frozenset(
+    {AUTOMATION_VERDICT_MARKER, PIPELINE_VERDICT_MARKER}
 )
-PRE_AI_PROVENANCES = frozenset({"factory-off-deterministic", "degraded-deterministic"})
+PIPELINE_VERDICT_META_PAIRS = {
+    AUTOMATION_VERDICT_MARKER: re.compile(
+        r"^<!-- automation-review-pull-request:v1 ([^\n]+) -->$"
+    ),
+    PIPELINE_VERDICT_MARKER: re.compile(
+        r"^<!-- factory-pr-pipeline-verdict:v1 ([^\n]+) -->$"
+    ),
+}
+PIPELINE_VERDICT_META_RE = re.compile(
+    r"^<!-- (?:automation-review-pull-request|factory-pr-pipeline-verdict):v1 ([^\n]+) -->$"
+)
+PRE_AI_PROVENANCES = frozenset(
+    {
+        "automation-off-deterministic",
+        "factory-off-deterministic",
+        "degraded-deterministic",
+    }
+)
 REVIEW_STALL_DAYS = 3
 SUMMARY_COLUMNS = (
     "Tool",
@@ -169,9 +187,12 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
 
 def _pipeline_verdict_lane_clean(lane: str, sha: str, body: str) -> bool:
     lines = body.splitlines()
-    if len(lines) < 2 or lines[0] != PIPELINE_VERDICT_MARKER:
+    if len(lines) < 2:
         return False
-    match = PIPELINE_VERDICT_META_RE.match(lines[1])
+    meta_re = PIPELINE_VERDICT_META_PAIRS.get(lines[0])
+    if meta_re is None:
+        return False
+    match = meta_re.match(lines[1])
     if not match:
         return False
     meta = dict(pair.split("=", 1) for pair in match.group(1).split() if "=" in pair)

@@ -4,9 +4,11 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
-import { parseBiomeJsonFindings } from "#factory-core/checks";
+import { parseBiomeJsonFindings } from "#automation-core/checks";
+
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
 import {
@@ -18,18 +20,18 @@ import {
 const PINNED_BIOME_VERSION = "2.6.9";
 
 /**
- * Resolve `biome` trusted command and config path.
+ * Resolve `biome` trusted command, base config, and optional complexity preset path.
  * @param {string} rootDir
  * @param {string} standardsDir
  * @param {NodeJS.ProcessEnv} env
  */
-function resolveBiomeInvocation(rootDir, standardsDir, env) {
+export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   const cmd = resolveTrustedNpmBinary(
     "biome",
     `@biomejs/biome@${PINNED_BIOME_VERSION}`,
     env,
   );
-  const candidates = [
+  const baseCandidates = [
     path.join(rootDir, "biome.json"),
     path.join(rootDir, "biome.jsonc"),
     standardsDir ? path.join(standardsDir, "biome.jsonc") : "",
@@ -38,31 +40,89 @@ function resolveBiomeInvocation(rootDir, standardsDir, env) {
       ? path.join(standardsDir, "components", "biome", "biome.json")
       : "",
   ].filter(Boolean);
-  const configPath = candidates.find((p) => fs.existsSync(p)) ?? "";
-  return { cmd, configPath };
+  const configPath = baseCandidates.find((p) => fs.existsSync(p)) ?? "";
+
+  const complexityCandidates = [
+    path.join(
+      rootDir,
+      ".github",
+      "standards",
+      "biome",
+      "biome-complexity.json",
+    ),
+    standardsDir
+      ? path.join(standardsDir, "components", "biome", "biome-complexity.json")
+      : "",
+  ].filter(Boolean);
+  const complexityPath =
+    complexityCandidates.find((p) => fs.existsSync(p)) ?? "";
+
+  let alreadyExtendsComplexity = false;
+  if (configPath && complexityPath) {
+    try {
+      alreadyExtendsComplexity = /biome-complexity\.json/u.test(
+        fs.readFileSync(configPath, "utf8"),
+      );
+    } catch {
+      alreadyExtendsComplexity = false;
+    }
+  }
+
+  return {
+    cmd,
+    configPath,
+    complexityPath: alreadyExtendsComplexity ? "" : complexityPath,
+  };
 }
 
 /**
- * Execute `biome check --reporter=json` over `targets` in `cwd`, failing closed on execution/parse errors.
+ * Execute `biome check --reporter=json` over `targets` in `cwd`, layering
+ * `biome-complexity.json` when available and failing closed on execution/parse errors.
  * @param {string} cwd
  * @param {readonly string[]} targets
- * @param {{ readonly cmd: readonly string[]; readonly configPath: string }} inv
+ * @param {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string }} inv
  * @param {NodeJS.ProcessEnv} env
  */
 function runBiome(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
   const args = [...inv.cmd.slice(1), "check", "--reporter=json"];
-  if (inv.configPath) args.push(`--config-path=${inv.configPath}`);
-  args.push(...targets);
-  const res = spawnSync(inv.cmd[0], args, {
-    cwd,
-    env,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  assertProcessSucceeded("biome", res, [0, 1]);
-  assertValidJsonPayload("biome", res.stdout || "", "object");
-  return parseBiomeJsonFindings(res.stdout || "", cwd);
+  let tempConfigDir = "";
+  try {
+    if (inv.complexityPath) {
+      const extendsList = inv.configPath
+        ? [inv.configPath, inv.complexityPath]
+        : [inv.complexityPath];
+      tempConfigDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-biome-cfg-"));
+      const tempConfigPath = path.join(tempConfigDir, "biome.json");
+      fs.writeFileSync(
+        tempConfigPath,
+        JSON.stringify({ root: true, extends: extendsList }),
+        "utf8",
+      );
+      args.push(`--config-path=${tempConfigPath}`);
+    } else if (inv.configPath) {
+      args.push(`--config-path=${inv.configPath}`);
+    }
+    args.push(...targets);
+    const res = spawnSync(inv.cmd[0], args, {
+      cwd,
+      env,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    assertProcessSucceeded("biome", res, [0, 1]);
+    assertValidJsonPayload(
+      "biome",
+      res.stdout || "",
+      "object",
+      res.stderr || "",
+    );
+    return parseBiomeJsonFindings(res.stdout || "", cwd);
+  } finally {
+    if (tempConfigDir) {
+      fs.rmSync(tempConfigDir, { recursive: true, force: true });
+    }
+  }
 }
 
 /**
@@ -79,7 +139,7 @@ export function checkBiome(ctx) {
     standardsDir,
     includePlugins,
   } = ctx;
-  /** @type {{ readonly cmd: readonly string[]; readonly configPath: string } | null} */
+  /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string } | null} */
   let inv = null;
   return runFileScopedRatchet({
     tool: "biome",

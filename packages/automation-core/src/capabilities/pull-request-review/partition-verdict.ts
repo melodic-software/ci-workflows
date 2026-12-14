@@ -1,0 +1,172 @@
+/**
+ * Pure per-partition structured review validator and lane reducer for `verdict-reducer.ts`.
+ * Zero Node builtins, zero I/O.
+ */
+
+import type {
+  CoverageMode,
+  IndexedPartitionContract,
+  PartitionValidationResult,
+  PartitionVerdictEntry,
+  ReviewFindingRecord,
+  ValidatePartitionReviewParams,
+} from "./verdict-types.ts";
+
+export const CODE_VERDICT_PRIORITY = Object.freeze({
+  fail: 4,
+  "changes-requested": 3,
+  escalate: 2,
+  pass: 1,
+});
+
+export const SECURITY_VERDICT_PRIORITY = Object.freeze({
+  fail: 3,
+  escalate: 2,
+  pass: 1,
+});
+
+/** Normalize a repository-relative path for set comparison. */
+export function normalizeReviewedPath(p: unknown): string {
+  return String(p ?? "")
+    .trim()
+    .replace(/^\.\//u, "")
+    .replaceAll("\\", "/");
+}
+
+function failPartition(reason: string): PartitionValidationResult {
+  return Object.freeze({
+    ok: false,
+    verdict: "fail",
+    reason,
+    findings: Object.freeze([]),
+  });
+}
+
+/** Validate a single partition's structured review JSON against its manifest contract. */
+export function validatePartitionReviewOutput({
+  lane,
+  partition,
+  entry,
+  headSha,
+  expectedCoverageMode,
+}: ValidatePartitionReviewParams): PartitionValidationResult {
+  const partitionLabel = `${lane} ${partition.partitionId}`;
+  if (!entry?.data || typeof entry.data !== "object") {
+    return failPartition(
+      `${partitionLabel}: missing structured verdict artifact (credential legs failed or exhausted)`,
+    );
+  }
+  const data = entry.data;
+  if (data.head_sha !== headSha) {
+    return failPartition(
+      `${partitionLabel}: head_sha mismatch (${String(data.head_sha)} != ${headSha})`,
+    );
+  }
+  if (data.coverage_mode !== expectedCoverageMode) {
+    return failPartition(
+      `${partitionLabel}: coverage_mode mismatch (${String(data.coverage_mode)} != ${expectedCoverageMode})`,
+    );
+  }
+
+  const reviewedSet = new Set(
+    Array.isArray(data.files_reviewed)
+      ? data.files_reviewed.map(normalizeReviewedPath).filter(Boolean)
+      : [],
+  );
+  const missing = (partition.requiredFilesReviewed ?? [])
+    .map(normalizeReviewedPath)
+    .filter((f) => Boolean(f) && !reviewedSet.has(f));
+  if (missing.length > 0) {
+    return failPartition(
+      `${partitionLabel}: files_reviewed omitted ${missing.length} required file(s) (${missing.slice(0, 3).join(", ")})`,
+    );
+  }
+
+  const allowed =
+    lane === "code-review" ? CODE_VERDICT_PRIORITY : SECURITY_VERDICT_PRIORITY;
+  const verdict = String(data.verdict ?? "");
+  const findings = Object.freeze(
+    Array.isArray(data.findings) ? data.findings : [],
+  );
+  if (!Object.hasOwn(allowed, verdict) || verdict === "fail") {
+    if (lane === "security-review" && verdict === "fail") {
+      return Object.freeze({
+        ok: true,
+        verdict: "fail",
+        reason: `${partitionLabel}: security review reported fail`,
+        findings,
+      });
+    }
+    return failPartition(`${partitionLabel}: unexpected verdict '${verdict}'`);
+  }
+  return Object.freeze({ ok: true, verdict, reason: "", findings });
+}
+
+export interface ReducePartitionLaneResult {
+  readonly verdict: string;
+  readonly missingPartitionIds: readonly string[];
+  readonly hasNonMissingFailure: boolean;
+}
+
+/** Reduce per-partition verdicts for a single review lane. */
+export function reducePartitionLane(params: {
+  readonly lane: "code-review" | "security-review";
+  readonly partitions: readonly IndexedPartitionContract[];
+  readonly verdictsByPartition: Readonly<
+    Record<string, PartitionVerdictEntry | null>
+  >;
+  readonly priorityTable: Readonly<Record<string, number>>;
+  readonly headSha: string;
+  readonly expectedCoverageMode: CoverageMode;
+  readonly failureReasons: string[];
+  readonly findingsOut: ReviewFindingRecord[];
+}): ReducePartitionLaneResult {
+  const {
+    lane,
+    partitions,
+    verdictsByPartition,
+    priorityTable,
+    headSha,
+    expectedCoverageMode,
+    failureReasons,
+    findingsOut,
+  } = params;
+  if (partitions.length === 0) {
+    failureReasons.push(`${lane}: no partitions present in summary`);
+    return {
+      verdict: "fail",
+      missingPartitionIds: [],
+      hasNonMissingFailure: true,
+    };
+  }
+  let worstPriority = 0;
+  let laneVerdict = "skip";
+  let hasNonMissingFailure = false;
+  const missingPartitionIds: string[] = [];
+  for (const partition of partitions) {
+    const entry =
+      verdictsByPartition[partition.partitionId] ??
+      verdictsByPartition[partition.id] ??
+      null;
+    const isMissing = !entry?.data || typeof entry.data !== "object";
+    if (isMissing) missingPartitionIds.push(partition.partitionId);
+    const res = validatePartitionReviewOutput({
+      lane,
+      partition,
+      entry,
+      headSha,
+      expectedCoverageMode,
+    });
+    if (!isMissing && res.verdict !== "pass") {
+      hasNonMissingFailure = true;
+    }
+    if (res.reason) failureReasons.push(res.reason);
+    findingsOut.push(...res.findings);
+    const p = priorityTable[res.verdict] ?? priorityTable.fail ?? 4;
+    if (p > worstPriority) {
+      worstPriority = p;
+      laneVerdict = res.verdict;
+    }
+  }
+  return { verdict: laneVerdict, missingPartitionIds, hasNonMissingFailure };
+}

@@ -395,13 +395,21 @@ test("factory-pr-pipeline.yml wires vendor-decoupled switches, stale verifier pr
     "promote-stale-verifiers: 'true'",
     "is-same-repo",
     "high-risk-files",
-    "degradedReasons",
+    "pr-verdict-comment-payload",
   ]) {
     assert.ok(
       text.includes(token),
       `factory-pr-pipeline.yml must include ${token}`,
     );
   }
+  const prPayloadsText = fs.readFileSync(
+    path.join(REPO_ROOT, ".github", "scripts", "stage-pr-payloads.mjs"),
+    "utf8",
+  );
+  assert.ok(
+    prPayloadsText.includes("degradedReasons"),
+    "stage-pr-payloads.mjs must forward degradedReasons",
+  );
 
   const credStep = doc.jobs["resolve-pr-context"].steps.find(
     (s) => s.id === "cred",

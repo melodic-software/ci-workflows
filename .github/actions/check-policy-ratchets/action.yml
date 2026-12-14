@@ -1,0 +1,66 @@
+name: Check Policy Ratchets
+description: >-
+  Evaluate policy ratchets (`bidiUnicode`, `contextBudgetsKb`, `maxInlineRunLines`,
+  `maxInlineScriptLines`, `maxParams`, `noDeepParentTraversal`, `cantFailTests`,
+  and diff-scoped surviving-mutant reporting) via `@melodic-software/automation-core`
+  using monotonic comparison against the PR base ref.
+
+inputs:
+  config-path:
+    description: >-
+      Repository-relative path to `automation.json`, `.github/automation.json`,
+      or legacy `.factory.json`; empty probes the default precedence order.
+    required: false
+    default: ''
+  mode:
+    description: >-
+      Enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
+      `bidiUnicode` always blocks while structural ratchets fail closed on new or
+      regressed violations versus `base-ref`.
+    required: false
+    default: auto
+  base-ref:
+    description: PR base branch ref used for ratchet regression comparison; empty skips base diffing.
+    required: false
+    default: ${{ github.base_ref }}
+  mutation-report-path:
+    description: Optional path to a diff-scoped mutation test JSON report for advisory reporting.
+    required: false
+    default: ''
+  token:
+    description: >-
+      Token used strictly in the isolated base-ref fetch step for private
+      repositories. Never exposed to the checker step.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  outcome:
+    description: Final ratchet outcome (`success` or `failure`).
+    value: ${{ steps.run.outputs.outcome }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Fetch PR base ref for ratchet comparison
+      if: ${{ inputs.base-ref != '' }}
+      shell: bash
+      env:
+        BASE_REF: ${{ inputs.base-ref }}
+        GIT_TOKEN: ${{ inputs.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+      run: bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch
+
+    - name: Evaluate policy ratchets
+      id: run
+      shell: bash
+      env:
+        AUTOMATION_CONFIG_PATH: ${{ inputs.config-path }}
+        POLICY_RATCHETS_MODE: ${{ inputs.mode }}
+        BASE_REF: ${{ inputs.base-ref }}
+        MUTATION_REPORT_PATH: ${{ inputs.mutation-report-path }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

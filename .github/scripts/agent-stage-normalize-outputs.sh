@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${GITHUB_OUTPUT:?}"
+claude_outcome="${CLAUDE_OUTCOME:-}"
+if [[ -n "$claude_outcome" && "$claude_outcome" != "skipped" ]]; then
+  effective_outcome="${claude_outcome:-failure}"
+  failure_class="${CLAUDE_CLASS:-}"
+  handoff="${CLAUDE_HANDOFF:-false}"
+  handoff_reason="${CLAUDE_HANDOFF_REASON:-}"
+  credential_resets="${CLAUDE_RESETS:-}"
+  turns_used="${CLAUDE_TURNS:-0}"
+  models_used="${CLAUDE_MODELS:-}"
+  credential="${CLAUDE_CRED:-}"
+  execution_file="${CLAUDE_EXEC_FILE:-}"
+  execution_file_clean="${CLAUDE_EXEC_CLEAN:-false}"
+  otel_file="${CLAUDE_OTEL_FILE:-}"
+  log_file="${CLAUDE_LOG_FILE:-}"
+  structured_output_file="${CLAUDE_STRUCTURED:-}"
+else
+  effective_outcome="${ADAPTER_OUTCOME:-}"
+  failure_class="${ADAPTER_CLASS:-}"
+  if [[ "${ADAPTER_STEP_OUTCOME:-}" != "success" || "$effective_outcome" != "success" ]]; then
+    effective_outcome="failure"
+  fi
+  handoff="${ADAPTER_HANDOFF:-false}"
+  handoff_reason="${ADAPTER_HANDOFF_REASON:-}"
+  credential_resets="${ADAPTER_RESETS:-}"
+  turns_used="${ADAPTER_TURNS:-0}"
+  models_used="${ADAPTER_MODELS:-}"
+  credential="${ADAPTER_CRED:-}"
+  execution_file="${ADAPTER_EXEC_FILE:-}"
+  execution_file_clean="${ADAPTER_EXEC_CLEAN:-false}"
+  otel_file="${ADAPTER_OTEL_FILE:-}"
+  log_file="${ADAPTER_LOG_FILE:-}"
+  structured_output_file="${ADAPTER_STRUCTURED:-}"
+fi
+
+if [[ "$effective_outcome" == "success" && -z "$failure_class" &&
+  -n "${JSON_SCHEMA_FILE:-}" && -z "$structured_output_file" ]]; then
+  effective_outcome="failure"
+  failure_class="review-unposted"
+fi
+
+{
+  echo "outcome=${effective_outcome}"
+  echo "failure-class=${failure_class}"
+  echo "handoff=${handoff}"
+  echo "handoff-reason=${handoff_reason}"
+  echo "credential-resets=${credential_resets}"
+  echo "turns-used=${turns_used}"
+  echo "models-used=${models_used}"
+  echo "credential=${credential}"
+  echo "execution-file=${execution_file}"
+  echo "execution-file-clean=${execution_file_clean}"
+  echo "otel-file=${otel_file}"
+  echo "log-file=${log_file}"
+  echo "structured-output-file=${structured_output_file}"
+} >>"$GITHUB_OUTPUT"

@@ -119,8 +119,9 @@ runs:
         github-token: ${{ inputs.token }}
         script: |
           const path = require("node:path");
-          const reconcile = require(
-            path.join(process.env.ACTION_PATH, "reconcile.cjs"),
+          const { pathToFileURL } = require("node:url");
+          const reconcile = await import(
+            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
           );
           await reconcile.fetchState({ github, context, env: process.env });
 
@@ -145,8 +146,9 @@ runs:
         github-token: ${{ inputs.token }}
         script: |
           const path = require("node:path");
-          const reconcile = require(
-            path.join(process.env.ACTION_PATH, "reconcile.cjs"),
+          const { pathToFileURL } = require("node:url");
+          const reconcile = await import(
+            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
           );
           await reconcile.arm({ github, core, env: process.env });
 
@@ -163,8 +165,9 @@ runs:
         github-token: ${{ inputs.token }}
         script: |
           const path = require("node:path");
-          const reconcile = require(
-            path.join(process.env.ACTION_PATH, "reconcile.cjs"),
+          const { pathToFileURL } = require("node:url");
+          const reconcile = await import(
+            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
           );
           await reconcile.enqueue({ github, core, env: process.env });
 
@@ -181,8 +184,9 @@ runs:
         github-token: ${{ inputs.token }}
         script: |
           const path = require("node:path");
-          const reconcile = require(
-            path.join(process.env.ACTION_PATH, "reconcile.cjs"),
+          const { pathToFileURL } = require("node:url");
+          const reconcile = await import(
+            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
           );
           await reconcile.merge({ github, core, env: process.env });
 
@@ -200,8 +204,9 @@ runs:
         github-token: ${{ inputs.token }}
         script: |
           const path = require("node:path");
-          const reconcile = require(
-            path.join(process.env.ACTION_PATH, "reconcile.cjs"),
+          const { pathToFileURL } = require("node:url");
+          const reconcile = await import(
+            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
           );
           await reconcile.dequeue({ github, core, env: process.env });
 
@@ -219,7 +224,8 @@ runs:
         github-token: ${{ inputs.token }}
         script: |
           const path = require("node:path");
-          const reconcile = require(
-            path.join(process.env.ACTION_PATH, "reconcile.cjs"),
+          const { pathToFileURL } = require("node:url");
+          const reconcile = await import(
+            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
           );
           await reconcile.disarm({ github, core, env: process.env });

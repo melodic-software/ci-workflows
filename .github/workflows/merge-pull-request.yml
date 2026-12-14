@@ -1,0 +1,163 @@
+name: Merge Pull Request
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for merge reconciliation. Required with no default.
+        type: string
+        required: true
+      pr-number:
+        description: Positive integer pull request number.
+        type: string
+        required: true
+      head-sha:
+        description: Exact 40-hex commit SHA under merge evaluation.
+        type: string
+        required: true
+      pipeline-outcome:
+        description: Consolidated PR pipeline outcome (`pass`, `hold`, or `fail`).
+        type: string
+        required: true
+      verify-hold:
+        description: Fail-closed `verifyHold` gate (`true` blocks merge).
+        type: string
+        default: 'false'
+      merge-enabled:
+        description: Whether configuration enables pull-request merging.
+        type: string
+        default: 'true'
+      is-fork:
+        description: '`true` when the pull request originates from a fork repository.'
+        type: string
+        default: 'false'
+      is-draft:
+        description: '`true` when the pull request is in draft state.'
+        type: string
+        default: 'false'
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        default: automation.json
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL for OIDC auto-merge minting.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
+      traceparent:
+        description: Optional W3C `traceparent` propagated from the caller.
+        type: string
+        default: ''
+    outputs:
+      auto-merge-status:
+        description: Native auto-merge outcome (`armed`, `already-armed`, `enqueued`, `already-queued`, `merged`, `dequeued`, `disarmed`, `skipped`, `skipped-automation-off`, or `skipped-kill-switch`).
+        value: ${{ jobs.merge-pull-request.outputs.auto-merge-status || 'skipped' }}
+      auto-merge-reason:
+        description: Machine-readable reason when auto-merge was skipped, dequeued, or disarmed.
+        value: ${{ jobs.merge-pull-request.outputs.auto-merge-reason || '' }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream telemetry.
+        value: ${{ jobs.merge-pull-request.outputs.traceparent }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  merge-pull-request:
+    name: Merge Pull Request
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    concurrency:
+      group: automation-merge-pr-${{ inputs.pr-number }}
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      auto-merge-status: ${{ steps.reconcile.outputs.status || steps.mint.outputs.skip-status || steps.gate.outputs.skip-status || 'skipped' }}
+      auto-merge-reason: ${{ steps.reconcile.outputs.reason || steps.mint.outputs.skip-reason || steps.gate.outputs.skip-reason || '' }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
+    steps:
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: merge
+          entity-kind: pr
+          entity-id: ${{ inputs.pr-number }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Check automation kill switches
+        id: gate
+        shell: bash
+        env:
+          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED || vars.FACTORY_LANES_ENABLED }}
+          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          set -euo pipefail
+          if [[ "$ORG_ON" == "true" && ( -z "$REPO_ON" || "$REPO_ON" == "true" ) ]]; then
+            echo "enabled=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf 'enabled=false\nskip-status=skipped-automation-off\nskip-reason=automation-lanes-disabled\n' >>"$GITHUB_OUTPUT"
+          printf '#### Auto-Merge: PR #%s\n\n- Status: %s (%s)\n' "$PR_NUMBER" "\`skipped-automation-off\`" "\`automation-lanes-disabled\`" >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Mint OIDC merge token
+        id: mint
+        if: ${{ steps.gate.outputs.enabled == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: merge-pull-request
+          activity: merge
+          allow-kill-switch-skip: 'true'
+
+      - name: Reconcile auto-merge state
+        id: reconcile
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/reconcile-auto-merge
+        with:
+          token: ${{ steps.mint.outputs.token || github.token }}
+          pr-number: ${{ inputs.pr-number }}
+          head-sha: ${{ inputs.head-sha }}
+          pipeline-outcome: ${{ inputs.pipeline-outcome }}
+          verify-hold: ${{ inputs.verify-hold }}
+          merge-enabled: ${{ inputs.merge-enabled }}
+          is-fork: ${{ inputs.is-fork }}
+          is-draft: ${{ inputs.is-draft }}
+
+      - name: Publish merge trace telemetry
+        id: emit-telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          core-engine: automation
+          pipeline-name: merge-pull-request
+          task-name: reconcile-merge
+          stage: merge
+          capability: pull-request-merging
+          task-result: ${{ (steps.gate.outcome == 'failure' || steps.mint.outcome == 'failure' || steps.reconcile.outcome == 'failure') && 'failure' || ((!steps.reconcile.outputs.status || steps.reconcile.outputs.status == 'skipped') && 'skipped' || 'success') }}
+          entity-kind: pr
+          entity-id: ${{ inputs.pr-number }}
+          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          verify-hold: ${{ inputs.verify-hold }}
+          artifact-name: automation-otel-merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          retention-days: '7'

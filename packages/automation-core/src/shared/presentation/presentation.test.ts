@@ -1,0 +1,267 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  containsNegatedClosingKeyword,
+  dualReadStickyMarker,
+  escapeHtmlAngles,
+  escapeMarkdownTableCell,
+  extractClosingIssueNumbers,
+  formatFrontierStepSummary,
+  formatOutcomeBadge,
+  formatSeverityBadge,
+  formatShortSha,
+  formatStageStepSummary,
+  MAX_PR_BRIEFING_LINES,
+  neutralizeHtmlComments,
+  neutralizeMentions,
+  normalizeEmDashes,
+  normalizePrBody,
+  parseIssueBodySections,
+  parsePrTemplateSections,
+  parseStickyCardMeta,
+  renderPrBriefing,
+  renderPrVerdictComment,
+  renderStageStepSummary,
+  renderStickyCard,
+  renderStructuredIssueBody,
+  renderUnblockStickyComment,
+  resolvePrTemplateMarkdown,
+  sanitizeBoundedWorkItemComment,
+  sanitizeInlineText,
+  sanitizeLinkUrl,
+  sanitizeMultilineText,
+  shouldExpandStickyDetails,
+  stripBiDiControlChars,
+  stripCodeFences,
+  stripHtmlComments,
+} from "./index.ts";
+
+test("sanitizer escapes mentions, dashes, BiDi controls, HTML comments, and table pipes cleanly", () => {
+  const dirty = `Hi @alice\u202E \u2014 <!-- secret -->\nsecond line`;
+  assert.equal(stripBiDiControlChars("a\u200Bb\u202Ec\uFEFFd"), "abcd");
+  assert.equal(normalizeEmDashes("a\u2014b"), "a-b");
+  assert.equal(
+    neutralizeMentions("ping @bob foo@bar"),
+    "ping @\u200Bbob foo@\u200Bbar",
+  );
+  assert.equal(neutralizeHtmlComments("<!-- x -->"), "&lt;!-- x --&gt;");
+  assert.equal(escapeHtmlAngles("<script>"), "&lt;script&gt;");
+
+  const inline = sanitizeInlineText(dirty);
+  assert.ok(inline.includes("@\u200Balice"));
+  assert.ok(!inline.includes("\u202E"));
+  assert.ok(!inline.includes("\u2014"));
+  assert.ok(!inline.includes("<!--"));
+  assert.ok(!inline.includes("\n"));
+
+  const cell = escapeMarkdownTableCell("col | val\u20141\nnext");
+  assert.equal(cell, "col \\| val-1 next");
+
+  assert.equal(sanitizeMultilineText("0123456789", 7), "0123...");
+  assert.equal(
+    sanitizeLinkUrl("https://github.com/org/repo/actions/runs/1"),
+    "https://github.com/org/repo/actions/runs/1",
+  );
+  assert.equal(sanitizeLinkUrl("javascript:alert(1)"), undefined);
+});
+
+test("stripHtmlComments and stripCodeFences operate independently", () => {
+  const md = [
+    "Intro text",
+    "<!-- hidden comment -->",
+    "```ts",
+    "## Not a heading",
+    "Fixes #999",
+    "```",
+    "Visible text",
+  ].join("\n");
+
+  const withoutComments = stripHtmlComments(md);
+  assert.ok(!withoutComments.includes("hidden comment"));
+  assert.ok(withoutComments.includes("Fixes #999"));
+
+  const withoutFences = stripCodeFences(withoutComments);
+  assert.ok(!withoutFences.includes("Fixes #999"));
+  assert.ok(withoutFences.includes("Visible text"));
+});
+
+test("sticky card uses automation marker, partition vocabulary, short SHA, provenance, and failure-only <details open>", () => {
+  assert.equal(formatShortSha("abcdef1234567890"), "abcdef1");
+  assert.equal(shouldExpandStickyDetails("pass"), false);
+  assert.equal(shouldExpandStickyDetails("clean"), false);
+  assert.equal(shouldExpandStickyDetails("fail"), true);
+  assert.equal(shouldExpandStickyDetails("blocked"), true);
+  assert.equal(shouldExpandStickyDetails("needs-human"), true);
+
+  const passCard = renderPrVerdictComment({
+    heading: "Review Pull Request - Clean",
+    outcome: "pass",
+    sha: "abcdef1234567890",
+    meta: { sha: "abcdef1234567890", outcome: "pass", code: "pass" },
+    judgeProvenance: {
+      catalogSha: "112233445566",
+      resolvedModelId: "claude-sonnet-5-5",
+      rubricHash: "998877665544",
+    },
+    partitions: [
+      {
+        partition: "part-1",
+        outcome: "pass",
+        findingsCount: 0,
+        summary: "All good",
+      },
+    ],
+    links: [
+      {
+        label: "Workflow Run",
+        url: "https://github.com/org/repo/actions/runs/1",
+      },
+    ],
+    detailsBody: "No findings reported.",
+  });
+
+  assert.match(passCard, /^<!-- automation-review-pull-request -->/m);
+  assert.match(passCard, /`abcdef1`/);
+  assert.match(passCard, /Partition/);
+  assert.doesNotMatch(passCard, /\bshard\b/i);
+  assert.doesNotMatch(passCard, /<!-- factory-/);
+  assert.match(passCard, /<details>/);
+  assert.doesNotMatch(passCard, /<details open>/);
+  assert.match(passCard, /\[Workflow Run\]\(https:\/\/github\.com/);
+
+  const failCard = renderUnblockStickyComment({
+    heading: "Unblock Pull Request - Blocked",
+    outcome: "blocked",
+    sha: "fedcba987654",
+    detailsBody: "Lint failed on @octocat",
+  });
+  assert.match(failCard, /<details open>/);
+  assert.match(failCard, /@\u200Boctocat/);
+
+  const issueCard = renderStickyCard({
+    capability: "work-triage",
+    heading: "Work Triage - Ready for implementation",
+    outcome: "clean",
+    bulletItems: ["Normalized acceptance criteria"],
+  });
+  assert.match(issueCard, /^<!-- automation-work-triage -->/m);
+  assert.match(issueCard, /<details>/);
+
+  const parsedNew = dualReadStickyMarker(passCard, "review-pull-request");
+  assert.equal(parsedNew.found, true);
+  assert.equal(parsedNew.source, "automation");
+  assert.equal(parsedNew.meta.outcome, "pass");
+
+  const legacyVerdict = [
+    "<!-- factory-pr-pipeline-verdict -->",
+    "<!-- factory-pr-pipeline-verdict:v1 sha=deadbeef outcome=pass code=pass -->",
+    "### Verdict",
+  ].join("\n");
+  const parsedLegacy = dualReadStickyMarker(
+    legacyVerdict,
+    "review-pull-request",
+  );
+  assert.equal(parsedLegacy.found, true);
+  assert.equal(parsedLegacy.source, "factory");
+  assert.equal(
+    parseStickyCardMeta(legacyVerdict, "review-pull-request").sha,
+    "deadbeef",
+  );
+});
+
+test("step summary renders badges, 7-char SHA, partitions, and frontier without IO", () => {
+  assert.equal(formatOutcomeBadge("clean"), "PASS");
+  assert.equal(formatSeverityBadge("critical"), "[CRITICAL]");
+
+  const summary = renderStageStepSummary({
+    stage: "Review Pull Request",
+    outcome: "fail",
+    sha: "1234567890abcdef",
+    findingsCount: 2,
+    durationMs: 420,
+    detailsBody: "Two issues found.",
+  });
+  assert.match(summary, /FAIL/);
+  assert.match(summary, /`1234567`/);
+  assert.match(summary, /<details open>/);
+  assert.equal(
+    summary,
+    formatStageStepSummary({
+      stage: "Review Pull Request",
+      outcome: "fail",
+      sha: "1234567890abcdef",
+      findingsCount: 2,
+      durationMs: 420,
+      detailsBody: "Two issues found.",
+    }),
+  );
+
+  const frontier = formatFrontierStepSummary({
+    heading: "Merge Queue Frontier",
+    entries: [
+      { prNumber: 42, state: "ready", title: "Fix #10", reason: "Clean" },
+    ],
+  });
+  assert.match(frontier, /#42/);
+});
+
+test("PR briefing enforces <= 40 lines and PR template respects closing and negated keywords", () => {
+  const longInput = Array.from({ length: 45 }, (_, i) => `Summary item ${i}`);
+  const briefing = renderPrBriefing({
+    summaryLines: longInput,
+    fixLines: ["Adjusted parser"],
+    verificationLines: ["Ran unit tests"],
+    closingRefs: ["#42", "owner/other#7"],
+  });
+  assert.ok(briefing.split("\n").length <= MAX_PR_BRIEFING_LINES);
+  assert.match(briefing, /Closes #42, Closes owner\/other#7/);
+
+  const prText = [
+    "Does not close #10 because more work remains.",
+    "Fixes #20",
+    "```md",
+    "Closes #999",
+    "```",
+  ].join("\n");
+  assert.equal(containsNegatedClosingKeyword(prText), true);
+  assert.deepEqual(extractClosingIssueNumbers(prText), ["#20"]);
+
+  const template = "## Summary\n\n## Fix\n\n## Verification\n\n## Related\n";
+  const resolved = resolvePrTemplateMarkdown(template, {
+    summaryLines: ["Added sanitizer"],
+    fixLines: ["Updated sticky comment renderer"],
+    verificationLines: ["node --test"],
+    closingRefs: ["#55"],
+  });
+  assert.equal(parsePrTemplateSections(template).size, 4);
+  assert.match(resolved, /Closes #55/);
+  assert.ok(normalizePrBody("a\nb\nc", { maxLines: 2 }).endsWith("..."));
+});
+
+test("issue body helpers format contract sections and sanitize comments cleanly", () => {
+  const issue = renderStructuredIssueBody({
+    summary: "Enforce 0-IO presentation",
+    context: "Needed for pure slices",
+    acceptanceCriteria: ["Render automation-* markers"],
+    verificationPlan: ["Run presentation.test.ts"],
+    outOfScope: ["Factory deprecation"],
+    filesLikelyAffected: ["packages/automation-core/src/shared/presentation/"],
+    parentWorkItemId: "GH-100",
+  });
+  const parsed = parseIssueBodySections(issue);
+  assert.equal(parsed.Summary, "Enforce 0-IO presentation");
+  assert.ok(
+    parsed["Acceptance Criteria"]?.includes(
+      "- [ ] Render automation-* markers",
+    ),
+  );
+  assert.ok(parsed.Context?.includes("GH-100"));
+
+  assert.equal(
+    sanitizeBoundedWorkItemComment(
+      "<!-- hidden -->ping @maintainer\u2014hi",
+      100,
+    ),
+    "ping @\u200Bmaintainer-hi",
+  );
+});

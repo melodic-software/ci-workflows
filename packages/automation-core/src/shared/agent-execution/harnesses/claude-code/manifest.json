@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "harness": "claude-code",
+  "supportsNativeOutputSchema": true,
+  "defaultEnvVar": "CLAUDE_CODE_OAUTH_TOKEN",
+  "ownedConfigKeys": ["permissionMode", "strictMcpConfig", "hooks", "restricted"]
+}

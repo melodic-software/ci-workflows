@@ -1,6 +1,5 @@
-"use strict";
-
-const fs = require("node:fs");
+import fs from "node:fs";
+import process from "node:process";
 
 const FETCH_STATE_QUERY = `
   query($owner: String!, $repo: String!, $number: Int!) {
@@ -13,11 +12,26 @@ const FETCH_STATE_QUERY = `
         baseRepository { nameWithOwner }
         autoMergeRequest { enabledAt }
         labels(first: 100) { pageInfo { hasNextPage } nodes { name } }
-        reviewThreads(first: 100) { totalCount pageInfo { hasNextPage } nodes { isResolved } }
+        reviewThreads(first: 100) { totalCount pageInfo { hasNextPage endCursor } nodes { isResolved } }
       }
     }
   }
 `;
+
+const FETCH_THREADS_PAGE_QUERY = `
+  query($owner: String!, $repo: String!, $number: Int!, $cursor: String) {
+    repository(owner: $owner, name: $repo) {
+      pullRequest(number: $number) {
+        reviewThreads(first: 100, after: $cursor) {
+          pageInfo { hasNextPage endCursor }
+          nodes { isResolved }
+        }
+      }
+    }
+  }
+`;
+
+const MAX_REVIEW_THREAD_PAGES = 20;
 
 const ENABLE_AUTO_MERGE_MUTATION = `
   mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
@@ -61,9 +75,9 @@ const DISABLE_AUTO_MERGE_MUTATION = `
   }
 `;
 
-function clean(value) {
+export function clean(value) {
   return String(value ?? "")
-    .replaceAll(/[\r\n|]+/g, " ")
+    .replaceAll(/[\r\n|]+/gu, " ")
     .trim();
 }
 
@@ -80,13 +94,33 @@ async function writeFailureSummary(core, heading, message) {
     .write();
 }
 
-async function fetchState({ github, context, env = process.env }) {
-  const gql = await github.graphql(FETCH_STATE_QUERY, {
+export async function fetchState({ github, context, env = process.env }) {
+  const variables = {
     owner: context.repo.owner,
     repo: context.repo.repo,
     number: Number(env.PR_NUMBER),
-  });
+  };
+  const gql = await github.graphql(FETCH_STATE_QUERY, variables);
   const pullRequest = gql?.repository?.pullRequest || null;
+  if (pullRequest?.reviewThreads) {
+    let conn = pullRequest.reviewThreads;
+    const allNodes = [...(conn.nodes || [])];
+    for (let page = 1; page < MAX_REVIEW_THREAD_PAGES; page += 1) {
+      if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
+      const next = await github.graphql(FETCH_THREADS_PAGE_QUERY, {
+        ...variables,
+        cursor: conn.pageInfo.endCursor,
+      });
+      conn = next?.repository?.pullRequest?.reviewThreads;
+      if (!conn) break;
+      allNodes.push(...(conn.nodes || []));
+    }
+    pullRequest.reviewThreads = {
+      ...pullRequest.reviewThreads,
+      pageInfo: conn?.pageInfo ?? pullRequest.reviewThreads.pageInfo,
+      nodes: allNodes,
+    };
+  }
   fs.writeFileSync(
     env.PAYLOAD_FILE,
     JSON.stringify({
@@ -100,7 +134,7 @@ async function fetchState({ github, context, env = process.env }) {
   );
 }
 
-async function arm({ github, core, env = process.env }) {
+export async function arm({ github, core, env = process.env }) {
   let status = "armed";
   let detail = "";
   try {
@@ -140,7 +174,7 @@ async function arm({ github, core, env = process.env }) {
     .write();
 }
 
-async function enqueue({ github, core, env = process.env }) {
+export async function enqueue({ github, core, env = process.env }) {
   let detail = "";
   try {
     const res = await github.graphql(
@@ -171,7 +205,7 @@ async function enqueue({ github, core, env = process.env }) {
     .write();
 }
 
-async function merge({ github, core, env = process.env }) {
+export async function merge({ github, core, env = process.env }) {
   try {
     await github.graphql(MERGE_MUTATION, JSON.parse(env.MUTATION_INPUT));
   } catch (error) {
@@ -197,7 +231,7 @@ async function merge({ github, core, env = process.env }) {
     .write();
 }
 
-async function dequeue({ github, core, env = process.env }) {
+export async function dequeue({ github, core, env = process.env }) {
   try {
     await github.graphql(DEQUEUE_MUTATION, JSON.parse(env.MUTATION_INPUT));
   } catch (error) {
@@ -223,7 +257,7 @@ async function dequeue({ github, core, env = process.env }) {
     .write();
 }
 
-async function disarm({ github, core, env = process.env }) {
+export async function disarm({ github, core, env = process.env }) {
   try {
     await github.graphql(
       DISABLE_AUTO_MERGE_MUTATION,
@@ -251,13 +285,3 @@ async function disarm({ github, core, env = process.env }) {
     ])
     .write();
 }
-
-module.exports = {
-  arm,
-  clean,
-  dequeue,
-  disarm,
-  enqueue,
-  fetchState,
-  merge,
-};

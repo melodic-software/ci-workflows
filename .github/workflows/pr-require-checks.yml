@@ -111,6 +111,7 @@ jobs:
               .node-version
               package.json
               package-lock.json
+              packages/automation-core/**
               packages/factory-core/**
               packages/factory-monitor/**
               schemas/**
@@ -197,217 +198,6 @@ jobs:
           **/go.sum
           **/packages.lock.json
 
-  psscriptanalyzer:
-    name: PSScriptAnalyzer
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['powershell'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Analyze PowerShell
-        uses: $/.github/actions/psscriptanalyzer
-      - parallel:
-          - name: Analyze composite action PowerShell
-            run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.ps1
-          - name: Prove a broken composite pwsh block fails
-            run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.test.ps1
-
-  check-markdown-references:
-    name: Check Markdown References
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['reference-integrity'] != 'false' }}
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Resolve heading citations
-        uses: $/.github/actions/check-markdown-references
-        with:
-          globs: fixtures/reference-integrity/*.md
-
-  check-python:
-    name: Check Python
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['python'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Lint and format-check Python
-        uses: $/.github/actions/ruff
-        with:
-          paths: fixtures/python/good
-          config: fixtures/python/good/ruff.toml
-      - name: Type-check Python
-        uses: $/.github/actions/pyright
-        with:
-          config: fixtures/python/good/pyrightconfig.json
-
-  biome:
-    name: Biome
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['typescript'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Lint and format-check JS/TS fixture
-        uses: $/.github/actions/biome
-        with:
-          paths: fixtures/typescript/good
-          config: fixtures/typescript/good/biome.json
-      - name: Lint and format-check repo scripts, actions, prompts, and factory packages
-        uses: $/.github/actions/biome
-        with:
-          paths: .github/scripts .github/actions packages/factory-core packages/factory-monitor
-
-  check-dotnet:
-    name: Check .NET
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['dotnet'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build .NET contract fixture
-        uses: $/.github/actions/dotnet-build
-        with:
-          project: fixtures/dotnet/good/good.csproj
-      - name: Verify .NET whitespace
-        uses: $/.github/actions/dotnet-format
-        with:
-          project: fixtures/dotnet/good/good.csproj
-
-  actionlint:
-    name: Actionlint
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Lint workflows
-        uses: $/.github/actions/actionlint
-      - name: Verify the actionlint pin's build attestation
-        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint-pin'] != 'false' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/verify-actionlint-attestation.sh
-      - name: Prove a tampered source digest fails attestation
-        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint-pin'] != 'false' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/verify-actionlint-attestation.test.sh
-      - parallel:
-          - name: Prove embedded scripts are checked by ShellCheck
-            run: |
-              set -euo pipefail
-              expected_version="$(awk '
-                $0 == "  shellcheck-version:" { in_input=1; next }
-                in_input && /^  [^ ]/ { exit }
-                in_input && /^    default: / { sub(/^    default: /, ""); print; exit }
-              ' .github/actions/actionlint/action.yml)"
-              actual_version="$(shellcheck --version | awk '$1 == "version:" { print $2 }')"
-              if [[ -z "$expected_version" || "$actual_version" != "$expected_version" ]]; then
-                echo "::error::Expected ShellCheck $expected_version, got $actual_version."
-                exit 1
-              fi
-              output="$RUNNER_TEMP/actionlint-shellcheck.txt"
-              if actionlint .github/actions/actionlint/fixtures/shellcheck.yml >"$output" 2>&1; then
-                echo '::error::The intentional ShellCheck fixture unexpectedly passed actionlint.'
-                exit 1
-              fi
-              cat "$output"
-              grep -F '[shellcheck]' "$output"
-              grep -F 'SC2086' "$output"
-          - name: Lint composite action shell
-            run: bash .github/scripts/composite-run-shellcheck.sh
-          - name: Prove a broken composite shell block fails
-            run: bash .github/scripts/composite-run-shellcheck.test.sh
-
-  check-schemas:
-    name: Check Schemas
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['jsonschema'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Reject action.yaml metadata (action.yml is enforced exclusively)
-        uses: $/.github/actions/check-action-filename
-      - name: Validate workflows
-        uses: $/.github/actions/check-jsonschema
-        with:
-          schemafile: https://raw.githubusercontent.com/SchemaStore/schemastore/8324c4fe6ccf1698c05d053e8b9d4c4a08c23a1f/src/schemas/json/github-workflow.json
-          files: .github/workflows/*.yml
-      - name: Validate composite actions
-        uses: $/.github/actions/check-jsonschema
-        with:
-          builtin-schema: vendor.github-actions
-          files: .github/actions/*/action.yml .github/actions/*/*/action.yml
-
-  check-workflow-naming:
-    name: Check Workflow Naming
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check workflow and action naming
-        uses: $/.github/actions/check-workflow-naming
-        with:
-          standards-ref: 4142c79c50b15033c1ed3b430900948e3e20a92a
-      - name: Run a misnamed workflow fixture in enforcing mode
-        id: bad-enforcing
-        continue-on-error: true
-        uses: $/.github/actions/check-workflow-naming
-        with:
-          root: fixtures/workflow-naming/bad
-          standards-ref: 4142c79c50b15033c1ed3b430900948e3e20a92a
-      - name: Prove the misnamed workflow fixture failed
-        env:
-          OUTCOME: ${{ steps.bad-enforcing.outcome }}
-        run: |
-          if [[ "$OUTCOME" != failure ]]; then
-            echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
-            exit 1
-          fi
-      - name: Locate the naming conventions source
-        id: standards
-        uses: $/.github/actions/download-standards
-        with:
-          ref: 4142c79c50b15033c1ed3b430900948e3e20a92a
-      - name: Test the runner against the real analyzer
-        env:
-          REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-        run: bash .github/actions/check-workflow-naming/run.test.sh
-
   check-managed-files:
     name: Check Managed Files
     if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) }}
@@ -427,39 +217,12 @@ jobs:
         with:
           standards-ref: e84996a0f36e90e3323cdf3d6724bcf0b5d092f1
 
-  shfmt:
-    name: Shfmt
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Check shell formatting
-        uses: $/.github/actions/shfmt
-      - parallel:
-          - name: Test shfmt discovery and fan-out
-            run: bash .github/actions/shfmt/run.test.sh
-          - name: Test ShellCheck discovery and scoped exclusions
-            run: bash .github/actions/shellcheck/run.test.sh
-          - name: Test exec-bit shebang mode scan
-            run: bash .github/actions/check-exec-bit/check-exec-bit.test.sh
-          - name: Test lychee-offline config resolution
-            run: bash .github/actions/lychee-offline/run.test.sh
-          - name: Test typos config resolution
-            run: bash .github/actions/typos/run.test.sh
-          - name: Test markdownlint config resolution
-            run: bash .github/actions/markdownlint/run.test.sh
-
   test-contracts:
     name: Test Contracts
     needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && (fromJSON(needs.detect-changes.outputs.results || '{}')['powershell'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['reference-integrity'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['python'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['typescript'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['dotnet'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['jsonschema'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' || fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -467,76 +230,310 @@ jobs:
           fetch-depth: 0
           lfs: true
           persist-credentials: false
+      - name: Analyze PowerShell
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['powershell'] != 'false' }}
+        uses: $/.github/actions/psscriptanalyzer
+      - name: Analyze composite action PowerShell
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['powershell'] != 'false' }}
+        run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.ps1
+      - name: Prove a broken composite pwsh block fails
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['powershell'] != 'false' }}
+        run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.test.ps1
+      - name: Resolve heading citations
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['reference-integrity'] != 'false' }}
+        uses: $/.github/actions/check-markdown-references
+        with:
+          globs: fixtures/reference-integrity/*.md
+      - name: Lint and format-check Python
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['python'] != 'false' }}
+        uses: $/.github/actions/ruff
+        with:
+          paths: fixtures/python/good
+          config: fixtures/python/good/ruff.toml
+      - name: Type-check Python
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['python'] != 'false' }}
+        uses: $/.github/actions/pyright
+        with:
+          config: fixtures/python/good/pyrightconfig.json
+      - name: Lint and format-check JS/TS fixture
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['typescript'] != 'false' }}
+        uses: $/.github/actions/biome
+        with:
+          paths: fixtures/typescript/good
+          config: fixtures/typescript/good/biome.json
+      - name: Lint and format-check repo scripts, actions, prompts, and packages
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['typescript'] != 'false' }}
+        uses: $/.github/actions/biome
+        with:
+          paths: .github/scripts .github/actions packages/automation-core packages/factory-core packages/factory-monitor
+      - name: Build .NET contract fixture
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['dotnet'] != 'false' }}
+        uses: $/.github/actions/dotnet-build
+        with:
+          project: fixtures/dotnet/good/good.csproj
+      - name: Verify .NET whitespace
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['dotnet'] != 'false' }}
+        uses: $/.github/actions/dotnet-format
+        with:
+          project: fixtures/dotnet/good/good.csproj
+      - name: Lint workflows
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' }}
+        uses: $/.github/actions/actionlint
+      - name: Verify the actionlint pin's build attestation
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' && fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint-pin'] != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/verify-actionlint-attestation.sh
+      - name: Prove a tampered source digest fails attestation
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' && fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint-pin'] != 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/verify-actionlint-attestation.test.sh
+      - name: Prove embedded scripts are checked by ShellCheck
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' }}
+        run: |
+          set -euo pipefail
+          expected_version="$(awk '
+            $0 == "  shellcheck-version:" { in_input=1; next }
+            in_input && /^  [^ ]/ { exit }
+            in_input && /^    default: / { sub(/^    default: /, ""); print; exit }
+          ' .github/actions/actionlint/action.yml)"
+          actual_version="$(shellcheck --version | awk '$1 == "version:" { print $2 }')"
+          if [[ -z "$expected_version" || "$actual_version" != "$expected_version" ]]; then
+            echo "::error::Expected ShellCheck $expected_version, got $actual_version."
+            exit 1
+          fi
+          output="$RUNNER_TEMP/actionlint-shellcheck.txt"
+          if actionlint .github/actions/actionlint/fixtures/shellcheck.yml >"$output" 2>&1; then
+            echo '::error::The intentional ShellCheck fixture unexpectedly passed actionlint.'
+            exit 1
+          fi
+          cat "$output"
+          grep -F '[shellcheck]' "$output"
+          grep -F 'SC2086' "$output"
+      - name: Lint composite action shell
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' }}
+        run: bash .github/scripts/composite-run-shellcheck.sh
+      - name: Prove a broken composite shell block fails
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' }}
+        run: bash .github/scripts/composite-run-shellcheck.test.sh
+      - name: Reject action.yaml metadata (action.yml is enforced exclusively)
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['jsonschema'] != 'false' }}
+        uses: $/.github/actions/check-action-filename
+      - name: Validate workflows
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['jsonschema'] != 'false' }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          schemafile: https://raw.githubusercontent.com/SchemaStore/schemastore/8324c4fe6ccf1698c05d053e8b9d4c4a08c23a1f/src/schemas/json/github-workflow.json
+          files: .github/workflows/*.yml
+      - name: Validate composite actions
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['jsonschema'] != 'false' }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          builtin-schema: vendor.github-actions
+          files: .github/actions/*/action.yml .github/actions/*/*/action.yml
+      - name: Check workflow and action naming
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
+        uses: $/.github/actions/check-workflow-naming
+        with:
+          standards-ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+      - name: Run a misnamed workflow fixture in enforcing mode
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
+        id: bad-enforcing
+        continue-on-error: true
+        uses: $/.github/actions/check-workflow-naming
+        with:
+          root: fixtures/workflow-naming/bad
+          standards-ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+      - name: Prove the misnamed workflow fixture failed
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
+        env:
+          OUTCOME: ${{ steps.bad-enforcing.outcome }}
+        run: |
+          if [[ "$OUTCOME" != failure ]]; then
+            echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
+            exit 1
+          fi
+      - name: Locate the naming conventions source
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
+        id: standards
+        uses: $/.github/actions/download-standards
+        with:
+          ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+      - name: Test the runner against the real analyzer
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+        run: bash .github/actions/check-workflow-naming/run.test.sh
+      - name: Check shell formatting
+        uses: $/.github/actions/shfmt
+      - parallel:
+          - name: Test shfmt discovery and fan-out
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
+            run: bash .github/actions/shfmt/run.test.sh
+          - name: Test ShellCheck discovery and scoped exclusions
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
+            run: bash .github/actions/shellcheck/run.test.sh
+          - name: Test exec-bit shebang mode scan
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
+            run: bash .github/actions/check-exec-bit/check-exec-bit.test.sh
+          - name: Test lychee-offline config resolution
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
+            run: bash .github/actions/lychee-offline/run.test.sh
+          - name: Test typos config resolution
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
+            run: bash .github/actions/typos/run.test.sh
+          - name: Test markdownlint config resolution
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
+            run: bash .github/actions/markdownlint/run.test.sh
+      - name: Audit this repository with the zizmor action
+        id: zizmor
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
+        uses: $/.github/actions/zizmor
+        with:
+          paths: .github
+          config: .github/zizmor.yml
+      - name: Audit every public caller of pr-audit-workflows.yml
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
+        env:
+          ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
+          GH_TOKEN: ${{ github.token }}
+          SKIP_REPOSITORY: ${{ github.repository }}
+        run: bash .github/actions/zizmor/fleet-check.sh
       - name: Set up Node
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Install test dependencies
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm ci --prefix .github/actions/check-dependabot-policy --ignore-scripts --no-audit --no-fund
       - name: Install the version-bump engine's pinned yq
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
         run: bash .github/actions/bump-versions/install-tools.sh
       - parallel:
           - name: Test selector and generated workflow contracts
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/scripts/*.test.cjs
           - name: Test factory-core unit and architecture suites
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test packages/factory-core/test/*.test.mjs packages/factory-core/test/*.test.ts packages/factory-core/src/shared/*.test.mjs packages/factory-core/src/slices/*/*.test.mjs
           - name: Type-check factory-core and proof-carrying types
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: npx --no-install tsc --noEmit -p packages/factory-core/tsconfig.json
           - name: Test factory-monitor unit and architecture suites
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test packages/factory-monitor/test/*.test.mjs packages/factory-monitor/test/*.test.ts packages/factory-monitor/src/*.test.mjs packages/factory-monitor/src/slices/*/*.test.mjs
           - name: Type-check factory-monitor native TypeScript modules
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: npx --no-install tsc --noEmit -p packages/factory-monitor/tsconfig.json
           - name: Validate factory lane prompts and manifests
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node packages/factory-core/scripts/validate-prompts.mjs
+          - name: Test automation-core unit, schema, and architecture suites
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: npm --prefix packages/automation-core test
+          - name: Type-check automation-core native TypeScript modules
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: npm --prefix packages/automation-core run typecheck
+          - name: Validate automation capability prompts and manifests
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: npm --prefix packages/automation-core run validate:prompts
+          - name: Test run-automation-core action commands
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: node --test .github/actions/run-automation-core/*.test.ts
+          - name: Type-check run-automation-core native TypeScript modules
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: npx --no-install tsc --noEmit -p .github/actions/run-automation-core/tsconfig.json
+          - name: Test check-static-analysis action
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: node --test .github/actions/check-static-analysis/*.test.mjs
+          - name: Test check-policy-ratchets action
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: node --test .github/actions/check-policy-ratchets/*.test.mjs
+          - name: Test reconcile-auto-merge action
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: node --test .github/actions/reconcile-auto-merge/*.test.cjs
+          - name: Test publish-stage-telemetry action
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: node --test .github/actions/publish-stage-telemetry/*.test.mjs
+          - name: Test publish-verified-commit action
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: node --test .github/actions/publish-verified-commit/*.test.mjs
+          - name: Test request-lane-token action
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: bash .github/actions/request-lane-token/mint.test.sh
           - name: Test change-detection matcher
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/detect-changes/match.test.sh
           - name: Test Claude lane outcome classifier
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/report-lane-outcome/*.test.cjs
           - name: Test the run-claude-cli launcher
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/run-claude-cli/*.test.cjs
           - name: Test the apply-claude-managed-settings drop-in
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/apply-claude-managed-settings/*.test.cjs
           - name: Test the check-managed-files action
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/check-managed-files/*.test.cjs
           - name: Test the setup-pinned-node installer
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/setup-pinned-node/install-node.test.sh
           - name: Test OSV scan policy guard
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/scripts/osv-scan-guard.test.sh
           - name: Test Gitleaks scan policy guard
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/gitleaks/scan.test.sh
           - name: Verify the comment-hygiene prefilter is a superset of the policy library
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/check-comment-markers/superset-test.sh
           - name: Test machine-specific path span filtering
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh
           - name: Test comment-hygiene scan-tree collection contracts
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/check-comment-markers/scan-tree.test.sh
           - name: Test the check-comment-lint runner
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/check-comment-lint/run.test.sh
           - name: Test the workflow-naming runner
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/check-workflow-naming/run.test.sh
           - name: Test the download-standards resolver and config fallback
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/download-standards/checkout.test.sh
           - name: Test the version-bump engine
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
           - name: Test the Dependabot policy check
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/check-dependabot-policy/*.test.mjs
           - name: Test the pull-request contract runner
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/pr-require-checks/check-contract/run.test.sh
           - name: Test the ci-status aggregation and carry-forward runner
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/pr-require-checks/aggregate-results/run.test.sh
           - name: Test the ci-status draft policy
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/pr-require-checks/report-ci-status/run.test.sh
           - name: Test Pulumi deployment guard
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/verify-pulumi-deploy-policy/guard.test.sh
           - name: Test govulncheck SARIF classification
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/scripts/govulncheck-sarif-guard.test.sh
           - name: Test the zizmor action against the pinned binary
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/zizmor/run.test.sh
       - name: Check reusable workflow_call surfaces against the runner-policy contract
-        if: ${{ contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-call-surface'] != 'false' }}
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' && contains(fromJSON('["pull_request","merge_group"]'), github.event_name) && fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-call-surface'] != 'false' }}
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           REPOSITORY: ${{ github.repository }}
@@ -552,32 +549,6 @@ jobs:
     with:
       paths: .github
       fail-on-severity: low
-
-  zizmor-fleet-check:
-    name: Zizmor Fleet Check
-    needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && !cancelled() && fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Audit this repository with the zizmor action
-        id: zizmor
-        uses: $/.github/actions/zizmor
-        with:
-          paths: .github
-          config: .github/zizmor.yml
-      - name: Audit every public caller of pr-audit-workflows.yml
-        env:
-          ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
-          GH_TOKEN: ${{ github.token }}
-          SKIP_REPOSITORY: ${{ github.repository }}
-        run: bash .github/actions/zizmor/fleet-check.sh
 
   pr-scan-dependencies:
     name: PR Scan Dependencies
@@ -625,7 +596,7 @@ jobs:
   ci-status:
     name: CI Status
     if: ${{ always() }}
-    needs: [detect-changes, pr-run-checks, psscriptanalyzer, check-markdown-references, check-python, biome, check-dotnet, shfmt, test-contracts, actionlint, check-schemas, check-workflow-naming, pr-run-checks-go, pr-audit-workflows, zizmor-fleet-check, pr-scan-dependencies]
+    needs: [detect-changes, pr-run-checks, test-contracts, pr-run-checks-go, pr-audit-workflows, pr-scan-dependencies]
     runs-on: ubuntu-slim
     timeout-minutes: 12
     permissions:
@@ -642,7 +613,7 @@ jobs:
           treat-skipped-as: pass
           yield-wait-seconds: '420'
           step-name: Aggregate lane results
-          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.psscriptanalyzer.result }} ${{ needs.check-markdown-references.result }} ${{ needs.check-python.result }} ${{ needs.biome.result }} ${{ needs.check-dotnet.result }} ${{ needs.shfmt.result }} ${{ needs.test-contracts.result }} ${{ needs.actionlint.result }} ${{ needs.check-schemas.result }} ${{ needs.check-workflow-naming.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.zizmor-fleet-check.result }} ${{ needs.pr-scan-dependencies.result }}
+          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.pr-scan-dependencies.result }}
       - name: Fail on the contract or draft policy
         if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
         run: |

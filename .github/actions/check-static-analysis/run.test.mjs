@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, before, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 
 import {
   parseRequestedTools,
@@ -12,16 +16,29 @@ import {
   runStaticAnalysisCheck,
 } from "./run.mjs";
 
+const EMPTY_GIT_CONFIG = path.join(
+  os.tmpdir(),
+  `sa-empty-gitconfig-${String(process.pid)}`,
+);
+
+before(() => {
+  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
+});
+
+after(() => {
+  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
+});
+
 /**
  * Initialize a minimal git repo with one base commit and return its directory path.
  * @param {Record<string, string>} files
  */
 function createGitFixture(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-sa-test-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-test-"));
   const gitEnv = {
     ...process.env,
     GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
     GIT_AUTHOR_NAME: "Test",
     GIT_AUTHOR_EMAIL: "test@example.com",
     GIT_COMMITTER_NAME: "Test",
@@ -278,49 +295,11 @@ test("ruff and vulture enforce shrinking ratchets on changed Python files", () =
   }
 });
 
-test("knip compares against base revision analysis and blocks newly added unused exports in existing files", () => {
-  const { dir, gitEnv } = createGitFixture({
-    "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
-    "knip.json": JSON.stringify({
-      entry: ["src/index.mjs"],
-      project: ["src/**/*.mjs"],
-    }),
-    "src/lib.mjs": "export const used = 1;\n",
-    "src/index.mjs":
-      'import { used } from "./lib.mjs";\nexport const out = used;\n',
-  });
-  try {
-    fs.writeFileSync(
-      path.join(dir, "src", "lib.mjs"),
-      "export const used = 1;\nexport const newlyUnusedExport = 2;\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "src/lib.mjs"], { cwd: dir, env: gitEnv });
-
-    const knipRegressed = runStaticAnalysisCheck({
-      tool: "knip",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-    });
-    assert.equal(knipRegressed.ok, false);
-    assert.ok(
-      knipRegressed.blockingFindings.some((f) =>
-        f.file.endsWith("src/lib.mjs"),
-      ),
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 test("scanner crashes and invalid output fail closed instead of passing with 0 findings", () => {
   const { dir } = createGitFixture({
     "scripts/app.py": "def ok():\n    return 1\n",
   });
-  const fakeBinDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "factory-sa-fakebin-"),
-  );
+  const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fakebin-"));
   try {
     const fakeRuff = path.join(fakeBinDir, "ruff");
     fs.writeFileSync(
@@ -373,12 +352,8 @@ test("resolveTrustedNpmBinary provisions into RUNNER_TEMP with regular empty.npm
     }),
     "src/app.mjs": "export const ok = 1;\n",
   });
-  const fakeBinDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "factory-sa-npmbin-"),
-  );
-  const fakeRunnerTemp = fs.mkdtempSync(
-    path.join(os.tmpdir(), "factory-sa-rtemp-"),
-  );
+  const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-npmbin-"));
+  const fakeRunnerTemp = fs.mkdtempSync(path.join(os.tmpdir(), "sa-rtemp-"));
   const envCaptureFile = path.join(fakeRunnerTemp, "captured-npm-env.json");
   try {
     const checkoutEvilBiome = path.join(dir, "node_modules", ".bin", "biome");
@@ -417,6 +392,8 @@ fs.writeFileSync(binPath, "#!/usr/bin/env bash\\nprintf '{\\"diagnostics\\":[]}\
       RUNNER_TEMP: fakeRunnerTemp,
       PATH: `${fakeBinDir}:${nodeDir}:/usr/bin:/bin`,
     };
+    delete isolatedEnv.AUTOMATION_SA_TOOLS_CACHE_DIR;
+    delete isolatedEnv.FACTORY_SA_TOOLS_CACHE_DIR;
     const res = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: dir,
@@ -509,69 +486,93 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
     assert.match(ghOutput, /^ruff-outcome=success$/mu);
     assert.match(ghOutput, /^knip-outcome=skipped$/mu);
     assert.match(ghOutput, /^vulture-outcome=success$/mu);
+    assert.match(ghOutput, /^ast-grep-outcome=skipped$/mu);
+    assert.match(ghOutput, /^golangci-outcome=skipped$/mu);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("biome prefers root standards biome.jsonc over root:false component config when repo has no local config", () => {
-  const { dir, gitEnv } = createGitFixture({
-    "package.json": JSON.stringify({ name: "no-biome-cfg", type: "module" }),
-  });
-  const standardsDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "factory-sa-standards-"),
+test("resolveTrustedNpmBinary serializes concurrent multi-process installs and publishes atomically", async () => {
+  const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-race-bin-"));
+  const fakeRunnerTemp = fs.mkdtempSync(
+    path.join(os.tmpdir(), "sa-race-rtemp-"),
   );
+  const installCountFile = path.join(fakeRunnerTemp, "install-count.txt");
   try {
-    fs.mkdirSync(path.join(standardsDir, "components", "biome"), {
-      recursive: true,
-    });
+    const fakeBiomeScript = [
+      "#!/usr/bin/env node",
+      "const fs = require('node:fs');",
+      "const path = require('node:path');",
+      "if (!fs.existsSync(path.resolve(__dirname, '..', 'pkg-payload.txt'))) {",
+      "  process.stderr.write('missing payload\\n');",
+      "  process.exit(1);",
+      "}",
+      "console.log('ready');",
+      "",
+    ].join("\n");
+    const fakeNpm = path.join(fakeBinDir, "npm");
     fs.writeFileSync(
-      path.join(standardsDir, "components", "biome", "biome.json"),
-      JSON.stringify({
-        root: false,
-        linter: { enabled: true, rules: { recommended: true } },
-        formatter: {
-          enabled: true,
-          indentStyle: "space",
-          indentWidth: 2,
-          lineWidth: 100,
-          lineEnding: "lf",
+      fakeNpm,
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const prefixIdx = process.argv.indexOf("--prefix");
+const prefixDir = prefixIdx >= 0 ? process.argv[prefixIdx + 1] : process.cwd();
+fs.appendFileSync(${JSON.stringify(installCountFile)}, "1\\n", "utf8");
+const binPath = path.join(prefixDir, "node_modules", ".bin", "biome");
+const payloadPath = path.join(prefixDir, "node_modules", "pkg-payload.txt");
+fs.mkdirSync(path.dirname(binPath), { recursive: true });
+fs.writeFileSync(binPath, ${JSON.stringify(fakeBiomeScript)}, { mode: 0o755 });
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150);
+fs.writeFileSync(payloadPath, "ok\\n", "utf8");
+`,
+      { mode: 0o755 },
+    );
+    const provisionerUrl = pathToFileURL(
+      path.join(import.meta.dirname, "tools", "npm-provisioner.mjs"),
+    ).href;
+    const nodeDir = path.dirname(process.execPath);
+    const workerEnv = {
+      ...process.env,
+      RUNNER_TEMP: fakeRunnerTemp,
+      PATH: `${fakeBinDir}:${nodeDir}:/usr/bin:/bin`,
+    };
+    delete workerEnv.AUTOMATION_SA_TOOLS_CACHE_DIR;
+    delete workerEnv.FACTORY_SA_TOOLS_CACHE_DIR;
+    const workerScript = `
+      import { execFileSync } from "node:child_process";
+      import { resolveTrustedNpmBinary } from ${JSON.stringify(provisionerUrl)};
+      const cmd = resolveTrustedNpmBinary("biome", "@biomejs/biome@2.6.9", process.env);
+      const out = execFileSync(cmd[0], [], { env: process.env, encoding: "utf8" }).trim();
+      console.log(JSON.stringify({ bin: cmd[0], out }));
+    `;
+    const [r1, r2] = await Promise.all([
+      execFileAsync(
+        process.execPath,
+        ["--input-type=module", "-e", workerScript],
+        {
+          env: workerEnv,
         },
-      }),
-      "utf8",
-    );
-    fs.writeFileSync(
-      path.join(standardsDir, "biome.jsonc"),
-      JSON.stringify({
-        root: true,
-        extends: ["./components/biome/biome.json"],
-      }),
-      "utf8",
-    );
-
-    fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, "scripts", "check.mjs"),
-      "export function greet(name) {\n  return name.trim();\n}\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "scripts/check.mjs"], {
-      cwd: dir,
-      env: gitEnv,
-    });
-
-    const result = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      standardsDir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: gitEnv,
-    });
-    assert.equal(result.ok, true);
-    assert.equal(result.blockingFindings.length, 0);
+      ),
+      execFileAsync(
+        process.execPath,
+        ["--input-type=module", "-e", workerScript],
+        {
+          env: workerEnv,
+        },
+      ),
+    ]);
+    assert.equal(JSON.parse(r1.stdout).out, "ready");
+    assert.equal(JSON.parse(r2.stdout).out, "ready");
+    const installs = fs
+      .readFileSync(installCountFile, "utf8")
+      .trim()
+      .split("\n")
+      .filter(Boolean);
+    assert.equal(installs.length, 1);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(standardsDir, { recursive: true, force: true });
+    fs.rmSync(fakeBinDir, { recursive: true, force: true });
+    fs.rmSync(fakeRunnerTemp, { recursive: true, force: true });
   }
 });

@@ -34,6 +34,52 @@ function parseNonNegNumber(raw) {
   return Number.isFinite(value) && value >= 0 ? value : null;
 }
 
+function assignTelemetryContextFields(payload, env, isAutomationCore) {
+  const serverUrl =
+    (env.GITHUB_SERVER_URL || "").trim().replace(/\/+$/u, "") ||
+    "https://github.com";
+  const repo = (env.GITHUB_REPOSITORY || "").trim();
+  const repoBase = repo ? `${serverUrl}/${repo}` : serverUrl;
+  const runId = encodeURIComponent((env.RUN_ID || "1").trim() || "1");
+  const defaultRunUrl = isAutomationCore
+    ? `${repoBase}/actions/runs/${runId}`
+    : "";
+  const runUrl = (env.RUN_URL || "").trim() || defaultRunUrl;
+  if (runUrl) {
+    payload.runUrl = runUrl;
+  }
+
+  const explicitEntityUrl = (env.ENTITY_URL || "").trim();
+  const entityId = (env.ENTITY_ID || "").trim();
+  const entityKind = (env.ENTITY_KIND || "").trim();
+  let derivedEntityUrl = explicitEntityUrl;
+  if (!derivedEntityUrl && isAutomationCore) {
+    if (entityId && entityKind === "pr") {
+      derivedEntityUrl = `${repoBase}/pull/${encodeURIComponent(entityId)}`;
+    } else if (entityId && entityKind === "issue") {
+      derivedEntityUrl = `${repoBase}/issues/${encodeURIComponent(entityId)}`;
+    } else {
+      derivedEntityUrl = runUrl;
+    }
+  }
+  if (derivedEntityUrl) {
+    payload.entityUrl = derivedEntityUrl;
+  }
+
+  for (const [envKey, prop] of [
+    ["RUNNER_OS", "runner"],
+    ["WORK_TYPE", "workType"],
+    ["PROVIDER", "provider"],
+    ["PROVIDER_SYSTEM", "providerSystem"],
+    ["HARNESS", "harness"],
+  ]) {
+    const val = (env[envKey] || "").trim();
+    if (val) {
+      payload[prop] = val;
+    }
+  }
+}
+
 /**
  * Build a redacted `emit-telemetry` JSON payload from composite-action env inputs.
  * @param {Readonly<Record<string, string | undefined>>} env
@@ -61,12 +107,15 @@ export function buildTelemetryPayload(env) {
       ? rawResult
       : "failure";
 
-  /** @type {Record<string, unknown>} */
+  const isAutomationCore = env.CORE_ENGINE === "automation";
+  const stage = env.STAGE || (isAutomationCore ? "automation" : "factory");
+  const capability = (env.CAPABILITY || env.LANE || env.STAGE || stage).trim();
   const payload = {
-    pipelineName: env.PIPELINE_NAME || "factory",
-    taskName: env.TASK_NAME || env.LANE || "stage",
-    stage: env.STAGE || "factory",
-    lane: env.LANE || env.STAGE || "factory",
+    pipelineName:
+      env.PIPELINE_NAME || (isAutomationCore ? "automation" : "factory"),
+    taskName: env.TASK_NAME || capability || "stage",
+    stage,
+    ...(isAutomationCore ? { capability } : { lane: capability }),
     taskResult,
     parentTraceparent: env.PARENT_TRACEPARENT || "",
     runId: env.RUN_ID || "1",
@@ -76,12 +125,24 @@ export function buildTelemetryPayload(env) {
   };
 
   const legId = (env.LEG_ID || "").trim();
+  const partitionId = (env.PARTITION_ID || "").trim();
   if (legId) {
     payload.legId = legId;
   }
+  if (partitionId) {
+    payload.partitionId = partitionId;
+  } else if (legId) {
+    payload.partitionId = legId;
+  }
+  if (env.GITHUB_REPOSITORY) {
+    payload.repository = env.GITHUB_REPOSITORY;
+  }
   if (env.FAILURE_CLASS) {
     payload.failureClass = env.FAILURE_CLASS;
-  } else if (env.PIPELINE_NAME === "agent-leg") {
+  } else if (
+    env.PIPELINE_NAME === "agent-leg" ||
+    env.PIPELINE_NAME === "run-agent-stage"
+  ) {
     payload.failureClass = null;
   }
   const rawHandoff = (env.HANDOFF || "").trim();
@@ -108,6 +169,7 @@ export function buildTelemetryPayload(env) {
   if (env.ENTITY_ID) {
     payload.entityId = env.ENTITY_ID;
   }
+  assignTelemetryContextFields(payload, env, isAutomationCore);
   if (env.CREDENTIAL) {
     payload.credentialSecretName = env.CREDENTIAL;
   }
@@ -157,6 +219,9 @@ export function buildTelemetryPayload(env) {
       },
     ];
   }
+  if (env.LIFECYCLE_FILE) {
+    payload.lifecycleOutputFile = env.LIFECYCLE_FILE;
+  }
   if (env.ROLLUP_FILE) {
     payload.rollupOutputFile = env.ROLLUP_FILE;
   }
@@ -175,6 +240,10 @@ if (
   const otelFile = process.env.OTEL_FILE || "";
   if (otelFile) {
     mkdirSync(path.dirname(otelFile), { recursive: true });
+  }
+  const lifecycleFile = process.env.LIFECYCLE_FILE || "";
+  if (lifecycleFile) {
+    mkdirSync(path.dirname(lifecycleFile), { recursive: true });
   }
   mkdirSync(path.dirname(payloadFile), { recursive: true });
   writeFileSync(

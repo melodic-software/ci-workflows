@@ -1,0 +1,441 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import test from "node:test";
+
+import { resolveTriageInvestigationHandoff } from "#automation-core";
+import { executeCommandAsync } from "./cli.ts";
+
+function makeTempDir(prefix: string): string {
+  return mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+test("unblock commands evaluate eligibility, render sticky comments, validate threads, and elide logs", async () => {
+  const tmp = makeTempDir("unblock-e2e-");
+  try {
+    const evalRes = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 77,
+        headSha: "b".repeat(40),
+        baseRef: "main",
+        prState: "OPEN",
+        failingChecks: [
+          { name: "unit", conclusion: "FAILURE", logTail: "ERROR test failed" },
+        ],
+        comments: [],
+      },
+    });
+    assert.equal(evalRes.outputs["unblock-eligible"], "true");
+    assert.match(evalRes.outputs["unblock-prompt"] ?? "", /unit/);
+
+    const commentRes = await executeCommandAsync({
+      command: "render-unblock-comment",
+      workspaceDir: tmp,
+      payload: {
+        status: "unblocked",
+        round: 1,
+        maxRounds: 3,
+        headSha: "bbbb1234",
+      },
+    });
+    assert.match(
+      commentRes.outputs["comment-body"] ?? "",
+      /<!-- automation-unblock-pull-request -->/,
+    );
+
+    const outputFile = path.join(tmp, "unblock-output.json");
+    const contextFile = path.join(tmp, "unblock-context.json");
+    writeFileSync(
+      outputFile,
+      JSON.stringify({
+        verification_passed: true,
+        resolved_threads: [
+          { id: "bot-1", reply: "fixed" },
+          { id: "human-1", reply: "should reject" },
+        ],
+      }),
+      "utf8",
+    );
+    writeFileSync(
+      contextFile,
+      JSON.stringify({
+        unresolvedThreads: [
+          { id: "bot-1", outdated: true, authorLogin: "github-actions[bot]" },
+          { id: "human-1", outdated: false, authorLogin: "reviewer" },
+        ],
+      }),
+      "utf8",
+    );
+    const valRes = await executeCommandAsync({
+      command: "validate-resolved-threads",
+      workspaceDir: tmp,
+      payload: { outputFile, contextFile, hasPatch: true, pushed: true },
+    });
+    assert.equal(valRes.outputs["rejected-thread-count"], "1");
+    assert.deepEqual(
+      JSON.parse(valRes.outputs["validated-threads-json"] ?? "[]"),
+      [{ id: "bot-1", reply: "fixed" }],
+    );
+
+    const elidedOut = path.join(tmp, "elided.log");
+    await executeCommandAsync({
+      command: "elide-ci-log",
+      workspaceDir: tmp,
+      payload: {
+        logText: "info line 1\nError: assertion failed\ninfo line 2\n",
+        maxBytes: 2048,
+        outputFile: elidedOut,
+      },
+    });
+    const elidedText = readFileSync(elidedOut, "utf8");
+    assert.match(elidedText, /assertion failed/);
+    assert.ok(!elidedText.startsWith("{"));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("work-simplify subcommands allocate WIP slots, triage threads, check cadence, and normalize PR bodies", async () => {
+  const tmp = makeTempDir("work-simplify-e2e-");
+  try {
+    const slotRes = await executeCommandAsync({
+      command: "allocate-wip-slots",
+      workspaceDir: tmp,
+      payload: {
+        candidates: [{ number: 12, labels: ["agent-ready"] }],
+        openPullRequests: [],
+        maxConcurrent: 2,
+      },
+    });
+    assert.equal(slotRes.outputs["selected-issue"], "12");
+    assert.equal(slotRes.outputs["slot-id"], "slot-1");
+
+    const botRes = await executeCommandAsync({
+      command: "triage-bot-threads",
+      workspaceDir: tmp,
+      payload: {
+        threads: [
+          {
+            id: "t1",
+            resolved: false,
+            outdated: true,
+            authorLogin: "github-actions[bot]",
+          },
+          {
+            id: "t2",
+            resolved: false,
+            outdated: false,
+            authorLogin: "maintainer",
+          },
+        ],
+      },
+    });
+    assert.deepEqual(JSON.parse(botRes.outputs["auto-resolve-ids"] ?? "[]"), [
+      "t1",
+    ]);
+    assert.equal(botRes.outputs["invariant-protected-count"], "1");
+
+    const cadenceRes = await executeCommandAsync({
+      command: "evaluate-simplify-cadence",
+      workspaceDir: process.cwd(),
+      payload: {
+        trigger: "post-merge-count",
+        everyMerges: 5,
+        mergesSinceLastRun: 5,
+      },
+    });
+    assert.equal(cadenceRes.outputs["simplify-should-run"], "true");
+
+    const tmplRes = await executeCommandAsync({
+      command: "resolve-pr-template",
+      workspaceDir: process.cwd(),
+      payload: { orgTemplate: "## Summary\nx\n## Verification\ny\n" },
+    });
+    assert.equal(tmplRes.outputs["pr-template-source"], "org");
+
+    const normRes = await executeCommandAsync({
+      command: "normalize-pr-body",
+      workspaceDir: tmp,
+      payload: { summary: "Fixed issue cleanly", issueNumber: 12 },
+    });
+    assert.match(normRes.outputs["pr-body"] ?? "", /Closes #12/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("work-triage, investigation, and findings-proposals execute cleanly and round-trip handoff", async () => {
+  const tmp = makeTempDir("triage-invest-e2e-");
+  try {
+    const admRes = await executeCommandAsync({
+      command: "evaluate-work-triage-admission",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        title: "Fix bug",
+        body: "## Acceptance Criteria\n- [ ] Passes unit tests\n",
+        authorLogin: "maintainer",
+        authorAssociation: "OWNER",
+        labels: ["bug"],
+        scopeFiles: { "SCOPE.md": "## Legacy Scope\nIgnore legacy foo.\n" },
+      },
+    });
+    assert.equal(admRes.outputs["triage-admitted"], "true");
+    assert.equal(admRes.outputs["scope-excluded"], "false");
+
+    const dedupRes = await executeCommandAsync({
+      command: "evaluate-work-triage-dedup",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        title: "Fix bug",
+        body: "abc",
+        openPullRequests: [],
+      },
+    });
+    assert.equal(dedupRes.outputs["already-triaged"], "false");
+
+    const preRes = await executeCommandAsync({
+      command: "preclassify-work-triage",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        title: "Add feature X",
+        body: "Design new module",
+        labels: ["feature"],
+        authorLogin: "maintainer",
+        authorAssociation: "MEMBER",
+      },
+    });
+    assert.equal(preRes.outputs["deterministic-feature"], "true");
+    assert.equal(preRes.outputs["trusted-org-author"], "true");
+
+    const triageComment = await executeCommandAsync({
+      command: "render-triage-comment",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        outcome: "ready",
+        nextAction: "explore",
+        bodySha256: "abc123def456",
+      },
+    });
+    assert.match(
+      triageComment.outputs["comment-body"] ?? "",
+      /<!-- automation-work-triage -->/,
+    );
+
+    const chainRes = await executeCommandAsync({
+      command: "evaluate-triage-investigation-chain",
+      workspaceDir: tmp,
+      payload: { issueNumber: 88, admitted: true, explorationCompleted: false },
+    });
+    assert.equal(chainRes.outputs["investigation-chain-allowed"], "true");
+
+    const handoffFile = path.join(tmp, "triage-handoff.json");
+    await executeCommandAsync({
+      command: "build-triage-investigation-handoff",
+      workspaceDir: tmp,
+      traceparent: `00-${"1".repeat(32)}-${"2".repeat(16)}-01`,
+      payload: {
+        issueNumber: 88,
+        commandLabel: "needs-exploration",
+        bodySha256: "deadbeef",
+        outputFile: handoffFile,
+      },
+    });
+    const roundTripped = resolveTriageInvestigationHandoff(
+      JSON.parse(readFileSync(handoffFile, "utf8")),
+    );
+    assert.equal(roundTripped.ok, true);
+
+    const fixPre = await executeCommandAsync({
+      command: "evaluate-existing-fix-precheck",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        candidatePaths: ["src/a.ts"],
+        recentDefaultBranchCommits: [
+          { sha: "1234", message: "fix #88", changedPaths: ["src/a.ts"] },
+        ],
+      },
+    });
+    assert.equal(fixPre.outputs["existing-fix-mode"], "candidate-existing-fix");
+
+    await executeCommandAsync({
+      command: "plan-exploration-scope",
+      workspaceDir: tmp,
+      payload: { issueNumber: 88, targetPaths: ["src/a.ts"] },
+    });
+    await executeCommandAsync({
+      command: "plan-investigation-phases",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        explorationCompleted: true,
+        needsPrototype: true,
+      },
+    });
+    const expComment = await executeCommandAsync({
+      command: "render-exploration-comment",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        outcome: "reproduced",
+        sha: "deadbeef",
+        summary: "Reproduced",
+      },
+    });
+    assert.match(
+      expComment.outputs["comment-body"] ?? "",
+      /<!-- automation-exploration -->/,
+    );
+
+    const invComment = await executeCommandAsync({
+      command: "render-investigation-comment",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        branchName: "investigation/item-88",
+        outcome: "ready",
+      },
+    });
+    assert.match(
+      invComment.outputs["comment-body"] ?? "",
+      /<!-- automation-research -->/,
+    );
+
+    const compRes = await executeCommandAsync({
+      command: "plan-investigation-compensation",
+      workspaceDir: tmp,
+      payload: {
+        issueNumber: 88,
+        branchName: "investigation/item-88",
+        branchCreated: true,
+      },
+    });
+    assert.equal(compRes.outputs["compensation-required"], "true");
+
+    const conwipRes = await executeCommandAsync({
+      command: "evaluate-work-admission",
+      workspaceDir: tmp,
+      payload: {
+        openWorkPullRequests: 0,
+        readyWorkItemsCount: 3,
+        policy: { enabled: true, lowWater: 1, highWater: 3 },
+      },
+    });
+    assert.equal(conwipRes.outputs["work-admission-should-replenish"], "true");
+
+    const aggRes = await executeCommandAsync({
+      command: "aggregate-findings",
+      workspaceDir: tmp,
+      payload: {
+        findings: [
+          {
+            title: "High cyclomatic",
+            summary: "Split helper",
+            severity: "medium",
+            path: "src/x.ts",
+            ruleId: "cpx",
+          },
+        ],
+      },
+    });
+    const propRes = await executeCommandAsync({
+      command: "render-findings-proposals",
+      workspaceDir: tmp,
+      payload: { aggregateResultJson: aggRes.outputs["result-json"] },
+    });
+    assert.equal(propRes.outputs["proposals-count"], "1");
+
+    const fieldQueueRes = await executeCommandAsync({
+      command: "allocate-wip-slots",
+      workspaceDir: tmp,
+      payload: {
+        maxConcurrent: 2,
+        activeWork: [{ issueNumber: -900, slotId: "slot-1" }],
+        openPullRequests: [
+          {
+            number: 51,
+            headRef: "automation/issue-12",
+            body: "Automated PR",
+            authorLogin: "github-actions[bot]",
+            authorType: "Bot",
+            isDraft: false,
+          },
+          {
+            number: 52,
+            headRef: "dependabot/npm/biome",
+            body: "Resolves #15",
+            authorLogin: "dependabot[bot]",
+            authorType: "Bot",
+            isDraft: false,
+          },
+        ],
+        candidates: [
+          {
+            number: 12,
+            labels: [],
+            workStatus: "agent-ready",
+            ready: true,
+          },
+          {
+            number: 15,
+            labels: [],
+            workStatus: "agent-ready",
+            ready: true,
+          },
+        ],
+      },
+    });
+    assert.equal(fieldQueueRes.outputs["selected-issue"], "");
+    assert.equal(fieldQueueRes.outputs["work-admission-state"], "saturated");
+
+    const fieldSingleFreeRes = await executeCommandAsync({
+      command: "allocate-wip-slots",
+      workspaceDir: tmp,
+      payload: {
+        maxConcurrent: 2,
+        activeWork: [],
+        openPullRequests: [
+          {
+            number: 51,
+            headRef: "automation/issue-12",
+            body: "Automated PR",
+            authorLogin: "github-actions[bot]",
+            authorType: "Bot",
+            isDraft: false,
+          },
+        ],
+        candidates: [
+          {
+            number: 12,
+            labels: [],
+            workStatus: "agent-ready",
+            ready: true,
+          },
+          {
+            number: 15,
+            labels: ["enhancement"],
+            explicitManualDispatch: true,
+            ready: true,
+          },
+        ],
+      },
+    });
+    assert.equal(fieldSingleFreeRes.outputs["selected-issue"], "15");
+    assert.equal(fieldSingleFreeRes.outputs["slot-id"], "slot-2");
+    assert.equal(
+      fieldSingleFreeRes.outputs["work-admission-state"],
+      "admitted",
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

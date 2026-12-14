@@ -1,0 +1,418 @@
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+
+const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
+
+function parseStageLegs(raw) {
+  return String(raw || "")
+    .split(";")
+    .filter(Boolean)
+    .map((row) => {
+      const [leg, result, failureClass, laneClass, handoff] = row.split(",");
+      return {
+        leg,
+        result,
+        failureClass,
+        laneClass,
+        handoff: handoff === "true",
+      };
+    });
+}
+
+function needsCodexFallback({
+  run,
+  providerDisabled,
+  reviewDisabled,
+  legs,
+  contextOk,
+  blocked,
+}) {
+  if (!contextOk || !run || blocked || reviewDisabled) return false;
+  const ran = legs.filter((l) => l.result && l.result !== "skipped");
+  const last = ran[ran.length - 1];
+  return Boolean(
+    providerDisabled ||
+      (last &&
+        last.result === "failure" &&
+        (QUOTA_CLASSES.has(last.failureClass) ||
+          QUOTA_CLASSES.has(last.laneClass))),
+  );
+}
+
+export function runPrPayloadAction(kind, env = process.env) {
+  if (kind === "diff-meta-base-sha") {
+    const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+    return String(meta.baseSha || "");
+  }
+
+  if (kind === "diff-select-paths") {
+    fs.writeFileSync(
+      env.SELECT_PAYLOAD,
+      JSON.stringify({
+        rawFile: env.RAW_FILE,
+        numstatFile: env.NUMSTAT_FILE,
+        pathsOutputFile: env.PATHS_FILE,
+      }),
+      "utf8",
+    );
+    return "";
+  }
+
+  if (kind === "pr-partition-payload") {
+    const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+    const fast = env.ALL_AI_DISABLED === "true";
+    const outDirKey = env.PARTITIONS_OUT_DIR
+      ? "partitionsOutDir"
+      : "shardsOutDir";
+    const outDirVal = env.PARTITIONS_OUT_DIR || env.SHARDS_DIR;
+    const prefixKey = env.PARTITIONS_ARTIFACT
+      ? "partitionsArtifactName"
+      : env.PARTITION_PREFIX
+        ? "partitionArtifactPrefix"
+        : "shardArtifactPrefix";
+    const prefixVal =
+      env.PARTITIONS_ARTIFACT || env.PARTITION_PREFIX || env.SHARD_PREFIX;
+    fs.writeFileSync(
+      env.PARTITION_PAYLOAD,
+      JSON.stringify({
+        rawFile: env.RAW_FILE,
+        numstatFile: env.NUMSTAT_FILE,
+        patchFile: fast ? "" : env.PATCH_FILE,
+        requireFullPatches: !fast,
+        prNumber: meta.pullNumber,
+        headSha: env.HEAD_SHA,
+        baseRef: meta.baseRef,
+        mergeBase: env.MERGE_BASE,
+        title: meta.title,
+        body: meta.body,
+        commitsCount: meta.commitsCount,
+        commitsTruncated: meta.commitsTruncated,
+        contextArtifactName: env.CONTEXT_ARTIFACT,
+        [prefixKey]: prefixVal,
+        ...(fast
+          ? {}
+          : { contextOutDir: env.CONTEXT_DIR, [outDirKey]: outDirVal }),
+        riskInputOutFile: env.RISK_FILE,
+      }),
+      "utf8",
+    );
+    return "";
+  }
+
+  if (kind === "standards-opt-in") {
+    const filePath =
+      env.SOURCE_CONTROL_FILE || "docs/conventions/source-control.yaml";
+    let optedIn = false;
+    if (fs.existsSync(filePath) && !fs.lstatSync(filePath).isSymbolicLink()) {
+      const text = fs.readFileSync(filePath, "utf8");
+      const match = /^standards_repository:[ \t]*(.+)$/mu.exec(text);
+      if (match) {
+        const cleaned = (match[1] ?? "")
+          .replace(/[ \t]#.*$/u, "")
+          .trim()
+          .replace(/^["'](.*)["']$/u, "$1");
+        if (cleaned.toLowerCase() === "melodic-software/standards") {
+          optedIn = true;
+        }
+      }
+    }
+    return `opted-in=${String(optedIn)}\n`;
+  }
+
+  if (kind === "dependabot-tier-payload") {
+    const data = JSON.parse(fs.readFileSync(env.DEPENDABOT_FILE, "utf8"));
+    data.rawFile = env.RAW_FILE;
+    const pf = env.STANDARDS_DIR
+      ? path.join(
+          env.STANDARDS_DIR,
+          "components",
+          "dependabot-policy",
+          "policy.json",
+        )
+      : "";
+    if (env.STANDARDS_OPT_IN !== "true") {
+      data.policyError =
+        "docs/conventions/source-control.yaml does not opt into melodic-software/standards";
+    } else if (pf && fs.existsSync(pf)) {
+      data.policyFile = pf;
+    } else {
+      data.policyError = "standards dependabot-policy/policy.json unavailable";
+    }
+    fs.writeFileSync(env.PAYLOAD_FILE, JSON.stringify(data), "utf8");
+    return "";
+  }
+
+  if (kind === "pr-plan-stages") {
+    const stage = env.STAGE || "all";
+    const isAutoTier =
+      env.DEPENDABOT_TIER === "auto" ||
+      env.DEPENDABOT_TIER === "auto-merge-candidate";
+    const isReviewTier =
+      env.DEPENDABOT_TIER === "review" ||
+      env.DEPENDABOT_TIER === "review-required";
+    const runCode =
+      (stage === "all" || stage === "code-review") &&
+      env.CODE_EN === "true" &&
+      !isAutoTier;
+    let secSkip = env.SEC_SKIP === "true";
+    let secSkipReason = env.SEC_SKIP_REASON || "";
+    let runSec = false;
+    if (
+      (stage === "all" || stage === "security-review") &&
+      env.SEC_EN === "true" &&
+      !isAutoTier
+    ) {
+      if (secSkip) {
+        runSec = false;
+      } else {
+        runSec = true;
+      }
+    }
+    let specSkip = env.SPEC_SKIP === "true";
+    let runSpec =
+      (stage === "all" || stage === "spec-verify") &&
+      env.SPEC_EN === "true" &&
+      !specSkip;
+    let runTriage =
+      stage === "all" ||
+      stage === "bugbot-triage" ||
+      stage === "external-reviewers";
+    const runAutoMerge = stage === "all" && env.MERGE_EN === "true";
+    if (isAutoTier) {
+      runTriage = false;
+      runSpec = false;
+      specSkip = true;
+      secSkip = false;
+      secSkipReason = "";
+    } else if (isReviewTier) {
+      runSpec = false;
+      specSkip = true;
+    }
+    const enabledStages = [
+      runCode ? "code-review" : "",
+      runSec ? "security-review" : "",
+      runSpec ? "spec-verify" : "",
+      runTriage ? "bugbot-triage" : "",
+    ].filter(Boolean);
+    fs.writeFileSync(
+      env.DAG_PAYLOAD,
+      JSON.stringify({ enabledStages }),
+      "utf8",
+    );
+    return [
+      `run-code-review=${String(runCode)}`,
+      `run-security-review=${String(runSec)}`,
+      `run-spec-verify=${String(runSpec)}`,
+      `spec-verify-skip=${String(specSkip)}`,
+      `security-review-skip=${String(secSkip)}`,
+      `security-review-skip-reason=${secSkipReason}`,
+      `run-bugbot-triage=${String(runTriage)}`,
+      `run-auto-merge=${String(runAutoMerge)}`,
+      "",
+    ].join("\n");
+  }
+
+  if (kind === "pr-reduce-payload") {
+    const sr = (env.SPEC_RESULTS || "").split(",");
+    const specResult = sr.includes("success")
+      ? "success"
+      : sr.includes("failure")
+        ? "failure"
+        : "skipped";
+    const sw = JSON.parse(env.SWITCH_FLAGS || "{}");
+    const codeLegs = parseStageLegs(env.CODE_LEGS);
+    const secLegs = parseStageLegs(env.SEC_LEGS);
+    const specLegs = parseStageLegs(env.SPEC_LEGS);
+    const runCode = env.RUN_CODE === "true";
+    const runSec = env.RUN_SEC === "true";
+    const ctxOk = env.CTX_RESULT === "success";
+    const blocked = Boolean(
+      sw.codexProviderDisabled || sw.automationLanesOff || sw.factoryLanesOff,
+    );
+    const summaryRaw = env.PARTITION_SUMMARY_JSON || "";
+    const summaryKey = env.PARTITION_SUMMARY_FILE_KEY || "partitionSummaryFile";
+    fs.writeFileSync(
+      env.REDUCE_PAYLOAD,
+      JSON.stringify({
+        repository: env.REPOSITORY,
+        prNumber: Number(env.PR_NUMBER || "0"),
+        headSha: env.HEAD_SHA,
+        ctxResult: env.CTX_RESULT,
+        stage: env.STAGE,
+        runCodeReview: runCode,
+        runSecurityReview: runSec,
+        runSpecVerify: env.RUN_SPEC === "true",
+        specEnabled: env.SPEC_ENABLED === "true",
+        specSkip: env.SPEC_SKIP === "true",
+        specResult,
+        securitySkipReason: env.SEC_SKIP_REASON || "",
+        dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
+        runAttempt: env.RUN_ATTEMPT,
+        [summaryKey]: env.SUMMARY_FILE,
+        structuredOutputsDir: env.OUTPUTS_DIR,
+        otelOutputsDir: env.OTEL_DIR,
+        ...(summaryRaw ? { partitionSummary: JSON.parse(summaryRaw) } : {}),
+        commentsFile: env.COMMENTS_FILE,
+        codeClaudeDisabled: env.CODE_DISABLED === "true",
+        securityClaudeDisabled: env.SEC_DISABLED === "true",
+        codeLegOutcomes: codeLegs,
+        securityLegOutcomes: secLegs,
+        codexProviderDisabled: Boolean(sw.codexProviderDisabled),
+        isSameRepo: env.IS_SAME_REPO === "true",
+        degradation: {
+          ...sw,
+          isSameRepo: env.IS_SAME_REPO === "true",
+          specLegOutcomes: specLegs,
+        },
+        needCodeReview: needsCodexFallback({
+          run: runCode,
+          providerDisabled: Boolean(sw.codeProviderDisabled),
+          reviewDisabled: Boolean(sw.codeReviewDisabled),
+          legs: codeLegs,
+          contextOk: ctxOk,
+          blocked,
+        }),
+        needSecurityReview: needsCodexFallback({
+          run: runSec,
+          providerDisabled: Boolean(sw.securityProviderDisabled),
+          reviewDisabled: Boolean(sw.securityReviewDisabled),
+          legs: secLegs,
+          contextOk: ctxOk,
+          blocked,
+        }),
+      }),
+      "utf8",
+    );
+    return "";
+  }
+
+  if (kind === "pr-verdict-comment-payload") {
+    const r = JSON.parse(env.REDUCED_JSON || "{}");
+    const hr = JSON.parse(env.HIGH_RISK_FILES || "[]");
+    const overlapsRaw = JSON.parse(env.OVERLAP_FINDINGS_JSON || "{}");
+    const overlaps = Array.isArray(overlapsRaw)
+      ? overlapsRaw
+      : Array.isArray(overlapsRaw?.matches)
+        ? overlapsRaw.matches
+        : [];
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const partCount = env.PARTITION_COUNT || env.SHARD_COUNT || "1";
+    const outcome = String(r.pipelineOutcome || "fail");
+    const heading =
+      outcome === "pass"
+        ? "Pull Request Review Passed"
+        : outcome === "hold"
+          ? "Pull Request Review On Hold"
+          : "Pull Request Review Failed";
+    const summaryParts = [
+      `code=${String(r.codeVerdict || "fail")}`,
+      `security=${String(r.securityVerdict || "fail")}`,
+      `spec=${String(r.specStatus || "hold")}`,
+      `risk=${env.RISK_TIER || "unknown"}(${env.RISK_SCORE || "0"})`,
+      `partitions=${partCount}(${env.COVERAGE_MODE || "full"})`,
+    ];
+    const failureReasons = arr(r.failureReasons);
+    const holdReasons = arr(r.holdReasons);
+    const degradedReasons = arr(r.degradedReasons);
+    const findingsSummary = arr(r.findingsSummary);
+    const detailLines = [
+      ...failureReasons.map((reason) => `- Failure: ${String(reason)}`),
+      ...holdReasons.map((reason) => `- Hold: ${String(reason)}`),
+      ...degradedReasons.map((reason) => `- Degraded: ${String(reason)}`),
+      ...arr(hr).map((filePath) => `- High-risk file: ${String(filePath)}`),
+      ...overlaps.map(
+        (m) =>
+          `- Overlap with PR #${String(m?.prNumber ?? "?")}: ${(arr(m?.overlappingFiles)).join(", ")}`,
+      ),
+      ...findingsSummary.map(
+        (f) =>
+          `- [${String(f?.severity ?? "info")}] ${String(f?.path ?? "")}:${String(f?.line ?? 0)} ${String(f?.message ?? "")}`,
+      ),
+    ];
+    fs.writeFileSync(
+      env.COMMENT_PAYLOAD,
+      JSON.stringify({
+        heading,
+        outcome,
+        sha: env.HEAD_SHA || "",
+        headSha: env.HEAD_SHA || "",
+        summary: summaryParts.join(" | "),
+        codeVerdict: String(r.codeVerdict || "fail"),
+        codeProvenance: String(r.codeProvenance || ""),
+        codeFindingsCount: Number(r.codeFindingsCount ?? 0),
+        securityVerdict: String(r.securityVerdict || "fail"),
+        securityProvenance: String(r.securityProvenance || ""),
+        securitySkipReason: String(r.securitySkipReason || ""),
+        securityFindingsCount: Number(r.securityFindingsCount ?? 0),
+        specStatus: String(r.specStatus || "hold"),
+        specProvenance: String(r.specProvenance || ""),
+        verifyHold: Boolean(r.verifyHold),
+        coverageMode: env.COVERAGE_MODE || "full",
+        partitionCount: partCount,
+        riskTier: env.RISK_TIER || "unknown",
+        riskScore: env.RISK_SCORE || "0",
+        dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
+        failureReasons,
+        holdReasons,
+        degradedReasons,
+        highRiskFiles: arr(hr),
+        overlapFindings: overlaps,
+        findings: findingsSummary,
+        ...(detailLines.length > 0
+          ? { detailsSummary: "Details", detailsBody: detailLines.join("\n") }
+          : {}),
+        outputFile: env.COMMENT_OUT,
+      }),
+      "utf8",
+    );
+    return "";
+  }
+
+  if (kind === "pr-overlap-payload") {
+    const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+    const openData =
+      env.OVERLAP_OPEN_PRS_FILE && fs.existsSync(env.OVERLAP_OPEN_PRS_FILE)
+        ? JSON.parse(fs.readFileSync(env.OVERLAP_OPEN_PRS_FILE, "utf8"))
+        : { openPullRequests: [] };
+    const changedFiles = [];
+    if (env.RAW_FILE && fs.existsSync(env.RAW_FILE)) {
+      const rawText = fs.readFileSync(env.RAW_FILE, "utf8");
+      if (rawText.includes("\0")) {
+        const tokens = rawText.split("\0");
+        for (let i = 0; i < tokens.length; i += 1) {
+          const tok = tokens[i];
+          if (!tok?.startsWith(":")) continue;
+          const status = (tok.trim().split(/\s+/u).pop() || "").trim();
+          const firstPath = tokens[i + 1] || "";
+          if (status.startsWith("R") || status.startsWith("C")) {
+            const newPath = tokens[i + 2] || "";
+            if (newPath) changedFiles.push(newPath);
+            i += 2;
+          } else {
+            if (firstPath) changedFiles.push(firstPath);
+            i += 1;
+          }
+        }
+      } else {
+        for (const line of rawText.split(/\r?\n/u).filter(Boolean)) {
+          const parts = line.split("\t");
+          const p = parts[parts.length - 1] || "";
+          if (p) changedFiles.push(p);
+        }
+      }
+    }
+    fs.writeFileSync(
+      env.OVERLAP_PAYLOAD,
+      JSON.stringify({
+        prNumber: meta.pullNumber,
+        changedFiles,
+        openPullRequests: openData.openPullRequests || [],
+      }),
+      "utf8",
+    );
+    return "";
+  }
+
+  return null;
+}

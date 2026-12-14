@@ -1,0 +1,354 @@
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+
+const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
+    comment { id }
+  }
+}`;
+
+const RESOLVE_MUTATION = `mutation($threadId: ID!) {
+  resolveReviewThread(input: { threadId: $threadId }) {
+    thread { id isResolved }
+  }
+}`;
+
+const STICKY_MARKERS = [
+  "<!-- automation-pull-request-unblocking -->",
+  "<!-- factory-pr-pipeline-unblock -->",
+];
+const PUSH_FAILURE_MARKER_RE =
+  /<!--\s*(?:automation|factory)-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
+const SHA_RE = /^[0-9a-f]{40}$/u;
+export const MAX_PUSH_FAILURES_PER_HEAD = 2;
+const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
+
+function isTrustedBotComment(comment) {
+  const baseLogin = String(comment?.user?.login || "")
+    .replace(/\[bot\]$/iu, "")
+    .toLowerCase();
+  return comment?.user?.type === "Bot" && TRUSTED_BOTS.has(baseLogin);
+}
+
+export function countPushFailuresForHead(comments, headSha) {
+  if (!SHA_RE.test(headSha)) return 0;
+  let maxCount = 0;
+  let occurrences = 0;
+  for (const comment of comments || []) {
+    if (!isTrustedBotComment(comment) || typeof comment.body !== "string") {
+      continue;
+    }
+    PUSH_FAILURE_MARKER_RE.lastIndex = 0;
+    for (const match of comment.body.matchAll(PUSH_FAILURE_MARKER_RE)) {
+      if (String(match[2] || "").toLowerCase() !== headSha) continue;
+      const parsed = Number.parseInt(match[1] || "0", 10);
+      if (Number.isInteger(parsed) && parsed > maxCount) maxCount = parsed;
+      occurrences += 1;
+    }
+  }
+  return Math.max(maxCount, occurrences);
+}
+
+export function sanitizeFallback(value, maxLen) {
+  return String(value || "")
+    .replace(/[\r\n]+/gu, " ")
+    .replace(/`/gu, "'")
+    .replace(/@/gu, "@\u200B")
+    .replace(/<!--|-->/gu, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+export async function resolveAllowlistedThreads({
+  github,
+  core,
+  env = process.env,
+}) {
+  const accepted = JSON.parse(env.VALIDATED_THREADS_JSON || "[]");
+  const rejectedCount =
+    Number.parseInt(env.REJECTED_THREAD_COUNT || "0", 10) || 0;
+  if (rejectedCount > 0) {
+    core.info(
+      `Rejected ${rejectedCount} untrusted, human, or invalid review thread resolution request(s).`,
+    );
+  }
+  let resolvedCount = 0;
+  for (const item of accepted) {
+    try {
+      await github.graphql(REPLY_MUTATION, {
+        threadId: item.id,
+        body: item.reply,
+      });
+      await github.graphql(RESOLVE_MUTATION, { threadId: item.id });
+      resolvedCount += 1;
+    } catch (err) {
+      core.info(`Failed to resolve thread ${item.id}: ${err.message || err}`);
+    }
+  }
+  core.setOutput("resolved-thread-count", String(resolvedCount));
+}
+
+export async function stageUnblockPublish({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
+  const resolvedThreadCount =
+    Number.parseInt(env.RESOLVED_THREAD_COUNT || "0", 10) || 0;
+  const hasPatch = Boolean(env.PATCH_NAME);
+  const pushFailed =
+    env.MINT_OUTCOME === "failure" ||
+    env.PUSH_OUTCOME === "failure" ||
+    (hasPatch && env.PUSHED !== "true");
+  const failureClass = String(env.FAILURE_CLASS || "")
+    .trim()
+    .toLowerCase();
+  const isMaxTurns = env.ELIGIBLE === "true" && failureClass === "max-turns";
+  const agentLegFailed =
+    env.ELIGIBLE === "true" &&
+    env.AGENT_OUTCOME === "failure" &&
+    !env.ARTIFACT_NAME &&
+    env.PUSHED !== "true" &&
+    !pushFailed &&
+    !isMaxTurns;
+  let status = env.EVAL_STATUS || "skipped";
+  let summary = env.REASON || "Skipped unblock run";
+  let verificationCommand = "";
+  let escalationReason = "";
+
+  if (env.ARTIFACT_NAME) {
+    const filePath = path.join(env.OUTPUT_DIR, env.ARTIFACT_NAME);
+    if (fs.existsSync(filePath)) {
+      const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      summary = String(data.summary || summary);
+      verificationCommand = String(data.verification_command || "");
+      escalationReason = String(data.escalation_reason || "");
+      if (env.PUSH_REJECTED_REASON) {
+        status = "needs-human";
+        escalationReason = escalationReason
+          ? `${env.PUSH_REJECTED_REASON}: ${escalationReason}`
+          : env.PUSH_REJECTED_REASON;
+      } else if (isMaxTurns && env.PUSHED !== "true") {
+        status = "needs-human";
+        escalationReason =
+          escalationReason || "unblock agent exceeded max-turns cap";
+      } else if (data.status === "needs-human") {
+        status = "needs-human";
+      } else if (pushFailed) {
+        status = "push-failed";
+      } else if (env.PUSHED === "true" || resolvedThreadCount > 0) {
+        status = "unblocked";
+      } else {
+        status = "no-changes";
+      }
+    }
+  } else if (env.ELIGIBLE === "true") {
+    if (isMaxTurns && env.PUSHED !== "true") {
+      status = "needs-human";
+      escalationReason = "unblock agent exceeded max-turns cap";
+      summary =
+        "Unblock agent exceeded max-turns cap without completing remediation";
+    } else if (agentLegFailed) {
+      status = "agent-failed";
+      summary = `Unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)}) before returning a result; nothing was changed`;
+    } else {
+      status =
+        env.PUSHED === "true"
+          ? "unblocked"
+          : pushFailed
+            ? "push-failed"
+            : "no-changes";
+    }
+  }
+
+  const isRoundPost = env.ELIGIBLE === "true" && Boolean(env.MARKER);
+  const isEscalatePost = !isRoundPost && env.SHOULD_ESCALATE === "true";
+  const shouldPost =
+    Number.isInteger(prNumber) &&
+    prNumber > 0 &&
+    (isRoundPost || isEscalatePost);
+
+  let comments = [];
+  let existingId = "";
+  if (shouldPost) {
+    comments = await github.paginate(github.rest.issues.listComments, {
+      ...context.repo,
+      issue_number: prNumber,
+      per_page: 100,
+    });
+    const existing = comments.find(
+      (c) =>
+        isTrustedBotComment(c) &&
+        typeof c.body === "string" &&
+        STICKY_MARKERS.some((marker) => c.body.includes(marker)),
+    );
+    if (existing) {
+      existingId = String(existing.id);
+    }
+  }
+
+  let pushFailureMarker = "";
+  let pushFailureCapReached = false;
+  if (status === "push-failed" || status === "agent-failed") {
+    const pushNote = agentLegFailed
+      ? `unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)})`
+      : env.MINT_OUTCOME === "failure"
+        ? "OIDC push token mint failed"
+        : "exported patch was not pushed";
+    const rawOldHead = String(env.OLD_HEAD_SHA || "")
+      .trim()
+      .toLowerCase();
+    const markerHeadMatch = MARKER_HEAD_RE.exec(String(env.MARKER || ""));
+    const targetHeadSha = SHA_RE.test(rawOldHead)
+      ? rawOldHead
+      : markerHeadMatch
+        ? markerHeadMatch[1].toLowerCase()
+        : "";
+    if (targetHeadSha) {
+      const nextCount = countPushFailuresForHead(comments, targetHeadSha) + 1;
+      pushFailureMarker = `<!-- automation-unblock-push-failures: ${nextCount} head=${targetHeadSha} -->`;
+      pushFailureCapReached = nextCount >= MAX_PUSH_FAILURES_PER_HEAD;
+      if (pushFailureCapReached) {
+        status = "needs-human";
+        escalationReason = escalationReason
+          ? `${escalationReason}; ${pushNote} (${nextCount} attempts on head ${targetHeadSha.slice(0, 7)})`
+          : `${pushNote} across ${nextCount} consecutive attempts on head ${targetHeadSha.slice(0, 7)}`;
+      }
+    } else if (!escalationReason) {
+      escalationReason = pushNote;
+    }
+  }
+
+  const needsHumanLabel =
+    status === "needs-human" || status === "escalate-max-rounds";
+  const roundMarker =
+    isRoundPost &&
+    (!(pushFailed || agentLegFailed) || pushFailureCapReached || isMaxTurns)
+      ? env.MARKER || ""
+      : "";
+  const stageStatus =
+    status === "unblocked"
+      ? "pass"
+      : status === "push-failed" || status === "agent-failed"
+        ? "fail"
+        : status === "needs-human" || status === "escalate-max-rounds"
+          ? "hold"
+          : "skip";
+  const round = Number(env.ROUND || "0");
+  const maxRounds = Number(env.MAX_ROUNDS || "3");
+  const headSha = (env.NEW_HEAD_SHA || env.OLD_HEAD_SHA || "").slice(0, 12);
+  fs.writeFileSync(
+    env.COMMENT_PAYLOAD,
+    JSON.stringify({
+      heading: `PR Unblock: ${status} (round ${round}/${maxRounds})`,
+      outcome:
+        stageStatus === "pass"
+          ? "pass"
+          : stageStatus === "hold"
+            ? "needs-human"
+            : stageStatus === "skip"
+              ? "skipped"
+              : "fail",
+      status,
+      round,
+      maxRounds,
+      sha: headSha,
+      headSha,
+      branch: env.BRANCH || "",
+      summary,
+      verificationCommand,
+      escalationReason,
+      marker: roundMarker,
+      pushFailureMarker,
+      resolvedThreadCount,
+      outputFile: env.COMMENT_OUT,
+    }),
+    "utf8",
+  );
+  fs.writeFileSync(
+    env.SUMMARY_PAYLOAD,
+    JSON.stringify({
+      stageId: `unblock-pull-request (PR #${env.PR_NUMBER || "none"})`,
+      status: stageStatus,
+      summary,
+      metrics: {
+        unblockStatus: status,
+        round: `${env.ROUND || "0"}/${env.MAX_ROUNDS || "3"}`,
+        pushed: env.PUSHED === "true",
+        resolvedThreads: resolvedThreadCount,
+        headSha:
+          (env.NEW_HEAD_SHA || env.OLD_HEAD_SHA || "").slice(0, 12) || "none",
+      },
+    }),
+    "utf8",
+  );
+
+  core.setOutput("unblock-status", status);
+  core.setOutput("unblock-summary", summary);
+  core.setOutput("should-post", String(shouldPost));
+  core.setOutput("round-marker", roundMarker);
+  core.setOutput("push-failure-marker", pushFailureMarker);
+  core.setOutput("existing-comment-id", existingId);
+  core.setOutput("needs-human-label", String(needsHumanLabel));
+}
+
+export async function publishUnblockUpdate({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
+  if (Number.isInteger(prNumber) && prNumber > 0) {
+    if (env.SHOULD_POST === "true") {
+      const renderedExists = Boolean(
+        env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT),
+      );
+      const status =
+        sanitizeFallback(env.UNBLOCK_STATUS || "skipped", 64) || "skipped";
+      const safeSummary =
+        sanitizeFallback(env.UNBLOCK_SUMMARY || "Unblock update", 500) ||
+        "Unblock update";
+      const safeHeading =
+        status === "escalate-max-rounds"
+          ? `### Pull Request Unblock: Escalated (\`${status}\`)`
+          : `### Pull Request Unblock: Round ${sanitizeFallback(env.ROUND || "0", 16)}/${sanitizeFallback(env.MAX_ROUNDS || "3", 16)} (\`${status}\`)`;
+      const fallbackLines = [safeHeading, "", safeSummary];
+      if (env.MARKER) {
+        fallbackLines.push("", env.MARKER);
+      }
+      if (env.PUSH_FAILURE_MARKER) {
+        fallbackLines.push("", env.PUSH_FAILURE_MARKER);
+      }
+      const body = renderedExists
+        ? fs.readFileSync(env.COMMENT_OUT, "utf8")
+        : `${fallbackLines.join("\n")}\n`;
+      const existingId = Number.parseInt(env.EXISTING_COMMENT_ID || "", 10);
+      if (renderedExists && Number.isInteger(existingId) && existingId > 0) {
+        await github.rest.issues.updateComment({
+          ...context.repo,
+          comment_id: existingId,
+          body,
+        });
+      } else {
+        await github.rest.issues.createComment({
+          ...context.repo,
+          issue_number: prNumber,
+          body,
+        });
+      }
+    }
+    if (env.NEEDS_HUMAN_LABEL === "true") {
+      await github.rest.issues.addLabels({
+        ...context.repo,
+        issue_number: prNumber,
+        labels: ["needs-human"],
+      });
+    }
+  }
+  core.setOutput("unblock-status", env.UNBLOCK_STATUS || "skipped");
+}

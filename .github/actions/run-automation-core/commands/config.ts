@@ -1,0 +1,287 @@
+/**
+ * Config, prompt, and stage-DAG subcommands for `run-automation-core`.
+ */
+
+import process from "node:process";
+
+import { planStageExecution, renderStageStepSummary } from "#automation-core";
+import { getProviderMetadata } from "#automation-core/agent-execution";
+import {
+  normalizeCapabilityTier,
+  resolveCatalogModel,
+  resolveTierForAdapter,
+} from "#automation-core/config";
+import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import {
+  DEFAULT_STAGE_ROUTING,
+  loadWorkspaceConfig,
+  readOptionalPayload,
+  resolvePromptOrSchemaFile,
+  type StageDefaultSpec,
+} from "./shared.ts";
+
+const EFFORT_RANK: Readonly<Record<string, number>> = Object.freeze({
+  low: 1,
+  medium: 2,
+  high: 3,
+  xhigh: 4,
+  max: 5,
+});
+
+function resolveEffectiveEffort(
+  baseEffort: string,
+  escalationEffort: string,
+  escalateOn: readonly string[],
+  payload: Readonly<Record<string, unknown>>,
+): string {
+  if (!escalationEffort || escalateOn.length === 0) return baseEffort;
+  const triggered =
+    payload.escalate === true ||
+    (typeof payload.failureReason === "string" &&
+      escalateOn.includes(payload.failureReason)) ||
+    (typeof payload.escalationReason === "string" &&
+      escalateOn.includes(payload.escalationReason));
+  if (!triggered) return baseEffort;
+  const baseRank = EFFORT_RANK[baseEffort] ?? 0;
+  const targetRank = EFFORT_RANK[escalationEffort] ?? 0;
+  return targetRank > baseRank ? escalationEffort : baseEffort;
+}
+
+function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
+  const {
+    workspaceDir,
+    configPath,
+    stage,
+    payloadFile,
+    payload: inlinePayload,
+  } = ctx;
+  const payload = readOptionalPayload(payloadFile, inlinePayload);
+  const promoteStaleVerifiers = Boolean(
+    ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+  );
+  const { config, source, promotions } = loadWorkspaceConfig(
+    workspaceDir,
+    configPath,
+    { promoteStaleVerifiers },
+  );
+  const warn =
+    typeof ctx.warn === "function"
+      ? ctx.warn
+      : (message: string) => {
+          process.stderr.write(`::warning::${message}\n`);
+        };
+  for (const promotion of promotions) {
+    if (stage === "" || promotion.stage === stage) {
+      warn(
+        `Auto-promoted stale base ${source} verifier "${promotion.stage}" from tier "${promotion.fromTier}" to "${promotion.toTier}": ${promotion.reason}`,
+      );
+    }
+  }
+
+  const stagePolicy = stage ? config.stages[stage] : undefined;
+  const stageExec = stage ? config.execution.stages[stage] : undefined;
+  const fallbackDefaults: StageDefaultSpec = {
+    tier: "balanced",
+    model:
+      resolveCatalogModel({ tier: "balanced", harness: "claude-code" })?.id ??
+      "claude-sonnet-5-5",
+    effort: "medium",
+    maxTurns: 25,
+    prompt: "",
+    schema: "",
+  };
+  const defaults =
+    stage && Object.hasOwn(DEFAULT_STAGE_ROUTING, stage)
+      ? (DEFAULT_STAGE_ROUTING[stage] ?? fallbackDefaults)
+      : fallbackDefaults;
+
+  const enabled = stageExec?.enabled ?? stagePolicy?.enabled ?? stage === "";
+  const overrideProvider =
+    typeof payload.provider === "string" && payload.provider.trim() !== ""
+      ? payload.provider.trim()
+      : (process.env.AUTOMATION_PROVIDER ?? "").trim();
+  const overrideHarness =
+    typeof payload.harness === "string" && payload.harness.trim() !== ""
+      ? payload.harness.trim()
+      : (process.env.AUTOMATION_HARNESS ?? "").trim();
+  const rawProvider =
+    overrideProvider ||
+    stageExec?.provider ||
+    getProviderMetadata(
+      overrideHarness || stageExec?.harness || config.execution.defaultHarness,
+    ).id;
+  const providerMeta = getProviderMetadata(rawProvider);
+  const harness =
+    overrideHarness !== ""
+      ? getProviderMetadata(overrideHarness).defaultHarness
+      : overrideProvider !== ""
+        ? providerMeta.defaultHarness
+        : (stageExec?.harness ?? config.execution.defaultHarness);
+  const requestedTier =
+    normalizeCapabilityTier(stageExec?.profile?.capabilityTier ?? "") ??
+    defaults.tier;
+  const effectiveTier = resolveTierForAdapter(requestedTier, defaults.tier);
+  const preserveStageModel =
+    !overrideProvider && !overrideHarness && stageExec?.model !== undefined;
+  const catalogEntry = resolveCatalogModel({
+    ...(preserveStageModel ? { modelId: stageExec.model } : {}),
+    tier: effectiveTier,
+    provider: providerMeta.id,
+    harness,
+  });
+  const model =
+    (preserveStageModel ? stageExec.model : undefined) ??
+    catalogEntry?.id ??
+    defaults.model;
+  const escalateOn = stageExec?.escalateOn ?? defaults.escalateOn ?? [];
+  const escalationEffort =
+    (catalogEntry?.supportsEffort ?? true) && defaults.escalationEffort
+      ? defaults.escalationEffort
+      : "";
+  const effort = resolveEffectiveEffort(
+    stageExec?.effort ?? defaults.effort,
+    escalationEffort,
+    escalateOn,
+    payload,
+  );
+  const maxTurns = stageExec?.maxTurns ?? defaults.maxTurns;
+  const prompt = stageExec?.prompt ?? defaults.prompt;
+  const simplifyTrigger = config.simplification.trigger;
+  const prePushSimplify =
+    stageExec?.prePushSimplify ??
+    (stage === "work-implementation" && simplifyTrigger === "pre-review");
+  const adapterCommand =
+    stageExec?.command && stageExec.command.length > 0
+      ? JSON.stringify(stageExec.command)
+      : "";
+  const credentialEnv = providerMeta.defaultEnvVar;
+
+  return {
+    outputs: {
+      "result-json": JSON.stringify(config),
+      "stage-enabled": String(Boolean(enabled)),
+      provider: String(rawProvider),
+      harness: String(harness),
+      "adapter-command": adapterCommand,
+      "provider-credential-env": String(credentialEnv),
+      model: String(model),
+      effort: String(effort),
+      "escalation-effort": String(escalationEffort),
+      "escalate-on": JSON.stringify(escalateOn),
+      "max-turns": String(maxTurns),
+      prompt: String(prompt),
+      "pre-push-simplify": String(Boolean(prePushSimplify)),
+      "inline-refine-enabled": String(
+        Boolean(config.implementation.inlineRefine.enabled),
+      ),
+      "pipeline-execution-mode": String(config.pipeline.executionMode),
+      "pipeline-stage-order": JSON.stringify(config.pipeline.stageOrder),
+      "investigation-enabled": String(Boolean(config.investigation.enabled)),
+      "investigation-branch-prefix": String(config.investigation.branchPrefix),
+      "simplify-trigger": String(simplifyTrigger),
+      "simplify-every-merges": String(config.simplification.everyMerges),
+      "simplify-interval-hours": String(config.simplification.intervalHours),
+      "work-admission-enabled": String(Boolean(config.workAdmission.enabled)),
+      "work-admission-low-water": String(config.workAdmission.lowWater),
+      "work-admission-high-water": String(config.workAdmission.highWater),
+      "work-admission-bypass-tags": JSON.stringify(
+        config.workAdmission.bypassTags,
+      ),
+      "work-admission-scope-memory-paths": JSON.stringify(
+        config.workAdmission.scopeMemoryPaths,
+      ),
+      "telemetry-otel": String(Boolean(config.telemetry.otel)),
+      "telemetry-sink": String(config.telemetry.sink),
+      "reviewers-trusted-bots": JSON.stringify(config.reviewers.trustedBots),
+      "check-tools": JSON.stringify(config.checks.tools),
+    },
+    summaryMarkdown: renderStageStepSummary({
+      stageId: stage || "resolve-config",
+      status: enabled ? "pass" : "skip",
+      summary: `Resolved automation configuration from ${source}`,
+      detailsBody: `model=${model}, effort=${effort}, maxTurns=${String(maxTurns)}`,
+    }),
+  };
+}
+
+function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
+  const {
+    workspaceDir,
+    bundledRoot,
+    promptFile,
+    jsonSchemaFile,
+    allowWorkspaceOverride,
+  } = ctx;
+  if (!promptFile) {
+    throw new Error("resolve-prompt requires prompt-file");
+  }
+  const resolvedPrompt = resolvePromptOrSchemaFile(
+    workspaceDir,
+    bundledRoot,
+    promptFile,
+    { allowWorkspaceOverride },
+  );
+  const resolvedSchema = jsonSchemaFile
+    ? resolvePromptOrSchemaFile(workspaceDir, bundledRoot, jsonSchemaFile, {
+        allowWorkspaceOverride,
+      })
+    : "";
+  return {
+    outputs: {
+      "resolved-prompt-file": resolvedPrompt,
+      "resolved-schema-file": resolvedSchema,
+      "result-json": JSON.stringify({
+        promptFile: resolvedPrompt,
+        jsonSchemaFile: resolvedSchema,
+      }),
+    },
+    summaryMarkdown: "",
+  };
+}
+
+function handlePlanStageDag(ctx: CommandExecutionContext): CommandResult {
+  const { workspaceDir, configPath, payloadFile, payload: inlinePayload } = ctx;
+  const payload = readOptionalPayload(payloadFile, inlinePayload);
+  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+    promoteStaleVerifiers: Boolean(
+      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+    ),
+  });
+  const enabledStages = Array.isArray(payload.enabledStages)
+    ? payload.enabledStages.filter(
+        (s): s is string => typeof s === "string" && s !== "",
+      )
+    : Object.entries(config.stages)
+        .filter(([, entry]) => entry.enabled)
+        .map(([name]) => name);
+  const executionMode =
+    payload.executionMode === "sync" || payload.executionMode === "parallel"
+      ? payload.executionMode
+      : config.pipeline.executionMode;
+  const stageOrder = Array.isArray(payload.stageOrder)
+    ? payload.stageOrder.filter((s): s is string => typeof s === "string")
+    : config.pipeline.stageOrder;
+  const plan = planStageExecution({
+    executionMode,
+    stageOrder,
+    enabledStages,
+  });
+  return {
+    outputs: {
+      "result-json": JSON.stringify(plan),
+      "pipeline-execution-mode": plan.executionMode,
+      "pipeline-stage-order": JSON.stringify(plan.orderedStages),
+      "pipeline-waves": JSON.stringify(plan.waves),
+    },
+    summaryMarkdown: "",
+  };
+}
+
+export const CONFIG_COMMANDS: readonly [
+  string,
+  (ctx: CommandExecutionContext) => CommandResult,
+][] = [
+  ["resolve-config", handleResolveConfig],
+  ["resolve-prompt", handleResolvePrompt],
+  ["plan-stage-dag", handlePlanStageDag],
+];

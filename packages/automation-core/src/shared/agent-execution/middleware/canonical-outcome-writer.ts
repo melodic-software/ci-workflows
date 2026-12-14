@@ -1,0 +1,196 @@
+/**
+ * Step 4 middleware: replaces legacy `withErrorClassifier` ordering bug and `classify.cjs`
+ * by writing canonical `transcript.jsonl`, `canonical-transcript.v1.jsonl`,
+ * `structured-output.json`, and `run-result.v1.json` strictly AFTER scrubbing and Ajv validation.
+ */
+
+import path from "node:path";
+import type {
+  AgentOutcome,
+  AgentUsage,
+  StopReason,
+} from "#shared/kernel/index.ts";
+import { buildRunResult } from "#shared/telemetry/index.ts";
+import { formatCanonicalTranscriptJsonl } from "../canonical-transcript.ts";
+import {
+  type ClassifiedExecutionFailure,
+  classifyExecutionFailure,
+  handoffReasonForFailureClass,
+} from "../failure-classifier.ts";
+import {
+  scrubCredentials,
+  scrubValueCredentials,
+  writeIsolatedOutputFile,
+} from "../security.ts";
+import { emptyAgentUsage } from "../stream-metadata.ts";
+import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
+
+function resolveFailureClassification(ctx: ExecutionContext): {
+  readonly status: "pass" | "fail" | "skip" | "hold" | "error" | "cancelled";
+  readonly classified?: ClassifiedExecutionFailure | undefined;
+  readonly stopReason: StopReason;
+} {
+  if (ctx.schemaValidationError !== undefined) {
+    return {
+      status: "error",
+      stopReason: "schema-invalid",
+      classified: classifyExecutionFailure({
+        exitCode: ctx.transportResponse?.exitCode ?? 1,
+        explicitFailureClass: "schema-invalid",
+        explicitStopReason: "schema-invalid",
+      }),
+    };
+  }
+  if (ctx.workspaceViolations.length > 0) {
+    return {
+      status: "fail",
+      stopReason: "policy-blocked",
+      classified: classifyExecutionFailure({
+        exitCode: 1,
+        explicitFailureClass: "policy-denied",
+        explicitStopReason: "policy-blocked",
+      }),
+    };
+  }
+  const resp = ctx.transportResponse;
+  if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
+    const classified = classifyExecutionFailure({
+      exitCode: resp.exitCode,
+      stdout: resp.stdout,
+      stderr: resp.stderr,
+      timedOut: resp.timedOut,
+      explicitStopReason: ctx.parsedStream?.stopReasonHint,
+    });
+    const status =
+      classified.stopReason === "cancelled" ? "cancelled" : "error";
+    return { status, stopReason: classified.stopReason, classified };
+  }
+  if (ctx.parsedStream?.stopReasonHint === "max-turns") {
+    return {
+      status: "error",
+      stopReason: "max-turns",
+      classified: classifyExecutionFailure({
+        exitCode: 0,
+        explicitFailureClass: "max-turns",
+        explicitStopReason: "max-turns",
+      }),
+    };
+  }
+  return { status: "pass", stopReason: "completed" };
+}
+
+export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
+  ctx,
+  next,
+) => {
+  await next();
+
+  const stdout = ctx.transportResponse?.stdout ?? "";
+  const transcriptPath = writeIsolatedOutputFile(
+    ctx.outputDir,
+    path.join(ctx.outputDir, "transcript.jsonl"),
+    stdout,
+    0o600,
+  );
+
+  const canonicalText = formatCanonicalTranscriptJsonl(
+    ctx.parsedStream?.canonicalEvents ?? [],
+  );
+  const canonicalTranscriptPath = writeIsolatedOutputFile(
+    ctx.outputDir,
+    path.join(ctx.outputDir, "canonical-transcript.v1.jsonl"),
+    canonicalText,
+    0o600,
+  );
+
+  let structuredOutputPath: string | undefined;
+  const scrubbedOutput =
+    ctx.validatedStructuredOutput !== undefined
+      ? scrubValueCredentials(ctx.validatedStructuredOutput, ctx.secretsToScrub)
+      : undefined;
+  if (scrubbedOutput !== undefined) {
+    structuredOutputPath = writeIsolatedOutputFile(
+      ctx.outputDir,
+      path.join(ctx.outputDir, "structured-output.json"),
+      JSON.stringify(scrubbedOutput, null, 2),
+      0o600,
+    );
+  }
+
+  const verdict = resolveFailureClassification(ctx);
+  ctx.classifiedFailure = verdict.classified;
+
+  const parsedUsage: AgentUsage = ctx.parsedStream?.usage ?? emptyAgentUsage();
+  const durationMs = ctx.durationMs ?? ctx.parsedStream?.durationMs ?? 0;
+  const rawProblems = [
+    ...(ctx.parsedStream?.harnessProblems ?? []),
+    ...ctx.workspaceViolations,
+    ...ctx.extraProblems,
+    ...(ctx.schemaValidationError !== undefined
+      ? [ctx.schemaValidationError]
+      : []),
+  ].map((line) => scrubCredentials(line, ctx.secretsToScrub));
+
+  const handoffReason =
+    verdict.classified?.handoffReason ??
+    handoffReasonForFailureClass(verdict.classified?.failureClass);
+
+  const outcome: AgentOutcome = Object.freeze({
+    transcriptPath,
+    canonicalTranscriptPath,
+    ...(structuredOutputPath !== undefined ? { structuredOutputPath } : {}),
+    ...(scrubbedOutput !== undefined
+      ? { structuredOutput: scrubbedOutput }
+      : {}),
+    ...(ctx.patchPath !== undefined ? { patchPath: ctx.patchPath } : {}),
+    ...(ctx.parsedStream !== undefined && ctx.parsedStream.modelsUsed.length > 0
+      ? { modelsUsed: ctx.parsedStream.modelsUsed }
+      : {}),
+    resetsAt: ctx.parsedStream?.resetsAt ?? null,
+    durationMs,
+    costUsd: ctx.parsedStream?.costUsd ?? null,
+    usage: parsedUsage,
+    turnsUsed: ctx.parsedStream?.turnsUsed ?? 0,
+    stopReason: verdict.stopReason,
+    ...(handoffReason !== undefined ? { handoffReason } : {}),
+    ...(rawProblems.length > 0
+      ? { harnessProblems: Object.freeze(rawProblems) }
+      : {}),
+    ...(ctx.prepared.discloseLimits !== undefined
+      ? { discloseLimits: ctx.prepared.discloseLimits }
+      : {}),
+  });
+
+  const runResult = buildRunResult({
+    runId: ctx.runId,
+    runAttempt: ctx.runAttempt,
+    traceparent: ctx.traceContext?.traceparent ?? ctx.invocation.traceparent,
+    capability: ctx.capability,
+    stage: ctx.stage,
+    status: verdict.status,
+    failureClass: verdict.classified?.failureClass,
+    harness: ctx.harness,
+    provider: ctx.provider,
+    model: ctx.invocation.model,
+    authMode: ctx.invocation.credential.authMode,
+    routing: ctx.routing,
+    outcome,
+    maxTurns: ctx.invocation.maxTurns,
+    judgeProvenance: ctx.judgeProvenance,
+    workItemRef: ctx.workItemRef,
+    changeRef: ctx.changeRef,
+    delivery: ctx.delivery,
+    recovery: ctx.recovery,
+    rework: ctx.rework,
+  });
+
+  const runResultPath = writeIsolatedOutputFile(
+    ctx.outputDir,
+    path.join(ctx.outputDir, "run-result.v1.json"),
+    JSON.stringify(runResult, null, 2),
+    0o600,
+  );
+
+  ctx.runResult = runResult;
+  ctx.outcome = Object.freeze({ ...outcome, runResultPath });
+};

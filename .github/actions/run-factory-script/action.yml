@@ -210,6 +210,39 @@ outputs:
   fallback-reason:
     description: Closed handoff fallback reason for the next sharded credential leg, or empty.
     value: ${{ steps.js.outputs.fallback-reason }}
+  opted-in:
+    description: "`true` when source-control.yaml opts into melodic-software/standards."
+    value: ${{ steps.bash.outputs.opted-in }}
+  run-code-review:
+    description: "`true` when code-review stage should execute."
+    value: ${{ steps.bash.outputs.run-code-review }}
+  run-security-review:
+    description: "`true` when security-review stage should execute."
+    value: ${{ steps.bash.outputs.run-security-review }}
+  run-spec-verify:
+    description: "`true` when spec-verify stage should execute."
+    value: ${{ steps.bash.outputs.run-spec-verify }}
+  spec-verify-skip:
+    description: "`true` when spec-verify was skipped deterministically."
+    value: ${{ steps.bash.outputs.spec-verify-skip }}
+  security-review-skip:
+    description: "`true` when security-review was skipped deterministically."
+    value: ${{ steps.bash.outputs.security-review-skip }}
+  security-review-skip-reason:
+    description: Reason code explaining deterministic security-review skip, or empty.
+    value: ${{ steps.bash.outputs.security-review-skip-reason }}
+  run-bugbot-triage:
+    description: "`true` when bot-thread triage should execute."
+    value: ${{ steps.bash.outputs.run-bugbot-triage }}
+  run-auto-merge:
+    description: "`true` when auto-merge evaluation should execute."
+    value: ${{ steps.bash.outputs.run-auto-merge }}
+  should-normalize:
+    description: "`true` when push-work body normalization should run."
+    value: ${{ steps.bash.outputs.should-normalize }}
+  findings-buffered:
+    description: Count of findings buffered during simplify replenishment.
+    value: ${{ steps.bash.outputs.findings-buffered }}
 
 runs:
   using: composite
@@ -225,6 +258,10 @@ runs:
         case "$FACTORY_SCRIPT" in
           agent-leg-normalize-outputs.sh|factory-dossier-plan-phases.sh|factory-pr-pipeline-git-diff.sh)
             exec bash "$GITHUB_ACTION_PATH/../../scripts/$FACTORY_SCRIPT"
+            ;;
+          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload)
+            bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+            exec node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" "${FACTORY_SCRIPT#stage-workflow-payload:}"
             ;;
           *)
             echo "Unsupported factory shell script: $FACTORY_SCRIPT" >&2

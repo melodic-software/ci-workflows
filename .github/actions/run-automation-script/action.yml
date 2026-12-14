@@ -1,0 +1,311 @@
+name: Run Automation Script
+description: >-
+  Execute an allowlisted automation workflow helper script from .github/scripts/
+  either via actions/github-script (ESM operations) or bash (shell helpers)
+  so reusable automation workflows stay thin and unit-tested.
+
+inputs:
+  script:
+    description: Allowlisted automation operation ID (runner=github-script) or shell filename (runner=bash).
+    required: true
+  runner:
+    description: Execution runner (`github-script` or `bash`).
+    required: false
+    default: github-script
+  github-token:
+    description: GitHub token passed to actions/github-script for GitHub API calls.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  outcome:
+    description: Normalized agent stage outcome (`success` or `failure`).
+    value: ${{ steps.bash.outputs.outcome }}
+  failure-class:
+    description: Normalized agent failure class, or empty on success.
+    value: ${{ steps.bash.outputs.failure-class }}
+  handoff:
+    description: "`true` when the agent stage requested credential handoff."
+    value: ${{ steps.bash.outputs.handoff }}
+  handoff-reason:
+    description: Normalized credential handoff reason, or empty.
+    value: ${{ steps.bash.outputs.handoff-reason }}
+  credential-resets:
+    description: Normalized rate-limit reset timestamp, or empty.
+    value: ${{ steps.bash.outputs.credential-resets }}
+  turns-used:
+    description: Normalized agent stage turn count.
+    value: ${{ steps.bash.outputs.turns-used }}
+  models-used:
+    description: Normalized agent stage model identifier list.
+    value: ${{ steps.bash.outputs.models-used }}
+  credential:
+    description: Normalized credential identifier used by the agent stage.
+    value: ${{ steps.bash.outputs.credential }}
+  execution-file:
+    description: Normalized path to scrubbed execution transcript, or empty.
+    value: ${{ steps.bash.outputs.execution-file }}
+  execution-file-clean:
+    description: "`true` when scrubbed execution transcript is clean."
+    value: ${{ steps.bash.outputs.execution-file-clean }}
+  otel-file:
+    description: Normalized path to OTLP JSONL file, or empty.
+    value: ${{ steps.bash.outputs.otel-file }}
+  log-file:
+    description: Normalized path to JSONL execution log, or empty.
+    value: ${{ steps.bash.outputs.log-file }}
+  structured-output-file:
+    description: Normalized path to structured output JSON file, or empty.
+    value: ${{ steps.bash.outputs.structured-output-file }}
+  enabled:
+    description: "`true` when the stage or investigation phase is enabled."
+    value: ${{ steps.js.outputs.enabled || steps.bash.outputs.enabled }}
+  investigation-branch:
+    description: Computed investigation branch name.
+    value: ${{ steps.bash.outputs.investigation-branch }}
+  run-explore:
+    description: "`true` when investigation explore phase should run."
+    value: ${{ steps.bash.outputs.run-explore }}
+  run-research:
+    description: "`true` when investigation research phase should run."
+    value: ${{ steps.bash.outputs.run-research }}
+  run-prune:
+    description: "`true` when investigation branch prune should run."
+    value: ${{ steps.bash.outputs.run-prune }}
+  merge-base:
+    description: Resolved 40-hex git merge-base SHA for PR diff computation.
+    value: ${{ steps.bash.outputs.merge-base }}
+  artifact-name:
+    description: Staged context artifact name.
+    value: ${{ steps.js.outputs.artifact-name || steps.bash.outputs.artifact-name }}
+  use-metered-api-keys:
+    description: "`true` when metered API keys are permitted."
+    value: ${{ steps.bash.outputs.use-metered-api-keys }}
+  code-has-primary-key:
+    description: "`true` when a primary credential exists for code-review."
+    value: ${{ steps.bash.outputs.code-has-primary-key }}
+  sec-has-primary-key:
+    description: "`true` when a primary credential exists for security-review."
+    value: ${{ steps.bash.outputs.sec-has-primary-key }}
+  spec-has-primary-key:
+    description: "`true` when a primary credential exists for spec-verify."
+    value: ${{ steps.bash.outputs.spec-has-primary-key }}
+  code-claude-disabled:
+    description: "`true` when code-review provider/lane switches disable execution."
+    value: ${{ steps.bash.outputs.code-claude-disabled }}
+  sec-claude-disabled:
+    description: "`true` when security-review provider/lane switches disable execution."
+    value: ${{ steps.bash.outputs.sec-claude-disabled }}
+  all-ai-disabled:
+    description: "`true` when all AI review stages are disabled."
+    value: ${{ steps.bash.outputs.all-ai-disabled }}
+  switch-flags:
+    description: Serialized JSON switch state for review pipeline stages.
+    value: ${{ steps.bash.outputs.switch-flags }}
+  opted-in:
+    description: "`true` when source-control.yaml opts into melodic-software/standards."
+    value: ${{ steps.bash.outputs.opted-in }}
+  run-code-review:
+    description: "`true` when code-review stage should execute."
+    value: ${{ steps.bash.outputs.run-code-review }}
+  run-security-review:
+    description: "`true` when security-review stage should execute."
+    value: ${{ steps.bash.outputs.run-security-review }}
+  run-spec-verify:
+    description: "`true` when spec-verify stage should execute."
+    value: ${{ steps.bash.outputs.run-spec-verify }}
+  spec-verify-skip:
+    description: "`true` when spec-verify was skipped deterministically."
+    value: ${{ steps.bash.outputs.spec-verify-skip }}
+  security-review-skip:
+    description: "`true` when security-review was skipped deterministically."
+    value: ${{ steps.bash.outputs.security-review-skip }}
+  security-review-skip-reason:
+    description: Reason code explaining deterministic security-review skip, or empty.
+    value: ${{ steps.bash.outputs.security-review-skip-reason }}
+  run-bugbot-triage:
+    description: "`true` when bot-thread triage should execute."
+    value: ${{ steps.bash.outputs.run-bugbot-triage }}
+  run-auto-merge:
+    description: "`true` when auto-merge evaluation should execute."
+    value: ${{ steps.bash.outputs.run-auto-merge }}
+  should-normalize:
+    description: "`true` when push-work body normalization should run."
+    value: ${{ steps.bash.outputs.should-normalize }}
+  findings-buffered:
+    description: Count of findings buffered during simplify replenishment.
+    value: ${{ steps.bash.outputs.findings-buffered }}
+  pivot:
+    description: "`true` when an existing-fix pivot was detected."
+    value: ${{ steps.js.outputs.pivot }}
+  events:
+    description: Comma-separated staged investigation events.
+    value: ${{ steps.js.outputs.events }}
+  emitted-events:
+    description: Comma-separated investigation past-tense labels emitted on the issue.
+    value: ${{ steps.js.outputs.emitted-events }}
+  compensation-needed:
+    description: "`true` when an investigation tracker write failed and requires compensation."
+    value: ${{ steps.js.outputs.compensation-needed }}
+  triage-applied:
+    description: "`true` when work triage outputs were applied."
+    value: ${{ steps.js.outputs.triage-applied }}
+  needs-human:
+    description: "`true` when work triage escalated the item for human review."
+    value: ${{ steps.js.outputs.needs-human }}
+  work-admission-admitted:
+    description: "`true` when work triage marked the item eligible for implementation."
+    value: ${{ steps.js.outputs.work-admission-admitted }}
+  investigation-command:
+    description: Matched investigation command label from triage, or empty.
+    value: ${{ steps.js.outputs.investigation-command }}
+  investigation-chain-allowed:
+    description: "`true` when work triage authorizes investigation handoff."
+    value: ${{ steps.js.outputs.investigation-chain-allowed }}
+  investigation-chain-reason:
+    description: Machine-readable investigation chain decision reason.
+    value: ${{ steps.js.outputs.investigation-chain-reason }}
+  should-comment:
+    description: "`true` when triage should render and post its sticky comment."
+    value: ${{ steps.js.outputs.should-comment }}
+  is-same-repo:
+    description: "`true` when PR head and base belong to the same repository."
+    value: ${{ steps.js.outputs.is-same-repo }}
+  is-dependabot:
+    description: "`true` when PR author is dependabot[bot]."
+    value: ${{ steps.js.outputs.is-dependabot }}
+  context-artifact:
+    description: Context artifact name for PR review or simplify runs.
+    value: ${{ steps.js.outputs.context-artifact }}
+  threads-artifact:
+    description: Review threads artifact name for PR review runs.
+    value: ${{ steps.js.outputs.threads-artifact }}
+  partitions-artifact:
+    description: Combined diff partitions artifact name for PR review runs.
+    value: ${{ steps.js.outputs.partitions-artifact }}
+  code-review-verdict:
+    description: Reduced code review verdict (`pass`, `fail`, or `skip`).
+    value: ${{ steps.js.outputs.code-review-verdict }}
+  security-review-verdict:
+    description: Reduced security review verdict (`pass`, `fail`, or `skip`).
+    value: ${{ steps.js.outputs.security-review-verdict }}
+  spec-verify-status:
+    description: Reduced spec verification status (`pass`, `fail`, `hold`, or `skip`).
+    value: ${{ steps.js.outputs.spec-verify-status }}
+  verify-hold:
+    description: "`true` when spec verification placed a hold."
+    value: ${{ steps.js.outputs.verify-hold }}
+  auto-resolved-threads:
+    description: Count of bot review threads auto-resolved during verdict publication.
+    value: ${{ steps.js.outputs.auto-resolved-threads }}
+  pipeline-outcome:
+    description: Aggregated PR pipeline outcome (`pass`, `hold`, or `fail`).
+    value: ${{ steps.js.outputs.pipeline-outcome }}
+  resolved-thread-count:
+    description: Count of allowlisted review threads resolved by unblock.
+    value: ${{ steps.js.outputs.resolved-thread-count }}
+  unblock-status:
+    description: Effective unblock publish status.
+    value: ${{ steps.js.outputs.unblock-status }}
+  unblock-summary:
+    description: Effective unblock summary text.
+    value: ${{ steps.js.outputs.unblock-summary }}
+  should-post:
+    description: "`true` when unblock should render and post a sticky PR comment."
+    value: ${{ steps.js.outputs.should-post }}
+  round-marker:
+    description: HTML round marker comment for sticky unblock updates.
+    value: ${{ steps.js.outputs.round-marker }}
+  push-failure-marker:
+    description: HTML push-failure counter marker for sticky unblock updates.
+    value: ${{ steps.js.outputs.push-failure-marker }}
+  existing-comment-id:
+    description: Existing sticky unblock comment ID, or empty.
+    value: ${{ steps.js.outputs.existing-comment-id }}
+  needs-human-label:
+    description: "`true` when unblock should apply the needs-human label."
+    value: ${{ steps.js.outputs.needs-human-label }}
+  merges-since-sweep:
+    description: Number of commits since the last simplify sweep commit.
+    value: ${{ steps.js.outputs.merges-since-sweep }}
+  head-sha:
+    description: 40-hex commit SHA measured at the tip of the base branch.
+    value: ${{ steps.js.outputs.head-sha }}
+  checkpoint-path:
+    description: Local path to staged simplify checkpoint JSON artifact.
+    value: ${{ steps.js.outputs.checkpoint-path }}
+  checkpoint-status:
+    description: Classified simplify checkpoint status.
+    value: ${{ steps.js.outputs.checkpoint-status }}
+  open-sweep-pr:
+    description: "`true` when a simplify sweep PR is already open."
+    value: ${{ steps.js.outputs.open-sweep-pr }}
+  last-sweep-timestamp:
+    description: ISO timestamp of the last simplify sweep commit, or empty.
+    value: ${{ steps.js.outputs.last-sweep-timestamp }}
+  sweep-status:
+    description: Effective simplify PR publication status.
+    value: ${{ steps.js.outputs.sweep-status }}
+  pr-number:
+    description: Opened or reused PR number, or empty.
+    value: ${{ steps.js.outputs.pr-number }}
+  buffered-count:
+    description: Count of buffered findings issues collected.
+    value: ${{ steps.js.outputs.buffered-count }}
+  proposals-opened:
+    description: Count of deduplicated root-cause proposal issues opened.
+    value: ${{ steps.js.outputs.proposals-opened }}
+  proposals-deduped:
+    description: Count of proposal drafts skipped as already open.
+    value: ${{ steps.js.outputs.proposals-deduped }}
+  run:
+    description: "`true` when at least one pending partition requires fallback execution."
+    value: ${{ steps.js.outputs.run }}
+  pending-matrix:
+    description: JSON partition matrix (`{"partition":[...]}`) for next credential leg.
+    value: ${{ steps.js.outputs.pending-matrix }}
+  fallback-reason:
+    description: Closed handoff fallback reason for next credential leg, or empty.
+    value: ${{ steps.js.outputs.fallback-reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run allowlisted automation shell script
+      id: bash
+      if: ${{ inputs.runner == 'bash' }}
+      shell: bash
+      env:
+        AUTOMATION_SCRIPT: ${{ inputs.script }}
+      run: |
+        set -euo pipefail
+        case "$AUTOMATION_SCRIPT" in
+          agent-stage-normalize-outputs.sh|automation-investigation-plan-phases.sh|automation-pr-diff-stage.sh|automation-pr-switch-matrix.sh)
+            exec bash "$GITHUB_ACTION_PATH/../../scripts/$AUTOMATION_SCRIPT"
+            ;;
+          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:unblock-stage-context|stage-workflow-payload:unblock-elide-payload|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:pr-overlap-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload)
+            bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+            exec node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" "${AUTOMATION_SCRIPT#stage-workflow-payload:}"
+            ;;
+          *)
+            echo "Unsupported automation shell script: $AUTOMATION_SCRIPT" >&2
+            exit 1
+            ;;
+        esac
+
+    - name: Run allowlisted automation github-script operation
+      id: js
+      if: ${{ inputs.runner == 'github-script' }}
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        AUTOMATION_SCRIPT: ${{ inputs.script }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: |
+          const path = require("node:path");
+          const { pathToFileURL } = require("node:url");
+          const { dispatchAutomationScript } = await import(
+            pathToFileURL(path.join(process.env.ACTION_PATH, "dispatch.mjs")).href
+          );
+          await dispatchAutomationScript(process.env.AUTOMATION_SCRIPT, { github, context, core, env: process.env });

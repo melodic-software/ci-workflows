@@ -1,0 +1,492 @@
+name: Run Checks
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for the check job. Required with no default so private
+          callers cannot silently bill GitHub-hosted runners.
+        type: string
+        required: true
+      filters:
+        description: Newline-separated `detect-changes` filter groups.
+        type: string
+        required: true
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        default: automation.json
+      timeout-minutes:
+        description: Job wall-clock budget in minutes.
+        type: number
+        default: 15
+      typos:
+        description: Run `typos` spell check.
+        type: boolean
+        default: true
+      gitleaks:
+        description: Run `gitleaks` secret scan.
+        type: boolean
+        default: true
+      editorconfig:
+        description: Run `editorconfig-checker`.
+        type: boolean
+        default: true
+      markdown:
+        description: Run `markdownlint`.
+        type: boolean
+        default: true
+      markdown-extra-globs:
+        description: Extra space-separated markdownlint globs appended after `**/*.md`.
+        type: string
+        default: ''
+      shellcheck:
+        description: Run `shellcheck`.
+        type: boolean
+        default: true
+      actionlint:
+        description: Run `actionlint`.
+        type: boolean
+        default: true
+      exec-bit:
+        description: Run `check-exec-bit`.
+        type: boolean
+        default: true
+      machine-specific-paths:
+        description: Run `check-machine-paths`.
+        type: boolean
+        default: true
+      eol-renormalize:
+        description: Run read-only `check-line-endings`.
+        type: boolean
+        default: true
+      comment-hygiene:
+        description: Run `check-comment-markers`.
+        type: boolean
+        default: true
+      comment-lint:
+        description: Run `check-comment-lint`.
+        type: boolean
+        default: true
+      lychee-offline:
+        description: Run `lychee-offline`.
+        type: boolean
+        default: true
+      check-jsonschema:
+        description: Run `check-jsonschema` (requires `check-jsonschema-files`).
+        type: boolean
+        default: false
+      check-jsonschema-files:
+        description: Files or globs for `check-jsonschema`.
+        type: string
+        default: ''
+      check-jsonschema-builtin-schema:
+        description: Builtin schema name for `check-jsonschema`.
+        type: string
+        default: ''
+      machine-specific-paths-exclude:
+        description: Git pathspec exclusion for `check-machine-paths`.
+        type: string
+        default: ''
+      comment-hygiene-exclude:
+        description: Git pathspec exclusion for `check-comment-markers`.
+        type: string
+        default: ''
+      lychee-offline-exclude:
+        description: Space-separated path-exclude regexes for `lychee-offline`.
+        type: string
+        default: ''
+      max-file-lines:
+        description: Run `check-max-file-lines`.
+        type: boolean
+        default: true
+      max-file-lines-mode:
+        description: Enforcement mode for `check-max-file-lines` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
+      max-file-lines-strict-ratchet:
+        description: Fail when a ratcheted file shrinks without lowering its recorded ceiling.
+        type: boolean
+        default: false
+      policy-ratchets:
+        description: Run `check-policy-ratchets`.
+        type: boolean
+        default: true
+      policy-ratchets-mode:
+        description: Enforcement mode for `check-policy-ratchets` (`auto`, `enforcing`, or `advisory`).
+        type: string
+        default: auto
+      osv-scanner:
+        description: Run `osv-scanner` static analysis.
+        type: boolean
+        default: true
+      osv-scanner-mode:
+        description: Enforcement mode for `osv-scanner`.
+        type: string
+        default: auto
+      biome:
+        description: Run `biome` static analysis.
+        type: boolean
+        default: true
+      biome-mode:
+        description: Enforcement mode for `biome`.
+        type: string
+        default: auto
+      biome-include-plugins:
+        description: Include `plugins/` when running `biome`.
+        type: boolean
+        default: true
+      ruff:
+        description: Run `ruff` Python static analysis.
+        type: boolean
+        default: true
+      ruff-mode:
+        description: Enforcement mode for `ruff`.
+        type: string
+        default: auto
+      golangci:
+        description: Run `golangci-lint` Go static analysis.
+        type: boolean
+        default: true
+      golangci-mode:
+        description: Enforcement mode for `golangci`.
+        type: string
+        default: auto
+      knip:
+        description: Run `knip` JS/TS dead-code analysis.
+        type: boolean
+        default: true
+      knip-mode:
+        description: Enforcement mode for `knip`.
+        type: string
+        default: auto
+      vulture:
+        description: Run `vulture` Python dead-code analysis.
+        type: boolean
+        default: true
+      vulture-mode:
+        description: Enforcement mode for `vulture`.
+        type: string
+        default: auto
+      ast-grep:
+        description: Run `ast-grep` structural complexity rules.
+        type: boolean
+        default: true
+      ast-grep-mode:
+        description: Enforcement mode for `ast-grep`.
+        type: string
+        default: auto
+      traceparent:
+        description: Optional incoming W3C `traceparent`.
+        type: string
+        default: ''
+    outputs:
+      results:
+        description: Verbatim `detect-changes` JSON output map.
+        value: ${{ jobs.run-checks.outputs.results }}
+      outcome:
+        description: '`success` when no enabled check failed, `failure` otherwise.'
+        value: ${{ jobs.run-checks.outputs.outcome }}
+      traceparent:
+        description: Propagated W3C `traceparent` for downstream workflows.
+        value: ${{ jobs.run-checks.outputs.traceparent }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  run-checks:
+    name: Run Checks
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      results: ${{ steps.detect.outputs.results }}
+      outcome: ${{ steps.outcome.outputs.outcome }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
+    steps:
+      - name: Validate input combination
+        id: configuration
+        if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files == '' }}
+        continue-on-error: true
+        shell: bash
+        run: |
+          echo "check-jsonschema is enabled but check-jsonschema-files is empty." >&2
+          exit 1
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: checks
+          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
+          entity-id: ${{ github.event.pull_request.number || github.run_id }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Detect relevant checks
+        id: detect
+        uses: $/.github/actions/detect-changes
+        with:
+          filters: ${{ inputs.filters }}
+
+      - name: Restore shared check tool cache
+        id: tool_cache
+        uses: $/.github/actions/setup-check-tool-cache
+        with:
+          mode: restore
+
+      - name: Pre-warm standards checkout for linters
+        if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline || inputs.max-file-lines || inputs.biome || inputs.ruff || inputs.golangci || inputs.ast-grep }}
+        uses: $/.github/actions/download-standards
+
+      - parallel:
+          - name: Lint comments added by the change
+            id: comment_lint
+            if: ${{ inputs.comment-lint && fromJSON(steps.detect.outputs.results || '{}')['comment-lint'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-comment-lint
+
+          - name: Spell-check
+            id: typos
+            if: ${{ inputs.typos && fromJSON(steps.detect.outputs.results || '{}')['typos'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/typos
+
+          - name: Scan for secrets
+            id: gitleaks
+            if: ${{ inputs.gitleaks && fromJSON(steps.detect.outputs.results || '{}')['gitleaks'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/gitleaks
+
+          - name: Check editorconfig conformance
+            id: editorconfig
+            if: ${{ inputs.editorconfig && fromJSON(steps.detect.outputs.results || '{}')['editorconfig'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/editorconfig-checker
+
+          - name: Lint markdown
+            id: markdown
+            if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/markdownlint
+            with:
+              globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
+
+          - name: Lint shell scripts
+            id: shellcheck
+            if: ${{ inputs.shellcheck && fromJSON(steps.detect.outputs.results || '{}')['shellcheck'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/shellcheck
+
+          - name: Lint workflows
+            id: actionlint
+            if: ${{ inputs.actionlint && fromJSON(steps.detect.outputs.results || '{}')['actionlint'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/actionlint
+
+          - name: Verify shebang files are executable
+            id: exec_bit
+            if: ${{ inputs.exec-bit && fromJSON(steps.detect.outputs.results || '{}')['exec-bit'] != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/check-exec-bit
+
+          - name: Check for machine-specific paths
+            id: machine_specific_paths
+            if: ${{ inputs.machine-specific-paths && fromJSON(steps.detect.outputs.results || '{}')['machine-specific-paths'] != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/check-machine-paths
+            with:
+              exclude: ${{ inputs.machine-specific-paths-exclude }}
+
+          - name: Check index-level EOL drift
+            id: eol_renormalize
+            if: ${{ inputs.eol-renormalize && fromJSON(steps.detect.outputs.results || '{}')['eol-renormalize'] != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/check-line-endings
+
+          - name: Scan comment hygiene
+            id: comment_hygiene
+            if: ${{ inputs.comment-hygiene && fromJSON(steps.detect.outputs.results || '{}')['comment-hygiene'] != 'false' }}
+            continue-on-error: true
+            uses: $/.github/actions/check-comment-markers
+            with:
+              exclude: ${{ inputs.comment-hygiene-exclude }}
+
+          - name: Check links and anchors offline
+            id: lychee_offline
+            if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/lychee-offline
+            with:
+              exclude: ${{ inputs.lychee-offline-exclude }}
+
+          - name: Validate against JSON schema
+            id: check_jsonschema
+            if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && fromJSON(steps.detect.outputs.results || '{}')['check-jsonschema'] != 'false' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-jsonschema
+            with:
+              files: ${{ inputs.check-jsonschema-files }}
+              builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
+
+      - name: Check max file lines policy
+        id: max_file_lines
+        if: ${{ inputs.max-file-lines && fromJSON(steps.detect.outputs.results || '{}')['max-file-lines'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-max-file-lines
+        with:
+          mode: ${{ inputs.max-file-lines-mode }}
+          strict-ratchet: ${{ inputs.max-file-lines-strict-ratchet && 'true' || 'false' }}
+
+      - name: Check policy ratchets
+        id: policy_ratchets
+        if: ${{ inputs.policy-ratchets && fromJSON(steps.detect.outputs.results || '{}')['policy-ratchets'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-policy-ratchets
+        with:
+          config-path: ${{ inputs.config-path }}
+          mode: ${{ inputs.policy-ratchets-mode }}
+
+      - name: Run static-analysis ratchets
+        id: static_analysis
+        if: >-
+          ${{
+            (inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false') ||
+            (inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false') ||
+            (inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false') ||
+            (inputs.golangci && fromJSON(steps.detect.outputs.results || '{}')['golangci'] != 'false') ||
+            (inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false') ||
+            (inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false') ||
+            (inputs.ast-grep && fromJSON(steps.detect.outputs.results || '{}')['ast-grep'] != 'false')
+          }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/check-static-analysis
+        with:
+          tools: osv-scanner,biome,ruff,golangci,knip,vulture,ast-grep
+          osv-scanner-enabled: ${{ inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false' && 'true' || 'false' }}
+          osv-scanner-mode: ${{ inputs.osv-scanner-mode }}
+          biome-enabled: ${{ inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false' && 'true' || 'false' }}
+          biome-mode: ${{ inputs.biome-mode }}
+          include-plugins: ${{ inputs.biome-include-plugins && 'true' || 'false' }}
+          ruff-enabled: ${{ inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false' && 'true' || 'false' }}
+          ruff-mode: ${{ inputs.ruff-mode }}
+          golangci-enabled: ${{ inputs.golangci && fromJSON(steps.detect.outputs.results || '{}')['golangci'] != 'false' && 'true' || 'false' }}
+          golangci-mode: ${{ inputs.golangci-mode }}
+          knip-enabled: ${{ inputs.knip && fromJSON(steps.detect.outputs.results || '{}')['knip'] != 'false' && 'true' || 'false' }}
+          knip-mode: ${{ inputs.knip-mode }}
+          vulture-enabled: ${{ inputs.vulture && fromJSON(steps.detect.outputs.results || '{}')['vulture'] != 'false' && 'true' || 'false' }}
+          vulture-mode: ${{ inputs.vulture-mode }}
+          ast-grep-enabled: ${{ inputs.ast-grep && fromJSON(steps.detect.outputs.results || '{}')['ast-grep'] != 'false' && 'true' || 'false' }}
+          ast-grep-mode: ${{ inputs.ast-grep-mode }}
+
+      - name: Stage check outcomes payload
+        id: stage-outcome
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          CONFIG_PATH: ${{ inputs.config-path }}
+          DETECT: ${{ steps.detect.outcome }}
+          CONFIGURATION: ${{ steps.configuration.outcome }}
+          COMMENT_LINT: ${{ steps.comment_lint.outcome }}
+          TYPOS: ${{ steps.typos.outcome }}
+          GITLEAKS: ${{ steps.gitleaks.outcome }}
+          EDITORCONFIG: ${{ steps.editorconfig.outcome }}
+          MARKDOWN: ${{ steps.markdown.outcome }}
+          SHELLCHECK: ${{ steps.shellcheck.outcome }}
+          ACTIONLINT: ${{ steps.actionlint.outcome }}
+          EXEC_BIT: ${{ steps.exec_bit.outcome }}
+          MACHINE_SPECIFIC_PATHS: ${{ steps.machine_specific_paths.outcome }}
+          EOL_RENORMALIZE: ${{ steps.eol_renormalize.outcome }}
+          COMMENT_HYGIENE: ${{ steps.comment_hygiene.outcome }}
+          LYCHEE_OFFLINE: ${{ steps.lychee_offline.outcome }}
+          CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
+          MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
+          POLICY_RATCHETS: ${{ steps.policy_ratchets.outcome }}
+          OSV_SCANNER: ${{ steps.static_analysis.outputs.osv-scanner-outcome || steps.static_analysis.outcome }}
+          BIOME: ${{ steps.static_analysis.outputs.biome-outcome || steps.static_analysis.outcome }}
+          RUFF: ${{ steps.static_analysis.outputs.ruff-outcome || steps.static_analysis.outcome }}
+          GOLANGCI: ${{ steps.static_analysis.outputs.golangci-outcome || steps.static_analysis.outcome }}
+          KNIP: ${{ steps.static_analysis.outputs.knip-outcome || steps.static_analysis.outcome }}
+          VULTURE: ${{ steps.static_analysis.outputs.vulture-outcome || steps.static_analysis.outcome }}
+          AST_GREP: ${{ steps.static_analysis.outputs.ast-grep-outcome || steps.static_analysis.outcome }}
+          OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:checks-outcome-payload
+
+      - name: Evaluate check outcomes and write summary
+        id: outcome
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: evaluate-checks
+          payload-file: ${{ runner.temp }}/automation-checks-outcome.json
+
+      - name: Enforce checks outcome
+        if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
+        shell: bash
+        run: |
+          echo "Checks failed; inspect the step summary table." >&2
+          exit 1
+
+      - name: Save shared check tool cache
+        if: >-
+          always() && !cancelled()
+          && steps.tool_cache.outputs.cache-key != ''
+          && steps.tool_cache.outputs.cache-hit != 'true'
+          && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        uses: $/.github/actions/setup-check-tool-cache
+        with:
+          mode: save
+          cache-key: ${{ steps.tool_cache.outputs.cache-key }}
+          cache-hit: ${{ steps.tool_cache.outputs.cache-hit }}
+
+      - name: Publish checks trace telemetry
+        id: emit-telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          core-engine: automation
+          pipeline-name: run-checks
+          task-name: run-checks
+          stage: checks
+          capability: run-checks
+          task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
+          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
+          entity-id: ${{ github.event.pull_request.number || github.run_id }}
+          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          artifact-name: automation-otel-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: checks-${{ github.run_id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          write-summary: 'true'
+          retention-days: '7'

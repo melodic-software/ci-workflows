@@ -62,6 +62,12 @@ for repository in $repositories; do
   echo "::group::zizmor fleet check: $repository (paths: $paths, fail-on-severity: $threshold)"
   git clone --quiet --depth 1 --no-tags -- "https://github.com/$repository.git" "$checkout"
   config="$standards/.github/zizmor.yml"
+  for std_candidate in .github/zizmor.yaml .github/zizmor.yml; do
+    if [[ -f "$standards/$std_candidate" ]]; then
+      config="$standards/$std_candidate"
+      break
+    fi
+  done
   for candidate in .github/zizmor.yml .github/zizmor.yaml zizmor.yml zizmor.yaml; do
     if [[ -f "$checkout/$candidate" ]]; then
       config="$checkout/$candidate"

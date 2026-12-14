@@ -1,19 +1,30 @@
 /**
  * Shared diff-scoped ratchet execution helper for file-scoped static-analysis tools
- * (`biome`, `ruff`, `vulture`).
+ * (`biome`, `ruff`, `vulture`, `ast-grep`).
  */
 
 import fs from "node:fs";
 import path from "node:path";
 
-import { evaluateStaticAnalysisRatchet } from "#factory-core/checks";
+import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
+
 import { SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
+
+function collectChangedMatching(rootDir, changedAll, filePattern) {
+  if (!changedAll) return null;
+  return changedAll.filter(
+    (p) =>
+      !SKIP_DIRS_PATTERN.test(p) &&
+      filePattern.test(p) &&
+      fs.existsSync(path.join(rootDir, p)),
+  );
+}
 
 /**
  * Execute a file-scoped static-analysis tool with diff-scoped auto-mode optimization
  * and base-ref snapshot comparison.
  * @param {{
- *   readonly tool: "biome" | "ruff" | "vulture";
+ *   readonly tool: "biome" | "ruff" | "vulture" | "ast-grep";
  *   readonly rootDir: string;
  *   readonly mode: "auto" | "enforcing" | "advisory";
  *   readonly maxFindings: number | undefined;
@@ -45,15 +56,11 @@ export function runFileScopedRatchet({
     });
   }
 
-  const changedMatching = snapshot.changedAll
-    ? snapshot.changedAll.filter(
-        (p) =>
-          !SKIP_DIRS_PATTERN.test(p) &&
-          filePattern.test(p) &&
-          fs.existsSync(path.join(rootDir, p)),
-      )
-    : null;
-
+  const changedMatching = collectChangedMatching(
+    rootDir,
+    snapshot.changedAll,
+    filePattern,
+  );
   const useDiffScopedScan =
     mode === "auto" && maxFindings === undefined && changedMatching !== null;
 
@@ -67,13 +74,12 @@ export function runFileScopedRatchet({
     });
   }
 
-  const headTargets = useDiffScopedScan
-    ? changedMatching
-    : resolveFullTargets
-      ? resolveFullTargets(matchingFiles)
-      : matchingFiles;
-
+  const fullTargets = resolveFullTargets
+    ? resolveFullTargets(matchingFiles)
+    : matchingFiles;
+  const headTargets = useDiffScopedScan ? changedMatching : fullTargets;
   const headFindings = scanDir(rootDir, headTargets);
+
   let baseFindings;
   if (changedMatching && snapshot.resolvedBaseRef) {
     baseFindings = withBaseContentInPlace(
@@ -87,9 +93,9 @@ export function runFileScopedRatchet({
   return evaluateStaticAnalysisRatchet({
     tool,
     findings: headFindings,
-    ...(baseFindings !== undefined ? { baseFindings } : {}),
+    ...(baseFindings === undefined ? {} : { baseFindings }),
     ...(changedMatching ? { changedFiles: changedMatching } : {}),
-    ...(maxFindings !== undefined ? { maxFindings } : {}),
+    ...(maxFindings === undefined ? {} : { maxFindings }),
     mode,
   });
 }

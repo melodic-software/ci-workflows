@@ -526,7 +526,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   // (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
   const checksJob = ciWorkflow.slice(
     ciWorkflow.search(/^ {2}pr-run-checks:$/mu),
-    ciWorkflow.search(/^ {2}psscriptanalyzer:$/mu),
+    ciWorkflow.search(/^ {2}check-managed-files:$/mu),
   );
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
@@ -544,6 +544,16 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
     "gitleaks",
     "markdown",
     "links",
+    "psscriptanalyzer",
+    "check-markdown-references",
+    "check-python",
+    "biome",
+    "check-dotnet",
+    "actionlint",
+    "check-schemas",
+    "check-workflow-naming",
+    "shfmt",
+    "zizmor-fleet-check",
   ]) {
     assert.doesNotMatch(ciWorkflow, new RegExp(`^ {2}${job}:$`, "mu"));
   }

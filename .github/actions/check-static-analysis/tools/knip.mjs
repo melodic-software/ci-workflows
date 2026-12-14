@@ -9,7 +9,8 @@ import path from "node:path";
 import {
   evaluateStaticAnalysisRatchet,
   parseKnipJsonFindings,
-} from "#factory-core/checks";
+} from "#automation-core/checks";
+
 import { JS_TS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
@@ -119,9 +120,9 @@ export function checkKnip(ctx) {
   return evaluateStaticAnalysisRatchet({
     tool: "knip",
     findings,
-    ...(baseFindings !== undefined ? { baseFindings } : {}),
+    ...(baseFindings === undefined ? {} : { baseFindings }),
     ...(changedJs ? { changedFiles: changedJs } : {}),
-    ...(maxFindings !== undefined ? { maxFindings } : {}),
+    ...(maxFindings === undefined ? {} : { maxFindings }),
     mode,
   });
 }

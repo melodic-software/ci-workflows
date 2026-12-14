@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "harness": "opencode",
+  "supportsNativeOutputSchema": false,
+  "defaultEnvVar": "OPENAI_API_KEY",
+  "ownedConfigKeys": ["xdgConfig", "approvalPolicy"]
+}

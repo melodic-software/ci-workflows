@@ -1,0 +1,488 @@
+name: Run Automation Core
+description: >-
+  Execute `#automation-core` config resolution, prompt lookup, merge-risk
+  scoring, diff partitioning, overlap detection, work admission, bot-thread triage,
+  OTel telemetry emission, and structured `$GITHUB_STEP_SUMMARY` rendering.
+
+inputs:
+  command:
+    description: Subcommand name executed by `run-automation-core/cli.ts`.
+    required: true
+  config-path:
+    description: Repository-relative path to `automation.json`.
+    required: false
+    default: automation.json
+  stage:
+    description: Stage name used by config, prompt, and telemetry subcommands.
+    required: false
+    default: ""
+  prompt-file:
+    description: Repository-relative prompt path for `resolve-prompt`.
+    required: false
+    default: ""
+  json-schema-file:
+    description: Optional repository-relative JSON schema path for `resolve-prompt`.
+    required: false
+    default: ""
+  allow-workspace-override:
+    description: Allow workspace prompt and schema overrides when `true`.
+    required: false
+    default: "true"
+  promote-stale-verifiers:
+    description: Promote weaker verifier models upward with a warning annotation when `true`.
+    required: false
+    default: "false"
+  payload-file:
+    description: Path to a JSON input file for policy, diff, or telemetry subcommands.
+    required: false
+    default: ""
+  payload-json:
+    description: Optional inline JSON payload passed via environment variable.
+    required: false
+    default: ""
+  write-summary:
+    description: Write structured Markdown tables to `$GITHUB_STEP_SUMMARY` when `true`.
+    required: false
+    default: "true"
+  traceparent:
+    description: Optional incoming W3C `traceparent` for trace propagation.
+    required: false
+    default: ""
+  entity-kind:
+    description: Optional automation entity kind (`issue`, `pr`, `repo`, `work-item`).
+    required: false
+    default: ""
+  entity-id:
+    description: Optional automation entity identifier such as issue or PR number.
+    required: false
+    default: ""
+
+outputs:
+  result-json:
+    description: Compact JSON payload produced by the subcommand.
+    value: ${{ steps.run.outputs.result-json }}
+  resolved-prompt-file:
+    description: Resolved absolute path to the stage prompt file.
+    value: ${{ steps.run.outputs.resolved-prompt-file }}
+  resolved-schema-file:
+    description: Resolved absolute path to the stage JSON schema file, or empty.
+    value: ${{ steps.run.outputs.resolved-schema-file }}
+  stage-enabled:
+    description: "`true` or `false` stage enablement from resolved configuration."
+    value: ${{ steps.run.outputs.stage-enabled }}
+  provider:
+    description: Resolved agent provider (`claude`, `codex`, `gemini`, `opencode`, `openai-compatible-http`, `custom-command`).
+    value: ${{ steps.run.outputs.provider }}
+  harness:
+    description: Resolved harness identifier for agent execution.
+    value: ${{ steps.run.outputs.harness }}
+  adapter-command:
+    description: JSON argv array for custom-command provider, or empty.
+    value: ${{ steps.run.outputs.adapter-command }}
+  provider-credential-env:
+    description: Canonical credential environment variable name for the resolved provider.
+    value: ${{ steps.run.outputs.provider-credential-env }}
+  model:
+    description: Resolved model identifier for the stage.
+    value: ${{ steps.run.outputs.model }}
+  effort:
+    description: Resolved effort level for the stage.
+    value: ${{ steps.run.outputs.effort }}
+  escalation-effort:
+    description: Effort level used when an escalation trigger fires, or empty.
+    value: ${{ steps.run.outputs.escalation-effort }}
+  escalate-on:
+    description: JSON array of triggers that escalate stage effort.
+    value: ${{ steps.run.outputs.escalate-on }}
+  max-turns:
+    description: Resolved positive integer turn cap for the stage.
+    value: ${{ steps.run.outputs.max-turns }}
+  prompt:
+    description: Resolved repository-relative prompt path for the stage.
+    value: ${{ steps.run.outputs.prompt }}
+  pre-push-simplify:
+    description: "`true` when pre-push simplification is enabled."
+    value: ${{ steps.run.outputs.pre-push-simplify }}
+  inline-refine-enabled:
+    description: "`true` when inline post-implementation simplification is enabled."
+    value: ${{ steps.run.outputs.inline-refine-enabled }}
+  pipeline-execution-mode:
+    description: Resolved PR review execution mode (`parallel` or `sync`).
+    value: ${{ steps.run.outputs.pipeline-execution-mode }}
+  pipeline-stage-order:
+    description: JSON array of ordered PR review stage identifiers.
+    value: ${{ steps.run.outputs.pipeline-stage-order }}
+  pipeline-waves:
+    description: JSON array of execution waves computed by `plan-stage-dag`.
+    value: ${{ steps.run.outputs.pipeline-waves }}
+  investigation-enabled:
+    description: "`true` when investigation branching is enabled."
+    value: ${{ steps.run.outputs.investigation-enabled }}
+  investigation-branch-prefix:
+    description: Configured investigation branch prefix.
+    value: ${{ steps.run.outputs.investigation-branch-prefix }}
+  simplify-trigger:
+    description: Configured simplification cadence trigger.
+    value: ${{ steps.run.outputs.simplify-trigger }}
+  simplify-every-merges:
+    description: Merge count threshold for post-merge simplification sweeps.
+    value: ${{ steps.run.outputs.simplify-every-merges }}
+  simplify-interval-hours:
+    description: Elapsed-hour threshold for interval simplification sweeps.
+    value: ${{ steps.run.outputs.simplify-interval-hours }}
+  simplify-should-run:
+    description: "`true` when a post-merge simplification sweep should run."
+    value: ${{ steps.run.outputs.simplify-should-run }}
+  simplify-pre-review:
+    description: "`true` when pre-review simplification trigger is active."
+    value: ${{ steps.run.outputs.simplify-pre-review }}
+  simplify-reason:
+    description: Machine-readable reason returned by `evaluate-simplify-cadence`.
+    value: ${{ steps.run.outputs.simplify-reason }}
+  work-admission-enabled:
+    description: "`true` when bounded work admission replenishment is enabled."
+    value: ${{ steps.run.outputs.work-admission-enabled }}
+  work-admission-low-water:
+    description: Configured work-admission low-water threshold.
+    value: ${{ steps.run.outputs.work-admission-low-water }}
+  work-admission-high-water:
+    description: Configured work-admission high-water threshold.
+    value: ${{ steps.run.outputs.work-admission-high-water }}
+  work-admission-bypass-tags:
+    description: JSON array of work-admission backpressure bypass tags.
+    value: ${{ steps.run.outputs.work-admission-bypass-tags }}
+  work-admission-scope-memory-paths:
+    description: JSON array of configured scope memory paths.
+    value: ${{ steps.run.outputs.work-admission-scope-memory-paths }}
+  work-admission-state:
+    description: Work-admission queue band (`below-low`, `in-band`, or `above-high`).
+    value: ${{ steps.run.outputs.work-admission-state }}
+  work-admission-should-replenish:
+    description: "`true` when ready queue is below low-water mark."
+    value: ${{ steps.run.outputs.work-admission-should-replenish }}
+  work-admission-target-batch:
+    description: Target replenishment batch count.
+    value: ${{ steps.run.outputs.work-admission-target-batch }}
+  telemetry-otel:
+    description: "`true` when configuration enables OTel telemetry."
+    value: ${{ steps.run.outputs.telemetry-otel }}
+  telemetry-sink:
+    description: Configured telemetry sink (`step-summary`, `jsonl-artifact`, or `otlp-http`).
+    value: ${{ steps.run.outputs.telemetry-sink }}
+  reviewers-trusted-bots:
+    description: JSON array of configured trusted reviewer bot logins.
+    value: ${{ steps.run.outputs.reviewers-trusted-bots }}
+  check-tools:
+    description: JSON array of configured check tools from `automation.json`.
+    value: ${{ steps.run.outputs.check-tools }}
+  traceparent:
+    description: Derived or propagated W3C `traceparent`.
+    value: ${{ steps.run.outputs.traceparent }}
+  trace-id:
+    description: 32-hex W3C trace identifier.
+    value: ${{ steps.run.outputs.trace-id }}
+  span-id:
+    description: 16-hex W3C span identifier.
+    value: ${{ steps.run.outputs.span-id }}
+  parent-span-id:
+    description: 16-hex W3C parent span identifier, or empty.
+    value: ${{ steps.run.outputs.parent-span-id }}
+  merge-risk-tier:
+    description: Deterministic merge-risk tier (`low`, `medium`, `high`, or `critical`).
+    value: ${{ steps.run.outputs.merge-risk-tier }}
+  merge-risk-score:
+    description: Numeric deterministic merge-risk score (`0` to `100`).
+    value: ${{ steps.run.outputs.merge-risk-score }}
+  merge-risk-escalated:
+    description: "`true` when deterministic merge-risk requires LLM escalation."
+    value: ${{ steps.run.outputs.merge-risk-escalated }}
+  high-risk-files:
+    description: JSON array of matched high-risk file paths.
+    value: ${{ steps.run.outputs.high-risk-files }}
+  spec-verify-skip:
+    description: "`true` when tiered `spec-verify` cleanly skips."
+    value: ${{ steps.run.outputs.spec-verify-skip }}
+  security-review-skip:
+    description: "`true` when low-risk docs-only `security-review` cleanly skips."
+    value: ${{ steps.run.outputs.security-review-skip }}
+  security-review-skip-reason:
+    description: Machine-readable reason when `security-review` skips, or empty.
+    value: ${{ steps.run.outputs.security-review-skip-reason }}
+  overlap-detected:
+    description: "`true` when another open PR touches overlapping paths."
+    value: ${{ steps.run.outputs.overlap-detected }}
+  overlap-count:
+    description: Count of detected overlapping open PR file intersections.
+    value: ${{ steps.run.outputs.overlap-count }}
+  partition-count:
+    description: Number of diff partitions produced by `partition-pr-diff`.
+    value: ${{ steps.run.outputs.partition-count }}
+  coverage-mode:
+    description: Diff coverage mode (`full`, `partitioned`, or `risk-prioritized`).
+    value: ${{ steps.run.outputs.coverage-mode }}
+  partition-matrix:
+    description: JSON matrix object (`{"partition":[...]}`) for PR review jobs.
+    value: ${{ steps.run.outputs.partition-matrix }}
+  partition-summary-json:
+    description: Compact JSON partition summary for verdict reduction.
+    value: ${{ steps.run.outputs.partition-summary-json }}
+  auto-merge-status:
+    description: Auto-merge eligibility outcome.
+    value: ${{ steps.run.outputs.auto-merge-status }}
+  should-enable:
+    description: "`true` when `enablePullRequestAutoMerge` should run."
+    value: ${{ steps.run.outputs.should-enable }}
+  should-disable:
+    description: "`true` when `disablePullRequestAutoMerge` should run."
+    value: ${{ steps.run.outputs.should-disable }}
+  should-dequeue:
+    description: "`true` when `dequeuePullRequest` should run."
+    value: ${{ steps.run.outputs.should-dequeue }}
+  should-enqueue:
+    description: "`true` when `enqueuePullRequest` should run."
+    value: ${{ steps.run.outputs.should-enqueue }}
+  should-merge:
+    description: "`true` when `mergePullRequest` should run."
+    value: ${{ steps.run.outputs.should-merge }}
+  auto-merge-reason:
+    description: Human-readable auto-merge eligibility reason.
+    value: ${{ steps.run.outputs.auto-merge-reason }}
+  mutation-input-json:
+    description: JSON variables object for selected GraphQL merge mutation.
+    value: ${{ steps.run.outputs.mutation-input-json }}
+  unblock-status:
+    description: Unblock eligibility outcome.
+    value: ${{ steps.run.outputs.unblock-status }}
+  unblock-eligible:
+    description: "`true` when the PR is admitted for an unblock fix round."
+    value: ${{ steps.run.outputs.unblock-eligible }}
+  unblock-should-escalate:
+    description: "`true` when unblock round budget is exhausted."
+    value: ${{ steps.run.outputs.unblock-should-escalate }}
+  unblock-round:
+    description: Current or next unblock round number.
+    value: ${{ steps.run.outputs.unblock-round }}
+  unblock-max-rounds:
+    description: Configured maximum bounded unblock rounds.
+    value: ${{ steps.run.outputs.unblock-max-rounds }}
+  unblock-reason:
+    description: Human-readable reason for the unblock eligibility outcome.
+    value: ${{ steps.run.outputs.unblock-reason }}
+  unblock-marker:
+    description: Round marker HTML comment for the admitted attempt, or empty.
+    value: ${{ steps.run.outputs.unblock-marker }}
+  unblock-prompt:
+    description: Rendered remediation prompt for the unblock fix leg, or empty.
+    value: ${{ steps.run.outputs.unblock-prompt }}
+  validated-threads-json:
+    description: JSON array of allowlist-validated `{ id, reply }` review thread resolutions.
+    value: ${{ steps.run.outputs.validated-threads-json }}
+  rejected-thread-count:
+    description: Count of agent-proposed thread resolutions rejected by allowlist.
+    value: ${{ steps.run.outputs.rejected-thread-count }}
+  skipped-reason:
+    description: Reason thread resolution was skipped, or empty.
+    value: ${{ steps.run.outputs.skipped-reason }}
+  dependabot-tier:
+    description: Dependabot policy tier (`auto`, `review`, or `not-dependabot`).
+    value: ${{ steps.run.outputs.dependabot-tier }}
+  dependabot-skip-ai-review:
+    description: "`true` when Dependabot auto-tier skips AI review legs cleanly."
+    value: ${{ steps.run.outputs.dependabot-skip-ai-review }}
+  dependabot-reasons:
+    description: Comma-separated reasons when Dependabot tier is `review`.
+    value: ${{ steps.run.outputs.dependabot-reasons }}
+  outcome:
+    description: Aggregated check or adapter invocation outcome (`success` or `failure`).
+    value: ${{ steps.run.outputs.outcome }}
+  comment-body:
+    description: Rendered issue or PR comment Markdown body.
+    value: ${{ steps.run.outputs.comment-body }}
+  selected-issue:
+    description: First allocated issue number, or empty.
+    value: ${{ steps.run.outputs.selected-issue }}
+  slot-id:
+    description: Allocated dynamic WIP slot identifier, or empty.
+    value: ${{ steps.run.outputs.slot-id }}
+  auto-resolve-ids:
+    description: JSON array of bot thread IDs cleared for auto-resolution.
+    value: ${{ steps.run.outputs.auto-resolve-ids }}
+  fix-required-ids:
+    description: JSON array of thread IDs requiring a code fix.
+    value: ${{ steps.run.outputs.fix-required-ids }}
+  escalate-human-ids:
+    description: JSON array of thread IDs escalated to a human reviewer.
+    value: ${{ steps.run.outputs.escalate-human-ids }}
+  invariant-protected-count:
+    description: Count of threads protected from auto-resolve by invariants.
+    value: ${{ steps.run.outputs.invariant-protected-count }}
+  already-triaged:
+    description: "`true` when a matching trusted triage comment exists."
+    value: ${{ steps.run.outputs.already-triaged }}
+  body-sha256:
+    description: Deterministic SHA-256 digest of normalized title and body.
+    value: ${{ steps.run.outputs.body-sha256 }}
+  existing-comment-id:
+    description: Numeric ID of existing trusted sticky triage comment, or empty.
+    value: ${{ steps.run.outputs.existing-comment-id }}
+  dedup-reason:
+    description: Machine-readable triage deduplication reason.
+    value: ${{ steps.run.outputs.dedup-reason }}
+  deterministic-feature:
+    description: "`true` when deterministic preclassification matched Feature."
+    value: ${{ steps.run.outputs.deterministic-feature }}
+  preclassify-reason:
+    description: Machine-readable reason emitted by `preclassify-work-triage`.
+    value: ${{ steps.run.outputs.preclassify-reason }}
+  trusted-org-author:
+    description: "`true` when author is a verified trusted org member or org bot."
+    value: ${{ steps.run.outputs.trusted-org-author }}
+  trusted-actor-reason:
+    description: Machine-readable actor trust decision.
+    value: ${{ steps.run.outputs.trusted-actor-reason }}
+  investigation-chain-allowed:
+    description: "`true` when direct investigation chaining is approved."
+    value: ${{ steps.run.outputs.investigation-chain-allowed }}
+  investigation-chain-reason:
+    description: Machine-readable investigation chaining eligibility reason.
+    value: ${{ steps.run.outputs.investigation-chain-reason }}
+  handoff-artifact-name:
+    description: Canonical artifact name emitted for triage handoff.
+    value: ${{ steps.run.outputs.handoff-artifact-name }}
+  triage-admitted:
+    description: "`true` when work triage admits the item."
+    value: ${{ steps.run.outputs.triage-admitted }}
+  triage-bypassed-backpressure:
+    description: "`true` when backpressure bypass rule admitted the item."
+    value: ${{ steps.run.outputs.triage-bypassed-backpressure }}
+  triage-admission-reason:
+    description: Machine-readable work triage admission reason.
+    value: ${{ steps.run.outputs.triage-admission-reason }}
+  scope-excluded:
+    description: "`true` when matched a declined scope-memory entry."
+    value: ${{ steps.run.outputs.scope-excluded }}
+  scope-exclusion-reason:
+    description: Reason explaining which scope-memory entry excluded the item.
+    value: ${{ steps.run.outputs.scope-exclusion-reason }}
+  existing-fix-pivot:
+    description: "`true` when an existing fix PR or commit was detected."
+    value: ${{ steps.run.outputs.existing-fix-pivot }}
+  existing-fix-mode:
+    description: Resolution mode (`verify-existing-fix` or `author-fix`).
+    value: ${{ steps.run.outputs.existing-fix-mode }}
+  existing-fix-evidence:
+    description: Comma-separated evidence sources for existing fix detection.
+    value: ${{ steps.run.outputs.existing-fix-evidence }}
+  proposals-count:
+    description: Number of root-cause proposal issue drafts generated.
+    value: ${{ steps.run.outputs.proposals-count }}
+  proposals-json:
+    description: JSON array of sanitized root-cause proposal issue drafts.
+    value: ${{ steps.run.outputs.proposals-json }}
+  compensation-required:
+    description: "`true` when tracker failure requires investigation rollback."
+    value: ${{ steps.run.outputs.compensation-required }}
+  compensation-actions:
+    description: JSON array of compensation rollback actions.
+    value: ${{ steps.run.outputs.compensation-actions }}
+  compensation-summary:
+    description: Human-readable investigation compensation summary.
+    value: ${{ steps.run.outputs.compensation-summary }}
+  wait-reason:
+    description: Completion reason emitted by `await-codex-fallback`.
+    value: ${{ steps.run.outputs.wait-reason }}
+  polls:
+    description: Poll cycle count executed by `await-codex-fallback`.
+    value: ${{ steps.run.outputs.polls }}
+  requests-posted:
+    description: Number of `@codex` review request comments posted.
+    value: ${{ steps.run.outputs.requests-posted }}
+  failure-class:
+    description: Failure class from `invoke-agent-adapter`, or empty.
+    value: ${{ steps.run.outputs.failure-class }}
+  handoff:
+    description: "`true` when `invoke-agent-adapter` requests credential handoff."
+    value: ${{ steps.run.outputs.handoff }}
+  handoff-reason:
+    description: Closed handoff reason (`credit-stop`, `limit-stop`, or `auth`), or empty.
+    value: ${{ steps.run.outputs.handoff-reason }}
+  credential-resets:
+    description: ISO 8601 UTC reset timestamp when available, or empty.
+    value: ${{ steps.run.outputs.credential-resets }}
+  turns-used:
+    description: Turn count reported by `invoke-agent-adapter`.
+    value: ${{ steps.run.outputs.turns-used }}
+  models-used:
+    description: Model identifiers reported by `invoke-agent-adapter`.
+    value: ${{ steps.run.outputs.models-used }}
+  credential:
+    description: Secret name reported by `invoke-agent-adapter`.
+    value: ${{ steps.run.outputs.credential }}
+  execution-file:
+    description: Path to scrubbed transcript emitted by `invoke-agent-adapter`.
+    value: ${{ steps.run.outputs.execution-file }}
+  execution-file-clean:
+    description: "`true` when execution transcript was scrubbed cleanly."
+    value: ${{ steps.run.outputs.execution-file-clean }}
+  otel-file:
+    description: Path to captured local OTLP JSONL telemetry, or empty.
+    value: ${{ steps.run.outputs.otel-file }}
+  log-file:
+    description: Path to JSONL execution log, or empty.
+    value: ${{ steps.run.outputs.log-file }}
+  structured-output-file:
+    description: Path to extracted structured output JSON, or empty.
+    value: ${{ steps.run.outputs.structured-output-file }}
+  pr-template-source:
+    description: Active PR template source (`repo`, `org`, or `default`).
+    value: ${{ steps.run.outputs.pr-template-source }}
+  pr-template-markdown:
+    description: Active PR template Markdown body.
+    value: ${{ steps.run.outputs.pr-template-markdown }}
+  required-sections:
+    description: JSON array of required PR body `##` section headings.
+    value: ${{ steps.run.outputs.required-sections }}
+  pr-body:
+    description: Normalized PR body Markdown body.
+    value: ${{ steps.run.outputs.pr-body }}
+  harness-problems:
+    description: Count of task or environment problems reported in `harness_problems`.
+    value: ${{ steps.run.outputs.harness-problems }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      if: ${{ inputs.command != 'ensure-check-tools' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Ensure provider CLI and credential
+      if: ${{ inputs.command == 'ensure-provider-cli' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-provider-cli.sh"
+
+    - name: Ensure requested check tools
+      if: ${{ inputs.command == 'ensure-check-tools' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-check-tools.sh"
+
+    - name: Execute automation core subcommand
+      id: run
+      if: ${{ inputs.command != 'ensure-provider-cli' && inputs.command != 'ensure-check-tools' }}
+      shell: bash
+      env:
+        AUTOMATION_COMMAND: ${{ inputs.command }}
+        AUTOMATION_CONFIG_PATH: ${{ inputs.config-path }}
+        AUTOMATION_STAGE: ${{ inputs.stage }}
+        AUTOMATION_PROMPT_FILE: ${{ inputs.prompt-file }}
+        AUTOMATION_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
+        AUTOMATION_ALLOW_WORKSPACE_OVERRIDE: ${{ inputs.allow-workspace-override }}
+        AUTOMATION_PROMOTE_STALE_VERIFIERS: ${{ inputs.promote-stale-verifiers }}
+        AUTOMATION_PAYLOAD_FILE: ${{ inputs.payload-file }}
+        AUTOMATION_PAYLOAD_JSON: ${{ inputs.payload-json }}
+        AUTOMATION_WRITE_SUMMARY: ${{ inputs.write-summary }}
+        AUTOMATION_TRACEPARENT: ${{ inputs.traceparent }}
+        AUTOMATION_ENTITY_KIND: ${{ inputs.entity-kind }}
+        AUTOMATION_ENTITY_ID: ${{ inputs.entity-id }}
+      run: bash "$GITHUB_ACTION_PATH/run-cli.sh"
