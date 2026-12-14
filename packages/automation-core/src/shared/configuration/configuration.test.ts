@@ -271,3 +271,78 @@ test("execution.stages overrides survive default merging and retain provider, co
   assert.equal(merged?.prompt, "prompts/custom-review.md");
   assert.equal(merged?.maxTurns, 11);
 });
+
+test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stages.scanArchitecture resolve additively", () => {
+  assert.equal(
+    DEFAULT_STAGE_ROUTING["architecture-scanning"]?.profile?.capabilityTier,
+    "frontier",
+  );
+  assert.equal(
+    DEFAULT_STAGE_ROUTING["mutation-testing"]?.profile?.capabilityTier,
+    "balanced",
+  );
+
+  const parsed = loadConfigStrict({
+    schemaVersion: 1,
+    checks: {
+      mutation: {
+        setupCommand: "npm ci --offline",
+        coveringTestCommand: "npm test",
+      },
+      mutationTesting: {
+        excludePaths: ["**/*.test.ts", "dist/**"],
+        partitionRules: [
+          {
+            name: "core",
+            paths: ["packages/core/src/**"],
+            coveringTestCommand: "npm --prefix packages/core test",
+            maxMutants: 12,
+          },
+        ],
+        maxMutants: 24,
+        maxMutantsPerPartition: 8,
+        timeoutMs: 120000,
+      },
+    },
+    stages: {
+      mutationTesting: {
+        coveringTestCommand: "npm run test:unit",
+        mutateGlobs: ["src/**/*.ts"],
+      },
+      scanArchitecture: {
+        maxOpenIssues: 4,
+        maxProposalsPerRun: 3,
+        cadenceDays: 14,
+        labels: ["architecture", "proposal"],
+        telemetrySummaryEnabled: true,
+        telemetrySummaryPath: ".automation-context/telemetry-summary.v1.json",
+      },
+    },
+  });
+
+  assert.equal(parsed.checks.mutation?.setupCommand, "npm ci --offline");
+  assert.equal(parsed.checks.mutationTesting?.coveringTestCommand, "npm test");
+  assert.deepEqual(parsed.checks.mutationTesting?.excludePaths, [
+    "**/*.test.ts",
+    "dist/**",
+  ]);
+  assert.equal(parsed.checks.mutationTesting?.partitionRules?.length, 1);
+  assert.equal(
+    parsed.stages["mutation-testing"]?.coveringTestCommand,
+    "npm run test:unit",
+  );
+  assert.deepEqual(parsed.stages["mutation-testing"]?.mutateGlobs, [
+    "src/**/*.ts",
+  ]);
+  assert.equal(parsed.stages["architecture-scanning"]?.maxOpenIssues, 4);
+  assert.equal(parsed.stages["architecture-scanning"]?.maxProposalsPerRun, 3);
+  assert.equal(parsed.stages["architecture-scanning"]?.cadenceDays, 14);
+  assert.equal(
+    parsed.stages["architecture-scanning"]?.telemetrySummaryEnabled,
+    true,
+  );
+  assert.equal(
+    parsed.execution.stages["architecture-scanning"]?.profile?.capabilityTier,
+    "frontier",
+  );
+});

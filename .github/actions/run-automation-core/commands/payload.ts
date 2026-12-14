@@ -1,8 +1,38 @@
 /**
- * Standalone JSON payload readers for `run-automation-core` subcommands.
+ * Standalone JSON payload readers and artifact writers for `run-automation-core` subcommands.
  */
 
-import { readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+
+export function collectJsonFiles(rootDir: string, prefix?: string): string[] {
+  if (!existsSync(rootDir)) return [];
+  const found: string[] = [];
+  for (const entry of readdirSync(rootDir, { withFileTypes: true })) {
+    const full = path.join(rootDir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...collectJsonFiles(full, prefix));
+    } else if (
+      entry.isFile() &&
+      entry.name.endsWith(".json") &&
+      (prefix === undefined || entry.name.startsWith(prefix))
+    ) {
+      found.push(full);
+    }
+  }
+  return found.sort();
+}
+
+export function writePrettyJsonFile(filePath: string, value: unknown): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
+}
 
 export function readPayload(
   payloadFile: string | undefined,

@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
+import { runWave1cPayloadAction } from "./stage-wave1c-payloads.mjs";
 
 function writeGithubOutput(outputPath, content) {
   if (!content) return;
@@ -18,6 +19,11 @@ export function stageWorkflowPayload(kind, env = process.env) {
   if (prOutput !== null) {
     if (kind === "diff-meta-base-sha") return prOutput;
     writeGithubOutput(env.GITHUB_OUTPUT, prOutput);
+    return "";
+  }
+  const wave1cOutput = runWave1cPayloadAction(kind, env);
+  if (wave1cOutput !== null) {
+    writeGithubOutput(env.GITHUB_OUTPUT, wave1cOutput);
     return "";
   }
 

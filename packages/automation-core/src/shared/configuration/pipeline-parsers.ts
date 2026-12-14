@@ -1,4 +1,5 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
+import { parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { parseRatchetConfig } from "./ratchet-parsers.ts";
 import type {
   ConfigWarning,
@@ -165,6 +166,17 @@ export function parseChecksConfig(
     "checks",
     rejections,
   );
+  const mutation = parseMutationTestingConfig(
+    raw.mutation,
+    "checks.mutation",
+    rejections,
+  );
+  const mutationTesting = parseMutationTestingConfig(
+    raw.mutationTesting,
+    "checks.mutationTesting",
+    rejections,
+    mutation,
+  );
   const ratchets = parseRatchetConfig(
     raw.ratchets,
     rejections,
@@ -181,6 +193,8 @@ export function parseChecksConfig(
     languages,
     tools,
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
+    ...(mutation === undefined ? {} : { mutation }),
+    ...(mutationTesting === undefined ? {} : { mutationTesting }),
     ratchets,
     customChecks,
     ...(statefulVerification === undefined ? {} : { statefulVerification }),

@@ -267,6 +267,42 @@ outputs:
   fallback-reason:
     description: Closed handoff fallback reason for next credential leg, or empty.
     value: ${{ steps.js.outputs.fallback-reason }}
+  existing-issues-file:
+    description: Path to staged open/recent architecture issues JSON for deduplication.
+    value: ${{ steps.js.outputs.existing-issues-file }}
+  open-issues-fetched:
+    description: Count of architecture issues fetched for deduplication.
+    value: ${{ steps.js.outputs.open-issues-fetched }}
+  created-issues-count:
+    description: Count of newly created Tier 2 architecture proposal issues.
+    value: ${{ steps.js.outputs.created-issues-count }}
+  created-issues-json:
+    description: JSON array of newly created Tier 2 architecture proposal issues.
+    value: ${{ steps.js.outputs.created-issues-json }}
+  published-comment-id:
+    description: Comment ID created or updated for sticky mutation report, or empty.
+    value: ${{ steps.js.outputs.published-comment-id }}
+  report-file:
+    description: Path to staged public report JSON file.
+    value: ${{ steps.bash.outputs.report-file }}
+  proposals-file:
+    description: Path to staged architecture proposals JSON file.
+    value: ${{ steps.bash.outputs.proposals-file }}
+  summary-file:
+    description: Path to staged Markdown summary card file.
+    value: ${{ steps.bash.outputs.summary-file }}
+  sealed-dir:
+    description: Directory holding X25519-sealed security disclosures envelope artifact.
+    value: ${{ steps.bash.outputs.sealed-dir }}
+  partitions-dir:
+    description: Directory holding staged per-partition mutation manifests.
+    value: ${{ steps.bash.outputs.partitions-dir }}
+  receipt-dir:
+    description: Directory holding per-partition signed SHA-256 mutation execution receipt.
+    value: ${{ steps.bash.outputs.receipt-dir }}
+  report-dir:
+    description: Directory holding final mutation report artifact.
+    value: ${{ steps.bash.outputs.report-dir }}
 
 runs:
   using: composite
@@ -283,7 +319,7 @@ runs:
           agent-stage-normalize-outputs.sh|automation-investigation-plan-phases.sh|automation-pr-diff-stage.sh|automation-pr-switch-matrix.sh)
             exec bash "$GITHUB_ACTION_PATH/../../scripts/$AUTOMATION_SCRIPT"
             ;;
-          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:unblock-stage-context|stage-workflow-payload:unblock-elide-payload|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:pr-overlap-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload)
+          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:unblock-stage-context|stage-workflow-payload:unblock-elide-payload|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:pr-overlap-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload|stage-workflow-payload:arch-context-payload|stage-workflow-payload:arch-filter-payload|stage-workflow-payload:mutation-resolve-payload|stage-workflow-payload:mutation-partition-payload|stage-workflow-payload:mutation-exec-payload|stage-workflow-payload:mutation-triage-payload|stage-workflow-payload:mutation-merge-payload)
             bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
             exec node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" "${AUTOMATION_SCRIPT#stage-workflow-payload:}"
             ;;

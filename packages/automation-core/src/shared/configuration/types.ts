@@ -1,10 +1,13 @@
 import type {
+  ArchitectureScanningConfig,
   AuthMode,
   CapabilityGrantPolicy,
   CapabilityTier,
   EffortLevel,
   HarnessId,
   McpServerConfig,
+  MutationPartitionRule,
+  MutationTestingConfig,
   PipelineExecutionMode,
   ProviderId,
   RatchetMode,
@@ -17,12 +20,15 @@ import type {
 } from "#shared/kernel/index.ts";
 
 export type {
+  ArchitectureScanningConfig,
   AuthMode,
   CapabilityGrantPolicy,
   CapabilityTier,
   EffortLevel,
   HarnessId,
   McpServerConfig,
+  MutationPartitionRule,
+  MutationTestingConfig,
   PipelineExecutionMode,
   ProviderId,
   RatchetMode,

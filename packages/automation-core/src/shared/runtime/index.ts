@@ -33,6 +33,7 @@ export {
   withBoundedRetryDetailed,
 } from "./retry.ts";
 export {
+  globMatchesPath,
   matchOutOfScopeProposal,
   parseScopeKnowledgeBase,
   type ScopeCandidate,

@@ -59,16 +59,42 @@ export interface ChecksRatchetsConfig {
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
 
+export interface MutationPartitionRule {
+  readonly name?: string | undefined;
+  readonly paths: readonly string[];
+  readonly excludePaths?: readonly string[] | undefined;
+  readonly setupCommand?: string | undefined;
+  readonly coveringTestCommand?: string | undefined;
+  readonly maxMutants?: number | undefined;
+}
+
+export interface MutationTestingConfig {
+  readonly setupCommand?: string | undefined;
+  readonly coveringTestCommand?: string | undefined;
+  readonly mutateGlobs?: readonly string[] | undefined;
+  readonly excludePaths?: readonly string[] | undefined;
+  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
+  readonly maxMutants?: number | undefined;
+  readonly maxMutantsPerPartition?: number | undefined;
+  readonly timeoutMs?: number | undefined;
+}
+
+export interface ArchitectureScanningConfig {
+  readonly maxOpenIssues?: number | undefined;
+  readonly maxProposalsPerRun?: number | undefined;
+  readonly cadenceDays?: number | undefined;
+  readonly labels?: readonly string[] | undefined;
+  readonly telemetrySummaryEnabled?: boolean | undefined;
+  readonly telemetrySummaryPath?: string | undefined;
+  readonly sealPublicKey?: string | undefined;
+}
+
 export interface ChecksConfig {
   readonly languages: readonly string[];
   readonly tools: readonly string[];
   readonly affectedTestCommand?: string | undefined;
-  readonly mutation?:
-    | {
-        readonly setupCommand?: string | undefined;
-        readonly coveringTestCommand?: string | undefined;
-      }
-    | undefined;
+  readonly mutation?: MutationTestingConfig | undefined;
+  readonly mutationTesting?: MutationTestingConfig | undefined;
   readonly ratchets: ChecksRatchetsConfig;
   readonly customChecks: readonly CustomCheckConfig[];
   readonly statefulVerification?: StatefulVerificationConfig | undefined;
@@ -126,6 +152,21 @@ export interface StageExecutionConfig {
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
   readonly prePushSimplify?: boolean | undefined;
+  readonly setupCommand?: string | undefined;
+  readonly coveringTestCommand?: string | undefined;
+  readonly mutateGlobs?: readonly string[] | undefined;
+  readonly excludePaths?: readonly string[] | undefined;
+  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
+  readonly maxMutants?: number | undefined;
+  readonly maxMutantsPerPartition?: number | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly maxOpenIssues?: number | undefined;
+  readonly maxProposalsPerRun?: number | undefined;
+  readonly cadenceDays?: number | undefined;
+  readonly labels?: readonly string[] | undefined;
+  readonly telemetrySummaryEnabled?: boolean | undefined;
+  readonly telemetrySummaryPath?: string | undefined;
+  readonly sealPublicKey?: string | undefined;
 }
 
 export interface ExecutionConfig {
@@ -150,6 +191,21 @@ export interface StagePolicyEntry {
     | undefined;
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
+  readonly setupCommand?: string | undefined;
+  readonly coveringTestCommand?: string | undefined;
+  readonly mutateGlobs?: readonly string[] | undefined;
+  readonly excludePaths?: readonly string[] | undefined;
+  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
+  readonly maxMutants?: number | undefined;
+  readonly maxMutantsPerPartition?: number | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly maxOpenIssues?: number | undefined;
+  readonly maxProposalsPerRun?: number | undefined;
+  readonly cadenceDays?: number | undefined;
+  readonly labels?: readonly string[] | undefined;
+  readonly telemetrySummaryEnabled?: boolean | undefined;
+  readonly telemetrySummaryPath?: string | undefined;
+  readonly sealPublicKey?: string | undefined;
 }
 
 export interface CapabilityActivityPolicy {

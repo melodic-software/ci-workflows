@@ -448,6 +448,96 @@ outputs:
   harness-problems:
     description: Count of task or environment problems reported in `harness_problems`.
     value: ${{ steps.run.outputs.harness-problems }}
+  telemetry-available:
+    description: "`true` when optional `telemetry-summary.v1.json` was loaded."
+    value: ${{ steps.run.outputs.telemetry-available }}
+  hotspot-count:
+    description: Count of advisory hotspots extracted from `telemetry-summary.v1.json`.
+    value: ${{ steps.run.outputs.hotspot-count }}
+  max-open-issues:
+    description: Configured maximum open architecture proposal issues ceiling.
+    value: ${{ steps.run.outputs.max-open-issues }}
+  max-proposals-per-run:
+    description: Configured maximum new architecture proposal issues per run.
+    value: ${{ steps.run.outputs.max-proposals-per-run }}
+  labels-json:
+    description: JSON array of labels configured for architecture proposal issues.
+    value: ${{ steps.run.outputs.labels-json }}
+  context-file:
+    description: Absolute path to staged `.automation-context` context JSON file.
+    value: ${{ steps.run.outputs.context-file }}
+  public-proposals-count:
+    description: Count of deduplicated non-security architecture proposals queued.
+    value: ${{ steps.run.outputs.public-proposals-count }}
+  dropped-security-count:
+    description: Count of security disclosures stripped from public architecture output.
+    value: ${{ steps.run.outputs.dropped-security-count }}
+  sealed-envelope-file:
+    description: Absolute path to X25519-sealed private disclosures envelope JSON file, or empty.
+    value: ${{ steps.run.outputs.sealed-envelope-file }}
+  sealed-envelope-written:
+    description: "`true` when stripped security disclosures were sealed to an envelope file."
+    value: ${{ steps.run.outputs.sealed-envelope-written }}
+  mutation-setup-command:
+    description: Configured consumer mutation partition setup command, or empty.
+    value: ${{ steps.run.outputs.mutation-setup-command }}
+  mutation-covering-command:
+    description: Configured consumer covering test command, or empty.
+    value: ${{ steps.run.outputs.mutation-covering-command }}
+  eligible-file-count:
+    description: Count of changed files eligible for diff-scoped mutation testing.
+    value: ${{ steps.run.outputs.eligible-file-count }}
+  mutation-has-gate:
+    description: Always `false`; mutation testing is advisory with zero numeric `%` gate.
+    value: ${{ steps.run.outputs.mutation-has-gate }}
+  generation-digest:
+    description: Root SHA-256 chain digest committing validated diff mutants.
+    value: ${{ steps.run.outputs.generation-digest }}
+  valid-mutant-count:
+    description: Count of validated diff-scoped mutants admitted for partition execution.
+    value: ${{ steps.run.outputs.valid-mutant-count }}
+  rejected-mutant-count:
+    description: Count of candidate mutants rejected by scope, safety, or uniqueness checks.
+    value: ${{ steps.run.outputs.rejected-mutant-count }}
+  partitions-dir:
+    description: Directory containing per-partition mutation manifests and generation chain JSON.
+    value: ${{ steps.run.outputs.partitions-dir }}
+  partition-receipt-file:
+    description: Path to SHA-256 execution receipt JSON for one mutation partition.
+    value: ${{ steps.run.outputs.partition-receipt-file }}
+  partition-chain-digest:
+    description: SHA-256 chain digest linking partition execution outcomes to generation.
+    value: ${{ steps.run.outputs.partition-chain-digest }}
+  partition-git-diff-clean:
+    description: "`true` when `git diff --quiet HEAD` remained clean before and after partition execution."
+    value: ${{ steps.run.outputs.partition-git-diff-clean }}
+  evaluated-count:
+    description: Count of mutants evaluated in one partition.
+    value: ${{ steps.run.outputs.evaluated-count }}
+  total-evaluated:
+    description: Total count of mutants evaluated across all partitions.
+    value: ${{ steps.run.outputs.total-evaluated }}
+  killed-count:
+    description: Count of killed mutants.
+    value: ${{ steps.run.outputs.killed-count }}
+  survived-count:
+    description: Count of surviving mutants.
+    value: ${{ steps.run.outputs.survived-count }}
+  diff-survivors-count:
+    description: Count of diff-scoped surviving mutants classified.
+    value: ${{ steps.run.outputs.diff-survivors-count }}
+  actionable-gaps-count:
+    description: Count of diff-scoped surviving mutants classified as `actionable-gap`.
+    value: ${{ steps.run.outputs.actionable-gaps-count }}
+  has-actionable-gaps:
+    description: "`true` when one or more surviving diff mutants represent actionable test gaps."
+    value: ${{ steps.run.outputs.has-actionable-gaps }}
+  chain-valid:
+    description: "`true` when the end-to-end SHA-256 mutation chain and clean-diff invariants verified cleanly."
+    value: ${{ steps.run.outputs.chain-valid }}
+  chain-final-digest:
+    description: Final SHA-256 chain digest anchoring survivor classification.
+    value: ${{ steps.run.outputs.chain-final-digest }}
 
 runs:
   using: composite

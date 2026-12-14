@@ -1,0 +1,12 @@
+{
+  "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/prompt-manifest.schema.json",
+  "schemaVersion": 1,
+  "capability": "mutation-testing",
+  "stage": "mutation-testing",
+  "workType": "mutation-testing",
+  "allowedEffects": ["read-only"],
+  "allowedTools": ["Read", "Grep", "Glob"],
+  "outputSchema": "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
+  "maxBytes": 2560,
+  "requireRunProvenEvidence": false
+}

@@ -1,0 +1,372 @@
+name: Scan Architecture
+
+on:
+  workflow_call:
+    inputs:
+      agent-runner:
+        description: Runner label for read-only architecture scan agent execution. Required with no default.
+        type: string
+        required: true
+      control-runner:
+        description: Runner label for config, disclosure sealing, and issue publishing jobs. Required with no default.
+        type: string
+        required: true
+      partition:
+        description: Optional partition label or JSON partition matrix for scan scoping.
+        type: string
+        default: ''
+      role:
+        description: Funding role (`automations`).
+        type: string
+        default: automations
+      model:
+        description: Optional model identifier override.
+        type: string
+        default: ''
+      preamble:
+        description: Optional unattended instruction preamble.
+        type: string
+        default: ''
+      plugin-dirs:
+        description: Optional JSON array or newline-separated plugin directories.
+        type: string
+        default: ''
+      block-outside-reads:
+        description: Restrict file reads strictly inside the checked-out repository.
+        type: boolean
+        default: false
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        default: automation.json
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
+      traceparent:
+        description: Optional incoming W3C `traceparent`.
+        type: string
+        default: ''
+    secrets:
+      AGENT_CREDENTIAL:
+        description: Generic BYO or role-synthesized agent credential.
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Automations Claude OAuth token.
+        required: false
+      CLAUDE_API_KEY:
+        description: Metered Claude API key secret.
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        description: Central fallback OAuth token.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Custom agent provider bearer token.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key.
+        required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key.
+        required: false
+    outputs:
+      proposals-count:
+        description: Count of deduplicated non-security architecture proposals queued.
+        value: ${{ jobs.publish-proposals.outputs.proposals-count || '0' }}
+      created-issues-count:
+        description: Count of Tier 2 architecture proposal issues created.
+        value: ${{ jobs.publish-proposals.outputs.created-issues-count || '0' }}
+      dropped-security-count:
+        description: Count of security disclosures stripped from public architecture output.
+        value: ${{ jobs.publish-proposals.outputs.dropped-security-count || '0' }}
+      sealed-envelope-written:
+        description: "`true` when stripped security disclosures were sealed into an X25519 envelope."
+        value: ${{ jobs.publish-proposals.outputs.sealed-envelope-written || 'false' }}
+      telemetry-available:
+        description: "`true` when optional telemetry-summary.v1.json hotspots were loaded."
+        value: ${{ jobs.resolve-scan-context.outputs.telemetry-available || 'false' }}
+      traceparent:
+        description: Propagated W3C `traceparent`.
+        value: ${{ jobs.publish-proposals.outputs.traceparent || jobs.resolve-scan-context.outputs.traceparent }}
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+
+jobs:
+  resolve-scan-context:
+    name: Resolve Scan Context
+    if: >-
+      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
+      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
+          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      enabled: ${{ steps.config.outputs.stage-enabled }}
+      telemetry-available: ${{ steps.prepare.outputs.telemetry-available }}
+      partition-count: ${{ steps.prepare.outputs.partition-count }}
+      context-artifact: ${{ steps.stage-payload.outputs.artifact-name }}
+      provider: ${{ steps.config.outputs.provider || 'claude' }}
+      harness: ${{ steps.config.outputs.harness || 'claude-code' }}
+      adapter-command: ${{ steps.config.outputs.adapter-command }}
+      model: ${{ inputs.model || steps.config.outputs.model }}
+      effort: ${{ steps.config.outputs.effort }}
+      max-turns: ${{ steps.config.outputs.max-turns }}
+      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' || (!vars.METERED_API_KEYS_ENABLED && vars.CLAUDE_API_KEYS_DISABLED != '' && vars.CLAUDE_API_KEYS_DISABLED != 'true') }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Resolve architecture scanning configuration
+        id: config
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: architecture-scanning
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: architecture-scanning
+          entity-kind: repo
+          entity-id: ${{ github.repository }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Download optional telemetry summary artifact
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: telemetry-summary
+          path: ${{ runner.temp }}/telemetry
+
+      - name: Stage architecture context payload
+        id: stage-payload
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          SCAN_PARTITION: ${{ inputs.partition }}
+          PAYLOAD_FILE: ${{ runner.temp }}/arch-context-payload.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:arch-context-payload
+
+      - name: Prepare architecture scan context
+        id: prepare
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: prepare-architecture-context
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/arch-context-payload.json
+
+      - name: Upload architecture scan context artifact
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.stage-payload.outputs.artifact-name }}
+          path: ${{ runner.temp }}/arch-context/context.json
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: false
+
+  run-scan:
+    name: Run Architecture Scan
+    needs: resolve-scan-context
+    if: ${{ needs.resolve-scan-context.outputs.enabled == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_partitioned-agent-stage.yml
+    with:
+      agent-runner: ${{ inputs.agent-runner }}
+      control-runner: ${{ inputs.control-runner }}
+      stage: architecture-scanning
+      role: ${{ inputs.role }}
+      partition-matrix: ${{ startsWith(inputs.partition, '{') && inputs.partition || '' }}
+      partition-count: ${{ needs.resolve-scan-context.outputs.partition-count || '1' }}
+      use-metered-api-keys: ${{ needs.resolve-scan-context.outputs.use-metered-api-keys == 'true' }}
+      prompt-file: packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md
+      json-schema-file: packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json
+      context-artifact: ${{ needs.resolve-scan-context.outputs.context-artifact }}
+      model: ${{ needs.resolve-scan-context.outputs.model }}
+      effort: ${{ needs.resolve-scan-context.outputs.effort }}
+      max-turns: ${{ needs.resolve-scan-context.outputs.max-turns }}
+      harness: ${{ needs.resolve-scan-context.outputs.harness }}
+      provider: ${{ needs.resolve-scan-context.outputs.provider }}
+      adapter-command: ${{ needs.resolve-scan-context.outputs.adapter-command }}
+      allowed-tools: "Read\nGrep\nGlob"
+      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
+      export-patch: false
+      block-outside-reads: ${{ inputs.block-outside-reads }}
+      plugin-dirs: ${{ inputs.plugin-dirs }}
+      checkout-ref: ${{ github.sha }}
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ needs.resolve-scan-context.outputs.traceparent }}
+    secrets:
+      AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+
+  publish-proposals:
+    name: Filter Disclosures & Publish Proposals
+    needs: [resolve-scan-context, run-scan]
+    if: ${{ always() && !cancelled() && needs.resolve-scan-context.outputs.enabled == 'true' }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    outputs:
+      proposals-count: ${{ steps.filter.outputs.public-proposals-count || '0' }}
+      created-issues-count: ${{ steps.publish.outputs.created-issues-count || '0' }}
+      dropped-security-count: ${{ steps.filter.outputs.dropped-security-count || '0' }}
+      sealed-envelope-written: ${{ steps.filter.outputs.sealed-envelope-written || 'false' }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Download architecture scan outputs
+        if: ${{ needs.run-scan.result == 'success' || needs.run-scan.result == 'failure' }}
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: automation-structured-output-architecture-scanning-*
+          path: ${{ runner.temp }}/arch-outputs
+          merge-multiple: true
+
+      - name: Mint OIDC token for issue reading and publishing
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: architecture
+          activity: scan-architecture
+          allow-kill-switch-skip: 'true'
+
+      - name: Fetch existing architecture issues for deduplication
+        id: fetch-issues
+        uses: $/.github/actions/run-automation-script
+        env:
+          EXISTING_ISSUES_FILE: ${{ runner.temp }}/existing-arch-issues.json
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: architecture:fetch-open-issues
+
+      - name: Stage disclosure filter payload
+        id: filter-payload
+        uses: $/.github/actions/run-automation-script
+        env:
+          SCAN_PARTITION: ${{ inputs.partition }}
+          EXISTING_ISSUES_FILE: ${{ runner.temp }}/existing-arch-issues.json
+          SEAL_PUBLIC_KEY: ${{ vars.SCAN_SEAL_PUBLIC_KEY || vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
+          TELEMETRY_AVAILABLE: ${{ needs.resolve-scan-context.outputs.telemetry-available }}
+          RESOLVED_MODEL: ${{ needs.resolve-scan-context.outputs.model }}
+          RESOLVED_PROVIDER: ${{ needs.resolve-scan-context.outputs.provider }}
+          RESOLVED_HARNESS: ${{ needs.resolve-scan-context.outputs.harness }}
+          PAYLOAD_FILE: ${{ runner.temp }}/arch-filter-payload.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:arch-filter-payload
+
+      - name: Strip security disclosures and plan tier-2 proposals
+        id: filter
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: filter-architecture-disclosures
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/arch-filter-payload.json
+          write-summary: 'false'
+
+      - name: Upload X25519-sealed security disclosures envelope
+        if: ${{ steps.filter.outputs.sealed-envelope-written == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealed-architecture-disclosures-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.filter.outputs.sealed-envelope-file }}
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Upload architecture scan public report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arch-scan-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.filter-payload.outputs.report-file }}
+          retention-days: 30
+          if-no-files-found: ignore
+          overwrite: false
+
+      - name: Publish deduplicated tier-2 architecture proposals
+        id: publish
+        uses: $/.github/actions/run-automation-script
+        env:
+          PROPOSALS_FILE: ${{ steps.filter-payload.outputs.proposals-file }}
+          SUMMARY_FILE: ${{ steps.filter-payload.outputs.summary-file }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: architecture:publish-proposals
+
+      - name: Publish stage telemetry
+        id: emit-telemetry
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          core-engine: automation
+          pipeline-name: scan-architecture
+          task-name: publish-proposals
+          stage: architecture-scanning
+          capability: architecture-scanning
+          work-type: architecture
+          task-result: ${{ needs.run-scan.result }}
+          failure-class: ${{ needs.run-scan.outputs.failure-class }}
+          entity-kind: repo
+          entity-id: ${{ github.repository }}
+          provider: ${{ needs.run-scan.outputs.provider || needs.resolve-scan-context.outputs.provider }}
+          harness: ${{ needs.resolve-scan-context.outputs.harness }}
+          models: ${{ needs.resolve-scan-context.outputs.model }}
+          harness-problems: ${{ steps.filter.outputs.harness-problems || '0' }}
+          parent-traceparent: ${{ needs.run-scan.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent }}
+          artifact-name: automation-telemetry-scan-architecture-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: scan-architecture
+          retention-days: '30'

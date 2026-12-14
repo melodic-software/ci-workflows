@@ -24,12 +24,17 @@ import { CONFIG_COMMANDS } from "./commands/config.ts";
 import { FINDINGS_COMMANDS } from "./commands/findings-proposals.ts";
 import { HARNESS_PROBLEM_COMMANDS } from "./commands/harness-problems.ts";
 import { INVESTIGATION_COMMANDS } from "./commands/investigation.ts";
+import { MUTATION_EXEC_COMMANDS } from "./commands/mutation-exec.ts";
+import { MUTATION_PLAN_COMMANDS } from "./commands/mutation-plan.ts";
+import { MUTATION_TRIAGE_COMMANDS } from "./commands/mutation-triage.ts";
 import { PR_DIFF_COMMANDS } from "./commands/pr-diff.ts";
 import { PR_PIPELINE_COMMANDS } from "./commands/pr-pipeline.ts";
 import {
   PR_VERDICT_ASYNC_COMMANDS,
   PR_VERDICT_COMMANDS,
 } from "./commands/pr-verdicts.ts";
+import { SCAN_ARCHITECTURE_COMMANDS } from "./commands/scan-architecture.ts";
+import { SCAN_ARCHITECTURE_CONTEXT_COMMANDS } from "./commands/scan-architecture-context.ts";
 import {
   BUNDLED_ROOT,
   loadWorkspaceConfig,
@@ -61,6 +66,11 @@ const SYNC_COMMANDS = new Map<
   ...INVESTIGATION_COMMANDS,
   ...CHECKS_COMMANDS,
   ...HARNESS_PROBLEM_COMMANDS,
+  ...SCAN_ARCHITECTURE_CONTEXT_COMMANDS,
+  ...SCAN_ARCHITECTURE_COMMANDS,
+  ...MUTATION_PLAN_COMMANDS,
+  ...MUTATION_EXEC_COMMANDS,
+  ...MUTATION_TRIAGE_COMMANDS,
   ...TELEMETRY_SYNC_COMMANDS,
   ...ADAPTER_SYNC_COMMANDS,
 ]);
