@@ -169,21 +169,31 @@ test("value rule covers deeper-encoded quotes, unicode-escaped quotes and encode
       `"${bs(1)}r`,
       `${bs(1)}"${bs(2)}n`,
       `${bs(3)}"${bs(4)}n`,
+      `${bs(1)}b`,
+      `${bs(1)}f`,
+      `${bs(2)}b`,
+      `${bs(4)}f`,
+      `${bs(1)}u0000`,
+      `${bs(1)}u000b`,
+      `${bs(2)}u001f`,
+      `${bs(4)}u001B`,
+      `"${bs(1)}b`,
+      `"${bs(1)}u0001`,
+      `${bs(1)}"${bs(2)}f`,
     ]) {
       assert.equal(
         redactSensitiveTokens(`x-access-token:${lead}${value}`),
         `x-access-token:${lead}[REDACTED]`,
       );
     }
-    for (const lead of ['"', "\n", "\t", '"\n']) {
-      const third = JSON.stringify(
-        JSON.stringify(JSON.stringify({ a: `x-access-token:${lead}${value}` })),
-      );
-      const out = redactSensitiveTokens(third);
-      assert.ok(!out.includes(value), out);
-      assert.ok(
-        !JSON.parse(JSON.parse(JSON.parse(out))).a.includes(value),
-        out,
+    const fiveBackslashQuote = `x-access-token:${bs(5)}u0022next`;
+    assert.equal(redactSensitiveTokens(fiveBackslashQuote), fiveBackslashQuote);
+    const third = (a) => JSON.stringify(JSON.stringify(JSON.stringify({ a })));
+    for (const lead of ['"', "\n", "\t", '"\n', "\b", "\f", "\u000b"]) {
+      assert.equal(
+        redactSensitiveTokens(third(`x-access-token:${lead}${value}`)),
+        third(`x-access-token:${lead}[REDACTED]`),
+        JSON.stringify(lead),
       );
     }
   }
@@ -195,15 +205,20 @@ test("value rule does not take a second prefix as the value of the first", async
     const { redactSensitiveTokens } = await load(file);
     const value = filler(24);
     for (const lead of ["\n", `${bs(2)}n`, `${bs(1)}u0022`, '"']) {
-      const out = redactSensitiveTokens(
-        `x-access-token:${lead}x-access-token:"${value}"`,
+      assert.equal(
+        redactSensitiveTokens(
+          `x-access-token:${lead}x-access-token:"${value}"`,
+        ),
+        `x-access-token:${lead}x-access-token:"[REDACTED]"`,
       );
-      assert.ok(!out.includes(value), out);
     }
-    const twice = JSON.stringify(
-      JSON.stringify({ a: `x-access-token:\nx-access-token:"${value}"` }),
+    const twice = (a) => JSON.stringify(JSON.stringify({ a }));
+    assert.equal(
+      redactSensitiveTokens(
+        twice(`x-access-token:\nx-access-token:"${value}"`),
+      ),
+      twice('x-access-token:\nx-access-token:"[REDACTED]"'),
     );
-    assert.ok(!redactSensitiveTokens(twice).includes(value), twice);
   }
 });
 
@@ -231,6 +246,28 @@ test("value rule redacts the word after an encoded quote and line break", async 
       ),
       '"echo \\"x-access-token:\\"\\n[REDACTED] done"',
     );
+  }
+});
+
+test("value rule redacts the word after an escaped control character", async () => {
+  const doc = {
+    control:
+      "x-access-token:\u0001next x-access-token:\bnext x-access-token:\fnext",
+  };
+  const redacted = {
+    control:
+      "x-access-token:\u0001[REDACTED] x-access-token:\b[REDACTED] x-access-token:\f[REDACTED]",
+  };
+  const levels = [
+    (d) => JSON.stringify(d),
+    (d) => JSON.stringify(JSON.stringify(d)),
+    (d) => JSON.stringify(JSON.stringify(JSON.stringify(d))),
+  ];
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    for (const encode of levels) {
+      assert.equal(redactSensitiveTokens(encode(doc)), encode(redacted));
+    }
   }
 });
 
@@ -268,8 +305,7 @@ test("ordinary escaped text comes out unchanged", async () => {
     scheme: "Bearer\nauthentication uses this scheme name",
     middleware: "bearer\nAuthenticationMiddleware is registered first",
     pascal: "BearerAuthenticationHandler and bearerTokenValidator",
-    control:
-      "x-access-token:\u0001next x-access-token:\bnext x-access-token:\fnext",
+    control: "a\u0001b c\bd e\ff g\u001fh",
     unicodeEscape:
       "x-access-token:\\u0041next x-access-token:\\u00e9next x-access-token:\\u2028next",
     formFeed:
