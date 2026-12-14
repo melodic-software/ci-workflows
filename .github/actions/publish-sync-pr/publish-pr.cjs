@@ -14,6 +14,9 @@ const PR_ALREADY_EXISTS = "A pull request already exists for";
 const NODE_NOT_RESOLVED = "Could not resolve to a node";
 const MAX_BODY_LENGTH = 65536;
 const TREE_CHUNK_SIZE = 100;
+const WRITE_PACING_MS = 1000;
+const RATE_LIMIT_RETRIES = 2;
+const RATE_LIMIT_FLOOR_MS = 60 * 1000;
 
 class PublishFailure extends Error {
   constructor(message) {
@@ -78,7 +81,70 @@ function treeChanges(cwd, baseTree, preparedTree) {
   return changes;
 }
 
-async function createSyncCommit({ github, core, owner, repo, env }) {
+function isRateLimited(error) {
+  if (error?.status === 429) return true;
+  if (error?.status !== 403) return false;
+  const headers = error.response?.headers ?? {};
+  return (
+    headers["retry-after"] !== undefined ||
+    headers["x-ratelimit-remaining"] === "0" ||
+    /rate limit/iu.test(error.message ?? "")
+  );
+}
+
+function rateLimitWait(error, retry, now) {
+  const headers = error.response?.headers ?? {};
+  const retryAfter = Number(headers["retry-after"]);
+  if (headers["retry-after"] !== undefined && Number.isFinite(retryAfter)) {
+    return Math.max(0, retryAfter * 1000);
+  }
+  const reset = Number(headers["x-ratelimit-reset"]);
+  if (headers["x-ratelimit-remaining"] === "0" && Number.isFinite(reset)) {
+    return Math.max(0, reset * 1000 - now());
+  }
+  return RATE_LIMIT_FLOOR_MS * 2 ** retry;
+}
+
+// Paced and retried per GitHub's REST guidance on secondary rate limits:
+// https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#handle-rate-limit-errors-appropriately
+function contentWriter({ core, sleep, now }) {
+  let written = false;
+  return async (operation, fn) => {
+    if (written) await sleep(WRITE_PACING_MS);
+    written = true;
+    for (let retry = 0; ; retry += 1) {
+      try {
+        return await fn();
+      } catch (error) {
+        if (!isRateLimited(error) || retry >= RATE_LIMIT_RETRIES) {
+          throw PublishFailure.of(operation, error);
+        }
+        const wait = rateLimitWait(error, retry, now);
+        core.info(
+          `${operation} hit a rate limit (HTTP ${error.status}); waiting ${Math.ceil(wait / 1000)} s before retry ${retry + 1} of ${RATE_LIMIT_RETRIES}.`,
+        );
+        await sleep(wait);
+      }
+    }
+  };
+}
+
+function isUnder(child, parent) {
+  return child.startsWith(`${parent}/`);
+}
+
+function withoutReplacedSubtrees(entries) {
+  const replaced = entries
+    .filter((entry) => entry.sha !== null)
+    .map((entry) => entry.path);
+  return entries.filter(
+    (entry) =>
+      entry.sha !== null ||
+      !replaced.some((parent) => isUnder(entry.path, parent)),
+  );
+}
+
+async function createSyncCommit({ github, core, owner, repo, env, write }) {
   const cwd = env.TARGET_PATH;
   const entries = [];
   for (const change of treeChanges(cwd, env.BASE_TREE, env.PREPARED_TREE)) {
@@ -100,7 +166,7 @@ async function createSyncCommit({ github, core, owner, repo, env }) {
       );
       ({
         data: { sha },
-      } = await attempt("create blob", () =>
+      } = await write("create blob", () =>
         github.rest.git.createBlob({
           owner,
           repo,
@@ -112,16 +178,17 @@ async function createSyncCommit({ github, core, owner, repo, env }) {
     entries.push({ path: change.path, mode: change.mode, type: "blob", sha });
   }
 
+  const treeEntries = withoutReplacedSubtrees(entries);
   let tree = env.BASE_TREE;
-  for (let start = 0; start < entries.length; start += TREE_CHUNK_SIZE) {
+  for (let start = 0; start < treeEntries.length; start += TREE_CHUNK_SIZE) {
     ({
       data: { sha: tree },
-    } = await attempt("create tree", () =>
+    } = await write("create tree", () =>
       github.rest.git.createTree({
         owner,
         repo,
         base_tree: tree,
-        tree: entries.slice(start, start + TREE_CHUNK_SIZE),
+        tree: treeEntries.slice(start, start + TREE_CHUNK_SIZE),
       }),
     ));
   }
@@ -134,7 +201,7 @@ async function createSyncCommit({ github, core, owner, repo, env }) {
   const [subject, ...rest] = env.COMMIT_MESSAGE.split("\n");
   const body = rest.join("\n").replace(/^\n+/u, "");
   const message = body ? `${subject}\n\n${body}` : subject;
-  const { data: commit } = await attempt("create commit", () =>
+  const { data: commit } = await write("create commit", () =>
     github.rest.git.createCommit({
       owner,
       repo,
@@ -160,6 +227,22 @@ async function readBranchHead({ github, owner, repo, branch }) {
   } catch (error) {
     if (error.status === 404) return null;
     throw PublishFailure.of("read sync branch", error);
+  }
+}
+
+async function createBranch({ github, owner, repo, branch, sha }) {
+  try {
+    await github.rest.git.createRef({
+      owner,
+      repo,
+      ref: `refs/heads/${branch}`,
+      sha,
+    });
+  } catch (error) {
+    const alreadyThere =
+      error.status === 422 &&
+      (await readBranchHead({ github, owner, repo, branch })) === sha;
+    if (!alreadyThere) throw PublishFailure.of("create sync branch", error);
   }
 }
 
@@ -259,9 +342,10 @@ async function publishSyncPr({
   core,
   env = process.env,
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  now = Date.now,
 }) {
   try {
-    await publish({ github, core, env, sleep });
+    await publish({ github, core, env, sleep, now });
   } catch (error) {
     core.setFailed(
       error instanceof PublishFailure
@@ -271,7 +355,7 @@ async function publishSyncPr({
   }
 }
 
-async function publish({ github, core, env, sleep }) {
+async function publish({ github, core, env, sleep, now }) {
   const owner = env.OWNER;
   const repo = env.REPO;
   const branch = env.BRANCH;
@@ -305,17 +389,17 @@ async function publish({ github, core, env, sleep }) {
 
   if (action === "created" || action === "updated") {
     headSha = hasChanges
-      ? await createSyncCommit({ github, core, owner, repo, env })
-      : env.BASE_SHA;
-    if (remoteHead === null) {
-      await attempt("create sync branch", () =>
-        github.rest.git.createRef({
+      ? await createSyncCommit({
+          github,
+          core,
           owner,
           repo,
-          ref: `refs/heads/${branch}`,
-          sha: headSha,
-        }),
-      );
+          env,
+          write: contentWriter({ core, sleep, now }),
+        })
+      : env.BASE_SHA;
+    if (remoteHead === null) {
+      await createBranch({ github, owner, repo, branch, sha: headSha });
       core.info(`Created branch ${branch} at ${headSha}.`);
     } else {
       const movedTo = await readBranchHead({ github, owner, repo, branch });
