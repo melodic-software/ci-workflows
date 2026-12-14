@@ -23,18 +23,21 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
     "[REDACTED]",
   ],
   [
-    new RegExp(String.raw`${START}Bearer[ \t]+[A-Za-z0-9._~+/=-]{8,}`, "gu"),
+    new RegExp(
+      String.raw`${START}Bearer(?:[ \t]|\\t)+[A-Za-z0-9._~+/=-]{8,}`,
+      "gu",
+    ),
     "Bearer [REDACTED]",
   ],
   [
     new RegExp(
-      String.raw`(${START}Bearer[^\S\n]+)[A-Za-z0-9._~+/=-]{16,}`,
+      String.raw`(${START}Bearer(?:[^\S\n]|\\[tr])+)[A-Za-z0-9._~+/=-]{16,}`,
       "giu",
     ),
     "$1[REDACTED]",
   ],
   [
-    /(x-access-token:(?:\\?["'](?=[^\s@"'\\,:{}[\]]))?)[^\s@"'\\]+/giu,
+    /(x-access-token:(?:[ \t]|\\t)*(?:(?:\\?["']){1,2}@?(?=[^\s@"'\\,:{}[\]]))?)[^\s@"'\\]+/giu,
     "$1[REDACTED]",
   ],
   [new RegExp(String.raw`${START}AKIA[0-9A-Z]{16}\b`, "gu"), "[REDACTED]"],

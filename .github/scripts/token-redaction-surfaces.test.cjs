@@ -11,12 +11,16 @@ const BODY = "Ab1".repeat(12);
 const TOKEN = `ghp_${BODY}`;
 const SPLIT = `g\u200Bhp_${BODY}`;
 const leaks = (text) => text.includes(BODY);
+/** Counts `[REDACTED]`, also after markdown escaping. */
+const redactions = (text) =>
+  (text.match(/(?:\[|&#91;)REDACTED(?:\]|&#93;)/gu) ?? []).length;
 
 test("automation sanitizers strip invisible characters before redacting", async () => {
   const { sanitizeInlineText, sanitizeMultilineText } = await load(
     "packages/automation-core/src/shared/presentation/sanitizer.ts",
   );
-  for (const text of [TOKEN, SPLIT]) {
+  const dashed = `sk\u2014ant\u2014${BODY}`;
+  for (const text of [TOKEN, SPLIT, dashed]) {
     assert.equal(sanitizeInlineText(`a ${text}`), "a [REDACTED]");
     assert.equal(sanitizeMultilineText(`a\n${text}`), "a\n[REDACTED]");
   }
@@ -37,6 +41,7 @@ test("the factory unblock prompt redacts every field and notes a cut", async () 
       unresolvedThreads: [{ authorLogin: text, path: text, id: text }],
     });
     assert.ok(!leaks(prompt), prompt);
+    assert.equal(redactions(prompt), 9, prompt);
   }
 
   const long = "x".repeat(400);
@@ -83,6 +88,17 @@ test("the automation unblock prompt keeps threads ahead of logs and redacts ever
     prompt.promptText.endsWith("(cut: context.json has the full context)"),
   );
   assert.ok(!leaks(prompt.promptText));
+
+  const uncut = buildUnblockPrompt({
+    snapshot,
+    targetMode: "fix-checks",
+    failingChecks: [{ name: SPLIT, elidedLog: SPLIT }],
+    unresolvedThreadNotes: [SPLIT],
+    extraContext: SPLIT,
+  });
+  assert.equal(uncut.truncated, false);
+  assert.ok(!leaks(uncut.promptText), uncut.promptText);
+  assert.equal(redactions(uncut.promptText), 5, uncut.promptText);
 });
 
 test("automation credential scrubbing applies the shared rules", async () => {
@@ -111,4 +127,5 @@ test("the factory verdict comment redacts reasons and paths", async () => {
     findings: [{ path: SPLIT, message: "m" }],
   });
   assert.ok(!leaks(body), body);
+  assert.equal(redactions(body), 5, body);
 });
