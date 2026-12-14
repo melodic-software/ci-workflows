@@ -1,17 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
+import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 
 /**
- * Keep untrusted text on one line, with no HTML, link or image.
- * The card renderer strips invisible characters after this runs, so escape single
- * characters: a pair such as `](` could be hidden here and rejoined there.
+ * Keep untrusted text on one line, with no HTML, link, image or token. Escape
+ * single characters: a pair such as `](` could otherwise be rejoined later.
  */
 function inlineText(value) {
-  return String(value ?? "")
-    .replaceAll(/\s+/gu, " ")
+  return redactSensitiveTokens(
+    stripBiDiControlChars(String(value ?? "")).replaceAll(/\s+/gu, " "),
+  )
     .replaceAll("`", "'")
     .replaceAll("<", "&lt;")
     .replaceAll("[", "&#91;")
@@ -356,7 +358,7 @@ export function runPrPayloadAction(kind, env = process.env) {
       ),
       ...findingsSummary.map(
         (f) =>
-          `- [${inlineText(f?.severity ?? "info")}] ${inlineText(f?.path)}:${String(f?.line ?? 0)} ${inlineText(f?.message)}`,
+          `- [${inlineText(f?.severity ?? "info")}] ${inlineText(f?.path)}:${String(f?.line ?? 0)} ${inlineText(f?.message)}${f?.action ? `; *Fix:* ${inlineText(f.action)}` : ""}`,
       ),
       ...(omittedFindings > 0
         ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]

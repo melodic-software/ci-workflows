@@ -74,6 +74,45 @@ test("each rule holds at its length limit and stays on one line", async () => {
   }
 });
 
+test("rules match after a JSON escape and inside quoted values", async () => {
+  const { redactSensitiveTokens } = await load(COPIES[0]);
+  const value = filler(24);
+  for (const token of [...TOKENS, `Bearer ${value}`]) {
+    for (const jsonEscape of ["\n", "\t", "\u0001"]) {
+      const json = JSON.stringify({ a: `x${jsonEscape}${token}` });
+      const { a } = JSON.parse(redactSensitiveTokens(json));
+      assert.equal(a.replace(token, ""), a, json);
+      assert.ok(a.endsWith("[REDACTED]"), json);
+    }
+  }
+  for (const quote of ['"', "'"]) {
+    const text = `x-access-token:${quote}${value}${quote}`;
+    const expected = `x-access-token:${quote}[REDACTED]${quote}`;
+    assert.equal(redactSensitiveTokens(text), expected);
+    const json = redactSensitiveTokens(JSON.stringify(text));
+    assert.equal(JSON.parse(json), expected);
+  }
+});
+
+test("a prefix at the end of a JSON string keeps the JSON valid", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const prefix = "x-access-token:";
+    for (const value of [
+      { a: `see ${prefix}`, b: "c" },
+      { a: [`see ${prefix}`, "c"] },
+      { [prefix]: "c" },
+    ]) {
+      for (const json of [
+        JSON.stringify(value),
+        JSON.stringify(value, null, 2),
+      ]) {
+        assert.deepEqual(JSON.parse(redactSensitiveTokens(json)), value, json);
+      }
+    }
+  }
+});
+
 test("published findings are redacted before they are cut", async () => {
   for (const file of SUMMARIES) {
     const { summarizeFindings } = await load(file);

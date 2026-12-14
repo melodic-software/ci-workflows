@@ -3,11 +3,10 @@
  * and UTF-8 byte bounding for `work-resolve` context payloads (zero I/O).
  */
 
+import { stripInvisibleChars } from "../../shared/invisible-text.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "../../shared/utf8.ts";
 
 const TRUNCATION_SUFFIX = "\n...[truncated]";
-const INVISIBLE_UNICODE_RE =
-  /[\u061C\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu;
 const PURE_NOISE_BOT_MARKERS: readonly RegExp[] = Object.freeze([
   /<!--\s*work-item-lease\b/iu,
   /<!--\s*issue-admission-record\b/iu,
@@ -231,7 +230,7 @@ export function sanitizeWorkCommentBody(
   rawBody: string | null | undefined,
   options: SanitizeWorkCommentOptions = {},
 ): string {
-  const noInvisible = String(rawBody ?? "").replace(INVISIBLE_UNICODE_RE, "");
+  const noInvisible = stripInvisibleChars(String(rawBody ?? ""));
   const segments = stripOutsideHtmlComments(noInvisible);
   if (options.stripBotFooter) {
     const last = segments[segments.length - 1];
@@ -251,13 +250,13 @@ export function sanitizeWorkCommentBody(
 
 /** Detect pure lease, admission, or failure noise emitted by trusted org bots. */
 export function isPureMachineNoiseBotComment(rawBody: string): boolean {
-  const normalized = rawBody.replace(INVISIBLE_UNICODE_RE, "");
+  const normalized = stripInvisibleChars(rawBody);
   return PURE_NOISE_BOT_MARKERS.some((pattern) => pattern.test(normalized));
 }
 
 /** Require a leading factory marker before trusting shared GITHUB_TOKEN comments. */
 export function hasSubstantiveFactoryBotMarker(rawBody: string): boolean {
-  const normalized = rawBody.replace(INVISIBLE_UNICODE_RE, "").trimStart();
+  const normalized = stripInvisibleChars(rawBody).trimStart();
   return SUBSTANTIVE_FACTORY_BOT_MARKERS.some((pattern) =>
     pattern.test(normalized),
   );

@@ -1,3 +1,5 @@
+import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
+
 const ZERO_WIDTH_SPACE = "\u200B";
 const EM_DASH = "\u2014";
 
@@ -69,9 +71,9 @@ export function stripCodeFences(text: string): string {
  * collapses newlines, and escapes `@` mentions.
  */
 export function sanitizeInlineText(text: string): string {
-  const clean = stripBiDiControlChars(text)
-    .replaceAll(/\r?\n+/g, " ")
-    .trim();
+  const clean = redactSensitiveTokens(
+    stripBiDiControlChars(text).replaceAll(/\r?\n+/g, " "),
+  ).trim();
   const normalized = normalizeEmDashes(clean);
   const safeComments = neutralizeHtmlComments(normalized);
   return neutralizeMentions(safeComments);
@@ -82,7 +84,9 @@ export function sanitizeInlineText(text: string): string {
  * and escaping `@` mentions and HTML comments.
  */
 export function sanitizeMultilineText(text: string, maxChars?: number): string {
-  const clean = stripBiDiControlChars(text).replaceAll("\r\n", "\n");
+  const clean = redactSensitiveTokens(
+    stripBiDiControlChars(text).replaceAll("\r\n", "\n"),
+  );
   const normalized = normalizeEmDashes(clean);
   const safeComments = neutralizeHtmlComments(normalized);
   const safeMentions = neutralizeMentions(safeComments);
