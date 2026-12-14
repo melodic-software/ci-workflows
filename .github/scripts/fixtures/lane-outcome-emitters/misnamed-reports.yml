@@ -1,0 +1,21 @@
+name: Fixture report steps the lane-outcome puller does not read
+on: workflow_call
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: $/.github/actions/report-lane-outcome
+        with:
+          lane-id: fixture-lane
+          credential: ${{ inputs.credential-name }}
+      - parallel:
+          - name: Publish stage result
+            uses: $/.github/actions/report-lane-outcome
+            with:
+              lane-id: fixture-lane
+              credential: ${{ inputs.credential-name }}
+      - name: Report lane outcome
+        uses: $/.github/actions/report-lane-outcome
+        with:
+          lane-id: fixture-lane
+          credential: ${{ inputs.credential-name }}

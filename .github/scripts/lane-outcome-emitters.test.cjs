@@ -107,6 +107,37 @@ test("the check detects exactly the lanes in the real workflows", () => {
   assert.deepEqual(lanes.sort(), ["_agent-leg.yml:run-agent-leg"]);
 });
 
+// LANE_STEP in https://github.com/melodic-software/claude-code-plugins/blob/main/scripts/lane-transcripts/pull.mjs
+const LANE_STEP = /^(Record|Report) .*\b(leg|outcome)\b/u;
+
+/** The names of a workflow's report steps that the lane-outcome puller does not read. */
+function misnamedReports(workflow) {
+  return Object.values(workflow.jobs ?? {})
+    .flatMap((job) => job?.steps ?? [])
+    .flatMap((step) => step?.parallel ?? [step])
+    .filter((step) => REPORTS_OUTCOME.test(String(step?.uses ?? "")))
+    .map((step) => step.name ?? "(unnamed)")
+    .filter((name) => !LANE_STEP.test(name));
+}
+
+test("every report-lane-outcome step has a name the lane-outcome puller reads", () => {
+  assert.deepEqual(
+    workflowFiles.flatMap((file) =>
+      misnamedReports(parseFile(path.join(workflowsDir, file))).map(
+        (name) => `${file}: ${name}`,
+      ),
+    ),
+    [],
+  );
+});
+
+test("a report step with no name, or another name, also inside a parallel block, is found", () => {
+  assert.deepEqual(
+    misnamedReports(parseFile(path.join(fixturesDir, "misnamed-reports.yml"))),
+    ["(unnamed)", "Publish stage result"],
+  );
+});
+
 for (const [fixture, expected] of [
   [
     "missing-call.yml",
