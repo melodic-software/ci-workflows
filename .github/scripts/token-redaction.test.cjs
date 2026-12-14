@@ -207,6 +207,21 @@ test("value rule does not take a second prefix as the value of the first", async
   }
 });
 
+test("value rule stops a value at a prefix it runs into", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(24);
+    assert.equal(
+      redactSensitiveTokens(`x-access-token:abcx-access-token:"${value}`),
+      'x-access-token:[REDACTED]x-access-token:"[REDACTED]',
+    );
+    assert.equal(
+      redactSensitiveTokens(`x-access-token:\\"abcx-access-token:\\"${value}`),
+      'x-access-token:\\"[REDACTED]x-access-token:\\"[REDACTED]',
+    );
+  }
+});
+
 test("value rule redacts the word after an encoded quote and line break", async () => {
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
