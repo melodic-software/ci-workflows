@@ -64,6 +64,10 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`sk-${filler(12)}`, "[REDACTED]"],
     [`sk-${filler(11)}`, null],
     [`Bearer\n${filler(20)}`, null],
+    [`Bearer\u00a0${filler(16)}`, "Bearer\u00a0[REDACTED]"],
+    [`Bearer\r${filler(16)}`, "Bearer\r[REDACTED]"],
+    [`AIza${filler(30)}`, "[REDACTED]"],
+    [`AIza${filler(29)}`, null],
   ];
   for (const [input, expected] of cases) {
     assert.equal(redactSensitiveTokens(input), expected ?? input, input);
