@@ -416,6 +416,10 @@ test("sanitizeWorkCommentBody strips outside HTML comments and BiDi chars while 
   assert.equal(forBot.includes("multiline hidden comment"), false);
   assert.equal(forBot.includes("\u202E"), false);
   assert.equal(forBot.includes("\u200B"), false);
+  assert.equal(
+    sanitizeWorkCommentBody("a\u2060b\uFE0Fc\u{E0100}d\u0000e", {}),
+    "abcde",
+  );
   assert.equal(forBot.includes("Automated by factory-intake"), false);
   assert.equal(
     forBot.includes("Inline literal `<!-- keep-inline -->` stays visible."),

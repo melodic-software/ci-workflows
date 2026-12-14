@@ -71,10 +71,8 @@ export function stripCodeFences(text: string): string {
  * collapses newlines, and escapes `@` mentions.
  */
 export function sanitizeInlineText(text: string): string {
-  const clean = redactSensitiveTokens(
-    stripBiDiControlChars(text).replaceAll(/\r?\n+/g, " "),
-  ).trim();
-  const normalized = normalizeEmDashes(clean);
+  const clean = stripBiDiControlChars(text).replaceAll(/\r?\n+/g, " ");
+  const normalized = redactSensitiveTokens(normalizeEmDashes(clean)).trim();
   const safeComments = neutralizeHtmlComments(normalized);
   return neutralizeMentions(safeComments);
 }
@@ -84,10 +82,8 @@ export function sanitizeInlineText(text: string): string {
  * and escaping `@` mentions and HTML comments.
  */
 export function sanitizeMultilineText(text: string, maxChars?: number): string {
-  const clean = redactSensitiveTokens(
-    stripBiDiControlChars(text).replaceAll("\r\n", "\n"),
-  );
-  const normalized = normalizeEmDashes(clean);
+  const clean = stripBiDiControlChars(text).replaceAll("\r\n", "\n");
+  const normalized = redactSensitiveTokens(normalizeEmDashes(clean));
   const safeComments = neutralizeHtmlComments(normalized);
   const safeMentions = neutralizeMentions(safeComments);
   if (maxChars === undefined || !Number.isFinite(maxChars)) {

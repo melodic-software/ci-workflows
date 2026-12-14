@@ -113,6 +113,77 @@ test("a prefix at the end of a JSON string keeps the JSON valid", async () => {
   }
 });
 
+test("value rules cover spaced, empty-quoted, @-led and escaped-tab forms", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(24);
+    for (const lead of [" ", "  ", '""', "''", '"@', "@"]) {
+      const out = redactSensitiveTokens(`x-access-token:${lead}${value}`);
+      assert.ok(!out.includes(value), out);
+    }
+    for (const [scheme, secret] of [
+      ["Bearer", filler(10)],
+      ["bearer", filler(24)],
+    ]) {
+      const tabbed = JSON.stringify({ a: `${scheme}\t${secret}` });
+      const { a } = JSON.parse(redactSensitiveTokens(tabbed));
+      assert.ok(!a.includes(secret), a);
+    }
+  }
+});
+
+test("redacted JSON still parses (seeded fuzz)", async () => {
+  const pieces = [
+    "x-access-token:",
+    "X-Access-Token:",
+    "Bearer",
+    "bearer",
+    " ",
+    "\t",
+    "\n",
+    '"',
+    "'",
+    "\\",
+    "@",
+    ",",
+    "}",
+    "]",
+    ":",
+    "{",
+    "[",
+    "\u00e9",
+    "\u2028",
+    filler(20),
+    `ghp_${filler(36)}`,
+    ["sk", "ant", filler(20)].join("-"),
+  ];
+  let seed = 0x2f6e2b1;
+  const next = (n) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return seed % n;
+  };
+  const text = () =>
+    Array.from({ length: 1 + next(8) }, () => pieces[next(pieces.length)]).join(
+      "",
+    );
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    for (let i = 0; i < 3000; i += 1) {
+      const doc = { [text()]: text(), list: [text(), { [text()]: text() }] };
+      for (const json of [
+        JSON.stringify(doc),
+        JSON.stringify(doc, null, 2),
+        `${JSON.stringify(doc)}\n${JSON.stringify([text()])}`,
+      ]) {
+        const out = redactSensitiveTokens(json);
+        for (const line of json.includes("\n  ") ? [out] : out.split("\n")) {
+          assert.doesNotThrow(() => JSON.parse(line), out);
+        }
+      }
+    }
+  }
+});
+
 test("published findings are redacted before they are cut", async () => {
   for (const file of SUMMARIES) {
     const { summarizeFindings } = await load(file);
