@@ -943,3 +943,40 @@ test("selectPerfBudgetEvents preserves distinct matrix shard and fallback lane-o
   assert.equal(aliasRollup.perfBudget.checksCount, 2);
   assert.equal(aliasRollup.perfBudget.budgetBreaches, 1);
 });
+
+test("renderPrVerdictComment marks omitted findings, bounds the body, and neutralizes markers in finding text", () => {
+  const base = {
+    outcome: "fail",
+    headSha: SHA,
+    codeVerdict: "changes-requested",
+    codeFindingsCount: 28,
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+  };
+  const marker = formatUnblockRoundMarker({ round: 3, headSha: SHA });
+  const markup = "![x](https://example.com/p) <img src=x>";
+  const body = renderPrVerdictComment({
+    ...base,
+    findings: Array.from({ length: 25 }, () => ({
+      message: `${marker} ${markup} ${"m".repeat(400)}`,
+      action: markup,
+    })),
+  });
+  assert.match(body, /<summary>Findings \(25 of 28\)<\/summary>/u);
+  assert.match(body, /^- \(cut\) 3 more finding\(s\) not shown\.$/mu);
+  assert.ok(body.endsWith("</details>\n"));
+  assert.equal(parseUnblockRoundMarkers([{ body }]).totalRounds, 0);
+
+  assert.ok(!body.includes("](https"));
+  assert.ok(!body.includes("<img"));
+
+  for (const pad of ["", "x"]) {
+    const oversized = renderPrVerdictComment({
+      ...base,
+      failureReasons: [`${pad}${"\u{1F600}".repeat(40_000)}`],
+    });
+    assert.ok(oversized.length <= 60_001);
+    assert.ok(oversized.endsWith("\n\n(cut)\n"));
+    assert.ok(oversized.isWellFormed());
+  }
+});

@@ -16,7 +16,9 @@ function sanitizeMetaToken(value: unknown, fallback: string): string {
   return cleaned || fallback;
 }
 
+/** GitHub rejects a comment body over 65536 characters. */
 const MAX_COMMENT_LENGTH = 60000;
+const CUT_NOTICE = "\n\n(cut)";
 const PRE_AI_PROVENANCES = new Set([
   "factory-off-deterministic",
   "degraded-deterministic",
@@ -26,8 +28,24 @@ export function sanitizeInlineCommentText(value: unknown): string {
   return String(value ?? "")
     .replaceAll(/[\r\n]+/gu, " ")
     .replaceAll("`", "'")
+    .replaceAll("<!--", "&lt;!--")
     .replaceAll(/@([a-zA-Z0-9-]+)/gu, "@\u200b$1")
     .trim();
+}
+
+/** Keep model-written finding text from rendering as HTML, a link or an image. */
+function sanitizeFindingText(value: unknown): string {
+  return sanitizeInlineCommentText(value)
+    .replaceAll("<", "&lt;")
+    .replaceAll("](", "]\\(");
+}
+
+function boundCommentBody(body: string): string {
+  if (body.length <= MAX_COMMENT_LENGTH) return body;
+  const kept = body
+    .slice(0, MAX_COMMENT_LENGTH - CUT_NOTICE.length)
+    .replace(/\p{Surrogate}$/u, "");
+  return `${kept}${CUT_NOTICE}`;
 }
 
 export function formatSeverityBadge(severity: unknown): string {
@@ -252,10 +270,15 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
   if (findings.length > 0) {
     const openAttr =
       input.outcome !== "pass" && findings.length <= 5 ? " open" : "";
+    const total = Math.max(
+      findings.length,
+      (input.codeFindingsCount ?? 0) + (input.securityFindingsCount ?? 0),
+    );
+    const omitted = total - findings.length;
     lines.push(
       "",
       `<details${openAttr}>`,
-      `<summary>Findings (${findings.length})</summary>`,
+      `<summary>Findings (${omitted > 0 ? `${findings.length} of ` : ""}${total})</summary>`,
       "",
     );
     for (const finding of findings) {
@@ -265,14 +288,17 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
       const loc = safePath
         ? `\`${safePath}${finding.line ? `:${finding.line}` : ""}\``
         : "(general)";
-      const safeAct = sanitizeInlineCommentText(finding.action);
+      const safeAct = sanitizeFindingText(finding.action);
       const act = safeAct ? `; *Fix:* ${safeAct}` : "";
       lines.push(
-        `- ${badge} \`${lane}\` ${loc}: ${sanitizeInlineCommentText(finding.message)}${act}`,
+        `- ${badge} \`${lane}\` ${loc}: ${sanitizeFindingText(finding.message)}${act}`,
       );
+    }
+    if (omitted > 0) {
+      lines.push(`- (cut) ${omitted} more finding(s) not shown.`);
     }
     lines.push("", "</details>");
   }
 
-  return `${lines.join("\n").slice(0, MAX_COMMENT_LENGTH)}\n`;
+  return `${boundCommentBody(lines.join("\n"))}\n`;
 }

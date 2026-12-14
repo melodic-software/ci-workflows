@@ -204,7 +204,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
     const logs = (evalData.failingChecks || [])
       .map(
         (c) =>
-          `### ${c.name || "check"} (${c.conclusion || "failure"})\n${c.logExcerpt || c.summary || ""}`,
+          `### ${c.name || "check"} (${c.conclusion || "failure"})\n${c.elidedLog || c.logExcerpt || c.summary || ""}`,
       )
       .join("\n\n");
     fs.writeFileSync(

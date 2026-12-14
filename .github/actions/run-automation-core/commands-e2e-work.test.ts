@@ -33,6 +33,32 @@ test("unblock commands evaluate eligibility, render sticky comments, validate th
     assert.equal(evalRes.outputs["unblock-eligible"], "true");
     assert.match(evalRes.outputs["unblock-prompt"] ?? "", /unit/);
 
+    const collected = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 77,
+        headSha: "b".repeat(40),
+        baseRef: "main",
+        prState: "OPEN",
+        failingChecks: [
+          {
+            name: "lint",
+            conclusion: "failure",
+            excerpt: "",
+            annotations: [{ message: "Process completed with exit code 1." }],
+            rawLog: "##[error]src/a.ts: unused import",
+          },
+          { name: "app", conclusion: "failure", excerpt: "app summary" },
+        ],
+        comments: [],
+      },
+    });
+    const collectedPrompt = collected.outputs["unblock-prompt"] ?? "";
+    assert.match(collectedPrompt, /unused import/);
+    assert.match(collectedPrompt, /app summary/);
+
     const commentRes = await executeCommandAsync({
       command: "render-unblock-comment",
       workspaceDir: tmp,

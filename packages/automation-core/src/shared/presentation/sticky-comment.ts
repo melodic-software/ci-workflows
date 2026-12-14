@@ -7,6 +7,9 @@ import {
 } from "./sanitizer.ts";
 
 const SHORT_SHA_LENGTH = 7;
+/** GitHub rejects a comment body over 65536 characters. */
+const MAX_COMMENT_LENGTH = 60_000;
+const CUT_NOTICE = "\n\n(cut)";
 
 export type StickyOutcome =
   | "pass"
@@ -278,6 +281,14 @@ function renderDetailsBlock(input: StickyCardInput): readonly string[] {
   ];
 }
 
+function boundCommentBody(body: string): string {
+  if (body.length <= MAX_COMMENT_LENGTH) return body;
+  const kept = body
+    .slice(0, MAX_COMMENT_LENGTH - CUT_NOTICE.length)
+    .replace(/\p{Surrogate}$/u, "");
+  return `${kept}${CUT_NOTICE}`;
+}
+
 /**
  * Render a unified sticky PR or issue status card using canonical
  * `<!-- automation-<capability> -->` markers, 7-char SHAs, `partition` labels,
@@ -311,7 +322,7 @@ export function renderStickyCard(input: StickyCardInput): string {
   if (detailsLines.length > 0) {
     lines.push("", ...detailsLines);
   }
-  return normalizeEmDashes(lines.join("\n"));
+  return boundCommentBody(normalizeEmDashes(lines.join("\n")));
 }
 
 /** Convenience sticky card renderer for pull-request review verdict comments. */

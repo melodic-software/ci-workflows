@@ -4,6 +4,19 @@ import process from "node:process";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 
+/**
+ * Keep model-written finding text on one line, with no HTML, link or image.
+ * The card renderer strips invisible characters after this runs, so escape single
+ * characters: a pair such as `](` could be hidden here and rejoined there.
+ */
+function findingText(value) {
+  return String(value ?? "")
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll("`", "'")
+    .replaceAll("<", "&lt;")
+    .replaceAll("[", "&#91;");
+}
+
 function parseStageLegs(raw) {
   return String(raw || "")
     .split(";")
@@ -316,6 +329,10 @@ export function runPrPayloadAction(kind, env = process.env) {
     const holdReasons = arr(r.holdReasons);
     const degradedReasons = arr(r.degradedReasons);
     const findingsSummary = arr(r.findingsSummary);
+    const omittedFindings =
+      Number(r.codeFindingsCount ?? 0) +
+      Number(r.securityFindingsCount ?? 0) -
+      findingsSummary.length;
     const detailLines = [
       ...failureReasons.map((reason) => `- Failure: ${String(reason)}`),
       ...holdReasons.map((reason) => `- Hold: ${String(reason)}`),
@@ -327,8 +344,11 @@ export function runPrPayloadAction(kind, env = process.env) {
       ),
       ...findingsSummary.map(
         (f) =>
-          `- [${String(f?.severity ?? "info")}] ${String(f?.path ?? "")}:${String(f?.line ?? 0)} ${String(f?.message ?? "")}`,
+          `- [${findingText(f?.severity ?? "info")}] ${findingText(f?.path)}:${String(f?.line ?? 0)} ${findingText(f?.message)}`,
       ),
+      ...(omittedFindings > 0
+        ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
+        : []),
     ];
     fs.writeFileSync(
       env.COMMENT_PAYLOAD,

@@ -265,3 +265,27 @@ test("issue body helpers format contract sections and sanitize comments cleanly"
     "ping @\u200Bmaintainer-hi",
   );
 });
+
+test("renderStickyCard bounds the body under the GitHub comment limit and marks the cut", () => {
+  const short = renderPrVerdictComment({
+    heading: "Review",
+    outcome: "fail",
+    detailsBody: "short",
+  });
+  assert.doesNotMatch(short, /\(cut\)/);
+
+  for (const pad of ["", "x"]) {
+    const long = renderPrVerdictComment({
+      heading: "Review",
+      outcome: "fail",
+      detailsBody: `${pad}${"\u{1F600}".repeat(40_000)}`,
+    });
+    assert.equal(
+      dualReadStickyMarker(long, "review-pull-request").source,
+      "automation",
+    );
+    assert.ok(long.length <= 60_000);
+    assert.ok(long.endsWith("\n\n(cut)"));
+    assert.ok(long.isWellFormed());
+  }
+});
