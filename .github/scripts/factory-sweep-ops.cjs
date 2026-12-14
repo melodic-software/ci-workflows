@@ -195,6 +195,11 @@ async function readLatestSweepCheckpoint({
           return Number(b.id || 0) - Number(a.id || 0);
         })[0];
       if (artifacts.length < CHECKPOINT_ARTIFACTS_PER_PAGE) break;
+      if (!latest && page === CHECKPOINT_ARTIFACTS_MAX_PAGES) {
+        core?.info?.(
+          `No trusted ${SWEEP_CHECKPOINT_ARTIFACT_NAME} artifact in the first ${page} pages`,
+        );
+      }
     }
     if (!latest?.id) return null;
     const dlRes = await github.rest.actions.downloadArtifact({
