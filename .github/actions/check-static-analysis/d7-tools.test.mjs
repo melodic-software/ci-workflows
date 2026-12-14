@@ -170,6 +170,137 @@ test("D7 biome complexity layering blocks six-parameter functions on changed fil
   }
 });
 
+const COMPLEXITY_PRESET = JSON.stringify({
+  root: false,
+  linter: {
+    rules: {
+      complexity: {
+        useMaxParams: { level: "error", options: { max: 5 } },
+      },
+    },
+  },
+});
+
+function layeredConfigLeftovers(dir) {
+  return fs
+    .readdirSync(dir)
+    .filter((name) => name.startsWith(".sa-biome-cfg-"));
+}
+
+test("D7 biome complexity layering honors the repo config's vcs ignore file and files.includes", () => {
+  const { dir, gitEnv } = initFixtureRepo({
+    ".gitignore": "dist/\n",
+    "biome.json": JSON.stringify({
+      root: true,
+      vcs: { enabled: true, clientKind: "git", useIgnoreFile: true },
+      files: { includes: ["src/**"] },
+      linter: { enabled: true, rules: { recommended: true } },
+    }),
+    ".github/standards/biome/biome-complexity.json": COMPLEXITY_PRESET,
+    "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
+    "scripts/workflow.js": "const done = true;\nif (done) return;\n",
+  });
+  try {
+    fs.writeFileSync(
+      path.join(dir, "src", "ok.ts"),
+      "export function tooMany(a: number, b: number, c: number, d: number, e: number, f: number): number {\n  return a + b + c + d + e + f;\n}\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(dir, "scripts", "workflow.js"),
+      "const finished = true;\nif (finished) return;\n",
+      "utf8",
+    );
+    execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+
+    const res = runStaticAnalysisCheck({
+      tool: "biome",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+      env: gitEnv,
+    });
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.blockingFindings.some(
+        (f) => f.file === "src/ok.ts" && f.code.includes("useMaxParams"),
+      ),
+    );
+    assert.deepEqual(
+      [...res.blockingFindings, ...res.advisoryFindings].filter((f) =>
+        f.file.startsWith("scripts/"),
+      ),
+      [],
+    );
+    assert.deepEqual(layeredConfigLeftovers(dir), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("D7 biome full scan drops diagnostics on its own layered config", () => {
+  const { dir, gitEnv } = initFixtureRepo({
+    "biome.json": JSON.stringify({
+      root: true,
+      linter: { enabled: true, rules: { recommended: true } },
+    }),
+    ".github/standards/biome/biome-complexity.json": COMPLEXITY_PRESET,
+    "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
+  });
+  try {
+    const res = runStaticAnalysisCheck({
+      tool: "biome",
+      rootDir: dir,
+      mode: "enforcing",
+      env: gitEnv,
+    });
+    assert.deepEqual(
+      [...res.blockingFindings, ...res.advisoryFindings].filter((f) =>
+        f.file.startsWith(".sa-biome-cfg-"),
+      ),
+      [],
+    );
+    assert.deepEqual(layeredConfigLeftovers(dir), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("D7 biome keeps a parse error that already exists on base advisory", () => {
+  const { dir, gitEnv } = initFixtureRepo({
+    "biome.json": JSON.stringify({
+      root: true,
+      linter: { enabled: true, rules: { recommended: true } },
+    }),
+    ".github/standards/biome/biome-complexity.json": COMPLEXITY_PRESET,
+    "scripts/workflow.js": "const done = true;\nif (done) return;\n",
+  });
+  try {
+    fs.writeFileSync(
+      path.join(dir, "scripts", "workflow.js"),
+      "const finished = true;\nif (finished) return;\n",
+      "utf8",
+    );
+    execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+
+    const res = runStaticAnalysisCheck({
+      tool: "biome",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+      env: gitEnv,
+    });
+    assert.equal(res.ok, true);
+    assert.ok(
+      res.advisoryFindings.some(
+        (f) => f.file === "scripts/workflow.js" && f.code.includes("parse"),
+      ),
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("D7 ast-grep and golangci resolve configs cleanly and parse/enforce findings", () => {
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-d7-std-"));
   const { dir, gitEnv } = initFixtureRepo({
