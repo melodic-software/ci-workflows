@@ -107,6 +107,23 @@ test("the check detects exactly the lanes in the real workflows", () => {
   assert.deepEqual(lanes.sort(), ["_agent-leg.yml:run-agent-leg"]);
 });
 
+// LANE_STEP in https://github.com/melodic-software/claude-code-plugins/blob/main/scripts/lane-transcripts/pull.mjs
+const LANE_STEP = /^(Record|Report) .*\b(leg|outcome)\b/u;
+
+test("every report-lane-outcome step has a name the lane-outcome puller reads", () => {
+  const reports = workflowFiles.flatMap((file) =>
+    Object.values(parseFile(path.join(workflowsDir, file)).jobs ?? {})
+      .flatMap((job) => job?.steps ?? [])
+      .filter((step) => REPORTS_OUTCOME.test(String(step?.uses ?? "")))
+      .map((step) => ({ file, name: step.name ?? "(unnamed)" })),
+  );
+  assert.notEqual(reports.length, 0);
+  assert.deepEqual(
+    reports.filter(({ name }) => !LANE_STEP.test(name)),
+    [],
+  );
+});
+
 for (const [fixture, expected] of [
   [
     "missing-call.yml",
