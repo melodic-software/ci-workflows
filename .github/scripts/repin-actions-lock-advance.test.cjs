@@ -288,15 +288,22 @@ test("a ci-workflows entry in a lock layout it cannot read blocks instead of pas
 });
 
 test("a lock that names a file outside .github/workflows blocks before the tool opens it", (t) => {
-  const outside = "../../../x/.github/workflows/y.yml";
+  const outside = `${"../".repeat(3)}x/.github/workflows/y.yml`;
+  const naming = (...names) => ({
+    committed: {
+      ...COMMITTED,
+      workflows: {
+        ...Object.fromEntries(names.map((name) => [name, []])),
+        ...COMMITTED.workflows,
+      },
+    },
+  });
   for (const options of [
     { appended: `---\nworkflows:\n    '${outside}': []\n` },
-    ...[outside, "/dev/zero", ".github/workflows/../y.yml"].map((name) => ({
-      committed: {
-        ...COMMITTED,
-        workflows: { ...COMMITTED.workflows, [name]: [] },
-      },
-    })),
+    ...[outside, "/dev/zero", ".github/workflows/../y.yml"].map((name) =>
+      naming(name),
+    ),
+    naming("", "/dev/zero"),
   ]) {
     const result = advance(t, options);
     assertBlocked(result, /outside \.github\/workflows/u);

@@ -38,7 +38,7 @@ function lockedWorkflows(file) {
   const outside = names.find(
     (name) => !/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(name),
   );
-  if (outside) throw new Error(`${file} names ${outside}`);
+  if (outside !== undefined) throw new Error(`${file} names ${outside}`);
   return names;
 }
 
