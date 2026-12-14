@@ -17,6 +17,7 @@ const TREE_CHUNK_SIZE = 100;
 const WRITE_PACING_MS = 1000;
 const RATE_LIMIT_RETRIES = 2;
 const RATE_LIMIT_FLOOR_MS = 60 * 1000;
+const RATE_LIMIT_MAX_WAIT_MS = 300 * 1000;
 
 class PublishFailure extends Error {
   constructor(message) {
@@ -29,7 +30,7 @@ class PublishFailure extends Error {
   }
 }
 
-async function attempt(operation, fn) {
+async function asPublishFailure(operation, fn) {
   try {
     return await fn();
   } catch (error) {
@@ -105,28 +106,41 @@ function rateLimitWait(error, retry, now) {
   return RATE_LIMIT_FLOOR_MS * 2 ** retry;
 }
 
-// Paced and retried per GitHub's REST guidance on secondary rate limits:
+// Waits and pacing follow GitHub's REST guidance on rate limits:
 // https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#handle-rate-limit-errors-appropriately
-function contentWriter({ core, sleep, now }) {
-  let written = false;
-  return async (operation, fn) => {
-    if (written) await sleep(WRITE_PACING_MS);
-    written = true;
+function apiCallers({ core, sleep, now }) {
+  const limit = async (operation, fn) => {
     for (let retry = 0; ; retry += 1) {
       try {
         return await fn();
       } catch (error) {
-        if (!isRateLimited(error) || retry >= RATE_LIMIT_RETRIES) {
+        if (!isRateLimited(error)) throw error;
+        if (retry >= RATE_LIMIT_RETRIES) {
           throw PublishFailure.of(operation, error);
         }
         const wait = rateLimitWait(error, retry, now);
+        const seconds = Math.ceil(wait / 1000);
+        if (wait > RATE_LIMIT_MAX_WAIT_MS) {
+          throw new PublishFailure(
+            `${operation} hit a rate limit (HTTP ${error.status}) that needs a ${seconds} s wait, over the ${RATE_LIMIT_MAX_WAIT_MS / 1000} s limit`,
+          );
+        }
         core.info(
-          `${operation} hit a rate limit (HTTP ${error.status}); waiting ${Math.ceil(wait / 1000)} s before retry ${retry + 1} of ${RATE_LIMIT_RETRIES}.`,
+          `${operation} hit a rate limit (HTTP ${error.status}); waiting ${seconds} s before retry ${retry + 1} of ${RATE_LIMIT_RETRIES}.`,
         );
         await sleep(wait);
       }
     }
   };
+  const attempt = (operation, fn) =>
+    asPublishFailure(operation, () => limit(operation, fn));
+  let written = false;
+  const write = async (operation, fn) => {
+    if (written) await sleep(WRITE_PACING_MS);
+    written = true;
+    return attempt(operation, fn);
+  };
+  return { limit, attempt, write };
 }
 
 function isUnder(child, parent) {
@@ -144,7 +158,7 @@ function withoutReplacedSubtrees(entries) {
   );
 }
 
-async function createSyncCommit({ github, core, owner, repo, env, write }) {
+async function createSyncCommit({ github, core, owner, repo, env, api }) {
   const cwd = env.TARGET_PATH;
   const entries = [];
   for (const change of treeChanges(cwd, env.BASE_TREE, env.PREPARED_TREE)) {
@@ -166,7 +180,7 @@ async function createSyncCommit({ github, core, owner, repo, env, write }) {
       );
       ({
         data: { sha },
-      } = await write("create blob", () =>
+      } = await api.write("create blob", () =>
         github.rest.git.createBlob({
           owner,
           repo,
@@ -183,7 +197,7 @@ async function createSyncCommit({ github, core, owner, repo, env, write }) {
   for (let start = 0; start < treeEntries.length; start += TREE_CHUNK_SIZE) {
     ({
       data: { sha: tree },
-    } = await write("create tree", () =>
+    } = await api.write("create tree", () =>
       github.rest.git.createTree({
         owner,
         repo,
@@ -201,7 +215,7 @@ async function createSyncCommit({ github, core, owner, repo, env, write }) {
   const [subject, ...rest] = env.COMMIT_MESSAGE.split("\n");
   const body = rest.join("\n").replace(/^\n+/u, "");
   const message = body ? `${subject}\n\n${body}` : subject;
-  const { data: commit } = await write("create commit", () =>
+  const { data: commit } = await api.write("create commit", () =>
     github.rest.git.createCommit({
       owner,
       repo,
@@ -216,13 +230,11 @@ async function createSyncCommit({ github, core, owner, repo, env, write }) {
   return commit.sha;
 }
 
-async function readBranchHead({ github, owner, repo, branch }) {
+async function readBranchHead({ github, api, owner, repo, branch }) {
   try {
-    const { data } = await github.rest.git.getRef({
-      owner,
-      repo,
-      ref: `heads/${branch}`,
-    });
+    const { data } = await api.limit("read sync branch", () =>
+      github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` }),
+    );
     return data.object.sha;
   } catch (error) {
     if (error.status === 404) return null;
@@ -230,27 +242,31 @@ async function readBranchHead({ github, owner, repo, branch }) {
   }
 }
 
-async function createBranch({ github, owner, repo, branch, sha }) {
+async function createBranch({ github, api, owner, repo, branch, sha }) {
   try {
-    await github.rest.git.createRef({
-      owner,
-      repo,
-      ref: `refs/heads/${branch}`,
-      sha,
-    });
+    await api.limit("create sync branch", () =>
+      github.rest.git.createRef({
+        owner,
+        repo,
+        ref: `refs/heads/${branch}`,
+        sha,
+      }),
+    );
   } catch (error) {
+    if (error instanceof PublishFailure) throw error;
     const alreadyThere =
       error.status === 422 &&
-      (await readBranchHead({ github, owner, repo, branch })) === sha;
+      (await readBranchHead({ github, api, owner, repo, branch })) === sha;
     if (!alreadyThere) throw PublishFailure.of("create sync branch", error);
   }
 }
 
-async function addLabels(fn, { retryUnresolvedPull, sleep }) {
+async function addLabels(fn, { api, retryUnresolvedPull, sleep }) {
   for (let tries = 0; ; tries += 1) {
     try {
-      return await fn();
+      return await api.limit("add labels", fn);
     } catch (error) {
+      if (error instanceof PublishFailure) throw error;
       const unresolved =
         error.status === 422 && error.message?.includes(NODE_NOT_RESOLVED);
       if (!retryUnresolvedPull || !unresolved || tries >= 2) {
@@ -263,6 +279,7 @@ async function addLabels(fn, { retryUnresolvedPull, sleep }) {
 
 async function createOrUpdatePull({
   github,
+  api,
   core,
   owner,
   repo,
@@ -270,7 +287,7 @@ async function createOrUpdatePull({
   base,
   branchIsNew,
 }) {
-  let body = await attempt("read pull request body", () =>
+  let body = await asPublishFailure("read pull request body", () =>
     fs.readFileSync(env.BODY_PATH, "utf8"),
   );
   if (body.length > MAX_BODY_LENGTH) {
@@ -281,25 +298,28 @@ async function createOrUpdatePull({
   }
   const head = `${owner}:${env.BRANCH}`;
   try {
-    const { data: pull } = await github.rest.pulls.create({
-      owner,
-      repo,
-      title: env.TITLE,
-      head,
-      head_repo: `${owner}/${repo}`,
-      base,
-      body,
-      draft: false,
-      maintainer_can_modify: true,
-    });
+    const { data: pull } = await api.limit("create pull request", () =>
+      github.rest.pulls.create({
+        owner,
+        repo,
+        title: env.TITLE,
+        head,
+        head_repo: `${owner}/${repo}`,
+        base,
+        body,
+        draft: false,
+        maintainer_can_modify: true,
+      }),
+    );
     core.info(`Created pull request #${pull.number}.`);
     return { number: pull.number, url: pull.html_url, created: true };
   } catch (error) {
+    if (error instanceof PublishFailure) throw error;
     if (!error.message?.includes(PR_ALREADY_EXISTS)) {
       throw PublishFailure.of("create pull request", error);
     }
   }
-  const pulls = await attempt("list pull requests", () =>
+  const pulls = await api.attempt("list pull requests", () =>
     github.paginate(github.rest.pulls.list, {
       owner,
       repo,
@@ -313,7 +333,7 @@ async function createOrUpdatePull({
   if (!existing) {
     throw new PublishFailure("no open sync pull request was found");
   }
-  const { data: pull } = await attempt("update pull request", () =>
+  const { data: pull } = await api.attempt("update pull request", () =>
     github.rest.pulls.update({
       owner,
       repo,
@@ -364,11 +384,12 @@ async function publish({ github, core, env, sleep, now }) {
     core.setFailed(`${malformed.join(", ")} is not a commit or tree id.`);
     return;
   }
+  const api = apiCallers({ core, sleep, now });
   const hasChanges = env.PREPARED_TREE !== env.BASE_TREE;
   core.setOutput("pull-request-branch", branch);
   core.setOutput("pull-request-operation", "none");
 
-  const remoteHead = await readBranchHead({ github, owner, repo, branch });
+  const remoteHead = await readBranchHead({ github, api, owner, repo, branch });
   let action;
   let headSha = remoteHead ?? env.BASE_SHA;
   if (remoteHead === null) {
@@ -376,7 +397,7 @@ async function publish({ github, core, env, sleep, now }) {
   } else if (!hasChanges) {
     action = remoteHead === env.BASE_SHA ? "not-updated" : "updated";
   } else {
-    const { data: head } = await attempt("read sync branch commit", () =>
+    const { data: head } = await api.attempt("read sync branch commit", () =>
       github.rest.git.getCommit({ owner, repo, commit_sha: remoteHead }),
     );
     const current = holdsPreparedSync({
@@ -395,20 +416,26 @@ async function publish({ github, core, env, sleep, now }) {
           owner,
           repo,
           env,
-          write: contentWriter({ core, sleep, now }),
+          api,
         })
       : env.BASE_SHA;
     if (remoteHead === null) {
-      await createBranch({ github, owner, repo, branch, sha: headSha });
+      await createBranch({ github, api, owner, repo, branch, sha: headSha });
       core.info(`Created branch ${branch} at ${headSha}.`);
     } else {
-      const movedTo = await readBranchHead({ github, owner, repo, branch });
+      const movedTo = await readBranchHead({
+        github,
+        api,
+        owner,
+        repo,
+        branch,
+      });
       if (movedTo !== remoteHead) {
         throw new PublishFailure(
           `the sync branch moved from ${remoteHead} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten`,
         );
       }
-      await attempt("update sync branch", () =>
+      await api.attempt("update sync branch", () =>
         github.rest.git.updateRef({
           owner,
           repo,
@@ -433,11 +460,12 @@ async function publish({ github, core, env, sleep, now }) {
     return;
   }
 
-  const { data: target } = await attempt("read target repository", () =>
+  const { data: target } = await api.attempt("read target repository", () =>
     github.rest.repos.get({ owner, repo }),
   );
   const pull = await createOrUpdatePull({
     github,
+    api,
     core,
     owner,
     repo,
@@ -458,7 +486,7 @@ async function publish({ github, core, env, sleep, now }) {
           issue_number: pull.number,
           labels,
         }),
-      { retryUnresolvedPull: pull.created, sleep },
+      { api, retryUnresolvedPull: pull.created, sleep },
     );
   }
   core.setOutput("pull-request-number", String(pull.number));

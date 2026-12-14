@@ -654,3 +654,132 @@ test("a file replaced by a directory publishes the prepared tree", () =>
       },
     },
   ));
+
+const limitedCalls = (run) =>
+  run.calls
+    .filter((call) => call.name.startsWith("limited "))
+    .map((call) => call.name)
+    .sort();
+
+test("every API call on the new-branch path waits out a rate limit and then succeeds", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({ refAfterRead: "c".repeat(40) });
+    const run = await runPublish(root, prepared, fake, {
+      rateLimitFirstCall: true,
+    });
+    assertQuiet(run.logs);
+    assert.doesNotMatch(run.logs, /failed:/u, run.logs);
+    assert.deepEqual(limitedCalls(run), [
+      "limited git.createBlob",
+      "limited git.createCommit",
+      "limited git.createRef",
+      "limited git.createTree",
+      "limited git.getRef",
+      "limited issues.addLabels",
+      "limited pulls.create",
+      "limited repos.get",
+    ]);
+    assert.equal(run.outputs["pull-request-operation"], "created");
+    assert.equal(run.sleeps.filter((ms) => ms === 2000).length, 8);
+  }));
+
+test("every API call on the update path waits out a rate limit and then succeeds", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({
+      branchHead: "d".repeat(40),
+      headCommit: {
+        tree: { sha: "f".repeat(40) },
+        parents: [{ sha: prepared.baseSha }],
+      },
+      prExists: true,
+    });
+    const run = await runPublish(root, prepared, fake, {
+      rateLimitFirstCall: true,
+    });
+    assertQuiet(run.logs);
+    assert.doesNotMatch(run.logs, /failed:/u, run.logs);
+    for (const name of [
+      "limited git.updateRef",
+      "limited pulls.create",
+      "limited pulls.list",
+      "limited pulls.update",
+      "limited issues.addLabels",
+      "limited git.getCommit",
+    ]) {
+      assert.ok(limitedCalls(run).includes(name), name);
+    }
+    assert.ok(
+      run.logs.includes("update sync branch hit a rate limit"),
+      run.logs,
+    );
+    assert.ok(
+      run.logs.includes("create pull request hit a rate limit"),
+      run.logs,
+    );
+    assert.ok(run.logs.includes("add labels hit a rate limit"), run.logs);
+    assert.equal(run.outputs["pull-request-operation"], "updated");
+  }));
+
+test("a rate-limit wait of up to 300 s is taken", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({});
+    fake.blobErrors = [limitError(403, { "retry-after": "300" })];
+    const run = await runPublish(root, prepared, fake);
+    assert.doesNotMatch(run.logs, /failed:/u, run.logs);
+    assert.equal(run.sleeps[0], 300000);
+  }));
+
+for (const [source, headers] of [
+  ["retry-after", { "retry-after": "900" }],
+  [
+    "the reset time",
+    {
+      "x-ratelimit-remaining": "0",
+      "x-ratelimit-reset": String(nowMs / 1000 + 3600),
+    },
+  ],
+]) {
+  test(`a rate-limit wait from ${source} over 300 s fails the step instead of waiting`, () =>
+    withPrepared(async (root, prepared) => {
+      const fake = fakeGithub({});
+      fake.blobErrors = [limitError(429, headers)];
+      const run = await runPublish(root, prepared, fake, { now: () => nowMs });
+      assertQuiet(run.logs);
+      assert.deepEqual(run.sleeps, []);
+      const seconds = source === "retry-after" ? 900 : 3600;
+      assert.match(
+        run.logs,
+        new RegExp(
+          `failed: Publishing the sync PR stopped: create blob hit a rate limit \\(HTTP 429\\) that needs a ${seconds} s wait, over the 300 s limit\\.$`,
+          "u",
+        ),
+      );
+    }));
+}
+
+test("a create-pull-request retry that finds the PR its rate-limited first attempt opened continues with it", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({});
+    let creates = 0;
+    fake.github.rest.pulls.create = async (args) => {
+      creates += 1;
+      fake.calls.push({ name: "pulls.create", args });
+      if (creates === 1) throw limitError(403, { "retry-after": "3" });
+      throw Object.assign(
+        new Error(
+          `Validation Failed: A pull request already exists for fixture-owner:${args.head.split(":").pop()}.`,
+        ),
+        { status: 422 },
+      );
+    };
+    const run = await runPublish(root, prepared, fake);
+    assertQuiet(run.logs);
+    assert.doesNotMatch(run.logs, /failed:/u, run.logs);
+    assert.equal(creates, 2);
+    assert.ok(run.sleeps.includes(3000), String(run.sleeps));
+    assert.deepEqual(
+      callNames(run.calls).filter((name) => name.startsWith("pulls.")),
+      ["pulls.create", "pulls.create", "pulls.list", "pulls.update"],
+    );
+    assert.equal(run.outputs["pull-request-number"], "17");
+  }));

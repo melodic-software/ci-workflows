@@ -285,7 +285,7 @@ const VALID_TREE_ENTRY = {
   "040000": "tree",
 };
 
-function hasBlobAncestor(cwd, treeSha, entryPath) {
+function blobAncestor(cwd, treeSha, entryPath) {
   const parts = entryPath.split("/");
   for (let depth = 1; depth < parts.length; depth += 1) {
     const result = spawnSync(
@@ -293,9 +293,11 @@ function hasBlobAncestor(cwd, treeSha, entryPath) {
       ["cat-file", "-t", `${treeSha}:${parts.slice(0, depth).join("/")}`],
       { cwd, encoding: "utf8" },
     );
-    if (result.status === 0 && result.stdout.trim() === "blob") return true;
+    if (result.status === 0 && result.stdout.trim() === "blob") {
+      return parts.slice(0, depth).join("/");
+    }
   }
-  return false;
+  return null;
 }
 
 function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
@@ -303,7 +305,11 @@ function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
     if (VALID_TREE_ENTRY[entry.mode] !== entry.type) {
       throw Object.assign(new Error("Validation Failed"), { status: 422 });
     }
-    if (entry.sha === null && hasBlobAncestor(cwd, base_tree, entry.path)) {
+    const ancestor = blobAncestor(cwd, base_tree, entry.path);
+    const ancestorDeletedHere = tree.some(
+      (other) => other.sha === null && other.path === ancestor,
+    );
+    if (ancestor !== null && (entry.sha === null || !ancestorDeletedHere)) {
       throw Object.assign(new Error("GitRPC::BadObjectState"), {
         status: 422,
       });
@@ -328,6 +334,32 @@ function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
   }).trim();
 }
 
+function limitFirstCallOfEachMethod(fake) {
+  for (const [group, methods] of Object.entries(fake.github.rest)) {
+    for (const [method, fn] of Object.entries(methods)) {
+      let limited = false;
+      methods[method] = async (args) => {
+        if (limited) return fn(args);
+        limited = true;
+        fake.calls.push({ name: `limited ${group}.${method}`, args });
+        const status = method.length % 2 === 0 ? 429 : 403;
+        throw Object.assign(
+          new Error(
+            `You have exceeded a secondary rate limit. ${FIXTURE_CONTENT}`,
+          ),
+          {
+            status,
+            request: {
+              body: JSON.stringify({ ...args, note: FIXTURE_CONTENT }),
+            },
+            response: { status, headers: { "retry-after": "2" } },
+          },
+        );
+      };
+    }
+  }
+}
+
 async function runPublish(
   root,
   prepared,
@@ -336,6 +368,7 @@ async function runPublish(
     body = "Fixture body.\n",
     env: envOverrides = {},
     now = () => 1_800_000_000_000,
+    rateLimitFirstCall = false,
   } = {},
 ) {
   const bodyPath = path.join(root, "body.md");
@@ -372,6 +405,7 @@ async function runPublish(
       fake.apiTree ?? buildTreeLikeTheApi(prepared.target, root, args);
     return { data: { sha } };
   };
+  if (rateLimitFirstCall) limitFirstCallOfEachMethod(fake);
   const { publishSyncPr } = require(publishModule);
   await publishSyncPr({
     github: fake.github,
