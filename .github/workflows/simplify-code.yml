@@ -56,11 +56,11 @@ on:
         type: string
         default: automation.json
       broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL for OIDC token minting.
+        description: Lanes token broker `/token` HTTPS URL required for OIDC branch/PR publication (omit only for read-only evaluation).
         type: string
         default: ''
       broker-audience:
-        description: Optional lanes token broker OIDC audience.
+        description: Lanes token broker OIDC audience required for OIDC branch/PR publication (omit only for read-only evaluation).
         type: string
         default: ''
       traceparent:
@@ -346,12 +346,12 @@ jobs:
 
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ steps.evaluate.outputs.simplify-should-publish == 'true' && needs.simplify-code.outputs.patch-artifact != '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.evaluate.outputs.simplify-should-publish == 'true' && needs.simplify-code.outputs.patch-artifact != '' && steps.mint.outputs.token != '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.select-simplify-targets.outputs.target-branch }}
           commit-headline: 'chore(simplify): simplify scoped code changes'
-          token: ${{ steps.mint.outputs.token || github.token }}
+          token: ${{ steps.mint.outputs.token }}
           base-sha: ${{ needs.select-simplify-targets.outputs.head-sha }}
           expected-head-oid: ${{ inputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}
           create-branch: ${{ inputs.pr-number == '' && 'true' || 'false' }}
@@ -366,6 +366,7 @@ jobs:
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
           PUSHED: ${{ steps.push.outputs.pushed || 'false' }}
+          HAS_WRITE_TOKEN: ${{ steps.mint.outputs.token != '' }}
           TARGET_BRANCH: ${{ needs.select-simplify-targets.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.select-simplify-targets.outputs.base-branch }}
           PR_BODY_FILE: ${{ runner.temp }}/simplify-pr-body.md

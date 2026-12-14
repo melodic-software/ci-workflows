@@ -212,6 +212,7 @@ export async function publishTidyResult({
   now = () => Date.now(),
 }) {
   const pushed = env.PUSHED === "true";
+  const canPublishWithToken = env.HAS_WRITE_TOKEN !== "false";
   const branch = String(env.TARGET_BRANCH || "chore/tidy-code").trim();
   const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
   const body =
@@ -224,54 +225,60 @@ export async function publishTidyResult({
       : "";
 
   let prNumber = "";
-  if (pushed && branch) {
-    const existing = await withBoundedRetry(() =>
-      github.rest.pulls.list({
-        ...context.repo,
-        head: `${context.repo.owner}:${branch}`,
-        state: "open",
-        per_page: 1,
-      }),
+  if (!canPublishWithToken) {
+    core?.info?.(
+      "Skipping chore/tidy-code PR creation and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).",
     );
-    if (existing.data.length > 0) {
-      prNumber = String(existing.data[0].number);
-    } else {
-      const created = await withBoundedRetry(() =>
-        github.rest.pulls.create({
+  } else {
+    if (pushed && branch) {
+      const existing = await withBoundedRetry(() =>
+        github.rest.pulls.list({
           ...context.repo,
-          title: "chore(tidy): clean up dead code and duplication",
-          head: branch,
-          base: baseBranch,
-          body: body || "No related issue: periodic Loop 3 code tidying.",
+          head: `${context.repo.owner}:${branch}`,
+          state: "open",
+          per_page: 1,
         }),
       );
-      prNumber = String(created.data.number);
+      if (existing.data.length > 0) {
+        prNumber = String(existing.data[0].number);
+      } else {
+        const created = await withBoundedRetry(() =>
+          github.rest.pulls.create({
+            ...context.repo,
+            title: "chore(tidy): clean up dead code and duplication",
+            head: branch,
+            base: baseBranch,
+            body: body || "No related issue: periodic Loop 3 code tidying.",
+          }),
+        );
+        prNumber = String(created.data.number);
+      }
     }
-  }
-  if (prNumber && sticky) {
-    const comments = await github.paginate(github.rest.issues.listComments, {
-      ...context.repo,
-      issue_number: Number(prNumber),
-      per_page: 100,
-    });
-    const existing = comments
-      .filter(
-        (c) =>
-          typeof c?.body === "string" && c.body.includes(TIDY_STICKY_MARKER),
-      )
-      .at(-1);
-    if (existing?.id) {
-      await github.rest.issues.updateComment({
-        ...context.repo,
-        comment_id: existing.id,
-        body: sticky,
-      });
-    } else {
-      await github.rest.issues.createComment({
+    if (prNumber && sticky) {
+      const comments = await github.paginate(github.rest.issues.listComments, {
         ...context.repo,
         issue_number: Number(prNumber),
-        body: sticky,
+        per_page: 100,
       });
+      const existing = comments
+        .filter(
+          (c) =>
+            typeof c?.body === "string" && c.body.includes(TIDY_STICKY_MARKER),
+        )
+        .at(-1);
+      if (existing?.id) {
+        await github.rest.issues.updateComment({
+          ...context.repo,
+          comment_id: existing.id,
+          body: sticky,
+        });
+      } else {
+        await github.rest.issues.createComment({
+          ...context.repo,
+          issue_number: Number(prNumber),
+          body: sticky,
+        });
+      }
     }
   }
   let watermarksPath = "";
@@ -281,11 +288,17 @@ export async function publishTidyResult({
     .trim()
     .toLowerCase();
   const shouldPublish = env.TIDY_SHOULD_PUBLISH === "true";
+  const skipDryRunUnpushed =
+    !canPublishWithToken &&
+    outcome === "changes-proposed" &&
+    shouldPublish &&
+    !pushed;
   if (
     env.WATERMARKS_FILE &&
     selectedTargets.length > 0 &&
     tidyMode !== "diff-range" &&
-    outcome !== ""
+    outcome !== "" &&
+    !skipDryRunUnpushed
   ) {
     const priorWatermarks = await readLatestTidyWatermarks({
       github,

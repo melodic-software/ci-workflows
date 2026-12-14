@@ -56,11 +56,11 @@ on:
         type: string
         default: automation.json
       broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL for OIDC token minting.
+        description: Lanes token broker `/token` HTTPS URL required for OIDC branch/PR publication (omit only for read-only evaluation).
         type: string
         default: ''
       broker-audience:
-        description: Optional lanes token broker OIDC audience.
+        description: Lanes token broker OIDC audience required for OIDC branch/PR publication (omit only for read-only evaluation).
         type: string
         default: ''
       traceparent:
@@ -348,12 +348,12 @@ jobs:
 
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ steps.evaluate.outputs.tidy-should-publish == 'true' && needs.tidy-code.outputs.patch-artifact != '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.evaluate.outputs.tidy-should-publish == 'true' && needs.tidy-code.outputs.patch-artifact != '' && steps.mint.outputs.token != '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.select-tidy-targets.outputs.target-branch }}
           commit-headline: 'chore(tidy): clean up dead code and duplication'
-          token: ${{ steps.mint.outputs.token || github.token }}
+          token: ${{ steps.mint.outputs.token }}
           base-sha: ${{ needs.select-tidy-targets.outputs.head-sha }}
           create-branch: 'true'
           reset-to-base: 'true'
@@ -366,6 +366,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           PUSHED: ${{ steps.push.outputs.pushed || 'false' }}
+          HAS_WRITE_TOKEN: ${{ steps.mint.outputs.token != '' }}
           TARGET_BRANCH: ${{ needs.select-tidy-targets.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.select-tidy-targets.outputs.base-branch }}
           PR_BODY_FILE: ${{ runner.temp }}/tidy-pr-body.md

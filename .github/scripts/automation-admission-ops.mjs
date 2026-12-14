@@ -70,11 +70,75 @@ function splitCsvOrLines(raw) {
     .filter(Boolean);
 }
 
+function resolveCooldownIso(skipReason, latestFailure, nowMs) {
+  if (!skipReason || !/^in failure cooldown until /u.test(skipReason)) {
+    return "";
+  }
+  const nextAfter = String(latestFailure?.nextAfter || "").trim();
+  const nextAfterMs = Date.parse(nextAfter);
+  if (!Number.isFinite(nextAfterMs) || nextAfterMs <= nowMs) {
+    return "";
+  }
+  return nextAfter;
+}
+
+async function resolveExplicitOpenIssueNumbers({
+  github,
+  repo,
+  candidateNumbers,
+  gqlBlockedByNodes,
+}) {
+  const stateById = new Map();
+  for (const node of Array.isArray(gqlBlockedByNodes)
+    ? gqlBlockedByNodes
+    : []) {
+    const depNum = Number(node?.number);
+    if (!Number.isSafeInteger(depNum) || depNum <= 0) continue;
+    stateById.set(
+      String(depNum),
+      String(node?.state || "").toUpperCase() === "CLOSED" ? "closed" : "open",
+    );
+  }
+  const missing = candidateNumbers
+    .filter((id) => !stateById.has(id))
+    .slice(0, 10);
+  for (const depId of missing) {
+    if (typeof github?.rest?.issues?.get !== "function") {
+      stateById.set(depId, "open");
+      continue;
+    }
+    try {
+      const depRes = await withBoundedRetry(() =>
+        github.rest.issues.get({ ...repo, issue_number: Number(depId) }),
+      );
+      if (Number(depRes?.data?.number) === Number(depId)) {
+        const depState = String(depRes.data.state || "open")
+          .trim()
+          .toLowerCase();
+        stateById.set(depId, depState === "closed" ? "closed" : "open");
+      } else {
+        stateById.set(depId, "open");
+      }
+    } catch {
+      stateById.set(depId, "open");
+    }
+  }
+  const openNumbers = new Set();
+  for (const [id, depState] of stateById.entries()) {
+    if (depState === "open") openNumbers.add(id);
+  }
+  for (const depId of candidateNumbers) {
+    if (!stateById.has(depId)) openNumbers.add(depId);
+  }
+  return openNumbers;
+}
+
 async function fetchExplicitAdmissionCandidate({
   github,
   repo,
   issueNumber,
   isManualDispatch,
+  core,
   nowMs,
 }) {
   const res = await withBoundedRetry(() =>
@@ -121,11 +185,30 @@ async function fetchExplicitAdmissionCandidate({
   const skipReason = isManualDispatch
     ? ""
     : getCandidateSkipReason({ size, latestFailure, nowMs });
-  const deps = collectIssueDependencies(
+  const cooldownUntilIso = resolveCooldownIso(skipReason, latestFailure, nowMs);
+  if (skipReason && !cooldownUntilIso) {
+    core?.info?.(
+      `Skipping explicit work item #${issue.number}: ${skipReason}.`,
+    );
+    return [];
+  }
+  const rawDeps = collectIssueDependencies(
     issue.body,
     labels,
     gqlBlockedByNodes,
     null,
+  );
+  const explicitOpenNumbers = await resolveExplicitOpenIssueNumbers({
+    github,
+    repo,
+    candidateNumbers: rawDeps.blockedByIds,
+    gqlBlockedByNodes,
+  });
+  const deps = collectIssueDependencies(
+    issue.body,
+    labels,
+    gqlBlockedByNodes,
+    explicitOpenNumbers,
   );
   return [
     {
@@ -138,9 +221,7 @@ async function fetchExplicitAdmissionCandidate({
       explicitManualDispatch: isManualDispatch,
       blockedByIds: deps.blockedByIds,
       blockedByCount: deps.blockedByCount,
-      ...(skipReason === "active-cooldown" && latestFailure?.nextAfter
-        ? { cooldownUntilIso: latestFailure.nextAfter }
-        : {}),
+      ...(cooldownUntilIso ? { cooldownUntilIso } : {}),
     },
   ];
 }
@@ -213,6 +294,7 @@ export async function fetchAdmissionState({
         repo: context.repo,
         issueNumber: Number(explicitRaw),
         isManualDispatch,
+        core,
         nowMs,
       })),
     );
@@ -232,6 +314,15 @@ export async function fetchAdmissionState({
       const latestFailure = parseLatestFailureMarker(item.comments?.nodes);
       const size = readIssueSize(item, labels);
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
+      const cooldownUntilIso = resolveCooldownIso(
+        skipReason,
+        latestFailure,
+        nowMs,
+      );
+      if (skipReason && !cooldownUntilIso) {
+        core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
+        continue;
+      }
       const deps = collectIssueDependencies(
         item.body,
         labels,
@@ -246,9 +337,7 @@ export async function fetchAdmissionState({
         labels,
         blockedByIds: deps.blockedByIds,
         blockedByCount: deps.blockedByCount,
-        ...(skipReason === "active-cooldown" && latestFailure?.nextAfter
-          ? { cooldownUntilIso: latestFailure.nextAfter }
-          : {}),
+        ...(cooldownUntilIso ? { cooldownUntilIso } : {}),
       });
     }
   }

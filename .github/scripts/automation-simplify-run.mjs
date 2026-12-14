@@ -282,6 +282,7 @@ export async function publishSimplifyResult({
   const prRaw = String(env.PR_NUMBER || "").trim();
   let prNumber = /^[1-9][0-9]*$/u.test(prRaw) ? prRaw : "";
   const pushed = env.PUSHED === "true";
+  const canPublishWithToken = env.HAS_WRITE_TOKEN !== "false";
   const branch = String(env.TARGET_BRANCH || "").trim();
   const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
   const body =
@@ -293,46 +294,55 @@ export async function publishSimplifyResult({
       ? fs.readFileSync(env.STICKY_COMMENT_FILE, "utf8")
       : "";
 
-  if (!prNumber && pushed && branch) {
-    const existing = await withBoundedRetry(() =>
-      github.rest.pulls.list({
-        ...context.repo,
-        head: `${context.repo.owner}:${branch}`,
-        state: "open",
-        per_page: 1,
-      }),
+  if (!canPublishWithToken) {
+    core?.info?.(
+      "Skipping PR branch creation and sticky comment publication because OIDC broker inputs were omitted (workflow permissions are read-only contents: read).",
     );
-    if (existing.data.length > 0) {
-      prNumber = String(existing.data[0].number);
-    } else {
-      const created = await withBoundedRetry(() =>
-        github.rest.pulls.create({
+  } else {
+    if (!prNumber && pushed && branch) {
+      const existing = await withBoundedRetry(() =>
+        github.rest.pulls.list({
           ...context.repo,
-          title: "chore(simplify): simplify recent changes",
-          head: branch,
-          base: baseBranch,
-          body: body || "No related issue: periodic code simplification.",
+          head: `${context.repo.owner}:${branch}`,
+          state: "open",
+          per_page: 1,
         }),
       );
-      prNumber = String(created.data.number);
+      if (existing.data.length > 0) {
+        prNumber = String(existing.data[0].number);
+      } else {
+        const created = await withBoundedRetry(() =>
+          github.rest.pulls.create({
+            ...context.repo,
+            title: "chore(simplify): simplify recent changes",
+            head: branch,
+            base: baseBranch,
+            body: body || "No related issue: periodic code simplification.",
+          }),
+        );
+        prNumber = String(created.data.number);
+      }
+    }
+
+    if (prNumber && sticky) {
+      await upsertStickyPrComment({
+        github,
+        repo: context.repo,
+        issueNumber: Number(prNumber),
+        body: sticky,
+      });
     }
   }
-
-  if (prNumber && sticky) {
-    await upsertStickyPrComment({
-      github,
-      repo: context.repo,
-      issueNumber: Number(prNumber),
-      body: sticky,
-    });
-  }
   let checkpointPath = "";
+  const outcome = String(env.SIMPLIFY_OUTCOME || "").toLowerCase();
+  const skipUnpushedDryRunCheckpoint =
+    !canPublishWithToken && outcome === "changes-proposed" && !pushed;
   if (
     !prRaw &&
+    !skipUnpushedDryRunCheckpoint &&
     env.CHECKPOINT_FILE &&
     /^[0-9a-f]{40}$/u.test(env.HEAD_SHA || "")
   ) {
-    const outcome = String(env.SIMPLIFY_OUTCOME || "").toLowerCase();
     const status =
       pushed || outcome === "changes-proposed"
         ? "opened"
