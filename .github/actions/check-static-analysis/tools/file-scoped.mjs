@@ -10,7 +10,15 @@ import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
 
 import { SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
 
-function collectChangedMatching(rootDir, changedAll, filePattern) {
+/**
+ * Changed files that match `filePattern`, still exist and sit outside skipped directories,
+ * or `null` when the run has no diff.
+ * @param {string} rootDir
+ * @param {readonly string[] | null | undefined} changedAll
+ * @param {RegExp} filePattern
+ * @returns {string[] | null}
+ */
+export function collectChangedMatching(rootDir, changedAll, filePattern) {
   if (!changedAll) return null;
   return changedAll.filter(
     (p) =>

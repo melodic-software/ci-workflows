@@ -8,8 +8,11 @@ import path from "node:path";
 
 import { parseBiomeJsonFindings } from "#automation-core/checks";
 
-import { runFileScopedRatchet } from "./file-scoped.mjs";
-import { JS_TS_PATTERN, SKIP_DIRS_PATTERN } from "./git-snapshots.mjs";
+import {
+  collectChangedMatching,
+  runFileScopedRatchet,
+} from "./file-scoped.mjs";
+import { JS_TS_PATTERN } from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
   assertValidJsonPayload,
@@ -146,6 +149,9 @@ function runBiome(cwd, targets, inv, env) {
   }
 }
 
+/** Files the biome ratchet scans, and whose packages get their dependencies installed. */
+const BIOME_FILE_PATTERN = JS_TS_PATTERN;
+
 /**
  * Run Biome ratchet check against `ctx.rootDir` using the shared repository snapshot.
  * @param {Record<string, any>} ctx
@@ -154,14 +160,17 @@ export function checkBiome(ctx) {
   const { rootDir, env, snapshot, standardsDir } = ctx;
   /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string } | null} */
   let inv = null;
+  const changed = collectChangedMatching(
+    rootDir,
+    snapshot.changedAll,
+    BIOME_FILE_PATTERN,
+  );
   const { links } =
-    snapshot.changedAll && snapshot.resolvedBaseRef
+    changed && snapshot.resolvedBaseRef
       ? installTouchedPackageDependencies(
           rootDir,
           snapshot.resolvedBaseRef,
-          snapshot.changedAll.filter(
-            (p) => JS_TS_PATTERN.test(p) && !SKIP_DIRS_PATTERN.test(p),
-          ),
+          changed,
           env,
         )
       : { links: [] };
@@ -187,7 +196,7 @@ function scanBiome(ctx, invocation) {
     mode,
     maxFindings,
     snapshot,
-    filePattern: JS_TS_PATTERN,
+    filePattern: BIOME_FILE_PATTERN,
     emptyMessage: "No JS/TS files found",
     resolveFullTargets: (matchingFiles) =>
       includePlugins

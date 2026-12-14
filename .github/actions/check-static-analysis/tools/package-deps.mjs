@@ -10,14 +10,13 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { buildIsolatedNpmEnv } from "./npm-provisioner.mjs";
 
 const REGISTRY_TARBALL_PREFIX = "https://registry.npmjs.org/";
 const INTEGRITY_PATTERN = /^sha512-[A-Za-z0-9+/]{86}==$/u;
-const LOCK_SEGMENT = String.raw`(?:@[^/]+\/)?(?!\.\.?(?:\/|$))[^/]+`;
+const LOCK_SEGMENT = String.raw`(?:@[^/\\:]+\/)?(?!\.\.?(?:\/|$))[^/\\:]+`;
 const LOCK_KEY_PATTERN = new RegExp(
   String.raw`^node_modules\/${LOCK_SEGMENT}(?:\/node_modules\/${LOCK_SEGMENT})*$`,
   "u",
@@ -25,6 +24,8 @@ const LOCK_KEY_PATTERN = new RegExp(
 const RANGE_PATTERN = /^(?!\.)[\w.+\-*^~<>=| ]*$/u;
 const ALIAS_PATTERN =
   /^npm:(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+(?:@(?!\.)[\w.+\-*^~<>=| ]*)?$/u;
+const DEPENDENCY_NAME_PATTERN = /^(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+$/u;
+const TARBALL_SPEC_PATTERN = /\.(?:tgz|tar(?:\.gz)?)$/iu;
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -44,6 +45,7 @@ const ALLOW_SETTINGS = [
   "allow-directory",
 ];
 const INSTALL_BUDGET_MS = 120_000;
+const BUDGET_USED_UP = "the dependency install time budget is used up";
 
 /**
  * Directories of the npm packages (nearest `package.json` with a `package-lock.json`)
@@ -119,8 +121,12 @@ function dependencySpecProblem(holder, label) {
       return `${label}${field} is not an object`;
     }
     for (const [name, spec] of Object.entries(deps)) {
+      if (!DEPENDENCY_NAME_PATTERN.test(name)) {
+        return `${label}${field} names a package that is not a valid npm name`;
+      }
       if (
         typeof spec !== "string" ||
+        TARBALL_SPEC_PATTERN.test(spec) ||
         !(RANGE_PATTERN.test(spec) || ALIAS_PATTERN.test(spec))
       ) {
         return `${label}${field}.${name} is not a registry version range`;
@@ -178,26 +184,27 @@ function baseFile(rootDir, baseRef, relPath) {
 }
 
 /**
- * Whether this npm knows the settings that refuse git, remote, file and directory
- * dependencies; an npm without them reports each as `undefined`.
+ * The settings in {@link ALLOW_SETTINGS} that this npm knows; it reports an unknown one as
+ * `undefined`.
  * @param {string} cwd
  * @param {NodeJS.ProcessEnv} env
+ * @param {number} timeoutMs
+ * @returns {string[]}
  */
-function npmKnowsAllowSettings(cwd, env) {
-  const res = spawnSync("npm", ["config", "get", ...ALLOW_SETTINGS], {
-    cwd,
-    env,
-    encoding: "utf8",
-    timeout: 30_000,
-  });
-  if (res.error || res.status !== 0) return false;
+function knownAllowSettings(cwd, env, timeoutMs) {
+  const res = spawnSync(
+    "npm",
+    ["config", "get", "--workspaces=false", ...ALLOW_SETTINGS],
+    { cwd, env, encoding: "utf8", timeout: timeoutMs },
+  );
+  if (res.error || res.status !== 0) return [];
   const values = new Map(
     (res.stdout || "")
       .trim()
       .split("\n")
       .map((line) => line.trim().split("=")),
   );
-  return ALLOW_SETTINGS.every((key) => {
+  return ALLOW_SETTINGS.filter((key) => {
     const value = values.get(key);
     return value !== undefined && value !== "" && value !== "undefined";
   });
@@ -205,14 +212,15 @@ function npmKnowsAllowSettings(cwd, env) {
 
 /**
  * Point npm at a cache under the job's temp directory, so nothing an install fetches lands
- * in a cache that later jobs or runs on the same runner share.
+ * in a cache that later jobs or runs on the same runner share, and drop any job-set
+ * `allow-*` setting so the probe sees npm's own defaults.
  * @param {NodeJS.ProcessEnv} env
  * @param {string} cacheDir
  */
 function privateCacheEnv(env, cacheDir) {
   const out = { ...env };
   for (const key of Object.keys(out)) {
-    if (key.toLowerCase() === "npm_config_cache") delete out[key];
+    if (/^npm_config_(?:cache|allow[-_])/iu.test(key)) delete out[key];
   }
   out.npm_config_cache = cacheDir;
   return out;
@@ -226,6 +234,8 @@ function isRegularFile(file) {
 /**
  * @typedef {{ readonly reason: string; readonly link?: string; readonly note?: string }} InstallOutcome
  *   `reason` is `""` on success
+ * @typedef {{ readonly deadline: number; readonly now: () => number; allow?: string[] }} InstallRun
+ *   shared by the packages of one run; `allow` is probed once, on first use
  */
 
 /**
@@ -234,12 +244,12 @@ function isRegularFile(file) {
  * @param {string} baseRef
  * @param {string} pkg
  * @param {NodeJS.ProcessEnv} env
- * @param {number} timeoutMs
+ * @param {InstallRun} run
  * @returns {InstallOutcome}
  */
-function installPackage(rootDir, baseRef, pkg, env, timeoutMs) {
+function installPackage(rootDir, baseRef, pkg, env, run) {
   try {
-    return stageAndLink(rootDir, baseRef, pkg, env, timeoutMs);
+    return stageAndLink(rootDir, baseRef, pkg, env, run);
   } catch (error) {
     return { reason: error instanceof Error ? error.message : String(error) };
   }
@@ -250,19 +260,16 @@ function installPackage(rootDir, baseRef, pkg, env, timeoutMs) {
  * @param {string} baseRef
  * @param {string} pkg
  * @param {NodeJS.ProcessEnv} env
- * @param {number} timeoutMs
+ * @param {InstallRun} run
  * @returns {InstallOutcome}
  */
-function stageAndLink(rootDir, baseRef, pkg, env, timeoutMs) {
+function stageAndLink(rootDir, baseRef, pkg, env, run) {
   const pkgDir = path.join(rootDir, pkg);
   if (fs.realpathSync(pkgDir) !== path.join(fs.realpathSync(rootDir), pkg)) {
     return { reason: "the package directory is reached through a symlink" };
   }
   const linkPath = path.join(pkgDir, "node_modules");
   if (fs.existsSync(linkPath)) return { reason: "" };
-  if (fs.lstatSync(linkPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    fs.unlinkSync(linkPath);
-  }
   /** @type {string[]} */
   const texts = [];
   for (const name of ["package.json", "package-lock.json"]) {
@@ -279,7 +286,8 @@ function stageAndLink(rootDir, baseRef, pkg, env, timeoutMs) {
   const [manifestText, lockText] = texts;
   const problem = manifestProblem(manifestText) || lockfileProblem(lockText);
   if (problem) return { reason: problem };
-  const stageRoot = env.RUNNER_TEMP || os.tmpdir();
+  const stageRoot = env.RUNNER_TEMP;
+  if (!stageRoot) return { reason: "RUNNER_TEMP is not set" };
   const stageDir = fs.mkdtempSync(path.join(stageRoot, "sa-deps-"));
   fs.writeFileSync(path.join(stageDir, "package.json"), manifestText, "utf8");
   fs.writeFileSync(path.join(stageDir, "package-lock.json"), lockText, "utf8");
@@ -289,23 +297,33 @@ function stageAndLink(rootDir, baseRef, pkg, env, timeoutMs) {
     buildIsolatedNpmEnv(env, emptyNpmrc),
     path.join(stageRoot, "sa-deps-npm-cache"),
   );
-  const refuse = npmKnowsAllowSettings(stageDir, npmEnv);
+  if (!run.allow) {
+    run.allow = knownAllowSettings(
+      stageDir,
+      npmEnv,
+      Math.min(30_000, run.deadline - run.now()),
+    );
+  }
+  const allow = run.allow;
+  const remaining = run.deadline - run.now();
+  if (remaining <= 0) return { reason: BUDGET_USED_UP };
   const res = spawnSync(
     "npm",
     [
       "ci",
+      "--workspaces=false",
       "--ignore-scripts",
       "--no-audit",
       "--no-fund",
       "--fetch-timeout=30000",
       "--fetch-retries=1",
-      ...(refuse ? ALLOW_SETTINGS.map((key) => `--${key}=none`) : []),
+      ...allow.map((key) => `--${key}=none`),
     ],
     {
       cwd: stageDir,
       env: npmEnv,
       encoding: "utf8",
-      timeout: timeoutMs,
+      timeout: remaining,
     },
   );
   if (res.error || res.status !== 0) {
@@ -315,11 +333,16 @@ function stageAndLink(rootDir, baseRef, pkg, env, timeoutMs) {
       reason: `npm ci failed (${detail || `exit ${String(res.status)}`})`,
     };
   }
-  const note = refuse
-    ? undefined
-    : "this npm has no allow-git settings, so it ran without them";
+  const missing = ALLOW_SETTINGS.filter((key) => !allow.includes(key));
+  const note =
+    missing.length > 0
+      ? `this npm does not know ${missing.join(", ")}, so it ran without them`
+      : undefined;
   const staged = path.join(stageDir, "node_modules");
   if (!fs.existsSync(staged)) return { reason: "", note };
+  if (fs.lstatSync(linkPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    fs.unlinkSync(linkPath);
+  }
   fs.symlinkSync(staged, linkPath, "junction");
   return { reason: "", link: linkPath, note };
 }
@@ -355,7 +378,8 @@ export function installTouchedPackageDependencies(
 ) {
   const log = options.log ?? ((line) => process.stderr.write(`${line}\n`));
   const now = options.now ?? Date.now;
-  const deadline = now() + INSTALL_BUDGET_MS;
+  /** @type {InstallRun} */
+  const run = { deadline: now() + INSTALL_BUDGET_MS, now };
   /** @type {string[]} */
   const installed = [];
   /** @type {string[]} */
@@ -364,12 +388,11 @@ export function installTouchedPackageDependencies(
     fs.existsSync(path.join(rootDir, p)),
   );
   for (const pkg of touchedNpmPackages(rootDir, present)) {
-    const remaining = deadline - now();
     /** @type {InstallOutcome} */
     const { reason, link, note } =
-      remaining > 0
-        ? installPackage(rootDir, baseRef, pkg, env, remaining)
-        : { reason: "the dependency install time budget is used up" };
+      run.deadline - now() > 0
+        ? installPackage(rootDir, baseRef, pkg, env, run)
+        : { reason: BUDGET_USED_UP };
     if (link) links.push(link);
     if (note) log(`[warn] biome: dependencies of ${pkg}: ${note}`);
     if (reason) {

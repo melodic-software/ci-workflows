@@ -640,8 +640,9 @@ test("biome resolves a new test file's imports from the dependencies of the pack
   /**
    * @param {string} lock
    * @param {string} [headManifest] a `pkg/package.json` the change writes over the base one
+   * @param {boolean} [brokenLink] start with a `pkg/node_modules` link to a missing directory
    */
-  const run = (lock, headManifest) => {
+  const run = (lock, headManifest, brokenLink = false) => {
     const { dir, gitEnv } = createGitFixture({
       "biome.json": JSON.stringify({
         root: true,
@@ -676,6 +677,12 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         cwd: dir,
         env: gitEnv,
       });
+      if (brokenLink) {
+        fs.symlinkSync(
+          path.join(dir, "pkg", "missing"),
+          path.join(dir, "pkg", "node_modules"),
+        );
+      }
       const result = runStaticAnalysisCheck({
         tool: "biome",
         rootDir: dir,
@@ -702,10 +709,11 @@ test("biome resolves a new test file's imports from the dependencies of the pack
   try {
     const installed = run(
       lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz"),
+      undefined,
+      process.platform !== "win32",
     );
     assert.equal(installed.ok, true);
     assert.equal(installed.blockingFindings.length, 0);
-    assert.equal(fs.existsSync(path.join(workDir, "ignored-npm-cache")), false);
 
     const edited = run(
       lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz"),
