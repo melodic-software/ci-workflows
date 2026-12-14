@@ -167,6 +167,8 @@ test("value rule covers deeper-encoded quotes, unicode-escaped quotes and encode
       `${bs(6)}u0022`,
       `${bs(7)}u0022`,
       `${bs(7)}u0027`,
+      `${bs(5)}u0022`,
+      `${bs(6)}u0027`,
       `"${bs(1)}n`,
       `"${bs(1)}t`,
       `"${bs(1)}r`,
@@ -308,7 +310,7 @@ test("ordinary escaped text comes out unchanged", async () => {
     pascal: "BearerAuthenticationHandler and bearerTokenValidator",
     control: "a\u0001b c\bd e\ff g\u001fh",
     unicodeEscape:
-      "x-access-token:\\u0041next x-access-token:\\u00e9next x-access-token:\\u2028next",
+      'x-access-token:\\u0041next x-access-token:\\u00e9next x-access-token:\\u2028next x-access-token:\\u0020next x-access-token:\\u0030next x-access-token:"\\u0030next',
     formFeed:
       "Bearer\fauthentication Bearer\bauthentication Bearer\rauthentication Bearer\u0001authentication",
     backspace:
