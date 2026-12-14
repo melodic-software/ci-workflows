@@ -160,18 +160,62 @@ test("value rule covers deeper-encoded quotes, unicode-escaped quotes and encode
       `${bs(2)}n`,
       `${bs(2)}t`,
       `${bs(2)}r`,
+      `${bs(4)}n`,
+      `${bs(4)}t`,
+      `${bs(4)}r`,
+      `${bs(4)}u0022`,
       `"${bs(1)}n`,
+      `"${bs(1)}t`,
+      `"${bs(1)}r`,
       `${bs(1)}"${bs(2)}n`,
+      `${bs(3)}"${bs(4)}n`,
     ]) {
-      const out = redactSensitiveTokens(`x-access-token:${lead}${value}`);
+      assert.equal(
+        redactSensitiveTokens(`x-access-token:${lead}${value}`),
+        `x-access-token:${lead}[REDACTED]`,
+      );
+    }
+    for (const lead of ['"', "\n", "\t", '"\n']) {
+      const third = JSON.stringify(
+        JSON.stringify(JSON.stringify({ a: `x-access-token:${lead}${value}` })),
+      );
+      const out = redactSensitiveTokens(third);
+      assert.ok(!out.includes(value), out);
+      assert.ok(
+        !JSON.parse(JSON.parse(JSON.parse(out))).a.includes(value),
+        out,
+      );
+    }
+  }
+});
+
+test("value rule does not take a second prefix as the value of the first", async () => {
+  const bs = (n) => "\\".repeat(n);
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(24);
+    for (const lead of ["\n", `${bs(2)}n`, `${bs(1)}u0022`, '"']) {
+      const out = redactSensitiveTokens(
+        `x-access-token:${lead}x-access-token:"${value}"`,
+      );
       assert.ok(!out.includes(value), out);
     }
-    const third = JSON.stringify(
-      JSON.stringify(JSON.stringify({ a: `x-access-token:"${value}` })),
+    const twice = JSON.stringify(
+      JSON.stringify({ a: `x-access-token:\nx-access-token:"${value}"` }),
     );
-    const out = redactSensitiveTokens(third);
-    assert.ok(!out.includes(value), out);
-    assert.ok(!JSON.parse(JSON.parse(JSON.parse(out))).a.includes(value), out);
+    assert.ok(!redactSensitiveTokens(twice).includes(value), twice);
+  }
+});
+
+test("value rule redacts the word after an encoded quote and line break", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    assert.equal(
+      redactSensitiveTokens(
+        JSON.stringify('echo "x-access-token:"\necho done'),
+      ),
+      '"echo \\"x-access-token:\\"\\n[REDACTED] done"',
+    );
   }
 });
 
@@ -294,15 +338,22 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
     const { redactSensitiveTokens } = await load(file);
     for (let i = 0; i < 3000; i += 1) {
       const doc = { [text()]: text(), list: [text(), { [text()]: text() }] };
-      for (const json of [
-        JSON.stringify(doc),
-        JSON.stringify(doc, null, 2),
-        `${JSON.stringify(doc)}\n${JSON.stringify([text()])}`,
-        JSON.stringify(JSON.stringify(doc)),
+      for (const [json, depth] of [
+        [JSON.stringify(doc), 1],
+        [JSON.stringify(doc, null, 2), 1],
+        [`${JSON.stringify(doc)}\n${JSON.stringify([text()])}`, 1],
+        [JSON.stringify(JSON.stringify(doc)), 2],
+        [JSON.stringify(JSON.stringify(doc, null, 2)), 2],
+        [JSON.stringify(JSON.stringify(JSON.stringify(doc))), 3],
       ]) {
         const out = redactSensitiveTokens(json);
         for (const line of json.includes("\n  ") ? [out] : out.split("\n")) {
-          assert.doesNotThrow(() => JSON.parse(line), out);
+          assert.doesNotThrow(() => {
+            let decoded = line;
+            for (let level = 0; level < depth; level += 1) {
+              decoded = JSON.parse(decoded);
+            }
+          }, out);
         }
       }
     }

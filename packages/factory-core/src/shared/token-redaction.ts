@@ -37,7 +37,7 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
     "$1[REDACTED]",
   ],
   [
-    /(x-access-token:(?:\s|\\{1,2}[tnr])*(?:(?:(?:\\{0,7}["']|\\{1,7}u00(?:22|27))(?:[^\S\r\n]|\\{1,2}[tnr])*)+@?(?=[^\s@"'\\,:{}[\]]))?)[^\s@"'\\{[][^\s@"'\\]*/giu,
+    /(x-access-token:(?:\s|\\{1,4}[tnr])*(?:(?:(?:\\{0,7}["']|\\{1,7}u00(?:22|27))(?:[^\S\r\n]|\\{1,4}[tnr])*)+@?(?=[^\s@"'\\,:{}[\]]))?)(?!x-access-token:)[^\s@"'\\{[][^\s@"'\\]*/giu,
     "$1[REDACTED]",
   ],
   [new RegExp(String.raw`${START}AKIA[0-9A-Z]{16}\b`, "gu"), "[REDACTED]"],
