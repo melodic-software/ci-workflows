@@ -137,7 +137,9 @@ async function collectFailingChecks({ github, repo, core, headSha }) {
               check_run_id: numericId,
               per_page: 25,
             });
-            annotations = Array.isArray(annRes.data) ? annRes.data : [];
+            annotations = (
+              Array.isArray(annRes.data) ? annRes.data : []
+            ).filter((ann) => ann?.annotation_level !== "notice");
           } catch (err) {
             core.info(
               `Check annotations fetch skipped for ${check.name}: ${err.message || err}`,

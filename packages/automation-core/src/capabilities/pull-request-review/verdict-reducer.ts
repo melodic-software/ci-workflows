@@ -6,6 +6,7 @@
  */
 
 import { resolveStageWithCodexFallback } from "./degradation.ts";
+import { summarizeFindings } from "./finding-summary.ts";
 import {
   CODE_VERDICT_PRIORITY,
   normalizeReviewedPath,
@@ -18,7 +19,6 @@ import type {
   CoverageMode,
   IndexedPartitionContract,
   PartitionVerdictEntry,
-  ReducedFindingSummary,
   ReducedPipelineVerdicts,
   ReducePrPipelineVerdictsParams,
   ReviewFindingRecord,
@@ -26,26 +26,6 @@ import type {
 
 export type * from "./verdict-types.ts";
 export { normalizeReviewedPath, validatePartitionReviewOutput };
-
-function summarizeFinding(
-  lane: "security" | "code",
-  finding: ReviewFindingRecord | null | undefined,
-): ReducedFindingSummary {
-  return Object.freeze({
-    lane,
-    severity: String(finding?.severity ?? "info"),
-    path: String(finding?.path ?? ""),
-    line:
-      typeof finding?.line === "number" && Number.isFinite(finding.line)
-        ? finding.line
-        : 0,
-    message: String(finding?.message ?? "").slice(0, 280),
-    action: String(finding?.remediation ?? finding?.suggestion ?? "").slice(
-      0,
-      200,
-    ),
-  });
-}
 
 function resolvePartitionedReviewStage(params: {
   readonly lane: "code-review" | "security-review";
@@ -86,18 +66,6 @@ function resolvePartitionedReviewStage(params: {
     degradation: params.degradation,
     isSameRepo: params.isSameRepo,
   });
-}
-
-function compareFindingSummaries(
-  a: ReducedFindingSummary,
-  b: ReducedFindingSummary,
-): number {
-  const sevRank: Record<string, number> = { error: 0, warning: 1, info: 2 };
-  const sDiff = (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3);
-  if (sDiff !== 0) return sDiff;
-  if (a.lane !== b.lane) return a.lane === "security" ? -1 : 1;
-  const pDiff = a.path.localeCompare(b.path);
-  return pDiff === 0 ? a.line - b.line : pDiff;
 }
 
 function evaluateReviewStages(params: {
@@ -295,13 +263,6 @@ export function reducePrPipelineVerdicts({
     stageState.securityVerdict === "escalate";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
 
-  const findingsSummary = [
-    ...securityFindings.map((f) => summarizeFinding("security", f)),
-    ...codeFindings.map((f) => summarizeFinding("code", f)),
-  ]
-    .sort(compareFindingSummaries)
-    .slice(0, 50);
-
   return Object.freeze({
     codeVerdict: stageState.codeVerdict,
     codeProvenance: stageState.codeProvenance,
@@ -319,7 +280,7 @@ export function reducePrPipelineVerdicts({
     degradedReasons: Object.freeze(degradedReasons),
     codeFindingsCount: codeFindings.length,
     securityFindingsCount: securityFindings.length,
-    findingsSummary: Object.freeze(findingsSummary),
+    findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
   });
 }

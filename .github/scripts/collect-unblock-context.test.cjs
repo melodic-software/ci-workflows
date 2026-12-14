@@ -7,6 +7,7 @@ const { test } = require("node:test");
 
 const {
   baseBotLogin,
+  collectFailingChecks,
   collectUnblockContext,
   decodeLogPayload,
   filterUnresolvedThreads,
@@ -504,4 +505,54 @@ test("collect-unblock-context composite action stays thin, env-bound, and free o
     /\.\.\//u,
     "collect.cjs must not contain parent directory traversals",
   );
+});
+
+test("collectFailingChecks drops notice annotations and still fetches the job log", async () => {
+  const logCalls = [];
+  const failure = {
+    annotation_level: "failure",
+    message: "Process completed with exit code 1.",
+  };
+  const github = {
+    rest: {
+      checks: {
+        listForRef: async () => ({
+          data: {
+            check_runs: [
+              {
+                id: 101,
+                name: "Lint Repo",
+                conclusion: "failure",
+                app: { slug: "github-actions" },
+                details_url:
+                  "https://github.com/acme/demo/actions/runs/1/job/501",
+                output: {},
+              },
+            ],
+          },
+        }),
+        listAnnotations: async () => ({
+          data: [
+            { annotation_level: "notice", message: "B".repeat(250) },
+            failure,
+          ],
+        }),
+      },
+      actions: {
+        downloadJobLogsForWorkflowRun: async ({ job_id }) => {
+          logCalls.push(job_id);
+          return { data: "##[error]src/a.ts: unused import" };
+        },
+      },
+    },
+  };
+  const [check] = await collectFailingChecks({
+    github,
+    repo: { owner: "acme", repo: "demo" },
+    core: { info: () => {} },
+    headSha: SHA_A,
+  });
+  assert.deepEqual(check.annotations, [failure]);
+  assert.deepEqual(logCalls, [501]);
+  assert.match(check.rawLog, /unused import/u);
 });

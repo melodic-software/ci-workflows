@@ -367,6 +367,9 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
       codeVerdict: "pass",
       securityVerdict: "pass",
       specStatus: "skipped",
+      codeFindingsCount: 3,
+      securityFindingsCount: 0,
+      findingsSummary: [{ severity: "info", path: "src/a.ts", message: "n" }],
     }),
     HEAD_SHA: "abcdef123456",
     OVERLAP_FINDINGS_JSON: overlapRes.outputs["result-json"],
@@ -383,6 +386,10 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     /Pull Request Review Passed/,
   );
   assert.match(commentRes.outputs["comment-body"] ?? "", /src\/new\.ts/);
+  assert.match(
+    commentRes.outputs["comment-body"] ?? "",
+    /^- \(cut\) 2 more finding\(s\) not shown\.$/mu,
+  );
 });
 
 test("partitioned-leg-ops reads canonical LifecycleEvent v1 NDJSON from emit-telemetry", async () => {

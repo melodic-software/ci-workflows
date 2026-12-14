@@ -316,6 +316,10 @@ export function runPrPayloadAction(kind, env = process.env) {
     const holdReasons = arr(r.holdReasons);
     const degradedReasons = arr(r.degradedReasons);
     const findingsSummary = arr(r.findingsSummary);
+    const omittedFindings =
+      Number(r.codeFindingsCount ?? 0) +
+      Number(r.securityFindingsCount ?? 0) -
+      findingsSummary.length;
     const detailLines = [
       ...failureReasons.map((reason) => `- Failure: ${String(reason)}`),
       ...holdReasons.map((reason) => `- Hold: ${String(reason)}`),
@@ -329,6 +333,9 @@ export function runPrPayloadAction(kind, env = process.env) {
         (f) =>
           `- [${String(f?.severity ?? "info")}] ${String(f?.path ?? "")}:${String(f?.line ?? 0)} ${String(f?.message ?? "")}`,
       ),
+      ...(omittedFindings > 0
+        ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
+        : []),
     ];
     fs.writeFileSync(
       env.COMMENT_PAYLOAD,

@@ -9,10 +9,10 @@ import {
   reduceSpecVerifyStage,
   resolveStageWithCodexFallback,
 } from "./degradation.ts";
+import { summarizeFindings } from "./finding-summary.ts";
 import type {
   CoverageMode,
   IndexedShardContract,
-  ReducedFindingSummary,
   ReducedPipelineVerdicts,
   ReducePrPipelineVerdictsParams,
   ReviewFindingRecord,
@@ -166,26 +166,6 @@ function reduceShardLane(params: {
   return { verdict: laneVerdict, missingShardIds, hasNonMissingFailure };
 }
 
-function summarizeFinding(
-  lane: "security" | "code",
-  finding: ReviewFindingRecord | null | undefined,
-): ReducedFindingSummary {
-  return {
-    lane,
-    severity: String(finding?.severity ?? "info"),
-    path: String(finding?.path ?? ""),
-    line:
-      typeof finding?.line === "number" && Number.isFinite(finding.line)
-        ? finding.line
-        : 0,
-    message: String(finding?.message ?? "").slice(0, 280),
-    action: String(finding?.remediation ?? finding?.suggestion ?? "").slice(
-      0,
-      200,
-    ),
-  };
-}
-
 /** Reduce all shard and stage outputs into a fail-closed pipeline verdict. */
 export function reducePrPipelineVerdicts({
   headSha,
@@ -326,23 +306,6 @@ export function reducePrPipelineVerdicts({
     verifyHold || codeVerdict === "escalate" || securityVerdict === "escalate";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
 
-  const sevRank: Record<string, number> = { error: 0, warning: 1, info: 2 };
-  const findingsSummary = [
-    ...securityFindings.map((f) => summarizeFinding("security", f)),
-    ...codeFindings.map((f) => summarizeFinding("code", f)),
-  ]
-    .sort((a, b) => {
-      const sDiff = (sevRank[a.severity] ?? 3) - (sevRank[b.severity] ?? 3);
-      return sDiff !== 0
-        ? sDiff
-        : a.lane === b.lane
-          ? 0
-          : a.lane === "security"
-            ? -1
-            : 1;
-    })
-    .slice(0, 25);
-
   return {
     codeVerdict,
     codeProvenance,
@@ -359,7 +322,7 @@ export function reducePrPipelineVerdicts({
     degradedReasons,
     codeFindingsCount: codeFindings.length,
     securityFindingsCount: securityFindings.length,
-    findingsSummary,
+    findingsSummary: summarizeFindings(securityFindings, codeFindings),
     shardsEvaluated: shards.length,
   };
 }
