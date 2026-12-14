@@ -5,6 +5,8 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { redactSensitiveTokens } from "../../shared/token-redaction.ts";
+
 export const MAX_CHECK_EXCERPT_CHARS = 2000;
 export const MAX_ENRICHED_FAILING_CHECKS = 5;
 export const MAX_RESOLVED_THREADS = 25;
@@ -16,15 +18,6 @@ const LOG_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+/u;
 const HIGH_SIGNAL_LINE_RE =
   /(?:##\[error\]|::error\b|ABOVE |VIOLATION:|\b(?:FAIL|FAILED|FAILURE)\b|Error:)/u;
 const JOB_ID_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
-const SENSITIVE_TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
-  [
-    /\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{8,})\b/gu,
-    "[REDACTED]",
-  ],
-  [/\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}\b/gu, "[REDACTED]"],
-  [/\bBearer[ \t]+[A-Za-z0-9._~+/=-]{8,}/gu, "Bearer [REDACTED]"],
-  [/\bAKIA[0-9A-Z]{16}\b/gu, "[REDACTED]"],
-];
 
 export interface CheckRunRef {
   readonly id?: unknown;
@@ -80,17 +73,7 @@ export interface AutoResolvableThreadsResult extends ResolvedThreadsValidation {
   readonly skippedReason: string;
 }
 
-/**
- * Redact token-like secrets (`ghs_`, `ghp_`, `gho_`, `github_pat_`, `sk-`,
- * `Bearer `, `AKIA`) before writing CI log or annotation excerpts to artifacts.
- */
-export function redactSensitiveTokens(text: string): string {
-  let out = String(text ?? "");
-  for (const [pattern, replacement] of SENSITIVE_TOKEN_PATTERNS) {
-    out = out.replaceAll(pattern, replacement);
-  }
-  return out;
-}
+export { redactSensitiveTokens };
 
 function normalizeBotLogin(login: unknown): string {
   return String(login ?? "")

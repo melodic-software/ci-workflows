@@ -134,6 +134,50 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
   }
 });
 
+test("evaluate-unblock keeps other annotations that start like log boilerplate", async () => {
+  const tmp = makeTempDir("unblock-annotations-");
+  try {
+    const res = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 78,
+        headSha: "c".repeat(40),
+        baseRef: "main",
+        prState: "OPEN",
+        failingChecks: [
+          {
+            name: "lint",
+            conclusion: "failure",
+            excerpt: "",
+            annotations: [
+              {
+                annotation_level: "warning",
+                message: "npm warn deprecated left-pad",
+              },
+              { annotation_level: "warning", message: "Node 20 is deprecated" },
+              {
+                annotation_level: "failure",
+                message: "src/a.ts: unused import",
+              },
+            ],
+          },
+        ],
+        comments: [],
+      },
+    });
+    const prompt = res.outputs["unblock-prompt"] ?? "";
+    assert.match(prompt, /unused import/);
+    assert.match(
+      prompt,
+      /Other annotations: npm warn deprecated left-pad \| Node 20 is deprecated/,
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("work-simplify subcommands allocate WIP slots, triage threads, check cadence, and normalize PR bodies", async () => {
   const tmp = makeTempDir("work-simplify-e2e-");
   try {
