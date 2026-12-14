@@ -178,6 +178,8 @@ test("partition cells show a dash for a findings count that is not a number", ()
       findingsCount: injected as unknown as number,
       summary: "ok",
     },
+    { partition: "part-2", outcome: "pass", findingsCount: 0, summary: "ok" },
+    { partition: "part-3", outcome: "fail", findingsCount: 3, summary: "ok" },
   ];
   const card = renderPrVerdictComment({
     heading: "Review Pull Request",
@@ -192,6 +194,8 @@ test("partition cells show a dash for a findings count that is not a number", ()
   for (const text of [card, summary]) {
     assert.ok(!text.includes(injected), text);
     assert.match(text, /\| part-1 \| [^|]+ \| - \| ok \|/);
+    assert.match(text, /\| part-2 \| [^|]+ \| 0 \| ok \|/);
+    assert.match(text, /\| part-3 \| [^|]+ \| 3 \| ok \|/);
   }
 });
 

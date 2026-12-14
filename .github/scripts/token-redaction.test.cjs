@@ -123,6 +123,7 @@ test("value rule covers raw line breaks, NBSP, spaced quotes and double-encoded 
       "\r\n",
       "\u00a0",
       '" ',
+      '"  ',
       "' ",
       '"\t',
       '" "',
@@ -138,6 +139,8 @@ test("value rule covers raw line breaks, NBSP, spaced quotes and double-encoded 
       assert.ok(!out.includes(value), out);
       assert.ok(!JSON.parse(JSON.parse(out)).a.includes(value), out);
     }
+    const ndjson = '"x-access-token:"\n123\n"x-access-token:" \n"next"';
+    assert.equal(redactSensitiveTokens(ndjson), ndjson);
   }
 });
 
