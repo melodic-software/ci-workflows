@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { readLatestSimplifyCheckpoint } from "./automation-simplify-checkpoint.mjs";
+import {
+  collectPendingBatchCommits,
+  readLatestSimplifyCheckpoint,
+} from "./automation-simplify-checkpoint.mjs";
 import {
   isPrivateRepoWithoutReadToken,
   withBoundedRetry,
@@ -76,6 +79,7 @@ async function preparePrSimplifyContext({
     changedFilesTruncated:
       changedFiles.length >= PR_FILES_MAX_PAGES * COMMIT_FILES_PER_PAGE,
     mergesSinceLastRun: 1,
+    commitsSinceLastRun: 1,
     hoursSinceLastRun: 0,
     hasPriorRun: true,
     hasOpenSimplifyPr: false,
@@ -91,32 +95,6 @@ async function prepareBatchSimplifyContext({
   privateBrokerless,
   now,
 }) {
-  const commitsRes = await withBoundedRetry(() =>
-    github.rest.repos.listCommits({
-      ...context.repo,
-      sha: baseBranch,
-      per_page: 50,
-    }),
-  );
-  const headSha =
-    explicitHeadSha || String(commitsRes.data[0]?.sha || "").trim();
-  const windowCommits = [];
-  let lastTimestampIso = "";
-  let oldestPendingTimestampIso = "";
-  for (const item of commitsRes.data || []) {
-    const title = (item.commit?.message || "").split("\n")[0] || "";
-    if (/^chore\(simplify\):/u.test(title)) {
-      lastTimestampIso =
-        item.commit?.committer?.date || item.commit?.author?.date || "";
-      break;
-    }
-    const commitDate =
-      item.commit?.committer?.date || item.commit?.author?.date || "";
-    if (commitDate) {
-      oldestPendingTimestampIso = commitDate;
-    }
-    windowCommits.push({ sha: item.sha, title });
-  }
   const checkpoint = await readLatestSimplifyCheckpoint({
     github,
     context,
@@ -124,20 +102,17 @@ async function prepareBatchSimplifyContext({
     baseBranch,
     now,
   });
-  if (checkpoint && checkpoint.status === "clean") {
-    const idx = (commitsRes.data || []).findIndex(
-      (item) =>
-        String(item.sha || "")
-          .trim()
-          .toLowerCase() === checkpoint.headSha,
-    );
-    if (idx >= 0 && idx < windowCommits.length) {
-      windowCommits.length = idx;
-    }
-    if (checkpoint.recordedAt) lastTimestampIso = checkpoint.recordedAt;
-  }
+  const pending = await collectPendingBatchCommits({
+    github,
+    repo: context.repo,
+    baseBranch,
+    checkpoint,
+    withRetry: withBoundedRetry,
+  });
+  const headSha = explicitHeadSha || pending.headSha;
+  const windowCommits = pending.contextCommits;
   const changedFiles = new Set();
-  let changedFilesTruncated = false;
+  let changedFilesTruncated = pending.totalPendingCount > windowCommits.length;
   for (const entry of windowCommits) {
     for (let page = 1; page <= COMMIT_FILES_MAX_PAGES; page += 1) {
       const detail = await withBoundedRetry(() =>
@@ -181,12 +156,13 @@ async function prepareBatchSimplifyContext({
     commits: windowCommits,
     changedFiles: [...changedFiles].sort(),
     changedFilesTruncated,
-    mergesSinceLastRun: windowCommits.length,
+    mergesSinceLastRun: pending.totalPendingCount,
+    commitsSinceLastRun: pending.totalPendingCount,
     hoursSinceLastRun: computeElapsedHours(
-      lastTimestampIso || oldestPendingTimestampIso,
+      pending.lastTimestampIso || pending.oldestPendingTimestampIso,
       now(),
     ),
-    hasPriorRun: lastTimestampIso !== "",
+    hasPriorRun: pending.lastTimestampIso !== "",
     hasOpenSimplifyPr,
   };
 }
@@ -256,7 +232,7 @@ export async function prepareSimplifyContext({
     scope,
     manualDispatch: env.EVENT_NAME === "workflow_dispatch",
     mergesSinceLastRun: state.mergesSinceLastRun,
-    commitsSinceLastRun: state.commits.length,
+    commitsSinceLastRun: state.commitsSinceLastRun,
     hoursSinceLastRun: state.hoursSinceLastRun,
     hasPriorRun: state.hasPriorRun,
     hasOpenSimplifyPr: state.hasOpenSimplifyPr,

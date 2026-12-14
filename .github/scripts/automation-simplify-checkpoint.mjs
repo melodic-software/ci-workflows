@@ -212,3 +212,74 @@ export async function readLatestSimplifyCheckpoint({
   const recordedAt = sanitizeRecordedAt(parsed.recordedAt, now());
   return { headSha, status, recordedAt };
 }
+
+const COMMIT_LIST_PER_PAGE = 100;
+const COMMIT_LIST_MAX_PAGES = 5;
+const MAX_SIMPLIFY_CONTEXT_COMMITS = 50;
+
+export async function collectPendingBatchCommits({
+  github,
+  repo,
+  baseBranch,
+  checkpoint,
+  withRetry,
+}) {
+  const checkpointSha =
+    checkpoint?.status === "clean" ? checkpoint.headSha : "";
+  let headSha = "";
+  let totalPendingCount = 0;
+  let lastTimestampIso = "";
+  let oldestPendingTimestampIso = "";
+  const contextCommits = [];
+  let reachedBoundary = false;
+
+  for (let page = 1; page <= COMMIT_LIST_MAX_PAGES; page += 1) {
+    const res = await withRetry(() =>
+      github.rest.repos.listCommits({
+        ...repo,
+        sha: baseBranch,
+        per_page: COMMIT_LIST_PER_PAGE,
+        page,
+      }),
+    );
+    const batch = res?.data || [];
+    if (page === 1) {
+      headSha = String(batch[0]?.sha || "").trim();
+    }
+    for (const item of batch) {
+      const sha = String(item?.sha || "").trim();
+      const title = (item?.commit?.message || "").split("\n")[0] || "";
+      if (/^chore\(simplify\):/u.test(title)) {
+        lastTimestampIso =
+          item.commit?.committer?.date || item.commit?.author?.date || "";
+        reachedBoundary = true;
+        break;
+      }
+      if (checkpointSha && sha.toLowerCase() === checkpointSha) {
+        if (checkpoint?.recordedAt) {
+          lastTimestampIso = checkpoint.recordedAt;
+        }
+        reachedBoundary = true;
+        break;
+      }
+      const commitDate =
+        item?.commit?.committer?.date || item?.commit?.author?.date || "";
+      if (commitDate) {
+        oldestPendingTimestampIso = commitDate;
+      }
+      totalPendingCount += 1;
+      if (contextCommits.length < MAX_SIMPLIFY_CONTEXT_COMMITS) {
+        contextCommits.push({ sha, title });
+      }
+    }
+    if (reachedBoundary || batch.length < COMMIT_LIST_PER_PAGE) break;
+  }
+
+  return {
+    headSha,
+    contextCommits,
+    totalPendingCount,
+    lastTimestampIso,
+    oldestPendingTimestampIso,
+  };
+}
