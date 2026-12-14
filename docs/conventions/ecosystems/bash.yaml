@@ -5,6 +5,7 @@ build-cmd: null
 test-cmd: >-
   bash .github/actions/shellcheck/run.test.sh &&
   bash .github/actions/check-exec-bit/check-exec-bit.test.sh &&
+  bash .github/actions/check-line-endings/check-eol.test.sh &&
   bash .github/actions/lychee-offline/run.test.sh &&
   bash .github/actions/shfmt/run.test.sh &&
   bash .github/scripts/composite-run-shellcheck.test.sh &&

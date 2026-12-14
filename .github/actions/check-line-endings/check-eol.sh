@@ -3,6 +3,8 @@ set -euo pipefail
 
 read -r -d '' -a paths <<<"${PATHS:-.}" || true
 
+# A text file (text, text=auto, or any eol=, which sets text) is stored with LF in the index; eol=
+# sets only the working-tree ending: https://git-scm.com/docs/gitattributes#_eol
 drifted=()
 while IFS= read -r -d '' entry; do
   meta="${entry%%$'\t'*}"
@@ -10,14 +12,9 @@ while IFS= read -r -d '' entry; do
   i_eol="${meta%% *}"
   i_eol="${i_eol#i/}"
   attr="${meta#*attr/}"
-  [[ "$i_eol" == "-text" || "$i_eol" == "none" || -z "$i_eol" ]] && continue
-  want=""
-  if [[ "$attr" =~ (^|[[:space:]])eol=(lf|crlf)([[:space:]]|$) ]]; then
-    want="${BASH_REMATCH[2]}"
-  fi
-  if [[ -n "$want" && "$i_eol" != "$want" ]]; then
-    drifted+=("$file (index=$i_eol, expected=$want)")
-  fi
+  [[ "$i_eol" == crlf || "$i_eol" == mixed ]] || continue
+  [[ "$attr" == text* ]] || continue
+  drifted+=("$file (index=$i_eol, expected=lf)")
 done < <(git ls-files -z --eol -- "${paths[@]}")
 
 if [[ "${#drifted[@]}" -eq 0 ]]; then
