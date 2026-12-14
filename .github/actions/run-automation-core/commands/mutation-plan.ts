@@ -243,6 +243,7 @@ function handleBuildMutationPartitions(
     mutants: validMutants,
   });
   const partitions = partitionMutantCandidates(validMutants, settings);
+  const expectedPartitionIds = partitions.map((part) => part.partitionId);
   const partitionsDir =
     typeof payload.partitionsDir === "string" &&
     payload.partitionsDir.trim() !== ""
@@ -255,7 +256,7 @@ function handleBuildMutationPartitions(
   mkdirSync(partitionsDir, { recursive: true });
   writeFileSync(
     path.join(partitionsDir, "generation-chain.v1.json"),
-    `${JSON.stringify({ generation, mutants: validMutants, rejectedMutants }, null, 2)}\n`,
+    `${JSON.stringify({ generation, mutants: validMutants, rejectedMutants, expectedPartitionIds }, null, 2)}\n`,
   );
 
   const matrixItems = partitions.map((part) => {

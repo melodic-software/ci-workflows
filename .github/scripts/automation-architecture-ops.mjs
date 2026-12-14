@@ -29,11 +29,23 @@ export async function fetchOpenArchitectureIssues({
       const batch = Array.isArray(data) ? data : [];
       for (const item of batch) {
         if (item.pull_request) continue;
+        const labels = Array.isArray(item.labels)
+          ? item.labels
+              .map((label) =>
+                typeof label === "string"
+                  ? label
+                  : label && typeof label.name === "string"
+                    ? label.name
+                    : "",
+              )
+              .filter(Boolean)
+          : [];
         issues.push({
           number: item.number,
           title: item.title || "",
           state: item.state || state,
           body: typeof item.body === "string" ? item.body : "",
+          labels,
         });
       }
       if (batch.length < 50) break;

@@ -168,6 +168,7 @@ function handleMergeVerifyClassifyMutations(
   const genDoc = JSON.parse(readFileSync(generationPath, "utf8")) as {
     readonly generation: GenerationChainLink;
     readonly mutants: readonly MutantCandidate[];
+    readonly expectedPartitionIds?: readonly string[] | undefined;
   };
 
   const partitionReceipts = loadPartitionReceipts(payload);
@@ -197,6 +198,9 @@ function handleMergeVerifyClassifyMutations(
     generation: genDoc.generation,
     mutants: genDoc.mutants,
     partitionReceipts,
+    ...(genDoc.expectedPartitionIds === undefined
+      ? {}
+      : { expectedPartitionIds: genDoc.expectedPartitionIds }),
     mergeReceipt,
     classification: classificationLink,
     classifiedSurvivors: classifiedDigestInput,

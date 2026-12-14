@@ -130,6 +130,16 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
     }
   }
 
+  assert.notEqual(
+    mutDoc.jobs["triage-survivors"].with["partition-matrix"],
+    undefined,
+    "triage-survivors must use a distinct partition-matrix namespace to avoid structured-output artifact collisions",
+  );
+  assert.match(
+    String(mutDoc.jobs["triage-survivors"].with["partition-matrix"]),
+    /t01/,
+  );
+
   const policyPath = [STANDARDS_POLICY_CANDIDATE, ALT_STANDARDS_POLICY].find(
     (p) => fs.existsSync(p),
   );
@@ -186,6 +196,7 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
                       title: "[Architecture] Existing",
                       state: "open",
                       body: "body",
+                      labels: [{ name: "architecture" }],
                     },
                   ]
                 : [],
@@ -218,10 +229,17 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
             return { data: { id: 999 } };
           },
         },
+        repos: {
+          listPullRequestsAssociatedWithCommit: async () => ({
+            data: [{ number: 91, state: "open" }],
+          }),
+        },
       },
     };
     const context = {
       repo: { owner: "melodic-software", repo: "ci-workflows" },
+      payload: { pull_request: { number: 88 } },
+      sha: "deadbeef1234567890abcdef1234567890abcdef",
     };
 
     await fetchOpenArchitectureIssues({
@@ -231,6 +249,8 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
       env: { EXISTING_ISSUES_FILE: issuesOutFile },
     });
     assert.equal(outputs["open-issues-fetched"], "1");
+    const fetchedIssues = JSON.parse(fs.readFileSync(issuesOutFile, "utf8"));
+    assert.deepEqual(fetchedIssues[0]?.labels, ["architecture"]);
 
     await publishArchitectureProposals({
       github: mockGithub,
@@ -261,6 +281,29 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
     });
     assert.equal(outputs["published-comment-id"], "501");
     assert.equal(updatedComments.length, 1);
+
+    await publishMutationReport({
+      github: mockGithub,
+      context,
+      core,
+      env: {
+        COMMENT_BODY: "<!-- automation-run-mutation-tests -->\nEvent PR report",
+      },
+    });
+    assert.equal(outputs["published-comment-id"], "501");
+    assert.equal(updatedComments.length, 2);
+
+    await publishMutationReport({
+      github: mockGithub,
+      context: { repo: context.repo, sha: context.sha },
+      core,
+      env: {
+        HEAD_SHA: context.sha,
+        COMMENT_BODY:
+          "<!-- automation-run-mutation-tests -->\nCommit PR report",
+      },
+    });
+    assert.equal(updatedComments.length, 3);
 
     const payloadPath = path.join(tmpDir, "resolve-payload.json");
     const ghOutputPath = path.join(tmpDir, "github-output.txt");

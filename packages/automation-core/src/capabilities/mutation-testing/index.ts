@@ -34,8 +34,8 @@ export {
   type MutationChainVerificationInput,
   type MutationChainVerificationResult,
   type PartitionExecutionReceipt,
-  verifyMutationChain,
 } from "./mutation-chain.ts";
+export { verifyMutationChain } from "./mutation-chain-verifier.ts";
 export {
   type AgentMutantTriageEntry,
   type ClassifiedSurvivorRecord,

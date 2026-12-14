@@ -236,4 +236,32 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
   });
   assert.equal(tamperedVerify.valid, false);
   assert.ok(tamperedVerify.errors.length >= 2);
+
+  const emptyMergeReceipt = buildMergedExecutionReceipt({
+    partitionReceipts: [],
+  });
+  const emptyClassLink = buildClassificationChainLink({
+    mergeDigest: emptyMergeReceipt.chainDigest,
+    classifiedSurvivors: [],
+  });
+  const missingReceiptVerify = verifyMutationChain({
+    generation: gen,
+    mutants: validList,
+    partitionReceipts: [],
+    expectedPartitionIds: ["core"],
+    mergeReceipt: emptyMergeReceipt,
+    classification: emptyClassLink,
+    classifiedSurvivors: [],
+  });
+  assert.equal(missingReceiptVerify.valid, false);
+  assert.ok(
+    missingReceiptVerify.errors.some((msg) =>
+      msg.includes('Missing execution receipt for partition "core"'),
+    ),
+  );
+  assert.ok(
+    missingReceiptVerify.errors.some((msg) =>
+      msg.includes('Missing execution outcome for mutant "m-core-1"'),
+    ),
+  );
 });

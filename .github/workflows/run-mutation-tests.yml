@@ -424,6 +424,8 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: mutation-testing
       role: ${{ inputs.role }}
+      partition-matrix: ${{ format('{{"partition":[{{"id":"t01","partition_id":"pt01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.max-turns)) }}
+      partition-count: '1'
       use-metered-api-keys: ${{ needs.resolve-mutation-plan.outputs.use-metered-api-keys == 'true' }}
       prompt-file: packages/automation-core/src/capabilities/mutation-testing/mutation-test.md
       json-schema-file: packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json
@@ -548,6 +550,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           SUMMARY_FILE: ${{ steps.merge-payload.outputs.summary-file }}
+          HEAD_SHA: ${{ inputs.head-sha || github.sha }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: mutation:publish-report

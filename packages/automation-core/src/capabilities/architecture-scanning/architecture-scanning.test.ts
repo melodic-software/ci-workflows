@@ -224,4 +224,31 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
   });
   assert.match(summary.cardMarkdown, /<!-- automation-scan-architecture -->/);
   assert.match(summary.stepSummaryMarkdown, /sealed-architecture-disclosures/);
+
+  const unrelatedFiltered = planArchitectureProposals({
+    candidates: [
+      {
+        title: "Consolidate helper A",
+        summary: "Unify helper modules.",
+        rationale: "Reduces duplication.",
+        targetPaths: ["src/helper.ts"],
+        evidence: ["src/helper.ts:5"],
+        acceptanceCriteria: ["Single helper."],
+        category: "duplication",
+        securitySensitive: false,
+      },
+    ],
+    existingIssues: Array.from({ length: 12 }, (_, idx) => ({
+      number: 100 + idx,
+      state: "open",
+      title: `Unrelated bug report #${idx}`,
+      body: "Ordinary defect without architecture marker.",
+      labels: ["bug"],
+    })),
+    maxOpenIssues: 2,
+    maxProposalsPerRun: 2,
+  });
+  assert.equal(unrelatedFiltered.openIssueCount, 0);
+  assert.equal(unrelatedFiltered.issueSlotsAvailable, 2);
+  assert.equal(unrelatedFiltered.accepted.length, 1);
 });

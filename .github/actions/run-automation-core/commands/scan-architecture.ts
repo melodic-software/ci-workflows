@@ -166,11 +166,25 @@ function readExistingIssues(
     if (typeof rec.number !== "number" || typeof rec.title !== "string") {
       continue;
     }
+    const labels = Array.isArray(rec.labels)
+      ? rec.labels
+          .map((item) =>
+            typeof item === "string"
+              ? item
+              : typeof item === "object" &&
+                  item !== null &&
+                  typeof (item as { readonly name?: unknown }).name === "string"
+                ? (item as { readonly name: string }).name
+                : "",
+          )
+          .filter((name) => name !== "")
+      : undefined;
     issues.push({
       number: rec.number,
       title: rec.title,
       state: typeof rec.state === "string" ? rec.state : "open",
       ...(typeof rec.body === "string" ? { body: rec.body } : {}),
+      ...(labels && labels.length > 0 ? { labels } : {}),
     });
   }
   return issues;

@@ -58,6 +58,8 @@ export interface ArchitectureSummaryCardInput {
 }
 
 const FP_MARKER_PATTERN = /<!--\s*automation-arch-fp:([0-9a-f]{8,16})\s*-->/u;
+const SCAN_MARKER = "<!-- automation-scan-architecture -->";
+const GENERIC_PROPOSAL_LABELS = new Set(["automation", "proposal"]);
 
 export function normalizeProposalTitleKey(title: string): string {
   return title
@@ -128,8 +130,33 @@ export function renderArchitectureProposalIssue(
   ].join("\n");
 }
 
+function isArchitectureProposalIssue(
+  issue: ExistingArchitectureIssue,
+  configuredLabels: readonly string[],
+): boolean {
+  if (
+    issue.body !== undefined &&
+    (issue.body.includes(SCAN_MARKER) || FP_MARKER_PATTERN.test(issue.body))
+  ) {
+    return true;
+  }
+  if (/^\[(?:arch(?:itecture)?|scan)\]/iu.test(issue.title)) {
+    return true;
+  }
+  const trackedLabels = new Set(
+    configuredLabels
+      .map((l) => l.trim().toLowerCase())
+      .filter((l) => l !== "" && !GENERIC_PROPOSAL_LABELS.has(l)),
+  );
+  trackedLabels.add("architecture");
+  return (issue.labels ?? []).some((label) =>
+    trackedLabels.has(label.trim().toLowerCase()),
+  );
+}
+
 function collectKnownFingerprintsAndTitles(
   existingIssues: readonly ExistingArchitectureIssue[],
+  configuredLabels: readonly string[],
 ): {
   readonly openCount: number;
   readonly fingerprints: Set<string>;
@@ -140,7 +167,10 @@ function collectKnownFingerprintsAndTitles(
   const normalizedTitles = new Set<string>();
 
   for (const issue of existingIssues) {
-    if (issue.state === "open") {
+    if (
+      issue.state === "open" &&
+      isArchitectureProposalIssue(issue, configuredLabels)
+    ) {
       openCount += 1;
     }
     normalizedTitles.add(normalizeProposalTitleKey(issue.title));
@@ -169,7 +199,7 @@ export function planArchitectureProposals(
       : ["architecture", "proposal", "automation"];
 
   const { openCount, fingerprints, normalizedTitles } =
-    collectKnownFingerprintsAndTitles(input.existingIssues);
+    collectKnownFingerprintsAndTitles(input.existingIssues, baseLabels);
   const slotsAvailable = Math.max(0, maxOpen - openCount);
   const runBudget = Math.min(slotsAvailable, maxPerRun);
 
