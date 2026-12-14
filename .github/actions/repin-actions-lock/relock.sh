@@ -69,7 +69,7 @@ copy_with_lock() {
 # Only a run without --relock keeps the locked commit of every other branch and partial version:
 # https://github.com/github/gh-actions-lock/blob/v0.5.1/docs/troubleshooting.md#ref-moved
 run_advance() {
-  if [[ ! -f "$lockfile" ]] || ! grep -qiF "    '$repository@" "$lockfile"; then
+  if [[ ! -f "$lockfile" ]] || ! grep -qiF "$repository@" "$lockfile"; then
     emit_output changed false
     return 0
   fi
@@ -91,7 +91,7 @@ run_advance() {
     die 1 "no workflow or action uses $repository, but the lock does"
   "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" ||
     die 1 "could not drop $repository from the lock"
-  ! grep -qiF "    '$repository@" "$lockfile" ||
+  ! grep -qiF "$repository@" "$lockfile" ||
     die 1 "the lock still holds $repository after its uses were dropped"
   cp -- "$lockfile" "$scratch/without"
 

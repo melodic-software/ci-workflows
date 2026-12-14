@@ -116,6 +116,7 @@ function advance(
     failVerifyCall,
     driftOn,
     locked = true,
+    quoted = true,
   } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advance-lock-"));
@@ -140,7 +141,8 @@ function advance(
     ".github/workflows/not-locked.yml",
     "jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@v7\n",
   );
-  const before = renderLock(committed);
+  const rendered = renderLock(committed);
+  const before = quoted ? rendered : rendered.replaceAll("'", "");
   if (locked) write(LOCK, before);
 
   const binary = path.join(dir, "gh-actions-lock");
@@ -218,6 +220,10 @@ test("a lock without a ci-workflows entry stays byte-identical and never runs th
   assert.equal(result.after, result.before);
   assert.equal(result.calls, "");
   assert.equal(result.output, "changed=false\n");
+});
+
+test("a ci-workflows entry in a lock layout it cannot read blocks instead of passing as current", (t) => {
+  assertBlocked(advance(t, { quoted: false }), /lists no workflows/u);
 });
 
 test("a target without a lock gets none", (t) => {
