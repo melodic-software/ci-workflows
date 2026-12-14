@@ -579,7 +579,7 @@ fs.writeFileSync(payloadPath, "ok\\n", "utf8");
 });
 
 /**
- * Pack a stand-in `vitest` into a private npm cache so `npm ci --offline` can install it
+ * Pack a stand-in `vitest` into a private npm cache so `npm ci --prefer-offline` installs it
  * from a lockfile entry that names the public registry tarball.
  * @param {string} workDir
  */
@@ -678,7 +678,7 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         env: {
           ...gitEnv,
           npm_config_cache: cacheDir,
-          npm_config_offline: "true",
+          npm_config_prefer_offline: "true",
           RUNNER_TEMP: workDir,
         },
       });
