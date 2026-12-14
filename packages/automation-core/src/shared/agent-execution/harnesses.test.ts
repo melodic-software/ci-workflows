@@ -318,3 +318,77 @@ test("capability translation, D4 manifest subset, and provider credential bindin
   assert.equal(stageCfg.harness, "codex-cli");
   assert.equal(stageCfg.model, "gpt-5.4");
 });
+
+test("claude-code driver enforces sandbox settings and blockOutsideReads; other harnesses reject blockOutsideReads", () => {
+  const claude = HARNESS_DRIVERS["claude-code"];
+  const readSettings = (args: readonly string[] | undefined) => {
+    const idx = (args ?? []).indexOf("--settings");
+    return JSON.parse(fs.readFileSync((args ?? [])[idx + 1] ?? "", "utf8"));
+  };
+  const sandboxed = claude.prepareInvocation({
+    invocation: makeInvocation({
+      blockOutsideReads: true,
+      sandbox: {
+        workspaceDir: process.cwd(),
+        allowNetworkHosts: [],
+        readOnlyPaths: [],
+        mode: "bwrap",
+      },
+    }),
+    promptText: "Inspect workspace.",
+  });
+  try {
+    const parsed = readSettings(sandboxed.args);
+    assert.equal(parsed.sandbox?.enabled, true);
+    assert.equal(parsed.sandbox?.allowUnsandboxedCommands, false);
+    assert.equal(parsed.sandbox?.failIfUnavailable, true);
+    assert.deepEqual(parsed.sandbox?.network?.allowedDomains, [
+      "github.com",
+      "api.github.com",
+    ]);
+    assert.equal(parsed.permissions?.blockReadsOutsideWorkingDirectories, true);
+  } finally {
+    sandboxed.cleanup();
+  }
+
+  const external = claude.prepareInvocation({
+    invocation: makeInvocation({
+      sandbox: {
+        workspaceDir: process.cwd(),
+        allowNetworkHosts: [],
+        readOnlyPaths: [],
+        mode: "external",
+      },
+    }),
+    promptText: "Inspect workspace externally.",
+  });
+  try {
+    const parsed = readSettings(external.args);
+    assert.equal(parsed.sandbox, undefined);
+    assert.equal(
+      parsed.permissions?.blockReadsOutsideWorkingDirectories,
+      undefined,
+    );
+  } finally {
+    external.cleanup();
+  }
+
+  for (const harnessId of [
+    "codex-cli",
+    "gemini-cli",
+    "opencode",
+    "openai-compatible-http",
+  ] as const) {
+    assert.throws(
+      () =>
+        HARNESS_DRIVERS[harnessId].prepareInvocation({
+          invocation: makeInvocation({
+            model: "gpt-5.4",
+            blockOutsideReads: true,
+          }),
+          promptText: "Inspect workspace.",
+        }),
+      SecurityGuardError,
+    );
+  }
+});

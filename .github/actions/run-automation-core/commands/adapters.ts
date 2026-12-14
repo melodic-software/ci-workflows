@@ -205,7 +205,18 @@ async function handleInvokeAgentAdapter(
     payload.timeoutMs > 0
       ? payload.timeoutMs
       : undefined;
-  const sandboxMode = payload.sandboxMode === "bwrap" ? "bwrap" : "external";
+  const sandboxMode: "bwrap" | "external" =
+    payload.sandboxMode === "external" || payload.sandbox === false
+      ? "external"
+      : "bwrap";
+  const blockOutsideReads = payload.blockOutsideReads === true;
+  const allowNetworkHosts = Array.isArray(payload.allowNetworkHosts)
+    ? toStringArray(payload.allowNetworkHosts)
+    : meta.id === "openai"
+      ? ["api.openai.com"]
+      : meta.id === "google"
+        ? ["generativelanguage.googleapis.com"]
+        : [];
   const traceparent =
     typeof payload.traceparent === "string" && payload.traceparent !== ""
       ? payload.traceparent
@@ -279,9 +290,10 @@ async function handleInvokeAgentAdapter(
       allowedTools,
       ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
       ...(permissionMode !== undefined ? { permissionMode } : {}),
+      ...(blockOutsideReads ? { blockOutsideReads: true } : {}),
       sandbox: {
         workspaceDir: workingDir,
-        allowNetworkHosts: [],
+        allowNetworkHosts,
         readOnlyPaths: [],
         mode: sandboxMode,
       },

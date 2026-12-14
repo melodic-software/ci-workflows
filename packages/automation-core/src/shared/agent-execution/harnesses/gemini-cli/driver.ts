@@ -5,6 +5,7 @@
 
 import {
   assertAllowedEffectsMatched,
+  assertOutsideReadRestrictionSupported,
   resolveToolsForHarness,
 } from "../../capabilities.ts";
 import {
@@ -36,6 +37,7 @@ export const geminiCliDriver: HarnessDriver = Object.freeze({
     const { invocation } = input;
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatched(invocation, allowedEffects);
+    assertOutsideReadRestrictionSupported(invocation, "gemini-cli");
 
     const layout = createIsolatedHomeLayout(input.tempRootDir);
     const stage = invocation.stage ?? "execution";

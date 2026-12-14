@@ -824,3 +824,25 @@ test("reusable workflows never invoke .github/scripts directly from caller works
   });
   assert.match(fs.readFileSync(outFile, "utf8"), /^should-normalize=false$/mu);
 });
+
+test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into invoke-agent-adapter", () => {
+  const { parseWorkflow } = require("./workflow-yaml.cjs");
+  const wf = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/_execute-agent.yml"),
+      "utf8",
+    ),
+  );
+  const adapterStep = Object.values(wf.jobs)
+    .flatMap((j) => j.steps || [])
+    .find((s) => s.id === "adapter");
+  assert.ok(adapterStep?.env, "expected adapter step env");
+  assert.equal(
+    adapterStep.env.AUTOMATION_INVOKE_SANDBOX,
+    `\${{ inputs.sandbox }}`,
+  );
+  assert.equal(
+    adapterStep.env.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
+    `\${{ inputs.block-outside-reads }}`,
+  );
+});

@@ -112,3 +112,16 @@ export function assertAllowedEffectsMatched(
     }
   }
 }
+
+/** Rejects `blockOutsideReads` on harnesses that lack native working-directory read enforcement. */
+export function assertOutsideReadRestrictionSupported(
+  invocation: AgentInvocation,
+  harness: HarnessId,
+): void {
+  if (invocation.blockOutsideReads === true && harness !== "claude-code") {
+    throw new SecurityGuardError(
+      "UNSUPPORTED_OUTSIDE_READ_RESTRICTION",
+      `harness "${harness}" cannot enforce blockOutsideReads`,
+    );
+  }
+}

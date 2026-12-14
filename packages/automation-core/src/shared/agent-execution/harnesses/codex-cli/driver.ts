@@ -6,6 +6,7 @@
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 import {
   assertAllowedEffectsMatched,
+  assertOutsideReadRestrictionSupported,
   resolveToolsForHarness,
 } from "../../capabilities.ts";
 import {
@@ -40,6 +41,7 @@ export const codexCliDriver: HarnessDriver = Object.freeze({
     }
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatched(invocation, allowedEffects);
+    assertOutsideReadRestrictionSupported(invocation, "codex-cli");
 
     const layout = createIsolatedHomeLayout(input.tempRootDir);
     const stage = invocation.stage ?? "execution";

@@ -98,6 +98,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-supersecret-value-123456";
   let capturedArgs: readonly string[] = [];
   let capturedHome = "";
+  let capturedSettings: Record<string, unknown> = {};
 
   try {
     const promptPath = path.join(tmp, "prompt.md");
@@ -122,6 +123,14 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
       runProcess: async (_cmd, args, opts) => {
         capturedArgs = args;
         capturedHome = opts.env.HOME ?? "";
+        const settingsIdx = args.indexOf("--settings");
+        const settingsFile =
+          settingsIdx >= 0 ? args[settingsIdx + 1] : undefined;
+        if (settingsFile !== undefined) {
+          capturedSettings = JSON.parse(
+            readFileSync(settingsFile, "utf8"),
+          ) as Record<string, unknown>;
+        }
         return {
           exitCode: 0,
           stdout: `${JSON.stringify({
@@ -146,6 +155,7 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
         workingDir: process.cwd(),
         tools: ["Read", "Grep"],
         allowedTools: ["Read", "Grep"],
+        blockOutsideReads: true,
       },
     });
 
@@ -154,6 +164,26 @@ test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv ou
     assert.ok(capturedArgs.includes("--tools"));
     assert.ok(capturedArgs.some((a) => a.includes("Read,Grep")));
     assert.notEqual(capturedHome, process.env.HOME);
+    assert.equal(
+      (capturedSettings.sandbox as { enabled?: boolean } | undefined)?.enabled,
+      true,
+    );
+    assert.equal(
+      (
+        capturedSettings.sandbox as
+          | { allowUnsandboxedCommands?: boolean }
+          | undefined
+      )?.allowUnsandboxedCommands,
+      false,
+    );
+    assert.equal(
+      (
+        capturedSettings.permissions as
+          | { blockReadsOutsideWorkingDirectories?: boolean }
+          | undefined
+      )?.blockReadsOutsideWorkingDirectories,
+      true,
+    );
     const structuredPath = res.outputs["structured-output-file"] ?? "";
     assert.deepEqual(JSON.parse(readFileSync(structuredPath, "utf8")), {
       verdict: "pass",

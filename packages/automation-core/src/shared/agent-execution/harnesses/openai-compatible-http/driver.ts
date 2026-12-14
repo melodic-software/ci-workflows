@@ -4,7 +4,10 @@
  */
 
 import { validateOtlpEndpoint } from "#shared/telemetry/index.ts";
-import { assertAllowedEffectsMatched } from "../../capabilities.ts";
+import {
+  assertAllowedEffectsMatched,
+  assertOutsideReadRestrictionSupported,
+} from "../../capabilities.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
@@ -29,6 +32,7 @@ export const openaiCompatibleHttpDriver: HarnessDriver = Object.freeze({
     const { invocation } = input;
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatched(invocation, allowedEffects);
+    assertOutsideReadRestrictionSupported(invocation, "openai-compatible-http");
 
     const layout = createIsolatedHomeLayout(input.tempRootDir);
     const stage = invocation.stage ?? "execution";

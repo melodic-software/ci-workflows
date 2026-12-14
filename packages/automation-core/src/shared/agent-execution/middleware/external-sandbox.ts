@@ -7,7 +7,10 @@ import { buildSandboxCommand } from "../sandbox.ts";
 import type { ExecutionMiddleware } from "./types.ts";
 
 export const withExternalSandbox: ExecutionMiddleware = async (ctx, next) => {
+  const usesNativeClaudeSandbox =
+    ctx.harness === "claude-code" && ctx.invocation.sandbox.mode !== "external";
   if (
+    !usesNativeClaudeSandbox &&
     ctx.transportRequest.kind === "process" &&
     ctx.transportRequest.command !== undefined
   ) {

@@ -140,6 +140,15 @@ export function readInvokePayload(
     10,
   );
   const fallbackReadyRaw = (e.AUTOMATION_INVOKE_FALLBACK_READY || "").trim();
+  const sandbox = e.AUTOMATION_INVOKE_SANDBOX !== "false";
+  const sandboxModeRaw = (e.AUTOMATION_INVOKE_SANDBOX_MODE || "").trim();
+  const sandboxMode =
+    sandboxModeRaw === "bwrap" || sandboxModeRaw === "external"
+      ? sandboxModeRaw
+      : sandbox
+        ? "bwrap"
+        : "external";
+  const blockOutsideReads = e.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS === "true";
   return {
     providerId: e.AUTOMATION_INVOKE_PROVIDER_ID || "claude",
     harness: e.AUTOMATION_INVOKE_HARNESS || "",
@@ -163,6 +172,9 @@ export function readInvokePayload(
     tools: splitNonEmptyLines(e.AUTOMATION_INVOKE_TOOLS),
     allowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_ALLOWED_TOOLS),
     disallowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_DISALLOWED_TOOLS),
+    sandbox,
+    sandboxMode,
+    blockOutsideReads,
     trustedPromptsOnly: e.AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY === "true",
     exportPatchOnSuccess: e.AUTOMATION_INVOKE_EXPORT_PATCH === "true",
     traceparent: e.AUTOMATION_INVOKE_TRACEPARENT || "",

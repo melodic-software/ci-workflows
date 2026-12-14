@@ -111,14 +111,35 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       "home/.claude/manifest.json",
       JSON.stringify(subset, null, 2),
     );
+    const sandboxEnabled = invocation.sandbox.mode !== "external";
+    const allowedDomains = [
+      ...new Set([
+        "github.com",
+        "api.github.com",
+        ...invocation.sandbox.allowNetworkHosts,
+      ]),
+    ];
     const settingsPath = layout.writeFile(
       "home/.claude/settings.json",
       JSON.stringify(
         {
           disableAllHooks: true,
           cleanupPeriodDays: 1,
+          ...(sandboxEnabled
+            ? {
+                sandbox: {
+                  enabled: true,
+                  allowUnsandboxedCommands: false,
+                  failIfUnavailable: true,
+                  network: { allowedDomains },
+                },
+              }
+            : {}),
           permissions: {
             defaultMode: invocation.permissionMode ?? "acceptEdits",
+            ...(invocation.blockOutsideReads === true
+              ? { blockReadsOutsideWorkingDirectories: true }
+              : {}),
           },
         },
         null,

@@ -370,6 +370,8 @@ jobs:
           AUTOMATION_INVOKE_TOOLS: ${{ inputs.tools }}
           AUTOMATION_INVOKE_ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
           AUTOMATION_INVOKE_DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
+          AUTOMATION_INVOKE_SANDBOX: ${{ inputs.sandbox }}
+          AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS: ${{ inputs.block-outside-reads }}
           AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}
           AUTOMATION_INVOKE_EXPORT_PATCH: ${{ inputs.export-patch }}
           AUTOMATION_INVOKE_FALLBACK_READY: ${{ inputs.fallback-ready }}
