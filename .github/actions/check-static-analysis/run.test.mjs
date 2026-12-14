@@ -641,8 +641,16 @@ test("biome resolves a new test file's imports from the dependencies of the pack
    * @param {string} lock
    * @param {string} [headManifest] a `pkg/package.json` the change writes over the base one
    * @param {boolean} [brokenLink] start with a `pkg/node_modules` link to a missing directory
+   * @param {string} [baseRef] the base ref the check compares against
+   * @param {string} [defaultBranch] the repository's default branch from the event context
    */
-  const run = (lock, headManifest, brokenLink = false) => {
+  const run = (
+    lock,
+    headManifest,
+    brokenLink = false,
+    baseRef = "main",
+    defaultBranch = "main",
+  ) => {
     const { dir, gitEnv } = createGitFixture({
       "biome.json": JSON.stringify({
         root: true,
@@ -687,9 +695,10 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         tool: "biome",
         rootDir: dir,
         mode: "auto",
-        baseRef: "HEAD",
+        baseRef,
         env: {
           ...gitEnv,
+          STATIC_ANALYSIS_DEFAULT_BRANCH: defaultBranch,
           npm_config_cache: path.join(workDir, "ignored-npm-cache"),
           npm_config_prefer_offline: "true",
           RUNNER_TEMP: workDir,
@@ -728,6 +737,23 @@ test("biome resolves a new test file's imports from the dependencies of the pack
     assert.ok(
       edited.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"),
     );
+
+    const registryLock = lockFor(
+      "https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz",
+    );
+    for (const [baseRef, defaultBranch] of [
+      ["HEAD", "main"],
+      ["main", "trunk"],
+    ]) {
+      const otherBase = run(
+        registryLock,
+        undefined,
+        false,
+        baseRef,
+        defaultBranch,
+      );
+      assert.equal(otherBase.ok, false, `${baseRef} vs ${defaultBranch}`);
+    }
 
     const refused = run(
       lockFor("https://example.invalid/vitest-0.0.1-fixture.tgz"),

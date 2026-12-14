@@ -7,10 +7,9 @@ import { test } from "node:test";
 
 import {
   installTouchedPackageDependencies,
-  lockfileProblem,
-  manifestProblem,
   touchedNpmPackages,
 } from "./tools/package-deps.mjs";
+import { lockfileProblem, manifestProblem } from "./tools/package-policy.mjs";
 
 const INTEGRITY = `sha512-${"A".repeat(86)}==`;
 
@@ -46,6 +45,14 @@ function baseRepo(files) {
   execFileSync("git", ["commit", "-q", "-m", "base"], { cwd: dir, env });
   return dir;
 }
+
+const ALL_ALLOW = [
+  "allow-git",
+  "allow-remote",
+  "allow-file",
+  "allow-directory",
+];
+const DEFAULT_BASE = { ref: "HEAD", branch: "main", defaultBranch: "main" };
 
 /** @param {string} name */
 const emptyLock = (name) =>
@@ -350,7 +357,7 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
     const lines = [];
     const { installed, links } = installTouchedPackageDependencies(
       dir,
-      "HEAD",
+      DEFAULT_BASE,
       [
         "broken/a.ts",
         "done/a.ts",
@@ -431,10 +438,11 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
 
 /**
  * A base repository with one dependency-free package per name in `pkgs`, each with a
- * changed `a.ts`, and a stand-in `npm` on PATH that knows the `known` allow settings,
- * logs each `config` call and records the arguments of each `ci` call.
+ * changed `a.ts`, and a stand-in `npm` on PATH that knows the `known` allow settings
+ * (`null`: its `config` call fails), logs each `config` call and records the arguments of
+ * each `ci` call.
  * @param {readonly string[]} pkgs
- * @param {readonly string[]} known
+ * @param {readonly string[] | null} known
  */
 function stubNpmRepo(pkgs, known) {
   const dir = baseRepo(
@@ -449,13 +457,13 @@ function stubNpmRepo(pkgs, known) {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
   const knownCase =
-    known.length > 0 ? `${known.join("|")}) echo "$k=none" ;; ` : "";
+    known && known.length > 0 ? `${known.join("|")}) echo "$k=none" ;; ` : "";
   fs.writeFileSync(
     path.join(bin, "npm"),
     [
       "#!/bin/sh",
       'log="$(dirname "$0")"',
-      `if [ "$1" = config ]; then echo x >> "$log/config-calls"; shift 2; for k in "$@"; do v="$(printenv "npm_config_$(echo "$k" | tr - _)")"; if [ -n "$v" ]; then echo "$k=$v"; continue; fi; case "$k" in ${knownCase}*) echo "$k=undefined" ;; esac; done; exit 0; fi`,
+      `if [ "$1" = config ]; then echo x >> "$log/config-calls"; ${known ? "" : "exit 1; "}shift 2; for k in "$@"; do v="$(printenv "npm_config_$(echo "$k" | tr - _)")"; if [ -n "$v" ]; then echo "$k=$v"; continue; fi; case "$k" in ${knownCase}*) echo "$k=undefined" ;; esac; done; exit 0; fi`,
       'echo "$@" >> "$log/ci-args"',
       "",
     ].join("\n"),
@@ -473,48 +481,84 @@ function stubNpmRepo(pkgs, known) {
   return { dir, env, read };
 }
 
-test("installTouchedPackageDependencies passes each allow setting the runner's npm knows", {
+test("installTouchedPackageDependencies installs only with an npm that knows every allow setting", {
   skip: process.platform === "win32",
 }, () => {
   const ci =
-    "ci --workspaces=false --ignore-scripts --no-audit --no-fund --fetch-timeout=30000 --fetch-retries=1";
-  for (const [known, flags, lines] of [
-    [
-      ["allow-git", "allow-remote", "allow-file", "allow-directory"],
-      " --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none",
-      [],
-    ],
+    "ci --workspaces=false --ignore-scripts --no-audit --no-fund --fetch-timeout=30000 --fetch-retries=1 --allow-git=none --allow-remote=none --allow-file=none --allow-directory=none";
+  const skipped = (reason) => [
+    `[warn] biome: dependencies of a not installed: ${reason}`,
+    `[warn] biome: dependencies of b not installed: ${reason}`,
+  ];
+  for (const [known, installedPkgs, ciArgs, lines] of [
+    [ALL_ALLOW, ["a", "b"], [ci, ci], []],
     [
       ["allow-git", "allow-file"],
-      " --allow-git=none --allow-file=none",
-      [
-        "[warn] biome: dependencies of a: this npm does not know allow-remote, allow-directory, so it ran without them",
-        "[warn] biome: dependencies of b: this npm does not know allow-remote, allow-directory, so it ran without them",
-      ],
+      [],
+      [],
+      skipped("this npm does not know allow-remote, allow-directory"),
     ],
     [
       [],
-      "",
-      [
-        "[warn] biome: dependencies of a: this npm does not know allow-git, allow-remote, allow-file, allow-directory, so it ran without them",
-        "[warn] biome: dependencies of b: this npm does not know allow-git, allow-remote, allow-file, allow-directory, so it ran without them",
-      ],
+      [],
+      [],
+      skipped(
+        "this npm does not know allow-git, allow-remote, allow-file, allow-directory",
+      ),
     ],
+    [null, [], [], skipped("npm could not report its allow-git settings")],
   ]) {
     const { dir, env, read } = stubNpmRepo(["a", "b"], known);
     try {
       const out = [];
       const { installed } = installTouchedPackageDependencies(
         dir,
-        "HEAD",
+        DEFAULT_BASE,
         ["a/a.ts", "b/a.ts"],
         { ...env, npm_config_allow_git: "all", NPM_CONFIG_ALLOW_FILE: "all" },
         { log: (line) => out.push(line) },
       );
-      assert.deepEqual(installed, ["a", "b"]);
-      assert.deepEqual(read("ci-args"), [`${ci}${flags}`, `${ci}${flags}`]);
+      assert.deepEqual(installed, installedPkgs, JSON.stringify(known));
+      assert.deepEqual(read("ci-args"), ciArgs);
       assert.equal(read("config-calls").length, 1, "probed once per run");
       assert.deepEqual(out, lines);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test("installTouchedPackageDependencies installs only when the base is the default branch", {
+  skip: process.platform === "win32",
+}, () => {
+  for (const [base, line] of [
+    [
+      { ref: "HEAD", branch: "feature", defaultBranch: "main" },
+      "[warn] biome: dependencies not installed: the base branch (feature) is not the repository's default branch (main)",
+    ],
+    [
+      { ref: "HEAD", branch: "main", defaultBranch: "" },
+      "[warn] biome: dependencies not installed: the base branch (main) is not the repository's default branch (unknown)",
+    ],
+    [
+      { ref: "HEAD", branch: "", defaultBranch: "" },
+      "[warn] biome: dependencies not installed: the base branch (none) is not the repository's default branch (unknown)",
+    ],
+  ]) {
+    const { dir, env, read } = stubNpmRepo(["pkg"], ALL_ALLOW);
+    try {
+      const lines = [];
+      const { installed } = installTouchedPackageDependencies(
+        dir,
+        base,
+        ["pkg/a.ts"],
+        env,
+        { log: (l) => lines.push(l) },
+      );
+      assert.deepEqual(installed, []);
+      assert.deepEqual(lines, [line]);
+      assert.deepEqual(read("config-calls"), []);
+      assert.deepEqual(read("ci-args"), []);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -530,7 +574,7 @@ test("installTouchedPackageDependencies installs nothing without RUNNER_TEMP", {
     const { RUNNER_TEMP: _unused, ...noTemp } = env;
     const { installed } = installTouchedPackageDependencies(
       dir,
-      "HEAD",
+      DEFAULT_BASE,
       ["pkg/a.ts"],
       noTemp,
       { log: (line) => lines.push(line) },
@@ -548,21 +592,26 @@ test("installTouchedPackageDependencies installs nothing without RUNNER_TEMP", {
 test("installTouchedPackageDependencies rechecks the budget after probing npm", {
   skip: process.platform === "win32",
 }, () => {
-  const { dir, env, read } = stubNpmRepo(["pkg"], ["allow-git"]);
-  try {
-    const clock = [0, 1, 1, 120_000];
-    const lines = [];
-    installTouchedPackageDependencies(dir, "HEAD", ["pkg/a.ts"], env, {
-      log: (line) => lines.push(line),
-      now: () => clock.shift() ?? 120_000,
-    });
-    assert.deepEqual(lines, [
-      "[warn] biome: dependencies of pkg not installed: the dependency install time budget is used up",
-    ]);
-    assert.equal(read("config-calls").length, 1);
-    assert.deepEqual(read("ci-args"), []);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  for (const [times, probes] of [
+    [[0, 1, 1, 120_000], 1],
+    [[0, 1, 120_000], 0],
+  ]) {
+    const { dir, env, read } = stubNpmRepo(["pkg"], ALL_ALLOW);
+    try {
+      const clock = [...times];
+      const lines = [];
+      installTouchedPackageDependencies(dir, DEFAULT_BASE, ["pkg/a.ts"], env, {
+        log: (line) => lines.push(line),
+        now: () => clock.shift() ?? 120_000,
+      });
+      assert.deepEqual(lines, [
+        "[warn] biome: dependencies of pkg not installed: the dependency install time budget is used up",
+      ]);
+      assert.equal(read("config-calls").length, probes, JSON.stringify(times));
+      assert.deepEqual(read("ci-args"), []);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   }
 });
 
@@ -576,10 +625,16 @@ test("installTouchedPackageDependencies shares a two-minute budget across packag
   const run = (times) => {
     const clock = [...times];
     const lines = [];
-    installTouchedPackageDependencies(dir, "HEAD", ["pkg/a.ts"], process.env, {
-      log: (line) => lines.push(line),
-      now: () => clock.shift() ?? 0,
-    });
+    installTouchedPackageDependencies(
+      dir,
+      DEFAULT_BASE,
+      ["pkg/a.ts"],
+      process.env,
+      {
+        log: (line) => lines.push(line),
+        now: () => clock.shift() ?? 0,
+      },
+    );
     return lines;
   };
   try {

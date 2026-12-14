@@ -169,7 +169,11 @@ export function checkBiome(ctx) {
     changed && snapshot.resolvedBaseRef
       ? installTouchedPackageDependencies(
           rootDir,
-          snapshot.resolvedBaseRef,
+          {
+            ref: snapshot.resolvedBaseRef,
+            branch: snapshot.baseRef,
+            defaultBranch: env.STATIC_ANALYSIS_DEFAULT_BRANCH || "",
+          },
           changed,
           env,
         )
