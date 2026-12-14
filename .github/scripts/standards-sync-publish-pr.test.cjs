@@ -783,3 +783,75 @@ test("a create-pull-request retry that finds the PR its rate-limited first attem
     );
     assert.equal(run.outputs["pull-request-number"], "17");
   }));
+
+test("a sync branch that moves while a rate-limited reset waits is re-read and left as pushed", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({
+      branchHead: "d".repeat(40),
+      headCommit: {
+        tree: { sha: "f".repeat(40) },
+        parents: [{ sha: prepared.baseSha }],
+      },
+    });
+    let resets = 0;
+    fake.github.rest.git.getRef = async (args) => {
+      fake.calls.push({ name: "getRef", args });
+      return { data: { object: { sha: (resets > 0 ? "9" : "d").repeat(40) } } };
+    };
+    fake.github.rest.git.updateRef = async (args) => {
+      resets += 1;
+      fake.calls.push({ name: "updateRef", args });
+      throw limitError(429, { "retry-after": "5" });
+    };
+    const run = await runPublish(root, prepared, fake);
+    assertQuiet(run.logs);
+    assert.equal(resets, 1);
+    assert.ok(run.sleeps.includes(5000), String(run.sleeps));
+    assert.ok(!callNames(run.calls).includes("pulls.create"));
+    assert.match(
+      run.logs,
+      /failed: Publishing the sync PR stopped: the sync branch moved from d{40} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten\.$/u,
+    );
+  }));
+
+test("an open pull request with the sync label from another head repository is not adopted", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({ prExists: true });
+    fake.github.rest.pulls.list = async (args) => {
+      fake.calls.push({ name: "pulls.list", args });
+      return {
+        data: [
+          {
+            number: 23,
+            head: {
+              label: `fixture-owner:${args.head.split(":").pop()}`,
+              repo: { full_name: "fixture-fork/fixture-repo" },
+            },
+          },
+        ],
+      };
+    };
+    const run = await runPublish(root, prepared, fake);
+    assertQuiet(run.logs);
+    assert.ok(!callNames(run.calls).includes("pulls.update"));
+    assert.match(
+      run.logs,
+      /failed: Publishing the sync PR stopped: no open sync pull request was found\.$/u,
+    );
+  }));
+
+test("a rate limit on the sync branch read that needs more than 300 s keeps its message", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({});
+    fake.github.rest.git.getRef = async (args) => {
+      fake.calls.push({ name: "getRef", args });
+      throw limitError(429, { "retry-after": "900" });
+    };
+    const run = await runPublish(root, prepared, fake);
+    assertQuiet(run.logs);
+    assert.deepEqual(run.sleeps, []);
+    assert.match(
+      run.logs,
+      /failed: Publishing the sync PR stopped: read sync branch hit a rate limit \(HTTP 429\) that needs a 900 s wait, over the 300 s limit\.$/u,
+    );
+  }));

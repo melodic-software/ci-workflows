@@ -262,7 +262,13 @@ function fakeGithub({
             : { number: 41, html_url: "https://example.test/pull/41" },
         ),
         list: record("pulls.list", [
-          { number: 17, head: { label: `fixture-owner:${SYNC_BRANCH}` } },
+          {
+            number: 17,
+            head: {
+              label: `fixture-owner:${SYNC_BRANCH}`,
+              repo: { full_name: "fixture-owner/fixture-repo" },
+            },
+          },
         ]),
         update: record("pulls.update", {
           number: 17,

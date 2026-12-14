@@ -237,6 +237,7 @@ async function readBranchHead({ github, api, owner, repo, branch }) {
     );
     return data.object.sha;
   } catch (error) {
+    if (error instanceof PublishFailure) throw error;
     if (error.status === 404) return null;
     throw PublishFailure.of("read sync branch", error);
   }
@@ -329,7 +330,11 @@ async function createOrUpdatePull({
       per_page: 100,
     }),
   );
-  const existing = pulls.find((pull) => pull.head?.label === head);
+  const existing = pulls.find(
+    (pull) =>
+      pull.head?.label === head &&
+      pull.head?.repo?.full_name === `${owner}/${repo}`,
+  );
   if (!existing) {
     throw new PublishFailure("no open sync pull request was found");
   }
@@ -423,27 +428,27 @@ async function publish({ github, core, env, sleep, now }) {
       await createBranch({ github, api, owner, repo, branch, sha: headSha });
       core.info(`Created branch ${branch} at ${headSha}.`);
     } else {
-      const movedTo = await readBranchHead({
-        github,
-        api,
-        owner,
-        repo,
-        branch,
-      });
-      if (movedTo !== remoteHead) {
-        throw new PublishFailure(
-          `the sync branch moved from ${remoteHead} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten`,
-        );
-      }
-      await api.attempt("update sync branch", () =>
-        github.rest.git.updateRef({
+      await api.attempt("update sync branch", async () => {
+        const movedTo = await readBranchHead({
+          github,
+          api,
+          owner,
+          repo,
+          branch,
+        });
+        if (movedTo !== remoteHead) {
+          throw new PublishFailure(
+            `the sync branch moved from ${remoteHead} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten`,
+          );
+        }
+        return github.rest.git.updateRef({
           owner,
           repo,
           ref: `heads/${branch}`,
           sha: headSha,
           force: true,
-        }),
-      );
+        });
+      });
       core.info(`Updated branch ${branch} to ${headSha}.`);
     }
   } else if (action === "not-updated") {
