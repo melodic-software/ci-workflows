@@ -35,7 +35,6 @@ export interface ClassifySurvivorsInput {
   readonly outcomes: readonly MutantOutcomeRecord[];
   readonly agentTriage?: readonly AgentMutantTriageEntry[] | undefined;
   readonly hasCoveringTestCommand: boolean;
-  readonly maxReportItems?: number | undefined;
 }
 
 export interface ClassifiedSurvivorsResult {
@@ -60,6 +59,7 @@ export interface MutationSummaryReportInput {
   readonly provider?: string | undefined;
   readonly harness?: string | undefined;
   readonly workflowRunUrl?: string | undefined;
+  readonly maxReportItems?: number | undefined;
 }
 
 const BENIGN_MUTATOR_PATTERN =
@@ -154,7 +154,6 @@ export function normalizeAgentSurvivorTriage(
 export function classifySurvivingMutants(
   input: ClassifySurvivorsInput,
 ): ClassifiedSurvivorsResult {
-  const limit = Math.max(1, Math.trunc(input.maxReportItems ?? 25));
   const totalEvaluated = input.outcomes.length;
   const killedCount = input.outcomes.filter(
     (o) => o.status === "killed",
@@ -167,9 +166,8 @@ export function classifySurvivingMutants(
     (input.agentTriage ?? []).map((entry) => [entry.mutantId, entry]),
   );
 
-  const classifiedAll: ClassifiedSurvivorRecord[] = diffSurvivors
-    .slice(0, limit)
-    .map((outcome) => {
+  const classifiedAll: ClassifiedSurvivorRecord[] = diffSurvivors.map(
+    (outcome) => {
       const triage = triageMap.get(outcome.mutantId);
       const fallback = deterministicClassification(
         outcome,
@@ -202,7 +200,8 @@ export function classifySurvivingMutants(
         replacementPreview: outcome.replacementPreview,
         ...fallback,
       };
-    });
+    },
+  );
 
   return {
     totalEvaluated,
@@ -248,16 +247,25 @@ export function renderMutationSummaryReport(
       ? `No diff-scoped surviving mutants across ${c.totalEvaluated} evaluated mutants (advisory, zero % gate).`
       : `${c.actionableGapCount} actionable gap(s), ${c.noCoverageCount} uncovered, ${c.equivalentCount} equivalent across ${c.totalEvaluated} mutants (advisory, zero % gate).`;
 
+  const rowLimit = Math.max(1, Math.trunc(input.maxReportItems ?? 25));
+  const displayedSurvivors = c.diffScopedSurvivors.slice(0, rowLimit);
+  const omittedCount = c.diffScopedSurvivors.length - displayedSurvivors.length;
   const tableLines =
     c.diffScopedSurvivors.length === 0
       ? ["Zero surviving diff mutants detected."]
       : [
           "| File | Line | Mutator | Disposition | Recommended Test |",
           "| --- | ---: | --- | --- | --- |",
-          ...c.diffScopedSurvivors.map(
+          ...displayedSurvivors.map(
             (s) =>
               `| ${escapeMarkdownTableCell(s.path)} | ${s.line} | ${escapeMarkdownTableCell(s.mutator)} | ${escapeMarkdownTableCell(s.disposition)} | ${escapeMarkdownTableCell(s.testRecommendation)} |`,
           ),
+          ...(omittedCount > 0
+            ? [
+                "",
+                `Showing ${displayedSurvivors.length} of ${c.diffScopedSurvivors.length} diff survivor(s); download the \`mutation-report\` artifact for the full classification list.`,
+              ]
+            : []),
         ];
 
   const detailsBody = normalizeEmDashes(
