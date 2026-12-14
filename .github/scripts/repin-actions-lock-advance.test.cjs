@@ -69,6 +69,7 @@ function simulateGhActionsLock() {
         .readdirSync(".github/workflows")
         .filter((name) => name.endsWith(".yml"))
         .map((name) => `.github/workflows/${name}`);
+  console.log(scanned.join("\n"));
   const used = (file) =>
     [
       ...fs
@@ -117,6 +118,8 @@ function advance(
     driftOn,
     locked = true,
     quoted = true,
+    files = {},
+    showDetails = false,
   } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advance-lock-"));
@@ -141,6 +144,7 @@ function advance(
     ".github/workflows/not-locked.yml",
     "jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@v7\n",
   );
+  for (const [file, text] of Object.entries(files)) write(file, text);
   const rendered = renderLock(committed);
   const before = quoted ? rendered : rendered.replaceAll("'", "");
   if (locked) write(LOCK, before);
@@ -164,6 +168,7 @@ function advance(
       RUNNER_TEMP: dir,
       RELOCK_COMMAND: "advance",
       RELOCK_LOCK_BIN: binary,
+      RELOCK_SHOW_DETAILS: String(showDetails),
       SIMULATION: JSON.stringify({
         renderLock: renderLock.toString(),
         upstream,
@@ -177,6 +182,7 @@ function advance(
   const lockFile = path.join(target, LOCK);
   return {
     ...result,
+    dir,
     before,
     after: fs.existsSync(lockFile) ? fs.readFileSync(lockFile, "utf8") : null,
     calls: fs.readFileSync(log, "utf8"),
@@ -207,6 +213,32 @@ test("a moved ci-workflows main advances while a moved third-party tag keeps its
   );
   assert.equal(result.output, "changed=true\n");
   assert.match(result.workflow, /^ {8}uses: melodic-software/mu);
+});
+
+test("a target file name that splits into a sed option runs nothing", (t) => {
+  const result = advance(t, {
+    files: {
+      "a\n-e1e cd ..;cd ..;touch injected #.yml": `uses: ${CI}\n`,
+    },
+  });
+  assert.ok(!fs.existsSync(path.join(result.dir, "injected")));
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, "changed=true\n");
+});
+
+test("the log names a target's workflows and actions only on request", (t) => {
+  for (const options of [
+    {},
+    { failVerifyCall: 1 },
+    { driftOn: "actions/checkout@v7" },
+  ]) {
+    const named = (showDetails) => {
+      const { stdout, stderr } = advance(t, { ...options, showDetails });
+      return /bump\.yml|actions\/checkout/u.test(stdout + stderr);
+    };
+    assert.equal(named(false), false, JSON.stringify(options));
+    assert.equal(named(true), true, JSON.stringify(options));
+  }
 });
 
 test("a lock without a ci-workflows entry stays byte-identical and never runs the tool", (t) => {
@@ -258,7 +290,7 @@ test("an advanced lock that does not verify blocks the change", (t) => {
 
 test("a tool that moves a third-party tag itself blocks the change, named", (t) => {
   assertBlocked(
-    advance(t, { driftOn: "actions/checkout@v7" }),
+    advance(t, { driftOn: "actions/checkout@v7", showDetails: true }),
     new RegExp(`actions/checkout@v7: sha1-${OLD} -> sha1-${NEW}`, "u"),
   );
 });
@@ -266,6 +298,7 @@ test("a tool that moves a third-party tag itself blocks the change, named", (t) 
 test("a third-party tag that ci-workflows starts to use blocks the change, named", (t) => {
   assertBlocked(
     advance(t, {
+      showDetails: true,
       upstream: {
         ...UPSTREAM,
         [CI]: { commit: NEW, uses: ["some/action@v1"] },

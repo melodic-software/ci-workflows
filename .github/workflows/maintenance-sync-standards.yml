@@ -431,5 +431,5 @@ jobs:
       - name: Fail when the lock could not be advanced
         if: steps.advance-lock.outcome == 'failure'
         run: |
-          echo "::error::This target's melodic-software/ci-workflows lock was left as committed; see the step that advances it. Its components synced as usual."
+          echo "::error::This target's melodic-software/ci-workflows lock was left as committed; see the step that advances it. This log is public, so the names stay out of it: run repin-actions-lock/relock.sh advance in the target with RELOCK_SHOW_DETAILS=true. Its components synced as usual."
           exit 1

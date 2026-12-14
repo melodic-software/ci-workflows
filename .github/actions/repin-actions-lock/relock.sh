@@ -80,30 +80,31 @@ run_advance() {
   mapfile -t workflows < <(sed -n "/^workflows:/,/^dependencies:/s/^    '\(.*\)':.*/\1/p" "$lockfile")
   ((${#workflows[@]} > 0)) || die 1 "$lockfile lists no workflows"
   local uses="uses:[[:space:]]+[\"']?${repository}[/@]"
+  if [[ "${RELOCK_SHOW_DETAILS:-false}" == "true" ]]; then exec 3>&2; else exec 3>/dev/null; fi
 
   install_actions_lock
-  "$lock_bin" --verify -- "${workflows[@]}" ||
+  "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "the committed lock does not verify; left unchanged"
 
   copy_with_lock "$root/$lockfile"
-  grep -rliE --include='*.yml' --include='*.yaml' -- "$uses" . |
-    xargs -r -d '\n' sed -Ei "s#$uses#not-&#I" ||
+  grep -rlZiE --include='*.yml' --include='*.yaml' -- "$uses" . |
+    xargs -r -0 sed -Ei -e "s#$uses#not-&#I" -- ||
     die 1 "no workflow or action uses $repository, but the lock does"
-  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" ||
+  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "could not drop $repository from the lock"
   ! grep -qiF "$repository@" "$lockfile" ||
     die 1 "the lock still holds $repository after its uses were dropped"
   cp -- "$lockfile" "$scratch/without"
 
   copy_with_lock "$scratch/without"
-  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" ||
+  "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "could not lock $repository at its current head"
   cp -- "$lockfile" "$scratch/advanced"
 
   copy_with_lock "$scratch/advanced"
-  "$lock_bin" --verify -- "${workflows[@]}" ||
+  "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "the advanced lock does not verify; left unchanged"
-  node "$script_dir/lock-changes.cjs" "$root/$lockfile" "$scratch/advanced" "$repository" >&2 ||
+  node "$script_dir/lock-changes.cjs" "$root/$lockfile" "$scratch/advanced" "$repository" >&3 2>&1 ||
     die 1 "the advanced lock changes more than $repository; left unchanged"
 
   if cmp -s -- "$scratch/advanced" "$root/$lockfile"; then
