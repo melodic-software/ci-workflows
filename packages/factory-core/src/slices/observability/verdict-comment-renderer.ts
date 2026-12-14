@@ -38,7 +38,7 @@ function sanitizeMarkdownText(value: unknown): string {
   return sanitizeInlineCommentText(value)
     .replaceAll("<", "&lt;")
     .replaceAll("[", "&#91;")
-    .replaceAll(/[*_]/gu, "\\$&");
+    .replaceAll(/[\\*_]/gu, "\\$&");
 }
 
 const MAX_REASONS = 20;

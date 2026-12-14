@@ -16,7 +16,7 @@ function inlineText(value) {
     .replaceAll("<", "&lt;")
     .replaceAll("[", "&#91;")
     .replaceAll("]", "&#93;")
-    .replaceAll(/[*_]/gu, "\\$&");
+    .replaceAll(/[\\*_]/gu, "\\$&");
 }
 
 const MAX_REASONS = 20;

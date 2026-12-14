@@ -164,6 +164,19 @@ test("adapter output scrubbing applies the shared rules", async () => {
     scrubCredentials(`https://x-access-token:${value}@github.com/a/b`),
     "https://x-access-token:[REDACTED]@github.com/a/b",
   );
+  const line = JSON.stringify({ a: `x-access-token:${value}`, b: "c\\d" });
+  assert.deepEqual(JSON.parse(scrubCredentials(line)), {
+    a: "x-access-token:[REDACTED]",
+    b: "c\\d",
+  });
+  const pretty = JSON.stringify(
+    { a: `see x-access-token:${value}\n` },
+    null,
+    2,
+  );
+  assert.deepEqual(JSON.parse(scrubCredentials(pretty)), {
+    a: "see x-access-token:[REDACTED]\n",
+  });
 });
 
 test("the automation job log is redacted with the same rules", async () => {
