@@ -23,6 +23,8 @@ const ZIP_LOCAL_SIG = 0x04034b50;
 // https://docs.github.com/en/rest/commits/commits#get-a-commit
 const COMMIT_FILES_PER_PAGE = 100;
 const COMMIT_FILES_MAX_PAGES = 3;
+const CHECKPOINT_ARTIFACTS_PER_PAGE = 100;
+const CHECKPOINT_ARTIFACTS_MAX_PAGES = 10;
 
 const SWEEP_READY_ISSUES_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } } }";
@@ -170,21 +172,30 @@ async function readLatestSweepCheckpoint({
     return null;
   }
   try {
-    const listRes = await github.rest.actions.listArtifactsForRepo({
-      ...context.repo,
-      name: SWEEP_CHECKPOINT_ARTIFACT_NAME,
-      per_page: 10,
-    });
-    const artifacts = (listRes?.data?.artifacts || [])
-      .filter((a) => isTrustedSweepCheckpointArtifact(a, baseBranch))
-      .sort((a, b) => {
-        const timeDiff =
-          (Date.parse(b.created_at || "") || 0) -
-          (Date.parse(a.created_at || "") || 0);
-        if (timeDiff !== 0) return timeDiff;
-        return Number(b.id || 0) - Number(a.id || 0);
+    let latest;
+    for (
+      let page = 1;
+      !latest && page <= CHECKPOINT_ARTIFACTS_MAX_PAGES;
+      page += 1
+    ) {
+      const listRes = await github.rest.actions.listArtifactsForRepo({
+        ...context.repo,
+        name: SWEEP_CHECKPOINT_ARTIFACT_NAME,
+        per_page: CHECKPOINT_ARTIFACTS_PER_PAGE,
+        page,
       });
-    const latest = artifacts[0];
+      const artifacts = listRes?.data?.artifacts || [];
+      latest = artifacts
+        .filter((a) => isTrustedSweepCheckpointArtifact(a, baseBranch))
+        .sort((a, b) => {
+          const timeDiff =
+            (Date.parse(b.created_at || "") || 0) -
+            (Date.parse(a.created_at || "") || 0);
+          if (timeDiff !== 0) return timeDiff;
+          return Number(b.id || 0) - Number(a.id || 0);
+        })[0];
+      if (artifacts.length < CHECKPOINT_ARTIFACTS_PER_PAGE) break;
+    }
     if (!latest?.id) return null;
     const dlRes = await github.rest.actions.downloadArtifact({
       ...context.repo,
