@@ -484,15 +484,19 @@ test("factory-pr-pipeline.yml passes the partition shard count to the verdict co
     1,
     "expected one Stage PR verdict comment payload step",
   );
-  assert.match(
-    String(stageSteps[0].env?.SHARD_COUNT),
-    /^\$\{\{ needs\.resolve-pr-context\.outputs\.shard-count \}\}$/u,
+  assert.equal(
+    evaluate(String(stageSteps[0].env?.SHARD_COUNT), {
+      needs: { "resolve-pr-context": { outputs: { "shard-count": "3" } } },
+    }),
+    "3",
   );
 
   const context = doc.jobs["resolve-pr-context"];
-  assert.match(
-    String(context.outputs?.["shard-count"]),
-    /^\$\{\{ steps\.partition\.outputs\.shard-count\b/u,
+  assert.equal(
+    evaluate(String(context.outputs?.["shard-count"]), {
+      steps: { partition: { outputs: { "shard-count": "3" } } },
+    }),
+    "3",
   );
   assert.ok(
     context.steps.some((s) => s.id === "partition"),
