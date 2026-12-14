@@ -145,6 +145,10 @@ test("ordinary escaped text comes out unchanged", async () => {
     header: "x-access-token:\nis the user name in clone URLs",
     scheme: "Bearer\nauthentication uses this scheme name",
     middleware: "bearer\nAuthenticationMiddleware is registered first",
+    pascal: "BearerAuthenticationHandler and bearerTokenValidator",
+    control: "x-access-token:\u0001next",
+    formFeed: "Bearer\fauthentication",
+    backspace: "bearer\bAuthenticationMiddleware",
     url: "https://x-access-token:@github.com/o/r",
     unicode: "na\u00efve \u2028 \u0001",
   };
