@@ -1,6 +1,22 @@
 "use strict";
 
+const path = require("node:path");
+const { describeApiFailure } = require(
+  path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
+);
+
 async function enableSyncAutomerge({ github, core, env = process.env }) {
+  try {
+    await armAutomerge({ github, core, env });
+  } catch (error) {
+    core.setOutput("armed", "false");
+    core.setFailed(
+      `Could not arm auto-merge on ${env.OWNER}/${env.REPO}#${env.PR_NUMBER}: ${describeApiFailure("read pull request", error)}.`,
+    );
+  }
+}
+
+async function armAutomerge({ github, core, env }) {
   const owner = env.OWNER;
   const repo = env.REPO;
   const pullNumber = Number(env.PR_NUMBER);
@@ -107,12 +123,12 @@ async function enableSyncAutomerge({ github, core, env = process.env }) {
     core.setOutput("armed", "false");
     if (disarmed) {
       core.setFailed(
-        `Disarmed auto-merge on ${owner}/${repo}#${pullNumber} but could not re-arm it: ${error.message}`,
+        `Disarmed auto-merge on ${owner}/${repo}#${pullNumber} but could not re-arm it: ${describeApiFailure("arm auto-merge", error)}.`,
       );
       return;
     }
     core.warning(
-      `Could not arm auto-merge on ${owner}/${repo}#${pullNumber}: ${error.message}`,
+      `Could not arm auto-merge on ${owner}/${repo}#${pullNumber}: ${describeApiFailure("arm auto-merge", error)}.`,
     );
   }
 }

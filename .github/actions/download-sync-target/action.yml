@@ -1,4 +1,4 @@
-name: Check Out Sync Target
+name: Download Sync Target
 description: >-
   Check out a standards-sync target repository's default branch at depth 1
   without printing git's output, which names the default branch and its latest

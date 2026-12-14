@@ -279,7 +279,8 @@ test("a failed re-arm after this run disarmed the PR fails the step", async () =
   assert.equal(warnings.length, 0);
   assert.equal(failures.length, 1);
   assert.match(failures[0], /melodic-software\/dotfiles#42/u);
-  assert.match(failures[0], /Head sha did not match/u);
+  assert.match(failures[0], /arm auto-merge failed\.$/u);
+  assert.doesNotMatch(failures[0], /Head sha did not match/u);
 });
 
 test("a failed first arm of a never-armed PR only warns", async () => {
@@ -357,7 +358,7 @@ test("a second head-oid mismatch after this run disarmed the PR fails the step",
   assert.equal(mutationCalls(graphqlCalls).length, 2, "exactly one retry");
   assert.equal(failures.length, 1);
   assert.match(failures[0], /could not re-arm/u);
-  assert.match(failures[0], /expected head oid does not match/u);
+  assert.doesNotMatch(failures[0], /expected head oid|#2191/u);
 });
 
 test("a second head-oid mismatch on a never-armed PR only warns", async () => {
@@ -412,7 +413,7 @@ test("a rejected mutation (e.g. clean-status) is logged and swallowed, not throw
   assert.equal(warnings.length, 1);
   assert.equal(outputs.armed, "false");
   assert.match(warnings[0], /Could not arm auto-merge/u);
-  assert.match(warnings[0], /clean status/u);
+  assert.doesNotMatch(warnings[0], /clean status/u);
 });
 
 test("an unrelated mutation failure is also swallowed rather than failing the run", async () => {

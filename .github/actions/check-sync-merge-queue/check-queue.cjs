@@ -1,5 +1,10 @@
 "use strict";
 
+const path = require("node:path");
+const { describeApiFailure } = require(
+  path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
+);
+
 async function checkSyncMergeQueue({ github, core, env = process.env }) {
   const owner = env.OWNER;
   const repo = env.REPO;
@@ -30,7 +35,7 @@ async function checkSyncMergeQueue({ github, core, env = process.env }) {
     core.setOutput("queued", "false");
     core.setOutput("merge-queue-state", "unknown");
     core.warning(
-      `Could not read the merge-queue state of ${owner}/${repo}:${headRefName}: ${error.message}`,
+      `Could not read the merge-queue state of ${owner}/${repo}:${headRefName}: ${describeApiFailure("read merge-queue state", error)}.`,
     );
     return;
   }

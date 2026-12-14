@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
+const util = require("node:util");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
@@ -17,7 +18,7 @@ const checkoutScript = path.join(
   repoRoot,
   ".github",
   "actions",
-  "checkout-sync-target",
+  "download-sync-target",
   "checkout.sh",
 );
 const publishModule = path.join(
@@ -32,6 +33,7 @@ const FIXTURE_SUBJECT = "fixture: zebra quartz subject that must stay private";
 const FIXTURE_BRANCH = "fixture-trunk-7c1d";
 const FIXTURE_PATH = "fixture-private-notes.txt";
 const FIXTURE_TOKEN = "ghs_fixtureTokenValue000000000000000000";
+const FIXTURE_CONTENT = "walrus ledger line only the target holds";
 const SYNC_BRANCH = "chore/standards-sync";
 
 function steps(block) {
@@ -154,6 +156,8 @@ function assertQuiet(log) {
     FIXTURE_BRANCH,
     FIXTURE_PATH,
     FIXTURE_TOKEN,
+    FIXTURE_CONTENT,
+    Buffer.from(`${FIXTURE_CONTENT}\n`).toString("base64"),
   ]) {
     assert.ok(!log.includes(secret), `log must not contain ${secret}:\n${log}`);
   }
@@ -204,7 +208,7 @@ function prepareSync(root) {
   const { baseSha } = makeTarget(root);
   assert.equal(runCheckout(root).status, 0);
   const target = path.join(root, ".target");
-  fs.writeFileSync(path.join(target, FIXTURE_PATH), "one\r\ntwo\r\n");
+  fs.writeFileSync(path.join(target, FIXTURE_PATH), `${FIXTURE_CONTENT}\r\n`);
   fs.writeFileSync(path.join(target, "managed.md"), "synced\n");
   fs.rmSync(path.join(target, "retired.md"));
   const output = path.join(root, "prepared.output");
@@ -245,10 +249,35 @@ test("Compute the prepared sync tree prints no target path git warns about", () 
     assert.equal(prepared.outputs["base-sha"], prepared.baseSha);
   }));
 
-function fakeGithub({ branchHead = null, headCommit, prExists = false }) {
+function octokitShapedErrorCarryingTargetContent(args) {
+  return Object.assign(
+    new Error(
+      `Server Error: ${FIXTURE_SUBJECT} at ${FIXTURE_BRANCH} in ${FIXTURE_PATH}`,
+    ),
+    {
+      name: "HttpError",
+      status: 503,
+      request: {
+        method: "POST",
+        url: `https://api.github.test/repos/fixture-owner/fixture-repo/git/refs/heads/${FIXTURE_BRANCH}`,
+        headers: { authorization: "token [REDACTED]" },
+        body: JSON.stringify(args),
+      },
+      response: { status: 503, data: { message: FIXTURE_CONTENT } },
+    },
+  );
+}
+
+function fakeGithub({
+  branchHead = null,
+  headCommit,
+  prExists = false,
+  failAt,
+}) {
   const calls = [];
   const record = (name, result) => async (args) => {
     calls.push({ name, args });
+    if (name === failAt) throw octokitShapedErrorCarryingTargetContent(args);
     if (result instanceof Error) throw result;
     return { data: typeof result === "function" ? result(args) : result };
   };
@@ -299,7 +328,7 @@ function fakeGithub({ branchHead = null, headCommit, prExists = false }) {
     },
     paginate: async (fn, args) => (await fn(args)).data,
   };
-  return { github, calls };
+  return { github, calls, failAt };
 }
 
 async function runPublish(root, prepared, fake) {
@@ -317,6 +346,8 @@ async function runPublish(root, prepared, fake) {
   };
   fake.github.rest.git.createTree = async (args) => {
     fake.calls.push({ name: "createTree", args });
+    if (fake.failAt === "createTree")
+      throw octokitShapedErrorCarryingTargetContent(args);
     return { data: { sha: prepared.outputs.tree } };
   };
   const { publishSyncPr } = require(publishModule);
@@ -337,6 +368,10 @@ async function runPublish(root, prepared, fake) {
       LABELS: "standards-sync",
       TARGET_PATH: prepared.target,
     },
+  }).catch((error) => {
+    logs.push(
+      `github-script prints a rejected error whole: ${util.inspect(error, { depth: null })}`,
+    );
   });
   return { logs: logs.join("\n"), outputs, calls: fake.calls };
 }
@@ -369,7 +404,7 @@ test("Open or update reviewed sync PR creates the branch and PR from the prepare
       blobs.map((call) =>
         Buffer.from(call.args.content, "base64").toString("utf8"),
       ),
-      ["one\ntwo\n", "synced\n"],
+      [`${FIXTURE_CONTENT}\n`, "synced\n"],
     );
     const commit = run.calls.find((call) => call.name === "createCommit").args;
     assert.deepEqual(commit.parents, [prepared.baseSha]);
@@ -489,3 +524,54 @@ test("Open or update reviewed sync PR resets the branch to the default branch an
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+const failingCalls = [
+  ["getRef", "read sync branch", {}],
+  ["getCommit", "read sync branch commit", { stale: true }],
+  ["createBlob", "create blob", {}],
+  ["createTree", "create tree", {}],
+  ["createCommit", "create commit", {}],
+  ["createRef", "create sync branch", {}],
+  ["updateRef", "update sync branch", { stale: true }],
+  ["repos.get", "read target repository", {}],
+  ["pulls.create", "create pull request", {}],
+  ["pulls.list", "list pull requests", { prExists: true }],
+  ["pulls.update", "update pull request", { prExists: true }],
+  ["addLabels", "add labels", {}],
+];
+
+for (const [
+  call,
+  operation,
+  { stale = false, prExists = false },
+] of failingCalls) {
+  test(`a failed ${call} call fails the step naming only "${operation}" and its status`, async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
+    try {
+      const prepared = prepareSync(root);
+      const run = await runPublish(
+        root,
+        prepared,
+        fakeGithub({
+          failAt: call,
+          prExists,
+          branchHead: stale ? "d".repeat(40) : null,
+          headCommit: {
+            tree: { sha: prepared.outputs.tree },
+            parents: [{ sha: "e".repeat(40) }],
+          },
+        }),
+      );
+      assert.ok(callNames(run.calls).includes(call), `${call} must be reached`);
+      assertQuiet(run.logs);
+      assert.ok(
+        run.logs.endsWith(
+          `failed: Publishing the sync PR stopped: ${operation} failed (HTTP 503).`,
+        ),
+        run.logs,
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+}

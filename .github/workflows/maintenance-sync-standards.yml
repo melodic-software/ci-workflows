@@ -297,7 +297,7 @@ jobs:
 
       - name: Check out target
         if: steps.merge-queue.outputs.queued != 'true'
-        uses: $/.github/actions/checkout-sync-target
+        uses: $/.github/actions/download-sync-target
         with:
           repository: ${{ matrix.repo }}
           token: ${{ steps.token.outputs.token }}
@@ -348,14 +348,16 @@ jobs:
           GIT_INDEX_FILE: ${{ runner.temp }}/standards-sync-prepared.index
         run: |
           set -euo pipefail
-          cp "$(git rev-parse --absolute-git-dir)/index" "$GIT_INDEX_FILE"
-          if ! git add -A > /dev/null 2>&1; then
-            echo "::error::Could not stage the prepared sync tree; git's output names target paths, so it stays out of this public log."
+          fail() {
+            echo "::error::Could not $1; git's output names target paths, so it stays out of this public log."
             exit 1
-          fi
-          base_sha="$(git rev-parse HEAD)"
-          base_tree="$(git rev-parse 'HEAD^{tree}')"
-          tree="$(git write-tree)"
+          }
+          git_dir="$(git rev-parse --absolute-git-dir 2> /dev/null)" || fail "find the target's git directory"
+          cp "$git_dir/index" "$GIT_INDEX_FILE"
+          git add -A > /dev/null 2>&1 || fail "stage the prepared sync tree"
+          base_sha="$(git rev-parse HEAD 2> /dev/null)" || fail "read the target's head commit"
+          base_tree="$(git rev-parse 'HEAD^{tree}' 2> /dev/null)" || fail "read the target's head tree"
+          tree="$(git write-tree 2> /dev/null)" || fail "write the prepared sync tree"
           {
             echo "base-sha=$base_sha"
             echo "base-tree=$base_tree"
