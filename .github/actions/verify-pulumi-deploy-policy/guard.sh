@@ -50,7 +50,7 @@ jq -e -s '
   length == 1 and
   (.[0] |
     type == "array" and
-    length <= 32 and
+    length <= 64 and
     all(.[];
       type == "string" and
       test("^urn:pulumi:[A-Za-z0-9_.$:/@-]+$")

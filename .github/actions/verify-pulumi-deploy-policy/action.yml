@@ -9,7 +9,7 @@ inputs:
     description: Fully qualified Pulumi organization/project/stack name.
     required: true
   operational-resource-urns-json:
-    description: JSON array of zero to 32 exact operational resource URNs whose live values must be adopted. Empty array selects policy-only validation while still validating exported stack state.
+    description: JSON array of zero to 64 exact operational resource URNs whose live values must be adopted. Empty array selects policy-only validation while still validating exported stack state.
     required: true
 
 outputs:
