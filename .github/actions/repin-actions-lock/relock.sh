@@ -80,7 +80,7 @@ run_advance() {
   [[ "$(realpath -- "$lockfile")" == "$root/$lockfile" ]] ||
     die 1 "$lockfile is reached through a symlink; left unchanged"
   scratch="$(mktemp -d "$patch_dir/advance-lock.XXXXXX")"
-  trap 'rm -rf -- "${scratch:?}"' EXIT
+  trap 'rm -rf -- "${scratch:?}" ${next:+"$next"}' EXIT
   if [[ "${RELOCK_SHOW_DETAILS:-false}" == "true" ]]; then exec 3>&2; else exec 3>/dev/null; fi
   local names
   names="$(node "$script_dir/read-lock.cjs" "$lockfile" 2>&3)" ||
@@ -118,7 +118,12 @@ run_advance() {
     emit_output changed false
     return 0
   fi
-  mv -fT -- "$scratch/advanced" "$root/$lockfile"
+  rm -rf -- "${scratch:?}/tree"
+  {
+    next="$(mktemp -- "$root/$lockfile.XXXXXX")" &&
+      cp -- "$scratch/advanced" "$next" &&
+      mv -fT -- "$next" "$root/$lockfile"
+  } 2>&3 || die 1 "could not replace $lockfile; left unchanged"
   emit_output changed true
 }
 

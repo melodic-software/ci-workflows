@@ -215,6 +215,12 @@ test("a moved ci-workflows main advances while a moved third-party tag keeps its
   const result = advance(t);
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.replaced, "a rename leaves the whole old or new lock");
+  assert.deepEqual(
+    fs
+      .readdirSync(path.join(result.dir, "target", ".github", "workflows"))
+      .filter((name) => name.startsWith("actions.lock.")),
+    [],
+  );
   assert.equal(
     result.after,
     renderLock({
