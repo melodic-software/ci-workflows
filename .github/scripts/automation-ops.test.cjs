@@ -241,6 +241,61 @@ test("stage-workflow-payload replaces inline node -e and sed standards YAML pars
   ]);
 });
 
+test("the unblock context holds the prompt and only shortened, redacted job logs", async () => {
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const { executeCommandAsync } = await import(
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
+      .href
+  );
+  const tmpDir = makeTemporaryDirectory("unblock-context-");
+  const evalPayload = path.join(tmpDir, "eval.json");
+  const contextDir = path.join(tmpDir, "context");
+  const token = ["ghs", "Ab1".repeat(12)].join("_");
+  fs.writeFileSync(
+    evalPayload,
+    JSON.stringify({
+      unblockEnabled: true,
+      prNumber: 7,
+      headSha: "b".repeat(40),
+      failingChecks: [
+        {
+          name: "lint",
+          conclusion: "failure",
+          annotations: [{ message: "Process completed with exit code 1." }],
+          rawLog: `##[error]src/a.ts: unused import ${token}`,
+        },
+      ],
+    }),
+    "utf8",
+  );
+  const evalRes = await executeCommandAsync({
+    command: "evaluate-unblock",
+    workspaceDir: tmpDir,
+    payloadFile: evalPayload,
+  });
+  stageWorkflowPayload("unblock-stage-context", {
+    EVAL_PAYLOAD_FILE: evalPayload,
+    UNBLOCK_PROMPT: evalRes.outputs["unblock-prompt"],
+    CONTEXT_DIR: contextDir,
+    PR_NUMBER: "7",
+    RUN_ATTEMPT: "1",
+    GITHUB_OUTPUT: path.join(tmpDir, "output"),
+  });
+  const context = fs.readFileSync(
+    path.join(contextDir, "context.json"),
+    "utf8",
+  );
+  const prompt = fs.readFileSync(
+    path.join(contextDir, "unblock-context.md"),
+    "utf8",
+  );
+  const [check] = JSON.parse(context).failingChecks;
+  assert.match(check.elidedLog, /unused import/u);
+  assert.equal("rawLog" in check || "annotations" in check, false);
+  assert.match(prompt, /unused import/u);
+  assert.equal(`${context}${prompt}`.includes(token), false);
+});
+
 test("partitioned-leg-ops selects only incomplete handoff partitions", async () => {
   const { selectPendingPartitionsPlan } = await loadEsm(
     "partitioned-leg-ops.mjs",
@@ -401,11 +456,11 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     /Pull Request Review Passed/,
   );
   for (const line of [
-    "- Failure: &#91;f](u)",
-    "- Hold: &#91;h](u)",
-    "- Degraded: &#91;d](u)",
-    "- High-risk file: &#91;r](u).ts",
-    "- Overlap with PR #100: src/new&#91;id].ts",
+    "- Failure: &#91;f&#93;(u)",
+    "- Hold: &#91;h&#93;(u)",
+    "- Degraded: &#91;d&#93;(u)",
+    "- High-risk file: &#91;r&#93;(u).ts",
+    "- Overlap with PR #100: src/new&#91;id&#93;.ts",
   ]) {
     assert.ok(commentRes.outputs["comment-body"]?.includes(line), line);
   }
@@ -415,7 +470,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
   );
   assert.ok(
     commentRes.outputs["comment-body"]?.includes(
-      "- [info] src/a.ts:4 n &lt;/details> !&#91;x](https://example.com/p) !&#91;y](https://example.com/q)\n",
+      "- [info] src/a.ts:4 n &lt;/details> !&#91;x&#93;(https://example.com/p) !&#91;y&#93;(https://example.com/q)\n",
     ),
   );
 });

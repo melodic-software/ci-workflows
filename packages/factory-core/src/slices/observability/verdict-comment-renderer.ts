@@ -33,8 +33,8 @@ export function sanitizeInlineCommentText(value: unknown): string {
     .trim();
 }
 
-/** Keep model-written finding text from rendering as HTML, a link or an image. */
-function sanitizeFindingText(value: unknown): string {
+/** Keep untrusted text from rendering as HTML, a link or an image. */
+function sanitizeMarkdownText(value: unknown): string {
   return sanitizeInlineCommentText(value)
     .replaceAll("<", "&lt;")
     .replaceAll("[", "&#91;");
@@ -124,13 +124,13 @@ export interface PrVerdictCommentInput {
 export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
   const shortSha = String(input.headSha ?? "").slice(0, 7) || "unknown";
   const failureReasons = Array.isArray(input.failureReasons)
-    ? input.failureReasons.map(sanitizeInlineCommentText).filter(Boolean)
+    ? input.failureReasons.map(sanitizeMarkdownText).filter(Boolean)
     : [];
   const holdReasons = Array.isArray(input.holdReasons)
-    ? input.holdReasons.map(sanitizeInlineCommentText).filter(Boolean)
+    ? input.holdReasons.map(sanitizeMarkdownText).filter(Boolean)
     : [];
   const degradedReasons = Array.isArray(input.degradedReasons)
-    ? input.degradedReasons.map(sanitizeInlineCommentText).filter(Boolean)
+    ? input.degradedReasons.map(sanitizeMarkdownText).filter(Boolean)
     : [];
   const highRiskFiles = Array.isArray(input.highRiskFiles)
     ? input.highRiskFiles.map(sanitizeInlineCommentText).filter(Boolean)
@@ -288,10 +288,10 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
       const loc = safePath
         ? `\`${safePath}${finding.line ? `:${finding.line}` : ""}\``
         : "(general)";
-      const safeAct = sanitizeFindingText(finding.action);
+      const safeAct = sanitizeMarkdownText(finding.action);
       const act = safeAct ? `; *Fix:* ${safeAct}` : "";
       lines.push(
-        `- ${badge} \`${lane}\` ${loc}: ${sanitizeFindingText(finding.message)}${act}`,
+        `- ${badge} \`${lane}\` ${loc}: ${sanitizeMarkdownText(finding.message)}${act}`,
       );
     }
     if (omitted > 0) {

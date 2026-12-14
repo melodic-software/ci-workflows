@@ -31,6 +31,8 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   if (typeof rec.logTail === "string" && rec.logTail) parts.push(rec.logTail);
   if (typeof rec.text === "string" && rec.text) parts.push(rec.text);
   if (typeof rec.summary === "string" && rec.summary) parts.push(rec.summary);
+  const failures: string[] = [];
+  const others: string[] = [];
   if (Array.isArray(rec.annotations)) {
     for (const ann of rec.annotations) {
       if (ann && typeof ann === "object" && "message" in ann) {
@@ -39,11 +41,17 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
           readonly message?: unknown;
         };
         const text = String(message ?? "");
-        parts.push(level === "failure" ? `##[error]${text}` : text);
+        if (level === "failure") {
+          failures.push(text.replaceAll(/^/gmu, "##[error]"));
+        } else {
+          others.push(text);
+        }
       }
     }
   }
+  parts.push(...failures);
   if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
+  parts.push(...others);
   return parts.join("\n");
 }
 

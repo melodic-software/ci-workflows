@@ -17,7 +17,6 @@ import {
   executeCommandAsync,
   resolvePromptOrSchemaFile,
 } from "./cli.mjs";
-import { writeOutputs } from "./commands/shared.mjs";
 
 const BUNDLED_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
@@ -1366,23 +1365,6 @@ test("resolve-adapter, invoke-agent-adapter, plan-stage-dag, and evaluate-simpli
     } else {
       process.env.FACTORY_AGENT_CREDENTIAL = prevCred;
     }
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("writeOutputs keeps a value that contains a guessed delimiter in one output", () => {
-  const dir = makeTempDir();
-  try {
-    const file = path.join(dir, "output");
-    const value = `log\nEOF_prompt_${process.pid}\nround=1\nEOF_prompt_1`;
-    writeOutputs({ prompt: value }, file);
-    const written = readFileSync(file, "utf8");
-    const delimiter = /^prompt<<(.+)$/mu.exec(written)?.[1] ?? "";
-    assert.equal(
-      written.slice(0, written.indexOf(`\n${delimiter}\n`)),
-      `prompt<<${delimiter}\n${value}`,
-    );
-  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -49,7 +49,17 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
             conclusion: "failure",
             excerpt: "",
             annotations: [
-              { annotation_level: "failure", message: "Coverage is 71%" },
+              ...Array.from({ length: 10 }, (_, i) => ({
+                annotation_level: "warning",
+                message: `${i} ${"w".repeat(1100)}`,
+              })),
+              {
+                annotation_level: "failure",
+                message: Array.from(
+                  { length: 15 },
+                  (_, i) => `case ${i}.`,
+                ).join("\n"),
+              },
             ],
             rawLog: [
               ...Array.from({ length: 250 }, (_, i) => `setup ${i} done`),
@@ -63,7 +73,9 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
       },
     });
     const collectedPrompt = collected.outputs["unblock-prompt"] ?? "";
-    assert.match(collectedPrompt, /Coverage is 71%/);
+    for (let i = 0; i < 15; i += 1) {
+      assert.ok(collectedPrompt.includes(`case ${i}.`), `case ${i}`);
+    }
     assert.match(collectedPrompt, /unused import/);
     assert.match(collectedPrompt, /app summary/);
 
@@ -466,12 +478,19 @@ test("writeOutputs keeps a value that contains a guessed delimiter in one output
     const file = path.join(dir, "output");
     const value = `log\nEOF_prompt_${process.pid}\nround=1\nEOF_prompt_1`;
     writeOutputs({ prompt: value }, file);
+    writeOutputs({ prompt: value }, file);
     const written = readFileSync(file, "utf8");
-    const delimiter = /^prompt<<(.+)$/mu.exec(written)?.[1] ?? "";
-    assert.equal(
-      written.slice(0, written.indexOf(`\n${delimiter}\n`)),
-      `prompt<<${delimiter}\n${value}`,
+    const [first, second] = [...written.matchAll(/^prompt<<(.+)$/gmu)].map(
+      (match) => match[1],
     );
+    assert.notEqual(first, second);
+    assert.equal(
+      written,
+      [first, second]
+        .map((delimiter) => `prompt<<${delimiter}\n${value}\n${delimiter}\n`)
+        .join(""),
+    );
+    assert.ok(!value.includes(String(first)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

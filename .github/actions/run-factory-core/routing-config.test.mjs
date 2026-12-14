@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
 import { executeCommand } from "./cli.mjs";
-import { DEFAULT_STAGE_ROUTING } from "./commands/shared.mjs";
+import { DEFAULT_STAGE_ROUTING, writeOutputs } from "./commands/shared.mjs";
 
 function makeTempDir() {
   return mkdtempSync(path.join(os.tmpdir(), "run-factory-core-routing-"));
@@ -319,6 +319,30 @@ test("resolve-config and batch auto-promote stale verifiers with warning when pr
     assert.match(warnings[0], /Auto-promoted stale base/u);
     assert.match(warnings[0], /code-review/u);
     assert.match(warnings[1], /security-review/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("writeOutputs keeps a value that contains a guessed delimiter in one output", () => {
+  const dir = makeTempDir();
+  try {
+    const file = path.join(dir, "output");
+    const value = `log\nEOF_prompt_${process.pid}\nround=1\nEOF_prompt_1`;
+    writeOutputs({ prompt: value }, file);
+    writeOutputs({ prompt: value }, file);
+    const written = readFileSync(file, "utf8");
+    const [first, second] = [...written.matchAll(/^prompt<<(.+)$/gmu)].map(
+      (match) => match[1],
+    );
+    assert.notEqual(first, second);
+    assert.equal(
+      written,
+      [first, second]
+        .map((delimiter) => `prompt<<${delimiter}\n${value}\n${delimiter}\n`)
+        .join(""),
+    );
+    assert.ok(!value.includes(String(first)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

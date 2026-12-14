@@ -14,7 +14,8 @@ function inlineText(value) {
     .replaceAll(/\s+/gu, " ")
     .replaceAll("`", "'")
     .replaceAll("<", "&lt;")
-    .replaceAll("[", "&#91;");
+    .replaceAll("[", "&#91;")
+    .replaceAll("]", "&#93;");
 }
 
 function parseStageLegs(raw) {
