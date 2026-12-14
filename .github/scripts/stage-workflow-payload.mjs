@@ -219,6 +219,53 @@ export function stageWorkflowPayload(kind, env = process.env) {
     return "";
   }
 
+  if (kind === "simplify-eval-payload") {
+    const outFile =
+      env.OUT_ARTIFACT && env.OUT_DIR
+        ? path.join(env.OUT_DIR, env.OUT_ARTIFACT)
+        : "";
+    const hasOut = outFile !== "" && fs.existsSync(outFile);
+    fs.writeFileSync(
+      env.EVAL_PAYLOAD,
+      JSON.stringify({
+        mode: "evaluate-result",
+        structuredOutputFile: hasOut ? outFile : "",
+        hasPatchArtifact: Boolean(env.PATCH_ARTIFACT),
+        headSha: env.HEAD_SHA || "",
+        baseBranch: env.BASE_BRANCH || "main",
+        prBodyFile: env.PR_BODY_FILE || "",
+        stickyCommentFile: env.STICKY_COMMENT_FILE || "",
+        ...(env.PR_NUMBER ? { prNumber: Number(env.PR_NUMBER) } : {}),
+      }),
+      "utf8",
+    );
+    return "";
+  }
+
+  if (kind === "tidy-eval-payload") {
+    const outFile =
+      env.OUT_ARTIFACT && env.OUT_DIR
+        ? path.join(env.OUT_DIR, env.OUT_ARTIFACT)
+        : "";
+    const hasOut = outFile !== "" && fs.existsSync(outFile);
+    const parsedClones = Number(env.ADVISORY_CLONES_COUNT || "0");
+    fs.writeFileSync(
+      env.EVAL_PAYLOAD,
+      JSON.stringify({
+        mode: "evaluate-result",
+        structuredOutputFile: hasOut ? outFile : "",
+        hasPatchArtifact: Boolean(env.PATCH_ARTIFACT),
+        headSha: env.HEAD_SHA || "",
+        baseBranch: env.BASE_BRANCH || "main",
+        advisoryCloneCount: Number.isFinite(parsedClones) ? parsedClones : 0,
+        prBodyFile: env.PR_BODY_FILE || "",
+        stickyCommentFile: env.STICKY_COMMENT_FILE || "",
+      }),
+      "utf8",
+    );
+    return "";
+  }
+
   throw new Error(`Unsupported stage-workflow-payload kind: ${kind}`);
 }
 

@@ -1,7 +1,9 @@
 # `code-tidying`
 
-Zero-I/O classification capability separating high-confidence dead-code deletions from protected public entrypoints.
+Zero-I/O Loop 3 dead-code classifier, repository-agnostic upkeep target planner, D8 advisory duplicate/clone sensor, and result evaluator.
 
 ## Exports
 
-- `classifyTidyCandidates`: partitions unused-file/export findings into `safeToDelete`, `manualReviewRequired`, and `protectedSkipped`.
+- `detectAdvisoryClones` & `isCloneScanEligiblePath`: D8 deterministic normalized-token duplication detector calibrated for `< 10%` false positives (strictly advisory, never blocks PRs).
+- `planTidyTargets` & `evaluateTidyResult`: target-agnostic Loop 3 upkeep planner with failure circuit breakers and `<=40`-line PR briefing / `<!-- automation-tidy-code -->` sticky card rendering.
+- `classifyTidyCandidates`: partitions dead-code findings into `safeToDelete`, `manualReviewRequired`, and `protectedSkipped`.

@@ -1,0 +1,174 @@
+name: Analyze Telemetry
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for zero-LLM deterministic telemetry analysis. Required with no default.
+        type: string
+        required: true
+      lookback-days:
+        description: Positive integer lookback window in days (`1` to `90`).
+        type: string
+        default: '14'
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL for OIDC read token minting.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
+      traceparent:
+        description: Optional incoming W3C `traceparent`.
+        type: string
+        default: ''
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        default: automation.json
+    outputs:
+      runs-analyzed:
+        description: Count of telemetry samples analyzed within the lookback window.
+        value: ${{ jobs.analyze-telemetry.outputs.runs-analyzed || '0' }}
+      remediations-count:
+        description: Count of deterministic remediation candidates emitted.
+        value: ${{ jobs.analyze-telemetry.outputs.remediations-count || '0' }}
+      change-failure-rate:
+        description: Deterministic DORA change failure rate (`0` to `1`).
+        value: ${{ jobs.analyze-telemetry.outputs.change-failure-rate || '0' }}
+      rework-rate:
+        description: Deterministic rework rate (`0` to `1`).
+        value: ${{ jobs.analyze-telemetry.outputs.rework-rate || '0' }}
+      summary-artifact:
+        description: Name of the uploaded `telemetry-summary.v1.json` artifact with 30-day retention.
+        value: ${{ jobs.analyze-telemetry.outputs.summary-artifact }}
+      traceparent:
+        description: Propagated W3C `traceparent`.
+        value: ${{ jobs.analyze-telemetry.outputs.traceparent }}
+
+permissions:
+  actions: read
+  contents: read
+  id-token: write
+  issues: write
+
+concurrency:
+  group: telemetry-analysis-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  analyze-telemetry:
+    name: Analyze Telemetry
+    if: >-
+      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
+      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
+          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      issues: write
+    outputs:
+      runs-analyzed: ${{ steps.analyze.outputs.runs-analyzed }}
+      remediations-count: ${{ steps.analyze.outputs.remediations-count }}
+      change-failure-rate: ${{ steps.analyze.outputs.change-failure-rate }}
+      rework-rate: ${{ steps.analyze.outputs.rework-rate }}
+      summary-artifact: ${{ steps.collect.outputs.artifact-name }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Resolve telemetry analysis configuration
+        id: config
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: telemetry-analysis
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: telemetry-analysis
+          entity-kind: repo
+          entity-id: ${{ github.run_id }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Mint OIDC telemetry read token
+        id: mint
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: analyze-telemetry
+          activity: analyze-telemetry
+          allow-kill-switch-skip: 'true'
+
+      - name: Collect workflow run and merged PR metrics
+        id: collect
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          LOOKBACK_DAYS: ${{ inputs.lookback-days }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PAYLOAD_FILE: ${{ runner.temp }}/telemetry-collect-input.json
+          SUMMARY_OUTPUT_FILE: ${{ runner.temp }}/telemetry-summary.v1.json
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: telemetry:collect-runs
+
+      - name: Analyze telemetry and build summary report
+        id: analyze
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: analyze-telemetry
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/telemetry-collect-input.json
+
+      - name: Upload telemetry-summary.v1.json report artifact
+        if: ${{ steps.analyze.outcome == 'success' && steps.collect.outputs.artifact-name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.collect.outputs.artifact-name }}
+          path: ${{ runner.temp }}/telemetry-summary.v1.json
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: false
+
+      - name: Publish telemetry analysis stage trace
+        id: emit-telemetry
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          core-engine: automation
+          pipeline-name: analyze-telemetry
+          task-name: telemetry-analysis
+          stage: telemetry-analysis
+          capability: telemetry-analysis
+          task-result: ${{ steps.analyze.outcome == 'failure' && 'failure' || (steps.analyze.outcome == 'success' && 'success' || 'skipped') }}
+          entity-kind: repo
+          entity-id: ${{ github.run_id }}
+          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          artifact-name: automation-otel-telemetry-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: telemetry-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: '30'

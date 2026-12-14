@@ -139,6 +139,30 @@ outputs:
   simplify-reason:
     description: Machine-readable reason returned by `evaluate-simplify-cadence`.
     value: ${{ steps.run.outputs.simplify-reason }}
+  simplify-should-publish:
+    description: "`true` when `simplify-code` produced a verified patch ready for commit."
+    value: ${{ steps.run.outputs.simplify-should-publish }}
+  files-simplified-count:
+    description: Count of files simplified reported by `simplify-code`.
+    value: ${{ steps.run.outputs.files-simplified-count }}
+  tidy-should-run:
+    description: "`true` when `tidy-code` selected at least one eligible target."
+    value: ${{ steps.run.outputs.tidy-should-run }}
+  tidy-targets:
+    description: JSON array of target directories or files selected by `tidy-code`.
+    value: ${{ steps.run.outputs.tidy-targets }}
+  advisory-clones-count:
+    description: Count of D8 advisory duplicate blocks detected inside selected targets.
+    value: ${{ steps.run.outputs.advisory-clones-count }}
+  tidy-reason:
+    description: Machine-readable target selection reason returned by `tidy-code`.
+    value: ${{ steps.run.outputs.tidy-reason }}
+  tidy-should-publish:
+    description: "`true` when `tidy-code` produced a verified patch ready for commit."
+    value: ${{ steps.run.outputs.tidy-should-publish }}
+  files-tidied-count:
+    description: Count of files tidied reported by `tidy-code`.
+    value: ${{ steps.run.outputs.files-tidied-count }}
   work-admission-enabled:
     description: "`true` when bounded work admission replenishment is enabled."
     value: ${{ steps.run.outputs.work-admission-enabled }}
@@ -163,6 +187,21 @@ outputs:
   work-admission-target-batch:
     description: Target replenishment batch count.
     value: ${{ steps.run.outputs.work-admission-target-batch }}
+  runs-analyzed:
+    description: Count of telemetry samples analyzed by `analyze-telemetry`.
+    value: ${{ steps.run.outputs.runs-analyzed }}
+  remediations-count:
+    description: Count of deterministic remediation candidates classified by `analyze-telemetry`.
+    value: ${{ steps.run.outputs.remediations-count }}
+  deployment-frequency:
+    description: Merged deployments per day across the lookback window.
+    value: ${{ steps.run.outputs.deployment-frequency }}
+  change-failure-rate:
+    description: Fraction of merged deployments that failed (`0` to `1`).
+    value: ${{ steps.run.outputs.change-failure-rate }}
+  rework-rate:
+    description: Fraction of analyzed runs involving unblock attempts or fixup commits.
+    value: ${{ steps.run.outputs.rework-rate }}
   telemetry-otel:
     description: "`true` when configuration enables OTel telemetry."
     value: ${{ steps.run.outputs.telemetry-otel }}
@@ -301,9 +340,27 @@ outputs:
   selected-issue:
     description: First allocated issue number, or empty.
     value: ${{ steps.run.outputs.selected-issue }}
+  admitted-issue:
+    description: First admitted work item identifier from `admit-work-items`, or empty.
+    value: ${{ steps.run.outputs.admitted-issue }}
   slot-id:
     description: Allocated dynamic WIP slot identifier, or empty.
     value: ${{ steps.run.outputs.slot-id }}
+  reason-code:
+    description: Machine-readable primary admission reason code from `admit-work-items`.
+    value: ${{ steps.run.outputs.reason-code }}
+  admitted-count:
+    description: Number of work items admitted in the current admission run.
+    value: ${{ steps.run.outputs.admitted-count }}
+  deferred-count:
+    description: Number of ready candidates deferred by CONWIP capacity limits.
+    value: ${{ steps.run.outputs.deferred-count }}
+  blocked-count:
+    description: Number of candidates blocked on unresolved dependencies.
+    value: ${{ steps.run.outputs.blocked-count }}
+  admitted-ids:
+    description: JSON array of admitted work item identifiers.
+    value: ${{ steps.run.outputs.admitted-ids }}
   auto-resolve-ids:
     description: JSON array of bot thread IDs cleared for auto-resolution.
     value: ${{ steps.run.outputs.auto-resolve-ids }}

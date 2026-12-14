@@ -37,6 +37,15 @@ export {
   evaluateChecksOutcome,
 } from "./checks-summary.ts";
 export {
+  type EvaluatePolicyRatchetsInput,
+  evaluatePolicyRatchets,
+  type PolicyRatchetConfigInput,
+  type PolicyRatchetsResult,
+  type RatchetViolationFinding,
+  type ResolvedPolicyRatchetSettings,
+  resolvePolicyRatchetSettings,
+} from "./policy-ratchets.ts";
+export {
   type DeepParentTraversalFinding,
   type DiffMutationFinding,
   type DiffMutationReport,
@@ -59,13 +68,6 @@ export {
   type FunctionParamsFinding,
   type InlineRunLinesFinding,
 } from "./ratchet-scanners.ts";
-export {
-  type EvaluatePolicyRatchetsInput,
-  evaluatePolicyRatchets,
-  type PolicyRatchetConfigInput,
-  type PolicyRatchetsResult,
-  type RatchetViolationFinding,
-} from "./ratchets.ts";
 export {
   type EvaluateStaticAnalysisRatchetInput,
   evaluateStaticAnalysisRatchet,

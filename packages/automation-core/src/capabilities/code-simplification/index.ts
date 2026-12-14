@@ -6,3 +6,10 @@ export {
   type SimplifyPlanResult,
   selectSimplifyTargets,
 } from "./simplify-cadence.ts";
+export {
+  type EvaluateSimplifyResultInput,
+  type EvaluateSimplifyResultOutput,
+  evaluateSimplifyResult,
+  type SimplifyAgentOutput,
+  type SimplifyOutcomeStatus,
+} from "./simplify-result.ts";

@@ -1,0 +1,212 @@
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { executeCommand } from "./cli.ts";
+
+function makeTempDir(prefix: string): string {
+  return mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+test("admit-work-items CLI evaluates FSM priorities, dependencies, holds, and CONWIP caps", () => {
+  const tmp = makeTempDir("cli-admit-");
+  try {
+    const res = executeCommand({
+      command: "admit-work-items",
+      workspaceDir: tmp,
+      payload: {
+        conwip: { enabled: true, lowWater: 1, highWater: 2, bypassTags: [] },
+        openPullRequests: [{ number: 10, headRef: "automation/slot-1" }],
+        candidates: [
+          {
+            number: 201,
+            state: "open",
+            priority: "high",
+            workStatus: "agent-ready",
+          },
+          {
+            number: 202,
+            state: "open",
+            priority: "critical",
+            workStatus: "agent-ready",
+            blockedByIds: ["201"],
+          },
+          {
+            number: 203,
+            state: "open",
+            priority: "low",
+            labels: ["needs-human"],
+            workStatus: "agent-ready",
+          },
+        ],
+      },
+    });
+    assert.equal(res.outputs["admitted-issue"], "201");
+    assert.equal(res.outputs["slot-id"], "slot-2");
+    assert.equal(res.outputs["admitted-count"], "1");
+    assert.equal(res.outputs["blocked-count"], "1");
+    assert.equal(res.outputs["reason-code"], "admitted-conwip-slot");
+    assert.match(res.summaryMarkdown, /Admitted 1 work item/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky report without LLMs", () => {
+  const tmp = makeTempDir("cli-telemetry-");
+  try {
+    const outFile = path.join(tmp, "telemetry-summary.v1.json");
+    const res = executeCommand({
+      command: "analyze-telemetry",
+      workspaceDir: tmp,
+      payload: {
+        repository: "melodic-software/ci-workflows",
+        lookbackDays: 7,
+        windowEndIso: "2026-12-13T18:00:00Z",
+        outputFile: outFile,
+        samples: [
+          {
+            runId: "1",
+            stageId: "implement-work-item",
+            status: "fail",
+            durationMs: 3000,
+            failureClass: "auth",
+            stopReason: "auth-failed",
+          },
+          {
+            runId: "2",
+            stageId: "merge-pull-request",
+            status: "pass",
+            durationMs: 400,
+            mergedDeployment: true,
+            leadTimeMs: 9000,
+          },
+        ],
+      },
+    });
+    assert.equal(res.outputs["runs-analyzed"], "2");
+    assert.equal(res.outputs["remediations-count"], "1");
+    const doc = JSON.parse(readFileSync(outFile, "utf8")) as {
+      schemaVersion: number;
+      remediations: readonly { remediationKind: string }[];
+    };
+    assert.equal(doc.schemaVersion, 1);
+    assert.equal(doc.remediations[0]?.remediationKind, "harness-fix");
+    assert.match(res.summaryMarkdown, /<!-- automation-analyze-telemetry -->/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("simplify-code and tidy-code CLI subcommands plan targets, run D8 clone sensor, and validate outputs", () => {
+  const tmp = makeTempDir("cli-simplify-tidy-");
+  try {
+    const cfg = executeCommand({
+      command: "resolve-config",
+      workspaceDir: tmp,
+      stage: "code-tidying",
+    });
+    assert.equal(cfg.outputs["stage-enabled"], "true");
+    assert.match(cfg.outputs.prompt ?? "", /tidy\.md$/);
+
+    const srcDir = path.join(tmp, "packages", "demo", "src");
+    mkdirSync(srcDir, { recursive: true });
+    const sharedBody = (name: string) => `
+export function ${name}(limitCount, initialMs, seedArg) {
+  let acc = initialMs;
+  for (let idx = 0; idx < limitCount; idx += 1) {
+    if (acc > 30000) {
+      acc = 30000;
+      break;
+    }
+    const delta = (seedArg + idx) % 5;
+    if (delta === 0) {
+      acc = acc * 2 + 125;
+    } else {
+      acc = acc * 2 + delta * 50;
+    }
+  }
+  return acc;
+}
+`;
+    writeFileSync(path.join(srcDir, "one.ts"), sharedBody("retryOne"), "utf8");
+    writeFileSync(path.join(srcDir, "two.ts"), sharedBody("retryTwo"), "utf8");
+    const contextFile = path.join(tmp, "tidy-context.json");
+
+    const tidyPlan = executeCommand({
+      command: "tidy-code",
+      workspaceDir: tmp,
+      payload: {
+        mode: "plan",
+        candidateAreas: ["packages/demo"],
+        contextFile,
+      },
+    });
+    assert.equal(tidyPlan.outputs["tidy-should-run"], "true");
+    assert.equal(tidyPlan.outputs["advisory-clones-count"], "1");
+    const ctx = JSON.parse(readFileSync(contextFile, "utf8")) as {
+      advisory_clones: readonly { advisoryOnly: boolean }[];
+    };
+    assert.equal(ctx.advisory_clones.length, 1);
+    assert.equal(ctx.advisory_clones[0]?.advisoryOnly, true);
+
+    const prBodyFile = path.join(tmp, "pr-body.md");
+    const stickyFile = path.join(tmp, "sticky.md");
+    const evalSimplify = executeCommand({
+      command: "simplify-code",
+      workspaceDir: tmp,
+      payload: {
+        mode: "evaluate-result",
+        hasPatchArtifact: true,
+        headSha: "a".repeat(40),
+        prBodyFile,
+        stickyCommentFile: stickyFile,
+        rawOutput: {
+          status: "changes-proposed",
+          commits_reviewed: 2,
+          files_simplified: ["packages/demo/src/one.ts"],
+          verification_command: "npm test",
+          verification_passed: true,
+          summary: "Deduplicated branch logic.",
+        },
+      },
+    });
+    assert.equal(evalSimplify.outputs["simplify-should-publish"], "true");
+    assert.equal(evalSimplify.outputs["files-simplified-count"], "1");
+    assert.ok(readFileSync(prBodyFile, "utf8").split("\n").length <= 40);
+    assert.match(
+      readFileSync(stickyFile, "utf8"),
+      /<!-- automation-simplify-code -->/,
+    );
+
+    const evalTidy = executeCommand({
+      command: "tidy-code",
+      workspaceDir: tmp,
+      payload: {
+        mode: "evaluate-result",
+        hasPatchArtifact: true,
+        advisoryCloneCount: 1,
+        rawOutput: {
+          status: "changes-proposed",
+          targets_reviewed: 1,
+          files_tidied: ["packages/demo/src/two.ts"],
+          verification_command: "npm test",
+          verification_passed: false,
+          summary: "Tests failed after tidying.",
+        },
+      },
+    });
+    assert.equal(evalTidy.outputs["tidy-should-publish"], "false");
+    assert.equal(evalTidy.outputs.outcome, "failed");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

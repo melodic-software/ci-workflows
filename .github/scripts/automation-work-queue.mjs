@@ -119,6 +119,39 @@ export async function listAllOpenPullRequests(github, repo) {
   return openPullRequests;
 }
 
+export async function fetchExplicitIssueNode(github, repo, issueNumber) {
+  if (typeof github?.graphql !== "function") {
+    return null;
+  }
+  const data = await withBoundedRetry(() =>
+    github.graphql(WORK_EXPLICIT_ISSUE_QUERY, {
+      owner: repo.owner,
+      repo: repo.repo,
+      number: issueNumber,
+    }),
+  );
+  return data?.repository?.issue || null;
+}
+
+export async function fetchReadyOpenIssueNodes(github, repo) {
+  const issues = [];
+  let cursor = null;
+  for (let page = 0; page < 20; page += 1) {
+    const data = await withBoundedRetry(() =>
+      github.graphql(WORK_READY_ISSUES_QUERY, {
+        owner: repo.owner,
+        repo: repo.repo,
+        cursor,
+      }),
+    );
+    const conn = data?.repository?.issues;
+    issues.push(...(conn?.nodes || []));
+    if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
+    cursor = conn.pageInfo.endCursor;
+  }
+  return issues;
+}
+
 async function resolveExplicitCandidate({
   github,
   repo,
@@ -154,17 +187,7 @@ async function resolveExplicitCandidate({
       },
     ];
   }
-  let gqlIssue = null;
-  if (typeof github.graphql === "function") {
-    const data = await withBoundedRetry(() =>
-      github.graphql(WORK_EXPLICIT_ISSUE_QUERY, {
-        owner: repo.owner,
-        repo: repo.repo,
-        number: explicitNumber,
-      }),
-    );
-    gqlIssue = data?.repository?.issue || null;
-  }
+  const gqlIssue = await fetchExplicitIssueNode(github, repo, explicitNumber);
   let issueNumber = explicitNumber;
   let state = "open";
   let workStatus = "";
@@ -294,21 +317,7 @@ export async function fetchCandidateQueue({
       nowMs,
     });
   } else {
-    const issues = [];
-    let cursor = null;
-    for (let page = 0; page < 20; page += 1) {
-      const data = await withBoundedRetry(() =>
-        github.graphql(WORK_READY_ISSUES_QUERY, {
-          owner: context.repo.owner,
-          repo: context.repo.repo,
-          cursor,
-        }),
-      );
-      const conn = data?.repository?.issues;
-      issues.push(...(conn?.nodes || []));
-      if (!conn?.pageInfo?.hasNextPage || !conn?.pageInfo?.endCursor) break;
-      cursor = conn.pageInfo.endCursor;
-    }
+    const issues = await fetchReadyOpenIssueNodes(github, context.repo);
     for (const item of issues) {
       const workStatus = readIssueField(item, "work status");
       if (!item || workStatus !== "agent-ready") {

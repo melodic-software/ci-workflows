@@ -1,0 +1,318 @@
+/**
+ * Pure zero-I/O deterministic Work Admission Finite State Machine (FSM).
+ * Enforces CONWIP ceilings, priority and dependency ordering, single-owner
+ * claim uniqueness across active runs and open PRs, scope filtering, and
+ * idempotent re-run stability with explicit machine reason codes.
+ */
+
+import type { StageReport, WorkItemId } from "#shared/kernel/index.ts";
+import { renderStageStepSummary } from "#shared/presentation/index.ts";
+import {
+  classifyPreCapacityRejection,
+  deduplicateAdmissionCandidates,
+  hasBypassTag,
+  sortAdmissionCandidates,
+} from "./admission-filters.ts";
+import {
+  ADMISSION_REASON_CODES,
+  type AdmissionActiveWorkInput,
+  type AdmissionCandidateInput,
+  type AdmissionOpenPrInput,
+  type AdmissionPriority,
+  type AdmissionReasonCode,
+  type EvaluateWorkAdmissionInput,
+  resolveOccupiedState,
+  WORK_ADMISSION_STATES,
+  type WorkAdmissionDecision,
+  type WorkAdmissionFsmResult,
+  type WorkAdmissionState,
+} from "./admission-types.ts";
+
+export {
+  ADMISSION_REASON_CODES,
+  type AdmissionActiveWorkInput,
+  type AdmissionCandidateInput,
+  type AdmissionOpenPrInput,
+  type AdmissionPriority,
+  type AdmissionReasonCode,
+  type EvaluateWorkAdmissionInput,
+  WORK_ADMISSION_STATES,
+  type WorkAdmissionDecision,
+  type WorkAdmissionFsmResult,
+  type WorkAdmissionState,
+};
+
+function partitionCandidates(params: {
+  readonly input: EvaluateWorkAdmissionInput;
+  readonly prWorkIds: ReadonlySet<WorkItemId>;
+  readonly claimedIds: ReadonlySet<WorkItemId>;
+}): {
+  readonly runnable: readonly AdmissionCandidateInput[];
+  readonly decisions: WorkAdmissionDecision[];
+} {
+  const unique = deduplicateAdmissionCandidates(params.input.candidates);
+  const openIds = new Set(
+    unique.filter((c) => c.state === "open").map((c) => c.workItemId),
+  );
+  const nowMs = params.input.nowIso
+    ? Date.parse(params.input.nowIso)
+    : Number.NaN;
+  const sorted = sortAdmissionCandidates(
+    unique,
+    params.input.policy.bypassTags,
+  );
+  const runnable: AdmissionCandidateInput[] = [];
+  const decisions: WorkAdmissionDecision[] = [];
+  for (const candidate of sorted) {
+    const rejection = classifyPreCapacityRejection({
+      candidate,
+      policy: params.input.policy,
+      openIds,
+      prWorkIds: params.prWorkIds,
+      claimedIds: params.claimedIds,
+      targetsFilter: params.input.targetsFilter ?? [],
+      scopeFilter: params.input.scopeFilter ?? "",
+      readyLabels: params.input.readyLabels ?? ["agent-ready"],
+      holdLabels: params.input.holdLabels,
+      nowMs,
+    });
+    if (rejection !== null) {
+      decisions.push({
+        workItemId: candidate.workItemId,
+        state: rejection.state,
+        reasonCode: rejection.reasonCode,
+        urgentBypass: hasBypassTag(
+          candidate.labels ?? [],
+          params.input.policy.bypassTags,
+        ),
+        priority: candidate.priority ?? "none",
+      });
+      continue;
+    }
+    runnable.push(candidate);
+  }
+  return { runnable, decisions };
+}
+
+function tryAssignSingleSlot(params: {
+  readonly candidate: AdmissionCandidateInput;
+  readonly occupiedCount: number;
+  readonly activeSlots: number;
+  readonly effectiveLowWater: number;
+  readonly effectiveHighWater: number;
+  readonly bypassGranted: boolean;
+  readonly bypassTags: readonly string[];
+  readonly occupiedSlots: Set<string>;
+  readonly claimedIds: Set<WorkItemId>;
+  readonly slotPool: readonly string[];
+}): {
+  readonly decision: WorkAdmissionDecision;
+  readonly admitted: boolean;
+  readonly usedBypass: boolean;
+} {
+  const isManual = Boolean(params.candidate.explicitManualDispatch);
+  const isBypass = hasBypassTag(
+    params.candidate.labels ?? [],
+    params.bypassTags,
+  );
+  const canFillStandard =
+    params.activeSlots < params.effectiveHighWater &&
+    (isManual || params.occupiedCount <= params.effectiveLowWater);
+  const canFillBypass =
+    isBypass &&
+    !params.bypassGranted &&
+    params.activeSlots < params.effectiveHighWater + 1;
+  if (!canFillStandard && !canFillBypass) {
+    const reasonCode: AdmissionReasonCode =
+      params.occupiedCount > params.effectiveLowWater &&
+      params.activeSlots < params.effectiveHighWater
+        ? "conwip-above-low-water"
+        : "conwip-ceiling-reached";
+    return {
+      admitted: false,
+      usedBypass: false,
+      decision: {
+        workItemId: params.candidate.workItemId,
+        state: "deferred-conwip",
+        reasonCode,
+        urgentBypass: isBypass,
+        priority: params.candidate.priority ?? "none",
+      },
+    };
+  }
+  const nextSlot = params.slotPool.find(
+    (slot) => !params.occupiedSlots.has(slot),
+  );
+  if (nextSlot === undefined) {
+    return {
+      admitted: false,
+      usedBypass: false,
+      decision: {
+        workItemId: params.candidate.workItemId,
+        state: "deferred-conwip",
+        reasonCode: "no-free-slot",
+        urgentBypass: isBypass,
+        priority: params.candidate.priority ?? "none",
+      },
+    };
+  }
+  params.occupiedSlots.add(nextSlot);
+  params.claimedIds.add(params.candidate.workItemId);
+  const reasonCode: AdmissionReasonCode = isManual
+    ? "admitted-explicit-dispatch"
+    : canFillStandard
+      ? "admitted-conwip-slot"
+      : "admitted-urgent-bypass";
+  return {
+    admitted: true,
+    usedBypass: !canFillStandard && canFillBypass,
+    decision: {
+      workItemId: params.candidate.workItemId,
+      state: "admitted",
+      reasonCode,
+      slotId: nextSlot,
+      urgentBypass: isBypass,
+      priority: params.candidate.priority ?? "none",
+    },
+  };
+}
+
+function assignConwipSlots(params: {
+  readonly runnable: readonly AdmissionCandidateInput[];
+  readonly decisions: WorkAdmissionDecision[];
+  readonly occupiedCount: number;
+  readonly effectiveLowWater: number;
+  readonly effectiveHighWater: number;
+  readonly bypassTags: readonly string[];
+  readonly occupiedSlots: Set<string>;
+  readonly claimedIds: Set<WorkItemId>;
+  readonly slotPool: readonly string[];
+}): {
+  readonly admitted: WorkAdmissionDecision[];
+  readonly activeSlots: number;
+} {
+  let activeSlots = params.occupiedCount;
+  const admitted: WorkAdmissionDecision[] = [];
+  let bypassGranted = false;
+
+  for (const candidate of params.runnable) {
+    const step = tryAssignSingleSlot({
+      candidate,
+      occupiedCount: params.occupiedCount,
+      activeSlots,
+      effectiveLowWater: params.effectiveLowWater,
+      effectiveHighWater: params.effectiveHighWater,
+      bypassGranted,
+      bypassTags: params.bypassTags,
+      occupiedSlots: params.occupiedSlots,
+      claimedIds: params.claimedIds,
+      slotPool: params.slotPool,
+    });
+    params.decisions.push(step.decision);
+    if (step.admitted) {
+      activeSlots += 1;
+      admitted.push(step.decision);
+      if (step.usedBypass) bypassGranted = true;
+    }
+  }
+  return { admitted, activeSlots };
+}
+
+function summarizeAdmissionCounts(
+  decisions: readonly WorkAdmissionDecision[],
+): Record<WorkAdmissionState, number> {
+  const counts: Record<WorkAdmissionState, number> = {
+    admitted: 0,
+    "claimed-active": 0,
+    "blocked-dependency": 0,
+    "skipped-hold": 0,
+    "deferred-conwip": 0,
+    "not-ready": 0,
+    "outside-scope": 0,
+    closed: 0,
+  };
+  for (const decision of decisions) {
+    counts[decision.state] += 1;
+  }
+  return counts;
+}
+
+/** Deterministically evaluate work candidates through the Work Admission FSM. */
+export function evaluateWorkAdmission(
+  input: EvaluateWorkAdmissionInput,
+): WorkAdmissionFsmResult {
+  const highBase =
+    input.maxConcurrent !== undefined && input.maxConcurrent > 0
+      ? Math.trunc(input.maxConcurrent)
+      : input.policy.highWater;
+  const effectiveHighWater = Math.max(1, highBase);
+  const effectiveLowWater = Math.min(
+    effectiveHighWater,
+    Math.max(0, Math.trunc(input.policy.lowWater)),
+  );
+  const slotPool = Array.from(
+    { length: effectiveHighWater + 1 },
+    (_, i) => `slot-${i + 1}`,
+  );
+  const occupied = resolveOccupiedState(
+    input.openPullRequests ?? [],
+    input.activeWork ?? [],
+    input.claimedWorkItemIds ?? [],
+    slotPool,
+  );
+  const band: WorkAdmissionFsmResult["band"] =
+    occupied.occupiedCount <= effectiveLowWater
+      ? "below-low"
+      : occupied.occupiedCount >= effectiveHighWater
+        ? "above-high"
+        : "in-band";
+
+  const { runnable, decisions } = partitionCandidates({
+    input,
+    prWorkIds: occupied.prWorkIds,
+    claimedIds: occupied.claimedIds,
+  });
+  const { admitted, activeSlots } = assignConwipSlots({
+    runnable,
+    decisions,
+    occupiedCount: occupied.occupiedCount,
+    effectiveLowWater,
+    effectiveHighWater,
+    bypassTags: input.policy.bypassTags,
+    occupiedSlots: occupied.occupiedSlots,
+    claimedIds: occupied.claimedIds,
+    slotPool,
+  });
+  const countsByState = summarizeAdmissionCounts(decisions);
+  const report: StageReport = Object.freeze({
+    stageId: "work-admission",
+    status: !input.policy.enabled ? "skip" : "pass",
+    summary:
+      admitted.length > 0
+        ? `Admitted ${admitted.length} work item(s) (${band}, ${activeSlots}/${effectiveHighWater} slots)`
+        : `0 work item(s) admitted (${band}, ${occupied.occupiedCount}/${effectiveHighWater} active)`,
+    metrics: Object.freeze({
+      band,
+      occupiedSlots: occupied.occupiedCount,
+      highWater: effectiveHighWater,
+      admittedCount: admitted.length,
+      deferredConwip: countsByState["deferred-conwip"],
+      blockedDependency: countsByState["blocked-dependency"],
+      claimedActive: countsByState["claimed-active"],
+    }),
+  });
+  return {
+    band,
+    effectiveLowWater,
+    effectiveHighWater,
+    occupiedCount: occupied.occupiedCount,
+    openWorkPrCount: (input.openPullRequests ?? []).length,
+    remainingCapacity: Math.max(0, effectiveHighWater - activeSlots),
+    admitted,
+    decisions,
+    countsByState,
+    admittedWorkItemIds: admitted.map((d) => d.workItemId),
+    report,
+    summaryMarkdown: renderStageStepSummary(report),
+  };
+}
