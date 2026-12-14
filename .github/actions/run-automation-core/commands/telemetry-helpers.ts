@@ -12,6 +12,7 @@ import {
   PROVIDER_IDS,
   type ProviderId,
   sanitizeClosedToken,
+  type TelemetrySampleExtended,
 } from "#automation-core";
 import { getProviderMetadata } from "#automation-core/agent-execution";
 import type { CommandExecutionContext } from "./batch.ts";
@@ -200,4 +201,48 @@ export function resolveTelemetryProviderAndHarness(params: {
     ? sanitizeClosedToken(params.explicitHarness, HARNESS_IDS, fallbackHarness)
     : fallbackHarness;
   return { provider, genAiSystem, harness };
+}
+
+/** Normalize raw run/PR/lifecycle record into an extended Zero-LLM telemetry sample. */
+export function normalizeExtendedTelemetrySample(
+  raw: unknown,
+  fallbackRunId: string,
+  fallbackStage: string,
+): TelemetrySampleExtended | null {
+  const base = normalizeExtraKpiSample(raw, fallbackRunId, fallbackStage);
+  if (base === null) return null;
+  const rec = raw as Record<string, unknown>;
+  const leadTimeMs = optionalFiniteNumber(rec.leadTimeMs);
+  const recoveryTimeMs = optionalFiniteNumber(rec.recoveryTimeMs);
+  const fixupCommitCount = optionalFiniteNumber(rec.fixupCommitCount);
+  return {
+    ...base,
+    ...(typeof rec.mergedDeployment === "boolean"
+      ? { mergedDeployment: rec.mergedDeployment }
+      : {}),
+    ...(typeof rec.changeFailed === "boolean"
+      ? { changeFailed: rec.changeFailed }
+      : {}),
+    ...(leadTimeMs !== undefined ? { leadTimeMs } : {}),
+    ...(recoveryTimeMs !== undefined ? { recoveryTimeMs } : {}),
+    ...(typeof rec.unblockAttempt === "boolean"
+      ? { unblockAttempt: rec.unblockAttempt }
+      : {}),
+    ...(fixupCommitCount !== undefined ? { fixupCommitCount } : {}),
+    ...(typeof rec.failureClass === "string" && rec.failureClass !== ""
+      ? { failureClass: rec.failureClass }
+      : {}),
+    ...(typeof rec.stopReason === "string" && rec.stopReason !== ""
+      ? { stopReason: rec.stopReason }
+      : {}),
+    ...(typeof rec.handoffReason === "string" && rec.handoffReason !== ""
+      ? { handoffReason: rec.handoffReason }
+      : {}),
+    ...(typeof rec.fallbackReason === "string" && rec.fallbackReason !== ""
+      ? { fallbackReason: rec.fallbackReason }
+      : {}),
+    ...(typeof rec.timestampIso === "string" && rec.timestampIso !== ""
+      ? { timestampIso: rec.timestampIso }
+      : {}),
+  };
 }

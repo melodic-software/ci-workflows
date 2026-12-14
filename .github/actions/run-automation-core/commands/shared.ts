@@ -171,6 +171,15 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageDefaultSpec>> =
       schema:
         "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
     }),
+    "code-tidying": Object.freeze({
+      tier: "balanced",
+      model: BALANCED_CLAUDE_MODEL,
+      effort: "low",
+      maxTurns: 30,
+      prompt: "packages/automation-core/src/capabilities/code-tidying/tidy.md",
+      schema:
+        "packages/automation-core/src/capabilities/code-tidying/tidy.schema.json",
+    }),
   });
 
 export function writeOutputs(

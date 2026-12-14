@@ -1,3 +1,4 @@
+import { fetchAdmissionState } from "../../scripts/automation-admission-ops.mjs";
 import {
   fetchOpenArchitectureIssues,
   publishArchitectureProposals,
@@ -27,6 +28,15 @@ import {
   openSimplifyPullRequest,
 } from "../../scripts/automation-simplify-proposals.mjs";
 import {
+  prepareSimplifyContext,
+  publishSimplifyResult,
+} from "../../scripts/automation-simplify-run.mjs";
+import { collectTelemetryRuns } from "../../scripts/automation-telemetry-ops.mjs";
+import {
+  prepareTidyContext,
+  publishTidyResult,
+} from "../../scripts/automation-tidy-ops.mjs";
+import {
   publishUnblockUpdate,
   resolveAllowlistedThreads,
   stageUnblockPublish,
@@ -44,6 +54,7 @@ import {
 import { selectPendingPartitions } from "../../scripts/partitioned-leg-ops.mjs";
 
 export const OPERATIONS = Object.freeze({
+  "admission:fetch-state": fetchAdmissionState,
   "architecture:fetch-open-issues": fetchOpenArchitectureIssues,
   "architecture:publish-proposals": publishArchitectureProposals,
   "investigation:compensate": compensateInvestigationTracker,
@@ -61,8 +72,13 @@ export const OPERATIONS = Object.freeze({
   "simplify:measure-window": measureSimplifyWindow,
   "simplify:open-pr": openSimplifyPullRequest,
   "simplify:preflight": preflightSimplifyEnablement,
+  "simplify:prepare-context": prepareSimplifyContext,
+  "simplify:publish-result": publishSimplifyResult,
   "simplify:stage-checkpoint": stageSimplifyCheckpoint,
   "simplify:stage-summary": stageSimplifySummary,
+  "telemetry:collect-runs": collectTelemetryRuns,
+  "tidy:prepare-context": prepareTidyContext,
+  "tidy:publish-result": publishTidyResult,
   "unblock:publish-update": publishUnblockUpdate,
   "unblock:resolve-threads": resolveAllowlistedThreads,
   "unblock:stage-publish": stageUnblockPublish,

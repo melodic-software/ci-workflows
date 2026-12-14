@@ -1,0 +1,200 @@
+name: Admit Work Items
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for deterministic work-item admission. Required with no default.
+        type: string
+        required: true
+      issue-number:
+        description: Optional explicit positive integer issue number to evaluate for admission.
+        type: string
+        default: ''
+      work-item-id:
+        description: Optional opaque work item identifier to evaluate for admission.
+        type: string
+        default: ''
+      targets:
+        description: Optional target paths or packages for filtering eligible work items.
+        type: string
+        default: ''
+      scope:
+        description: Optional scope hint for filtering eligible work items.
+        type: string
+        default: ''
+      command-label:
+        description: Optional command label context for work admission.
+        type: string
+        default: ''
+      max-concurrent:
+        description: Optional CONWIP ceiling override (`highWater`) as a positive integer string.
+        type: string
+        default: ''
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        default: automation.json
+      broker-url:
+        description: Optional lanes token broker `/token` HTTPS URL for OIDC read token minting.
+        type: string
+        default: ''
+      broker-audience:
+        description: Optional lanes token broker OIDC audience.
+        type: string
+        default: ''
+      traceparent:
+        description: Optional incoming W3C `traceparent`.
+        type: string
+        default: ''
+    outputs:
+      admitted-issue:
+        description: Primary admitted work item identifier, or empty when deferred/saturated.
+        value: ${{ jobs.admit-work-items.outputs.admitted-issue }}
+      slot-id:
+        description: Assigned WIP slot identifier (`slot-1` .. `slot-N`), or empty.
+        value: ${{ jobs.admit-work-items.outputs.slot-id }}
+      work-admission-state:
+        description: CONWIP occupancy band (`below-low`, `in-band`, or `above-high`).
+        value: ${{ jobs.admit-work-items.outputs.work-admission-state }}
+      reason-code:
+        description: Machine-readable FSM reason code for the primary admission outcome.
+        value: ${{ jobs.admit-work-items.outputs.reason-code }}
+      admitted-count:
+        description: Count of admitted work items in this evaluation.
+        value: ${{ jobs.admit-work-items.outputs.admitted-count || '0' }}
+      deferred-count:
+        description: Count of ready candidates deferred by CONWIP limits.
+        value: ${{ jobs.admit-work-items.outputs.deferred-count || '0' }}
+      blocked-count:
+        description: Count of candidates blocked on unresolved dependencies.
+        value: ${{ jobs.admit-work-items.outputs.blocked-count || '0' }}
+      admitted-ids:
+        description: JSON array of admitted work item identifiers.
+        value: ${{ jobs.admit-work-items.outputs.admitted-ids || '[]' }}
+      decision-json:
+        description: Full serialized deterministic `WorkAdmissionFsmResult` payload.
+        value: ${{ jobs.admit-work-items.outputs.decision-json }}
+      traceparent:
+        description: Propagated W3C `traceparent`.
+        value: ${{ jobs.admit-work-items.outputs.traceparent }}
+
+permissions:
+  contents: read
+  id-token: write
+  issues: write
+
+concurrency:
+  group: work-admission-${{ inputs.issue-number || inputs.work-item-id || 'queue' }}
+  cancel-in-progress: false
+
+jobs:
+  admit-work-items:
+    name: Admit Work Items
+    if: >-
+      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
+      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
+          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    outputs:
+      admitted-issue: ${{ steps.evaluate.outputs.admitted-issue }}
+      slot-id: ${{ steps.evaluate.outputs.slot-id }}
+      work-admission-state: ${{ steps.evaluate.outputs.work-admission-state }}
+      reason-code: ${{ steps.evaluate.outputs.reason-code }}
+      admitted-count: ${{ steps.evaluate.outputs.admitted-count }}
+      deferred-count: ${{ steps.evaluate.outputs.deferred-count }}
+      blocked-count: ${{ steps.evaluate.outputs.blocked-count }}
+      admitted-ids: ${{ steps.evaluate.outputs.admitted-ids }}
+      decision-json: ${{ steps.evaluate.outputs.result-json }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Resolve work admission configuration
+        id: config
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: work-admission
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: work-admission
+          entity-kind: ${{ (inputs.issue-number || inputs.work-item-id) != '' && 'work-item' || 'repo' }}
+          entity-id: ${{ inputs.issue-number || inputs.work-item-id || github.run_id }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Mint OIDC admission read token
+        id: mint
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: admit-work-items
+          activity: admit-work-items
+          allow-kill-switch-skip: 'true'
+
+      - name: Collect open work queue and occupancy state
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          EXPLICIT_ISSUE: ${{ inputs.issue-number || inputs.work-item-id }}
+          TARGETS: ${{ inputs.targets }}
+          SCOPE: ${{ inputs.scope }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          MAX_CONCURRENT: ${{ inputs.max-concurrent }}
+          IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          PAYLOAD_FILE: ${{ runner.temp }}/admission-state.json
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: admission:fetch-state
+
+      - name: Evaluate deterministic work admission FSM
+        id: evaluate
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: admit-work-items
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/admission-state.json
+
+      - name: Publish work admission telemetry
+        id: emit-telemetry
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          core-engine: automation
+          pipeline-name: admit-work-items
+          task-name: work-admission
+          stage: work-admission
+          capability: work-admission
+          task-result: ${{ steps.evaluate.outcome == 'failure' && 'failure' || (steps.evaluate.outcome == 'success' && 'success' || 'skipped') }}
+          entity-kind: ${{ steps.evaluate.outputs.admitted-issue != '' && 'issue' || 'repo' }}
+          entity-id: ${{ steps.evaluate.outputs.admitted-issue || inputs.issue-number || inputs.work-item-id || github.run_id }}
+          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          artifact-name: automation-otel-admission-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: admission-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: '7'

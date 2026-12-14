@@ -1,0 +1,205 @@
+/**
+ * Contracts and occupancy resolution helpers for the zero-I/O Work Admission FSM.
+ */
+
+import {
+  asWorkItemId,
+  type ResolvedAutomationConfig,
+  type StageReport,
+  type WorkItemId,
+} from "#shared/kernel/index.ts";
+import { extractClosingIssueNumbers } from "#shared/presentation/index.ts";
+
+export const WORK_ADMISSION_STATES = Object.freeze([
+  "admitted",
+  "claimed-active",
+  "blocked-dependency",
+  "skipped-hold",
+  "deferred-conwip",
+  "not-ready",
+  "outside-scope",
+  "closed",
+] as const);
+export type WorkAdmissionState = (typeof WORK_ADMISSION_STATES)[number];
+
+export const ADMISSION_REASON_CODES = Object.freeze([
+  "admitted-conwip-slot",
+  "admitted-urgent-bypass",
+  "admitted-explicit-dispatch",
+  "admission-disabled",
+  "item-closed",
+  "human-hold",
+  "active-cooldown",
+  "already-claimed",
+  "active-open-pr",
+  "blocked-by-dependency",
+  "outside-target-scope",
+  "missing-ready-status",
+  "conwip-above-low-water",
+  "conwip-ceiling-reached",
+  "no-free-slot",
+] as const);
+export type AdmissionReasonCode = (typeof ADMISSION_REASON_CODES)[number];
+
+export type AdmissionPriority = "critical" | "high" | "medium" | "low" | "none";
+
+export interface AdmissionCandidateInput {
+  readonly workItemId: WorkItemId;
+  readonly state: "open" | "closed";
+  readonly priority?: AdmissionPriority | undefined;
+  readonly labels?: readonly string[] | undefined;
+  readonly workStatus?: string | undefined;
+  readonly ready?: boolean | undefined;
+  readonly explicitManualDispatch?: boolean | undefined;
+  readonly blockedByCount?: number | undefined;
+  readonly blockedByIds?: readonly WorkItemId[] | undefined;
+  readonly targets?: readonly string[] | undefined;
+  readonly cooldownUntilIso?: string | undefined;
+  readonly alreadyClaimed?: boolean | undefined;
+  readonly activePullRequestExists?: boolean | undefined;
+}
+
+export interface AdmissionOpenPrInput {
+  readonly prNumber?: number | undefined;
+  readonly body?: string | undefined;
+  readonly headRef?: string | undefined;
+  readonly title?: string | undefined;
+  readonly workItemIds?: readonly WorkItemId[] | undefined;
+  readonly slotId?: string | undefined;
+}
+
+export interface AdmissionActiveWorkInput {
+  readonly workItemId?: WorkItemId | undefined;
+  readonly issueNumber?: number | undefined;
+  readonly slotId?: string | undefined;
+}
+
+export interface EvaluateWorkAdmissionInput {
+  readonly policy: ResolvedAutomationConfig["workAdmission"];
+  readonly candidates: readonly AdmissionCandidateInput[];
+  readonly openPullRequests?: readonly AdmissionOpenPrInput[] | undefined;
+  readonly activeWork?: readonly AdmissionActiveWorkInput[] | undefined;
+  readonly claimedWorkItemIds?: readonly WorkItemId[] | undefined;
+  readonly maxConcurrent?: number | undefined;
+  readonly targetsFilter?: readonly string[] | undefined;
+  readonly scopeFilter?: string | undefined;
+  readonly readyLabels?: readonly string[] | undefined;
+  readonly holdLabels?: readonly string[] | undefined;
+  readonly nowIso?: string | undefined;
+}
+
+export interface WorkAdmissionDecision {
+  readonly workItemId: WorkItemId;
+  readonly state: WorkAdmissionState;
+  readonly reasonCode: AdmissionReasonCode;
+  readonly slotId?: string | undefined;
+  readonly urgentBypass: boolean;
+  readonly priority: AdmissionPriority;
+}
+
+export interface WorkAdmissionFsmResult {
+  readonly band: "below-low" | "in-band" | "above-high";
+  readonly effectiveLowWater: number;
+  readonly effectiveHighWater: number;
+  readonly occupiedCount: number;
+  readonly openWorkPrCount: number;
+  readonly remainingCapacity: number;
+  readonly admitted: readonly WorkAdmissionDecision[];
+  readonly decisions: readonly WorkAdmissionDecision[];
+  readonly countsByState: Readonly<Record<WorkAdmissionState, number>>;
+  readonly admittedWorkItemIds: readonly WorkItemId[];
+  readonly report: StageReport;
+  readonly summaryMarkdown: string;
+}
+
+export const PRIORITY_RANK: Readonly<Record<AdmissionPriority, number>> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+  low: 3,
+  none: 4,
+};
+
+const SLOT_BRANCH_PATTERN = /^automation\/(slot-\d+)\b/iu;
+const ISSUE_BRANCH_PATTERN = /(?:^|\/)issue-(\d+)\b/iu;
+
+function extractPrClaimedIds(
+  openPullRequests: readonly AdmissionOpenPrInput[],
+): {
+  readonly prWorkIds: Set<WorkItemId>;
+  readonly occupiedSlots: Set<string>;
+} {
+  const prWorkIds = new Set<WorkItemId>();
+  const occupiedSlots = new Set<string>();
+  for (const pr of openPullRequests) {
+    if (pr.slotId && pr.slotId.trim() !== "") {
+      occupiedSlots.add(pr.slotId.trim());
+    }
+    const headRef = pr.headRef ?? "";
+    const slotMatch = SLOT_BRANCH_PATTERN.exec(headRef);
+    if (slotMatch?.[1]) {
+      occupiedSlots.add(slotMatch[1].toLowerCase());
+    }
+    const issueMatch = ISSUE_BRANCH_PATTERN.exec(headRef);
+    if (issueMatch?.[1]) {
+      prWorkIds.add(asWorkItemId(issueMatch[1]));
+    }
+    for (const num of extractClosingIssueNumbers(
+      `${pr.title ?? ""}\n${pr.body ?? ""}`,
+    )) {
+      prWorkIds.add(asWorkItemId(String(num)));
+    }
+    for (const id of pr.workItemIds ?? []) {
+      prWorkIds.add(id);
+    }
+  }
+  return { prWorkIds, occupiedSlots };
+}
+
+/** Resolve occupied WIP slots and single-owner claimed work-item IDs from PRs and active runs. */
+export function resolveOccupiedState(
+  openPullRequests: readonly AdmissionOpenPrInput[],
+  activeWork: readonly AdmissionActiveWorkInput[],
+  claimedWorkItemIds: readonly WorkItemId[],
+  slotPool: readonly string[],
+): {
+  readonly prWorkIds: ReadonlySet<WorkItemId>;
+  readonly claimedIds: Set<WorkItemId>;
+  readonly occupiedSlots: Set<string>;
+  readonly occupiedCount: number;
+} {
+  const { prWorkIds, occupiedSlots } = extractPrClaimedIds(openPullRequests);
+  const claimedIds = new Set<WorkItemId>(prWorkIds);
+  for (const id of claimedWorkItemIds) {
+    claimedIds.add(id);
+  }
+  let unnamedActive = Math.max(0, openPullRequests.length - occupiedSlots.size);
+  for (const entry of activeWork) {
+    const resolvedId =
+      entry.workItemId ??
+      (entry.issueNumber !== undefined && entry.issueNumber > 0
+        ? asWorkItemId(String(entry.issueNumber))
+        : undefined);
+    const alreadyInPrs = resolvedId !== undefined && prWorkIds.has(resolvedId);
+    if (resolvedId !== undefined) {
+      claimedIds.add(resolvedId);
+    }
+    if (entry.slotId && !occupiedSlots.has(entry.slotId)) {
+      occupiedSlots.add(entry.slotId);
+      if (alreadyInPrs && unnamedActive > 0) unnamedActive -= 1;
+    } else if (!alreadyInPrs) {
+      unnamedActive += 1;
+    }
+  }
+  for (let idx = 0; idx < unnamedActive; idx += 1) {
+    const free = slotPool.find((slot) => !occupiedSlots.has(slot));
+    if (!free) break;
+    occupiedSlots.add(free);
+  }
+  const occupiedCount = Math.max(
+    openPullRequests.length,
+    occupiedSlots.size,
+    activeWork.length,
+  );
+  return { prWorkIds, claimedIds, occupiedSlots, occupiedCount };
+}

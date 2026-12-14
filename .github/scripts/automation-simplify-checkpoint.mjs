@@ -101,12 +101,8 @@ export function extractFirstJsonFromZip(raw) {
   return JSON.parse(decoded.toString("utf8"));
 }
 
-function isTrustedCheckpointArtifact(artifact, baseBranch) {
-  if (
-    !artifact ||
-    artifact.expired ||
-    !CHECKPOINT_ARTIFACT_NAMES.has(artifact.name)
-  ) {
+function isTrustedCheckpointArtifact(artifact, baseBranch, acceptedNames) {
+  if (!artifact || artifact.expired || !acceptedNames.has(artifact.name)) {
     return false;
   }
   const run = artifact.workflow_run;
@@ -123,7 +119,7 @@ function isTrustedCheckpointArtifact(artifact, baseBranch) {
   return String(run.head_branch || "") === baseBranch;
 }
 
-function sanitizeRecordedAt(raw, nowMs) {
+export function sanitizeRecordedAt(raw, nowMs) {
   const value = typeof raw === "string" ? raw.trim() : "";
   if (
     value === "" ||
@@ -142,12 +138,13 @@ function sanitizeRecordedAt(raw, nowMs) {
   return value;
 }
 
-export async function readLatestSimplifyCheckpoint({
+export async function readLatestTrustedArtifactJson({
   github,
   context,
   core,
+  artifactName,
+  acceptedNames = new Set([artifactName]),
   baseBranch = "main",
-  now = () => Date.now(),
 }) {
   if (
     typeof github?.rest?.actions?.listArtifactsForRepo !== "function" ||
@@ -158,11 +155,11 @@ export async function readLatestSimplifyCheckpoint({
   try {
     const listRes = await github.rest.actions.listArtifactsForRepo({
       ...context.repo,
-      name: SIMPLIFY_CHECKPOINT_ARTIFACT_NAME,
+      name: artifactName,
       per_page: 10,
     });
     const artifacts = (listRes?.data?.artifacts || [])
-      .filter((a) => isTrustedCheckpointArtifact(a, baseBranch))
+      .filter((a) => isTrustedCheckpointArtifact(a, baseBranch, acceptedNames))
       .sort((a, b) => {
         const timeDiff =
           (Date.parse(b.created_at || "") || 0) -
@@ -178,22 +175,40 @@ export async function readLatestSimplifyCheckpoint({
       archive_format: "zip",
     });
     const parsed = extractFirstJsonFromZip(dlRes?.data);
-    if (!parsed || typeof parsed !== "object") return null;
-    const headSha = String(parsed.headSha || "")
-      .trim()
-      .toLowerCase();
-    const status = String(parsed.status || "")
-      .trim()
-      .toLowerCase();
-    if (!SHA_PATTERN.test(headSha) || !CHECKPOINT_STATUSES.has(status)) {
-      return null;
-    }
-    const recordedAt = sanitizeRecordedAt(parsed.recordedAt, now());
-    return { headSha, status, recordedAt };
+    return parsed && typeof parsed === "object" ? parsed : null;
   } catch (err) {
     core?.info?.(
-      `Could not read ${SIMPLIFY_CHECKPOINT_ARTIFACT_NAME} artifact: ${err?.message || err}`,
+      `Could not read ${artifactName} artifact: ${err?.message || err}`,
     );
     return null;
   }
+}
+
+export async function readLatestSimplifyCheckpoint({
+  github,
+  context,
+  core,
+  baseBranch = "main",
+  now = () => Date.now(),
+}) {
+  const parsed = await readLatestTrustedArtifactJson({
+    github,
+    context,
+    core,
+    artifactName: SIMPLIFY_CHECKPOINT_ARTIFACT_NAME,
+    acceptedNames: CHECKPOINT_ARTIFACT_NAMES,
+    baseBranch,
+  });
+  if (!parsed) return null;
+  const headSha = String(parsed.headSha || "")
+    .trim()
+    .toLowerCase();
+  const status = String(parsed.status || "")
+    .trim()
+    .toLowerCase();
+  if (!SHA_PATTERN.test(headSha) || !CHECKPOINT_STATUSES.has(status)) {
+    return null;
+  }
+  const recordedAt = sanitizeRecordedAt(parsed.recordedAt, now());
+  return { headSha, status, recordedAt };
 }

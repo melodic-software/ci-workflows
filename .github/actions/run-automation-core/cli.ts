@@ -41,12 +41,16 @@ import {
   resolvePromptOrSchemaFile,
   writeOutputs,
 } from "./commands/shared.ts";
+import { SIMPLIFY_COMMANDS } from "./commands/simplify-code.ts";
 import {
   TELEMETRY_ASYNC_COMMANDS,
   TELEMETRY_SYNC_COMMANDS,
 } from "./commands/telemetry.ts";
+import { TELEMETRY_ANALYSIS_COMMANDS } from "./commands/telemetry-analysis.ts";
+import { TIDY_COMMANDS } from "./commands/tidy-code.ts";
 import { TRIAGE_COMMANDS } from "./commands/triage.ts";
 import { UNBLOCK_COMMANDS } from "./commands/unblock.ts";
+import { ADMISSION_COMMANDS } from "./commands/work-admission.ts";
 import { WORK_SIMPLIFY_COMMANDS } from "./commands/work-simplify.ts";
 
 export { loadWorkspaceConfig, resolvePromptOrSchemaFile };
@@ -60,6 +64,9 @@ const SYNC_COMMANDS = new Map<
   ...PR_VERDICT_COMMANDS,
   ...PR_PIPELINE_COMMANDS,
   ...UNBLOCK_COMMANDS,
+  ...ADMISSION_COMMANDS,
+  ...SIMPLIFY_COMMANDS,
+  ...TIDY_COMMANDS,
   ...WORK_SIMPLIFY_COMMANDS,
   ...TRIAGE_COMMANDS,
   ...FINDINGS_COMMANDS,
@@ -72,6 +79,7 @@ const SYNC_COMMANDS = new Map<
   ...MUTATION_EXEC_COMMANDS,
   ...MUTATION_TRIAGE_COMMANDS,
   ...TELEMETRY_SYNC_COMMANDS,
+  ...TELEMETRY_ANALYSIS_COMMANDS,
   ...ADAPTER_SYNC_COMMANDS,
 ]);
 

@@ -1,12 +1,40 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import test from "node:test";
 import {
+  buildTelemetrySummaryV1,
+  classifyTelemetryRemediation,
   computeDoraMetrics,
   computeKpiRollup,
+  computePerStageKpis,
   computeReworkMetrics,
   formatKpiRollupNdjson,
   renderKpiRollupMarkdown,
+  renderTelemetrySummaryReport,
+  validateTelemetrySummaryV1,
 } from "./index.ts";
+
+const require = createRequire(import.meta.url);
+const Ajv2020 = require("ajv/dist/2020.js") as new (
+  opts?: object,
+) => {
+  compile: (schema: object) => {
+    (data: unknown): boolean;
+    errors?: readonly unknown[] | null;
+  };
+};
+const addFormats = require("ajv-formats") as (ajv: object) => void;
+
+const REPO_ROOT = path.resolve(
+  import.meta.dirname,
+  "..",
+  "..",
+  "..",
+  "..",
+  "..",
+);
 
 test("telemetry analysis computes DORA, rework, cost, and P95 metrics purely", () => {
   const samples = [
@@ -67,4 +95,143 @@ test("telemetry analysis computes DORA, rework, cost, and P95 metrics purely", (
 
   const md = renderKpiRollupMarkdown(rollup);
   assert.match(md, /Change Failure Rate \| 50\.0%/);
+});
+
+test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and deterministic remediations", () => {
+  const samples = [
+    {
+      runId: "r1",
+      stageId: "work-implementation",
+      status: "fail" as const,
+      durationMs: 5000,
+      costUsd: 0.5,
+      inputTokens: 4000,
+      outputTokens: 900,
+      cacheReadTokens: 1000,
+      failureClass: "max-turns",
+      stopReason: "max-turns",
+      mergedDeployment: true,
+      changeFailed: true,
+      leadTimeMs: 12000,
+      recoveryTimeMs: 3600,
+      unblockAttempt: true,
+      fixupCommitCount: 1,
+    },
+    {
+      runId: "r2",
+      stageId: "work-implementation",
+      status: "fail" as const,
+      durationMs: 4200,
+      costUsd: 0.4,
+      inputTokens: 3000,
+      outputTokens: 800,
+      cacheReadTokens: 1000,
+      failureClass: "max-turns",
+      stopReason: "max-turns",
+    },
+    {
+      runId: "r3",
+      stageId: "work-implementation",
+      status: "fail" as const,
+      durationMs: 2100,
+      costUsd: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      failureClass: "rate-limit",
+      handoffReason: "limit-stop",
+    },
+    {
+      runId: "r4",
+      stageId: "review-pull-request",
+      status: "fail" as const,
+      durationMs: 1800,
+      costUsd: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      failureClass: "auth",
+      stopReason: "auth-failed",
+    },
+    {
+      runId: "r5",
+      stageId: "work-triage",
+      status: "hold" as const,
+      durationMs: 800,
+      costUsd: 0.05,
+      inputTokens: 500,
+      outputTokens: 150,
+      cacheReadTokens: 500,
+    },
+    {
+      runId: "r6",
+      stageId: "work-triage",
+      status: "hold" as const,
+      durationMs: 900,
+      costUsd: 0.05,
+      inputTokens: 500,
+      outputTokens: 150,
+      cacheReadTokens: 500,
+    },
+  ];
+
+  const stages = computePerStageKpis(samples);
+  assert.equal(stages[0]?.stageId, "work-implementation");
+  assert.equal(stages[0]?.maxTurnsStops, 2);
+
+  const summary = buildTelemetrySummaryV1({
+    samples,
+    repository: "melodic-software/ci-workflows",
+    generatedAt: "2026-12-13T18:00:00Z",
+    windowStartIso: "2026-11-29T18:00:00Z",
+    windowEndIso: "2026-12-13T18:00:00Z",
+    lookbackDays: 14,
+    traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+  });
+
+  const runtimeCheck = validateTelemetrySummaryV1(summary);
+  assert.equal(runtimeCheck.ok, true, runtimeCheck.errors.join("\n"));
+
+  const schema = JSON.parse(
+    fs.readFileSync(
+      path.join(REPO_ROOT, "schemas", "v1", "telemetry-summary.schema.json"),
+      "utf8",
+    ),
+  ) as object;
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  addFormats(ajv);
+  const validate = ajv.compile(schema);
+  const valid = validate(summary);
+  assert.equal(valid, true, JSON.stringify(validate.errors));
+
+  const kinds = new Set(summary.remediations.map((r) => r.remediationKind));
+  assert.ok(kinds.has("harness-fix"));
+  assert.ok(kinds.has("skill-edit"));
+  assert.ok(kinds.has("regression-test"));
+  assert.ok(kinds.has("deterministic-check"));
+  assert.ok(kinds.has("human-policy"));
+
+  const rendered = renderTelemetrySummaryReport(summary);
+  assert.match(rendered, /<!-- automation-analyze-telemetry -->/);
+  assert.match(rendered, /<details open>/);
+
+  const emptySummary = buildTelemetrySummaryV1({
+    samples: [],
+    repository: "melodic-software/ci-workflows",
+    generatedAt: "2026-12-13T18:00:00Z",
+    windowStartIso: "2026-11-29T18:00:00Z",
+    windowEndIso: "2026-12-13T18:00:00Z",
+    lookbackDays: 14,
+  });
+  assert.equal(validate(emptySummary), true);
+  assert.match(renderTelemetrySummaryReport(emptySummary), /<details>/);
+  assert.equal(
+    classifyTelemetryRemediation({
+      stages: [],
+      dora: emptySummary.dora,
+      rework: emptySummary.rework,
+      holdCount: 0,
+    }).length,
+    0,
+  );
 });

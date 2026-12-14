@@ -231,9 +231,18 @@ outputs:
   head-sha:
     description: 40-hex commit SHA measured at the tip of the base branch.
     value: ${{ steps.js.outputs.head-sha }}
+  base-branch:
+    description: Resolved base branch name for simplification or tidying.
+    value: ${{ steps.js.outputs.base-branch }}
+  target-branch:
+    description: Resolved target head branch for simplification or tidying patches.
+    value: ${{ steps.js.outputs.target-branch }}
   checkpoint-path:
     description: Local path to staged simplify checkpoint JSON artifact.
     value: ${{ steps.js.outputs.checkpoint-path }}
+  watermarks-path:
+    description: Local path to staged tidy watermarks JSON artifact.
+    value: ${{ steps.js.outputs.watermarks-path }}
   checkpoint-status:
     description: Classified simplify checkpoint status.
     value: ${{ steps.js.outputs.checkpoint-status }}
@@ -319,7 +328,7 @@ runs:
           agent-stage-normalize-outputs.sh|automation-investigation-plan-phases.sh|automation-pr-diff-stage.sh|automation-pr-switch-matrix.sh)
             exec bash "$GITHUB_ACTION_PATH/../../scripts/$AUTOMATION_SCRIPT"
             ;;
-          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:unblock-stage-context|stage-workflow-payload:unblock-elide-payload|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:pr-overlap-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload|stage-workflow-payload:arch-context-payload|stage-workflow-payload:arch-filter-payload|stage-workflow-payload:mutation-resolve-payload|stage-workflow-payload:mutation-partition-payload|stage-workflow-payload:mutation-exec-payload|stage-workflow-payload:mutation-triage-payload|stage-workflow-payload:mutation-merge-payload)
+          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:simplify-eval-payload|stage-workflow-payload:tidy-eval-payload|stage-workflow-payload:unblock-stage-context|stage-workflow-payload:unblock-elide-payload|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:pr-overlap-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload|stage-workflow-payload:arch-context-payload|stage-workflow-payload:arch-filter-payload|stage-workflow-payload:mutation-resolve-payload|stage-workflow-payload:mutation-partition-payload|stage-workflow-payload:mutation-exec-payload|stage-workflow-payload:mutation-triage-payload|stage-workflow-payload:mutation-merge-payload)
             bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
             exec node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" "${AUTOMATION_SCRIPT#stage-workflow-payload:}"
             ;;

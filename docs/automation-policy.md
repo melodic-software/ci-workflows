@@ -1,0 +1,65 @@
+# Automation Policy
+
+Authoritative runtime policy for `melodic-software/ci-workflows` autonomous repository capabilities. All enforcement logic lives deterministically in `packages/automation-core`; workflows act only as thin caller and runner bindings.
+
+## 1. Three-Tier Autonomy Boundaries
+
+Every reusable workflow operates strictly within one of three bounded effect tiers:
+
+| Tier | Autonomy Class | Permitted Effects | Capabilities |
+| --- | --- | --- | --- |
+| Tier 0 | Zero-LLM Deterministic | Control, gates, checks, metrics, merge | `verify-trigger`, `run-checks`, `admit-work-items`, `analyze-telemetry`, `merge-pull-request` |
+| Tier 1 | Read-Only AI Critique & Analysis | Structured JSON diagnostics and sticky PR comments | `review-pull-request`, `explore`, `research`, `scan-architecture`, `run-mutation-tests` |
+| Tier 2 | Isolated-Patch Scoped Writes | Patch export in sandbox; control-plane verified commit | `triage-work-item`, `implement-work-item`, `unblock-pull-request`, `simplify-code`, `tidy-code` |
+
+Agent execution jobs run without write repository tokens. Only hosted control-plane jobs (`control-runner`) mint short-lived scoped tokens via OIDC (`request-lane-token`) and apply validated patches through `publish-verified-commit` (enforcing symlink, binary, and restricted CI/config path guards).
+
+## 2. Monotonic Policy Ratchets
+
+Policy ratchets in `packages/automation-core/src/capabilities/repository-checks/policy-ratchets.ts` ensure code health metrics never regress relative to the base branch (`mode: auto`), or fail unconditionally when `mode: enforcing`:
+
+- **Context Budgets (`contextBudgetsKb`)**: Hard caps on `AGENTS.md` and progressive-disclosure spoke/prompt byte budgets (`maxHardBytes: 3072`).
+- **Workflow Hygiene (`maxInlineRunLines`, `maxInlineScriptLines`)**: Bounds multi-line shell and `actions/github-script` blocks so CI logic lives in tested modules.
+- **Complexity & Structure (`maxParams`, `noDeepParentTraversal`)**: Caps parameter counts (`<= 5` per ratchet configuration) and bans `3+` level `../` parent traversals.
+- **Test Integrity (`cantFailTests`)**: Flags zero-assertion, tautological, conditional-only, mock-only oracle, and focused `.only` test patterns across TS/JS, Python, C#, Go, Bash, and PowerShell.
+- **BiDi & UTF-8 Safety (`bidiUnicode`)**: Enforces all 10 hidden/BiDi codepoint rules and fatal UTF-8 validation while skipping verified binary paths.
+- **Mutation Reporting (Advisory Only)**: Diff-scoped surviving mutant counts (`evaluateDiffMutationReport`) are surfaced as advisory diagnostics and NEVER enforced via numeric percentage kill-rate thresholds.
+
+## 3. Configuration Contract (`automation.json`)
+
+Repository behavior is configured through a validated JSON document (`schemas/v1/automation.schema.json`). Config discovery resolves in deterministic order:
+
+1. Explicit `config-path` workflow input
+2. `automation.json`
+3. `.github/automation.json`
+4. Legacy configuration filename compatibility fallback when present
+
+**Model Routing & Verifier Floors:**
+
+- Zero `fast`-tier default routing profiles exist anywhere in configuration defaults.
+- Intake triage enforces a `balanced` tier floor (`DEFAULT_STAGE_ROUTING`).
+- Configured verifier stages using weaker tiers are automatically promoted upward via `applyVerifierRoutingPolicy` when `promoteStaleVerifiers` is enabled.
+
+## 4. Kill Switches, Runners, and Secrets
+
+All lane execution obeys single-source switch precedence in `standards/components/configuration-switches/switches.json` and caller contracts in `standards/components/runner-policy/policy.json`:
+
+- **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip).
+- **Split Runners & $0 Extra Spend**: Private-repo self-hosted `agent-runner` pools remain mandatory for agent execution (`check-hosted-runners`), paired with hosted or caller-selected `control-runner` jobs for coordination and publishing.
+- **Zero-LLM Strictness**: `admit-work-items.yml` and `analyze-telemetry.yml` accept zero model credentials (`allowedSecrets: {}`) and perform zero reasoning calls.
+- **Subscription First**: Agent stages consume subscription OAuth credentials (`CLAUDE_CODE_OAUTH_TOKEN`) or BYO `AGENT_CREDENTIAL` first; metered API keys activate only when `METERED_API_KEYS_ENABLED` is `true`.
+
+## 5. Artifact Retention & Presentation
+
+- Intermediate context, patch, checkpoint, and trace artifacts use explicit `retention-days: 7`.
+- `analyze-telemetry.yml` `telemetry-summary.v1.json` reports use explicit `retention-days: 30`.
+- All PR briefings (`shared/presentation/`) stay within `40` lines (`Summary`, `Fix`, `Verification`, `Related`).
+- Sticky bot updates carry canonical `<!-- automation-<capability> -->` HTML markers, collapsible `<details>` blocks (collapsed on clean/pass, expanded on failure or human action), and zero unescaped `@mentions` or em-dashes.
+
+## 6. Advisory Clone & Duplication Sensor (D8)
+
+`packages/automation-core/src/capabilities/code-tidying/clone-sensor.ts` provides a pure normalized-token duplicate block detector calibrated for `< 10%` false positives:
+
+- Normalizes identifiers and literals while preserving keywords, operators, and control-flow structure.
+- Enforces minimum block mass (`minTokens >= 50`, `minLines >= 6`) and excludes test suites, fixtures, generated code, lockfiles, and pure import/type boilerplate.
+- Outputs strictly **advisory** candidate pairs fed as context into `tidy-code.yml` Loop 3 maintenance — never used as a blocking PR check.

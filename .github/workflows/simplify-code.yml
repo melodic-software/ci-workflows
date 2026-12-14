@@ -1,0 +1,409 @@
+name: Simplify Code
+
+on:
+  workflow_call:
+    inputs:
+      agent-runner:
+        description: Runner label for autonomous code simplification agent execution. Required with no default.
+        type: string
+        required: true
+      control-runner:
+        description: Runner label for target planning, commit verification, and publication jobs. Required with no default.
+        type: string
+        required: true
+      pr-number:
+        description: Optional positive integer pull request number to simplify in-place.
+        type: string
+        default: ''
+      head-sha:
+        description: Optional 40-hex target commit SHA.
+        type: string
+        default: ''
+      scope:
+        description: Optional scope hint constraining files eligible for simplification.
+        type: string
+        default: ''
+      base-branch:
+        description: Target base branch for batch simplification PRs (`main`).
+        type: string
+        default: main
+      targets:
+        description: Optional target paths or globs for simplification.
+        type: string
+        default: ''
+      role:
+        description: Funding role (`automations`).
+        type: string
+        default: automations
+      model:
+        description: Optional model identifier override.
+        type: string
+        default: ''
+      preamble:
+        description: Optional unattended instruction preamble.
+        type: string
+        default: ''
+      plugin-dirs:
+        description: Optional JSON array or newline-separated plugin directories.
+        type: string
+        default: ''
+      block-outside-reads:
+        description: Restrict file reads strictly inside the checked-out repository.
+        type: boolean
+        default: false
+      config-path:
+        description: Repository-relative path to `automation.json`.
+        type: string
+        default: automation.json
+      broker-url:
+        description: Lanes token broker `/token` HTTPS URL required for OIDC branch/PR publication (omit only for read-only evaluation).
+        type: string
+        default: ''
+      broker-audience:
+        description: Lanes token broker OIDC audience required for OIDC branch/PR publication (omit only for read-only evaluation).
+        type: string
+        default: ''
+      traceparent:
+        description: Optional incoming W3C `traceparent`.
+        type: string
+        default: ''
+    secrets:
+      AGENT_CREDENTIAL:
+        description: Generic BYO or role-synthesized agent credential.
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Automations Claude OAuth token.
+        required: false
+      CLAUDE_API_KEY:
+        description: Metered Claude API key secret.
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        description: Central fallback OAuth token.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Custom agent provider bearer token.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key.
+        required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key.
+        required: false
+    outputs:
+      status:
+        description: Simplification outcome (`changes-proposed`, `clean`, `skipped`, or `failed`).
+        value: ${{ jobs.publish-simplification.outputs.status || 'skipped' }}
+      pr-number:
+        description: Opened or updated pull request number, or empty.
+        value: ${{ jobs.publish-simplification.outputs.pr-number }}
+      branch:
+        description: Target branch updated when verified changes were committed, or empty.
+        value: ${{ jobs.publish-simplification.outputs.branch }}
+      files-simplified-count:
+        description: Count of files simplified in this run.
+        value: ${{ jobs.publish-simplification.outputs.files-simplified-count || '0' }}
+      traceparent:
+        description: Propagated W3C `traceparent`.
+        value: ${{ jobs.publish-simplification.outputs.traceparent || jobs.select-simplify-targets.outputs.traceparent }}
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: code-simplification-${{ inputs.pr-number || inputs.base-branch || 'batch' }}
+  cancel-in-progress: false
+
+jobs:
+  select-simplify-targets:
+    name: Select Simplify Targets
+    if: >-
+      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
+      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
+          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      should-run: ${{ steps.plan.outputs.simplify-should-run }}
+      head-sha: ${{ steps.prepare.outputs.head-sha }}
+      base-branch: ${{ steps.prepare.outputs.base-branch }}
+      target-branch: ${{ steps.prepare.outputs.target-branch }}
+      context-artifact: ${{ steps.prepare.outputs.artifact-name }}
+      provider: ${{ steps.config.outputs.provider || 'claude' }}
+      harness: ${{ steps.config.outputs.harness || 'claude-code' }}
+      adapter-command: ${{ steps.config.outputs.adapter-command }}
+      model: ${{ inputs.model || steps.config.outputs.model }}
+      effort: ${{ steps.config.outputs.effort }}
+      max-turns: ${{ steps.config.outputs.max-turns }}
+      prompt-file: ${{ steps.config.outputs.prompt }}
+      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' || (!vars.METERED_API_KEYS_ENABLED && vars.CLAUDE_API_KEYS_DISABLED != '' && vars.CLAUDE_API_KEYS_DISABLED != 'true') }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Resolve code simplification configuration
+        id: config
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: resolve-config
+          config-path: ${{ inputs.config-path }}
+          stage: code-simplification
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: code-simplification
+          entity-kind: ${{ inputs.pr-number != '' && 'pr' || 'repo' }}
+          entity-id: ${{ inputs.pr-number || github.run_id }}
+          traceparent: ${{ inputs.traceparent }}
+          write-summary: 'false'
+
+      - name: Mint OIDC simplification read token
+        id: mint
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: simplify-code
+          activity: simplify-code
+          pr-number: ${{ inputs.pr-number }}
+          allow-kill-switch-skip: 'true'
+
+      - name: Collect simplification targets and window context
+        id: prepare
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
+          TARGETS: ${{ inputs.targets }}
+          SCOPE: ${{ inputs.scope }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          CONTEXT_FILE: ${{ runner.temp }}/simplify-context/context.json
+          PLAN_PAYLOAD_FILE: ${{ runner.temp }}/simplify-plan-input.json
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: simplify:prepare-context
+
+      - name: Plan code simplification execution
+        id: plan
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: simplify-code
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/simplify-plan-input.json
+          write-summary: 'false'
+
+      - name: Upload simplification context artifact
+        if: ${{ steps.plan.outputs.simplify-should-run == 'true' && steps.prepare.outputs.artifact-name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.prepare.outputs.artifact-name }}
+          path: ${{ runner.temp }}/simplify-context/context.json
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: false
+
+  simplify-code:
+    name: Simplify Code
+    needs: select-simplify-targets
+    if: ${{ needs.select-simplify-targets.outputs.should-run == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_partitioned-agent-stage.yml
+    with:
+      agent-runner: ${{ inputs.agent-runner }}
+      control-runner: ${{ inputs.control-runner }}
+      stage: code-simplification
+      role: ${{ inputs.role }}
+      use-metered-api-keys: ${{ needs.select-simplify-targets.outputs.use-metered-api-keys == 'true' }}
+      prompt-file: ${{ needs.select-simplify-targets.outputs.prompt-file }}
+      json-schema-file: packages/automation-core/src/capabilities/code-simplification/simplify.schema.json
+      context-artifact: ${{ needs.select-simplify-targets.outputs.context-artifact }}
+      export-patch: true
+      model: ${{ needs.select-simplify-targets.outputs.model }}
+      effort: ${{ needs.select-simplify-targets.outputs.effort }}
+      max-turns: ${{ needs.select-simplify-targets.outputs.max-turns }}
+      harness: ${{ needs.select-simplify-targets.outputs.harness }}
+      provider: ${{ needs.select-simplify-targets.outputs.provider }}
+      adapter-command: ${{ needs.select-simplify-targets.outputs.adapter-command }}
+      permission-mode: acceptEdits
+      tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
+      allowed-tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
+      disallowed-tools: "WebFetch\nWebSearch"
+      block-outside-reads: ${{ inputs.block-outside-reads }}
+      plugin-dirs: ${{ inputs.plugin-dirs }}
+      checkout-ref: ${{ needs.select-simplify-targets.outputs.head-sha || github.sha }}
+      config-path: ${{ inputs.config-path }}
+      traceparent: ${{ needs.select-simplify-targets.outputs.traceparent }}
+    secrets:
+      AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+
+  publish-simplification:
+    name: Publish Simplification
+    needs: [select-simplify-targets, simplify-code]
+    if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.should-run == 'true' }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      status: ${{ steps.evaluate.outputs.outcome || 'failed' }}
+      pr-number: ${{ steps.publish.outputs.pr-number }}
+      branch: ${{ steps.push.outputs.pushed == 'true' && steps.push.outputs.branch || '' }}
+      files-simplified-count: ${{ steps.evaluate.outputs.files-simplified-count || '0' }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.select-simplify-targets.outputs.traceparent }}
+    steps:
+      - name: Check out target revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select-simplify-targets.outputs.head-sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Download simplification structured output
+        if: ${{ needs.simplify-code.outputs.structured-output-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.simplify-code.outputs.structured-output-artifact }}
+          path: ${{ runner.temp }}/simplify-out
+
+      - name: Download exported simplification patch
+        if: ${{ needs.simplify-code.outputs.patch-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.simplify-code.outputs.patch-artifact }}
+          path: ${{ runner.temp }}/simplify-patch
+
+      - name: Stage simplify evaluation payload
+        uses: $/.github/actions/run-automation-script
+        env:
+          OUT_DIR: ${{ runner.temp }}/simplify-out
+          OUT_ARTIFACT: ${{ needs.simplify-code.outputs.structured-output-artifact }}
+          PATCH_ARTIFACT: ${{ needs.simplify-code.outputs.patch-artifact }}
+          HEAD_SHA: ${{ needs.select-simplify-targets.outputs.head-sha }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          BASE_BRANCH: ${{ needs.select-simplify-targets.outputs.base-branch }}
+          PR_BODY_FILE: ${{ runner.temp }}/simplify-pr-body.md
+          STICKY_COMMENT_FILE: ${{ runner.temp }}/simplify-sticky.md
+          EVAL_PAYLOAD: ${{ runner.temp }}/simplify-eval-input.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:simplify-eval-payload
+
+      - name: Evaluate simplification output and render briefing
+        id: evaluate
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: simplify-code
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/simplify-eval-input.json
+
+      - name: Mint OIDC simplification write token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: simplify-code
+          activity: simplify-code
+          pr-number: ${{ inputs.pr-number }}
+          allow-kill-switch-skip: 'true'
+
+      - name: Apply exported patch and create verified commit
+        id: push
+        if: ${{ steps.evaluate.outputs.simplify-should-publish == 'true' && needs.simplify-code.outputs.patch-artifact != '' && steps.mint.outputs.token != '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/publish-verified-commit
+        with:
+          branch: ${{ needs.select-simplify-targets.outputs.target-branch }}
+          commit-headline: 'chore(simplify): simplify scoped code changes'
+          token: ${{ steps.mint.outputs.token }}
+          base-sha: ${{ needs.select-simplify-targets.outputs.head-sha }}
+          expected-head-oid: ${{ inputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}
+          create-branch: ${{ inputs.pr-number == '' && 'true' || 'false' }}
+          reset-to-base: ${{ inputs.pr-number == '' && 'true' || 'false' }}
+          patch-file: ${{ runner.temp }}/simplify-patch/${{ needs.simplify-code.outputs.patch-artifact }}
+          enforce-restricted-paths: 'true'
+
+      - name: Publish simplification PR or sticky comment
+        id: publish
+        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          PUSHED: ${{ steps.push.outputs.pushed || 'false' }}
+          HAS_WRITE_TOKEN: ${{ steps.mint.outputs.token != '' }}
+          TARGET_BRANCH: ${{ needs.select-simplify-targets.outputs.target-branch }}
+          BASE_BRANCH: ${{ needs.select-simplify-targets.outputs.base-branch }}
+          PR_BODY_FILE: ${{ runner.temp }}/simplify-pr-body.md
+          STICKY_COMMENT_FILE: ${{ runner.temp }}/simplify-sticky.md
+          HEAD_SHA: ${{ needs.select-simplify-targets.outputs.head-sha }}
+          SIMPLIFY_OUTCOME: ${{ steps.evaluate.outputs.outcome }}
+          FAILURE_CLASS: ${{ needs.simplify-code.outputs.failure-class }}
+          CHECKPOINT_FILE: ${{ runner.temp }}/simplify-checkpoint.json
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: simplify:publish-result
+
+      - name: Upload simplification checkpoint artifact
+        if: ${{ !cancelled() && steps.publish.outputs.checkpoint-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: automation-simplify-checkpoint
+          path: ${{ steps.publish.outputs.checkpoint-path }}
+          retention-days: 30
+          if-no-files-found: ignore
+          overwrite: false
+
+      - name: Publish simplification trace telemetry
+        id: emit-telemetry
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          core-engine: automation
+          pipeline-name: simplify-code
+          task-name: code-simplification
+          stage: code-simplification
+          capability: code-simplification
+          task-result: ${{ steps.evaluate.outputs.outcome == 'failed' && 'failure' || (steps.evaluate.outputs.outcome == 'skipped' && 'skipped' || 'success') }}
+          entity-kind: ${{ (steps.publish.outputs.pr-number || inputs.pr-number) != '' && 'pr' || 'repo' }}
+          entity-id: ${{ steps.publish.outputs.pr-number || inputs.pr-number || github.run_id }}
+          parent-traceparent: ${{ needs.select-simplify-targets.outputs.traceparent }}
+          artifact-name: automation-otel-simplify-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: simplify-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: '7'
