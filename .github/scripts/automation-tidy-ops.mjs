@@ -5,7 +5,10 @@ import {
   readLatestTrustedArtifactJson,
   sanitizeRecordedAt,
 } from "./automation-simplify-checkpoint.mjs";
-import { withBoundedRetry } from "./automation-work-queue.mjs";
+import {
+  isPrivateRepoWithoutReadToken,
+  withBoundedRetry,
+} from "./automation-work-queue.mjs";
 
 const COMPARE_MAX_FILES = 300;
 const TIDY_STICKY_MARKER = "<!-- automation-tidy-code -->";
@@ -169,14 +172,27 @@ export async function prepareTidyContext({
       );
     }
   }
-  const openPrs = await withBoundedRetry(() =>
-    github.rest.pulls.list({
-      ...context.repo,
-      state: "open",
-      head: `${context.repo.owner}:chore/tidy-code`,
-      per_page: 1,
-    }),
-  );
+  const privateBrokerless = await isPrivateRepoWithoutReadToken({
+    github,
+    context,
+    env,
+  });
+  let hasOpenTidyPr = false;
+  if (privateBrokerless) {
+    core?.info?.(
+      "Skipping open chore/tidy-code PR check on private repository because OIDC broker inputs were omitted (workflow permissions omit pull-requests: read).",
+    );
+  } else {
+    const openPrs = await withBoundedRetry(() =>
+      github.rest.pulls.list({
+        ...context.repo,
+        state: "open",
+        head: `${context.repo.owner}:chore/tidy-code`,
+        per_page: 1,
+      }),
+    );
+    hasOpenTidyPr = openPrs.data.length > 0;
+  }
   const watermarks = await readLatestTidyWatermarks({
     github,
     context,
@@ -194,7 +210,7 @@ export async function prepareTidyContext({
     scope: String(env.SCOPE || "").trim(),
     changedFiles: [...new Set(changedFiles)].sort(),
     watermarks,
-    hasOpenTidyPr: openPrs.data.length > 0,
+    hasOpenTidyPr,
     contextFile: env.CONTEXT_FILE || "",
   });
   core.setOutput("head-sha", headSha);

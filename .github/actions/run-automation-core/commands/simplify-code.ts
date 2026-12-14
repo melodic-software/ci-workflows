@@ -33,23 +33,36 @@ function planSimplifyExecution(
     payload.manualDispatch === true ||
     explicitTargets.length > 0 ||
     explicitHead;
-  const trigger: SimplifyTrigger =
+  const explicitTrigger =
     payload.trigger === "pre-review" ||
     payload.trigger === "post-merge-count" ||
     payload.trigger === "post-merge-interval"
       ? payload.trigger
-      : prNumber > 0
-        ? "pre-review"
-        : config.simplification.trigger;
-  const kind =
-    trigger === "post-merge-interval" ? "interval-hours" : "merge-count";
-  const threshold =
-    trigger === "post-merge-interval"
-      ? config.simplification.intervalHours
-      : config.simplification.everyMerges;
+      : undefined;
+  const trigger: SimplifyTrigger =
+    explicitTrigger ??
+    (prNumber > 0 ? "pre-review" : config.simplification.trigger);
+  const rawCadence = config.simplification.cadence;
+  const policyCadence = explicitTrigger
+    ? {
+        kind:
+          explicitTrigger === "post-merge-interval"
+            ? ("interval-hours" as const)
+            : ("merge-count" as const),
+        threshold:
+          explicitTrigger === "post-merge-interval"
+            ? config.simplification.intervalHours
+            : config.simplification.everyMerges,
+      }
+    : trigger === "post-merge-interval" && rawCadence.kind === "merge-count"
+      ? {
+          kind: "interval-hours" as const,
+          threshold: config.simplification.intervalHours,
+        }
+      : rawCadence;
   const cadence = evaluateSimplifyCadence({
     policy: {
-      cadence: { kind, threshold },
+      cadence: policyCadence,
       trigger,
       everyMerges: config.simplification.everyMerges,
       intervalHours: config.simplification.intervalHours,

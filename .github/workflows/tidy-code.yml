@@ -196,6 +196,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           BASE_BRANCH: ${{ inputs.base-branch }}
+          HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
           BASE_SHA: ${{ inputs.base-sha }}
           HEAD_SHA: ${{ inputs.head-sha }}
           TARGETS: ${{ inputs.targets }}

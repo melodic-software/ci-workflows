@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import process from "node:process";
-import { withBoundedRetry } from "./automation-work-queue.mjs";
+import {
+  isPrivateRepoWithoutReadToken,
+  withBoundedRetry,
+} from "./automation-work-queue.mjs";
 
 const MAX_RUN_PAGES = 5;
 const MAX_PR_PAGES = 5;
@@ -270,11 +273,23 @@ export async function collectTelemetryRuns({
   const windowStartIso = new Date(windowStartMs).toISOString();
   const windowEndIso = new Date(nowMs).toISOString();
 
-  const mergedPulls = await fetchClosedPullsInWindow({
+  const privateBrokerless = await isPrivateRepoWithoutReadToken({
     github,
     context,
-    windowStartMs,
+    env,
   });
+  if (privateBrokerless) {
+    core?.info?.(
+      "Skipping merged PR collection on private repository because OIDC broker inputs were omitted (workflow permissions omit pull-requests: read).",
+    );
+  }
+  const mergedPulls = privateBrokerless
+    ? []
+    : await fetchClosedPullsInWindow({
+        github,
+        context,
+        windowStartMs,
+      });
   const baseBranches = new Set([
     String(env.DEFAULT_BRANCH || "main").trim() || "main",
   ]);

@@ -92,6 +92,27 @@ export async function resolveActiveRunIssueNumber(
   return -runId;
 }
 
+export async function isPrivateRepoWithoutReadToken({
+  github,
+  context,
+  env = process.env,
+}) {
+  if (env.HAS_READ_TOKEN !== "false") {
+    return false;
+  }
+  if (typeof github?.rest?.repos?.get !== "function") {
+    return false;
+  }
+  try {
+    const res = await withBoundedRetry(() =>
+      github.rest.repos.get({ ...context.repo }),
+    );
+    return res?.data?.private === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function listAllOpenPullRequests(github, repo) {
   const openPullRequests = [];
   for (let page = 1; page <= MAX_OPEN_PR_PAGES; page += 1) {
