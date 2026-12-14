@@ -40,8 +40,8 @@ const KNIP_CONFIG_FILES = [
 ];
 
 /**
- * The `knip` field of a `package.json`, serialized for comparison, or `null` when the file
- * is not valid JSON.
+ * The `knip` field of a `package.json`, serialized for comparison: `undefined` when the file
+ * is absent or has no `knip` field, and `null` when it is not valid JSON.
  * @param {Buffer | string | null} content
  * @returns {string | undefined | null}
  */
@@ -96,7 +96,8 @@ function repoPrefix(rootDir) {
  * Why knip can't run here with the base branch's knip configuration, or `undefined` when
  * every file knip reads as its configuration, and the `knip` field of `package.json`, is
  * byte-for-byte as on the base branch. The working tree is compared, not the diff, so
- * renames, untracked files and other letter cases are all seen.
+ * renames, untracked files and other letter cases are all seen. Only these files are
+ * compared: modules that a JavaScript or TypeScript configuration imports are not.
  * @param {string} rootDir
  * @param {Record<string, any>} snapshot
  * @returns {string | undefined}
@@ -107,27 +108,28 @@ export function knipConfigChange(rootDir, snapshot) {
   const prefix = repoPrefix(rootDir);
   if (prefix === null)
     return "the knip root could not be located in the repository";
-  const files = [...KNIP_CONFIG_FILES, "package.json"].map((name) => ({
+  const read = (name) => ({
     name,
     head: workingFile(rootDir, name),
     base: readBaseFile(rootDir, baseRef, `${prefix}${name}`),
-  }));
-  if (files.some(({ base }) => base === BASE_FILE_UNREADABLE)) {
+  });
+  const configs = KNIP_CONFIG_FILES.map(read);
+  const pkg = read("package.json");
+  if ([...configs, pkg].some(({ base }) => base === BASE_FILE_UNREADABLE)) {
     return "the base branch's knip configuration could not be read as regular files";
   }
-  const differs = files
-    .slice(0, -1)
+  const differs = configs
     .filter(({ head, base }) =>
-      head === NOT_A_REGULAR_FILE || head === null || base === null
-        ? head !== base
-        : !head.equals(base),
+      head instanceof Buffer && base instanceof Buffer
+        ? !head.equals(base)
+        : head !== base,
     )
     .map(({ name }) => name);
   if (differs.length > 0) return `this change edits ${differs.join(", ")}`;
-  const pkg = files[files.length - 1];
-  const head = pkg.head === NOT_A_REGULAR_FILE ? null : knipField(pkg.head);
-  const base = knipField(pkg.base);
-  return head === null || base === null || head !== base
+  if (pkg.head === NOT_A_REGULAR_FILE)
+    return "package.json is not a regular file";
+  const head = knipField(pkg.head);
+  return head === null || head !== knipField(pkg.base)
     ? "this change edits the knip field of package.json"
     : undefined;
 }
@@ -211,7 +213,7 @@ export function checkKnip(ctx) {
       findings: [],
       mode,
       skippedReason:
-        "No explicit knip config (knip.json/package.json#knip) or ratchet ceiling found",
+        "No explicit knip config (a knip config file or package.json#knip) or ratchet ceiling found",
     });
   }
   const findings = runKnip(rootDir, env);

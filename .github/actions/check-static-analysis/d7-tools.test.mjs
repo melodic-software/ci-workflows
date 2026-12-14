@@ -582,6 +582,44 @@ test("knip is skipped with a warning when the change edits knip's configuration"
   }
 });
 
+test("knip runs with an unchanged .knip.json as its only configuration", () => {
+  const files = { ...KNIP_FIXTURE, ".knip.json": KNIP_FIXTURE["knip.json"] };
+  delete files["knip.json"];
+  const { result, logs } = knipAfter(files, (dir) => {
+    fs.writeFileSync(
+      path.join(dir, "src", "lib.mjs"),
+      "export const used = 1;\nexport const newlyUnusedExport = 2;\n",
+      "utf8",
+    );
+  });
+  assert.deepEqual(logs, []);
+  assert.equal(result.skipped, false);
+  assert.ok(
+    result.blockingFindings.some((f) => f.file.endsWith("src/lib.mjs")),
+  );
+});
+
+test("knipConfigChange treats a symlinked knip configuration on the base branch as unreadable", () => {
+  const { dir, gitEnv } = initFixtureRepo(KNIP_FIXTURE);
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  try {
+    fs.symlinkSync("knip.json", path.join(dir, ".knip.json"));
+    git("add", ".knip.json");
+    git("commit", "-q", "-m", "symlinked config");
+    const reason =
+      "the base branch's knip configuration could not be read as regular files";
+    assert.equal(knipConfigChange(dir, { resolvedBaseRef: "HEAD" }), reason);
+    fs.rmSync(path.join(dir, ".knip.json"));
+    assert.equal(
+      knipConfigChange(dir, { resolvedBaseRef: "HEAD" }),
+      reason,
+      "deleted on the head",
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("knip still runs when package.json changes outside its knip field", () => {
   const files = {
     ...KNIP_FIXTURE,
@@ -705,6 +743,17 @@ test("knipConfigChange compares the working tree's knip configuration with the b
       "utf8",
     );
     assert.equal(change(), undefined, "a byte-order mark is ignored");
+    fs.renameSync(
+      path.join(dir, "package.json"),
+      path.join(dir, "package.real.json"),
+    );
+    fs.symlinkSync("package.real.json", path.join(dir, "package.json"));
+    assert.equal(change(), "package.json is not a regular file");
+    fs.rmSync(path.join(dir, "package.json"));
+    fs.renameSync(
+      path.join(dir, "package.real.json"),
+      path.join(dir, "package.json"),
+    );
     fs.writeFileSync(path.join(dir, "package.json"), "{", "utf8");
     assert.equal(change(), "this change edits the knip field of package.json");
   } finally {
