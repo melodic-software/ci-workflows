@@ -6,7 +6,9 @@ set -euo pipefail
 : "${HEAD_REF:?HEAD_REF is required}"
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
 STANDARDS_SHA="$(git -C "$STANDARDS_ROOT" rev-parse HEAD 2>/dev/null)" || STANDARDS_SHA=""
-lock_changes="$(cd "$(dirname "${BASH_SOURCE[0]}")/../repin-actions-lock" && pwd)/lock-changes.cjs"
+actions="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=../download-standards/lib.sh
+source "$actions/download-standards/lib.sh"
 
 escape() {
   local value="${1//'%'/%25}"
@@ -63,14 +65,18 @@ trap cleanup EXIT
 
 problems=()
 
-check_lock_moves_only_ci_workflows() {
-  local base changes change
+check_lock_only_advances_ci_workflows() {
+  local base changes change history="$scratch/ci-workflows.git"
   if ! base="$(git merge-base "$BASE_REF" "$HEAD_REF")" ||
     ! git show "$base:$1" >"$scratch/lock.base" ||
     ! git show "$HEAD_REF:$1" >"$scratch/lock.head"; then
     fail "could not read $1 at the merge base and the head"
   fi
-  if ! changes="$(node "$lock_changes" "$scratch/lock.base" "$scratch/lock.head" melodic-software/ci-workflows)"; then
+  git init --quiet --bare "$history"
+  standards_retry "git fetch of ci-workflows main" git -C "$history" fetch --quiet --no-tags \
+    --filter=tree:0 https://github.com/melodic-software/ci-workflows.git main
+  if ! changes="$(node "$actions/repin-actions-lock/lock-changes.cjs" \
+    "$scratch/lock.base" "$scratch/lock.head" melodic-software/ci-workflows "$history")"; then
     while IFS= read -r change; do
       problems+=("$1: $change")
     done <<<"${changes:-could not be compared with the merge base}"
@@ -88,7 +94,7 @@ while ((i < ${#diff_fields[@]})); do
   case "$status" in
     M)
       if [[ "$path" == .github/workflows/actions.lock ]]; then
-        check_lock_moves_only_ci_workflows "$path"
+        check_lock_only_advances_ci_workflows "$path"
       elif [[ -z "${managed_set[$path]+x}" ]]; then
         problems+=("$path: not a managed destination for $REPOSITORY")
       fi

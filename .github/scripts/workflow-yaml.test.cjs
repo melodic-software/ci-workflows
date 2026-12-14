@@ -177,6 +177,13 @@ test("constructs outside the subset are rejected rather than approximated", () =
   rejects('a: "\\q"\n', /unsupported escape/u);
 });
 
+test("a character another YAML reader ends a line at is rejected, never read as text", () => {
+  for (const lineBreak of ["\r", "\u0085", "\u2028", "\u2029"]) {
+    rejects(`a: 1\n# note${lineBreak}b: 2\n`, /^line 2: .*line break/u);
+  }
+  assert.deepEqual(parseWorkflow("a: 1\r\nb: 2\r\n"), { a: 1, b: 2 });
+});
+
 test("a line the grammar cannot place is an error, never a silent skip", () => {
   rejects("a: 1\n  stray\n", /trailing content|unexpected indentation/u);
   rejects(

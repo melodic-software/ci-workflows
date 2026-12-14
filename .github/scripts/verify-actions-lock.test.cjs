@@ -399,6 +399,36 @@ jobs:
   );
 });
 
+test("a lock hidden in a comment behind carriage returns fails instead of verifying the one shown", () => {
+  const workflow = ".github/workflows/pr-check.yml";
+  const lock = (commit) =>
+    lockYaml({
+      workflows: { [workflow]: ["actions/checkout@v7"] },
+      dependencies: {
+        "actions/checkout@v7": {
+          ref: "v7",
+          commit: `sha1-${commit}`,
+          owner_id: 44036562,
+          repo_id: 197814629,
+        },
+      },
+    });
+  const verify = (text) =>
+    verifyActionsLock({
+      repoRoot: makeFixture({
+        [workflow]:
+          "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n",
+        ".github/workflows/actions.lock": text,
+      }),
+    });
+
+  assert.equal(verify(lock(SHA_A)).status, "ok");
+  const hidden = lock(SHA_B).replaceAll("\n", "\r");
+  const result = verify(`# note\r${hidden}---\r\n${lock(SHA_A)}`);
+  assert.equal(result.status, "failed");
+  assert.match(result.findings[0].message, /could not be parsed: line 1:/u);
+});
+
 test("collects external uses nested inside parallel: blocks and $/ composites", () => {
   const files = {
     ".github/actions/inner/action.yml": `name: Inner

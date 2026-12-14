@@ -256,6 +256,11 @@ class Reader {
     this.consumed = new Array(this.lines.length).fill(false);
     this.index = 0;
     for (const [index, line] of this.lines.entries()) {
+      // YAML 1.2 ends a line at a lone CR, and 1.1 also at the other three, so the runner can read
+      // structure where this line shows a comment: https://yaml.org/spec/1.2.2/#54-line-break-characters
+      if (/[\r\u0085\u2028\u2029]/u.test(line)) {
+        throw new WorkflowYamlError("unsupported line break", index + 1);
+      }
       if (/^ *\t/u.test(line)) {
         throw new WorkflowYamlError("tab indentation", index + 1);
       }
