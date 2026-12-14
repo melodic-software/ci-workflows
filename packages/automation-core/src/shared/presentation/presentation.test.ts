@@ -169,6 +169,32 @@ test("sticky card uses automation marker, partition vocabulary, short SHA, prove
   );
 });
 
+test("partition cells show a dash for a findings count that is not a number", () => {
+  const injected = "ghp_abcdefghijklmnopqrstuvwxyz0123";
+  const partitions = [
+    {
+      partition: "part-1",
+      outcome: "pass",
+      findingsCount: injected as unknown as number,
+      summary: "ok",
+    },
+  ];
+  const card = renderPrVerdictComment({
+    heading: "Review Pull Request",
+    outcome: "pass",
+    partitions,
+  });
+  const summary = renderStageStepSummary({
+    stage: "Review Pull Request",
+    outcome: "pass",
+    partitions,
+  });
+  for (const text of [card, summary]) {
+    assert.ok(!text.includes(injected), text);
+    assert.match(text, /\| part-1 \| [^|]+ \| - \| ok \|/);
+  }
+});
+
 test("step summary renders badges, 7-char SHA, partitions, and frontier without IO", () => {
   assert.equal(formatOutcomeBadge("clean"), "PASS");
   assert.equal(formatSeverityBadge("critical"), "[CRITICAL]");

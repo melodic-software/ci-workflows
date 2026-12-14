@@ -230,6 +230,11 @@ function renderLinksLine(links: readonly StickyCardLink[]): string | undefined {
   return rendered.length > 0 ? rendered.join(" | ") : undefined;
 }
 
+/** Render a partition findings count, or a dash when it is missing or not a number. */
+export function formatFindingsCell(count: unknown): string {
+  return Number.isFinite(count) ? String(count) : "-";
+}
+
 function renderPartitionTable(
   rows: readonly StickyPartitionRow[],
 ): readonly string[] {
@@ -238,10 +243,8 @@ function renderPartitionTable(
     "| --- | --- | ---: | --- |",
   ];
   for (const row of rows) {
-    const findingsText =
-      row.findingsCount === undefined ? "-" : String(row.findingsCount);
     lines.push(
-      `| ${escapeMarkdownTableCell(row.partition)} | ${escapeMarkdownTableCell(row.outcome)} | ${findingsText} | ${escapeMarkdownTableCell(row.summary)} |`,
+      `| ${escapeMarkdownTableCell(row.partition)} | ${escapeMarkdownTableCell(row.outcome)} | ${formatFindingsCell(row.findingsCount)} | ${escapeMarkdownTableCell(row.summary)} |`,
     );
   }
   return lines;

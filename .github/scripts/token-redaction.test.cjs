@@ -113,6 +113,34 @@ test("a prefix at the end of a JSON string keeps the JSON valid", async () => {
   }
 });
 
+test("value rule covers raw line breaks, NBSP, spaced quotes and double-encoded leads", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(24);
+    for (const lead of [
+      "\r",
+      "\n",
+      "\r\n",
+      "\u00a0",
+      '" ',
+      "' ",
+      '"\t',
+      '" "',
+    ]) {
+      const out = redactSensitiveTokens(`x-access-token:${lead}${value}`);
+      assert.ok(!out.includes(value), JSON.stringify(out));
+    }
+    for (const lead of ['"', '"'.repeat(3), "'"]) {
+      const json = JSON.stringify(
+        JSON.stringify({ a: `x-access-token:${lead}${value}` }),
+      );
+      const out = redactSensitiveTokens(json);
+      assert.ok(!out.includes(value), out);
+      assert.ok(!JSON.parse(JSON.parse(out)).a.includes(value), out);
+    }
+  }
+});
+
 test("value rules cover spaced, empty-quoted, quoted-@ and escaped-space forms", async () => {
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
@@ -125,6 +153,8 @@ test("value rules cover spaced, empty-quoted, quoted-@ and escaped-space forms",
     assert.equal(redactSensitiveTokens(empty), empty);
     for (const [prefix, secret] of [
       ["x-access-token:\t", value],
+      ["x-access-token:\n", value],
+      ["x-access-token:\r", value],
       ["Bearer\t", filler(10)],
       ["bearer\t", filler(24)],
       ["bearer\r", filler(24)],
@@ -142,13 +172,16 @@ test("ordinary escaped text comes out unchanged", async () => {
     tab: "name\tvalue\tunit",
     path: "C:\\temp\\new\\file.txt",
     lines: "first line\nsecond line\r\nthird",
-    header: "x-access-token:\nis the user name in clone URLs",
     scheme: "Bearer\nauthentication uses this scheme name",
     middleware: "bearer\nAuthenticationMiddleware is registered first",
     pascal: "BearerAuthenticationHandler and bearerTokenValidator",
-    control: "x-access-token:\u0001next",
-    formFeed: "Bearer\fauthentication",
-    backspace: "bearer\bAuthenticationMiddleware",
+    control:
+      "x-access-token:\u0001next x-access-token:\bnext x-access-token:\fnext",
+    formFeed:
+      "Bearer\fauthentication Bearer\bauthentication Bearer\rauthentication Bearer\u0001authentication",
+    backspace:
+      "bearer\bAuthenticationMiddleware bearer\fAuthenticationMiddleware bearer\u0001AuthenticationMiddleware",
+    boundary: "task-management-system-overview xBearer abcdefghijklmnopqrst",
     url: "https://x-access-token:@github.com/o/r",
     unicode: "na\u00efve \u2028 \u0001",
   };
@@ -164,6 +197,22 @@ test("ordinary escaped text comes out unchanged", async () => {
   }
 });
 
+test("ordinary raw text comes out unchanged", async () => {
+  const raw = [
+    'she said "hi" and left',
+    "path C:\\temp\\new\\file.txt",
+    "Bearer\nAuthenticationMiddleware is registered first",
+    "bearer\r\nAuthenticationMiddleware is registered first",
+    "BearerAuthenticationHandler and bearerTokenValidator",
+    "task-management-system-overview xBearer abcdefghijklmnopqrst",
+    "https://x-access-token:@github.com/o/r",
+  ].join("\n");
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    assert.equal(redactSensitiveTokens(raw), raw);
+  }
+});
+
 test("redacted JSON still parses (seeded fuzz)", async () => {
   const pieces = [
     "x-access-token:",
@@ -173,7 +222,10 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
     " ",
     "\t",
     "\n",
+    "\r",
+    "\u00a0",
     '"',
+    '" ',
     "'",
     "\\",
     '\\"',
