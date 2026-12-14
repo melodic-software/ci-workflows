@@ -48,8 +48,9 @@ test("summarizeFindings keeps text at the schema maxLength and marks longer text
 
   const [cut] = summarizeFindings(
     [],
-    [{ message: `${fits}x`, suggestion: `${fits}x` }],
+    [{ path: fits, message: `${fits}x`, suggestion: `${fits}x` }],
   );
+  assert.equal(Array.from(cut?.path ?? "").length, code.path.maxLength);
   for (const text of [cut?.message ?? "", cut?.action ?? ""]) {
     assert.equal(Array.from(text).length, limit);
     assert.match(text, /\u{1F600} \(cut\)$/u);

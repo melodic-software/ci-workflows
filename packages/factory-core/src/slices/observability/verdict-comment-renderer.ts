@@ -33,6 +33,13 @@ export function sanitizeInlineCommentText(value: unknown): string {
     .trim();
 }
 
+/** Keep model-written finding text from rendering as HTML, a link or an image. */
+function sanitizeFindingText(value: unknown): string {
+  return sanitizeInlineCommentText(value)
+    .replaceAll("<", "&lt;")
+    .replaceAll("](", "]\\(");
+}
+
 function boundCommentBody(body: string): string {
   if (body.length <= MAX_COMMENT_LENGTH) return body;
   const kept = body
@@ -281,10 +288,10 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
       const loc = safePath
         ? `\`${safePath}${finding.line ? `:${finding.line}` : ""}\``
         : "(general)";
-      const safeAct = sanitizeInlineCommentText(finding.action);
+      const safeAct = sanitizeFindingText(finding.action);
       const act = safeAct ? `; *Fix:* ${safeAct}` : "";
       lines.push(
-        `- ${badge} \`${lane}\` ${loc}: ${sanitizeInlineCommentText(finding.message)}${act}`,
+        `- ${badge} \`${lane}\` ${loc}: ${sanitizeFindingText(finding.message)}${act}`,
       );
     }
     if (omitted > 0) {

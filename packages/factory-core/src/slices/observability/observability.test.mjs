@@ -958,7 +958,7 @@ test("renderPrVerdictComment marks omitted findings, bounds the body, and neutra
     ...base,
     findings: Array.from({ length: 25 }, () => ({
       message: `${marker} ${"m".repeat(500)}`,
-      action: "a".repeat(600),
+      action: "![x](https://example.com/p) <img src=x>",
     })),
   });
   assert.match(body, /<summary>Findings \(25 of 28\)<\/summary>/u);
@@ -966,11 +966,16 @@ test("renderPrVerdictComment marks omitted findings, bounds the body, and neutra
   assert.ok(body.endsWith("</details>\n"));
   assert.equal(parseUnblockRoundMarkers([{ body }]).totalRounds, 0);
 
-  const oversized = renderPrVerdictComment({
-    ...base,
-    failureReasons: ["\u{1F600}".repeat(40_000)],
-  });
-  assert.ok(oversized.length <= 60_001);
-  assert.ok(oversized.endsWith("\n\n(cut)\n"));
-  assert.ok(oversized.isWellFormed());
+  assert.ok(!body.includes("](https"));
+  assert.ok(!body.includes("<img"));
+
+  for (const pad of ["", "x"]) {
+    const oversized = renderPrVerdictComment({
+      ...base,
+      failureReasons: [`${pad}${"\u{1F600}".repeat(40_000)}`],
+    });
+    assert.ok(oversized.length <= 60_001);
+    assert.ok(oversized.endsWith("\n\n(cut)\n"));
+    assert.ok(oversized.isWellFormed());
+  }
 });

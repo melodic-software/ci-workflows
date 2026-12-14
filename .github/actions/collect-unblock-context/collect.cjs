@@ -146,13 +146,12 @@ async function collectFailingChecks({ github, repo, core, headSha }) {
             );
           }
         }
-        const annChars = annotations.reduce(
-          (sum, ann) => sum + String(ann?.message || "").length,
-          0,
-        );
+        const failureChars = annotations
+          .filter((ann) => ann?.annotation_level === "failure")
+          .reduce((sum, ann) => sum + String(ann.message || "").length, 0);
         if (
           isActionsCheck &&
-          annChars < MIN_ANNOTATION_CHARS_TO_SKIP_LOG &&
+          failureChars < MIN_ANNOTATION_CHARS_TO_SKIP_LOG &&
           jobId &&
           github.rest.actions?.downloadJobLogsForWorkflowRun
         ) {

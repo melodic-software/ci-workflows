@@ -369,7 +369,14 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
       specStatus: "skipped",
       codeFindingsCount: 3,
       securityFindingsCount: 0,
-      findingsSummary: [{ severity: "info", path: "src/a.ts", message: "n" }],
+      findingsSummary: [
+        {
+          severity: "info",
+          path: "src/a.ts",
+          line: 4,
+          message: "n\n\n</details>\n![x](https://example.com/p)",
+        },
+      ],
     }),
     HEAD_SHA: "abcdef123456",
     OVERLAP_FINDINGS_JSON: overlapRes.outputs["result-json"],
@@ -389,6 +396,11 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
   assert.match(
     commentRes.outputs["comment-body"] ?? "",
     /^- \(cut\) 2 more finding\(s\) not shown\.$/mu,
+  );
+  assert.ok(
+    commentRes.outputs["comment-body"]?.includes(
+      "- [info] src/a.ts:4 n &lt;/details> ![x]\\(https://example.com/p)\n",
+    ),
   );
 });
 

@@ -12,6 +12,8 @@ import type {
 const MAX_FINDINGS = 50;
 /** `maxLength` of `message`, `suggestion` and `remediation` in the review schemas. */
 const MAX_FINDING_TEXT_LENGTH = 600;
+/** `maxLength` of `path` in the review schemas. */
+const MAX_FINDING_PATH_LENGTH = 256;
 /**
  * The reduced verdict reaches the publish steps as one environment variable, and
  * Linux refuses to start a process when a single variable exceeds 128 KiB.
@@ -27,11 +29,14 @@ const SEVERITY_RANK: Readonly<Record<string, number>> = Object.freeze({
 const UNKNOWN_SEVERITY_RANK = 4;
 
 /** Cut by code point, as JSON Schema counts `maxLength`, and mark the cut. */
-function boundFindingText(value: unknown): string {
+function boundFindingText(
+  value: unknown,
+  maxLength = MAX_FINDING_TEXT_LENGTH,
+): string {
   const text = String(value ?? "");
   const codePoints = Array.from(text);
-  if (codePoints.length <= MAX_FINDING_TEXT_LENGTH) return text;
-  const kept = codePoints.slice(0, MAX_FINDING_TEXT_LENGTH - CUT_MARKER.length);
+  if (codePoints.length <= maxLength) return text;
+  const kept = codePoints.slice(0, maxLength - CUT_MARKER.length);
   return `${kept.join("")}${CUT_MARKER}`;
 }
 
@@ -42,7 +47,7 @@ function summarizeFinding(
   return Object.freeze({
     lane,
     severity: String(finding?.severity ?? "info"),
-    path: String(finding?.path ?? ""),
+    path: boundFindingText(finding?.path, MAX_FINDING_PATH_LENGTH),
     line:
       typeof finding?.line === "number" && Number.isFinite(finding.line)
         ? finding.line

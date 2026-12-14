@@ -4,6 +4,15 @@ import process from "node:process";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 
+/** Keep model-written finding text on one line, with no HTML, link or image. */
+function findingText(value) {
+  return String(value ?? "")
+    .replaceAll(/\s+/gu, " ")
+    .replaceAll("`", "'")
+    .replaceAll("<", "&lt;")
+    .replaceAll("](", "]\\(");
+}
+
 function parseStageLegs(raw) {
   return String(raw || "")
     .split(";")
@@ -331,7 +340,7 @@ export function runPrPayloadAction(kind, env = process.env) {
       ),
       ...findingsSummary.map(
         (f) =>
-          `- [${String(f?.severity ?? "info")}] ${String(f?.path ?? "")}:${String(f?.line ?? 0)} ${String(f?.message ?? "")}`,
+          `- [${findingText(f?.severity ?? "info")}] ${findingText(f?.path)}:${String(f?.line ?? 0)} ${findingText(f?.message)}`,
       ),
       ...(omittedFindings > 0
         ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]

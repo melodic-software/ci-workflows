@@ -409,7 +409,9 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
         }),
         listAnnotations: async ({ check_run_id }) => {
           if (check_run_id === 102) {
-            return { data: [{ message: "A".repeat(250) }] };
+            return {
+              data: [{ annotation_level: "failure", message: "A".repeat(250) }],
+            };
           }
           if (check_run_id === 103) {
             throw new Error("annotations forbidden");
@@ -509,6 +511,7 @@ test("collect-unblock-context composite action stays thin, env-bound, and free o
 
 test("collectFailingChecks drops notice annotations and still fetches the job log", async () => {
   const logCalls = [];
+  const warning = { annotation_level: "warning", message: "W".repeat(250) };
   const failure = {
     annotation_level: "failure",
     message: "Process completed with exit code 1.",
@@ -534,6 +537,7 @@ test("collectFailingChecks drops notice annotations and still fetches the job lo
         listAnnotations: async () => ({
           data: [
             { annotation_level: "notice", message: "B".repeat(250) },
+            warning,
             failure,
           ],
         }),
@@ -552,7 +556,7 @@ test("collectFailingChecks drops notice annotations and still fetches the job lo
     core: { info: () => {} },
     headSha: SHA_A,
   });
-  assert.deepEqual(check.annotations, [failure]);
+  assert.deepEqual(check.annotations, [warning, failure]);
   assert.deepEqual(logCalls, [501]);
   assert.match(check.rawLog, /unused import/u);
 });
