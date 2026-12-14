@@ -219,15 +219,24 @@ function handleBuildMutationPartitions(
         );
 
   const validMutants: MutantCandidate[] = [];
+  const seenValidIds = new Set<string>();
   const rejectedMutants: { readonly id: string; readonly reason: string }[] =
     [];
   for (const candidate of normalized.mutants) {
+    if (seenValidIds.has(candidate.id)) {
+      rejectedMutants.push({
+        id: candidate.id,
+        reason: `Duplicate mutant id "${candidate.id}"`,
+      });
+      continue;
+    }
     const check = validateMutantCandidate(candidate, {
       trackedFiles,
       fileContents,
       settings,
     });
     if (check.valid) {
+      seenValidIds.add(candidate.id);
       validMutants.push(candidate);
     } else {
       rejectedMutants.push({
@@ -237,12 +246,23 @@ function handleBuildMutationPartitions(
     }
   }
 
+  const partitions = partitionMutantCandidates(validMutants, settings);
+  const scheduledMutants = partitions.flatMap((part) => part.mutants);
+  const scheduledSet = new Set<MutantCandidate>(scheduledMutants);
+  for (const candidate of validMutants) {
+    if (!scheduledSet.has(candidate)) {
+      rejectedMutants.push({
+        id: candidate.id,
+        reason: `Dropped by execution budget for "${candidate.path}"`,
+      });
+    }
+  }
+
   const generation = buildGenerationChainLink({
     baseSha,
     headSha,
-    mutants: validMutants,
+    mutants: scheduledMutants,
   });
-  const partitions = partitionMutantCandidates(validMutants, settings);
   const expectedPartitionIds = partitions.map((part) => part.partitionId);
   const partitionsDir =
     typeof payload.partitionsDir === "string" &&
@@ -256,7 +276,7 @@ function handleBuildMutationPartitions(
   mkdirSync(partitionsDir, { recursive: true });
   writeFileSync(
     path.join(partitionsDir, "generation-chain.v1.json"),
-    `${JSON.stringify({ generation, mutants: validMutants, rejectedMutants, expectedPartitionIds }, null, 2)}\n`,
+    `${JSON.stringify({ generation, mutants: scheduledMutants, rejectedMutants, expectedPartitionIds }, null, 2)}\n`,
   );
 
   const matrixItems = partitions.map((part) => {
@@ -288,7 +308,7 @@ function handleBuildMutationPartitions(
   return {
     outputs: {
       "generation-digest": generation.chainDigest,
-      "valid-mutant-count": String(validMutants.length),
+      "valid-mutant-count": String(scheduledMutants.length),
       "rejected-mutant-count": String(rejectedMutants.length),
       "partition-count": String(partitions.length),
       "partition-matrix": JSON.stringify(matrix),
@@ -300,7 +320,7 @@ function handleBuildMutationPartitions(
         rejectedMutants,
       }),
     },
-    summaryMarkdown: `Planned ${partitions.length} mutation partition(s) covering ${validMutants.length} validated mutant(s) (generation digest \`${generation.chainDigest.slice(0, 12)}\`).`,
+    summaryMarkdown: `Planned ${partitions.length} mutation partition(s) covering ${scheduledMutants.length} scheduled mutant(s) (generation digest \`${generation.chainDigest.slice(0, 12)}\`).`,
   };
 }
 

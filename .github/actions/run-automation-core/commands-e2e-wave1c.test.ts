@@ -561,3 +561,130 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("build-mutation-partitions seals only budget-retained mutants so capped runs verify cleanly end-to-end", async () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-budget-"));
+  const emptyGitConfig = path.join(tmpDir, "empty-gitconfig");
+  writeFileSync(emptyGitConfig, "");
+  try {
+    writeFileSync(
+      path.join(tmpDir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        stages: {
+          mutationTesting: {
+            coveringTestCommand: "node --test src/math.test.mjs",
+            maxMutants: 1,
+          },
+        },
+      }),
+    );
+    mkdirSync(path.join(tmpDir, "src"), { recursive: true });
+    writeFileSync(
+      path.join(tmpDir, "src/math.mjs"),
+      [
+        "export function add(a, b) {",
+        "  return a + b;",
+        "}",
+        "export function sub(a, b) {",
+        "  return a - b;",
+        "}",
+      ].join("\n"),
+    );
+    writeFileSync(
+      path.join(tmpDir, "src/math.test.mjs"),
+      [
+        'import assert from "node:assert/strict";',
+        'import test from "node:test";',
+        'import { add, sub } from "./math.mjs";',
+        'test("math ops", () => { assert.equal(add(1, 2), 3); assert.equal(sub(3, 1), 2); });',
+      ].join("\n"),
+    );
+
+    runGit(tmpDir, emptyGitConfig, ["init", "-q"]);
+    runGit(tmpDir, emptyGitConfig, ["add", "."]);
+    runGit(tmpDir, emptyGitConfig, ["commit", "-q", "-m", "base"]);
+    const headSha = runGit(tmpDir, emptyGitConfig, ["rev-parse", "HEAD"]);
+
+    const partRes = await executeCommandAsync({
+      command: "build-mutation-partitions",
+      workspaceDir: tmpDir,
+      payload: {
+        baseSha: headSha,
+        headSha,
+        generatedOutput: {
+          mode: "generate-mutants",
+          mutants: [
+            {
+              id: "m1",
+              path: "src/math.mjs",
+              line: 2,
+              mutator: "ArithmeticOperator",
+              description: "Flip + to -",
+              old_string: "  return a + b;",
+              new_string: "  return a - b;",
+              in_changed_diff: true,
+            },
+            {
+              id: "m2",
+              path: "src/math.mjs",
+              line: 5,
+              mutator: "ArithmeticOperator",
+              description: "Flip - to +",
+              old_string: "  return a - b;",
+              new_string: "  return a + b;",
+              in_changed_diff: true,
+            },
+          ],
+          triage: [],
+        },
+      },
+    });
+
+    assert.equal(partRes.outputs["valid-mutant-count"], "1");
+    assert.equal(partRes.outputs["rejected-mutant-count"], "1");
+
+    const partitionsDir = partRes.outputs["partitions-dir"] ?? "";
+    const genDoc = JSON.parse(
+      readFileSync(
+        path.join(partitionsDir, "generation-chain.v1.json"),
+        "utf8",
+      ),
+    ) as {
+      readonly mutants: readonly { readonly id: string }[];
+      readonly rejectedMutants: readonly {
+        readonly id: string;
+        readonly reason: string;
+      }[];
+    };
+    assert.deepEqual(
+      genDoc.mutants.map((m) => m.id),
+      ["m1"],
+    );
+    assert.equal(genDoc.rejectedMutants[0]?.id, "m2");
+
+    const receiptFile = path.join(tmpDir, "receipt-00.v1.json");
+    await executeCommandAsync({
+      command: "execute-mutation-partition",
+      workspaceDir: tmpDir,
+      payload: {
+        partitionSpecFile: path.join(partitionsDir, "partition-00.v1.json"),
+        receiptOutputFile: receiptFile,
+      },
+    });
+
+    const mergeRes = await executeCommandAsync({
+      command: "merge-verify-classify-mutations",
+      workspaceDir: tmpDir,
+      payload: {
+        headSha,
+        generationFile: path.join(partitionsDir, "generation-chain.v1.json"),
+        receiptFiles: [receiptFile],
+      },
+    });
+    assert.equal(mergeRes.outputs["chain-valid"], "true");
+    assert.equal(mergeRes.outputs["total-evaluated"], "1");
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

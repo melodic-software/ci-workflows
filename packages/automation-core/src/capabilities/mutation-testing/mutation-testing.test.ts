@@ -265,3 +265,38 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
     ),
   );
 });
+
+test("classifySurvivingMutants counts all >25 survivors accurately while renderMutationSummaryReport limits only display rows", () => {
+  const outcomes = Array.from({ length: 30 }, (_, index) => ({
+    mutantId: `m-${String(index + 1)}`,
+    path: "src/math.ts",
+    line: index + 1,
+    mutator: index < 25 ? "logging" : "ConditionalExpression",
+    status: "survived" as const,
+    exitCode: 0,
+    durationMs: 10,
+    restored: true,
+    inChangedDiff: true,
+    replacementPreview: `preview-${String(index + 1)}`,
+  }));
+
+  const classification = classifySurvivingMutants({
+    outcomes,
+    hasCoveringTestCommand: true,
+  });
+
+  assert.equal(classification.diffScopedSurvivors.length, 30);
+  assert.equal(classification.equivalentCount, 25);
+  assert.equal(classification.actionableGapCount, 5);
+
+  const report = renderMutationSummaryReport({
+    classification,
+    chainValid: true,
+    chainErrors: [],
+    chainFinalDigest: "abcdef1234567890",
+  });
+  assert.match(report.cardMarkdown, /5 actionable gap\(s\)/);
+  assert.match(report.cardMarkdown, /Showing 25 of 30 diff survivor\(s\)/);
+  assert.doesNotMatch(report.cardMarkdown, /\| m-26 \|/);
+  assert.doesNotMatch(report.cardMarkdown, /preview-26/);
+});
