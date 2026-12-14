@@ -207,3 +207,67 @@ test("applyVerifierRoutingPolicy returns promotions and violations purely withou
     "claude-sonnet-5-5",
   );
 });
+
+test("execution.stages overrides survive default merging and retain provider, command, and prompt", () => {
+  const withoutTopLevel = parseAutomationConfig(
+    JSON.stringify({
+      schemaVersion: 1,
+      execution: {
+        stages: {
+          "code-review": {
+            enabled: false,
+            harness: "codex-cli",
+            provider: "custom-command",
+            command: ["custom-agent", "--json"],
+            prompt: "prompts/custom-review.md",
+            maxTurns: 7,
+          },
+        },
+      },
+    }),
+  );
+  assert.equal(withoutTopLevel.ok, true);
+  if (!withoutTopLevel.ok) {
+    return;
+  }
+  const stage = withoutTopLevel.config.execution.stages["code-review"];
+  assert.equal(stage?.enabled, false);
+  assert.equal(stage?.harness, "codex-cli");
+  assert.equal(stage?.provider, "custom-command");
+  assert.deepEqual(stage?.command, ["custom-agent", "--json"]);
+  assert.equal(stage?.prompt, "prompts/custom-review.md");
+  assert.equal(stage?.maxTurns, 7);
+  assert.equal(withoutTopLevel.config.stages["code-review"]?.enabled, false);
+
+  const withTopLevelOverride = parseAutomationConfig(
+    JSON.stringify({
+      schemaVersion: 1,
+      execution: {
+        stages: {
+          "code-review": {
+            harness: "codex-cli",
+            provider: "custom-command",
+            command: ["custom-agent", "--json"],
+            prompt: "prompts/custom-review.md",
+            maxTurns: 7,
+          },
+        },
+      },
+      stages: {
+        "code-review": {
+          maxTurns: 11,
+        },
+      },
+    }),
+  );
+  assert.equal(withTopLevelOverride.ok, true);
+  if (!withTopLevelOverride.ok) {
+    return;
+  }
+  const merged = withTopLevelOverride.config.execution.stages["code-review"];
+  assert.equal(merged?.harness, "codex-cli");
+  assert.equal(merged?.provider, "custom-command");
+  assert.deepEqual(merged?.command, ["custom-agent", "--json"]);
+  assert.equal(merged?.prompt, "prompts/custom-review.md");
+  assert.equal(merged?.maxTurns, 11);
+});

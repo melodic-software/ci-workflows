@@ -141,6 +141,13 @@ export function parseSingleExecutionStage(
       });
     }
   }
+  const provider =
+    readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
+  const command =
+    readOptionalStringArray(rawStage, "command", path, rejections) ??
+    base.command;
+  const prompt =
+    readOptionalString(rawStage, "prompt", path, rejections) ?? base.prompt;
   const model =
     readOptionalString(rawStage, "model", path, rejections) ?? base.model;
   const maxTurns =
@@ -174,14 +181,41 @@ export function parseSingleExecutionStage(
   return {
     ...(enabled === undefined ? {} : { enabled }),
     ...(harness === undefined ? {} : { harness }),
+    ...(provider === undefined ? {} : { provider }),
     ...(profile === undefined ? {} : { profile }),
+    ...(command === undefined ? {} : { command }),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
     ...(maxTurns === undefined ? {} : { maxTurns }),
+    ...(prompt === undefined ? {} : { prompt }),
     ...(mode === undefined ? {} : { mode }),
     ...(escalateOn === undefined ? {} : { escalateOn }),
     ...(skipPaths === undefined ? {} : { skipPaths }),
     ...(prePushSimplify === undefined ? {} : { prePushSimplify }),
+  };
+}
+
+function mergePolicyFromExecution(
+  prevPolicy: StagePolicyEntry,
+  execConfig: StageExecutionConfig,
+): StagePolicyEntry {
+  return {
+    enabled: execConfig.enabled ?? prevPolicy.enabled,
+    ...(execConfig.mode !== undefined
+      ? { mode: execConfig.mode }
+      : prevPolicy.mode === undefined
+        ? {}
+        : { mode: prevPolicy.mode }),
+    ...(execConfig.escalateOn !== undefined
+      ? { escalateOn: execConfig.escalateOn }
+      : prevPolicy.escalateOn === undefined
+        ? {}
+        : { escalateOn: prevPolicy.escalateOn }),
+    ...(execConfig.skipPaths !== undefined
+      ? { skipPaths: execConfig.skipPaths }
+      : prevPolicy.skipPaths === undefined
+        ? {}
+        : { skipPaths: prevPolicy.skipPaths }),
   };
 }
 
@@ -190,6 +224,9 @@ export function parseStageConfigurations(
   rawStages: unknown,
   switches: EffectiveSwitches,
   rejections: Rejection[],
+  baseExecutionStages: Readonly<
+    Record<string, StageExecutionConfig>
+  > = DEFAULT_STAGE_ROUTING,
 ): {
   readonly policyStages: Readonly<Record<string, StagePolicyEntry>>;
   readonly executionStages: Readonly<Record<string, StageExecutionConfig>>;
@@ -199,8 +236,17 @@ export function parseStageConfigurations(
   };
   const executionStages: Record<string, StageExecutionConfig> = {
     ...DEFAULT_STAGE_ROUTING,
+    ...baseExecutionStages,
   };
+  for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
+    const prevPolicy = policyStages[stageId] ?? { enabled: true };
+    policyStages[stageId] = mergePolicyFromExecution(prevPolicy, execConfig);
+  }
   if (rawStages === undefined) {
+    for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
+      validateStageModel(stageId, execConfig, switches, rejections);
+      validateStageEscalation(stageId, execConfig, rejections);
+    }
     return { policyStages, executionStages };
   }
   if (!isPlainObject(rawStages)) {
@@ -211,8 +257,10 @@ export function parseStageConfigurations(
     });
     return { policyStages, executionStages };
   }
+  const overridden = new Set<string>();
   for (const [stageId, rawStage] of Object.entries(rawStages)) {
     const canonicalId = stageId === "specVerify" ? "spec-verify" : stageId;
+    overridden.add(canonicalId);
     const baseExec =
       executionStages[canonicalId] ?? DEFAULT_STAGE_ROUTING[stageId] ?? {};
     const parsedExec = parseSingleExecutionStage(
@@ -226,24 +274,16 @@ export function parseStageConfigurations(
     executionStages[canonicalId] = parsedExec;
 
     const prevPolicy = policyStages[canonicalId] ?? { enabled: true };
-    policyStages[canonicalId] = {
-      enabled: parsedExec.enabled ?? prevPolicy.enabled,
-      ...(parsedExec.mode !== undefined
-        ? { mode: parsedExec.mode }
-        : prevPolicy.mode === undefined
-          ? {}
-          : { mode: prevPolicy.mode }),
-      ...(parsedExec.escalateOn !== undefined
-        ? { escalateOn: parsedExec.escalateOn }
-        : prevPolicy.escalateOn === undefined
-          ? {}
-          : { escalateOn: prevPolicy.escalateOn }),
-      ...(parsedExec.skipPaths !== undefined
-        ? { skipPaths: parsedExec.skipPaths }
-        : prevPolicy.skipPaths === undefined
-          ? {}
-          : { skipPaths: prevPolicy.skipPaths }),
-    };
+    policyStages[canonicalId] = mergePolicyFromExecution(
+      prevPolicy,
+      parsedExec,
+    );
+  }
+  for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
+    if (!overridden.has(stageId)) {
+      validateStageModel(stageId, execConfig, switches, rejections);
+      validateStageEscalation(stageId, execConfig, rejections);
+    }
   }
   return { policyStages, executionStages };
 }

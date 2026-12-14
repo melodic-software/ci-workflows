@@ -233,10 +233,11 @@ export function parseAutomationConfig(
     root.stages,
     switches,
     rejections,
+    executionBase.stages,
   );
   const execution = {
     ...executionBase,
-    stages: { ...executionBase.stages, ...executionStages },
+    stages: executionStages,
   };
   const extensions = collectVendorExtensions(root, legacyMode, rejections);
 

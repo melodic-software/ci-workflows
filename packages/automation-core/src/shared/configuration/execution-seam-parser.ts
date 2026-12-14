@@ -173,10 +173,11 @@ export function parseExecutionSeam(
   const stages: Record<string, StageExecutionConfig> = { ...defaults.stages };
   if (isPlainObject(raw.stages)) {
     for (const [stageId, value] of Object.entries(raw.stages)) {
-      stages[stageId] = parseSingleExecutionStage(
+      const canonicalId = stageId === "specVerify" ? "spec-verify" : stageId;
+      stages[canonicalId] = parseSingleExecutionStage(
         stageId,
         value,
-        stages[stageId] ?? {},
+        stages[canonicalId] ?? {},
         rejections,
       );
     }
