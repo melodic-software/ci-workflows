@@ -58,7 +58,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
                 message: Array.from(
                   { length: 15 },
                   (_, i) => `case ${i}.`,
-                ).join("\n"),
+                ).join("\r\n\r\n"),
               },
             ],
             rawLog: [
@@ -76,7 +76,9 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
     for (let i = 0; i < 15; i += 1) {
       assert.ok(collectedPrompt.includes(`case ${i}.`), `case ${i}`);
     }
+    assert.doesNotMatch(collectedPrompt, /##\[error\]\s*$/mu);
     assert.match(collectedPrompt, /unused import/);
+    assert.match(collectedPrompt, /step 235 done/);
     assert.match(collectedPrompt, /app summary/);
 
     const commentRes = await executeCommandAsync({

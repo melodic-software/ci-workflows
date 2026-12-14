@@ -290,7 +290,7 @@ test("the unblock context holds the prompt and only shortened, redacted job logs
     "utf8",
   );
   const [check] = JSON.parse(context).failingChecks;
-  assert.match(check.elidedLog, /unused import/u);
+  assert.match(check.elidedLog, /unused import[\s\S]*exit code 1/u);
   assert.equal("rawLog" in check || "annotations" in check, false);
   assert.match(prompt, /unused import/u);
   assert.equal(`${context}${prompt}`.includes(token), false);

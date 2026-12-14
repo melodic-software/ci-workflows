@@ -25,6 +25,11 @@ import {
   toStringArray,
 } from "./unblock-validate.ts";
 
+/**
+ * Order the evidence for `elideCiLog`, which keeps error lines and the last lines:
+ * failures, then the job log, then the other annotations on a single line, so that
+ * they cannot take the places of the end of the log.
+ */
 function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   const parts: string[] = [];
   if (typeof rec.excerpt === "string" && rec.excerpt) parts.push(rec.excerpt);
@@ -42,7 +47,12 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
         };
         const text = String(message ?? "");
         if (level === "failure") {
-          failures.push(text.replaceAll(/^/gmu, "##[error]"));
+          failures.push(
+            ...text
+              .split(/\r?\n/u)
+              .filter((line) => line.trim() !== "")
+              .map((line) => `##[error]${line}`),
+          );
         } else {
           others.push(text);
         }
@@ -51,7 +61,9 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   }
   parts.push(...failures);
   if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
-  parts.push(...others);
+  if (others.length > 0) {
+    parts.push(others.join(" | ").replaceAll(/\s+/gu, " "));
+  }
   return parts.join("\n");
 }
 
