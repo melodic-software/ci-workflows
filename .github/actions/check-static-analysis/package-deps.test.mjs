@@ -7,6 +7,7 @@ import { test } from "node:test";
 import {
   installTouchedPackageDependencies,
   lockfileProblem,
+  manifestProblem,
   touchedNpmPackages,
 } from "./tools/package-deps.mjs";
 
@@ -77,6 +78,84 @@ test("lockfileProblem accepts only public registry tarballs with integrity hashe
     /no packages map/u,
   );
   assert.match(lockfileProblem("{"), /not valid JSON/u);
+  assert.match(
+    lockfileProblem(lock({ resolved: tarball, integrity: "sha1-a" })),
+    /node_modules\/x/u,
+  );
+  assert.match(
+    lockfileProblem(
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          "": {},
+          "node_modules/../../x": { resolved: tarball, integrity: "sha512-a" },
+        },
+      }),
+    ),
+    /not a node_modules path/u,
+  );
+});
+
+test("manifestProblem accepts only registry ranges, dist-tags and npm aliases", () => {
+  const deps = (spec, field = "dependencies") =>
+    JSON.stringify({ name: "p", [field]: { x: spec } });
+
+  for (const spec of [
+    "1.2.3",
+    "^1.2.3",
+    "~1.2",
+    "1.x",
+    ">=1 <2 || 3",
+    "*",
+    "",
+    "latest",
+    "npm:@scope/pkg@^1.0.0",
+    "npm:pkg",
+  ]) {
+    assert.equal(manifestProblem(deps(spec)), "", spec);
+  }
+  for (const spec of [
+    "git+https://example.invalid/x.git",
+    "github:owner/x",
+    "owner/x",
+    "https://example.invalid/x.tgz",
+    "file:../x",
+    "link:../x",
+    "npm:x@git+https://example.invalid/x.git",
+  ]) {
+    assert.match(manifestProblem(deps(spec)), /dependencies\.x/u, spec);
+  }
+  for (const field of [
+    "devDependencies",
+    "optionalDependencies",
+    "peerDependencies",
+  ]) {
+    assert.match(
+      manifestProblem(deps("file:../x", field)),
+      new RegExp(`${field}\\.x`, "u"),
+    );
+  }
+  for (const field of [
+    "overrides",
+    "bundleDependencies",
+    "bundledDependencies",
+    "workspaces",
+  ]) {
+    assert.match(
+      manifestProblem(JSON.stringify({ [field]: {} })),
+      new RegExp(`sets ${field}`, "u"),
+    );
+  }
+  assert.match(
+    manifestProblem(JSON.stringify({ dependencies: { x: 1 } })),
+    /dependencies\.x/u,
+  );
+  assert.match(
+    manifestProblem(JSON.stringify({ dependencies: "x" })),
+    /not an object/u,
+  );
+  assert.match(manifestProblem("null"), /not an object/u);
+  assert.match(manifestProblem("{"), /not valid JSON/u);
 });
 
 test("installTouchedPackageDependencies keeps installed dependencies and reports what it skips", () => {
@@ -102,6 +181,29 @@ test("installTouchedPackageDependencies keeps installed dependencies and reports
       lockfileVersion: 3,
       packages: { "": { name: "nodeps" } },
     }),
+    "stale/package.json": JSON.stringify({ name: "stale" }),
+    "stale/package-lock.json": JSON.stringify({
+      name: "stale",
+      lockfileVersion: 3,
+      packages: { "": { name: "stale" } },
+    }),
+    "broken/package.json": "{}",
+    "broken/package-lock.json/inner": "",
+    "gone/package.json": "{}",
+    "gone/package-lock.json": "{}",
+    "gitdep/package.json": JSON.stringify({
+      dependencies: { x: "git+https://example.invalid/x.git" },
+    }),
+    "gitdep/package-lock.json": "{}",
+    "gitdep/h.ts": "",
+    "linked/package-lock.json": "{}",
+    "linked/g.ts": "",
+    "done/a.ts": "",
+    "local/b.ts": "",
+    "offline/c.ts": "",
+    "nodeps/d.ts": "",
+    "stale/e.ts": "",
+    "broken/f.ts": "",
     "offline/package-lock.json": JSON.stringify({
       name: "offline",
       lockfileVersion: 3,
@@ -116,11 +218,29 @@ test("installTouchedPackageDependencies keeps installed dependencies and reports
     }),
   });
   const emptyCache = fs.mkdtempSync(path.join(os.tmpdir(), "sa-empty-cache-"));
+  fs.symlinkSync(
+    path.join(dir, "stale", "missing"),
+    path.join(dir, "stale", "node_modules"),
+  );
+  fs.symlinkSync(
+    path.join(dir, "done", "package.json"),
+    path.join(dir, "linked", "package.json"),
+  );
   try {
     const lines = [];
-    const installed = installTouchedPackageDependencies(
+    const { installed, links } = installTouchedPackageDependencies(
       dir,
-      ["done/a.ts", "local/b.ts", "offline/c.ts", "nodeps/d.ts"],
+      [
+        "done/a.ts",
+        "local/b.ts",
+        "offline/c.ts",
+        "nodeps/d.ts",
+        "stale/e.ts",
+        "broken/f.ts",
+        "linked/g.ts",
+        "gitdep/h.ts",
+        "gone/removed.ts",
+      ],
       {
         ...process.env,
         npm_config_cache: emptyCache,
@@ -130,7 +250,8 @@ test("installTouchedPackageDependencies keeps installed dependencies and reports
       { log: (line) => lines.push(line) },
     );
 
-    assert.deepEqual(installed, ["done", "nodeps"]);
+    assert.deepEqual(installed, ["done", "nodeps", "stale"]);
+    assert.deepEqual(links, []);
     assert.equal(
       fs.lstatSync(path.join(dir, "nodeps", "node_modules"), {
         throwIfNoEntry: false,
@@ -145,13 +266,23 @@ test("installTouchedPackageDependencies keeps installed dependencies and reports
       fs.lstatSync(path.join(dir, "done", "node_modules")).isDirectory(),
     );
     assert.equal(fs.existsSync(path.join(dir, "local", "node_modules")), false);
-    assert.equal(lines.length, 2);
     assert.equal(
-      lines[0],
-      "[warn] biome: dependencies of local not installed: node_modules/y is not a public npm registry tarball with an integrity hash",
+      fs.lstatSync(path.join(dir, "stale", "node_modules"), {
+        throwIfNoEntry: false,
+      }),
+      undefined,
     );
+    const notRegular =
+      "not installed: package.json and package-lock.json must be regular files";
+    assert.deepEqual(lines.slice(0, 4), [
+      `[warn] biome: dependencies of broken ${notRegular}`,
+      "[warn] biome: dependencies of gitdep not installed: dependencies.x is not a registry version range",
+      `[warn] biome: dependencies of linked ${notRegular}`,
+      "[warn] biome: dependencies of local not installed: node_modules/y is not a public npm registry tarball with an integrity hash",
+    ]);
+    assert.equal(lines.length, 5);
     assert.match(
-      lines[1],
+      lines[4],
       /^\[warn\] biome: dependencies of offline not installed: npm ci failed/u,
     );
   } finally {
@@ -161,11 +292,15 @@ test("installTouchedPackageDependencies keeps installed dependencies and reports
 });
 
 test("installTouchedPackageDependencies stops installing when its time budget is used up", () => {
-  const dir = tree({ "pkg/package.json": "{}", "pkg/package-lock.json": "{}" });
+  const dir = tree({
+    "pkg/package.json": "{}",
+    "pkg/package-lock.json": "{}",
+    "pkg/a.ts": "",
+  });
   try {
     const lines = [];
     let clock = 0;
-    const installed = installTouchedPackageDependencies(
+    const { installed } = installTouchedPackageDependencies(
       dir,
       ["pkg/a.ts"],
       process.env,

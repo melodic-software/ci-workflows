@@ -15,7 +15,10 @@ import {
   assertValidJsonPayload,
   resolveTrustedNpmBinary,
 } from "./npm-provisioner.mjs";
-import { installTouchedPackageDependencies } from "./package-deps.mjs";
+import {
+  installTouchedPackageDependencies,
+  removeDependencyLinks,
+} from "./package-deps.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.9";
 
@@ -148,26 +151,34 @@ function runBiome(cwd, targets, inv, env) {
  * @param {Record<string, any>} ctx
  */
 export function checkBiome(ctx) {
-  const {
-    rootDir,
-    env,
-    mode,
-    maxFindings,
-    snapshot,
-    standardsDir,
-    includePlugins,
-  } = ctx;
+  const { rootDir, env, snapshot, standardsDir } = ctx;
   /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string } | null} */
   let inv = null;
-  if (snapshot.changedAll) {
-    installTouchedPackageDependencies(
-      rootDir,
-      snapshot.changedAll.filter(
-        (p) => JS_TS_PATTERN.test(p) && !SKIP_DIRS_PATTERN.test(p),
-      ),
-      env,
-    );
+  const { links } = snapshot.changedAll
+    ? installTouchedPackageDependencies(
+        rootDir,
+        snapshot.changedAll.filter(
+          (p) => JS_TS_PATTERN.test(p) && !SKIP_DIRS_PATTERN.test(p),
+        ),
+        env,
+      )
+    : { links: [] };
+  try {
+    return scanBiome(ctx, () => {
+      if (!inv) inv = resolveBiomeInvocation(rootDir, standardsDir, env);
+      return inv;
+    });
+  } finally {
+    removeDependencyLinks(links);
   }
+}
+
+/**
+ * @param {Record<string, any>} ctx
+ * @param {() => { readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string }} invocation
+ */
+function scanBiome(ctx, invocation) {
+  const { rootDir, env, mode, maxFindings, snapshot, includePlugins } = ctx;
   return runFileScopedRatchet({
     tool: "biome",
     rootDir,
@@ -180,9 +191,6 @@ export function checkBiome(ctx) {
       includePlugins
         ? ["."]
         : matchingFiles.filter((p) => !p.startsWith("plugins/")),
-    scanDir: (cwd, targets) => {
-      if (!inv) inv = resolveBiomeInvocation(rootDir, standardsDir, env);
-      return runBiome(cwd, targets, inv, env);
-    },
+    scanDir: (cwd, targets) => runBiome(cwd, targets, invocation(), env),
   });
 }

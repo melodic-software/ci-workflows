@@ -605,7 +605,7 @@ function seedOfflineVitest(workDir) {
     { cwd: srcDir, encoding: "utf8" },
   );
   const tarball = path.join(workDir, JSON.parse(packed)[0].filename);
-  const cacheDir = path.join(workDir, "npm-cache");
+  const cacheDir = path.join(workDir, "sa-deps-npm-cache");
   execFileSync("npm", ["cache", "add", tarball, "--cache", cacheDir], {
     stdio: "ignore",
   });
@@ -617,7 +617,7 @@ function seedOfflineVitest(workDir) {
 
 test("biome resolves a new test file's imports from the dependencies of the package it touches", () => {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-deps-work-"));
-  const { cacheDir, integrity } = seedOfflineVitest(workDir);
+  const { integrity } = seedOfflineVitest(workDir);
   /** @param {string} resolved */
   const lockFor = (resolved) =>
     JSON.stringify({
@@ -670,18 +670,25 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         cwd: dir,
         env: gitEnv,
       });
-      return runStaticAnalysisCheck({
+      const result = runStaticAnalysisCheck({
         tool: "biome",
         rootDir: dir,
         mode: "auto",
         baseRef: "HEAD",
         env: {
           ...gitEnv,
-          npm_config_cache: cacheDir,
+          npm_config_cache: path.join(workDir, "ignored-npm-cache"),
           npm_config_prefer_offline: "true",
           RUNNER_TEMP: workDir,
         },
       });
+      assert.equal(
+        fs.lstatSync(path.join(dir, "pkg", "node_modules"), {
+          throwIfNoEntry: false,
+        }),
+        undefined,
+      );
+      return result;
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
