@@ -6,6 +6,9 @@ const path = require("node:path");
 const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
+const { holdsPreparedSync, malformedSyncIds } = require(
+  path.join(__dirname, "..", "_shared", "sync-branch-state.cjs"),
+);
 
 const PR_ALREADY_EXISTS = "A pull request already exists for";
 const NODE_NOT_RESOLVED = "Could not resolve to a node";
@@ -33,12 +36,17 @@ async function attempt(operation, fn) {
 }
 
 function capturedGit(cwd, args, encoding = "utf8") {
-  return execFileSync("git", args, {
-    cwd,
-    encoding,
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  try {
+    return execFileSync("git", args, {
+      cwd,
+      encoding,
+      maxBuffer: 256 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (error) {
+    const exit = Number.isInteger(error.status) ? error.status : "unknown";
+    throw new PublishFailure(`git ${args[0]} failed (exit ${exit})`);
+  }
 }
 
 function treeChanges(cwd, baseTree, preparedTree) {
@@ -56,7 +64,9 @@ function treeChanges(cwd, baseTree, preparedTree) {
     const meta = /^:(\d{6}) (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([A-Z])/u.exec(
       fields[index],
     );
-    if (!meta) throw new Error("git diff-tree printed an unexpected record.");
+    if (!meta) {
+      throw new PublishFailure("git diff-tree printed an unexpected record");
+    }
     const [, oldMode, newMode, dstSha, status] = meta;
     changes.push({
       path: fields[index + 1],
@@ -71,10 +81,7 @@ function treeChanges(cwd, baseTree, preparedTree) {
 async function createSyncCommit({ github, core, owner, repo, env }) {
   const cwd = env.TARGET_PATH;
   const entries = [];
-  const changes = await attempt("git diff-tree", () =>
-    treeChanges(cwd, env.BASE_TREE, env.PREPARED_TREE),
-  );
-  for (const change of changes) {
+  for (const change of treeChanges(cwd, env.BASE_TREE, env.PREPARED_TREE)) {
     if (change.mode === "160000") {
       entries.push({
         path: change.path,
@@ -86,8 +93,10 @@ async function createSyncCommit({ github, core, owner, repo, env }) {
     }
     let sha = null;
     if (!change.deleted) {
-      const content = await attempt("git cat-file", () =>
-        capturedGit(cwd, ["cat-file", "blob", change.dstSha], "buffer"),
+      const content = capturedGit(
+        cwd,
+        ["cat-file", "blob", change.dstSha],
+        "buffer",
       );
       ({
         data: { sha },
@@ -124,13 +133,14 @@ async function createSyncCommit({ github, core, owner, repo, env }) {
 
   const [subject, ...rest] = env.COMMIT_MESSAGE.split("\n");
   const body = rest.join("\n").replace(/^\n+/u, "");
+  const message = body ? `${subject}\n\n${body}` : subject;
   const { data: commit } = await attempt("create commit", () =>
     github.rest.git.createCommit({
       owner,
       repo,
       parents: [env.BASE_SHA],
       tree,
-      message: `${subject}\n\n${body}`,
+      message,
     }),
   );
   core.info(
@@ -153,14 +163,14 @@ async function readBranchHead({ github, owner, repo, branch }) {
   }
 }
 
-async function retryUnresolvedNode(fn, { retry, sleep }) {
+async function addLabels(fn, { retryUnresolvedPull, sleep }) {
   for (let tries = 0; ; tries += 1) {
     try {
       return await fn();
     } catch (error) {
       const unresolved =
         error.status === 422 && error.message?.includes(NODE_NOT_RESOLVED);
-      if (!retry || !unresolved || tries >= 2) {
+      if (!retryUnresolvedPull || !unresolved || tries >= 2) {
         throw PublishFailure.of("add labels", error);
       }
       await sleep(1000 * 2 ** tries);
@@ -233,6 +243,17 @@ async function createOrUpdatePull({
   return { number: pull.number, url: pull.html_url, created: branchIsNew };
 }
 
+function firstFrame(error) {
+  const frame = String(error?.stack ?? "")
+    .split("\n")
+    .find((line) => /^\s+at /u.test(line));
+  const location = /\(([^()]+:\d+:\d+)\)$|at ([^\s()]+:\d+:\d+)$/u.exec(
+    frame?.trim() ?? "",
+  );
+  const where = location?.[1] ?? location?.[2];
+  return where ? ` at ${path.basename(where)}` : "";
+}
+
 async function publishSyncPr({
   github,
   core,
@@ -245,7 +266,7 @@ async function publishSyncPr({
     core.setFailed(
       error instanceof PublishFailure
         ? `Publishing the sync PR stopped: ${error.message}.`
-        : "Publishing the sync PR stopped on an unexpected error.",
+        : `Publishing the sync PR stopped on an unexpected ${error?.name ?? "error"}${firstFrame(error)}.`,
     );
   }
 }
@@ -254,10 +275,7 @@ async function publish({ github, core, env, sleep }) {
   const owner = env.OWNER;
   const repo = env.REPO;
   const branch = env.BRANCH;
-  const shas = ["BASE_SHA", "BASE_TREE", "PREPARED_TREE"];
-  const malformed = shas.filter(
-    (name) => !/^[0-9a-f]{40}$/u.test(env[name] ?? ""),
-  );
+  const malformed = malformedSyncIds(env);
   if (malformed.length > 0) {
     core.setFailed(`${malformed.join(", ")} is not a commit or tree id.`);
     return;
@@ -277,10 +295,11 @@ async function publish({ github, core, env, sleep }) {
     const { data: head } = await attempt("read sync branch commit", () =>
       github.rest.git.getCommit({ owner, repo, commit_sha: remoteHead }),
     );
-    const current =
-      head.tree.sha === env.PREPARED_TREE &&
-      head.parents.length === 1 &&
-      head.parents[0].sha === env.BASE_SHA;
+    const current = holdsPreparedSync({
+      env,
+      headTree: head.tree.sha,
+      headParents: head.parents.map((parent) => parent.sha),
+    });
     action = current ? "not-updated" : "updated";
   }
 
@@ -302,7 +321,7 @@ async function publish({ github, core, env, sleep }) {
       const movedTo = await readBranchHead({ github, owner, repo, branch });
       if (movedTo !== remoteHead) {
         throw new PublishFailure(
-          `the sync branch moved from ${remoteHead} during this run and was left as pushed`,
+          `the sync branch moved from ${remoteHead} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten`,
         );
       }
       await attempt("update sync branch", () =>
@@ -347,7 +366,7 @@ async function publish({ github, core, env, sleep }) {
     .map((label) => label.trim())
     .filter(Boolean);
   if (labels.length > 0) {
-    await retryUnresolvedNode(
+    await addLabels(
       () =>
         github.rest.issues.addLabels({
           owner,
@@ -355,7 +374,7 @@ async function publish({ github, core, env, sleep }) {
           issue_number: pull.number,
           labels,
         }),
-      { retry: pull.created, sleep },
+      { retryUnresolvedPull: pull.created, sleep },
     );
   }
   core.setOutput("pull-request-number", String(pull.number));
@@ -367,4 +386,4 @@ async function publish({ github, core, env, sleep }) {
   }
 }
 
-module.exports = { publishSyncPr, treeChanges };
+module.exports = { publishSyncPr };

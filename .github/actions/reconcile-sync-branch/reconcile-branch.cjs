@@ -4,6 +4,9 @@ const path = require("node:path");
 const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
+const { holdsPreparedSync, malformedSyncIds } = require(
+  path.join(__dirname, "..", "_shared", "sync-branch-state.cjs"),
+);
 
 async function reconcileSyncBranch({ github, core, env = process.env }) {
   try {
@@ -36,10 +39,7 @@ async function reconcile({ github, core, env }) {
     return;
   }
   if (updateRules.length === 0) return;
-  const shas = ["BASE_SHA", "BASE_TREE", "PREPARED_TREE"];
-  const malformed = shas.filter(
-    (name) => !/^[0-9a-f]{40}$/u.test(env[name] ?? ""),
-  );
+  const malformed = malformedSyncIds(env);
   if (malformed.length > 0) {
     core.setFailed(
       `${malformed.join(", ")} for ${target} is not a commit or tree id; nothing was closed or deleted.`,
@@ -60,11 +60,11 @@ async function reconcile({ github, core, env }) {
     throw error;
   }
   const preparedTree = env.PREPARED_TREE;
-  const unchanged =
-    preparedTree !== env.BASE_TREE &&
-    head.commit.tree.sha === preparedTree &&
-    head.parents.length === 1 &&
-    head.parents[0].sha === env.BASE_SHA;
+  const unchanged = holdsPreparedSync({
+    env,
+    headTree: head.commit.tree.sha,
+    headParents: head.parents.map((parent) => parent.sha),
+  });
   if (unchanged) {
     core.info(`${target} already holds this sync; leaving it alone.`);
     return;

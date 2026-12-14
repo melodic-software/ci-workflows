@@ -3,6 +3,11 @@ description: >-
   Commit the prepared standards-sync tree to the sync branch as a GitHub-verified
   commit through the REST API, then open or update its pull request, without
   printing git output that names target content in a log that can be public.
+  It does not reuse publish-verified-commit, which stages a patch or directory
+  rather than a prepared tree, refuses symlinks, sends only blob entries, builds
+  one tree request with no chunking, and puts paths in its errors. A push to
+  the sync branch between the re-read before a reset and the reset itself is
+  still overwritten; the Git refs API has no compare-and-swap update.
 
 inputs:
   token:

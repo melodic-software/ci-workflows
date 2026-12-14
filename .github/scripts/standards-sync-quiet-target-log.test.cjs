@@ -105,7 +105,7 @@ function git(cwd, ...args) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-function makeTarget(root) {
+function makeTarget(root, addBaseFiles = () => {}) {
   const work = path.join(root, "work");
   fs.mkdirSync(work);
   git(work, "init", "-q", "-b", FIXTURE_BRANCH);
@@ -115,6 +115,7 @@ function makeTarget(root) {
   git(work, "config", "core.autocrlf", "false");
   fs.writeFileSync(path.join(work, ".gitattributes"), "*.txt text eol=lf\n");
   fs.writeFileSync(path.join(work, "retired.md"), "old\n");
+  addBaseFiles(work);
   git(work, "add", "-A");
   git(work, "commit", "-qm", FIXTURE_SUBJECT);
   const remote = path.join(root, "server", "fixture-owner", "fixture-repo");
@@ -123,7 +124,7 @@ function makeTarget(root) {
   return { remote, baseSha: git(work, "rev-parse", "HEAD") };
 }
 
-function runCheckout(root) {
+function runCheckout(root, extraEnv = {}) {
   const result = spawnSync("bash", [checkoutScript], {
     cwd: root,
     encoding: "utf8",
@@ -133,6 +134,7 @@ function runCheckout(root) {
       TARGET: "fixture-owner/fixture-repo",
       TARGET_PATH: ".target",
       TOKEN: FIXTURE_TOKEN,
+      ...extraEnv,
     },
   });
   return { ...result, log: `${result.stdout}${result.stderr}` };
@@ -210,13 +212,14 @@ test("Check out target fails with a message that names no target content", () =>
     assertQuiet(result.log);
   }));
 
-function prepareSync(root) {
-  const { baseSha } = makeTarget(root);
+function prepareSync(root, { addBaseFiles, changeTarget = () => {} } = {}) {
+  const { baseSha } = makeTarget(root, addBaseFiles);
   assert.equal(runCheckout(root).status, 0);
   const target = path.join(root, ".target");
   fs.writeFileSync(path.join(target, FIXTURE_PATH), `${FIXTURE_CONTENT}\r\n`);
   fs.writeFileSync(path.join(target, "managed.md"), "synced\n");
   fs.rmSync(path.join(target, "retired.md"));
+  changeTarget(target);
   const output = path.join(root, "prepared.output");
   const result = spawnSync(
     "bash",
@@ -340,9 +343,47 @@ function fakeGithub({
   return { github, calls, failAt };
 }
 
-async function runPublish(root, prepared, fake) {
+const VALID_TREE_ENTRY = {
+  100644: "blob",
+  100755: "blob",
+  120000: "blob",
+  160000: "commit",
+  "040000": "tree",
+};
+
+function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
+  for (const entry of tree) {
+    if (VALID_TREE_ENTRY[entry.mode] !== entry.type) {
+      throw Object.assign(new Error("Validation Failed"), { status: 422 });
+    }
+  }
+  const env = { ...process.env, GIT_INDEX_FILE: path.join(root, "api.index") };
+  execFileSync("git", ["read-tree", base_tree], { cwd, env });
+  const records = tree.map((entry) =>
+    entry.sha === null
+      ? `0 ${"0".repeat(40)}\t${entry.path}\0`
+      : `${entry.mode} ${entry.sha}\t${entry.path}\0`,
+  );
+  execFileSync("git", ["update-index", "-z", "--index-info"], {
+    cwd,
+    env,
+    input: records.join(""),
+  });
+  return execFileSync("git", ["write-tree"], {
+    cwd,
+    env,
+    encoding: "utf8",
+  }).trim();
+}
+
+async function runPublish(
+  root,
+  prepared,
+  fake,
+  { body = "Fixture body.\n", env: envOverrides = {} } = {},
+) {
   const bodyPath = path.join(root, "body.md");
-  fs.writeFileSync(bodyPath, "Fixture body.\n");
+  fs.writeFileSync(bodyPath, body);
   const logs = [];
   const outputs = {};
   const core = {
@@ -353,11 +394,24 @@ async function runPublish(root, prepared, fake) {
       outputs[key] = value;
     },
   };
+  fake.github.rest.git.createBlob = async (args) => {
+    fake.calls.push({ name: "createBlob", args });
+    if (fake.failAt === "createBlob")
+      throw octokitShapedErrorCarryingTargetContent(args);
+    const sha = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+      cwd: prepared.target,
+      input: Buffer.from(args.content, "base64"),
+      encoding: "utf8",
+    }).trim();
+    return { data: { sha } };
+  };
   fake.github.rest.git.createTree = async (args) => {
     fake.calls.push({ name: "createTree", args });
     if (fake.failAt === "createTree")
       throw octokitShapedErrorCarryingTargetContent(args);
-    return { data: { sha: fake.apiTree ?? prepared.outputs.tree } };
+    const sha =
+      fake.apiTree ?? buildTreeLikeTheApi(prepared.target, root, args);
+    return { data: { sha } };
   };
   const { publishSyncPr } = require(publishModule);
   await publishSyncPr({
@@ -376,6 +430,7 @@ async function runPublish(root, prepared, fake) {
       BODY_PATH: bodyPath,
       LABELS: "standards-sync",
       TARGET_PATH: prepared.target,
+      ...envOverrides,
     },
   }).catch((error) => {
     logs.push(
@@ -417,10 +472,7 @@ test("Open or update reviewed sync PR creates the branch and PR from the prepare
     );
     const commit = run.calls.find((call) => call.name === "createCommit").args;
     assert.deepEqual(commit.parents, [prepared.baseSha]);
-    assert.equal(
-      commit.message,
-      "chore: sync standards components (fixture)\n\n",
-    );
+    assert.equal(commit.message, "chore: sync standards components (fixture)");
     assert.deepEqual(run.calls.find((call) => call.name === "createRef").args, {
       owner: "fixture-owner",
       repo: "fixture-repo",
@@ -585,10 +637,10 @@ for (const [
   });
 }
 
-async function withPrepared(fn) {
+async function withPrepared(fn, fixture) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
   try {
-    return await fn(root, prepareSync(root));
+    return await fn(root, prepareSync(root, fixture));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -633,7 +685,7 @@ test("a sync branch that moves before the reset is left as pushed and fails the 
     assert.ok(!callNames(run.calls).includes("pulls.create"));
     assert.match(
       run.logs,
-      /failed: Publishing the sync PR stopped: the sync branch moved from d{40} during this run and was left as pushed\.$/u,
+      /failed: Publishing the sync PR stopped: the sync branch moved from d{40} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten\.$/u,
     );
   }));
 
@@ -717,3 +769,223 @@ test("every github-script entry in the per-target job contains a failing API wit
     );
   }
 });
+
+test("a target with mode, symlink, gitlink, type and unusual-path changes across tree chunks publishes the prepared tree", () =>
+  withPrepared(async (root, prepared) => {
+    assert.equal(prepared.status, 0, prepared.log);
+    assertQuiet(prepared.log);
+    const run = await runPublish(root, prepared, fakeGithub({}));
+    assertQuiet(run.logs);
+    assert.doesNotMatch(run.logs, /failed:/u, run.logs);
+    const trees = run.calls.filter((call) => call.name === "createTree");
+    assert.deepEqual(
+      trees.map((call) => call.args.tree.length),
+      [100, 28],
+      "128 changes take two tree requests of at most 100",
+    );
+    assert.equal(trees[0].args.base_tree, prepared.outputs["base-tree"]);
+    assert.notEqual(trees[1].args.base_tree, prepared.outputs["base-tree"]);
+    const entries = Object.fromEntries(
+      trees
+        .flatMap((call) => call.args.tree)
+        .map((entry) => [entry.path, entry]),
+    );
+    assert.equal(entries["run.sh"].mode, "100755");
+    assert.equal(entries["becomes-link.txt"].mode, "120000");
+    assert.equal(entries["added-link"].mode, "120000");
+    assert.deepEqual(
+      [entries["vendor/sub"].mode, entries["vendor/sub"].type],
+      ["160000", "commit"],
+    );
+    assert.ok(entries["dir with space/naïve café.txt"]);
+    assert.equal(
+      run.calls.find((call) => call.name === "createCommit").args.tree,
+      prepared.outputs.tree,
+    );
+    assert.equal(run.outputs["pull-request-operation"], "created");
+  }, richTarget));
+
+const richTarget = {
+  addBaseFiles: (work) => {
+    fs.writeFileSync(path.join(work, "run.sh"), "echo fixture\n");
+    fs.writeFileSync(path.join(work, "becomes-link.txt"), "plain\n");
+  },
+  changeTarget: (target) => {
+    fs.chmodSync(path.join(target, "run.sh"), 0o755);
+    fs.rmSync(path.join(target, "becomes-link.txt"));
+    fs.symlinkSync("managed.md", path.join(target, "becomes-link.txt"));
+    fs.symlinkSync("retired-target", path.join(target, "added-link"));
+    const sub = path.join(target, "vendor", "sub");
+    fs.mkdirSync(sub, { recursive: true });
+    git(sub, "init", "-q");
+    git(
+      sub,
+      "-c",
+      "user.email=fixture@example.com",
+      "-c",
+      "user.name=fixture",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "nested",
+    );
+    fs.mkdirSync(path.join(target, "dir with space"));
+    fs.writeFileSync(
+      path.join(target, "dir with space", "naïve café.txt"),
+      "unicode\n",
+    );
+    fs.mkdirSync(path.join(target, "bulk"));
+    for (let index = 0; index < 120; index += 1) {
+      fs.writeFileSync(
+        path.join(target, "bulk", `file-${index}.txt`),
+        `${index}\n`,
+      );
+    }
+  },
+};
+
+test("a created PR whose node is not yet resolvable gets its labels on retry", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({});
+    const unresolved = () =>
+      Object.assign(
+        new Error("Could not resolve to a node with the global id"),
+        { status: 422 },
+      );
+    let tries = 0;
+    fake.github.rest.issues.addLabels = async (args) => {
+      fake.calls.push({ name: "addLabels", args });
+      tries += 1;
+      if (tries < 3) throw unresolved();
+      return { data: [] };
+    };
+    const run = await runPublish(root, prepared, fake);
+    assert.equal(tries, 3);
+    assert.doesNotMatch(run.logs, /failed:/u);
+    assert.equal(run.outputs["pull-request-operation"], "created");
+
+    const updated = fakeGithub({
+      branchHead: "d".repeat(40),
+      headCommit: {
+        tree: { sha: prepared.outputs.tree },
+        parents: [{ sha: prepared.baseSha }],
+      },
+      prExists: true,
+    });
+    let updatedTries = 0;
+    updated.github.rest.issues.addLabels = async () => {
+      updatedTries += 1;
+      throw unresolved();
+    };
+    const noRetry = await runPublish(root, prepared, updated);
+    assert.equal(
+      updatedTries,
+      1,
+      "an existing PR's label failure is not retried",
+    );
+    assert.match(
+      noRetry.logs,
+      /failed: Publishing the sync PR stopped: add labels failed \(HTTP 422\)\.$/u,
+    );
+  }));
+
+test("a body over 65536 characters is truncated with a warning", () =>
+  withPrepared(async (root, prepared) => {
+    const run = await runPublish(root, prepared, fakeGithub({}), {
+      body: "x".repeat(70000),
+    });
+    assert.equal(
+      run.calls.find((call) => call.name === "pulls.create").args.body.length,
+      65536,
+    );
+    assert.match(
+      run.logs,
+      /warning: Pull request body is too long\. Truncating to 65536 characters\./u,
+    );
+  }));
+
+test("no changes with the sync branch already at the base touches nothing", () =>
+  withPrepared(async (root, prepared) => {
+    prepared.outputs.tree = prepared.outputs["base-tree"];
+    const run = await runPublish(
+      root,
+      prepared,
+      fakeGithub({ branchHead: prepared.baseSha }),
+    );
+    assert.deepEqual(callNames(run.calls), ["getRef"]);
+    assert.equal(run.outputs["pull-request-operation"], "none");
+    assert.equal(run.outputs["pull-request-head-sha"], prepared.baseSha);
+    assert.equal(run.outputs["pull-request-number"], undefined);
+  }));
+
+test("a malformed commit or tree id fails before any API call", () =>
+  withPrepared(async (root, prepared) => {
+    const run = await runPublish(root, prepared, fakeGithub({}), {
+      env: { BASE_SHA: "not-a-sha", PREPARED_TREE: "" },
+    });
+    assert.deepEqual(run.calls, []);
+    assert.equal(
+      run.logs,
+      "failed: BASE_SHA, PREPARED_TREE is not a commit or tree id.",
+    );
+  }));
+
+test("a failed git command names the command and its exit code", () =>
+  withPrepared(async (root, prepared) => {
+    const run = await runPublish(root, prepared, fakeGithub({}), {
+      env: { BASE_TREE: "0123456789012345678901234567890123456789" },
+    });
+    assert.match(
+      run.logs,
+      /failed: Publishing the sync PR stopped: git diff-tree failed \(exit 128\)\.$/u,
+    );
+  }));
+
+test("an unexpected error names only its type and code location", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({});
+    fake.github.rest.repos.get = async () => ({ data: null });
+    const run = await runPublish(root, prepared, fake);
+    assertQuiet(run.logs);
+    assert.match(
+      run.logs,
+      /failed: Publishing the sync PR stopped on an unexpected TypeError at publish-pr\.cjs:\d+:\d+\.$/u,
+    );
+  }));
+
+test("Check out target leaves Git LFS pointers unsmudged, as actions/checkout does with lfs: false", () =>
+  withTempDir((root) => {
+    const pointer =
+      "version https://git-lfs.github.com/spec/v1\noid sha256:fixture\nsize 4\n";
+    const { remote } = makeTarget(root, (work) => {
+      fs.appendFileSync(
+        path.join(work, ".gitattributes"),
+        "*.bin filter=lfs\n",
+      );
+      fs.writeFileSync(path.join(work, "asset.bin"), pointer);
+    });
+    const globalConfig = path.join(root, "lfs-standin.gitconfig");
+    fs.writeFileSync(
+      globalConfig,
+      [
+        '[filter "lfs"]',
+        "\tclean = cat",
+        `\tsmudge = sh -c 'if [ "$GIT_LFS_SKIP_SMUDGE" = 1 ]; then cat; else cat >/dev/null; echo downloaded; fi'`,
+        "",
+      ].join("\n"),
+    );
+    const result = runCheckout(root, { GIT_CONFIG_GLOBAL: globalConfig });
+    assert.equal(result.status, 0, result.log);
+    const stored = execFileSync(
+      "git",
+      ["--git-dir", remote, "cat-file", "blob", "HEAD:asset.bin"],
+      { encoding: "utf8" },
+    );
+    assert.equal(
+      fs.readFileSync(path.join(root, ".target", "asset.bin"), "utf8"),
+      stored,
+    );
+  }));
