@@ -11,10 +11,10 @@ import {
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
 export const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } }";
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;

@@ -240,6 +240,9 @@ outputs:
   checkpoint-path:
     description: Local path to staged simplify checkpoint JSON artifact.
     value: ${{ steps.js.outputs.checkpoint-path }}
+  watermarks-path:
+    description: Local path to staged tidy watermarks JSON artifact.
+    value: ${{ steps.js.outputs.watermarks-path }}
   checkpoint-status:
     description: Classified simplify checkpoint status.
     value: ${{ steps.js.outputs.checkpoint-status }}

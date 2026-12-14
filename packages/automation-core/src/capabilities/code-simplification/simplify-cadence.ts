@@ -5,6 +5,7 @@ export interface SimplifyCadenceInput {
   readonly mergesSinceLastRun: number;
   readonly commitsSinceLastRun: number;
   readonly hoursSinceLastRun: number;
+  readonly hasPriorRun?: boolean;
   readonly preReviewRequested?: boolean;
 }
 
@@ -62,6 +63,15 @@ export function evaluateSimplifyCadence(
     };
   }
   if (kind === "interval-hours") {
+    if (input.hasPriorRun === false) {
+      return {
+        due: true,
+        triggerMatched: "cadence",
+        remainingBeforeTrigger: 0,
+        reason:
+          "Initial interval-based simplification run (no prior run recorded)",
+      };
+    }
     const remaining = Math.max(0, safeThreshold - input.hoursSinceLastRun);
     return {
       due: remaining === 0,

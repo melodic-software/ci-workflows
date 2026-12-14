@@ -18,19 +18,48 @@ import {
 const BLOCKED_BY_PATTERN =
   /\b(?:blocked\s+by|depends\s+on)\s+#([1-9][0-9]*)\b/giu;
 
-function parseBlockedByIds(body, labels) {
-  const ids = new Set();
+function collectIssueDependencies(
+  body,
+  labels,
+  gqlBlockedByNodes,
+  openIssueNumbers,
+) {
   const text = String(body || "");
+  const ids = new Set();
+  const openIds = new Set();
+  const closedIds = new Set();
+
+  for (const node of Array.isArray(gqlBlockedByNodes)
+    ? gqlBlockedByNodes
+    : []) {
+    const depNum = Number(node?.number);
+    if (!Number.isSafeInteger(depNum) || depNum <= 0) continue;
+    const id = String(depNum);
+    ids.add(id);
+    if (String(node?.state || "").toUpperCase() === "CLOSED") {
+      closedIds.add(id);
+    } else {
+      openIds.add(id);
+    }
+  }
+
   BLOCKED_BY_PATTERN.lastIndex = 0;
   for (const match of text.matchAll(BLOCKED_BY_PATTERN)) {
-    if (match[1]) ids.add(match[1]);
+    const id = match[1];
+    if (!id) continue;
+    ids.add(id);
+    if (closedIds.has(id)) continue;
+    if (openIssueNumbers === null || openIssueNumbers.has(id)) {
+      openIds.add(id);
+    }
   }
+
   const hasBlockedLabel = (labels || []).some((l) =>
     /^(?:blocked|status:blocked)$/iu.test(String(l).trim()),
   );
   return {
     blockedByIds: [...ids],
-    blockedByCount: ids.size > 0 ? ids.size : hasBlockedLabel ? 1 : 0,
+    blockedByCount: openIds.size > 0 ? openIds.size : hasBlockedLabel ? 1 : 0,
   };
 }
 
@@ -63,11 +92,13 @@ async function fetchExplicitAdmissionCandidate({
       : "open";
   let workStatus = "";
   let comments = [];
+  let gqlBlockedByNodes = [];
   try {
     const node = await fetchExplicitIssueNode(github, repo, issueNumber);
     if (node) {
       workStatus = readIssueField(node, "work status");
       comments = node.comments?.nodes || [];
+      gqlBlockedByNodes = node.blockedBy?.nodes || [];
     }
   } catch {
     comments = [];
@@ -90,7 +121,12 @@ async function fetchExplicitAdmissionCandidate({
   const skipReason = isManualDispatch
     ? ""
     : getCandidateSkipReason({ size, latestFailure, nowMs });
-  const deps = parseBlockedByIds(issue.body, labels);
+  const deps = collectIssueDependencies(
+    issue.body,
+    labels,
+    gqlBlockedByNodes,
+    null,
+  );
   return [
     {
       number: issue.number,
@@ -182,6 +218,11 @@ export async function fetchAdmissionState({
     );
   } else {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
+    const openIssueNumbers = new Set(
+      issues
+        .filter((item) => item && item.number !== undefined)
+        .map((item) => String(item.number)),
+    );
     for (const item of issues) {
       if (!item) continue;
       const workStatus = readIssueField(item, "work status");
@@ -191,7 +232,12 @@ export async function fetchAdmissionState({
       const latestFailure = parseLatestFailureMarker(item.comments?.nodes);
       const size = readIssueSize(item, labels);
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
-      const deps = parseBlockedByIds("", labels);
+      const deps = collectIssueDependencies(
+        item.body,
+        labels,
+        item.blockedBy?.nodes,
+        openIssueNumbers,
+      );
       candidates.push({
         number: item.number,
         state: "open",

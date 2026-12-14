@@ -26,6 +26,35 @@ test("evaluateSimplifyCadence triggers when merge threshold is reached", () => {
   assert.equal(due.due, true);
   assert.equal(due.remainingBeforeTrigger, 0);
 
+  const firstIntervalRun = evaluateSimplifyCadence({
+    policy: {
+      ...DEFAULT_AUTOMATION_CONFIG.simplification,
+      trigger: "post-merge-interval",
+      intervalHours: 24,
+      cadence: { kind: "interval-hours", threshold: 24 },
+    },
+    mergesSinceLastRun: 2,
+    commitsSinceLastRun: 2,
+    hoursSinceLastRun: 0,
+    hasPriorRun: false,
+  });
+  assert.equal(firstIntervalRun.due, true);
+
+  const recentIntervalRun = evaluateSimplifyCadence({
+    policy: {
+      ...DEFAULT_AUTOMATION_CONFIG.simplification,
+      trigger: "post-merge-interval",
+      intervalHours: 24,
+      cadence: { kind: "interval-hours", threshold: 24 },
+    },
+    mergesSinceLastRun: 2,
+    commitsSinceLastRun: 2,
+    hoursSinceLastRun: 4,
+    hasPriorRun: true,
+  });
+  assert.equal(recentIntervalRun.due, false);
+  assert.equal(recentIntervalRun.remainingBeforeTrigger, 20);
+
   const selected = selectSimplifyTargets(
     [
       { path: "a.ts", lineDelta: 50, complexityScore: 10 },

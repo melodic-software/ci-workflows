@@ -57,6 +57,9 @@ function planSimplifyExecution(
     mergesSinceLastRun: Number(payload.mergesSinceLastRun ?? 0),
     commitsSinceLastRun: Number(payload.commitsSinceLastRun ?? 0),
     hoursSinceLastRun: Number(payload.hoursSinceLastRun ?? 0),
+    ...(typeof payload.hasPriorRun === "boolean"
+      ? { hasPriorRun: payload.hasPriorRun }
+      : {}),
     preReviewRequested: prNumber > 0 || isManual,
   });
   const changedFiles = toStringArray(payload.changedFiles);

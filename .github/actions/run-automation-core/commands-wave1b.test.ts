@@ -151,7 +151,25 @@ export function ${name}(limitCount, initialMs, seedArg) {
       },
     });
     assert.equal(tidyPlan.outputs["tidy-should-run"], "true");
+    assert.equal(tidyPlan.outputs["tidy-mode"], "periodic-area");
     assert.equal(tidyPlan.outputs["advisory-clones-count"], "1");
+
+    const intervalSimplify = executeCommand({
+      command: "simplify-code",
+      workspaceDir: tmp,
+      payload: {
+        mode: "plan",
+        trigger: "post-merge-interval",
+        hasPriorRun: false,
+        hoursSinceLastRun: 0,
+        changedFiles: ["packages/demo/src/one.ts"],
+      },
+    });
+    assert.equal(intervalSimplify.outputs["simplify-should-run"], "true");
+    assert.equal(
+      intervalSimplify.outputs["simplify-trigger"],
+      "post-merge-interval",
+    );
     const ctx = JSON.parse(readFileSync(contextFile, "utf8")) as {
       advisory_clones: readonly { advisoryOnly: boolean }[];
     };

@@ -311,3 +311,338 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
     assert.deepEqual(doc.permissions, spec.permissions, `${file} permissions`);
   }
 });
+
+test("queued admission preserves body and GraphQL blockedBy dependencies while unblocking closed blockers", async () => {
+  const admissionOps = await loadEsm("automation-admission-ops.mjs");
+  const { WORK_READY_ISSUES_QUERY } = await loadEsm(
+    "automation-work-queue.mjs",
+  );
+  assert.match(WORK_READY_ISSUES_QUERY, /\bbody\b/u);
+  assert.match(WORK_READY_ISSUES_QUERY, /\bblockedBy\(first:\s*20\)/u);
+
+  const tmpDir = makeTemporaryDirectory("wave1b-admit-deps-");
+  const payloadFile = path.join(tmpDir, "admit-deps.json");
+  await admissionOps.fetchAdmissionState({
+    github: {
+      rest: { pulls: { list: async () => ({ data: [] }) } },
+      graphql: async () => ({
+        repository: {
+          issues: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 1,
+                body: "Prerequisite issue still open.",
+                labels: { nodes: [] },
+                issueFieldValues: { nodes: [] },
+                comments: { nodes: [] },
+              },
+              {
+                number: 2,
+                body: "Depends on #1",
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                  ],
+                },
+                comments: { nodes: [] },
+              },
+              {
+                number: 3,
+                body: "Wait for #99 after #99 closed.",
+                blockedBy: { nodes: [{ number: 99, state: "CLOSED" }] },
+                labels: { nodes: [] },
+                issueFieldValues: {
+                  nodes: [
+                    { name: "agent-ready", field: { name: "Work status" } },
+                  ],
+                },
+                comments: { nodes: [] },
+              },
+            ],
+          },
+        },
+      }),
+    },
+    context: {
+      repo: { owner: "melodic-software", repo: "ci-workflows" },
+      runId: 20,
+    },
+    core: { setOutput: () => {}, info: () => {} },
+    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1" },
+    now: () => Date.parse("2026-12-13T18:00:00Z"),
+  });
+
+  const parsed = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+  const issue2 = parsed.candidates.find((c) => c.number === 2);
+  const issue3 = parsed.candidates.find((c) => c.number === 3);
+  assert.deepEqual(issue2.blockedByIds, ["1"]);
+  assert.equal(issue2.blockedByCount, 1);
+  assert.deepEqual(issue3.blockedByIds, ["99"]);
+  assert.equal(issue3.blockedByCount, 0);
+});
+
+test("batch simplify bootstraps first interval run and telemetry collects failure/rework/MTTR evidence", async () => {
+  const simplifyRun = await loadEsm("automation-simplify-run.mjs");
+  const telemetryOps = await loadEsm("automation-telemetry-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("wave1b-simplify-telemetry-");
+
+  const planFile = path.join(tmpDir, "simplify-plan.json");
+  await simplifyRun.prepareSimplifyContext({
+    github: {
+      rest: {
+        repos: {
+          listCommits: async () => ({
+            data: [
+              {
+                sha: "c".repeat(40),
+                commit: {
+                  message: "feat: recent change",
+                  committer: { date: "2026-12-13T10:00:00Z" },
+                },
+              },
+            ],
+          }),
+          getCommit: async () => ({
+            data: {
+              files: [{ filename: "packages/automation-core/src/a.ts" }],
+            },
+          }),
+        },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+    core: { setOutput: () => {}, info: () => {} },
+    env: {
+      RUN_ID: "3",
+      RUN_ATTEMPT: "1",
+      PLAN_PAYLOAD_FILE: planFile,
+    },
+    now: () => Date.parse("2026-12-13T15:00:00Z"),
+  });
+  const simplifyPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));
+  assert.equal(simplifyPlan.hasPriorRun, false);
+  assert.equal(simplifyPlan.hoursSinceLastRun, 5);
+
+  const telemetryPayload = path.join(tmpDir, "telemetry.json");
+  await telemetryOps.collectTelemetryRuns({
+    github: {
+      rest: {
+        actions: {
+          listWorkflowRunsForRepo: async () => ({
+            data: {
+              workflow_runs: [
+                {
+                  id: 101,
+                  path: ".github/workflows/ci.yml",
+                  head_branch: "main",
+                  head_sha: "deadbeef",
+                  event: "push",
+                  status: "completed",
+                  conclusion: "failure",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T09:00:00Z",
+                  updated_at: "2026-12-13T09:05:00Z",
+                },
+                {
+                  id: 102,
+                  path: ".github/workflows/ci.yml",
+                  head_branch: "main",
+                  head_sha: "cafebabe",
+                  event: "push",
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T09:30:00Z",
+                  updated_at: "2026-12-13T09:35:00Z",
+                },
+                {
+                  id: 103,
+                  path: ".github/workflows/unblock-pull-request.yml",
+                  head_branch: "feat/x",
+                  head_sha: "11111111",
+                  event: "pull_request",
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:00:00Z",
+                  updated_at: "2026-12-13T10:02:00Z",
+                },
+                {
+                  id: 104,
+                  path: ".github/workflows/pr-run-checks.yml",
+                  head_branch: "feat/x",
+                  head_sha: "22222222",
+                  event: "pull_request",
+                  status: "completed",
+                  conclusion: "failure",
+                  run_attempt: 1,
+                  run_started_at: "2026-12-13T10:05:00Z",
+                  updated_at: "2026-12-13T10:06:00Z",
+                },
+                {
+                  id: 105,
+                  path: ".github/workflows/pr-run-checks.yml",
+                  head_branch: "feat/x",
+                  head_sha: "33333333",
+                  event: "pull_request",
+                  status: "completed",
+                  conclusion: "success",
+                  run_attempt: 2,
+                  run_started_at: "2026-12-13T10:10:00Z",
+                  updated_at: "2026-12-13T10:11:00Z",
+                },
+              ],
+            },
+          }),
+        },
+        pulls: {
+          list: async () => ({
+            data: [
+              {
+                number: 55,
+                title: "feat: bad merge",
+                base: { ref: "main" },
+                merge_commit_sha: "deadbeef",
+                created_at: "2026-12-13T08:00:00Z",
+                updated_at: "2026-12-13T09:00:00Z",
+                merged_at: "2026-12-13T09:00:00Z",
+              },
+            ],
+          }),
+        },
+      },
+    },
+    context: {
+      repo: { owner: "melodic-software", repo: "ci-workflows" },
+      runId: 10,
+    },
+    core: { setOutput: () => {}, info: () => {} },
+    env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload },
+    now: () => Date.parse("2026-12-13T18:00:00Z"),
+  });
+  const telemetryDoc = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
+  const unblockRun = telemetryDoc.samples.find((s) => s.runId === "103");
+  const recoveredRun = telemetryDoc.samples.find((s) => s.runId === "102");
+  const fixupRun = telemetryDoc.samples.find((s) => s.runId === "105");
+  const mergedPr = telemetryDoc.samples.find((s) => s.runId === "pr-55");
+  assert.equal(unblockRun.unblockAttempt, true);
+  assert.equal(recoveredRun.recoveryTimeMs, 30 * 60 * 1000);
+  assert.equal(fixupRun.fixupCommitCount, 2);
+  assert.equal(mergedPr.changeFailed, true);
+});
+
+test("automation-tidy-ops persists and reloads area watermarks across clean and failed runs", async () => {
+  const tidyOps = await loadEsm("automation-tidy-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("wave1b-tidy-wm-");
+  const wmFile = path.join(tmpDir, "tidy-watermarks.json");
+  const outputs = {};
+  const priorDoc = JSON.stringify({
+    baseBranch: "main",
+    recordedAt: "2026-12-12T10:00:00Z",
+    watermarks: [{ area: "packages/b", failedStreak: 2 }],
+  });
+
+  await tidyOps.publishTidyResult({
+    github: {
+      rest: {
+        actions: {
+          listArtifactsForRepo: async () => ({
+            data: {
+              artifacts: [
+                {
+                  id: 77,
+                  name: "automation-tidy-watermarks",
+                  expired: false,
+                  created_at: "2026-12-12T10:00:00Z",
+                  workflow_run: {
+                    repository_id: 123,
+                    head_repository_id: 123,
+                    head_branch: "main",
+                  },
+                },
+              ],
+            },
+          }),
+          downloadArtifact: async () => ({
+            data: Buffer.from(priorDoc, "utf8"),
+          }),
+        },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+    core: {
+      setOutput: (k, v) => {
+        outputs[k] = v;
+      },
+      info: () => {},
+    },
+    env: {
+      BASE_BRANCH: "main",
+      PUSHED: "false",
+      SELECTED_TARGETS: '["packages/a","packages/b"]',
+      TIDY_MODE: "periodic-area",
+      TIDY_OUTCOME: "failed",
+      TIDY_SHOULD_PUBLISH: "false",
+      WATERMARKS_FILE: wmFile,
+    },
+    now: () => Date.parse("2026-12-13T18:00:00Z"),
+  });
+
+  assert.equal(outputs["watermarks-path"], wmFile);
+  const savedAfterFailure = JSON.parse(fs.readFileSync(wmFile, "utf8"));
+  assert.deepEqual(savedAfterFailure.watermarks, [
+    { area: "packages/a", failedStreak: 1 },
+    { area: "packages/b", failedStreak: 3 },
+  ]);
+
+  const planFile = path.join(tmpDir, "tidy-plan.json");
+  await tidyOps.prepareTidyContext({
+    github: {
+      rest: {
+        actions: {
+          listArtifactsForRepo: async () => ({
+            data: {
+              artifacts: [
+                {
+                  id: 78,
+                  name: "automation-tidy-watermarks",
+                  expired: false,
+                  created_at: "2026-12-13T18:00:00Z",
+                  workflow_run: {
+                    repository_id: 123,
+                    head_repository_id: 123,
+                    head_branch: "main",
+                  },
+                },
+              ],
+            },
+          }),
+          downloadArtifact: async () => ({
+            data: Buffer.from(JSON.stringify(savedAfterFailure), "utf8"),
+          }),
+        },
+        repos: {
+          getBranch: async () => ({
+            data: { commit: { sha: "b".repeat(40) } },
+          }),
+        },
+        pulls: { list: async () => ({ data: [] }) },
+      },
+    },
+    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+    core: { setOutput: () => {}, info: () => {} },
+    env: {
+      BASE_BRANCH: "main",
+      RUN_ID: "4",
+      RUN_ATTEMPT: "1",
+      PLAN_PAYLOAD_FILE: planFile,
+    },
+    now: () => Date.parse("2026-12-13T19:00:00Z"),
+  });
+  const parsedPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));
+  assert.deepEqual(parsedPlan.watermarks, savedAfterFailure.watermarks);
+});

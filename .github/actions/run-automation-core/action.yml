@@ -148,6 +148,9 @@ outputs:
   tidy-should-run:
     description: "`true` when `tidy-code` selected at least one eligible target."
     value: ${{ steps.run.outputs.tidy-should-run }}
+  tidy-mode:
+    description: Target selection mode (`explicit-targets`, `diff-range`, or `periodic-area`).
+    value: ${{ steps.run.outputs.tidy-mode }}
   tidy-targets:
     description: JSON array of target directories or files selected by `tidy-code`.
     value: ${{ steps.run.outputs.tidy-targets }}

@@ -132,6 +132,8 @@ jobs:
       id-token: write
     outputs:
       should-run: ${{ steps.plan.outputs.tidy-should-run }}
+      tidy-mode: ${{ steps.plan.outputs.tidy-mode }}
+      selected-targets: ${{ steps.plan.outputs.tidy-targets }}
       head-sha: ${{ steps.prepare.outputs.head-sha }}
       base-branch: ${{ steps.prepare.outputs.base-branch }}
       target-branch: ${{ steps.prepare.outputs.target-branch }}
@@ -368,9 +370,24 @@ jobs:
           BASE_BRANCH: ${{ needs.select-tidy-targets.outputs.base-branch }}
           PR_BODY_FILE: ${{ runner.temp }}/tidy-pr-body.md
           STICKY_COMMENT_FILE: ${{ runner.temp }}/tidy-sticky.md
+          SELECTED_TARGETS: ${{ needs.select-tidy-targets.outputs.selected-targets }}
+          TIDY_MODE: ${{ needs.select-tidy-targets.outputs.tidy-mode }}
+          TIDY_OUTCOME: ${{ steps.evaluate.outputs.outcome }}
+          TIDY_SHOULD_PUBLISH: ${{ steps.evaluate.outputs.tidy-should-publish }}
+          WATERMARKS_FILE: ${{ runner.temp }}/tidy-watermarks.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: tidy:publish-result
+
+      - name: Upload tidying watermarks artifact
+        if: ${{ !cancelled() && steps.publish.outputs.watermarks-path != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: automation-tidy-watermarks
+          path: ${{ steps.publish.outputs.watermarks-path }}
+          retention-days: 30
+          if-no-files-found: ignore
+          overwrite: false
 
       - name: Publish tidying stage trace telemetry
         id: emit-telemetry

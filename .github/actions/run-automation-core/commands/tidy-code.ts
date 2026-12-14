@@ -196,6 +196,7 @@ function planTidyExecution(
     outputs: {
       "result-json": JSON.stringify({ plan, cloneSensor: clones, shouldRun }),
       "tidy-should-run": String(shouldRun),
+      "tidy-mode": plan.mode,
       "tidy-targets": JSON.stringify(plan.selectedTargets),
       "advisory-clones-count": String(clones.clones.length),
       "tidy-reason": stageEnabled

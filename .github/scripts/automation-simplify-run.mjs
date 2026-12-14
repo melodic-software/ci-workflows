@@ -74,6 +74,7 @@ async function preparePrSimplifyContext({
       changedFiles.length >= PR_FILES_MAX_PAGES * COMMIT_FILES_PER_PAGE,
     mergesSinceLastRun: 1,
     hoursSinceLastRun: 0,
+    hasPriorRun: true,
     hasOpenSimplifyPr: false,
   };
 }
@@ -97,12 +98,18 @@ async function prepareBatchSimplifyContext({
     explicitHeadSha || String(commitsRes.data[0]?.sha || "").trim();
   const windowCommits = [];
   let lastTimestampIso = "";
+  let oldestPendingTimestampIso = "";
   for (const item of commitsRes.data || []) {
     const title = (item.commit?.message || "").split("\n")[0] || "";
     if (/^chore\(simplify\):/u.test(title)) {
       lastTimestampIso =
         item.commit?.committer?.date || item.commit?.author?.date || "";
       break;
+    }
+    const commitDate =
+      item.commit?.committer?.date || item.commit?.author?.date || "";
+    if (commitDate) {
+      oldestPendingTimestampIso = commitDate;
     }
     windowCommits.push({ sha: item.sha, title });
   }
@@ -163,7 +170,11 @@ async function prepareBatchSimplifyContext({
     changedFiles: [...changedFiles].sort(),
     changedFilesTruncated,
     mergesSinceLastRun: windowCommits.length,
-    hoursSinceLastRun: computeElapsedHours(lastTimestampIso, now()),
+    hoursSinceLastRun: computeElapsedHours(
+      lastTimestampIso || oldestPendingTimestampIso,
+      now(),
+    ),
+    hasPriorRun: lastTimestampIso !== "",
     hasOpenSimplifyPr: openPrs.data.length > 0,
   };
 }
@@ -223,6 +234,7 @@ export async function prepareSimplifyContext({
     manualDispatch: env.EVENT_NAME === "workflow_dispatch",
     mergesSinceLastRun: state.mergesSinceLastRun,
     hoursSinceLastRun: state.hoursSinceLastRun,
+    hasPriorRun: state.hasPriorRun,
     hasOpenSimplifyPr: state.hasOpenSimplifyPr,
     changedFiles: effectiveChangedFiles,
   });
