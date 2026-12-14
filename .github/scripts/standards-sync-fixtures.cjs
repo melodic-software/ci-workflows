@@ -360,17 +360,13 @@ function limitFirstCallOfEachMethod(fake) {
   }
 }
 
-async function runPublish(
-  root,
-  prepared,
-  fake,
-  {
+async function runPublish(root, prepared, fake, options = {}) {
+  const {
     body = "Fixture body.\n",
     env: envOverrides = {},
     now = () => 1_800_000_000_000,
     rateLimitFirstCall = false,
-  } = {},
-) {
+  } = options;
   const bodyPath = path.join(root, "body.md");
   fs.writeFileSync(bodyPath, body);
   const logs = [];
