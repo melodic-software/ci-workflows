@@ -94,6 +94,25 @@ test("rules match after a JSON escape and inside quoted values", async () => {
   }
 });
 
+test("a prefix at the end of a JSON string keeps the JSON valid", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const prefix = "x-access-token:";
+    for (const value of [
+      { a: `see ${prefix}`, b: "c" },
+      { a: [`see ${prefix}`, "c"] },
+      { [prefix]: "c" },
+    ]) {
+      for (const json of [
+        JSON.stringify(value),
+        JSON.stringify(value, null, 2),
+      ]) {
+        assert.deepEqual(JSON.parse(redactSensitiveTokens(json)), value, json);
+      }
+    }
+  }
+});
+
 test("published findings are redacted before they are cut", async () => {
   for (const file of SUMMARIES) {
     const { summarizeFindings } = await load(file);

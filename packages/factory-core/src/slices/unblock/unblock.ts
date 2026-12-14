@@ -5,6 +5,7 @@
  */
 
 import { MERGE_HOLD_LABELS, SHA_PATTERN } from "../../shared/constants.mjs";
+import { stripInvisibleChars } from "../../shared/invisible-text.ts";
 import type {
   UnblockEligibilityResult,
   UnblockStatus,
@@ -332,9 +333,11 @@ export function buildUnblockPrompt(context: BuildUnblockPromptContext): string {
   }
 
   const combined = redactSensitiveTokens(
-    sections.length > 0
-      ? `${header}\n\n${sections.join("\n\n")}\n`
-      : `${header}\n`,
+    stripInvisibleChars(
+      sections.length > 0
+        ? `${header}\n\n${sections.join("\n\n")}\n`
+        : `${header}\n`,
+    ),
   );
   if (utf8ByteLength(combined) <= UNBLOCK_PROMPT_MAX_BYTES) {
     return combined;

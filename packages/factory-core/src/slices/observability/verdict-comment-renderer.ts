@@ -5,6 +5,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import { stripInvisibleChars } from "../../shared/invisible-text.ts";
 import { escapeMarkdownTableCell as escapeCell } from "../../shared/step-summary-format.ts";
 import { redactSensitiveTokens } from "../../shared/token-redaction.ts";
 
@@ -26,7 +27,9 @@ const PRE_AI_PROVENANCES = new Set([
 ]);
 
 export function sanitizeInlineCommentText(value: unknown): string {
-  return redactSensitiveTokens(String(value ?? "").replaceAll(/[\r\n]+/gu, " "))
+  return redactSensitiveTokens(
+    stripInvisibleChars(String(value ?? "")).replaceAll(/[\r\n]+/gu, " "),
+  )
     .replaceAll("`", "'")
     .replaceAll("<!--", "&lt;!--")
     .replaceAll(/@([a-zA-Z0-9-]+)/gu, "@\u200b$1")

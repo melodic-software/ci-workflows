@@ -9,7 +9,7 @@ const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 /** Built at run time so that no token-shaped text is committed. */
 const BODY = "Ab1".repeat(12);
 const TOKEN = `ghp_${BODY}`;
-const SPLIT = `g​hp_${BODY}`;
+const SPLIT = `g\u200Bhp_${BODY}`;
 const leaks = (text) => text.includes(BODY);
 
 test("automation sanitizers strip invisible characters before redacting", async () => {
@@ -27,15 +27,17 @@ test("the factory unblock prompt redacts every field and notes a cut", async () 
     "packages/factory-core/src/slices/unblock/unblock.ts",
   );
   const base = { prNumber: 1, headSha: "a".repeat(40), round: 1 };
-  const prompt = buildUnblockPrompt({
-    ...base,
-    headRef: TOKEN,
-    baseRef: TOKEN,
-    failingChecks: [{ name: TOKEN, conclusion: TOKEN }],
-    reviewFindings: [{ severity: TOKEN, path: TOKEN, message: "m" }],
-    unresolvedThreads: [{ authorLogin: TOKEN, path: TOKEN, id: TOKEN }],
-  });
-  assert.ok(!leaks(prompt), prompt);
+  for (const text of [TOKEN, SPLIT]) {
+    const prompt = buildUnblockPrompt({
+      ...base,
+      headRef: text,
+      baseRef: text,
+      failingChecks: [{ name: text, conclusion: text }],
+      reviewFindings: [{ severity: text, path: text, message: "m" }],
+      unresolvedThreads: [{ authorLogin: text, path: text, id: text }],
+    });
+    assert.ok(!leaks(prompt), prompt);
+  }
 
   const long = "x".repeat(400);
   const cut = buildUnblockPrompt({
@@ -104,9 +106,9 @@ test("the factory verdict comment redacts reasons and paths", async () => {
     codeFindingsCount: 1,
     securityVerdict: "pass",
     securityFindingsCount: 0,
-    failureReasons: [TOKEN],
-    holdReasons: [TOKEN],
-    findings: [{ path: TOKEN, message: "m" }],
+    failureReasons: [TOKEN, SPLIT],
+    holdReasons: [TOKEN, SPLIT],
+    findings: [{ path: SPLIT, message: "m" }],
   });
   assert.ok(!leaks(body), body);
 });
