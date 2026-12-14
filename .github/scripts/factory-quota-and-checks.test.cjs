@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -469,4 +470,40 @@ test("factory-pr-pipeline.yml wires vendor-decoupled switches, stale verifier pr
     }),
     true,
   );
+});
+
+test("factory verdict comment shows the staged shard count", async () => {
+  const { runPrPayloadAction } = await import(
+    pathToFileURL(path.join(__dirname, "stage-pr-payloads.mjs")).href
+  );
+  const { renderPrVerdictComment } = await import(
+    pathToFileURL(
+      path.join(
+        REPO_ROOT,
+        "packages",
+        "factory-core",
+        "src",
+        "slices",
+        "observability",
+        "index.mjs",
+      ),
+    ).href
+  );
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-shard-cell-"));
+  try {
+    const payloadFile = path.join(tmpDir, "payload.json");
+    runPrPayloadAction("pr-verdict-comment-payload", {
+      REDUCED_JSON: JSON.stringify({ pipelineOutcome: "pass" }),
+      HEAD_SHA: "abcdef123456",
+      SHARD_COUNT: "3",
+      COVERAGE_MODE: "sharded",
+      COMMENT_PAYLOAD: payloadFile,
+    });
+    const body = renderPrVerdictComment(
+      JSON.parse(fs.readFileSync(payloadFile, "utf8")),
+    );
+    assert.match(body, /`sharded` \(3 shard\(s\)\)/u);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

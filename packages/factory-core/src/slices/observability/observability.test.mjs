@@ -422,7 +422,7 @@ test("renderPrVerdictComment emits sticky marker, severity badges, and collapsib
     specStatus: "pass",
     verifyHold: false,
     coverageMode: "full",
-    shardCount: 1,
+    partitionCount: 1,
     riskTier: "high",
     riskScore: 72,
     failureReasons: ["security-review failed on @owner mention"],
