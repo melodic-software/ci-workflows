@@ -9,6 +9,7 @@ import type {
   UnblockEligibilityResult,
   UnblockStatus,
 } from "../../shared/policy-types.ts";
+import { redactSensitiveTokens } from "../../shared/token-redaction.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "../../shared/utf8.ts";
 import {
   formatUnblockPushFailureMarker,
@@ -290,7 +291,7 @@ export function buildUnblockPrompt(context: BuildUnblockPromptContext): string {
           ]
             .filter(Boolean)
             .join(" ");
-          return `- [${prefix}] ${truncateUtf8ToBytes(String(f.message ?? "").replace(/\s+/gu, " "), 220)}`;
+          return `- [${prefix}] ${truncateUtf8ToBytes(redactSensitiveTokens(String(f.message ?? "").replace(/\s+/gu, " ")), 220)}`;
         }),
       ].join("\n"),
     );
@@ -306,7 +307,7 @@ export function buildUnblockPrompt(context: BuildUnblockPromptContext): string {
           const loc = formatLocation(t.path, t.line);
           const who = t.authorLogin ? `@${t.authorLogin}` : "reviewer";
           const tid = t.id ? ` [id=${t.id}]` : "";
-          return `- ${who}${loc ? ` (${loc})` : ""}${tid}: ${truncateUtf8ToBytes(String(t.body ?? "").replace(/\s+/gu, " "), 220)}`;
+          return `- ${who}${loc ? ` (${loc})` : ""}${tid}: ${truncateUtf8ToBytes(redactSensitiveTokens(String(t.body ?? "").replace(/\s+/gu, " ")), 220)}`;
         }),
       ].join("\n"),
     );

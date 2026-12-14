@@ -944,6 +944,24 @@ test("selectPerfBudgetEvents preserves distinct matrix shard and fallback lane-o
   assert.equal(aliasRollup.perfBudget.budgetBreaches, 1);
 });
 
+test("renderPrVerdictComment escapes emphasis and shows at most 20 reasons per list", () => {
+  const body = renderPrVerdictComment({
+    outcome: "fail",
+    headSha: SHA,
+    codeVerdict: "changes-requested",
+    codeFindingsCount: 1,
+    securityVerdict: "pass",
+    securityFindingsCount: 0,
+    failureReasons: Array.from({ length: 25 }, (_, i) => `**r${i}** _x_`),
+    findings: [{ message: "**bold** _it_", action: "__a__" }],
+  });
+  assert.match(body, /<summary>❌ Failure reasons \(25\)<\/summary>/u);
+  assert.match(body, /^- \\\*\\\*r19\\\*\\\* \\_x\\_$/mu);
+  assert.ok(!body.includes("r20"));
+  assert.match(body, /^- \(cut\) 5 more not shown\.$/mu);
+  assert.ok(body.includes(String.raw`\*\*bold\*\* \_it\_; *Fix:* \_\_a\_\_`));
+});
+
 test("renderPrVerdictComment marks omitted findings, bounds the body, and neutralizes markers in finding text", () => {
   const base = {
     outcome: "fail",
