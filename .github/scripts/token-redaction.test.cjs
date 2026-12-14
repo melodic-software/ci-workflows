@@ -117,7 +117,7 @@ test("value rules cover spaced, empty-quoted, quoted-@ and escaped-space forms",
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
     const value = filler(24);
-    for (const lead of [" ", "  ", '""', "''", '"@']) {
+    for (const lead of [" ", "  ", '""', "''", '"@', '"""', "'''", `"'"'`]) {
       const out = redactSensitiveTokens(`x-access-token:${lead}${value}`);
       assert.ok(!out.includes(value), out);
     }
@@ -132,6 +132,34 @@ test("value rules cover spaced, empty-quoted, quoted-@ and escaped-space forms",
       const json = JSON.stringify({ a: `${prefix}${secret}` });
       const { a } = JSON.parse(redactSensitiveTokens(json));
       assert.ok(!a.includes(secret), a);
+    }
+  }
+});
+
+test("ordinary escaped text comes out unchanged", async () => {
+  const doc = {
+    quote: 'she said "hi" and left',
+    tab: "name\tvalue\tunit",
+    path: "C:\\temp\\new\\file.txt",
+    lines: "first line\nsecond line\r\nthird",
+    header: "x-access-token:\nis the user name in clone URLs",
+    scheme: "Bearer\nauthentication uses this scheme name",
+    middleware: "bearer\nAuthenticationMiddleware is registered first",
+    pascal: "BearerAuthenticationHandler and bearerTokenValidator",
+    control: "x-access-token:\u0001next",
+    formFeed: "Bearer\fauthentication",
+    backspace: "bearer\bAuthenticationMiddleware",
+    url: "https://x-access-token:@github.com/o/r",
+    unicode: "na\u00efve \u2028 \u0001",
+  };
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    for (const json of [
+      JSON.stringify(doc),
+      JSON.stringify(doc, null, 2),
+      JSON.stringify(JSON.stringify(doc)),
+    ]) {
+      assert.equal(redactSensitiveTokens(json), json);
     }
   }
 });
