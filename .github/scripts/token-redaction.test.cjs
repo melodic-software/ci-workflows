@@ -52,6 +52,24 @@ test("redactSensitiveTokens replaces every token shape and leaves ordinary text"
   assert.equal(redactSensitiveTokens(ordinary), ordinary);
 });
 
+test("each rule holds at its length limit and stays on one line", async () => {
+  const { redactSensitiveTokens } = await load(COPIES[0]);
+  const cases = [
+    [`Bearer ${filler(8)}`, "Bearer [REDACTED]"],
+    [`Bearer ${filler(7)}`, null],
+    [`bearer ${filler(16)}`, "bearer [REDACTED]"],
+    [`bearer ${filler(15)}`, null],
+    [`ghp_${filler(8)}`, "[REDACTED]"],
+    [`ghp_${filler(7)}`, null],
+    [`sk-${filler(12)}`, "[REDACTED]"],
+    [`sk-${filler(11)}`, null],
+    [`Bearer\n${filler(20)}`, null],
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(redactSensitiveTokens(input), expected ?? input, input);
+  }
+});
+
 test("published findings are redacted before they are cut", async () => {
   for (const file of SUMMARIES) {
     const { summarizeFindings } = await load(file);
