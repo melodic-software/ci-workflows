@@ -146,6 +146,35 @@ test("value rule covers raw line breaks, NBSP, spaced quotes and double-encoded 
   }
 });
 
+test("value rule covers deeper-encoded quotes, unicode-escaped quotes and encoded line breaks", async () => {
+  const bs = (n) => "\\".repeat(n);
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(24);
+    for (const lead of [
+      `${bs(7)}"`,
+      `${bs(7)}'`,
+      `${bs(1)}u0022`,
+      `${bs(2)}u0022`,
+      `${bs(1)}u0027`,
+      `${bs(2)}n`,
+      `${bs(2)}t`,
+      `${bs(2)}r`,
+      `"${bs(1)}n`,
+      `${bs(1)}"${bs(2)}n`,
+    ]) {
+      const out = redactSensitiveTokens(`x-access-token:${lead}${value}`);
+      assert.ok(!out.includes(value), out);
+    }
+    const third = JSON.stringify(
+      JSON.stringify(JSON.stringify({ a: `x-access-token:"${value}` })),
+    );
+    const out = redactSensitiveTokens(third);
+    assert.ok(!out.includes(value), out);
+    assert.ok(!JSON.parse(JSON.parse(JSON.parse(out))).a.includes(value), out);
+  }
+});
+
 test("value rules cover spaced, empty-quoted, quoted-@ and escaped-space forms", async () => {
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
@@ -182,6 +211,8 @@ test("ordinary escaped text comes out unchanged", async () => {
     pascal: "BearerAuthenticationHandler and bearerTokenValidator",
     control:
       "x-access-token:\u0001next x-access-token:\bnext x-access-token:\fnext",
+    unicodeEscape:
+      "x-access-token:\\u0041next x-access-token:\\u00e9next x-access-token:\\u2028next",
     formFeed:
       "Bearer\fauthentication Bearer\bauthentication Bearer\rauthentication Bearer\u0001authentication",
     backspace:
@@ -196,6 +227,7 @@ test("ordinary escaped text comes out unchanged", async () => {
       JSON.stringify(doc),
       JSON.stringify(doc, null, 2),
       JSON.stringify(JSON.stringify(doc)),
+      JSON.stringify(JSON.stringify(JSON.stringify(doc))),
     ]) {
       assert.equal(redactSensitiveTokens(json), json);
     }
@@ -234,6 +266,8 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
     "'",
     "\\",
     '\\"',
+    "\\\\n",
+    "\\u0022",
     "@",
     ",",
     "}",
