@@ -1,6 +1,9 @@
 import { normalizeCapabilityTier } from "./catalog.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
-import { parseSingleExecutionStage } from "./stage-parsers.ts";
+import {
+  normalizeStageKey,
+  parseSingleExecutionStage,
+} from "./stage-parsers.ts";
 import type {
   CapabilityTier,
   HarnessId,
@@ -129,14 +132,14 @@ export function parseExecutionSeam(
   const blockedCapabilityTiers: CapabilityTier[] = [];
   for (const token of blockedTiersRaw) {
     const tier = normalizeCapabilityTier(token);
-    if (tier !== undefined) {
-      blockedCapabilityTiers.push(tier);
-    } else {
+    if (tier === undefined) {
       rejections.push({
         path: "execution.blockedCapabilityTiers",
         message: `Unknown capability tier "${token}"`,
         code: "invalid-enum",
       });
+    } else {
+      blockedCapabilityTiers.push(tier);
     }
   }
   const defaultHarnessRaw = readOptionalString(
@@ -173,7 +176,7 @@ export function parseExecutionSeam(
   const stages: Record<string, StageExecutionConfig> = { ...defaults.stages };
   if (isPlainObject(raw.stages)) {
     for (const [stageId, value] of Object.entries(raw.stages)) {
-      const canonicalId = stageId === "specVerify" ? "spec-verify" : stageId;
+      const canonicalId = normalizeStageKey(stageId);
       stages[canonicalId] = parseSingleExecutionStage(
         stageId,
         value,
