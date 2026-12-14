@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const util = require("node:util");
@@ -9,6 +10,7 @@ const {
   repoRoot,
   syncJob,
   FIXTURE_TOKEN,
+  FIXTURE_CONTENT,
   SYNC_BRANCH,
   steps,
   runBlocks,
@@ -196,3 +198,79 @@ test("Check out target leaves Git LFS pointers unsmudged, as actions/checkout do
       }
     }
   }));
+
+function flakyGitOnPath(root, subcommand, failures) {
+  const bin = path.join(root, "bin");
+  fs.mkdirSync(bin);
+  const realGit = execFileSync("bash", ["-c", "command -v git"], {
+    encoding: "utf8",
+  }).trim();
+  const attempts = path.join(root, `${subcommand}-attempts`);
+  fs.writeFileSync(
+    path.join(bin, "git"),
+    [
+      "#!/usr/bin/env bash",
+      `if [[ "$1" == -C && "$3" == ${subcommand} ]]; then`,
+      `  echo attempt >> ${JSON.stringify(attempts)}`,
+      `  if (( $(wc -l < ${JSON.stringify(attempts)}) <= ${failures} )); then`,
+      `    echo "fatal: ${FIXTURE_CONTENT}" >&2`,
+      `    echo "${FIXTURE_CONTENT}"`,
+      "    exit 128",
+      "  fi",
+      "fi",
+      `exec ${JSON.stringify(realGit)} "$@"`,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const count = () =>
+    fs.existsSync(attempts)
+      ? fs.readFileSync(attempts, "utf8").trim().split("\n").length
+      : 0;
+  return { env: { PATH: `${bin}:${process.env.PATH}` }, count };
+}
+
+for (const [subcommand, step] of [
+  ["ls-remote", "Reading the default branch"],
+  ["fetch", "Fetching the default branch"],
+]) {
+  test(`Check out target retries a ${subcommand} that fails once and logs none of its output`, () =>
+    withTempDir((root) => {
+      const { baseSha } = makeTarget(root);
+      const flaky = flakyGitOnPath(root, subcommand, 1);
+      const result = runCheckout(root, flaky.env);
+      assert.equal(result.status, 0, result.log);
+      assertQuiet(result.log);
+      assert.equal(flaky.count(), 2);
+      assert.match(
+        result.log,
+        new RegExp(`^${step} failed on attempt 1 of 3; retrying\\.$`, "mu"),
+      );
+      assert.equal(
+        git(path.join(root, ".target"), "rev-parse", "HEAD"),
+        baseSha,
+      );
+    }));
+}
+
+for (const [subcommand, message] of [
+  ["ls-remote", "Could not read the target's default branch"],
+  ["fetch", "Could not fetch the target's default branch"],
+]) {
+  test(`Check out target stops after 3 failed ${subcommand} attempts with a neutral message`, () =>
+    withTempDir((root) => {
+      makeTarget(root);
+      const flaky = flakyGitOnPath(root, subcommand, 3);
+      const result = runCheckout(root, flaky.env);
+      assert.equal(result.status, 1, result.log);
+      assertQuiet(result.log);
+      assert.equal(flaky.count(), 3);
+      assert.match(
+        result.log,
+        new RegExp(
+          `^::error::${message}; git's output stays out of this public log\\.$`,
+          "mu",
+        ),
+      );
+    }));
+}

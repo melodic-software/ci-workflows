@@ -114,6 +114,7 @@ function runCheckout(root, extraEnv = {}) {
       TARGET: "fixture-owner/fixture-repo",
       TARGET_PATH: ".target",
       TOKEN: FIXTURE_TOKEN,
+      SYNC_TARGET_RETRY_DELAY_SECONDS: "0",
       ...extraEnv,
     },
   });
