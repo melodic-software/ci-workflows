@@ -154,15 +154,17 @@ export function checkBiome(ctx) {
   const { rootDir, env, snapshot, standardsDir } = ctx;
   /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string } | null} */
   let inv = null;
-  const { links } = snapshot.changedAll
-    ? installTouchedPackageDependencies(
-        rootDir,
-        snapshot.changedAll.filter(
-          (p) => JS_TS_PATTERN.test(p) && !SKIP_DIRS_PATTERN.test(p),
-        ),
-        env,
-      )
-    : { links: [] };
+  const { links } =
+    snapshot.changedAll && snapshot.resolvedBaseRef
+      ? installTouchedPackageDependencies(
+          rootDir,
+          snapshot.resolvedBaseRef,
+          snapshot.changedAll.filter(
+            (p) => JS_TS_PATTERN.test(p) && !SKIP_DIRS_PATTERN.test(p),
+          ),
+          env,
+        )
+      : { links: [] };
   try {
     return scanBiome(ctx, () => {
       if (!inv) inv = resolveBiomeInvocation(rootDir, standardsDir, env);

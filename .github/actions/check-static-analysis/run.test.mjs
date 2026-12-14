@@ -637,8 +637,11 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         },
       },
     });
-  /** @param {string} lock */
-  const run = (lock) => {
+  /**
+   * @param {string} lock
+   * @param {string} [headManifest] a `pkg/package.json` the change writes over the base one
+   */
+  const run = (lock, headManifest) => {
     const { dir, gitEnv } = createGitFixture({
       "biome.json": JSON.stringify({
         root: true,
@@ -666,7 +669,10 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         path.join(dir, "pkg", "src", "lib.test.mjs"),
         'import { it } from "vitest";\nimport { one } from "./lib.mjs";\nit("one", () => one);\n',
       );
-      execFileSync("git", ["add", "pkg/src/lib.test.mjs"], {
+      if (headManifest !== undefined) {
+        fs.writeFileSync(path.join(dir, "pkg", "package.json"), headManifest);
+      }
+      execFileSync("git", ["add", "pkg"], {
         cwd: dir,
         env: gitEnv,
       });
@@ -699,6 +705,21 @@ test("biome resolves a new test file's imports from the dependencies of the pack
     );
     assert.equal(installed.ok, true);
     assert.equal(installed.blockingFindings.length, 0);
+    assert.equal(fs.existsSync(path.join(workDir, "ignored-npm-cache")), false);
+
+    const edited = run(
+      lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz"),
+      JSON.stringify({
+        name: "fixture-pkg",
+        private: true,
+        type: "module",
+        devDependencies: { vitest: "git+https://example.invalid/vitest.git" },
+      }),
+    );
+    assert.equal(edited.ok, false);
+    assert.ok(
+      edited.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"),
+    );
 
     const refused = run(
       lockFor("https://example.invalid/vitest-0.0.1-fixture.tgz"),

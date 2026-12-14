@@ -1,9 +1,11 @@
 /**
  * Install the npm dependencies of the packages a diff touches, so `biome` resolves their
- * imports. Each install runs outside the checkout from a copy of the package's
- * `package.json` and `package-lock.json`, with lifecycle scripts off and no PR-controlled
- * `.npmrc`, and only when every locked package comes from the public npm registry with an
- * integrity hash. The installed `node_modules` is linked into the package directory.
+ * imports. Each install takes the package's `package.json` and `package-lock.json` from the
+ * base branch, and only when the checkout's copies match them byte for byte, so a change to
+ * either file keeps that package on the uninstalled path. The install runs outside the
+ * checkout with lifecycle scripts off, no checkout `.npmrc` and a private cache, and only
+ * when every locked package comes from the public npm registry with a sha512 integrity
+ * hash. The installed `node_modules` is linked into the package directory.
  */
 
 import { spawnSync } from "node:child_process";
@@ -14,11 +16,15 @@ import path from "node:path";
 import { buildIsolatedNpmEnv } from "./npm-provisioner.mjs";
 
 const REGISTRY_TARBALL_PREFIX = "https://registry.npmjs.org/";
-const LOCK_KEY_PATTERN =
-  /^node_modules\/(?:@[^/]+\/)?[^/]+(?:\/node_modules\/(?:@[^/]+\/)?[^/]+)*$/u;
-const RANGE_PATTERN = /^[\w.+\-*^~<>=| ]*$/u;
+const INTEGRITY_PATTERN = /^sha512-[A-Za-z0-9+/]{86}==$/u;
+const LOCK_SEGMENT = String.raw`(?:@[^/]+\/)?(?!\.\.?(?:\/|$))[^/]+`;
+const LOCK_KEY_PATTERN = new RegExp(
+  String.raw`^node_modules\/${LOCK_SEGMENT}(?:\/node_modules\/${LOCK_SEGMENT})*$`,
+  "u",
+);
+const RANGE_PATTERN = /^(?!\.)[\w.+\-*^~<>=| ]*$/u;
 const ALIAS_PATTERN =
-  /^npm:(?:@[\w.\-~]+\/)?[\w.\-~]+(?:@[\w.+\-*^~<>=| ]*)?$/u;
+  /^npm:(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+(?:@(?!\.)[\w.+\-*^~<>=| ]*)?$/u;
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -30,6 +36,12 @@ const REFUSED_FIELDS = [
   "bundleDependencies",
   "bundledDependencies",
   "workspaces",
+];
+const ALLOW_SETTINGS = [
+  "allow-git",
+  "allow-remote",
+  "allow-file",
+  "allow-directory",
 ];
 const INSTALL_BUDGET_MS = 120_000;
 
@@ -60,7 +72,8 @@ export function touchedNpmPackages(rootDir, changedFiles) {
 
 /**
  * Why `lockText` cannot be installed under this policy, or `""` when every locked package
- * resolves to a public npm registry tarball with an integrity hash.
+ * resolves to a public npm registry tarball with a sha512 integrity hash and every
+ * dependency it records is a registry version range, dist-tag or `npm:` alias.
  * @param {string} lockText
  */
 export function lockfileProblem(lockText) {
@@ -74,6 +87,8 @@ export function lockfileProblem(lockText) {
     return "package-lock.json has no packages map (lockfileVersion 2 or later is needed)";
   }
   for (const [key, entry] of Object.entries(lock.packages)) {
+    const specs = dependencySpecProblem(entry, `${key || "root"} `);
+    if (specs) return specs;
     if (key === "") continue;
     if (!LOCK_KEY_PATTERN.test(key)) {
       return `${key} is not a node_modules path`;
@@ -82,9 +97,34 @@ export function lockfileProblem(lockText) {
     if (
       !resolved.startsWith(REGISTRY_TARBALL_PREFIX) ||
       typeof entry.integrity !== "string" ||
-      !entry.integrity.startsWith("sha512-")
+      !INTEGRITY_PATTERN.test(entry.integrity)
     ) {
       return `${key} is not a public npm registry tarball with an integrity hash`;
+    }
+  }
+  return "";
+}
+
+/**
+ * Why the dependency maps of `holder` (a manifest or a lockfile entry) hold a spec other
+ * than a registry version range, dist-tag or `npm:` alias, or `""` when they do not.
+ * @param {unknown} holder
+ * @param {string} label prefix for the reason
+ */
+function dependencySpecProblem(holder, label) {
+  if (!holder || typeof holder !== "object") return "";
+  for (const field of DEPENDENCY_FIELDS) {
+    const deps = /** @type {Record<string, unknown>} */ (holder)[field] ?? {};
+    if (typeof deps !== "object" || deps === null) {
+      return `${label}${field} is not an object`;
+    }
+    for (const [name, spec] of Object.entries(deps)) {
+      if (
+        typeof spec !== "string" ||
+        !(RANGE_PATTERN.test(spec) || ALIAS_PATTERN.test(spec))
+      ) {
+        return `${label}${field}.${name} is not a registry version range`;
+      }
     }
   }
   return "";
@@ -108,26 +148,64 @@ export function manifestProblem(manifestText) {
   for (const field of REFUSED_FIELDS) {
     if (manifest[field] !== undefined) return `package.json sets ${field}`;
   }
-  for (const field of DEPENDENCY_FIELDS) {
-    const deps = manifest[field] ?? {};
-    if (typeof deps !== "object" || deps === null) {
-      return `package.json ${field} is not an object`;
-    }
-    for (const [name, spec] of Object.entries(deps)) {
-      if (
-        typeof spec !== "string" ||
-        !(RANGE_PATTERN.test(spec) || ALIAS_PATTERN.test(spec))
-      ) {
-        return `${field}.${name} is not a registry version range`;
-      }
-    }
-  }
-  return "";
+  return dependencySpecProblem(manifest, "");
 }
 
 /**
- * Point npm at a cache under the job's temp directory, so nothing a PR installs lands in a
- * cache that later jobs or runs on the same runner share.
+ * The bytes of the regular file `relPath` (repository-root relative) on `baseRef`, or
+ * `null` when it is absent there or is not a regular file.
+ * @param {string} rootDir
+ * @param {string} baseRef
+ * @param {string} relPath
+ * @returns {Buffer | null}
+ */
+function baseFile(rootDir, baseRef, relPath) {
+  const tree = spawnSync(
+    "git",
+    ["ls-tree", "-z", "--full-tree", baseRef, "--", relPath],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+  const match = /^(?:100644|100755) blob ([0-9a-f]+)\t/u.exec(
+    tree.status === 0 ? tree.stdout : "",
+  );
+  if (!match) return null;
+  const blob = spawnSync("git", ["cat-file", "blob", match[1]], {
+    cwd: rootDir,
+    encoding: "buffer",
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  return blob.status === 0 ? blob.stdout : null;
+}
+
+/**
+ * Whether this npm knows the settings that refuse git, remote, file and directory
+ * dependencies; an npm without them reports each as `undefined`.
+ * @param {string} cwd
+ * @param {NodeJS.ProcessEnv} env
+ */
+function npmKnowsAllowSettings(cwd, env) {
+  const res = spawnSync("npm", ["config", "get", ...ALLOW_SETTINGS], {
+    cwd,
+    env,
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+  if (res.error || res.status !== 0) return false;
+  const values = new Map(
+    (res.stdout || "")
+      .trim()
+      .split("\n")
+      .map((line) => line.trim().split("=")),
+  );
+  return ALLOW_SETTINGS.every((key) => {
+    const value = values.get(key);
+    return value !== undefined && value !== "" && value !== "undefined";
+  });
+}
+
+/**
+ * Point npm at a cache under the job's temp directory, so nothing an install fetches lands
+ * in a cache that later jobs or runs on the same runner share.
  * @param {NodeJS.ProcessEnv} env
  * @param {string} cacheDir
  */
@@ -146,16 +224,22 @@ function isRegularFile(file) {
 }
 
 /**
+ * @typedef {{ readonly reason: string; readonly link?: string; readonly note?: string }} InstallOutcome
+ *   `reason` is `""` on success
+ */
+
+/**
  * Install one package's locked dependencies outside the checkout and link them in.
  * @param {string} rootDir
+ * @param {string} baseRef
  * @param {string} pkg
  * @param {NodeJS.ProcessEnv} env
  * @param {number} timeoutMs
- * @returns {{ readonly reason: string; readonly link?: string }} `reason` is `""` on success
+ * @returns {InstallOutcome}
  */
-function installPackage(rootDir, pkg, env, timeoutMs) {
+function installPackage(rootDir, baseRef, pkg, env, timeoutMs) {
   try {
-    return stageAndLink(rootDir, pkg, env, timeoutMs);
+    return stageAndLink(rootDir, baseRef, pkg, env, timeoutMs);
   } catch (error) {
     return { reason: error instanceof Error ? error.message : String(error) };
   }
@@ -163,27 +247,36 @@ function installPackage(rootDir, pkg, env, timeoutMs) {
 
 /**
  * @param {string} rootDir
+ * @param {string} baseRef
  * @param {string} pkg
  * @param {NodeJS.ProcessEnv} env
  * @param {number} timeoutMs
- * @returns {{ readonly reason: string; readonly link?: string }}
+ * @returns {InstallOutcome}
  */
-function stageAndLink(rootDir, pkg, env, timeoutMs) {
+function stageAndLink(rootDir, baseRef, pkg, env, timeoutMs) {
   const pkgDir = path.join(rootDir, pkg);
+  if (fs.realpathSync(pkgDir) !== path.join(fs.realpathSync(rootDir), pkg)) {
+    return { reason: "the package directory is reached through a symlink" };
+  }
   const linkPath = path.join(pkgDir, "node_modules");
   if (fs.existsSync(linkPath)) return { reason: "" };
   if (fs.lstatSync(linkPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
     fs.unlinkSync(linkPath);
   }
-  const manifestPath = path.join(pkgDir, "package.json");
-  const lockPath = path.join(pkgDir, "package-lock.json");
-  if (!isRegularFile(manifestPath) || !isRegularFile(lockPath)) {
-    return {
-      reason: "package.json and package-lock.json must be regular files",
-    };
+  /** @type {string[]} */
+  const texts = [];
+  for (const name of ["package.json", "package-lock.json"]) {
+    const base = baseFile(rootDir, baseRef, path.posix.join(pkg, name));
+    if (!base) {
+      return { reason: `${name} is not a regular file on the base branch` };
+    }
+    const headPath = path.join(pkgDir, name);
+    if (!isRegularFile(headPath) || !fs.readFileSync(headPath).equals(base)) {
+      return { reason: `${name} differs from the base branch` };
+    }
+    texts.push(base.toString("utf8"));
   }
-  const manifestText = fs.readFileSync(manifestPath, "utf8");
-  const lockText = fs.readFileSync(lockPath, "utf8");
+  const [manifestText, lockText] = texts;
   const problem = manifestProblem(manifestText) || lockfileProblem(lockText);
   if (problem) return { reason: problem };
   const stageRoot = env.RUNNER_TEMP || os.tmpdir();
@@ -192,6 +285,11 @@ function stageAndLink(rootDir, pkg, env, timeoutMs) {
   fs.writeFileSync(path.join(stageDir, "package-lock.json"), lockText, "utf8");
   const emptyNpmrc = path.join(stageDir, "empty.npmrc");
   fs.writeFileSync(emptyNpmrc, "", { encoding: "utf8", mode: 0o600 });
+  const npmEnv = privateCacheEnv(
+    buildIsolatedNpmEnv(env, emptyNpmrc),
+    path.join(stageRoot, "sa-deps-npm-cache"),
+  );
+  const refuse = npmKnowsAllowSettings(stageDir, npmEnv);
   const res = spawnSync(
     "npm",
     [
@@ -201,17 +299,11 @@ function stageAndLink(rootDir, pkg, env, timeoutMs) {
       "--no-fund",
       "--fetch-timeout=30000",
       "--fetch-retries=1",
-      "--allow-git=none",
-      "--allow-remote=none",
-      "--allow-file=none",
-      "--allow-directory=none",
+      ...(refuse ? ALLOW_SETTINGS.map((key) => `--${key}=none`) : []),
     ],
     {
       cwd: stageDir,
-      env: privateCacheEnv(
-        buildIsolatedNpmEnv(env, emptyNpmrc),
-        path.join(stageRoot, "sa-deps-npm-cache"),
-      ),
+      env: npmEnv,
       encoding: "utf8",
       timeout: timeoutMs,
     },
@@ -223,10 +315,13 @@ function stageAndLink(rootDir, pkg, env, timeoutMs) {
       reason: `npm ci failed (${detail || `exit ${String(res.status)}`})`,
     };
   }
+  const note = refuse
+    ? undefined
+    : "this npm has no allow-git settings, so it ran without them";
   const staged = path.join(stageDir, "node_modules");
-  if (!fs.existsSync(staged)) return { reason: "" };
+  if (!fs.existsSync(staged)) return { reason: "", note };
   fs.symlinkSync(staged, linkPath, "junction");
-  return { reason: "", link: linkPath };
+  return { reason: "", link: linkPath, note };
 }
 
 /**
@@ -239,11 +334,12 @@ export function removeDependencyLinks(links) {
 
 /**
  * Install the dependencies of every npm package containing a changed JS/TS file, within a
- * shared time budget. Changed files that no longer exist select nothing. A package that
- * cannot be installed is reported and left as it was, so its imports stay unresolved
- * exactly as without this step. Pass the returned `links` to {@link removeDependencyLinks}
- * once the scans are done.
+ * shared time budget, from that package's `baseRef` manifest and lockfile. Changed files
+ * that no longer exist select nothing. A package that cannot be installed is reported and
+ * left as it was, so its imports stay unresolved exactly as without this step. Pass the
+ * returned `links` to {@link removeDependencyLinks} once the scans are done.
  * @param {string} rootDir
+ * @param {string} baseRef resolved base ref the manifests and lockfiles are read from
  * @param {readonly string[]} changedFiles
  * @param {NodeJS.ProcessEnv} env
  * @param {{ readonly log?: (line: string) => void; readonly now?: () => number }} [options]
@@ -252,6 +348,7 @@ export function removeDependencyLinks(links) {
  */
 export function installTouchedPackageDependencies(
   rootDir,
+  baseRef,
   changedFiles,
   env,
   options = {},
@@ -268,11 +365,13 @@ export function installTouchedPackageDependencies(
   );
   for (const pkg of touchedNpmPackages(rootDir, present)) {
     const remaining = deadline - now();
-    const { reason, link } =
+    /** @type {InstallOutcome} */
+    const { reason, link, note } =
       remaining > 0
-        ? installPackage(rootDir, pkg, env, remaining)
+        ? installPackage(rootDir, baseRef, pkg, env, remaining)
         : { reason: "the dependency install time budget is used up" };
     if (link) links.push(link);
+    if (note) log(`[warn] biome: dependencies of ${pkg}: ${note}`);
     if (reason) {
       log(`[warn] biome: dependencies of ${pkg} not installed: ${reason}`);
     } else {
