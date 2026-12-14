@@ -436,6 +436,7 @@ async function publish({ github, core, env, sleep, now }) {
           repo,
           branch,
         });
+        if (movedTo === headSha) return;
         if (movedTo !== remoteHead) {
           throw new PublishFailure(
             `the sync branch moved from ${remoteHead} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten`,

@@ -855,3 +855,32 @@ test("a rate limit on the sync branch read that needs more than 300 s keeps its 
       /failed: Publishing the sync PR stopped: read sync branch hit a rate limit \(HTTP 429\) that needs a 900 s wait, over the 300 s limit\.$/u,
     );
   }));
+
+test("a reset that took effect before its rate-limit reply is not sent again", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({
+      branchHead: "d".repeat(40),
+      headCommit: {
+        tree: { sha: "f".repeat(40) },
+        parents: [{ sha: prepared.baseSha }],
+      },
+    });
+    let branchSha = "d".repeat(40);
+    let resets = 0;
+    fake.github.rest.git.getRef = async (args) => {
+      fake.calls.push({ name: "getRef", args });
+      return { data: { object: { sha: branchSha } } };
+    };
+    fake.github.rest.git.updateRef = async (args) => {
+      resets += 1;
+      fake.calls.push({ name: "updateRef", args });
+      branchSha = args.sha;
+      throw limitError(429, { "retry-after": "5" });
+    };
+    const run = await runPublish(root, prepared, fake);
+    assertQuiet(run.logs);
+    assert.doesNotMatch(run.logs, /failed:/u, run.logs);
+    assert.equal(resets, 1);
+    assert.equal(run.outputs["pull-request-head-sha"], "c".repeat(40));
+    assert.equal(run.outputs["pull-request-number"], "41");
+  }));
