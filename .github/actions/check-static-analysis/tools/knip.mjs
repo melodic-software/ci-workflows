@@ -12,8 +12,9 @@ import {
 } from "#automation-core/checks";
 
 import {
-  baseFile,
+  BASE_FILE_UNREADABLE,
   JS_TS_PATTERN,
+  readBaseFile,
   stageBaseSnapshots,
 } from "./git-snapshots.mjs";
 import {
@@ -88,7 +89,7 @@ function repoPrefix(rootDir) {
     cwd: rootDir,
     encoding: "utf8",
   });
-  return res.status === 0 ? res.stdout.trim() : null;
+  return res.status === 0 ? res.stdout.replace(/\n$/u, "") : null;
 }
 
 /**
@@ -106,16 +107,26 @@ export function knipConfigChange(rootDir, snapshot) {
   const prefix = repoPrefix(rootDir);
   if (prefix === null)
     return "the knip root could not be located in the repository";
-  const differs = KNIP_CONFIG_FILES.filter((name) => {
-    const head = workingFile(rootDir, name);
-    const base = baseFile(rootDir, baseRef, `${prefix}${name}`);
-    if (head === NOT_A_REGULAR_FILE) return true;
-    return head === null || base === null ? head !== base : !head.equals(base);
-  });
+  const files = [...KNIP_CONFIG_FILES, "package.json"].map((name) => ({
+    name,
+    head: workingFile(rootDir, name),
+    base: readBaseFile(rootDir, baseRef, `${prefix}${name}`),
+  }));
+  if (files.some(({ base }) => base === BASE_FILE_UNREADABLE)) {
+    return "the base branch's knip configuration could not be read as regular files";
+  }
+  const differs = files
+    .slice(0, -1)
+    .filter(({ head, base }) =>
+      head === NOT_A_REGULAR_FILE || head === null || base === null
+        ? head !== base
+        : !head.equals(base),
+    )
+    .map(({ name }) => name);
   if (differs.length > 0) return `this change edits ${differs.join(", ")}`;
-  const headPkg = workingFile(rootDir, "package.json");
-  const head = headPkg === NOT_A_REGULAR_FILE ? null : knipField(headPkg);
-  const base = knipField(baseFile(rootDir, baseRef, `${prefix}package.json`));
+  const pkg = files[files.length - 1];
+  const head = pkg.head === NOT_A_REGULAR_FILE ? null : knipField(pkg.head);
+  const base = knipField(pkg.base);
   return head === null || base === null || head !== base
     ? "this change edits the knip field of package.json"
     : undefined;

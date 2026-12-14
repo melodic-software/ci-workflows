@@ -629,6 +629,11 @@ test("knipConfigChange compares the working tree's knip configuration with the b
     knipConfigChange(root, { resolvedBaseRef: "HEAD" });
   try {
     assert.equal(knipConfigChange(dir, { resolvedBaseRef: null }), undefined);
+    assert.equal(
+      knipConfigChange(dir, { resolvedBaseRef: "no-such-ref" }),
+      "the base branch's knip configuration could not be read as regular files",
+      "a failed base read counts",
+    );
     assert.equal(change(), undefined);
     assert.equal(change(path.join(dir, "sub")), undefined);
 
