@@ -377,6 +377,9 @@ jobs:
           - name: Test exec-bit shebang mode scan
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
             run: bash .github/actions/check-exec-bit/check-exec-bit.test.sh
+          - name: Test line-ending drift detection
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
+            run: bash .github/actions/check-line-endings/check-eol.test.sh
           - name: Test lychee-offline config resolution
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
             run: bash .github/actions/lychee-offline/run.test.sh

@@ -1,8 +1,9 @@
 name: Check Line Endings
 description: >-
-  Read-only detection of index-level line-ending drift: inspects tracked files
-  via `git ls-files --eol` against `.gitattributes` rules and fails when any
-  committed blob has stale line endings without mutating the git index.
+  Detect index-level line-ending drift: re-stage tracked files through git's
+  clean filter (driven by the caller's .gitattributes) into a scratch index
+  seeded from HEAD and fail if any blob changes, i.e. a blob is committed with
+  stale EOL. Never touches the real index.
 
 inputs:
   paths:
