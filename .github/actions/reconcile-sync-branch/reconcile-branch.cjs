@@ -1,6 +1,24 @@
 "use strict";
 
+const path = require("node:path");
+const { describeApiFailure } = require(
+  path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
+);
+const { holdsPreparedSync, malformedSyncIds } = require(
+  path.join(__dirname, "..", "_shared", "sync-branch-state.cjs"),
+);
+
 async function reconcileSyncBranch({ github, core, env = process.env }) {
+  try {
+    await reconcile({ github, core, env });
+  } catch (error) {
+    core.setFailed(
+      `Reconciling the sync branch stopped: ${describeApiFailure("a GitHub API call", error)}; nothing more was closed or deleted.`,
+    );
+  }
+}
+
+async function reconcile({ github, core, env }) {
   const owner = env.OWNER;
   const repo = env.REPO;
   const branch = env.BRANCH;
@@ -16,15 +34,12 @@ async function reconcileSyncBranch({ github, core, env = process.env }) {
     updateRules = rules.filter((rule) => rule.type === "update");
   } catch (error) {
     core.warning(
-      `Could not read the rules on ${target}; updating the branch in place: ${error.message}`,
+      `Could not read the rules on ${target}; updating the branch in place: ${describeApiFailure("read branch rules", error)}.`,
     );
     return;
   }
   if (updateRules.length === 0) return;
-  const shas = ["BASE_SHA", "BASE_TREE", "PREPARED_TREE"];
-  const malformed = shas.filter(
-    (name) => !/^[0-9a-f]{40}$/u.test(env[name] ?? ""),
-  );
+  const malformed = malformedSyncIds(env);
   if (malformed.length > 0) {
     core.setFailed(
       `${malformed.join(", ")} for ${target} is not a commit or tree id; nothing was closed or deleted.`,
@@ -45,11 +60,11 @@ async function reconcileSyncBranch({ github, core, env = process.env }) {
     throw error;
   }
   const preparedTree = env.PREPARED_TREE;
-  const unchanged =
-    preparedTree !== env.BASE_TREE &&
-    head.commit.tree.sha === preparedTree &&
-    head.parents.length === 1 &&
-    head.parents[0].sha === env.BASE_SHA;
+  const unchanged = holdsPreparedSync({
+    env,
+    headTree: head.commit.tree.sha,
+    headParents: head.parents.map((parent) => parent.sha),
+  });
   if (unchanged) {
     core.info(`${target} already holds this sync; leaving it alone.`);
     return;
@@ -69,7 +84,7 @@ async function reconcileSyncBranch({ github, core, env = process.env }) {
     await github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` });
   } catch (error) {
     core.setFailed(
-      `Could not delete ${target}, which ${ruleNames} refuses this token any update of; no PR was closed: ${error.message}`,
+      `Could not delete ${target}, which ${ruleNames} refuses this token any update of; no PR was closed: ${describeApiFailure("delete branch", error)}.`,
     );
     return;
   }
@@ -84,7 +99,7 @@ async function reconcileSyncBranch({ github, core, env = process.env }) {
       });
     } catch (error) {
       core.warning(
-        `Could not confirm #${pull.number} closed after deleting its head branch: ${error.message}`,
+        `Could not confirm #${pull.number} closed after deleting its head branch: ${describeApiFailure("close pull request", error)}.`,
       );
     }
     closed.push(`#${pull.number}`);

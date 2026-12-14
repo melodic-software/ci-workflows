@@ -286,11 +286,13 @@ test("a missing sync branch leaves creation to the PR step", async () => {
   assert.equal(result.outputs["branch-operation"], "kept");
 });
 
-test("a branch read failure other than 404 fails the step", async () => {
-  await assert.rejects(
-    runReplace({ head: Object.assign(new Error("boom"), { status: 500 }) }),
-    /boom/u,
-  );
+test("a branch read failure other than 404 fails the step without the API's message", async () => {
+  const result = await runReplace({
+    head: Object.assign(new Error("boom"), { status: 500 }),
+  });
+  assert.equal(result.failures.length, 1);
+  assert.match(result.failures[0], /\(HTTP 500\)/u);
+  assert.doesNotMatch(result.failures[0], /boom/u);
 });
 
 test("a branch already holding the prepared tree on the current base is left alone", async () => {

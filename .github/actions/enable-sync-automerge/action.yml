@@ -8,7 +8,7 @@ inputs:
     description: Target-scoped GitHub App token used to read and arm pull request auto-merge.
     required: true
   head-sha:
-    description: Head commit SHA pushed by peter-evans/create-pull-request.
+    description: Head commit SHA the sync PR step pushed.
     required: false
     default: ''
   head-retry-seconds:
@@ -16,7 +16,7 @@ inputs:
     required: false
     default: '5'
   operation:
-    description: Pull request operation emitted by create-pull-request ('created', 'updated', or 'none').
+    description: Pull request operation emitted by the sync PR step ('created', 'updated', or 'none').
     required: true
   owner:
     description: Target repository owner login.

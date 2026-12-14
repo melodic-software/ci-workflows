@@ -699,7 +699,7 @@ test("workflow gates every target mutation behind full-manifest attestation", ()
   assert.match(sync, /repositories: \$\{\{ matrix\.repo_name \}\}/u);
   assert.match(sync, /permission-contents: write/u);
   assert.match(sync, /name: Check out target/u);
-  assert.match(sync, /peter-evans\/create-pull-request@/u);
+  assert.match(sync, /uses: \$\/\.github\/actions\/publish-sync-pr/u);
   assert.match(
     attest,
     /unreachable-repositories: \$\{\{ steps\.attestation\.outputs\.unreachable-repositories \}\}/u,
