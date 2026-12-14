@@ -960,32 +960,52 @@ test("Check out target leaves Git LFS pointers unsmudged, as actions/checkout do
   withTempDir((root) => {
     const pointer =
       "version https://git-lfs.github.com/spec/v1\noid sha256:fixture\nsize 4\n";
-    const { remote } = makeTarget(root, (work) => {
-      fs.appendFileSync(
-        path.join(work, ".gitattributes"),
-        "*.bin filter=lfs\n",
-      );
-      fs.writeFileSync(path.join(work, "asset.bin"), pointer);
-    });
+    const driver = path.join(root, "lfs-standin-smudge.sh");
+    const marker = path.join(root, "lfs-standin-smudge.seen");
+    fs.writeFileSync(
+      driver,
+      [
+        "#!/bin/sh",
+        `printf 'skip=%s\\n' "$GIT_LFS_SKIP_SMUDGE" >> '${marker}'`,
+        'if [ "$GIT_LFS_SKIP_SMUDGE" = 1 ]; then exec cat; fi',
+        "cat > /dev/null",
+        "echo downloaded",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
     const globalConfig = path.join(root, "lfs-standin.gitconfig");
     fs.writeFileSync(
       globalConfig,
-      [
-        '[filter "lfs"]',
-        "\tclean = cat",
-        `\tsmudge = sh -c 'if [ "$GIT_LFS_SKIP_SMUDGE" = 1 ]; then cat; else cat >/dev/null; echo downloaded; fi'`,
-        "",
-      ].join("\n"),
+      `[filter "lfs"]\n\tclean = cat\n\tsmudge = "${driver}"\n\trequired = true\n`,
     );
-    const result = runCheckout(root, { GIT_CONFIG_GLOBAL: globalConfig });
-    assert.equal(result.status, 0, result.log);
-    const stored = execFileSync(
-      "git",
-      ["--git-dir", remote, "cat-file", "blob", "HEAD:asset.bin"],
-      { encoding: "utf8" },
+    const isolated = {
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: globalConfig,
+    };
+    const saved = Object.fromEntries(
+      Object.keys(isolated).map((key) => [key, process.env[key]]),
     );
-    assert.equal(
-      fs.readFileSync(path.join(root, ".target", "asset.bin"), "utf8"),
-      stored,
-    );
+    Object.assign(process.env, isolated);
+    try {
+      makeTarget(root, (work) => {
+        fs.appendFileSync(
+          path.join(work, ".gitattributes"),
+          "*.bin filter=lfs\n",
+        );
+        fs.writeFileSync(path.join(work, "asset.bin"), pointer);
+      });
+      const result = runCheckout(root);
+      assert.equal(result.status, 0, result.log);
+      assert.equal(fs.readFileSync(marker, "utf8"), "skip=1\n");
+      assert.equal(
+        fs.readFileSync(path.join(root, ".target", "asset.bin"), "utf8"),
+        pointer,
+      );
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
   }));
