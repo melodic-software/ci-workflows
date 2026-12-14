@@ -27,23 +27,28 @@ cat >"$FAKE_BIN/curl" <<'EOF'
 set -euo pipefail
 method=GET
 write_out=""
-url=""
+urls=()
+argv_error() { printf '%s\n' "$*" >>"$FAKE_ARGV_ERRORS"; }
 for ((i = 1; i <= $#; i++)); do
   arg="${!i}"
   case "$arg" in
-    -X)
+    -sS) ;;
+    -X | -w | -o | -H | --proto | --connect-timeout | --max-time)
       i=$((i + 1))
-      method="${!i}"
+      value="${!i-}"
+      case "$arg" in
+        -X) method="$value" ;;
+        -w) write_out="$value" ;;
+        -o) [[ "$value" == /dev/null ]] || argv_error "-o takes '$value', not /dev/null" ;;
+        --connect-timeout | --max-time) [[ "$value" =~ ^[0-9]+$ ]] || argv_error "$arg takes non-integer '$value'" ;;
+      esac
       ;;
-    -w)
-      i=$((i + 1))
-      write_out="${!i}"
-      ;;
-    http://* | https://*)
-      url="$arg"
-      ;;
+    -*) argv_error "unknown option '$arg'" ;;
+    *) urls+=("$arg") ;;
   esac
 done
+[[ ${#urls[@]} -eq 1 && ${urls[0]} == https://* ]] || argv_error "expected one https URL, got ${#urls[@]}"
+url="${urls[0]-}"
 printf '%s\n' "$*" >>"$FAKE_ARGV_LOG"
 printf '%s %s\n' "$method" "$url" >>"$FAKE_CALL_LOG"
 cat >>"$FAKE_STDIN_LOG"
@@ -68,6 +73,8 @@ TOKEN="ghs_lane_token_secret_123"
 ARGV_LOG="$TMP/argv.log"
 CALL_LOG="$TMP/calls.log"
 STDIN_LOG="$TMP/stdin.log"
+ARGV_ERRORS="$TMP/argv-errors.log"
+: >"$ARGV_ERRORS"
 CONFIRMED="the lane token is confirmed revoked (DELETE 204, GET 401)"
 
 run_revoke() {
@@ -80,7 +87,7 @@ run_revoke() {
   set +e
   output=$(
     env "${api_env[@]}" PATH="$FAKE_BIN:$PATH" FAKE_ARGV_LOG="$ARGV_LOG" FAKE_CALL_LOG="$CALL_LOG" \
-      FAKE_STDIN_LOG="$STDIN_LOG" FAKE_DELETE_STATUS="$delete_status" FAKE_GET_STATUS="$get_status" \
+      FAKE_STDIN_LOG="$STDIN_LOG" FAKE_ARGV_ERRORS="$ARGV_ERRORS" FAKE_DELETE_STATUS="$delete_status" FAKE_GET_STATUS="$get_status" \
       LANE_TOKEN="$token" bash "$REVOKE_SH" 2>&1
   )
   rc=$?
@@ -140,6 +147,40 @@ assert_eq "$(printf 'DELETE https://ghe.example.test/api/v3/installation/token\n
 run_revoke 204 401 ""
 assert_eq 0 "$rc" "empty token exits 0"
 assert_eq "" "$(cat "$CALL_LOG")" "makes no request without a token"
+
+assert_eq "" "$(cat "$ARGV_ERRORS")" "passes curl one https URL, -o /dev/null, and integer timeouts on every call"
+
+REAL_CURL=$(command -v curl || true)
+if [[ -n "$REAL_CURL" ]]; then
+  REAL_BIN="$TMP/real-bin"
+  REAL_STDOUT="$TMP/real-stdout.log"
+  REAL_STDERR="$TMP/real-stderr.log"
+  mkdir -p "$REAL_BIN" "$TMP/home"
+  : >"$REAL_STDOUT"
+  : >"$REAL_STDERR"
+  cat >"$REAL_BIN/curl" <<'EOF'
+#!/usr/bin/env bash
+out=$("$REAL_CURL" "$@" 2>>"$REAL_STDERR")
+rc=$?
+printf '%s\n' "$out" >>"$REAL_STDOUT"
+printf '%s' "$out"
+exit "$rc"
+EOF
+  chmod +x "$REAL_BIN/curl"
+  output=$(
+    env -u https_proxy -u HTTPS_PROXY -u all_proxy -u ALL_PROXY NO_PROXY='*' \
+      HOME="$TMP/home" CURL_HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home" \
+      PATH="$REAL_BIN:$PATH" REAL_CURL="$REAL_CURL" REAL_STDOUT="$REAL_STDOUT" REAL_STDERR="$REAL_STDERR" \
+      GITHUB_API_URL="https://127.0.0.1:9" LANE_TOKEN="$TOKEN" bash "$REVOKE_SH" 2>&1
+  )
+  assert_eq 2 "$(grep -cE '^[0-9]{3}$' "$REAL_STDOUT")" "real curl -w prints exactly three digits per call"
+  assert_eq 2 "$(wc -l <"$REAL_STDOUT" | tr -d ' ')" "real curl -w prints one status line per call"
+  assert_eq 2 "$(grep -c '^curl: (' "$REAL_STDERR" || true)" "real curl attempts exactly one URL per call"
+  assert_eq 0 "$(grep -c '^curl: (3)' "$REAL_STDERR" || true)" "real curl rejects no URL argument"
+  assert_eq 0 "$(grep -cF "$TOKEN" <<<"$output" || true)" "real curl run never logs the token"
+else
+  echo "SKIP: curl not installed; real curl argument check not run"
+fi
 
 echo "revoke-lane-token tests: PASS=$PASS FAIL=$FAIL"
 [[ "$FAIL" -eq 0 ]]
