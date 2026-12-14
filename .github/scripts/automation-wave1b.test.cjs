@@ -859,3 +859,90 @@ test("publishSimplifyResult and publishTidyResult skip write APIs cleanly when O
   assert.equal(writeApiCalled, false);
   assert.ok(fs.existsSync(wmFile));
 });
+
+test("private brokerless runs avoid forbidden pulls.list calls safely across all Wave 1B workflows", async () => {
+  const admissionOps = await loadEsm("automation-admission-ops.mjs");
+  const telemetryOps = await loadEsm("automation-telemetry-ops.mjs");
+  const simplifyRun = await loadEsm("automation-simplify-run.mjs");
+  const tidyOps = await loadEsm("automation-tidy-ops.mjs");
+  const tmpDir = makeTemporaryDirectory("wave1b-private-brokerless-");
+
+  let pullsCalled = false;
+  const privateGithub = {
+    rest: {
+      repos: {
+        get: async () => ({ data: { private: true } }),
+        listCommits: async () => ({ data: [] }),
+        getBranch: async () => ({ data: { commit: { sha: "a".repeat(40) } } }),
+      },
+      actions: {
+        listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: [] } }),
+      },
+      pulls: {
+        list: async () => {
+          pullsCalled = true;
+          throw new Error("should not call pulls.list without PR read token");
+        },
+        get: async () => {
+          pullsCalled = true;
+          throw new Error("should not call pulls.get without PR read token");
+        },
+      },
+    },
+  };
+
+  await assert.rejects(
+    admissionOps.fetchAdmissionState({
+      github: privateGithub,
+      context: {
+        repo: { owner: "melodic-software", repo: "private-repo" },
+        runId: 1,
+      },
+      core: { setOutput: () => {}, info: () => {} },
+      env: {
+        HAS_READ_TOKEN: "false",
+        PAYLOAD_FILE: path.join(tmpDir, "admit.json"),
+      },
+    }),
+    /Private repositories require broker-url and broker-audience/u,
+  );
+
+  await telemetryOps.collectTelemetryRuns({
+    github: privateGithub,
+    context: {
+      repo: { owner: "melodic-software", repo: "private-repo" },
+      runId: 2,
+    },
+    core: { setOutput: () => {}, info: () => {} },
+    env: {
+      HAS_READ_TOKEN: "false",
+      PAYLOAD_FILE: path.join(tmpDir, "telemetry.json"),
+    },
+  });
+
+  await simplifyRun.prepareSimplifyContext({
+    github: privateGithub,
+    context: { repo: { owner: "melodic-software", repo: "private-repo" } },
+    core: { setOutput: () => {}, info: () => {} },
+    env: {
+      HAS_READ_TOKEN: "false",
+      RUN_ID: "3",
+      RUN_ATTEMPT: "1",
+      PLAN_PAYLOAD_FILE: path.join(tmpDir, "simplify-plan.json"),
+    },
+  });
+
+  await tidyOps.prepareTidyContext({
+    github: privateGithub,
+    context: { repo: { owner: "melodic-software", repo: "private-repo" } },
+    core: { setOutput: () => {}, info: () => {} },
+    env: {
+      HAS_READ_TOKEN: "false",
+      RUN_ID: "4",
+      RUN_ATTEMPT: "1",
+      PLAN_PAYLOAD_FILE: path.join(tmpDir, "tidy-plan.json"),
+    },
+  });
+
+  assert.equal(pullsCalled, false);
+});

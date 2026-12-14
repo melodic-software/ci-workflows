@@ -12,11 +12,11 @@ on:
         type: string
         default: '14'
       broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL for OIDC read token minting.
+        description: Lanes token broker `/token` HTTPS URL recommended on private repositories for merged PR delivery reads (optional for workflow-run telemetry only).
         type: string
         default: ''
       broker-audience:
-        description: Optional lanes token broker OIDC audience.
+        description: Lanes token broker OIDC audience recommended on private repositories for merged PR delivery reads (optional for workflow-run telemetry only).
         type: string
         default: ''
       traceparent:
@@ -127,6 +127,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           LOOKBACK_DAYS: ${{ inputs.lookback-days }}
+          HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           PAYLOAD_FILE: ${{ runner.temp }}/telemetry-collect-input.json

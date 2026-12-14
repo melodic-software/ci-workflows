@@ -170,6 +170,33 @@ export function ${name}(limitCount, initialMs, seedArg) {
       intervalSimplify.outputs["simplify-trigger"],
       "post-merge-interval",
     );
+
+    const cfgCadenceDir = path.join(tmp, "custom-cadence");
+    mkdirSync(cfgCadenceDir, { recursive: true });
+    writeFileSync(
+      path.join(cfgCadenceDir, "automation.json"),
+      JSON.stringify({
+        simplification: { cadence: { kind: "interval-hours", threshold: 48 } },
+      }),
+      "utf8",
+    );
+    const preservedInterval = executeCommand({
+      command: "simplify-code",
+      workspaceDir: cfgCadenceDir,
+      payload: {
+        mode: "plan",
+        hasPriorRun: true,
+        hoursSinceLastRun: 1,
+        mergesSinceLastRun: 5,
+        commitsSinceLastRun: 5,
+        changedFiles: ["packages/demo/src/one.ts"],
+      },
+    });
+    assert.equal(preservedInterval.outputs["simplify-should-run"], "false");
+    assert.match(
+      preservedInterval.outputs["simplify-reason"] ?? "",
+      /47h remaining/,
+    );
     const ctx = JSON.parse(readFileSync(contextFile, "utf8")) as {
       advisory_clones: readonly { advisoryOnly: boolean }[];
     };

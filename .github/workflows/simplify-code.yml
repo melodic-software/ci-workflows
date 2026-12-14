@@ -191,6 +191,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
+          HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
           HEAD_SHA: ${{ inputs.head-sha }}
           BASE_BRANCH: ${{ inputs.base-branch }}
           TARGETS: ${{ inputs.targets }}

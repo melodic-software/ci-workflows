@@ -10,6 +10,7 @@ import {
 import {
   fetchExplicitIssueNode,
   fetchReadyOpenIssueNodes,
+  isPrivateRepoWithoutReadToken,
   listAllOpenPullRequests,
   resolveActiveRunIssueNumber,
   withBoundedRetry,
@@ -238,6 +239,11 @@ export async function fetchAdmissionState({
   const explicitRaw = (env.EXPLICIT_ISSUE || "").trim();
   if (explicitRaw !== "" && !/^[1-9][0-9]*$/u.test(explicitRaw)) {
     throw new Error("issue-number / work-item-id must be a positive integer.");
+  }
+  if (await isPrivateRepoWithoutReadToken({ github, context, env })) {
+    throw new Error(
+      "Private repositories require broker-url and broker-audience for OIDC read token minting because admit-work-items workflow permissions omit pull-requests: read.",
+    );
   }
   const openPullRequests = await listAllOpenPullRequests(github, context.repo);
   const activeWork = [];

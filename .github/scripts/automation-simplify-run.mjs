@@ -2,7 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { readLatestSimplifyCheckpoint } from "./automation-simplify-checkpoint.mjs";
-import { withBoundedRetry } from "./automation-work-queue.mjs";
+import {
+  isPrivateRepoWithoutReadToken,
+  withBoundedRetry,
+} from "./automation-work-queue.mjs";
 
 const COMMIT_FILES_PER_PAGE = 100;
 const COMMIT_FILES_MAX_PAGES = 3;
@@ -85,6 +88,7 @@ async function prepareBatchSimplifyContext({
   core,
   baseBranch,
   explicitHeadSha,
+  privateBrokerless,
   now,
 }) {
   const commitsRes = await withBoundedRetry(() =>
@@ -154,14 +158,22 @@ async function prepareBatchSimplifyContext({
       if (page === COMMIT_FILES_MAX_PAGES) changedFilesTruncated = true;
     }
   }
-  const openPrs = await withBoundedRetry(() =>
-    github.rest.pulls.list({
-      ...context.repo,
-      state: "open",
-      head: `${context.repo.owner}:chore/simplify-batch`,
-      per_page: 1,
-    }),
-  );
+  let hasOpenSimplifyPr = false;
+  if (privateBrokerless) {
+    core?.info?.(
+      "Skipping open chore/simplify-batch PR check on private repository because OIDC broker inputs were omitted (workflow permissions omit pull-requests: read).",
+    );
+  } else {
+    const openPrs = await withBoundedRetry(() =>
+      github.rest.pulls.list({
+        ...context.repo,
+        state: "open",
+        head: `${context.repo.owner}:chore/simplify-batch`,
+        per_page: 1,
+      }),
+    );
+    hasOpenSimplifyPr = openPrs.data.length > 0;
+  }
   return {
     baseBranch,
     targetBranch: "chore/simplify-batch",
@@ -175,7 +187,7 @@ async function prepareBatchSimplifyContext({
       now(),
     ),
     hasPriorRun: lastTimestampIso !== "",
-    hasOpenSimplifyPr: openPrs.data.length > 0,
+    hasOpenSimplifyPr,
   };
 }
 
@@ -193,6 +205,16 @@ export async function prepareSimplifyContext({
   const explicitHeadSha = String(env.HEAD_SHA || "").trim();
   const targets = splitTargets(env.TARGETS);
   const scope = String(env.SCOPE || "").trim();
+  const privateBrokerless = await isPrivateRepoWithoutReadToken({
+    github,
+    context,
+    env,
+  });
+  if (prNumber > 0 && privateBrokerless) {
+    throw new Error(
+      "Private repositories require broker-url and broker-audience to read pull requests because simplify-code workflow permissions omit pull-requests: read.",
+    );
+  }
   const state =
     prNumber > 0
       ? await preparePrSimplifyContext({
@@ -207,6 +229,7 @@ export async function prepareSimplifyContext({
           core,
           baseBranch,
           explicitHeadSha,
+          privateBrokerless,
           now,
         });
   const effectiveChangedFiles =
@@ -233,6 +256,7 @@ export async function prepareSimplifyContext({
     scope,
     manualDispatch: env.EVENT_NAME === "workflow_dispatch",
     mergesSinceLastRun: state.mergesSinceLastRun,
+    commitsSinceLastRun: state.commits.length,
     hoursSinceLastRun: state.hoursSinceLastRun,
     hasPriorRun: state.hasPriorRun,
     hasOpenSimplifyPr: state.hasOpenSimplifyPr,
