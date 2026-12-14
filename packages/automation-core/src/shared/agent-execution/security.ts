@@ -8,6 +8,7 @@ import {
   type AgentCredential,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
+import { redactSensitiveTokens } from "#shared/runtime/token-redaction.ts";
 import { collectSecretValues } from "#shared/secrets/index.ts";
 
 function isWithinDirectory(rootDir: string, candidatePath: string): boolean {
@@ -138,7 +139,7 @@ export function holdsCredential(
   return false;
 }
 
-/** Replaces every secret substring (longest-first) in `text` with `[REDACTED]`. */
+/** Replaces every secret substring (longest-first), then every token shape, with `[REDACTED]`. */
 export function scrubCredentials(
   text: string,
   credentialOrSecrets: AgentCredential | readonly string[] | undefined,
@@ -153,7 +154,7 @@ export function scrubCredentials(
       output = output.split(secret).join("[REDACTED]");
     }
   }
-  return output;
+  return redactSensitiveTokens(output);
 }
 
 /** Recursively scrubs secret substrings across nested JSON-compatible values. */
@@ -162,9 +163,6 @@ export function scrubValueCredentials(
   credentialOrSecrets: AgentCredential | readonly string[] | undefined,
 ): unknown {
   const secrets = normalizeSecretsList(credentialOrSecrets);
-  if (secrets.length === 0) {
-    return value;
-  }
   if (typeof value === "string") {
     return scrubCredentials(value, secrets);
   }

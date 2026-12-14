@@ -30,6 +30,8 @@ export {
 
 export const DEFAULT_UNBLOCK_MAX_ROUNDS = 3;
 export const UNBLOCK_PROMPT_MAX_BYTES = 2800;
+const PROMPT_CUT_NOTE =
+  "\n(cut: context.json has every check, finding and thread)\n";
 
 const HOLD_LABEL_SET = new Set(
   MERGE_HOLD_LABELS.map((label) => label.toLowerCase()),
@@ -329,14 +331,15 @@ export function buildUnblockPrompt(context: BuildUnblockPromptContext): string {
     );
   }
 
-  const combined =
+  const combined = redactSensitiveTokens(
     sections.length > 0
       ? `${header}\n\n${sections.join("\n\n")}\n`
-      : `${header}\n`;
+      : `${header}\n`,
+  );
   if (utf8ByteLength(combined) <= UNBLOCK_PROMPT_MAX_BYTES) {
     return combined;
   }
-  return `${truncateUtf8ToBytes(combined, UNBLOCK_PROMPT_MAX_BYTES - 1)}\n`;
+  return `${truncateUtf8ToBytes(combined, UNBLOCK_PROMPT_MAX_BYTES - utf8ByteLength(PROMPT_CUT_NOTE))}${PROMPT_CUT_NOTE}`;
 }
 
 export {

@@ -427,7 +427,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
       specStatus: "skipped",
       codeFindingsCount: 3,
       securityFindingsCount: 0,
-      failureReasons: ["[f](u) *a_b*"],
+      failureReasons: ["[f](u) *a_b* \\"],
       holdReasons: ["[h](u)", ...Array.from({ length: 20 }, () => "h")],
       degradedReasons: ["[d](u)"],
       findingsSummary: [
@@ -437,6 +437,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
           line: 4,
           message:
             "n\n\n</details>\n![x](https://example.com/p) ![y]\u200B(https://example.com/q)",
+          action: `check g\u200Bhp_${"Ab1".repeat(12)}`,
         },
       ],
     }),
@@ -456,7 +457,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     /Pull Request Review Passed/,
   );
   for (const line of [
-    "- Failure: &#91;f&#93;(u) \\*a\\_b\\*",
+    "- Failure: &#91;f&#93;(u) \\*a\\_b\\* \\\\",
     "- Hold: &#91;h&#93;(u)",
     "- (cut) 1 more not shown.",
     "- Degraded: &#91;d&#93;(u)",
@@ -465,13 +466,19 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
   ]) {
     assert.ok(commentRes.outputs["comment-body"]?.includes(line), line);
   }
+  assert.equal(
+    (commentRes.outputs["comment-body"] ?? "")
+      .split("\n")
+      .filter((l) => l === "- Hold: h").length,
+    19,
+  );
   assert.match(
     commentRes.outputs["comment-body"] ?? "",
     /^- \(cut\) 2 more finding\(s\) not shown\.$/mu,
   );
   assert.ok(
     commentRes.outputs["comment-body"]?.includes(
-      "- [info] src/a.ts:4 n &lt;/details> !&#91;x&#93;(https://example.com/p) !&#91;y&#93;(https://example.com/q)\n",
+      "- [info] src/a.ts:4 n &lt;/details> !&#91;x&#93;(https://example.com/p) !&#91;y&#93;(https://example.com/q); *Fix:* check &#91;REDACTED&#93;\n",
     ),
   );
 });

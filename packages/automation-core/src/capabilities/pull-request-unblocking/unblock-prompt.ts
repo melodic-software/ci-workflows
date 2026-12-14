@@ -9,11 +9,11 @@ import {
   sanitizeMultilineText,
 } from "#shared/presentation/index.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
-import { redactSensitiveTokens } from "#shared/runtime/token-redaction.ts";
 import type { NormalizedFailingCheck } from "./check-normalizer.ts";
 import type { UnblockTargetMode } from "./unblock-eligibility.ts";
 
 const DEFAULT_PROMPT_MAX_BYTES = 24_576;
+const PROMPT_CUT_NOTE = "\n\n(cut: context.json has the full context)";
 
 export interface UnblockPromptInput {
   readonly snapshot: PrSnapshotIR;
@@ -79,6 +79,16 @@ export function buildUnblockPrompt(
     `Unblock pull request #${input.snapshot.number} at HEAD ${sanitizeInlineText(input.snapshot.headSha)} (base: ${sanitizeInlineText(input.snapshot.baseRef)}, mode: ${input.targetMode}).`,
   ];
 
+  if (
+    input.unresolvedThreadNotes !== undefined &&
+    input.unresolvedThreadNotes.length > 0
+  ) {
+    const items = input.unresolvedThreadNotes.map(
+      (note) => `- ${sanitizeInlineText(note)}`,
+    );
+    sections.push(`## Unresolved review threads\n${items.join("\n")}`);
+  }
+
   for (const check of input.failingChecks) {
     includedCheckNames.push(check.name);
     const logBlock =
@@ -86,18 +96,8 @@ export function buildUnblockPrompt(
         ? sanitizeMultilineText(check.elidedLog)
         : "(no failure log output provided)";
     sections.push(
-      `## Failing check: ${check.name}\n\`\`\`\n${logBlock}\n\`\`\``,
+      `## Failing check: ${sanitizeInlineText(check.name)}\n\`\`\`\n${logBlock}\n\`\`\``,
     );
-  }
-
-  if (
-    input.unresolvedThreadNotes !== undefined &&
-    input.unresolvedThreadNotes.length > 0
-  ) {
-    const items = input.unresolvedThreadNotes.map(
-      (note) => `- ${redactSensitiveTokens(sanitizeInlineText(note))}`,
-    );
-    sections.push(`## Unresolved review threads\n${items.join("\n")}`);
   }
 
   if (
@@ -111,7 +111,7 @@ export function buildUnblockPrompt(
   const rawBytes = utf8ByteLength(rawPrompt);
   const truncated = rawBytes > maxBytes;
   const promptText = truncated
-    ? truncateUtf8ToBytes(rawPrompt, maxBytes)
+    ? `${truncateUtf8ToBytes(rawPrompt, maxBytes - utf8ByteLength(PROMPT_CUT_NOTE))}${PROMPT_CUT_NOTE}`
     : rawPrompt;
 
   return {
