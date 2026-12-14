@@ -37,7 +37,7 @@ export function sanitizeInlineCommentText(value: unknown): string {
 function sanitizeFindingText(value: unknown): string {
   return sanitizeInlineCommentText(value)
     .replaceAll("<", "&lt;")
-    .replaceAll("](", "]\\(");
+    .replaceAll("[", "&#91;");
 }
 
 function boundCommentBody(body: string): string {

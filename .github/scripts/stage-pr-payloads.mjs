@@ -5,11 +5,11 @@ import process from "node:process";
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 
 /**
- * Keep model-written finding text on one line, with no HTML, link or image.
+ * Keep untrusted text on one line, with no HTML, link or image.
  * The card renderer strips invisible characters after this runs, so escape single
  * characters: a pair such as `](` could be hidden here and rejoined there.
  */
-function findingText(value) {
+function inlineText(value) {
   return String(value ?? "")
     .replaceAll(/\s+/gu, " ")
     .replaceAll("`", "'")
@@ -334,17 +334,17 @@ export function runPrPayloadAction(kind, env = process.env) {
       Number(r.securityFindingsCount ?? 0) -
       findingsSummary.length;
     const detailLines = [
-      ...failureReasons.map((reason) => `- Failure: ${String(reason)}`),
-      ...holdReasons.map((reason) => `- Hold: ${String(reason)}`),
-      ...degradedReasons.map((reason) => `- Degraded: ${String(reason)}`),
-      ...arr(hr).map((filePath) => `- High-risk file: ${String(filePath)}`),
+      ...failureReasons.map((reason) => `- Failure: ${inlineText(reason)}`),
+      ...holdReasons.map((reason) => `- Hold: ${inlineText(reason)}`),
+      ...degradedReasons.map((reason) => `- Degraded: ${inlineText(reason)}`),
+      ...arr(hr).map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
       ...overlaps.map(
         (m) =>
-          `- Overlap with PR #${String(m?.prNumber ?? "?")}: ${(arr(m?.overlappingFiles)).join(", ")}`,
+          `- Overlap with PR #${String(m?.prNumber ?? "?")}: ${inlineText(arr(m?.overlappingFiles).join(", "))}`,
       ),
       ...findingsSummary.map(
         (f) =>
-          `- [${findingText(f?.severity ?? "info")}] ${findingText(f?.path)}:${String(f?.line ?? 0)} ${findingText(f?.message)}`,
+          `- [${inlineText(f?.severity ?? "info")}] ${inlineText(f?.path)}:${String(f?.line ?? 0)} ${inlineText(f?.message)}`,
       ),
       ...(omittedFindings > 0
         ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]

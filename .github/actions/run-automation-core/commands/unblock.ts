@@ -1,5 +1,5 @@
 /**
- * PR unblock and D4 log elision subcommands for `run-automation-core`.
+ * PR unblock subcommands for `run-automation-core`.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -20,7 +20,6 @@ import {
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
 import {
-  handleElideCiLog,
   handleValidateResolvedThreads,
   normalizeReviewThreads,
   toStringArray,
@@ -35,9 +34,12 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   if (Array.isArray(rec.annotations)) {
     for (const ann of rec.annotations) {
       if (ann && typeof ann === "object" && "message" in ann) {
-        parts.push(
-          String((ann as { readonly message?: unknown }).message ?? ""),
-        );
+        const { annotation_level: level, message } = ann as {
+          readonly annotation_level?: unknown;
+          readonly message?: unknown;
+        };
+        const text = String(message ?? "");
+        parts.push(level === "failure" ? `##[error]${text}` : text);
       }
     }
   }
@@ -324,5 +326,4 @@ export const UNBLOCK_COMMANDS: readonly [
   ["evaluate-unblock", handleEvaluateUnblock],
   ["render-unblock-comment", handleRenderUnblockComment],
   ["validate-resolved-threads", handleValidateResolvedThreads],
-  ["elide-ci-log", handleElideCiLog],
 ];

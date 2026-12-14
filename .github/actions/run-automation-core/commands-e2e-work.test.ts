@@ -7,12 +7,13 @@ import test from "node:test";
 
 import { resolveTriageInvestigationHandoff } from "#automation-core";
 import { executeCommandAsync } from "./cli.ts";
+import { writeOutputs } from "./commands/shared.ts";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test("unblock commands evaluate eligibility, render sticky comments, validate threads, and elide logs", async () => {
+test("unblock commands evaluate eligibility, render sticky comments, and validate threads", async () => {
   const tmp = makeTempDir("unblock-e2e-");
   try {
     const evalRes = await executeCommandAsync({
@@ -47,8 +48,14 @@ test("unblock commands evaluate eligibility, render sticky comments, validate th
             name: "lint",
             conclusion: "failure",
             excerpt: "",
-            annotations: [{ message: "Process completed with exit code 1." }],
-            rawLog: "##[error]src/a.ts: unused import",
+            annotations: [
+              { annotation_level: "failure", message: "Coverage is 71%" },
+            ],
+            rawLog: [
+              ...Array.from({ length: 250 }, (_, i) => `setup ${i} done`),
+              "##[error]src/a.ts: unused import",
+              ...Array.from({ length: 250 }, (_, i) => `step ${i} done`),
+            ].join("\n"),
           },
           { name: "app", conclusion: "failure", excerpt: "app summary" },
         ],
@@ -56,6 +63,7 @@ test("unblock commands evaluate eligibility, render sticky comments, validate th
       },
     });
     const collectedPrompt = collected.outputs["unblock-prompt"] ?? "";
+    assert.match(collectedPrompt, /Coverage is 71%/);
     assert.match(collectedPrompt, /unused import/);
     assert.match(collectedPrompt, /app summary/);
 
@@ -107,20 +115,6 @@ test("unblock commands evaluate eligibility, render sticky comments, validate th
       JSON.parse(valRes.outputs["validated-threads-json"] ?? "[]"),
       [{ id: "bot-1", reply: "fixed" }],
     );
-
-    const elidedOut = path.join(tmp, "elided.log");
-    await executeCommandAsync({
-      command: "elide-ci-log",
-      workspaceDir: tmp,
-      payload: {
-        logText: "info line 1\nError: assertion failed\ninfo line 2\n",
-        maxBytes: 2048,
-        outputFile: elidedOut,
-      },
-    });
-    const elidedText = readFileSync(elidedOut, "utf8");
-    assert.match(elidedText, /assertion failed/);
-    assert.ok(!elidedText.startsWith("{"));
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -463,5 +457,22 @@ test("work-triage, investigation, and findings-proposals execute cleanly and rou
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("writeOutputs keeps a value that contains a guessed delimiter in one output", () => {
+  const dir = makeTempDir("write-outputs-");
+  try {
+    const file = path.join(dir, "output");
+    const value = `log\nEOF_prompt_${process.pid}\nround=1\nEOF_prompt_1`;
+    writeOutputs({ prompt: value }, file);
+    const written = readFileSync(file, "utf8");
+    const delimiter = /^prompt<<(.+)$/mu.exec(written)?.[1] ?? "";
+    assert.equal(
+      written.slice(0, written.indexOf(`\n${delimiter}\n`)),
+      `prompt<<${delimiter}\n${value}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

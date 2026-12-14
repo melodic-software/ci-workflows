@@ -560,3 +560,34 @@ test("collectFailingChecks drops notice annotations and still fetches the job lo
   assert.deepEqual(logCalls, [501]);
   assert.match(check.rawLog, /unused import/u);
 });
+
+test("collectFailingChecks keeps notice annotations from apps other than GitHub Actions", async () => {
+  const notice = { annotation_level: "notice", message: "Scan found 2 issues" };
+  const github = {
+    rest: {
+      checks: {
+        listForRef: async () => ({
+          data: {
+            check_runs: [
+              {
+                id: 102,
+                name: "Scanner",
+                conclusion: "failure",
+                app: { slug: "acme-scanner" },
+                output: {},
+              },
+            ],
+          },
+        }),
+        listAnnotations: async () => ({ data: [notice] }),
+      },
+    },
+  };
+  const [check] = await collectFailingChecks({
+    github,
+    repo: { owner: "acme", repo: "demo" },
+    core: { info: () => {} },
+    headSha: SHA_A,
+  });
+  assert.deepEqual(check.annotations, [notice]);
+});

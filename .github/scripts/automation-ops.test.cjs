@@ -241,46 +241,6 @@ test("stage-workflow-payload replaces inline node -e and sed standards YAML pars
   ]);
 });
 
-test("the collected job log survives evaluate-unblock into the elide payload", async () => {
-  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
-  const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
-  );
-  const tmpDir = makeTemporaryDirectory("unblock-elide-");
-  const evalPayload = path.join(tmpDir, "eval.json");
-  const elidePayload = path.join(tmpDir, "elide.json");
-  fs.writeFileSync(
-    evalPayload,
-    JSON.stringify({
-      unblockEnabled: true,
-      prNumber: 7,
-      headSha: "b".repeat(40),
-      failingChecks: [
-        {
-          name: "lint",
-          conclusion: "failure",
-          annotations: [{ message: "Process completed with exit code 1." }],
-          rawLog: "##[error]src/a.ts: unused import",
-        },
-      ],
-    }),
-    "utf8",
-  );
-  await executeCommandAsync({
-    command: "evaluate-unblock",
-    workspaceDir: tmpDir,
-    payloadFile: evalPayload,
-  });
-  stageWorkflowPayload("unblock-elide-payload", {
-    EVAL_PAYLOAD_FILE: evalPayload,
-    ELIDE_PAYLOAD: elidePayload,
-    ELIDED_LOG_FILE: path.join(tmpDir, "elided.log"),
-  });
-  const { logText } = JSON.parse(fs.readFileSync(elidePayload, "utf8"));
-  assert.match(logText, /exit code 1[\s\S]*unused import/u);
-});
-
 test("partitioned-leg-ops selects only incomplete handoff partitions", async () => {
   const { selectPendingPartitionsPlan } = await loadEsm(
     "partitioned-leg-ops.mjs",
@@ -374,13 +334,13 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
   fs.writeFileSync(
     rawFile,
     `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M\0src/alpha.ts\0` +
-      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} R100\0src/old.ts\0src/new.ts\0`,
+      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} R100\0src/old.ts\0src/new[id].ts\0`,
     "utf8",
   );
   fs.writeFileSync(
     openPrsFile,
     JSON.stringify({
-      openPullRequests: [{ prNumber: 100, changedFiles: ["src/new.ts"] }],
+      openPullRequests: [{ prNumber: 100, changedFiles: ["src/new[id].ts"] }],
     }),
     "utf8",
   );
@@ -392,7 +352,10 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     OVERLAP_PAYLOAD: overlapPayloadFile,
   });
   const overlapInput = JSON.parse(fs.readFileSync(overlapPayloadFile, "utf8"));
-  assert.deepEqual(overlapInput.changedFiles, ["src/alpha.ts", "src/new.ts"]);
+  assert.deepEqual(overlapInput.changedFiles, [
+    "src/alpha.ts",
+    "src/new[id].ts",
+  ]);
 
   const overlapRes = await executeCommandAsync({
     command: "detect-open-pr-overlap",
@@ -409,6 +372,9 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
       specStatus: "skipped",
       codeFindingsCount: 3,
       securityFindingsCount: 0,
+      failureReasons: ["[f](u)"],
+      holdReasons: ["[h](u)"],
+      degradedReasons: ["[d](u)"],
       findingsSummary: [
         {
           severity: "info",
@@ -420,6 +386,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
       ],
     }),
     HEAD_SHA: "abcdef123456",
+    HIGH_RISK_FILES: JSON.stringify(["[r](u).ts"]),
     OVERLAP_FINDINGS_JSON: overlapRes.outputs["result-json"],
     COMMENT_PAYLOAD: commentPayloadFile,
     COMMENT_OUT: commentOutFile,
@@ -433,7 +400,15 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     commentRes.outputs["comment-body"] ?? "",
     /Pull Request Review Passed/,
   );
-  assert.match(commentRes.outputs["comment-body"] ?? "", /src\/new\.ts/);
+  for (const line of [
+    "- Failure: &#91;f](u)",
+    "- Hold: &#91;h](u)",
+    "- Degraded: &#91;d](u)",
+    "- High-risk file: &#91;r](u).ts",
+    "- Overlap with PR #100: src/new&#91;id].ts",
+  ]) {
+    assert.ok(commentRes.outputs["comment-body"]?.includes(line), line);
+  }
   assert.match(
     commentRes.outputs["comment-body"] ?? "",
     /^- \(cut\) 2 more finding\(s\) not shown\.$/mu,

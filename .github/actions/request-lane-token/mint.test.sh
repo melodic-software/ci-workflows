@@ -29,10 +29,11 @@ out_file=""
 write_out=""
 data=""
 url=""
+printf '%s\n' "$*" >>"$FAKE_ARGV_LOG"
 for ((i = 1; i <= $#; i++)); do
   arg="${!i}"
   case "$arg" in
-    @-) cat >/dev/null ;;
+    @-) cat >>"$FAKE_STDIN_LOG" ;;
     -o)
       i=$((i + 1))
       out_file="${!i}"
@@ -67,6 +68,7 @@ chmod +x "$FAKE_BIN/curl"
 OUT="$TMP/out"
 SUM="$TMP/summary"
 BODY_LOG="$TMP/body.json"
+export FAKE_ARGV_LOG="$TMP/argv.log" FAKE_STDIN_LOG="$TMP/stdin.log"
 
 : >"$OUT"
 EXISTING_TOKEN="ghs_preexisting" BROKER_URL="https://broker.example/token" BROKER_AUDIENCE="aud" \
@@ -91,6 +93,9 @@ stdout=$(
 )
 assert_eq "token=ghs_minted_xyz" "$(cat "$OUT")" "writes minted token output"
 assert_eq '{"lane":"factory-work","activity":"open-pr"}' "$(cat "$BODY_LOG")" "sends lane and activity without pr_number"
+assert_eq "$(printf 'Authorization: bearer req-tok\nAuthorization: Bearer oidc-jwt-123')" "$(cat "$FAKE_STDIN_LOG")" "sends each request its authorization header on stdin"
+assert_eq "2" "$(wc -l <"$FAKE_ARGV_LOG")" "makes two requests"
+assert_eq "0" "$(grep -cE 'req-tok|oidc-jwt-123' "$FAKE_ARGV_LOG" || true)" "keeps both tokens out of the curl arguments"
 assert_eq "1" "$(grep -c '::add-mask::oidc-jwt-123' <<<"$stdout")" "masks OIDC token"
 assert_eq "1" "$(grep -c '::add-mask::ghs_minted_xyz' <<<"$stdout")" "masks minted token"
 

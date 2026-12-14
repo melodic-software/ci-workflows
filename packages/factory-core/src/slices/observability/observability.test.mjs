@@ -967,7 +967,7 @@ test("renderPrVerdictComment marks omitted findings, bounds the body, and neutra
   assert.ok(body.endsWith("</details>\n"));
   assert.equal(parseUnblockRoundMarkers([{ body }]).totalRounds, 0);
 
-  assert.ok(!body.includes("](https"));
+  assert.ok(!body.includes("![x"));
   assert.ok(!body.includes("<img"));
 
   for (const pad of ["", "x"]) {
