@@ -14,6 +14,7 @@ runs:
   using: composite
   steps:
     - name: Revoke lane token
+      if: ${{ always() }}
       shell: bash
       env:
         LANE_TOKEN: ${{ inputs.token }}

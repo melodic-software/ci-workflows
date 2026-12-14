@@ -167,21 +167,25 @@ test("every factory writer job that mints a lane token revokes it in a warning-o
   };
   for (const [file, jobs] of Object.entries(minting)) {
     const { doc } = readWorkflow(file);
-    const mintingJobs = Object.entries(doc.jobs)
-      .filter(([, job]) =>
-        (job.steps ?? []).some(
-          (step) => step.uses === "$/.github/actions/request-lane-token",
-        ),
-      )
-      .map(([id]) => id);
-    assert.deepEqual(mintingJobs.sort(), Object.keys(jobs).sort(), file);
+    const mintIds = Object.entries(doc.jobs).flatMap(([jobId, job]) =>
+      (job.steps ?? [])
+        .filter((step) => step.uses?.includes("/request-lane-token"))
+        .map((step) => `${jobId}:${step.id}`),
+    );
+    assert.deepEqual(
+      mintIds.sort(),
+      Object.entries(jobs)
+        .map(([jobId, mintId]) => `${jobId}:${mintId}`)
+        .sort(),
+      file,
+    );
     for (const [jobId, mintId] of Object.entries(jobs)) {
-      const steps = doc.jobs[jobId].steps;
+      const { steps, outputs } = doc.jobs[jobId];
       const where = `${file}:${jobId}`;
-      assert.equal(
-        steps.find((step) => step.id === mintId)?.uses,
-        "$/.github/actions/request-lane-token",
-        where,
+      assert.doesNotMatch(
+        JSON.stringify(outputs ?? {}),
+        /outputs\.token/u,
+        `${where}: a later job must not receive a revoked token`,
       );
       const revoke = steps.at(-1);
       assert.equal(revoke.uses, "$/.github/actions/delete-lane-token", where);
@@ -213,6 +217,11 @@ test("every factory writer job that mints a lane token revokes it in a warning-o
     ),
   );
   const [script] = action.runs.steps;
+  assert.equal(
+    script.if,
+    `\${{ always() }}`,
+    "a cancel that arrives mid-revoke must not stop it",
+  );
   assert.equal(script.env?.LANE_TOKEN, `\${{ inputs.token }}`);
   assert.equal(script.run, `bash "$GITHUB_ACTION_PATH/revoke.sh"`);
 });

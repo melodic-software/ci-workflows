@@ -29,6 +29,8 @@ method=GET
 write_out=""
 urls=()
 header_stdin=false
+accept=""
+api_version=""
 proto=""
 max_time=""
 connect_timeout=""
@@ -48,11 +50,12 @@ for ((i = 1; i <= $#; i++)); do
         -w) write_out="$value" ;;
         -o) out_file="$value" ;;
         -H)
-          if [[ "$value" == @- ]]; then
-            header_stdin=true
-          elif [[ "$value" == *Authorization* ]]; then
-            argv_error "Authorization header on argv"
-          fi
+          case "$value" in
+            @-) header_stdin=true ;;
+            'Accept: '*) accept="${value#Accept: }" ;;
+            'X-GitHub-Api-Version: '*) api_version="${value#X-GitHub-Api-Version: }" ;;
+            *) argv_error "unexpected header on argv" ;;
+          esac
           ;;
         --proto) proto="$value" ;;
         --max-time) max_time="$value" ;;
@@ -65,8 +68,10 @@ for ((i = 1; i <= $#; i++)); do
 done
 "$header_stdin" || argv_error "missing -H @-"
 [[ "$proto" == =https ]] || argv_error "--proto is '$proto', not =https"
-[[ "$max_time" =~ ^[0-9]+$ ]] || argv_error "--max-time is '$max_time', not an integer"
-[[ "$connect_timeout" =~ ^[0-9]+$ ]] || argv_error "--connect-timeout is '$connect_timeout', not an integer"
+[[ "$accept" == application/vnd.github+json ]] || argv_error "Accept is '$accept'"
+[[ "$api_version" == 2022-11-28 ]] || argv_error "X-GitHub-Api-Version is '$api_version'"
+[[ "$max_time" =~ ^([1-9]|1[0-9]|2[0-5])$ ]] || argv_error "--max-time is '$max_time', not 1-25"
+[[ "$connect_timeout" =~ ^([1-9]|1[0-9]|2[0-5])$ ]] || argv_error "--connect-timeout is '$connect_timeout', not 1-25"
 [[ "$out_file" == /dev/null ]] || argv_error "-o is '$out_file', not /dev/null"
 [[ ${#urls[@]} -eq 1 && ${urls[0]} == https://* ]] || argv_error "expected one https URL, got ${#urls[@]}"
 url="${urls[0]-}"
@@ -162,6 +167,16 @@ assert_eq 1 "$(grep -cxF '::warning::the lane token was not revoked (DELETE 403)
   "warns that the token expires within the hour on non-204"
 assert_eq 0 "$(grep -cxF "$CONFIRMED" <<<"$output" || true)" "does not claim confirmation on non-204"
 
+run_revoke 204 500 "$TOKEN"
+assert_eq 1 "$(grep -cxF '::warning::DELETE returned 204 but the read-back was not refused (GET 500); the lane token expires within the hour' <<<"$output")" \
+  "warns on a read-back server error"
+assert_eq 0 "$(grep -cxF "$CONFIRMED" <<<"$output" || true)" "does not claim confirmation on 204 then 500"
+
+run_revoke 500 401 "$TOKEN"
+assert_eq 1 "$(grep -cxF '::warning::the lane token was not revoked (DELETE 500); it expires within the hour' <<<"$output")" \
+  "warns on a revoke server error even when the read-back is refused"
+assert_eq 0 "$(grep -cxF "$CONFIRMED" <<<"$output" || true)" "does not claim confirmation on 500 then 401"
+
 run_revoke fail fail "$TOKEN"
 assert_eq 0 "$rc" "network failure exits 0"
 assert_eq 1 "$(grep -cxF 'DELETE /installation/token: 000; then GET /installation/repositories: 000' <<<"$output")" \
@@ -188,7 +203,7 @@ run_revoke 204 401 ""
 assert_eq 0 "$rc" "empty token exits 0"
 assert_eq "" "$(cat "$CALL_LOG")" "makes no request without a token"
 
-assert_eq "" "$(cat "$ARGV_ERRORS")" "passes curl -q first, -H @-, --proto =https, an integer --max-time, -o /dev/null, and one https URL on every call"
+assert_eq "" "$(cat "$ARGV_ERRORS")" "passes curl -q first, -H @-, --proto =https, the API headers, 1-25 s timeouts, -o /dev/null, and one https URL on every call"
 
 REAL_CURL=$(command -v curl || true)
 if [[ -n "$REAL_CURL" ]]; then
