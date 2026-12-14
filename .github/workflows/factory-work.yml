@@ -352,6 +352,14 @@ jobs:
           patch-file: ${{ runner.temp }}/factory-work-patch/${{ needs.resolve-issue.outputs.patch-artifact }}
           enforce-restricted-paths: 'true'
 
+      - name: Revoke branch push lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
   publish-work:
     name: Publish Work
     needs: [select-wip-slot, resolve-issue, push-work]
@@ -466,3 +474,11 @@ jobs:
           file-stem: work-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+
+      - name: Revoke pull-request lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

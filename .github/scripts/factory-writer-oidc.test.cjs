@@ -154,15 +154,51 @@ test("all four factory writer workflows wire optional OIDC broker minting with l
   );
 });
 
-test("factory-dossier revokes its lane token in a warning-only last step", () => {
-  const steps = readWorkflow("factory-dossier.yml").doc.jobs["publish-dossier"]
-    .steps;
-  const revoke = steps.at(-1);
-  assert.equal(revoke.uses, "$/.github/actions/delete-lane-token");
-  assert.equal(revoke.if, `\${{ always() && steps.mint.outputs.token != '' }}`);
-  assert.equal(revoke["continue-on-error"], true);
-  assert.equal(revoke["timeout-minutes"], 1);
-  assert.deepEqual(revoke.with, { token: `\${{ steps.mint.outputs.token }}` });
+test("every factory writer job that mints a lane token revokes it in a warning-only last step", () => {
+  const minting = {
+    "factory-dossier.yml": { "publish-dossier": "mint" },
+    "factory-work.yml": { "push-work": "mint", "publish-work": "mint" },
+    "factory-sweep.yml": {
+      "push-sweep": "mint",
+      "publish-sweep": "mint",
+      "promote-conwip": "mint-replenish",
+    },
+    "factory-pr-pipeline-unblock.yml": { "publish-unblock": "mint" },
+  };
+  for (const [file, jobs] of Object.entries(minting)) {
+    const { doc } = readWorkflow(file);
+    const mintingJobs = Object.entries(doc.jobs)
+      .filter(([, job]) =>
+        (job.steps ?? []).some(
+          (step) => step.uses === "$/.github/actions/request-lane-token",
+        ),
+      )
+      .map(([id]) => id);
+    assert.deepEqual(mintingJobs.sort(), Object.keys(jobs).sort(), file);
+    for (const [jobId, mintId] of Object.entries(jobs)) {
+      const steps = doc.jobs[jobId].steps;
+      const where = `${file}:${jobId}`;
+      assert.equal(
+        steps.find((step) => step.id === mintId)?.uses,
+        "$/.github/actions/request-lane-token",
+        where,
+      );
+      const revoke = steps.at(-1);
+      assert.equal(revoke.uses, "$/.github/actions/delete-lane-token", where);
+      assert.equal(
+        revoke.if,
+        `\${{ always() && steps.${mintId}.outputs.token != '' }}`,
+        `${where}: always() is intentional, so cancelled runs also revoke`,
+      );
+      assert.equal(revoke["continue-on-error"], true, where);
+      assert.equal(revoke["timeout-minutes"], 1, where);
+      assert.deepEqual(
+        revoke.with,
+        { token: `\${{ steps.${mintId}.outputs.token }}` },
+        where,
+      );
+    }
+  }
 
   const action = parseWorkflow(
     fs.readFileSync(

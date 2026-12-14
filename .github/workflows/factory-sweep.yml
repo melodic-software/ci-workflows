@@ -340,6 +340,14 @@ jobs:
           patch-file: ${{ runner.temp }}/factory-sweep-patch/${{ needs.simplify-batch.outputs.patch-artifact }}
           enforce-restricted-paths: 'true'
 
+      - name: Revoke branch push lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
   publish-sweep:
     name: Publish Sweep
     needs: [select-sweep-window, simplify-batch, push-sweep]
@@ -384,6 +392,14 @@ jobs:
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: sweep:open-pr
+
+      - name: Revoke pull-request lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   promote-conwip:
     name: Promote CONWIP
@@ -480,6 +496,14 @@ jobs:
         with:
           command: render-summary
           payload-file: ${{ runner.temp }}/factory-sweep-conwip-summary.json
+
+      - name: Revoke replenish lane token
+        if: ${{ always() && steps.mint-replenish.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint-replenish.outputs.token }}
 
   report-sweep:
     name: Report Sweep

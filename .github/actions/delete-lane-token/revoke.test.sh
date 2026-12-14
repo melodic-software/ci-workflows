@@ -28,10 +28,17 @@ set -euo pipefail
 method=GET
 write_out=""
 urls=()
+header_stdin=false
+proto=""
+max_time=""
+connect_timeout=""
+out_file=""
 argv_error() { printf '%s\n' "$*" >>"$FAKE_ARGV_ERRORS"; }
+[[ "${1-}" == -q ]] || argv_error "-q is not the first argument"
 for ((i = 1; i <= $#; i++)); do
   arg="${!i}"
   case "$arg" in
+    -q) ((i == 1)) || argv_error "-q is not the first argument" ;;
     -sS) ;;
     -X | -w | -o | -H | --proto | --connect-timeout | --max-time)
       i=$((i + 1))
@@ -39,19 +46,35 @@ for ((i = 1; i <= $#; i++)); do
       case "$arg" in
         -X) method="$value" ;;
         -w) write_out="$value" ;;
-        -o) [[ "$value" == /dev/null ]] || argv_error "-o takes '$value', not /dev/null" ;;
-        --connect-timeout | --max-time) [[ "$value" =~ ^[0-9]+$ ]] || argv_error "$arg takes non-integer '$value'" ;;
+        -o) out_file="$value" ;;
+        -H)
+          if [[ "$value" == @- ]]; then
+            header_stdin=true
+          elif [[ "$value" == *Authorization* ]]; then
+            argv_error "Authorization header on argv"
+          fi
+          ;;
+        --proto) proto="$value" ;;
+        --max-time) max_time="$value" ;;
+        --connect-timeout) connect_timeout="$value" ;;
       esac
       ;;
     -*) argv_error "unknown option '$arg'" ;;
     *) urls+=("$arg") ;;
   esac
 done
+"$header_stdin" || argv_error "missing -H @-"
+[[ "$proto" == =https ]] || argv_error "--proto is '$proto', not =https"
+[[ "$max_time" =~ ^[0-9]+$ ]] || argv_error "--max-time is '$max_time', not an integer"
+[[ "$connect_timeout" =~ ^[0-9]+$ ]] || argv_error "--connect-timeout is '$connect_timeout', not an integer"
+[[ "$out_file" == /dev/null ]] || argv_error "-o is '$out_file', not /dev/null"
 [[ ${#urls[@]} -eq 1 && ${urls[0]} == https://* ]] || argv_error "expected one https URL, got ${#urls[@]}"
 url="${urls[0]-}"
 printf '%s\n' "$*" >>"$FAKE_ARGV_LOG"
 printf '%s %s\n' "$method" "$url" >>"$FAKE_CALL_LOG"
-cat >>"$FAKE_STDIN_LOG"
+if "$header_stdin"; then
+  cat >>"$FAKE_STDIN_LOG"
+fi
 if [[ "$method" == DELETE ]]; then
   status="$FAKE_DELETE_STATUS"
 else
@@ -64,6 +87,14 @@ if [[ "$status" == fail ]]; then
 fi
 if [[ "$status" == silent ]]; then
   exit 2
+fi
+body='{"message":"Bad credentials","status":"'"$status"'"}'
+if [[ "$out_file" == /dev/null ]]; then
+  :
+elif [[ -n "$out_file" ]]; then
+  printf '%s' "$body" >"$out_file"
+else
+  printf '%s' "$body"
 fi
 [[ "$write_out" != '%{http_code}' ]] || printf '%s' "$status"
 EOF
@@ -114,6 +145,15 @@ assert_eq 1 "$(grep -cxF '::warning::DELETE returned 204 but the read-back was n
   "warns that the token is not refused on 204 then 200"
 assert_eq 0 "$(grep -cxF "$CONFIRMED" <<<"$output" || true)" "does not claim confirmation on 204 then 200"
 
+run_revoke 204 fail "$TOKEN"
+assert_eq 0 "$rc" "unreachable read-back exits 0"
+assert_eq 1 "$(grep -cxF 'DELETE /installation/token: 204; then GET /installation/repositories: 000' <<<"$output")" \
+  "logs both statuses when the read-back cannot reach GitHub"
+assert_eq 1 "$(grep -cxF '::warning::DELETE returned 204 but the read-back did not reach GitHub (GET 000), so the revoke is unconfirmed; the lane token expires within the hour' <<<"$output")" \
+  "warns that the revoke is unconfirmed on 204 then 000"
+assert_eq 0 "$(grep -cF 'was not refused' <<<"$output" || true)" "does not report an unreachable read-back as not refused"
+assert_eq 0 "$(grep -cxF "$CONFIRMED" <<<"$output" || true)" "does not claim confirmation on 204 then 000"
+
 run_revoke 403 200 "$TOKEN"
 assert_eq 0 "$rc" "refused revoke exits 0"
 assert_eq 1 "$(grep -cxF 'DELETE /installation/token: 403; then GET /installation/repositories: 200' <<<"$output")" \
@@ -148,7 +188,7 @@ run_revoke 204 401 ""
 assert_eq 0 "$rc" "empty token exits 0"
 assert_eq "" "$(cat "$CALL_LOG")" "makes no request without a token"
 
-assert_eq "" "$(cat "$ARGV_ERRORS")" "passes curl one https URL, -o /dev/null, and integer timeouts on every call"
+assert_eq "" "$(cat "$ARGV_ERRORS")" "passes curl -q first, -H @-, --proto =https, an integer --max-time, -o /dev/null, and one https URL on every call"
 
 REAL_CURL=$(command -v curl || true)
 if [[ -n "$REAL_CURL" ]]; then
