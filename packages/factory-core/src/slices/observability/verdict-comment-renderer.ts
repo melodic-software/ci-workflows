@@ -115,7 +115,7 @@ export interface PrVerdictCommentInput {
   readonly specProvenance?: string;
   readonly verifyHold?: boolean;
   readonly coverageMode?: string;
-  readonly shardCount?: number | string;
+  readonly partitionCount?: number | string;
   readonly riskTier?: string;
   readonly riskScore?: number | string;
   readonly dependabotTier?: string;
@@ -211,7 +211,7 @@ export function renderPrVerdictComment(input: PrVerdictCommentInput): string {
     lines.push(`| Spec verify | ${specDetail} |`);
   }
   lines.push(
-    `| Coverage & Risk | \`${escapeCell(input.coverageMode || "full")}\` (${escapeCell(input.shardCount ?? 1)} shard(s)) · \`${escapeCell(input.riskTier || "unknown")}\` (${escapeCell(input.riskScore ?? 0)}/100) |`,
+    `| Coverage & Risk | \`${escapeCell(input.coverageMode || "full")}\` (${escapeCell(input.partitionCount ?? 1)} shard(s)) · \`${escapeCell(input.riskTier || "unknown")}\` (${escapeCell(input.riskScore ?? 0)}/100) |`,
   );
   if (input.dependabotTier && input.dependabotTier !== "not-dependabot") {
     lines.push(`| Dependabot tier | \`${escapeCell(input.dependabotTier)}\` |`);
