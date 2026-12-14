@@ -80,6 +80,7 @@ run_advance() {
   [[ "$(realpath -- "$lockfile")" == "$root/$lockfile" ]] ||
     die 1 "$lockfile is reached through a symlink; left unchanged"
   scratch="$(mktemp -d "$patch_dir/advance-lock.XXXXXX")"
+  next=""
   trap 'rm -rf -- "${scratch:?}" ${next:+"$next"}' EXIT
   if [[ "${RELOCK_SHOW_DETAILS:-false}" == "true" ]]; then exec 3>&2; else exec 3>/dev/null; fi
   local names
