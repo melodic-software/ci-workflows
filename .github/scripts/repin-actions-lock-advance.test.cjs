@@ -91,7 +91,11 @@ function simulateGhActionsLock() {
     for (const use of kept[key].uses ?? []) keep(use);
   };
   for (const key of Object.values(workflows).flat()) keep(key);
-  fs.writeFileSync(lockPath, render({ workflows, dependencies: kept }));
+  fs.writeFileSync(
+    `${lockPath}.tmp`,
+    render({ workflows, dependencies: kept }),
+  );
+  fs.renameSync(`${lockPath}.tmp`, lockPath);
 }
 
 const COMMITTED = {
@@ -119,6 +123,7 @@ function advance(
     locked = true,
     quoted = true,
     files = {},
+    linkOutside,
     showDetails = false,
   } = {},
 ) {
@@ -147,7 +152,10 @@ function advance(
   for (const [file, text] of Object.entries(files)) write(file, text);
   const rendered = renderLock(committed);
   const before = quoted ? rendered : rendered.replaceAll("'", "");
-  if (locked) write(LOCK, before);
+  const outside = path.join(dir, "outside");
+  fs.writeFileSync(outside, linkOutside === LOCK ? before : "untouched");
+  if (linkOutside) fs.symlinkSync(outside, path.join(target, linkOutside));
+  if (locked && linkOutside !== LOCK) write(LOCK, before);
 
   const binary = path.join(dir, "gh-actions-lock");
   fs.writeFileSync(
@@ -183,6 +191,7 @@ function advance(
   return {
     ...result,
     dir,
+    outside: fs.readFileSync(outside, "utf8"),
     before,
     after: fs.existsSync(lockFile) ? fs.readFileSync(lockFile, "utf8") : null,
     calls: fs.readFileSync(log, "utf8"),
@@ -224,6 +233,19 @@ test("a target file name that splits into a sed option runs nothing", (t) => {
   assert.ok(!fs.existsSync(path.join(result.dir, "injected")));
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.output, "changed=true\n");
+});
+
+test("a symlink the target plants where the tool writes is not followed", (t) => {
+  const result = advance(t, { linkOutside: `${LOCK}.tmp` });
+  assert.equal(result.outside, "untouched");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, "changed=true\n");
+});
+
+test("a lock that is a symlink blocks the change", (t) => {
+  const result = advance(t, { linkOutside: LOCK });
+  assertBlocked(result, /reached through a symlink/u);
+  assert.equal(result.outside, result.before);
 });
 
 test("the log names a target's workflows and actions only on request", (t) => {

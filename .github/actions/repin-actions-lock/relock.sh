@@ -59,11 +59,14 @@ run_relock() {
   emit_output patch-file "$patch_file"
 }
 
-copy_with_lock() {
-  rm -rf -- "$scratch/tree"
-  cp -R -- "$root" "$scratch/tree"
-  cp -- "$1" "$scratch/tree/$lockfile"
-  cd "$scratch/tree"
+copy_without_links() {
+  {
+    rm -rf -- "${scratch:?}/tree" &&
+      cp -R -- "$root" "$scratch/tree" &&
+      find "$scratch/tree" -type l -delete &&
+      cp -- "$1" "$scratch/tree/$lockfile" &&
+      cd "$scratch/tree"
+  } 2>&3 || die 1 "could not copy the target to a scratch directory"
 }
 
 # Only a run without --relock keeps the locked commit of every other branch and partial version:
@@ -73,7 +76,9 @@ run_advance() {
     emit_output changed false
     return 0
   fi
-  root="$PWD"
+  root="$(pwd -P)"
+  [[ "$(realpath -- "$lockfile")" == "$root/$lockfile" ]] ||
+    die 1 "$lockfile is reached through a symlink; left unchanged"
   scratch="$(mktemp -d "$patch_dir/advance-lock.XXXXXX")"
   trap 'rm -rf -- "${scratch:?}"' EXIT
   local -a workflows
@@ -83,12 +88,12 @@ run_advance() {
   if [[ "${RELOCK_SHOW_DETAILS:-false}" == "true" ]]; then exec 3>&2; else exec 3>/dev/null; fi
 
   install_actions_lock
+  copy_without_links "$root/$lockfile"
   "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "the committed lock does not verify; left unchanged"
 
-  copy_with_lock "$root/$lockfile"
-  grep -rlZiE --include='*.yml' --include='*.yaml' -- "$uses" . |
-    xargs -r -0 sed -Ei -e "s#$uses#not-&#I" -- ||
+  { grep -rlZiE --include='*.yml' --include='*.yaml' -- "$uses" . |
+    xargs -r -0 sed -Ei -e "s#$uses#not-&#I" --; } 2>&3 ||
     die 1 "no workflow or action uses $repository, but the lock does"
   "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "could not drop $repository from the lock"
@@ -96,12 +101,12 @@ run_advance() {
     die 1 "the lock still holds $repository after its uses were dropped"
   cp -- "$lockfile" "$scratch/without"
 
-  copy_with_lock "$scratch/without"
+  copy_without_links "$scratch/without"
   "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "could not lock $repository at its current head"
   cp -- "$lockfile" "$scratch/advanced"
 
-  copy_with_lock "$scratch/advanced"
+  copy_without_links "$scratch/advanced"
   "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "the advanced lock does not verify; left unchanged"
   node "$script_dir/lock-changes.cjs" "$root/$lockfile" "$scratch/advanced" "$repository" >&3 2>&1 ||
