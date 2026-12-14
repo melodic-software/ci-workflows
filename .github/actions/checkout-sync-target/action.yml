@@ -1,0 +1,27 @@
+name: Check Out Sync Target
+description: >-
+  Check out a standards-sync target repository's default branch at depth 1
+  without printing git's output, which names the default branch and its latest
+  commit subject in a log that can be public.
+
+inputs:
+  token:
+    description: Target-scoped GitHub App token used to fetch the repository; it is not persisted.
+    required: true
+  repository:
+    description: Target repository in owner/name form.
+    required: true
+  path:
+    description: Workspace-relative directory to check the target out into; any existing content is removed.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check out target
+      shell: bash
+      env:
+        TARGET: ${{ inputs.repository }}
+        TARGET_PATH: ${{ inputs.path }}
+        TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/checkout.sh"

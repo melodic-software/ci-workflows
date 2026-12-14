@@ -1,0 +1,88 @@
+name: Publish Sync PR
+description: >-
+  Commit the prepared standards-sync tree to the sync branch as a GitHub-verified
+  commit through the REST API, then open or update its pull request, without
+  printing git output that names target content in a log that can be public.
+
+inputs:
+  token:
+    description: Target-scoped GitHub App token with contents, pull-requests and workflows write.
+    required: true
+  path:
+    description: Target checkout whose object store holds the prepared tree's blobs.
+    required: true
+  owner:
+    description: Target repository owner login.
+    required: true
+  repo:
+    description: Target repository name.
+    required: true
+  branch:
+    description: Sync branch name on the target repository.
+    required: true
+  base-sha:
+    description: Commit SHA of the target repository default branch head the sync commit builds on.
+    required: true
+  base-tree:
+    description: Tree SHA of base-sha.
+    required: true
+  prepared-tree:
+    description: Tree SHA of the prepared sync working tree.
+    required: true
+  commit-message:
+    description: Message of the sync commit.
+    required: true
+  title:
+    description: Pull request title.
+    required: true
+  body-path:
+    description: Path to the pull request body Markdown file.
+    required: true
+  labels:
+    description: Comma- or newline-separated labels to add to the pull request.
+    required: false
+    default: ''
+
+outputs:
+  pull-request-number:
+    description: Number of the opened or updated pull request; empty when the sync has no changes.
+    value: ${{ steps.publish.outputs.pull-request-number }}
+  pull-request-url:
+    description: URL of the opened or updated pull request.
+    value: ${{ steps.publish.outputs.pull-request-url }}
+  pull-request-operation:
+    description: "'created', 'updated', or 'none'."
+    value: ${{ steps.publish.outputs.pull-request-operation }}
+  pull-request-head-sha:
+    description: Head commit SHA of the sync branch after this run.
+    value: ${{ steps.publish.outputs.pull-request-head-sha }}
+  pull-request-branch:
+    description: Sync branch name.
+    value: ${{ steps.publish.outputs.pull-request-branch }}
+
+runs:
+  using: composite
+  steps:
+    - name: Open or update reviewed sync PR
+      id: publish
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        BASE_SHA: ${{ inputs.base-sha }}
+        BASE_TREE: ${{ inputs.base-tree }}
+        BODY_PATH: ${{ inputs.body-path }}
+        BRANCH: ${{ inputs.branch }}
+        COMMIT_MESSAGE: ${{ inputs.commit-message }}
+        LABELS: ${{ inputs.labels }}
+        OWNER: ${{ inputs.owner }}
+        PREPARED_TREE: ${{ inputs.prepared-tree }}
+        REPO: ${{ inputs.repo }}
+        TARGET_PATH: ${{ inputs.path }}
+        TITLE: ${{ inputs.title }}
+      with:
+        github-token: ${{ inputs.token }}
+        retries: 3
+        script: |
+          const path = require("node:path");
+          const { publishSyncPr } = require(path.join(process.env.ACTION_PATH, "publish-pr.cjs"));
+          await publishSyncPr({ github, core, env: process.env });
