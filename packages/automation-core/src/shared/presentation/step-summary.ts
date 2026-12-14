@@ -6,6 +6,7 @@ import {
   sanitizeMultilineText,
 } from "./sanitizer.ts";
 import {
+  formatFindingsCell,
   formatShortSha,
   type StickyCardLink,
   type StickyJudgeProvenance,
@@ -140,7 +141,7 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
     );
     for (const row of input.partitions) {
       lines.push(
-        `| ${escapeMarkdownTableCell(row.partition)} | ${formatOutcomeBadge(row.outcome)} | ${row.findingsCount ?? "-"} | ${escapeMarkdownTableCell(row.summary)} |`,
+        `| ${escapeMarkdownTableCell(row.partition)} | ${formatOutcomeBadge(row.outcome)} | ${formatFindingsCell(row.findingsCount)} | ${escapeMarkdownTableCell(row.summary)} |`,
       );
     }
   }
