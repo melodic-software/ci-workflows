@@ -153,3 +153,14 @@ test("all four factory writer workflows wire optional OIDC broker minting with l
     `\${{ steps.mint.outputs.token || github.token }}`,
   );
 });
+
+test("factory-dossier revokes its lane token in a warning-only last step", () => {
+  const steps = readWorkflow("factory-dossier.yml").doc.jobs["publish-dossier"]
+    .steps;
+  const revoke = steps.at(-1);
+  assert.equal(revoke.uses, "$/.github/actions/revoke-lane-token");
+  assert.equal(revoke.if, `\${{ always() && steps.mint.outputs.token != '' }}`);
+  assert.equal(revoke["continue-on-error"], true);
+  assert.deepEqual(revoke.with, { token: `\${{ steps.mint.outputs.token }}` });
+  assert.equal(revoke.run, undefined);
+});

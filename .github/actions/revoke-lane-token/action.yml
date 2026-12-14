@@ -1,0 +1,19 @@
+name: Revoke Lane Token
+description: >-
+  Revoke a lane installation token minted by request-lane-token, then read back
+  to confirm GitHub refuses it. Logs both HTTP statuses and only warns when the
+  revoke or the read-back fails, so the token expires within the hour instead.
+
+inputs:
+  token:
+    description: Lane installation token to revoke; no request is sent when empty.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Revoke lane token
+      shell: bash
+      env:
+        LANE_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/revoke.sh"
