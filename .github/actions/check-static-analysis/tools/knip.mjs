@@ -56,28 +56,66 @@ function knipField(content) {
   }
 }
 
+/** Marks a path that exists in the working tree but is not a regular file. */
+const NOT_A_REGULAR_FILE = Symbol("not a regular file");
+
 /**
- * Why this change can't be checked with the base branch's knip configuration, or
- * `undefined` when it leaves that configuration as it is on the base branch.
+ * The bytes of `relPath` under `rootDir` as knip would read them, `null` when it is absent,
+ * or {@link NOT_A_REGULAR_FILE}.
+ * @param {string} rootDir
+ * @param {string} relPath
+ * @returns {Buffer | null | typeof NOT_A_REGULAR_FILE}
+ */
+function workingFile(rootDir, relPath) {
+  const abs = path.join(rootDir, relPath);
+  let stats;
+  try {
+    stats = fs.lstatSync(abs);
+  } catch {
+    return null;
+  }
+  return stats.isFile() ? fs.readFileSync(abs) : NOT_A_REGULAR_FILE;
+}
+
+/**
+ * `rootDir` relative to the repository root, with a trailing slash unless it is the root,
+ * or `null` when git can't tell.
+ * @param {string} rootDir
+ * @returns {string | null}
+ */
+function repoPrefix(rootDir) {
+  const res = spawnSync("git", ["rev-parse", "--show-prefix"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  return res.status === 0 ? res.stdout.trim() : null;
+}
+
+/**
+ * Why knip can't run here with the base branch's knip configuration, or `undefined` when
+ * every file knip reads as its configuration, and the `knip` field of `package.json`, is
+ * byte-for-byte as on the base branch. The working tree is compared, not the diff, so
+ * renames, untracked files and other letter cases are all seen.
  * @param {string} rootDir
  * @param {Record<string, any>} snapshot
  * @returns {string | undefined}
  */
 export function knipConfigChange(rootDir, snapshot) {
-  if (!snapshot.resolvedBaseRef) return undefined;
-  if (!snapshot.changedAll) return "the changed files could not be listed";
-  const changed = snapshot.changedAll.filter((p) =>
-    KNIP_CONFIG_FILES.includes(p),
-  );
-  if (changed.length > 0) return `this change edits ${changed.join(", ")}`;
-  if (!snapshot.changedAll.includes("package.json")) return undefined;
-  const pkgPath = path.join(rootDir, "package.json");
-  const head = knipField(
-    fs.existsSync(pkgPath) ? fs.readFileSync(pkgPath) : null,
-  );
-  const base = knipField(
-    baseFile(rootDir, snapshot.resolvedBaseRef, "package.json"),
-  );
+  const baseRef = snapshot.resolvedBaseRef;
+  if (!baseRef) return undefined;
+  const prefix = repoPrefix(rootDir);
+  if (prefix === null)
+    return "the knip root could not be located in the repository";
+  const differs = KNIP_CONFIG_FILES.filter((name) => {
+    const head = workingFile(rootDir, name);
+    const base = baseFile(rootDir, baseRef, `${prefix}${name}`);
+    if (head === NOT_A_REGULAR_FILE) return true;
+    return head === null || base === null ? head !== base : !head.equals(base);
+  });
+  if (differs.length > 0) return `this change edits ${differs.join(", ")}`;
+  const headPkg = workingFile(rootDir, "package.json");
+  const head = headPkg === NOT_A_REGULAR_FILE ? null : knipField(headPkg);
+  const base = knipField(baseFile(rootDir, baseRef, `${prefix}package.json`));
   return head === null || base === null || head !== base
     ? "this change edits the knip field of package.json"
     : undefined;

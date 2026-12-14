@@ -612,23 +612,87 @@ test("knip still runs when package.json changes outside its knip field", () => {
   );
 });
 
-test("knipConfigChange compares only knip's own configuration with the base branch", () => {
-  const { dir } = initFixtureRepo(KNIP_FIXTURE);
+test("knipConfigChange compares the working tree's knip configuration with the base branch", () => {
+  const { dir, gitEnv } = initFixtureRepo({
+    ...KNIP_FIXTURE,
+    "sub/package.json": JSON.stringify({
+      name: "sub",
+      knip: { entry: ["a.mjs"] },
+    }),
+    "sub/knip.json": "{}",
+  });
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  const change = (root = dir) =>
+    knipConfigChange(root, { resolvedBaseRef: "HEAD" });
   try {
-    const at = (changedAll, resolvedBaseRef = "HEAD") =>
-      knipConfigChange(dir, { resolvedBaseRef, changedAll });
-    assert.equal(at(["knip.json"], null), undefined);
-    assert.equal(at(null), "the changed files could not be listed");
+    assert.equal(knipConfigChange(dir, { resolvedBaseRef: null }), undefined);
+    assert.equal(change(), undefined);
+    assert.equal(change(path.join(dir, "sub")), undefined);
+
+    fs.writeFileSync(
+      path.join(dir, "src", "other.mjs"),
+      "export {};\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(dir, "vite.config.ts"),
+      "export default {};\n",
+      "utf8",
+    );
+    assert.equal(change(), undefined, "other files are not knip configuration");
+
+    fs.writeFileSync(path.join(dir, "knip.ts"), "export default {};\n", "utf8");
     assert.equal(
-      at(["src/lib.mjs", "packages/a/knip.json", "vite.config.ts"]),
+      change(),
+      "this change edits knip.ts",
+      "untracked config files count",
+    );
+    fs.rmSync(path.join(dir, "knip.ts"));
+
+    git("mv", "knip.json", "renamed.json");
+    assert.equal(
+      change(),
+      "this change edits knip.json",
+      "a renamed config counts",
+    );
+    git("mv", "renamed.json", "knip.json");
+
+    fs.symlinkSync("knip.json", path.join(dir, ".knip.json"));
+    assert.equal(
+      change(),
+      "this change edits .knip.json",
+      "a symlinked config counts",
+    );
+    fs.rmSync(path.join(dir, ".knip.json"));
+
+    fs.writeFileSync(
+      path.join(dir, "sub", "knip.json"),
+      '{"entry": 5}',
+      "utf8",
+    );
+    assert.equal(
+      change(path.join(dir, "sub")),
+      "this change edits knip.json",
+      "a nested root",
+    );
+    assert.equal(change(), undefined);
+    git("restore", "sub/knip.json");
+
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(dir, "package.json"), "utf8"),
+    );
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ ...pkg, description: "changed" }, null, 2),
+      "utf8",
+    );
+    assert.equal(
+      change(),
       undefined,
+      "a package.json edit outside the knip field",
     );
-    assert.equal(at(["package.json"]), undefined);
     fs.writeFileSync(path.join(dir, "package.json"), "{", "utf8");
-    assert.equal(
-      at(["package.json"]),
-      "this change edits the knip field of package.json",
-    );
+    assert.equal(change(), "this change edits the knip field of package.json");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
