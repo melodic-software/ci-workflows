@@ -251,26 +251,26 @@ function mergePolicyFromExecution(
 ): StagePolicyEntry {
   return {
     enabled: execConfig.enabled ?? prevPolicy.enabled,
-    ...(execConfig.mode !== undefined
-      ? { mode: execConfig.mode }
-      : prevPolicy.mode === undefined
+    ...(execConfig.mode === undefined
+      ? prevPolicy.mode === undefined
         ? {}
-        : { mode: prevPolicy.mode }),
-    ...(execConfig.escalateOn !== undefined
-      ? { escalateOn: execConfig.escalateOn }
-      : prevPolicy.escalateOn === undefined
+        : { mode: prevPolicy.mode }
+      : { mode: execConfig.mode }),
+    ...(execConfig.escalateOn === undefined
+      ? prevPolicy.escalateOn === undefined
         ? {}
-        : { escalateOn: prevPolicy.escalateOn }),
-    ...(execConfig.skipPaths !== undefined
-      ? { skipPaths: execConfig.skipPaths }
-      : prevPolicy.skipPaths === undefined
+        : { escalateOn: prevPolicy.escalateOn }
+      : { escalateOn: execConfig.escalateOn }),
+    ...(execConfig.skipPaths === undefined
+      ? prevPolicy.skipPaths === undefined
         ? {}
-        : { skipPaths: prevPolicy.skipPaths }),
+        : { skipPaths: prevPolicy.skipPaths }
+      : { skipPaths: execConfig.skipPaths }),
     ...pickStageExtensionPolicyFields(execConfig, prevPolicy),
   };
 }
 
-function normalizeStageKey(stageId: string): string {
+export function normalizeStageKey(stageId: string): string {
   if (stageId === "specVerify") return "spec-verify";
   if (stageId === "mutationTesting") return "mutation-testing";
   if (stageId === "scanArchitecture") return "architecture-scanning";

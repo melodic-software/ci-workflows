@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   applyVerifierRoutingPolicy,
   CAPABILITY_TIERS,
@@ -344,5 +345,55 @@ test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stage
   assert.equal(
     parsed.execution.stages["architecture-scanning"]?.profile?.capabilityTier,
     "frontier",
+  );
+});
+
+test("execution.stages normalizes scanArchitecture, mutationTesting, and specVerify aliases into canonical stage policies", () => {
+  const disabled = loadConfigStrict({
+    schemaVersion: 1,
+    execution: {
+      stages: {
+        scanArchitecture: { mode: "off", maxOpenIssues: 2 },
+        mutationTesting: { enabled: false },
+        specVerify: { mode: "off" },
+      },
+    },
+  });
+
+  assert.equal(disabled.stages["architecture-scanning"]?.mode, "off");
+  assert.equal(disabled.stages["architecture-scanning"]?.maxOpenIssues, 2);
+  assert.equal(disabled.execution.stages["architecture-scanning"]?.mode, "off");
+  assert.equal(Object.hasOwn(disabled.stages, "scanArchitecture"), false);
+  assert.equal(
+    Object.hasOwn(disabled.execution.stages, "scanArchitecture"),
+    false,
+  );
+
+  assert.equal(disabled.stages["mutation-testing"]?.enabled, false);
+  assert.equal(disabled.execution.stages["mutation-testing"]?.enabled, false);
+  assert.equal(Object.hasOwn(disabled.stages, "mutationTesting"), false);
+  assert.equal(
+    Object.hasOwn(disabled.execution.stages, "mutationTesting"),
+    false,
+  );
+
+  assert.equal(disabled.stages["spec-verify"]?.mode, "off");
+
+  const overridden = loadConfigStrict({
+    schemaVersion: 1,
+    execution: {
+      stages: {
+        scanArchitecture: { enabled: false },
+      },
+    },
+    stages: {
+      scanArchitecture: { enabled: true },
+    },
+  });
+
+  assert.equal(overridden.stages["architecture-scanning"]?.enabled, true);
+  assert.equal(
+    overridden.execution.stages["architecture-scanning"]?.enabled,
+    true,
   );
 });
