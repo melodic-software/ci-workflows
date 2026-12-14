@@ -317,10 +317,22 @@ jobs:
             --target "$TARGET" \
             --target-root .target
 
+      - name: Advance the target's ci-workflows lock
+        id: advance-lock
+        if: steps.merge-queue.outputs.queued != 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/repin-actions-lock
+        with:
+          command: advance
+          path: .target
+          token: ${{ github.token }}
+
       - name: Build reviewed sync PR body
         if: steps.merge-queue.outputs.queued != 'true'
         uses: $/.github/actions/build-sync-pr-body
         with:
+          lock-advanced: ${{ steps.advance-lock.outputs.changed }}
           manifest: ${{ inputs.manifest }}
           pr-body: ${{ github.workspace }}/.standards-sync-pr-body.md
           refs: ${{ inputs.refs }}
@@ -415,3 +427,9 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           printf 'Non-blocking sync handoff for %s: PR #%s (%s, operation: %s, merge-queue state: %s).\n' \
             "$TARGET" "$PR_NUMBER" "$PR_URL" "$OPERATION" "$queue_state" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fail when the lock could not be advanced
+        if: steps.advance-lock.outcome == 'failure'
+        run: |
+          echo "::error::This target's melodic-software/ci-workflows lock was left as committed; see the step that advances it. This log is public, so the names stay out of it: run repin-actions-lock/relock.sh advance in the target with RELOCK_SHOW_DETAILS=true and RELOCK_LOCK_BIN set to the gh-actions-lock binary. Its components synced as usual."
+          exit 1

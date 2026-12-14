@@ -49,6 +49,9 @@ fi
     --source-root .standards-src \
     --manifest "$MANIFEST" \
     --target "$TARGET"
+  if [[ "${LOCK_ADVANCED:-}" == 'true' ]]; then
+    printf "\nAlso advances the locked \`melodic-software/ci-workflows\` commit in \`.github/workflows/actions.lock\` to its current \`main\`. No third-party tag in the lock moves.\n"
+  fi
   printf '\n## Verification\n\n'
   printf 'Review and merge this PR normally. '
   printf 'Do not hand-edit these managed files downstream; change their standards source instead.\n\n'

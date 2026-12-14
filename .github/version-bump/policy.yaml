@@ -161,6 +161,22 @@ tools:
       - path: .jobs["check-windows"].env.GOLANGCI_LINT_SHA256
         digest: {asset: 'golangci-lint-{version}-windows-amd64.zip'}
 
+  gh-actions-lock:
+    class: third-party
+    cooldownDays: 1
+    line: major
+    file: .github/actions/repin-actions-lock/action.yml
+    version: .inputs.version.default
+    source: {type: github-release, repo: github/gh-actions-lock, tagPrefix: v}
+    verify:
+      attestation:
+        repo: github/gh-actions-lock
+        signerWorkflow: github/gh-actions-lock/.github/workflows/release.yml
+        assets: [linux-amd64]
+    fields:
+      - path: .inputs.sha256.default
+        digest: {assetFile: linux-amd64}
+
   yq:
     class: third-party
     line: major
