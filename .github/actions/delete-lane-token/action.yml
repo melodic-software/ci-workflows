@@ -1,8 +1,9 @@
-name: Revoke Lane Token
+name: Delete Lane Token
 description: >-
-  Revoke a lane installation token minted by request-lane-token, then read back
-  to confirm GitHub refuses it. Logs both HTTP statuses and only warns when the
-  revoke or the read-back fails, so the token expires within the hour instead.
+  Delete a lane installation token minted by request-lane-token, which revokes
+  it (DELETE /installation/token), then read back to confirm GitHub refuses it.
+  Logs both HTTP statuses and only warns when the revoke or the read-back
+  fails, so the token expires within the hour instead.
 
 inputs:
   token:

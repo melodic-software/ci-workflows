@@ -469,9 +469,9 @@ jobs:
           - name: Test request-lane-token action
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/request-lane-token/mint.test.sh
-          - name: Test revoke-lane-token action
+          - name: Test delete-lane-token action
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
-            run: bash .github/actions/revoke-lane-token/revoke.test.sh
+            run: bash .github/actions/delete-lane-token/revoke.test.sh
           - name: Test change-detection matcher
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/detect-changes/match.test.sh

@@ -182,5 +182,5 @@ else
   echo "SKIP: curl not installed; real curl argument check not run"
 fi
 
-echo "revoke-lane-token tests: PASS=$PASS FAIL=$FAIL"
+echo "delete-lane-token tests: PASS=$PASS FAIL=$FAIL"
 [[ "$FAIL" -eq 0 ]]
