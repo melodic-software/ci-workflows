@@ -141,6 +141,8 @@ test("value rule covers raw line breaks, NBSP, spaced quotes and double-encoded 
     }
     const ndjson = '"x-access-token:"\n123\n"x-access-token:" \n"next"';
     assert.equal(redactSensitiveTokens(ndjson), ndjson);
+    const mixed = 'log x-access-token:\n{"a":1}\nlog x-access-token:\r\n[1,2]';
+    assert.equal(redactSensitiveTokens(mixed), mixed);
   }
 });
 
