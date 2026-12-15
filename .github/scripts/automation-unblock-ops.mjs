@@ -56,7 +56,7 @@ export function sanitizeFallback(value, maxLen) {
     .replace(/[\r\n]+/gu, " ")
     .replace(/`/gu, "'")
     .replace(/@/gu, "@\u200B")
-    .replace(/<!--|-->/gu, "")
+    .replace(/</gu, "&lt;")
     .trim()
     .slice(0, maxLen);
 }
