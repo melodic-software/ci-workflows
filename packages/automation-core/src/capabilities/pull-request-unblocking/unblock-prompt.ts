@@ -1,6 +1,6 @@
 import type { JudgeProvenance, PrSnapshotIR } from "#shared/kernel/index.ts";
 import {
-  dualReadStickyMarker,
+  listStickyMarkers,
   renderStickyCard,
   renderUnblockStickyComment,
   type StickyCardLink,
@@ -39,25 +39,23 @@ export interface UnblockMarkerLookup {
 }
 
 /**
- * Locate the newest unblock status sticky comment, dual-reading canonical
+ * Locate the newest unblock round marker, dual-reading canonical
  * `<!-- automation-unblock-pull-request -->` and legacy `<!-- factory-unblock-status -->`.
+ * Only a marker whose `:v1` meta carries both `sha` and a positive integer
+ * `attempt` counts; other markers, such as the rendered comment's card, are
+ * skipped, and a comment with no counted marker falls through to older ones.
  */
 export function parseLatestUnblockMarker(
   commentBodies: readonly string[],
 ): UnblockMarkerLookup {
   for (let index = commentBodies.length - 1; index >= 0; index -= 1) {
     const body = commentBodies[index] ?? "";
-    const match = dualReadStickyMarker(body, "unblock-pull-request");
-    if (match.found) {
-      const attemptRaw = Number(match.meta.attempt ?? "");
-      return {
-        found: true,
-        source: match.source,
-        ...(Number.isFinite(attemptRaw) && attemptRaw > 0
-          ? { attempt: Math.trunc(attemptRaw) }
-          : {}),
-        ...(match.meta.sha === undefined ? {} : { sha: match.meta.sha }),
-      };
+    for (const match of listStickyMarkers(body, "unblock-pull-request")) {
+      const attempt = Number(match.meta.attempt ?? "");
+      const sha = match.meta.sha;
+      if (sha && Number.isInteger(attempt) && attempt > 0) {
+        return { found: true, source: match.source, attempt, sha };
+      }
     }
   }
   return { found: false, source: "none" };

@@ -112,8 +112,21 @@ test("thread resolution safeguards manual threads and dual-reads unblock markers
   assert.match(card, /<details>/);
   assert.equal(parseLatestUnblockMarker([card]).source, "automation");
   assert.equal(
-    parseLatestUnblockMarker(["<!-- factory-unblock-status -->\nlegacy"])
-      .source,
+    parseLatestUnblockMarker([
+      "<!-- factory-unblock-status -->\n<!-- factory-unblock-status:v1 sha=abc attempt=2 -->\nlegacy",
+    ]).source,
     "factory",
   );
+  assert.equal(
+    parseLatestUnblockMarker([
+      "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 status=unblocked round=1 sha=abc -->",
+    ]).found,
+    false,
+  );
+  const fellThrough = parseLatestUnblockMarker([
+    "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=abc attempt=1 -->",
+    "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 status=push-failed round=2 sha=def -->",
+  ]);
+  assert.equal(fellThrough.sha, "abc");
+  assert.equal(fellThrough.attempt, 1);
 });

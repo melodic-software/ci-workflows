@@ -185,6 +185,32 @@ function scanArbitraryMarker(lines: readonly string[]): StickyMarkerMatch {
   return { found: false, source: "none", meta: {} };
 }
 
+/** List every canonical or legacy sticky marker for a capability, in body order. */
+export function listStickyMarkers(
+  body: string,
+  capability: string,
+): readonly StickyMarkerMatch[] {
+  const lines = body.split(/\r?\n/);
+  const probes = buildProbeTags(capability);
+  const matches: StickyMarkerMatch[] = [];
+  lines.forEach((rawLine, index) => {
+    const line = rawLine.trim();
+    const probe = probes.find(({ tag }) => line === `<!-- ${tag} -->`);
+    if (probe === undefined) {
+      return;
+    }
+    const metaRegex = new RegExp(`^<!-- ${probe.tag}:v1 ([^\\n]+) -->$`);
+    const metaMatch = metaRegex.exec(lines[index + 1]?.trim() ?? "");
+    matches.push({
+      found: true,
+      source: probe.source,
+      markerTag: probe.tag,
+      meta: metaMatch?.[1] === undefined ? {} : parseMetaPairs(metaMatch[1]),
+    });
+  });
+  return matches;
+}
+
 /**
  * Dual-read sticky comment markers, checking canonical `automation-<capability>`
  * first and falling back to legacy Wave 1-2 `factory-*` markers.
