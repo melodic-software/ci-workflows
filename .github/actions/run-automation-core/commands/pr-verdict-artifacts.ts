@@ -11,6 +11,7 @@ import {
   type PartitionVerdictEntry,
   type SpecArtifactData,
 } from "#automation-core";
+import { toStringArray } from "./pr-verdict-normalize.ts";
 
 const LEG_PRIORITY: Readonly<Record<string, number>> = Object.freeze({
   fallback: 3,
@@ -53,16 +54,16 @@ function readLegRecord(jsonlPath: string, attempt: number): LegRecord {
 
 /**
  * The class that decides for a partition: any class that isn't a quota stop wins, and a quota
- * class counts only when every leg that should have run left a current record of one.
+ * class counts only when every leg that should have run left a record of one. A fallback leg that
+ * failed always runs again, so its record must come from this attempt.
  */
 function resolvePartitionFailureClass(
   primary: LegRecord | undefined,
   latestFallback: LegRecord | undefined,
+  runAttempt: number,
 ): string | null {
   const fallback =
-    latestFallback && latestFallback.attempt >= (primary?.attempt ?? 0)
-      ? latestFallback
-      : undefined;
+    latestFallback?.attempt === runAttempt ? latestFallback : undefined;
   const classes = [primary, fallback].flatMap((leg) =>
     leg ? [leg.failureClass] : [],
   );
@@ -80,6 +81,38 @@ function resolvePartitionFailureClass(
 export interface PartitionArtifactSpec {
   readonly id: string;
   readonly partitionId: string;
+}
+
+export function readPartitionSummary(
+  payload: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  if (
+    payload.partitionSummaryFile &&
+    existsSync(String(payload.partitionSummaryFile))
+  ) {
+    return JSON.parse(
+      readFileSync(String(payload.partitionSummaryFile), "utf8"),
+    ) as Record<string, unknown>;
+  }
+  return payload.partitionSummary &&
+    typeof payload.partitionSummary === "object" &&
+    !Array.isArray(payload.partitionSummary)
+    ? (payload.partitionSummary as Record<string, unknown>)
+    : { partitions: [], coverage_mode: "full" };
+}
+
+export function listPartitions(summary: Readonly<Record<string, unknown>>) {
+  const entries = Array.isArray(summary.partitions) ? summary.partitions : [];
+  return entries.map((entry) => {
+    const rec = (entry ?? {}) as Record<string, unknown>;
+    return {
+      id: String(rec.id ?? ""),
+      partitionId: String(rec.partitionId ?? `p${String(rec.id ?? "")}`),
+      ...(Array.isArray(rec.requiredFilesReviewed)
+        ? { requiredFilesReviewed: toStringArray(rec.requiredFilesReviewed) }
+        : {}),
+    };
+  });
 }
 
 export interface LoadedPrVerdictArtifacts {
@@ -148,7 +181,7 @@ export function loadPrVerdictArtifacts(params: {
     stage: string,
     id: string,
   ): string | null => {
-    if (otelEntries.length === 0) return null;
+    if (partitions.length < 2) return null;
     const escapedStage = stage.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const escapedId = String(id).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const pattern = new RegExp(
@@ -169,7 +202,11 @@ export function loadPrVerdictArtifacts(params: {
         attempt,
       );
     }
-    return resolvePartitionFailureClass(latest.primary, latest.fallback);
+    return resolvePartitionFailureClass(
+      latest.primary,
+      latest.fallback,
+      maxAttempt,
+    );
   };
 
   const codeVerdictsByPartition: Record<string, PartitionVerdictEntry | null> =

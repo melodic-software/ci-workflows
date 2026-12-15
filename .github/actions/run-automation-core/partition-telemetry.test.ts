@@ -1,27 +1,25 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
-import os from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
-import { reducePrPipelineVerdicts } from "#automation-core";
 import { executeCommandAsync } from "./cli.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
-const STAGE = "code-review";
-
-interface Leg {
-  readonly partition: string;
-  readonly leg: "primary" | "fallback";
-  readonly failureClass?: string;
-  readonly handoff?: boolean;
-  readonly fallbackReason?: string;
-  readonly attempt?: number;
-}
-
-const { parseWorkflow } = createRequire(import.meta.url)(
+const HEAD = "a".repeat(40);
+const RUN_ATTEMPT = 2;
+const load = createRequire(import.meta.url);
+const { makeTemporaryDirectory } = load(
+  path.join(ROOT, ".github/scripts/temporary-directories.cjs"),
+);
+const { parseWorkflow } = load(
   path.join(ROOT, ".github/scripts/workflow-yaml.cjs"),
 );
 const telemetryInputs: Record<string, string> = parseWorkflow(
@@ -30,17 +28,49 @@ const telemetryInputs: Record<string, string> = parseWorkflow(
   (step: { id?: string }) => step.id === "emit-telemetry",
 ).with;
 
+type Stage = "code-review" | "security-review";
+
+interface Leg {
+  readonly partition: string;
+  readonly leg: "primary" | "fallback";
+  readonly failureClass: string;
+  readonly handoff?: boolean;
+  readonly fallbackReason?: string;
+  readonly attempt?: number;
+  readonly appended?: string;
+}
+
+const primary = (partition: string, failureClass: string, more = {}): Leg => ({
+  partition,
+  leg: "primary",
+  failureClass,
+  handoff: true,
+  ...more,
+});
+const fallback = (partition: string, failureClass: string, more = {}): Leg => ({
+  partition,
+  leg: "fallback",
+  failureClass,
+  fallbackReason: "limit-stop",
+  ...more,
+});
+const limited = (partition: string, more = {}) => [
+  primary(partition, "rate-limit", more),
+  fallback(partition, "rate-limit", more),
+];
+
 /** Writes the telemetry artifact a leg uploads, with the inputs the workflow passes. */
-async function emit(otelDir: string, leg: Leg) {
+async function emit(otelDir: string, stage: Stage, leg: Leg) {
   const legId = `p${leg.partition}-${leg.leg}`;
-  const attempt = String(leg.attempt ?? 1);
+  const attempt = String(leg.attempt ?? RUN_ATTEMPT);
   const artifact = path.join(
     otelDir,
-    `automation-otel-${STAGE}-${legId}-${attempt}`,
+    `automation-otel-${stage}-${legId}-${attempt}`,
   );
   const input = (name: string) =>
     (telemetryInputs[name] ?? "").replace(/^.*inputs\.leg-id.*$/u, legId);
   const payloadFile = path.join(artifact, "payload.json");
+  const telemetryFile = path.join(artifact, "telemetry.jsonl");
   const staged = spawnSync(
     process.execPath,
     [
@@ -52,18 +82,18 @@ async function emit(otelDir: string, leg: Leg) {
     {
       env: {
         PIPELINE_NAME: "run-agent-stage",
-        STAGE,
+        STAGE: stage,
         LEG_ID: input("leg-id"),
         PARTITION_ID: input("partition-id"),
         TASK_RESULT: "failure",
-        FAILURE_CLASS: leg.failureClass ?? "",
-        HANDOFF: String(leg.handoff ?? leg.leg === "primary"),
+        FAILURE_CLASS: leg.failureClass,
+        HANDOFF: String(leg.handoff ?? false),
         HANDOFF_REASON: "limit-stop",
         FALLBACK_REASON: leg.fallbackReason ?? "",
         RUN_ID: "1",
         RUN_ATTEMPT: attempt,
         GITHUB_REPOSITORY: "example/repo",
-        OTEL_FILE: path.join(artifact, "telemetry.jsonl"),
+        OTEL_FILE: telemetryFile,
         LIFECYCLE_FILE: path.join(artifact, "lifecycle-event.v1.jsonl"),
         ROLLUP_FILE: path.join(artifact, "rollup.jsonl"),
         PAYLOAD_FILE: payloadFile,
@@ -77,106 +107,196 @@ async function emit(otelDir: string, leg: Leg) {
     workspaceDir: ROOT,
     payloadFile,
   });
+  if (leg.appended) appendFileSync(telemetryFile, leg.appended);
 }
 
-async function emitAll(t: TestContext, legs: readonly Leg[]) {
-  const otelDir = mkdtempSync(path.join(os.tmpdir(), "partition-telemetry-"));
-  t.after(() => rmSync(otelDir, { recursive: true, force: true }));
-  for (const leg of legs) {
-    await emit(otelDir, leg);
-  }
+async function emitAll(t: TestContext, stage: Stage, legs: readonly Leg[]) {
+  const otelDir: string = makeTemporaryDirectory("partition-telemetry-", t);
+  for (const leg of legs) await emit(otelDir, stage, leg);
   return otelDir;
 }
 
-const primary = (partition: string, failureClass?: string, more = {}): Leg => ({
-  partition,
-  leg: "primary",
-  ...(failureClass ? { failureClass } : {}),
-  ...more,
-});
-const fallback = (
-  partition: string,
-  failureClass?: string,
-  more = {},
-): Leg => ({
-  partition,
-  leg: "fallback",
-  fallbackReason: "limit-stop",
-  ...(failureClass ? { failureClass } : {}),
-  ...more,
-});
+interface ReviewOptions {
+  readonly stage?: Stage;
+  readonly ids?: readonly string[];
+  readonly rows?: string;
+  readonly verdicts?: Readonly<Record<string, string>>;
+  readonly sameRepo?: boolean;
+  readonly switches?: object;
+}
 
-test("every handed-off partition of a split review gets a fallback leg", async (t) => {
-  const otelDir = await emitAll(t, [
-    primary("01", "rate-limit"),
-    primary("02", "shell-failed", { handoff: false }),
-    primary("03", "schema-invalid"),
-  ]);
+/** Stages the reduce payload and reduces it, as `review-pull-request.yml` does. */
+async function review(
+  t: TestContext,
+  legs: readonly Leg[],
+  {
+    stage = "code-review",
+    ids = ["01", "02"],
+    rows = "primary,success,,,;fallback,skipped,,,",
+    verdicts = {},
+    sameRepo = true,
+    switches = {},
+  }: ReviewOptions = {},
+) {
+  const otelDir = await emitAll(t, stage, legs);
+  const tmp: string = makeTemporaryDirectory("partition-review-", t);
+  const outputsDir = path.join(tmp, "outputs");
+  mkdirSync(outputsDir);
+  for (const [id, verdict] of Object.entries(verdicts)) {
+    writeFileSync(
+      path.join(
+        outputsDir,
+        `automation-structured-output-${stage}-p${id}-primary-${RUN_ATTEMPT}.json`,
+      ),
+      JSON.stringify({
+        verdict,
+        head_sha: HEAD,
+        partition_id: `p${id}`,
+        coverage_mode: "partitioned",
+        files_reviewed: ["a.ts"],
+        summary: "Reviewed.",
+        findings: [],
+      }),
+    );
+  }
+  const partitions = ids.map((id) => ({ id, partitionId: `p${id}` }));
+  const payloadFile = path.join(tmp, "payload.json");
+  const { runPrPayloadAction } = await import(
+    String(path.join(ROOT, ".github/scripts/stage-pr-payloads.mjs"))
+  );
+  const isCode = stage === "code-review";
+  runPrPayloadAction("pr-reduce-payload", {
+    HEAD_SHA: HEAD,
+    CTX_RESULT: "success",
+    STAGE: "all",
+    RUN_CODE: String(isCode),
+    RUN_SEC: String(!isCode),
+    SPEC_SKIP: "true",
+    RUN_ATTEMPT: String(RUN_ATTEMPT),
+    PARTITION_SUMMARY_JSON: JSON.stringify({
+      coverage_mode: "partitioned",
+      partitions,
+    }),
+    OUTPUTS_DIR: outputsDir,
+    OTEL_DIR: otelDir,
+    COMMENTS_FILE: path.join(tmp, "comments.json"),
+    [isCode ? "CODE_LEGS" : "SEC_LEGS"]: rows,
+    IS_SAME_REPO: String(sameRepo),
+    SWITCH_FLAGS: JSON.stringify(switches),
+    REDUCE_PAYLOAD: payloadFile,
+  });
+  const payload = JSON.parse(readFileSync(payloadFile, "utf8"));
+  const { outputs } = await executeCommandAsync({
+    command: "reduce-pr-verdicts",
+    workspaceDir: ROOT,
+    payloadFile,
+  });
+  const loaded = loadPrVerdictArtifacts({
+    partitions,
+    outputsDir,
+    otelDir,
+    runAttempt: String(RUN_ATTEMPT),
+  });
+  return {
+    classes: isCode
+      ? loaded.codePartitionFailureClasses
+      : loaded.securityPartitionFailureClasses,
+    asksCodex: isCode ? payload.needCodeReview : payload.needSecurityReview,
+    outcome: JSON.parse(outputs["result-json"] ?? "{}").pipelineOutcome,
+  };
+}
+
+async function select(
+  t: TestContext,
+  legs: readonly Leg[],
+  ids: readonly string[],
+  prior: object,
+) {
   const { selectPendingPartitionsPlan } = await import(
     String(path.join(ROOT, ".github/scripts/partitioned-leg-ops.mjs"))
   );
-  const plan = selectPendingPartitionsPlan({
-    stage: STAGE,
+  return selectPendingPartitionsPlan({
+    stage: "code-review",
     priorLeg: "primary",
-    priorResult: "failure",
     partitionMatrixJson: JSON.stringify({
-      partition: [{ id: "01" }, { id: "02" }, { id: "03" }],
+      partition: ids.map((id) => ({ id })),
     }),
-    otelDir,
+    otelDir: await emitAll(t, "code-review", legs),
+    runAttempt: String(RUN_ATTEMPT),
+    ...prior,
   });
+}
+
+test("every handed-off partition of a split review gets a fallback leg", async (t) => {
+  const plan = await select(
+    t,
+    [
+      primary("01", "rate-limit"),
+      primary("02", "shell-failed", { handoff: false }),
+      primary("03", "schema-invalid"),
+    ],
+    ["01", "02", "03"],
+    { priorResult: "success", priorHandoff: "true" },
+  );
   assert.deepEqual(plan.pending, [{ id: "01" }, { id: "03" }]);
   assert.equal(plan.fallbackReason, "limit-stop");
 });
 
-function reduce(
-  otelDir: string,
-  ids: readonly string[],
-  legClasses: readonly string[] = [],
-) {
-  const partitions = ids.map((id) => ({ id, partitionId: `p${id}` }));
-  const { codePartitionFailureClasses } = loadPrVerdictArtifacts({
-    partitions,
-    outputsDir: "",
-    otelDir,
-    runAttempt: "2",
+test("one partition gets a fallback leg when its primary job handed off", async (t) => {
+  const earlier = primary("01", "shell-failed", { attempt: 1, handoff: false });
+  for (const [record, priorResult, priorHandoff, reason] of [
+    [earlier, "success", "true", "auth"],
+    [primary("01", "rate-limit"), "failure", "true", "limit-stop"],
+    [primary("01", "shell-failed", { handoff: false }), "failure", "false", ""],
+  ] as const) {
+    const plan = await select(t, [record], ["01"], {
+      priorResult,
+      priorHandoff,
+      priorHandoffReason: "auth",
+    });
+    assert.equal(plan.run, reason !== "");
+    assert.equal(plan.fallbackReason, reason);
+  }
+});
+
+for (const stage of ["code-review", "security-review"] as const) {
+  test(`a split ${stage} whose every leg hit a limit counts as a limit stop`, async (t) => {
+    const legs = [
+      primary("01", "rate-limit"),
+      fallback("01", "credit-stop"),
+      ...limited("02"),
+    ];
+    assert.deepEqual(await review(t, legs, { stage }), {
+      classes: { p01: "credit-stop", p02: "rate-limit" },
+      asksCodex: true,
+      outcome: "pass",
+    });
   });
-  const { pipelineOutcome } = reducePrPipelineVerdicts({
-    headSha: "a".repeat(40),
-    ctxResult: "success",
-    stage: STAGE,
-    runCodeReview: true,
-    runSecurityReview: false,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
-    partitions,
-    expectedCoverageMode: "full",
-    isSameRepo: true,
-    codexFallback: {
-      codePartitionFailureClasses,
-      codeLegOutcomes: legClasses.map((failureClass, index) => ({
-        leg: index === 0 ? "primary" : "fallback",
-        result: "failure",
-        failureClass,
-      })),
-    },
-    degradation: { isSameRepo: true },
-  });
-  return { classes: codePartitionFailureClasses, pipelineOutcome };
 }
 
-const LIMITED = [primary("02", "rate-limit"), fallback("02", "rate-limit")];
-
-test("a split review whose every leg hit a limit counts as a limit stop", async (t) => {
-  const otelDir = await emitAll(t, [
-    primary("01", "rate-limit"),
-    fallback("01", "credit-stop"),
-    ...LIMITED,
-  ]);
-  assert.deepEqual(reduce(otelDir, ["01", "02"]), {
-    classes: { p01: "credit-stop", p02: "rate-limit" },
-    pipelineOutcome: "pass",
+test("a split review asks Codex when only some partitions hit a limit", async (t) => {
+  const reduced = await review(t, limited("01"), {
+    verdicts: { "02": "pass" },
+    rows: "primary,failure,rate-limit,rate-limit,true;fallback,success,,,",
   });
+  assert.equal(reduced.asksCodex, true);
+  assert.equal(reduced.outcome, "pass");
+});
+
+test("a split review asks Codex when its provider is off", async (t) => {
+  const reduced = await review(t, [], {
+    switches: { codeProviderDisabled: true },
+  });
+  assert.equal(reduced.asksCodex, true);
+});
+
+test("a split review with every verdict doesn't ask Codex", async (t) => {
+  const reduced = await review(t, limited("01"), {
+    verdicts: { "01": "pass", "02": "pass" },
+    rows: "primary,failure,rate-limit,rate-limit,true;fallback,skipped,,,",
+  });
+  assert.equal(reduced.asksCodex, false);
+  assert.equal(reduced.outcome, "pass");
 });
 
 const BLOCKING: readonly [string, readonly Leg[], string | undefined][] = [
@@ -198,29 +318,40 @@ const BLOCKING: readonly [string, readonly Leg[], string | undefined][] = [
   ["no record", [], undefined],
   [
     "a primary record with no class",
-    [primary("01"), fallback("01", "rate-limit")],
+    [primary("01", ""), fallback("01", "rate-limit")],
     undefined,
   ],
   [
     "a fallback record with no class",
-    [primary("01", "rate-limit"), fallback("01")],
+    [primary("01", "rate-limit"), fallback("01", "")],
     undefined,
   ],
   ["no fallback record", [primary("01", "rate-limit")], undefined],
   ["no primary record", [fallback("01", "rate-limit")], undefined],
   [
-    "a fallback record older than the primary one",
+    "a record that ends in a broken line",
     [
-      primary("01", "rate-limit", { attempt: 2 }),
-      fallback("01", "rate-limit", { attempt: 1 }),
+      primary("01", "rate-limit"),
+      fallback("01", "rate-limit", { appended: "{\n" }),
     ],
     undefined,
   ],
+  ["only earlier records", limited("01", { attempt: 1 }), undefined],
   [
-    "a refused primary on an earlier attempt than the fallback",
+    "an earlier fallback record",
+    [primary("01", "rate-limit"), fallback("01", "rate-limit", { attempt: 1 })],
+    undefined,
+  ],
+  [
+    "an earlier fallback record for a missing credential",
+    [fallback("01", "rate-limit", { attempt: 1, fallbackReason: "no-key" })],
+    undefined,
+  ],
+  [
+    "an earlier refused primary and a limited fallback",
     [
       primary("01", "schema-invalid", { attempt: 1 }),
-      fallback("01", "rate-limit", { attempt: 2 }),
+      fallback("01", "rate-limit"),
     ],
     "schema-invalid",
   ],
@@ -228,37 +359,54 @@ const BLOCKING: readonly [string, readonly Leg[], string | undefined][] = [
 
 for (const [name, legs, failureClass] of BLOCKING) {
   test(`one partition with ${name} fails a split review`, async (t) => {
-    const otelDir = await emitAll(t, [...legs, ...LIMITED]);
-    const { classes, pipelineOutcome } = reduce(otelDir, ["01", "02"]);
-    assert.equal(classes.p01, failureClass);
-    assert.equal(pipelineOutcome, "fail");
+    const reduced = await review(t, [...legs, ...limited("02")]);
+    assert.equal(reduced.classes.p01, failureClass);
+    assert.equal(reduced.asksCodex, false);
+    assert.equal(reduced.outcome, "fail");
   });
 }
 
+test("a split review with findings or from a fork fails beside a limit stop", async (t) => {
+  const findings = await review(t, limited("01"), {
+    verdicts: { "02": "changes-requested" },
+  });
+  assert.equal(findings.outcome, "fail");
+  const fork = await review(t, [...limited("01"), ...limited("02")], {
+    sameRepo: false,
+  });
+  assert.equal(fork.asksCodex, true);
+  assert.equal(fork.outcome, "fail");
+});
+
 test("the latest attempt of each leg up to this run's counts", async (t) => {
-  const otelDir = await emitAll(t, [
+  const { classes } = await review(t, [
     primary("01", "shell-failed", { attempt: 1, handoff: false }),
-    primary("01", "rate-limit", { attempt: 2 }),
-    fallback("01", "rate-limit", { attempt: 2 }),
+    ...limited("01"),
     primary("01", "auth", { attempt: 3 }),
+    ...limited("02"),
   ]);
-  assert.equal(reduce(otelDir, ["01"]).classes.p01, "rate-limit");
+  assert.equal(classes.p01, "rate-limit");
 });
 
 test("a fallback that ran because the first credential is missing counts alone", async (t) => {
-  const otelDir = await emitAll(t, [
+  const { classes } = await review(t, [
     fallback("01", "rate-limit", { fallbackReason: "no-key" }),
+    ...limited("02"),
   ]);
-  assert.equal(reduce(otelDir, ["01"]).classes.p01, "rate-limit");
+  assert.equal(classes.p01, "rate-limit");
 });
 
-test("with one partition an incomplete record leaves the decision to the leg outcomes", async (t) => {
-  const otelDir = await emitAll(t, [primary("01", "rate-limit")]);
-  for (const [fallbackClass, outcome] of [
-    ["rate-limit", "pass"],
-    ["auth", "fail"],
+test("with one partition the leg outcomes decide, not the records", async (t) => {
+  for (const [legs, fallbackClass, outcome] of [
+    [limited("01"), "auth", "fail"],
+    [[primary("01", "auth", { attempt: 1 })], "rate-limit", "pass"],
   ] as const) {
-    const reduced = reduce(otelDir, ["01"], ["rate-limit", fallbackClass]);
-    assert.equal(reduced.pipelineOutcome, outcome);
+    const reduced = await review(t, legs, {
+      ids: ["01"],
+      rows: `primary,failure,rate-limit,rate-limit,true;fallback,failure,${fallbackClass},${fallbackClass},`,
+    });
+    assert.deepEqual(reduced.classes, {});
+    assert.equal(reduced.asksCodex, outcome === "pass");
+    assert.equal(reduced.outcome, outcome);
   }
 });
