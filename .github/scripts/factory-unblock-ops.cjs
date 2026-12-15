@@ -22,6 +22,7 @@ const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const MAX_PUSH_FAILURES_PER_HEAD = 2;
 const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
+const DEFAULT_PIPELINE_WORKFLOW = "factory-pr-pipeline.yml";
 
 function isTrustedBotComment(comment) {
   const baseLogin = String(comment?.user?.login || "")
@@ -57,6 +58,59 @@ function sanitizeFallback(value, maxLen) {
     .replace(/<!--|-->/gu, "")
     .trim()
     .slice(0, maxLen);
+}
+
+function isMissingPipelineVerdict(unblockContext, headSha) {
+  const checks = unblockContext?.failingChecks;
+  if (!Array.isArray(checks) || checks.length === 0) return false;
+  if (String(unblockContext.headSha || "").toLowerCase() !== headSha) {
+    return false;
+  }
+  if ((unblockContext.reviewFindings || []).length > 0) return false;
+  if ((unblockContext.unresolvedThreads || []).length > 0) return false;
+  const missingVerdict = new RegExp(
+    String.raw`\bno successful [\w.-]+ status on ${headSha}\b`,
+    "u",
+  );
+  return checks.every((check) =>
+    missingVerdict.test(String(check?.excerpt || "")),
+  );
+}
+
+async function findSupersedingPipelineRun({ github, context, core, env }) {
+  const headSha = String(env.OLD_HEAD_SHA || "")
+    .trim()
+    .toLowerCase();
+  if (!SHA_RE.test(headSha) || !env.CONTEXT_FILE) return null;
+  let unblockContext;
+  try {
+    unblockContext = JSON.parse(fs.readFileSync(env.CONTEXT_FILE, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isMissingPipelineVerdict(unblockContext, headSha)) return null;
+  try {
+    const { data } = await github.rest.actions.listWorkflowRuns({
+      ...context.repo,
+      workflow_id: env.PIPELINE_WORKFLOW || DEFAULT_PIPELINE_WORKFLOW,
+      head_sha: headSha,
+      event: "pull_request",
+      per_page: 30,
+    });
+    return (
+      (data?.workflow_runs || []).find(
+        (run) =>
+          run?.event === "pull_request" &&
+          String(run.head_sha || "").toLowerCase() === headSha &&
+          (run.status !== "completed" || run.conclusion === "success"),
+      ) || null
+    );
+  } catch (err) {
+    core.info(
+      `Pipeline run lookup for ${headSha} failed; keeping the escalation: ${err.message || err}`,
+    );
+    return null;
+  }
 }
 
 async function resolveAllowlistedThreads({ github, core, env = process.env }) {
@@ -136,6 +190,17 @@ async function stageUnblockPublish({
           escalationReason || "unblock agent exceeded max-turns cap";
       } else if (data.status === "needs-human") {
         status = "needs-human";
+        const run = hasPatch
+          ? null
+          : await findSupersedingPipelineRun({ github, context, core, env });
+        if (run) {
+          status = "deferred";
+          escalationReason = "";
+          const state =
+            run.status === "completed" ? "succeeded" : `is ${run.status}`;
+          summary = `No escalation: the only failure is a missing pipeline verdict, and pull_request pipeline run ${run.id} for ${env.OLD_HEAD_SHA.slice(0, 12)} ${state}. The next required-checks run decides.`;
+          core.notice(summary);
+        }
       } else if (pushFailed) {
         status = "push-failed";
       } else if (env.PUSHED === "true" || resolvedThreadCount > 0) {
@@ -163,7 +228,8 @@ async function stageUnblockPublish({
     }
   }
 
-  const isRoundPost = env.ELIGIBLE === "true" && Boolean(env.MARKER);
+  const isRoundPost =
+    status !== "deferred" && env.ELIGIBLE === "true" && Boolean(env.MARKER);
   const isEscalatePost = !isRoundPost && env.SHOULD_ESCALATE === "true";
   const shouldPost =
     Number.isInteger(prNumber) &&
