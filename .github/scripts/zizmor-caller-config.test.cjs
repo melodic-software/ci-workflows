@@ -203,6 +203,13 @@ test("base is not the first parent: each candidate is read through the API, and 
   assert.match(
     result.calls[0],
     new RegExp(
+      `repos/octo/repo/contents/\\.github/zizmor\\.yaml\\?ref=${head}`,
+      "u",
+    ),
+  );
+  assert.match(
+    result.calls[1],
+    new RegExp(
       `repos/octo/repo/contents/\\.github/zizmor\\.yml\\?ref=${head}`,
       "u",
     ),
@@ -225,7 +232,7 @@ test("a rate-limited API read fails the job as a refused read, not a missing con
   assert.equal(result.calls.length, 1);
   assert.match(
     result.log,
-    /::error::GitHub refused the read of \.github\/zizmor\.yml at the base commit [0-9a-f]{40} \(a rate limit or server error\); re-run once it clears\./u,
+    /::error::GitHub refused the read of \.github\/zizmor\.yaml at the base commit [0-9a-f]{40} \(a rate limit or server error\); re-run once it clears\./u,
   );
   assert.doesNotMatch(result.log, /could not be read/u);
 });

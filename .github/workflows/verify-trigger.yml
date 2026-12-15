@@ -125,7 +125,7 @@ jobs:
           standards-path: ${{ steps.standards.outputs.path }}
           require-pr: "false"
           require-kind: human
-          lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID || vars.FACTORY_LANES_APP_SENDER_ID }}
+          lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID }}
           app-label: ${{ inputs.app-label }}
           app-field-name: ${{ inputs.app-field-name }}
           app-field-option-name: ${{ inputs.app-field-option-name }}
@@ -146,10 +146,9 @@ jobs:
           GATE_REASON: ${{ steps.gate.outputs.reason }}
           SWITCH_NAME: ${{ inputs.switch-name }}
           SWITCH_EXPECTED: ${{ inputs.switch-expected-value }}
-          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED || vars.FACTORY_LANES_ENABLED }}
-          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED }}
+          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED }}
+          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
           METERED_ON: ${{ vars.METERED_API_KEYS_ENABLED }}
-          LEGACY_API_OFF: ${{ vars.CLAUDE_API_KEYS_DISABLED }}
           NAMED_VAR: ${{ vars[inputs.switch-name] }}
         run: |
           set -euo pipefail
@@ -162,7 +161,7 @@ jobs:
             elif [[ -n "$SWITCH_EXPECTED" ]]; then
               [[ "$lanes_ok" == "true" && "$NAMED_VAR" == "$SWITCH_EXPECTED" ]] && switch_ok="true"
             elif [[ "$SWITCH_NAME" == "METERED_API_KEYS_ENABLED" ]]; then
-              [[ "$lanes_ok" == "true" && ( "$METERED_ON" == "true" || ( -z "$METERED_ON" && -n "$LEGACY_API_OFF" && "$LEGACY_API_OFF" != "true" ) ) ]] && switch_ok="true"
+              [[ "$lanes_ok" == "true" && "$METERED_ON" == "true" ]] && switch_ok="true"
             elif [[ "$SWITCH_NAME" == *_ENABLED ]]; then
               [[ "$lanes_ok" == "true" && "$NAMED_VAR" == "true" ]] && switch_ok="true"
             elif [[ "$lanes_ok" == "true" && "$NAMED_VAR" != "true" ]]; then

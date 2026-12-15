@@ -5,10 +5,8 @@ import { test } from "node:test";
 import { Ajv } from "ajv";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
-const COPIES = [
-  "packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json",
-  "packages/factory-core/src/slices/pr-pipeline/spec-verify.schema.json",
-];
+const SCHEMA_FILE =
+  "packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json";
 const read = (file: string) => readFileSync(path.join(REPO_ROOT, file), "utf8");
 
 const CRITERION = {
@@ -25,52 +23,47 @@ const artifact = (verdict: string, criteria: readonly object[]) => ({
   criteria_checked: criteria,
 });
 
-test("both engines have the same spec-verify output schema", () => {
-  const [automation, factory] = COPIES.map(read);
-  assert.equal(factory, automation);
-});
-
 test("a spec-verify pass needs every criterion to pass with proof", () => {
-  for (const file of COPIES) {
-    const validate = new Ajv({ strict: true }).compile(JSON.parse(read(file)));
-    const failed = { ...CRITERION, status: "fail", exit_code: 1 };
-    for (const [name, document, expected] of [
-      ["pass", artifact("pass", [CRITERION]), true],
-      ["fail", artifact("fail", [failed]), true],
-      [
-        "fail with blank evidence",
-        artifact("fail", [{ ...failed, evidence: " " }]),
-        false,
-      ],
-      [
-        "fail with a blank proof command",
-        artifact("fail", [{ ...failed, proof_command: " " }]),
-        false,
-      ],
-      ["skip with no criteria", artifact("skip", []), true],
-      ["pass with no criteria", artifact("pass", []), false],
-      [
-        "pass with a failed criterion",
-        artifact("pass", [{ ...CRITERION, status: "fail" }]),
-        false,
-      ],
-      [
-        "pass where only the second criterion failed",
-        artifact("pass", [CRITERION, { ...CRITERION, status: "fail" }]),
-        false,
-      ],
-      [
-        "pass with blank evidence",
-        artifact("pass", [{ ...CRITERION, evidence: "   " }]),
-        false,
-      ],
-      [
-        "pass with a blank proof command",
-        artifact("pass", [{ ...CRITERION, proof_command: " " }]),
-        false,
-      ],
-    ] as const) {
-      assert.equal(validate(document), expected, `${file}: ${name}`);
-    }
+  const validate = new Ajv({ strict: true }).compile(
+    JSON.parse(read(SCHEMA_FILE)),
+  );
+  const failed = { ...CRITERION, status: "fail", exit_code: 1 };
+  for (const [name, document, expected] of [
+    ["pass", artifact("pass", [CRITERION]), true],
+    ["fail", artifact("fail", [failed]), true],
+    [
+      "fail with blank evidence",
+      artifact("fail", [{ ...failed, evidence: " " }]),
+      false,
+    ],
+    [
+      "fail with a blank proof command",
+      artifact("fail", [{ ...failed, proof_command: " " }]),
+      false,
+    ],
+    ["skip with no criteria", artifact("skip", []), true],
+    ["pass with no criteria", artifact("pass", []), false],
+    [
+      "pass with a failed criterion",
+      artifact("pass", [{ ...CRITERION, status: "fail" }]),
+      false,
+    ],
+    [
+      "pass where only the second criterion failed",
+      artifact("pass", [CRITERION, { ...CRITERION, status: "fail" }]),
+      false,
+    ],
+    [
+      "pass with blank evidence",
+      artifact("pass", [{ ...CRITERION, evidence: "   " }]),
+      false,
+    ],
+    [
+      "pass with a blank proof command",
+      artifact("pass", [{ ...CRITERION, proof_command: " " }]),
+      false,
+    ],
+  ] as const) {
+    assert.equal(validate(document), expected, `${SCHEMA_FILE}: ${name}`);
   }
 });

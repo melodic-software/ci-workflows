@@ -13,3 +13,19 @@ export function zeroTurnErrorLines(params: {
       `::error::${problem.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}\n`,
   );
 }
+
+/**
+ * A leg whose structured output was refused before it stopped at a limit has the failure class
+ * `schema-invalid`, so its outcome message doesn't mention the limit. This warning does.
+ */
+export function refusedThenStoppedWarning(
+  failureClass: string | undefined,
+  handoffReason: string,
+  handoff: boolean,
+): string {
+  if (failureClass !== "schema-invalid" || handoffReason === "") return "";
+  const next = handoff
+    ? "the second credential runs next"
+    : "re-run all jobs once usage is available again";
+  return `::warning::the structured output was refused, then the leg stopped (${handoffReason}); ${next}\n`;
+}

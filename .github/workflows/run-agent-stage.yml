@@ -251,10 +251,9 @@ jobs:
         id: switches
         shell: bash
         env:
-          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED || vars.FACTORY_LANES_ENABLED }}
-          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED }}
+          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED }}
+          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
           METERED_ON: ${{ vars.METERED_API_KEYS_ENABLED }}
-          LEGACY_API_OFF: ${{ vars.CLAUDE_API_KEYS_DISABLED }}
           HAS_BYO: ${{ secrets.AGENT_CREDENTIAL != '' }}
           HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
@@ -267,7 +266,7 @@ jobs:
           lanes_ok="false"
           [[ "$ORG_ON" == "true" && ( -z "$REPO_ON" || "$REPO_ON" == "true" ) ]] && lanes_ok="true"
           metered="false"
-          [[ "$METERED_ON" == "true" || ( -z "$METERED_ON" && -n "$LEGACY_API_OFF" && "$LEGACY_API_OFF" != "true" ) ]] && metered="true"
+          [[ "$METERED_ON" == "true" ]] && metered="true"
           has_cred="false"
           if [[ "$lanes_ok" == "true" ]]; then
             case "$PROVIDER" in

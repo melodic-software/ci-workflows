@@ -1,6 +1,5 @@
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
-const FAILURE_MARKER_PATTERN =
-  /<!--\s*(?:automation|factory)-work-failure\b([^>]*?)-->/giu;
+const FAILURE_MARKER_PATTERN = /<!--\s*automation-work-failure\b([^>]*?)-->/giu;
 const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const FAILURE_MAX_ATTEMPTS = 2;
 const TRUSTED_FAILURE_MARKER_BOTS = new Set([

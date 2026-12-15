@@ -8,8 +8,8 @@ description: >-
 inputs:
   config-path:
     description: >-
-      Repository-relative path to `automation.json`, `.github/automation.json`,
-      or legacy `.factory.json`; empty probes the default precedence order.
+      Repository-relative path to `automation.json` or `.github/automation.json`;
+      empty probes the default precedence order.
     required: false
     default: ''
   mode:

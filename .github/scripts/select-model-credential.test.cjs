@@ -407,7 +407,7 @@ test("the action passes every input to the script and holds the job token back u
   }
 });
 
-test("the org switch holds the key off on true, alone or beside REVIEWS_KEY_EXHAUSTED", () => {
+test("the org switch holds the key off unless METERED_API_KEYS_ENABLED is true", () => {
   const off = (input, vars) =>
     select.leg({
       leg: "key",
@@ -415,18 +415,10 @@ test("the org switch holds the key off on true, alone or beside REVIEWS_KEY_EXHA
       credentialSet: "true",
       keyOff: String(evaluate(input, { vars }) ?? ""),
     }).outputs.present === "false";
-  const bare = `\${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' }}`;
-  const both = `\${{ vars.CLAUDE_API_KEYS_DISABLED == 'true' || vars.REVIEWS_KEY_EXHAUSTED == 'true' }}`;
-  for (const input of [bare, both]) {
-    assert.equal(off(input, {}), false, input);
-    assert.equal(off(input, { CLAUDE_API_KEYS_DISABLED: "false" }), false);
-    assert.equal(off(input, { CLAUDE_API_KEYS_DISABLED: "true" }), true);
-  }
-  assert.equal(off(both, { REVIEWS_KEY_EXHAUSTED: "true" }), true);
-  assert.equal(
-    off(both, { CLAUDE_API_KEYS_DISABLED: "false", REVIEWS_KEY_EXHAUSTED: "" }),
-    false,
-  );
+  const expr = `\${{ vars.METERED_API_KEYS_ENABLED != 'true' }}`;
+  assert.equal(off(expr, {}), true);
+  assert.equal(off(expr, { METERED_API_KEYS_ENABLED: "false" }), true);
+  assert.equal(off(expr, { METERED_API_KEYS_ENABLED: "true" }), false);
 });
 
 test("select.cjs exports HANDOFF_REASONS for the plugin-eval credential legs", () => {

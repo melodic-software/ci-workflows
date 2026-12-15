@@ -78,7 +78,7 @@ test("failing check normalizer applies D4 log elision and builds CQS-clean promp
   assert.deepEqual(prompt.includedCheckNames, ["ci"]);
 });
 
-test("thread resolution safeguards manual threads and dual-reads unblock markers", () => {
+test("thread resolution safeguards manual threads and reads canonical unblock markers", () => {
   const threads = [
     {
       id: "t-bot",
@@ -111,11 +111,11 @@ test("thread resolution safeguards manual threads and dual-reads unblock markers
   assert.match(card, /^<!-- automation-unblock-pull-request -->/m);
   assert.match(card, /<details>/);
   assert.equal(parseLatestUnblockMarker([card]).source, "automation");
-  assert.equal(
+  assert.deepEqual(
     parseLatestUnblockMarker([
-      "<!-- factory-unblock-status -->\n<!-- factory-unblock-status:v1 sha=abc attempt=2 -->\nlegacy",
-    ]).source,
-    "factory",
+      "<!-- non-canonical-unblock -->\n<!-- non-canonical-unblock:v1 sha=abc attempt=2 -->\nignored",
+    ]),
+    { found: false, source: "none" },
   );
   assert.equal(
     parseLatestUnblockMarker([

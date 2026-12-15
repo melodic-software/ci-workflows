@@ -19,15 +19,16 @@ const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
 const MAX_CLOSING_ISSUES = 10;
 const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number body authorAssociation author{__typename login} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
+const NON_CLOSING_MARKDOWN =
+  /<!--[\s\S]*?(?:-->|(?![\s\S]))|(?<![^\n]) {0,3}(`{3,}(?=[^`\n]*\n)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gmu;
+const CLOSING_REFERENCE =
+  /(?<!\w)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]{0,20}:?[ \t]{0,20}(?:([\w.-]{1,100}\/[\w.-]{1,100})?#|https:\/\/github\.com\/([\w.-]{1,100}\/[\w.-]{1,100})\/issues\/)(\d{1,10})(?!\w)/giu;
 const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
   "OWNER",
   "MEMBER",
   "COLLABORATOR",
 ]);
-const TRUSTED_VERDICT_MARKERS = [
-  "<!-- automation-review-pull-request -->",
-  "<!-- factory-pr-pipeline-verdict -->",
-];
+const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
 const TRUSTED_MARKER_BOTS = new Set([
   "github-actions",
   "melodic-automation-lanes",
@@ -107,7 +108,24 @@ function isTrustedIssueBody(issue) {
   return historyComplete && historyByAuthor && lastEditByAuthor;
 }
 
-async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
+function closingKeywordIssues(body, repoFull) {
+  const numbers = new Set();
+  const prose = String(body || "").replace(NON_CLOSING_MARKDOWN, " ");
+  for (const [, named, linked, number] of prose.matchAll(CLOSING_REFERENCE)) {
+    if ((named || linked || repoFull).toLowerCase() === repoFull) {
+      numbers.add(Number(number));
+    }
+  }
+  return [...numbers].slice(0, MAX_CLOSING_ISSUES);
+}
+
+async function fetchSameRepoClosingIssues(
+  github,
+  repo,
+  pullNumber,
+  pullBody,
+  core,
+) {
   const repoFull = `${repo.owner}/${repo.repo}`.toLowerCase();
   try {
     const gql = await github.graphql(CLOSING_ISSUES_QUERY, {
@@ -125,6 +143,13 @@ async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
       (n) =>
         String(n?.repository?.nameWithOwner || "").toLowerCase() === repoFull,
     );
+    const named =
+      nodes.length === 0 ? closingKeywordIssues(pullBody, repoFull) : [];
+    if (named.length > 0) {
+      core.warning(
+        `The body of #${pullNumber} closes ${named.map((n) => `#${n}`).join(", ")}, but GitHub listed no linked issue in this repository; the token may not be able to read issues, or the number may not be an issue. spec-verify falls back to the pull request body's acceptance criteria`,
+      );
+    }
     const trusted = nodes.filter((n) => isTrustedIssueBody(n));
     if (trusted.length < nodes.length) {
       core.info(
@@ -195,6 +220,8 @@ export async function fetchPrMetadataAndThreads({
     github,
     context.repo,
     pullNumber,
+    // https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
+    pr.base?.ref === pr.base?.repo?.default_branch ? pr.body : "",
     core,
   );
   fs.writeFileSync(
@@ -328,14 +355,14 @@ export async function publishPrVerdict({
     ? reduced.findingsSummary
     : [];
   const codeMetric = codeProvenance
-    ? `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s), provenance: ${codeProvenance})`
-    : `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s))`;
+    ? `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s), provenance: ${codeProvenance})`
+    : `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s))`;
   const secMetric =
     secVerdict === "skip" && secSkipReason
       ? `skip (reason: ${secSkipReason})`
       : secProvenance
-        ? `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s), provenance: ${secProvenance})`
-        : `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s))`;
+        ? `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s), provenance: ${secProvenance})`
+        : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s))`;
 
   if (env.SUMMARY_PAYLOAD) {
     fs.writeFileSync(

@@ -930,6 +930,7 @@ class PublishPathTest(unittest.TestCase):
                 mock.patch.object(bump, "update_ref") as ur,
                 mock.patch.object(bump, "arm_auto_merge") as arm,
                 mock.patch.object(runtime, "run", return_value="") as run,
+                mock.patch.object(runtime, "run_raw", return_value=DISARMED),
             ):
                 bump.publish_bump(pin2, [row], out, "o/r", "b" * 40, "melodic-ai", "https://run", results, "main")
             ur.assert_called_once_with("o/r", "version-bump/jq", "e" * 40, "c" * 40)
@@ -2965,9 +2966,8 @@ class LaneGateTest(unittest.TestCase):
                 )
                 armed = [c.args[0] for c in run.call_args_list if "--auto" in c.args[0]]
                 if waiting is None:
-                    self.assertEqual(
-                        armed, [["gh", "pr", "merge", "9", "-R", "o/r", "--auto", "--squash"]]
-                    )
+                    command = ["gh", "pr", "merge", "9", "-R", "o/r", "--auto", "--squash"]
+                    self.assertEqual(armed, [[*command, "--match-head-commit", sha]])
                     self.assertTrue(pin["autoMerge"])
                 else:
                     self.assertEqual(armed, [], "an unreviewed bump must not be armed")

@@ -1,16 +1,13 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
 const ROOT = path.resolve(__dirname, "../..");
 const COPIES = [
-  "packages/factory-core/src/shared/token-redaction.ts",
   "packages/automation-core/src/shared/runtime/token-redaction.ts",
 ];
 const SUMMARIES = [
-  "packages/factory-core/src/slices/pr-pipeline/finding-summary.ts",
   "packages/automation-core/src/capabilities/pull-request-review/finding-summary.ts",
 ];
 const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
@@ -32,14 +29,9 @@ const TOKENS = [
   `ya29.c.${filler(8)}-_${filler(8)}.${filler(8)}`,
   [`eyJ${filler(20)}`, "", filler(16), filler(30), filler(16)].join("."),
   ["xoxb", filler(12), filler(24)].join("-"),
+  ["xapp", "1", filler(11), filler(13), filler(40)].join("-"),
+  `1//0${filler(40)}`,
 ];
-
-test("both engines have the same token redaction file", () => {
-  const [factory, automation] = COPIES.map((file) =>
-    fs.readFileSync(path.join(ROOT, file), "utf8"),
-  );
-  assert.equal(automation, factory);
-});
 
 test("redactSensitiveTokens replaces every token shape and leaves ordinary text", async () => {
   const { redactSensitiveTokens } = await load(COPIES[0]);
@@ -72,7 +64,7 @@ test("URL credentials lose the password and keep the user and host", async () =>
       [`redis://:${value}@cache:6379`, "redis://:[REDACTED]@cache:6379"],
       [`http://user:${value}@${value}@host/x`, "http://user:[REDACTED]@host/x"],
       [
-        `mysql://u:a#b?c'd{e}[f]^g|h\`${value}@db/x`,
+        `mysql://u:a#b?c'd{e}[f]<g>^h|i\`${value}@db/x`,
         "mysql://u:[REDACTED]@db/x",
       ],
       [
@@ -93,10 +85,117 @@ test("URL credentials lose the password and keep the user and host", async () =>
         m: { e: "bot@example.com" },
       }),
       "https://example.com/x?next=a@b and https://example.com/x#y@z",
+      "https://example.com:8080/x?next=a@b and https://example.com:8080/x#y@z",
       "http://localhost:8080?next=a@b and http://localhost:8080#x@y",
+      "http://localhost:65535?next=a@b and http://localhost:65535/x@y",
+      "http://127.0.0.1:3000/@scope/name and http://a.example:80?n=x@y",
     ]) {
       assert.equal(redactSensitiveTokens(ordinary), ordinary);
     }
+  }
+});
+
+test("URL credentials are found in less common forms", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(12);
+    for (const [prefix, secret, suffix] of [
+      ["http://u:", `1?${value}`, "@host/x"],
+      ["http://u:", `12345?a=${value}`, "@host/x"],
+      ["http://u:", `12345#${value}`, "@host/x"],
+      ["http://u:", `12345/${value}`, "@host/x"],
+      ["http://localhost:", `123456?a=${value}`, "@host/x"],
+      ["http://a.example:", `12?${value}`, "@host/x"],
+      ["https://user:", `ab/${value}`, "@host/x"],
+      ["https://user:", `/${value}/`, "@host/x"],
+      ["postgres://user:", `a/b?c#${value}`, "@db/x"],
+      ['"https:\\/\\/user:', `ab\\/${value}`, '@host"'],
+      ["http://localhost:3000,https://u:", `a/${value}`, "@host/x"],
+      ["http://u:", value, "@sha1:8080/x"],
+      [`${"a".repeat(40)}://u:`, value, "@host/x"],
+      ["https://u:", value, "@host/name@1.2.3"],
+    ]) {
+      assert.equal(
+        redactSensitiveTokens(`${prefix}${secret}${suffix}`),
+        `${prefix}[REDACTED]${suffix}`,
+        prefix + secret + suffix,
+      );
+    }
+  }
+});
+
+test("tokens are found in paths, after a joined prefix and next to a slash", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const jwt = [`eyJ${filler(20)}`, filler(30), filler(20)].join(".");
+    const hook = [`T${filler(8)}`, `B${filler(8)}`, filler(24)].join("/");
+    const refresh = `1//0${filler(40)}`;
+    const escaped = (text) => text.replaceAll("/", "\\/");
+    for (const [input, expected] of [
+      [`name-${jwt}`, "name-[REDACTED]"],
+      [`a-b_${jwt} c`, "a-b_[REDACTED] c"],
+      [`key=${refresh}&a=b`, "key=[REDACTED]&a=b"],
+      [`a-${refresh}`, "a-[REDACTED]"],
+      [`"${escaped(refresh)}"`, '"[REDACTED]"'],
+      [JSON.stringify(`"${escaped(refresh)}"`), '"\\"[REDACTED]\\""'],
+      [
+        JSON.stringify(JSON.stringify(escaped(refresh))),
+        JSON.stringify(JSON.stringify("[REDACTED]")),
+      ],
+      ...["hooks.slack.com", "hooks.slack-gov.com"].flatMap((host) =>
+        ["services", "triggers", "workflows"].map((kind) => [
+          `https://${host}/${kind}/${hook} up`,
+          `https://${host}/${kind}/[REDACTED] up`,
+        ]),
+      ),
+      [
+        `"${escaped(`https://hooks.slack.com/services/${hook}`)}"`,
+        `"${escaped("https://hooks.slack.com/services/")}[REDACTED]"`,
+      ],
+    ]) {
+      assert.equal(redactSensitiveTokens(input), expected, input);
+    }
+    for (const ordinary of [
+      `src/1//${filler(24)}`,
+      `v1//${filler(24)}`,
+      "https://hooks.slack.com/services/ is the base",
+      `name-eyJ${filler(20)}.${filler(8)}`,
+    ]) {
+      assert.equal(redactSensitiveTokens(ordinary), ordinary);
+    }
+  }
+});
+
+test("a token beside or inside a credential URL leaves the URL rule working", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(12);
+    const jwt = [`eyJ${filler(20)}`, filler(30), filler(20)].join(".");
+    for (const before of [
+      "https://hooks.slack.com/services/T1/B1/",
+      `1//${filler(20)}`,
+      `xapp-${filler(10)}`,
+      `x-eyJ${filler(8)}.b.`,
+      `ya29.${filler(16)}`,
+    ]) {
+      const output = redactSensitiveTokens(
+        `${before}https://user:${value}@host/x`,
+      );
+      assert.ok(output.endsWith("://user:[REDACTED]@host/x"), output);
+    }
+    for (const user of [
+      `xapp-1-${filler(12)}`,
+      `n-${jwt}`,
+      `xoxb-${filler(12)}`,
+    ]) {
+      assert.match(
+        redactSensitiveTokens(`https://${user}:${value}@host/x`),
+        /^https:\/\/(?:n-)?\[REDACTED\]:\[REDACTED\]@host\/x$/u,
+      );
+    }
+    const twice = `eyJ${filler(10)}-eyJ${filler(10)}.${filler(10)}.${filler(10)}`;
+    assert.equal(redactSensitiveTokens(twice), "[REDACTED]");
+    assert.equal(redactSensitiveTokens(`\\n${twice}`), "\\n[REDACTED]");
   }
 });
 
@@ -106,7 +205,14 @@ test("long runs without a match stay fast", async () => {
     for (const input of [
       "a.".repeat(100000),
       "eyJ-".repeat(50000),
-      `a://u:${"p@sha1:".repeat(40000)}`,
+      `a://u:${"p@sha1:0123ab".repeat(40000)}`,
+      `a://u:${"p/".repeat(100000)}`,
+      `a://${"a.".repeat(100000)}`,
+      "a://u:x/".repeat(50000),
+      `${`-eyJ${filler(8)}`.repeat(20000)}.${filler(200000)}`,
+      "1//".repeat(100000),
+      "a://.:1?".repeat(50000),
+      "a://localhost:1?".repeat(25000),
     ]) {
       const started = Date.now();
       assert.equal(redactSensitiveTokens(input), input);
@@ -138,6 +244,17 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`ya29.${filler(15)}`, null],
     [`xoxp-${filler(10)}`, "[REDACTED]"],
     [`xoxp-${filler(9)}`, null],
+    [`xapp-${filler(10)}`, "[REDACTED]"],
+    [`xapp-${filler(9)}`, null],
+    [`n-eyJ${filler(8)}.b.`, "n-[REDACTED]"],
+    [`n-eyJ${filler(7)}.b.`, null],
+    [`1//${filler(20)}`, "[REDACTED]"],
+    [`1//${filler(19)}`, null],
+    [
+      `hooks.slack.com/services/${filler(8)}`,
+      "hooks.slack.com/services/[REDACTED]",
+    ],
+    [`hooks.slack.com/services/${filler(7)}`, null],
   ];
   for (const [input, expected] of cases) {
     assert.equal(redactSensitiveTokens(input), expected ?? input, input);
@@ -448,6 +565,13 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
     filler(20),
     `ghp_${filler(36)}`,
     ["sk", "ant", filler(20)].join("-"),
+    "https://u:",
+    "/",
+    "\\/",
+    "-eyJ",
+    `${filler(9)}.`,
+    "1//",
+    "hooks.slack.com/services/",
   ];
   let seed = 0x2f6e2b1;
   const next = (n) => {
@@ -518,9 +642,6 @@ test("published findings are redacted before they are cut", async () => {
 });
 
 test("unblock prompts redact review context before it is cut", async () => {
-  const factory = await load(
-    "packages/factory-core/src/slices/unblock/unblock.ts",
-  );
   const automation = await load(
     "packages/automation-core/src/capabilities/pull-request-unblocking/index.ts",
   );
@@ -537,45 +658,39 @@ test("unblock prompts redact review context before it is cut", async () => {
   });
   for (const token of TOKENS) {
     for (const text of [token, `${"x ".repeat(102)}${token}`]) {
-      const prompts = [
-        factory.buildUnblockPrompt({
-          prNumber: 1,
-          headSha: "a".repeat(40),
-          round: 1,
-          failingChecks: [],
-          reviewFindings: [{ severity: "error", path: "a.ts", message: text }],
-          unresolvedThreads: [{ authorLogin: "r", path: "a.ts", body: text }],
-        }),
-        automation.buildUnblockPrompt({
-          snapshot,
-          targetMode: "fix-checks",
-          failingChecks: [],
-          unresolvedThreadNotes: [text],
-        }).promptText,
-      ];
-      for (const prompt of prompts) {
-        assert.ok(prompt.includes("[REDACTED]"), prompt);
-        assert.ok(!prompt.includes(token.slice(0, 8)), prompt);
-      }
+      const prompt = automation.buildUnblockPrompt({
+        snapshot,
+        targetMode: "fix-checks",
+        failingChecks: [],
+        unresolvedThreadNotes: [text],
+      }).promptText;
+      assert.ok(prompt.includes("[REDACTED]"), prompt);
+      assert.ok(!prompt.includes(token.slice(0, 8)), prompt);
     }
   }
 });
 
 test("adapter output scrubbing applies the shared rules", async () => {
   const { scrubCredentials } = await load(
-    "packages/factory-core/src/slices/adapters/adapter-security.mjs",
+    "packages/automation-core/src/shared/agent-execution/security.ts",
   );
   for (const token of TOKENS) {
-    assert.equal(scrubCredentials(`a ${token} b`), "a [REDACTED] b");
+    assert.equal(scrubCredentials(`a ${token} b`, undefined), "a [REDACTED] b");
   }
   const value = filler(24);
-  assert.equal(scrubCredentials(`Bearer ${value}`), "Bearer [REDACTED]");
   assert.equal(
-    scrubCredentials(`https://x-access-token:${value}@github.com/a/b`),
+    scrubCredentials(`Bearer ${value}`, undefined),
+    "Bearer [REDACTED]",
+  );
+  assert.equal(
+    scrubCredentials(
+      `https://x-access-token:${value}@github.com/a/b`,
+      undefined,
+    ),
     "https://x-access-token:[REDACTED]@github.com/a/b",
   );
   const line = JSON.stringify({ a: `x-access-token:${value}`, b: "c\\d" });
-  assert.deepEqual(JSON.parse(scrubCredentials(line)), {
+  assert.deepEqual(JSON.parse(scrubCredentials(line, undefined)), {
     a: "x-access-token:[REDACTED]",
     b: "c\\d",
   });
@@ -584,7 +699,7 @@ test("adapter output scrubbing applies the shared rules", async () => {
     null,
     2,
   );
-  assert.deepEqual(JSON.parse(scrubCredentials(pretty)), {
+  assert.deepEqual(JSON.parse(scrubCredentials(pretty, undefined)), {
     a: "see x-access-token:[REDACTED]\n",
   });
 });

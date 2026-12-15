@@ -1,0 +1,9 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "closingIssuesReferences": { "totalCount": 0, "nodes": [] }
+      }
+    }
+  }
+}

@@ -119,3 +119,38 @@ test("pr-verdict-comment-payload lists advisory spec reasons in the comment deta
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the verdict comment names Codex for each stage that passed on its review", async () => {
+  const { runPrPayloadAction } = await loadEsm("stage-pr-payloads.mjs");
+  const tmpDir = makeTemporaryDirectory("pr-verdict-reviewer-");
+  const payloadFile = path.join(tmpDir, "comment.json");
+  const summaryOf = (codeProvenance, securityProvenance) => {
+    runPrPayloadAction("pr-verdict-comment-payload", {
+      REDUCED_JSON: JSON.stringify({
+        pipelineOutcome: "pass",
+        codeVerdict: "pass",
+        securityVerdict: "pass",
+        specStatus: "skip",
+        codeProvenance,
+        securityProvenance,
+      }),
+      COMMENT_PAYLOAD: payloadFile,
+    });
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.equal(payload.codeVerdict, "pass");
+    assert.equal(payload.securityVerdict, "pass");
+    return payload.summary.split(" | ").slice(0, 2);
+  };
+  assert.deepEqual(summaryOf("codex-fallback", ""), [
+    "code=pass (Codex)",
+    "security=pass",
+  ]);
+  assert.deepEqual(summaryOf("", "codex-fallback"), [
+    "code=pass",
+    "security=pass (Codex)",
+  ]);
+  assert.deepEqual(summaryOf("degraded-deterministic", undefined), [
+    "code=pass",
+    "security=pass",
+  ]);
+});

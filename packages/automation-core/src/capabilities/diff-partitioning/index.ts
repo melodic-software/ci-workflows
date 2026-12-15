@@ -2,7 +2,6 @@ export {
   type CombinedDiffFile,
   classifyDiffFile,
   combineDiffNumstat,
-  computeDynamicMaxTurns,
   type DiffFileCategory,
   type DiffFileClassification,
   type DiffFileInput,

@@ -13,6 +13,7 @@ const {
   LaneError,
   holdsCredential,
 } = require("./lane-shared.cjs");
+const { readDenyRules } = require("./runner-root.cjs");
 
 const LIVE_VALUE_CHARS = 200;
 const LIVE_WITHHELD = "[line withheld: it matched the credential check]";
@@ -76,13 +77,21 @@ function legEnv(baseEnv, leg, config, otelEndpoint = null) {
 }
 
 function settingsArgs(config) {
-  if (!config.blockOutsideReads)
-    return config.sandbox ? ["--settings", SANDBOX_SETTINGS] : [];
-  const settings = {
-    ...(config.sandbox ? JSON.parse(SANDBOX_SETTINGS) : {}),
-    permissions: { blockReadsOutsideWorkingDirectories: true },
+  const denyRead = config.denyRead ?? [];
+  const settings = config.sandbox ? JSON.parse(SANDBOX_SETTINGS) : {};
+  if (config.sandbox && denyRead.length > 0) {
+    settings.sandbox.filesystem = { denyRead: [...denyRead] };
+  }
+  const permissions = {
+    ...(config.blockOutsideReads
+      ? { blockReadsOutsideWorkingDirectories: true }
+      : {}),
+    ...(denyRead.length > 0 ? { deny: readDenyRules(denyRead) } : {}),
   };
-  return ["--settings", JSON.stringify(settings)];
+  if (Object.keys(permissions).length > 0) settings.permissions = permissions;
+  return Object.keys(settings).length === 0
+    ? []
+    : ["--settings", JSON.stringify(settings)];
 }
 
 function cliArgs(config) {

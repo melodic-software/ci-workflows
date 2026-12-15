@@ -22,7 +22,7 @@ export async function collectBufferedFindings({
       !item.pull_request &&
       item.labels.some((l) => {
         const name = typeof l === "string" ? l : l.name || "";
-        return name === "findings-buffer" || name === "admission-deferred";
+        return name === "simplify-proposal" || name === "deferred-finding";
       }),
   );
   const findings = buffered.map((item) => ({

@@ -98,13 +98,13 @@ test("every lane job in .github/workflows emits the lane-outcome record", () => 
   assert.deepEqual(failures, []);
 });
 
-test("the check detects exactly the lanes in the real workflows", () => {
+test("the check detects no direct run-claude-cli lanes in active workflows", () => {
   const lanes = workflowFiles.flatMap((name) =>
     laneJobs(parseFile(path.join(workflowsDir, name))).map(
       ([job]) => `${name}:${job}`,
     ),
   );
-  assert.deepEqual(lanes.sort(), ["_agent-leg.yml:run-agent-leg"]);
+  assert.deepEqual(lanes.sort(), []);
 });
 
 // LANE_STEP in https://github.com/melodic-software/claude-code-plugins/blob/main/scripts/lane-transcripts/pull.mjs

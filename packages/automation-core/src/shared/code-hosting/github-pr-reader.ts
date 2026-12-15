@@ -6,7 +6,7 @@ import {
   type ReviewThreadIR,
 } from "#shared/kernel/index.ts";
 import {
-  dualReadStickyMarker,
+  readStickyMarker,
   type StickyMarkerMatch,
 } from "#shared/presentation/index.ts";
 
@@ -201,9 +201,8 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
 }
 
 /**
- * Locate the newest trusted sticky review verdict comment on a PR,
- * dual-reading `<!-- automation-review-pull-request -->` and legacy
- * `<!-- factory-pr-pipeline-verdict -->` markers during Waves 1-2.
+ * Locate the newest trusted sticky review verdict comment on a PR using
+ * canonical `<!-- automation-review-pull-request -->` markers.
  */
 export function findLatestStickyPrVerdictComment(
   comments: readonly PullRequestCommentRecord[],
@@ -218,7 +217,7 @@ export function findLatestStickyPrVerdictComment(
     if (!allowed.has(comment.authorLogin.toLowerCase())) {
       continue;
     }
-    const marker = dualReadStickyMarker(comment.body, "review-pull-request");
+    const marker = readStickyMarker(comment.body, "review-pull-request");
     if (marker.found) {
       return {
         comment,

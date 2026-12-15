@@ -2,10 +2,7 @@ import zlib from "node:zlib";
 
 export const SIMPLIFY_CHECKPOINT_ARTIFACT_NAME =
   "automation-simplify-checkpoint";
-const CHECKPOINT_ARTIFACT_NAMES = new Set([
-  SIMPLIFY_CHECKPOINT_ARTIFACT_NAME,
-  "factory-sweep-checkpoint",
-]);
+const CHECKPOINT_ARTIFACT_NAMES = new Set([SIMPLIFY_CHECKPOINT_ARTIFACT_NAME]);
 const CHECKPOINT_STATUSES = new Set(["clean", "max-turns", "failed", "opened"]);
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const STRICT_ISO_UTC_PATTERN =

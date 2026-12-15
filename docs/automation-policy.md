@@ -32,12 +32,11 @@ Repository behavior is configured through a validated JSON document (`schemas/v1
 1. Explicit `config-path` workflow input
 2. `automation.json`
 3. `.github/automation.json`
-4. Legacy configuration filename compatibility fallback when present
 
 **Model Routing & Verifier Floors:**
 
 - Zero `fast`-tier default routing profiles exist anywhere in configuration defaults.
-- Intake triage enforces a `balanced` tier floor (`DEFAULT_STAGE_ROUTING`).
+- Work triage enforces a `balanced` tier floor (`DEFAULT_STAGE_ROUTING`).
 - Configured verifier stages using weaker tiers are automatically promoted upward via `applyVerifierRoutingPolicy` when `promoteStaleVerifiers` is enabled.
 
 ## 4. Kill Switches, Runners, and Secrets

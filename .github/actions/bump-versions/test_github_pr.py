@@ -1,4 +1,4 @@
-"""Tests for canonical automation-review-pull-request verdict dual-reading in github_pr."""
+"""Tests for canonical automation-review-pull-request verdict reading in github_pr."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _make_automation_verdict_body(
     )
 
 
-class DualReadPipelineVerdictTest(unittest.TestCase):
+class ReviewVerdictReadingTest(unittest.TestCase):
     def test_accepts_canonical_automation_verdict_for_both_review_lanes(self) -> None:
         sha = "abc1234"
         body = _make_automation_verdict_body(sha)
@@ -57,7 +57,7 @@ class DualReadPipelineVerdictTest(unittest.TestCase):
         sha = "abc1234"
         mismatched = (
             "<!-- automation-review-pull-request -->\n"
-            f"<!-- factory-pr-pipeline-verdict:v1 sha={sha} outcome=pass "
+            f"<!-- legacy-pr-verdict:v1 sha={sha} outcome=pass "
             "code=pass code_findings=0 code_provenance=ai-review "
             "security=pass security_findings=0 security_provenance=ai-review -->\n"
         )

@@ -19,6 +19,8 @@ import {
   type MutableParseState,
 } from "./stream-state.ts";
 
+const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
+
 function recordClaudeAssistantBlock(
   state: MutableParseState,
   block: Record<string, unknown>,
@@ -52,6 +54,26 @@ function recordClaudeAssistantBlock(
         ...(typeof block.id === "string" ? { toolUseId: block.id } : {}),
       }),
     );
+  }
+}
+
+/** Tracks whether the last result for a document of the main agent was a refusal. */
+function recordDocumentCalls(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  if (typeof obj.parent_tool_use_id === "string") return;
+  const content = asRecord(obj.message)?.content;
+  for (const entry of Array.isArray(content) ? content : []) {
+    const block = asRecord(entry);
+    if (block?.type === "tool_use" && block.name === STRUCTURED_OUTPUT_TOOL) {
+      state.documentCallIds.add(block.id);
+    } else if (
+      block?.type === "tool_result" &&
+      state.documentCallIds.has(block.tool_use_id)
+    ) {
+      state.documentRefused = Boolean(block.is_error);
+    }
   }
 }
 
@@ -115,7 +137,7 @@ function handleClaudeResult(
       costUsd: state.costUsd,
       durationMs: state.durationMs,
       ...(typeof obj.result === "string" ? { text: obj.result } : {}),
-      ...(obj.is_error === true ? { isError: true } : {}),
+      ...(obj.is_error ? { isError: true } : {}),
       ...(state.stopReasonHint !== undefined
         ? { stopReason: state.stopReasonHint }
         : {}),
@@ -146,6 +168,7 @@ export function handleClaudeEvent(
     return;
   }
   if (eventType === "assistant") {
+    recordDocumentCalls(state, obj);
     state.turnsUsed += 1;
     const msg = asRecord(obj.message);
     const model = typeof msg?.model === "string" ? msg.model : undefined;
@@ -159,6 +182,10 @@ export function handleClaudeEvent(
         recordClaudeAssistantBlock(state, block, model);
       }
     }
+    return;
+  }
+  if (eventType === "user") {
+    recordDocumentCalls(state, obj);
     return;
   }
   if (eventType === "rate_limit_event") {
