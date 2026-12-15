@@ -7,6 +7,7 @@
 import process from "node:process";
 
 import {
+  claudeHostProblem,
   DEFAULT_FACTORY_CONFIG,
   getProviderMetadata,
   resolveAgentAdapter,
@@ -148,6 +149,27 @@ async function handleInvokeAgentAdapter(ctx) {
       },
       outcome: "failure",
       laneClass: "auth",
+      laneModels: model,
+      credential: secretName,
+    });
+  }
+
+  const hostCheck =
+    ctx.claudePreflight ??
+    (process.env.GITHUB_ACTIONS === "true" ? claudeHostProblem : undefined);
+  const hostProblem =
+    providerId === "claude" && hostCheck !== undefined
+      ? hostCheck(
+          typeof payload.binary === "string" && payload.binary !== ""
+            ? payload.binary
+            : "claude",
+        )
+      : undefined;
+  if (hostProblem !== undefined) {
+    return formatAdapterResult({
+      resultJson: { ok: false, providerId, ...hostProblem },
+      outcome: "failure",
+      laneClass: hostProblem.code,
       laneModels: model,
       credential: secretName,
     });
