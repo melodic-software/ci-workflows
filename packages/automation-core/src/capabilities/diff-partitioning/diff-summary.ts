@@ -6,7 +6,7 @@
 import { BYTES_PER_KB } from "#shared/kernel/index.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
 
-import { computeDynamicMaxTurns, type DiffRiskTier } from "./diff-classify.ts";
+import type { DiffRiskTier } from "./diff-classify.ts";
 import type {
   ClassifiedDiffFile,
   DedupedSummary,
@@ -262,11 +262,6 @@ export function finalizePartition({
   const id = String(index).padStart(2, "0");
   const partitionId = `partition-${id}`;
   const uniqueFiles = [...new Set(filesMeta.map((f) => f.filename))];
-  const maxTurns = computeDynamicMaxTurns(
-    partitionMode === "stat-sampled"
-      ? Math.max(uniqueFiles.length, 15)
-      : uniqueFiles.length,
-  );
   const frozenReviewed = Object.freeze([...requiredFilesReviewed]);
   return Object.freeze({
     id,
@@ -277,7 +272,6 @@ export function finalizePartition({
     byteLength: utf8ByteLength(diffText),
     fileCount: uniqueFiles.length,
     requiredFilesReviewed: frozenReviewed,
-    maxTurns,
     manifest: Object.freeze({
       schema_version: 1 as const,
       partition_id: partitionId,

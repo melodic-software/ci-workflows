@@ -22,7 +22,7 @@ function createCleanRunnerTree(tmp: string): string {
   mkdirSync(path.join(cleanRoot, "packages", "automation-core"), {
     recursive: true,
   });
-  for (const pkgName of ["factory-core", "factory-monitor"]) {
+  for (const pkgName of ["automation-console"]) {
     mkdirSync(path.join(cleanRoot, "packages", pkgName), { recursive: true });
     cpSync(
       path.join(REPO_ROOT, "packages", pkgName, "package.json"),

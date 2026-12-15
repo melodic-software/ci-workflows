@@ -223,22 +223,22 @@ test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates on
   const escalated = detectOpenPrOverlap({
     currentPrNumber: 10,
     changedFiles: [
-      "schemas/v1/spec-verify.schema.json",
+      "schemas/v1/otel-span.schema.json",
       "packages/automation-core/src/shared/kernel/types.ts",
     ],
     openPrs: [
-      { prNumber: 15, changedFiles: ["schemas/v1/spec-verify.schema.json"] },
+      { prNumber: 15, changedFiles: ["schemas/v1/otel-span.schema.json"] },
     ],
   });
   assert.equal(escalated.hasOverlap, true);
   assert.equal(escalated.shouldEscalate, true);
   assert.equal(escalated.severity, "escalate");
   assert.deepEqual(escalated.restrictedOverlappingFiles, [
-    "schemas/v1/spec-verify.schema.json",
+    "schemas/v1/otel-span.schema.json",
   ]);
 });
 
-test("spec-verify soundness rejects empty criteria or missing evidence on pass", () => {
+test("spec-verify soundness rejects empty criteria, missing evidence or a non-zero exit code on pass", () => {
   assert.throws(
     () =>
       assertSoundSpecVerifyArtifact(
@@ -265,6 +265,25 @@ test("spec-verify soundness rejects empty criteria or missing evidence on pass",
         HEAD_SHA,
       ),
     SoundnessViolationError,
+  );
+  assert.throws(
+    () =>
+      assertSoundSpecVerifyArtifact(
+        {
+          head_sha: HEAD_SHA,
+          verdict: "pass",
+          criteria_checked: [
+            {
+              status: "pass",
+              exit_code: 1,
+              proof_command: "node --test",
+              evidence: "5 passed",
+            },
+          ],
+        },
+        HEAD_SHA,
+      ),
+    /carried non-zero exit_code 1/u,
   );
   const valid = assertSoundSpecVerifyArtifact(
     {
@@ -400,4 +419,147 @@ test("PR readiness, frontier, DAG planner, and pipeline runner compose cleanly",
     },
   });
   assert.equal(res.ok, true);
+});
+
+test("advisory spec-verify mode reports a spec failure without failing the verdict; enforcing and unset modes still block", () => {
+  const unverifiableSpec = (specMode: string | undefined) =>
+    reducePrPipelineVerdicts({
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: false,
+      runSecurityReview: false,
+      runSpecVerify: true,
+      specEnabled: true,
+      specSkip: false,
+      ...(specMode === undefined ? {} : { specMode }),
+      partitions: [],
+      expectedCoverageMode: "full",
+      specResult: "success",
+      specArtifactData: {
+        head_sha: HEAD_SHA,
+        verdict: "fail",
+        criteria_checked: [
+          {
+            status: "unverifiable",
+            exit_code: -1,
+            proof_command: "bash cc-otel.test.sh",
+            evidence: "no shell",
+          },
+        ],
+      },
+    });
+
+  const advisory = unverifiableSpec("advisory");
+  assert.equal(advisory.specStatus, "fail");
+  assert.equal(advisory.pipelineOutcome, "pass");
+  assert.equal(advisory.shouldSetFailed, false);
+  assert.equal(advisory.verifyHold, false);
+  assert.deepEqual(advisory.failureReasons, []);
+  assert.deepEqual(advisory.advisoryReasons, [
+    "spec-verify failed criteria check (advisory: does not block)",
+  ]);
+
+  for (const blocking of [
+    unverifiableSpec("enforcing"),
+    unverifiableSpec(undefined),
+  ]) {
+    assert.equal(blocking.specStatus, "fail");
+    assert.equal(blocking.pipelineOutcome, "fail");
+    assert.equal(blocking.shouldSetFailed, true);
+    assert.deepEqual(blocking.failureReasons, [
+      "spec-verify failed criteria check",
+    ]);
+    assert.deepEqual(blocking.advisoryReasons, []);
+  }
+
+  const advisoryHold = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: false,
+    runSecurityReview: false,
+    runSpecVerify: true,
+    specEnabled: true,
+    specSkip: false,
+    specMode: "advisory",
+    partitions: [],
+    expectedCoverageMode: "full",
+    specResult: "failure",
+    specArtifactData: null,
+  });
+  assert.equal(advisoryHold.specStatus, "hold");
+  assert.equal(advisoryHold.pipelineOutcome, "pass");
+  assert.deepEqual(advisoryHold.advisoryReasons, [
+    "spec-verify ended 'hold' (advisory: does not block)",
+  ]);
+});
+
+test("advisory spec-verify mode never relaxes a code-review failure, a failed context, or a risk-prioritized hold", () => {
+  const advisoryWith = (
+    overrides: Partial<Parameters<typeof reducePrPipelineVerdicts>[0]>,
+  ) =>
+    reducePrPipelineVerdicts({
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: false,
+      runSecurityReview: false,
+      runSpecVerify: true,
+      specEnabled: true,
+      specSkip: false,
+      specMode: "advisory",
+      partitions: [],
+      expectedCoverageMode: "full",
+      specResult: "success",
+      specArtifactData: {
+        head_sha: HEAD_SHA,
+        verdict: "fail",
+        criteria_checked: [
+          {
+            status: "fail",
+            exit_code: 1,
+            proof_command: "node --test",
+            evidence: "1 failed",
+          },
+        ],
+      },
+      ...overrides,
+    });
+
+  const codeFail = advisoryWith({
+    runCodeReview: true,
+    partitions: [
+      {
+        id: "01",
+        partitionId: "partition-01",
+        requiredFilesReviewed: ["src/a.ts"],
+      },
+    ],
+    expectedCoverageMode: "partitioned",
+    codeVerdictsByPartition: {
+      "partition-01": {
+        data: {
+          head_sha: HEAD_SHA,
+          coverage_mode: "partitioned",
+          files_reviewed: ["src/a.ts"],
+          verdict: "fail",
+          findings: [],
+        },
+      },
+    },
+  });
+  assert.equal(codeFail.codeVerdict, "fail");
+  assert.equal(codeFail.pipelineOutcome, "fail");
+  assert.equal(codeFail.shouldSetFailed, true);
+
+  const ctxFail = advisoryWith({ ctxResult: "failure" });
+  assert.equal(ctxFail.pipelineOutcome, "fail");
+  assert.deepEqual(ctxFail.failureReasons, [
+    "resolve-pr-context ended with 'failure'",
+  ]);
+
+  const riskHold = advisoryWith({ expectedCoverageMode: "risk-prioritized" });
+  assert.equal(riskHold.pipelineOutcome, "hold");
+  assert.equal(riskHold.shouldSetFailed, true);
 });

@@ -102,9 +102,8 @@ jobs:
   resolve-scan-context:
     name: Resolve Scan Context
     if: >-
-      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
-      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
-          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -121,7 +120,7 @@ jobs:
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
-      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' || (!vars.METERED_API_KEYS_ENABLED && vars.CLAUDE_API_KEYS_DISABLED != '' && vars.CLAUDE_API_KEYS_DISABLED != 'true') }}
+      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -370,3 +369,11 @@ jobs:
           artifact-name: automation-telemetry-scan-architecture-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: scan-architecture
           retention-days: '30'
+
+      - name: Revoke architecture lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

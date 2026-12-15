@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
   type AgentInvocation,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
+import {
+  findRunnerInstallRoot,
+  missingRunnerRootProblem,
+  RUNNER_ROOT_SECRET_ENTRIES,
+  runnerRootDenyRead,
+} from "./harnesses/claude-code/runner-root.ts";
 import {
   buildHarnessManifestSubset,
   getHarnessDriver,
@@ -161,6 +168,51 @@ test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-confi
     assert.equal(prepared.discloseLimits?.maxTurns, true);
     assert.match(prepared.stdinText, /max_turns=12/u);
     assert.equal(prepared.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
+  } finally {
+    prepared.cleanup();
+  }
+});
+
+test("claude-code driver refuses an allowed Bash that --restricted would remove, and loads it through --tools", () => {
+  const driver = HARNESS_DRIVERS["claude-code"];
+  for (const allowedTools of [
+    ["Read", "Bash"],
+    ["shell"],
+    ["Bash(npm test)"],
+    ["WebFetch"],
+    ["web"],
+    ["PowerShell"],
+  ]) {
+    assert.throws(
+      () =>
+        driver.prepareInvocation({
+          invocation: makeInvocation({ stage: "spec-verify", allowedTools }),
+          promptText: "Verify spec.",
+        }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError &&
+        error.code === "RESTRICTED_TOOL_NOT_LOADED",
+    );
+  }
+
+  const canonical = driver.prepareInvocation({
+    invocation: makeInvocation({ tools: ["shell"], allowedTools: ["Bash"] }),
+    promptText: "Verify spec.",
+  });
+  canonical.cleanup();
+
+  const prepared = driver.prepareInvocation({
+    invocation: makeInvocation({
+      stage: "spec-verify",
+      tools: ["Read", "Grep", "Glob", "Bash"],
+      allowedTools: ["Read", "Grep", "Glob", "Bash"],
+    }),
+    promptText: "Verify spec.",
+  });
+  try {
+    const args = prepared.args ?? [];
+    assert.ok(args.includes("--restricted"));
+    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,Bash");
   } finally {
     prepared.cleanup();
   }
@@ -499,4 +551,171 @@ test("claude-code driver checks the runner's own environment, not the child's, a
   withRunnerEnv({ RUNNER_TEMP: "", GITHUB_ACTIONS: "true" }, () =>
     assert.throws(() => prepareBlockedRead(), SecurityGuardError),
   );
+});
+
+test("findRunnerInstallRoot walks the process ancestry to <root>/bin[.<version>]/Runner.Worker", () => {
+  const tree: Record<number, { ppid?: number; exe?: string }> = {
+    10: { ppid: 9, exe: "/usr/bin/node" },
+    9: { ppid: 8, exe: "/usr/bin/bash" },
+    8: { ppid: 7, exe: "/opt/runner/bin/Runner.Worker" },
+    7: { exe: "/opt/runner/bin/Runner.Listener" },
+    20: { ppid: 21, exe: "/usr/bin/node" },
+    21: { exe: "/opt/runner/Runner.Worker" },
+    30: { ppid: 31, exe: "/usr/bin/node" },
+    31: { exe: "/opt/runner/bin.2.321.0/Runner.Worker (deleted)" },
+  };
+  const reader = {
+    parentPid: (pid: number) => tree[pid]?.ppid,
+    executable: (pid: number) => tree[pid]?.exe,
+  };
+  assert.equal(findRunnerInstallRoot(10, reader), "/opt/runner");
+  assert.equal(findRunnerInstallRoot(30, reader), "/opt/runner");
+  assert.equal(findRunnerInstallRoot(20, reader), undefined);
+  assert.equal(findRunnerInstallRoot(99, reader), undefined);
+});
+
+test("runnerRootDenyRead names every registration and log entry, present or not", () => {
+  assert.deepEqual(
+    runnerRootDenyRead("/opt/runner"),
+    RUNNER_ROOT_SECRET_ENTRIES.map((entry) => path.join("/opt/runner", entry)),
+  );
+  assert.deepEqual(runnerRootDenyRead(undefined), []);
+});
+
+test("missingRunnerRootProblem refuses only a self-hosted Linux runner outside a container", () => {
+  const selfHosted = {
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "self-hosted",
+  };
+  const noContainer = () => false;
+  assert.match(
+    String(
+      missingRunnerRootProblem(undefined, selfHosted, "linux", noContainer),
+    ),
+    /no Runner\.Worker ancestor/u,
+  );
+  assert.equal(
+    missingRunnerRootProblem("/opt/runner", selfHosted, "linux", noContainer),
+    undefined,
+  );
+  assert.equal(
+    missingRunnerRootProblem(
+      undefined,
+      { ...selfHosted, RUNNER_ENVIRONMENT: "github-hosted" },
+      "linux",
+      noContainer,
+    ),
+    undefined,
+  );
+  assert.equal(
+    missingRunnerRootProblem(undefined, selfHosted, "darwin", noContainer),
+    undefined,
+  );
+  assert.equal(
+    missingRunnerRootProblem(
+      undefined,
+      selfHosted,
+      "linux",
+      (file) => file === "/.dockerenv",
+    ),
+    undefined,
+  );
+});
+
+test("claude-code driver denies its own settings, manifest and runner root entries to sandboxed commands and the Read tool, read block or not", () => {
+  const runnerRoot = "/opt/runner";
+  for (const blockOutsideReads of [false, true]) {
+    const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads,
+        sandbox: {
+          workspaceDir: process.cwd(),
+          allowNetworkHosts: [],
+          readOnlyPaths: [],
+          mode: "bwrap",
+        },
+      }),
+      promptText: "Inspect workspace.",
+      runnerInstallRoot: runnerRoot,
+    });
+    try {
+      const settingsFile = prepared.settingsFiles.find((file) =>
+        file.endsWith("settings.json"),
+      );
+      assert.ok(settingsFile);
+      const harnessRoot = fs.realpathSync(
+        path.dirname(path.dirname(path.dirname(settingsFile))),
+      );
+      const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as {
+        sandbox: { filesystem: { denyRead: string[] } };
+        permissions: { deny: string[] };
+      };
+      const expected = [
+        path.join(harnessRoot, "home/.claude/manifest.json"),
+        path.join(harnessRoot, "home/.claude/settings.json"),
+        ...RUNNER_ROOT_SECRET_ENTRIES.map((entry) =>
+          path.join(runnerRoot, entry),
+        ),
+      ];
+      assert.deepEqual(settings.sandbox.filesystem.denyRead, expected);
+      assert.deepEqual(settings.permissions.deny, [
+        ...expected.map((file) => `Read(/${file})`),
+        `Read(/${path.join(runnerRoot, "_diag")}/**)`,
+      ]);
+    } finally {
+      prepared.cleanup();
+    }
+  }
+});
+
+test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and refuses one outside the read block", () => {
+  const runnerTemp = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "runner-temp-")),
+  );
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "harness-out-"));
+  const prepare = (blockOutsideReads: boolean, tempRootDir?: string) =>
+    HARNESS_DRIVERS["claude-code"].prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads,
+        sandbox: {
+          workspaceDir: process.cwd(),
+          allowNetworkHosts: [],
+          readOnlyPaths: [],
+          mode: "bwrap",
+        },
+      }),
+      promptText: "Inspect workspace.",
+      tempRootDir,
+      runnerInstallRoot: "/opt/runner",
+    });
+  try {
+    withRunnerEnv({ RUNNER_TEMP: runnerTemp, GITHUB_ACTIONS: "true" }, () => {
+      const prepared = prepare(false);
+      try {
+        assert.ok(
+          prepared.isolatedHomeDir.startsWith(
+            `${runnerTemp}/automation-harness-`,
+          ),
+          prepared.isolatedHomeDir,
+        );
+      } finally {
+        prepared.cleanup();
+      }
+    });
+    withRunnerEnv(
+      { RUNNER_TEMP: "/srv/runner/_temp", GITHUB_ACTIONS: "true" },
+      () => {
+        assert.throws(
+          () => prepare(true, outside),
+          (error: unknown) =>
+            error instanceof SecurityGuardError &&
+            error.code === "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
+        );
+        assert.deepEqual(fs.readdirSync(outside), []);
+      },
+    );
+  } finally {
+    fs.rmSync(runnerTemp, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
 });

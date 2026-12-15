@@ -26,37 +26,6 @@ test("automation sanitizers strip invisible characters before redacting", async 
   }
 });
 
-test("the factory unblock prompt redacts every field and notes a cut", async () => {
-  const { buildUnblockPrompt } = await load(
-    "packages/factory-core/src/slices/unblock/unblock.ts",
-  );
-  const base = { prNumber: 1, headSha: "a".repeat(40), round: 1 };
-  for (const text of [TOKEN, SPLIT]) {
-    const prompt = buildUnblockPrompt({
-      ...base,
-      headRef: text,
-      baseRef: text,
-      failingChecks: [{ name: text, conclusion: text }],
-      reviewFindings: [{ severity: text, path: text, message: "m" }],
-      unresolvedThreads: [{ authorLogin: text, path: text, id: text }],
-    });
-    assert.ok(!leaks(prompt), prompt);
-    assert.equal(redactions(prompt), 9, prompt);
-  }
-
-  const long = "x".repeat(400);
-  const cut = buildUnblockPrompt({
-    ...base,
-    failingChecks: [],
-    reviewFindings: Array.from({ length: 8 }, () => ({ message: long })),
-    unresolvedThreads: Array.from({ length: 8 }, () => ({ body: long })),
-  });
-  assert.ok(Buffer.byteLength(cut) <= 2800);
-  assert.ok(
-    cut.endsWith("(cut: context.json has every check, finding and thread)\n"),
-  );
-});
-
 test("the automation unblock prompt keeps threads ahead of logs and redacts every field", async () => {
   const { buildUnblockPrompt } = await load(
     "packages/automation-core/src/capabilities/pull-request-unblocking/index.ts",
@@ -111,20 +80,17 @@ test("automation credential scrubbing applies the shared rules", async () => {
   });
 });
 
-test("the factory verdict comment redacts reasons and paths", async () => {
+test("the automation verdict comment redacts reasons and paths", async () => {
   const { renderPrVerdictComment } = await load(
-    "packages/factory-core/src/slices/observability/index.mjs",
+    "packages/automation-core/src/shared/presentation/sticky-comment.ts",
   );
   const body = renderPrVerdictComment({
+    heading: "PR Review Verdict",
     outcome: "fail",
-    headSha: "c".repeat(40),
-    codeVerdict: "changes-requested",
-    codeFindingsCount: 1,
-    securityVerdict: "pass",
-    securityFindingsCount: 0,
-    failureReasons: [TOKEN, SPLIT],
-    holdReasons: [TOKEN, SPLIT],
-    findings: [{ path: SPLIT, message: "m" }],
+    sha: "c".repeat(40),
+    summary: TOKEN,
+    bulletItems: [TOKEN, SPLIT],
+    detailsBody: `${SPLIT}\n${TOKEN}`,
   });
   assert.ok(!leaks(body), body);
   assert.equal(redactions(body), 5, body);

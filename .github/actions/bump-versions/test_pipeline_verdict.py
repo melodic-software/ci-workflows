@@ -1,4 +1,4 @@
-"""Tests for Factory PR Pipeline verdict recognition in bump-versions."""
+"""Tests for automation pull-request review verdict recognition in bump-versions."""
 
 from __future__ import annotations
 
@@ -32,13 +32,13 @@ def build_pipeline_verdict(sha: str, fields: dict[str, Any] | None = None) -> st
         **(fields or {}),
     }
     body = (
-        f"{opts['prefix']}<!-- factory-pr-pipeline-verdict -->\n"
-        f"<!-- factory-pr-pipeline-verdict:v1 sha={sha} outcome={opts['outcome']} "
+        f"{opts['prefix']}<!-- automation-review-pull-request -->\n"
+        f"<!-- automation-review-pull-request:v1 sha={sha} outcome={opts['outcome']} "
         f"code={opts['code']} code_findings={opts['code_findings']} "
         f"code_provenance={opts['code_prov']} security={opts['security']} "
         f"security_findings={opts['security_findings']} "
         f"security_provenance={opts['security_prov']} -->\n"
-        f"### Factory PR Pipeline: ✅ `{opts['outcome']}` (`{sha[:7]}`)\n"
+        f"### Review Pull Request: ✅ `{opts['outcome']}` (`{sha[:7]}`)\n"
     )
     return json.dumps(body) + "\n"
 
@@ -50,8 +50,8 @@ def make_fake_run(comments: str) -> Callable[..., str]:
     return fake_run
 
 
-class FactoryPipelineVerdictGateTest(unittest.TestCase):
-    """Auto-merge arms on a Factory PR Pipeline verdict only when both AI lanes pass clean."""
+class ReviewPullRequestVerdictGateTest(unittest.TestCase):
+    """Auto-merge arms on a review-pull-request verdict only when both AI lanes pass clean."""
 
     def test_pipeline_verdict_arms_only_when_clean(self) -> None:
         sha, old_sha = "c" * 40, "d" * 40
@@ -76,9 +76,9 @@ class FactoryPipelineVerdictGateTest(unittest.TestCase):
                 build_pipeline_verdict(sha, {"code_prov": "degraded-deterministic"}),
                 "claude-review",
             ),
-            "factory-off deterministic mode": (
+            "automation-off deterministic mode": (
                 build_pipeline_verdict(
-                    sha, {"security_prov": "factory-off-deterministic"}
+                    sha, {"security_prov": "automation-off-deterministic"}
                 ),
                 "claude-security-review",
             ),
@@ -120,7 +120,12 @@ class FactoryPipelineVerdictGateTest(unittest.TestCase):
                 if waiting is None:
                     self.assertEqual(
                         armed,
-                        [["gh", "pr", "merge", "11", "-R", "o/r", "--auto", "--squash"]],
+                        [
+                            [
+                                *["gh", "pr", "merge", "11", "-R", "o/r"],
+                                *["--auto", "--squash", "--match-head-commit", sha],
+                            ]
+                        ],
                     )
                     self.assertTrue(pin["autoMerge"])
                 else:

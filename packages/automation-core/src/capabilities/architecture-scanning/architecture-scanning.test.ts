@@ -21,7 +21,7 @@ test("architecture scanner detects cross-slice imports, deep traversals, and ove
       },
       {
         sourcePath: "packages/automation-core/src/shared/runtime/x.ts",
-        targetSpecifier: `${["..", "..", ".."].join("/")}/factory-core/src/index.mjs`,
+        targetSpecifier: `${["..", "..", ".."].join("/")}/packages/legacy-pkg/src/index.mjs`,
         line: 8,
       },
       {

@@ -8,18 +8,18 @@ import { test } from "node:test";
 import { executeCommandAsync } from "../run-automation-core/cli.ts";
 import { buildTelemetryPayload } from "./stage-payload.mjs";
 
-test("buildTelemetryPayload builds agent-leg telemetry payload cleanly", () => {
+test("buildTelemetryPayload builds run-agent-stage telemetry payload cleanly", () => {
   const payload = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
+    PIPELINE_NAME: "run-agent-stage",
     TASK_NAME: "code-review",
-    STAGE: "agent-leg",
-    LANE: "code-review",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "code-review",
     TASK_RESULT: "success",
     FAILURE_CLASS: "",
     PARENT_TRACEPARENT: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
     RUN_ID: "1234",
     RUN_ATTEMPT: "2",
-    JOB_ID: "run-agent-leg",
+    JOB_ID: "run-agent",
     CREDENTIAL: "OPENAI_API_KEY",
     MODELS: "gpt-5.3-codex, gpt-5-mini",
     TURNS: "4",
@@ -28,8 +28,9 @@ test("buildTelemetryPayload builds agent-leg telemetry payload cleanly", () => {
     OTEL_FILE: "/tmp/telemetry/otel.jsonl",
   });
 
-  assert.equal(payload.pipelineName, "agent-leg");
+  assert.equal(payload.pipelineName, "run-agent-stage");
   assert.equal(payload.taskName, "code-review");
+  assert.equal(payload.capability, "code-review");
   assert.equal(payload.taskResult, "success");
   assert.equal(payload.failureClass, null);
   assert.equal(payload.credentialSecretName, "OPENAI_API_KEY");
@@ -41,12 +42,12 @@ test("buildTelemetryPayload builds agent-leg telemetry payload cleanly", () => {
   assert.equal(payload.kpiEvents, undefined);
 });
 
-test("buildTelemetryPayload builds pr-pipeline telemetry payload with verifyHold KPI event and rollup", () => {
+test("buildTelemetryPayload builds review-pull-request telemetry payload with verifyHold KPI event and rollup", () => {
   const payload = buildTelemetryPayload({
-    PIPELINE_NAME: "factory-pr-pipeline",
+    PIPELINE_NAME: "review-pull-request",
     TASK_NAME: "publish-pipeline-verdict",
-    STAGE: "pr-pipeline",
-    LANE: "pr-pipeline",
+    STAGE: "pull-request-review",
+    CAPABILITY: "pull-request-review",
     TASK_RESULT: "hold",
     ENTITY_KIND: "pr",
     ENTITY_ID: "42",
@@ -67,10 +68,10 @@ test("buildTelemetryPayload builds pr-pipeline telemetry payload with verifyHold
   assert.equal(payload.rollupOutputFile, "/tmp/telemetry/rollup.jsonl");
 
   const emptyHoldPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "factory-pr-pipeline",
+    PIPELINE_NAME: "review-pull-request",
     TASK_NAME: "publish-pipeline-verdict",
-    STAGE: "pr-pipeline",
-    LANE: "pr-pipeline",
+    STAGE: "pull-request-review",
+    CAPABILITY: "pull-request-review",
     TASK_RESULT: "success",
     ENTITY_KIND: "pr",
     ENTITY_ID: "43",
@@ -84,10 +85,10 @@ test("buildTelemetryPayload builds pr-pipeline telemetry payload with verifyHold
 
 test("buildTelemetryPayload parses real token, cost, and duration metrics and ignores invalid values", () => {
   const payload = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
-    TASK_NAME: "dossier-explore",
-    STAGE: "agent-leg",
-    LANE: "dossier-explore",
+    PIPELINE_NAME: "run-agent-stage",
+    TASK_NAME: "investigate",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "investigate",
     TASK_RESULT: "success",
     DURATION_MS: "18420",
     INPUT_TOKENS: "4500",
@@ -104,10 +105,10 @@ test("buildTelemetryPayload parses real token, cost, and duration metrics and ig
   assert.equal(payload.costUsd, 0.0425);
 
   const zeroPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
-    TASK_NAME: "dossier-explore",
-    STAGE: "agent-leg",
-    LANE: "dossier-explore",
+    PIPELINE_NAME: "run-agent-stage",
+    TASK_NAME: "investigate",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "investigate",
     TASK_RESULT: "success",
     DURATION_MS: "0",
     INPUT_TOKENS: "0",
@@ -123,10 +124,10 @@ test("buildTelemetryPayload parses real token, cost, and duration metrics and ig
   assert.equal(zeroPayload.costUsd, 0);
 
   const invalidPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
-    TASK_NAME: "dossier-explore",
-    STAGE: "agent-leg",
-    LANE: "dossier-explore",
+    PIPELINE_NAME: "run-agent-stage",
+    TASK_NAME: "investigate",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "investigate",
     TASK_RESULT: "success",
     DURATION_MS: "-5",
     INPUT_TOKENS: "12.5",
@@ -144,10 +145,10 @@ test("buildTelemetryPayload parses real token, cost, and duration metrics and ig
 
 test("buildTelemetryPayload parses explicit handoff boolean and handoffReason", () => {
   const handoffTrue = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
+    PIPELINE_NAME: "run-agent-stage",
     TASK_NAME: "code-review",
-    STAGE: "agent-leg",
-    LANE: "code-review",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "code-review",
     TASK_RESULT: "failure",
     FAILURE_CLASS: "rate-limit",
     HANDOFF: "true",
@@ -158,10 +159,10 @@ test("buildTelemetryPayload parses explicit handoff boolean and handoffReason", 
   assert.equal(handoffTrue.handoffReason, "limit-stop");
 
   const handoffFalse = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
+    PIPELINE_NAME: "run-agent-stage",
     TASK_NAME: "code-review",
-    STAGE: "agent-leg",
-    LANE: "code-review",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "code-review",
     TASK_RESULT: "failure",
     FAILURE_CLASS: "max-turns",
     HANDOFF: "false",
@@ -174,10 +175,10 @@ test("buildTelemetryPayload parses explicit handoff boolean and handoffReason", 
 
 test("buildTelemetryPayload parses cacheCreationTokens, stopReason, and fallbackReason", () => {
   const payload = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
-    TASK_NAME: "work-resolve",
-    STAGE: "agent-leg",
-    LANE: "work-resolve",
+    PIPELINE_NAME: "run-agent-stage",
+    TASK_NAME: "implement",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "implement",
     TASK_RESULT: "success",
     CACHE_CREATION_TOKENS: "1250",
     STOP_REASON: "end_turn",
@@ -189,10 +190,10 @@ test("buildTelemetryPayload parses cacheCreationTokens, stopReason, and fallback
   assert.equal(payload.fallbackReason, "credit-stop");
 
   const zeroPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
-    TASK_NAME: "work-resolve",
-    STAGE: "agent-leg",
-    LANE: "work-resolve",
+    PIPELINE_NAME: "run-agent-stage",
+    TASK_NAME: "implement",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "implement",
     TASK_RESULT: "success",
     CACHE_CREATION_TOKENS: "0",
     STOP_REASON: "  ",
@@ -204,10 +205,10 @@ test("buildTelemetryPayload parses cacheCreationTokens, stopReason, and fallback
   assert.equal(zeroPayload.fallbackReason, undefined);
 
   const invalidPayload = buildTelemetryPayload({
-    PIPELINE_NAME: "agent-leg",
-    TASK_NAME: "work-resolve",
-    STAGE: "agent-leg",
-    LANE: "work-resolve",
+    PIPELINE_NAME: "run-agent-stage",
+    TASK_NAME: "implement",
+    STAGE: "run-agent-stage",
+    CAPABILITY: "implement",
     TASK_RESULT: "success",
     CACHE_CREATION_TOKENS: "-42",
     OTEL_FILE: "/tmp/telemetry/otel.jsonl",
@@ -217,7 +218,6 @@ test("buildTelemetryPayload parses cacheCreationTokens, stopReason, and fallback
 
 test("buildTelemetryPayload derives URLs and forwards provider, harness, and workType for automation core", async () => {
   const payload = buildTelemetryPayload({
-    CORE_ENGINE: "automation",
     PIPELINE_NAME: "run-agent-stage",
     TASK_NAME: "code-review",
     STAGE: "code-review",
@@ -253,7 +253,6 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
     const otelFile = path.join(tmpDir, "otel.jsonl");
     const lifecycleFile = path.join(tmpDir, "lifecycle-event.v1.jsonl");
     const e2ePayload = buildTelemetryPayload({
-      CORE_ENGINE: "automation",
       PIPELINE_NAME: "run-agent-stage",
       TASK_NAME: "code-review",
       STAGE: "code-review",

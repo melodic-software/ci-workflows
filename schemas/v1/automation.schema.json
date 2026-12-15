@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
   "title": "Automation Configuration v1",
-  "description": "Lossless, open-closed repository automation configuration contract across 4 orthogonal seams (provider/model, harness, secrets, compute), preserving legacy .factory.json operational keys and supporting ^x- consumer extensions.",
+  "description": "Lossless, open-closed repository automation configuration contract across 4 orthogonal seams (provider/model, harness, secrets, compute), supporting ^x- consumer extensions.",
   "type": "object",
   "additionalProperties": false,
   "patternProperties": {
@@ -454,7 +454,10 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "mode": { "enum": ["off", "advisory", "enforcing"] },
+        "mode": {
+          "enum": ["off", "advisory", "enforcing"],
+          "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
+        },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,

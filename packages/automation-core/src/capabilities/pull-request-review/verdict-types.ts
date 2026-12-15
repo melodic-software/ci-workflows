@@ -116,6 +116,8 @@ export interface ReducePrPipelineVerdictsParams {
   readonly runSpecVerify: boolean;
   readonly specEnabled: boolean;
   readonly specSkip: boolean;
+  /** Effective `stages.specVerify.mode`; only `advisory` keeps a spec fail or hold out of the outcome. */
+  readonly specMode?: string | undefined;
   readonly securitySkipReason?: string | undefined;
   readonly partitions: readonly IndexedPartitionContract[];
   readonly expectedCoverageMode: CoverageMode;
@@ -156,8 +158,10 @@ export interface ReducedPipelineVerdicts {
   readonly failureReasons: readonly string[];
   readonly holdReasons: readonly string[];
   readonly degradedReasons: readonly string[];
-  readonly codeFindingsCount: number;
-  readonly securityFindingsCount: number;
+  readonly advisoryReasons: readonly string[];
+  /** Null when a Codex review stood in for the lane and reported a finding. */
+  readonly codeFindingsCount: number | null;
+  readonly securityFindingsCount: number | null;
   readonly findingsSummary: readonly ReducedFindingSummary[];
   readonly partitionsEvaluated: number;
 }

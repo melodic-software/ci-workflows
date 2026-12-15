@@ -40,7 +40,7 @@ import {
   loadWorkspaceConfig,
   readOptionalPayload,
 } from "./shared.ts";
-import { zeroTurnErrorLines } from "./zero-turn-log.ts";
+import * as legLog from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
   ctx: CommandExecutionContext,
@@ -334,7 +334,7 @@ async function handleInvokeAgentAdapter(
   const handoffReason =
     report.outcome.handoffReason ?? report.runResult.handoffReason ?? "";
   const handoff = Boolean(payload.fallbackReady) && handoffReason !== "";
-  for (const line of zeroTurnErrorLines({
+  for (const line of legLog.zeroTurnErrorLines({
     isSuccess,
     handoff,
     turnsUsed: report.outcome.turnsUsed,
@@ -342,6 +342,10 @@ async function handleInvokeAgentAdapter(
   })) {
     process.stderr.write(line);
   }
+  const { failureClass } = report.runResult;
+  process.stderr.write(
+    legLog.refusedThenStoppedWarning(failureClass, handoffReason, handoff),
+  );
 
   return formatAdapterResult({
     resultJson: {

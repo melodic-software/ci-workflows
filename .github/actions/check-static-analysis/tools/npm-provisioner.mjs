@@ -37,7 +37,6 @@ function sleepMs(ms) {
 function resolveToolsCacheRoot(env) {
   return (
     env.AUTOMATION_SA_TOOLS_CACHE_DIR ||
-    env.FACTORY_SA_TOOLS_CACHE_DIR ||
     path.join(
       env.RUNNER_TEMP || os.tmpdir(),
       "ci-workflows-release-cache",

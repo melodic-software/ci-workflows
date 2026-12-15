@@ -148,7 +148,7 @@ function handleAggregateFindings(ctx: CommandExecutionContext): CommandResult {
       }),
     },
     summaryMarkdown: renderStageStepSummary({
-      stageId: "findings-buffer",
+      stageId: "aggregate-findings",
       status: "pass",
       summary: `Aggregated ${inputFindings.length} finding(s) into ${proposals.length} proposal(s)`,
       detailsBody: `deduplicated=${result.deduplicatedCount}, deferredOutOfScope=${result.deferredOutOfScopeCount}`,
@@ -211,7 +211,7 @@ function handleRenderFindingsProposals(
       marker,
       "## Context",
       "",
-      `Automation findings-buffer aggregated **${count}** recurring finding(s) for \`${ruleId}\` (\`${category}\`).`,
+      `Automation findings aggregator aggregated **${count}** recurring finding(s) for \`${ruleId}\` (\`${category}\`).`,
       "",
       "## Proposed work",
       "",

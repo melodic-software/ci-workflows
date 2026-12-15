@@ -167,6 +167,7 @@ jobs:
       overlap-findings-json: ${{ steps.overlap.outputs.result-json || '{}' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       spec-verify-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-enabled'] }}
+      spec-verify-mode: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-mode'] }}
       spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
       security-review-skip: ${{ steps.plan.outputs.security-review-skip || 'false' }}
       security-review-skip-reason: ${{ steps.plan.outputs.security-review-skip-reason || '' }}
@@ -186,12 +187,14 @@ jobs:
       code-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['adapter-command'] }}
       code-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.model }}
       code-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.effort }}
+      code-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['max-turns'] }}
       code-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.prompt }}
       sec-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.provider }}
       sec-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.harness }}
       sec-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['adapter-command'] }}
       sec-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.model }}
       sec-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.effort }}
+      sec-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['max-turns'] }}
       sec-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.prompt }}
       spec-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.provider }}
       spec-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.harness }}
@@ -243,15 +246,13 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           METERED_ON: ${{ vars.METERED_API_KEYS_ENABLED }}
-          LEGACY_API_OFF: ${{ vars.CLAUDE_API_KEYS_DISABLED }}
-          KEY_EXHAUSTED: ${{ vars.REVIEWS_KEY_EXHAUSTED == 'true' }}
-          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED || vars.FACTORY_LANES_ENABLED }}
-          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED }}
-          ANTHROPIC_OFF: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' || vars.CLAUDE_PROVIDER_DISABLED == 'true' }}
-          OPENAI_OFF: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' || vars.CODEX_PROVIDER_DISABLED == 'true' }}
-          GOOGLE_OFF: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' || vars.GEMINI_PROVIDER_DISABLED == 'true' }}
-          CODE_REVIEW_OFF: ${{ vars.PR_REVIEW_DISABLED == 'true' || vars.FACTORY_REVIEW_DISABLED == 'true' }}
-          SEC_REVIEW_OFF: ${{ vars.SECURITY_REVIEW_DISABLED == 'true' || vars.FACTORY_SECURITY_REVIEW_DISABLED == 'true' }}
+          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED }}
+          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
+          ANTHROPIC_OFF: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          OPENAI_OFF: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_OFF: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
+          CODE_REVIEW_OFF: ${{ vars.PR_REVIEW_DISABLED == 'true' }}
+          SEC_REVIEW_OFF: ${{ vars.SECURITY_REVIEW_DISABLED == 'true' }}
           HAS_BYO: ${{ secrets.AGENT_CREDENTIAL != '' }}
           HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
@@ -374,7 +375,6 @@ jobs:
         with:
           command: partition-pr-diff
           config-path: ${{ inputs.config-path }}
-          stage: ${{ inputs.stage == 'security-review' && 'security-review' || 'code-review' }}
           payload-file: ${{ runner.temp }}/partition-payload.json
 
       - name: Derive trace context and score merge risk
@@ -507,6 +507,7 @@ jobs:
       context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
       model: ${{ needs.resolve-pr-context.outputs.code-model }}
       effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
+      max-turns: ${{ needs.resolve-pr-context.outputs.code-max-turns }}
       harness: ${{ needs.resolve-pr-context.outputs.code-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.code-provider }}
       adapter-command: ${{ needs.resolve-pr-context.outputs.code-adapter-command }}
@@ -546,6 +547,7 @@ jobs:
       context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
       model: ${{ needs.resolve-pr-context.outputs.sec-model }}
       effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
+      max-turns: ${{ needs.resolve-pr-context.outputs.sec-max-turns }}
       harness: ${{ needs.resolve-pr-context.outputs.sec-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.sec-provider }}
       adapter-command: ${{ needs.resolve-pr-context.outputs.sec-adapter-command }}
@@ -584,6 +586,7 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.spec-effort }}
       max-turns: ${{ needs.resolve-pr-context.outputs.spec-max-turns }}
       permission-mode: dontAsk
+      tools: "Read\nGrep\nGlob\nBash"
       allowed-tools: "Read\nGrep\nGlob\nBash"
       disallowed-tools: "Edit\nWrite\nWebFetch\nWebSearch"
       block-outside-reads: true
@@ -675,6 +678,7 @@ jobs:
           RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
           SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
           SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
+          SPEC_MODE: ${{ needs.resolve-pr-context.outputs.spec-verify-mode }}
           SPEC_RESULTS: ${{ needs.verify-spec.result }}
           SEC_SKIP_REASON: ${{ needs.resolve-pr-context.outputs.security-review-skip-reason }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}

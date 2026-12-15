@@ -11,7 +11,7 @@ import {
   parseGitRawCachedDiff,
   SYMLINK_MODE,
   validateStagedEntries,
-} from "#factory-core/verified-commit";
+} from "#automation-core/code-hosting";
 
 /**
  * Clean staged/working-tree modifications after rejecting an unsafe patch.

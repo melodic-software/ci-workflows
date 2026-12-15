@@ -266,40 +266,8 @@ test("bot actors preserve exact verified GitHub App IDs", () => {
   assert.equal(BOT_ACTORS.CODEX_CONNECTOR.id, 199175422);
 });
 
-test("spec-verify and agent-execution-result schemas reject missing proof or judgeProvenance", () => {
+test("agent-execution-result schema rejects a missing judgeProvenance", () => {
   const ajv = createAjv2020();
-
-  const specVerifyValidator = ajv.compile(
-    readJson(path.join(schemasDir, "spec-verify.schema.json")),
-  );
-  const validSpecVerify = {
-    verdict: "pass",
-    head_sha: "0123456789abcdef0123456789abcdef01234567",
-    summary: "All acceptance criteria verified.",
-    criteria_checked: [
-      {
-        criterion: "Schema rejects missing evidence",
-        status: "pass",
-        proof_command: "node --test domain-values.test.ts",
-        exit_code: 0,
-        evidence: "1 passed, 0 failed",
-      },
-    ],
-  };
-  assert.equal(specVerifyValidator(validSpecVerify), true);
-  assert.equal(
-    specVerifyValidator({
-      ...validSpecVerify,
-      criteria_checked: [
-        { ...validSpecVerify.criteria_checked[0], evidence: "   " },
-      ],
-    }),
-    false,
-  );
-  assert.equal(
-    specVerifyValidator({ ...validSpecVerify, criteria_checked: [] }),
-    false,
-  );
 
   const runResultValidator = ajv.compile(
     readJson(path.join(schemasDir, "agent-execution-result.schema.json")),

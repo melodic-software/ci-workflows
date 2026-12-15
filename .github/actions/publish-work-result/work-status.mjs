@@ -8,8 +8,7 @@ export const INFRA_FIRST_COOLDOWN_MS = 30 * 60 * 1000;
 export const INFRA_ESCALATED_COOLDOWN_MS = 2 * 60 * 60 * 1000;
 export const INFRA_ESCALATION_ATTEMPT_THRESHOLD = 2;
 
-const FAILURE_MARKER_PATTERN =
-  /<!--\s*(?:automation|factory)-work-failure\b([^>]*?)-->/giu;
+const FAILURE_MARKER_PATTERN = /<!--\s*automation-work-failure\b([^>]*?)-->/giu;
 const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const ALLOWED_WORK_STATUSES = new Set([
   "ready",

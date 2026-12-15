@@ -1,6 +1,5 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type {
-  ConfigWarning,
   RatchetMode,
   Rejection,
   ResolvedAutomationConfig,
@@ -69,14 +68,11 @@ function parseContextBudgetsKb(
 }
 
 /**
- * Parse `checks.ratchets` into canonical `ResolvedAutomationConfig["checks"]["ratchets"]`,
- * cleanly tolerating legacy `mutationMinKillRatePct` and `.factory.json` aliases in Wave 1-2.
+ * Parse `checks.ratchets` into canonical `ResolvedAutomationConfig["checks"]["ratchets"]`.
  */
 export function parseRatchetConfig(
   raw: unknown,
   rejections: Rejection[],
-  warnings: ConfigWarning[],
-  legacyMode = false,
 ): ResolvedAutomationConfig["checks"]["ratchets"] {
   const defaults = DEFAULT_AUTOMATION_CONFIG.checks.ratchets;
   if (raw === undefined) {
@@ -89,23 +85,6 @@ export function parseRatchetConfig(
       code: "invalid-object",
     });
     return defaults;
-  }
-  if ("mutationMinKillRatePct" in raw) {
-    if (legacyMode) {
-      warnings.push({
-        path: "checks.ratchets.mutationMinKillRatePct",
-        message:
-          "Deprecated numeric mutation kill-rate gate ignored; diff-scoped survivor reporting replaces fixed percentage gates",
-        code: "deprecated-mutation-gate",
-      });
-    } else {
-      rejections.push({
-        path: "checks.ratchets.mutationMinKillRatePct",
-        message:
-          "mutationMinKillRatePct was retired in automation.schema.json; remove it",
-        code: "retired-ratchet-key",
-      });
-    }
   }
   const maxInlineRunLines =
     readOptionalPositiveInt(

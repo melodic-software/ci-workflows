@@ -120,9 +120,8 @@ jobs:
   select-work-slot:
     name: Select Work Slot
     if: >-
-      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
-      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
-          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -142,7 +141,7 @@ jobs:
       prompt-file: ${{ steps.config.outputs.prompt }}
       check-tools: ${{ steps.config.outputs.check-tools }}
       required-sections: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
-      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' || (!vars.METERED_API_KEYS_ENABLED && vars.CLAUDE_API_KEYS_DISABLED != '' && vars.CLAUDE_API_KEYS_DISABLED != 'true') }}
+      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -280,6 +279,14 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Revoke selection lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
   implement-issue:
     name: Implement Issue
     needs: select-work-slot
@@ -368,6 +375,14 @@ jobs:
           reset-to-base: 'true'
           patch-file: ${{ runner.temp }}/work-patch/${{ needs.implement-issue.outputs.patch-artifact }}
           enforce-restricted-paths: 'true'
+
+      - name: Revoke branch push lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   publish-work:
     name: Publish Work
@@ -483,3 +498,11 @@ jobs:
           file-stem: work-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+
+      - name: Revoke pull-request lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

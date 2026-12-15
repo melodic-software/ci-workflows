@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 
@@ -22,6 +23,11 @@ function inlineText(value) {
 }
 
 const MAX_REASONS = 20;
+
+/** A finding count, or null when the reduced result has no usable one. */
+function knownCount(value) {
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
 
 function reasonLines(label, reasons) {
   const lines = reasons
@@ -89,17 +95,10 @@ export function runPrPayloadAction(kind, env = process.env) {
   if (kind === "pr-partition-payload") {
     const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
     const fast = env.ALL_AI_DISABLED === "true";
-    const outDirKey = env.PARTITIONS_OUT_DIR
-      ? "partitionsOutDir"
-      : "shardsOutDir";
-    const outDirVal = env.PARTITIONS_OUT_DIR || env.SHARDS_DIR;
     const prefixKey = env.PARTITIONS_ARTIFACT
       ? "partitionsArtifactName"
-      : env.PARTITION_PREFIX
-        ? "partitionArtifactPrefix"
-        : "shardArtifactPrefix";
-    const prefixVal =
-      env.PARTITIONS_ARTIFACT || env.PARTITION_PREFIX || env.SHARD_PREFIX;
+      : "partitionArtifactPrefix";
+    const prefixVal = env.PARTITIONS_ARTIFACT || env.PARTITION_PREFIX;
     fs.writeFileSync(
       env.PARTITION_PAYLOAD,
       JSON.stringify({
@@ -120,7 +119,10 @@ export function runPrPayloadAction(kind, env = process.env) {
         [prefixKey]: prefixVal,
         ...(fast
           ? {}
-          : { contextOutDir: env.CONTEXT_DIR, [outDirKey]: outDirVal }),
+          : {
+              contextOutDir: env.CONTEXT_DIR,
+              partitionsOutDir: env.PARTITIONS_OUT_DIR,
+            }),
         riskInputOutFile: env.RISK_FILE,
       }),
       "utf8",
@@ -257,7 +259,7 @@ export function runPrPayloadAction(kind, env = process.env) {
     const runSec = env.RUN_SEC === "true";
     const ctxOk = env.CTX_RESULT === "success";
     const blocked = Boolean(
-      sw.codexProviderDisabled || sw.automationLanesOff || sw.factoryLanesOff,
+      sw.codexProviderDisabled || sw.automationOff || sw.automationLanesOff,
     );
     const summaryRaw = env.PARTITION_SUMMARY_JSON || "";
     const summaryKey = env.PARTITION_SUMMARY_FILE_KEY || "partitionSummaryFile";
@@ -274,6 +276,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         runSpecVerify: env.RUN_SPEC === "true",
         specEnabled: env.SPEC_ENABLED === "true",
         specSkip: env.SPEC_SKIP === "true",
+        specMode: env.SPEC_MODE || "",
         specResult,
         securitySkipReason: env.SEC_SKIP_REASON || "",
         dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
@@ -326,7 +329,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         ? overlapsRaw.matches
         : [];
     const arr = (v) => (Array.isArray(v) ? v : []);
-    const partCount = env.PARTITION_COUNT || env.SHARD_COUNT || "1";
+    const partCount = env.PARTITION_COUNT || "1";
     const outcome = String(r.pipelineOutcome || "fail");
     const heading =
       outcome === "pass"
@@ -334,9 +337,11 @@ export function runPrPayloadAction(kind, env = process.env) {
         : outcome === "hold"
           ? "Pull Request Review On Hold"
           : "Pull Request Review Failed";
+    const reviewer = (provenance) =>
+      provenance === CODEX_FALLBACK_PROVENANCE ? " (Codex)" : "";
     const summaryParts = [
-      `code=${String(r.codeVerdict || "fail")}`,
-      `security=${String(r.securityVerdict || "fail")}`,
+      `code=${String(r.codeVerdict || "fail")}${reviewer(r.codeProvenance)}`,
+      `security=${String(r.securityVerdict || "fail")}${reviewer(r.securityProvenance)}`,
       `spec=${String(r.specStatus || "hold")}`,
       `risk=${env.RISK_TIER || "unknown"}(${env.RISK_SCORE || "0"})`,
       `partitions=${partCount}(${env.COVERAGE_MODE || "full"})`,
@@ -344,6 +349,7 @@ export function runPrPayloadAction(kind, env = process.env) {
     const failureReasons = arr(r.failureReasons);
     const holdReasons = arr(r.holdReasons);
     const degradedReasons = arr(r.degradedReasons);
+    const advisoryReasons = arr(r.advisoryReasons);
     const findingsSummary = arr(r.findingsSummary);
     const omittedFindings =
       Number(r.codeFindingsCount ?? 0) +
@@ -353,6 +359,7 @@ export function runPrPayloadAction(kind, env = process.env) {
       ...reasonLines("Failure", failureReasons),
       ...reasonLines("Hold", holdReasons),
       ...reasonLines("Degraded", degradedReasons),
+      ...reasonLines("Advisory", advisoryReasons),
       ...arr(hr).map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
       ...overlaps.map(
         (m) =>
@@ -376,11 +383,11 @@ export function runPrPayloadAction(kind, env = process.env) {
         summary: summaryParts.join(" | "),
         codeVerdict: String(r.codeVerdict || "fail"),
         codeProvenance: String(r.codeProvenance || ""),
-        codeFindingsCount: Number(r.codeFindingsCount ?? 0),
+        codeFindingsCount: knownCount(r.codeFindingsCount),
         securityVerdict: String(r.securityVerdict || "fail"),
         securityProvenance: String(r.securityProvenance || ""),
         securitySkipReason: String(r.securitySkipReason || ""),
-        securityFindingsCount: Number(r.securityFindingsCount ?? 0),
+        securityFindingsCount: knownCount(r.securityFindingsCount),
         specStatus: String(r.specStatus || "hold"),
         specProvenance: String(r.specProvenance || ""),
         verifyHold: Boolean(r.verifyHold),
@@ -392,6 +399,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         failureReasons,
         holdReasons,
         degradedReasons,
+        advisoryReasons,
         highRiskFiles: arr(hr),
         overlapFindings: overlaps,
         findings: findingsSummary,

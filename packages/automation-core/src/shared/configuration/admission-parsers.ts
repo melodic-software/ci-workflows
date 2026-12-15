@@ -7,7 +7,7 @@ import {
   readOptionalStringArray,
 } from "./validators.ts";
 
-/** Parse `workAdmission` (and Wave 1-2 `admission`/`intake` aliases). */
+/** Parse `workAdmission` configuration section. */
 export function parseAdmissionConfig(
   raw: unknown,
   rejections: Rejection[],

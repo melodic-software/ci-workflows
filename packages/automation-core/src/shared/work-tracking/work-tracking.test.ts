@@ -41,7 +41,7 @@ test("issue reader normalizes opaque WorkItemId and rejects malformed payloads",
   assert.throws(() => normalizeGitHubIssueSnapshot("invalid"));
 });
 
-test("actor trust filters untrusted comments and dual-reads triage sticky markers", () => {
+test("actor trust filters untrusted comments and reads canonical triage sticky markers", () => {
   assert.equal(
     classifyActorTrust({ login: "bob", authorAssociation: "NONE" }),
     "untrusted",
@@ -61,7 +61,7 @@ test("actor trust filters untrusted comments and dual-reads triage sticky marker
     normalizeGitHubIssueComment({
       id: 2,
       user: { login: "github-actions[bot]" },
-      body: "<!-- factory-intake-triage -->\n<!-- factory-intake-triage:v1 sha=1111111 outcome=pass -->\nLegacy triage",
+      body: "<!-- automation-work-triage -->\n<!-- automation-work-triage:v1 sha=1111111 outcome=pass -->\nTrusted triage",
       created_at: "2026-12-13T01:00:00Z",
     }),
     normalizeGitHubIssueComment({
@@ -81,7 +81,7 @@ test("actor trust filters untrusted comments and dual-reads triage sticky marker
 
   const triage = findTrustedTriageComment(comments);
   assert.equal(triage?.marker.found, true);
-  assert.equal(triage?.marker.source, "factory");
+  assert.equal(triage?.marker.source, "automation");
 
   const direct = findLatestStickyWorkComment(comments, "work-triage");
   assert.equal(direct?.comment.id, "2");

@@ -38,6 +38,18 @@ const ZERO_IO_SHARED_DIRS = new Set([
 const IO_ALLOWED_CAPABILITIES = new Set(["telemetry-analysis"]);
 
 const CONJUNCTION_FILENAME_PATTERN = /(?:^|[-_.])(?:and|or)(?:[-_.]|$)/iu;
+const RETIRED_MONIKER = ["fac", "tory"].join("");
+const RETIRED_FILENAME_PATTERN = new RegExp(`\\b${RETIRED_MONIKER}\\b`, "iu");
+const RETIRED_SYMBOL_PATTERN = new RegExp(
+  [
+    `@${RETIRED_MONIKER}\\/core\\b`,
+    `#${RETIRED_MONIKER}-core\\b`,
+    `\\bDEFAULT_${RETIRED_MONIKER.toUpperCase()}_CONFIG\\b`,
+    `\\bevaluate${RETIRED_MONIKER[0]?.toUpperCase() ?? ""}${RETIRED_MONIKER.slice(1)}Ratchets\\b`,
+    `\\bbuild${RETIRED_MONIKER[0]?.toUpperCase() ?? ""}${RETIRED_MONIKER.slice(1)}SpanAttributes\\b`,
+  ].join("|"),
+  "u",
+);
 
 function walkFiles(
   dir: string,
@@ -252,15 +264,15 @@ function auditCodeHygiene(
         `${rel} filename contains forbidden -and-/-or- conjunction`,
       );
     }
-    if (/\bfactory\b/iu.test(path.basename(file))) {
-      violations.push(`${rel} filename contains forbidden 'factory' term`);
+    if (RETIRED_FILENAME_PATTERN.test(path.basename(file))) {
+      violations.push(
+        `${rel} filename contains forbidden '${RETIRED_MONIKER}' term`,
+      );
     }
-    if (
-      /@factory\/core\b|#factory-core\b|\bDEFAULT_FACTORY_CONFIG\b|\bevaluateFactoryRatchets\b|\bbuildFactorySpanAttributes\b/u.test(
-        text,
-      )
-    ) {
-      violations.push(`${rel} references retired factory-core alias or symbol`);
+    if (RETIRED_SYMBOL_PATTERN.test(text)) {
+      violations.push(
+        `${rel} references retired ${RETIRED_MONIKER}-core alias or symbol`,
+      );
     }
   }
   for (const file of walkFiles(actionScriptsRoot)) {

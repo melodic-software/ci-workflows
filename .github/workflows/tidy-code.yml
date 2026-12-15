@@ -121,9 +121,8 @@ jobs:
   select-tidy-targets:
     name: Select Tidy Targets
     if: >-
-      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
-      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
-          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -146,7 +145,7 @@ jobs:
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' || (!vars.METERED_API_KEYS_ENABLED && vars.CLAUDE_API_KEYS_DISABLED != '' && vars.CLAUDE_API_KEYS_DISABLED != 'true') }}
+      use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out repository
@@ -227,6 +226,14 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           overwrite: false
+
+      - name: Revoke tidying read lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   tidy-code:
     name: Tidy Code
@@ -409,3 +416,11 @@ jobs:
           artifact-name: automation-otel-tidy-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: tidy-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: '7'
+
+      - name: Revoke tidying write lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

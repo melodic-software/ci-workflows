@@ -2,7 +2,7 @@ name: Collect Unblock Context
 description: >-
   Fetch pull request metadata, failing check annotations and GitHub Actions job
   logs, trusted review findings, unresolved review threads, and trusted round
-  markers for Factory PR Pipeline Unblock, writing the normalized evaluation
+  markers for pull-request unblocking, writing the normalized evaluation
   payload JSON to disk.
 
 inputs:
@@ -10,11 +10,11 @@ inputs:
     description: Positive integer pull request number to inspect.
     required: true
   unblock-enabled:
-    description: "`true` when stages.unblock.enabled is enabled in .factory.json."
+    description: "`true` when stages.unblock.enabled is enabled in automation.json."
     required: false
     default: "false"
   reviewers-trusted-bots:
-    description: JSON array of configured trusted reviewer bot logins from .factory.json.
+    description: JSON array of configured trusted reviewer bot logins from automation.json.
     required: false
     default: "[]"
   max-rounds:
@@ -22,7 +22,7 @@ inputs:
     required: false
     default: "3"
   pipeline-outcome:
-    description: Optional Factory PR Pipeline outcome (`pass`, `fail`, `hold`, or empty to infer).
+    description: Optional pull-request review outcome (`pass`, `fail`, `hold`, or empty to infer).
     required: false
     default: ""
   trigger-event:

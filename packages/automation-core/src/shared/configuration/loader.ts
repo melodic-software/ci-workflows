@@ -3,11 +3,7 @@ import {
   parseConwipWatermarks,
   parseInvestigationConfig,
 } from "./conwip-parsers.ts";
-import {
-  DEFAULT_AUTOMATION_CONFIG,
-  DEFAULT_CONFIG_PATH,
-  LEGACY_FACTORY_CONFIG_PATH,
-} from "./defaults.ts";
+import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH } from "./defaults.ts";
 import { parseExecutionSeam } from "./execution-seam-parser.ts";
 import {
   parseChecksConfig,
@@ -59,7 +55,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "reviewers",
 ]);
 
-export type ConfigSourceFormat = "automation" | "factory";
+export type ConfigSourceFormat = "automation";
 
 export interface LoadConfigInput {
   readonly raw?: unknown;
@@ -84,25 +80,8 @@ export type ConfigLoadResult =
       readonly sourceFormat: ConfigSourceFormat;
     };
 
-function inferSourceFormat(
-  sourcePath: string | undefined,
-  rawObj: Readonly<Record<string, unknown>> | undefined,
-): ConfigSourceFormat {
-  if (sourcePath?.endsWith(LEGACY_FACTORY_CONFIG_PATH)) {
-    return "factory";
-  }
-  if (
-    rawObj !== undefined &&
-    ("conveyor" in rawObj || "intake" in rawObj || "lanes" in rawObj)
-  ) {
-    return "factory";
-  }
-  return "automation";
-}
-
 function collectVendorExtensions(
   rawObj: Readonly<Record<string, unknown>>,
-  legacyMode: boolean,
   rejections: Rejection[],
 ): Readonly<Record<string, unknown>> {
   const extensions: Record<string, unknown> = {};
@@ -111,7 +90,7 @@ function collectVendorExtensions(
       extensions[key] = value;
       continue;
     }
-    if (!KNOWN_TOP_LEVEL_KEYS.has(key) && !legacyMode) {
+    if (!KNOWN_TOP_LEVEL_KEYS.has(key)) {
       rejections.push({
         path: key,
         message: `Unknown top-level key "${key}" (prefix vendor extensions with "x-")`,
@@ -168,54 +147,35 @@ function decodeRawInput(
 }
 
 /**
- * Parse canonical `automation.json` or Wave 1-2 `.factory.json` cleanly
- * without side effects or I/O.
+ * Parse canonical `automation.json` cleanly without side effects or I/O.
  */
 export function parseAutomationConfig(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string = {},
 ): ConfigLoadResult {
   const rejections: Rejection[] = [];
   const warnings: ConfigWarning[] = [];
+  const sourceFormat: ConfigSourceFormat = "automation";
   const decoded = decodeRawInput(input, rejections);
   if (rejections.length > 0) {
-    return { ok: false, rejections, warnings, sourceFormat: "automation" };
+    return { ok: false, rejections, warnings, sourceFormat };
   }
-  const rawObj = isPlainObject(decoded.raw) ? decoded.raw : undefined;
-  const sourceFormat = inferSourceFormat(decoded.options.sourcePath, rawObj);
-  const legacyMode =
-    sourceFormat === "factory" && !(decoded.options.strict ?? false);
   const switches = resolveEffectiveSwitches(decoded.options.env ?? {});
 
   if (!validateRawRootObject(decoded.raw, rejections)) {
     return { ok: false, rejections, warnings, sourceFormat };
   }
-  if ((decoded.options.strict ?? false) && sourceFormat === "factory") {
-    rejections.push({
-      path: "$",
-      message: "Legacy .factory.json format is disallowed in strict mode",
-      code: "legacy-format-rejected",
-    });
-  }
 
   const root = decoded.raw;
-  const checks = parseChecksConfig(
-    root.checks,
-    rejections,
-    warnings,
-    legacyMode,
-  );
+  const checks = parseChecksConfig(root.checks, rejections);
   const reviewers = parseReviewersConfig(root.reviewers, rejections);
   const telemetry = parseTelemetryConfig(root.telemetry, rejections);
   const secrets = parseSecretsSeam(root.secrets, rejections);
   const workTracking = parseWorkTrackingSeam(root.workTracking, rejections);
   const compute = parseComputeSeam(root.compute, rejections);
   const executionBase = parseExecutionSeam(root.execution, rejections);
-  const admissionBase = parseAdmissionConfig(
-    root.workAdmission ?? root.admission ?? root.intake,
-    rejections,
-  );
+  const admissionBase = parseAdmissionConfig(root.workAdmission, rejections);
   const workAdmission = parseConwipWatermarks(
-    root.conwip ?? root.conveyor,
+    root.conwip,
     admissionBase,
     rejections,
   );
@@ -223,10 +183,7 @@ export function parseAutomationConfig(
     root.investigation,
     rejections,
   );
-  const simplification = parseSimplifyConfig(
-    root.simplification ?? root.simplify,
-    rejections,
-  );
+  const simplification = parseSimplifyConfig(root.simplification, rejections);
   const pipeline = parsePipelineConfig(root.pipeline, rejections);
   const dependabot = parseDependabotSection(root.dependabot, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
@@ -239,7 +196,7 @@ export function parseAutomationConfig(
     ...executionBase,
     stages: executionStages,
   };
-  const extensions = collectVendorExtensions(root, legacyMode, rejections);
+  const extensions = collectVendorExtensions(root, rejections);
 
   if (rejections.length > 0) {
     return { ok: false, rejections, warnings, sourceFormat };
@@ -289,7 +246,7 @@ export function loadConfig(
   return outcome.config;
 }
 
-/** Strict canonical loader rejecting legacy `.factory.json` tolerance rules. */
+/** Canonical configuration loader enforcing strict validation. */
 export function loadConfigStrict(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string,
 ): ResolvedAutomationConfig {

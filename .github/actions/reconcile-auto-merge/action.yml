@@ -1,18 +1,17 @@
 name: Reconcile Auto Merge
 description: >-
-  Shared composite action for stages.merge: fetches live PR auto-merge,
-  merge-queue, label, and review-thread state via GraphQL, evaluates pure
-  auto-merge eligibility via factory-core, executes the resulting SHA-bound
-  mutation (enablePullRequestAutoMerge, enqueuePullRequest, mergePullRequest,
-  dequeuePullRequest, or disablePullRequestAutoMerge), and writes a concise
-  step summary.
+  Shared composite action for pull request auto-merge reconciliation: fetches live
+  PR auto-merge, merge-queue, label, and review-thread state via GraphQL,
+  evaluates pure auto-merge eligibility via automation-core, executes the resulting
+  SHA-bound mutation (enablePullRequestAutoMerge, enqueuePullRequest,
+  mergePullRequest, dequeuePullRequest, or disablePullRequestAutoMerge), and
+  writes a concise step summary.
 
 inputs:
   token:
     description: >-
-      GitHub token with contents:write and pull-requests:write (for example
-      AUTO_MERGE_TOKEN or an OIDC lanes-app merge token). Empty token skips
-      cleanly without failing.
+      GitHub token with contents:write and pull-requests:write (for example an
+      OIDC automation merge token). Empty token skips cleanly without failing.
     required: false
     default: ""
   pr-number:
@@ -33,7 +32,7 @@ inputs:
     required: false
     default: "false"
   merge-enabled:
-    description: "`true` when stages.merge.enabled is enabled in .factory.json."
+    description: "`true` when auto-merge is enabled in automation.json."
     required: false
     default: "true"
   is-fork:
@@ -128,7 +127,7 @@ runs:
     - name: Evaluate auto-merge eligibility
       id: eval
       if: ${{ steps.preflight.outputs.proceed == 'true' }}
-      uses: $/.github/actions/run-factory-core
+      uses: $/.github/actions/run-automation-core
       with:
         command: evaluate-auto-merge
         payload-file: ${{ runner.temp }}/auto-merge-payload.json
