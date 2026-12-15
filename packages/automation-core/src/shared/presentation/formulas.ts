@@ -4,14 +4,16 @@ const FORMULA_COMMANDS = new Set(
   ),
 );
 
-/** Whether a formula may hide text with a command that is not listed, or in a comment. */
+const CHARACTER_REFERENCE = /&(?!(?:lt|gt|amp);)(?:#|[a-z][a-z0-9]{0,30};)/iu;
+
+/** Whether a formula may hide text with a command that is not listed, a character reference or a comment. */
 const mayHideText = (formula: string): boolean => {
   const rest = formula.replace(
     /\\(?:([a-z]+)|\\(?!\*?[ \t\n]*\[)|[{}_%$&#|,;: ])/giu,
     (command, name) =>
       name === undefined || FORMULA_COMMANDS.has(name) ? " " : command,
   );
-  return /[\\%]|&(?!(?:lt|gt|amp);)(?:#|[a-z][a-z0-9]{0,30};)/iu.test(rest);
+  return /[\\%]/u.test(rest) || CHARACTER_REFERENCE.test(formula);
 };
 
 /**

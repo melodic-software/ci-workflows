@@ -491,6 +491,7 @@ for (const formula of [
   "$a\\$ \\color{white}{b}$",
   "$a \\\\*[-900em] b$",
   "$a &copy; b$",
+  "$a \\&#98; b$",
   "`$$`\n\n$$\n\\color{white}{b}\n$$",
   "$\\color{white}{b}$\u504F",
   "$\u00A0\\color{white}{b}$",
