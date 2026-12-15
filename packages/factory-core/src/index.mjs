@@ -94,6 +94,7 @@ export {
   capabilitiesToGeminiTools,
   classifyExecutionFailure,
   classifyStreamError,
+  claudeHostProblem,
   collectReadOnlyMounts,
   createAgentPipeline,
   createClaudeAdapter,

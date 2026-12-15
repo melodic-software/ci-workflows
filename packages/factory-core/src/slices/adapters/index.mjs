@@ -30,6 +30,7 @@ export {
   createClaudeAdapter,
   resolveClaudeCredentialEnvVar,
 } from "./claude-adapter.mjs";
+export { claudeHostProblem } from "./claude-preflight.mjs";
 export {
   buildCodexArgs,
   CODEX_DEFAULT_CREDENTIAL_ENV,
