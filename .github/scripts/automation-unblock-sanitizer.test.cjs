@@ -52,6 +52,19 @@ test("the fallback comment sanitizer leaves no comment delimiter", async () => {
   assert.equal(sanitizeFallback("a <!-- b --> c", 500), "a &lt;!-- b --> c");
 });
 
+test("the fallback comment leaves out token-shaped text, also at the cut", async () => {
+  const token = `${"gh"}p_${"x".repeat(36)}`;
+  for (const summary of [
+    token,
+    `${"word ".repeat(96)}${token}`,
+    `Bearer\n${"x".repeat(36)}`,
+    token.replace("_", "_\u200B"),
+  ]) {
+    const body = await fallbackBody({ UNBLOCK_SUMMARY: summary });
+    assert.ok(!body.includes("xxxx"));
+  }
+});
+
 test("a nested delimiter in the summary adds no push failure to the fallback body", async () => {
   const { countPushFailuresForHead } = await loadOps();
   const body = await fallbackBody({ UNBLOCK_SUMMARY: NESTED_PUSH_FAILURES });

@@ -25,6 +25,25 @@ export {
   STRIPPED_PROVIDER_ENV_KEYS,
 } from "./constants.ts";
 export {
+  type ApiErrorFacts,
+  apiErrorFacts,
+  type ClassifyExecutionFileOptions,
+  classFromStatus,
+  classifyExecutionFile,
+  classifyExecutionMessages,
+  creditStopResetsAt,
+  ERROR_TYPE_ALLOWLIST,
+  type ExecutionFileClassification,
+  failedShellCalls,
+  isCreditStop,
+  isoSeconds,
+  matchErrorType,
+  present,
+  readMessages,
+  resultOf,
+  toStringLikeJq,
+} from "./execution-classifier.mts";
+export {
   type ClassifiedExecutionFailure,
   classifyExecutionFailure,
   classifyStreamError,
