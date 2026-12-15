@@ -5,6 +5,7 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const {
   makeTemporaryDirectory,
@@ -166,20 +167,22 @@ test("a blocked leg gets the check tool directory as an --add-dir working direct
 
 test("run-claude-cli and the claude-code driver check RUNNER_TEMP against the same read-blocked roots", async () => {
   const driver = await import(
-    path.join(
-      __dirname,
-      "..",
-      "..",
-      "..",
-      "packages",
-      "automation-core",
-      "src",
-      "shared",
-      "agent-execution",
-      "harnesses",
-      "claude-code",
-      "driver.ts",
-    )
+    pathToFileURL(
+      path.join(
+        __dirname,
+        "..",
+        "..",
+        "..",
+        "packages",
+        "automation-core",
+        "src",
+        "shared",
+        "agent-execution",
+        "harnesses",
+        "claude-code",
+        "driver.ts",
+      ),
+    ).href
   );
   assert.deepEqual([...driver.READ_BLOCKED_ROOTS], [...READ_BLOCKED_ROOTS]);
 });
