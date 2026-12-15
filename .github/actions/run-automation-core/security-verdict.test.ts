@@ -50,7 +50,7 @@ const receipt = (sha: string) => ({
   id: 2,
   user: { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN, type: "Bot" },
   updated_at: "2026-12-15T00:00:00Z",
-  body: `### Codex Security Review\nNo security issues were found in this pull request.\n**Reviewed commit:** \`${sha}\`\n<!-- codex-review-receipt:v1 -->`,
+  body: `<!-- codex-review-receipt:v1 -->\n\n### 🛡️ Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${sha}\``,
 });
 
 interface Setup {
