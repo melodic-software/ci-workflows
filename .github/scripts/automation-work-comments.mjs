@@ -64,7 +64,7 @@ export function readIssueText(corePkg, issue, core, current) {
     return { title: title || "", body: body || "" };
   }
   let text = asShown(corePkg, body, bodyText);
-  if (trustKind === "org-bot") {
+  if (trustKind === "org-bot" && !body?.includes(COMMENT_NOTE)) {
     text = text.replaceAll(COMMENT_NOTE, "");
     const left = countOf(body || "", "<!--") - countOf(text, "<!--");
     if (left > 0) {

@@ -35,8 +35,7 @@ const sha256 = (text) =>
 const isRecorded = ({ title, body, comments }) =>
   (comments?.nodes ?? []).some((comment) => {
     if (
-      comment?.author?.__typename !== "Bot" ||
-      comment.author.databaseId !== LANES_BOT_ID ||
+      comment?.author?.databaseId !== LANES_BOT_ID ||
       comment.lastEditedAt ||
       !comment.body?.startsWith(RECORD_MARKER)
     ) {

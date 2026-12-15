@@ -121,10 +121,9 @@ export async function isPrivateRepoWithoutReadToken({
   }
 }
 
-/** An outsider's fork can hold neither an issue nor a slot. A deleted fork has no `repo`. */
+/** An outsider's fork can hold neither an issue nor a slot. `repo` is null for a deleted fork. */
 const isOutsidersFork = ({ head, user, author_association }, repo) =>
-  head?.repo !== undefined &&
-  head.repo?.full_name?.toLowerCase() !==
+  head?.repo?.full_name?.toLowerCase() !==
     `${repo.owner}/${repo.repo}`.toLowerCase() &&
   !isTrustedAuthor(user, author_association);
 

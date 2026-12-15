@@ -55,6 +55,8 @@ const readyIssue = (overrides = {}) => ({
   lastEditedAt: null,
   events: [marked(3, "User")],
   comments: [],
+  labels: [],
+  fieldValues: [{ name: "agent-ready", field: WORK_STATUS }],
   ...overrides,
 });
 
@@ -64,8 +66,8 @@ const argumentOf = (query, field) =>
 function githubWith(issue, { pulls = [], unreadable = false } = {}) {
   const node = (query) => ({
     ...issue,
-    labels: { nodes: [] },
-    issueFieldValues: { nodes: [{ name: "agent-ready", field: WORK_STATUS }] },
+    labels: { nodes: issue.labels },
+    issueFieldValues: { nodes: issue.fieldValues },
     timelineItems: {
       pageInfo: { hasPreviousPage: false },
       nodes: issue.events,
@@ -162,67 +164,126 @@ const PICKERS = [
 ];
 const ROUTES = [{}, { EXPLICIT_ISSUE: "7" }];
 
+const BOT_MARKS = [
+  ["with a record of its text", true, {}],
+  ["without a record", false, { comments: [] }],
+  [
+    "with a record of another body",
+    false,
+    { comments: [record("Title", "Earlier body")] },
+  ],
+  [
+    "with a record of another title",
+    false,
+    { comments: [record("Earlier title", "Body")] },
+  ],
+  [
+    "with a record that someone else wrote",
+    false,
+    { comments: [record("Title", "Body", { author: OUTSIDER })] },
+  ],
+  [
+    "with a record by another account of the same name",
+    false,
+    {
+      comments: [
+        record("Title", "Body", { author: { ...LANES, databaseId: 1 } }),
+      ],
+    },
+  ],
+  [
+    "with an edited record",
+    false,
+    { comments: [record("Title", "Body", { lastEditedAt: at(3) })] },
+  ],
+  [
+    "with a broken record",
+    false,
+    {
+      comments: [
+        record("Title", "Body", {
+          body: "<!-- issue-admission-record -->\n{",
+        }),
+      ],
+    },
+  ],
+  [
+    "that a person also marked",
+    true,
+    { comments: [], events: [marked(3, "Bot"), marked(4, "User")] },
+  ],
+  [
+    "by a member",
+    true,
+    { comments: [], author: MEMBER, authorAssociation: "MEMBER" },
+  ],
+];
+const markedByBot = (overrides) =>
+  readyIssue({
+    events: [marked(3, "Bot")],
+    comments: [record("Title", "Body")],
+    ...overrides,
+  });
+
+for (const [name, takes, overrides] of BOT_MARKS) {
+  test(`the work context ${takes ? "takes" : "refuses"} an issue that a bot marked ready, ${name}`, async () => {
+    const run = runStep(
+      "automation-work-ops.mjs",
+      "stageWorkContext",
+      markedByBot(overrides),
+    );
+    if (takes) assert.equal((await run).issue_number, 7);
+    else await assert.rejects(run, /held for a person/u);
+  });
+}
+
+test("admission holds an outsider's issue that has the ready mark only as a label", async () => {
+  const issue = {
+    fieldValues: [],
+    events: [],
+    labels: [{ name: "agent-ready" }],
+  };
+  const admit = async (overrides) =>
+    (
+      await runStep(
+        "automation-admission-ops.mjs",
+        "fetchAdmissionState",
+        readyIssue({ ...issue, ...overrides }),
+      )
+    ).candidates.length;
+  assert.equal(await admit({}), 0);
+  assert.equal(await admit({ author: MEMBER, authorAssociation: "MEMBER" }), 1);
+});
+
+test("admission reads further comments only for an issue that is marked ready", async () => {
+  const { candidates } = await runStep(
+    "automation-admission-ops.mjs",
+    "fetchAdmissionState",
+    readyIssue({ fieldValues: [], comments: chatter(31) }),
+    { unreadable: true },
+  );
+  assert.equal(candidates.length, 1);
+});
+
+test("the queries ask for the fields that the checks depend on", async () => {
+  const { ISSUE_CHANGES_QUERY } = await loadEsm("automation-issue-hold.mjs");
+  assert.match(
+    ISSUE_CHANGES_QUERY,
+    /comments\(last: 100\) \{ nodes \{ author \{ __typename \.\.\. on Bot \{ databaseId \} \} lastEditedAt body \} \}/u,
+  );
+  const queue = fs.readFileSync(
+    path.join(__dirname, "automation-work-queue.mjs"),
+    "utf8",
+  );
+  const newest = queue.match(/comments\(last: 30\) \{[^}]*/gu) ?? [];
+  assert.equal(newest.length, 2);
+  for (const fields of newest) assert.match(fields, /\btotalCount\b/u);
+});
+
 for (const [picker, file, step] of PICKERS) {
-  for (const [name, takes, overrides] of [
-    ["with a record of its text", true, {}],
-    ["without a record", false, { comments: [] }],
-    [
-      "with a record of another body",
-      false,
-      { comments: [record("Title", "Earlier body")] },
-    ],
-    [
-      "with a record of another title",
-      false,
-      { comments: [record("Earlier title", "Body")] },
-    ],
-    [
-      "with a record that someone else wrote",
-      false,
-      { comments: [record("Title", "Body", { author: OUTSIDER })] },
-    ],
-    [
-      "with a record by another account of the same name",
-      false,
-      {
-        comments: [
-          record("Title", "Body", { author: { ...LANES, databaseId: 1 } }),
-        ],
-      },
-    ],
-    [
-      "with an edited record",
-      false,
-      { comments: [record("Title", "Body", { lastEditedAt: at(3) })] },
-    ],
-    [
-      "with a broken record",
-      false,
-      {
-        comments: [
-          record("Title", "Body", {
-            body: "<!-- issue-admission-record -->\n{",
-          }),
-        ],
-      },
-    ],
-    [
-      "that a person also marked",
-      true,
-      { comments: [], events: [marked(3, "Bot"), marked(4, "User")] },
-    ],
-    [
-      "by a member",
-      true,
-      { comments: [], author: MEMBER, authorAssociation: "MEMBER" },
-    ],
-  ]) {
+  for (const [name, takes, overrides] of BOT_MARKS) {
     test(`${picker} ${takes ? "takes" : "holds"} an issue that a bot marked ready, ${name}`, async () => {
-      const issue = readyIssue({
-        events: [marked(3, "Bot")],
-        comments: [record("Title", "Body")],
-        ...overrides,
-      });
+      const issue = markedByBot(overrides);
       for (const env of ROUTES) {
         const { candidates } = await runStep(file, step, issue, {}, env);
         assert.equal(candidates.length, takes ? 1 : 0);
@@ -335,6 +396,14 @@ for (const [name, author, association, body, shown, expected, left = 0] of [
     "Start <b title='one two'>middle</b> end",
     "Start middle end",
     "Start [hidden text removed]middle</b> end",
+  ],
+  [
+    "our bots that shows the note itself",
+    LANES,
+    "CONTRIBUTOR",
+    "Say `[HTML comment removed]` <!-- x -->\nend",
+    "Say [HTML comment removed]\nend",
+    "[formatting and any hidden text removed]\nSay [HTML comment removed]\nend",
   ],
   [
     "a member as written",

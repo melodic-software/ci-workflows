@@ -327,12 +327,17 @@ export async function fetchAdmissionState({
       const labels = (item.labels?.nodes || [])
         .map((l) => l?.name || "")
         .filter(Boolean);
-      const latestFailure = await readLatestFailure(
-        github,
-        context.repo,
-        item.number,
-        item.comments,
+      const isMarkedReady = [workStatus, ...labels].some(
+        (mark) => mark.trim().toLowerCase() === "agent-ready",
       );
+      const latestFailure = isMarkedReady
+        ? await readLatestFailure(
+            github,
+            context.repo,
+            item.number,
+            item.comments,
+          )
+        : parseLatestFailureMarker(item.comments?.nodes);
       const size = readIssueSize(item, labels);
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
       const cooldownUntilIso = resolveCooldownIso(
@@ -345,7 +350,7 @@ export async function fetchAdmissionState({
         continue;
       }
       if (
-        workStatus === "agent-ready" &&
+        isMarkedReady &&
         (await isIssueHeld({ github, repo: context.repo, core, item }))
       ) {
         continue;
