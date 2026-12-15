@@ -19,9 +19,12 @@ const STICKY_MARKER = "<!-- factory-pr-pipeline-unblock -->";
 const PUSH_FAILURE_MARKER_RE =
   /<!--\s*factory-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
+const DEFERRAL_MARKER_RE =
+  /<!--\s*factory-unblock-deferred:\s*run=\d+\s+head=([0-9a-f]{40})\s*-->/giu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const MAX_PUSH_FAILURES_PER_HEAD = 2;
 const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
+const DEFAULT_PIPELINE_WORKFLOW = "factory-pr-pipeline.yml";
 
 function isTrustedBotComment(comment) {
   const baseLogin = String(comment?.user?.login || "")
@@ -49,6 +52,16 @@ function countPushFailuresForHead(comments, headSha) {
   return Math.max(maxCount, occurrences);
 }
 
+function hasDeferralForHead(comments, headSha) {
+  return (comments || []).some(
+    (comment) =>
+      isTrustedBotComment(comment) &&
+      [...String(comment.body || "").matchAll(DEFERRAL_MARKER_RE)].some(
+        (match) => match[1].toLowerCase() === headSha,
+      ),
+  );
+}
+
 function sanitizeFallback(value, maxLen) {
   return String(value || "")
     .replace(/[\r\n]+/gu, " ")
@@ -57,6 +70,152 @@ function sanitizeFallback(value, maxLen) {
     .replace(/<!--|-->/gu, "")
     .trim()
     .slice(0, maxLen);
+}
+
+const DEFAULT_GATE_CHECK_NAME = "CI Status";
+const PIPELINE_REUSABLE_WORKFLOW =
+  "melodic-software/ci-workflows/.github/workflows/factory-pr-pipeline.yml@main";
+const LIVE_RUN_STATUSES = new Set([
+  "queued",
+  "in_progress",
+  "requested",
+  "pending",
+]);
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+function missingVerdictLines(headSha, workflowPath) {
+  const head = escapeRegExp(headSha);
+  const wf = escapeRegExp(workflowPath);
+  return {
+    verdict: [
+      new RegExp(`^${head}: ${wf} completed with conclusion 'skipped' `, "u"),
+      new RegExp(
+        `^${head}: ${wf} is (?:queued|in_progress|requested|pending|waiting) \\(`,
+        "u",
+      ),
+      new RegExp(`^${head}: no ${wf} run started on this head `, "u"),
+      new RegExp(
+        `^${head}: ${wf} did not complete with success; refusing merge\\.$`,
+        "u",
+      ),
+    ],
+    other: [
+      /^Process completed with exit code \d+\.$/u,
+      new RegExp(
+        `^no successful [\\w.-]+ status on ${head}; (?!the lanes verdict is )`,
+        "u",
+      ),
+    ],
+  };
+}
+
+function isMissingPipelineVerdict(unblockContext, headSha, env) {
+  const checks = unblockContext?.failingChecks;
+  if (!Array.isArray(checks) || checks.length === 0) return false;
+  if (String(unblockContext.headSha || "").toLowerCase() !== headSha) {
+    return false;
+  }
+  if ((unblockContext.reviewFindings || []).length > 0) return false;
+  if ((unblockContext.unresolvedThreads || []).length > 0) return false;
+  const gateName = env.GATE_CHECK_NAME || DEFAULT_GATE_CHECK_NAME;
+  const workflowPath = `.github/workflows/${env.PIPELINE_WORKFLOW || DEFAULT_PIPELINE_WORKFLOW}`;
+  const lines = missingVerdictLines(headSha, workflowPath);
+  let sawVerdictLine = false;
+  for (const check of checks) {
+    const excerpt = String(check?.excerpt || "");
+    if (check?.name !== gateName || excerpt.endsWith("...")) return false;
+    for (const raw of excerpt.split("\n")) {
+      const line = raw.trim();
+      if (line === "" || /^(?:\S+ )?\[(?:warning|notice)\]/u.test(line)) {
+        continue;
+      }
+      const failure = /^(?:\S+ )?\[failure\]: (.+)$/u.exec(line);
+      if (!failure) return false;
+      if (lines.verdict.some((re) => re.test(failure[1]))) {
+        sawVerdictLine = true;
+      } else if (!lines.other.some((re) => re.test(failure[1]))) {
+        return false;
+      }
+    }
+  }
+  return sawVerdictLine;
+}
+
+function supersedingRun(
+  runs,
+  { headSha, repo, prNumber, workflowPath, trigger },
+) {
+  const candidates = runs
+    .filter(
+      (run) =>
+        (run?.event === "pull_request" ||
+          run?.event === "pull_request_target") &&
+        run.path === workflowPath &&
+        (run.referenced_workflows || []).some(
+          (ref) =>
+            ref?.path === PIPELINE_REUSABLE_WORKFLOW &&
+            ref?.ref === "refs/heads/main",
+        ) &&
+        String(run.head_sha || "").toLowerCase() === headSha &&
+        run.head_repository?.full_name === repo &&
+        ((run.pull_requests || []).length === 0 ||
+          run.pull_requests.some((pr) => pr?.number === prNumber)),
+    )
+    .sort((a, b) => b.id - a.id);
+  const newest =
+    candidates.find((run) => run.conclusion !== "skipped") || candidates[0];
+  if (newest?.event !== "pull_request") return null;
+  if (LIVE_RUN_STATUSES.has(newest.status)) return newest;
+  if (trigger.path === workflowPath || newest.id === trigger.runId) return null;
+  const finished = Date.parse(newest.updated_at || "");
+  const triggered = Date.parse(trigger.completedAt || "");
+  return newest.status === "completed" &&
+    newest.conclusion === "success" &&
+    finished > triggered
+    ? newest
+    : null;
+}
+
+async function findSupersedingPipelineRun({ github, context, core, env }) {
+  const headSha = String(env.OLD_HEAD_SHA || "")
+    .trim()
+    .toLowerCase();
+  const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
+  if (!SHA_RE.test(headSha) || !env.CONTEXT_FILE) return null;
+  let unblockContext;
+  try {
+    unblockContext = JSON.parse(fs.readFileSync(env.CONTEXT_FILE, "utf8"));
+  } catch {
+    return null;
+  }
+  if (!isMissingPipelineVerdict(unblockContext, headSha, env)) return null;
+  try {
+    const { data } = await github.rest.actions.listWorkflowRuns({
+      ...context.repo,
+      workflow_id: env.PIPELINE_WORKFLOW || DEFAULT_PIPELINE_WORKFLOW,
+      head_sha: headSha,
+      per_page: 50,
+    });
+    return supersedingRun(data?.workflow_runs || [], {
+      headSha,
+      repo: `${context.repo.owner}/${context.repo.repo}`,
+      prNumber,
+      workflowPath: `.github/workflows/${env.PIPELINE_WORKFLOW || DEFAULT_PIPELINE_WORKFLOW}`,
+      trigger: {
+        path: env.TRIGGER_WORKFLOW_PATH || "",
+        runId: Number.parseInt(env.TRIGGER_RUN_ID || "", 10),
+        completedAt: env.TRIGGER_COMPLETED_AT,
+      },
+    });
+  } catch (err) {
+    core.info(
+      `Pipeline run lookup for ${headSha} failed; keeping the escalation: ${err.message || err}`,
+    );
+    return null;
+  }
 }
 
 async function resolveAllowlistedThreads({ github, core, env = process.env }) {
@@ -113,6 +272,16 @@ async function stageUnblockPublish({
     env.PUSHED !== "true" &&
     !pushFailed &&
     !isMaxTurns;
+  let comments = null;
+  const loadComments = async () => {
+    comments ??= await github.paginate(github.rest.issues.listComments, {
+      ...context.repo,
+      issue_number: prNumber,
+      per_page: 100,
+    });
+    return comments;
+  };
+  let deferralMarker = "";
   let status = env.EVAL_STATUS || "skipped";
   let summary = env.REASON || "Skipped unblock run";
   let verificationCommand = "";
@@ -136,6 +305,24 @@ async function stageUnblockPublish({
           escalationReason || "unblock agent exceeded max-turns cap";
       } else if (data.status === "needs-human") {
         status = "needs-human";
+        const headSha = String(env.OLD_HEAD_SHA || "").toLowerCase();
+        const run =
+          hasPatch || !Number.isInteger(prNumber) || prNumber <= 0
+            ? null
+            : await findSupersedingPipelineRun({ github, context, core, env });
+        if (run && hasDeferralForHead(await loadComments(), headSha)) {
+          core.info(
+            `An earlier unblock already deferred at ${headSha}; escalating.`,
+          );
+        } else if (run) {
+          status = "deferred";
+          escalationReason = "";
+          deferralMarker = `<!-- factory-unblock-deferred: run=${run.id} head=${headSha} -->`;
+          const state =
+            run.status === "completed" ? "succeeded" : `is ${run.status}`;
+          summary = `Deferred: pull_request pipeline run ${run.id} ${state} at ${headSha.slice(0, 12)}, and the only failure is a missing pipeline verdict. The next required-checks run decides; another missing-verdict failure at this head escalates.`;
+          core.notice(summary);
+        }
       } else if (pushFailed) {
         status = "push-failed";
       } else if (env.PUSHED === "true" || resolvedThreadCount > 0) {
@@ -163,23 +350,18 @@ async function stageUnblockPublish({
     }
   }
 
-  const isRoundPost = env.ELIGIBLE === "true" && Boolean(env.MARKER);
+  const isRoundPost =
+    status !== "deferred" && env.ELIGIBLE === "true" && Boolean(env.MARKER);
   const isEscalatePost = !isRoundPost && env.SHOULD_ESCALATE === "true";
   const shouldPost =
     Number.isInteger(prNumber) &&
     prNumber > 0 &&
-    (isRoundPost || isEscalatePost);
+    (isRoundPost || isEscalatePost || status === "deferred");
 
-  let comments = [];
   let existingId = "";
   let previousBody = "";
   if (shouldPost) {
-    comments = await github.paginate(github.rest.issues.listComments, {
-      ...context.repo,
-      issue_number: prNumber,
-      per_page: 100,
-    });
-    const existing = comments.find(
+    const existing = (await loadComments()).find(
       (c) =>
         isTrustedBotComment(c) &&
         typeof c.body === "string" &&
@@ -248,6 +430,7 @@ async function stageUnblockPublish({
         escalated: isEscalatePost,
         marker: roundMarker,
         pushFailureMarker,
+        deferralMarker,
         previousBody,
         outputFile: env.COMMENT_OUT,
       }),
@@ -286,6 +469,7 @@ async function stageUnblockPublish({
   core.setOutput("should-post", String(shouldPost));
   core.setOutput("round-marker", roundMarker);
   core.setOutput("push-failure-marker", pushFailureMarker);
+  core.setOutput("deferral-marker", deferralMarker);
   core.setOutput("existing-comment-id", existingId);
   core.setOutput("needs-human-label", String(needsHumanLabel));
 }
@@ -317,6 +501,9 @@ async function publishUnblockUpdate({
       }
       if (env.PUSH_FAILURE_MARKER) {
         fallbackLines.push("", env.PUSH_FAILURE_MARKER);
+      }
+      if (env.DEFERRAL_MARKER) {
+        fallbackLines.push("", env.DEFERRAL_MARKER);
       }
       const body = renderedExists
         ? fs.readFileSync(env.COMMENT_OUT, "utf8")

@@ -25,6 +25,18 @@ on:
         description: Optional Factory PR Pipeline outcome (`pass`, `fail`, `hold`, or empty to infer from checks).
         type: string
         default: ''
+      pipeline-workflow:
+        description: >-
+          Workflow file of the repository's Factory PR Pipeline caller, read
+          before escalating a missing pipeline verdict.
+        type: string
+        default: factory-pr-pipeline.yml
+      gate-check-name:
+        description: >-
+          Name of the required-checks gate check whose missing-pipeline-verdict
+          failure the unblock re-checks before escalating.
+        type: string
+        default: CI Status
       config-path:
         description: Path to the repository's `.factory.json` configuration file.
         type: string
@@ -81,7 +93,7 @@ on:
         required: false
     outputs:
       unblock-status:
-        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
+        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, `deferred`, or `skipped`).
         value: ${{ jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.
@@ -278,6 +290,7 @@ jobs:
     timeout-minutes: 15
     cache-mode: none
     permissions:
+      actions: read
       contents: write
       id-token: write
       pull-requests: write
@@ -396,6 +409,12 @@ jobs:
           PUSH_OUTCOME: ${{ steps.push.outcome }}
           NEW_HEAD_SHA: ${{ steps.push.outputs.head-sha }}
           OLD_HEAD_SHA: ${{ needs.resolve-unblock.outputs.head-sha }}
+          CONTEXT_FILE: ${{ runner.temp }}/factory-unblock-context/context.json
+          PIPELINE_WORKFLOW: ${{ inputs.pipeline-workflow }}
+          GATE_CHECK_NAME: ${{ inputs.gate-check-name }}
+          TRIGGER_COMPLETED_AT: ${{ github.event.workflow_run.updated_at }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+          TRIGGER_WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
           RESOLVED_THREAD_COUNT: ${{ steps.resolve-threads.outputs.resolved-thread-count || '0' }}
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-unblock-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-unblock-comment.md
@@ -424,6 +443,7 @@ jobs:
           MAX_ROUNDS: ${{ needs.resolve-unblock.outputs.max-rounds }}
           MARKER: ${{ steps.stage-publish.outputs.round-marker }}
           PUSH_FAILURE_MARKER: ${{ steps.stage-publish.outputs.push-failure-marker }}
+          DEFERRAL_MARKER: ${{ steps.stage-publish.outputs.deferral-marker }}
           SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
           EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
           NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}
@@ -448,7 +468,7 @@ jobs:
           task-name: unblock-fix
           stage: unblock
           lane: unblock-fix
-          task-result: ${{ (steps.publish.outputs.unblock-status == '' || steps.publish.outputs.unblock-status == 'skipped' || steps.publish.outputs.unblock-status == 'already-attempted-head') && 'skipped' || (steps.publish.outputs.unblock-status == 'unblocked' && 'success' || 'failure') }}
+          task-result: ${{ (steps.publish.outputs.unblock-status == '' || steps.publish.outputs.unblock-status == 'skipped' || steps.publish.outputs.unblock-status == 'already-attempted-head' || steps.publish.outputs.unblock-status == 'deferred') && 'skipped' || (steps.publish.outputs.unblock-status == 'unblocked' && 'success' || 'failure') }}
           entity-kind: pr
           entity-id: ${{ inputs.pr-number || github.run_id }}
           parent-traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
