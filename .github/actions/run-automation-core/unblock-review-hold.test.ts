@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
@@ -41,6 +41,9 @@ interface Setup {
   readonly failing?: readonly string[];
   readonly labels?: readonly string[];
   readonly threads?: readonly object[];
+  readonly reviews?: readonly object[];
+  readonly enabled?: boolean;
+  readonly fork?: boolean;
 }
 
 /** Collects, decides and stages the result, as `unblock-pull-request.yml` does. */
@@ -49,11 +52,15 @@ async function unblock({
   failing = [VERDICT_JOB],
   labels = [],
   threads = [],
+  reviews = [],
+  enabled = true,
+  fork = false,
 }: Setup) {
   const tmp: string = makeTemporaryDirectory("unblock-hold-");
   const payloadFile = path.join(tmp, "eval.json");
   const repository = { nameWithOwner: "acme/demo" };
   const listComments = {};
+  const listReviews = {};
   const core = { setOutput: () => {}, info: () => {}, warning: () => {} };
   const context = { repo: { owner: "acme", repo: "demo" } };
   const github = {
@@ -62,7 +69,7 @@ async function unblock({
         pullRequest: {
           state: "OPEN",
           isDraft: false,
-          isCrossRepository: false,
+          isCrossRepository: fork,
           headRefOid: HEAD,
           headRefName: "fix/x",
           baseRefName: "main",
@@ -73,10 +80,11 @@ async function unblock({
         },
       },
     }),
-    paginate: async (route: object) => (route === listComments ? comments : []),
+    paginate: async (route: object) =>
+      route === listComments ? comments : route === listReviews ? reviews : [],
     rest: {
       issues: { listComments },
-      pulls: { listReviews: {} },
+      pulls: { listReviews },
       checks: {
         listForRef: async () => ({
           data: {
@@ -96,7 +104,7 @@ async function unblock({
     core,
     env: {
       PR_NUMBER: "7",
-      UNBLOCK_ENABLED: "true",
+      UNBLOCK_ENABLED: String(enabled),
       EVAL_PAYLOAD_FILE: payloadFile,
     },
   });
@@ -130,6 +138,7 @@ async function unblock({
       SUMMARY_PAYLOAD: path.join(tmp, "summary.json"),
     },
   });
+  const agentContext = JSON.parse(readFileSync(payloadFile, "utf8"));
   return {
     starts: outputs["unblock-eligible"] === "true",
     reason: outputs["unblock-reason"] ?? "",
@@ -138,7 +147,12 @@ async function unblock({
     posts: staged["should-post"],
     label: staged["needs-human-label"],
     status: staged["unblock-status"],
-    checks: JSON.parse(readFileSync(payloadFile, "utf8")).failingChecks.map(
+    work: [
+      agentContext.comments,
+      agentContext.reviewFindings,
+      agentContext.unresolvedThreads,
+    ],
+    checks: agentContext.failingChecks.map(
       (check: { name: string }) => check.name,
     ),
   };
@@ -158,6 +172,18 @@ const THREAD = {
     ],
   },
 };
+
+const REVIEW = {
+  user: { id: 9, login: "owner", type: "User" },
+  author_association: "OWNER",
+  state: "CHANGES_REQUESTED",
+  body: "split it",
+};
+
+const roundComment = (sha: string, attempt: number) => ({
+  user: BOT,
+  body: `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${sha} attempt=${attempt} -->`,
+});
 
 for (const [name, setup] of [
   ["alone", {}],
@@ -181,12 +207,8 @@ for (const [name, setup] of [
 }
 
 test("a hold after earlier rounds keeps their count and adds no label", async () => {
-  const round = {
-    user: BOT,
-    body: `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${OTHER} attempt=3 -->`,
-  };
   const result = await unblock({
-    comments: [round, await verdictComment("hold")],
+    comments: [roundComment(OTHER, 3), await verdictComment("hold")],
   });
   assert.equal(result.starts, false);
   assert.equal(result.round, "3");
@@ -207,15 +229,122 @@ test("another failing check still starts a round, for that check only", async ()
   const result = await unblock({
     comments: [await verdictComment("hold")],
     failing: [...REVIEW_LEGS, VERDICT_JOB, "Test Contracts", "CI Status"],
+    threads: [THREAD],
+    reviews: [REVIEW],
   });
   assert.equal(result.starts, true);
   assert.equal(result.round, "1");
   assert.deepEqual(result.checks, ["Test Contracts"]);
   assert.match(result.prompt, /Test Contracts/u);
-  assert.doesNotMatch(result.prompt, /Publish Pipeline Verdict|CI Status/u);
+  assert.doesNotMatch(
+    result.prompt,
+    /Publish Pipeline Verdict|CI Status|rename it/u,
+  );
+  assert.deepEqual(result.work, [[], [], []]);
 });
 
-test("only our bots' newest verdict on this head counts as a hold", async () => {
+test("without a hold the agent still gets the open review work", async () => {
+  const result = await unblock({
+    comments: [await verdictComment("fail")],
+    threads: [THREAD],
+    reviews: [REVIEW],
+  });
+  assert.match(result.prompt, /rename it/u);
+  assert.deepEqual(
+    result.work.map((items) => items.length),
+    [1, 1, 1],
+  );
+});
+
+for (const [name, setup, status, label] of [
+  ["a disabled lane", { enabled: false }, "skipped-disabled", "false"],
+  ["a fork", { fork: true }, "skipped-fork", "false"],
+  [
+    "an attempted head",
+    { comments: [roundComment(HEAD, 1)] },
+    "already-attempted-head",
+    "false",
+  ],
+  [
+    "a used-up round limit",
+    { comments: [roundComment(OTHER, 3)] },
+    "escalate-max-rounds",
+    "true",
+  ],
+  [
+    "a human hold label",
+    { labels: ["needs-human"] },
+    "escalate-max-rounds",
+    "true",
+  ],
+] as const) {
+  test(`another failing check during a hold keeps the rule for ${name}`, async () => {
+    const { comments = [], ...rest } = {
+      comments: [] as readonly object[],
+      ...setup,
+    };
+    const result = await unblock({
+      failing: [VERDICT_JOB, "Test Contracts"],
+      comments: [...comments, await verdictComment("hold")],
+      ...rest,
+    });
+    assert.equal(result.starts, false);
+    assert.equal(result.status, status);
+    assert.equal(result.label, label);
+  });
+}
+
+test("the lane reads the verdict comment that the review updates", async () => {
+  const comments = [
+    { ...(await verdictComment("fail", OTHER)), id: 1 },
+    { ...(await verdictComment("pass", OTHER)), id: 2 },
+  ];
+  const commentFile = path.join(
+    makeTemporaryDirectory("unblock-hold-publish-"),
+    "comment.md",
+  );
+  writeFileSync(commentFile, (await verdictComment("hold")).body, "utf8");
+  const { publishPrVerdict } = await import(
+    String(path.join(ROOT, ".github/scripts/automation-pr-review-ops.mjs"))
+  );
+  await publishPrVerdict({
+    github: {
+      paginate: async () => comments,
+      rest: {
+        issues: {
+          listComments: {},
+          updateComment: async (update: { comment_id: number; body: string }) =>
+            comments
+              .filter((comment) => comment.id === update.comment_id)
+              .forEach((comment) => {
+                comment.body = update.body;
+              }),
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" }, payload: {} },
+    core: {
+      setOutput: () => {},
+      info: () => {},
+      warning: () => {},
+      setFailed: () => {},
+    },
+    env: {
+      REDUCED_JSON: JSON.stringify({
+        pipelineOutcome: "hold",
+        holdReasons: ["hold"],
+        failureReasons: [],
+      }),
+      CTX_RESULT: "success",
+      PR_NUMBER: "7",
+      COMMENT_OUT: commentFile,
+      HEAD_SHA: HEAD,
+    },
+  });
+  assert.match((await unblock({ comments })).reason, /is on hold/u);
+});
+
+test("only our workflow's newest verdict on this head counts as a hold", async () => {
   const hold = await verdictComment("hold");
   const cases: readonly [string, readonly object[], boolean][] = [
     ["no verdict", [], true],
@@ -226,7 +355,7 @@ test("only our bots' newest verdict on this head counts as a hold", async () => 
     [
       "lanes bot",
       [{ ...hold, user: { ...BOT, login: "melodic-automation-lanes[bot]" } }],
-      false,
+      true,
     ],
     ["person", [{ ...hold, user: { login: "someone", type: "User" } }], true],
     [

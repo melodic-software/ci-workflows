@@ -413,7 +413,7 @@ export async function publishPrVerdict({
               issue_number: prNum,
               per_page: 100,
             });
-      const existing = comments.find((c) => {
+      const existing = comments.findLast((c) => {
         const baseLogin = String(c.user?.login || "")
           .replace(/\[bot\]$/iu, "")
           .toLowerCase();
