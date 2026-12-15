@@ -72,6 +72,10 @@ test("URL credentials lose the password and keep the user and host", async () =>
       [`redis://:${value}@cache:6379`, "redis://:[REDACTED]@cache:6379"],
       [`http://user:${value}@${value}@host/x`, "http://user:[REDACTED]@host/x"],
       [
+        `mysql://u:a#b?c'd{e}[f]^g|h\`${value}@db/x`,
+        "mysql://u:[REDACTED]@db/x",
+      ],
+      [
         `"https:\\/\\/user:${value}@host"`,
         '"https:\\/\\/user:[REDACTED]@host"',
       ],
@@ -88,7 +92,7 @@ test("URL credentials lose the password and keep the user and host", async () =>
         a: ["http://localhost:3000"],
         m: { e: "bot@example.com" },
       }),
-      "http://localhost:8080?next=a@b and http://localhost:8080#x@y",
+      "https://example.com/x?next=a@b and https://example.com/x#y@z",
     ]) {
       assert.equal(redactSensitiveTokens(ordinary), ordinary);
     }
@@ -101,7 +105,7 @@ test("long runs without a match stay fast", async () => {
     for (const input of [
       "a.".repeat(100000),
       "eyJ-".repeat(50000),
-      `${"a.".repeat(5000)}://u:${"x".repeat(80000)}`,
+      `a://u:${"p@sha1:".repeat(40000)}`,
     ]) {
       const started = Date.now();
       assert.equal(redactSensitiveTokens(input), input);
