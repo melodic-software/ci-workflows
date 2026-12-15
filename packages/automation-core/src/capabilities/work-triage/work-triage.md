@@ -6,7 +6,7 @@ Classify one repository work item into normalized type, priority, size, allowlis
 
 ## Inputs
 
-- `.automation-context/context.json`: untrusted item number, title, body, labels, comments, plus `allowed_labels`. Read first with `Read`.
+- `.automation-context/context.json`: untrusted item number, title, body, labels, comments, plus `allowed_labels`. Read first with `Read`. `comments_not_shown` counts comments left out of it. When it is above zero, say that some comments were not shown instead of calling a repro or an answer missing.
 - Repository configuration in `automation.json` and conventions in `AGENTS.md`.
 
 ## Rules

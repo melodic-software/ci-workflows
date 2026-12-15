@@ -1,0 +1,253 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPORTER = { __typename: "User", login: "reporter" };
+const OUTSIDER = { __typename: "User", login: "someone" };
+
+/** A comment as GitHub's GraphQL API returns it. */
+const comment = (author, body, overrides = {}) => ({
+  databaseId: 1,
+  author,
+  authorAssociation: "NONE",
+  editor: null,
+  lastEditedAt: null,
+  createdAt: "2026-12-10T01:00:00Z",
+  body,
+  ...overrides,
+});
+
+const LANES = [
+  ["triage", "automation-work-triage-ops.mjs", "stageWorkTriageContext"],
+  [
+    "explore and research",
+    "automation-investigation-ops.mjs",
+    "stageInvestigationContext",
+  ],
+];
+
+async function stage([, file, step], comments, user = REPORTER) {
+  const ops = await import(pathToFileURL(path.join(__dirname, file)).href);
+  const dir = makeTemporaryDirectory("issue-context-");
+  const dedupFile = path.join(dir, "dedup.json");
+  await ops[step]({
+    github: {
+      graphql: async (query) => ({
+        repository: {
+          issue: query.includes("comments(")
+            ? {
+                comments: {
+                  pageInfo: { hasPreviousPage: false },
+                  nodes: comments,
+                },
+              }
+            : { issueFieldValues: { nodes: [] } },
+        },
+      }),
+      paginate: async () =>
+        comments.map(({ author, body }, id) => ({ id, user: author, body })),
+      rest: {
+        issues: {
+          listComments() {},
+          get: async () => ({
+            data: {
+              title: "Title",
+              body: "Body",
+              labels: [],
+              user: user && { type: user.__typename, login: user.login },
+            },
+          }),
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { setOutput() {} },
+    env: {
+      ISSUE_NUMBER: "7",
+      CONTEXT_DIR: dir,
+      DEDUP_INPUT_FILE: dedupFile,
+    },
+  });
+  const context = JSON.parse(
+    fs.readFileSync(path.join(dir, "context.json"), "utf8"),
+  );
+  return {
+    shown: context.comments.map(({ body }) => body),
+    notShown: context.comments_not_shown,
+    comments: context.comments,
+    dedupFile,
+  };
+}
+
+for (const lane of LANES) {
+  for (const [name, shown] of [
+    [
+      "an owner",
+      comment({ __typename: "User", login: "owner" }, "x", {
+        authorAssociation: "OWNER",
+      }),
+    ],
+    [
+      "a member",
+      comment({ __typename: "User", login: "member" }, "x", {
+        authorAssociation: "MEMBER",
+      }),
+    ],
+    [
+      "one of our lanes",
+      comment({ __typename: "Bot", login: "melodic-automation-lanes" }, "x"),
+    ],
+    ["the reporter", comment(REPORTER, "x")],
+    [
+      "the reporter, who edited it",
+      comment(REPORTER, "x", {
+        editor: REPORTER,
+        lastEditedAt: "2026-12-10T02:00:00Z",
+      }),
+    ],
+  ]) {
+    test(`${lane[0]} shows a comment by ${name}`, async () => {
+      const { shown: bodies, notShown } = await stage(lane, [shown]);
+      assert.deepEqual(bodies, ["x"]);
+      assert.equal(notShown, 0);
+    });
+  }
+
+  for (const [name, hidden, user] of [
+    ["another outsider", comment(OUTSIDER, "secret text")],
+    [
+      "a bot that is not one of our lanes",
+      comment({ __typename: "Bot", login: "other-app" }, "secret text"),
+    ],
+    [
+      "a bot with the reporter's login",
+      comment({ ...REPORTER, __typename: "Bot" }, "secret text"),
+    ],
+    ["a deleted account", comment(null, "secret text")],
+    ["a deleted account on its own issue", comment(null, "secret text"), null],
+    [
+      "the reporter of an unknown issue author",
+      comment(REPORTER, "secret text"),
+      null,
+    ],
+    [
+      "the reporter, edited by someone else",
+      comment(REPORTER, "secret text", {
+        editor: OUTSIDER,
+        lastEditedAt: "2026-12-10T02:00:00Z",
+      }),
+    ],
+  ]) {
+    test(`${lane[0]} counts but does not show a comment by ${name}`, async () => {
+      const result = await stage(lane, [hidden], user);
+      assert.deepEqual(result.comments, []);
+      assert.equal(result.notShown, 1);
+    });
+  }
+
+  test(`${lane[0]} counts the comments its limit leaves out`, async () => {
+    const many = Array.from({ length: 31 }, (_, n) =>
+      comment(REPORTER, `${n}`),
+    );
+    const { shown, notShown } = await stage(lane, [
+      comment(OUTSIDER, "secret text"),
+      ...many,
+    ]);
+    assert.equal(shown.length, 30);
+    assert.equal(notShown, 2);
+  });
+}
+
+test("triage still checks every comment for an earlier run", async () => {
+  const { dedupFile } = await stage(LANES[0], [comment(OUTSIDER, "text")]);
+  const { comments } = JSON.parse(fs.readFileSync(dedupFile, "utf8"));
+  assert.deepEqual(
+    comments.map(({ body }) => body),
+    ["text"],
+  );
+});
+
+test("the agents are told what comments_not_shown means", () => {
+  const capabilities = path.join(
+    __dirname,
+    "../../packages/automation-core/src/capabilities",
+  );
+  for (const file of [
+    "work-triage/work-triage.md",
+    "exploration/explore.md",
+    "research/research.md",
+  ]) {
+    const text = fs.readFileSync(path.join(capabilities, file), "utf8");
+    assert.ok(text.includes("`comments_not_shown`"), file);
+  }
+});
+
+test("the work lane escapes the agent's pull request title", async () => {
+  const { publishWork } = await import(
+    pathToFileURL(
+      path.join(__dirname, "../actions/publish-work-result/publish.mjs"),
+    ).href
+  );
+  const dir = makeTemporaryDirectory("work-title-");
+  const write = (name, text) => {
+    fs.writeFileSync(path.join(dir, name), text);
+    return path.join(dir, name);
+  };
+  const titles = [];
+  const publish = async (pr_title) => {
+    write("result.json", JSON.stringify({ status: "ready", pr_title }));
+    await publishWork({
+      github: {
+        rest: {
+          pulls: {
+            list: async () => ({ data: [] }),
+            create: async ({ title }) => {
+              titles.push(title);
+              return { data: { number: 8 } };
+            },
+          },
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
+      core: { info() {}, warning() {}, setOutput() {} },
+      env: {
+        SELECTED_ISSUE: "7",
+        ARTIFACT_NAME: "result.json",
+        OUTPUT_DIR: dir,
+        PUSHED: "true",
+        BRANCH: "work/7",
+        NORMALIZED_BODY_FILE: write("body.md", "Body"),
+        SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
+      },
+    });
+  };
+  await publish("fix: greet @someone\nand more");
+  await publish("fix(core): keep plain titles");
+  await publish(undefined);
+  assert.deepEqual(titles, [
+    "fix: greet @​someone and more",
+    "fix(core): keep plain titles",
+    "feat: resolve issue #7",
+  ]);
+});
+
+test("unblock runs for one pull request wait for each other", () => {
+  const { concurrency } = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/unblock-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  assert.deepEqual(concurrency, {
+    group: `pull-request-unblocking-\${{ inputs.pr-number }}`,
+    "cancel-in-progress": false,
+    queue: "max",
+  });
+});

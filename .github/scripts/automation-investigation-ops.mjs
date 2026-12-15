@@ -7,6 +7,8 @@ import {
   compensateInvestigationTracker,
   INVESTIGATION_FAILURE_MARKER,
 } from "./automation-investigation-failure.mjs";
+import { selectReporterContextComments } from "./automation-work-comments.mjs";
+import { fetchIssueComments } from "./automation-work-ops.mjs";
 
 export {
   buildInvestigationFailureComment,
@@ -41,18 +43,23 @@ export async function stageInvestigationContext({
   const issue = (
     await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })
   ).data;
-  const rawComments = await github.paginate(github.rest.issues.listComments, {
-    ...context.repo,
-    issue_number: issueNumber,
-    per_page: 100,
-  });
-  const comments = rawComments.slice(-MAX_COMMENTS).map((c) => ({
-    id: typeof c.id === "number" ? c.id : null,
-    author: c.user?.login || "",
-    author_type: c.user?.type || "User",
-    created_at: c.created_at || "",
-    body: truncateCommentBody(c.body),
-  }));
+  const rawComments = await fetchIssueComments(
+    github,
+    context.repo,
+    issueNumber,
+  );
+  const comments = selectReporterContextComments(rawComments, issue.user)
+    .slice(-MAX_COMMENTS)
+    .map((c) => {
+      const author = c.author ?? c.user;
+      return {
+        id: c.databaseId ?? c.id ?? null,
+        author: author.login,
+        author_type: author.__typename ?? author.type,
+        created_at: c.createdAt ?? c.created_at ?? "",
+        body: truncateCommentBody(c.body),
+      };
+    });
   const payload = {
     kind: "investigation",
     issue_number: issueNumber,
@@ -64,6 +71,7 @@ export async function stageInvestigationContext({
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean),
     comments,
+    comments_not_shown: rawComments.length - comments.length,
   };
   fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
   fs.writeFileSync(

@@ -73,7 +73,7 @@ export async function fetchOrgPrTemplate({
   );
 }
 
-async function fetchIssueComments(github, repo, issueNumber) {
+export async function fetchIssueComments(github, repo, issueNumber) {
   if (typeof github?.graphql === "function") {
     const pages = [];
     let cursor = null;

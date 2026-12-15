@@ -51,6 +51,29 @@ function isUneditedOrSelfEdited(comment, author) {
 }
 
 /**
+ * Picks the comments that triage and investigation agents see: those by owners,
+ * members, our own lanes and whoever opened the issue.
+ */
+export function selectReporterContextComments(rawComments, issueAuthor) {
+  const reporter = readActor(issueAuthor);
+  return rawComments.filter((comment) => {
+    const author = readActor(comment.author ?? comment.user);
+    const isReporter =
+      author.login !== "" &&
+      author.type === reporter.type &&
+      author.login === reporter.login;
+    return (
+      (isReporter ||
+        isTrustedAuthor(
+          comment.author ?? comment.user,
+          comment.authorAssociation ?? comment.author_association,
+        )) &&
+      isUneditedOrSelfEdited(comment, author)
+    );
+  });
+}
+
+/**
  * Picks the issue comments the work agent may act on: those by owners and
  * members, and the content our own lanes post. `rawComments` is oldest first.
  */

@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { selectReporterContextComments } from "./automation-work-comments.mjs";
+import { fetchIssueComments } from "./automation-work-ops.mjs";
 
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
@@ -41,7 +43,7 @@ export async function stageWorkTriageContext({
   env = process.env,
 }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
-  const [issueRes, comments, fieldData] = await Promise.all([
+  const [issueRes, comments, fieldData, threaded] = await Promise.all([
     github.rest.issues.get({ ...context.repo, issue_number: issueNumber }),
     github.paginate(github.rest.issues.listComments, {
       ...context.repo,
@@ -53,8 +55,13 @@ export async function stageWorkTriageContext({
       repo: context.repo.repo,
       number: issueNumber,
     }),
+    fetchIssueComments(github, context.repo, issueNumber),
   ]);
   const issue = issueRes.data;
+  const shown = selectReporterContextComments(threaded, issue.user).slice(
+    0,
+    30,
+  );
   const title = issue.title || "";
   const body = issue.body || "";
   const labels = (issue.labels || [])
@@ -84,11 +91,15 @@ export async function stageWorkTriageContext({
         .split(",")
         .map((l) => l.trim())
         .filter(Boolean),
-      comments: comments.slice(0, 30).map((c) => ({
-        author_login: c.user?.login || "",
-        author_type: c.user?.type || "User",
-        body: c.body || "",
-      })),
+      comments: shown.map((c) => {
+        const author = c.author ?? c.user;
+        return {
+          author_login: author.login,
+          author_type: author.__typename ?? author.type,
+          body: c.body || "",
+        };
+      }),
+      comments_not_shown: threaded.length - shown.length,
     },
     2,
   );
