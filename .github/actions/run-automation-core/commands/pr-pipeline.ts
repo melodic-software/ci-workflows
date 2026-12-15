@@ -16,11 +16,6 @@ import { handleEvaluateAutoMerge } from "./auto-merge-eval.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
-function extractYamlFieldFromBody(body: string, fieldName: string): string {
-  const re = new RegExp(`^\\s*${fieldName}:\\s*["']?([^\\r\\n"']+)["']?`, "mu");
-  return re.exec(body)?.[1]?.trim() ?? "";
-}
-
 interface ReviewOnlyEntry {
   readonly repository: string;
   readonly dependency: string;
@@ -66,13 +61,13 @@ function readCommitDependencies(
   const isReadable =
     !payload.commitsTruncated &&
     commits.at(-1)?.sha === headSha &&
+    names.every(({ length }) => length > 0) &&
     commits.every(
-      (commit, index) =>
+      (commit) =>
         commit.authorId === DEPENDABOT_USER_ID &&
         commit.committerId === WEB_FLOW_USER_ID &&
         commit.verified &&
-        commit.verificationReason === "valid" &&
-        names[index]?.length,
+        commit.verificationReason === "valid",
     );
   return isReadable ? names.flat() : [];
 }
@@ -153,7 +148,6 @@ function handleClassifyDependabotTier(
     payload.pr && typeof payload.pr === "object" && !Array.isArray(payload.pr)
       ? (payload.pr as Record<string, unknown>)
       : {};
-  const body = String(prRec.body ?? payload.body ?? "");
   const authorLogin = String(
     prRec.authorLogin ??
       payload.authorLogin ??
@@ -161,20 +155,11 @@ function handleClassifyDependabotTier(
       DEPENDABOT_USER_LOGIN,
   );
   const rawAuthorId = prRec.authorId ?? payload.authorId;
-  const dependencyName =
-    String(
-      payload.dependencyName ??
-        extractYamlFieldFromBody(body, "dependency-name"),
-    ) || String(prRec.title ?? "");
-  const dependencyType =
-    String(
-      payload.dependencyType ??
-        extractYamlFieldFromBody(body, "dependency-type"),
-    ) || "direct:production";
-  const updateType =
-    String(
-      payload.updateType ?? extractYamlFieldFromBody(body, "update-type"),
-    ) || "version-update:semver-major";
+  const dependencyName = String(payload.dependencyName ?? prRec.title ?? "");
+  const dependencyType = String(payload.dependencyType ?? "direct:production");
+  const updateType = String(
+    payload.updateType ?? "version-update:semver-major",
+  );
 
   const classify = (name: string): DependabotClassificationResult =>
     classifyDependabotPr(

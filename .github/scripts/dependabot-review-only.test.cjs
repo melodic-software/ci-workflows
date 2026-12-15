@@ -106,6 +106,15 @@ test("a patch update is automatic only when the policy and the names can be read
     ["repository without the standards", { optIn: "false" }],
     ["missing commits", { data: { ...PATCH, commitsTruncated: true } }],
     ["no commits", { data: { ...PATCH, commits: [] } }],
+    [
+      "another head",
+      {
+        data: {
+          ...PATCH,
+          commits: [{ ...commitFor("left-pad"), sha: "b".repeat(40) }],
+        },
+      },
+    ],
   ]) {
     const tier = await tierOf({ data: PATCH, ...options });
     assert.equal(tier, "review-required", name);
@@ -113,21 +122,21 @@ test("a patch update is automatic only when the policy and the names can be read
 });
 
 test("the names count only when every commit can be relied on", async () => {
+  const good = commitFor("left-pad");
+  const tierWith = (change) =>
+    tierOf({
+      data: { ...PATCH, commits: [good, { ...good, ...change }, good] },
+    });
+  assert.equal(await tierWith({}), "auto-merge-candidate");
   for (const [name, change] of [
     ["no names", { message: "Bump it" }],
     ["an empty name", { message: '- dependency-name: ""' }],
     ["another author", { authorId: 1 }],
     ["another committer", { committerId: 1 }],
-    ["no signature", { verified: false, verificationReason: "unsigned" }],
+    ["not verified", { verified: false }],
     ["another reason", { verificationReason: "unknown_key" }],
-    ["another head", { sha: "b".repeat(40) }],
   ]) {
-    const commits = [
-      commitFor("left-pad"),
-      { ...commitFor("left-pad"), ...change },
-    ];
-    const tier = await tierOf({ data: { ...PATCH, commits } });
-    assert.equal(tier, "review-required", name);
+    assert.equal(await tierWith(change), "review-required", name);
   }
 });
 
@@ -180,5 +189,25 @@ test("an update without a known type is reviewed, whatever the lists say", async
     { policy: policyWith([entry("left-pad")]) },
   ]) {
     assert.equal(await tierOf(options), "manual-review");
+  }
+});
+
+test("an update type that is not passed in counts as major", async () => {
+  const pr = {
+    authorLogin: "dependabot[bot]",
+    title: "Bump left-pad from 1.0.0 to 2.0.0",
+    headSha: HEAD,
+    body: [
+      "dependency-name: other",
+      "dependency-type: direct:development",
+      "update-type: version-update:semver-patch",
+    ].join("\n"),
+  };
+  for (const [name, reviewOnly] of [
+    ["not listed", []],
+    ["listed", [entry("left-pad")]],
+  ]) {
+    const tier = await tierOf({ policy: policyWith(reviewOnly), data: { pr } });
+    assert.equal(tier, "manual-review", name);
   }
 });
