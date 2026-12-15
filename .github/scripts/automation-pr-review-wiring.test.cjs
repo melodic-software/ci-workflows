@@ -122,7 +122,12 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
   }
 });
 
-async function fetchMetaWithClosingIssues(t, graphql, body = "PR body") {
+async function fetchMetaWithClosingIssues(
+  t,
+  graphql,
+  body = "PR body",
+  baseRef = "main",
+) {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "closing-issues-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
@@ -140,7 +145,12 @@ async function fetchMetaWithClosingIssues(t, graphql, body = "PR body") {
       rest: {
         pulls: {
           get: async () => ({
-            data: { user: { login: "octo" }, body, commits: 1 },
+            data: {
+              user: { login: "octo" },
+              body,
+              commits: 1,
+              base: { ref: baseRef, repo: { default_branch: "main" } },
+            },
           }),
         },
       },
@@ -338,6 +348,7 @@ const CLOSING_BODIES = {
   "Resolves https://github.com/Acme/Demo/issues/12": "#12",
   "Fixes #12, closes #12, resolves #3": "#12, #3",
   "`x` Fixes #12": "#12",
+  "```js``` is a tag\n\nFixes #12": "#12",
   "```\ncode\n```\r\nFixes #12": "#12",
   "<!-- note -->\nFixes #12": "#12",
   [Array.from({ length: 11 }, (_, i) => `Fixes #${i + 1}`).join("\n")]:
@@ -370,6 +381,7 @@ const NON_CLOSING_BODIES = [
   "Fixes https://github.com/other/repo/issues/12",
   "Fixes https://github.com/acme/demo/pull/12",
   "Use `Fixes #12` in the body",
+  "Use ``Fixes #12`` in the body",
   "```\nFixes #12\n```",
   "~~~text\r\nFixes #12\r\n~~~\r\n",
   "```\nFixes #12",
@@ -388,6 +400,16 @@ for (const body of NON_CLOSING_BODIES) {
   });
 }
 
+test("fetchPrMetadataAndThreads does not warn when the base is not the default branch", async (t) => {
+  const { warnings } = await fetchMetaWithClosingIssues(
+    t,
+    async () => UNREADABLE_CLOSING_ISSUES,
+    "Fixes #12",
+    "stack/one",
+  );
+  assert.deepEqual(warnings, []);
+});
+
 test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue", async (t) => {
   for (const overrides of [{}, { authorAssociation: "NONE" }]) {
     const { warnings } = await fetchMetaWithClosingIssues(
@@ -400,7 +422,22 @@ test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue",
 });
 
 test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear time", async (t) => {
-  const units = ["`", "~", "<!--", "fix ", "```\n", "fixes a/", "a/", " "];
+  const units = [
+    "`",
+    "~",
+    "~~~\r",
+    "~~~\u2028",
+    "\u2028~~~",
+    "\u2028```",
+    "<!--",
+    "fix ",
+    "```\n",
+    "fixes a/",
+    "a/",
+    " ",
+    `fix${" ".repeat(40)}`,
+    `fixes ${"a".repeat(100)}/${"a".repeat(100)} `,
+  ];
   for (const unit of units) {
     const started = process.hrtime.bigint();
     await fetchMetaWithClosingIssues(

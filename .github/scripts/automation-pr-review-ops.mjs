@@ -20,7 +20,7 @@ const MAX_OPEN_PR_PAGES = 4;
 const MAX_CLOSING_ISSUES = 10;
 const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number body authorAssociation author{__typename login} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
 const NON_CLOSING_MARKDOWN =
-  /<!--[\s\S]*?(?:-->|(?![\s\S]))|^ {0,3}(`{3,}(?!`)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|`[^`\n]*`/gmu;
+  /<!--[\s\S]*?(?:-->|(?![\s\S]))|(?<![^\n]) {0,3}(`{3,}(?=[^`\n]*\n)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gmu;
 const CLOSING_REFERENCE =
   /(?<!\w)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]{0,20}:?[ \t]{0,20}(?:([\w.-]{1,100}\/[\w.-]{1,100})?#|https:\/\/github\.com\/([\w.-]{1,100}\/[\w.-]{1,100})\/issues\/)(\d{1,10})(?!\w)/giu;
 const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
@@ -150,7 +150,7 @@ async function fetchSameRepoClosingIssues(
       nodes.length === 0 ? closingKeywordIssues(pullBody, repoFull) : [];
     if (named.length > 0) {
       core.warning(
-        `The body of #${pullNumber} closes ${named.map((n) => `#${n}`).join(", ")}, but GitHub listed no linked issue in this repository; the token may not be able to read issues. spec-verify falls back to the pull request body's acceptance criteria`,
+        `The body of #${pullNumber} closes ${named.map((n) => `#${n}`).join(", ")}, but GitHub listed no linked issue in this repository; the token may not be able to read issues, or the number may not be an issue. spec-verify falls back to the pull request body's acceptance criteria`,
       );
     }
     const trusted = nodes.filter((n) => isTrustedIssueBody(n));
@@ -223,7 +223,8 @@ export async function fetchPrMetadataAndThreads({
     github,
     context.repo,
     pullNumber,
-    pr.body,
+    // https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
+    pr.base?.ref === pr.base?.repo?.default_branch ? pr.body : "",
     core,
   );
   fs.writeFileSync(
