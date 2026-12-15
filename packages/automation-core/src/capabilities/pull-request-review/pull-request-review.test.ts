@@ -223,22 +223,22 @@ test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates on
   const escalated = detectOpenPrOverlap({
     currentPrNumber: 10,
     changedFiles: [
-      "schemas/v1/spec-verify.schema.json",
+      "schemas/v1/otel-span.schema.json",
       "packages/automation-core/src/shared/kernel/types.ts",
     ],
     openPrs: [
-      { prNumber: 15, changedFiles: ["schemas/v1/spec-verify.schema.json"] },
+      { prNumber: 15, changedFiles: ["schemas/v1/otel-span.schema.json"] },
     ],
   });
   assert.equal(escalated.hasOverlap, true);
   assert.equal(escalated.shouldEscalate, true);
   assert.equal(escalated.severity, "escalate");
   assert.deepEqual(escalated.restrictedOverlappingFiles, [
-    "schemas/v1/spec-verify.schema.json",
+    "schemas/v1/otel-span.schema.json",
   ]);
 });
 
-test("spec-verify soundness rejects empty criteria or missing evidence on pass", () => {
+test("spec-verify soundness rejects empty criteria, missing evidence or a non-zero exit code on pass", () => {
   assert.throws(
     () =>
       assertSoundSpecVerifyArtifact(
@@ -265,6 +265,25 @@ test("spec-verify soundness rejects empty criteria or missing evidence on pass",
         HEAD_SHA,
       ),
     SoundnessViolationError,
+  );
+  assert.throws(
+    () =>
+      assertSoundSpecVerifyArtifact(
+        {
+          head_sha: HEAD_SHA,
+          verdict: "pass",
+          criteria_checked: [
+            {
+              status: "pass",
+              exit_code: 1,
+              proof_command: "node --test",
+              evidence: "5 passed",
+            },
+          ],
+        },
+        HEAD_SHA,
+      ),
+    /carried non-zero exit_code 1/u,
   );
   const valid = assertSoundSpecVerifyArtifact(
     {

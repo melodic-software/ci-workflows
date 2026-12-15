@@ -132,6 +132,42 @@ test("validatePrompts rejects BiDi Unicode characters and byte-budget overflows"
   }
 });
 
+test("validatePrompts rejects an outputSchema that Ajv strict mode refuses", () => {
+  const cases: readonly (readonly [string, object, RegExp])[] = [
+    [
+      "unknown keyword",
+      { type: "object", extraProperties: false },
+      /unknown keyword: "extraProperties"/u,
+    ],
+    [
+      "keyword without its type",
+      { type: "object", properties: { a: { minItems: 1 } } },
+      /missing type "array" for keyword "minItems"/u,
+    ],
+    [
+      "required name that is not a property",
+      { type: "object", properties: { a: {} }, required: ["b"] },
+      /required property "b" is not defined/u,
+    ],
+    ["unknown type", { type: "text" }, /schema is invalid/u],
+  ];
+  for (const [name, schema, message] of cases) {
+    const tmp = createPromptFixture({ schemaContent: JSON.stringify(schema) });
+    try {
+      const result = validatePrompts({ repoRoot: tmp });
+      assert.equal(result.ok, false, name);
+      assert.equal(result.errors.length, 1, result.errors.join("\n"));
+      assert.match(
+        result.errors[0] ?? "",
+        /does not compile in Ajv strict mode/u,
+      );
+      assert.match(result.errors[0] ?? "", message);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
+
 test("validatePrompts rejects invalid JSON or non-object outputSchema files", () => {
   for (const badContent of ["{not-json", "[]", "null"]) {
     const tmp = createPromptFixture({ schemaContent: badContent });

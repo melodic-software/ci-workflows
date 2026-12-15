@@ -2,15 +2,17 @@
 /**
  * Validates co-located capability prompt `.md`, paired `.manifest.json`, and
  * referenced output schemas under `packages/automation-core/src/capabilities/`,
- * requiring a Draft-07 or omitted `$schema` in output schemas, progressive-disclosure
- * byte budgets, capability `README.md` (`<5 KB`) caps, and BiDi/invisible Unicode
- * safety (MITRE ATLAS AML.CS0041).
+ * requiring output schemas that are Draft-07 (or omit `$schema`) and compile in Ajv
+ * strict mode (https://ajv.js.org/strict-mode.html), progressive-disclosure byte
+ * budgets, capability `README.md` (`<5 KB`) caps, and BiDi/invisible Unicode safety
+ * (MITRE ATLAS AML.CS0041).
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { Ajv } from "ajv";
 
 export const ALLOWED_EFFECTS = new Set([
   "read-only",
@@ -94,6 +96,16 @@ function validateOutputSchemaFile(
   ) {
     errors.push(
       `${stem}.manifest.json: outputSchema $schema must be Draft-07 or omitted, since the Claude Code CLI rejects other dialects in --json-schema (got ${JSON.stringify(schemaDecl)})`,
+    );
+    return;
+  }
+
+  try {
+    new Ajv({ strict: true }).compile(parsed);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    errors.push(
+      `${stem}.manifest.json: outputSchema does not compile in Ajv strict mode (${message})`,
     );
   }
 }
