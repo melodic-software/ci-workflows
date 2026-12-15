@@ -39,6 +39,36 @@ export const isTrustedAuthor = (author, association) =>
   trustKindOf(readActor(author), String(association ?? "").toUpperCase()) !==
   "";
 
+/** Text by an outsider as GitHub shows it, with a note where it shows less. */
+const asShown = (corePkg, body, bodyText) =>
+  corePkg.replaceUnshownText(body || "", bodyText || "");
+
+/**
+ * The title and body for an agent: as GitHub shows them in an outsider's
+ * issue, as written in any other.
+ */
+export function readIssueText(corePkg, issue, current) {
+  const { title, body, bodyText } = current ?? {
+    ...issue,
+    bodyText: issue.body_text,
+  };
+  return isTrustedAuthor(issue.user, issue.author_association)
+    ? { title: title || "", body: body || "" }
+    : {
+        title: corePkg.stripBiDiControlChars(title || ""),
+        body: asShown(corePkg, body, bodyText),
+      };
+}
+
+/** A comment's text for a triage or investigation agent, by the same rule. */
+export const readCommentText = (corePkg, comment) =>
+  isTrustedAuthor(
+    comment.author ?? comment.user,
+    comment.authorAssociation ?? comment.author_association,
+  )
+    ? comment.body || ""
+    : asShown(corePkg, comment.body, comment.bodyText);
+
 /** REST comments carry no editor, so an edited one is dropped. */
 function isUneditedOrSelfEdited(comment, author) {
   const edited =
@@ -48,6 +78,30 @@ function isUneditedOrSelfEdited(comment, author) {
   if (!edited && !comment.editor) return true;
   const editor = readActor(comment.editor);
   return editor.type === author.type && editor.login === author.login;
+}
+
+/**
+ * Picks the comments that triage and investigation agents see: those by owners,
+ * members, our own lanes and whoever opened the issue.
+ */
+export function selectReporterContextComments(rawComments, issueAuthor) {
+  const reporter = readActor(issueAuthor);
+  return rawComments.filter((comment) => {
+    if (!comment) return false;
+    const author = readActor(comment.author ?? comment.user);
+    const isReporter =
+      author.login !== "" &&
+      author.type === reporter.type &&
+      author.login === reporter.login;
+    return (
+      (isReporter ||
+        isTrustedAuthor(
+          comment.author ?? comment.user,
+          comment.authorAssociation ?? comment.author_association,
+        )) &&
+      isUneditedOrSelfEdited(comment, author)
+    );
+  });
 }
 
 /**
