@@ -13,10 +13,15 @@ const CHARACTER_REFERENCE = /&(?=#|(?!lt;|gt;)[a-z][a-z0-9]{1,30};)/giu;
 const CODE_SPAN = /(`[^`]+`)/u;
 /** Where a pair of backticks need not mean code: doubled, escaped, near a tag or in an address. */
 const UNCLEAR_CODE = /``|\\`|</u;
-const ADDRESS_WITH_BACKTICK = /(?:\/\/|www\.).*`/iu;
+/** An address takes in the backtick that follows it, so that one opens no code. */
+const opensInAddress = (beforeCode: string): boolean =>
+  /\/\/|www\./iu.test(beforeCode.split(/[ \t\n\v\f\r]/u).at(-1) ?? "");
 const isUnclearCode = (line: string): boolean =>
   UNCLEAR_CODE.test(line) ||
-  line.split(/\s/u).some((word) => ADDRESS_WITH_BACKTICK.test(word));
+  line
+    .split("`")
+    .slice(0, -1)
+    .some((part, index) => index % 2 === 0 && opensInAddress(part));
 
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];

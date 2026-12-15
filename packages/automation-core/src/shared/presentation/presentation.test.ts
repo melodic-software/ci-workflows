@@ -376,28 +376,30 @@ for (const [body, shown] of [
   ["    <?php echo 1;", "<?php echo 1;"],
   ["Match `<!-- x -->` and `<p>`.", "Match <!-- x --> and <p>."],
   ["Match `&lt;` at `12:30:45`.", "Match &lt; at 12:30:45."],
-  [
-    `In ${SHA} of a/b@${SHA} and acme/demo#5 :tada: &amp; so`,
-    "In 0123456 of a/b@0123456 and #5 \u{1F389} & so",
-  ],
-  [`At ${PULL} it fails`, "At #5 it fails"],
-  [`See ${PULL}#issuecomment-12 now`, "See #5 (comment) now"],
-  [`See ${PULL}#pullrequestreview-12 now`, "See #5 (review) now"],
   ["Not #5 (the old one)", "Not #5 (the old one)"],
   ["<details><summary>Log</summary>\n\nx\n</details>", "Log\nx"],
   [`<img width="60" height="8" alt="Image" src="${UPLOAD}" />`, ""],
   [`![Screenshot 2026-12-15 at 10.00.00 AM](${UPLOAD})`, ""],
-  ["\u{1F534} Übung *日本語* :warning:", "\u{1F534} Übung 日本語 \u26A0\uFE0F"],
+  ["\u{1F534} Übung *日本語*", "\u{1F534} Übung 日本語"],
   ["1. Run it\n\n```\n1. x\n12. y\n```", "Run it\n\n1. x\n12. y"],
-  [
-    "A :family_man_woman_girl: here :us:",
-    "A \u{1F468}\u200D\u{1F469}\u200D\u{1F467} here \u{1F1FA}\u{1F1F8}",
-  ],
   ["It costs $5 or $6 in `C:\\color`", "It costs $5 or $6 in C:\\color"],
   ["<details>\n\nx\n</details>", "Details\nx"],
   ["Steps:\n\n1. \n2.", "Steps:"],
   ['See <a href="https://h.test/a">the docs</a> now', "See the docs now"],
-  [`At https://github.com/me/demo/commit/${SHA} now`, "At me@0123456 now"],
+  [`See [it](${PULL}) and \`${PULL}\``, `See it and ${PULL}`],
+  ["1. Open it\n\nStep 1. Open it fails", "Open it\n\nStep 1. Open it fails"],
+  ["- [x] done\n\nUse `- [x] done`", "done\n\nUse - [x] done"],
+  ["1. \n\nSince 1.2", "Since 1.2"],
+  ["> ```\n> 12. x\n> ```", "12. x"],
+  [
+    '```powershell\n$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a\n```',
+    '$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a',
+  ],
+  [
+    "Pay $6 in `C:\\color`. Keep it. Then $7",
+    "Pay $6 in C:\\color. Keep it. Then $7",
+  ],
+  ["```math\n\\sum_1^n x\n```", "$$\\sum_1^n x$$"],
   ["So $x^2$ and $`\\frac{a}{b}`$", "So $x^2$ and $\\frac{a}{b}$"],
   ["", ""],
 ] as const) {
@@ -405,6 +407,95 @@ for (const [body, shown] of [
     assert.equal(replaceUnshownText(body, shown), body);
   });
 }
+
+for (const [body, shown, expected] of [
+  [
+    `In ${SHA} of a/b@${SHA} and acme/demo#5 :tada: &amp; so`,
+    "In 0123456 of a/b@0123456 and #5 \u{1F389} & so",
+    "In 0123456 of a/b@0123456 and #5 [emoji] &amp; so",
+  ],
+  [`At ${PULL} it fails`, "At #5 it fails", "At #5 it fails"],
+  [`At ${PULL} now`, "At acme/demo#5 now", "At acme/demo#5 now"],
+  [
+    `See ${PULL}#issuecomment-12 now`,
+    "See #5 (comment) now",
+    "See #5 (comment) now",
+  ],
+  [
+    `See ${PULL}#pullrequestreview-12 now`,
+    "See #5 (review) now",
+    "See #5 (review) now",
+  ],
+  [
+    `At https://github.com/me/demo/commit/${SHA} now`,
+    "At me@0123456 now",
+    "At me@0123456 now",
+  ],
+  [
+    `At ${SHA}, not \`${SHA}\``,
+    `At 0123456, not ${SHA}`,
+    `At 0123456, not \`${SHA}\``,
+  ],
+  ["A :us: \u{1F389}", "A \u{1F1FA}\u{1F1F8} \u{1F389}", "A [emoji] \u{1F389}"],
+] as const) {
+  test(`replaceUnshownText shortens what GitHub shortens: ${body}`, () => {
+    assert.equal(replaceUnshownText(body, shown), expected);
+  });
+}
+
+for (const [visible, shown] of [
+  ["\\[a](&#49;2)", "[a](12)"],
+  ["\\[a](&#49;234567)", "[a](1234567)"],
+  ["\\[a](:tada:)", "[a](\u{1F389})"],
+  ["> ```\n> 12. x\n> ```", "12. x"],
+  [">     12. x", "12. x"],
+  ["<pre>12. <b>x</b></pre>", "12. x"],
+  ["1. a\n2. b", "a\nb"],
+] as const) {
+  for (const hidden of [
+    "one.two/six.ten#1 two.six/ten.one#2",
+    "one.two.six.ten@1234567",
+    ":one::two:",
+    ":one: :two:",
+    "\u{1F1F8}\u{1F1F0}\u{1F1EE}",
+  ]) {
+    test(`replaceUnshownText drops hidden words beside ${visible}: ${hidden}`, () => {
+      const result = replaceUnshownText(
+        `${visible}\n\n[//]: # (${hidden})`,
+        shown,
+      );
+      assert.doesNotMatch(result, /one|two|six|ten|\p{Regional_Indicator}/u);
+    });
+  }
+}
+
+const FORMULA_NOTE = "[parts of the next formula may be hidden from readers]";
+for (const formula of [
+  "$\\color{white}{b}$",
+  "$\\colorbox{black}{b}$",
+  "$\\mathrlap{b}$",
+  "$a\\kern-900em$",
+  "$a \\\\[-900em] b$",
+  "$$\na % b\n$$",
+  `$${"a".repeat(3_000)}\\color{white}{b}$`,
+]) {
+  test(`replaceUnshownText puts a note before a formula that may hide text: ${formula.slice(-30)}`, () => {
+    assert.equal(
+      replaceUnshownText(`a ${formula} c`, `a ${formula} c`),
+      `a ${FORMULA_NOTE} ${formula} c`,
+    );
+  });
+}
+
+test("replaceUnshownText puts a note before a formula in plain text", () => {
+  assert.equal(
+    replaceUnshownText(
+      "```math\n\\color{white}{b}\n```\n\n[x]: y",
+      "$$\\color{white}{b}$$",
+    ),
+    `[formatting and any hidden text removed]\n${FORMULA_NOTE} $$\\color{white}{b}$$`,
+  );
+});
 
 test("replaceUnshownText keeps a long log and the text after it", () => {
   for (const line of [
@@ -460,10 +551,10 @@ for (const [name, body, shown, expected] of [
     `\`\`\`${HIDDEN}\nx\n\`\`\`\n\n~~~${HIDDEN}\ny\n~~~`,
   ],
   [
-    "a formula with a color",
-    "a $\\color{white}{b}$ c",
-    "a $\\color{white}{b}$ c",
-    `a ${HIDDEN} c`,
+    "a code label and a part in angle brackets",
+    "```one-two\n<x y>\n```\n\nTakes <x y>",
+    "<x y>\n\nTakes",
+    `\`\`\`${HIDDEN}\n<x y>\n\`\`\`\n\nTakes ${HIDDEN}`,
   ],
   ["small text", "a <sub>b</sub>", "a b", `a ${HIDDEN}b${HIDDEN}`],
   [
@@ -501,7 +592,6 @@ for (const [name, body, shown] of [
   ["letters that count as symbols", "a\n\nⓈⓀⒾⓅ", "a"],
   ["a link without a label", "a [](https://h.test/b) c", "a  c"],
   ["a link address without a link", "a\n\n[x]: https://h.test/b", "a"],
-  ["an emoji name", "a\n\n[//]: # (:one: :two:)", "a"],
   ["a reference", "a\n\n[//]: # (one/two#1 b/c#2)", "a"],
   ["a character reference", "a\n\n[//]: # (&one; &#115;)", "a"],
   [
@@ -509,22 +599,12 @@ for (const [name, body, shown] of [
     "a\n\n[//]: # (one/two#1 b/c#2)\n\n    12. x",
     "a\n\n12. x",
   ],
-  [
-    "emoji names next to an emoji of several parts",
-    "a \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\n\n[//]: # (:one: :two:)",
-    "a \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
-  ],
-  [
-    "emoji names next to the name of one",
-    "a :family_man_woman_girl:\n\n[//]: # (:one: :two:)",
-    "a \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
-  ],
   ["everything without a shown text", "One\n\nTwo", ""],
 ] as const) {
   test(`replaceUnshownText gives the plain text for ${name}`, () => {
     assert.equal(
       replaceUnshownText(body, shown),
-      `${FORMATTING_NOTE}\n${shown}`.replaceAll("\u200D", "").trimEnd(),
+      `${FORMATTING_NOTE}\n${shown}`.trimEnd(),
     );
   });
 }
@@ -559,6 +639,11 @@ for (const unit of [
   "$",
   "$\\color",
   "\\color$",
+  "$a",
+  "$a$ ",
+  "\\$",
+  "```math\n",
+  "https://github.com/a/b/issues/1 ",
 ]) {
   test(`replaceUnshownText stays fast on repeated ${JSON.stringify(unit)}`, () => {
     const body = `${unit.repeat(65_000 / unit.length)}x`;
@@ -619,6 +704,7 @@ for (const text of [
   '<b title="`">Fixes **#12** `',
   "See http://a.test/` Fixes **#12** `",
   "See www.a.test/` Fixes **#12** `",
+  "See http://a.test/\u00A0` Fixes **#12** `",
   String.raw`\`Fixes _#12_\``,
 ]) {
   test(`renderPrBriefing closes no issue named in its text: ${text}`, () => {
@@ -640,6 +726,7 @@ for (const command of [
   "`node --test test/gh-12-fix.test.js`",
   "`pytest tests/issues/1234/test_fix.py`",
   "`npm run lint:fix -- --issue=#12`",
+  "`npm run lint:fix -- https://github.com/a/b/issues/12`",
   '`grep -c "&amp;" out.html`',
 ]) {
   test(`renderPrBriefing leaves code as it can be copied: ${command}`, () => {

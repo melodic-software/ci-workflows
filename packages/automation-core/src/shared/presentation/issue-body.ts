@@ -12,6 +12,7 @@ const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
 const REMOVED_COMMENT = "[HTML comment removed]";
 const REMOVED_REST = "[unclosed HTML comment and all text after it removed]";
 const REMOVED_PART = "[hidden text removed]";
+const FORMULA_NOTE = "[parts of the next formula may be hidden from readers]";
 const REMOVED_FORMATTING = "[formatting and any hidden text removed]";
 const REMOVED_END = "\n[text after this point removed]";
 
@@ -161,7 +162,7 @@ export function replaceHiddenText(raw: string, shown = ""): string {
 }
 
 const PLAIN_LANGUAGE =
-  "bash|bat|c|cmake|console|cpp|cs|csharp|css|dart|diff|dockerfile|gdscript|go|gradle|graphql|groovy|hcl|html|http|ini|java|javascript|js|json|jsonc|jsonl|jsx|kotlin|log|lua|markdown|md|mjs|nix|patch|perl|php|plaintext|powershell|ps1|pwsh|py|python|rb|rs|ruby|rust|scala|scss|sh|shell|sql|svelte|swift|terraform|text|toml|ts|tsx|txt|typescript|vue|xml|yaml|yml|zig|zsh";
+  "bash|bat|c|cmake|console|cpp|cs|csharp|css|dart|diff|dockerfile|gdscript|go|gradle|graphql|groovy|haskell|hcl|html|http|ini|java|javascript|js|json|jsonc|jsonl|jsx|kotlin|log|lua|markdown|math|md|mjs|nix|patch|perl|php|plaintext|powershell|ps1|pwsh|py|python|rb|rs|ruby|rust|scala|scss|sh|shell|sql|svelte|swift|terraform|text|toml|ts|tsx|txt|typescript|vue|xml|yaml|yml|zig|zsh";
 const UPLOAD = String.raw`https:\/\/(?:github\.com\/user-attachments\/assets\/|user-images\.githubusercontent\.com\/\d{1,12}\/\d{1,12}-)[0-9a-f-]{36}(?:\.[a-z]{3,4})?`;
 const PLAIN_ALT = String.raw`(?:image|screenshot(?:[\s\d_:.-]|at|[ap]m){0,40})?`;
 const PLAIN_TAG =
@@ -189,39 +190,113 @@ const PLAIN_MARKUP = new RegExp(
 const HIDING_MARKUP =
   /(?<=^[ \t>]{0,40})(`{3,}|~{3,})[^`\n]{1,200}$|(\]\([^\s()]{1,2000})[ \t]{1,9}(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')\)|!\[[^[\]]{0,2000}\]\([^()]{0,2000}\)|<[^<>]{1,2000}>/gmu;
 const UPLOADS = new RegExp(UPLOAD, "iu");
-/** Issue numbers and commit ids, which GitHub shortens. */
-const REFERENCE =
-  /https:\/\/github\.com\/[\w.-]{1,40}\/[\w.-]{1,100}\/(?:(?:issues|pull|discussions)\/(\d{1,9})(?:#(issuecomment-|discussion_r|pullrequestreview-)\d{1,12})?|commit\/([0-9a-f]{7})[0-9a-f]{0,33}\b)|(?:\b[\w.-]{1,40}\/[\w.-]{1,100})?#(\d{1,9})|(?:\b[\w.-]{1,40}(?:\/[\w.-]{1,100})?@)?\b([0-9a-f]{7})[0-9a-f]{0,33}\b/giu;
-/** Emoji side by side count as one, like the parts of a joined one. */
+/** Issue numbers and commit ids, which GitHub shortens. Link and upload addresses stay as they are. */
+const REFERENCE = new RegExp(
+  [
+    `(?<address>${LABELED_LINK_ADDRESS}|${LABELED_LINK_TAG}|${UPLOAD})`,
+    String.raw`(?:https:\/\/github\.com\/(?<urlRepo>[\w.-]{1,40}\/[\w.-]{1,100})\/(?:issues|pull|discussions)\/(?<urlNumber>\d{1,9})(?:#(?<part>issuecomment-|discussion_r|pullrequestreview-)\d{1,12})?)`,
+    String.raw`(?:https:\/\/github\.com\/(?<commitRepo>[\w.-]{1,40}\/[\w.-]{1,100})\/commit\/(?<commit>[0-9a-f]{7})[0-9a-f]{0,33}\b)`,
+    String.raw`(?:(?:\b(?<numberRepo>[\w.-]{1,40}\/[\w.-]{1,100}))?#(?<number>\d{1,9}))`,
+    String.raw`(?:(?:\b(?<idRepo>[\w.-]{1,40}(?:\/[\w.-]{1,100})?)@)?\b(?<id>[0-9a-f]{7})[0-9a-f]{0,33}\b)`,
+  ].join("|"),
+  "giu",
+);
 const EMOJI =
-  /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]+/gu;
-const EMOJI_NAME = /:[+_-]?[a-z0-9][a-z0-9_+-]{0,40}:/giu;
+  /\p{Regional_Indicator}+|[\p{Extended_Pictographic}\p{Emoji_Modifier}]/gu;
+const EMOJI_OR_NAME = new RegExp(
+  `${EMOJI.source}|:[+_-]?[a-z0-9][a-z0-9_+-]{0,40}:`,
+  "giu",
+);
+const SOME_EMOJI = "[emoji]";
 /** GitHub gives these a summary of its own. */
 const UNNAMED_DETAILS =
   /<details(?:[ \t]{1,4}open)?[ \t]{0,4}>(?!\s{0,99}<summary)/giu;
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/u;
-const EMOJI_MARK = "\u{1F600}";
-/** A formula that can hide its text. */
-const HIDING_FORMULA =
-  /\$[^$]{0,2000}\\(?:(?:bb|text)?color|[hv]?phantom|[hv]space|[lr]lap|raisebox|smash|tiny)(?![a-z])[^$]{0,2000}\$/giu;
+
+/** A drawn block, a block between double dollar signs, or one inside a line. */
+const FORMULA =
+  /(?<=^[ \t>]{0,40})(`{3,})[ \t]{0,4}math[ \t]{0,9}\n[\s\S]*?\1|(?<![\\$])\$\$(?:\\[\s\S]|[^$\\])+\$\$|(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n])+(?<!\s)\$(?![\p{L}\p{N}$])/gimu;
+const FORMULA_COMMANDS = new Set(
+  "alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega frac dfrac tfrac sqrt sum prod int lim log ln exp sin cos tan min max arg det gcd mod bmod pmod cdot times div pm mp le leq ge geq lt gt ne neq approx equiv sim propto to mapsto rightarrow leftarrow Rightarrow Leftarrow iff implies infty partial nabla in notin subset subseteq cup cap emptyset forall exists neg land lor text mathrm mathbf mathbb mathcal mathit operatorname left right lfloor rfloor lceil rceil langle rangle mid hat bar vec tilde overline underline ldots cdots dots quad begin end".split(
+    " ",
+  ),
+);
+
+/** Whether a reader sees every word of a formula: it may hide text with other commands or in a comment. */
+const isPlainFormula = (formula: string): boolean => {
+  const rest = formula.replace(
+    /\\(?:([a-z]+)|\\(?![ \t\n]*\[)|[{}_%$&#|,;: ])/giu,
+    (command, name) =>
+      name === undefined || FORMULA_COMMANDS.has(name) ? " " : command,
+  );
+  return !/[\\%]/u.test(rest);
+};
+
+const noteFormulas = (text: string): string =>
+  text.replace(FORMULA, (formula) =>
+    isPlainFormula(formula) ? formula : `${FORMULA_NOTE} ${formula}`,
+  );
+
+/**
+ * Shorten what GitHub shows shortened, and replace emoji it shows otherwise.
+ * What the comparison leaves out must not carry words to an agent. One that
+ * `shown` has in both forms stays, or only in code with `isShortInText`.
+ */
+function shortenUnshown(
+  text: string,
+  shown: string,
+  isShortInText: boolean,
+): string {
+  const references = new Set(shown.match(REFERENCE));
+  const emoji = new Set(shown.match(EMOJI_OR_NAME));
+  const shorten = (part: string, isCode: boolean): string =>
+    part.replace(REFERENCE, (reference, ...rest) => {
+      const found = rest.at(-1) as Record<string, string | undefined>;
+      if (found.address !== undefined) return reference;
+      const number = found.urlNumber ?? found.number;
+      const short =
+        number === undefined ? `@${found.commit ?? found.id}` : `#${number}`;
+      const repo =
+        found.urlRepo ?? found.commitRepo ?? found.numberRepo ?? found.idRepo;
+      const shortForms = [repo, repo?.split("/")[0]].map(
+        (name) => `${name}${short}`,
+      );
+      shortForms.push(short.replace("@", ""));
+      const form = shortForms.find((one) => references.has(one));
+      const isKept =
+        references.has(reference) && (isCode || form === undefined);
+      if (isKept) return reference;
+      const shortened = form ?? short.replace("@", "");
+      if (found.part === undefined) return shortened;
+      return `${shortened} (${found.part.startsWith("pull") ? "review" : "comment"})`;
+    });
+  const parts = isShortInText ? text.split(CODE) : [text];
+  return parts
+    .map((part, index) => shorten(part, !isShortInText || index % 2 === 1))
+    .join("")
+    .replace(EMOJI_OR_NAME, (one) => (emoji.has(one) ? one : SOME_EMOJI));
+}
 
 const lettersOf = (text: string): string =>
   text
-    .replace(REFERENCE, (_, issue, part, commit, number, id) => {
-      const suffix = part?.startsWith("pull") ? "review" : "comment";
-      return ` ${issue ?? commit ?? number ?? id}${part ? suffix : ""} `;
-    })
-    .replace(EMOJI, EMOJI_MARK)
+    .replaceAll(SOME_EMOJI, " ")
+    .replace(EMOJI, " ")
     .toLowerCase()
     .replace(/[\s\p{P}$+<=>^`|~]+/gu, "");
 
 /** The letters of `text` as GitHub shows it. Markup in code, which `shown` has as written, stays. */
-function shownLettersOf(text: string, shown: string): string {
+function shownLettersOf(
+  text: string,
+  shown: string,
+  shownLines: ReadonlySet<string>,
+): string {
   const keepShown = (markup: string, ...rest: readonly unknown[]): string => {
-    if (/^[:<&(]/.test(markup)) return shown.includes(markup) ? markup : " ";
+    if (/^[<&(]/.test(markup)) return shown.includes(markup) ? markup : " ";
     const [offset, whole] = rest.slice(-2) as [number, string];
-    const [line = ""] = whole.slice(offset, offset + 1_000).split("\n", 1);
-    return /^[ \t>]*[\d*+`~-]/.test(markup) && shown.includes(line.trim())
+    const end = whole.indexOf("\n", offset);
+    const line = whole.slice(offset, end < 0 ? undefined : end);
+    return /^[ \t>]*[\d*+`~-]/.test(markup) &&
+      shownLines.has(line.replace(/^[ \t>]+/, "").trim())
       ? markup
       : " ";
   };
@@ -230,28 +305,22 @@ function shownLettersOf(text: string, shown: string): string {
       .replace(UNNAMED_DETAILS, (tag) =>
         shown.includes(tag) ? tag : " Details ",
       )
-      .replace(PLAIN_MARKUP, keepShown)
-      .replace(EMOJI_NAME, (name) =>
-        shown.includes(name) ? name : EMOJI_MARK,
-      ),
+      .replace(PLAIN_MARKUP, keepShown),
   );
 }
 
 /**
  * The text of an issue or comment for an agent, going by `shown`, GitHub's
- * plain text of it: as written when a reader sees all of it, else with notes
+ * plain text of it: as written when a reader sees all of it, apart from
+ * references and emoji that GitHub shows in another form, else with notes
  * in place of hidden parts, else the plain text itself.
  */
 export function replaceUnshownText(body: string, shown: string): string {
-  const visible = stripBiDiControlChars(shown)
-    .replaceAll("\r\n", "\n")
-    .replace(HIDING_FORMULA, REMOVED_PART);
-  const letters = lettersOf(visible.replaceAll(REMOVED_PART, " "));
+  const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
+  const lines = new Set(visible.split("\n").map((line) => line.trim()));
+  const letters = lettersOf(visible);
 
-  const text = replaceHiddenText(body, visible).replace(
-    HIDING_FORMULA,
-    REMOVED_PART,
-  );
+  const text = replaceHiddenText(body, visible);
   const putNotes = (raw: string, isKept = (_: string) => false): string =>
     raw.replace(HIDING_MARKUP, (part, fence, link) => {
       if (isKept(part) || part.replace(PLAIN_MARKUP, "") === "") return part;
@@ -263,19 +332,28 @@ export function replaceUnshownText(body: string, shown: string): string {
         : `![${REMOVED_PART}](${upload})`;
     });
   const attempts = [
-    () => text,
-    () => putNotes(text, (part) => visible.includes(part)),
-    () =>
-      text
+    (raw: string) => raw,
+    (raw: string) => putNotes(raw, (part) => visible.includes(part)),
+    (raw: string) =>
+      raw
         .split(CODE)
-        .map((part, index) => (index % 2 === 1 ? part : putNotes(part)))
+        .map((part, index) =>
+          index % 2 === 1
+            ? part.replace(/^```.*/u, (opening) => putNotes(opening))
+            : putNotes(part),
+        )
         .join(""),
   ];
-  for (const attempt of attempts) {
-    const candidate = attempt();
-    if (shownLettersOf(candidate, visible) === letters) return candidate;
+  for (const isShortInText of [false, true]) {
+    const shortened = shortenUnshown(text, visible, isShortInText);
+    for (const attempt of attempts) {
+      const candidate = attempt(shortened);
+      if (shownLettersOf(candidate, visible, lines) === letters) {
+        return noteFormulas(candidate);
+      }
+    }
   }
-  return `${REMOVED_FORMATTING}\n${visible}`.trimEnd();
+  return `${REMOVED_FORMATTING}\n${noteFormulas(visible)}`.trimEnd();
 }
 
 /**
