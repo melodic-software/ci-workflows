@@ -25,9 +25,9 @@ interface SchemaValidator {
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
-function createDraft2020ValidatorFromPath(schemaPath: string): SchemaValidator {
+function createDraft07ValidatorFromPath(schemaPath: string): SchemaValidator {
   const req = createRequire(import.meta.url);
-  const mod = req("ajv/dist/2020.js") as
+  const mod = req("ajv") as
     | { default?: new (opts: Record<string, unknown>) => unknown }
     | (new (
         opts: Record<string, unknown>,
@@ -71,8 +71,8 @@ function runGit(
   }).trim();
 }
 
-test("Draft 2020-12 capability schemas compile cleanly with Ajv and validate structured outputs", () => {
-  const validateArch = createDraft2020ValidatorFromPath(
+test("Draft-07 capability schemas compile cleanly with Ajv and validate structured outputs", () => {
+  const validateArch = createDraft07ValidatorFromPath(
     path.join(
       REPO_ROOT,
       "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json",
@@ -100,7 +100,7 @@ test("Draft 2020-12 capability schemas compile cleanly with Ajv and validate str
   );
   assert.equal(validateArch({ proposals: [], gaps: [], extra: 1 }), false);
 
-  const validateMutation = createDraft2020ValidatorFromPath(
+  const validateMutation = createDraft07ValidatorFromPath(
     path.join(
       REPO_ROOT,
       "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",

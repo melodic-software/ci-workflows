@@ -2,7 +2,7 @@
 /**
  * Validates co-located capability prompt `.md`, paired `.manifest.json`, and
  * referenced output schemas under `packages/automation-core/src/capabilities/`,
- * supporting both Draft 2020-12 and Draft-07 JSON Schemas, progressive-disclosure
+ * requiring a Draft-07 or omitted `$schema` in output schemas, progressive-disclosure
  * byte budgets, capability `README.md` (`<5 KB`) caps, and BiDi/invisible Unicode
  * safety (MITRE ATLAS AML.CS0041).
  */
@@ -49,8 +49,6 @@ export const MAX_README_BYTES = 5120;
 
 export const ALLOWED_SCHEMA_URIS = new Set([
   "http://json-schema.org/draft-07/schema#",
-  "https://json-schema.org/draft/2020-12/schema",
-  "https://json-schema.org/draft/2020-12/schema#",
 ]);
 
 export interface ValidatePromptsOptions {
@@ -95,7 +93,7 @@ function validateOutputSchemaFile(
     (typeof schemaDecl !== "string" || !ALLOWED_SCHEMA_URIS.has(schemaDecl))
   ) {
     errors.push(
-      `${stem}.manifest.json: outputSchema $schema must be Draft 2020-12, Draft-07, or omitted (got ${JSON.stringify(schemaDecl)})`,
+      `${stem}.manifest.json: outputSchema $schema must be Draft-07 or omitted, since the Claude Code CLI rejects other dialects in --json-schema (got ${JSON.stringify(schemaDecl)})`,
     );
   }
 }
