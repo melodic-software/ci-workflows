@@ -2,8 +2,8 @@
  * Locates the GitHub Actions runner install root (the directory holding `bin/Runner.Worker`,
  * `.credentials`, `.runner` and `_diag`) from the running job's process ancestry, and names the
  * paths Claude Code must keep sandboxed commands and its Read tool out of.
- * factory-core and automation-core must not import each other, so each has a copy of this file;
- * `.github/scripts/runner-root.test.cjs` fails when the copies, or the run-claude-cli port, differ.
+ * `.github/actions/run-claude-cli/runner-root.cjs` is a port of this file;
+ * `.github/scripts/runner-root.test.cjs` fails when the two behave differently.
  */
 
 import fs from "node:fs";

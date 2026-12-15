@@ -237,6 +237,26 @@ export function evaluateCodexFallbackEligibility(params: {
   });
 }
 
+/** True when the Codex review that stood in for a lane never reported a finding. */
+export function codexReviewFoundNothing(
+  lane: "code-review" | "security-review",
+  codexFallback: CodexFallbackInput | undefined,
+): boolean {
+  const { state } = extractLatestCodexReviewState({
+    comments: codexFallback?.comments ?? [],
+    expectedBotUserId: codexFallback?.expectedBotUserId,
+    expectedBotLogin: codexFallback?.expectedBotLogin,
+  });
+  const review =
+    lane === "code-review" ? state?.code_review : state?.security_review;
+  if (!review) return false;
+  return (
+    isStrictFalse(review.has_any_findings) ||
+    (review.has_any_findings === null &&
+      review.has_unresolved_findings === null)
+  );
+}
+
 function rejectFallback(
   eligible: boolean,
   trigger: string,

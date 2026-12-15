@@ -69,5 +69,9 @@ test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward besp
         `\${{ inputs.${inputName} }}`,
       );
     }
+    assert.equal(
+      partWf.jobs[jobName].with["max-turns"],
+      `\${{ matrix.partition.max_turns || inputs.max-turns }}`,
+    );
   }
 });

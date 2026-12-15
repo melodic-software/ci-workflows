@@ -121,6 +121,5 @@ export interface FinalizedPartition {
   readonly byteLength: number;
   readonly fileCount: number;
   readonly requiredFilesReviewed: readonly string[];
-  readonly maxTurns: number;
   readonly manifest: PartitionManifest;
 }
