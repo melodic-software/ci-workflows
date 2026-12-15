@@ -172,6 +172,9 @@ test("claude-code driver refuses an allowed Bash that --restricted would remove,
     ["Read", "Bash"],
     ["shell"],
     ["Bash(npm test)"],
+    ["WebFetch"],
+    ["web"],
+    ["PowerShell"],
   ]) {
     assert.throws(
       () =>
@@ -180,9 +183,16 @@ test("claude-code driver refuses an allowed Bash that --restricted would remove,
           promptText: "Verify spec.",
         }),
       (error: unknown) =>
-        error instanceof SecurityGuardError && error.message.includes("Bash"),
+        error instanceof SecurityGuardError &&
+        error.code === "RESTRICTED_TOOL_NOT_LOADED",
     );
   }
+
+  const canonical = driver.prepareInvocation({
+    invocation: makeInvocation({ tools: ["shell"], allowedTools: ["Bash"] }),
+    promptText: "Verify spec.",
+  });
+  canonical.cleanup();
 
   const prepared = driver.prepareInvocation({
     invocation: makeInvocation({
