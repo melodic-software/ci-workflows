@@ -20,6 +20,8 @@ export interface PrepareHarnessInput {
   readonly endpointUrl?: string | undefined;
   readonly baseEnv?: Readonly<Record<string, string | undefined>> | undefined;
   readonly tempRootDir?: string | undefined;
+  /** Runner install root; detected from the process ancestry in GitHub Actions when omitted. */
+  readonly runnerInstallRoot?: string | undefined;
   readonly allowInsecureLocalHttp?: boolean | undefined;
 }
 

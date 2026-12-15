@@ -53,6 +53,7 @@ url=""
 for ((i = 1; i <= $#; i++)); do
   arg="\${!i}"
   case "$arg" in
+    @-) cat >/dev/null ;;
     -o)
       i=$((i + 1))
       out_file="\${!i}"
