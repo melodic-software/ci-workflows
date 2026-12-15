@@ -274,6 +274,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         runSpecVerify: env.RUN_SPEC === "true",
         specEnabled: env.SPEC_ENABLED === "true",
         specSkip: env.SPEC_SKIP === "true",
+        specMode: env.SPEC_MODE || "",
         specResult,
         securitySkipReason: env.SEC_SKIP_REASON || "",
         dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
@@ -344,6 +345,7 @@ export function runPrPayloadAction(kind, env = process.env) {
     const failureReasons = arr(r.failureReasons);
     const holdReasons = arr(r.holdReasons);
     const degradedReasons = arr(r.degradedReasons);
+    const advisoryReasons = arr(r.advisoryReasons);
     const findingsSummary = arr(r.findingsSummary);
     const omittedFindings =
       Number(r.codeFindingsCount ?? 0) +
@@ -353,6 +355,7 @@ export function runPrPayloadAction(kind, env = process.env) {
       ...reasonLines("Failure", failureReasons),
       ...reasonLines("Hold", holdReasons),
       ...reasonLines("Degraded", degradedReasons),
+      ...reasonLines("Advisory", advisoryReasons),
       ...arr(hr).map((filePath) => `- High-risk file: ${inlineText(filePath)}`),
       ...overlaps.map(
         (m) =>
@@ -392,6 +395,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         failureReasons,
         holdReasons,
         degradedReasons,
+        advisoryReasons,
         highRiskFiles: arr(hr),
         overlapFindings: overlaps,
         findings: findingsSummary,

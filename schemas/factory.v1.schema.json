@@ -314,7 +314,10 @@
           "type": "string",
           "pattern": "^(?:\\.github/prompts|packages/factory-core/src/slices/[a-z0-9-]+)\\/[a-z0-9][a-z0-9-]*\\.md$"
         },
-        "mode": { "enum": ["deterministic", "tiered", "llm"] },
+        "mode": {
+          "enum": ["deterministic", "tiered", "llm", "advisory", "enforcing"],
+          "description": "For spec-verify, `advisory` reports a spec fail or hold in the verdict comment without failing the verdict; any other or unset mode blocks."
+        },
         "escalateOn": {
           "type": "array",
           "uniqueItems": true,

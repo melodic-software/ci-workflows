@@ -167,6 +167,7 @@ jobs:
       overlap-findings-json: ${{ steps.overlap.outputs.result-json || '{}' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       spec-verify-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-enabled'] }}
+      spec-verify-mode: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-mode'] }}
       spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
       security-review-skip: ${{ steps.plan.outputs.security-review-skip || 'false' }}
       security-review-skip-reason: ${{ steps.plan.outputs.security-review-skip-reason || '' }}
@@ -676,6 +677,7 @@ jobs:
           RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
           SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
           SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
+          SPEC_MODE: ${{ needs.resolve-pr-context.outputs.spec-verify-mode }}
           SPEC_RESULTS: ${{ needs.verify-spec.result }}
           SEC_SKIP_REASON: ${{ needs.resolve-pr-context.outputs.security-review-skip-reason }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}

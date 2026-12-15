@@ -291,6 +291,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     runSpecVerify: Boolean(payload.runSpecVerify),
     specEnabled: Boolean(payload.specEnabled),
     specSkip: Boolean(payload.specSkip),
+    specMode: String(payload.specMode ?? ""),
     securitySkipReason: String(payload.securitySkipReason ?? ""),
     partitions,
     expectedCoverageMode: toCoverageMode(partitionSummary.coverage_mode),

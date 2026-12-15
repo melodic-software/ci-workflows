@@ -408,7 +408,9 @@ export async function publishPrVerdict({
         codeProvenance !== "" ||
         secProvenance !== "" ||
         specProvenance !== "" ||
-        secSkipReason !== ""
+        secSkipReason !== "" ||
+        (Array.isArray(reduced.advisoryReasons) &&
+          reduced.advisoryReasons.length > 0)
       ) {
         const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
         if (existing) {

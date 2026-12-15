@@ -369,7 +369,7 @@ export interface StageRoutingConfig {
   readonly effort?: "low" | "medium" | "high" | "xhigh" | "max";
   readonly maxTurns?: number;
   readonly prompt?: string;
-  readonly mode?: "deterministic" | "tiered" | "llm";
+  readonly mode?: "deterministic" | "tiered" | "llm" | "advisory" | "enforcing";
   readonly escalateOn?: readonly string[];
   readonly skipPaths?: readonly string[];
   readonly prePushSimplify?: boolean;

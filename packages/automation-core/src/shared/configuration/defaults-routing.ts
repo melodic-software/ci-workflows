@@ -19,7 +19,7 @@ const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = {
   enabled: true,
   profile: { capabilityTier: "balanced" },
   effort: "medium",
-  mode: "advisory",
+  mode: "enforcing",
   skipPaths: ["docs/**", "**/*.md"],
   maxTurns: 20,
 };

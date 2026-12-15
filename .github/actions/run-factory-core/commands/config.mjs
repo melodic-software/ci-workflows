@@ -147,6 +147,7 @@ function handleResolveConfig(ctx) {
     outputs: {
       "result-json": JSON.stringify(config),
       "stage-enabled": String(Boolean(enabled)),
+      "stage-mode": String(stageRouting?.mode ?? ""),
       adapter: String(adapter),
       "adapter-command": adapterCommand,
       "adapter-credential-env": adapterCredentialEnv,
