@@ -115,12 +115,15 @@ test("the work context keeps the comments our lanes write on issues", async () =
     }),
     core.renderInvestigationComment({
       workItemId: "github:acme/demo#7",
-      outcome: "complete",
+      outcome: "ready",
       branchName: "investigation/7",
       summary: "Investigation summary",
     }),
     buildIssueOutcomeComment({ status: "blocked", summary: "Work summary" }),
     "<!-- intake-triage refinement -->\nRefined criteria\n---\n<sub>Automated</sub>",
+    "<!-- factory-intake-triage v1 -->\nOlder triage",
+    "<!-- factory-dossier-summary -->\nOlder investigation",
+    "<!-- factory-work-outcome -->\nOlder outcome",
   ];
   const { comments } = await stage(bodies.map((body) => botComment(body)));
   assert.deepEqual(
@@ -134,7 +137,15 @@ test("the work context keeps the comments our lanes write on issues", async () =
   ].entries()) {
     assert.ok(comments[index].body.includes(text), text);
   }
-  assert.equal(comments[3].body, "Refined criteria");
+  assert.deepEqual(
+    comments.slice(3).map(({ body }) => body),
+    [
+      "Refined criteria",
+      "Older triage",
+      "Older investigation",
+      "Older outcome",
+    ],
+  );
 });
 
 const OUTCOME = "<!-- automation-work-outcome -->\nOutcome";
@@ -195,12 +206,15 @@ for (const [name, dropped] of [
   [
     "a work failure record",
     botComment(
-      "<!-- automation-work-failure class=other attempt=1 -->\nFailed",
+      `${OUTCOME}\n<!-- automation-work-failure class=other attempt=1 -->`,
     ),
   ],
   [
-    "an investigation failure record",
-    botComment(`${OUTCOME}\n<!-- automation-investigation-failure -->`),
+    "one of our bots' comments that a person edited",
+    botComment(OUTCOME, {
+      editor: OWNER,
+      lastEditedAt: "2026-12-10T02:00:00Z",
+    }),
   ],
   ["a lease record", botComment(`${OUTCOME}\n<!-- work-item-lease slot=1 -->`)],
   ["a comment with only a marker", comment({ body: "<!-- note -->" })],
@@ -213,6 +227,41 @@ for (const [name, dropped] of [
     assert.equal(context.body, "Issue body");
   });
 }
+
+test("the work context drops the investigation lane's failure record", async () => {
+  const { buildInvestigationFailureComment } = await loadEsm(
+    "automation-investigation-failure.mjs",
+  );
+  const { comments } = await stage([
+    botComment(buildInvestigationFailureComment({})),
+  ]);
+  assert.deepEqual(comments, []);
+});
+
+test("the work context keeps a lane comment that the lane updated", async () => {
+  const { comments } = await stage([
+    botComment(OUTCOME, {
+      editor: LANES_BOT,
+      lastEditedAt: "2026-12-10T02:00:00Z",
+    }),
+  ]);
+  assert.deepEqual(
+    comments.map(({ body }) => body),
+    ["Outcome"],
+  );
+});
+
+test("the work context keeps code and references as the owner wrote them", async () => {
+  const body = [
+    "Use actions/checkout@v5 and @types/node.",
+    "Never remove the `<!--` opener check. Keep the guard. Match `-->` too.",
+    "```html",
+    "<!-- keep this marker -->",
+    "```",
+  ].join("\n");
+  const { comments } = await stage([comment({ body })]);
+  assert.equal(comments[0].body, body);
+});
 
 test("a member's pasted marker does not turn the comment into a bot's", async () => {
   const { comments } = await stage([comment({ body: OUTCOME })]);
@@ -233,6 +282,52 @@ test("the work context keeps the newest 20 comments, oldest first", async () => 
     Array.from({ length: 20 }, (_, index) => index + 4),
   );
   assert.equal(context.comments_omitted, 3);
+});
+
+test("the work context keeps the newest comments that fit the size limit", async () => {
+  const context = await stage(
+    Array.from({ length: 8 }, (_, index) =>
+      comment({ databaseId: index + 1, body: "x".repeat(4000) }),
+    ),
+  );
+  assert.deepEqual(
+    context.comments.map(({ id }) => id),
+    [3, 4, 5, 6, 7, 8],
+  );
+  assert.equal(context.comments_omitted, 2);
+});
+
+test("the work context reads older pages of comments first", async () => {
+  const pages = {
+    last: {
+      pageInfo: { hasPreviousPage: true, startCursor: "older" },
+      nodes: Array.from({ length: 15 }, (_, index) =>
+        comment({ databaseId: index + 11 }),
+      ),
+    },
+    older: {
+      pageInfo: { hasPreviousPage: false, startCursor: null },
+      nodes: Array.from({ length: 10 }, (_, index) =>
+        comment({ databaseId: index + 1 }),
+      ),
+    },
+  };
+  const context = await stage([], {
+    graphql: async (_query, variables) => ({
+      repository: {
+        issue: {
+          comments: Object.values(variables).includes("older")
+            ? pages.older
+            : pages.last,
+        },
+      },
+    }),
+  });
+  assert.deepEqual(
+    context.comments.map(({ id }) => id),
+    Array.from({ length: 20 }, (_, index) => index + 6),
+  );
+  assert.equal(context.comments_omitted, 5);
 });
 
 test("the work context reads REST comments and drops edited ones", async () => {

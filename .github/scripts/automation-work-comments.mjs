@@ -1,5 +1,4 @@
 import { OUTCOME_COMMENT_MARKER } from "../actions/publish-work-result/work-status.mjs";
-import { INVESTIGATION_FAILURE_MARKER } from "./automation-investigation-failure.mjs";
 
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const TRUSTED_BOTS = new Set([
@@ -7,9 +6,9 @@ const TRUSTED_BOTS = new Set([
   "melodic-automation-lanes",
   "melodic-release",
 ]);
-/** Comments that earlier lanes left on issues that are still open. */
-const LEGACY_CONTENT_MARKERS =
-  /^<!--\s*(?:factory-intake-triage|intake-triage\s+refinement|factory-dossier-summary|factory-work-outcome)(?:\s+[^>\r\n]*?)?\s*-->/u;
+/** Written by a caller's own triage, and by earlier lanes on issues still open. */
+const OTHER_CONTENT_MARKERS =
+  /^<!--\s*(?:factory-intake-triage|intake-triage\s+refinement|factory-dossier-summary|factory-work-outcome)(?:\s[^>\r\n]*)?-->/u;
 const RECORD_MARKERS =
   /<!--\s*(?:work-item-lease|issue-admission-record|intake-triage\s+(?:admission|verdict)|claude-lane\s+triage-sweep|(?:automation|factory)-work-failure|factory-dossier-failure)\b/iu;
 
@@ -60,8 +59,7 @@ export function selectWorkContextComments(rawComments, corePkg) {
     const text = corePkg.stripBiDiControlChars(body).trimStart();
     return (
       !RECORD_MARKERS.test(text) &&
-      !text.includes(INVESTIGATION_FAILURE_MARKER) &&
-      (LEGACY_CONTENT_MARKERS.test(text) ||
+      (OTHER_CONTENT_MARKERS.test(text) ||
         contentMarkers.some((marker) => text.startsWith(marker)))
     );
   };

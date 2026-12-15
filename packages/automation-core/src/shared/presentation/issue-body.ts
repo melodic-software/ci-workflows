@@ -1,12 +1,17 @@
+import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 import {
   normalizeEmDashes,
   sanitizeInlineText,
   sanitizeMultilineText,
+  stripBiDiControlChars,
   stripCodeFences,
   stripHtmlComments,
 } from "./sanitizer.ts";
 
 const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
+/** A fenced block, a code span, or an HTML comment, whichever starts first. */
+const CODE_OR_HTML_COMMENT =
+  /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))* {0,3}(?<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*(?:\n[\s\S]*?(?:^[ \t>]*\k<fence>[`~]*[ \t]*$|(?![\s\S]))|(?![\s\S]))|(?<!`)(?<ticks>`+)(?!`)(?:(?!\n\n)[\s\S])*?(?<!`)\k<ticks>(?!`)|(?<comment><!--[\s\S]*?-->|^ {0,3}<!--[\s\S]*)/gmu;
 
 export type IssueFormKind =
   | "bug"
@@ -123,10 +128,22 @@ export function parseIssueBodySections(
   return result;
 }
 
-/** Sanitize and bound untrusted work-item comment text before injecting into context. */
+/**
+ * Clean and bound work-item comment text for an agent's context file. Drops
+ * what GitHub hides and keeps code as written. Not for text posted to GitHub:
+ * mentions and HTML comments inside code are left unescaped.
+ */
 export function sanitizeBoundedWorkItemComment(
   body: string,
   maxChars = DEFAULT_COMMENT_CHAR_LIMIT,
 ): string {
-  return sanitizeMultilineText(stripHtmlComments(body), maxChars).trim();
+  const visible = stripBiDiControlChars(body)
+    .replaceAll("\r\n", "\n")
+    .replaceAll(CODE_OR_HTML_COMMENT, (match, ...args) =>
+      args.at(-1).comment === undefined ? match : "",
+    );
+  const text = redactSensitiveTokens(normalizeEmDashes(visible)).trim();
+  if (text.length <= maxChars) return text;
+  const cut = text.slice(0, Math.max(0, maxChars - 3));
+  return `${cut.replace(/[\uD800-\uDBFF]$/, "")}...`.slice(0, maxChars);
 }

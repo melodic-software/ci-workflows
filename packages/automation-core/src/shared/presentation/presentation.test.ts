@@ -293,8 +293,64 @@ test("issue body helpers format contract sections and sanitize comments cleanly"
       "<!-- hidden -->ping @maintainer\u2014hi",
       100,
     ),
-    "ping @\u200Bmaintainer-hi",
+    "ping @maintainer-hi",
   );
+});
+
+for (const [name, body, expected] of [
+  ["a comment", "a<!-- x\ny -->b", "ab"],
+  ["a comment split by an invisible character", "a<!-\u200B- x -->b", "ab"],
+  [
+    "a comment that never closes",
+    "Visible\n\n  <!-- hidden\n\nhidden",
+    "Visible",
+  ],
+  [
+    "an opener inside a sentence",
+    "Check for <!-- first. Keep the guard.",
+    "Check for <!-- first. Keep the guard.",
+  ],
+  ["a code span", "Match `<!--` and ``-->``.", "Match `<!--` and ``-->``."],
+  [
+    "a comment between unpaired backticks",
+    "one ` tick\n\n<!-- x -->two ` ticks",
+    "one ` tick\n\ntwo ` ticks",
+  ],
+  [
+    "a fence",
+    "~~~html\n<!-- x -->\n~~~\n<!-- y -->end",
+    "~~~html\n<!-- x -->\n~~~\nend",
+  ],
+  [
+    "a fence in a list",
+    "- ```html\n  <!-- x -->\n  ```\n<!-- y -->end",
+    "- ```html\n  <!-- x -->\n  ```\nend",
+  ],
+  ["a fence that never closes", "```\n<!-- x -->", "```\n<!-- x -->"],
+] as const) {
+  test(`sanitizeBoundedWorkItemComment handles ${name}`, () => {
+    assert.equal(sanitizeBoundedWorkItemComment(body), expected);
+  });
+}
+
+test("sanitizeBoundedWorkItemComment cuts long text between whole characters", () => {
+  for (const pad of ["", "x"]) {
+    const cut = sanitizeBoundedWorkItemComment(
+      `${pad}${"\u{1F600}".repeat(50)}`,
+      40,
+    );
+    assert.ok(cut.length <= 40);
+    assert.ok(cut.endsWith("..."));
+    assert.doesNotMatch(cut, /\p{Surrogate}/u);
+  }
+});
+
+test("sanitizeBoundedWorkItemComment stays fast on repeated openers", () => {
+  const started = performance.now();
+  for (const unit of ["<!--", "- ", "> ", "` ", "```\n", "~~~ "]) {
+    sanitizeBoundedWorkItemComment(unit.repeat(65_000 / unit.length));
+  }
+  assert.ok(performance.now() - started < 5000);
 });
 
 test("renderStickyCard bounds the body under the GitHub comment limit and marks the cut", () => {
