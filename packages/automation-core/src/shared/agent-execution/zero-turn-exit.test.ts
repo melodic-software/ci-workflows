@@ -6,6 +6,7 @@ import test from "node:test";
 import { createExecutionPipeline } from "./index.ts";
 
 const SECRET = "zero-turn-secret-4242";
+const HEADER_SECRET = "zero-turn-header-7373";
 
 async function runWith(response: {
   readonly exitCode: number;
@@ -57,6 +58,7 @@ async function runWith(response: {
           envVar: "CLAUDE_CODE_OAUTH_TOKEN",
           secretName: "CLAUDE_CODE_OAUTH_TOKEN",
           value: SECRET,
+          headers: { "x-session-key": HEADER_SECRET },
         },
       },
       outputDir,
@@ -71,7 +73,7 @@ async function runWith(response: {
 test("a non-zero exit before the first turn records the first stderr error line", async () => {
   const report = await runWith({
     exitCode: 1,
-    stderr: `(node:1) Warning: 0 errors so far\nTypeError: sandbox could not start (${SECRET})\nat stack\n`,
+    stderr: `(node:1) Warning: 0 errors so far\nTypeError: sandbox could not start (${SECRET} ${HEADER_SECRET})\nat stack\n`,
     stdout: "",
   });
   assert.equal(report.runResult.failureClass, "shell-failed");
@@ -84,6 +86,7 @@ test("a non-zero exit before the first turn records the first stderr error line"
     /^harness exited with status 1 before its first turn: TypeError: sandbox could not start \(/u,
   );
   assert.equal(line.includes(SECRET), false);
+  assert.equal(line.includes(HEADER_SECRET), false);
   assert.ok(line.includes("[REDACTED]"));
 });
 
