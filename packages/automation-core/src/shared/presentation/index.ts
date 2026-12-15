@@ -45,6 +45,7 @@ export {
   formatShortSha,
   formatStickyMarker,
   formatStickyMarkerMeta,
+  listStickyMarkers,
   parseStickyCardMeta,
   renderPrVerdictComment,
   renderStickyCard,
