@@ -71,7 +71,7 @@ async function runWith(response: {
 test("a non-zero exit before the first turn records the first stderr error line", async () => {
   const report = await runWith({
     exitCode: 1,
-    stderr: `(node:1) Warning: something\nError: sandbox could not start (${SECRET})\nat stack\n`,
+    stderr: `(node:1) Warning: 0 errors so far\nTypeError: sandbox could not start (${SECRET})\nat stack\n`,
     stdout: "",
   });
   assert.equal(report.runResult.failureClass, "shell-failed");
@@ -81,7 +81,7 @@ test("a non-zero exit before the first turn records the first stderr error line"
   assert.ok(line, JSON.stringify(problems));
   assert.match(
     line,
-    /^harness exited with status 1 before its first turn: Error: sandbox could not start \(/u,
+    /^harness exited with status 1 before its first turn: TypeError: sandbox could not start \(/u,
   );
   assert.equal(line.includes(SECRET), false);
   assert.ok(line.includes("[REDACTED]"));

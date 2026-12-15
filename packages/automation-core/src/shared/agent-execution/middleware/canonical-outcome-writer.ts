@@ -96,7 +96,7 @@ function zeroTurnExitProblems(ctx: ExecutionContext): readonly string[] {
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .filter((line) => line !== "");
-  const line = lines.find((entry) => /\berror\b/iu.test(entry)) ?? lines[0];
+  const line = lines.find((entry) => /error\b/iu.test(entry)) ?? lines[0];
   return [
     line === undefined
       ? `harness exited with status ${resp.exitCode} before its first turn and wrote nothing to stderr`
