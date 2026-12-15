@@ -156,7 +156,7 @@ const ENABLED = ".outputs.enabled == 'true'";
 const SELECTED = ".outputs.selected-issue != ''";
 const SHOULD_RUN = ".outputs.should-run == 'true'";
 const HAS_PARTITIONS = ".outputs.partition-count != ''";
-/** The condition on each step after the configuration that gets a token or runs a script, and on each later job. */
+/** The condition on each step after the configuration that acts, and on each later job. */
 const GATES = {
   "explore.yml": {
     steps: Array(3).fill("steps.plan.outputs.run-explore == 'true'"),
@@ -166,7 +166,7 @@ const GATES = {
     },
   },
   "implement-work-item.yml": {
-    steps: [STAGE_ON, STAGE_ON, ...Array(3).fill(ISSUE_SELECTED)],
+    steps: [...Array(3).fill(STAGE_ON), ...Array(3).fill(ISSUE_SELECTED)],
     jobs: {
       "implement-issue": SELECTED,
       "push-work": SELECTED,
@@ -197,11 +197,11 @@ const GATES = {
     jobs: { "run-scan": ENABLED, "publish-proposals": ENABLED },
   },
   "simplify-code.yml": {
-    steps: [STAGE_ON, STAGE_ON],
+    steps: Array(3).fill(STAGE_ON),
     jobs: { "simplify-code": SHOULD_RUN, "publish-simplification": SHOULD_RUN },
   },
   "tidy-code.yml": {
-    steps: [STAGE_ON, STAGE_ON],
+    steps: Array(3).fill(STAGE_ON),
     jobs: { "tidy-code": SHOULD_RUN, "publish-tidying": SHOULD_RUN },
   },
   "triage-work-item.yml": {
@@ -214,6 +214,9 @@ const GATES = {
   },
 };
 const PLANS_ONLY = "automation-investigation-plan-phases.sh";
+const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
+/** Runs on always(); the last test covers what it does for a disabled stage. */
+const ALWAYS_RUNS = "publish-unblock";
 const isRequired = (condition, gate) =>
   !condition.includes("||") && condition.includes(gate);
 
@@ -229,7 +232,9 @@ for (const [file, gates] of Object.entries(GATES)) {
     const conditions = first.steps
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
-        const acts = /request-lane-token|run-automation-script/u.test(uses);
+        const acts =
+          /request-lane-token|run-automation-script/u.test(uses) ||
+          PICKS_WORK.includes(inputs?.command);
         return acts && inputs?.script !== PLANS_ONLY;
       })
       .map((step) => step.if ?? "");
@@ -237,6 +242,12 @@ for (const [file, gates] of Object.entries(GATES)) {
     for (const [index, gate] of gates.steps.entries()) {
       assert.ok(isRequired(conditions[index], gate), conditions[index]);
     }
+    assert.deepEqual(
+      Object.keys(gates.jobs),
+      Object.keys(jobs)
+        .slice(1)
+        .filter((job) => job !== ALWAYS_RUNS),
+    );
     for (const [job, gate] of Object.entries(gates.jobs)) {
       assert.ok(isRequired(jobs[job].if, gate), `${job}: ${jobs[job].if}`);
     }
