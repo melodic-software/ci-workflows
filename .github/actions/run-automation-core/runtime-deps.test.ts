@@ -148,6 +148,62 @@ test("install-provider-cli.sh honors PROVIDER_NAME from _execute-agent.yml", () 
   }
 });
 
+test("install-provider-cli.sh links @anthropic-ai/claude-code platform native binary under --ignore-scripts", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-claude-native-"));
+  try {
+    const fakeBin = path.join(tmp, "bin");
+    const cliCache = path.join(tmp, "cli-cache");
+    const ghPath = path.join(tmp, "github-path.txt");
+    mkdirSync(fakeBin, { recursive: true });
+    const osName = process.platform === "darwin" ? "darwin" : "linux";
+    const archName = process.arch === "arm64" ? "arm64" : "x64";
+    const platformPkg = `@anthropic-ai/claude-code-${osName}-${archName}`;
+    const fakeNpm = `#!/usr/bin/env node
+const fs = require("node:fs");
+const path = require("node:path");
+const argv = process.argv.slice(2);
+const prefixDir = argv[argv.indexOf("--prefix") + 1];
+const binDir = path.join(prefixDir, "node_modules", ".bin");
+const stubDir = path.join(prefixDir, "node_modules", "@anthropic-ai", "claude-code", "bin");
+const nativeDir = path.join(prefixDir, "node_modules", ${JSON.stringify(platformPkg)});
+fs.mkdirSync(binDir, { recursive: true });
+fs.mkdirSync(stubDir, { recursive: true });
+fs.mkdirSync(nativeDir, { recursive: true });
+fs.writeFileSync(path.join(stubDir, "claude.exe"), "#!/usr/bin/env bash\\necho stub-not-installed >&2\\nexit 1\\n", { mode: 0o755 });
+fs.symlinkSync("../@anthropic-ai/claude-code/bin/claude.exe", path.join(binDir, "claude"));
+fs.writeFileSync(path.join(nativeDir, "claude"), "#!/usr/bin/env bash\\necho 2.1.347-native\\n", { mode: 0o755 });
+`;
+    writeFileSync(path.join(fakeBin, "npm"), fakeNpm, { mode: 0o755 });
+
+    const scriptPath = path.join(ACTION_DIR, "install-provider-cli.sh");
+    const nodeDir = path.dirname(process.execPath);
+    const res = spawnSync("bash", [scriptPath], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${fakeBin}:${nodeDir}:/usr/bin:/bin`,
+        AUTOMATION_PROVIDER_CLI_CACHE_DIR: cliCache,
+        GITHUB_PATH: ghPath,
+        PROVIDER_NAME: "anthropic",
+        HAS_CLAUDE_CREDENTIAL: "true",
+      },
+    });
+    assert.equal(res.status, 0, res.stderr);
+    const claudeBin = path.join(
+      cliCache,
+      "anthropic-latest",
+      "node_modules",
+      ".bin",
+      "claude",
+    );
+    const ver = spawnSync(claudeBin, ["--version"], { encoding: "utf8" });
+    assert.equal(ver.status, 0, ver.stderr);
+    assert.match(ver.stdout, /2\.1\.347-native/u);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners without node_modules", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-clean-runner-"));
   try {
