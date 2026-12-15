@@ -335,9 +335,11 @@ export function runPrPayloadAction(kind, env = process.env) {
         : outcome === "hold"
           ? "Pull Request Review On Hold"
           : "Pull Request Review Failed";
+    const reviewer = (provenance) =>
+      provenance === "codex-fallback" ? " (Codex)" : "";
     const summaryParts = [
-      `code=${String(r.codeVerdict || "fail")}`,
-      `security=${String(r.securityVerdict || "fail")}`,
+      `code=${String(r.codeVerdict || "fail")}${reviewer(r.codeProvenance)}`,
+      `security=${String(r.securityVerdict || "fail")}${reviewer(r.securityProvenance)}`,
       `spec=${String(r.specStatus || "hold")}`,
       `risk=${env.RISK_TIER || "unknown"}(${env.RISK_SCORE || "0"})`,
       `partitions=${partCount}(${env.COVERAGE_MODE || "full"})`,
