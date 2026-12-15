@@ -24,10 +24,12 @@ if [[ -n "${FACTORY_CHECK_TOOLS_DIR:-}" ]]; then
   printf '*\n' >"$runtime_root/.gitignore"
   exclude_file="$(git -C "$work_tree" rev-parse --path-format=absolute --git-path info/exclude)"
   install -d -m 0755 -- "$(dirname -- "$exclude_file")"
-  if [[ -s "$exclude_file" && -n "$(tail -c 1 -- "$exclude_file")" ]]; then
-    printf '\n' >>"$exclude_file"
+  if [[ ! -f "$exclude_file" ]] || ! grep -Fqx -- "/$relative_dir/" "$exclude_file"; then
+    if [[ -s "$exclude_file" && -n "$(tail -c 1 -- "$exclude_file")" ]]; then
+      printf '\n' >>"$exclude_file"
+    fi
+    printf '/%s/\n' "$relative_dir" >>"$exclude_file"
   fi
-  printf '/%s/\n' "$relative_dir" >>"$exclude_file"
 fi
 
 raw_tools="${FACTORY_CHECK_TOOLS:-}"

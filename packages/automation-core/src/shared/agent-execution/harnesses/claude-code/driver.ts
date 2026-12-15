@@ -48,10 +48,8 @@ function underReadBlockedRoot(dir: string): boolean {
   );
 }
 
-function assertRunnerTempReadBlocked(
-  baseEnv: Readonly<Record<string, string | undefined>> | undefined,
-): void {
-  const env = baseEnv ?? process.env;
+function assertRunnerTempReadBlocked(): void {
+  const env = process.env;
   const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
   if (
     runnerTemp === ""
@@ -148,7 +146,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       invocation.blockOutsideReads &&
       invocation.sandbox.mode !== "external"
     ) {
-      assertRunnerTempReadBlocked(input.baseEnv);
+      assertRunnerTempReadBlocked();
     }
 
     const layout = createIsolatedHomeLayout(input.tempRootDir);

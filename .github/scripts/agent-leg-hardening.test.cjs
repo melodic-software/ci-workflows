@@ -61,6 +61,13 @@ test("review-pull-request.yml no longer declares the ignored block-outside-reads
 const TOOLS_REQUESTED =
   "inputs.tools-to-install != '' && inputs.tools-to-install != '[]'";
 
+function legRunsCondition(steps) {
+  const leg = steps.find((s) => s.id === "agent-claude");
+  return String(leg.if)
+    .replace(/^\$\{\{\s*/u, "")
+    .replace(/\s*\}\}$/u, "");
+}
+
 function agentLegSteps() {
   return readWorkflow("_agent-leg.yml").jobs["run-agent-leg"].steps;
 }
@@ -75,6 +82,11 @@ test("_agent-leg.yml installs requested check tools in the checkout for a run-cl
       `{{ ${TOOLS_REQUESTED} && steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' && format('{0}/.factory-check-tools', github.workspace) || '' }}`,
   );
   assert.match(choose.run, /^echo "dir=\$TOOLS_DIR" >>"\$GITHUB_OUTPUT"$/u);
+  const legCondition = legRunsCondition(steps);
+  assert.ok(
+    choose.env.TOOLS_DIR.includes(`&& ${legCondition} &&`),
+    "the tool directory is chosen under the same condition the legacy claude leg runs under",
+  );
   const ensure = steps.find((s) => s.name === "Ensure requested check tools");
   const leg = steps.find((s) => s.id === "agent-claude");
   assert.ok(at((s) => s.id === "prepare-leg") < at((s) => s === choose));
@@ -298,4 +310,27 @@ test("install-check-tools.sh keeps uv tool environments and Python inside the ch
     path.join(realTools, "uv-python"),
     path.join(realTools, "bin"),
   ]);
+});
+
+test("install-check-tools.sh adds the exclude line only once when a reused checkout already has it", () => {
+  const root = makeTemporaryDirectory("agent-leg-tools-reused-");
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  git(repo, "init", "--quiet");
+  const excludeFile = path.join(repo, ".git", "info", "exclude");
+  fs.mkdirSync(path.dirname(excludeFile), { recursive: true });
+  fs.writeFileSync(excludeFile, "/.factory-check-tools/\n");
+  const install = spawnSync("bash", [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      FACTORY_CHECK_TOOLS_DIR: path.join(repo, ".factory-check-tools"),
+      FACTORY_CHECK_TOOLS: "[]",
+    },
+  });
+  assert.equal(install.status, 0, install.stderr);
+  assert.equal(
+    fs.readFileSync(excludeFile, "utf8"),
+    "/.factory-check-tools/\n",
+  );
 });
