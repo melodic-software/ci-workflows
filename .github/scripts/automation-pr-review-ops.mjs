@@ -17,6 +17,13 @@ const RESOLVE_REVIEW_THREAD_MUTATION = `
 
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
+const MAX_CLOSING_ISSUES = 10;
+const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number body authorAssociation author{__typename login} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
+const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
+  "OWNER",
+  "MEMBER",
+  "COLLABORATOR",
+]);
 const TRUSTED_VERDICT_MARKERS = [
   "<!-- automation-review-pull-request -->",
   "<!-- factory-pr-pipeline-verdict -->",
@@ -71,6 +78,73 @@ async function fetchPaginatedReviewThreads(github, repo, pullNumber) {
   });
 }
 
+function actorKey(actor) {
+  const login = String(actor?.login || "").toLowerCase();
+  const type = String(actor?.__typename || "");
+  return login === "" || type === "" ? "" : `${type}:${login}`;
+}
+
+function isTrustedIssueBody(issue) {
+  const author = actorKey(issue?.author);
+  if (
+    author === "" ||
+    !TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS.has(
+      String(issue?.authorAssociation || "").toUpperCase(),
+    )
+  ) {
+    return false;
+  }
+  const byAuthor = (actor) => actorKey(actor) === author;
+  const edited = issue?.editor != null || Boolean(issue?.lastEditedAt);
+  const edits = issue?.userContentEdits;
+  const nodes = Array.isArray(edits?.nodes) ? edits.nodes : [];
+  const historyComplete =
+    edits == null
+      ? !edited
+      : nodes.length === edits.totalCount && (!edited || edits.totalCount > 0);
+  const historyByAuthor = nodes.every((edit) => byAuthor(edit?.editor));
+  const lastEditByAuthor = !edited || byAuthor(issue?.editor);
+  return historyComplete && historyByAuthor && lastEditByAuthor;
+}
+
+async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
+  const repoFull = `${repo.owner}/${repo.repo}`.toLowerCase();
+  try {
+    const gql = await github.graphql(CLOSING_ISSUES_QUERY, {
+      owner: repo.owner,
+      repo: repo.repo,
+      number: pullNumber,
+    });
+    const references = gql?.repository?.pullRequest?.closingIssuesReferences;
+    if (Number(references?.totalCount ?? 0) > MAX_CLOSING_ISSUES) {
+      core.info(
+        `#${pullNumber} closes ${references.totalCount} issues; spec-verify reads the first ${MAX_CLOSING_ISSUES}`,
+      );
+    }
+    const nodes = (references?.nodes || []).filter(
+      (n) =>
+        String(n?.repository?.nameWithOwner || "").toLowerCase() === repoFull,
+    );
+    const trusted = nodes.filter((n) => isTrustedIssueBody(n));
+    if (trusted.length < nodes.length) {
+      core.info(
+        `Ignored ${nodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose edit history is incomplete or includes another account`,
+      );
+    }
+    return {
+      linkedIssues: trusted.map((n) => ({
+        number: n.number,
+        body: n.body || "",
+      })),
+    };
+  } catch (err) {
+    core.warning(
+      `Could not read closing issues for #${pullNumber}: ${err.message}; spec-verify falls back to the pull request body's acceptance criteria`,
+    );
+    return { linkedIssues: [] };
+  }
+}
+
 async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
   const openPrs = [];
   let cursor = null;
@@ -117,6 +191,12 @@ export async function fetchPrMetadataAndThreads({
   const isDependabot =
     String(pr.user?.login || "").toLowerCase() === "dependabot[bot]";
   core.setOutput("is-dependabot", String(isDependabot));
+  const closing = await fetchSameRepoClosingIssues(
+    github,
+    context.repo,
+    pullNumber,
+    core,
+  );
   fs.writeFileSync(
     env.META_FILE,
     JSON.stringify({
@@ -127,6 +207,7 @@ export async function fetchPrMetadataAndThreads({
       body: pr.body || "",
       commitsCount: pr.commits || 1,
       commitsTruncated: (pr.commits || 0) > 250,
+      linkedIssues: closing.linkedIssues,
     }),
     "utf8",
   );

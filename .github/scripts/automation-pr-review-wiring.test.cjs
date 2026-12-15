@@ -122,6 +122,207 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
   }
 });
 
+async function fetchMetaWithClosingIssues(t, graphql) {
+  const prOps = await loadEsm("automation-pr-review-ops.mjs");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "closing-issues-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const warnings = [];
+  const infos = [];
+  const env = {
+    PR_NUMBER: "7",
+    HEAD_SHA: "a".repeat(40),
+    RUN_ATTEMPT: "1",
+    META_FILE: path.join(tmpDir, "meta.json"),
+    THREADS_FILE: path.join(tmpDir, "threads.json"),
+  };
+  await prOps.fetchPrMetadataAndThreads({
+    github: {
+      rest: {
+        pulls: {
+          get: async () => ({
+            data: { user: { login: "octo" }, body: "PR body", commits: 1 },
+          }),
+        },
+      },
+      graphql: async (query, vars) => {
+        if (query.includes("closingIssuesReferences")) return graphql(vars);
+        return {
+          repository: { pullRequest: { reviewThreads: { nodes: [] } } },
+        };
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: {
+      setOutput: () => {},
+      info: (msg) => infos.push(msg),
+      warning: (msg) => warnings.push(msg),
+    },
+    env,
+  });
+  return {
+    meta: JSON.parse(fs.readFileSync(env.META_FILE, "utf8")),
+    warnings,
+    infos,
+    metaFile: env.META_FILE,
+    tmpDir,
+  };
+}
+
+const MAINTAINER = { __typename: "User", login: "maintainer" };
+const VISITOR = { __typename: "User", login: "visitor" };
+
+function trustedIssue(number, overrides = {}) {
+  return {
+    number,
+    body: `## Acceptance criteria\n- [ ] issue ${number}`,
+    authorAssociation: "OWNER",
+    author: MAINTAINER,
+    editor: MAINTAINER,
+    lastEditedAt: "2026-12-01T00:00:00Z",
+    userContentEdits: {
+      totalCount: 2,
+      nodes: [{ editor: MAINTAINER }, { editor: MAINTAINER }],
+    },
+    repository: { nameWithOwner: "acme/demo" },
+    ...overrides,
+  };
+}
+
+function closingIssues(nodes, totalCount = nodes.length) {
+  return async () => ({
+    repository: {
+      pullRequest: { closingIssuesReferences: { totalCount, nodes } },
+    },
+  });
+}
+
+const NEVER_EDITED = {
+  editor: null,
+  lastEditedAt: null,
+  userContentEdits: { totalCount: 0, nodes: [] },
+};
+
+const ACCEPTED_ISSUES = [
+  trustedIssue(3, {
+    authorAssociation: "MEMBER",
+    author: { __typename: "User", login: "Maintainer" },
+    repository: { nameWithOwner: "Acme/Demo" },
+  }),
+  trustedIssue(4, NEVER_EDITED),
+  trustedIssue(5, {
+    authorAssociation: "COLLABORATOR",
+    editor: null,
+    lastEditedAt: null,
+    userContentEdits: null,
+  }),
+];
+
+const UNTRUSTED_ISSUES = {
+  "its author is not an owner, member, or collaborator": {
+    authorAssociation: "NONE",
+  },
+  "its author account was deleted": { ...NEVER_EDITED, author: null },
+  "its accounts carry no account type": {
+    author: { login: "maintainer" },
+    editor: { login: "maintainer" },
+    userContentEdits: {
+      totalCount: 2,
+      nodes: [
+        { editor: { login: "maintainer" } },
+        { editor: { login: "maintainer" } },
+      ],
+    },
+  },
+  "its last editor's account was deleted": { editor: null },
+  "another account edited it last": { editor: VISITOR },
+  "a same-named app edited it last": {
+    editor: { __typename: "Bot", login: "maintainer" },
+  },
+  "another account edited it earlier": {
+    userContentEdits: {
+      totalCount: 2,
+      nodes: [{ editor: MAINTAINER }, { editor: VISITOR }],
+    },
+  },
+  "its edit history is missing": { userContentEdits: null },
+  "it was edited but its history is empty": {
+    userContentEdits: { totalCount: 0, nodes: [] },
+  },
+  "it has an editor but no edit time or history": {
+    lastEditedAt: null,
+    userContentEdits: { totalCount: 0, nodes: [] },
+  },
+  "its edit history is longer than one page": {
+    userContentEdits: {
+      totalCount: 21,
+      nodes: Array.from({ length: 20 }, () => ({ editor: MAINTAINER })),
+    },
+  },
+};
+
+for (const [name, overrides] of Object.entries(UNTRUSTED_ISSUES)) {
+  test(`fetchPrMetadataAndThreads ignores a closing issue when ${name}`, async (t) => {
+    const { meta, infos } = await fetchMetaWithClosingIssues(
+      t,
+      closingIssues([trustedIssue(9, overrides)]),
+    );
+    assert.deepEqual(meta.linkedIssues, []);
+    assert.equal(infos.length, 1);
+    assert.match(infos[0], /^Ignored 1 closing issue\(s\) for #7 /u);
+  });
+}
+
+test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passes them to the partition payload", async (t) => {
+  const { meta, warnings, infos, metaFile, tmpDir } =
+    await fetchMetaWithClosingIssues(
+      t,
+      closingIssues([
+        ...ACCEPTED_ISSUES,
+        trustedIssue(6, { repository: { nameWithOwner: "other/repo" } }),
+        trustedIssue(7, { authorAssociation: "NONE" }),
+      ]),
+    );
+  assert.deepEqual(
+    meta.linkedIssues,
+    ACCEPTED_ISSUES.map(({ number, body }) => ({ number, body })),
+  );
+  assert.deepEqual(warnings, []);
+  assert.equal(infos.length, 1);
+  assert.match(infos[0], /^Ignored 1 closing issue\(s\) for #7 /u);
+
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const partitionPayload = path.join(tmpDir, "partition.json");
+  stageWorkflowPayload("pr-partition-payload", {
+    META_FILE: metaFile,
+    PARTITION_PAYLOAD: partitionPayload,
+  });
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(partitionPayload, "utf8")).linkedIssues,
+    meta.linkedIssues,
+  );
+});
+
+test("fetchPrMetadataAndThreads logs when a pull request closes more issues than it reads", async (t) => {
+  const { meta, infos } = await fetchMetaWithClosingIssues(
+    t,
+    closingIssues([trustedIssue(3)], 11),
+  );
+  assert.deepEqual(meta.linkedIssues, [
+    { number: 3, body: trustedIssue(3).body },
+  ]);
+  assert.equal(infos.length, 1);
+  assert.match(infos[0], /closes 11 issues; spec-verify reads the first 10$/u);
+});
+
+test("fetchPrMetadataAndThreads warns and records no linked issues when the closing-issue read fails", async (t) => {
+  const { meta, warnings } = await fetchMetaWithClosingIssues(t, async () => {
+    throw new Error("HTTP 502");
+  });
+  assert.deepEqual(meta.linkedIssues, []);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /closing issues for #7: HTTP 502/u);
+});
+
 test("publishPrVerdict fails the step on hold and fail, and not on pass", async () => {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
   const cases = [
