@@ -10,6 +10,8 @@ import {
   type CheckRunIR,
   evaluateUnblockEligibility,
   hasHumanHoldLabel,
+  isReviewOnHold,
+  isReviewVerdictCheck,
   type MergeableState,
   normalizeFailingChecks,
   type PrSnapshotIR,
@@ -69,7 +71,10 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   return parts.join("\n");
 }
 
-function buildUnblockChecks(rawChecks: unknown): {
+function buildUnblockChecks(
+  rawChecks: unknown,
+  reviewOnHold: boolean,
+): {
   readonly checks: readonly CheckRunIR[];
   readonly rawLogsByCheckName: Readonly<Record<string, string>>;
 } {
@@ -84,6 +89,7 @@ function buildUnblockChecks(rawChecks: unknown): {
     }
     const rec = item as Record<string, unknown>;
     const name = String(rec.name ?? "check");
+    if (reviewOnHold && isReviewVerdictCheck(name)) continue;
     const conclusion = String(
       rec.state ?? rec.conclusion ?? "FAILURE",
     ).toUpperCase();
@@ -112,6 +118,15 @@ function buildUnblockChecks(rawChecks: unknown): {
   return { checks, rawLogsByCheckName };
 }
 
+function toVerdictComments(raw: unknown) {
+  return (Array.isArray(raw) ? raw : []).map((comment) => ({
+    id: "",
+    authorLogin: String(comment?.authorLogin ?? ""),
+    body: String(comment?.body ?? ""),
+    createdAt: "",
+  }));
+}
+
 function toPrState(raw: unknown): PrSnapshotIR["state"] {
   const s = String(raw ?? "OPEN").toUpperCase();
   if (s === "CLOSED" || s === "MERGED") return s;
@@ -126,8 +141,14 @@ function toMergeableState(raw: unknown): MergeableState {
 
 function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const headSha = String(payload.headSha ?? "");
+  const reviewOnHold = isReviewOnHold(
+    toVerdictComments(payload.comments),
+    headSha,
+  );
   const { checks, rawLogsByCheckName } = buildUnblockChecks(
     payload.failingChecks,
+    reviewOnHold,
   );
   const normalizedChecks = normalizeFailingChecks(checks, rawLogsByCheckName);
   if (
@@ -142,7 +163,6 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     );
   }
 
-  const headSha = String(payload.headSha ?? "");
   const maxRounds =
     typeof payload.maxRounds === "number" && payload.maxRounds >= 1
       ? Math.trunc(payload.maxRounds)
@@ -197,6 +217,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   ) {
     status = "already-attempted-head";
     reason = `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`;
+  } else if (reviewOnHold && checks.length === 0) {
+    reason = `Pull request review is on hold for HEAD ${headSha.slice(0, 7)}`;
   } else {
     const decision = evaluateUnblockEligibility({
       snapshot,
