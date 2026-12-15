@@ -41,30 +41,26 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     );
   }
 
-  const unblockDoc = readWorkflow("factory-pr-pipeline-unblock.yml").doc;
-  assert.equal(
-    unblockDoc.concurrency?.group,
-    `factory-unblock-exec-\${{ inputs.pr-number }}`,
-  );
+  const unblockDoc = readWorkflow("unblock-pull-request.yml").doc;
   assert.equal(
     unblockDoc.jobs["unblock-pr"]?.with?.["config-path"],
     `\${{ inputs.config-path }}`,
   );
-  const threeLegDoc = readWorkflow("_three-leg-stage.yml").doc;
+  const stageDoc = readWorkflow("_partitioned-agent-stage.yml").doc;
   assert.equal(
-    threeLegDoc.jobs["run-subscription"]?.with?.["config-path"],
+    stageDoc.jobs["run-primary"]?.with?.["config-path"],
     `\${{ inputs.config-path }}`,
   );
   assert.equal(
-    threeLegDoc.jobs["run-fallback"]?.with?.["config-path"],
+    stageDoc.jobs["run-fallback"]?.with?.["config-path"],
     `\${{ inputs.config-path }}`,
   );
 
   const readScript = (n) =>
     fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
   for (const [wf, file] of [
-    ["factory-work.yml", "factory-work-ops.cjs"],
-    ["factory-sweep.yml", "factory-sweep-ops.cjs"],
+    ["implement-work-item.yml", "automation-work-queue.mjs"],
+    ["simplify-code.yml", "automation-simplify-ops.mjs"],
   ]) {
     const wfText = readWorkflow(wf).text;
     const ops = readScript(file);
@@ -75,10 +71,13 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     assert.match(ops, /issueFieldValues\(first:\s*20\)/u);
     assert.match(ops, /work status/iu);
   }
-  const intakeOps = readScript("factory-intake-ops.cjs");
-  assert.match(intakeOps, /issueFieldValues\(first:\s*20\)/u);
-  assert.doesNotMatch(readWorkflow("factory-sweep.yml").text, /needs-triage/u);
-  assert.doesNotMatch(readScript("factory-sweep-ops.cjs"), /needs-triage/u);
-  const workOps = readScript("factory-work-ops.cjs");
-  assert.match(workOps, /readIssueField\(item,\s*"priority"\)/u);
+  const triageOps = readScript("automation-work-triage-ops.mjs");
+  assert.match(triageOps, /issueFieldValues\(first:\s*20\)/u);
+  assert.doesNotMatch(readWorkflow("simplify-code.yml").text, /needs-triage/u);
+  assert.doesNotMatch(
+    readScript("automation-simplify-ops.mjs"),
+    /needs-triage/u,
+  );
+  const workMarkers = readScript("automation-work-markers.mjs");
+  assert.match(workMarkers, /readIssueField\(item,\s*"priority"\)/u);
 });

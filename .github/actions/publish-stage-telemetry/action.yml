@@ -1,20 +1,20 @@
 name: Publish Stage Telemetry
 description: >-
-  Stage redacted OTel telemetry payload, emit OTLP span and lane-outcome JSONL
-  records through `run-factory-core`, and upload the telemetry artifact.
+  Stage redacted OTel telemetry payload, emit OTLP span and lifecycle-event
+  JSONL records through `run-automation-core`, and upload the telemetry artifact.
 
 inputs:
   pipeline-name:
-    description: Logical pipeline name (for example `agent-leg` or `factory-pr-pipeline`).
+    description: Logical pipeline name (for example `run-agent-stage` or `review-pull-request`).
     required: true
   task-name:
-    description: Task name within the pipeline (for example lane name or `publish-pipeline-verdict`).
+    description: Task name within the pipeline (for example capability name or `publish-pipeline-verdict`).
     required: true
   stage:
-    description: Factory stage identifier (for example `agent-leg` or `pr-pipeline`).
+    description: Automation stage identifier (for example `run-agent-stage` or `pull-request-review`).
     required: true
   lane:
-    description: Capability or legacy lane identifier associated with the telemetry event.
+    description: Legacy capability alias associated with the telemetry event.
     required: false
     default: ''
   capability:
@@ -30,9 +30,9 @@ inputs:
     required: false
     default: ''
   core-engine:
-    description: Telemetry core action engine (`factory` or `automation`).
+    description: Telemetry core action engine (`automation`).
     required: false
-    default: factory
+    default: automation
   task-result:
     description: Task outcome (`success`, `failure`, `skipped`, `cancelled`, or non-success token mapped to `failure`).
     required: true
@@ -57,11 +57,11 @@ inputs:
     required: false
     default: ''
   entity-kind:
-    description: Optional factory entity kind (`pr`, `issue`, `repo`, `sweep`).
+    description: Optional automation entity kind (`pr`, `issue`, `repo`, `simplify`).
     required: false
     default: ''
   entity-id:
-    description: Optional factory entity identifier.
+    description: Optional automation entity identifier.
     required: false
     default: ''
   entity-url:
@@ -137,7 +137,7 @@ inputs:
     required: false
     default: ''
   verify-hold:
-    description: Optional PR pipeline `verifyHold` boolean (`true` or `false`) for `pr-ci-hold` KPI rollup.
+    description: Optional PR review `verifyHold` boolean (`true` or `false`) for `pr-ci-hold` KPI rollup.
     required: false
     default: ''
   harness-problems:
@@ -166,13 +166,13 @@ inputs:
 outputs:
   traceparent:
     description: Emitted W3C `traceparent` from core telemetry emission.
-    value: ${{ steps.emit-automation.outputs.traceparent || steps.emit.outputs.traceparent }}
+    value: ${{ steps.emit-automation.outputs.traceparent }}
   trace-id:
     description: 32-hex W3C trace identifier.
-    value: ${{ steps.emit-automation.outputs.trace-id || steps.emit.outputs.trace-id }}
+    value: ${{ steps.emit-automation.outputs.trace-id }}
   span-id:
     description: 16-hex W3C span identifier.
-    value: ${{ steps.emit-automation.outputs.span-id || steps.emit.outputs.span-id }}
+    value: ${{ steps.emit-automation.outputs.span-id }}
   artifact-name:
     description: Uploaded telemetry artifact name.
     value: ${{ inputs.artifact-name }}
@@ -187,7 +187,6 @@ runs:
     - name: Stage telemetry payload
       shell: bash
       env:
-        CORE_ENGINE: ${{ inputs.core-engine }}
         PIPELINE_NAME: ${{ inputs.pipeline-name }}
         TASK_NAME: ${{ inputs.task-name }}
         STAGE: ${{ inputs.stage }}
@@ -229,24 +228,13 @@ runs:
         VERIFY_HOLD: ${{ inputs.verify-hold }}
         HARNESS_PROBLEMS: ${{ inputs.harness-problems }}
         PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
-        OTEL_FILE: ${{ runner.temp }}/factory-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
-        LIFECYCLE_FILE: ${{ inputs.core-engine == 'automation' && format('{0}/factory-telemetry-{1}/lifecycle-event.v1.jsonl', runner.temp, inputs.file-stem) || '' }}
-        ROLLUP_FILE: ${{ inputs.include-rollup == 'true' && format('{0}/factory-telemetry-{1}/rollup.jsonl', runner.temp, inputs.file-stem) || '' }}
+        OTEL_FILE: ${{ runner.temp }}/automation-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
+        LIFECYCLE_FILE: ${{ format('{0}/automation-telemetry-{1}/lifecycle-event.v1.jsonl', runner.temp, inputs.file-stem) }}
+        ROLLUP_FILE: ${{ inputs.include-rollup == 'true' && format('{0}/automation-telemetry-{1}/rollup.jsonl', runner.temp, inputs.file-stem) || '' }}
       run: node "$GITHUB_ACTION_PATH/stage-payload.mjs"
-
-    - name: Emit legacy factory trace telemetry
-      id: emit
-      if: ${{ inputs.core-engine != 'automation' }}
-      continue-on-error: true
-      uses: $/.github/actions/run-factory-core
-      with:
-        command: emit-telemetry
-        payload-file: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
-        write-summary: ${{ inputs.write-summary }}
 
     - name: Emit automation trace telemetry
       id: emit-automation
-      if: ${{ inputs.core-engine == 'automation' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-core
       with:
@@ -259,7 +247,7 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact-name }}
-        path: ${{ runner.temp }}/factory-telemetry-${{ inputs.file-stem }}/
+        path: ${{ runner.temp }}/automation-telemetry-${{ inputs.file-stem }}/
         retention-days: ${{ inputs.retention-days }}
         if-no-files-found: ignore
         overwrite: false

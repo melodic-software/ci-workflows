@@ -40,29 +40,37 @@ test("canonical defaults use automation.json and never default any stage to fast
   assert.equal(loadConfig().pipeline.executionMode, "parallel");
 });
 
-test("switches honor exact true matching and inverted CLAUDE_API_KEYS_DISABLED alias", () => {
+test("switches honor canonical exact true matching and fail-closed defaults", () => {
   const defaultSwitches = resolveEffectiveSwitches({});
   assert.equal(defaultSwitches.automationLanesEnabled, false);
+  assert.equal(defaultSwitches.automationLanesRepoEnabled, false);
   assert.equal(defaultSwitches.meteredApiKeysEnabled, false);
-
-  const enabledViaLegacy = resolveEffectiveSwitches({
-    CLAUDE_API_KEYS_DISABLED: "false",
-    FACTORY_LANES_REPO_ENABLED: "true",
-  });
-  assert.equal(enabledViaLegacy.meteredApiKeysEnabled, true);
   assert.equal(
-    enabledViaLegacy.resolvedFrom.METERED_API_KEYS_ENABLED,
-    "inverted-legacy",
+    defaultSwitches.resolvedFrom.METERED_API_KEYS_ENABLED,
+    "default",
   );
-  assert.equal(enabledViaLegacy.automationLanesRepoEnabled, true);
 
-  const canonicalOverridesLegacy = resolveEffectiveSwitches({
-    METERED_API_KEYS_ENABLED: "false",
-    CLAUDE_API_KEYS_DISABLED: "false",
+  const canonicalEnabled = resolveEffectiveSwitches({
+    AUTOMATION_LANES_ENABLED: "true",
+    AUTOMATION_LANES_REPO_ENABLED: "true",
+    METERED_API_KEYS_ENABLED: "true",
   });
-  assert.equal(canonicalOverridesLegacy.meteredApiKeysEnabled, false);
+  assert.equal(canonicalEnabled.automationLanesEnabled, true);
+  assert.equal(canonicalEnabled.automationLanesRepoEnabled, true);
+  assert.equal(canonicalEnabled.meteredApiKeysEnabled, true);
   assert.equal(
-    canonicalOverridesLegacy.resolvedFrom.METERED_API_KEYS_ENABLED,
+    canonicalEnabled.resolvedFrom.METERED_API_KEYS_ENABLED,
+    "canonical",
+  );
+
+  const nonTrueIgnored = resolveEffectiveSwitches({
+    AUTOMATION_LANES_ENABLED: "1",
+    METERED_API_KEYS_ENABLED: "false",
+  });
+  assert.equal(nonTrueIgnored.automationLanesEnabled, false);
+  assert.equal(nonTrueIgnored.meteredApiKeysEnabled, false);
+  assert.equal(
+    nonTrueIgnored.resolvedFrom.METERED_API_KEYS_ENABLED,
     "canonical",
   );
 });
@@ -110,30 +118,29 @@ test("loader parses canonical automation.json matching kernel ResolvedAutomation
   assert.equal(config.stages["spec-verify"]?.mode, "enforcing");
 });
 
-test("loader tolerates legacy .factory.json with deprecated mutationMinKillRatePct while strict mode rejects it", () => {
-  const legacyResult = parseAutomationConfig({
-    sourcePath: ".factory.json",
+test("loader enforces canonical automation.json and rejects unknown top-level sections", () => {
+  const canonical = parseAutomationConfig({
+    sourcePath: "automation.json",
     raw: {
+      schemaVersion: 1,
       checks: {
         ratchets: {
-          mutationMinKillRatePct: 60,
           bidiUnicode: true,
         },
       },
     },
   });
-  if (!legacyResult.ok) {
-    assert.fail("Expected legacy .factory.json config to parse");
+  if (!canonical.ok) {
+    assert.fail("Expected canonical automation.json config to parse");
   }
-  assert.equal(legacyResult.sourceFormat, "factory");
-  assert.equal(legacyResult.config.checks.ratchets.bidiUnicode, "error");
-  assert.equal(legacyResult.warnings.length, 1);
-  assert.equal(legacyResult.warnings[0]?.code, "deprecated-mutation-gate");
+  assert.equal(canonical.sourceFormat, "automation");
+  assert.equal(canonical.config.checks.ratchets.bidiUnicode, "error");
+  assert.equal(canonical.warnings.length, 0);
 
   assert.throws(
     () =>
       loadConfigStrict({
-        checks: { ratchets: { mutationMinKillRatePct: 60 } },
+        unknownLegacySection: { enabled: true },
       }),
     ConfigValidationError,
   );

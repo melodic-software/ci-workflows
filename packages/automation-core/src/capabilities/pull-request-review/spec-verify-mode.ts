@@ -1,8 +1,7 @@
 /**
  * Routes a reduced spec-verify outcome by the stage's configured mode. Only the exact mode
  * `advisory` keeps a spec fail or hold out of the pipeline outcome; any other value, an empty
- * one included, blocks. factory-core and automation-core must not import each other, so each
- * has a copy of this file. `.github/scripts/spec-verify-mode.test.cjs` fails when the copies differ.
+ * one included, blocks.
  */
 
 export function routeSpecVerifyOutcome(params: {

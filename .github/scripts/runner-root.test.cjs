@@ -1,5 +1,4 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const test = require("node:test");
@@ -7,10 +6,8 @@ const test = require("node:test");
 const lanePort = require("../actions/run-claude-cli/runner-root.cjs");
 
 const ROOT = path.resolve(__dirname, "../..");
-const COPIES = [
-  "packages/automation-core/src/shared/agent-execution/harnesses/claude-code/runner-root.ts",
-  "packages/factory-core/src/slices/adapters/runner-root.ts",
-];
+const ENGINE_RUNNER_ROOT =
+  "packages/automation-core/src/shared/agent-execution/harnesses/claude-code/runner-root.ts";
 const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 
 const TREE = {
@@ -30,15 +27,8 @@ const SELF_HOSTED = {
   RUNNER_ENVIRONMENT: "self-hosted",
 };
 
-test("both engines have the same runner-root file", () => {
-  const [automation, factory] = COPIES.map((file) =>
-    fs.readFileSync(path.join(ROOT, file), "utf8"),
-  );
-  assert.equal(factory, automation);
-});
-
 test("the run-claude-cli port of runner-root behaves like the engines' copy", async () => {
-  const engine = await load(COPIES[0]);
+  const engine = await load(ENGINE_RUNNER_ROOT);
   for (const module of [engine, lanePort]) {
     assert.equal(module.findRunnerInstallRoot(10, reader), "/opt/runner");
     assert.equal(module.findRunnerInstallRoot(20, reader), "/srv/runner");

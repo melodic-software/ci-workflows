@@ -85,7 +85,7 @@ test("check-trusted-trigger GraphQL and config app-field resolution and fail-clo
     await import(moduleUrl("app-field.mjs"));
   const { Stop } = await import(moduleUrl("pull-checks.mjs"));
 
-  const jsonPath = path.join(dir, "lane-config.json");
+  const jsonPath = path.join(dir, "automation-field-config.json");
   fs.writeFileSync(
     jsonPath,
     JSON.stringify({
@@ -351,7 +351,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       id: 9001,
       repository: { full_name: "acme/repo" },
       head_repository: { full_name: "acme/repo" },
-      path: ".github/workflows/factory-pr-pipeline-merge.yml",
+      path: ".github/workflows/merge-pull-request.yml",
       head_branch: "main",
       head_sha: SHA_MAIN,
       run_attempt: 1,
@@ -387,7 +387,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       run_attempt: 1,
       repository: { full_name: "acme/repo" },
       head_repository: { full_name: "acme/repo" },
-      path: ".github/workflows/factory-pr-pipeline-merge.yml",
+      path: ".github/workflows/merge-pull-request.yml",
       head_branch: "main",
       head_sha: SHA_MAIN,
       conclusion: "success",
@@ -397,7 +397,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     eventName: "workflow_run",
     event: wrEvent,
     routes: wrRoutes,
-    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
     trustedWorkflowRunJob: "Merge",
   });
   assert.equal(wrPass.proceed, "true");
@@ -406,7 +406,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     eventName: "workflow_run",
     event: wrEvent,
     routes: wrRoutes,
-    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
     trustedWorkflowRunJob: "NonExistentJob",
   });
   assert.equal(wrWrongJob.proceed, "false");
@@ -560,7 +560,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
           ],
         },
     },
-    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
     trustedWorkflowRunJob: "Merge",
   });
   assert.equal(pagedPass.proceed, "true");
@@ -575,7 +575,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
         jobs: [],
       },
     },
-    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
     trustedWorkflowRunJob: "Merge",
   });
   assert.equal(truncatedJobs.proceed, "false");
@@ -588,7 +588,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
       ...wrRoutes,
       "GET /repos/acme/repo/git/ref/tags/main": { ref: "refs/tags/main" },
     },
-    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
     trustedWorkflowRunJob: "Merge",
   });
   assert.equal(tagShadowed.proceed, "false");
@@ -603,7 +603,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
         status: "diverged",
       },
     },
-    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
     trustedWorkflowRunJob: "Merge",
   });
   assert.equal(divergedCompare.proceed, "false");
@@ -617,7 +617,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
         throw new GitHubError(502, "bad gateway");
       },
     },
-    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
     faultReason: "true",
   });
   assert.equal(faultReadOut.proceed, "false");
@@ -641,7 +641,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
         event: "push",
       },
     },
-    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
   });
   assert.equal(wrFailedDefaultDenied.proceed, "false");
   assert.equal(wrFailedDefaultDenied.reason, "untrusted-actor");
@@ -802,7 +802,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal(schedUntrustedRerunner.reason, "untrusted-rerunner");
 });
 
-test("verify-trigger.yml switch script handles expected values, opt-ins, legacy fallback, and opt-outs", () => {
+test("verify-trigger.yml switch script handles expected values, opt-ins, and opt-outs", () => {
   const { execFileSync } = require("node:child_process");
   const { parseWorkflow } = require("./workflow-yaml.cjs");
   const dir = makeTemporaryDirectory("verify-trigger-switches-");
@@ -832,7 +832,6 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, legacy 
         SWITCH_EXPECTED: "",
         NAMED_VAR: "",
         METERED_ON: "",
-        LEGACY_API_OFF: "",
         ...extraEnv,
       },
     });
@@ -864,9 +863,15 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, legacy 
   assert.deepEqual(
     evalSwitches({
       SWITCH_NAME: "METERED_API_KEYS_ENABLED",
-      LEGACY_API_OFF: "false",
+      METERED_ON: "true",
     }),
     { proceed: "true", reason: "ok", "switch-enabled": "true" },
+  );
+  assert.deepEqual(
+    evalSwitches({
+      SWITCH_NAME: "METERED_API_KEYS_ENABLED",
+    }),
+    { proceed: "false", reason: "switch-disabled", "switch-enabled": "false" },
   );
   assert.deepEqual(
     evalSwitches({

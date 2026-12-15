@@ -199,7 +199,6 @@ export function buildDegradationInput(
       rawDeg.automationDisabled ??
         rawDeg.automationOff ??
         rawDeg.automationLanesOff ??
-        rawDeg.factoryLanesOff ??
         payload.automationDisabled ??
         payload.automationOff ??
         payload.automationLanesOff,

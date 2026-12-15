@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { createVerifiedCommit } from "./run.mjs";
 
 function createGitRepo(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-vc-test-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-vc-test-"));
   const gitEnv = {
     ...process.env,
     GIT_CONFIG_NOSYSTEM: "1",
@@ -172,7 +172,7 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
   const { dir, headSha } = createGitRepo({
     "README.md": "# demo\n",
   });
-  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "factory-dossier-"));
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-stage-"));
   fs.writeFileSync(path.join(stageDir, "explore.md"), "# Explore\n", "utf8");
   let refExists = false;
   let currentRemote = headSha;
@@ -250,7 +250,7 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
 
 test("createVerifiedCommit rejects restricted paths without calling GitHub API", async () => {
   const { dir, gitEnv, headSha } = createGitRepo({
-    ".factory.json": "{}\n",
+    "automation.json": "{}\n",
   });
   const mock = await startMockGitHub(() => ({
     status: 500,
@@ -258,7 +258,7 @@ test("createVerifiedCommit rejects restricted paths without calling GitHub API",
   }));
 
   try {
-    fs.writeFileSync(path.join(dir, ".factory.json"), '{"bad":true}\n');
+    fs.writeFileSync(path.join(dir, "automation.json"), '{"bad":true}\n');
     execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
 
     const res = await createVerifiedCommit({
@@ -289,7 +289,7 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
   const mock = await startMockGitHub((method, url) => {
     if (
       method === "GET" &&
-      url === "/repos/o/r/git/ref/heads/factory/issue-9"
+      url === "/repos/o/r/git/ref/heads/automation/issue-9"
     ) {
       return { status: 404, body: { message: "Not Found" } };
     }
@@ -310,7 +310,7 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
     }
     if (
       method === "PATCH" &&
-      url === "/repos/o/r/git/refs/heads/factory/issue-9"
+      url === "/repos/o/r/git/refs/heads/automation/issue-9"
     ) {
       return { status: 200, body: { object: { sha: newSha } } };
     }
@@ -332,10 +332,10 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
       repository: "o/r",
       apiUrl: mock.baseUrl,
       graphqlUrl: `${mock.baseUrl}/graphql`,
-      branch: "factory/issue-9",
+      branch: "automation/issue-9",
       baseSha: headSha,
       createBranch: true,
-      headline: "feat(factory): resolve issue #9",
+      headline: "feat(automation): resolve issue #9",
     });
 
     assert.equal(res.pushed, true);
@@ -362,7 +362,7 @@ test("createVerifiedCommit with resetToBase builds verified replacement commit b
   const mock = await startMockGitHub((method, url) => {
     if (
       method === "GET" &&
-      url === "/repos/o/r/git/ref/heads/factory/issue-42"
+      url === "/repos/o/r/git/ref/heads/automation/issue-42"
     ) {
       return { status: 200, body: { object: { sha: oldBranchSha } } };
     }
@@ -380,7 +380,7 @@ test("createVerifiedCommit with resetToBase builds verified replacement commit b
     }
     if (
       method === "PATCH" &&
-      url === "/repos/o/r/git/refs/heads/factory/issue-42"
+      url === "/repos/o/r/git/refs/heads/automation/issue-42"
     ) {
       return { status: 200, body: { object: { sha: newSha } } };
     }
@@ -397,11 +397,11 @@ test("createVerifiedCommit with resetToBase builds verified replacement commit b
       repository: "o/r",
       apiUrl: mock.baseUrl,
       graphqlUrl: `${mock.baseUrl}/graphql`,
-      branch: "factory/issue-42",
+      branch: "automation/issue-42",
       baseSha: headSha,
       createBranch: true,
       resetToBase: true,
-      headline: "feat(factory): resolve issue #42",
+      headline: "feat(automation): resolve issue #42",
     });
 
     assert.equal(res.pushed, true);
@@ -432,7 +432,7 @@ test("createVerifiedCommit with resetToBase never mutates live branch ref when c
   const mock = await startMockGitHub((method, url) => {
     if (
       method === "GET" &&
-      url === "/repos/o/r/git/ref/heads/factory/issue-43"
+      url === "/repos/o/r/git/ref/heads/automation/issue-43"
     ) {
       return { status: 200, body: { object: { sha: oldBranchSha } } };
     }
@@ -463,11 +463,11 @@ test("createVerifiedCommit with resetToBase never mutates live branch ref when c
           repository: "o/r",
           apiUrl: mock.baseUrl,
           graphqlUrl: `${mock.baseUrl}/graphql`,
-          branch: "factory/issue-43",
+          branch: "automation/issue-43",
           baseSha: headSha,
           createBranch: true,
           resetToBase: true,
-          headline: "feat(factory): resolve issue #43",
+          headline: "feat(automation): resolve issue #43",
         }),
       /Failed to create commit/u,
     );

@@ -7,20 +7,15 @@
   "imports": {
     "#automation-core": "./packages/automation-core/src/index.ts",
     "#automation-core/checks": "./packages/automation-core/src/capabilities/repository-checks/index.ts",
+    "#automation-core/code-hosting": "./packages/automation-core/src/shared/code-hosting/index.ts",
     "#automation-core/config": "./packages/automation-core/src/shared/configuration/index.ts",
     "#automation-core/types": "./packages/automation-core/src/shared/kernel/index.ts",
-    "#automation-core/agent-execution": "./packages/automation-core/src/shared/agent-execution/index.ts",
-    "#factory-core": "./packages/factory-core/src/index.mjs",
-    "#factory-core/checks": "./packages/factory-core/src/slices/checks/index.mjs",
-    "#factory-core/config": "./packages/factory-core/src/slices/config/index.mjs",
-    "#factory-core/verified-commit": "./packages/factory-core/src/shared/verified-commit.mjs",
-    "#factory-core/types": "./packages/factory-core/src/shared/types.ts",
-    "#factory-core/adapters/pipeline-types": "./packages/factory-core/src/slices/adapters/pipeline-types.ts"
+    "#automation-core/agent-execution": "./packages/automation-core/src/shared/agent-execution/index.ts"
   },
   "scripts": {
     "test": "npm --prefix packages/automation-core test",
     "typecheck": "npm --prefix packages/automation-core run typecheck",
-    "verify": "npm --prefix packages/automation-core test && npm --prefix packages/automation-core run typecheck && npm --prefix packages/automation-core run validate:prompts && npx --no-install tsc --noEmit -p .github/actions/run-automation-core/tsconfig.json && node --test .github/actions/run-automation-core/*.test.ts && npm --prefix packages/factory-core test && npx --no-install tsc --noEmit -p packages/factory-core/tsconfig.json && node packages/factory-core/scripts/validate-prompts.mjs && npm --prefix packages/factory-monitor test && npx --no-install tsc --noEmit -p packages/factory-monitor/tsconfig.json && node --test .github/scripts/*.test.cjs"
+    "verify": "npm --prefix packages/automation-core test && npm --prefix packages/automation-core run typecheck && npm --prefix packages/automation-core run validate:prompts && npx --no-install tsc --noEmit -p .github/actions/run-automation-core/tsconfig.json && node --test .github/actions/run-automation-core/*.test.ts && npm --prefix packages/automation-console test && npx --no-install tsc --noEmit -p packages/automation-console/tsconfig.json && node --test .github/scripts/*.test.cjs"
   },
   "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {

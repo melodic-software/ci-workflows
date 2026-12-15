@@ -9,9 +9,6 @@ const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const GITHUB_DIR = path.join(__dirname, "..");
-const MINTS_WITHOUT_REVOKE = new Set([
-  "factory-pr-pipeline-merge.yml:reconcile-merge",
-]);
 
 function readYaml(...segments) {
   return parseWorkflow(
@@ -37,10 +34,6 @@ test("every workflow job that mints a lane token revokes it in a warning-only la
       const revokes = flattenSteps(steps).filter((step) =>
         step.uses?.includes("/delete-lane-token"),
       );
-      if (MINTS_WITHOUT_REVOKE.has(where)) {
-        assert.equal(revokes.length, 0, `${where}: drop the exemption`);
-        continue;
-      }
       checked += 1;
       assert.doesNotMatch(
         JSON.stringify(outputs),
