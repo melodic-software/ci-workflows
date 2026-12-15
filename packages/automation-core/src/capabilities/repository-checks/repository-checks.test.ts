@@ -182,6 +182,37 @@ ${body}
   ).map((f) => `${f.kind}:${f.name}`);
 }
 
+test("evaluateCantFailTests knows each kind of Shouldly call", () => {
+  const calls = [
+    "x.ShouldAllBe(n => n > 0)",
+    "x.ShouldBe(1)",
+    "x.ShouldContain(1)",
+    'x.ShouldEndWith("a")',
+    "x.ShouldHaveSingleItem()",
+    'x.ShouldMatch("a")',
+    "x.ShouldSatisfyAllConditions(check)",
+    'x.ShouldStartWith("a")',
+    "x.ShouldThrow<IOException>()",
+    "x.ShouldNotBeNull()",
+    "Should.Throw<IOException>(run)",
+    "Should.NotThrow(run)",
+    "Should.ThrowExactly<IOException>(run)",
+    "await Should.ThrowAsync<IOException>(run)",
+    "Should.CompleteIn(run, limit)",
+    "Should.Satisfy(check)",
+    "DynamicShould.Throw<IOException>(run)",
+    'DynamicShould.HaveProperty(x, "a")',
+  ];
+  assert.deepEqual(
+    scanCsharpTests(
+      Object.fromEntries(
+        calls.map((call, i) => [`Call${i}`, `        ${call};`]),
+      ),
+    ),
+    [],
+  );
+});
+
 test("evaluateCantFailTests follows C# lambdas and if statements to their end", () => {
   assert.deepEqual(
     scanCsharpTests({
