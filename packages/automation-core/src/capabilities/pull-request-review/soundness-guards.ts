@@ -1,5 +1,5 @@
 /**
- * Self-checking soundness passes (`statechart` and Draft 2020-12 `spec-verify` invariants).
+ * Self-checking soundness passes (`statechart` and `spec-verify` invariants).
  * Guarantees no summary or verdict can report green while hiding failing checks, gaps,
  * or unproven criteria.
  */
@@ -157,7 +157,7 @@ function assertSoundPassCriterion(item: {
 }
 
 /**
- * Enforce Draft 2020-12 `spec-verify` semantics: when `verdict === "pass"`,
+ * Enforce `spec-verify` semantics: when `verdict === "pass"`,
  * require `criteria_checked.length >= 1` and ALL checked criteria `status === "pass"`
  * with non-empty `proof_command` + `evidence` and `exit_code === 0`.
  */

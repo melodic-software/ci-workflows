@@ -1,5 +1,5 @@
 /**
- * Pure `spec-verify` stage reducer with Draft 2020-12 criteria soundness checks and
+ * Pure `spec-verify` stage reducer with criteria soundness checks and
  * optional Tier-3 degradation for same-repo PRs. Zero Node builtins, zero I/O.
  */
 
@@ -30,7 +30,7 @@ function reduceCompletedSpecArtifact(
       failureReasons.push(
         error instanceof Error
           ? error.message
-          : "spec-verify failed Draft 2020-12 soundness check",
+          : "spec-verify failed its soundness check",
       );
       return { specStatus: "fail", specProvenance: "", verifyHold: true };
     }
@@ -46,7 +46,7 @@ function reduceCompletedSpecArtifact(
 }
 
 /**
- * Reduce `spec-verify` outcome with Draft 2020-12 criteria soundness checks and
+ * Reduce `spec-verify` outcome with criteria soundness checks and
  * optional Tier-3 degradation for same-repo PRs.
  */
 export function reduceSpecVerifyStage(params: {

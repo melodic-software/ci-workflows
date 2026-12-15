@@ -29,7 +29,7 @@ function createPromptFixture(options: FixtureOptions): string {
   writeFileSync(
     path.join(capDir, "demo.schema.json"),
     options.schemaContent ??
-      JSON.stringify({ $schema: DRAFT_2020_12_SCHEMA, type: "object" }),
+      JSON.stringify({ $schema: DRAFT_07_SCHEMA, type: "object" }),
   );
   writeFileSync(
     path.join(capDir, "demo.md"),
@@ -58,9 +58,8 @@ test("repository capability prompts and outputSchemas pass validation", () => {
   assert.deepEqual(result.errors, []);
 });
 
-test("validatePrompts accepts Draft 2020-12, Draft-07, and omitted $schema", () => {
+test("validatePrompts accepts Draft-07 and omitted $schema", () => {
   for (const schema of [
-    { $schema: DRAFT_2020_12_SCHEMA, type: "object" },
     { $schema: DRAFT_07_SCHEMA, type: "object" },
     { type: "object" },
   ]) {
@@ -75,8 +74,10 @@ test("validatePrompts accepts Draft 2020-12, Draft-07, and omitted $schema", () 
   }
 });
 
-test("validatePrompts rejects legacy Draft-04 and unknown $schema declarations", () => {
+test("validatePrompts rejects Draft 2020-12, Draft-04 and unknown $schema declarations", () => {
   for (const badSchemaUri of [
+    DRAFT_2020_12_SCHEMA,
+    `${DRAFT_2020_12_SCHEMA}#`,
     "https://json-schema.org/draft/2019-09/schema",
     "http://json-schema.org/draft-04/schema#",
   ]) {

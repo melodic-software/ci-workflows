@@ -238,7 +238,7 @@ test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates on
   ]);
 });
 
-test("Draft 2020-12 spec-verify soundness rejects empty criteria or missing evidence on pass", () => {
+test("spec-verify soundness rejects empty criteria or missing evidence on pass", () => {
   assert.throws(
     () =>
       assertSoundSpecVerifyArtifact(
