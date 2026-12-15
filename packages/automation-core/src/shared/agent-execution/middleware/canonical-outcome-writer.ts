@@ -23,6 +23,7 @@ import {
   writeIsolatedOutputFile,
 } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
+import { asRecord } from "../stream-state.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
 const REVIEW_STAGES: ReadonlySet<string> = new Set([
@@ -30,6 +31,15 @@ const REVIEW_STAGES: ReadonlySet<string> = new Set([
   "security-review",
   "spec-verify",
 ]);
+
+/** The `spec-verify` reducer reads the job result itself. */
+function holdsReviewPass(ctx: ExecutionContext): boolean {
+  return (
+    ctx.stage !== "spec-verify" &&
+    REVIEW_STAGES.has(ctx.stage) &&
+    asRecord(ctx.validatedStructuredOutput)?.verdict === "pass"
+  );
+}
 
 function stoppedAtLimitAfterRefusedDocument(
   ctx: ExecutionContext,
@@ -87,6 +97,7 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   }
   if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
     const classified = classifyExecutionFailure({
+      harness: ctx.prepared.harness,
       exitCode: resp.exitCode,
       stderr: resp.stderr,
       timedOut: resp.timedOut,
@@ -161,9 +172,13 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     0o600,
   );
 
+  const verdict = resolveFailureClassification(ctx);
+  ctx.classifiedFailure = verdict.classified;
+  const passDropped = verdict.status !== "pass" && holdsReviewPass(ctx);
+
   let structuredOutputPath: string | undefined;
   const scrubbedOutput =
-    ctx.validatedStructuredOutput !== undefined
+    ctx.validatedStructuredOutput !== undefined && !passDropped
       ? scrubValueCredentials(ctx.validatedStructuredOutput, ctx.secretsToScrub)
       : undefined;
   if (scrubbedOutput !== undefined) {
@@ -175,19 +190,19 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     );
   }
 
-  const verdict = resolveFailureClassification(ctx);
-  ctx.classifiedFailure = verdict.classified;
-
   const parsedUsage: AgentUsage = ctx.parsedStream?.usage ?? emptyAgentUsage();
   const durationMs = ctx.durationMs ?? ctx.parsedStream?.durationMs ?? 0;
   const rawProblems = [
+    ...(ctx.transportResponse?.outputCut
+      ? ["the harness output passed the size cap and was cut"]
+      : []),
+    ...(passDropped
+      ? ["the leg did not finish, so its review document is not used"]
+      : []),
     ...(ctx.parsedStream?.harnessProblems ?? []),
     ...ctx.workspaceViolations,
     ...ctx.extraProblems,
     ...zeroTurnExitProblems(ctx),
-    ...(ctx.transportResponse?.outputCut
-      ? ["the harness output passed the size cap and was cut"]
-      : []),
     ...(ctx.schemaValidationError !== undefined
       ? [ctx.schemaValidationError]
       : []),

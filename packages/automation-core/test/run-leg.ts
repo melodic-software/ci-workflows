@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -69,9 +70,11 @@ export async function runLeg(
   exitCode: number,
   {
     harness = "claude-code",
+    changesWorkspace = false,
     ...raw
   }: Partial<RawExecutionOutput> & {
     harness?: "claude-code" | "codex-cli" | "gemini-cli";
+    changesWorkspace?: boolean;
   } = {},
 ) {
   const model = MODELS[harness];
@@ -79,13 +82,19 @@ export async function runLeg(
   const outputDir = path.join(tempRoot, "out");
   fs.mkdirSync(outputDir, { recursive: true });
   try {
+    if (changesWorkspace) execFileSync("git", ["init", "-q", tempRoot]);
     return await createExecutionPipeline({
-      processExecutor: async () => ({
-        exitCode,
-        stdout: events.map((event) => JSON.stringify(event)).join("\n"),
-        stderr: "",
-        ...raw,
-      }),
+      processExecutor: async () => {
+        if (changesWorkspace) {
+          fs.writeFileSync(path.join(tempRoot, "changed.txt"), "");
+        }
+        return {
+          exitCode,
+          stdout: events.map((event) => JSON.stringify(event)).join("\n"),
+          stderr: "",
+          ...raw,
+        };
+      },
     }).run({
       runId: "gh-run-1",
       capability: "pull-request-review",

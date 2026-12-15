@@ -4,7 +4,11 @@
  * never takes part.
  */
 
-import type { FailureClass, StopReason } from "#shared/kernel/index.ts";
+import type {
+  FailureClass,
+  HarnessId,
+  StopReason,
+} from "#shared/kernel/index.ts";
 
 export interface ClassifiedExecutionFailure {
   readonly failureClass: FailureClass;
@@ -123,6 +127,7 @@ const CLASS_BY_API_STATUS: ReadonlyMap<number, FailureClass> = new Map([
 ]);
 
 interface HarnessReport {
+  readonly harness?: HarnessId | undefined;
   readonly stderr?: string | undefined;
   readonly harnessProblems?: readonly string[] | undefined;
   readonly apiErrorStatus?: number | undefined;
@@ -130,12 +135,37 @@ interface HarnessReport {
   readonly outputCut?: boolean | undefined;
 }
 
+const ACCOUNT_CLASSES: ReadonlySet<FailureClass> = new Set([
+  "credit-stop",
+  "auth",
+  "rate-limit",
+  "overloaded",
+]);
+
+/**
+ * The text that can name a class. Codex and Gemini log tool errors to stderr, and Claude Code's
+ * error list can repeat them, so those never name a class about the provider account. Claude Code
+ * reports a failed sign-in as a status.
+ */
+function textNaming(failureClass: FailureClass, report: HarnessReport): string {
+  const stderr = report.stderr ?? "";
+  const problems = (report.harnessProblems ?? []).join("\n");
+  if (ACCOUNT_CLASSES.has(failureClass)) {
+    switch (report.harness) {
+      case "codex-cli":
+      case "gemini-cli":
+        return problems;
+      case "claude-code":
+        if (failureClass === "auth") return "";
+        return report.apiErrorStatus === undefined ? stderr : problems;
+    }
+  }
+  return `${stderr}\n${problems}`;
+}
+
 function reportedClass(report: HarnessReport): FailureClass | undefined {
-  const text = [report.stderr ?? "", ...(report.harnessProblems ?? [])].join(
-    "\n",
-  );
-  const byText = FAILURE_RULES.find(({ pattern }) =>
-    pattern.test(text),
+  const byText = FAILURE_RULES.find(({ pattern, failureClass }) =>
+    pattern.test(textNaming(failureClass, report)),
   )?.failureClass;
   if (byText === "credit-stop") {
     return byText;

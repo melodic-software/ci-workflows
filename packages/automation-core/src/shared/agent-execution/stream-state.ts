@@ -26,7 +26,7 @@ export interface ParsedStreamResult {
   readonly harnessProblems: readonly string[];
   /** HTTP status of the API error that ended the run, from its result event. */
   readonly apiErrorStatus?: number | undefined;
-  /** The run ended without a result while the provider was refusing requests over a limit. */
+  /** The run ended while the provider was refusing requests over a limit. */
   readonly limitRejected?: boolean | undefined;
 }
 
