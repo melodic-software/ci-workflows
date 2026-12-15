@@ -10,6 +10,8 @@ import {
   type CheckRunIR,
   evaluateUnblockEligibility,
   hasHumanHoldLabel,
+  isReviewOnHold,
+  isReviewVerdictCheck,
   type MergeableState,
   normalizeFailingChecks,
   type PrSnapshotIR,
@@ -69,7 +71,10 @@ function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   return parts.join("\n");
 }
 
-function buildUnblockChecks(rawChecks: unknown): {
+function buildUnblockChecks(
+  rawChecks: unknown,
+  reviewOnHold: boolean,
+): {
   readonly checks: readonly CheckRunIR[];
   readonly rawLogsByCheckName: Readonly<Record<string, string>>;
 } {
@@ -84,6 +89,7 @@ function buildUnblockChecks(rawChecks: unknown): {
     }
     const rec = item as Record<string, unknown>;
     const name = String(rec.name ?? "check");
+    if (reviewOnHold && isReviewVerdictCheck(name)) continue;
     const conclusion = String(
       rec.state ?? rec.conclusion ?? "FAILURE",
     ).toUpperCase();
@@ -112,6 +118,15 @@ function buildUnblockChecks(rawChecks: unknown): {
   return { checks, rawLogsByCheckName };
 }
 
+function toVerdictComments(raw: unknown) {
+  return (Array.isArray(raw) ? raw : []).map((comment) => ({
+    id: "",
+    authorLogin: String(comment?.authorLogin ?? ""),
+    body: String(comment?.body ?? ""),
+    createdAt: "",
+  }));
+}
+
 function toPrState(raw: unknown): PrSnapshotIR["state"] {
   const s = String(raw ?? "OPEN").toUpperCase();
   if (s === "CLOSED" || s === "MERGED") return s;
@@ -126,10 +141,19 @@ function toMergeableState(raw: unknown): MergeableState {
 
 function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const headSha = String(payload.headSha ?? "");
+  const reviewOnHold = isReviewOnHold(
+    toVerdictComments(payload.comments),
+    headSha,
+  );
   const { checks, rawLogsByCheckName } = buildUnblockChecks(
     payload.failingChecks,
+    reviewOnHold,
   );
   const normalizedChecks = normalizeFailingChecks(checks, rawLogsByCheckName);
+  const work = reviewOnHold
+    ? { ...payload, comments: [], reviewFindings: [], unresolvedThreads: [] }
+    : payload;
   if (
     typeof ctx.payloadFile === "string" &&
     ctx.payloadFile.trim() !== "" &&
@@ -137,12 +161,11 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   ) {
     writeFileSync(
       ctx.payloadFile,
-      JSON.stringify({ ...payload, failingChecks: normalizedChecks }),
+      JSON.stringify({ ...work, failingChecks: normalizedChecks }),
       "utf8",
     );
   }
 
-  const headSha = String(payload.headSha ?? "");
   const maxRounds =
     typeof payload.maxRounds === "number" && payload.maxRounds >= 1
       ? Math.trunc(payload.maxRounds)
@@ -162,7 +185,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       ? payload.priorUnblockRounds
       : (markerLookup.attempt ?? 0);
   const labels = toStringArray(payload.labels);
-  const threads = normalizeReviewThreads(payload.unresolvedThreads);
+  const threads = normalizeReviewThreads(work.unresolvedThreads);
   const snapshot: PrSnapshotIR = {
     number: Number(payload.prNumber ?? 0),
     headSha,
@@ -197,6 +220,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   ) {
     status = "already-attempted-head";
     reason = `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`;
+  } else if (reviewOnHold && checks.length === 0) {
+    reason = `Pull request review is on hold for HEAD ${headSha.slice(0, 7)}`;
   } else {
     const decision = evaluateUnblockEligibility({
       snapshot,
@@ -222,8 +247,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     ? `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=${nextRound} -->`
     : "";
 
-  const threadNotes = Array.isArray(payload.unresolvedThreads)
-    ? payload.unresolvedThreads.map((t) => {
+  const threadNotes = Array.isArray(work.unresolvedThreads)
+    ? work.unresolvedThreads.map((t) => {
         if (!t || typeof t !== "object") return String(t ?? "");
         const rec = t as Record<string, unknown>;
         return `${String(rec.path ?? "unknown")}: ${String(rec.body ?? "")}`;

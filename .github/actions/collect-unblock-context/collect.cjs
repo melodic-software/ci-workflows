@@ -274,9 +274,10 @@ async function collectUnblockContext({ github, context, core, env }) {
     issue_number: prNumber,
     per_page: 100,
   });
-  const comments = allComments
-    .filter(isTrustedMarker)
-    .map((comment) => ({ body: comment.body || "" }));
+  const comments = allComments.filter(isTrustedMarker).map((comment) => ({
+    body: comment.body || "",
+    authorLogin: comment.user.login,
+  }));
 
   const unresolvedThreads = filterUnresolvedThreads(pr?.reviewThreads?.nodes, {
     configuredBots,
