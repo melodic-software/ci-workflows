@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -13,6 +13,76 @@ import {
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
+const OWNER_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
+const OWNER_THREAT_MODEL_FALLBACK =
+  "No owner threat model is defined on the base branch.\n";
+
+/**
+ * Read the owner threat model from the default branch's current tip, only when
+ * the resolved PR base is trusted and an ancestor of that tip, and only when the
+ * tip's entry is a regular (non-executable, non-symlink) file. Null otherwise.
+ */
+function readDefaultBranchOwnerThreatModel(env) {
+  const baseSha = env.TRUSTED_BASE_SHA || "";
+  const branch = env.DEFAULT_BRANCH || "";
+  if (env.TRUSTED_BASE !== "true" || !SHA_PATTERN.test(baseSha) || !branch) {
+    return null;
+  }
+  const gitEnv = { ...process.env };
+  if (env.GH_TOKEN && env.GITHUB_SERVER_URL) {
+    const basic = Buffer.from(`x-access-token:${env.GH_TOKEN}`).toString(
+      "base64",
+    );
+    process.stdout.write(`::add-mask::${basic}\n`);
+    Object.assign(gitEnv, {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `http.${env.GITHUB_SERVER_URL}/.extraheader`,
+      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+    });
+  }
+  const git = (...args) =>
+    spawnSync("git", args, {
+      cwd: env.GITHUB_WORKSPACE || process.cwd(),
+      env: gitEnv,
+    });
+  const text = (run) => (run.status === 0 ? run.stdout.toString().trim() : "");
+  if (
+    branch.startsWith("-") ||
+    git("check-ref-format", `refs/heads/${branch}`).status !== 0
+  ) {
+    return null;
+  }
+  const tracking = `refs/remotes/origin/${branch}`;
+  const shallow = text(git("rev-parse", "--is-shallow-repository")) === "true";
+  const fetched = git(
+    "fetch",
+    "--quiet",
+    "--no-tags",
+    "--filter=blob:none",
+    ...(shallow ? ["--unshallow"] : []),
+    "origin",
+    `+refs/heads/${branch}:${tracking}`,
+  );
+  if (fetched.status !== 0) {
+    process.stderr.write(
+      `Could not fetch ${branch}; staging the owner threat model fallback.\n`,
+    );
+    return null;
+  }
+  const tip = text(git("rev-parse", "--verify", `${tracking}^{commit}`));
+  if (
+    !SHA_PATTERN.test(tip) ||
+    git("merge-base", "--is-ancestor", baseSha, tip).status !== 0
+  ) {
+    return null;
+  }
+  const entry = /^100644 blob ([0-9a-f]{40})\t/u.exec(
+    text(git("ls-tree", tip, "--", OWNER_THREAT_MODEL_PATH)),
+  );
+  if (!entry) return null;
+  const blob = git("cat-file", "blob", entry[1]);
+  return blob.status === 0 ? blob.stdout : null;
+}
 
 /**
  * Keep untrusted text on one line, with no HTML, link, image or token. Escape
@@ -187,30 +257,33 @@ export function runPrPayloadAction(kind, env = process.env) {
       ref === env.DEFAULT_BRANCH &&
       SHA_PATTERN.test(sha) &&
       sha !== env.HEAD_SHA;
-    const baseSha = trusted ? sha : "";
-    const recheckout = trusted && sha !== env.CHECKED_OUT_SHA;
-    return `trusted=${String(trusted)}\nbase-sha=${baseSha}\nrecheckout=${String(recheckout)}\n`;
+    return `trusted=${String(trusted)}\nbase-sha=${trusted ? sha : ""}\n`;
+  }
+
+  if (kind === "factory-owner-threat-model") {
+    const workspace = env.GITHUB_WORKSPACE || process.cwd();
+    const source = path.join(workspace, OWNER_THREAT_MODEL_PATH);
+    const stat = fs.lstatSync(source, { throwIfNoEntry: false });
+    const content =
+      env.BASE_REF && env.BASE_REF === env.DEFAULT_BRANCH && stat?.isFile()
+        ? fs.readFileSync(source)
+        : OWNER_THREAT_MODEL_FALLBACK;
+    for (const entry of fs.readdirSync(env.SHARDS_DIR, {
+      withFileTypes: true,
+    })) {
+      if (entry.isDirectory()) {
+        fs.writeFileSync(
+          path.join(env.SHARDS_DIR, entry.name, "owner-threat-model.md"),
+          content,
+        );
+      }
+    }
+    return "";
   }
 
   if (kind === "owner-threat-model") {
-    const workspace = env.GITHUB_WORKSPACE || process.cwd();
-    const source = path.resolve(
-      workspace,
-      env.OWNER_THREAT_MODEL_FILE || "docs/review/owner-threat-model.md",
-    );
-    const stat = fs.lstatSync(source, { throwIfNoEntry: false });
-    const trustedSha = env.TRUSTED_BASE_SHA || "";
-    const baseCheckedOut =
-      env.TRUSTED_BASE === "true" &&
-      SHA_PATTERN.test(trustedSha) &&
-      execFileSync("git", ["rev-parse", "HEAD"], {
-        cwd: workspace,
-        encoding: "utf8",
-      }).trim() === trustedSha;
     const content =
-      baseCheckedOut && stat?.isFile()
-        ? fs.readFileSync(source)
-        : "No owner threat model is defined on the base branch.\n";
+      readDefaultBranchOwnerThreatModel(env) ?? OWNER_THREAT_MODEL_FALLBACK;
     if (!env.CONTEXT_DIR || !fs.existsSync(env.CONTEXT_DIR)) {
       throw new Error(
         `CONTEXT_DIR does not exist: ${env.CONTEXT_DIR || "(unset)"}`,

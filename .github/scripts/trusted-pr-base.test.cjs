@@ -3,7 +3,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
@@ -14,7 +13,6 @@ const REPO_ROOT = path.join(__dirname, "..", "..");
 const FALLBACK = "No owner threat model is defined on the base branch.\n";
 const TRUSTED = "# Owner threat model\nPin holds are friction.\n";
 const API_SHA = "a".repeat(40);
-const TIP_SHA = "b".repeat(40);
 const HEAD_SHA = "c".repeat(40);
 const OTHER_SHA = "d".repeat(40);
 
@@ -51,13 +49,10 @@ function readWorkflow(name) {
   );
 }
 
-test("trusted PR base resolves a workflow_dispatch from the API metadata and asks for a base re-checkout", async () => {
+test("trusted PR base resolves a workflow_dispatch from the API metadata", async () => {
   assert.deepEqual(
-    await resolveBase(
-      { baseRef: "main", baseSha: API_SHA },
-      { CHECKED_OUT_SHA: TIP_SHA },
-    ),
-    { trusted: "true", "base-sha": API_SHA, recheckout: "true" },
+    await resolveBase({ baseRef: "main", baseSha: API_SHA }, {}),
+    { trusted: "true", "base-sha": API_SHA },
   );
 });
 
@@ -65,99 +60,74 @@ test("trusted PR base keeps pull_request event values when they agree with the A
   assert.deepEqual(
     await resolveBase(
       { baseRef: "main", baseSha: API_SHA },
-      {
-        EVENT_BASE_REF: "main",
-        EVENT_BASE_SHA: API_SHA,
-        CHECKED_OUT_SHA: API_SHA,
-      },
+      { EVENT_BASE_REF: "main", EVENT_BASE_SHA: API_SHA },
     ),
-    { trusted: "true", "base-sha": API_SHA, recheckout: "false" },
+    { trusted: "true", "base-sha": API_SHA },
   );
 });
 
 test("trusted PR base refuses disagreement, a non-default base, a bad SHA, or the head commit", async () => {
   for (const [meta, env] of [
-    [
-      { baseRef: "main", baseSha: API_SHA },
-      { EVENT_BASE_REF: "feature/x", CHECKED_OUT_SHA: API_SHA },
-    ],
-    [
-      { baseRef: "main", baseSha: API_SHA },
-      { EVENT_BASE_SHA: OTHER_SHA, CHECKED_OUT_SHA: OTHER_SHA },
-    ],
-    [{ baseRef: "feature/x", baseSha: API_SHA }, { CHECKED_OUT_SHA: TIP_SHA }],
-    [{ baseRef: "main", baseSha: "" }, { CHECKED_OUT_SHA: TIP_SHA }],
-    [{ baseRef: "main", baseSha: "main" }, { CHECKED_OUT_SHA: TIP_SHA }],
-    [{ baseRef: "main", baseSha: HEAD_SHA }, { CHECKED_OUT_SHA: TIP_SHA }],
-    [
-      { baseRef: "main", baseSha: API_SHA },
-      { DEFAULT_BRANCH: "", CHECKED_OUT_SHA: TIP_SHA },
-    ],
+    [{ baseRef: "main", baseSha: API_SHA }, { EVENT_BASE_REF: "feature/x" }],
+    [{ baseRef: "main", baseSha: API_SHA }, { EVENT_BASE_SHA: OTHER_SHA }],
+    [{ baseRef: "feature/x", baseSha: API_SHA }, {}],
+    [{ baseRef: "main", baseSha: "" }, {}],
+    [{ baseRef: "main", baseSha: "main" }, {}],
+    [{ baseRef: "main", baseSha: HEAD_SHA }, {}],
+    [{ baseRef: "main", baseSha: API_SHA }, { DEFAULT_BRANCH: "" }],
   ]) {
     assert.deepEqual(
       await resolveBase(meta, env),
-      { trusted: "false", "base-sha": "", recheckout: "false" },
+      { trusted: "false", "base-sha": "" },
       JSON.stringify({ meta, env }),
     );
   }
 });
 
-test("review context job resolves the trusted base after the metadata fetch and re-checks it out before staging", () => {
+test("review context job resolves the trusted base after the metadata fetch without a second checkout", () => {
   const steps = readWorkflow("review-pull-request.yml").jobs[
     "resolve-pr-context"
   ].steps;
   const at = (name) => steps.findIndex((s) => s.name === name);
   const fetchAt = at("Fetch PR metadata, review threads, and open PR files");
   const resolveAt = at("Resolve trusted PR base");
-  const recheckoutAt = at("Check out trusted PR base commit");
   assert.ok(fetchAt >= 0 && resolveAt === fetchAt + 1);
-  assert.equal(recheckoutAt, resolveAt + 1);
-  assert.ok(
-    recheckoutAt < at("Compute local git diff raw and numstat metadata"),
-  );
 
   const resolve = steps[resolveAt];
   assert.equal(resolve.id, "trusted-base");
   assert.equal(resolve.with.script, "stage-workflow-payload:pr-trusted-base");
-  assert.equal(
-    resolve.env.EVENT_BASE_REF,
-    "$" + "{{ github.event.pull_request.base.ref }}",
+  for (const [key, expr] of [
+    ["EVENT_BASE_REF", "github.event.pull_request.base.ref"],
+    ["EVENT_BASE_SHA", "github.event.pull_request.base.sha"],
+    ["DEFAULT_BRANCH", "github.event.repository.default_branch"],
+    ["HEAD_SHA", "steps.validate.outputs.head-sha"],
+  ]) {
+    assert.equal(resolve.env[key], `\${{ ${expr} }}`, key);
+  }
+
+  const checkouts = steps.filter((s) =>
+    String(s.uses || "").startsWith("actions/checkout@"),
+  );
+  assert.deepEqual(
+    checkouts.map((s) => s.name),
+    ["Check out trusted base branch"],
   );
   assert.equal(
-    resolve.env.EVENT_BASE_SHA,
-    "$" + "{{ github.event.pull_request.base.sha }}",
-  );
-  assert.equal(
-    resolve.env.DEFAULT_BRANCH,
-    "$" + "{{ github.event.repository.default_branch }}",
-  );
-  assert.equal(
-    resolve.env.CHECKED_OUT_SHA,
+    steps[at("Compute local git diff raw and numstat metadata")].env
+      .CHECKED_OUT_SHA,
     "$" + "{{ steps.validate.outputs.base-sha }}",
   );
 
-  const recheckout = steps[recheckoutAt];
-  assert.equal(
-    recheckout.if,
-    "$" + "{{ steps.trusted-base.outputs.recheckout == 'true' }}",
-  );
-  assert.equal(
-    recheckout.with.ref,
-    "$" + "{{ steps.trusted-base.outputs.base-sha }}",
-  );
-  assert.equal(recheckout.with["persist-credentials"], false);
-
-  const staging = steps.find(
-    (s) => s.name === "Stage trusted base owner threat model",
-  );
-  assert.equal(
-    staging.env.TRUSTED_BASE,
-    "$" + "{{ steps.trusted-base.outputs.trusted }}",
-  );
-  assert.equal(
-    staging.env.TRUSTED_BASE_SHA,
-    "$" + "{{ steps.trusted-base.outputs.base-sha }}",
-  );
+  const staging = steps[at("Stage trusted base owner threat model")];
+  for (const [key, expr] of [
+    ["TRUSTED_BASE", "steps.trusted-base.outputs.trusted"],
+    ["TRUSTED_BASE_SHA", "steps.trusted-base.outputs.base-sha"],
+    ["DEFAULT_BRANCH", "github.event.repository.default_branch"],
+    ["GH_TOKEN", "github.token"],
+    ["GITHUB_SERVER_URL", "github.server_url"],
+  ]) {
+    assert.equal(staging.env[key], `\${{ ${expr} }}`, key);
+  }
 });
 
 function factoryStagingStep() {
@@ -171,46 +141,55 @@ function factoryStagingStep() {
   assert.fail("missing factory owner threat model staging step");
 }
 
-test("factory pipeline stages the owner threat model only for default-branch PRs", () => {
+test("factory pipeline stages the owner threat model only for default-branch PRs", async () => {
   const staging = factoryStagingStep();
   assert.equal(
-    staging.env.BASE_REF,
-    "$" + "{{ inputs.base-ref || github.event.pull_request.base.ref }}",
+    staging.with.script,
+    "stage-workflow-payload:factory-owner-threat-model",
   );
-  assert.equal(
-    staging.env.DEFAULT_BRANCH,
-    "$" + "{{ github.event.repository.default_branch }}",
-  );
+  for (const [key, expr] of [
+    ["BASE_REF", "inputs.base-ref || github.event.pull_request.base.ref"],
+    ["DEFAULT_BRANCH", "github.event.repository.default_branch"],
+  ]) {
+    assert.equal(staging.env[key], `\${{ ${expr} }}`, key);
+  }
 
-  for (const [baseRef, defaultBranch, expected] of [
-    ["main", "main", TRUSTED],
-    ["feature/unprotected", "main", FALLBACK],
-    ["", "main", FALLBACK],
-    ["main", "", FALLBACK],
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  for (const [baseRef, defaultBranch, linked, expected] of [
+    ["main", "main", false, TRUSTED],
+    ["feature/unprotected", "main", false, FALLBACK],
+    ["", "main", false, FALLBACK],
+    ["main", "", false, FALLBACK],
+    ["main", "main", true, FALLBACK],
   ]) {
     const work = makeTemporaryDirectory("factory-threat-model-");
-    fs.mkdirSync(path.join(work, "docs", "review"), { recursive: true });
-    fs.writeFileSync(
-      path.join(work, "docs", "review", "owner-threat-model.md"),
-      TRUSTED,
-    );
+    const real = path.join(work, "real.md");
+    fs.writeFileSync(real, TRUSTED);
+    const model = path.join(work, "docs", "review", "owner-threat-model.md");
+    fs.mkdirSync(path.dirname(model), { recursive: true });
+    if (linked) fs.symlinkSync(real, model);
+    else fs.writeFileSync(model, TRUSTED);
     const shards = path.join(work, "shards");
     fs.mkdirSync(path.join(shards, "01"), { recursive: true });
-    const run = spawnSync("bash", ["-c", staging.run], {
-      cwd: work,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        SHARDS_DIR: shards,
-        BASE_REF: baseRef,
-        DEFAULT_BRANCH: defaultBranch,
-      },
+    stageWorkflowPayload("factory-owner-threat-model", {
+      GITHUB_WORKSPACE: work,
+      SHARDS_DIR: shards,
+      BASE_REF: baseRef,
+      DEFAULT_BRANCH: defaultBranch,
     });
-    assert.equal(run.status, 0, run.stderr);
     assert.equal(
       fs.readFileSync(path.join(shards, "01", "owner-threat-model.md"), "utf8"),
       expected,
-      `${baseRef} vs ${defaultBranch}`,
+      `${baseRef} vs ${defaultBranch} linked=${linked}`,
     );
   }
+
+  const lines =
+    fs
+      .readFileSync(
+        path.join(REPO_ROOT, ".github", "workflows", "factory-pr-pipeline.yml"),
+        "utf8",
+      )
+      .split("\n").length - 1;
+  assert.ok(lines <= 1063, `factory-pr-pipeline.yml is ${lines} lines`);
 });

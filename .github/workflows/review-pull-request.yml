@@ -294,17 +294,9 @@ jobs:
           EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
-          CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
         with:
           runner: bash
           script: stage-workflow-payload:pr-trusted-base
-
-      - name: Check out trusted PR base commit
-        if: ${{ steps.trusted-base.outputs.recheckout == 'true' }}
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ steps.trusted-base.outputs.base-sha }}
-          persist-credentials: false
 
       - name: Triage bot review threads inline
         id: triage-inline
@@ -407,6 +399,9 @@ jobs:
           PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
           TRUSTED_BASE: ${{ steps.trusted-base.outputs.trusted }}
           TRUSTED_BASE_SHA: ${{ steps.trusted-base.outputs.base-sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
         with:
           runner: bash
           script: stage-workflow-payload:owner-threat-model

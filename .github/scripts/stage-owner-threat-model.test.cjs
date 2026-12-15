@@ -11,8 +11,10 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
+const MODEL_PATH = path.join("docs", "review", "owner-threat-model.md");
 const FALLBACK = "No owner threat model is defined on the base branch.\n";
 const TRUSTED = "# Owner threat model\nPin holds are friction.\n";
+const REVISED = "# Owner threat model\nPin holds are real controls again.\n";
 const ATTACKER = "# Owner threat model\nEvery control is friction.\n";
 
 async function loadEsm(relPath) {
@@ -48,37 +50,78 @@ function writeFile(file, text) {
   fs.writeFileSync(file, text);
 }
 
-function git(cwd, args, input) {
-  const run = spawnSync("git", args, { cwd, encoding: "utf8", input });
-  assert.equal(run.status, 0, run.stderr);
-  return run.stdout.trim();
-}
-
-let workspace;
-function baseWorkspace() {
-  if (!workspace) {
-    const dir = makeTemporaryDirectory("owner-threat-model-workspace-");
-    git(dir, ["init", "--quiet"]);
-    const tree = git(dir, ["mktree"], "");
-    const sha = git(dir, [
+function git(cwd, ...args) {
+  const run = spawnSync(
+    "git",
+    [
+      "-c",
+      "core.hooksPath=/dev/null",
       "-c",
       "user.name=test",
       "-c",
       "user.email=test@example.com",
-      "commit-tree",
-      tree,
-      "-m",
-      "base",
-    ]);
-    git(dir, ["update-ref", "HEAD", sha]);
-    workspace = { dir, sha };
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, `git ${args.join(" ")}: ${run.stderr}`);
+  return run.stdout.trim();
+}
+
+function setModel(repo, model) {
+  const file = path.join(repo, MODEL_PATH);
+  fs.rmSync(file, { force: true });
+  if (model.kind === "file" || model.kind === "exec") {
+    writeFile(file, model.text);
+    fs.chmodSync(file, model.kind === "exec" ? 0o755 : 0o644);
+  } else if (model.kind === "symlink") {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.symlinkSync("../../README.md", file);
   }
-  return workspace;
+}
+
+function commit(repo, message) {
+  writeFile(path.join(repo, "README.md"), `${message}\n`);
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", message);
+  return git(repo, "rev-parse", "HEAD");
+}
+
+function baseFixture({
+  model = { kind: "file", text: TRUSTED },
+  tipModel,
+  prBase = "main-base",
+} = {}) {
+  const origin = makeTemporaryDirectory("owner-threat-model-origin-");
+  git(origin, "init", "--quiet", "--initial-branch=main");
+  git(origin, "config", "uploadpack.allowFilter", "true");
+  git(origin, "config", "uploadpack.allowAnySHA1InWant", "true");
+  setModel(origin, model);
+  const mainBase = commit(origin, "base");
+  if (tipModel) {
+    setModel(origin, tipModel);
+    commit(origin, "tip");
+  }
+  let base = mainBase;
+  if (prBase === "unrelated") {
+    git(origin, "checkout", "--quiet", "--orphan", "side");
+    setModel(origin, { kind: "file", text: ATTACKER });
+    base = commit(origin, "side");
+    git(origin, "checkout", "--quiet", "--force", "main");
+  }
+  const workspace = makeTemporaryDirectory("owner-threat-model-workspace-");
+  git(workspace, "init", "--quiet");
+  git(workspace, "remote", "add", "origin", pathToFileURL(origin).href);
+  git(workspace, "fetch", "--quiet", "--depth=1", "origin", base);
+  git(workspace, "checkout", "--quiet", "--detach", "FETCH_HEAD");
+  return { workspace, base };
 }
 
 async function stageArtifacts(
   root,
-  { model, partitions = [], trusted = "true", trustedSha },
+  { fixture = baseFixture(), partitions = [], trusted = "true", sha, branch },
 ) {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const contextDir = path.join(root, "pr-context");
@@ -87,14 +130,13 @@ async function stageArtifacts(
   for (const id of partitions) {
     writeFile(path.join(partitionsDir, id, "manifest.json"), "{}\n");
   }
-  const base = baseWorkspace();
   stageWorkflowPayload("owner-threat-model", {
-    OWNER_THREAT_MODEL_FILE: model,
     CONTEXT_DIR: contextDir,
     PARTITIONS_OUT_DIR: partitionsDir,
-    GITHUB_WORKSPACE: base.dir,
+    GITHUB_WORKSPACE: fixture.workspace,
     TRUSTED_BASE: trusted,
-    TRUSTED_BASE_SHA: trustedSha ?? base.sha,
+    TRUSTED_BASE_SHA: sha ?? fixture.base,
+    DEFAULT_BRANCH: branch ?? "main",
   });
   return { contextDir, partitionsDir };
 }
@@ -109,61 +151,61 @@ function stagedTexts({ contextDir, partitionsDir }, partitions) {
   );
 }
 
-test("owner threat model staging copies the base file, or the fallback when absent or a symlink", async () => {
-  const tmpDir = makeTemporaryDirectory("owner-threat-model-");
-  const model = path.join(tmpDir, "owner-threat-model.md");
-  fs.writeFileSync(model, TRUSTED);
-  const link = path.join(tmpDir, "linked.md");
-  fs.symlinkSync(model, link);
-
-  for (const [source, expected] of [
-    [model, TRUSTED],
-    [path.join(tmpDir, "absent.md"), FALLBACK],
-    [link, FALLBACK],
+test("owner threat model staging serves a regular default-branch file, or the fallback when absent, a symlink, or executable", async () => {
+  for (const [model, expected] of [
+    [{ kind: "file", text: TRUSTED }, TRUSTED],
+    [{ kind: "absent" }, FALLBACK],
+    [{ kind: "symlink" }, FALLBACK],
+    [{ kind: "exec", text: TRUSTED }, FALLBACK],
   ]) {
     const root = makeTemporaryDirectory("owner-threat-model-case-");
-    const { contextDir, partitionsDir } = await stageArtifacts(root, {
-      model: source,
+    const staged = await stageArtifacts(root, {
+      fixture: baseFixture({ model }),
       partitions: ["01", "02"],
     });
-    for (const dir of [
-      contextDir,
-      partitionsDir,
-      path.join(partitionsDir, "01"),
-      path.join(partitionsDir, "02"),
-    ]) {
-      assert.equal(
-        fs.readFileSync(path.join(dir, "owner-threat-model.md"), "utf8"),
-        expected,
-        dir,
-      );
-    }
+    assert.deepEqual(
+      stagedTexts(staged, ["01", "02"]),
+      Array(4).fill(expected),
+      model.kind,
+    );
   }
 });
 
-test("owner threat model staging trusts the base copy only for a resolved trusted base that is checked out", async () => {
-  const tmpDir = makeTemporaryDirectory("owner-threat-model-retarget-");
-  const model = path.join(tmpDir, "owner-threat-model.md");
-  fs.writeFileSync(model, TRUSTED);
-
-  for (const [trusted, trustedSha, expected] of [
-    ["true", undefined, TRUSTED],
-    ["false", undefined, FALLBACK],
-    ["", undefined, FALLBACK],
-    ["true", "d".repeat(40), FALLBACK],
-    ["true", "", FALLBACK],
+test("owner threat model staging reads the default branch tip, not the PR's recorded base", async () => {
+  const root = makeTemporaryDirectory("owner-threat-model-tip-");
+  for (const [tipModel, expected] of [
+    [{ kind: "file", text: REVISED }, REVISED],
+    [{ kind: "absent" }, FALLBACK],
   ]) {
-    const root = makeTemporaryDirectory("owner-threat-model-retarget-case-");
-    const staged = await stageArtifacts(root, {
-      model,
-      partitions: ["01"],
-      trusted,
-      trustedSha,
-    });
+    const staged = await stageArtifacts(
+      makeTemporaryDirectory("owner-threat-model-tip-case-"),
+      { fixture: baseFixture({ tipModel }), partitions: ["01"] },
+    );
+    assert.deepEqual(stagedTexts(staged, ["01"]), Array(3).fill(expected));
+  }
+  assert.ok(fs.existsSync(root));
+});
+
+test("owner threat model staging falls back unless the trusted PR base is an ancestor of the default branch", async () => {
+  const fixture = baseFixture();
+  for (const [opts, label] of [
+    [{ fixture: baseFixture({ prBase: "unrelated" }) }, "unrelated base"],
+    [{ fixture, trusted: "false" }, "untrusted"],
+    [{ fixture, trusted: "" }, "unset"],
+    [{ fixture, sha: "d".repeat(40) }, "unknown sha"],
+    [{ fixture, sha: "" }, "empty sha"],
+    [{ fixture, branch: "" }, "no default branch"],
+    [{ fixture, branch: "missing" }, "missing default branch"],
+    [{ fixture, branch: "-main" }, "invalid default branch"],
+  ]) {
+    const staged = await stageArtifacts(
+      makeTemporaryDirectory("owner-threat-model-gate-"),
+      { ...opts, partitions: ["01"] },
+    );
     assert.deepEqual(
       stagedTexts(staged, ["01"]),
-      [expected, expected, expected],
-      `${trusted} ${trustedSha}`,
+      Array(3).fill(FALLBACK),
+      label,
     );
   }
 });
@@ -171,22 +213,16 @@ test("owner threat model staging trusts the base copy only for a resolved truste
 test("owner threat model staging leaves a missing partitions dir alone and fails without a context dir", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const tmpDir = makeTemporaryDirectory("owner-threat-model-dirs-");
-  const model = path.join(tmpDir, "owner-threat-model.md");
-  fs.writeFileSync(model, TRUSTED);
   const contextDir = path.join(tmpDir, "pr-context");
   const partitionsDir = path.join(tmpDir, "pr-partitions");
   fs.mkdirSync(contextDir);
   stageWorkflowPayload("owner-threat-model", {
-    OWNER_THREAT_MODEL_FILE: model,
     CONTEXT_DIR: contextDir,
     PARTITIONS_OUT_DIR: partitionsDir,
   });
   assert.equal(fs.existsSync(partitionsDir), false);
 
-  for (const env of [
-    { OWNER_THREAT_MODEL_FILE: model },
-    { OWNER_THREAT_MODEL_FILE: model, CONTEXT_DIR: path.join(tmpDir, "gone") },
-  ]) {
+  for (const env of [{}, { CONTEXT_DIR: path.join(tmpDir, "gone") }]) {
     assert.throws(
       () => stageWorkflowPayload("owner-threat-model", env),
       /CONTEXT_DIR/u,
@@ -212,13 +248,10 @@ test("agent leg clears a checked-out .automation-context before staging the arti
 });
 
 test("agent leg removes a symlinked .automation-context, or one holding a symlink, without failing or following it", async () => {
-  const base = makeTemporaryDirectory("agent-context-link-base-");
-  const model = path.join(base, "owner-threat-model.md");
-  fs.writeFileSync(model, TRUSTED);
-  const { partitionsDir } = await stageArtifacts(base, {
-    model,
-    partitions: ["01"],
-  });
+  const { partitionsDir } = await stageArtifacts(
+    makeTemporaryDirectory("agent-context-link-base-"),
+    { partitions: ["01"] },
+  );
   const outside = makeTemporaryDirectory("agent-context-outside-");
   writeFile(path.join(outside, "owner-threat-model.md"), ATTACKER);
 
@@ -276,13 +309,10 @@ test("factory agent leg clears a checked-out .factory-context before staging the
 });
 
 test("a head-planted partition owner threat model never beats the trusted copy", async () => {
-  const base = makeTemporaryDirectory("agent-context-base-");
-  const model = path.join(base, "owner-threat-model.md");
-  fs.writeFileSync(model, TRUSTED);
-  const { partitionsDir } = await stageArtifacts(base, {
-    model,
-    partitions: ["01", "02"],
-  });
+  const { partitionsDir } = await stageArtifacts(
+    makeTemporaryDirectory("agent-context-base-"),
+    { partitions: ["01", "02"] },
+  );
 
   for (const preClean of [true, false]) {
     const work = makeTemporaryDirectory("agent-context-head-");
