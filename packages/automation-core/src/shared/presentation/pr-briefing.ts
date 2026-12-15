@@ -11,8 +11,12 @@ const ISSUE_REFERENCE = /#\d|gh-\d|\/(?:issues|pull)\/\d/iu;
 /** A character reference such as `&#x23;`, other than the two the sanitizer writes. */
 const CHARACTER_REFERENCE = /&(?=#|(?!lt;|gt;)[a-z][a-z0-9]{1,30};)/giu;
 const CODE_SPAN = /(`[^`]+`)/u;
-/** Where a pair of backticks need not mean code: doubled, escaped or near a tag. */
+/** Where a pair of backticks need not mean code: doubled, escaped, near a tag or in an address. */
 const UNCLEAR_CODE = /``|\\`|</u;
+const ADDRESS_WITH_BACKTICK = /(?:\/\/|www\.).*`/iu;
+const isUnclearCode = (line: string): boolean =>
+  UNCLEAR_CODE.test(line) ||
+  line.split(/\s/u).some((word) => ADDRESS_WITH_BACKTICK.test(word));
 
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];
@@ -34,7 +38,7 @@ function splitWords(text: string, words: RegExp): string {
 function cleanLine(line: string): string {
   const clean = sanitizeInlineText(line);
   const namesIssue = ISSUE_REFERENCE.test(clean.replaceAll("\\", ""));
-  const parts = UNCLEAR_CODE.test(clean) ? [clean] : clean.split(CODE_SPAN);
+  const parts = isUnclearCode(clean) ? [clean] : clean.split(CODE_SPAN);
   return parts
     .map((part, index) => {
       if (index % 2 === 1) return splitWords(part, CLOSING_KEYWORD_IN_CODE);

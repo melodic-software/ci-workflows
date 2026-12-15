@@ -161,21 +161,23 @@ export function replaceHiddenText(raw: string, shown = ""): string {
 }
 
 const PLAIN_LANGUAGE =
-  "bash|c|console|cpp|cs|csharp|css|diff|dockerfile|go|html|http|ini|java|javascript|js|json|jsonc|jsonl|jsx|kotlin|markdown|md|mjs|php|plaintext|powershell|ps1|py|python|ruby|rust|sh|shell|sql|swift|text|toml|ts|tsx|txt|typescript|xml|yaml|yml|zsh";
-const UPLOAD = String.raw`https:\/\/(?:github\.com\/(?:user-attachments|[\w.-]{1,40}\/[\w.-]{1,100})\/assets\/(?:\d{1,12}\/)?|user-images\.githubusercontent\.com\/\d{1,12}\/\d{1,12}-)[0-9a-f-]{36}(?:\.[a-z]{3,4})?`;
+  "bash|bat|c|cmake|console|cpp|cs|csharp|css|dart|diff|dockerfile|gdscript|go|gradle|graphql|groovy|hcl|html|http|ini|java|javascript|js|json|jsonc|jsonl|jsx|kotlin|log|lua|markdown|md|mjs|nix|patch|perl|php|plaintext|powershell|ps1|pwsh|py|python|rb|rs|ruby|rust|scala|scss|sh|shell|sql|svelte|swift|terraform|text|toml|ts|tsx|txt|typescript|vue|xml|yaml|yml|zig|zsh";
+const UPLOAD = String.raw`https:\/\/(?:github\.com\/user-attachments\/assets\/|user-images\.githubusercontent\.com\/\d{1,12}\/\d{1,12}-)[0-9a-f-]{36}(?:\.[a-z]{3,4})?`;
 const PLAIN_ALT = String.raw`(?:image|screenshot(?:[\s\d_:.-]|at|[ap]m){0,40})?`;
 const PLAIN_TAG =
-  "a|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|ins|kbd|li|ol|p|pre|s|samp|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|ul";
+  "a|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|ins|kbd|li|ol|p|pre|s|samp|strong|summary|table|tbody|td|tfoot|th|thead|tr|ul";
 const LABELED_LINK_ADDRESS = String.raw`(?<=[\p{L}\p{N}][^\p{L}\p{N}\[\]]{0,9}\])\([^\s()]{1,2000}(?:\([^\s()]{0,200}\)[^\s()]{0,200})?\)`;
-/** Markup that GitHub does not show as written and that cannot hold a message. */
+const LABELED_LINK_TAG = String.raw`<a[ \t]{1,4}href="https?:[^"\s<>]{1,2000}"[ \t]{0,4}>(?=[^\p{L}\p{N}<>]{0,9}[\p{L}\p{N}])`;
+/** Markup that GitHub does not show as written. Only a link's address can hold a message. */
 const PLAIN_MARKUP = new RegExp(
   [
     String.raw`^[ \t>]{0,40}(?:(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}(?:\[[ x]\][ \t])?)?(?:${"`"}{3,}|~{3,})[ \t]{0,4}(?:${PLAIN_LANGUAGE})?[ \t]{0,9}$`,
-    String.raw`^[ \t>]{0,40}(?:(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}){1,3}(?:\[[ x]\][ \t])?`,
+    String.raw`^[ \t>]{0,40}(?:(?:[*+-]|\d{1,9}[.)])(?:[ \t]{1,4}|$)){1,3}(?:\[[ x]\][ \t])?`,
     String.raw`!\[(?:${PLAIN_ALT}|\[hidden text removed\])\]\(${UPLOAD}\)`,
     String.raw`<img(?:[ \t]{1,4}(?:(?:width|height)="\d{1,5}"|alt="${PLAIN_ALT}"|src="${UPLOAD}")){1,6}[ \t]{0,4}\/?>`,
     String.raw`<\/?(?:${PLAIN_TAG})(?:[ \t]{1,4}(?:open|align="(?:left|center|right)"))?[ \t]{0,4}\/?>`,
     LABELED_LINK_ADDRESS,
+    LABELED_LINK_TAG,
     "&(?:amp|apos|gt|lt|nbsp|quot|#39);",
     ...[REMOVED_COMMENT, REMOVED_REST, REMOVED_PART].map((note) =>
       note.replace(/[[\]]/g, String.raw`\$&`),
@@ -189,10 +191,19 @@ const HIDING_MARKUP =
 const UPLOADS = new RegExp(UPLOAD, "iu");
 /** Issue numbers and commit ids, which GitHub shortens. */
 const REFERENCE =
-  /https:\/\/github\.com\/[\w.-]{1,40}\/[\w.-]{1,100}\/(?:(?:issues|pull|discussions)\/(\d{1,9})(?:#(issuecomment-|discussion_r|pullrequestreview-)\d{1,12})?|commit\/([0-9a-f]{7})[0-9a-f]{0,33}\b)|(?:\b[\w.-]{1,40}\/[\w.-]{1,100})?#(\d{1,9})|(?:\b[\w.-]{1,40}\/[\w.-]{1,100}@)?\b([0-9a-f]{7})[0-9a-f]{0,33}\b/giu;
-const EMOJI = /\p{Extended_Pictographic}/gu;
+  /https:\/\/github\.com\/[\w.-]{1,40}\/[\w.-]{1,100}\/(?:(?:issues|pull|discussions)\/(\d{1,9})(?:#(issuecomment-|discussion_r|pullrequestreview-)\d{1,12})?|commit\/([0-9a-f]{7})[0-9a-f]{0,33}\b)|(?:\b[\w.-]{1,40}\/[\w.-]{1,100})?#(\d{1,9})|(?:\b[\w.-]{1,40}(?:\/[\w.-]{1,100})?@)?\b([0-9a-f]{7})[0-9a-f]{0,33}\b/giu;
+/** Emoji side by side count as one, like the parts of a joined one. */
+const EMOJI =
+  /[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}]+/gu;
 const EMOJI_NAME = /:[+_-]?[a-z0-9][a-z0-9_+-]{0,40}:/giu;
+/** GitHub gives these a summary of its own. */
+const UNNAMED_DETAILS =
+  /<details(?:[ \t]{1,4}open)?[ \t]{0,4}>(?!\s{0,99}<summary)/giu;
+const CODE = /(```[\s\S]*?```|`[^`\n]*`)/u;
 const EMOJI_MARK = "\u{1F600}";
+/** A formula that can hide its text. */
+const HIDING_FORMULA =
+  /\$[^$]{0,2000}\\(?:(?:bb|text)?color|[hv]?phantom|[hv]space|[lr]lap|raisebox|smash|tiny)(?![a-z])[^$]{0,2000}\$/giu;
 
 const lettersOf = (text: string): string =>
   text
@@ -204,42 +215,67 @@ const lettersOf = (text: string): string =>
     .toLowerCase()
     .replace(/[\s\p{P}$+<=>^`|~]+/gu, "");
 
+/** The letters of `text` as GitHub shows it. Markup in code, which `shown` has as written, stays. */
+function shownLettersOf(text: string, shown: string): string {
+  const keepShown = (markup: string, ...rest: readonly unknown[]): string => {
+    if (/^[:<&(]/.test(markup)) return shown.includes(markup) ? markup : " ";
+    const [offset, whole] = rest.slice(-2) as [number, string];
+    const [line = ""] = whole.slice(offset, offset + 1_000).split("\n", 1);
+    return /^[ \t>]*[\d*+`~-]/.test(markup) && shown.includes(line.trim())
+      ? markup
+      : " ";
+  };
+  return lettersOf(
+    text
+      .replace(UNNAMED_DETAILS, (tag) =>
+        shown.includes(tag) ? tag : " Details ",
+      )
+      .replace(PLAIN_MARKUP, keepShown)
+      .replace(EMOJI_NAME, (name) =>
+        shown.includes(name) ? name : EMOJI_MARK,
+      ),
+  );
+}
+
 /**
  * The text of an issue or comment for an agent, going by `shown`, GitHub's
  * plain text of it: as written when a reader sees all of it, else with notes
  * in place of hidden parts, else the plain text itself.
  */
 export function replaceUnshownText(body: string, shown: string): string {
-  const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
-  const letters = lettersOf(visible);
-  const isAllShown = (text: string): boolean => {
-    const unlessShown = (other: string) => (markup: string) =>
-      /^[:<&(]/.test(markup) && visible.includes(markup) ? markup : other;
-    return (
-      lettersOf(
-        text
-          .replace(PLAIN_MARKUP, unlessShown(" "))
-          .replace(EMOJI_NAME, unlessShown(EMOJI_MARK)),
-      ) === letters
-    );
-  };
+  const visible = stripBiDiControlChars(shown)
+    .replaceAll("\r\n", "\n")
+    .replace(HIDING_FORMULA, REMOVED_PART);
+  const letters = lettersOf(visible.replaceAll(REMOVED_PART, " "));
 
-  const text = replaceHiddenText(body, visible);
-  if (isAllShown(text)) return text;
-  const noted = text.replace(HIDING_MARKUP, (part, fence, link) => {
-    if (visible.includes(part) || part.replace(PLAIN_MARKUP, "") === "") {
-      return part;
-    }
-    if (fence !== undefined) return `${fence}${REMOVED_PART}`;
-    if (link !== undefined) return `${link}) ${REMOVED_PART}`;
-    const [upload] = UPLOADS.exec(part) ?? [];
-    return upload === undefined
-      ? REMOVED_PART
-      : `![${REMOVED_PART}](${upload})`;
-  });
-  return isAllShown(noted)
-    ? noted
-    : `${REMOVED_FORMATTING}\n${visible}`.trimEnd();
+  const text = replaceHiddenText(body, visible).replace(
+    HIDING_FORMULA,
+    REMOVED_PART,
+  );
+  const putNotes = (raw: string, isKept = (_: string) => false): string =>
+    raw.replace(HIDING_MARKUP, (part, fence, link) => {
+      if (isKept(part) || part.replace(PLAIN_MARKUP, "") === "") return part;
+      if (fence !== undefined) return `${fence}${REMOVED_PART}`;
+      if (link !== undefined) return `${link}) ${REMOVED_PART}`;
+      const [upload] = UPLOADS.exec(part) ?? [];
+      return upload === undefined
+        ? REMOVED_PART
+        : `![${REMOVED_PART}](${upload})`;
+    });
+  const attempts = [
+    () => text,
+    () => putNotes(text, (part) => visible.includes(part)),
+    () =>
+      text
+        .split(CODE)
+        .map((part, index) => (index % 2 === 1 ? part : putNotes(part)))
+        .join(""),
+  ];
+  for (const attempt of attempts) {
+    const candidate = attempt();
+    if (shownLettersOf(candidate, visible) === letters) return candidate;
+  }
+  return `${REMOVED_FORMATTING}\n${visible}`.trimEnd();
 }
 
 /**

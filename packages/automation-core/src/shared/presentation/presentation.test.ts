@@ -388,6 +388,17 @@ for (const [body, shown] of [
   [`<img width="60" height="8" alt="Image" src="${UPLOAD}" />`, ""],
   [`![Screenshot 2026-12-15 at 10.00.00 AM](${UPLOAD})`, ""],
   ["\u{1F534} Übung *日本語* :warning:", "\u{1F534} Übung 日本語 \u26A0\uFE0F"],
+  ["1. Run it\n\n```\n1. x\n12. y\n```", "Run it\n\n1. x\n12. y"],
+  [
+    "A :family_man_woman_girl: here :us:",
+    "A \u{1F468}\u200D\u{1F469}\u200D\u{1F467} here \u{1F1FA}\u{1F1F8}",
+  ],
+  ["It costs $5 or $6 in `C:\\color`", "It costs $5 or $6 in C:\\color"],
+  ["<details>\n\nx\n</details>", "Details\nx"],
+  ["Steps:\n\n1. \n2.", "Steps:"],
+  ['See <a href="https://h.test/a">the docs</a> now', "See the docs now"],
+  [`At https://github.com/me/demo/commit/${SHA} now`, "At me@0123456 now"],
+  ["So $x^2$ and $`\\frac{a}{b}`$", "So $x^2$ and $\\frac{a}{b}$"],
   ["", ""],
 ] as const) {
   test(`replaceUnshownText keeps what GitHub shows: ${body}`, () => {
@@ -449,10 +460,23 @@ for (const [name, body, shown, expected] of [
     `\`\`\`${HIDDEN}\nx\n\`\`\`\n\n~~~${HIDDEN}\ny\n~~~`,
   ],
   [
-    "the label of a block that GitHub draws",
-    "```mermaid\na --> b\n```",
-    "a --> b",
-    `\`\`\`${HIDDEN}\na --> b\n\`\`\``,
+    "a formula with a color",
+    "a $\\color{white}{b}$ c",
+    "a $\\color{white}{b}$ c",
+    `a ${HIDDEN} c`,
+  ],
+  ["small text", "a <sub>b</sub>", "a b", `a ${HIDDEN}b${HIDDEN}`],
+  [
+    "a placeholder that code shows elsewhere",
+    "Takes <path> or `<path>`",
+    "Takes  or <path>",
+    `Takes ${HIDDEN} or \`<path>\``,
+  ],
+  [
+    "a tag for a link without a label",
+    'a <a href="https://h.test/b"></a> c',
+    "a  c",
+    `a ${HIDDEN}</a> c`,
   ],
 ] as const) {
   test(`replaceUnshownText puts a note in place of ${name}`, () => {
@@ -463,6 +487,11 @@ for (const [name, body, shown, expected] of [
 const FORMATTING_NOTE = "[formatting and any hidden text removed]";
 for (const [name, body, shown] of [
   ["a hidden line", "# One\n\nTwo words", "One"],
+  [
+    "a block that GitHub draws",
+    "```mermaid\na --> b\n```",
+    "a --> b\n\nLoading",
+  ],
   [
     "a hidden line that repeats part of a shown one",
     "Do not run the tests.\n\nrun the tests",
@@ -475,12 +504,27 @@ for (const [name, body, shown] of [
   ["an emoji name", "a\n\n[//]: # (:one: :two:)", "a"],
   ["a reference", "a\n\n[//]: # (one/two#1 b/c#2)", "a"],
   ["a character reference", "a\n\n[//]: # (&one; &#115;)", "a"],
+  [
+    "references next to a shown number",
+    "a\n\n[//]: # (one/two#1 b/c#2)\n\n    12. x",
+    "a\n\n12. x",
+  ],
+  [
+    "emoji names next to an emoji of several parts",
+    "a \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\n\n[//]: # (:one: :two:)",
+    "a \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
+  ],
+  [
+    "emoji names next to the name of one",
+    "a :family_man_woman_girl:\n\n[//]: # (:one: :two:)",
+    "a \u{1F468}\u200D\u{1F469}\u200D\u{1F467}",
+  ],
   ["everything without a shown text", "One\n\nTwo", ""],
 ] as const) {
   test(`replaceUnshownText gives the plain text for ${name}`, () => {
     assert.equal(
       replaceUnshownText(body, shown),
-      `${FORMATTING_NOTE}\n${shown}`.trimEnd(),
+      `${FORMATTING_NOTE}\n${shown}`.replaceAll("\u200D", "").trimEnd(),
     );
   });
 }
@@ -511,6 +555,10 @@ for (const unit of [
   "<!-- a -->",
   "<!--",
   "\u{1F600}",
+  "1. a\n",
+  "$",
+  "$\\color",
+  "\\color$",
 ]) {
   test(`replaceUnshownText stays fast on repeated ${JSON.stringify(unit)}`, () => {
     const body = `${unit.repeat(65_000 / unit.length)}x`;
@@ -569,6 +617,8 @@ for (const text of [
   "`git commit -m 'Fixes: acme/demo#12'`",
   "``Fixes _#12_`",
   '<b title="`">Fixes **#12** `',
+  "See http://a.test/` Fixes **#12** `",
+  "See www.a.test/` Fixes **#12** `",
   String.raw`\`Fixes _#12_\``,
 ]) {
   test(`renderPrBriefing closes no issue named in its text: ${text}`, () => {
