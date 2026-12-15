@@ -9,15 +9,11 @@ import { CODEX_BOT_USER_LOGIN } from "#shared/kernel/index.ts";
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
 const CODEX_REVIEW_STATE_REGEX =
-  /<!--\s*codex-review-state:v1\s+([\s\S]*?)\s*-->/gu;
+  /<!--\s*codex-review-state:v1\s([\s\S]*?)-->/gu;
 const CODEX_REVIEW_SUMMARY_START_REGEX =
   /^<!--\s*codex-pull-request-review-summary\s*-->\s*<!--\s*codex-review-state:v1\s[\s\S]*?-->/u;
-const CODEX_SECURITY_RECEIPT_START_REGEX =
-  /^<!--\s*codex-review-receipt:v1\s*-->\s*#+ [^\n]*Codex Security Review/u;
-const CODEX_SECURITY_RECEIPT_CLEAN_REGEX =
-  /No security issues were found in this pull request\./u;
-const CODEX_SECURITY_RECEIPT_COMMIT_REGEX =
-  /\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/iu;
+const CODEX_CLEAN_SECURITY_RECEIPT_REGEX =
+  /^<!--\s*codex-review-receipt:v1\s*-->\s*#+ [^\n\w]*Codex Security Review\s*\n\s*Security review completed\. No security issues were found in this pull request\.\s+\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/iu;
 const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexCommentAuthor {
@@ -193,7 +189,7 @@ function commentTimestampMs(comment: CodexCommentInput): number | null {
 
 /**
  * Extract the trusted `codex-review-state:v1` states across PR issue comments, newest first, down
- * to the one that opens Codex's newest review summary. A review is clean only when all of them are.
+ * to the one that opens Codex's first review summary. A review is clean only when all of them are.
  * Strictly ignores comments authored by untrusted accounts and fails closed on malformed markers
  * and on a missing review summary.
  */
@@ -223,6 +219,7 @@ export function extractCodexReviewStates(params: {
   });
 
   const states: CodexStateExtractionResult[] = [];
+  let summaryEnd = 0;
   for (const { comment } of trusted.reverse()) {
     const body = String(comment.body ?? "");
     const commentId = comment.id ?? null;
@@ -234,8 +231,9 @@ export function extractCodexReviewStates(params: {
         Object.freeze({ ok: state !== null, state, reason: error, commentId }),
       );
     }
-    if (CODEX_REVIEW_SUMMARY_START_REGEX.test(body)) return states;
+    if (CODEX_REVIEW_SUMMARY_START_REGEX.test(body)) summaryEnd = states.length;
   }
+  if (summaryEnd > 0) return states.slice(0, summaryEnd);
   states.push(
     Object.freeze({
       ok: false,
@@ -252,9 +250,7 @@ function hasMatchingSecurityReceiptBody(
   headSha: string,
 ): boolean {
   if (typeof body !== "string" || body === "") return false;
-  if (!CODEX_SECURITY_RECEIPT_START_REGEX.test(body)) return false;
-  if (!CODEX_SECURITY_RECEIPT_CLEAN_REGEX.test(body)) return false;
-  const commitMatch = CODEX_SECURITY_RECEIPT_COMMIT_REGEX.exec(body);
+  const commitMatch = CODEX_CLEAN_SECURITY_RECEIPT_REGEX.exec(body);
   const prefix = commitMatch?.[1]?.toLowerCase() ?? "";
   return prefix.length >= 7 && headSha.startsWith(prefix);
 }
@@ -262,7 +258,7 @@ function hasMatchingSecurityReceiptBody(
 /**
  * Verify that a trusted `chatgpt-codex-connector[bot]` comment carries a clean
  * `codex-review-receipt:v1` Codex Security Review receipt matching `headSha`.
- * The receipt must open the comment.
+ * The comment must open with the whole receipt.
  */
 export function hasTrustedCleanCodexSecurityReceipt(params: {
   readonly comments: readonly CodexCommentInput[];

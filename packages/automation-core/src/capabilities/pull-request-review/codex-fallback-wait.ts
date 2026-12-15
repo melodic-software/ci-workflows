@@ -11,6 +11,7 @@ import {
 
 import {
   type CodexCommentInput,
+  type CodexReviewState,
   type CodexStageReviewState,
   extractCodexReviewStates,
 } from "./codex-comment-parser.ts";
@@ -251,21 +252,27 @@ export function evaluateCodexFallbackWaitStep(
     expectedBotUserId: params.expectedBotUserId ?? CODEX_BOT_USER_ID,
     expectedBotLogin: params.expectedBotLogin ?? CODEX_BOT_USER_LOGIN,
   });
-  const pendingReview = (stage: "code_review" | "security_review") => {
-    const reviews = states.map(({ state }) => state?.[stage]);
-    const unfinished = reviews.findIndex(
-      (review) => !isStageAtShaWithStatus(review, headSha, "completed"),
+  const needed = [
+    ...(params.needCodeReview ? (["code_review"] as const) : []),
+    ...(params.needSecurityReview ? (["security_review"] as const) : []),
+  ];
+  const isCompleted = (state: CodexReviewState | null | undefined) =>
+    needed.every((stage) =>
+      isStageAtShaWithStatus(state?.[stage], headSha, "completed"),
     );
-    return (
-      reviews.find((review) => review?.has_unresolved_findings) ??
-      reviews[Math.max(unfinished, 0)]
+  const newest = states[0]?.state;
+  const newestIsClean =
+    isCompleted(newest) &&
+    needed.every(
+      (stage) => !(newest?.[stage]?.has_unresolved_findings ?? true),
     );
-  };
+  const unfinished = states.find(({ state }) => !isCompleted(state));
+  const state = newestIsClean && unfinished ? unfinished.state : newest;
   return decidePendingWaitAction({
     headSha,
     comments,
-    state: pendingReview("security_review"),
-    codeState: pendingReview("code_review"),
+    state: state?.security_review,
+    codeState: state?.code_review,
     needCodeReview: params.needCodeReview,
     needSecurityReview: params.needSecurityReview,
     elapsedMs: nonNegativeNumber(params.elapsedMs, 0),
