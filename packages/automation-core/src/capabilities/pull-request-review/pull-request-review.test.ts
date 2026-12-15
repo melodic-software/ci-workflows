@@ -494,3 +494,72 @@ test("advisory spec-verify mode reports a spec failure without failing the verdi
     "spec-verify ended 'hold' (advisory: does not block)",
   ]);
 });
+
+test("advisory spec-verify mode never relaxes a code-review failure, a failed context, or a risk-prioritized hold", () => {
+  const advisoryWith = (
+    overrides: Partial<Parameters<typeof reducePrPipelineVerdicts>[0]>,
+  ) =>
+    reducePrPipelineVerdicts({
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: false,
+      runSecurityReview: false,
+      runSpecVerify: true,
+      specEnabled: true,
+      specSkip: false,
+      specMode: "advisory",
+      partitions: [],
+      expectedCoverageMode: "full",
+      specResult: "success",
+      specArtifactData: {
+        head_sha: HEAD_SHA,
+        verdict: "fail",
+        criteria_checked: [
+          {
+            status: "fail",
+            exit_code: 1,
+            proof_command: "node --test",
+            evidence: "1 failed",
+          },
+        ],
+      },
+      ...overrides,
+    });
+
+  const codeFail = advisoryWith({
+    runCodeReview: true,
+    partitions: [
+      {
+        id: "01",
+        partitionId: "partition-01",
+        requiredFilesReviewed: ["src/a.ts"],
+      },
+    ],
+    expectedCoverageMode: "partitioned",
+    codeVerdictsByPartition: {
+      "partition-01": {
+        data: {
+          head_sha: HEAD_SHA,
+          coverage_mode: "partitioned",
+          files_reviewed: ["src/a.ts"],
+          verdict: "fail",
+          findings: [],
+        },
+      },
+    },
+  });
+  assert.equal(codeFail.codeVerdict, "fail");
+  assert.equal(codeFail.pipelineOutcome, "fail");
+  assert.equal(codeFail.shouldSetFailed, true);
+
+  const ctxFail = advisoryWith({ ctxResult: "failure" });
+  assert.equal(ctxFail.pipelineOutcome, "fail");
+  assert.deepEqual(ctxFail.failureReasons, [
+    "resolve-pr-context ended with 'failure'",
+  ]);
+
+  const riskHold = advisoryWith({ expectedCoverageMode: "risk-prioritized" });
+  assert.equal(riskHold.pipelineOutcome, "hold");
+  assert.equal(riskHold.shouldSetFailed, true);
+});

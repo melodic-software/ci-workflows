@@ -1024,7 +1024,7 @@ test("publishPrVerdict posts an advisory spec failure without failing the check,
       },
       env: {
         REDUCED_JSON: JSON.stringify(reduced),
-        CTX_RESULT: "failure",
+        CTX_RESULT: "success",
         PR_NUMBER: "7",
         COMMENT_OUT: commentOut,
         COMMENTS_FILE: "",
@@ -1062,6 +1062,43 @@ test("publishPrVerdict posts an advisory spec failure without failing the check,
     assert.equal(blocking.created.length, 1);
     assert.equal(blocking.failed.length, 1);
     assert.match(blocking.failed[0], /spec-verify failed criteria check/u);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pr-verdict-comment-payload lists advisory spec reasons in the comment details", async () => {
+  const { runPrPayloadAction } = await loadEsm("stage-pr-payloads.mjs");
+  const dir = makeTemporaryDirectory("comment-advisory-");
+  const payloadFile = path.join(dir, "comment-payload.json");
+  try {
+    runPrPayloadAction("pr-verdict-comment-payload", {
+      REDUCED_JSON: JSON.stringify({
+        pipelineOutcome: "pass",
+        codeVerdict: "pass",
+        securityVerdict: "pass",
+        specStatus: "fail",
+        failureReasons: [],
+        holdReasons: [],
+        degradedReasons: [],
+        advisoryReasons: [
+          "spec-verify failed criteria check (advisory: does not block)",
+        ],
+        findingsSummary: [],
+      }),
+      HEAD_SHA: "abcdef123456",
+      COMMENT_PAYLOAD: payloadFile,
+    });
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.equal(payload.outcome, "pass");
+    assert.match(payload.summary, /spec=fail/u);
+    assert.deepEqual(payload.advisoryReasons, [
+      "spec-verify failed criteria check (advisory: does not block)",
+    ]);
+    assert.match(
+      payload.detailsBody,
+      /Advisory.*spec-verify failed criteria check \(advisory: does not block\)/u,
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
