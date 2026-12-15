@@ -328,15 +328,20 @@ for (const [name, author, closes] of [
   });
 }
 
-for (const [name, list] of [
-  ["missing", null],
-  ["not JSON", "{"],
-  ["of another shape", JSON.stringify({ version: 2, actors: [] })],
+for (const [name, list, error] of [
+  ["missing", null, /ENOENT/u],
+  ["not JSON", "{", /property name/u],
+  [
+    "of another shape",
+    JSON.stringify({ version: 2, actors: [] }),
+    /does not match its schema/u,
+  ],
 ]) {
   test(`unblock closes nothing when the trusted list is ${name}`, async () => {
     const closed = [];
     await assert.rejects(
       resolve({ PRRT_1: closable() }, (id) => closed.push(id), undefined, list),
+      error,
     );
     assert.deepEqual(closed, []);
   });
@@ -491,6 +496,10 @@ test("threads are closed in a job of their own that has no code and runs no agen
       "resolve-threads",
       "$/.github/actions/delete-lane-token",
     ],
+  );
+  assert.deepEqual(
+    [job, ...job.steps].map((part) => part["continue-on-error"] ?? false),
+    [...Array(job.steps.length).fill(false), true],
   );
   for (const { with: inputs } of job.steps) {
     assert.ok(!JSON.stringify(inputs ?? {}).includes("patch-artifact"));
