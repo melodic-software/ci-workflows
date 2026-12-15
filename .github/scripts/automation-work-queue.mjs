@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import process from "node:process";
+import { readIssueHold } from "./automation-issue-hold.mjs";
 import {
   getCandidateSkipReason,
   parseLatestFailureMarker,
@@ -11,10 +12,10 @@ import {
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
 export const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } }";
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
@@ -173,6 +174,27 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
   return issues;
 }
 
+/** Logs and returns whether an issue waits for a person. */
+export async function isIssueHeld({ github, repo, core, item }) {
+  const { reason } = await withBoundedRetry(() =>
+    readIssueHold({
+      github,
+      repo,
+      number: item.number,
+      author: item.author ?? item.user,
+      association: item.authorAssociation ?? item.author_association,
+    }),
+  ).catch((error) => ({
+    reason: `its changes could not be read (${error.message})`,
+  }));
+  if (reason) {
+    core?.warning?.(
+      `Work item #${item.number} is held for a person: ${reason}.`,
+    );
+  }
+  return reason !== "";
+}
+
 async function resolveExplicitCandidate({
   github,
   repo,
@@ -215,6 +237,7 @@ async function resolveExplicitCandidate({
   let labels = [];
   let size = "";
   let latestFailure = null;
+  let item = gqlIssue;
   if (gqlIssue) {
     issueNumber = gqlIssue.number ?? explicitNumber;
     workStatus = readIssueField(gqlIssue, "work status");
@@ -229,6 +252,7 @@ async function resolveExplicitCandidate({
         github.rest.issues.get({ ...repo, issue_number: explicitNumber }),
       )
     ).data;
+    item = issue;
     issueNumber = issue.number ?? explicitNumber;
     state =
       String(issue.state || "open")
@@ -254,6 +278,16 @@ async function resolveExplicitCandidate({
   const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
   if (skipReason) {
     core?.info?.(`Skipping explicit work item #${issueNumber}: ${skipReason}.`);
+    return [];
+  }
+  if (
+    await isIssueHeld({
+      github,
+      repo,
+      core,
+      item: { ...item, number: issueNumber },
+    })
+  ) {
     return [];
   }
   return [
@@ -352,6 +386,9 @@ export async function fetchCandidateQueue({
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
       if (skipReason) {
         core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
+        continue;
+      }
+      if (await isIssueHeld({ github, repo: context.repo, core, item })) {
         continue;
       }
       candidates.push({

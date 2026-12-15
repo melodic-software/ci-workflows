@@ -256,6 +256,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
+          IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && (inputs.issue-number || inputs.work-item-id) != '' }}
           SLOT_ID: ${{ steps.allocate.outputs.slot-id }}
           PRE_PUSH_SIMPLIFY: ${{ steps.config.outputs.inline-refine-enabled == 'true' || steps.config.outputs.pre-push-simplify == 'true' }}
           EXISTING_FIX_PIVOT: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}

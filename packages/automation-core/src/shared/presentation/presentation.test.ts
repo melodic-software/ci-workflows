@@ -293,9 +293,73 @@ test("issue body helpers format contract sections and sanitize comments cleanly"
       "<!-- hidden -->ping @maintainer\u2014hi",
       100,
     ),
-    "ping @\u200Bmaintainer-hi",
+    "ping @maintainer-hi",
   );
 });
+
+const NOTE = "[HTML comment removed]";
+for (const [name, body, expected] of [
+  ["a comment", "a<!-- x\ny -->b", `a${NOTE}b`],
+  ["several comments", "a<!-- x -->b<!-- y -->", `a${NOTE}b${NOTE}`],
+  ["a comment split by an invisible character", "a<!-​- x -->b", `a${NOTE}b`],
+  ["an empty comment", "a <!--> b <!---> c", `a ${NOTE} b ${NOTE} c`],
+  ["comments before any text", "<!-- x -->\n  <!-- y -->\nText", "Text"],
+  ["only comments", "<!-- x -->\n<!-- y -->\n", ""],
+  ["only an unclosed comment", "  <!-- x\n\nhidden", ""],
+  ["a comment after a non-breaking space", "\u00A0<!-- x -->", NOTE],
+  [
+    "an indented comment",
+    "- one\n  <!-- x -->\n- two",
+    `- one\n  ${NOTE}\n- two`,
+  ],
+  [
+    "a comment that never closes",
+    "Visible\n\n  <!-- hidden\n\nhidden",
+    "Visible\n\n  [unclosed HTML comment and all text after it removed]",
+  ],
+  ["a comment in a code span", "Match `<!-- x -->`.", `Match \`${NOTE}\`.`],
+  [
+    "a comment in a fence",
+    "```html\n<!-- x -->\n```\nend",
+    `\`\`\`html\n${NOTE}\n\`\`\`\nend`,
+  ],
+  ["a comment in indented code", "    <!-- x -->\n\nend", `${NOTE}\n\nend`],
+  [
+    "a fence that its list ends",
+    "- ```\n<!-- x -->\nend",
+    `- \`\`\`\n${NOTE}\nend`,
+  ],
+  [
+    "code without comments",
+    "Use `a --> b` and `@types/node`.",
+    "Use `a --> b` and `@types/node`.",
+  ],
+] as const) {
+  test(`sanitizeBoundedWorkItemComment handles ${name}`, () => {
+    assert.equal(sanitizeBoundedWorkItemComment(body), expected);
+  });
+}
+
+test("sanitizeBoundedWorkItemComment cuts long text between whole characters", () => {
+  for (const pad of ["", "x"]) {
+    const cut = sanitizeBoundedWorkItemComment(
+      `${pad}${"\u{1F600}".repeat(50)}`,
+      40,
+    );
+    assert.ok(cut.length <= 40);
+    assert.ok(cut.endsWith("..."));
+    assert.doesNotMatch(cut, /\p{Surrogate}/u);
+  }
+});
+
+for (const unit of ["<!--", "x<!--", "<!-->", "x<!-- -->", " \n<!-->", "-->"]) {
+  test(`sanitizeBoundedWorkItemComment stays fast on repeated ${unit}`, () => {
+    const body = `\u{1F534}${unit.repeat(65_000 / unit.length)}`;
+    const started = performance.now();
+    sanitizeBoundedWorkItemComment(body);
+    assert.ok(performance.now() - started < 500);
+  });
+}
 
 test("renderStickyCard bounds the body under the GitHub comment limit and marks the cut", () => {
   const short = renderPrVerdictComment({
