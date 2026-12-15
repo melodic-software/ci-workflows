@@ -16,6 +16,7 @@ import {
   finalizeBatchResult,
   readBatchSteps,
 } from "./commands/batch.ts";
+import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
 import {
   MAX_HARNESS_PROBLEMS,
   readHarnessProblems,
@@ -199,4 +200,38 @@ test("zeroTurnErrorLines logs harness problems only for a failed run with no tur
   assert.deepEqual(zeroTurnErrorLines({ ...base, turnsUsed: 2 }), []);
   assert.deepEqual(zeroTurnErrorLines({ ...base, isSuccess: true }), []);
   assert.deepEqual(zeroTurnErrorLines({ ...base, handoff: true }), []);
+});
+
+test("handleAwaitCodexFallback emits openai-provider-disabled when provider disabled flags are set", async () => {
+  const baseCtx = {
+    command: "await-codex-fallback" as const,
+    workspaceDir: "/repo",
+    bundledRoot: "/repo",
+    configPath: "automation.json",
+    stage: "",
+    promptFile: "",
+    jsonSchemaFile: "",
+    allowWorkspaceOverride: false,
+    promoteStaleVerifiers: false,
+    payloadFile: "",
+    warn: () => {},
+  };
+
+  const legacyPayload = await handleAwaitCodexFallback({
+    ...baseCtx,
+    payload: { codexProviderDisabled: true },
+  });
+  assert.equal(
+    legacyPayload.outputs["wait-reason"],
+    "openai-provider-disabled",
+  );
+
+  const canonicalPayload = await handleAwaitCodexFallback({
+    ...baseCtx,
+    payload: { openaiProviderDisabled: true },
+  });
+  assert.equal(
+    canonicalPayload.outputs["wait-reason"],
+    "openai-provider-disabled",
+  );
 });

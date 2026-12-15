@@ -14,6 +14,7 @@
     "./config": "./src/shared/configuration/index.ts",
     "./types": "./src/shared/kernel/index.ts",
     "./agent-execution": "./src/shared/agent-execution/index.ts",
+    "./execution-classifier": "./src/shared/agent-execution/execution-classifier.mts",
     "./secrets": "./src/shared/secrets/index.ts",
     "./telemetry": "./src/shared/telemetry/index.ts"
   },
