@@ -238,7 +238,7 @@ test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates on
   ]);
 });
 
-test("spec-verify soundness rejects empty criteria or missing evidence on pass", () => {
+test("spec-verify soundness rejects empty criteria, missing evidence or a non-zero exit code on pass", () => {
   assert.throws(
     () =>
       assertSoundSpecVerifyArtifact(
@@ -265,6 +265,25 @@ test("spec-verify soundness rejects empty criteria or missing evidence on pass",
         HEAD_SHA,
       ),
     SoundnessViolationError,
+  );
+  assert.throws(
+    () =>
+      assertSoundSpecVerifyArtifact(
+        {
+          head_sha: HEAD_SHA,
+          verdict: "pass",
+          criteria_checked: [
+            {
+              status: "pass",
+              exit_code: 1,
+              proof_command: "node --test",
+              evidence: "5 passed",
+            },
+          ],
+        },
+        HEAD_SHA,
+      ),
+    /carried non-zero exit_code 1/u,
   );
   const valid = assertSoundSpecVerifyArtifact(
     {

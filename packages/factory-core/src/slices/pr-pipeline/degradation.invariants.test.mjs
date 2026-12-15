@@ -445,6 +445,38 @@ test("FSM invariant: reducePrPipelineVerdicts exhaustive 1,200-state 3-tier degr
   assert.equal(statesChecked, 1200);
 });
 
+test("a spec-verify pass counts only when every criterion exits 0", () => {
+  for (const [exitCode, specStatus] of [
+    [0, "pass"],
+    [1, "hold"],
+  ]) {
+    const result = reducePrPipelineVerdicts({
+      headSha: SHA_A,
+      ctxResult: "success",
+      stage: "spec-verify",
+      runCodeReview: false,
+      runSecurityReview: false,
+      runSpecVerify: true,
+      specEnabled: true,
+      specSkip: false,
+      shards: ONE_SHARD,
+      expectedCoverageMode: "full",
+      specResult: "success",
+      specArtifactData: {
+        head_sha: SHA_A,
+        verdict: "pass",
+        criteria_checked: [
+          { status: "pass", exit_code: 0, proof_command: "npm test" },
+          { status: "pass", exit_code: exitCode, proof_command: "npm test" },
+        ],
+      },
+      isSameRepo: true,
+    });
+    assert.equal(result.specStatus, specStatus);
+    assert.equal(result.verifyHold, specStatus !== "pass");
+  }
+});
+
 test("FSM invariant: evaluatePrReadiness exhaustive 1,440-state soundness and terminal classification proof", () => {
   const states = /** @type {const} */ (["OPEN", "CLOSED", "MERGED"]);
   const mergeables = /** @type {const} */ ([
