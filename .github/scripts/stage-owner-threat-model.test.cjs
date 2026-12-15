@@ -48,7 +48,10 @@ function writeFile(file, text) {
   fs.writeFileSync(file, text);
 }
 
-async function stageArtifacts(root, { model, partitions = [] }) {
+async function stageArtifacts(
+  root,
+  { model, partitions = [], baseRef = "main", defaultBranch = "main" },
+) {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const contextDir = path.join(root, "pr-context");
   const partitionsDir = path.join(root, "pr-partitions");
@@ -60,8 +63,20 @@ async function stageArtifacts(root, { model, partitions = [] }) {
     OWNER_THREAT_MODEL_FILE: model,
     CONTEXT_DIR: contextDir,
     PARTITIONS_OUT_DIR: partitionsDir,
+    BASE_REF: baseRef,
+    DEFAULT_BRANCH: defaultBranch,
   });
   return { contextDir, partitionsDir };
+}
+
+function stagedTexts({ contextDir, partitionsDir }, partitions) {
+  return [
+    contextDir,
+    partitionsDir,
+    ...partitions.map((id) => path.join(partitionsDir, id)),
+  ].map((dir) =>
+    fs.readFileSync(path.join(dir, "owner-threat-model.md"), "utf8"),
+  );
 }
 
 test("owner threat model staging copies the base file, or the fallback when absent or a symlink", async () => {
@@ -94,6 +109,44 @@ test("owner threat model staging copies the base file, or the fallback when abse
       );
     }
   }
+});
+
+test("owner threat model staging trusts the base copy only when the PR targets the default branch", async () => {
+  const tmpDir = makeTemporaryDirectory("owner-threat-model-retarget-");
+  const model = path.join(tmpDir, "owner-threat-model.md");
+  fs.writeFileSync(model, TRUSTED);
+
+  for (const [baseRef, defaultBranch, expected] of [
+    ["main", "main", TRUSTED],
+    ["feature/unprotected", "main", FALLBACK],
+    ["", "main", FALLBACK],
+    ["main", "", FALLBACK],
+  ]) {
+    const root = makeTemporaryDirectory("owner-threat-model-retarget-case-");
+    const staged = await stageArtifacts(root, {
+      model,
+      partitions: ["01"],
+      baseRef,
+      defaultBranch,
+    });
+    assert.deepEqual(
+      stagedTexts(staged, ["01"]),
+      [expected, expected, expected],
+      `${baseRef} vs ${defaultBranch}`,
+    );
+  }
+
+  const stagingStep = readWorkflow("review-pull-request.yml").jobs[
+    "resolve-pr-context"
+  ].steps.find((s) => s.name === "Stage trusted base owner threat model");
+  assert.equal(
+    stagingStep.env.BASE_REF,
+    "$" + "{{ github.event.pull_request.base.ref }}",
+  );
+  assert.equal(
+    stagingStep.env.DEFAULT_BRANCH,
+    "$" + "{{ github.event.repository.default_branch }}",
+  );
 });
 
 test("owner threat model staging leaves a missing partitions dir alone and fails without a context dir", async () => {
@@ -139,7 +192,14 @@ test("agent leg clears a checked-out .automation-context before staging the arti
   assert.equal(fs.existsSync(path.join(work, ".automation-context")), false);
 });
 
-test("agent leg refuses a symlinked .automation-context or a symlink inside it", () => {
+test("agent leg removes a symlinked .automation-context, or one holding a symlink, without failing or following it", async () => {
+  const base = makeTemporaryDirectory("agent-context-link-base-");
+  const model = path.join(base, "owner-threat-model.md");
+  fs.writeFileSync(model, TRUSTED);
+  const { partitionsDir } = await stageArtifacts(base, {
+    model,
+    partitions: ["01"],
+  });
   const outside = makeTemporaryDirectory("agent-context-outside-");
   writeFile(path.join(outside, "owner-threat-model.md"), ATTACKER);
 
@@ -150,14 +210,50 @@ test("agent leg refuses a symlinked .automation-context or a symlink inside it",
   fs.symlinkSync(outside, path.join(nestedLink, ".automation-context", "01"));
 
   for (const work of [rootLink, nestedLink]) {
-    const run = runStep("Clear checked-out automation context", work);
-    assert.notEqual(run.status, 0, `expected refusal in ${work}`);
-    assert.match(run.stderr, /symlink/u);
+    const cleared = runStep("Clear checked-out automation context", work);
+    assert.equal(cleared.status, 0, cleared.stderr);
+    assert.equal(fs.existsSync(path.join(work, ".automation-context")), false);
+    fs.cpSync(partitionsDir, path.join(work, ".automation-context"), {
+      recursive: true,
+    });
+    const flat = runStep("Flatten partition context directory", work, {
+      SUBDIR: "01",
+    });
+    assert.equal(flat.status, 0, flat.stderr);
+    assert.equal(
+      fs.readFileSync(
+        path.join(work, ".automation-context", "owner-threat-model.md"),
+        "utf8",
+      ),
+      TRUSTED,
+    );
   }
   assert.equal(
     fs.readFileSync(path.join(outside, "owner-threat-model.md"), "utf8"),
     ATTACKER,
   );
+});
+
+test("factory agent leg clears a checked-out .factory-context before staging the artifact", () => {
+  const steps = readWorkflow("_agent-leg.yml").jobs["run-agent-leg"].steps;
+  const names = steps.map((s) => s.name);
+  const clearAt = names.indexOf("Clear checked-out factory context");
+  assert.ok(clearAt > names.indexOf("Check out target repository"));
+  assert.ok(clearAt < names.indexOf("Stage lane context artifact"));
+  const clear = steps[clearAt];
+  assert.equal(clear.if, undefined);
+
+  const work = makeTemporaryDirectory("factory-context-clear-");
+  writeFile(
+    path.join(work, ".factory-context", "owner-threat-model.md"),
+    ATTACKER,
+  );
+  const run = spawnSync("bash", ["-c", clear.run], {
+    cwd: work,
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(fs.existsSync(path.join(work, ".factory-context")), false);
 });
 
 test("a head-planted partition owner threat model never beats the trusted copy", async () => {

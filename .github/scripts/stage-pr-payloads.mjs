@@ -174,9 +174,12 @@ export function runPrPayloadAction(kind, env = process.env) {
     const source =
       env.OWNER_THREAT_MODEL_FILE || "docs/review/owner-threat-model.md";
     const stat = fs.lstatSync(source, { throwIfNoEntry: false });
-    const content = stat?.isFile()
-      ? fs.readFileSync(source)
-      : "No owner threat model is defined on the base branch.\n";
+    const targetsDefaultBranch =
+      Boolean(env.BASE_REF) && env.BASE_REF === env.DEFAULT_BRANCH;
+    const content =
+      targetsDefaultBranch && stat?.isFile()
+        ? fs.readFileSync(source)
+        : "No owner threat model is defined on the base branch.\n";
     if (!env.CONTEXT_DIR || !fs.existsSync(env.CONTEXT_DIR)) {
       throw new Error(
         `CONTEXT_DIR does not exist: ${env.CONTEXT_DIR || "(unset)"}`,
