@@ -490,6 +490,7 @@ for (const formula of [
   "$$\na % b\n$$",
   "$a\\$ \\color{white}{b}$",
   "$a \\\\*[-900em] b$",
+  "$a &copy; b$",
   "`$$`\n\n$$\n\\color{white}{b}\n$$",
   "$\\color{white}{b}$\u504F",
   "$\u00A0\\color{white}{b}$",

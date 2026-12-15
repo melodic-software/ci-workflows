@@ -233,7 +233,7 @@ const mayHideText = (formula: string): boolean => {
     (command, name) =>
       name === undefined || FORMULA_COMMANDS.has(name) ? " " : command,
   );
-  return /[\\%]/u.test(rest);
+  return /[\\%]|&(?!(?:lt|gt|amp);)(?:#|[a-z][a-z0-9]{0,30};)/iu.test(rest);
 };
 
 /**
