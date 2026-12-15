@@ -9,6 +9,7 @@ import process from "node:process";
 import {
   CODEX_BOT_USER_ID,
   CODEX_BOT_USER_LOGIN,
+  CODEX_REQUEST_AUTHOR_LOGIN,
   DEFAULT_MAX_WAIT_MS,
   DEFAULT_POLL_INTERVAL_MS,
   evaluateCodexFallbackWaitStep,
@@ -201,15 +202,13 @@ export async function handleAwaitCodexFallback(
 
     for (let step = 0; step <= MAX_REQUESTS_PER_POLL; step += 1) {
       const elapsedMs = Math.max(0, now() - startedAtMs);
-      const syntheticLocal = localRequestBodies
-        .filter((body) => !comments.some((c) => c.body.includes(body)))
-        .map((body) => ({
-          id: -1,
-          body,
-          created_at: "",
-          updated_at: "",
-          user: { id: 0, login: "", type: "" },
-        }));
+      const syntheticLocal = localRequestBodies.map((body) => ({
+        id: -1,
+        body,
+        created_at: "",
+        updated_at: "",
+        user: { id: 0, login: CODEX_REQUEST_AUTHOR_LOGIN, type: "Bot" },
+      }));
       const decision = evaluateCodexFallbackWaitStep({
         headSha,
         comments: [...comments, ...syntheticLocal],

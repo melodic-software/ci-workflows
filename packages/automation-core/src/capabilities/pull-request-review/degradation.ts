@@ -8,6 +8,7 @@
  */
 
 import { evaluateCodexFallbackForStage } from "./codex-fallback.ts";
+import { describeCodexRejection } from "./codex-rejection.ts";
 import type {
   CodexFallbackInput,
   DegradationContextInput,
@@ -172,6 +173,7 @@ function evaluateFallbackTier3Degradation(params: {
   readonly decisionEligible: boolean;
   readonly decisionHasUnresolvedFindings: boolean;
   readonly decisionReason: string;
+  readonly codexRejection: string;
   readonly emptyFastPath: boolean;
   readonly hasNonMissingFailure: boolean;
   readonly isSameRepo: boolean;
@@ -196,7 +198,9 @@ function evaluateFallbackTier3Degradation(params: {
   });
   if (tier3.degraded) {
     if (params.degradedReasons && tier3.reason) {
-      params.degradedReasons.push(tier3.reason);
+      params.degradedReasons.push(
+        [tier3.reason, params.codexRejection].filter(Boolean).join("; "),
+      );
     }
     return { verdict: "skip", provenance: tier3.provenance };
   }
@@ -252,6 +256,7 @@ function applyFallbackHierarchy(params: {
     decisionEligible: decision.eligible,
     decisionHasUnresolvedFindings: decision.hasUnresolvedFindings,
     decisionReason: decision.reason,
+    codexRejection: describeCodexRejection(decision),
     emptyFastPath: params.emptyFastPath,
     hasNonMissingFailure: params.laneResult.hasNonMissingFailure,
     isSameRepo: Boolean(params.degradation?.isSameRepo ?? params.isSameRepo),
