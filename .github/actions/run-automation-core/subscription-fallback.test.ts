@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { executeCommandAsync } from "./cli.ts";
 
 const { makeTemporaryDirectory } = createRequire(import.meta.url)(
@@ -20,25 +20,37 @@ const CREDENTIALS = [
   "GEMINI_API_KEY",
   "OPENAI_API_KEY",
 ];
+const stopped = (status: number, text: string) => ({
+  type: "result",
+  subtype: "success",
+  is_error: true,
+  api_error_status: status,
+  result: text,
+});
 const DONE = { type: "result", subtype: "success", num_turns: 1, result: "ok" };
 
 interface Setup {
   readonly credentialKind: string;
   readonly env: Readonly<Record<string, string>>;
-  readonly payload?: Readonly<Record<string, string>>;
+  readonly payload?: Readonly<Record<string, string | boolean>>;
   readonly result?: object;
 }
 
-async function signIn(t: TestContext, setup: Setup) {
+async function signIn(setup: Setup) {
   const saved = new Map(CREDENTIALS.map((name) => [name, process.env[name]]));
   const write = process.stderr.write;
-  t.after(() => {
+  try {
+    return await invoke(setup);
+  } finally {
     process.stderr.write = write;
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
-  });
+  }
+}
+
+async function invoke(setup: Setup) {
   for (const name of CREDENTIALS) delete process.env[name];
   Object.assign(process.env, setup.env);
   let log = "";
@@ -47,7 +59,7 @@ async function signIn(t: TestContext, setup: Setup) {
     return true;
   }) as typeof process.stderr.write;
 
-  const tmp: string = makeTemporaryDirectory("subscription-fallback-", t);
+  const tmp: string = makeTemporaryDirectory("subscription-fallback-");
   const promptPath = path.join(tmp, "prompt.md");
   writeFileSync(promptPath, "Review.");
   const runs: Readonly<Record<string, string | undefined>>[] = [];
@@ -58,7 +70,7 @@ async function signIn(t: TestContext, setup: Setup) {
     runProcess: async (_command, _args, options) => {
       runs.push(options.env);
       return {
-        exitCode: setup.result === undefined ? 0 : 1,
+        exitCode: (setup.result ?? DONE) === DONE ? 0 : 1,
         stdout: JSON.stringify(setup.result ?? DONE),
         stderr: "",
         timedOut: false,
@@ -73,7 +85,6 @@ async function signIn(t: TestContext, setup: Setup) {
       ...setup.payload,
     },
   });
-  process.stderr.write = write;
   return { outputs, runs, notices: log.match(/^::notice::.*$/gmu) ?? [], log };
 }
 
@@ -81,8 +92,8 @@ for (const [name, env] of [
   ["no API key", {}],
   ["a blank API key", { ANTHROPIC_API_KEY: " " }],
 ] as const) {
-  test(`an api-key run with ${name} uses the subscription token`, async (t) => {
-    const { outputs, runs, notices, log } = await signIn(t, {
+  test(`an api-key run with ${name} uses the subscription token`, async () => {
+    const { outputs, runs, notices, log } = await signIn({
       credentialKind: "api-key",
       env: { ...env, CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
     });
@@ -97,31 +108,49 @@ for (const [name, env] of [
   });
 }
 
-test("an api-key run uses the API key it was passed, even when it is rejected", async (t) => {
-  const rejected = {
-    type: "result",
-    subtype: "success",
-    is_error: true,
-    api_error_status: 401,
-    result: "401 unauthorized",
-  };
-  for (const result of [undefined, rejected]) {
-    const { outputs, runs, notices } = await signIn(t, {
+for (const [name, result, failureClass, handoffReason] of [
+  ["that works", DONE, "", ""],
+  ["that is rejected", stopped(401, "401 unauthorized"), "auth", "auth"],
+  [
+    "that is out of credit",
+    stopped(400, "Credit balance is too low"),
+    "credit-stop",
+    "credit-stop",
+  ],
+] as const) {
+  test(`an api-key run with an API key ${name} uses only that key`, async () => {
+    const { outputs, runs, notices } = await signIn({
       credentialKind: "api-key",
       env: { ANTHROPIC_API_KEY: API_KEY, CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
-      ...(result === undefined ? {} : { result }),
+      payload: { fallbackReady: true },
+      result,
     });
-    assert.equal(outputs.outcome, result === undefined ? "success" : "failure");
+    assert.equal(outputs["failure-class"] ?? "", failureClass);
+    assert.equal(outputs["handoff-reason"] ?? "", handoffReason);
+    assert.equal(String(outputs.handoff), String(handoffReason !== ""));
     assert.equal(outputs.credential, "ANTHROPIC_API_KEY");
     assert.equal(runs.length, 1);
     assert.equal(runs[0]?.ANTHROPIC_API_KEY, API_KEY);
     assert.equal(runs[0]?.CLAUDE_CODE_OAUTH_TOKEN, undefined);
     assert.deepEqual(notices, []);
-  }
+  });
+}
+
+test("an api-key run on the subscription token hands off at a limit", async () => {
+  const { outputs, runs } = await signIn({
+    credentialKind: "api-key",
+    env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
+    payload: { fallbackReady: true, harness: "claude-code" },
+    result: stopped(429, "429 too many requests"),
+  });
+  assert.equal(runs.length, 1);
+  assert.equal(outputs.credential, "CLAUDE_CODE_OAUTH_TOKEN");
+  assert.equal(String(outputs.handoff), "true");
+  assert.equal(outputs["handoff-reason"], "limit-stop");
 });
 
-test("an api-key run uses a credential of the caller's own first", async (t) => {
-  const { runs, notices } = await signIn(t, {
+test("an api-key run uses a credential of the caller's own first", async () => {
+  const { runs, notices } = await signIn({
     credentialKind: "api-key",
     env: { AGENT_CREDENTIAL: OTHER_TOKEN, CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
   });
@@ -129,8 +158,8 @@ test("an api-key run uses a credential of the caller's own first", async (t) => 
   assert.deepEqual(notices, []);
 });
 
-test("a subscription run never gets the API key", async (t) => {
-  const { outputs, runs, notices } = await signIn(t, {
+test("a subscription run never gets the API key", async () => {
+  const { outputs, runs, notices } = await signIn({
     credentialKind: "subscription",
     env: { ANTHROPIC_API_KEY: API_KEY, CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
   });
@@ -141,6 +170,10 @@ test("a subscription run never gets the API key", async (t) => {
 
 const REFUSED: readonly [string, Setup][] = [
   ["an api-key run with no credential", { credentialKind: "api-key", env: {} }],
+  [
+    "an api-key run with a blank subscription token",
+    { credentialKind: "api-key", env: { CLAUDE_CODE_OAUTH_TOKEN: " " } },
+  ],
   [
     "a subscription run with only an API key",
     { credentialKind: "subscription", env: { ANTHROPIC_API_KEY: API_KEY } },
@@ -199,8 +232,8 @@ const REFUSED: readonly [string, Setup][] = [
 ];
 
 for (const [name, setup] of REFUSED) {
-  test(`${name} fails at sign-in`, async (t) => {
-    const { outputs, runs, notices } = await signIn(t, setup);
+  test(`${name} fails at sign-in`, async () => {
+    const { outputs, runs, notices } = await signIn(setup);
     assert.equal(outputs.outcome, "failure");
     assert.equal(outputs["failure-class"], "auth");
     assert.equal(runs.length, 0);
