@@ -113,8 +113,8 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
       contextFile,
       JSON.stringify({
         unresolvedThreads: [
-          { id: "bot-1", outdated: true, authorLogin: "github-actions[bot]" },
-          { id: "human-1", outdated: false, authorLogin: "reviewer" },
+          { id: "bot-1", autoResolvable: true, authorLogin: "claude" },
+          { id: "human-1", autoResolvable: false, authorLogin: "reviewer" },
         ],
       }),
       "utf8",
@@ -122,7 +122,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
     const valRes = await executeCommandAsync({
       command: "validate-resolved-threads",
       workspaceDir: tmp,
-      payload: { outputFile, contextFile, hasPatch: true, pushed: true },
+      payload: { outputFile, contextFile },
     });
     assert.equal(valRes.outputs["rejected-thread-count"], "1");
     assert.deepEqual(

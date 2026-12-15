@@ -277,7 +277,7 @@ jobs:
   push-unblock:
     name: Push Unblock
     needs: [resolve-unblock, unblock-pr]
-    if: ${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.structured-output-artifact != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+    if: ${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.structured-output-artifact != '' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -312,6 +312,7 @@ jobs:
           path: ${{ runner.temp }}/unblock-out
 
       - name: Download exported unblock patch
+        if: ${{ needs.unblock-pr.outputs.patch-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.unblock-pr.outputs.patch-artifact }}
@@ -324,9 +325,21 @@ jobs:
           name: ${{ needs.resolve-unblock.outputs.context-artifact }}
           path: ${{ runner.temp }}/unblock-context
 
+      - name: Validate allowlisted review threads
+        id: validate-threads
+        continue-on-error: true
+        uses: $/.github/actions/run-automation-core
+        env:
+          AUTOMATION_UNBLOCK_OUTPUT_FILE: ${{ runner.temp }}/unblock-out/${{ needs.unblock-pr.outputs.structured-output-artifact }}
+          AUTOMATION_UNBLOCK_CONTEXT_FILE: ${{ runner.temp }}/unblock-context/context.json
+          AUTOMATION_UNBLOCK_HAS_PATCH: ${{ needs.unblock-pr.outputs.patch-artifact != '' }}
+        with:
+          command: validate-resolved-threads
+          write-summary: 'false'
+
       - name: Mint OIDC branch push token
         id: mint
-        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ (needs.unblock-pr.outputs.patch-artifact != '' || (steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]')) && inputs.broker-url != '' && inputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ inputs.broker-url }}
@@ -337,6 +350,7 @@ jobs:
 
       - name: Apply exported patch and create verified commit
         id: push
+        if: ${{ needs.unblock-pr.outputs.patch-artifact != '' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.resolve-unblock.outputs.head-ref }}
@@ -348,26 +362,16 @@ jobs:
           structured-output-file: ${{ runner.temp }}/unblock-out/${{ needs.unblock-pr.outputs.structured-output-artifact }}
           enforce-restricted-paths: 'true'
 
-      - name: Validate allowlisted review threads
-        id: validate-threads
-        if: ${{ steps.push.outputs.rejected-reason == '' }}
-        uses: $/.github/actions/run-automation-core
-        env:
-          AUTOMATION_UNBLOCK_OUTPUT_FILE: ${{ runner.temp }}/unblock-out/${{ needs.unblock-pr.outputs.structured-output-artifact }}
-          AUTOMATION_UNBLOCK_CONTEXT_FILE: ${{ runner.temp }}/unblock-context/context.json
-          AUTOMATION_UNBLOCK_HAS_PATCH: ${{ needs.unblock-pr.outputs.patch-artifact != '' }}
-          AUTOMATION_UNBLOCK_PUSHED: ${{ steps.push.outputs.pushed == 'true' }}
-        with:
-          command: validate-resolved-threads
-          write-summary: 'false'
-
       - name: Resolve allowlisted review threads
         id: resolve-threads
-        if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' }}
+        if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}
         uses: $/.github/actions/run-automation-script
         env:
           VALIDATED_THREADS_JSON: ${{ steps.validate-threads.outputs.validated-threads-json }}
           REJECTED_THREAD_COUNT: ${{ steps.validate-threads.outputs.rejected-thread-count }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          EXPECTED_HEAD_SHA: ${{ steps.push.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}
+          UNBLOCK_CONTEXT_FILE: ${{ runner.temp }}/unblock-context/context.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: unblock:resolve-threads

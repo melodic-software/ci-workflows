@@ -40,6 +40,7 @@ export function normalizeReviewThreads(
       ...(typeof rec.authorLogin === "string"
         ? { authorLogin: rec.authorLogin }
         : {}),
+      autoResolvable: rec.autoResolvable === true,
     });
   }
   return threads;
@@ -79,17 +80,26 @@ function normalizeRequestedThreadEntries(
 function validateThreadOutputAgainstContext(params: {
   readonly outputObj: Readonly<Record<string, unknown>>;
   readonly unresolvedThreads: readonly AnnotatedReviewThread[];
-  readonly allowNonOutdatedBotThreads: boolean;
   readonly hasPatch: boolean;
-  readonly pushed: boolean;
-  readonly checkPatchAndPush: boolean;
 }): {
   readonly accepted: readonly { readonly id: string; readonly reply: string }[];
   readonly rejected: readonly string[];
   readonly skippedReason: string;
 } {
-  if (params.checkPatchAndPush && (!params.hasPatch || !params.pushed)) {
-    return { accepted: [], rejected: [], skippedReason: "no-patch-pushed" };
+  if (params.outputObj.status === "needs-human") {
+    return { accepted: [], rejected: [], skippedReason: "needs-human" };
+  }
+  const changedFiles = params.outputObj.changed_files;
+  if (
+    !params.hasPatch &&
+    Array.isArray(changedFiles) &&
+    changedFiles.length > 0
+  ) {
+    return {
+      accepted: [],
+      rejected: [],
+      skippedReason: "changes-without-patch",
+    };
   }
   if (params.outputObj.verification_passed !== true) {
     return {
@@ -98,14 +108,16 @@ function validateThreadOutputAgainstContext(params: {
       skippedReason: "verification-not-passed",
     };
   }
-  const allowlist = evaluateAutoResolvableThreads(params.unresolvedThreads, {
-    allowNonOutdatedBotThreads: params.allowNonOutdatedBotThreads,
-  });
+  const allowlist = evaluateAutoResolvableThreads(params.unresolvedThreads);
   const allowedSet = new Set(allowlist.autoResolvableThreadIds);
   const requested = normalizeRequestedThreadEntries(
     params.outputObj.resolved_threads,
   );
-  const accepted = requested.filter((entry) => allowedSet.has(entry.id));
+  const accepted = requested.filter(
+    (entry, index) =>
+      allowedSet.has(entry.id) &&
+      requested.findIndex(({ id }) => id === entry.id) === index,
+  );
   const rejected = requested
     .filter((entry) => !allowedSet.has(entry.id))
     .map((entry) => entry.id);
@@ -153,21 +165,13 @@ export function handleValidateResolvedThreads(
       string,
       unknown
     >;
-    const hasPatch =
-      typeof payload.hasPatch === "boolean"
-        ? payload.hasPatch
-        : process.env.AUTOMATION_UNBLOCK_HAS_PATCH === "true";
-    const pushed =
-      typeof payload.pushed === "boolean"
-        ? payload.pushed
-        : process.env.AUTOMATION_UNBLOCK_PUSHED === "true";
     const result = validateThreadOutputAgainstContext({
       outputObj,
       unresolvedThreads: normalizeReviewThreads(context.unresolvedThreads),
-      allowNonOutdatedBotThreads: Boolean(payload.allowNonOutdatedBotThreads),
-      hasPatch,
-      pushed,
-      checkPatchAndPush: true,
+      hasPatch:
+        typeof payload.hasPatch === "boolean"
+          ? payload.hasPatch
+          : process.env.AUTOMATION_UNBLOCK_HAS_PATCH === "true",
     });
     return {
       outputs: {
@@ -188,10 +192,7 @@ export function handleValidateResolvedThreads(
     const result = validateThreadOutputAgainstContext({
       outputObj: payload.output as Record<string, unknown>,
       unresolvedThreads: normalizeReviewThreads(payload.unresolvedThreads),
-      allowNonOutdatedBotThreads: Boolean(payload.allowNonOutdatedBotThreads),
       hasPatch: Boolean(payload.hasPatch),
-      pushed: Boolean(payload.pushed),
-      checkPatchAndPush: false,
     });
     return {
       outputs: {

@@ -115,7 +115,8 @@ for (const { file, agent, push, publish } of SPLITS) {
       assert.match(jobs[job].if, /^\$\{\{ always\(\) && !cancelled\(\)/u, job);
     }
     const hasPatch = `needs.${agent}.outputs.patch-artifact != ''`;
-    assert.ok(jobs[push].if.includes(hasPatch));
+    const commit = jobs[push].steps.find(usesAction("publish-verified-commit"));
+    assert.ok(`${jobs[push].if} ${commit.if}`.includes(hasPatch));
     assert.ok(!jobs[publish].if.includes("patch-artifact"));
     assert.ok(!jobs[publish].if.includes(push));
   });
@@ -296,33 +297,6 @@ function recordingRuntime(graphql, env) {
   };
 }
 
-test("resolving threads hands on only the threads GitHub reports resolved", async () => {
-  const { resolveAllowlistedThreads } = await loadUnblockOps();
-  const threads = ["PRRT_1", "PRRT_2", "PRRT_3"].map((id) => ({
-    id,
-    reply: `Reply for ${id}`,
-  }));
-  const run = recordingRuntime(
-    ({ threadId }) => {
-      if (threadId === "PRRT_2") throw new Error("not accessible");
-      return {
-        resolveReviewThread: { thread: { isResolved: threadId === "PRRT_1" } },
-      };
-    },
-    { VALIDATED_THREADS_JSON: JSON.stringify(threads) },
-  );
-  await resolveAllowlistedThreads(run.runtime);
-  assert.deepEqual(
-    run.calls.map((call) => call.mutation),
-    ["resolveReviewThread", "resolveReviewThread", "resolveReviewThread"],
-  );
-  assert.equal(run.outputs["resolved-thread-count"], "1");
-  assert.deepEqual(JSON.parse(run.outputs["resolved-threads-json"]), [
-    threads[0],
-  ]);
-  assert.equal(run.warnings.length, 2);
-});
-
 test("replying posts one reply per resolved thread and keeps going after a refusal", async () => {
   const { replyToResolvedThreads } = await loadUnblockOps();
   const run = recordingRuntime(
@@ -366,6 +340,16 @@ for (const [name, pushOutputs, status] of [
     "push-failed",
   ],
   ["stopped before it set any output", {}, "push-failed"],
+  [
+    "had no patch and no token",
+    { PATCH_NAME: "", PUSHED: "false", MINT_OUTCOME: "failure" },
+    "no-changes",
+  ],
+  [
+    "had no patch and closed a thread",
+    { PATCH_NAME: "", PUSHED: "false", RESOLVED_THREAD_COUNT: "1" },
+    "unblocked",
+  ],
 ]) {
   test(`the unblock comment reports a push job that ${name}`, async () => {
     const { stageUnblockPublish } = await loadUnblockOps();

@@ -8,6 +8,23 @@ const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
   }
 }`;
 
+const THREAD_QUERY = `query($threadId: ID!) {
+  node(id: $threadId) {
+    ... on PullRequestReviewThread {
+      isResolved isOutdated
+      pullRequest { number headRefOid repository { nameWithOwner } }
+      comments(first: 100) {
+        totalCount
+        nodes {
+          body lastEditedAt
+          author { __typename login }
+          editor { __typename login }
+        }
+      }
+    }
+  }
+}`;
+
 const RESOLVE_MUTATION = `mutation($threadId: ID!) {
   resolveReviewThread(input: { threadId: $threadId }) {
     thread { id isResolved }
@@ -58,8 +75,53 @@ export function sanitizeFallback(value, maxLen) {
     .slice(0, maxLen);
 }
 
+/** A `severity: critical` line or a P0 badge. */
+const CRITICAL_FINDING_RE =
+  /^[ \t>*_`#+\-\d.]*severity[*_`]*[ \t]*(?::|[-\u2013\u2014][ \t])[^A-Za-z\n]*critical\b|!\[P0\b/imu;
+
+const botLogin = (actor) =>
+  actor?.__typename === "Bot"
+    ? String(actor.login || "")
+        .replace(/\[bot\]$/iu, "")
+        .toLowerCase()
+    : "";
+
+/** Why a thread stays open, judged on what GitHub returns now; empty when it may be closed. */
+function reasonToLeaveOpen(
+  thread,
+  { repository, prNumber, headSha, reviewers },
+) {
+  const pr = thread?.pullRequest;
+  const comments = thread?.comments?.nodes ?? [];
+  if (pr?.number !== prNumber || pr.repository?.nameWithOwner !== repository) {
+    return "it is not on this pull request";
+  }
+  if (!headSha || pr.headRefOid !== headSha) {
+    return "the pull request has newer commits";
+  }
+  if (thread.isResolved !== false) return "it is already closed";
+  if (comments.length === 0 || comments.length !== thread.comments.totalCount) {
+    return "not all of its comments could be read";
+  }
+  if (!reviewers.has(botLogin(comments[0].author))) {
+    return "a configured reviewer bot did not start it";
+  }
+  for (const { author, editor, lastEditedAt, body } of comments) {
+    const login = botLogin(author);
+    if (!reviewers.has(login) && !TRUSTED_BOTS.has(login)) {
+      return "someone else commented on it";
+    }
+    if ((lastEditedAt || editor) && botLogin(editor) !== login) {
+      return "someone else edited it";
+    }
+    if (CRITICAL_FINDING_RE.test(body)) return "it is rated critical";
+  }
+  return thread.isOutdated === true ? "" : "GitHub does not mark it outdated";
+}
+
 export async function resolveAllowlistedThreads({
   github,
+  context,
   core,
   env = process.env,
 }) {
@@ -71,9 +133,26 @@ export async function resolveAllowlistedThreads({
       `Rejected ${rejectedCount} untrusted, human, or invalid review thread resolution request(s).`,
     );
   }
+  const { configuredReviewerBots } = JSON.parse(
+    fs.readFileSync(env.UNBLOCK_CONTEXT_FILE, "utf8"),
+  );
+  const expected = {
+    repository: `${context.repo.owner}/${context.repo.repo}`,
+    prNumber: Number(env.PR_NUMBER),
+    headSha: env.EXPECTED_HEAD_SHA,
+    reviewers: new Set(configuredReviewerBots),
+  };
   const resolved = [];
   for (const item of accepted) {
     try {
+      const { node } = await github.graphql(THREAD_QUERY, {
+        threadId: item.id,
+      });
+      const reason = reasonToLeaveOpen(node, expected);
+      if (reason) {
+        core.info(`Left review thread ${item.id} open: ${reason}`);
+        continue;
+      }
       const res = await github.graphql(RESOLVE_MUTATION, {
         threadId: item.id,
       });
@@ -122,10 +201,7 @@ export async function stageUnblockPublish({
   const resolvedThreadCount =
     Number.parseInt(env.RESOLVED_THREAD_COUNT || "0", 10) || 0;
   const hasPatch = Boolean(env.PATCH_NAME);
-  const pushFailed =
-    env.MINT_OUTCOME === "failure" ||
-    env.PUSH_OUTCOME === "failure" ||
-    (hasPatch && env.PUSHED !== "true");
+  const pushFailed = hasPatch && env.PUSHED !== "true";
   const failureClass = String(env.FAILURE_CLASS || "")
     .trim()
     .toLowerCase();

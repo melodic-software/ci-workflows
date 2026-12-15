@@ -1,8 +1,9 @@
-import { isKnownBotAccount } from "#shared/code-hosting/index.ts";
 import type { ReviewThreadIR } from "#shared/kernel/index.ts";
 
 export interface AnnotatedReviewThread extends ReviewThreadIR {
   readonly authorLogin?: string;
+  /** Set by the context collector for a configured reviewer bot's thread. */
+  readonly autoResolvable?: boolean;
 }
 
 export interface AutoResolvableThreadsResult {
@@ -17,14 +18,11 @@ export interface ThreadResolutionValidationResult {
 }
 
 /**
- * Identify unresolved review threads safe for automated resolution (outdated
- * threads or outdated/superseded bot-authored threads) while preserving active human feedback.
+ * Split unresolved review threads into those the lane may ask to close and those
+ * left to people. The closing step reads each thread again before it acts.
  */
 export function evaluateAutoResolvableThreads(
   threads: readonly AnnotatedReviewThread[],
-  options: {
-    readonly allowNonOutdatedBotThreads?: boolean;
-  } = {},
 ): AutoResolvableThreadsResult {
   const autoResolvableThreadIds: string[] = [];
   const manualThreadIds: string[] = [];
@@ -33,17 +31,10 @@ export function evaluateAutoResolvableThreads(
     if (thread.resolved) {
       continue;
     }
-    const isBot =
-      thread.authorLogin !== undefined && isKnownBotAccount(thread.authorLogin);
-    if (thread.outdated && (isBot || thread.authorLogin === undefined)) {
-      autoResolvableThreadIds.push(thread.id);
-      continue;
-    }
-    if (isBot && options.allowNonOutdatedBotThreads) {
-      autoResolvableThreadIds.push(thread.id);
-      continue;
-    }
-    manualThreadIds.push(thread.id);
+    (thread.autoResolvable === true
+      ? autoResolvableThreadIds
+      : manualThreadIds
+    ).push(thread.id);
   }
 
   return {
