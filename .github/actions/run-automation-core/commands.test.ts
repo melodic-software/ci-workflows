@@ -21,6 +21,7 @@ import {
   readHarnessProblems,
 } from "./commands/harness-problems.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
+import { zeroTurnErrorLines } from "./commands/zero-turn-log.ts";
 import { resolveProviderCliInstall } from "./resolve-provider-cli.ts";
 
 const MANIFEST_PATH = path.resolve(
@@ -180,4 +181,22 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("zeroTurnErrorLines logs harness problems only for a failed run with no turns and no handoff", () => {
+  const harnessProblems = [
+    "harness exited with status 1 before its first turn: Error: 100% off\r\nx",
+  ];
+  const base = {
+    isSuccess: false,
+    handoff: false,
+    turnsUsed: 0,
+    harnessProblems,
+  };
+  assert.deepEqual(zeroTurnErrorLines(base), [
+    "::error::harness exited with status 1 before its first turn: Error: 100%25 off%0D%0Ax\n",
+  ]);
+  assert.deepEqual(zeroTurnErrorLines({ ...base, turnsUsed: 2 }), []);
+  assert.deepEqual(zeroTurnErrorLines({ ...base, isSuccess: true }), []);
+  assert.deepEqual(zeroTurnErrorLines({ ...base, handoff: true }), []);
 });

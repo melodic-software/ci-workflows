@@ -1,0 +1,15 @@
+/** Job-log error lines for the harness problems of a failed run that used no turns and hands off to no fallback. */
+export function zeroTurnErrorLines(params: {
+  readonly isSuccess: boolean;
+  readonly handoff: boolean;
+  readonly turnsUsed: number;
+  readonly harnessProblems: readonly string[];
+}): readonly string[] {
+  if (params.isSuccess || params.handoff || params.turnsUsed > 0) {
+    return [];
+  }
+  return params.harnessProblems.map(
+    (problem) =>
+      `::error::${problem.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}\n`,
+  );
+}

@@ -36,6 +36,7 @@ import {
   loadWorkspaceConfig,
   readOptionalPayload,
 } from "./shared.ts";
+import { zeroTurnErrorLines } from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
   ctx: CommandExecutionContext,
@@ -324,6 +325,15 @@ async function handleInvokeAgentAdapter(
       report.runResult.stopReason !== "policy-blocked");
   const handoffReason =
     report.outcome.handoffReason ?? report.runResult.handoffReason ?? "";
+  const handoff = Boolean(payload.fallbackReady) && handoffReason !== "";
+  for (const line of zeroTurnErrorLines({
+    isSuccess,
+    handoff,
+    turnsUsed: report.outcome.turnsUsed,
+    harnessProblems: report.runResult.harnessProblems ?? [],
+  })) {
+    process.stderr.write(line);
+  }
 
   return formatAdapterResult({
     resultJson: {
@@ -350,7 +360,7 @@ async function handleInvokeAgentAdapter(
     ...(report.runResult.failureClass
       ? { failureClass: report.runResult.failureClass }
       : {}),
-    handoff: Boolean(payload.fallbackReady) && handoffReason !== "",
+    handoff,
     handoffReason,
     resetsAt: report.outcome.resetsAt ?? "",
     turnsUsed: report.outcome.turnsUsed,
