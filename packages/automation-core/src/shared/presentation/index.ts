@@ -2,7 +2,6 @@ export {
   type IssueFormKind,
   parseIssueBodySections,
   renderStructuredIssueBody,
-  replaceHiddenText,
   replaceUnshownText,
   type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,

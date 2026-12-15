@@ -258,7 +258,8 @@ test("the work context keeps an HTML comment marker that a title shows", async (
 
 test("the work context uses the text it checked, with notes for hidden text", async () => {
   const body = "Fix it.\n<!-- hidden -->\nThanks, @someone";
-  const context = await stage(issueBy(OUTSIDER, { body }));
+  const shown = "Fix it.\n\nThanks, @someone";
+  const context = await stage(issueBy(OUTSIDER, { body, shown }));
   assert.equal(context.title, "Current title");
   assert.equal(
     context.body,
@@ -293,14 +294,14 @@ test("a person's manual run takes a changed issue", async () => {
   }
   assert.equal(
     (await stage(issue, env)).body,
-    "Earlier [HTML comment removed] body\nshown\n[text that GitHub does not show removed]",
+    "[formatting and any hidden text removed]\nEarlier  body\nshown",
   );
 });
 
-test("the work context replaces a line of an outsider's issue that GitHub does not show", async () => {
+test("the work context uses GitHub's plain text when an outsider's issue hides some", async () => {
   for (const [shown, body] of [
-    ["One", "One\n[text that GitHub does not show removed]"],
-    ["", "[text that GitHub does not show removed]"],
+    ["One", "[formatting and any hidden text removed]\nOne"],
+    ["", "[formatting and any hidden text removed]"],
     ["One Two", "One\nTwo"],
   ]) {
     const issue = issueBy(OUTSIDER, { body: "One\nTwo", shown });

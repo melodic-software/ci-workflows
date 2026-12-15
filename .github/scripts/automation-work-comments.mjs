@@ -41,10 +41,7 @@ export const isTrustedAuthor = (author, association) =>
 
 /** Text by an outsider as GitHub shows it, with a note where it shows less. */
 const asShown = (corePkg, body, bodyText) =>
-  corePkg.replaceUnshownText(
-    corePkg.replaceHiddenText(body || ""),
-    bodyText || "",
-  );
+  corePkg.replaceUnshownText(body || "", bodyText || "");
 
 /**
  * The title and body for an agent: as GitHub shows them in an outsider's

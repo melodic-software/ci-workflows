@@ -12,7 +12,7 @@ const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
 const REMOVED_COMMENT = "[HTML comment removed]";
 const REMOVED_REST = "[unclosed HTML comment and all text after it removed]";
 const REMOVED_PART = "[hidden text removed]";
-const REMOVED_LINE = "[text that GitHub does not show removed]";
+const REMOVED_FORMATTING = "[formatting and any hidden text removed]";
 const REMOVED_END = "\n[text after this point removed]";
 
 export type IssueFormKind =
@@ -133,8 +133,9 @@ export function parseIssueBodySections(
 /**
  * Replace every HTML comment with a note, inside code too: telling code from
  * hidden text takes a full Markdown parser. Comments before any text need no note.
+ * A comment that `shown`, GitHub's plain text, contains is in code and stays.
  */
-export function replaceHiddenText(raw: string): string {
+export function replaceHiddenText(raw: string, shown = ""): string {
   const text = stripBiDiControlChars(raw).replaceAll("\r\n", "\n");
   const parts: string[] = [];
   let hasText = false;
@@ -146,82 +147,99 @@ export function replaceHiddenText(raw: string): string {
     if (open < 0) break;
     hasText ||= /[^ \n]| {4}/.test(part);
     const close = text.indexOf("-->", open + 2);
-    if (hasText) parts.push(close < 0 ? REMOVED_REST : REMOVED_COMMENT);
+    const comment = text.slice(open, close < 0 ? undefined : close + 3);
+    if (close >= 0 && shown.includes(comment)) {
+      hasText = true;
+      parts.push(comment);
+    } else if (hasText) {
+      parts.push(close < 0 ? REMOVED_REST : REMOVED_COMMENT);
+    }
     if (close < 0) break;
     position = close + 3;
   }
   return parts.join("");
 }
 
-const PLAIN_ALT = String.raw`(?:image|screenshot[\w .:-]{0,60}|[^\s"\]]{0,60})`;
-const PLAIN_ATTRIBUTE = String.raw`\s{1,9}(?:alt="${PLAIN_ALT}"|(?:align|class|colspan|height|href|id|name|open|rel|rowspan|src|start|target|width)(?:="[^"\s]{0,2000}")?)`;
-/** Markup that GitHub never shows as written. Nothing in it can hold a sentence. */
-const UNSHOWN_MARKUP = new RegExp(
+const PLAIN_LANGUAGE =
+  "bash|c|console|cpp|cs|csharp|css|diff|dockerfile|go|html|http|ini|java|javascript|js|json|jsonc|jsonl|jsx|kotlin|markdown|md|mjs|php|plaintext|powershell|ps1|py|python|ruby|rust|sh|shell|sql|swift|text|toml|ts|tsx|txt|typescript|xml|yaml|yml|zsh";
+const UPLOAD = String.raw`https:\/\/(?:github\.com\/(?:user-attachments|[\w.-]{1,40}\/[\w.-]{1,100})\/assets\/(?:\d{1,12}\/)?|user-images\.githubusercontent\.com\/\d{1,12}\/\d{1,12}-)[0-9a-f-]{36}(?:\.[a-z]{3,4})?`;
+const PLAIN_ALT = String.raw`(?:image|screenshot(?:[\s\d_:.-]|at|[ap]m){0,40})?`;
+const PLAIN_TAG =
+  "a|b|blockquote|br|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|ins|kbd|li|ol|p|pre|s|samp|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|ul";
+const LABELED_LINK_ADDRESS = String.raw`(?<=[\p{L}\p{N}][^\p{L}\p{N}\[\]]{0,9}\])\([^\s()]{1,2000}(?:\([^\s()]{0,200}\)[^\s()]{0,200})?\)`;
+/** Markup that GitHub does not show as written and that cannot hold a message. */
+const PLAIN_MARKUP = new RegExp(
   [
-    String.raw`^[\s>]*(?:[*+-]|\d{1,9}[.)])?\s*(?:\[[ x]\]\s)?\s*(?:${"`"}{3,}|~{3,})[\w+#.-]{0,40}\s*$`,
-    String.raw`^[\s>]*\[[^\]\s]{1,40}\]:\s{0,9}<?[^\s<>]{1,2000}>?\s*$`,
-    String.raw`^[\s>]*(?:[*+-]|\d{1,9}[.)])\s(?:\s*\[[ x]\]\s)?`,
-    String.raw`!\[${PLAIN_ALT}\]\([^\s)]{0,2000}\)`,
-    String.raw`\]\([^\s)]{0,2000}\)`,
-    String.raw`\]\[[^\]\s]{0,40}\]`,
-    String.raw`\[\^[^\]\s]{1,40}\]:?`,
-    String.raw`<\/?[a-z][a-z0-9-]{0,20}(?:${PLAIN_ATTRIBUTE}){0,9}\s{0,9}\/?>`,
-    String.raw`https?:\/\/[^\s<>)\]]{1,2000}`,
-    String.raw`\b[0-9a-f]{7,40}\b`,
-    String.raw`\b[\w.-]{1,39}\/[\w.-]{1,100}(?=#\d)`,
+    String.raw`^[ \t>]{0,40}(?:(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}(?:\[[ x]\][ \t])?)?(?:${"`"}{3,}|~{3,})[ \t]{0,4}(?:${PLAIN_LANGUAGE})?[ \t]{0,9}$`,
+    String.raw`^[ \t>]{0,40}(?:(?:[*+-]|\d{1,9}[.)])[ \t]{1,4}){1,3}(?:\[[ x]\][ \t])?`,
+    String.raw`!\[(?:${PLAIN_ALT}|\[hidden text removed\])\]\(${UPLOAD}\)`,
+    String.raw`<img(?:[ \t]{1,4}(?:(?:width|height)="\d{1,5}"|alt="${PLAIN_ALT}"|src="${UPLOAD}")){1,6}[ \t]{0,4}\/?>`,
+    String.raw`<\/?(?:${PLAIN_TAG})(?:[ \t]{1,4}(?:open|align="(?:left|center|right)"))?[ \t]{0,4}\/?>`,
+    LABELED_LINK_ADDRESS,
+    "&(?:amp|apos|gt|lt|nbsp|quot|#39);",
     ...[REMOVED_COMMENT, REMOVED_REST, REMOVED_PART].map((note) =>
       note.replace(/[[\]]/g, String.raw`\$&`),
     ),
-    ":[a-z0-9_+-]{1,40}:",
-    "&#?[a-z0-9]{1,31};",
   ].join("|"),
-  "giu",
+  "gimu",
 );
-const MAX_SEARCHES = 20_000;
+/** A code block's label, a link's title, an image or a tag. */
+const HIDING_MARKUP =
+  /(?<=^[ \t>]{0,40})(`{3,}|~{3,})[^`\n]{1,200}$|(\]\([^\s()]{1,2000})[ \t]{1,9}(?:"[^"\n]{0,500}"|'[^'\n]{0,500}')\)|!\[[^[\]]{0,2000}\]\([^()]{0,2000}\)|<[^<>]{1,2000}>/gmu;
+const UPLOADS = new RegExp(UPLOAD, "iu");
+/** Issue numbers and commit ids, which GitHub shortens. */
+const REFERENCE =
+  /https:\/\/github\.com\/[\w.-]{1,40}\/[\w.-]{1,100}\/(?:(?:issues|pull|discussions)\/(\d{1,9})(?:#(issuecomment-|discussion_r|pullrequestreview-)\d{1,12})?|commit\/([0-9a-f]{7})[0-9a-f]{0,33}\b)|(?:\b[\w.-]{1,40}\/[\w.-]{1,100})?#(\d{1,9})|(?:\b[\w.-]{1,40}\/[\w.-]{1,100}@)?\b([0-9a-f]{7})[0-9a-f]{0,33}\b/giu;
+const EMOJI = /\p{Extended_Pictographic}/gu;
+const EMOJI_NAME = /:[+_-]?[a-z0-9][a-z0-9_+-]{0,40}:/giu;
+const EMOJI_MARK = "\u{1F600}";
 
 const lettersOf = (text: string): string =>
-  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  text
+    .replace(REFERENCE, (_, issue, part, commit, number, id) => {
+      const suffix = part?.startsWith("pull") ? "review" : "comment";
+      return ` ${issue ?? commit ?? number ?? id}${part ? suffix : ""} `;
+    })
+    .replace(EMOJI, EMOJI_MARK)
+    .toLowerCase()
+    .replace(/[\s\p{P}$+<=>^`|~]+/gu, "");
 
 /**
- * Replace each line of an issue body that GitHub does not show, going by
- * `shown`, its plain text of the same body.
+ * The text of an issue or comment for an agent, going by `shown`, GitHub's
+ * plain text of it: as written when a reader sees all of it, else with notes
+ * in place of hidden parts, else the plain text itself.
  */
 export function replaceUnshownText(body: string, shown: string): string {
-  const visible = lettersOf(stripBiDiControlChars(shown));
-  let searches = 0;
-  const find = (letters: string, from: number): number => {
-    searches += 1;
-    return searches > MAX_SEARCHES ? -1 : visible.indexOf(letters, from);
+  const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
+  const letters = lettersOf(visible);
+  const isAllShown = (text: string): boolean => {
+    const unlessShown = (other: string) => (markup: string) =>
+      /^[:<&(]/.test(markup) && visible.includes(markup) ? markup : other;
+    return (
+      lettersOf(
+        text
+          .replace(PLAIN_MARKUP, unlessShown(" "))
+          .replace(EMOJI_NAME, unlessShown(EMOJI_MARK)),
+      ) === letters
+    );
   };
-  const isShown = (line: string): boolean => {
-    const parts = line.split(UNSHOWN_MARKUP).map(lettersOf).filter(Boolean);
-    const [first, ...rest] = parts;
-    if (first === undefined) return true;
-    for (
-      let start = find(first, 0);
-      start >= 0;
-      start = find(first, start + 1)
-    ) {
-      let end = start + first.length;
-      const inOrder = rest.every((letters) => {
-        const next = find(letters, end);
-        if (next < 0 || next - end > line.length + 100) return false;
-        end = next + letters.length;
-        return true;
-      });
-      if (inOrder) return true;
+
+  const text = replaceHiddenText(body, visible);
+  if (isAllShown(text)) return text;
+  const noted = text.replace(HIDING_MARKUP, (part, fence, link) => {
+    if (visible.includes(part) || part.replace(PLAIN_MARKUP, "") === "") {
+      return part;
     }
-    return false;
-  };
-  return body
-    .split("\n")
-    .map((line) => {
-      if (isShown(line)) return line;
-      const part = line.replace(/<[^<>]*>/g, REMOVED_PART);
-      return part !== line && isShown(part) ? part : REMOVED_LINE;
-    })
-    .filter((line, i, lines) => line !== REMOVED_LINE || lines[i - 1] !== line)
-    .join("\n");
+    if (fence !== undefined) return `${fence}${REMOVED_PART}`;
+    if (link !== undefined) return `${link}) ${REMOVED_PART}`;
+    const [upload] = UPLOADS.exec(part) ?? [];
+    return upload === undefined
+      ? REMOVED_PART
+      : `![${REMOVED_PART}](${upload})`;
+  });
+  return isAllShown(noted)
+    ? noted
+    : `${REMOVED_FORMATTING}\n${visible}`.trimEnd();
 }
 
 /**

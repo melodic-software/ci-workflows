@@ -36,6 +36,7 @@ const LANES = [
 ];
 
 async function stage([, file, step], comments, user = REPORTER, issue = {}) {
+  const { body_text: bodyText = "Body", ...fields } = issue;
   const ops = await import(pathToFileURL(path.join(__dirname, file)).href);
   const dir = makeTemporaryDirectory("issue-context-");
   const dedupFile = path.join(dir, "dedup.json");
@@ -62,9 +63,9 @@ async function stage([, file, step], comments, user = REPORTER, issue = {}) {
             data: {
               title: "Title",
               body: "Body",
-              ...(mediaType?.format === "full" && { body_text: "Body" }),
+              ...(mediaType?.format === "full" && { body_text: bodyText }),
               labels: [],
-              ...issue,
+              ...fields,
               user: user && { type: user.__typename, login: user.login },
             },
           }),
@@ -172,7 +173,7 @@ for (const lane of LANES) {
   });
 }
 
-const NOTE = "[text that GitHub does not show removed]";
+const NOTE = "[formatting and any hidden text removed]";
 for (const lane of LANES) {
   test(`${lane[0]} sees an outsider's text as GitHub shows it`, async () => {
     const text = "One <!-- x -->\nTwo";
@@ -182,7 +183,7 @@ for (const lane of LANES) {
       comment(REPORTER, text, { bodyText: "One" }),
       comment(member, text, { bodyText: "One", authorAssociation: "MEMBER" }),
     ];
-    const cleaned = `One [HTML comment removed]\n${NOTE}`;
+    const cleaned = `${NOTE}\nOne`;
 
     const outsiders = await stage(lane, comments, REPORTER, issue);
     assert.equal(outsiders.title, "Ab");

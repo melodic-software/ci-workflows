@@ -11,8 +11,8 @@ const ISSUE_REFERENCE = /#\d|gh-\d|\/(?:issues|pull)\/\d/iu;
 /** A character reference such as `&#x23;`, other than the two the sanitizer writes. */
 const CHARACTER_REFERENCE = /&(?=#|(?!lt;|gt;)[a-z][a-z0-9]{1,30};)/giu;
 const CODE_SPAN = /(`[^`]+`)/u;
-/** Double or escaped backticks, where a pair of backticks need not mean code. */
-const UNCLEAR_CODE = /``|\\`/u;
+/** Where a pair of backticks need not mean code: doubled, escaped or near a tag. */
+const UNCLEAR_CODE = /``|\\`|</u;
 
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];
@@ -27,7 +27,7 @@ export interface PrBriefingInput {
 }
 
 function splitWords(text: string, words: RegExp): string {
-  return text.replaceAll(words, (word) => `${word[0]}​${word.slice(1)}`);
+  return text.replaceAll(words, (word) => `${word[0]}\u200B${word.slice(1)}`);
 }
 
 /** Clean one line of text. Only `closingRefs` may close an issue, so split closing keywords. */
@@ -38,7 +38,7 @@ function cleanLine(line: string): string {
   return parts
     .map((part, index) => {
       if (index % 2 === 1) return splitWords(part, CLOSING_KEYWORD_IN_CODE);
-      const text = part.replaceAll(CHARACTER_REFERENCE, "&​");
+      const text = part.replaceAll(CHARACTER_REFERENCE, "&\u200B");
       return namesIssue ? splitWords(text, CLOSING_KEYWORD) : text;
     })
     .join("");
