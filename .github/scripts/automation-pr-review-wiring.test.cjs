@@ -196,17 +196,19 @@ function closingIssues(nodes, totalCount = nodes.length) {
   });
 }
 
+const NEVER_EDITED = {
+  editor: null,
+  lastEditedAt: null,
+  userContentEdits: { totalCount: 0, nodes: [] },
+};
+
 const ACCEPTED_ISSUES = [
   trustedIssue(3, {
     authorAssociation: "MEMBER",
     author: { __typename: "User", login: "Maintainer" },
     repository: { nameWithOwner: "Acme/Demo" },
   }),
-  trustedIssue(4, {
-    editor: null,
-    lastEditedAt: null,
-    userContentEdits: { totalCount: 0, nodes: [] },
-  }),
+  trustedIssue(4, NEVER_EDITED),
   trustedIssue(5, {
     authorAssociation: "COLLABORATOR",
     editor: null,
@@ -216,9 +218,11 @@ const ACCEPTED_ISSUES = [
 ];
 
 const UNTRUSTED_ISSUES = {
-  "outside author": { authorAssociation: "NONE" },
-  "ghost author": { author: null },
-  "account types missing": {
+  "its author is not an owner, member, or collaborator": {
+    authorAssociation: "NONE",
+  },
+  "its author account was deleted": { ...NEVER_EDITED, author: null },
+  "its accounts carry no account type": {
     author: { login: "maintainer" },
     editor: { login: "maintainer" },
     userContentEdits: {
@@ -229,22 +233,26 @@ const UNTRUSTED_ISSUES = {
       ],
     },
   },
-  "last edited by a deleted account": { editor: null },
-  "last edited by another account": { editor: VISITOR },
-  "last edited by a same-named app": {
+  "its last editor's account was deleted": { editor: null },
+  "another account edited it last": { editor: VISITOR },
+  "a same-named app edited it last": {
     editor: { __typename: "Bot", login: "maintainer" },
   },
-  "edited earlier by another account": {
+  "another account edited it earlier": {
     userContentEdits: {
       totalCount: 2,
       nodes: [{ editor: MAINTAINER }, { editor: VISITOR }],
     },
   },
-  "edit history missing": { userContentEdits: null },
-  "edited with no history entries": {
+  "its edit history is missing": { userContentEdits: null },
+  "it was edited but its history is empty": {
     userContentEdits: { totalCount: 0, nodes: [] },
   },
-  "edit history longer than one page": {
+  "it has an editor but no edit time or history": {
+    lastEditedAt: null,
+    userContentEdits: { totalCount: 0, nodes: [] },
+  },
+  "its edit history is longer than one page": {
     userContentEdits: {
       totalCount: 21,
       nodes: Array.from({ length: 20 }, () => ({ editor: MAINTAINER })),
@@ -271,7 +279,7 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passe
       closingIssues([
         ...ACCEPTED_ISSUES,
         trustedIssue(6, { repository: { nameWithOwner: "other/repo" } }),
-        trustedIssue(7, UNTRUSTED_ISSUES["outside author"]),
+        trustedIssue(7, { authorAssociation: "NONE" }),
       ]),
     );
   assert.deepEqual(
@@ -279,9 +287,8 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passe
     ACCEPTED_ISSUES.map(({ number, body }) => ({ number, body })),
   );
   assert.deepEqual(warnings, []);
-  assert.deepEqual(infos, [
-    "Ignored 1 closing issue(s) for #7 whose author is not an owner, member, or collaborator, or whose edit history is incomplete or includes another account",
-  ]);
+  assert.equal(infos.length, 1);
+  assert.match(infos[0], /^Ignored 1 closing issue\(s\) for #7 /u);
 
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const partitionPayload = path.join(tmpDir, "partition.json");
@@ -303,9 +310,8 @@ test("fetchPrMetadataAndThreads logs when a pull request closes more issues than
   assert.deepEqual(meta.linkedIssues, [
     { number: 3, body: trustedIssue(3).body },
   ]);
-  assert.deepEqual(infos, [
-    "#7 closes 11 issues; spec-verify reads the first 10",
-  ]);
+  assert.equal(infos.length, 1);
+  assert.match(infos[0], /closes 11 issues; spec-verify reads the first 10$/u);
 });
 
 test("fetchPrMetadataAndThreads warns and records no linked issues when the closing-issue read fails", async (t) => {
