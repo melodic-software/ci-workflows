@@ -141,6 +141,11 @@ cd "$action_directory"
 [[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
   fail "working folder's git configuration was used: got '$out' (exit $rc, $err)"
 
+export RUNNER_TEMP="$leftover/temp"
+STANDARDS_REF=main run checkout.sh
+[[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
+  fail "a parent folder's git configuration was used: got '$out' (exit $rc, $err)"
+
 if ((failures > 0)); then
   printf '%d download-standards test(s) failed\n' "$failures"
   exit 1
