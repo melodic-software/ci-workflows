@@ -187,12 +187,14 @@ jobs:
       code-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['adapter-command'] }}
       code-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.model }}
       code-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.effort }}
+      code-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['max-turns'] }}
       code-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.prompt }}
       sec-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.provider }}
       sec-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.harness }}
       sec-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['adapter-command'] }}
       sec-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.model }}
       sec-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.effort }}
+      sec-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['max-turns'] }}
       sec-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.prompt }}
       spec-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.provider }}
       spec-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.harness }}
@@ -375,7 +377,6 @@ jobs:
         with:
           command: partition-pr-diff
           config-path: ${{ inputs.config-path }}
-          stage: ${{ inputs.stage == 'security-review' && 'security-review' || 'code-review' }}
           payload-file: ${{ runner.temp }}/partition-payload.json
 
       - name: Derive trace context and score merge risk
@@ -508,6 +509,7 @@ jobs:
       context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
       model: ${{ needs.resolve-pr-context.outputs.code-model }}
       effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
+      max-turns: ${{ needs.resolve-pr-context.outputs.code-max-turns }}
       harness: ${{ needs.resolve-pr-context.outputs.code-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.code-provider }}
       adapter-command: ${{ needs.resolve-pr-context.outputs.code-adapter-command }}
@@ -547,6 +549,7 @@ jobs:
       context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
       model: ${{ needs.resolve-pr-context.outputs.sec-model }}
       effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
+      max-turns: ${{ needs.resolve-pr-context.outputs.sec-max-turns }}
       harness: ${{ needs.resolve-pr-context.outputs.sec-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.sec-provider }}
       adapter-command: ${{ needs.resolve-pr-context.outputs.sec-adapter-command }}
