@@ -127,6 +127,7 @@ async function fetchMetaWithClosingIssues(t, graphql) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "closing-issues-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const warnings = [];
+  const infos = [];
   const env = {
     PR_NUMBER: "7",
     HEAD_SHA: "a".repeat(40),
@@ -153,7 +154,7 @@ async function fetchMetaWithClosingIssues(t, graphql) {
     context: { repo: { owner: "acme", repo: "demo" } },
     core: {
       setOutput: () => {},
-      info: () => {},
+      info: (msg) => infos.push(msg),
       warning: (msg) => warnings.push(msg),
     },
     env,
@@ -161,213 +162,126 @@ async function fetchMetaWithClosingIssues(t, graphql) {
   return {
     meta: JSON.parse(fs.readFileSync(env.META_FILE, "utf8")),
     warnings,
+    infos,
     metaFile: env.META_FILE,
     tmpDir,
   };
 }
 
-test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignores cross-repo, outside-author, ghost-author, and other-editor ones", async (t) => {
-  const { meta, warnings, metaFile, tmpDir } = await fetchMetaWithClosingIssues(
-    t,
-    async () => ({
-      repository: {
-        pullRequest: {
-          closingIssuesReferences: {
-            nodes: [
-              {
-                number: 3,
-                body: "## Acceptance criteria\n- [ ] works",
-                authorAssociation: "MEMBER",
-                author: { __typename: "User", login: "Maintainer" },
-                editor: { __typename: "User", login: "maintainer" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: {
-                  totalCount: 1,
-                  nodes: [
-                    { editor: { __typename: "User", login: "maintainer" } },
-                  ],
-                },
-                repository: { nameWithOwner: "Acme/Demo" },
-              },
-              {
-                number: 21,
-                body: "## Acceptance criteria\n- [ ] never edited",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: null,
-                lastEditedAt: null,
-                userContentEdits: { totalCount: 0, nodes: [] },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 22,
-                body: "## Acceptance criteria\n- [ ] never edited, no history connection",
-                authorAssociation: "COLLABORATOR",
-                author: { __typename: "User", login: "maintainer" },
-                editor: null,
-                userContentEdits: null,
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 23,
-                body: "## Acceptance criteria\n- [ ] account types missing",
-                authorAssociation: "OWNER",
-                author: { login: "maintainer" },
-                editor: { login: "maintainer" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: {
-                  totalCount: 1,
-                  nodes: [{ editor: { login: "maintainer" } }],
-                },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 19,
-                body: "## Acceptance criteria\n- [ ] edited before history was kept",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: { __typename: "User", login: "maintainer" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: { totalCount: 0, nodes: [] },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 20,
-                body: "## Acceptance criteria\n- [ ] last editor missing from history",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: { __typename: "User", login: "visitor" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: {
-                  totalCount: 1,
-                  nodes: [
-                    { editor: { __typename: "User", login: "maintainer" } },
-                  ],
-                },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 16,
-                body: "## Acceptance criteria\n- [ ] edit history missing",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: { __typename: "User", login: "maintainer" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: null,
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 17,
-                body: "## Acceptance criteria\n- [ ] edit history cut short",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: { __typename: "User", login: "maintainer" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: {
-                  totalCount: 2,
-                  nodes: [
-                    { editor: { __typename: "User", login: "maintainer" } },
-                  ],
-                },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 18,
-                body: "## Acceptance criteria\n- [ ] edited by a same-named app",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: { __typename: "Bot", login: "maintainer" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: {
-                  totalCount: 1,
-                  nodes: [
-                    { editor: { __typename: "Bot", login: "maintainer" } },
-                  ],
-                },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 9,
-                body: "## Acceptance criteria\n- [ ] elsewhere",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: null,
-                repository: { nameWithOwner: "other/repo" },
-              },
-              {
-                number: 10,
-                body: "## Acceptance criteria\n- [ ] outside author",
-                authorAssociation: "NONE",
-                author: { __typename: "User", login: "visitor" },
-                editor: null,
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 12,
-                body: "## Acceptance criteria\n- [ ] ghost author",
-                authorAssociation: "MEMBER",
-                author: null,
-                editor: null,
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 13,
-                body: "## Acceptance criteria\n- [ ] edited earlier by another account",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: { __typename: "User", login: "maintainer" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: {
-                  totalCount: 2,
-                  nodes: [
-                    { editor: { __typename: "User", login: "maintainer" } },
-                    { editor: { __typename: "User", login: "visitor" } },
-                  ],
-                },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 14,
-                body: "## Acceptance criteria\n- [ ] edited by a deleted account",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: null,
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 15,
-                body: "## Acceptance criteria\n- [ ] too many edits to read",
-                authorAssociation: "OWNER",
-                author: { __typename: "User", login: "maintainer" },
-                editor: { __typename: "User", login: "maintainer" },
-                lastEditedAt: "2026-12-01T00:00:00Z",
-                userContentEdits: { totalCount: 21, nodes: [] },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-              {
-                number: 11,
-                body: "## Acceptance criteria\n- [ ] edited by another account",
-                authorAssociation: "COLLABORATOR",
-                author: { __typename: "User", login: "maintainer" },
-                editor: { __typename: "User", login: "visitor" },
-                repository: { nameWithOwner: "acme/demo" },
-              },
-            ],
-          },
-        },
-      },
-    }),
-  );
-  assert.deepEqual(meta.linkedIssues, [
-    { number: 3, body: "## Acceptance criteria\n- [ ] works" },
-    { number: 21, body: "## Acceptance criteria\n- [ ] never edited" },
-    {
-      number: 22,
-      body: "## Acceptance criteria\n- [ ] never edited, no history connection",
+const MAINTAINER = { __typename: "User", login: "maintainer" };
+const VISITOR = { __typename: "User", login: "visitor" };
+
+function trustedIssue(number, overrides = {}) {
+  return {
+    number,
+    body: `## Acceptance criteria\n- [ ] issue ${number}`,
+    authorAssociation: "OWNER",
+    author: MAINTAINER,
+    editor: MAINTAINER,
+    lastEditedAt: "2026-12-01T00:00:00Z",
+    userContentEdits: {
+      totalCount: 2,
+      nodes: [{ editor: MAINTAINER }, { editor: MAINTAINER }],
     },
-  ]);
+    repository: { nameWithOwner: "acme/demo" },
+    ...overrides,
+  };
+}
+
+function closingIssues(nodes, totalCount = nodes.length) {
+  return async () => ({
+    repository: {
+      pullRequest: { closingIssuesReferences: { totalCount, nodes } },
+    },
+  });
+}
+
+const ACCEPTED_ISSUES = [
+  trustedIssue(3, {
+    authorAssociation: "MEMBER",
+    author: { __typename: "User", login: "Maintainer" },
+    repository: { nameWithOwner: "Acme/Demo" },
+  }),
+  trustedIssue(4, {
+    editor: null,
+    lastEditedAt: null,
+    userContentEdits: { totalCount: 0, nodes: [] },
+  }),
+  trustedIssue(5, {
+    authorAssociation: "COLLABORATOR",
+    editor: null,
+    lastEditedAt: null,
+    userContentEdits: null,
+  }),
+];
+
+const UNTRUSTED_ISSUES = {
+  "outside author": { authorAssociation: "NONE" },
+  "ghost author": { author: null },
+  "account types missing": {
+    author: { login: "maintainer" },
+    editor: { login: "maintainer" },
+    userContentEdits: {
+      totalCount: 2,
+      nodes: [
+        { editor: { login: "maintainer" } },
+        { editor: { login: "maintainer" } },
+      ],
+    },
+  },
+  "last edited by a deleted account": { editor: null },
+  "last edited by another account": { editor: VISITOR },
+  "last edited by a same-named app": {
+    editor: { __typename: "Bot", login: "maintainer" },
+  },
+  "edited earlier by another account": {
+    userContentEdits: {
+      totalCount: 2,
+      nodes: [{ editor: MAINTAINER }, { editor: VISITOR }],
+    },
+  },
+  "edit history missing": { userContentEdits: null },
+  "edited with no history entries": {
+    userContentEdits: { totalCount: 0, nodes: [] },
+  },
+  "edit history longer than one page": {
+    userContentEdits: {
+      totalCount: 21,
+      nodes: Array.from({ length: 20 }, () => ({ editor: MAINTAINER })),
+    },
+  },
+};
+
+for (const [name, overrides] of Object.entries(UNTRUSTED_ISSUES)) {
+  test(`fetchPrMetadataAndThreads ignores a closing issue when ${name}`, async (t) => {
+    const { meta, infos } = await fetchMetaWithClosingIssues(
+      t,
+      closingIssues([trustedIssue(9, overrides)]),
+    );
+    assert.deepEqual(meta.linkedIssues, []);
+    assert.equal(infos.length, 1);
+    assert.match(infos[0], /^Ignored 1 closing issue\(s\) for #7 /u);
+  });
+}
+
+test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passes them to the partition payload", async (t) => {
+  const { meta, warnings, infos, metaFile, tmpDir } =
+    await fetchMetaWithClosingIssues(
+      t,
+      closingIssues([
+        ...ACCEPTED_ISSUES,
+        trustedIssue(6, { repository: { nameWithOwner: "other/repo" } }),
+        trustedIssue(7, UNTRUSTED_ISSUES["outside author"]),
+      ]),
+    );
+  assert.deepEqual(
+    meta.linkedIssues,
+    ACCEPTED_ISSUES.map(({ number, body }) => ({ number, body })),
+  );
   assert.deepEqual(warnings, []);
+  assert.deepEqual(infos, [
+    "Ignored 1 closing issue(s) for #7 whose author is not an owner, member, or collaborator, or whose edit history is incomplete or includes another account",
+  ]);
 
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const partitionPayload = path.join(tmpDir, "partition.json");
@@ -379,6 +293,19 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignor
     JSON.parse(fs.readFileSync(partitionPayload, "utf8")).linkedIssues,
     meta.linkedIssues,
   );
+});
+
+test("fetchPrMetadataAndThreads logs when a pull request closes more issues than it reads", async (t) => {
+  const { meta, infos } = await fetchMetaWithClosingIssues(
+    t,
+    closingIssues([trustedIssue(3)], 11),
+  );
+  assert.deepEqual(meta.linkedIssues, [
+    { number: 3, body: trustedIssue(3).body },
+  ]);
+  assert.deepEqual(infos, [
+    "#7 closes 11 issues; spec-verify reads the first 10",
+  ]);
 });
 
 test("fetchPrMetadataAndThreads warns and records no linked issues when the closing-issue read fails", async (t) => {
