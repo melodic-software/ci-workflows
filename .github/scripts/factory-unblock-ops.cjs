@@ -61,6 +61,8 @@ function sanitizeFallback(value, maxLen) {
 }
 
 const DEFAULT_GATE_CHECK_NAME = "CI Status";
+const PIPELINE_REUSABLE_WORKFLOW =
+  "melodic-software/ci-workflows/.github/workflows/factory-pr-pipeline.yml@main";
 const LIVE_RUN_STATUSES = new Set([
   "queued",
   "in_progress",
@@ -111,11 +113,14 @@ function isMissingPipelineVerdict(unblockContext, headSha, env) {
   const lines = missingVerdictLines(headSha, workflowPath);
   let sawVerdictLine = false;
   for (const check of checks) {
-    if (check?.name !== gateName) return false;
-    for (const raw of String(check.excerpt || "").split("\n")) {
+    const excerpt = String(check?.excerpt || "");
+    if (check?.name !== gateName || excerpt.endsWith("...")) return false;
+    for (const raw of excerpt.split("\n")) {
       const line = raw.trim();
-      if (line === "" || /^\[(?:warning|notice)\]/u.test(line)) continue;
-      const failure = /^\[failure\]: (.+)$/u.exec(line);
+      if (line === "" || /^(?:\S+ )?\[(?:warning|notice)\]/u.test(line)) {
+        continue;
+      }
+      const failure = /^(?:\S+ )?\[failure\]: (.+)$/u.exec(line);
       if (!failure) return false;
       if (lines.verdict.some((re) => re.test(failure[1]))) {
         sawVerdictLine = true;
@@ -127,12 +132,21 @@ function isMissingPipelineVerdict(unblockContext, headSha, env) {
   return sawVerdictLine;
 }
 
-function supersedingRun(runs, { headSha, repo, prNumber, triggerCompletedAt }) {
+function supersedingRun(
+  runs,
+  { headSha, repo, prNumber, workflowPath, trigger },
+) {
   const candidates = runs
     .filter(
       (run) =>
         (run?.event === "pull_request" ||
           run?.event === "pull_request_target") &&
+        run.path === workflowPath &&
+        (run.referenced_workflows || []).some(
+          (ref) =>
+            ref?.path === PIPELINE_REUSABLE_WORKFLOW &&
+            ref?.ref === "refs/heads/main",
+        ) &&
         String(run.head_sha || "").toLowerCase() === headSha &&
         run.head_repository?.full_name === repo &&
         ((run.pull_requests || []).length === 0 ||
@@ -143,8 +157,9 @@ function supersedingRun(runs, { headSha, repo, prNumber, triggerCompletedAt }) {
     candidates.find((run) => run.conclusion !== "skipped") || candidates[0];
   if (newest?.event !== "pull_request") return null;
   if (LIVE_RUN_STATUSES.has(newest.status)) return newest;
+  if (trigger.path === workflowPath || newest.id === trigger.runId) return null;
   const finished = Date.parse(newest.updated_at || "");
-  const triggered = Date.parse(triggerCompletedAt || "");
+  const triggered = Date.parse(trigger.completedAt || "");
   return newest.status === "completed" &&
     newest.conclusion === "success" &&
     finished > triggered
@@ -176,7 +191,12 @@ async function findSupersedingPipelineRun({ github, context, core, env }) {
       headSha,
       repo: `${context.repo.owner}/${context.repo.repo}`,
       prNumber,
-      triggerCompletedAt: env.TRIGGER_COMPLETED_AT,
+      workflowPath: `.github/workflows/${env.PIPELINE_WORKFLOW || DEFAULT_PIPELINE_WORKFLOW}`,
+      trigger: {
+        path: env.TRIGGER_WORKFLOW_PATH || "",
+        runId: Number.parseInt(env.TRIGGER_RUN_ID || "", 10),
+        completedAt: env.TRIGGER_COMPLETED_AT,
+      },
     });
   } catch (err) {
     core.info(

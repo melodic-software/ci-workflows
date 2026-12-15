@@ -39,6 +39,13 @@ function pipelineRun(id, event, status, conclusion, extra = {}) {
     status,
     conclusion,
     head_sha: HEAD,
+    path: WF,
+    referenced_workflows: [
+      {
+        path: "melodic-software/ci-workflows/.github/workflows/factory-pr-pipeline.yml@main",
+        ref: "refs/heads/main",
+      },
+    ],
     head_repository: { full_name: REPO },
     pull_requests: [{ number: PR }],
     updated_at: "2026-12-14T23:43:44Z",
@@ -51,8 +58,11 @@ function gateCheck(messages, name = "CI Status") {
     name,
     conclusion: "failure",
     excerpt: "",
-    annotations: messages.map((message) => ({
+    annotations: messages.map((message, index) => ({
+      path: ".github",
+      start_line: 587 + index,
       annotation_level: "failure",
+      title: "",
       message,
     })),
   };
@@ -71,6 +81,7 @@ async function runEscalation({
   checks = [gateCheck(MISSING_VERDICT_MESSAGES)],
   contextExtra = {},
   patchName = "",
+  envExtra = {},
 }) {
   const doc = readWorkflow("factory-pr-pipeline-unblock.yml");
   const job = doc.jobs["publish-unblock"];
@@ -164,10 +175,13 @@ async function runEscalation({
       PIPELINE_WORKFLOW: "factory-pr-pipeline.yml",
       GATE_CHECK_NAME: "CI Status",
       TRIGGER_COMPLETED_AT,
+      TRIGGER_RUN_ID: "49421466229",
+      TRIGGER_WORKFLOW_PATH: ".github/workflows/pr-require-checks.yml",
       RESOLVED_THREAD_COUNT: "0",
       COMMENT_PAYLOAD: commentPayload,
       COMMENT_OUT: commentOut,
       SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
+      ...envExtra,
     },
   });
   if (fs.existsSync(commentPayload)) {
@@ -240,6 +254,11 @@ test("publish-unblock can read the pipeline runs and the unblock context", () =>
     env.TRIGGER_COMPLETED_AT,
     `\${{ github.event.workflow_run.updated_at }}`,
   );
+  assert.equal(env.TRIGGER_RUN_ID, `\${{ github.event.workflow_run.id }}`);
+  assert.equal(
+    env.TRIGGER_WORKFLOW_PATH,
+    `\${{ github.event.workflow_run.path }}`,
+  );
 });
 
 test("a live pull_request pipeline run at the head withholds the escalation", async () => {
@@ -309,10 +328,45 @@ test("a head whose pipeline runs give no pending or unseen verdict escalates as 
     "a newest live pull_request_target run": [
       pipelineRun(2, "pull_request_target", "in_progress", null),
     ],
+    "a live run of another workflow file": [
+      pipelineRun(2, "pull_request", "in_progress", null, {
+        path: ".github/workflows/other.yml",
+      }),
+    ],
+    "a live run pinned to another pipeline workflow": [
+      pipelineRun(2, "pull_request", "in_progress", null, {
+        referenced_workflows: [
+          {
+            path: "someone/else/.github/workflows/factory-pr-pipeline.yml@main",
+            ref: "refs/heads/main",
+          },
+        ],
+      }),
+    ],
+    "a live run without the pinned pipeline workflow": [
+      pipelineRun(2, "pull_request", "in_progress", null, {
+        referenced_workflows: [],
+      }),
+    ],
     "no run": [],
   };
   for (const [label, runs] of Object.entries(cases)) {
     assertEscalatedAsBefore(await runEscalation({ runs }), label);
+  }
+});
+
+test("a success does not withhold an escalation that the pipeline run itself triggered", async () => {
+  const success = [pipelineRun(3, "pull_request", "completed", "success")];
+  const cases = {
+    "a pipeline-run trigger": { TRIGGER_WORKFLOW_PATH: WF },
+    "the same run as the trigger": { TRIGGER_RUN_ID: "3" },
+    "no trigger time": { TRIGGER_COMPLETED_AT: "" },
+  };
+  for (const [label, envExtra] of Object.entries(cases)) {
+    assertEscalatedAsBefore(
+      await runEscalation({ runs: success, envExtra }),
+      label,
+    );
   }
 });
 
@@ -368,6 +422,9 @@ test("a failure other than a missing pipeline verdict escalates without reading 
           rawLog: "##[error]npm test failed",
         },
       ],
+    },
+    "a truncated excerpt": {
+      checks: [gateCheck(Array(15).fill(SKIPPED_LINE))],
     },
     "a context for another head": { contextExtra: { headSha: OTHER_HEAD } },
     "a review finding": {

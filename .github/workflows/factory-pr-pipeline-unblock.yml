@@ -413,6 +413,8 @@ jobs:
           PIPELINE_WORKFLOW: ${{ inputs.pipeline-workflow }}
           GATE_CHECK_NAME: ${{ inputs.gate-check-name }}
           TRIGGER_COMPLETED_AT: ${{ github.event.workflow_run.updated_at }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
+          TRIGGER_WORKFLOW_PATH: ${{ github.event.workflow_run.path }}
           RESOLVED_THREAD_COUNT: ${{ steps.resolve-threads.outputs.resolved-thread-count || '0' }}
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-unblock-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-unblock-comment.md
