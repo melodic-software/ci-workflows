@@ -357,7 +357,7 @@ for (const unit of ["<!--", "x<!--", "<!-->", "x<!-- -->", " \n<!-->", "-->"]) {
     const body = `\u{1F534}${unit.repeat(65_000 / unit.length)}`;
     const started = performance.now();
     sanitizeBoundedWorkItemComment(body);
-    assert.ok(performance.now() - started < 2000);
+    assert.ok(performance.now() - started < 500);
   });
 }
 
