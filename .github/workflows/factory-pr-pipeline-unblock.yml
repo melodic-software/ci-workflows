@@ -443,6 +443,7 @@ jobs:
           MAX_ROUNDS: ${{ needs.resolve-unblock.outputs.max-rounds }}
           MARKER: ${{ steps.stage-publish.outputs.round-marker }}
           PUSH_FAILURE_MARKER: ${{ steps.stage-publish.outputs.push-failure-marker }}
+          DEFERRAL_MARKER: ${{ steps.stage-publish.outputs.deferral-marker }}
           SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
           EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
           NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}

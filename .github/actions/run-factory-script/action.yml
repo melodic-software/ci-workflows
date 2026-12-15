@@ -162,6 +162,9 @@ outputs:
   push-failure-marker:
     description: HTML push-failure counter marker comment to embed in the sticky unblock comment.
     value: ${{ steps.js.outputs.push-failure-marker }}
+  deferral-marker:
+    description: HTML head-bound deferral marker comment to embed in the sticky unblock comment.
+    value: ${{ steps.js.outputs.deferral-marker }}
   existing-comment-id:
     description: Existing sticky unblock comment ID, or empty.
     value: ${{ steps.js.outputs.existing-comment-id }}

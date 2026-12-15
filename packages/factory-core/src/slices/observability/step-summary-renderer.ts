@@ -36,7 +36,16 @@ const UNBLOCK_ROUND_MARKER_RE =
   /<!--\s*factory-unblock-round:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const UNBLOCK_PUSH_FAILURE_MARKER_RE =
   /<!--\s*factory-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+const UNBLOCK_DEFERRAL_MARKER_RE =
+  /<!--\s*factory-unblock-deferred:\s*run=(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MAX_COMMENT_LENGTH = 60000;
+
+function canonicalDeferralMarkers(text: string): string[] {
+  return [...text.matchAll(UNBLOCK_DEFERRAL_MARKER_RE)].map(
+    (match) =>
+      `<!-- factory-unblock-deferred: run=${match[1]} head=${String(match[2]).toLowerCase()} -->`,
+  );
+}
 
 function extractUnblockStickyState(previousBody: string): {
   readonly markers: readonly string[];
@@ -49,6 +58,13 @@ function extractUnblockStickyState(previousBody: string): {
     const round = Number.parseInt(match[1] ?? "0", 10);
     const sha = String(match[2] ?? "").toLowerCase();
     const canonical = `<!-- factory-unblock-round: ${round} head=${sha} -->`;
+    if (!seenMarkers.has(canonical)) {
+      seenMarkers.add(canonical);
+      markers.push(canonical);
+    }
+  }
+
+  for (const canonical of canonicalDeferralMarkers(previousBody)) {
     if (!seenMarkers.has(canonical)) {
       seenMarkers.add(canonical);
       markers.push(canonical);
@@ -98,6 +114,7 @@ export interface UnblockStickyCommentInput {
   readonly escalated?: boolean;
   readonly marker?: string;
   readonly pushFailureMarker?: string;
+  readonly deferralMarker?: string;
   readonly previousBody?: string;
   readonly resolvedThreadCount?: number;
 }
@@ -110,6 +127,11 @@ export function renderUnblockStickyComment(
   const currentMarker = String(input.marker ?? "").trim();
   if (currentMarker !== "" && !markers.includes(currentMarker)) {
     markers.push(currentMarker);
+  }
+  for (const canonical of canonicalDeferralMarkers(
+    String(input.deferralMarker ?? ""),
+  )) {
+    if (!markers.includes(canonical)) markers.push(canonical);
   }
   const pushFailureCounts = new Map(prev.pushFailureCounts);
   const currentPushMarker = String(input.pushFailureMarker ?? "").trim();

@@ -19,6 +19,8 @@ const STICKY_MARKER = "<!-- factory-pr-pipeline-unblock -->";
 const PUSH_FAILURE_MARKER_RE =
   /<!--\s*factory-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
+const DEFERRAL_MARKER_RE =
+  /<!--\s*factory-unblock-deferred:\s*run=\d+\s+head=([0-9a-f]{40})\s*-->/giu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const MAX_PUSH_FAILURES_PER_HEAD = 2;
 const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
@@ -48,6 +50,16 @@ function countPushFailuresForHead(comments, headSha) {
     }
   }
   return Math.max(maxCount, occurrences);
+}
+
+function hasDeferralForHead(comments, headSha) {
+  return (comments || []).some(
+    (comment) =>
+      isTrustedBotComment(comment) &&
+      [...String(comment.body || "").matchAll(DEFERRAL_MARKER_RE)].some(
+        (match) => match[1].toLowerCase() === headSha,
+      ),
+  );
 }
 
 function sanitizeFallback(value, maxLen) {
@@ -260,6 +272,16 @@ async function stageUnblockPublish({
     env.PUSHED !== "true" &&
     !pushFailed &&
     !isMaxTurns;
+  let comments = null;
+  const loadComments = async () => {
+    comments ??= await github.paginate(github.rest.issues.listComments, {
+      ...context.repo,
+      issue_number: prNumber,
+      per_page: 100,
+    });
+    return comments;
+  };
+  let deferralMarker = "";
   let status = env.EVAL_STATUS || "skipped";
   let summary = env.REASON || "Skipped unblock run";
   let verificationCommand = "";
@@ -283,15 +305,22 @@ async function stageUnblockPublish({
           escalationReason || "unblock agent exceeded max-turns cap";
       } else if (data.status === "needs-human") {
         status = "needs-human";
-        const run = hasPatch
-          ? null
-          : await findSupersedingPipelineRun({ github, context, core, env });
-        if (run) {
+        const headSha = String(env.OLD_HEAD_SHA || "").toLowerCase();
+        const run =
+          hasPatch || !Number.isInteger(prNumber) || prNumber <= 0
+            ? null
+            : await findSupersedingPipelineRun({ github, context, core, env });
+        if (run && hasDeferralForHead(await loadComments(), headSha)) {
+          core.info(
+            `An earlier unblock already deferred at ${headSha}; escalating.`,
+          );
+        } else if (run) {
           status = "deferred";
           escalationReason = "";
+          deferralMarker = `<!-- factory-unblock-deferred: run=${run.id} head=${headSha} -->`;
           const state =
             run.status === "completed" ? "succeeded" : `is ${run.status}`;
-          summary = `No escalation: the only failure is a missing pipeline verdict, and pull_request pipeline run ${run.id} for ${env.OLD_HEAD_SHA.slice(0, 12)} ${state}. The next required-checks run decides.`;
+          summary = `Deferred: pull_request pipeline run ${run.id} ${state} at ${headSha.slice(0, 12)}, and the only failure is a missing pipeline verdict. The next required-checks run decides; another missing-verdict failure at this head escalates.`;
           core.notice(summary);
         }
       } else if (pushFailed) {
@@ -327,18 +356,12 @@ async function stageUnblockPublish({
   const shouldPost =
     Number.isInteger(prNumber) &&
     prNumber > 0 &&
-    (isRoundPost || isEscalatePost);
+    (isRoundPost || isEscalatePost || status === "deferred");
 
-  let comments = [];
   let existingId = "";
   let previousBody = "";
   if (shouldPost) {
-    comments = await github.paginate(github.rest.issues.listComments, {
-      ...context.repo,
-      issue_number: prNumber,
-      per_page: 100,
-    });
-    const existing = comments.find(
+    const existing = (await loadComments()).find(
       (c) =>
         isTrustedBotComment(c) &&
         typeof c.body === "string" &&
@@ -407,6 +430,7 @@ async function stageUnblockPublish({
         escalated: isEscalatePost,
         marker: roundMarker,
         pushFailureMarker,
+        deferralMarker,
         previousBody,
         outputFile: env.COMMENT_OUT,
       }),
@@ -445,6 +469,7 @@ async function stageUnblockPublish({
   core.setOutput("should-post", String(shouldPost));
   core.setOutput("round-marker", roundMarker);
   core.setOutput("push-failure-marker", pushFailureMarker);
+  core.setOutput("deferral-marker", deferralMarker);
   core.setOutput("existing-comment-id", existingId);
   core.setOutput("needs-human-label", String(needsHumanLabel));
 }
@@ -476,6 +501,9 @@ async function publishUnblockUpdate({
       }
       if (env.PUSH_FAILURE_MARKER) {
         fallbackLines.push("", env.PUSH_FAILURE_MARKER);
+      }
+      if (env.DEFERRAL_MARKER) {
+        fallbackLines.push("", env.DEFERRAL_MARKER);
       }
       const body = renderedExists
         ? fs.readFileSync(env.COMMENT_OUT, "utf8")

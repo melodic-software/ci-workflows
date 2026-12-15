@@ -82,6 +82,8 @@ async function runEscalation({
   contextExtra = {},
   patchName = "",
   envExtra = {},
+  existingComments = [],
+  render = true,
 }) {
   const doc = readWorkflow("factory-pr-pipeline-unblock.yml");
   const job = doc.jobs["publish-unblock"];
@@ -124,7 +126,7 @@ async function runEscalation({
   const posted = [];
   const notices = [];
   const github = {
-    paginate: async () => [],
+    paginate: async () => existingComments,
     rest: {
       actions: {
         listWorkflowRuns:
@@ -184,7 +186,7 @@ async function runEscalation({
       ...envExtra,
     },
   });
-  if (fs.existsSync(commentPayload)) {
+  if (render && fs.existsSync(commentPayload)) {
     fs.writeFileSync(
       commentOut,
       renderUnblockStickyComment(
@@ -204,6 +206,7 @@ async function runEscalation({
       MAX_ROUNDS: "3",
       MARKER: stage["round-marker"],
       PUSH_FAILURE_MARKER: stage["push-failure-marker"],
+      DEFERRAL_MARKER: stage["deferral-marker"],
       SHOULD_POST: stage["should-post"],
       EXISTING_COMMENT_ID: stage["existing-comment-id"],
       NEEDS_HUMAN_LABEL: stage["needs-human-label"],
@@ -216,13 +219,16 @@ async function runEscalation({
   return { stage, labels, posted, notices, runQueries, summary, marker };
 }
 
-function assertNoEscalation(result) {
+function assertNoEscalation(result, runId = 2) {
+  const deferral = `<!-- factory-unblock-deferred: run=${runId} head=${HEAD} -->`;
   assert.equal(result.stage["unblock-status"], "deferred");
   assert.equal(result.stage["needs-human-label"], "false");
-  assert.equal(result.stage["should-post"], "false");
   assert.equal(result.stage["round-marker"], "");
+  assert.equal(result.stage["deferral-marker"], deferral);
   assert.deepEqual(result.labels, []);
-  assert.deepEqual(result.posted, []);
+  assert.equal(result.posted.length, 1);
+  assert.ok(result.posted[0].body.includes(deferral));
+  assert.ok(!result.posted[0].body.includes(result.marker));
   assert.equal(result.notices.length, 1);
   assert.match(result.notices[0], /next required-checks run decides/u);
   assert.equal(result.summary.metrics.unblockStatus, "deferred");
@@ -289,8 +295,8 @@ test("a pull_request pipeline success after the triggering gate run withholds th
       pipelineRun(3, "pull_request", "completed", "success"),
     ],
   });
-  assertNoEscalation(result);
-  assert.match(result.notices[0], /run 3 for bbbbbbbbbbbb succeeded/u);
+  assertNoEscalation(result, 3);
+  assert.match(result.notices[0], /run 3 succeeded at bbbbbbbbbbbb/u);
 });
 
 test("a head whose pipeline runs give no pending or unseen verdict escalates as before", async () => {
@@ -368,6 +374,48 @@ test("a success does not withhold an escalation that the pipeline run itself tri
       label,
     );
   }
+});
+
+test("a second unblock at the same head after a deferral escalates and labels", async () => {
+  const live = [pipelineRun(2, "pull_request", "in_progress", null)];
+  const first = await runEscalation({ runs: live });
+  assertNoEscalation(first);
+  const sticky = {
+    id: 41,
+    user: { login: "github-actions[bot]", type: "Bot" },
+    body: first.posted[0].body,
+  };
+  const second = await runEscalation({
+    runs: live,
+    existingComments: [sticky],
+  });
+  assertEscalatedAsBefore(second, "after a deferral");
+  assert.equal(second.posted[0].comment_id, 41);
+  assert.ok(
+    second.posted[0].body.includes(
+      `<!-- factory-unblock-deferred: run=2 head=${HEAD} -->`,
+    ),
+  );
+  const forged = await runEscalation({
+    runs: live,
+    existingComments: [{ ...sticky, user: { login: "someone", type: "User" } }],
+  });
+  assertNoEscalation(forged);
+  const otherHead = await runEscalation({
+    runs: live,
+    existingComments: [
+      { ...sticky, body: sticky.body.replaceAll(HEAD, OTHER_HEAD) },
+    ],
+  });
+  assertNoEscalation(otherHead);
+});
+
+test("the deferral marker survives an unrendered sticky comment", async () => {
+  const result = await runEscalation({
+    runs: [pipelineRun(2, "pull_request", "in_progress", null)],
+    render: false,
+  });
+  assertNoEscalation(result);
 });
 
 test("a failed run lookup escalates as before", async () => {
