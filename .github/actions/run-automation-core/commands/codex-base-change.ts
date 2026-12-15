@@ -2,6 +2,7 @@ import {
   fetchPullRequestList,
   type PullRequestReadParams,
 } from "./codex-fallback-http.ts";
+import { addCodexFallbackFields } from "./payload.ts";
 
 const BASE_CHANGE_EVENTS = new Set([
   "base_ref_changed",
@@ -30,4 +31,12 @@ export async function fetchBaseChangedAt(
     if (latest === "" || Date.parse(at) > Date.parse(latest)) latest = at;
   }
   return { at: latest, error: "" };
+}
+
+/** Pass the base change time on to the step that reduces the verdicts. */
+export function recordBaseChangedAt(
+  payloadFile: string | undefined,
+  baseChangedAt: string | null,
+): void {
+  addCodexFallbackFields(payloadFile, { baseChangedAt });
 }

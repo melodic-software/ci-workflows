@@ -15,13 +15,16 @@ import {
   evaluateCodexFallbackWaitStep,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { fetchBaseChangedAt } from "./codex-base-change.ts";
+import {
+  fetchBaseChangedAt,
+  recordBaseChangedAt,
+} from "./codex-base-change.ts";
 import {
   fetchPrComments,
   type NormalizedComment,
   postPrComment,
 } from "./codex-fallback-http.ts";
-import { addCodexFallbackFields, readPayload } from "./payload.ts";
+import { readPayload } from "./payload.ts";
 
 const MAX_REQUESTS_PER_POLL = 2;
 const LATER_THAN_ANY_BASE_CHANGE = "9999-12-31T23:59:59Z";
@@ -265,6 +268,6 @@ export async function handleAwaitCodexFallback(
   }
 
   writeCommentsFile(commentsFile, comments);
-  addCodexFallbackFields(ctx.payloadFile, { baseChangedAt });
+  recordBaseChangedAt(ctx.payloadFile, baseChangedAt);
   return formatWaitResult(waitReason, polls, requestsPosted, comments.length);
 }
