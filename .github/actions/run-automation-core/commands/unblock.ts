@@ -12,6 +12,7 @@ import {
   evaluateUnblockEligibility,
   formatUnblockRoundMarker,
   hasHumanHoldLabel,
+  isReviewOnHold,
   type MergeableState,
   normalizeFailingChecks,
   type PrSnapshotIR,
@@ -33,6 +34,15 @@ import {
   toStringArray,
 } from "./unblock-validate.ts";
 
+function toVerdictComments(raw: unknown) {
+  return (Array.isArray(raw) ? raw : []).map((comment) => ({
+    id: "",
+    authorLogin: String(comment?.authorLogin ?? ""),
+    body: String(comment?.body ?? ""),
+    createdAt: "",
+  }));
+}
+
 function toPrState(raw: unknown): PrSnapshotIR["state"] {
   const s = String(raw ?? "OPEN").toUpperCase();
   if (s === "CLOSED" || s === "MERGED") return s;
@@ -53,8 +63,14 @@ function toMergeableState(
 
 function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const headSha = String(payload.headSha ?? "");
+  const reviewOnHold = isReviewOnHold(
+    toVerdictComments(payload.comments),
+    headSha,
+  );
   const { checks, rawLogsByCheckName } = buildUnblockChecks(
     payload.failingChecks,
+    reviewOnHold,
   );
   const normalizedChecks = normalizeFailingChecks(checks, rawLogsByCheckName);
   if (
@@ -69,7 +85,6 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     );
   }
 
-  const headSha = String(payload.headSha ?? "");
   const failedHeadSha = String(payload.failedHeadSha ?? "").trim();
   const failedRunId = String(payload.failedRunId ?? "").trim();
   const triggerEvent = String(payload.triggerEvent ?? "").trim();
@@ -150,6 +165,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       attemptKey !== headSha.trim().toLowerCase()
         ? `Unblock already attempted for ${attemptKey}`
         : `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`;
+  } else if (reviewOnHold && checks.length === 0) {
+    reason = `Pull request review is on hold for HEAD ${headSha.slice(0, 7)}`;
   } else {
     const decision = evaluateUnblockEligibility({
       snapshot,

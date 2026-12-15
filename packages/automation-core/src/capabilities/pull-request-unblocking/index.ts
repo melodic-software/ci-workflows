@@ -2,6 +2,7 @@ export {
   type NormalizedFailingCheck,
   normalizeFailingChecks,
 } from "./check-normalizer.ts";
+export { isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
 export {
   type BranchMergeHttpResponse,
   type BranchMergePort,

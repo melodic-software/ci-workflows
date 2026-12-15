@@ -2,7 +2,7 @@
  * Check log extraction and merge-group context formatting helpers for PR unblock.
  */
 
-import type { CheckRunIR } from "#automation-core";
+import { type CheckRunIR, isReviewVerdictCheck } from "#automation-core";
 
 /**
  * Order the evidence for `elideCiLog`, which keeps error lines and the last lines:
@@ -48,7 +48,10 @@ export function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   return parts.join("\n");
 }
 
-export function buildUnblockChecks(rawChecks: unknown): {
+export function buildUnblockChecks(
+  rawChecks: unknown,
+  reviewOnHold = false,
+): {
   readonly checks: readonly CheckRunIR[];
   readonly rawLogsByCheckName: Readonly<Record<string, string>>;
 } {
@@ -63,6 +66,7 @@ export function buildUnblockChecks(rawChecks: unknown): {
     }
     const rec = item as Record<string, unknown>;
     const name = String(rec.name ?? "check");
+    if (reviewOnHold && isReviewVerdictCheck(name)) continue;
     const conclusion = String(
       rec.state ?? rec.conclusion ?? "FAILURE",
     ).toUpperCase();
