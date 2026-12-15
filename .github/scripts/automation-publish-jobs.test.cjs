@@ -1,0 +1,225 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
+
+const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
+const MINT_TOKEN = `\${{ steps.mint.outputs.token || github.token }}`;
+
+const SPLITS = [
+  {
+    file: "unblock-pull-request.yml",
+    push: "push-unblock",
+    publish: "publish-unblock",
+    pushActivity: "unblock",
+    publishScripts: [
+      "unblock:reply-threads",
+      "unblock:stage-publish",
+      "unblock:publish-update",
+    ],
+  },
+  {
+    file: "tidy-code.yml",
+    push: "push-tidying",
+    publish: "publish-tidying",
+    pushActivity: "tidy-code",
+    publishScripts: ["tidy:publish-result"],
+  },
+  {
+    file: "simplify-code.yml",
+    push: "push-simplification",
+    publish: "publish-simplification",
+    pushActivity: "simplify-code",
+    publishScripts: ["simplify:publish-result"],
+  },
+];
+
+function loadWorkflow(file) {
+  return parseWorkflow(fs.readFileSync(path.join(WORKFLOWS_DIR, file), "utf8"));
+}
+
+const usesAction = (name) => (step) => step.uses?.includes(`/actions/${name}`);
+
+for (const split of SPLITS) {
+  test(`${split.file} pushes in one job and writes comments and pull requests in the next`, () => {
+    const { jobs } = loadWorkflow(split.file);
+    const push = jobs[split.push];
+    const publish = jobs[split.publish];
+    assert.ok(push, split.push);
+    assert.ok(publish.needs.includes(split.push));
+
+    const activity = (job) =>
+      job.steps.filter(usesAction("request-lane-token")).map((s) => s.with);
+    assert.deepEqual(
+      activity(push).map((w) => w.activity),
+      [split.pushActivity],
+    );
+    assert.deepEqual(
+      activity(publish).map((w) => w.activity),
+      ["open-pr"],
+    );
+    assert.equal(activity(push)[0].lane, activity(publish)[0].lane);
+    assert.equal(
+      activity(push)[0]["pr-number"],
+      activity(publish)[0]["pr-number"],
+    );
+
+    assert.equal(
+      push.steps.filter(usesAction("publish-verified-commit")).length,
+      1,
+    );
+    assert.ok(!publish.steps.some(usesAction("publish-verified-commit")));
+
+    const scripts = publish.steps
+      .filter((step) => step.with?.["github-token"])
+      .map((step) => {
+        assert.equal(step.with["github-token"], MINT_TOKEN, step.name);
+        return step.with.script;
+      });
+    assert.deepEqual(scripts, split.publishScripts);
+    assert.deepEqual(publish.permissions, {
+      contents: "read",
+      "id-token": "write",
+    });
+    assert.deepEqual(push.permissions, publish.permissions);
+  });
+
+  test(`${split.file} reads only outputs the push job declares`, () => {
+    const { jobs } = loadWorkflow(split.file);
+    const declared = new Set(Object.keys(jobs[split.push].outputs));
+    const text = JSON.stringify(jobs[split.publish]);
+    const read = [
+      ...text.matchAll(
+        new RegExp(`needs\\.${split.push}\\.outputs\\.([a-z-]+)`, "gu"),
+      ),
+    ].map((match) => match[1]);
+    assert.ok(read.includes("pushed"));
+    for (const name of read) assert.ok(declared.has(name), name);
+  });
+}
+
+test("every workflow job asks for at most one lane token", () => {
+  for (const file of fs.readdirSync(WORKFLOWS_DIR)) {
+    if (!/\.ya?ml$/u.test(file)) continue;
+    const { jobs = {} } = loadWorkflow(file);
+    for (const [jobId, { steps = [] }] of Object.entries(jobs)) {
+      const mints = flattenSteps(steps).filter(
+        usesAction("request-lane-token"),
+      );
+      assert.ok(mints.length <= 1, `${file}:${jobId}`);
+    }
+  }
+});
+
+test("tidy and simplify publish only after the push job succeeded or had nothing to push", () => {
+  for (const { file, push, publish } of SPLITS.slice(1)) {
+    const step = loadWorkflow(file).jobs[publish].steps.find(
+      ({ id }) => id === "publish",
+    );
+    assert.ok(
+      step.if.includes(
+        `(needs.${push}.result == 'success' || needs.${push}.result == 'skipped')`,
+      ),
+      file,
+    );
+  }
+});
+
+async function loadUnblockOps() {
+  return await import(
+    pathToFileURL(path.join(__dirname, "automation-unblock-ops.mjs")).href
+  );
+}
+
+function recordingRuntime(graphql, env) {
+  const outputs = {};
+  const calls = [];
+  const warnings = [];
+  return {
+    outputs,
+    calls,
+    warnings,
+    runtime: {
+      github: {
+        graphql: async (query, variables) => {
+          calls.push({
+            mutation: /\{\s*(\w+)\(input/u.exec(query)?.[1],
+            ...variables,
+          });
+          return await graphql(variables);
+        },
+      },
+      core: {
+        info() {},
+        warning: (message) => warnings.push(message),
+        setOutput: (name, value) => {
+          outputs[name] = value;
+        },
+      },
+      env,
+    },
+  };
+}
+
+test("resolving threads hands on only the threads GitHub reports resolved", async () => {
+  const { resolveAllowlistedThreads } = await loadUnblockOps();
+  const threads = ["PRRT_1", "PRRT_2", "PRRT_3"].map((id) => ({
+    id,
+    reply: `Reply for ${id}`,
+  }));
+  const run = recordingRuntime(
+    ({ threadId }) => {
+      if (threadId === "PRRT_2") throw new Error("not accessible");
+      return {
+        resolveReviewThread: { thread: { isResolved: threadId === "PRRT_1" } },
+      };
+    },
+    { VALIDATED_THREADS_JSON: JSON.stringify(threads) },
+  );
+  await resolveAllowlistedThreads(run.runtime);
+  assert.deepEqual(
+    run.calls.map((call) => call.mutation),
+    ["resolveReviewThread", "resolveReviewThread", "resolveReviewThread"],
+  );
+  assert.equal(run.outputs["resolved-thread-count"], "1");
+  assert.deepEqual(JSON.parse(run.outputs["resolved-threads-json"]), [
+    threads[0],
+  ]);
+  assert.equal(run.warnings.length, 2);
+});
+
+test("replying posts one reply per resolved thread and keeps going after a refusal", async () => {
+  const { replyToResolvedThreads } = await loadUnblockOps();
+  const run = recordingRuntime(
+    ({ threadId }) => {
+      if (threadId === "PRRT_1") throw new Error("not accessible");
+      return {};
+    },
+    {
+      RESOLVED_THREADS_JSON: JSON.stringify([
+        { id: "PRRT_1", reply: "one" },
+        { id: "PRRT_2", reply: "two" },
+      ]),
+    },
+  );
+  await replyToResolvedThreads(run.runtime);
+  assert.deepEqual(run.calls, [
+    {
+      mutation: "addPullRequestReviewThreadReply",
+      threadId: "PRRT_1",
+      body: "one",
+    },
+    {
+      mutation: "addPullRequestReviewThreadReply",
+      threadId: "PRRT_2",
+      body: "two",
+    },
+  ]);
+  assert.equal(run.warnings.length, 1);
+});

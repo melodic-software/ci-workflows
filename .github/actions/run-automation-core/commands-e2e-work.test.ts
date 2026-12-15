@@ -103,7 +103,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
       JSON.stringify({
         verification_passed: true,
         resolved_threads: [
-          { id: "bot-1", reply: "fixed" },
+          { id: "bot-1", reply: "fixed <!-- x --> for @someone" },
           { id: "human-1", reply: "should reject" },
         ],
       }),
@@ -127,7 +127,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
     assert.equal(valRes.outputs["rejected-thread-count"], "1");
     assert.deepEqual(
       JSON.parse(valRes.outputs["validated-threads-json"] ?? "[]"),
-      [{ id: "bot-1", reply: "fixed" }],
+      [{ id: "bot-1", reply: "fixed &lt;!-- x --&gt; for @\u200Bsomeone" }],
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });

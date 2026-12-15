@@ -74,20 +74,45 @@ export async function resolveAllowlistedThreads({
       `Rejected ${rejectedCount} untrusted, human, or invalid review thread resolution request(s).`,
     );
   }
-  let resolvedCount = 0;
+  const resolved = [];
   for (const item of accepted) {
+    try {
+      const res = await github.graphql(RESOLVE_MUTATION, {
+        threadId: item.id,
+      });
+      if (res?.resolveReviewThread?.thread?.isResolved) {
+        resolved.push(item);
+      } else {
+        core.warning(`GitHub left review thread ${item.id} unresolved`);
+      }
+    } catch (err) {
+      core.warning(
+        `Failed to resolve thread ${item.id}: ${err.message || err}`,
+      );
+    }
+  }
+  core.setOutput("resolved-thread-count", String(resolved.length));
+  core.setOutput("resolved-threads-json", JSON.stringify(resolved));
+}
+
+/** The token that resolves threads cannot write comments, so replies run in the next job. */
+export async function replyToResolvedThreads({
+  github,
+  core,
+  env = process.env,
+}) {
+  for (const item of JSON.parse(env.RESOLVED_THREADS_JSON || "[]")) {
     try {
       await github.graphql(REPLY_MUTATION, {
         threadId: item.id,
         body: item.reply,
       });
-      await github.graphql(RESOLVE_MUTATION, { threadId: item.id });
-      resolvedCount += 1;
     } catch (err) {
-      core.info(`Failed to resolve thread ${item.id}: ${err.message || err}`);
+      core.warning(
+        `Failed to reply to thread ${item.id}: ${err.message || err}`,
+      );
     }
   }
-  core.setOutput("resolved-thread-count", String(resolvedCount));
 }
 
 export async function stageUnblockPublish({

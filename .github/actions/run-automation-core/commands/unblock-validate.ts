@@ -8,10 +8,14 @@ import process from "node:process";
 import {
   type AnnotatedReviewThread,
   evaluateAutoResolvableThreads,
+  sanitizeMultilineText,
   validateResolvedThreads,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
+
+const DEFAULT_THREAD_REPLY = "Resolved by automation unblock";
+const MAX_THREAD_REPLY_CHARS = 2000;
 
 export function toStringArray(raw: unknown): readonly string[] {
   if (!Array.isArray(raw)) return [];
@@ -50,7 +54,7 @@ function normalizeRequestedThreadEntries(
     if (typeof item === "string" && item.trim() !== "") {
       entries.push({
         id: item.trim(),
-        reply: "Resolved by automation unblock",
+        reply: DEFAULT_THREAD_REPLY,
       });
       continue;
     }
@@ -60,7 +64,11 @@ function normalizeRequestedThreadEntries(
       if (id) {
         entries.push({
           id,
-          reply: String(rec.reply ?? "Resolved by automation unblock"),
+          reply:
+            sanitizeMultilineText(
+              String(rec.reply ?? ""),
+              MAX_THREAD_REPLY_CHARS,
+            ).trim() || DEFAULT_THREAD_REPLY,
         });
       }
     }
