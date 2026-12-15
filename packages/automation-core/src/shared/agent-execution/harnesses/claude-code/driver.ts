@@ -28,7 +28,7 @@ import type {
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // https://code.claude.com/docs/en/settings-reference#sandboxed-commands-under-the-block
-const READ_BLOCKED_ROOTS = Object.freeze([
+export const READ_BLOCKED_ROOTS = Object.freeze([
   "/Users",
   "/home",
   "/root",

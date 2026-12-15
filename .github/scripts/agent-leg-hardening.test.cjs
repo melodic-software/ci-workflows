@@ -10,6 +10,13 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
+const INSTALL_SCRIPT = path.join(
+  REPO_ROOT,
+  ".github",
+  "actions",
+  "run-factory-core",
+  "install-check-tools.sh",
+);
 
 function readWorkflow(name) {
   return parseWorkflow(
@@ -102,15 +109,11 @@ test("check tools installed in the checkout never reach the exported workspace p
   const baseSha = git(repo, "rev-parse", "HEAD");
 
   const toolsDir = path.join(repo, ".factory-check-tools");
-  const script = path.join(
-    REPO_ROOT,
-    ".github",
-    "actions",
-    "run-factory-core",
-    "install-check-tools.sh",
-  );
+  const excludeFile = path.join(repo, ".git", "info", "exclude");
+  fs.mkdirSync(path.dirname(excludeFile), { recursive: true });
+  fs.writeFileSync(excludeFile, "*.swp");
   for (let pass = 0; pass < 2; pass += 1) {
-    const install = spawnSync("bash", [script], {
+    const install = spawnSync("bash", [INSTALL_SCRIPT], {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH,
@@ -120,20 +123,20 @@ test("check tools installed in the checkout never reach the exported workspace p
     });
     assert.equal(install.status, 0, install.stderr);
   }
-  const exclude = fs.readFileSync(
-    path.join(repo, ".git", "info", "exclude"),
-    "utf8",
-  );
-  assert.equal(
-    exclude.split("\n").filter((line) => line === "/.factory-check-tools/")
-      .length,
-    1,
-  );
+  const exclude = fs.readFileSync(excludeFile, "utf8");
+  assert.deepEqual(exclude.split("\n"), [
+    "*.swp",
+    "/.factory-check-tools/",
+    "",
+  ]);
 
   fs.mkdirSync(path.join(toolsDir, "bin"), { recursive: true });
   fs.writeFileSync(path.join(toolsDir, "bin", "shfmt"), "#!/bin/sh\n", {
     mode: 0o755,
   });
+  fs.writeFileSync(excludeFile, "");
+  git(repo, "check-ignore", "--quiet", ".factory-check-tools/bin/shfmt");
+  git(repo, "add", "-f", ".factory-check-tools/bin/shfmt");
   fs.writeFileSync(path.join(repo, "tracked.txt"), "after\n");
   fs.writeFileSync(path.join(repo, "added.txt"), "new\n");
 
@@ -162,34 +165,54 @@ test("check tools installed in the checkout never reach the exported workspace p
   assert.doesNotMatch(patch, /factory-check-tools/u);
 });
 
-test("install-check-tools.sh refuses a tool directory outside the checkout", () => {
+test("install-check-tools.sh refuses the checkout root, a link out of the checkout, and a directory outside any checkout", () => {
   const root = makeTemporaryDirectory("agent-leg-tools-outside-");
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
   git(repo, "init", "--quiet");
-  const install = spawnSync(
-    "bash",
-    [
-      path.join(
-        REPO_ROOT,
-        ".github",
-        "actions",
-        "run-factory-core",
-        "install-check-tools.sh",
-      ),
-    ],
-    {
-      cwd: repo,
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        FACTORY_CHECK_TOOLS_DIR: repo,
-        FACTORY_CHECK_TOOLS: "[]",
-      },
+  const install = spawnSync("bash", [INSTALL_SCRIPT], {
+    cwd: repo,
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      FACTORY_CHECK_TOOLS_DIR: repo,
+      FACTORY_CHECK_TOOLS: "[]",
     },
-  );
+  });
   assert.equal(install.status, 1);
   assert.match(install.stderr, /must be a subdirectory of the checkout/u);
+
+  const elsewhere = path.join(root, "elsewhere");
+  fs.mkdirSync(elsewhere);
+  fs.symlinkSync(elsewhere, path.join(repo, "tools-link"));
+  const linkInstall = spawnSync("bash", [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      FACTORY_CHECK_TOOLS_DIR: path.join(repo, "tools-link"),
+      FACTORY_CHECK_TOOLS: "[]",
+    },
+  });
+  assert.equal(linkInstall.status, 1);
+  assert.match(linkInstall.stderr, /must be a subdirectory of the checkout/u);
+
+  const outside = path.join(root, "outside", "tools");
+  fs.mkdirSync(path.dirname(outside));
+  const outsideInstall = spawnSync("bash", [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GIT_CEILING_DIRECTORIES: root,
+      FACTORY_CHECK_TOOLS_DIR: outside,
+      FACTORY_CHECK_TOOLS: "[]",
+    },
+  });
+  assert.equal(outsideInstall.status, 1);
+  assert.match(
+    outsideInstall.stderr,
+    /^::error::FACTORY_CHECK_TOOLS_DIR must be a subdirectory of the checkout/mu,
+  );
+  assert.equal(fs.existsSync(outside), false);
 });
 
 test("install-check-tools.sh keeps uv tool environments and Python inside the checkout's tool directory", () => {
@@ -222,27 +245,15 @@ test("install-check-tools.sh keeps uv tool environments and Python inside the ch
     { mode: 0o755 },
   );
   const toolsDir = path.join(repo, ".factory-check-tools");
-  const install = spawnSync(
-    path.join(fakeBin, "bash"),
-    [
-      path.join(
-        REPO_ROOT,
-        ".github",
-        "actions",
-        "run-factory-core",
-        "install-check-tools.sh",
-      ),
-    ],
-    {
-      encoding: "utf8",
-      env: {
-        PATH: fakeBin,
-        RUNNER_TEMP: root,
-        FACTORY_CHECK_TOOLS_DIR: toolsDir,
-        FACTORY_CHECK_TOOLS: '["ruff"]',
-      },
+  const install = spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: fakeBin,
+      RUNNER_TEMP: root,
+      FACTORY_CHECK_TOOLS_DIR: toolsDir,
+      FACTORY_CHECK_TOOLS: '["ruff"]',
     },
-  );
+  });
   assert.equal(install.status, 0, install.stderr);
   const realTools = fs.realpathSync(toolsDir);
   assert.deepEqual(fs.readFileSync(record, "utf8").trim().split("\n"), [

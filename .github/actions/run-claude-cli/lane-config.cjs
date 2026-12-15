@@ -341,6 +341,7 @@ function resolveCliVersion(input, npmView) {
 }
 
 module.exports = {
+  READ_BLOCKED_ROOTS,
   readConfig,
   resolveCliVersion,
 };

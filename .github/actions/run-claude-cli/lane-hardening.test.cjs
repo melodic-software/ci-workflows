@@ -16,6 +16,7 @@ const {
   verifyIsolation,
 } = require("./lane.cjs");
 const { legCommand } = require("./lane-stream.cjs");
+const { READ_BLOCKED_ROOTS } = require("./lane-config.cjs");
 
 const HOSTED_HOME = "/home/runner"; // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
 const HOSTED_RUNNER_TEMP = `${HOSTED_HOME}/work/_temp`;
@@ -127,7 +128,7 @@ test("verifyIsolation probes bubblewrap for the subprocess scrub even with the s
   );
 });
 
-test("a blocked leg gets the checkout's check tool directory as a working directory and runs a tool installed there", () => {
+test("a blocked leg gets the check tool directory as an --add-dir working directory and keeps the PATH that reaches its tools", () => {
   const workspace = path.join(root, "tool-workspace");
   const toolBin = path.join(workspace, ".factory-check-tools", "bin");
   fs.mkdirSync(toolBin, { recursive: true });
@@ -161,4 +162,24 @@ test("a blocked leg gets the checkout's check tool directory as a working direct
   const run = spawnSync(command, args, { encoding: "utf8", env });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout.trim(), "v3.14.1");
+});
+
+test("run-claude-cli and the claude-code driver check RUNNER_TEMP against the same read-blocked roots", async () => {
+  const driver = await import(
+    path.join(
+      __dirname,
+      "..",
+      "..",
+      "..",
+      "packages",
+      "automation-core",
+      "src",
+      "shared",
+      "agent-execution",
+      "harnesses",
+      "claude-code",
+      "driver.ts",
+    )
+  );
+  assert.deepEqual([...driver.READ_BLOCKED_ROOTS], [...READ_BLOCKED_ROOTS]);
 });

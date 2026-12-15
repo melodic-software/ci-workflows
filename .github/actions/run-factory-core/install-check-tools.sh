@@ -4,17 +4,26 @@ shopt -s inherit_errexit
 
 runtime_root="${RUNNER_TEMP:-/tmp}/ci-workflows"
 if [[ -n "${FACTORY_CHECK_TOOLS_DIR:-}" ]]; then
+  tools_parent="$(dirname -- "$FACTORY_CHECK_TOOLS_DIR")"
+  if ! work_tree="$(git -C "$tools_parent" rev-parse --show-toplevel 2>/dev/null)"; then
+    echo "::error::FACTORY_CHECK_TOOLS_DIR must be a subdirectory of the checkout, got '$FACTORY_CHECK_TOOLS_DIR'." >&2
+    exit 1
+  fi
+  work_tree="$(cd "$work_tree" && pwd -P)"
   install -d -m 0755 -- "$FACTORY_CHECK_TOOLS_DIR"
   runtime_root="$(cd "$FACTORY_CHECK_TOOLS_DIR" && pwd -P)"
-  work_tree="$(cd "$(git -C "$runtime_root" rev-parse --show-toplevel)" && pwd -P)"
   relative_dir="${runtime_root#"$work_tree"/}"
   if [[ "$relative_dir" == "$runtime_root" ]]; then
     echo "::error::FACTORY_CHECK_TOOLS_DIR must be a subdirectory of the checkout, got '$FACTORY_CHECK_TOOLS_DIR'." >&2
     exit 1
   fi
+  printf '*\n' >"$runtime_root/.gitignore"
   exclude_file="$(git -C "$work_tree" rev-parse --path-format=absolute --git-path info/exclude)"
   install -d -m 0755 -- "$(dirname -- "$exclude_file")"
   if [[ ! -f "$exclude_file" ]] || ! grep -Fqx -- "/$relative_dir/" "$exclude_file"; then
+    if [[ -s "$exclude_file" && -n "$(tail -c 1 -- "$exclude_file")" ]]; then
+      printf '\n' >>"$exclude_file"
+    fi
     printf '/%s/\n' "$relative_dir" >>"$exclude_file"
   fi
 fi

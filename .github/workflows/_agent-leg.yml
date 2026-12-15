@@ -488,7 +488,7 @@ jobs:
           BASE_SHA: ${{ steps.base-sha.outputs.sha }}
         run: |
           set -euo pipefail
-          rm -rf .factory-context
+          rm -rf .factory-context .factory-check-tools
           base_ref="${BASE_SHA:-HEAD}"
           tmp_index="$RUNNER_TEMP/factory-index-${LANE}-${LEG_ID}-${RUN_ATTEMPT}"
           cp .git/index "$tmp_index"
