@@ -166,6 +166,41 @@ test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-confi
   }
 });
 
+test("claude-code driver refuses an allowed Bash that --restricted would remove, and loads it through --tools", () => {
+  const driver = HARNESS_DRIVERS["claude-code"];
+  for (const allowedTools of [
+    ["Read", "Bash"],
+    ["shell"],
+    ["Bash(npm test)"],
+  ]) {
+    assert.throws(
+      () =>
+        driver.prepareInvocation({
+          invocation: makeInvocation({ stage: "spec-verify", allowedTools }),
+          promptText: "Verify spec.",
+        }),
+      (error: unknown) =>
+        error instanceof SecurityGuardError && error.message.includes("Bash"),
+    );
+  }
+
+  const prepared = driver.prepareInvocation({
+    invocation: makeInvocation({
+      stage: "spec-verify",
+      tools: ["Read", "Grep", "Glob", "Bash"],
+      allowedTools: ["Read", "Grep", "Glob", "Bash"],
+    }),
+    promptText: "Verify spec.",
+  });
+  try {
+    const args = prepared.args ?? [];
+    assert.ok(args.includes("--restricted"));
+    assert.equal(args[args.indexOf("--tools") + 1], "Read,Grep,Glob,Bash");
+  } finally {
+    prepared.cleanup();
+  }
+});
+
 test("codex-cli uses verified flags and rejects Claude models; gemini-cli omits --output-schema", () => {
   const codex = HARNESS_DRIVERS["codex-cli"];
   assert.throws(
