@@ -13,7 +13,7 @@ const CODEX_REVIEW_STATE_REGEX =
 const CODEX_REVIEW_SUMMARY_START_REGEX =
   /^<!--\s*codex-pull-request-review-summary\s*-->\s*<!--\s*codex-review-state:v1\s[\s\S]*?-->/u;
 const CODEX_CLEAN_SECURITY_RECEIPT_REGEX =
-  /^<!--\s*codex-review-receipt:v1\s*-->\s*#+ [^\n\w]*Codex Security Review\s*\n\s*Security review completed\. No security issues were found in this pull request\.\s+\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/iu;
+  /^<!--\s*codex-review-receipt:v1\s*-->\s*#+ [^\n\w]*Codex Security Review[^\S\n]*\n\s*Security review completed\. No security issues were found in this pull request\.\s+\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/u;
 const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexCommentAuthor {

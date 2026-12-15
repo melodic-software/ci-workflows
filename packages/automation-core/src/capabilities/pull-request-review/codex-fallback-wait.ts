@@ -11,7 +11,6 @@ import {
 
 import {
   type CodexCommentInput,
-  type CodexReviewState,
   type CodexStageReviewState,
   extractCodexReviewStates,
 } from "./codex-comment-parser.ts";
@@ -252,22 +251,7 @@ export function evaluateCodexFallbackWaitStep(
     expectedBotUserId: params.expectedBotUserId ?? CODEX_BOT_USER_ID,
     expectedBotLogin: params.expectedBotLogin ?? CODEX_BOT_USER_LOGIN,
   });
-  const needed = [
-    ...(params.needCodeReview ? (["code_review"] as const) : []),
-    ...(params.needSecurityReview ? (["security_review"] as const) : []),
-  ];
-  const isCompleted = (state: CodexReviewState | null | undefined) =>
-    needed.every((stage) =>
-      isStageAtShaWithStatus(state?.[stage], headSha, "completed"),
-    );
-  const newest = states[0]?.state;
-  const newestIsClean =
-    isCompleted(newest) &&
-    needed.every(
-      (stage) => !(newest?.[stage]?.has_unresolved_findings ?? true),
-    );
-  const unfinished = states.find(({ state }) => !isCompleted(state));
-  const state = newestIsClean && unfinished ? unfinished.state : newest;
+  const state = states[0]?.state;
   return decidePendingWaitAction({
     headSha,
     comments,

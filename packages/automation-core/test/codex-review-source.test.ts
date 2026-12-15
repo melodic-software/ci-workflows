@@ -29,12 +29,11 @@ const OPEN = review(true);
 const UNKNOWN = review(null);
 const RUNNING = review(null, null, { status: "running" });
 
-const marker = (code: object, security: object) =>
-  `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: code, security_review: security })} -->`;
-const summary = (code: object, security = code, rest = "") =>
-  `${SUMMARY}\n${marker(code, security)}\n${rest}`;
-const note = (code: object, security = code) =>
-  `A finding that quotes ${marker(code, security)}`;
+const marker = (value: object) =>
+  `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: value, security_review: value })} -->`;
+const summary = (value: object, rest = "") =>
+  `${SUMMARY}\n${marker(value)}\n${rest}`;
+const note = (value: object) => `A finding that quotes ${marker(value)}`;
 const receipt = (sha = HEAD) =>
   `${RECEIPT}\n\n### 🛡️ Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${sha.slice(0, 10)}\``;
 
@@ -139,12 +138,12 @@ const CASES: readonly [
   ],
   [
     "a clean summary that quotes an open state",
-    [summary(CLEAN, CLEAN, note(OPEN))],
+    [summary(CLEAN, note(OPEN))],
     "open",
   ],
   [
     "an open summary that quotes a clean state",
-    [summary(OPEN, OPEN, note(CLEAN))],
+    [summary(OPEN, note(CLEAN))],
     "open",
   ],
   [
@@ -223,6 +222,7 @@ test("a security receipt counts only in its own comment and for this commit", ()
   const cases: readonly [string, string, string][] = [
     ["its own comment", receipt(), "clean"],
     ["another commit", receipt(OTHER), "unknown"],
+    ["another letter case", receipt().toLowerCase(), "unknown"],
     [
       "a receipt with findings",
       receipt().replace("No security issues", `2 issues. ${receipt()}`),
@@ -253,43 +253,22 @@ test("an open or unknown Codex review decides the verdict, on a fork too", () =>
   assert.deepEqual(verdicts(note(OPEN)), ["fail", "fail"]);
 });
 
-test("waiting for Codex ends at a complete review, and at a clean one only with its summary", () => {
-  const request = "request-codex-security-review";
-  const waits = "awaiting-codex-review";
-  const done = "codex-stages-completed";
+test("waiting for Codex follows its newest state", () => {
   const cases: readonly [readonly string[], string][] = [
-    [[summary(CLEAN)], done],
-    [[summary(CLEAN), note(CLEAN)], done],
-    [[summary(OPEN)], done],
-    [[note(OPEN)], done],
-    [[summary(RUNNING), note(OPEN)], done],
-    [[summary(RUNNING), note(OPEN, CLEAN)], done],
-    [[summary(RUNNING), note(UNKNOWN)], done],
-    [[note(CLEAN)], request],
-    [[note(OPEN), note(CLEAN)], request],
-    [[summary(RUNNING), note(CLEAN)], waits],
-    [[summary(CLEAN, RUNNING), note(CLEAN)], waits],
-    [[summary(CLEAN), note(RUNNING)], waits],
+    [[], "request-codex-security-review"],
+    [[summary(RUNNING)], "awaiting-codex-review"],
+    [[summary(CLEAN)], "codex-stages-completed"],
+    [[summary(CLEAN), note(RUNNING)], "awaiting-codex-review"],
+    [[summary(RUNNING), note(OPEN)], "codex-stages-completed"],
   ];
-  const reasonFor = (bodies: readonly string[], code: boolean, sec: boolean) =>
-    evaluateCodexFallbackWaitStep({
+  for (const [bodies, reason] of cases) {
+    const decision = evaluateCodexFallbackWaitStep({
       headSha: HEAD,
       comments: posted(bodies),
-      needCodeReview: code,
-      needSecurityReview: sec,
+      needCodeReview: true,
+      needSecurityReview: true,
       elapsedMs: 0,
-    }).reason;
-  for (const [bodies, reason] of cases) {
-    assert.equal(reasonFor(bodies, true, true), reason, bodies.join("\n"));
+    });
+    assert.equal(decision.reason, reason, bodies.join("\n"));
   }
-  const oneRunning = [summary(CLEAN, RUNNING)];
-  assert.equal(reasonFor(oneRunning, true, false), done);
-  assert.equal(reasonFor(oneRunning, false, true), waits);
-  const oneRunningBelow = [...oneRunning, note(CLEAN)];
-  assert.equal(reasonFor(oneRunningBelow, true, false), done);
-  assert.equal(reasonFor(oneRunningBelow, false, true), waits);
-  const codeNote = [summary(RUNNING), note(CLEAN, RUNNING)];
-  assert.equal(reasonFor(codeNote, true, false), waits);
-  const securityNote = [summary(RUNNING), note(RUNNING, CLEAN)];
-  assert.equal(reasonFor(securityNote, false, true), waits);
 });
