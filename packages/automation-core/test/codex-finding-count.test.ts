@@ -43,6 +43,7 @@ function reduceLane(
     runSpecVerify: false,
     specEnabled: false,
     specSkip: true,
+    securitySensitive: false,
     partitions: [{ id: "01", partitionId: "p01" }],
     expectedCoverageMode: "full",
     isSameRepo: true,
@@ -55,7 +56,7 @@ function reduceLane(
         {
           id: 1,
           user: BOT,
-          body: `<!-- codex-review-state:v1 ${JSON.stringify(state)} -->`,
+          body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(state)} -->`,
         },
         { id: 2, user: BOT, body: RECEIPT },
       ],

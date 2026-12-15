@@ -1,10 +1,14 @@
 /**
- * Strictly fail-closed deterministic skip evaluator for low-risk docs-only `security-review`.
+ * Strictly fail-closed deterministic skip evaluator for low-risk docs-only `security-review`,
+ * and the check for security-sensitive changes.
  * Zero I/O, zero external imports.
  */
 
 import type { SecurityReviewSkipDecision } from "#shared/kernel/index.ts";
-import { NEVER_SKIP_SPEC_PATTERNS } from "./merge-risk.ts";
+import {
+  NEVER_SKIP_SPEC_PATTERNS,
+  SECURITY_PATH_PATTERN,
+} from "./merge-risk.ts";
 
 export const DOCS_ONLY_LOW_RISK_REASON = "docs-only-low-risk";
 
@@ -14,9 +18,11 @@ const DOC_ONLY_ALLOWLIST_PATTERNS = Object.freeze([
   /^\.changes(?:et)?\/[^./][^/]*\.md$/iu,
 ]);
 
+const GITHUB_DIRECTORY_PATTERN = /^\.github\//iu;
+
 const NEVER_SKIP_SECURITY_PATTERNS = Object.freeze([
   ...NEVER_SKIP_SPEC_PATTERNS,
-  /^\.github\//iu,
+  GITHUB_DIRECTORY_PATTERN,
   /^\.(?:claude|gemini|cursor|codex|agents|githooks)\//iu,
   /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI|COPILOT|SKILL|REVIEW|SECURITY)\.md$/iu,
   /^docs\/review\/owner-threat-model\.md$/iu,
@@ -69,6 +75,27 @@ function isStrictlyDocOnlyFile(file: SecurityReviewFileInput): boolean {
     return false;
   }
   return true;
+}
+
+/**
+ * Whether a change touches `.github/` or a path that the `security-path` rule matches.
+ * The source of a renamed or copied file counts too. Sensitive when the files are unknown.
+ */
+export function isSecuritySensitiveChange(params: {
+  readonly files: readonly SecurityReviewFileInput[];
+  readonly filesTruncated: boolean;
+}): boolean {
+  if (params.filesTruncated || params.files.length === 0) return true;
+  return params.files
+    .flatMap((file) => [
+      file.filename,
+      file.oldFilename ?? "",
+      file.previousFilename ?? "",
+    ])
+    .some(
+      (name) =>
+        GITHUB_DIRECTORY_PATTERN.test(name) || SECURITY_PATH_PATTERN.test(name),
+    );
 }
 
 /**

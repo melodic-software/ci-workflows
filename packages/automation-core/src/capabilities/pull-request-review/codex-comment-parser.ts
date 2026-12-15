@@ -8,6 +8,7 @@ import { CODEX_BOT_USER_LOGIN } from "#shared/kernel/index.ts";
 
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
+const CODEX_SUMMARY_MARKER = "<!-- codex-pull-request-review-summary -->";
 const CODEX_REVIEW_STATE_REGEX =
   /<!--\s*codex-review-state:v1\s+([\s\S]*?)\s*-->/gu;
 const CODEX_REVIEW_RECEIPT_MARKER_REGEX =
@@ -130,12 +131,12 @@ function parseStageReviewState(
 }
 
 /**
- * Parse the latest `<!-- codex-review-state:v1 {...} -->` JSON block in a comment body.
+ * Parse the latest `<!-- codex-review-state:v1 {...} -->` JSON block in a Codex summary comment.
  */
 export function parseCodexReviewStateFromBody(
   body: unknown,
 ): CodexBodyParseResult {
-  if (typeof body !== "string" || body === "") {
+  if (typeof body !== "string" || !body.startsWith(CODEX_SUMMARY_MARKER)) {
     return Object.freeze({ found: false, state: null, error: "" });
   }
   const matches = [...body.matchAll(CODEX_REVIEW_STATE_REGEX)];

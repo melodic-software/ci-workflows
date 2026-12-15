@@ -7,7 +7,10 @@
  * Zero Node builtins, zero I/O.
  */
 
-import { evaluateCodexFallbackForStage } from "./codex-fallback.ts";
+import {
+  codexReviewFoundNothing,
+  evaluateCodexFallbackForStage,
+} from "./codex-fallback.ts";
 import type {
   CodexFallbackInput,
   DegradationContextInput,
@@ -24,7 +27,7 @@ const QUOTA_FAILURE_CLASSES = new Set(["rate-limit", "credit-stop"]);
 export interface ResolvedReviewStage {
   readonly verdict: string;
   readonly provenance: string;
-  /** Every credential stopped at a limit, and Codex gave no clean review of this commit. */
+  /** The review stopped at a limit, and Codex didn't report this commit free of findings. */
   readonly stoppedAtLimit?: boolean | undefined;
 }
 
@@ -259,7 +262,13 @@ function applyFallbackHierarchy(params: {
     totalPartitionCount: params.emptyFastPath ? 1 : params.totalPartitionCount,
   });
   if (decision.satisfied) {
-    return { verdict: "pass", provenance: decision.provenance };
+    return {
+      verdict: "pass",
+      provenance: decision.provenance,
+      stoppedAtLimit:
+        !flags.disabledByFlag &&
+        !codexReviewFoundNothing(params.lane, params.codexFallback),
+    };
   }
   return evaluateFallbackTier3Degradation({
     lane: params.lane,

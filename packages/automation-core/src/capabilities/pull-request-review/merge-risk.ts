@@ -13,6 +13,9 @@ import type {
   SpecVerifySkipDecision,
 } from "#shared/kernel/index.ts";
 
+export const SECURITY_PATH_PATTERN =
+  /(?:^|\/)(?:\.github\/workflows\/|.*(?:security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks))/iu;
+
 const PATH_RISK_RULES: readonly {
   readonly id: string;
   readonly weight: number;
@@ -23,8 +26,7 @@ const PATH_RISK_RULES: readonly {
     id: "security-path",
     weight: 35,
     reason: "touches security, auth, permission, secret, or sandbox paths",
-    pattern:
-      /(?:^|\/)(?:\.github\/workflows\/|.*(?:security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks))/iu,
+    pattern: SECURITY_PATH_PATTERN,
   }),
   Object.freeze({
     id: "billing",
@@ -209,35 +211,6 @@ export function scoreMergeRisk({
     totalChangedLines,
     truncated,
   });
-}
-
-const SECURITY_SENSITIVE_RULE_IDS = new Set(["security-path", "ci-workflow"]);
-
-export interface SecuritySensitiveFile {
-  readonly filename: string;
-  readonly oldFilename?: string | null | undefined;
-  readonly previousFilename?: string | null | undefined;
-}
-
-/**
- * Whether a change touches workflows, permissions, trust gates or secret handling, by the
- * merge-risk path rules. A change whose files aren't all known counts as sensitive.
- */
-export function isSecuritySensitiveChange(params: {
-  readonly files: readonly SecuritySensitiveFile[];
-  readonly filesTruncated: boolean;
-}): boolean {
-  if (params.filesTruncated || params.files.length === 0) return true;
-  const rules = PATH_RISK_RULES.filter(({ id }) =>
-    SECURITY_SENSITIVE_RULE_IDS.has(id),
-  );
-  return params.files
-    .flatMap((file) => [
-      file.filename,
-      file.oldFilename ?? "",
-      file.previousFilename ?? "",
-    ])
-    .some((name) => rules.some(({ pattern }) => pattern.test(name)));
 }
 
 export const NEVER_SKIP_SPEC_PATTERNS = Object.freeze([

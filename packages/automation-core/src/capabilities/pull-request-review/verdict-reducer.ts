@@ -33,7 +33,7 @@ import type {
 } from "./verdict-types.ts";
 
 const SECURITY_HOLD_REASON =
-  "security-review held: this change touches workflows, permissions, trust gates or secret handling, every credential stopped at a usage limit, and Codex gave no clean security review of this commit. Re-run all jobs of this run after the limit resets.";
+  "security-review held: this change counts as security-sensitive, the review stopped at a usage or credit limit, and Codex gave no clean security review of this commit. Re-run all jobs of this run once the limit has reset or credit is available.";
 
 export type * from "./verdict-types.ts";
 export { normalizeReviewedPath, validatePartitionReviewOutput };
@@ -336,11 +336,14 @@ export function reducePrPipelineVerdicts({
       stageState.codeProvenance,
       codeFindings,
     ),
-    securityFindingsCount: findingsCount(
-      "security-review",
-      stageState.securityProvenance,
-      securityFindings,
-    ),
+    securityFindingsCount:
+      stageState.securityVerdict === "hold"
+        ? null
+        : findingsCount(
+            "security-review",
+            stageState.securityProvenance,
+            securityFindings,
+          ),
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
   });
