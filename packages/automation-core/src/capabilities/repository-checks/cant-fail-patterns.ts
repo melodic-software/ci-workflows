@@ -166,6 +166,23 @@ function appendConditionalSummary(params: {
   }
 }
 
+function isGoFailureGuard(line: string, next: string): boolean {
+  if (!/^\s*if\s/u.test(line)) return false;
+  const guard = /^\s*if\s+([^{}]+)\{\s*(.*)$/u.exec(maskJsLiterals(line));
+  if (!guard) return false;
+  const predicate = (guard[1] ?? "").split(";").at(-1)?.trim() ?? "";
+  if (
+    !/(?:!=|==|[<>]|^!\s*[a-zA-Z_])/u.test(predicate) ||
+    /^(?:false|!\s*true)\s*&&/u.test(predicate) ||
+    /^([\w.]+)\s*(?:!=|==|[<>]=?)\s*\1$/u.test(predicate) ||
+    !/\b(?!(?:true|false|nil|__str_\w+__)\b)[A-Za-z_]\w*/u.test(predicate)
+  ) {
+    return false;
+  }
+  const firstStatement = guard[2] || next;
+  return /^\s*t\.(?:Errorf?|Fatalf?|Fail(?:Now)?)\s*\(/u.test(firstStatement);
+}
+
 function inspectBodyFlow(params: {
   readonly file: string;
   readonly severity: "error" | "warning";
@@ -221,6 +238,13 @@ function inspectBodyFlow(params: {
       profile.earlyReturnRe.test(text)
     ) {
       earlyReturnLine = lineNo;
+    }
+    if (
+      profile.language === "go" &&
+      !condState.insideConditional &&
+      isGoFailureGuard(text, block.lines[idx + 1] ?? "")
+    ) {
+      allAssertionsConditional = false;
     }
     condState = trackConditionalState({
       raw,
