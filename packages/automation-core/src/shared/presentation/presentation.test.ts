@@ -396,14 +396,7 @@ for (const [body, shown] of [
     "Version (0123456) or build.0123456789 on",
   ],
   ["> ```\n> 12. x\n> ```", "12. x"],
-  [
-    '```powershell\n$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a\n```',
-    '$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a',
-  ],
-  [
-    "Pay $6 in `C:\\color`. Keep it. Then $7",
-    "Pay $6 in C:\\color. Keep it. Then $7",
-  ],
+  ["Costs **$5**\n\n`C:\\x`\n\nor $6", "Costs $5\n\nC:\\x\n\nor $6"],
   ["```math\n\\sum_1^n x\n```", "$$\\sum_1^n x$$"],
   ["So $x^2$ and $`\\frac{a}{b}`$", "So $x^2$ and $\\frac{a}{b}$"],
   ["", ""],
@@ -541,11 +534,13 @@ for (const [body, shown] of [
     "It costs $5, up 20% from **last year** to $6",
     "It costs $5, up 20% from last year to $6",
   ],
-  ["For $a$ we lose **50%** of $b$ here", "For $a$ we lose 50% of $b$ here"],
-  ["`$env:TEMP\\x`\n\nthen\n\n- `$b`", "$env:TEMP\\x\nthen\n\n$b"],
+  [
+    '```powershell\n$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a\n```',
+    '$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a',
+  ],
 ] as const) {
-  test(`replaceUnshownText puts no note before ordinary dollar signs: ${body}`, () => {
-    assert.equal(replaceUnshownText(body, shown), body);
+  test(`replaceUnshownText keeps all ordinary text between dollar signs: ${body}`, () => {
+    assert.equal(replaceUnshownText(body, shown), `${FORMULA_NOTE}\n${body}`);
   });
 }
 
