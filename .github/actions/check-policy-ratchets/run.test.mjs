@@ -149,3 +149,77 @@ test("check-policy-ratchets enforces monotonic ratchets, all-10 BiDi/NUL rules, 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("check-policy-ratchets preserves C# and Bats base snapshots in auto mode", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-ratchets-cs-"));
+  try {
+    git(dir, ["init", "-b", "main"]);
+    fs.mkdirSync(path.join(dir, "tests"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checks: { ratchets: { cantFailTests: "error" } },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "tests", "LegacyTests.cs"),
+      [
+        "public class LegacyTests {",
+        "  [Fact]",
+        "  public void HelperOnly() {",
+        "    Verify();",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    fs.writeFileSync(
+      path.join(dir, "tests", "legacy.bats"),
+      ['@test "existing" {', "  run true", "}", ""].join("\n"),
+    );
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "base"]);
+    git(dir, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    const unchanged = runPolicyRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(unchanged.ok, true);
+    assert.equal(unchanged.blockingFindings.length, 0);
+    assert.equal(
+      unchanged.advisoryFindings.filter((f) => f.rule === "cant-fail-test")
+        .length,
+      2,
+    );
+
+    fs.writeFileSync(
+      path.join(dir, "tests", "LegacyTests.cs"),
+      [
+        "public class LegacyTests {",
+        "  [Fact]",
+        "  public void HelperOnly() {",
+        "    Verify();",
+        "  }",
+        "  [Fact]",
+        "  public void AddedEmpty() {",
+        "    var x = 1;",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const regressed = runPolicyRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(regressed.ok, false);
+    assert.equal(regressed.blockingFindings.length, 1);
+    assert.equal(regressed.blockingFindings[0]?.file, "tests/LegacyTests.cs");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

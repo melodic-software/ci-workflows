@@ -184,7 +184,9 @@ function collectBaseSnapshot(rootDir, baseRef, headFiles) {
       !isContextBudgetPath &&
       !/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file.path) &&
       !/^\.github\/actions\/.+\/action\.ya?ml$/u.test(file.path) &&
-      !/\.(?:[cm]?js|[cm]?ts|py|go|sh|bash|ps1|ya?ml|json)$/u.test(file.path)
+      !/\.(?:[cm]?[jt]s|[jt]sx|py|go|cs|sh|bash|bats|ps1|ya?ml|json|toml|ini|cfg)$/iu.test(
+        file.path,
+      )
     ) {
       continue;
     }
