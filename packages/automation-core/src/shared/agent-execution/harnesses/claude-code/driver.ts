@@ -25,21 +25,18 @@ import type {
   PreparedHarnessInvocation,
   PrepareHarnessInput,
 } from "../types.ts";
-import { findRunnerInstallRoot } from "./runner-root.ts";
+import {
+  findRunnerInstallRoot,
+  missingRunnerRootProblem,
+  READ_BLOCKED_ROOTS,
+  readDenyRules,
+  runnerRootDenyRead,
+  underReadBlockedRoot,
+} from "./runner-root.ts";
+
+export { READ_BLOCKED_ROOTS } from "./runner-root.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
-// https://code.claude.com/docs/en/settings-reference#sandboxed-commands-under-the-block
-export const READ_BLOCKED_ROOTS = Object.freeze([
-  "/Users",
-  "/home",
-  "/root",
-  "/Volumes",
-  "/mnt",
-  "/media",
-  "/run/media",
-  "/srv",
-]);
-
 // `--restricted` removes these built-in tools unless `--tools` names them
 // (https://code.claude.com/docs/en/cli-reference), so `--allowedTools` alone grants nothing.
 const RESTRICTED_REMOVED_TOOLS = Object.freeze([
@@ -76,19 +73,6 @@ function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
   }
 }
 
-function resolveDir(dir: string): string {
-  return fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
-}
-
-function isInside(child: string, parent: string): boolean {
-  const c = resolveDir(child);
-  return c === parent || c.startsWith(`${parent}/`);
-}
-
-function underReadBlockedRoot(dir: string): boolean {
-  return READ_BLOCKED_ROOTS.some((root) => isInside(dir, root));
-}
-
 function assertRunnerTempReadBlocked(): void {
   const env = process.env;
   const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
@@ -111,26 +95,6 @@ function harnessTempBase(): string | undefined {
   return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== ""
     ? runnerTemp
     : undefined;
-}
-
-const RUNNER_ROOT_SECRET_ENTRIES = Object.freeze([
-  ".credentials",
-  ".credentials_rsaparams",
-  ".runner",
-  ".env",
-  ".path",
-  ".setup_info",
-  "_diag",
-]);
-
-/** Sandboxed `denyRead` entries for the runner install root's existing registration and log files. */
-export function runnerRootDenyRead(runnerRoot: string | undefined): string[] {
-  if (runnerRoot === undefined) {
-    return [];
-  }
-  return RUNNER_ROOT_SECRET_ENTRIES.map((entry) =>
-    path.join(runnerRoot, entry),
-  ).filter((entryPath) => fs.existsSync(entryPath));
 }
 
 function sanitizeClaudeOutputSchema(
@@ -222,11 +186,18 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     const sandboxEnabled = invocation.sandbox.mode !== "external";
     const onActions = process.env.GITHUB_ACTIONS === "true";
     let runnerRoot = input.runnerInstallRoot;
-    if (runnerRoot === undefined && sandboxEnabled && onActions) {
+    if (runnerRoot === undefined && onActions) {
       runnerRoot = findRunnerInstallRoot();
+      const problem = missingRunnerRootProblem(runnerRoot);
+      if (problem !== undefined) {
+        throw new SecurityGuardError(
+          "RUNNER_ROOT_NOT_FOUND",
+          `claude-code driver ${problem}`,
+        );
+      }
       if (runnerRoot === undefined && process.platform === "linux") {
         process.stderr.write(
-          "::warning::claude-code driver found no Runner.Worker ancestor; sandboxed commands are not denied the runner install root's registration files\n",
+          "::warning::claude-code driver found no Runner.Worker ancestor; Claude Code is not denied the runner install root's registration files\n",
         );
       }
     }
@@ -319,6 +290,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
               : {}),
             permissions: {
               defaultMode: invocation.permissionMode ?? "acceptEdits",
+              deny: readDenyRules(denyRead),
               ...(invocation.blockOutsideReads
                 ? { blockReadsOutsideWorkingDirectories: true }
                 : {}),

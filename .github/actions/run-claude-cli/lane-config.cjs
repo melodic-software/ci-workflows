@@ -15,6 +15,13 @@ const {
   switchedOn,
 } = require("./lane-shared.cjs");
 const { PINNED_BASE_URL, expectedBaseUrl } = require("./managed-settings.cjs");
+const {
+  READ_BLOCKED_ROOTS,
+  findRunnerInstallRoot,
+  missingRunnerRootProblem,
+  runnerRootDenyRead,
+  underReadBlockedRoot,
+} = require("./runner-root.cjs");
 
 const NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,99}$/u;
 const KEBAB_PATTERN = /^[a-z][a-z0-9-]{0,39}$/u;
@@ -64,26 +71,17 @@ function blockOutsideReadsOn(env) {
   return true;
 }
 
-// https://code.claude.com/docs/en/settings-reference#sandboxed-commands-under-the-block
-const READ_BLOCKED_ROOTS = Object.freeze([
-  "/Users",
-  "/home",
-  "/root",
-  "/Volumes",
-  "/mnt",
-  "/media",
-  "/run/media",
-  "/srv",
-]);
-
-function underReadBlockedRoot(dir, home = "") {
-  const real = (p) => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p));
-  const resolved = real(dir);
-  const roots = [...READ_BLOCKED_ROOTS];
-  if (home.trim() !== "") roots.push(real(home.trim()));
-  return roots.some(
-    (root) => resolved === root || resolved.startsWith(`${root}/`),
-  );
+function runnerReadDenies(env, findRoot = findRunnerInstallRoot) {
+  if (env.GITHUB_ACTIONS !== "true") return [];
+  const runnerRoot = findRoot();
+  const problem = missingRunnerRootProblem(runnerRoot, env);
+  if (problem !== undefined) throw new LaneError(`run-claude-cli ${problem}`);
+  if (runnerRoot === undefined && process.platform === "linux") {
+    process.stderr.write(
+      "::warning::run-claude-cli found no Runner.Worker ancestor; Claude Code is not denied the runner install root's registration files\n",
+    );
+  }
+  return runnerRootDenyRead(runnerRoot);
 }
 
 function required(env, name, pattern, label) {
@@ -151,7 +149,7 @@ function dirLines(text, label, workspace) {
   });
 }
 
-function readConfig(env) {
+function readConfig(env, options = {}) {
   const role = required(env, "LANE_ROLE", KEBAB_PATTERN, "role");
   const supplied = [
     ["api-key", env.LANE_API_KEY ?? "", "CLAUDE_API_KEY"],
@@ -277,6 +275,7 @@ function readConfig(env) {
     liveLog: switchedOn(env, "LANE_LIVE_LOG", "live-log"),
     otelReceiver: otelReceiverOn(env),
     blockOutsideReads: blockOutsideReadsOn(env),
+    denyRead: runnerReadDenies(env, options.findRunnerRoot),
     watchdogMaxWaitMs: required(
       env,
       "LANE_WATCHDOG_MAX_WAIT_MS",

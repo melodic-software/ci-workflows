@@ -191,6 +191,10 @@ export declare function resolveClaudeCredentialEnvVar(
 ): string;
 export declare function buildClaudeArgs(
   request: AgentInvocation,
+  runtime?: {
+    readonly env?: Readonly<Record<string, string | undefined>>;
+    readonly findRunnerRoot?: () => string | undefined;
+  },
 ): readonly string[];
 export declare function buildCodexArgs(
   request: AgentInvocation,

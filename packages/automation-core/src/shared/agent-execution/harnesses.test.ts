@@ -7,8 +7,13 @@ import {
   type AgentInvocation,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
-import { runnerRootDenyRead } from "./harnesses/claude-code/driver.ts";
-import { findRunnerInstallRoot } from "./harnesses/claude-code/runner-root.ts";
+import { READ_BLOCKED_ROOTS } from "./harnesses/claude-code/driver.ts";
+import {
+  findRunnerInstallRoot,
+  missingRunnerRootProblem,
+  RUNNER_ROOT_SECRET_ENTRIES,
+  runnerRootDenyRead,
+} from "./harnesses/claude-code/runner-root.ts";
 import {
   buildHarnessManifestSubset,
   getHarnessDriver,
@@ -570,74 +575,114 @@ test("findRunnerInstallRoot walks the process ancestry to <root>/bin[.<version>]
   assert.equal(findRunnerInstallRoot(99, reader), undefined);
 });
 
-function withRunnerRoot(run: (runnerRoot: string) => void): void {
-  const runnerRoot = fs.mkdtempSync(path.join(os.tmpdir(), "runner-root-"));
-  try {
-    for (const entry of [".credentials", ".runner"]) {
-      fs.writeFileSync(path.join(runnerRoot, entry), "{}");
-    }
-    fs.mkdirSync(path.join(runnerRoot, "_diag"));
-    fs.mkdirSync(path.join(runnerRoot, "bin"));
-    run(fs.realpathSync(runnerRoot));
-  } finally {
-    fs.rmSync(runnerRoot, { recursive: true, force: true });
-  }
-}
+const BLOCKED_TEMP_BASE = [process.cwd(), os.homedir()].find((dir) =>
+  READ_BLOCKED_ROOTS.some((root) =>
+    fs.realpathSync(dir).startsWith(`${root}/`),
+  ),
+);
 
-test("runnerRootDenyRead names the runner root's existing registration and log entries only", () => {
-  withRunnerRoot((runnerRoot) => {
-    assert.deepEqual(runnerRootDenyRead(runnerRoot), [
-      path.join(runnerRoot, ".credentials"),
-      path.join(runnerRoot, ".runner"),
-      path.join(runnerRoot, "_diag"),
-    ]);
-  });
+test("runnerRootDenyRead names every registration and log entry, present or not", () => {
+  assert.deepEqual(
+    runnerRootDenyRead("/opt/runner"),
+    RUNNER_ROOT_SECRET_ENTRIES.map((entry) => path.join("/opt/runner", entry)),
+  );
   assert.deepEqual(runnerRootDenyRead(undefined), []);
 });
 
-test("claude-code driver denies sandboxed reads of its own settings, manifest and runner root entries, read block or not", () => {
-  withRunnerRoot((runnerRoot) => {
-    for (const blockOutsideReads of [false, true]) {
-      const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
-        invocation: makeInvocation({
-          blockOutsideReads,
-          sandbox: {
-            workspaceDir: process.cwd(),
-            allowNetworkHosts: [],
-            readOnlyPaths: [],
-            mode: "bwrap",
-          },
-        }),
-        promptText: "Inspect workspace.",
-        runnerInstallRoot: runnerRoot,
-      });
-      try {
-        const settingsFile = prepared.settingsFiles.find((file) =>
-          file.endsWith("settings.json"),
-        );
-        assert.ok(settingsFile);
-        const harnessRoot = fs.realpathSync(
-          path.dirname(path.dirname(path.dirname(settingsFile))),
-        );
-        const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as {
-          sandbox: { filesystem: { denyRead: string[] } };
-        };
-        assert.deepEqual(settings.sandbox.filesystem.denyRead, [
-          path.join(harnessRoot, "home/.claude/manifest.json"),
-          path.join(harnessRoot, "home/.claude/settings.json"),
-          path.join(runnerRoot, ".credentials"),
-          path.join(runnerRoot, ".runner"),
-          path.join(runnerRoot, "_diag"),
-        ]);
-      } finally {
-        prepared.cleanup();
-      }
-    }
-  });
+test("missingRunnerRootProblem refuses only a self-hosted Linux runner outside a container", () => {
+  const selfHosted = {
+    GITHUB_ACTIONS: "true",
+    RUNNER_ENVIRONMENT: "self-hosted",
+  };
+  const noContainer = () => false;
+  assert.match(
+    String(
+      missingRunnerRootProblem(undefined, selfHosted, "linux", noContainer),
+    ),
+    /no Runner\.Worker ancestor/u,
+  );
+  assert.equal(
+    missingRunnerRootProblem("/opt/runner", selfHosted, "linux", noContainer),
+    undefined,
+  );
+  assert.equal(
+    missingRunnerRootProblem(
+      undefined,
+      { ...selfHosted, RUNNER_ENVIRONMENT: "github-hosted" },
+      "linux",
+      noContainer,
+    ),
+    undefined,
+  );
+  assert.equal(
+    missingRunnerRootProblem(undefined, selfHosted, "darwin", noContainer),
+    undefined,
+  );
+  assert.equal(
+    missingRunnerRootProblem(
+      undefined,
+      selfHosted,
+      "linux",
+      (file) => file === "/.dockerenv",
+    ),
+    undefined,
+  );
 });
 
-test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and refuses one outside the read block", () => {
-  const runnerTemp = fs.mkdtempSync(path.join(process.cwd(), ".runner-temp-"));
+test("claude-code driver denies its own settings, manifest and runner root entries to sandboxed commands and the Read tool, read block or not", () => {
+  const runnerRoot = "/opt/runner";
+  for (const blockOutsideReads of [false, true]) {
+    const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads,
+        sandbox: {
+          workspaceDir: process.cwd(),
+          allowNetworkHosts: [],
+          readOnlyPaths: [],
+          mode: "bwrap",
+        },
+      }),
+      promptText: "Inspect workspace.",
+      runnerInstallRoot: runnerRoot,
+    });
+    try {
+      const settingsFile = prepared.settingsFiles.find((file) =>
+        file.endsWith("settings.json"),
+      );
+      assert.ok(settingsFile);
+      const harnessRoot = fs.realpathSync(
+        path.dirname(path.dirname(path.dirname(settingsFile))),
+      );
+      const settings = JSON.parse(fs.readFileSync(settingsFile, "utf8")) as {
+        sandbox: { filesystem: { denyRead: string[] } };
+        permissions: { deny: string[] };
+      };
+      const expected = [
+        path.join(harnessRoot, "home/.claude/manifest.json"),
+        path.join(harnessRoot, "home/.claude/settings.json"),
+        ...RUNNER_ROOT_SECRET_ENTRIES.map((entry) =>
+          path.join(runnerRoot, entry),
+        ),
+      ];
+      assert.deepEqual(settings.sandbox.filesystem.denyRead, expected);
+      assert.deepEqual(
+        settings.permissions.deny,
+        expected.map((file) => `Read(/${file})`),
+      );
+    } finally {
+      prepared.cleanup();
+    }
+  }
+});
+
+test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and refuses one outside the read block", {
+  skip:
+    BLOCKED_TEMP_BASE === undefined &&
+    "neither the working directory nor the home directory is under a read-blocked root",
+}, () => {
+  const runnerTemp = fs.mkdtempSync(
+    path.join(String(BLOCKED_TEMP_BASE), ".runner-temp-"),
+  );
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "harness-out-"));
   const prepare = (tempRootDir?: string) =>
     HARNESS_DRIVERS["claude-code"].prepareInvocation({
@@ -652,7 +697,7 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
       }),
       promptText: "Inspect workspace.",
       tempRootDir,
-      runnerInstallRoot: path.join(runnerTemp, "no-runner"),
+      runnerInstallRoot: "/opt/runner",
     });
   try {
     withRunnerEnv({ RUNNER_TEMP: runnerTemp, GITHUB_ACTIONS: "true" }, () => {
