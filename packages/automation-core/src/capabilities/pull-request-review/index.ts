@@ -43,6 +43,7 @@ export {
   type StageDegradationDecision,
 } from "./degradation.ts";
 export {
+  isSecuritySensitiveChange,
   NEVER_SKIP_SPEC_PATTERNS,
   type ScoreMergeRiskParams,
   type ShouldSkipSpecVerifyParams,

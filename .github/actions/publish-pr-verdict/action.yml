@@ -112,6 +112,7 @@ runs:
         SPEC_MODE: ${{ steps.opts.outputs.spec-verify-mode }}
         SPEC_RESULTS: ${{ steps.opts.outputs.verify-spec-result }}
         SEC_SKIP_REASON: ${{ steps.opts.outputs.security-review-skip-reason }}
+        SEC_SENSITIVE: ${{ steps.opts.outputs.security-sensitive }}
         DEPENDABOT_TIER: ${{ steps.opts.outputs.dependabot-tier }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         SUMMARY_FILE: ${{ runner.temp }}/pr-context/partition-summary.json

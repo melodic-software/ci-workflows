@@ -125,6 +125,8 @@ export interface ReducePrPipelineVerdictsParams {
   /** Effective `stages.specVerify.mode`; only `advisory` keeps a spec fail or hold out of the outcome. */
   readonly specMode?: string | undefined;
   readonly securitySkipReason?: string | undefined;
+  /** False only when `isSecuritySensitiveChange` said so. */
+  readonly securitySensitive?: boolean | undefined;
   readonly partitions: readonly IndexedPartitionContract[];
   readonly expectedCoverageMode: CoverageMode;
   readonly codeVerdictsByPartition?:
