@@ -63,6 +63,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+function isBooleanTrue(value: unknown): value is true {
+  return typeof value === "boolean" && value;
+}
+
 /** Map an HTTP API error status code into a closed `FailureClass`. */
 export function classFromStatus(status: number): FailureClass {
   if (status === 401 || status === 402 || status === 403) return "auth";
@@ -138,7 +142,7 @@ function cliOnlyRun(
   messages: readonly Record<string, unknown>[],
 ): CliOnlyRun | null {
   const result = resultOf(messages);
-  if (result?.is_error !== true) return null;
+  if (!isBooleanTrue(result?.is_error)) return null;
   const assistants = messages.filter(
     (m) => isRecord(m) && m.type === "assistant",
   );
@@ -276,7 +280,7 @@ export function failedShellCalls(
       !DENIAL_TEXTS.some((pattern) => pattern.test(toolResultText(block))),
   );
   return results.length >= Math.max(1, minCalls) &&
-    results.every((block) => block.is_error === true)
+    results.every((block) => isBooleanTrue(block.is_error))
     ? results.length
     : 0;
 }
