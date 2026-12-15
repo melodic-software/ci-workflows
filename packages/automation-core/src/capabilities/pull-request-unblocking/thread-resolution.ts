@@ -31,10 +31,9 @@ export function evaluateAutoResolvableThreads(
     if (thread.resolved) {
       continue;
     }
-    (thread.autoResolvable === true
-      ? autoResolvableThreadIds
-      : manualThreadIds
-    ).push(thread.id);
+    (thread.autoResolvable ? autoResolvableThreadIds : manualThreadIds).push(
+      thread.id,
+    );
   }
 
   return {

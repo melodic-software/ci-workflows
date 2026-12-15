@@ -11,6 +11,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const HEAD = "a".repeat(40);
 const CODEX = { __typename: "Bot", login: "chatgpt-codex-connector" };
+const CLAUDE = { __typename: "Bot", login: "claude" };
 const LANES_BOT = { __typename: "Bot", login: "melodic-automation-lanes" };
 const OWNER = { __typename: "User", login: "owner" };
 
@@ -19,7 +20,18 @@ const comment = (overrides = {}) => ({
   body: "![P2 Badge](https://example.test/P2) Check the null case",
   lastEditedAt: null,
   editor: null,
+  userContentEdits: { totalCount: 0, nodes: [] },
   ...overrides,
+});
+
+/** A comment whose history names `editors`, the latest one first. */
+const editedBy = (...editors) => ({
+  lastEditedAt: "2026-12-10T02:00:00Z",
+  editor: editors[0],
+  userContentEdits: {
+    totalCount: editors.length,
+    nodes: editors.map((editor) => ({ editor })),
+  },
 });
 
 const commentsOf = (...nodes) => ({ totalCount: nodes.length, nodes });
@@ -29,6 +41,7 @@ const closable = (overrides = {}) => ({
   id: "PRRT_1",
   isResolved: false,
   isOutdated: true,
+  resolvedBy: null,
   pullRequest: {
     number: 7,
     headRefOid: HEAD,
@@ -39,7 +52,11 @@ const closable = (overrides = {}) => ({
 });
 
 /** Runs the real step over `threads`, keyed by id as GitHub would return them. */
-async function resolve(threads, resolveThread = () => true) {
+async function resolve(
+  threads,
+  resolveThread = () => true,
+  reviewers = ["chatgpt-codex-connector", "claude"],
+) {
   const { resolveAllowlistedThreads } = await import(
     pathToFileURL(path.join(__dirname, "automation-unblock-ops.mjs")).href
   );
@@ -49,7 +66,7 @@ async function resolve(threads, resolveThread = () => true) {
   );
   fs.writeFileSync(
     contextFile,
-    JSON.stringify({ configuredReviewerBots: ["chatgpt-codex-connector"] }),
+    JSON.stringify({ configuredReviewerBots: reviewers }),
   );
   const closed = [];
   const warnings = [];
@@ -61,11 +78,11 @@ async function resolve(threads, resolveThread = () => true) {
           if (threads[threadId] instanceof Error) throw threads[threadId];
           return { node: threads[threadId] };
         }
+        assert.ok(query.includes("resolveReviewThread("));
+        const isResolved = resolveThread(threadId);
         closed.push(threadId);
         return {
-          resolveReviewThread: {
-            thread: { id: threadId, isResolved: resolveThread(threadId) },
-          },
+          resolveReviewThread: { thread: { id: threadId, isResolved } },
         };
       },
     },
@@ -90,6 +107,7 @@ async function resolve(threads, resolveThread = () => true) {
     closed,
     warnings,
     count: outputs["resolved-thread-count"],
+    failed: outputs["failed-thread-count"],
     resolved: JSON.parse(outputs["resolved-threads-json"]),
   };
 }
@@ -97,23 +115,15 @@ async function resolve(threads, resolveThread = () => true) {
 for (const [name, thread] of [
   ["an outdated reviewer bot thread", closable()],
   [
-    "a thread our own bot replied to",
+    "a thread another reviewer bot replied to",
     closable({
-      comments: commentsOf(comment(), comment({ author: LANES_BOT })),
+      comments: commentsOf(comment(), comment({ author: CLAUDE })),
     }),
   ],
   [
     "a thread whose comment its author edited",
     closable({
-      comments: commentsOf(
-        comment({ editor: CODEX, lastEditedAt: "2026-12-10T02:00:00Z" }),
-      ),
-    }),
-  ],
-  [
-    "a thread that says the problem is not critical",
-    closable({
-      comments: commentsOf(comment({ body: "Severity: not critical" })),
+      comments: commentsOf(comment(editedBy(CODEX, CODEX))),
     }),
   ],
 ]) {
@@ -163,14 +173,44 @@ for (const [name, thread] of [
     }),
   ],
   [
+    "our own bot replied to",
+    closable({
+      comments: commentsOf(comment(), comment({ author: LANES_BOT })),
+    }),
+  ],
+  ["someone closed before", closable({ resolvedBy: { login: "owner" } })],
+  [
     "our own bot started",
     closable({ comments: commentsOf(comment({ author: LANES_BOT })) }),
   ],
   [
     "another account edited",
     closable({
+      comments: commentsOf(comment(editedBy(OWNER, CODEX))),
+    }),
+  ],
+  [
+    "another account edited before its author did",
+    closable({
+      comments: commentsOf(comment(editedBy(CODEX, OWNER, CODEX))),
+    }),
+  ],
+  [
+    "with an edit history GitHub cut short",
+    closable({
       comments: commentsOf(
-        comment({ editor: OWNER, lastEditedAt: "2026-12-10T02:00:00Z" }),
+        comment({
+          ...editedBy(CODEX),
+          userContentEdits: { totalCount: 21, nodes: [{ editor: CODEX }] },
+        }),
+      ),
+    }),
+  ],
+  [
+    "edited without a history",
+    closable({
+      comments: commentsOf(
+        comment({ ...editedBy(CODEX), userContentEdits: null }),
       ),
     }),
   ],
@@ -225,12 +265,62 @@ for (const [name, thread] of [
   });
 }
 
+for (const body of [
+  "**CRITICAL — the token is logged**",
+  "**CRITICAL: the token is logged**",
+  "**Critical (blocking): the token is logged**",
+  "**Blocking: the token is logged**",
+  "This is a blocker.",
+  "[CRITICAL] the token is logged",
+  "P0: the token is logged",
+  "🔴 The token is logged",
+  "Severity: not critical",
+]) {
+  test(`unblock leaves open a thread that says ${body}`, async () => {
+    const run = await resolve({
+      PRRT_1: closable({ comments: commentsOf(comment({ body })) }),
+      PRRT_2: closable({
+        comments: commentsOf(comment(), comment({ author: CLAUDE, body })),
+      }),
+    });
+    assert.deepEqual(run.closed, []);
+    assert.equal(run.failed, "0");
+  });
+}
+
+test("unblock leaves open our own bots' threads even when they are configured as reviewers", async () => {
+  const run = await resolve(
+    {
+      PRRT_1: closable({
+        comments: commentsOf(comment({ author: LANES_BOT })),
+      }),
+    },
+    () => true,
+    ["melodic-automation-lanes"],
+  );
+  assert.deepEqual(run.closed, []);
+});
+
+test("unblock closes the next thread when closing one fails", async () => {
+  const run = await resolve(
+    { PRRT_1: closable(), PRRT_2: closable() },
+    (id) => {
+      if (id === "PRRT_1") throw new Error("not accessible");
+      return true;
+    },
+  );
+  assert.deepEqual(run.closed, ["PRRT_2"]);
+  assert.equal(run.failed, "1");
+  assert.equal(run.warnings.length, 1);
+});
+
 test("unblock hands on only the threads GitHub reports closed", async () => {
   const run = await resolve(
     { PRRT_1: closable(), PRRT_2: closable() },
     (id) => id === "PRRT_2",
   );
   assert.equal(run.count, "1");
+  assert.equal(run.failed, "1");
   assert.deepEqual(
     run.resolved.map(({ id }) => id),
     ["PRRT_2"],
@@ -261,6 +351,31 @@ test("push-unblock closes threads with or without a patch, on one token", () => 
   const threads = "steps.validate-threads.outputs.validated-threads-json";
   const hasThreads = `${threads} != '' && ${threads} != '[]'`;
   assert.equal(step("push").if, `\${{ ${hasPatch} }}`);
+  assert.equal(
+    step("validate-threads").if,
+    `\${{ needs.unblock-pr.outputs.outcome == 'success' }}`,
+  );
+  assert.ok(step("validate-threads")["continue-on-error"]);
+  assert.equal(
+    step("resolve-threads").env.PR_NUMBER,
+    `\${{ inputs.pr-number }}`,
+  );
+  assert.equal(
+    step("resolve-threads").env.UNBLOCK_CONTEXT_FILE,
+    step("validate-threads").env.AUTOMATION_UNBLOCK_CONTEXT_FILE,
+  );
+  const noPatch = "needs.unblock-pr.outputs.patch-artifact == ''";
+  assert.equal(
+    job.outputs["closing-failed"],
+    `\${{ ${hasThreads} && ${noPatch} && (steps.resolve-threads.outcome != 'success' || steps.resolve-threads.outputs.failed-thread-count != '0') }}`,
+  );
+  const stage = jobs["publish-unblock"].steps.find(
+    ({ id }) => id === "stage-publish",
+  );
+  assert.equal(
+    stage.env.CLOSING_FAILED,
+    `\${{ needs.push-unblock.outputs.closing-failed }}`,
+  );
   assert.equal(
     step("validate-threads").env.AUTOMATION_UNBLOCK_HAS_PATCH,
     `\${{ ${hasPatch} }}`,

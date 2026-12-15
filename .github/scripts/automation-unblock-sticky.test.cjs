@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
@@ -83,6 +84,12 @@ async function post(comments, env, { render = true, deleted } = {}) {
     },
   });
   return writes;
+}
+
+function agentResult(result) {
+  const folder = makeTemporaryDirectory("unblock-result-");
+  fs.writeFileSync(path.join(folder, "result.json"), JSON.stringify(result));
+  return { file: "result.json", folder };
 }
 
 const round = (sha, attempt, env) => ({
@@ -219,4 +226,20 @@ test("one of our comments that only quotes the marker is left alone", async () =
   const comments = [{ id: 1, user: LANES_BOT, body }];
   assert.deepEqual(await post(comments, pushed(HEAD_1, 1)), ["create"]);
   assert.equal(comments[0].body, body);
+});
+
+test("a round that could not close its threads is tried once more", async () => {
+  const comments = [];
+  const { file, folder } = agentResult({ status: "no-changes" });
+  const run = {
+    ...round(HEAD_1, 1, { CLOSING_FAILED: "true" }),
+    ARTIFACT_NAME: file,
+    OUTPUT_DIR: folder,
+  };
+  await post(comments, run);
+  assert.equal((await recorded(comments)).attempt, undefined);
+  await post(comments, run);
+  const { attempt, failures } = await recorded(comments);
+  assert.deepEqual([attempt, failures], [1, [2, 0]]);
+  assert.match(comments[0].body, /review threads could not be closed/u);
 });

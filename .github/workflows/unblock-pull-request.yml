@@ -292,6 +292,7 @@ jobs:
       head-sha: ${{ steps.push.outputs.head-sha }}
       resolved-thread-count: ${{ steps.resolve-threads.outputs.resolved-thread-count || '0' }}
       resolved-threads-json: ${{ steps.resolve-threads.outputs.resolved-threads-json }}
+      closing-failed: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && needs.unblock-pr.outputs.patch-artifact == '' && (steps.resolve-threads.outcome != 'success' || steps.resolve-threads.outputs.failed-thread-count != '0') }}
     steps:
       - name: Check out PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -327,6 +328,7 @@ jobs:
 
       - name: Validate allowlisted review threads
         id: validate-threads
+        if: ${{ needs.unblock-pr.outputs.outcome == 'success' }}
         continue-on-error: true
         uses: $/.github/actions/run-automation-core
         env:
@@ -461,6 +463,7 @@ jobs:
           PUSHED: ${{ needs.push-unblock.outputs.pushed }}
           PUSH_REJECTED_REASON: ${{ needs.push-unblock.outputs.rejected-reason }}
           PUSH_OUTCOME: ${{ needs.push-unblock.outputs.push-outcome }}
+          CLOSING_FAILED: ${{ needs.push-unblock.outputs.closing-failed }}
           NEW_HEAD_SHA: ${{ needs.push-unblock.outputs.head-sha }}
           OLD_HEAD_SHA: ${{ needs.resolve-unblock.outputs.head-sha }}
           RESOLVED_THREAD_COUNT: ${{ needs.push-unblock.outputs.resolved-thread-count || '0' }}

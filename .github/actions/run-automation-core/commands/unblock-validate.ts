@@ -11,6 +11,7 @@ import {
   sanitizeMultilineText,
   validateResolvedThreads,
 } from "#automation-core";
+import { isExplicitTrue } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
 
@@ -40,7 +41,7 @@ export function normalizeReviewThreads(
       ...(typeof rec.authorLogin === "string"
         ? { authorLogin: rec.authorLogin }
         : {}),
-      autoResolvable: rec.autoResolvable === true,
+      autoResolvable: isExplicitTrue(rec.autoResolvable),
     });
   }
   return threads;
@@ -101,7 +102,7 @@ function validateThreadOutputAgainstContext(params: {
       skippedReason: "changes-without-patch",
     };
   }
-  if (params.outputObj.verification_passed !== true) {
+  if (!isExplicitTrue(params.outputObj.verification_passed)) {
     return {
       accepted: [],
       rejected: [],
