@@ -228,6 +228,23 @@ test("one of our comments that only quotes the marker is left alone", async () =
   assert.equal(comments[0].body, body);
 });
 
+test("a round that needs a person is recorded even when its job failed", async () => {
+  const comments = [];
+  const { file, folder } = agentResult({
+    status: "needs-human",
+    resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
+  });
+  await post(
+    comments,
+    round(HEAD_1, 1, {
+      ARTIFACT_NAME: file,
+      OUTPUT_DIR: folder,
+      CLOSING_FAILED: "true",
+    }),
+  );
+  assert.equal((await recorded(comments)).attempt, 1);
+});
+
 test("a round that could not close its threads is tried once more", async () => {
   const comments = [];
   const { file, folder } = agentResult({
@@ -242,7 +259,7 @@ test("a round that could not close its threads is tried once more", async () => 
   await post(comments, run);
   assert.equal((await recorded(comments)).attempt, undefined);
   assert.match(comments[0].body, /closing-failed/u);
-  assert.match(comments[0].body, /could not close the review threads/iu);
+  assert.match(comments[0].body, /could not close all of the review threads/iu);
   await post(comments, run);
   const { attempt, failures } = await recorded(comments);
   assert.deepEqual([attempt, failures], [1, [2, 0]]);

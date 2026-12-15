@@ -79,9 +79,9 @@ export function sanitizeFallback(value, maxLen) {
 /** Matches the words anywhere, so "not critical" also leaves a thread to a person. */
 const CRITICAL_FINDING_RE =
   /(?<![a-z0-9])(?:critical|block(?:ing|ers?)|P0)(?![a-z0-9])|[\u{1F534}\u{1F7E5}\u{1F6D1}\u{1F6A8}]/iu;
-/** A rating below critical, as the reviewer bots write it. */
+/** A rating below critical, where the reviewer bots write it: up front or on its own line. */
 const LOWER_RATING_RE =
-  /!\[P[1-3] Badge\]|\bseverity\b[*_`:\s]{1,10}(?:important|suggestion)\b|^\s{0,10}\*\*(?:important|suggestion)(?::|\s\()/iu;
+  /(?<![\s\S])[^\n]{0,20}!\[P[1-3] Badge\]|(?<![\s\S])\s{0,10}\*\*(?:important|suggestion)(?:\*\*|[:,]|\s\()|^[>*_`#\s]{0,10}severity\b[*_`:\s]{1,10}(?:important|suggestion)\b/imu;
 
 const botLogin = (actor) =>
   actor?.__typename === "Bot"
@@ -271,6 +271,7 @@ export async function stageUnblockPublish({
       escalationReason = String(data.escalation_reason || "");
       closingFailed =
         !hasPatch &&
+        data.status !== "needs-human" &&
         env.CLOSING_FAILED === "true" &&
         data.resolved_threads?.length > 0;
       if (env.PUSH_REJECTED_REASON) {
@@ -288,7 +289,7 @@ export async function stageUnblockPublish({
         status = "push-failed";
       } else if (closingFailed) {
         status = "closing-failed";
-        summary = `The run could not close the review threads. ${summary}`;
+        summary = `The run could not close all of the review threads. ${summary}`;
       } else if (env.PUSHED === "true" || resolvedThreadCount > 0) {
         status = "unblocked";
       } else {

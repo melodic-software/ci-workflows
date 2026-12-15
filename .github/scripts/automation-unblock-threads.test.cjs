@@ -316,6 +316,18 @@ for (const [name, body, closes] of [
     true,
   ],
   ["important only in a sentence", "It is **important: read** this", false],
+  ["important in bold", "**IMPORTANT** The reason is not true", true],
+  ["important with a comma", "**IMPORTANT, wrong reason.** It says", true],
+  [
+    "a suggestion only by someone it quotes",
+    "The text calls this severity: suggestion, but it drops data",
+    false,
+  ],
+  [
+    "P2 only in a later line",
+    "It drops data\n\nNot a ![P2 Badge](https://example.test/P2)",
+    false,
+  ],
   ["nothing", "Trust-control widening: pinning is turned off", false],
   ["P1 only in a sentence", "This is not a P1 to me", false],
 ]) {
