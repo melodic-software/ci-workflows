@@ -193,3 +193,16 @@ test("factory pipeline stages the owner threat model only for default-branch PRs
       .split("\n").length - 1;
   assert.ok(lines <= 1063, `factory-pr-pipeline.yml is ${lines} lines`);
 });
+
+test("factory owner threat model staging is a no-op when a tier-1 diff wrote no shards dir", async () => {
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const work = makeTemporaryDirectory("factory-threat-model-no-shards-");
+  const shards = path.join(work, "shards");
+  stageWorkflowPayload("factory-owner-threat-model", {
+    GITHUB_WORKSPACE: work,
+    SHARDS_DIR: shards,
+    BASE_REF: "main",
+    DEFAULT_BRANCH: "main",
+  });
+  assert.equal(fs.existsSync(shards), false);
+});

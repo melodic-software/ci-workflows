@@ -261,6 +261,7 @@ export function runPrPayloadAction(kind, env = process.env) {
   }
 
   if (kind === "factory-owner-threat-model") {
+    if (!env.SHARDS_DIR || !fs.existsSync(env.SHARDS_DIR)) return "";
     const workspace = env.GITHUB_WORKSPACE || process.cwd();
     const source = path.join(workspace, OWNER_THREAT_MODEL_PATH);
     const stat = fs.lstatSync(source, { throwIfNoEntry: false });
