@@ -147,6 +147,62 @@ test("cant-fail-scanner detects weak tests across all 6 languages and runner con
   );
 });
 
+test("Go failure guards check the result even when the failure call is skipped", () => {
+  const checks = {
+    Compare: 'if got != want { t.Errorf("got %v", got) }',
+    Error: 'if err := run(); err != nil {\n    t.Fatalf("run: %v", err)\n  }',
+    Predicate: 'if !bytes.Equal(a, b) {\n    t.Fatal("mismatch")\n  }',
+    Bounds: "if len(out) < 2 {\n    t.FailNow()\n  }",
+    Nested: 'if enabled {\n    if got != want { t.Error("bad") }\n  }',
+    Optional: "if enabled {\n    require.Equal(t, want, got)\n  }",
+    Constant: "if false { t.Fail() }",
+    InlineNested: 'if false { if got != want { t.Error("bad") } }',
+    Never: "if false && got != want { t.Fatal(got) }",
+    Self: "if got != got { t.Fail() }",
+    Static: "if 1 != 2 { t.FailNow() }",
+    Negative: "if !true { t.Fail() }",
+    InlineReturn: "if skip { return }\n  if got != want { t.Fail() }",
+    Composite: "if x != y { t.Error([]int{1, 2}) }",
+    String: 'if got == "bad" { t.Fail() }',
+    Gated: 'if enabled && got != want { t.Fatal("bad") }',
+    Blocked: "if got != want && false { t.Fail() }",
+    Callback:
+      "handler := func() {\n    if ready { return }\n  }\n  require.Equal(t, want, got)",
+    CallbackReturn:
+      "handler := func() bool {\n    return true\n  }\n  if !handler() { t.Fatal() }",
+    AfterCallback:
+      "handler := func() {}\n  if skip { return }\n  if got != want { t.Fail() }",
+    Early: "if skip {\n    return\n  }\n  if got != want { t.Fail() }",
+    Empty: "_ = got",
+  };
+  const content = Object.entries(checks)
+    .map(([name, body]) => `func Test${name}(t *testing.T) {\n  ${body}\n}`)
+    .join("\n");
+  const findings = evaluateCantFailTests(
+    [{ path: "guards_test.go", content }],
+    "error",
+  );
+  assert.deepEqual(
+    findings.map(({ name, kind }) => [name, kind]),
+    [
+      ["TestNested", "conditional-assertion"],
+      ["TestOptional", "conditional-assertion"],
+      ["TestConstant", "conditional-assertion"],
+      ["TestInlineNested", "conditional-assertion"],
+      ["TestNever", "conditional-assertion"],
+      ["TestSelf", "conditional-assertion"],
+      ["TestStatic", "conditional-assertion"],
+      ["TestNegative", "conditional-assertion"],
+      ["TestInlineReturn", "conditional-assertion"],
+      ["TestGated", "conditional-assertion"],
+      ["TestBlocked", "conditional-assertion"],
+      ["TestAfterCallback", "conditional-assertion"],
+      ["TestEarly", "conditional-assertion"],
+      ["TestEmpty", "zero-assertion"],
+    ],
+  );
+});
+
 test("diff mutation report reports surviving mutants advisory-only without percentage gate", () => {
   const report = evaluateDiffMutationReport({
     changedFiles: ["src/changed.ts"],

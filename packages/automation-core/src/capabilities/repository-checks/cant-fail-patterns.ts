@@ -8,8 +8,8 @@ import type {
   CantFailTestFinding,
 } from "./cant-fail-configs.ts";
 import {
-  advanceJsFnScope,
-  type JsFnScopeState,
+  advanceFnScope,
+  type FnScopeState,
   maskJsLiterals,
 } from "./cant-fail-js-scope.ts";
 import {
@@ -166,6 +166,24 @@ function appendConditionalSummary(params: {
   }
 }
 
+function isGoFailureGuard(line: string, next: string): boolean {
+  if (!/^\s*if\s/u.test(line)) return false;
+  const guard = /^\s*if\s+([^{}]+)\{\s*(.*)$/u.exec(line);
+  if (!guard) return false;
+  const condition = (guard[1] ?? "").split(";").at(-1) ?? "";
+  const predicate = condition.split("||", 1)[0]?.trim() ?? "";
+  if (
+    !/(?:!=|==|[<>]|^!\s*[a-zA-Z_])/u.test(predicate) ||
+    predicate.includes("&&") ||
+    /^([\w.]+)\s*(?:!=|==|[<>]=?)\s*\1$/u.test(predicate) ||
+    !/\b(?!(?:true|false|nil|__str_\w+__)\b)[A-Za-z_]\w*/u.test(predicate)
+  ) {
+    return false;
+  }
+  const firstStatement = guard[2] || next;
+  return /^\s*t\.(?:Errorf?|Fatalf?|Fail(?:Now)?)\s*\(/u.test(firstStatement);
+}
+
 function inspectBodyFlow(params: {
   readonly file: string;
   readonly severity: "error" | "warning";
@@ -182,7 +200,7 @@ function inspectBodyFlow(params: {
     depth: 0,
     startIndent: -1,
   };
-  let jsFnScope: JsFnScopeState = {
+  let fnScope: FnScopeState = {
     braceDepth: 0,
     fnDepths: [],
     sawFnKeyword: false,
@@ -194,12 +212,12 @@ function inspectBodyFlow(params: {
     const raw = block.lines[idx] ?? "";
     const lineNo = block.line + idx;
     const text = profile.language === "js-ts" ? maskJsLiterals(raw) : raw;
-    if (exemptPattern.test(raw)) {
-      if (profile.language === "js-ts") {
-        jsFnScope = advanceJsFnScope(text, idx === 0, jsFnScope);
-      }
-      continue;
+    const insideCallback = fnScope.fnDepths.length > 0;
+    const masked = profile.language === "go" ? maskJsLiterals(raw) : text;
+    if (profile.language === "js-ts" || profile.language === "go") {
+      fnScope = advanceFnScope(masked, idx === 0, fnScope, profile.language);
     }
+    if (exemptPattern.test(raw)) continue;
     scanSingleBodyLine({
       raw: text,
       lineNo,
@@ -209,18 +227,20 @@ function inspectBodyFlow(params: {
       profile,
       findings,
     });
-    const insideNestedJsFn =
-      profile.language === "js-ts" && jsFnScope.fnDepths.length > 0;
-    if (profile.language === "js-ts") {
-      jsFnScope = advanceJsFnScope(text, idx === 0, jsFnScope);
-    }
     if (
-      !insideNestedJsFn &&
+      !insideCallback &&
       assertionSeenCount === 0 &&
       earlyReturnLine === null &&
       profile.earlyReturnRe.test(text)
     ) {
       earlyReturnLine = lineNo;
+    }
+    if (
+      profile.language === "go" &&
+      !condState.insideConditional &&
+      isGoFailureGuard(masked, block.lines[idx + 1] ?? "")
+    ) {
+      allAssertionsConditional = false;
     }
     condState = trackConditionalState({
       raw,

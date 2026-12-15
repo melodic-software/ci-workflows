@@ -91,7 +91,7 @@ const PROFILES: Readonly<
     ]),
     selfCompareRe: SHARED_SELF_COMPARE_RES,
     conditionalStartRe: /^\s*if\s+.+\{/u,
-    earlyReturnRe: /^\s*return\b/u,
+    earlyReturnRe: /^\s*(?:if\s+[^{}]+\{\s*)?return\b/u,
     recomputedRe: RECOMPUTED_RES,
   },
   bash: {
