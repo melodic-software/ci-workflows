@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { collectPythonHelperPattern } from "./cant-fail-extractors.ts";
+import { readPythonLayout } from "./cant-fail-python.ts";
 import {
   CODEPOINT_RULES,
   DEFAULT_PARALLEL_CHECK_IDS,
@@ -445,7 +447,7 @@ test("evaluateCantFailTests reads past a multi-line string with dedented text", 
       "'''",
       "        self.assertTrue(run(text))",
       "",
-      "    def test_dedented_comment_marker(self):",
+      "    def test_quoted_comment_marker(self):",
       '        text = "# not a comment"  # """ not a string',
       "        self.assertTrue(run(text))",
       "",
@@ -473,4 +475,152 @@ test("evaluateCantFailTests reads past a multi-line string with dedented text", 
     ]),
     ["zero-assertion:test_unclosed:1", "zero-assertion:test_still_read:4"],
   );
+});
+
+function scanPythonTest(source: string): readonly string[] {
+  return evaluateCantFailTests(
+    [{ path: "tests/test_layout.py", content: source }],
+    "error",
+  ).map((f) => `${f.kind}:${f.name}:${f.line}`);
+}
+
+test("evaluateCantFailTests keeps a Python string from hiding a later test", () => {
+  const continuedString = `def test_continued():
+    x = 'a \\
+    """ b'
+    assert run() == x
+
+def test_empty():
+    run()
+
+def test_continued_again():
+    y = 'a \\
+    """ b'
+    assert run() == y
+`;
+  assert.deepEqual(scanPythonTest(continuedString), [
+    "zero-assertion:test_empty:6",
+  ]);
+
+  const multiLineDefault = `def test_default(x="""
+a
+"""):
+    run()
+
+def test_empty():
+    run()
+
+def test_asserts():
+    s = """
+    :)
+    """
+    assert run(s) == 3
+`;
+  assert.deepEqual(scanPythonTest(multiLineDefault), [
+    "zero-assertion:test_default:1",
+    "zero-assertion:test_empty:6",
+  ]);
+
+  const defInString = `GOOD = """
+def test_inner():
+    assert x == 1"""
+
+def test_empty():
+    run(GOOD)
+
+BAD = """
+def test_other():
+    pass"""
+`;
+  assert.deepEqual(scanPythonTest(defInString), [
+    "zero-assertion:test_empty:5",
+    "zero-assertion:test_other:9",
+  ]);
+
+  const quotedQuotes = `def test_quoted():
+    assert run("'''")
+
+def test_empty():
+    run()
+
+def test_block():
+    assert run('''
+x
+''')
+`;
+  assert.deepEqual(scanPythonTest(quotedQuotes), [
+    "zero-assertion:test_empty:4",
+  ]);
+});
+
+test("evaluateCantFailTests reads dedented Python continuation lines", () => {
+  const asserting = `def test_string_at_column_zero():
+    text = (
+"""a
+""")
+    assert run(text) == 2
+
+def test_dedented_list():
+    y = [
+1, 2,
+]
+    assert run(y)
+
+def test_assertion_after_closing_quotes():
+    run("""
+x
+""", check=lambda o: self.assertEqual(o, 1))
+
+def test_indented_embedded_source():
+    run("""
+# a comment at column zero
+    assert y
+    """)
+`;
+  assert.deepEqual(scanPythonTest(asserting), []);
+
+  const assertionsInText = `def check(value):
+    assert value
+
+def test_helper_call_in_a_default(
+    value=check(1),
+):
+    run(value)
+
+def test_text_only():
+    a = """
+x
+"""
+    run("""
+    assert y
+    """)
+
+def test_inert_text():
+    assert run("""
+x
+""") == 3
+    check("""
+    assert True
+    """)
+`;
+  assert.deepEqual(scanPythonTest(assertionsInText), [
+    "zero-assertion:test_helper_call_in_a_default:4",
+    "zero-assertion:test_text_only:9",
+  ]);
+});
+
+test("collectPythonHelperPattern reads a file of reopened strings in linear time", () => {
+  const lines: string[] = [];
+  for (let n = 0; n < 2_000; n += 1) {
+    lines.push("def a():", ' """#"""', ' """');
+  }
+  let reads = 0;
+  const counted = new Proxy(lines, {
+    get(target, key, receiver) {
+      if (typeof key === "string" && /^\d+$/u.test(key)) reads += 1;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  collectPythonHelperPattern(readPythonLayout(counted), /\bassert\b/u);
+  assert.ok(reads <= 6 * lines.length, `${String(reads)} line reads`);
 });

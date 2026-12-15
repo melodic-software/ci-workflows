@@ -15,7 +15,6 @@ import {
   collectJsHelperPattern,
   collectPythonHelperPattern,
   extractBraceBlock,
-  extractIndentedBlock,
 } from "./cant-fail-extractors.ts";
 import {
   type ExtractedTestBlock,
@@ -23,6 +22,7 @@ import {
   getLanguageProfile,
   maskJsLiterals,
 } from "./cant-fail-patterns.ts";
+import { extractIndentedBlock, readPythonLayout } from "./cant-fail-python.ts";
 import type { FileContentInput } from "./ratchet-scanners.ts";
 
 export {
@@ -123,7 +123,11 @@ function scanPythonFile(
   severity: "error" | "warning",
 ): readonly CantFailTestFinding[] {
   const profile = getLanguageProfile("python");
-  const helperRe = collectPythonHelperPattern(lines, profile.assertionSignalRe);
+  const layout = readPythonLayout(lines);
+  const helperRe = collectPythonHelperPattern(
+    layout,
+    profile.assertionSignalRe,
+  );
   const findings: CantFailTestFinding[] = [];
   for (let i = 0; i < lines.length; i += 1) {
     const match = /^(\s*)(?:async\s+)?def\s+(test_[A-Za-z0-9_]*)\s*\(/u.exec(
@@ -131,7 +135,7 @@ function scanPythonFile(
     );
     if (!match) continue;
     const indent = (match[1] ?? "").length;
-    const block = extractIndentedBlock(lines, i, indent);
+    const block = extractIndentedBlock(layout, i, indent);
     const parameterLines = lines.slice(i + 1, block.bodyIndex);
     if (EXEMPTION_RE.test(parameterLines.join("\n"))) {
       i = block.endIndex;
