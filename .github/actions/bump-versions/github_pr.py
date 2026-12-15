@@ -222,7 +222,8 @@ def unreviewed_lanes(
     showing ``outcome=pass``, zero findings, and non-degraded provenance for ``sha``, or a
     legacy pr-review-cli ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` comment
     whose status line reads ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``.
-    Where several verdict comments name ``sha``, every one of them must be clean.
+    Where verdict comments name ``sha``, every one of them must be clean and the legacy
+    comments are ignored.
     """
     if ctx is not None:
         ctx.api_calls["rest"] += 1

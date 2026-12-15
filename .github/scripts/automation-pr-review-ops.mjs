@@ -328,14 +328,14 @@ export async function publishPrVerdict({
     ? reduced.findingsSummary
     : [];
   const codeMetric = codeProvenance
-    ? `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s), provenance: ${codeProvenance})`
-    : `${codeVerdict} (${reduced.codeFindingsCount ?? 0} finding(s))`;
+    ? `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s), provenance: ${codeProvenance})`
+    : `${codeVerdict} (${reduced.codeFindingsCount ?? "unknown"} finding(s))`;
   const secMetric =
     secVerdict === "skip" && secSkipReason
       ? `skip (reason: ${secSkipReason})`
       : secProvenance
-        ? `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s), provenance: ${secProvenance})`
-        : `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s))`;
+        ? `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s), provenance: ${secProvenance})`
+        : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s))`;
 
   if (env.SUMMARY_PAYLOAD) {
     fs.writeFileSync(

@@ -171,6 +171,13 @@ class ReviewCommentGateTest(unittest.TestCase):
             self.assertEqual(armed, [])
             self.assertEqual(bump["detail"], f"waits for claude-review on {SHA[:12]}")
         self.assertEqual(len(self.arm(clean, old_finding)[1]), 1)
+        lanes = [
+            f"<!-- claude-lane-reviewed-head lane={lane} sha={SHA} -->\n"
+            f"**{lane}** reviewed `{SHA}`: pass; 0 finding(s), none"
+            for lane in github_pr.REVIEW_LANES
+        ]
+        self.assertEqual(len(self.arm(*lanes)[1]), 1)
+        self.assertEqual(self.arm(finding, *lanes)[1], [])
 
     def test_waits_when_another_account_posted_the_comment(self) -> None:
         [body] = render_comments([({}, SHA)])
@@ -184,59 +191,54 @@ class ReviewCommentGateTest(unittest.TestCase):
 class RebuiltBumpTest(unittest.TestCase):
     """A rebuilt bump drops its old auto-merge before the branch moves."""
 
-    def test_disarms_before_the_new_commit(self) -> None:
-        disarmed = subprocess.CompletedProcess([], 0, "", "")
-        still_armed = subprocess.CompletedProcess([], 1, "", "try again")
-        edit_failed = runtime.BumpError("gh pr edit failed")
-        for disarm, steps in ((disarmed, ["disarm", "move"]), (still_armed, [])):
-            order: list[str] = []
+    def rebuild(self, disarm: subprocess.CompletedProcess[str]) -> list[str]:
+        """Publish over an open bump and list what happened to it, in order."""
+        steps: list[str] = []
 
-            def fake_raw(
-                _args: list[str],
-                *,
-                _proc: subprocess.CompletedProcess[str] = disarm,
-                _order: list[str] = order,
-            ) -> subprocess.CompletedProcess[str]:
-                if _proc.returncode == 0:
-                    _order.append("disarm")
-                return _proc
+        def run_raw(_args: list[str]) -> subprocess.CompletedProcess[str]:
+            if disarm.returncode == 0:
+                steps.append("disarm")
+            return disarm
 
-            def fake_run(args: list[str]) -> str:
-                if "edit" in args:
-                    raise edit_failed
-                return "true"
+        def run(args: list[str]) -> str:
+            if "edit" in args:
+                raise runtime.BumpError("stop after the move")
+            return "true"
 
-            def fake_move(*_: Any, _order: list[str] = order) -> None:
-                _order.append("move")
-
-            old = {"number": 11, "body": "", "mergeable": "MERGEABLE"}
-            hooks = publish.PublishHooks(
-                own_prs=lambda *_, _old=old: [_old],
-                branch_tip=lambda *_: {"sha": OLD_SHA, "date": ""},
-                signed_commit=lambda *_: {"sha": SHA, "date": ""},
-                update_ref=fake_move,
+        old = {"number": 11, "body": "", "mergeable": "MERGEABLE"}
+        hooks = publish.PublishHooks(
+            own_prs=lambda *_: [old],
+            branch_tip=lambda *_: {"sha": OLD_SHA, "date": ""},
+            signed_commit=lambda *_: {"sha": SHA, "date": ""},
+            update_ref=lambda *_: steps.append("move"),
+        )
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch.object(runtime, "run", side_effect=run),
+            mock.patch.object(runtime, "run_raw", side_effect=run_raw),
+            mock.patch.object(github_pr, "pr_body", return_value=""),
+            self.assertRaises(runtime.BumpError),
+        ):
+            pub = publish.PublishContext(
+                out=Path(tmp),
+                repo="o/r",
+                base=OLD_SHA,
+                app_slug="app",
+                workflow_url="",
+                results={"policy": "", "prNotes": []},
+                base_branch="main",
+                hooks=hooks,
             )
-            with (
-                self.subTest(steps),
-                tempfile.TemporaryDirectory() as tmp,
-                mock.patch.object(runtime, "run", side_effect=fake_run),
-                mock.patch.object(runtime, "run_raw", side_effect=fake_raw),
-                mock.patch.object(github_pr, "pr_body", return_value=""),
-            ):
-                pub = publish.PublishContext(
-                    out=Path(tmp),
-                    repo="o/r",
-                    base=OLD_SHA,
-                    app_slug="app",
-                    workflow_url="",
-                    results={"policy": "", "prNotes": []},
-                    base_branch="main",
-                    hooks=hooks,
-                )
-                bump = {"branch": "b", "name": "n", "targets": "t"}
-                with self.assertRaises(runtime.BumpError):
-                    publish.publish_bump(bump, [], pub)
-                self.assertEqual(order, steps)
+            publish.publish_bump({"branch": "b", "name": "n", "targets": "t"}, [], pub)
+        return steps
+
+    def test_disarms_before_the_branch_moves(self) -> None:
+        disarmed = subprocess.CompletedProcess([], 0, "", "")
+        self.assertEqual(self.rebuild(disarmed), ["disarm", "move"])
+
+    def test_leaves_the_branch_alone_while_still_armed(self) -> None:
+        still_armed = subprocess.CompletedProcess([], 1, "", "try again")
+        self.assertEqual(self.rebuild(still_armed), [])
 
 
 if __name__ == "__main__":
