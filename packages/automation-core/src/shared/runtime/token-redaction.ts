@@ -7,6 +7,9 @@
 /** A word boundary, or the end of a JSON escape such as `\n` inside serialized text. */
 const START = String.raw`(?:(?<=\\(?:[nrtbf]|u[0-9A-Fa-f]{4}))|\b)`;
 
+/** Like START, but never inside a run of base64url characters, so a long run is scanned once. */
+const RUN_START = String.raw`(?:(?<=\\(?:[nrtbf]|u[0-9A-Fa-f]{4}))|(?<![A-Za-z0-9_-]))`;
+
 const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [
     new RegExp(
@@ -42,6 +45,22 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   ],
   [new RegExp(String.raw`${START}AKIA[0-9A-Z]{16}\b`, "gu"), "[REDACTED]"],
   [new RegExp(`${START}AIza[0-9A-Za-z_-]{30,}`, "gu"), "[REDACTED]"],
+  [
+    new RegExp(
+      String.raw`${RUN_START}eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*`,
+      "gu",
+    ),
+    "[REDACTED]",
+  ],
+  [
+    new RegExp(String.raw`${START}ya29\.[A-Za-z0-9._-]{16,}`, "gu"),
+    "[REDACTED]",
+  ],
+  [new RegExp(`${START}xox[abeoprs]-[A-Za-z0-9-]{10,}`, "gu"), "[REDACTED]"],
+  [
+    /((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:(?:\\?\/){2}[^\s/?#:@"'\\<>{}[\]^|`]*:)(?!\d{1,5}[?#])[^\s/"\\]+(?=@(?!sha\d+:))/gu,
+    "$1[REDACTED]",
+  ],
 ];
 
 export function redactSensitiveTokens(text: string): string {

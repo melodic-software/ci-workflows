@@ -24,6 +24,14 @@ const TOKENS = [
   ["sk", "proj", filler(40)].join("-"),
   `AKIA${"A1".repeat(8)}`,
   `AIza${filler(35)}`,
+  [`eyJ${filler(20)}`, filler(30), filler(20)].join("."),
+  [`eyJ${filler(8)}-_${filler(8)}`, `${filler(8)}_-${filler(8)}`, "-_"].join(
+    ".",
+  ),
+  `ya29.${filler(30)}`,
+  `ya29.c.${filler(8)}-_${filler(8)}.${filler(8)}`,
+  [`eyJ${filler(20)}`, "", filler(16), filler(30), filler(16)].join("."),
+  ["xoxb", filler(12), filler(24)].join("-"),
 ];
 
 test("both engines have the same token redaction file", () => {
@@ -52,6 +60,61 @@ test("redactSensitiveTokens replaces every token shape and leaves ordinary text"
   assert.equal(redactSensitiveTokens(ordinary), ordinary);
 });
 
+test("URL credentials lose the password and keep the user and host", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(12);
+    assert.equal(
+      redactSensitiveTokens(`proxy http://user:${value}@proxy.example:8080 up`),
+      "proxy http://user:[REDACTED]@proxy.example:8080 up",
+    );
+    for (const [input, expected] of [
+      [`redis://:${value}@cache:6379`, "redis://:[REDACTED]@cache:6379"],
+      [`http://user:${value}@${value}@host/x`, "http://user:[REDACTED]@host/x"],
+      [
+        `mysql://u:a#b?c'd{e}[f]^g|h\`${value}@db/x`,
+        "mysql://u:[REDACTED]@db/x",
+      ],
+      [
+        `"https:\\/\\/user:${value}@host"`,
+        '"https:\\/\\/user:[REDACTED]@host"',
+      ],
+    ]) {
+      assert.equal(redactSensitiveTokens(input), expected, input);
+    }
+    for (const ordinary of [
+      "https://github.com/a/b",
+      "ssh://git@github.com/a/b",
+      "http://localhost:8080/x",
+      "uses: docker://alpine:3.19@sha256:0123abcd",
+      JSON.stringify({ url: "https://github.com/a", mail: "a@b.example" }),
+      JSON.stringify({
+        a: ["http://localhost:3000"],
+        m: { e: "bot@example.com" },
+      }),
+      "https://example.com/x?next=a@b and https://example.com/x#y@z",
+      "http://localhost:8080?next=a@b and http://localhost:8080#x@y",
+    ]) {
+      assert.equal(redactSensitiveTokens(ordinary), ordinary);
+    }
+  }
+});
+
+test("long runs without a match stay fast", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    for (const input of [
+      "a.".repeat(100000),
+      "eyJ-".repeat(50000),
+      `a://u:${"p@sha1:".repeat(40000)}`,
+    ]) {
+      const started = Date.now();
+      assert.equal(redactSensitiveTokens(input), input);
+      assert.ok(Date.now() - started < 1000, `${input.slice(0, 8)} too slow`);
+    }
+  }
+});
+
 test("each rule holds at its length limit and stays on one line", async () => {
   const { redactSensitiveTokens } = await load(COPIES[0]);
   const cases = [
@@ -68,6 +131,13 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`Bearer\r${filler(16)}`, "Bearer\r[REDACTED]"],
     [`AIza${filler(30)}`, "[REDACTED]"],
     [`AIza${filler(29)}`, null],
+    [[`eyJ${filler(8)}`, filler(8), ""].join("."), "[REDACTED]"],
+    [[`eyJ${filler(7)}`, filler(8), ""].join("."), null],
+    [[`eyJ${filler(8)}`, "", ""].join("."), "[REDACTED]"],
+    [`ya29.${filler(16)}`, "[REDACTED]"],
+    [`ya29.${filler(15)}`, null],
+    [`xoxp-${filler(10)}`, "[REDACTED]"],
+    [`xoxp-${filler(9)}`, null],
   ];
   for (const [input, expected] of cases) {
     assert.equal(redactSensitiveTokens(input), expected ?? input, input);
