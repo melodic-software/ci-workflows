@@ -170,6 +170,21 @@ export function runPrPayloadAction(kind, env = process.env) {
     return `opted-in=${String(optedIn)}\n`;
   }
 
+  if (kind === "owner-threat-model") {
+    const source =
+      env.OWNER_THREAT_MODEL_FILE || "docs/review/owner-threat-model.md";
+    const stat = fs.lstatSync(source, { throwIfNoEntry: false });
+    const content = stat?.isFile()
+      ? fs.readFileSync(source)
+      : "No owner threat model is defined on the base branch.\n";
+    for (const dir of [env.CONTEXT_DIR, env.PARTITIONS_OUT_DIR]) {
+      if (dir && fs.existsSync(dir)) {
+        fs.writeFileSync(path.join(dir, "owner-threat-model.md"), content);
+      }
+    }
+    return "";
+  }
+
   if (kind === "dependabot-tier-payload") {
     const data = JSON.parse(fs.readFileSync(env.DEPENDABOT_FILE, "utf8"));
     data.rawFile = env.RAW_FILE;

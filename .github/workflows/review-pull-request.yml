@@ -378,6 +378,16 @@ jobs:
           config-path: ${{ inputs.config-path }}
           payload-file: ${{ runner.temp }}/partition-payload.json
 
+      - name: Stage trusted base owner threat model
+        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          CONTEXT_DIR: ${{ runner.temp }}/pr-context
+          PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
+        with:
+          runner: bash
+          script: stage-workflow-payload:owner-threat-model
+
       - name: Derive trace context and score merge risk
         id: risk
         uses: $/.github/actions/run-automation-core
