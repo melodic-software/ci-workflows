@@ -21,7 +21,7 @@ const SPLITS = [
     publish: "publish-unblock",
     pushActivity: "unblock",
     pushIf:
-      "needs.resolve-unblock.outputs.eligible == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.structured-output-artifact != ''",
+      "needs.resolve-unblock.outputs.eligible == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.structured-output-artifact != '' && needs.unblock-pr.outputs.patch-artifact != ''",
     pushOutputs: {
       "rejected-reason": "rejected-reason",
       "head-sha": "head-sha",
@@ -181,9 +181,9 @@ test("unblock hands each push result to the comment under its own name", () => {
   assert.equal(outputs["mint-outcome"], `\${{ steps.mint.outcome }}`);
 });
 
-test("unblock resolves threads with the push token and passes them on", () => {
+test("unblock resolves threads with the closing job's token and passes them on", () => {
   const { jobs } = loadWorkflow("unblock-pull-request.yml");
-  const step = jobs["push-unblock"].steps.find(
+  const step = jobs["close-threads"].steps.find(
     ({ id }) => id === "resolve-threads",
   );
   assert.equal(step.with.script, "unblock:resolve-threads");

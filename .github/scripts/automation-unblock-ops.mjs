@@ -13,7 +13,11 @@ const THREAD_QUERY = `query($threadId: ID!) {
   node(id: $threadId) {
     ... on PullRequestReviewThread {
       isResolved isOutdated resolvedBy { login }
-      pullRequest { number headRefOid repository { nameWithOwner } }
+      pullRequest {
+        number headRefOid authorAssociation
+        author { __typename login }
+        repository { nameWithOwner }
+      }
       comments(first: 100) {
         totalCount
         nodes {
@@ -109,6 +113,11 @@ function isEditedOnlyByAuthor({
   );
 }
 
+/** Threads are closed only on pull requests by a person who is an owner or member. */
+const mayCloseThreadsOn = ({ author, authorAssociation }) =>
+  author?.__typename === "User" &&
+  ["OWNER", "MEMBER"].includes(authorAssociation);
+
 /** Why a thread stays open, judged on what GitHub returns now; empty when it may be closed. */
 function reasonToLeaveOpen(
   thread,
@@ -121,6 +130,9 @@ function reasonToLeaveOpen(
   }
   if (!headSha || pr.headRefOid !== headSha) {
     return "the pull request has newer commits";
+  }
+  if (!mayCloseThreadsOn(pr)) {
+    return "its pull request was not opened by an owner or member";
   }
   if (thread.isResolved ?? true) return "it is already closed";
   if (thread.resolvedBy) return "someone closed it before";

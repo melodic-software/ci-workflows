@@ -45,6 +45,8 @@ const closable = (overrides = {}) => ({
   pullRequest: {
     number: 7,
     headRefOid: HEAD,
+    author: OWNER,
+    authorAssociation: "MEMBER",
     repository: { nameWithOwner: "acme/demo" },
   },
   comments: commentsOf(comment()),
@@ -75,6 +77,7 @@ async function resolve(
     JSON.stringify({ configuredReviewerBots: reviewers }),
   );
   const closed = [];
+  const logged = [];
   const warnings = [];
   const outputs = {};
   await resolveAllowlistedThreads({
@@ -97,7 +100,7 @@ async function resolve(
     },
     context: { repo: { owner: "acme", repo: "demo" } },
     core: {
-      info() {},
+      info: (message) => logged.push(message),
       warning: (message) => warnings.push(message),
       setOutput: (name, value) => {
         outputs[name] = value;
@@ -114,6 +117,7 @@ async function resolve(
   });
   return {
     closed,
+    logged,
     warnings,
     count: outputs["resolved-thread-count"],
     failed: outputs["failed-thread-count"],
@@ -274,6 +278,35 @@ for (const [name, thread] of [
   });
 }
 
+const bot = (login) => ({ __typename: "Bot", login });
+for (const [name, author, authorAssociation, closes] of [
+  ["an owner", OWNER, "OWNER", true],
+  ["a member", OWNER, "MEMBER", true],
+  ["a collaborator", OWNER, "COLLABORATOR", false],
+  ["someone who contributed before", OWNER, "CONTRIBUTOR", false],
+  ["someone new", OWNER, "NONE", false],
+  ["our lanes", LANES_BOT, "CONTRIBUTOR", false],
+  ["the sync bot", bot("melodic-release"), "CONTRIBUTOR", false],
+  ["Dependabot", bot("dependabot"), "CONTRIBUTOR", false],
+  ["a bot that is a member", LANES_BOT, "MEMBER", false],
+  ["a deleted account", null, "NONE", false],
+  ["an author GitHub does not name", undefined, undefined, false],
+]) {
+  test(`unblock ${closes ? "closes" : "leaves open"} threads on a pull request by ${name}`, async () => {
+    const run = await resolve({
+      PRRT_1: closable({
+        pullRequest: { ...pullRequest, author, authorAssociation },
+      }),
+    });
+    assert.deepEqual(run.closed, closes ? ["PRRT_1"] : []);
+    assert.equal(run.failed, "0");
+    assert.equal(
+      run.logged.some((line) => line.includes("not opened by an owner")),
+      !closes,
+    );
+  });
+}
+
 for (const body of [
   "**CRITICAL — the token is logged**",
   "**CRITICAL: the token is logged**",
@@ -379,67 +412,93 @@ test("unblock hands on only the threads GitHub reports closed", async () => {
   assert.equal(run.warnings.length, 1);
 });
 
-test("push-unblock closes threads with or without a patch, on one token", () => {
+test("threads are closed in a job of their own that has no code and runs no agent", () => {
   const { jobs } = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/unblock-pull-request.yml"),
       "utf8",
     ),
   );
-  const job = jobs["push-unblock"];
-  assert.ok(!job.if.includes("patch-artifact"));
-  assert.ok(job.if.includes("structured-output-artifact != ''"));
-
-  const order = ["validate-threads", "mint", "push", "resolve-threads"];
-  const ids = job.steps.map(({ id }) => id);
-  assert.deepEqual(
-    ids.filter((id) => order.includes(id)),
-    order,
-  );
-  const step = (id) => job.steps.find((candidate) => candidate.id === id);
-
+  const job = jobs["close-threads"];
   const hasPatch = "needs.unblock-pr.outputs.patch-artifact != ''";
+  assert.deepEqual(job.needs, [
+    "resolve-unblock",
+    "unblock-pr",
+    "push-unblock",
+  ]);
+  assert.equal(
+    job.if,
+    `\${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-pr.outputs.outcome == 'success' && needs.unblock-pr.outputs.structured-output-artifact != '' && (needs.unblock-pr.outputs.patch-artifact == '' || needs.push-unblock.outputs.pushed == 'true') }}`,
+  );
+  assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
+
+  assert.deepEqual(
+    job.steps.map(({ id, uses }) => id ?? uses.split("@")[0]),
+    [
+      "$/.github/actions/setup-pinned-node",
+      "actions/download-artifact",
+      "actions/download-artifact",
+      "validate-threads",
+      "mint",
+      "resolve-threads",
+      "$/.github/actions/delete-lane-token",
+    ],
+  );
+  for (const { with: inputs } of job.steps) {
+    assert.ok(!JSON.stringify(inputs).includes("patch-artifact"));
+  }
+
+  const step = (id) => job.steps.find((candidate) => candidate.id === id);
   const threads = "steps.validate-threads.outputs.validated-threads-json";
   const hasThreads = `${threads} != '' && ${threads} != '[]'`;
-  assert.equal(step("push").if, `\${{ ${hasPatch} }}`);
   assert.equal(
-    step("validate-threads").if,
-    `\${{ needs.unblock-pr.outputs.outcome == 'success' }}`,
+    step("mint").if,
+    `\${{ ${hasThreads} && inputs.broker-url != '' && inputs.broker-audience != '' }}`,
   );
-  assert.ok(step("validate-threads")["continue-on-error"]);
+  const push = jobs["push-unblock"].steps.find(({ id }) => id === "mint");
+  assert.deepEqual(step("mint").with, push.with);
+  assert.equal(step("resolve-threads").if, `\${{ ${hasThreads} }}`);
   assert.equal(
-    step("resolve-threads").env.PR_NUMBER,
-    `\${{ inputs.pr-number }}`,
-  );
-  assert.equal(
-    step("resolve-threads").env.UNBLOCK_CONTEXT_FILE,
-    step("validate-threads").env.AUTOMATION_UNBLOCK_CONTEXT_FILE,
-  );
-  assert.equal(
-    job.outputs["closing-failed"],
-    `\${{ steps.validate-threads.outcome == 'failure' || (steps.resolve-threads.outputs.failed-thread-count || '0') != '0' }}`,
-  );
-  const stage = jobs["publish-unblock"].steps.find(
-    ({ id }) => id === "stage-publish",
-  );
-  assert.equal(
-    stage.env.CLOSING_FAILED,
-    `\${{ needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled' || needs.push-unblock.outputs.closing-failed == 'true' }}`,
+    job.steps.at(-1).if,
+    `\${{ always() && steps.mint.outputs.token != '' }}`,
   );
   assert.equal(
     step("validate-threads").env.AUTOMATION_UNBLOCK_HAS_PATCH,
     `\${{ ${hasPatch} }}`,
   );
+  const { env } = step("resolve-threads");
+  assert.equal(env.PR_NUMBER, `\${{ inputs.pr-number }}`);
   assert.equal(
-    step("mint").if,
-    `\${{ (${hasPatch} || (${hasThreads})) && inputs.broker-url != '' && inputs.broker-audience != '' }}`,
+    env.UNBLOCK_CONTEXT_FILE,
+    step("validate-threads").env.AUTOMATION_UNBLOCK_CONTEXT_FILE,
   );
   assert.equal(
-    step("resolve-threads").if,
-    `\${{ ${hasThreads} && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}`,
+    env.EXPECTED_HEAD_SHA,
+    `\${{ needs.push-unblock.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}`,
   );
+});
+
+test("the push job only pushes, and the comment hears from the closing job", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/unblock-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  const push = JSON.stringify(jobs["push-unblock"]);
+  assert.ok(!push.includes("threads"));
+  assert.ok(!push.includes("context-artifact"));
+
+  const publish = jobs["publish-unblock"];
+  assert.ok(publish.needs.includes("close-threads"));
+  const text = JSON.stringify(publish);
+  assert.ok(!/push-unblock\.outputs\.resolved/u.test(text));
+  const declared = Object.keys(jobs["close-threads"].outputs);
+  const read = [...text.matchAll(/needs\.close-threads\.outputs\.([a-z-]+)/gu)];
+  assert.ok(read.length > 0);
+  for (const [, name] of read) assert.ok(declared.includes(name), name);
   assert.equal(
-    step("resolve-threads").env.EXPECTED_HEAD_SHA,
-    `\${{ steps.push.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}`,
+    publish.steps.find(({ id }) => id === "stage-publish").env.CLOSING_FAILED,
+    `\${{ needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '' }}`,
   );
 });
