@@ -153,7 +153,9 @@ export async function fetchPrMetadataAndThreads({
           authorId: c.author?.id,
           authorLogin: c.author?.login || "",
           committerId: c.committer?.id,
-          verified: Boolean(c.commit?.verification?.verified),
+          verified:
+            typeof c.commit?.verification?.verified === "boolean" &&
+            c.commit.verification.verified,
           verificationReason: c.commit?.verification?.reason || "",
           message: c.commit?.message || "",
         })),
