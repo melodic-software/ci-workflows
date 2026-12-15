@@ -11,7 +11,6 @@ import path from "node:path";
 import test from "node:test";
 
 import { parseCommandArray } from "./commands/adapter-payload.ts";
-import { zeroTurnErrorLines } from "./commands/adapters.ts";
 import {
   buildStepContext,
   finalizeBatchResult,
@@ -22,6 +21,7 @@ import {
   readHarnessProblems,
 } from "./commands/harness-problems.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
+import { zeroTurnErrorLines } from "./commands/zero-turn-log.ts";
 import { resolveProviderCliInstall } from "./resolve-provider-cli.ts";
 
 const MANIFEST_PATH = path.resolve(
