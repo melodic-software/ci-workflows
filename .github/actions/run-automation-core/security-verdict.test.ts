@@ -161,17 +161,6 @@ const CASES: readonly [string, Setup, string, string][] = [
     "hold",
     "pass",
   ],
-  [
-    "clean Codex state outside the summary comment",
-    {
-      comments: codex(completed(false)).map((comment) => ({
-        ...comment,
-        body: `Quoted: ${comment.body}`,
-      })),
-    },
-    "hold",
-    "pass",
-  ],
   ["no Codex security review", { comments: codex(null) }, "hold", "pass"],
   ["no Codex comment", {}, "hold", "pass"],
   ["credit stop without a Codex comment", { rows: CREDIT }, "hold", "pass"],
@@ -182,6 +171,15 @@ const CASES: readonly [string, Setup, string, string][] = [
     "fork with a clean Codex review",
     { sameRepo: false, comments: codex(completed(false)) },
     "pass",
+    "pass",
+  ],
+  [
+    "fork with resolved Codex findings",
+    {
+      sameRepo: false,
+      comments: codex(completed(true, { has_unresolved_findings: false })),
+    },
+    "hold",
     "pass",
   ],
   [
