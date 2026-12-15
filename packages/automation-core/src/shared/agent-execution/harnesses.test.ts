@@ -7,7 +7,6 @@ import {
   type AgentInvocation,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
-import { READ_BLOCKED_ROOTS } from "./harnesses/claude-code/driver.ts";
 import {
   findRunnerInstallRoot,
   missingRunnerRootProblem,
@@ -575,12 +574,6 @@ test("findRunnerInstallRoot walks the process ancestry to <root>/bin[.<version>]
   assert.equal(findRunnerInstallRoot(99, reader), undefined);
 });
 
-const BLOCKED_TEMP_BASE = [process.cwd(), os.homedir()].find((dir) =>
-  READ_BLOCKED_ROOTS.some((root) =>
-    fs.realpathSync(dir).startsWith(`${root}/`),
-  ),
-);
-
 test("runnerRootDenyRead names every registration and log entry, present or not", () => {
   assert.deepEqual(
     runnerRootDenyRead("/opt/runner"),
@@ -675,19 +668,15 @@ test("claude-code driver denies its own settings, manifest and runner root entri
   }
 });
 
-test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and refuses one outside the read block", {
-  skip:
-    BLOCKED_TEMP_BASE === undefined &&
-    "neither the working directory nor the home directory is under a read-blocked root",
-}, () => {
-  const runnerTemp = fs.mkdtempSync(
-    path.join(String(BLOCKED_TEMP_BASE), ".runner-temp-"),
+test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and refuses one outside the read block", () => {
+  const runnerTemp = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "runner-temp-")),
   );
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "harness-out-"));
-  const prepare = (tempRootDir?: string) =>
+  const prepare = (blockOutsideReads: boolean, tempRootDir?: string) =>
     HARNESS_DRIVERS["claude-code"].prepareInvocation({
       invocation: makeInvocation({
-        blockOutsideReads: true,
+        blockOutsideReads,
         sandbox: {
           workspaceDir: process.cwd(),
           allowNetworkHosts: [],
@@ -701,7 +690,7 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
     });
   try {
     withRunnerEnv({ RUNNER_TEMP: runnerTemp, GITHUB_ACTIONS: "true" }, () => {
-      const prepared = prepare();
+      const prepared = prepare(false);
       try {
         assert.ok(
           prepared.isolatedHomeDir.startsWith(
@@ -712,14 +701,19 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
       } finally {
         prepared.cleanup();
       }
-      assert.throws(
-        () => prepare(outside),
-        (error: unknown) =>
-          error instanceof SecurityGuardError &&
-          error.code === "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
-      );
-      assert.deepEqual(fs.readdirSync(outside), []);
     });
+    withRunnerEnv(
+      { RUNNER_TEMP: "/srv/runner/_temp", GITHUB_ACTIONS: "true" },
+      () => {
+        assert.throws(
+          () => prepare(true, outside),
+          (error: unknown) =>
+            error instanceof SecurityGuardError &&
+            error.code === "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
+        );
+        assert.deepEqual(fs.readdirSync(outside), []);
+      },
+    );
   } finally {
     fs.rmSync(runnerTemp, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
