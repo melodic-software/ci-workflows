@@ -140,7 +140,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     }
 
     if (
-      invocation.blockOutsideReads === true &&
+      invocation.blockOutsideReads &&
       invocation.sandbox.mode !== "external"
     ) {
       assertRunnerTempReadBlocked(input.baseEnv);
@@ -194,7 +194,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
             : {}),
           permissions: {
             defaultMode: invocation.permissionMode ?? "acceptEdits",
-            ...(invocation.blockOutsideReads === true
+            ...(invocation.blockOutsideReads
               ? { blockReadsOutsideWorkingDirectories: true }
               : {}),
           },
