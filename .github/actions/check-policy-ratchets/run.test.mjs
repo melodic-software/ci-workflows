@@ -223,3 +223,61 @@ test("check-policy-ratchets preserves C# and Bats base snapshots in auto mode", 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("check-policy-ratchets skips bidiUnicodeExclude paths while blocking mutable paths", () => {
+  const dir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "policy-ratchets-bidi-excl-"),
+  );
+  try {
+    git(dir, ["init", "-b", "main"]);
+    fs.mkdirSync(path.join(dir, "sources", "video"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "scripts"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          ratchets: {
+            bidiUnicode: "error",
+            bidiUnicodeExclude: ["sources/**"],
+          },
+        },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "sources", "video", "info.json"),
+      '{"title":"Captured \uFE0F\u200B"}\n',
+    );
+    fs.writeFileSync(
+      path.join(dir, "scripts", "check.mjs"),
+      "export const ok = true;\n",
+    );
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "base"]);
+    git(dir, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    const clean = runPolicyRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(clean.ok, true);
+    assert.equal(clean.blockingFindings.length, 0);
+
+    fs.writeFileSync(
+      path.join(dir, "scripts", "check.mjs"),
+      "export const bad = '\u200B';\n",
+    );
+    const failed = runPolicyRatchets({
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "main",
+    });
+    assert.equal(failed.ok, false);
+    assert.equal(failed.blockingFindings.length, 1);
+    assert.equal(failed.blockingFindings[0]?.file, "scripts/check.mjs");
+    assert.equal(failed.blockingFindings[0]?.rule, "bidi-unicode");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -27,6 +27,7 @@ export const DEFAULT_RATCHETS = Object.freeze({
   maxInlineScriptLines: 15,
   maxParams: 5,
   bidiUnicode: "error" as const,
+  bidiUnicodeExclude: Object.freeze([] as readonly string[]),
   noDeepParentTraversal: "error" as const,
   cantFailTests: "error" as const,
   contextBudgetsKb: Object.freeze({

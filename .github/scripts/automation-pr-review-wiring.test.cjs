@@ -322,3 +322,34 @@ test("fetchPrMetadataAndThreads warns and records no linked issues when the clos
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /closing issues for #7: HTTP 502/u);
 });
+
+test("publishPrVerdict fails the step on hold and fail, and not on pass", async () => {
+  const prOps = await loadEsm("automation-pr-review-ops.mjs");
+  const cases = [
+    ["pass", { holdReasons: [] }, []],
+    ["hold", { verifyHold: true, holdReasons: ["spec held"] }, ["spec held"]],
+    ["fail", { failureReasons: ["code failed"] }, ["code failed"]],
+    ["", {}, ["fail-closed policy gate"]],
+  ];
+  for (const [outcome, extra, expectedReasons] of cases) {
+    const failed = [];
+    await prOps.publishPrVerdict({
+      github: {},
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: { setOutput: () => {}, setFailed: (msg) => failed.push(msg) },
+      env: {
+        PR_NUMBER: "42",
+        HEAD_SHA: "a".repeat(40),
+        CTX_RESULT: "success",
+        REDUCED_JSON:
+          outcome === ""
+            ? ""
+            : JSON.stringify({ pipelineOutcome: outcome, ...extra }),
+      },
+    });
+    assert.equal(failed.length, outcome === "pass" ? 0 : 1, outcome);
+    for (const reason of expectedReasons) {
+      assert.match(failed[0], new RegExp(reason, "u"), outcome);
+    }
+  }
+});

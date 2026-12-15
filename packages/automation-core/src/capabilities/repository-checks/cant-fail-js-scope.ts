@@ -9,7 +9,7 @@ const REGEX_PRECEDER_RE =
 const JS_FN_HEADER_RE =
   /(?:\bfunction\b[^{;]*|=>\s*|(?:^|[;{},\s])(?!(?:if|for|while|switch|catch|else|try|finally|return|throw|new)\b)(?:async\s+)?[A-Za-z_$][A-Za-z0-9_$]*\s*\([^)]*\)\s*(?::\s*[^{;]+)?)$/u;
 
-export interface JsFnScopeState {
+export interface FnScopeState {
   readonly braceDepth: number;
   readonly fnDepths: readonly number[];
   readonly sawFnKeyword: boolean;
@@ -91,28 +91,28 @@ function popExitedFnScopes(fnDepths: number[], braceDepth: number): void {
   }
 }
 
-/**
- * Track JS/TS brace depth and nested function/method scopes across lines in a test block.
- */
-export function advanceJsFnScope(
+export function advanceFnScope(
   masked: string,
   isHeaderLine: boolean,
-  state: JsFnScopeState,
-): JsFnScopeState {
+  state: FnScopeState,
+  language: "go" | "js-ts",
+): FnScopeState {
   let braceDepth = state.braceDepth;
   const fnDepths = [...state.fnDepths];
+  const keyword = language === "go" ? /\bfunc\s*\(/u : /\bfunction\b/u;
   let sawFnKeyword =
-    state.sawFnKeyword || (!isHeaderLine && /\bfunction\b/u.test(masked));
+    state.sawFnKeyword || (!isHeaderLine && keyword.test(masked));
   for (let col = 0; col < masked.length; col += 1) {
     const ch = masked[col] ?? "";
-    if (ch === "/" && isRegexStart(masked, col)) {
+    if (language === "js-ts" && ch === "/" && isRegexStart(masked, col)) {
       col = skipJsRegexLiteral(masked, col);
       continue;
     }
     if (ch === "{") {
       braceDepth += 1;
       const prefix = masked.slice(Math.max(0, col - 120), col);
-      if (!isHeaderLine && (sawFnKeyword || JS_FN_HEADER_RE.test(prefix))) {
+      const jsHeader = language === "js-ts" && JS_FN_HEADER_RE.test(prefix);
+      if (!isHeaderLine && (sawFnKeyword || jsHeader)) {
         fnDepths.push(braceDepth);
       }
       sawFnKeyword = false;

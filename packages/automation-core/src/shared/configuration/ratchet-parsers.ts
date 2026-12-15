@@ -5,7 +5,11 @@ import type {
   Rejection,
   ResolvedAutomationConfig,
 } from "./types.ts";
-import { isPlainObject, readOptionalPositiveInt } from "./validators.ts";
+import {
+  isPlainObject,
+  readOptionalPositiveInt,
+  readOptionalStringArray,
+} from "./validators.ts";
 
 const RATCHET_MODES = new Set<RatchetMode>(["off", "warn", "error"]);
 
@@ -158,6 +162,13 @@ export function parseRatchetConfig(
     defaults.bidiUnicode,
     rejections,
   );
+  const bidiUnicodeExclude =
+    readOptionalStringArray(
+      raw,
+      "bidiUnicodeExclude",
+      "checks.ratchets",
+      rejections,
+    ) ?? defaults.bidiUnicodeExclude;
   const noDeepParentTraversal = parseRatchetMode(
     raw,
     "noDeepParentTraversal",
@@ -180,6 +191,7 @@ export function parseRatchetConfig(
     maxInlineScriptLines,
     maxParams,
     bidiUnicode,
+    bidiUnicodeExclude,
     noDeepParentTraversal,
     cantFailTests,
     contextBudgetsKb,

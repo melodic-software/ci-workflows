@@ -234,7 +234,9 @@ export async function fetchPrMetadataAndThreads({
           authorId: c.author?.id,
           authorLogin: c.author?.login || "",
           committerId: c.committer?.id,
-          verified: c.commit?.verification?.verified === true,
+          verified:
+            typeof c.commit?.verification?.verified === "boolean" &&
+            c.commit.verification.verified,
           verificationReason: c.commit?.verification?.reason || "",
           message: c.commit?.message || "",
         })),
@@ -430,9 +432,10 @@ export async function publishPrVerdict({
     }
   }
 
-  if (outcome === "fail" || outcome === "escalate") {
+  if (reduced.shouldSetFailed || outcome !== "pass") {
+    const stopReasons = reasons.length > 0 ? reasons : holdReasons;
     core.setFailed(
-      `Review Pull Request stopped (${outcome}): ${reasons.join("; ") || "fail-closed policy gate"}`,
+      `Review Pull Request stopped (${outcome}): ${stopReasons.join("; ") || "fail-closed policy gate"}`,
     );
   }
 }
