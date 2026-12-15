@@ -286,6 +286,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
           artifacts.securityPartitionFailureClasses,
           rawCodex.securityPartitionFailureClasses,
         ),
+        securityFindingOnHead: Boolean(rawCodex.securityFindingOnHead),
       }
     : undefined;
 

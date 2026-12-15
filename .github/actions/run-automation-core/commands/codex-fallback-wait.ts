@@ -19,6 +19,7 @@ import {
   type NormalizedComment,
   postPrComment,
 } from "./codex-fallback-http.ts";
+import { recordCodexSecurityFinding } from "./codex-security-finding.ts";
 import { readPayload } from "./payload.ts";
 
 const MAX_REQUESTS_PER_POLL = 2;
@@ -135,6 +136,7 @@ export async function handleAwaitCodexFallback(
 
   const owner = repoMatch[1] ?? "";
   const repo = repoMatch[2] ?? "";
+  const readParams = { fetchImpl, apiBaseUrl, owner, repo, prNumber, token };
   const startedAtMs = now();
   const effectiveMaxWaitMs =
     maxWaitMs !== undefined && maxWaitMs >= 0 ? maxWaitMs : DEFAULT_MAX_WAIT_MS;
@@ -153,14 +155,7 @@ export async function handleAwaitCodexFallback(
 
   while (!done) {
     polls += 1;
-    const fetched = await fetchPrComments({
-      fetchImpl,
-      apiBaseUrl,
-      owner,
-      repo,
-      prNumber,
-      token,
-    });
+    const fetched = await fetchPrComments(readParams);
     if (!fetched.ok) {
       warn(`Could not list PR comments: ${fetched.error}`);
       if (codexProviderDisabled) {
@@ -258,6 +253,16 @@ export async function handleAwaitCodexFallback(
       }
       break;
     }
+  }
+  if (payload.runSecurityReview && (payload.securitySensitive ?? true)) {
+    const unread = await recordCodexSecurityFinding({
+      read: readParams,
+      payloadFile: ctx.payloadFile,
+      headSha,
+      expectedBotUserId,
+      expectedBotLogin,
+    });
+    if (unread !== "") warn(`Could not read review comments: ${unread}`);
   }
 
   writeCommentsFile(commentsFile, comments);
