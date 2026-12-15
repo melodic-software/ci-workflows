@@ -814,3 +814,23 @@ test("factory-pr-pipeline.yml pre-AI fast-path skips redundant artifacts and tri
   assert.equal(codexFindings.pipelineOutcome, "fail");
   assert.equal(codexFindings.shouldSetFailed, true);
 });
+
+test("actions overriding UV_CACHE_DIR disable setup-uv post-job cache", () => {
+  for (const rel of [
+    ".github/actions/check-jsonschema/action.yml",
+    ".github/actions/check-static-analysis/action.yml",
+  ]) {
+    const doc = parseWorkflow(
+      fs.readFileSync(path.join(REPO_ROOT, rel), "utf8"),
+    );
+    const uvSteps = (doc.runs?.steps ?? []).filter((step) =>
+      String(step.uses ?? "").startsWith("astral-sh/setup-uv@"),
+    );
+    assert.equal(uvSteps.length, 1, `${rel} should declare one setup-uv step`);
+    assert.equal(
+      uvSteps[0].with?.["enable-cache"],
+      false,
+      `${rel} must set enable-cache: false when overriding UV_CACHE_DIR`,
+    );
+  }
+});
