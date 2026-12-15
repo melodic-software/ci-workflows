@@ -205,9 +205,11 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
 });
 
 test("evaluate-unblock takes the higher of the pushed rounds and the comment's round", async () => {
+  const tmp = makeTempDir("unblock-rounds-");
   const evaluate = async (pushedUnblockRounds: number, attempt: number) => {
     const { outputs } = await executeCommandAsync({
       command: "evaluate-unblock",
+      workspaceDir: tmp,
       payload: {
         unblockEnabled: true,
         prNumber: 79,
@@ -226,10 +228,14 @@ test("evaluate-unblock takes the higher of the pushed rounds and the comment's r
     });
     return [outputs["unblock-status"], outputs["unblock-round"]];
   };
-  assert.deepEqual(await evaluate(0, 0), ["eligible", "1"]);
-  assert.deepEqual(await evaluate(2, 0), ["eligible", "3"]);
-  assert.deepEqual(await evaluate(1, 2), ["eligible", "3"]);
-  assert.deepEqual(await evaluate(3, 0), ["escalate-max-rounds", "3"]);
+  try {
+    assert.deepEqual(await evaluate(0, 0), ["eligible", "1"]);
+    assert.deepEqual(await evaluate(2, 0), ["eligible", "3"]);
+    assert.deepEqual(await evaluate(1, 2), ["eligible", "3"]);
+    assert.deepEqual(await evaluate(3, 0), ["escalate-max-rounds", "3"]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("evaluate-unblock keeps other annotations that start like log boilerplate", async () => {
