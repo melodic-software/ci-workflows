@@ -137,13 +137,17 @@ export function loadPrVerdictArtifacts(params: {
       matches.push({ entry, attempt, prio: LEG_PRIORITY[leg] ?? 0 });
     }
     matches.sort((a, b) => b.attempt - a.attempt || b.prio - a.prio);
+    let winner: { failureClass: string; attempt: number } | null = null;
     for (const match of matches) {
+      if (winner !== null && match.attempt !== winner.attempt) break;
       const candidate = path.join(otelDir, match.entry, "telemetry.jsonl");
       if (!existsSync(candidate)) continue;
       const failureClass = extractFailureClassFromJsonl(candidate);
-      if (failureClass !== null) return failureClass;
+      if (failureClass === null) continue;
+      if (failureClass === "schema-invalid") return failureClass;
+      winner ??= { failureClass, attempt: match.attempt };
     }
-    return null;
+    return winner?.failureClass ?? null;
   };
 
   const codeVerdictsByPartition: Record<string, PartitionVerdictEntry | null> =

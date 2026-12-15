@@ -183,6 +183,55 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
   }
 });
 
+test("loadPrVerdictArtifacts keeps a schema-invalid leg over a later leg's limit stop in the same attempt", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-classes-"));
+  try {
+    const classOf = (name: string, legs: Readonly<Record<string, string>>) => {
+      const otelDir = path.join(tmp, name);
+      for (const [leg, failureClass] of Object.entries(legs)) {
+        const dir = path.join(
+          otelDir,
+          `automation-otel-code-review-p01-${leg}`,
+        );
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          path.join(dir, "telemetry.jsonl"),
+          `${JSON.stringify({ failureClass })}\n`,
+        );
+      }
+      return loadPrVerdictArtifacts({
+        partitions: [{ id: "01", partitionId: "p01" }],
+        outputsDir: "",
+        otelDir,
+        runAttempt: "2",
+      }).codePartitionFailureClasses.p01;
+    };
+    assert.equal(
+      classOf("refused", {
+        "primary-2": "schema-invalid",
+        "fallback-2": "rate-limit",
+      }),
+      "schema-invalid",
+    );
+    assert.equal(
+      classOf("older", {
+        "primary-1": "schema-invalid",
+        "fallback-2": "rate-limit",
+      }),
+      "rate-limit",
+    );
+    assert.equal(
+      classOf("limits", {
+        "primary-2": "credit-stop",
+        "fallback-2": "rate-limit",
+      }),
+      "rate-limit",
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("zeroTurnErrorLines logs harness problems only for a failed run with no turns and no handoff", () => {
   const harnessProblems = [
     "harness exited with status 1 before its first turn: Error: 100% off\r\nx",

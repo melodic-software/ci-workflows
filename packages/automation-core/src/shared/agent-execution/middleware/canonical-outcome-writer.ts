@@ -25,6 +25,25 @@ import {
 import { emptyAgentUsage } from "../stream-metadata.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
+const REVIEW_STAGES: ReadonlySet<string> = new Set([
+  "code-review",
+  "security-review",
+  "spec-verify",
+]);
+
+function stoppedAtLimitAfterRefusedDocument(
+  ctx: ExecutionContext,
+  classified: ClassifiedExecutionFailure,
+): boolean {
+  return (
+    (classified.failureClass === "rate-limit" ||
+      classified.failureClass === "credit-stop") &&
+    ctx.parsedStream?.documentRefused === true &&
+    ctx.validatedStructuredOutput === undefined &&
+    REVIEW_STAGES.has(ctx.stage)
+  );
+}
+
 function resolveFailureClassification(ctx: ExecutionContext): {
   readonly status: "pass" | "fail" | "skip" | "hold" | "error" | "cancelled";
   readonly classified?: ClassifiedExecutionFailure | undefined;
@@ -63,6 +82,16 @@ function resolveFailureClassification(ctx: ExecutionContext): {
     });
     const status =
       classified.stopReason === "cancelled" ? "cancelled" : "error";
+    if (stoppedAtLimitAfterRefusedDocument(ctx, classified)) {
+      ctx.extraProblems.push(
+        `the structured output was refused before the leg stopped (${classified.failureClass})`,
+      );
+      return {
+        status,
+        stopReason: classified.stopReason,
+        classified: { ...classified, failureClass: "schema-invalid" },
+      };
+    }
     return { status, stopReason: classified.stopReason, classified };
   }
   if (ctx.parsedStream?.stopReasonHint === "max-turns") {

@@ -19,6 +19,8 @@ import {
   type MutableParseState,
 } from "./stream-state.ts";
 
+const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
+
 function recordClaudeAssistantBlock(
   state: MutableParseState,
   block: Record<string, unknown>,
@@ -41,6 +43,9 @@ function recordClaudeAssistantBlock(
     return;
   }
   if (blockType === "tool_use") {
+    if (block.name === STRUCTURED_OUTPUT_TOOL && typeof block.id === "string") {
+      state.documentCallIds.add(block.id);
+    }
     state.events.push(
       buildCanonicalEvent({
         sequence: state.events.length,
@@ -52,6 +57,24 @@ function recordClaudeAssistantBlock(
         ...(typeof block.id === "string" ? { toolUseId: block.id } : {}),
       }),
     );
+  }
+}
+
+function recordClaudeToolResults(
+  state: MutableParseState,
+  obj: Record<string, unknown>,
+): void {
+  const content = asRecord(obj.message)?.content;
+  for (const entry of Array.isArray(content) ? content : []) {
+    const block = asRecord(entry);
+    if (
+      block?.type === "tool_result" &&
+      block.is_error === true &&
+      typeof block.tool_use_id === "string" &&
+      state.documentCallIds.has(block.tool_use_id)
+    ) {
+      state.documentRefused = true;
+    }
   }
 }
 
@@ -159,6 +182,10 @@ export function handleClaudeEvent(
         recordClaudeAssistantBlock(state, block, model);
       }
     }
+    return;
+  }
+  if (eventType === "user") {
+    recordClaudeToolResults(state, obj);
     return;
   }
   if (eventType === "rate_limit_event") {
