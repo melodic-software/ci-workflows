@@ -17,6 +17,8 @@ const {
 } = require("./lane.cjs");
 const { legCommand } = require("./lane-stream.cjs");
 
+const HOSTED_HOME = "/home/runner"; // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
+const HOSTED_RUNNER_TEMP = `${HOSTED_HOME}/work/_temp`;
 const root = makeTemporaryDirectory("run-claude-cli-hardening-");
 const cli = path.join(root, "claude");
 fs.writeFileSync(cli, "#!/bin/sh\n", { mode: 0o755 });
@@ -44,7 +46,7 @@ function blockedEnv(overrides) {
 }
 
 test("block-outside-reads with the sandbox on needs RUNNER_TEMP under a read-blocked root", () => {
-  for (const runnerTemp of ["/home/runner/work/_temp", "/srv/runner/_temp"]) {
+  for (const runnerTemp of [HOSTED_RUNNER_TEMP, "/srv/runner/_temp"]) {
     assert.equal(
       readConfig(blockedEnv({ RUNNER_TEMP: runnerTemp })).blockOutsideReads,
       true,
@@ -61,7 +63,7 @@ test("block-outside-reads with the sandbox on needs RUNNER_TEMP under a read-blo
   assert.throws(
     () =>
       readConfig(
-        blockedEnv({ RUNNER_TEMP: "/opt/runner/_temp", HOME: "/home/runner" }),
+        blockedEnv({ RUNNER_TEMP: "/opt/runner/_temp", HOME: HOSTED_HOME }),
       ),
     (error) =>
       error instanceof LaneError &&
@@ -139,7 +141,7 @@ test("a blocked leg gets the checkout's check tool directory as a working direct
       GITHUB_WORKSPACE: workspace,
       LANE_ADD_DIRS: ".factory-check-tools",
       LANE_CLI_PATH: stub,
-      RUNNER_TEMP: "/home/runner/work/_temp",
+      RUNNER_TEMP: HOSTED_RUNNER_TEMP,
     }),
   );
   const toolsDir = path.join(

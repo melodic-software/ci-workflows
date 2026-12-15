@@ -446,7 +446,7 @@ test("claude-code driver refuses the sandboxed read block when RUNNER_TEMP is ou
       baseEnv: { RUNNER_TEMP: runnerTemp },
     });
   for (const runnerTemp of [
-    "/home/runner/work/_temp",
+    "/home/runner/work/_temp", // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
     "/mnt/runner/_temp",
     "",
   ]) {
