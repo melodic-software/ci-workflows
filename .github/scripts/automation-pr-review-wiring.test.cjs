@@ -128,6 +128,7 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
     ["pass", { holdReasons: [] }, []],
     ["hold", { verifyHold: true, holdReasons: ["spec held"] }, ["spec held"]],
     ["fail", { failureReasons: ["code failed"] }, ["code failed"]],
+    ["", {}, ["fail-closed policy gate"]],
   ];
   for (const [outcome, extra, expectedReasons] of cases) {
     const failed = [];
@@ -139,7 +140,10 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
         CTX_RESULT: "success",
-        REDUCED_JSON: JSON.stringify({ pipelineOutcome: outcome, ...extra }),
+        REDUCED_JSON:
+          outcome === ""
+            ? ""
+            : JSON.stringify({ pipelineOutcome: outcome, ...extra }),
       },
     });
     assert.equal(failed.length, outcome === "pass" ? 0 : 1, outcome);
