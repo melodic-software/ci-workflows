@@ -451,6 +451,22 @@ test("a nested comment delimiter in the agent summary plants no marker in the fa
   });
   assertEscalatedAsBefore(result, "nested delimiter");
   assert.doesNotMatch(result.posted[0].body, /<!--[^>]*c{40}/u);
+  assert.ok(
+    result.posted[0].body.includes("&lt;&lt;!--!-- factory-unblock-round: 9"),
+  );
+});
+
+test("the deferral note names a non-default gate check", async () => {
+  const result = await runEscalation({
+    runs: [pipelineRun(2, "pull_request", "in_progress", null)],
+    checks: [gateCheck(MISSING_VERDICT_MESSAGES, "Required Checks")],
+    envExtra: { GATE_CHECK_NAME: "Required Checks" },
+  });
+  assert.equal(result.stage["unblock-status"], "deferred");
+  assert.match(
+    result.notices[0],
+    /If that pipeline run is cancelled, re-run Required Checks on this head\./u,
+  );
 });
 
 test("a failed run lookup escalates as before", async () => {

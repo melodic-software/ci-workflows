@@ -73,6 +73,7 @@ function sanitizeFallback(value, maxLen) {
 }
 
 const DEFAULT_GATE_CHECK_NAME = "CI Status";
+const gateCheckName = (env) => env.GATE_CHECK_NAME || DEFAULT_GATE_CHECK_NAME;
 const PIPELINE_REUSABLE_WORKFLOW =
   "melodic-software/ci-workflows/.github/workflows/factory-pr-pipeline.yml@main";
 const LIVE_RUN_STATUSES = new Set([
@@ -120,7 +121,7 @@ function isMissingPipelineVerdict(unblockContext, headSha, env) {
   }
   if ((unblockContext.reviewFindings || []).length > 0) return false;
   if ((unblockContext.unresolvedThreads || []).length > 0) return false;
-  const gateName = env.GATE_CHECK_NAME || DEFAULT_GATE_CHECK_NAME;
+  const gateName = gateCheckName(env);
   const workflowPath = `.github/workflows/${env.PIPELINE_WORKFLOW || DEFAULT_PIPELINE_WORKFLOW}`;
   const lines = missingVerdictLines(headSha, workflowPath);
   let sawVerdictLine = false;
@@ -320,7 +321,7 @@ async function stageUnblockPublish({
           deferralMarker = `<!-- factory-unblock-deferred: run=${run.id} head=${headSha} -->`;
           const state =
             run.status === "completed" ? "succeeded" : `is ${run.status}`;
-          summary = `Deferred: pull_request pipeline run ${run.id} ${state} at ${headSha.slice(0, 12)}, and the only failure is a missing pipeline verdict. The next required-checks run decides; another missing-verdict failure at this head escalates. If that pipeline run is cancelled, re-run ${env.GATE_CHECK_NAME || DEFAULT_GATE_CHECK_NAME} on this head.`;
+          summary = `Deferred: pull_request pipeline run ${run.id} ${state} at ${headSha.slice(0, 12)}, and the only failure is a missing pipeline verdict. The next required-checks run decides; another missing-verdict failure at this head escalates. If that pipeline run is cancelled, re-run ${gateCheckName(env)} on this head.`;
           core.notice(summary);
         }
       } else if (pushFailed) {
