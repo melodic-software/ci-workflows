@@ -16,7 +16,7 @@ on:
         type: string
         required: true
       role:
-        description: Funding role whose secret is passed (`reviews`, `automations`, or `issue-lane`).
+        description: Funding role whose secret is passed (`reviews`, `automations`, `evals`, or `issue-lane`).
         type: string
         required: true
       partition-matrix:
@@ -91,6 +91,18 @@ on:
         description: Optional JSON array or newline-separated plugin directories.
         type: string
         default: ''
+      sandbox:
+        description: Enable bubblewrap/socat subprocess sandbox (`true` or `false`).
+        type: string
+        default: 'true'
+      timeout-minutes:
+        description: Wall-clock cap for agent execution in whole minutes (1..75).
+        type: string
+        default: '45'
+      trusted-prompts-only:
+        description: When `true`, load prompt/schema strictly from trusted bundled defaults.
+        type: boolean
+        default: true
       export-patch:
         description: When `true`, export non-empty workspace diffs as a patch artifact.
         type: boolean
@@ -188,7 +200,7 @@ jobs:
       json-schema-file: ${{ inputs.json-schema-file }}
       context-artifact: ${{ matrix.partition.artifact || inputs.context-artifact }}
       context-subdir: ${{ inputs.partition-count != '1' && matrix.partition.id || '' }}
-      trusted-prompts-only: true
+      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
       model: ${{ inputs.model }}
       effort: ${{ inputs.effort }}
       max-turns: ${{ matrix.partition.max_turns || inputs.max-turns }}
@@ -198,6 +210,8 @@ jobs:
       disallowed-tools: ${{ inputs.disallowed-tools }}
       block-outside-reads: ${{ inputs.block-outside-reads }}
       plugin-dirs: ${{ inputs.plugin-dirs }}
+      sandbox: ${{ inputs.sandbox }}
+      timeout-minutes: ${{ inputs.timeout-minutes }}
       export-patch: ${{ inputs.export-patch }}
       checkout-ref: ${{ inputs.checkout-ref }}
       cli-version: ${{ inputs.cli-version }}
@@ -286,7 +300,7 @@ jobs:
       json-schema-file: ${{ inputs.json-schema-file }}
       context-artifact: ${{ matrix.partition.artifact || inputs.context-artifact }}
       context-subdir: ${{ inputs.partition-count != '1' && matrix.partition.id || '' }}
-      trusted-prompts-only: true
+      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
       model: ${{ inputs.model }}
       effort: ${{ inputs.effort }}
       max-turns: ${{ matrix.partition.max_turns || inputs.max-turns }}
@@ -296,6 +310,8 @@ jobs:
       disallowed-tools: ${{ inputs.disallowed-tools }}
       block-outside-reads: ${{ inputs.block-outside-reads }}
       plugin-dirs: ${{ inputs.plugin-dirs }}
+      sandbox: ${{ inputs.sandbox }}
+      timeout-minutes: ${{ inputs.timeout-minutes }}
       export-patch: ${{ inputs.export-patch }}
       checkout-ref: ${{ inputs.checkout-ref }}
       cli-version: ${{ inputs.cli-version }}

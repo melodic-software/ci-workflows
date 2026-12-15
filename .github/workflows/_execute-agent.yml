@@ -20,7 +20,7 @@ on:
         type: string
         default: ''
       role:
-        description: Funding role whose secret is passed (`reviews`, `automations`, or `issue-lane`).
+        description: Funding role whose secret is passed (`reviews`, `automations`, `evals`, or `issue-lane`).
         type: string
         required: true
       leg-id:
@@ -370,6 +370,7 @@ jobs:
           AUTOMATION_INVOKE_TOOLS: ${{ inputs.tools }}
           AUTOMATION_INVOKE_ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
           AUTOMATION_INVOKE_DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
+          AUTOMATION_INVOKE_PLUGIN_DIRS: ${{ inputs.plugin-dirs }}
           AUTOMATION_INVOKE_SANDBOX: ${{ inputs.sandbox }}
           AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS: ${{ inputs.block-outside-reads }}
           AUTOMATION_INVOKE_TRUSTED_PROMPTS_ONLY: ${{ inputs.trusted-prompts-only }}

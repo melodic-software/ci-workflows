@@ -56,6 +56,7 @@ export {
   parseWorkTrackingSeam,
 } from "./seam-parsers.ts";
 export { parseSimplifyConfig } from "./simplify-parsers.ts";
+export { normalizeStageKey } from "./stage-normalization.ts";
 export {
   parseSingleExecutionStage,
   parseStageConfigurations,

@@ -361,8 +361,13 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
   });
 
   assert.equal(disabled.stages["architecture-scanning"]?.mode, "off");
+  assert.equal(disabled.stages["architecture-scanning"]?.enabled, false);
   assert.equal(disabled.stages["architecture-scanning"]?.maxOpenIssues, 2);
   assert.equal(disabled.execution.stages["architecture-scanning"]?.mode, "off");
+  assert.equal(
+    disabled.execution.stages["architecture-scanning"]?.enabled,
+    false,
+  );
   assert.equal(Object.hasOwn(disabled.stages, "scanArchitecture"), false);
   assert.equal(
     Object.hasOwn(disabled.execution.stages, "scanArchitecture"),
@@ -378,6 +383,70 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
   );
 
   assert.equal(disabled.stages["spec-verify"]?.mode, "off");
+  assert.equal(disabled.stages["spec-verify"]?.enabled, false);
+  assert.equal(disabled.execution.stages["spec-verify"]?.enabled, false);
+  assert.equal(Object.hasOwn(disabled.stages, "specVerify"), false);
+  assert.equal(Object.hasOwn(disabled.execution.stages, "specVerify"), false);
+
+  const aliasMatrix = [
+    ["scanArchitecture", "architecture-scanning"],
+    ["architecture-scanning", "architecture-scanning"],
+    ["mutationTesting", "mutation-testing"],
+    ["mutation-testing", "mutation-testing"],
+    ["specVerify", "spec-verify"],
+    ["spec-verify", "spec-verify"],
+  ] as const;
+
+  for (const [aliasKey, canonicalKey] of aliasMatrix) {
+    for (const disablePatch of [{ enabled: false }, { mode: "off" as const }]) {
+      for (const section of [
+        { execution: { stages: { [aliasKey]: disablePatch } } },
+        { execution: { stageOverrides: { [aliasKey]: disablePatch } } },
+        { stages: { [aliasKey]: disablePatch } },
+      ]) {
+        const resolved = loadConfigStrict({
+          schemaVersion: 1,
+          ...section,
+        });
+        assert.equal(
+          resolved.stages[canonicalKey]?.enabled,
+          false,
+          `${aliasKey} with ${JSON.stringify(disablePatch)} should disable stages[${canonicalKey}]`,
+        );
+        assert.equal(
+          resolved.execution.stages[canonicalKey]?.enabled,
+          false,
+          `${aliasKey} with ${JSON.stringify(disablePatch)} should disable execution.stages[${canonicalKey}]`,
+        );
+        if (aliasKey !== canonicalKey) {
+          assert.equal(Object.hasOwn(resolved.stages, aliasKey), false);
+          assert.equal(
+            Object.hasOwn(resolved.execution.stages, aliasKey),
+            false,
+          );
+        }
+        if ("mode" in disablePatch) {
+          assert.equal(resolved.stages[canonicalKey]?.mode, "off");
+          assert.equal(resolved.execution.stages[canonicalKey]?.mode, "off");
+        }
+      }
+    }
+  }
+
+  const reEnabled = loadConfigStrict({
+    schemaVersion: 1,
+    execution: {
+      stages: {
+        specVerify: { mode: "off" },
+      },
+    },
+    stages: {
+      "spec-verify": { enabled: true },
+    },
+  });
+  assert.equal(reEnabled.stages["spec-verify"]?.enabled, true);
+  assert.equal(reEnabled.execution.stages["spec-verify"]?.enabled, true);
+  assert.equal(reEnabled.stages["spec-verify"]?.mode, undefined);
 
   const overridden = loadConfigStrict({
     schemaVersion: 1,

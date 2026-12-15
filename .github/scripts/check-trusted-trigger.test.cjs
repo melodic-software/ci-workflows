@@ -222,6 +222,11 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     botSenderIds = "",
     trustedWorkflowRunPath = "",
     trustedWorkflowRunJob = "",
+    trustedWorkflowRunConclusions = "",
+    trustedWorkflowRunEvents = "",
+    allowSchedule = "",
+    triggerRef = "",
+    triggerSha = "",
     issueAuthor = "",
     runAttempt = "1",
     faultReason = "",
@@ -246,6 +251,15 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
         BOT_SENDER_IDS: botSenderIds,
         TRUSTED_WORKFLOW_RUN_PATH: trustedWorkflowRunPath,
         TRUSTED_WORKFLOW_RUN_JOB: trustedWorkflowRunJob,
+        ...(trustedWorkflowRunConclusions
+          ? { TRUSTED_WORKFLOW_RUN_CONCLUSIONS: trustedWorkflowRunConclusions }
+          : {}),
+        ...(trustedWorkflowRunEvents
+          ? { TRUSTED_WORKFLOW_RUN_EVENTS: trustedWorkflowRunEvents }
+          : {}),
+        ...(allowSchedule ? { ALLOW_SCHEDULE: allowSchedule } : {}),
+        ...(triggerRef ? { TRIGGER_REF: triggerRef } : {}),
+        ...(triggerSha ? { TRIGGER_SHA: triggerSha } : {}),
         ISSUE_AUTHOR: issueAuthor,
         FAULT_REASON: faultReason,
         GITHUB_RUN_ID: RUN_ID,
@@ -608,4 +622,267 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   });
   assert.equal(faultReadOut.proceed, "false");
   assert.equal(faultReadOut.reason, "read-fault");
+
+  const wrFailedDefaultDenied = await runCase({
+    eventName: "workflow_run",
+    event: {
+      ...wrEvent,
+      workflow_run: {
+        ...wrEvent.workflow_run,
+        conclusion: "failure",
+        event: "push",
+      },
+    },
+    routes: {
+      ...wrRoutes,
+      "GET /repos/acme/repo/actions/runs/9001": {
+        ...wrRoutes["GET /repos/acme/repo/actions/runs/9001"],
+        conclusion: "failure",
+        event: "push",
+      },
+    },
+    trustedWorkflowRunPath: ".github/workflows/factory-pr-pipeline-merge.yml",
+  });
+  assert.equal(wrFailedDefaultDenied.proceed, "false");
+  assert.equal(wrFailedDefaultDenied.reason, "untrusted-actor");
+
+  const wrFailedRoutes = {
+    ...wrRoutes,
+    "GET /repos/acme/repo/actions/runs/9001": {
+      ...wrRoutes["GET /repos/acme/repo/actions/runs/9001"],
+      path: ".github/workflows/nightly-evals.yml",
+      conclusion: "failure",
+      event: "push",
+    },
+    "GET /repos/acme/repo/actions/runs/9001/attempts/1/jobs?per_page=100": {
+      jobs: [
+        { name: "Eval / Suite", status: "completed", conclusion: "failure" },
+      ],
+    },
+  };
+  const wrFailedEvent = {
+    repository: { default_branch: "main" },
+    workflow_run: {
+      ...wrEvent.workflow_run,
+      path: ".github/workflows/nightly-evals.yml",
+      conclusion: "failure",
+      event: "push",
+    },
+  };
+  const wrFailedAdmitted = await runCase({
+    eventName: "workflow_run",
+    event: wrFailedEvent,
+    routes: wrFailedRoutes,
+    trustedWorkflowRunPath:
+      ".github/workflows/pr-require-checks.yml, .github/workflows/nightly-evals.yml",
+    trustedWorkflowRunJob: "Eval",
+    trustedWorkflowRunConclusions: "failure timed_out",
+    trustedWorkflowRunEvents: "push workflow_dispatch",
+  });
+  assert.equal(wrFailedAdmitted.proceed, "true");
+
+  const wrFailedWrongEvent = await runCase({
+    eventName: "workflow_run",
+    event: wrFailedEvent,
+    routes: wrFailedRoutes,
+    trustedWorkflowRunPath: ".github/workflows/nightly-evals.yml",
+    trustedWorkflowRunConclusions: "failure",
+    trustedWorkflowRunEvents: "schedule workflow_dispatch",
+  });
+  assert.equal(wrFailedWrongEvent.proceed, "false");
+  assert.equal(wrFailedWrongEvent.reason, "untrusted-actor");
+
+  const wrFailedForkDenied = await runCase({
+    eventName: "workflow_run",
+    event: {
+      ...wrFailedEvent,
+      workflow_run: {
+        ...wrFailedEvent.workflow_run,
+        head_repository: { full_name: "fork/repo" },
+      },
+    },
+    routes: wrFailedRoutes,
+    trustedWorkflowRunPath: ".github/workflows/nightly-evals.yml",
+    trustedWorkflowRunConclusions: "failure",
+  });
+  assert.equal(wrFailedForkDenied.proceed, "false");
+  assert.equal(wrFailedForkDenied.reason, "untrusted-actor");
+
+  const wrInvalidConclusion = await runCase({
+    eventName: "workflow_run",
+    event: wrFailedEvent,
+    routes: wrFailedRoutes,
+    trustedWorkflowRunPath: ".github/workflows/nightly-evals.yml",
+    trustedWorkflowRunConclusions: "bogus",
+  });
+  assert.equal(wrInvalidConclusion.proceed, "false");
+  assert.equal(wrInvalidConclusion.reason, "untrusted-actor");
+
+  const schedEvent = {
+    repository: { full_name: "acme/repo", default_branch: "main" },
+  };
+  const schedRoutes = {
+    "GET /repos/acme/repo/git/ref/heads/main": {
+      ref: "refs/heads/main",
+      object: { sha: SHA_MAIN },
+    },
+    [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
+      status: "identical",
+    },
+    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+      id: Number(RUN_ID),
+      run_attempt: 1,
+      triggering_actor: { id: 41898282 },
+    },
+  };
+  const schedDefaultDenied = await runCase({
+    eventName: "schedule",
+    event: schedEvent,
+    routes: schedRoutes,
+    triggerRef: "refs/heads/main",
+    triggerSha: SHA_MAIN,
+  });
+  assert.equal(schedDefaultDenied.proceed, "false");
+  assert.equal(schedDefaultDenied.reason, "no-pr");
+
+  const schedDivergedSha = await runCase({
+    eventName: "schedule",
+    event: schedEvent,
+    routes: {
+      ...schedRoutes,
+      [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
+        status: "diverged",
+      },
+    },
+    allowSchedule: "true",
+    triggerRef: "refs/heads/main",
+    triggerSha: SHA_MAIN,
+  });
+  assert.equal(schedDivergedSha.proceed, "false");
+  assert.equal(schedDivergedSha.reason, "untrusted-actor");
+
+  const schedAllowed = await runCase({
+    eventName: "schedule",
+    event: schedEvent,
+    routes: schedRoutes,
+    allowSchedule: "true",
+    triggerRef: "refs/heads/main",
+    triggerSha: SHA_MAIN,
+  });
+  assert.equal(schedAllowed.proceed, "true");
+
+  const schedNonDefaultRef = await runCase({
+    eventName: "schedule",
+    event: schedEvent,
+    routes: schedRoutes,
+    allowSchedule: "true",
+    triggerRef: "refs/heads/feature",
+    triggerSha: SHA_MAIN,
+  });
+  assert.equal(schedNonDefaultRef.proceed, "false");
+  assert.equal(schedNonDefaultRef.reason, "untrusted-actor");
+
+  const schedUntrustedRerunner = await runCase({
+    eventName: "schedule",
+    event: schedEvent,
+    routes: {
+      ...schedRoutes,
+      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+        id: Number(RUN_ID),
+        run_attempt: 2,
+        triggering_actor: { id: STRANGER.id },
+      },
+    },
+    allowSchedule: "true",
+    triggerRef: "refs/heads/main",
+    triggerSha: SHA_MAIN,
+    runAttempt: "2",
+  });
+  assert.equal(schedUntrustedRerunner.proceed, "false");
+  assert.equal(schedUntrustedRerunner.reason, "untrusted-rerunner");
+});
+
+test("verify-trigger.yml switch script handles expected values, opt-ins, legacy fallback, and opt-outs", () => {
+  const { execFileSync } = require("node:child_process");
+  const { parseWorkflow } = require("./workflow-yaml.cjs");
+  const dir = makeTemporaryDirectory("verify-trigger-switches-");
+  const wf = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github/workflows/verify-trigger.yml"),
+      "utf8",
+    ),
+  );
+  const step = wf.jobs["verify-trigger"].steps.find(
+    (item) => item.id === "switches",
+  );
+  assert.ok(step?.run);
+
+  function evalSwitches(extraEnv) {
+    const outPath = path.join(dir, `out-${Math.random()}`);
+    fs.writeFileSync(outPath, "");
+    execFileSync("bash", ["-c", step.run], {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: outPath,
+        GATE_PROCEED: "true",
+        GATE_REASON: "ok",
+        ORG_ON: "true",
+        REPO_ON: "",
+        SWITCH_NAME: "",
+        SWITCH_EXPECTED: "",
+        NAMED_VAR: "",
+        METERED_ON: "",
+        LEGACY_API_OFF: "",
+        ...extraEnv,
+      },
+    });
+    return Object.fromEntries(
+      fs
+        .readFileSync(outPath, "utf8")
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => line.split("=")),
+    );
+  }
+
+  assert.deepEqual(
+    evalSwitches({
+      SWITCH_NAME: "CLAUDE_EVALS_DISABLED",
+      SWITCH_EXPECTED: "false",
+      NAMED_VAR: "false",
+    }),
+    { proceed: "true", reason: "ok", "switch-enabled": "true" },
+  );
+  assert.deepEqual(
+    evalSwitches({
+      SWITCH_NAME: "CLAUDE_EVALS_DISABLED",
+      SWITCH_EXPECTED: "false",
+      NAMED_VAR: "true",
+    }),
+    { proceed: "false", reason: "switch-disabled", "switch-enabled": "false" },
+  );
+  assert.deepEqual(
+    evalSwitches({
+      SWITCH_NAME: "METERED_API_KEYS_ENABLED",
+      LEGACY_API_OFF: "false",
+    }),
+    { proceed: "true", reason: "ok", "switch-enabled": "true" },
+  );
+  assert.deepEqual(
+    evalSwitches({
+      SWITCH_NAME: "FEATURE_X_ENABLED",
+      NAMED_VAR: "true",
+    }),
+    { proceed: "true", reason: "ok", "switch-enabled": "true" },
+  );
+  assert.deepEqual(
+    evalSwitches({
+      GATE_PROCEED: "false",
+      GATE_REASON: "untrusted-actor",
+      SWITCH_NAME: "CLAUDE_EVALS_DISABLED",
+      SWITCH_EXPECTED: "false",
+      NAMED_VAR: "false",
+    }),
+    { proceed: "false", reason: "untrusted-actor", "switch-enabled": "true" },
+  );
 });

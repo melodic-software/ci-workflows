@@ -4,10 +4,6 @@
     {
       "jobId": "check-managed-files",
       "reason": "Managed-files guard runs independently of CI Status"
-    },
-    {
-      "jobId": "pr-pipeline",
-      "reason": "Factory review lane is advisory and must not gate CI Status"
     }
   ]
 }

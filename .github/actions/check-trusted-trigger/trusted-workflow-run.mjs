@@ -13,6 +13,83 @@ import {
 
 const ACTIONS_BOT_ID = 41898282; // magic-id: allow GitHub platform github-actions[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
 const MAX_JOB_PAGES = 50;
+const KNOWN_WORKFLOW_RUN_CONCLUSIONS = new Set([
+  "success",
+  "failure",
+  "timed_out",
+  "startup_failure",
+  "cancelled",
+  "neutral",
+  "skipped",
+  "action_required",
+]);
+const EVENT_NAME_TOKEN = /^[a-z][a-z0-9_]{0,39}$/;
+const WORKFLOW_FILE_PATH = /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/;
+
+function parseTrustedWorkflowPaths(raw) {
+  const tokens = String(raw ?? "")
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  if (tokens.length === 0) {
+    throw new Stop("untrusted-actor");
+  }
+  for (const token of tokens) {
+    if (!WORKFLOW_FILE_PATH.test(token) || token.includes("..")) {
+      throw new Stop("untrusted-actor");
+    }
+  }
+  return new Set(tokens);
+}
+
+function parseTrustedConclusions(raw) {
+  const tokens = String(raw ?? "success")
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  if (
+    tokens.length === 0 ||
+    tokens.some((token) => !KNOWN_WORKFLOW_RUN_CONCLUSIONS.has(token))
+  ) {
+    throw new Stop("untrusted-actor");
+  }
+  return new Set(tokens);
+}
+
+function parseTrustedEvents(raw) {
+  const tokens = String(raw ?? "")
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  if (tokens.some((token) => !EVENT_NAME_TOKEN.test(token))) {
+    throw new Stop("untrusted-actor");
+  }
+  return new Set(tokens);
+}
+
+async function verifyRunActor({
+  github,
+  repository,
+  runId,
+  runAttempt,
+  list,
+  deniedIds,
+  requireKind,
+  lanesAppId,
+}) {
+  const rerunnerId = await readRerunner(github, repository, runId, runAttempt);
+  const pool = requireKind === "human" ? list.humans : list.ids;
+  const firstAttemptTrusted =
+    String(runAttempt) === "1" &&
+    (list.ids.has(rerunnerId) || rerunnerId === ACTIONS_BOT_ID) &&
+    !deniedIds.has(rerunnerId);
+  const rerunTrusted =
+    (pool.has(rerunnerId) ||
+      (lanesAppId !== null &&
+        rerunnerId === lanesAppId &&
+        list.ids.has(rerunnerId))) &&
+    !deniedIds.has(rerunnerId);
+  if (!firstAttemptTrusted && !rerunTrusted) {
+    throw new Stop("untrusted-rerunner");
+  }
+}
 
 async function listAttemptJobs({ github, repository, runId, attempt }) {
   const basePath = `/repos/${repository}/actions/runs/${runId}/attempts/${attempt}/jobs`;
@@ -43,12 +120,13 @@ async function listAttemptJobs({ github, repository, runId, attempt }) {
   throw new Stop("upstream-job-skipped");
 }
 
-async function requireSucceededUpstreamJob({
+async function requireMatchingUpstreamJob({
   github,
   repository,
   runId,
   attempt,
   jobName,
+  allowedConclusions,
 }) {
   const jobs = await listAttemptJobs({ github, repository, runId, attempt });
   const matched = jobs.filter(
@@ -59,12 +137,14 @@ async function requireSucceededUpstreamJob({
   const passed =
     matched.length > 0 &&
     matched.some(
-      (job) => job.status === "completed" && job.conclusion === "success",
+      (job) =>
+        job.status === "completed" && allowedConclusions.has(job.conclusion),
     ) &&
     matched.every(
       (job) =>
         job.status === "completed" &&
-        (job.conclusion === "success" || job.conclusion === "skipped"),
+        (allowedConclusions.has(job.conclusion) ||
+          job.conclusion === "skipped"),
     );
   if (!passed) {
     throw new Stop("upstream-job-skipped");
@@ -81,13 +161,19 @@ export async function checkTrustedWorkflowRun({
   lanesAppId,
   trustedWorkflowRunPath,
   trustedWorkflowRunJob = "",
+  trustedWorkflowRunConclusions = "success",
+  trustedWorkflowRunEvents = "",
   runId,
   runAttempt,
 }) {
+  const allowedPaths = parseTrustedWorkflowPaths(trustedWorkflowRunPath);
+  const allowedConclusions = parseTrustedConclusions(
+    trustedWorkflowRunConclusions,
+  );
+  const allowedEvents = parseTrustedEvents(trustedWorkflowRunEvents);
   const defaultBranch = event.repository?.default_branch;
   const run = event.workflow_run;
   if (
-    !trustedWorkflowRunPath ||
     !isPlainObject(run) ||
     !RUN_ID.test(String(run.id ?? "")) ||
     !Number.isInteger(run.run_attempt) ||
@@ -96,9 +182,10 @@ export async function checkTrustedWorkflowRun({
     !HEAD_REF.test(defaultBranch) ||
     run.repository?.full_name !== repository ||
     run.head_repository?.full_name !== repository ||
-    run.path !== trustedWorkflowRunPath ||
+    !allowedPaths.has(run.path) ||
     run.head_branch !== defaultBranch ||
-    run.conclusion !== "success" ||
+    !allowedConclusions.has(run.conclusion) ||
+    (allowedEvents.size > 0 && !allowedEvents.has(run.event)) ||
     !SHA.test(run.head_sha ?? "")
   ) {
     throw new Stop("untrusted-actor");
@@ -111,21 +198,23 @@ export async function checkTrustedWorkflowRun({
     String(upstream.id) !== String(run.id) ||
     upstream.repository?.full_name !== repository ||
     upstream.head_repository?.full_name !== repository ||
-    upstream.path !== trustedWorkflowRunPath ||
+    upstream.path !== run.path ||
     upstream.head_branch !== defaultBranch ||
     upstream.head_sha !== run.head_sha ||
     upstream.run_attempt !== run.run_attempt ||
-    upstream.conclusion !== "success"
+    upstream.conclusion !== run.conclusion ||
+    (allowedEvents.size > 0 && upstream.event !== run.event)
   ) {
     throw new Stop("untrusted-actor");
   }
   if (trustedWorkflowRunJob !== "") {
-    await requireSucceededUpstreamJob({
+    await requireMatchingUpstreamJob({
       github,
       repository,
       runId: String(run.id),
       attempt: run.run_attempt,
       jobName: trustedWorkflowRunJob,
+      allowedConclusions,
     });
   }
   await requireOnDefaultBranch(
@@ -135,20 +224,62 @@ export async function checkTrustedWorkflowRun({
     upstream.head_sha,
     "untrusted-actor",
   );
-  const rerunnerId = await readRerunner(github, repository, runId, runAttempt);
-  const pool = requireKind === "human" ? list.humans : list.ids;
-  const firstAttemptTrusted =
-    String(runAttempt) === "1" &&
-    (list.ids.has(rerunnerId) || rerunnerId === ACTIONS_BOT_ID) &&
-    !deniedIds.has(rerunnerId);
-  const rerunTrusted =
-    (pool.has(rerunnerId) ||
-      (lanesAppId !== null &&
-        rerunnerId === lanesAppId &&
-        list.ids.has(rerunnerId))) &&
-    !deniedIds.has(rerunnerId);
-  if (!firstAttemptTrusted && !rerunTrusted) {
-    throw new Stop("untrusted-rerunner");
+  await verifyRunActor({
+    github,
+    repository,
+    runId,
+    runAttempt,
+    list,
+    deniedIds,
+    requireKind,
+    lanesAppId,
+  });
+  return { ...stopped("ok"), proceed: "true" };
+}
+
+export async function checkScheduleTrigger({
+  github,
+  repository,
+  event,
+  list,
+  deniedIds,
+  requireKind,
+  lanesAppId,
+  ref = "",
+  sha = "",
+  runId,
+  runAttempt,
+}) {
+  const defaultBranch = event.repository?.default_branch;
+  if (
+    typeof defaultBranch !== "string" ||
+    !HEAD_REF.test(defaultBranch) ||
+    event.repository?.full_name !== repository ||
+    ref !== `refs/heads/${defaultBranch}`
+  ) {
+    throw new Stop("untrusted-actor");
   }
+  if (sha !== "") {
+    if (!SHA.test(sha)) {
+      throw new Stop("untrusted-actor");
+    }
+    await requireOnDefaultBranch(
+      github,
+      repository,
+      defaultBranch,
+      sha,
+      "untrusted-actor",
+    );
+  }
+  await verifyRunActor({
+    github,
+    repository,
+    runId,
+    runAttempt,
+    list,
+    deniedIds,
+    requireKind,
+    lanesAppId,
+  });
   return { ...stopped("ok"), proceed: "true" };
 }

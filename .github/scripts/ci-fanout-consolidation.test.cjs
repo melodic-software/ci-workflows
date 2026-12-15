@@ -167,52 +167,62 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
 });
 
 test("on merge_group the advisory lanes stay off and no run shares a group", () => {
-  for (const name of ["pr-pipeline"]) {
-    assert.equal(
-      evaluate(jobCondition(jobBlock(name)), mergeGroupContext),
-      false,
-    );
-  }
   const group = /^concurrency:\n {2}group: >-\n(?<value>(?: {4}.*\n)+)/mu.exec(
     ciWorkflow,
   ).groups.value;
   assert.equal(evaluate(group, mergeGroupContext), "pr-require-checks-42");
+  const reviewWorkflow = parseWorkflow(
+    fs.readFileSync(
+      path.join(
+        repositoryRoot,
+        ".github",
+        "workflows",
+        "on-pull-request-review.yml",
+      ),
+      "utf8",
+    ),
+  );
+  assert.equal(
+    "merge_group" in (reviewWorkflow.on ?? {}),
+    false,
+    "on-pull-request-review.yml must stay off merge_group",
+  );
 });
 
 test("the advisory lanes stay out of ci-status", () => {
   assert.ok(ciStatusNeeds !== undefined, "ci-status has no needs list");
   for (const job of ["pr-pipeline"]) {
-    assert.match(ciWorkflow, new RegExp(`^ {2}${job}:$`, "mu"));
+    assert.doesNotMatch(ciWorkflow, new RegExp(`^ {2}${job}:$`, "mu"));
     assert.ok(!ciStatusNeeds.includes(job), `ci-status waits on ${job}`);
     assert.doesNotMatch(ciWorkflow, new RegExp(`needs\\.${job}\\.result`, "u"));
   }
 });
 
-test("pr-pipeline runs even when FACTORY_LANES_ENABLED or FACTORY_LANES_REPO_ENABLED is false", () => {
-  const condition = jobCondition(jobBlock("pr-pipeline"));
-  assert.doesNotMatch(condition, /FACTORY_LANES_ENABLED/u);
-  assert.doesNotMatch(condition, /FACTORY_LANES_REPO_ENABLED/u);
-  const prCtx = {
-    github: {
-      event_name: "pull_request",
-      repository: "melodic-software/ci-workflows",
-      actor: "kyle-sexton",
-      event: {
-        action: "synchronize",
-        sender: { type: "User", id: 1 },
-        pull_request: {
-          draft: false,
-          user: { login: "kyle-sexton" },
-          head: { repo: { full_name: "melodic-software/ci-workflows" } },
-        },
-      },
-    },
-    vars: {
-      FACTORY_LANES_ENABLED: "false",
-      FACTORY_LANES_REPO_ENABLED: "false",
-    },
-  };
-  assert.equal(evaluate(condition, prCtx), true);
+test("on-pull-request-review.yml uses job-level concurrency and calls canonical review workflow at @main", () => {
+  const reviewWorkflow = parseWorkflow(
+    fs.readFileSync(
+      path.join(
+        repositoryRoot,
+        ".github",
+        "workflows",
+        "on-pull-request-review.yml",
+      ),
+      "utf8",
+    ),
+  );
+  assert.equal(reviewWorkflow.concurrency, undefined);
+  const reviewJob = reviewWorkflow.jobs?.["review-pull-request"];
+  assert.ok(reviewJob);
+  assert.equal(reviewJob.concurrency?.["cancel-in-progress"], true);
+  assert.equal(
+    reviewJob.uses,
+    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
+  );
+  assert.equal(reviewJob.with?.["config-path"], "automation.json");
+  assert.equal(
+    reviewWorkflow.jobs?.["verify-trigger"]?.uses,
+    "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
+  );
 });
 
 test("every job except ci-status carries the contract-only gate", () => {
@@ -519,7 +529,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(ciWorkflow, /^ {2}pr-run-checks:$/mu);
   assert.match(
     ciWorkflow,
-    /^ {4}uses: \$\/\.github\/workflows\/factory-checks\.yml$/mu,
+    /^ {4}uses: \$\/\.github\/workflows\/run-checks\.yml$/mu,
   );
 
   // A called workflow cannot elevate permissions, so the caller grants pull-requests: read
@@ -531,6 +541,8 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}runner: ubuntu-24\.04$/mu);
+  assert.match(checksJob, /^ {6}config-path: automation\.json$/mu);
+  assert.match(checksJob, /^ {6}comment-lint: true$/mu);
   assert.match(checksJob, /^ {6}biome: false$/mu);
 
   for (const job of [

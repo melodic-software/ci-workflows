@@ -15,7 +15,10 @@ import {
   Stop,
   stopped,
 } from "./pull-checks.mjs";
-import { checkTrustedWorkflowRun } from "./trusted-workflow-run.mjs";
+import {
+  checkScheduleTrigger,
+  checkTrustedWorkflowRun,
+} from "./trusted-workflow-run.mjs";
 
 export { stopped };
 
@@ -111,6 +114,11 @@ export async function evaluateActors({
   botSenderIds = new Set(),
   trustedWorkflowRunPath = "",
   trustedWorkflowRunJob = "",
+  trustedWorkflowRunConclusions = "success",
+  trustedWorkflowRunEvents = "",
+  allowSchedule = false,
+  ref = "",
+  sha = "",
   issueAuthor = false,
   runId,
   runAttempt,
@@ -126,6 +134,23 @@ export async function evaluateActors({
       lanesAppId,
       trustedWorkflowRunPath,
       trustedWorkflowRunJob,
+      trustedWorkflowRunConclusions,
+      trustedWorkflowRunEvents,
+      runId,
+      runAttempt,
+    });
+  }
+  if (eventName === "schedule" && allowSchedule) {
+    return checkScheduleTrigger({
+      github,
+      repository,
+      event,
+      list,
+      deniedIds,
+      requireKind,
+      lanesAppId,
+      ref,
+      sha,
       runId,
       runAttempt,
     });

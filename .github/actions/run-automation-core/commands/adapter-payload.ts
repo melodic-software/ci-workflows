@@ -121,6 +121,29 @@ export function parseCommandArray(raw: unknown): readonly string[] | undefined {
   return undefined;
 }
 
+export function parsePluginDirs(raw: unknown): readonly string[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  if (typeof raw !== "string") return [];
+  const trimmed = raw.trim();
+  if (trimmed === "") return [];
+  if (trimmed.startsWith("[")) {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (
+      !Array.isArray(parsed) ||
+      parsed.some((item) => typeof item !== "string" || item.trim() === "")
+    ) {
+      throw new Error("plugin-dirs must be a JSON array of non-empty strings");
+    }
+    return (parsed as readonly string[]).map((item) => item.trim());
+  }
+  return splitNonEmptyLines(trimmed);
+}
+
 export function readInvokePayload(
   ctx: CommandExecutionContext,
 ): Record<string, unknown> {
@@ -172,6 +195,7 @@ export function readInvokePayload(
     tools: splitNonEmptyLines(e.AUTOMATION_INVOKE_TOOLS),
     allowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_ALLOWED_TOOLS),
     disallowedTools: splitNonEmptyLines(e.AUTOMATION_INVOKE_DISALLOWED_TOOLS),
+    pluginDirs: parsePluginDirs(e.AUTOMATION_INVOKE_PLUGIN_DIRS),
     sandbox,
     sandboxMode,
     blockOutsideReads,

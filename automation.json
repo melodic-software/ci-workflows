@@ -1,0 +1,189 @@
+{
+  "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
+  "schemaVersion": 1,
+  "compute": {
+    "agentRunner": "ubuntu-24.04",
+    "controlRunner": "ubuntu-24.04",
+    "tokenBrokerRunner": "ubuntu-slim"
+  },
+  "checks": {
+    "languages": [
+      "shell",
+      "javascript",
+      "typescript",
+      "powershell",
+      "python",
+      "go",
+      "markdown",
+      "yaml"
+    ],
+    "affectedTestCommand": "npm --prefix packages/automation-core run verify && node --test .github/scripts/actions-lock.test.cjs .github/scripts/repo-invariants.test.cjs .github/scripts/workflow-yaml.test.cjs .github/scripts/automation-ops.test.cjs .github/scripts/factory-gate.test.cjs .github/scripts/check-trusted-trigger.test.cjs .github/scripts/check-trusted-trigger-pr.test.cjs",
+    "tools": [
+      "shfmt",
+      "typos",
+      "shellcheck",
+      "markdownlint-cli2",
+      "biome",
+      "ruff",
+      "vulture",
+      "golangci-lint",
+      "ast-grep",
+      "knip",
+      "osv-scanner",
+      "actionlint",
+      "zizmor",
+      "gitleaks"
+    ],
+    "ratchets": {
+      "maxInlineRunLines": 25,
+      "maxInlineScriptLines": 15,
+      "maxParams": 5,
+      "bidiUnicode": "warn",
+      "noDeepParentTraversal": "error",
+      "cantFailTests": "error"
+    }
+  },
+  "reviewers": {
+    "trustedBots": ["claude", "chatgpt-codex-connector"]
+  },
+  "execution": {
+    "defaultHarness": "claude-code",
+    "harnesses": ["claude-code", "codex-cli", "gemini-cli"],
+    "stages": {
+      "work-triage": {
+        "enabled": true,
+        "profile": {
+          "workType": "triage",
+          "capabilityTier": "balanced"
+        },
+        "effort": "medium",
+        "maxTurns": 20
+      },
+      "exploration": {
+        "enabled": true,
+        "profile": {
+          "workType": "exploration",
+          "capabilityTier": "balanced"
+        },
+        "effort": "medium",
+        "maxTurns": 25
+      },
+      "research": {
+        "enabled": true,
+        "profile": {
+          "workType": "research",
+          "capabilityTier": "frontier"
+        },
+        "effort": "high",
+        "maxTurns": 35
+      },
+      "work-implementation": {
+        "enabled": true,
+        "profile": {
+          "workType": "coding",
+          "capabilityTier": "frontier"
+        },
+        "effort": "medium",
+        "escalateOn": ["deterministic-failure"],
+        "maxTurns": 60,
+        "prePushSimplify": true
+      },
+      "code-review": {
+        "enabled": true,
+        "profile": {
+          "workType": "review",
+          "capabilityTier": "frontier"
+        },
+        "effort": "medium",
+        "mode": "enforcing",
+        "escalateOn": ["findings"],
+        "maxTurns": 25
+      },
+      "security-review": {
+        "enabled": true,
+        "profile": {
+          "workType": "security",
+          "capabilityTier": "frontier"
+        },
+        "effort": "high",
+        "mode": "enforcing",
+        "escalateOn": ["findings"],
+        "maxTurns": 25
+      }
+    }
+  },
+  "stages": {
+    "checks": { "enabled": true },
+    "work-triage": { "enabled": true },
+    "work-implementation": { "enabled": true },
+    "code-review": {
+      "enabled": true,
+      "mode": "enforcing",
+      "escalateOn": ["findings"]
+    },
+    "security-review": {
+      "enabled": true,
+      "mode": "enforcing",
+      "escalateOn": ["findings"]
+    },
+    "merge-risk": { "enabled": true },
+    "spec-verify": { "enabled": false },
+    "pull-request-unblocking": { "enabled": false },
+    "pull-request-merging": { "enabled": false },
+    "merge": { "enabled": false }
+  },
+  "capabilities": {
+    "run-checks": {
+      "enabled": true,
+      "allowedEffects": ["read-only"],
+      "activities": {
+        "run-checks": { "enabled": true, "effect": "read-only" }
+      }
+    },
+    "verify-trigger": {
+      "enabled": true,
+      "allowedEffects": ["read-only"],
+      "activities": {
+        "verify-trigger": { "enabled": true, "effect": "read-only" }
+      }
+    },
+    "review-pull-request": {
+      "enabled": true,
+      "allowedEffects": [
+        "read-only",
+        "comment",
+        "label",
+        "issue-write",
+        "pull-request-write"
+      ],
+      "activities": {
+        "review-pull-request": {
+          "enabled": true,
+          "effect": "pull-request-write"
+        },
+        "comment": { "enabled": true, "effect": "comment" },
+        "label": { "enabled": true, "effect": "label" },
+        "code-review": { "enabled": true, "effect": "read-only" },
+        "security-review": { "enabled": true, "effect": "read-only" }
+      }
+    },
+    "implement-work-item": {
+      "enabled": true,
+      "allowedEffects": [
+        "read-only",
+        "comment",
+        "label",
+        "issue-write",
+        "branch-push",
+        "pull-request-write"
+      ],
+      "activities": {
+        "implement-work-item": { "enabled": true, "effect": "branch-push" },
+        "resolve-issue": { "enabled": true, "effect": "branch-push" },
+        "open-pr": { "enabled": true, "effect": "pull-request-write" },
+        "comment": { "enabled": true, "effect": "comment" },
+        "label": { "enabled": true, "effect": "label" }
+      }
+    }
+  }
+}
