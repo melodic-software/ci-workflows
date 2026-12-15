@@ -780,3 +780,130 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinkedIssueCriteria into riskInputOutFile", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-risk-pregate-"));
+  try {
+    writeFileSync(
+      path.join(tmp, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        stages: {
+          specVerify: { mode: "advisory", skipPaths: ["docs/**"] },
+          "merge-risk": { escalateOn: ["security-path"] },
+        },
+      }),
+      "utf8",
+    );
+    const rawFile = path.join(tmp, "raw.tsv");
+    const numstatFile = path.join(tmp, "numstat.tsv");
+    const riskNoCriteria = path.join(tmp, "risk-none.json");
+    const riskWithCriteria = path.join(tmp, "risk-ac.json");
+    writeFileSync(
+      rawFile,
+      `:100644 100644 ${"a".repeat(40)} ${"b".repeat(40)} M\0src/app.ts\0`,
+      "utf8",
+    );
+    writeFileSync(numstatFile, "5\t2\t\0src/app.ts\0", "utf8");
+
+    await executeCommandAsync({
+      command: "partition-pr-diff",
+      workspaceDir: tmp,
+      payload: {
+        rawFile,
+        numstatFile,
+        patchFile: "",
+        requireFullPatches: false,
+        prNumber: 12,
+        headSha: "b".repeat(40),
+        title: "fix: small refactor",
+        body: "## Summary\nNo structured acceptance criteria.",
+        riskInputOutFile: riskNoCriteria,
+      },
+    });
+    const noCriteriaPayload = JSON.parse(readFileSync(riskNoCriteria, "utf8"));
+    assert.equal(noCriteriaPayload.hasLinkedIssueCriteria, false);
+    assert.deepEqual(noCriteriaPayload.skipPaths, ["docs/**"]);
+    assert.deepEqual(noCriteriaPayload.escalateOn, ["security-path"]);
+    const skipRes = await executeCommandAsync({
+      command: "score-merge-risk",
+      workspaceDir: tmp,
+      payloadFile: riskNoCriteria,
+    });
+    assert.equal(skipRes.outputs["spec-verify-skip"], "true");
+
+    await executeCommandAsync({
+      command: "partition-pr-diff",
+      workspaceDir: tmp,
+      payload: {
+        rawFile,
+        numstatFile,
+        patchFile: "",
+        requireFullPatches: false,
+        prNumber: 13,
+        headSha: "b".repeat(40),
+        title: "feat: verified change",
+        body: "## Acceptance Criteria\n- [ ] CLI exits 0 on valid input\n",
+        riskInputOutFile: riskWithCriteria,
+      },
+    });
+    const withCriteriaPayload = JSON.parse(
+      readFileSync(riskWithCriteria, "utf8"),
+    );
+    assert.equal(withCriteriaPayload.hasLinkedIssueCriteria, true);
+    const runRes = await executeCommandAsync({
+      command: "score-merge-risk",
+      workspaceDir: tmp,
+      payloadFile: riskWithCriteria,
+    });
+    assert.equal(runRes.outputs["spec-verify-skip"], "false");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("invoke-agent-adapter logs outcome.harnessProblems to stderr on zero-turn failure", async () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-zero-turn-"));
+  const prevToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  const origWrite = process.stderr.write.bind(process.stderr);
+  const chunks: string[] = [];
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    chunks.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "test-oauth-secret-zero-turn";
+    const promptPath = path.join(tmp, "prompt.md");
+    writeFileSync(promptPath, "Verify spec.", "utf8");
+    const res = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: tmp,
+      stage: "spec-verify",
+      runProcess: async () => ({
+        exitCode: 1,
+        stdout: "",
+        stderr: "Error: unsupported JSON schema keyword\n",
+        timedOut: false,
+      }),
+      payload: {
+        providerId: "claude",
+        promptPath,
+        outputDir: path.join(tmp, "out"),
+        workingDir: tmp,
+      },
+    });
+    assert.equal(res.outputs.outcome, "failure");
+    assert.match(
+      chunks.join(""),
+      /::error::harness exited with status 1 before its first turn: Error: unsupported JSON schema keyword/u,
+    );
+  } finally {
+    process.stderr.write = origWrite;
+    if (prevToken === undefined) {
+      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    } else {
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = prevToken;
+    }
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

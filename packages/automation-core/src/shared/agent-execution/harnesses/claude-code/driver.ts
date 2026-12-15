@@ -24,6 +24,21 @@ import type {
   PrepareHarnessInput,
 } from "../types.ts";
 
+const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
+
+function sanitizeClaudeOutputSchema(
+  schema: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const sanitized: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) {
+    if (UNSUPPORTED_CLAUDE_SCHEMA_KEYS.has(key)) {
+      continue;
+    }
+    sanitized[key] = value;
+  }
+  return sanitized;
+}
+
 function pushOptionalClaudeFlags(
   args: string[],
   input: PrepareHarnessInput,
@@ -179,7 +194,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
 
     const schemaJsonText =
       input.jsonSchema !== undefined
-        ? JSON.stringify(input.jsonSchema)
+        ? JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema))
         : undefined;
     pushOptionalClaudeFlags(args, input, schemaJsonText);
 
