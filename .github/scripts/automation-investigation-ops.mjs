@@ -7,7 +7,11 @@ import {
   compensateInvestigationTracker,
   INVESTIGATION_FAILURE_MARKER,
 } from "./automation-investigation-failure.mjs";
-import { selectReporterContextComments } from "./automation-work-comments.mjs";
+import {
+  readCommentText,
+  readIssueText,
+  selectReporterContextComments,
+} from "./automation-work-comments.mjs";
 import { fetchIssueComments } from "./automation-work-ops.mjs";
 
 export {
@@ -18,7 +22,7 @@ export {
 
 const MAX_COMMENTS = 30;
 const MAX_COMMENT_BODY_CHARS = 4000;
-const TRUNCATION_SUFFIX = "\n...[truncated]";
+const TRUNCATION_SUFFIX = "\n[text after this point removed]";
 const INVESTIGATION_SUMMARY_MARKERS = [
   "<!-- automation-investigation-summary -->",
 ];
@@ -41,8 +45,13 @@ export async function stageInvestigationContext({
 }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   const issue = (
-    await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })
+    await github.rest.issues.get({
+      ...context.repo,
+      issue_number: issueNumber,
+      mediaType: { format: "full" },
+    })
   ).data;
+  const corePkg = await import("#automation-core");
   const rawComments = await fetchIssueComments(
     github,
     context.repo,
@@ -57,7 +66,7 @@ export async function stageInvestigationContext({
         author: author.login,
         author_type: author.__typename ?? author.type,
         created_at: c.createdAt ?? c.created_at ?? "",
-        body: truncateCommentBody(c.body),
+        body: truncateCommentBody(readCommentText(corePkg, c)),
       };
     });
   const payload = {
@@ -65,8 +74,7 @@ export async function stageInvestigationContext({
     issue_number: issueNumber,
     command_label: env.COMMAND_LABEL,
     investigation_branch: env.INVESTIGATION_BRANCH,
-    title: issue.title || "",
-    body: issue.body || "",
+    ...readIssueText(corePkg, issue),
     labels: (issue.labels || [])
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean),

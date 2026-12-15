@@ -3,6 +3,7 @@ export {
   parseIssueBodySections,
   renderStructuredIssueBody,
   replaceHiddenText,
+  replaceUnshownText,
   type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";

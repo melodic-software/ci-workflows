@@ -55,6 +55,7 @@ const issueBy = (
     number = 7,
     title = "Current title",
     body = "Current body",
+    shown = body,
     lastEditedAt = null,
     events = [firstMarkedReady(3)],
     moreEvents = false,
@@ -63,6 +64,7 @@ const issueBy = (
   number,
   title,
   body,
+  bodyText: shown,
   lastEditedAt,
   timelineItems: {
     pageInfo: { hasPreviousPage: moreEvents },
@@ -92,12 +94,15 @@ const githubWith = (issue, others = []) => ({
   },
   rest: {
     issues: {
-      get: async () => ({
+      get: async ({ mediaType }) => ({
         data: {
+          ...(mediaType?.format === "full" && {
+            body_text: "Earlier  body\nshown",
+          }),
           number: 7,
           state: "open",
           title: "Earlier title",
-          body: "Earlier <!-- hidden --> body",
+          body: "Earlier <!-- hidden --> body\nshown\nnot shown",
           labels: [],
           user: { type: issue.author?.__typename, login: issue.author?.login },
           author_association: issue.authorAssociation,
@@ -288,13 +293,26 @@ test("a person's manual run takes a changed issue", async () => {
   }
   assert.equal(
     (await stage(issue, env)).body,
-    "Earlier [HTML comment removed] body",
+    "Earlier [HTML comment removed] body\nshown\n[text that GitHub does not show removed]",
   );
+});
+
+test("the work context replaces a line of an outsider's issue that GitHub does not show", async () => {
+  for (const [shown, body] of [
+    ["One", "One\n[text that GitHub does not show removed]"],
+    ["", "[text that GitHub does not show removed]"],
+    ["One Two", "One\nTwo"],
+  ]) {
+    const issue = issueBy(OUTSIDER, { body: "One\nTwo", shown });
+    assert.equal((await stage(issue)).body, body);
+  }
+  const { ISSUE_CHANGES_QUERY } = await loadEsm("automation-issue-hold.mjs");
+  assert.match(ISSUE_CHANGES_QUERY, /\bbodyText\b/u);
 });
 
 test("the work context keeps a member's issue as written", async () => {
   const { body } = await stage(issueBy(MEMBER, {}));
-  assert.equal(body, "Earlier <!-- hidden --> body");
+  assert.equal(body, "Earlier <!-- hidden --> body\nshown\nnot shown");
 });
 
 test("the workflow exempts only an issue that a person named", () => {

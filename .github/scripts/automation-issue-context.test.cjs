@@ -21,6 +21,7 @@ const comment = (author, body, overrides = {}) => ({
   lastEditedAt: null,
   createdAt: "2026-12-10T01:00:00Z",
   body,
+  bodyText: body,
   ...overrides,
 });
 
@@ -34,7 +35,7 @@ const LANES = [
   ],
 ];
 
-async function stage([, file, step], comments, user = REPORTER) {
+async function stage([, file, step], comments, user = REPORTER, issue = {}) {
   const ops = await import(pathToFileURL(path.join(__dirname, file)).href);
   const dir = makeTemporaryDirectory("issue-context-");
   const dedupFile = path.join(dir, "dedup.json");
@@ -57,11 +58,13 @@ async function stage([, file, step], comments, user = REPORTER) {
       rest: {
         issues: {
           listComments() {},
-          get: async () => ({
+          get: async ({ mediaType }) => ({
             data: {
               title: "Title",
               body: "Body",
+              ...(mediaType?.format === "full" && { body_text: "Body" }),
               labels: [],
+              ...issue,
               user: user && { type: user.__typename, login: user.login },
             },
           }),
@@ -83,6 +86,8 @@ async function stage([, file, step], comments, user = REPORTER) {
     shown: context.comments.map(({ body }) => body),
     notShown: context.comments_not_shown,
     comments: context.comments,
+    title: context.title,
+    body: context.body,
     dedupFile,
   };
 }
@@ -166,6 +171,45 @@ for (const lane of LANES) {
     assert.equal(notShown, 2);
   });
 }
+
+const NOTE = "[text that GitHub does not show removed]";
+for (const lane of LANES) {
+  test(`${lane[0]} sees an outsider's text as GitHub shows it`, async () => {
+    const text = "One <!-- x -->\nTwo";
+    const issue = { title: "A\u200Bb", body: text, body_text: "One" };
+    const member = { __typename: "User", login: "member" };
+    const comments = [
+      comment(REPORTER, text, { bodyText: "One" }),
+      comment(member, text, { bodyText: "One", authorAssociation: "MEMBER" }),
+    ];
+    const cleaned = `One [HTML comment removed]\n${NOTE}`;
+
+    const outsiders = await stage(lane, comments, REPORTER, issue);
+    assert.equal(outsiders.title, "Ab");
+    assert.equal(outsiders.body, cleaned);
+    assert.deepEqual(outsiders.shown, [cleaned, text]);
+
+    const members = await stage(lane, comments, member, {
+      ...issue,
+      author_association: "MEMBER",
+    });
+    assert.equal(members.title, issue.title);
+    assert.equal(members.body, text);
+  });
+}
+
+test("triage still compares the issue as written with its earlier runs", async () => {
+  const issue = { body: "One\nTwo", body_text: "One" };
+  const { dedupFile } = await stage(LANES[0], [], REPORTER, issue);
+  assert.equal(JSON.parse(fs.readFileSync(dedupFile, "utf8")).body, "One\nTwo");
+});
+
+test("the comment query asks for the text that GitHub shows", async () => {
+  const { WORK_ISSUE_COMMENTS_QUERY } = await import(
+    pathToFileURL(path.join(__dirname, "automation-work-ops.mjs")).href
+  );
+  assert.match(WORK_ISSUE_COMMENTS_QUERY, /\bbody bodyText\b/u);
+});
 
 test("explore and research count a comment that GitHub returns empty", async () => {
   const { shown, notShown } = await stage(LANES[1], [

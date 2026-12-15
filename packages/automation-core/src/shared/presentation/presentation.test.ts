@@ -25,6 +25,8 @@ import {
   renderStickyCard,
   renderStructuredIssueBody,
   renderUnblockStickyComment,
+  replaceHiddenText,
+  replaceUnshownText,
   resolvePrTemplateMarkdown,
   sanitizeBoundedWorkItemComment,
   sanitizeInlineText,
@@ -344,10 +346,10 @@ test("sanitizeBoundedWorkItemComment cuts long text between whole characters", (
   for (const pad of ["", "x"]) {
     const cut = sanitizeBoundedWorkItemComment(
       `${pad}${"\u{1F600}".repeat(50)}`,
-      40,
+      60,
     );
-    assert.ok(cut.length <= 40);
-    assert.ok(cut.endsWith("..."));
+    assert.ok(cut.length <= 60);
+    assert.ok(cut.endsWith("\n[text after this point removed]"));
     assert.doesNotMatch(cut, /\p{Surrogate}/u);
   }
 });
@@ -358,6 +360,91 @@ for (const unit of ["<!--", "x<!--", "<!-->", "x<!-- -->", " \n<!-->", "-->"]) {
     const started = performance.now();
     sanitizeBoundedWorkItemComment(body);
     assert.ok(performance.now() - started < 500);
+  });
+}
+
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+for (const [body, shown] of [
+  ["## Steps\n\n1. Run **it**\n2. See `a_b`", "Steps\n\nRun it\nSee a_b"],
+  ["- [ ] one\n- [x] two\n> three", "one\ntwo\nthree"],
+  ["| a | b |\n|---|:-:|\n| c | d |", "a\nb\n\n\n\n\nc\nd"],
+  ["See [the docs](docs/a.md#b) now", "See the docs now"],
+  ["See [the docs][1] now\n\n[1]: https://h.test/a", "See the docs now"],
+  ["Text[^1] here\n\n[^1]: A note", "Text1 here\n\nFootnotes\n\nA note"],
+  ["```js\nconst a = [b_c];\n```", "const a = [b_c];"],
+  ["    <?php echo 1;", "<?php echo 1;"],
+  [
+    `In ${SHA} of acme/demo#5 :tada: &amp; so`,
+    "In 0123456 of #5 \u{1F389} & so",
+  ],
+  ["At https://h.test/a/pull/5 it fails", "At #5 it fails"],
+  ["<details><summary>Log</summary>\n\nx\n</details>", "Log\nx"],
+  ['<img width="60" height="8" alt="Image" src="https://h.test/i" />', ""],
+  ["![Screenshot 2026-12-15 at 10.00.00](https://h.test/i)", ""],
+  ["\u{1F534} Übung *日本語*", "\u{1F534} Übung 日本語"],
+  ["", ""],
+] as const) {
+  test(`replaceUnshownText keeps what GitHub shows: ${body}`, () => {
+    assert.equal(replaceUnshownText(body, shown), body);
+  });
+}
+
+const LINE_NOTE = "[text that GitHub does not show removed]";
+for (const [name, body, shown, expected] of [
+  ["a line", "One\nTwo words\nThree", "One\nThree", `One\n${LINE_NOTE}\nThree`],
+  ["lines in a row", "One\nTwo\nThree", "One", `One\n${LINE_NOTE}`],
+  ["words in another order", "b c a d", "a b\nc d", LINE_NOTE],
+  [
+    "words spread over the text",
+    "one :x: two",
+    `one ${"z ".repeat(300)} two`,
+    LINE_NOTE,
+  ],
+  [
+    "a part in angle brackets",
+    "Takes <one value> here",
+    "Takes  here",
+    "Takes [hidden text removed] here",
+  ],
+  [
+    "a long image description",
+    "![Some words here](https://h.test/i)",
+    "",
+    LINE_NOTE,
+  ],
+  [
+    "everything without a shown text",
+    "One\n\nTwo",
+    "",
+    `${LINE_NOTE}\n\n${LINE_NOTE}`,
+  ],
+] as const) {
+  test(`replaceUnshownText replaces ${name}`, () => {
+    assert.equal(replaceUnshownText(body, shown), expected);
+  });
+}
+
+test("replaceUnshownText keeps the notes about HTML comments", () => {
+  const body = replaceHiddenText("One <!-- x --> two\n<!-- y");
+  assert.equal(replaceUnshownText(body, "One  two"), body);
+});
+
+for (const unit of [
+  "a\n",
+  "a :x: ",
+  "<a href=",
+  "[a]: ",
+  "![",
+  "b",
+  "- [ ] ",
+  "a/b",
+  "0a",
+]) {
+  test(`replaceUnshownText stays fast on repeated ${unit.trim()}`, () => {
+    const body = unit.repeat(65_000 / unit.length);
+    const started = performance.now();
+    replaceUnshownText(body, `${"ab".repeat(32_000)}z`);
+    assert.ok(performance.now() - started < 1_000);
   });
 }
 
