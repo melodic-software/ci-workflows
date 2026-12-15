@@ -27,7 +27,6 @@ interface DiffPartitionEntry {
   readonly byteLength: number;
   readonly fileCount: number;
   readonly requiredFilesReviewed: readonly string[];
-  readonly maxTurns: number;
   readonly manifest: unknown;
 }
 
@@ -177,19 +176,6 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
       ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
     ),
   });
-  const targetStage =
-    typeof payload.stage === "string" && payload.stage !== ""
-      ? payload.stage
-      : "code-review";
-  const stageConfiguredTurns = (
-    config as {
-      readonly execution?: {
-        readonly stages?: Readonly<
-          Record<string, { readonly maxTurns?: number }>
-        >;
-      };
-    }
-  ).execution?.stages?.[targetStage]?.maxTurns;
 
   const plan = partitionPrDiff({
     files: merged,
@@ -225,7 +211,6 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     id: p.id,
     partition_id: p.partitionId ?? `p${p.id}`,
     artifact: plan.tier === 1 ? contextArtifactName : partitionsArtifactName,
-    max_turns: String(stageConfiguredTurns ?? p.maxTurns),
   }));
 
   const partitionSummary = {
