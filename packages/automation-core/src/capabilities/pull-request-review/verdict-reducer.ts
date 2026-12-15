@@ -9,7 +9,10 @@ import {
   CODEX_FALLBACK_PROVENANCE,
   codexReviewFoundNothing,
 } from "./codex-fallback.ts";
-import { resolveStageWithCodexFallback } from "./degradation.ts";
+import {
+  type ResolvedReviewStage,
+  resolveStageWithCodexFallback,
+} from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import {
   CODE_VERDICT_PRIORITY,
@@ -29,6 +32,9 @@ import type {
   ReviewFindingRecord,
 } from "./verdict-types.ts";
 
+const SECURITY_HOLD_REASON =
+  "security-review held: this change touches workflows, permissions, trust gates or secret handling, every credential stopped at a usage limit, and Codex gave no clean security review of this commit. Re-run all jobs of this run after the limit resets.";
+
 export type * from "./verdict-types.ts";
 export { normalizeReviewedPath, validatePartitionReviewOutput };
 
@@ -47,7 +53,7 @@ function resolvePartitionedReviewStage(params: {
   readonly codexFallback?: ReducePrPipelineVerdictsParams["codexFallback"];
   readonly degradation?: ReducePrPipelineVerdictsParams["degradation"];
   readonly isSameRepo: boolean;
-}): { readonly verdict: string; readonly provenance: string } {
+}): ResolvedReviewStage {
   const laneFailureReasons: string[] = [];
   const laneRes = reducePartitionLane({
     lane: params.lane,
@@ -95,7 +101,9 @@ function evaluateReviewStages(params: {
   readonly codexFallback: ReducePrPipelineVerdictsParams["codexFallback"];
   readonly degradation: ReducePrPipelineVerdictsParams["degradation"];
   readonly effectiveIsSameRepo: boolean;
+  readonly securitySensitive: boolean;
   readonly failureReasons: string[];
+  readonly holdReasons: string[];
   readonly degradedReasons: string[];
   readonly advisoryReasons: string[];
   readonly codeFindings: ReviewFindingRecord[];
@@ -134,6 +142,7 @@ function evaluateReviewStages(params: {
     }
   }
   if (params.runSecurityReview) {
+    const securityDegradedReasons: string[] = [];
     const resolved = resolvePartitionedReviewStage({
       lane: "security-review",
       partitions: params.partitions,
@@ -142,14 +151,20 @@ function evaluateReviewStages(params: {
       headSha: params.headSha,
       expectedCoverageMode: params.expectedCoverageMode,
       failureReasons: params.failureReasons,
-      degradedReasons: params.degradedReasons,
+      degradedReasons: securityDegradedReasons,
       findingsOut: params.securityFindings,
       codexFallback: params.codexFallback,
       degradation: params.degradation,
       isSameRepo: params.effectiveIsSameRepo,
     });
-    securityVerdict = resolved.verdict;
-    securityProvenance = resolved.provenance;
+    if (resolved.stoppedAtLimit && params.securitySensitive) {
+      securityVerdict = "hold";
+      params.holdReasons.push(SECURITY_HOLD_REASON);
+    } else {
+      securityVerdict = resolved.verdict;
+      securityProvenance = resolved.provenance;
+      params.degradedReasons.push(...securityDegradedReasons);
+    }
   }
   if (
     (params.stage === "all" || params.stage === "spec-verify") &&
@@ -204,6 +219,7 @@ export function reducePrPipelineVerdicts({
   specSkip,
   specMode = "",
   securitySkipReason = "",
+  securitySensitive = true,
   partitions,
   expectedCoverageMode,
   codeVerdictsByPartition = {},
@@ -243,7 +259,9 @@ export function reducePrPipelineVerdicts({
           codexFallback,
           degradation,
           effectiveIsSameRepo,
+          securitySensitive,
           failureReasons,
+          holdReasons,
           degradedReasons,
           advisoryReasons,
           codeFindings,
@@ -284,7 +302,8 @@ export function reducePrPipelineVerdicts({
   const hasHold =
     verifyHold ||
     stageState.codeVerdict === "escalate" ||
-    stageState.securityVerdict === "escalate";
+    stageState.securityVerdict === "escalate" ||
+    stageState.securityVerdict === "hold";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
   const findingsCount = (
     lane: "code-review" | "security-review",

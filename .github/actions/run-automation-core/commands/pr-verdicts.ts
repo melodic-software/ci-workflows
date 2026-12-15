@@ -9,6 +9,7 @@ import {
   CODEX_BOT_USER_ID,
   CODEX_BOT_USER_LOGIN,
   detectOpenPrOverlap,
+  isSecuritySensitiveChange,
   reducePrPipelineVerdicts,
   renderPrVerdictComment,
   renderStageStepSummary,
@@ -88,6 +89,12 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
       "merge-risk-score": String(assessment.score),
       "merge-risk-escalated": String(assessment.escalateToLlm),
       "high-risk-files": JSON.stringify(highRiskFiles),
+      "security-sensitive": String(
+        isSecuritySensitiveChange({
+          files,
+          filesTruncated: Boolean(payload.filesTruncated),
+        }),
+      ),
       "spec-verify-skip": String(skipDecision.skip),
       "security-review-skip": String(securitySkipDecision.skip),
       "security-review-skip-reason": securitySkipDecision.skip
@@ -294,6 +301,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     specSkip: Boolean(payload.specSkip),
     specMode: String(payload.specMode ?? ""),
     securitySkipReason: String(payload.securitySkipReason ?? ""),
+    securitySensitive: payload.securitySensitive !== false,
     partitions,
     expectedCoverageMode: toCoverageMode(partitionSummary.coverage_mode),
     codeVerdictsByPartition: artifacts.codeVerdictsByPartition,

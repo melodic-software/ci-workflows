@@ -62,6 +62,7 @@ export {
   extractLatestCodexReviewState,
   hasTrustedCleanCodexSecurityReceipt,
   isQuotaOnlyLegFailure,
+  isSecuritySensitiveChange,
   isTrustedCodexCommentAuthor,
   normalizeReviewedPath,
   parseCodexReviewStateFromBody,
