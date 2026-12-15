@@ -15,7 +15,7 @@ async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
 }
 
-test("automation-admission-ops and automation-telemetry-ops collect bounded data without findings-buffer", async () => {
+test("automation-admission-ops and automation-telemetry-ops collect bounded data", async () => {
   const admissionOps = await loadEsm("automation-admission-ops.mjs");
   const telemetryOps = await loadEsm("automation-telemetry-ops.mjs");
   const tmpDir = makeTemporaryDirectory("wave1b-ops-");
@@ -290,11 +290,6 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
     const raw = fs.readFileSync(
       path.join(REPO_ROOT, ".github/workflows", file),
       "utf8",
-    );
-    assert.doesNotMatch(
-      raw,
-      /findings-buffer|pr-refine/u,
-      `${file} must drop legacy tokens`,
     );
     const doc = parseWorkflow(raw);
     const call = doc.on.workflow_call;

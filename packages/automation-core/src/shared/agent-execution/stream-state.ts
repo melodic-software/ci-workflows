@@ -14,6 +14,8 @@ export interface ParsedStreamResult {
   readonly canonicalEvents: readonly CanonicalTranscriptEvent[];
   readonly finalText: string;
   readonly structuredOutput?: unknown;
+  /** The last result for a document the agent submitted was a refusal. */
+  readonly documentRefused?: boolean | undefined;
   readonly usage: AgentUsage;
   readonly turnsUsed: number;
   readonly modelsUsed: readonly string[];
@@ -30,6 +32,8 @@ export interface MutableParseState {
   readonly textChunks: string[];
   readonly modelsUsed: Set<string>;
   readonly problems: string[];
+  readonly documentCallIds: Set<unknown>;
+  documentRefused: boolean;
   structuredOutput: unknown;
   usage: AgentUsage;
   turnsUsed: number;

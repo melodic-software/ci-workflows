@@ -83,7 +83,7 @@ function isAutonomousWorkPullRequest(pr: OpenWorkPullRequestInfo): boolean {
     return true;
   }
   const branch = pr.headRefName.trim().toLowerCase();
-  if (branch.startsWith("automation/") || branch.startsWith("factory/")) {
+  if (branch.startsWith("automation/")) {
     return true;
   }
   const login = (pr.authorLogin ?? "").trim().toLowerCase();
@@ -129,9 +129,7 @@ function extractWorkItemIdsFromPullRequest(
   if (pr.workItemId !== undefined && pr.workItemId.trim().length > 0) {
     ids.add(pr.workItemId.trim());
   }
-  const issueBranch = /(?:^|\/)(?:automation|factory)\/issue-(\d+)\b/i.exec(
-    pr.headRefName,
-  );
+  const issueBranch = /(?:^|\/)automation\/issue-(\d+)\b/i.exec(pr.headRefName);
   if (issueBranch?.[1]) {
     ids.add(issueBranch[1]);
   }

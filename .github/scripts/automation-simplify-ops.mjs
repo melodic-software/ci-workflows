@@ -51,7 +51,7 @@ export async function preflightSimplifyEnablement({
 }) {
   const candidates = env.CONFIG_PATH
     ? [env.CONFIG_PATH.replace(/^\.\//u, "")]
-    : ["automation.json", ".github/automation.json", ".factory.json"];
+    : ["automation.json", ".github/automation.json"];
   const ref = env.BASE_BRANCH || "main";
   let enabled = "false";
   for (const configPath of candidates) {
@@ -64,11 +64,7 @@ export async function preflightSimplifyEnablement({
       if (!Array.isArray(res.data) && typeof res.data?.content === "string") {
         const text = Buffer.from(res.data.content, "base64").toString("utf8");
         const parsed = JSON.parse(text);
-        const resolvedEnabled =
-          parsed?.stages?.simplify?.enabled ??
-          parsed?.stages?.sweep?.enabled ??
-          parsed?.routing?.stages?.sweep?.enabled ??
-          false;
+        const resolvedEnabled = parsed?.stages?.simplify?.enabled ?? false;
         enabled = resolvedEnabled === true ? "true" : "false";
         break;
       }
@@ -102,7 +98,7 @@ export async function measureSimplifyWindow({
   let lastTimestampIso = "";
   for (const item of commits.data) {
     const title = (item.commit?.message || "").split("\n")[0] || "";
-    if (/^chore\((?:simplify|sweep)\):/u.test(title)) {
+    if (/^chore\(simplify\):/u.test(title)) {
       lastTimestampIso =
         item.commit?.committer?.date || item.commit?.author?.date || "";
       break;
@@ -304,7 +300,7 @@ export function stageSimplifySummary({ env = process.env }) {
       mergesSinceSimplify: `${merges} (threshold ${threshold})`,
       batchSimplifyTriggered: `${env.SIMPLIFY_RAN || "false"} (status ${env.SIMPLIFY_STATUS || "skipped"}, PR ${env.SIMPLIFY_PR || "none"})`,
       conwipReplenishmentTriggered: `${env.REPLENISH_RAN || "false"} (target batch ${env.TARGET_BATCH || "0"})`,
-      findingsBufferCandidates: Number(env.BUFFERED || 0),
+      proposalCandidates: Number(env.PROPOSAL_CANDIDATES || 0),
     },
   };
   writeJson(env.SUMMARY_PAYLOAD, payload);

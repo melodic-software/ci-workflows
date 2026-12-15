@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./checks": "./src/capabilities/repository-checks/index.ts",
+    "./code-hosting": "./src/shared/code-hosting/index.ts",
     "./config": "./src/shared/configuration/index.ts",
     "./types": "./src/shared/kernel/index.ts",
     "./agent-execution": "./src/shared/agent-execution/index.ts",

@@ -2,7 +2,7 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-raw_tools="${AUTOMATION_CHECK_TOOLS:-${FACTORY_CHECK_TOOLS:-}}"
+raw_tools="${AUTOMATION_CHECK_TOOLS:-}"
 if [[ -z "${raw_tools//[[:space:]]/}" || "$raw_tools" == "[]" ]]; then
   exit 0
 fi

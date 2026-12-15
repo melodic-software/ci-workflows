@@ -39,8 +39,8 @@ export interface UnblockMarkerLookup {
 }
 
 /**
- * Locate the newest unblock round marker, dual-reading canonical
- * `<!-- automation-unblock-pull-request -->` and legacy `<!-- factory-unblock-status -->`.
+ * Locate the newest unblock round marker using canonical
+ * `<!-- automation-unblock-pull-request -->` markers.
  * Only a marker whose `:v1` meta carries both `sha` and a positive integer
  * `attempt` counts; other markers, such as the rendered comment's card, are
  * skipped, and a comment with no counted marker falls through to older ones.

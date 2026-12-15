@@ -92,9 +92,8 @@ jobs:
   admit-work-items:
     name: Admit Work Items
     if: >-
-      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
-      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
-          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -199,3 +198,11 @@ jobs:
           artifact-name: automation-otel-admission-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: admission-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: '7'
+
+      - name: Revoke admission lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

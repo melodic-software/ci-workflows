@@ -122,7 +122,12 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
   }
 });
 
-async function fetchMetaWithClosingIssues(t, graphql) {
+async function fetchMetaWithClosingIssues(
+  t,
+  graphql,
+  body = "PR body",
+  baseRef = "main",
+) {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "closing-issues-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
@@ -140,7 +145,12 @@ async function fetchMetaWithClosingIssues(t, graphql) {
       rest: {
         pulls: {
           get: async () => ({
-            data: { user: { login: "octo" }, body: "PR body", commits: 1 },
+            data: {
+              user: { login: "octo" },
+              body,
+              commits: 1,
+              base: { ref: baseRef, repo: { default_branch: "main" } },
+            },
           }),
         },
       },
@@ -321,6 +331,123 @@ test("fetchPrMetadataAndThreads warns and records no linked issues when the clos
   assert.deepEqual(meta.linkedIssues, []);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /closing issues for #7: HTTP 502/u);
+});
+
+const UNREADABLE_CLOSING_ISSUES = JSON.parse(
+  fs.readFileSync(
+    path.join(__dirname, "fixtures/closing-issues/unreadable.json"),
+    "utf8",
+  ),
+).data;
+
+const CLOSING_BODIES = {
+  "Closes #12": "#12",
+  "closed: #12": "#12",
+  "FIX #12.": "#12",
+  "Fixed acme/demo#12": "#12",
+  "Resolves https://github.com/Acme/Demo/issues/12": "#12",
+  "Fixes #12, closes #12, resolves #3": "#12, #3",
+  "`x` Fixes #12": "#12",
+  "```js``` is a tag\n\nFixes #12": "#12",
+  "```\ncode\n```\r\nFixes #12": "#12",
+  "<!-- note -->\nFixes #12": "#12",
+  [Array.from({ length: 11 }, (_, i) => `Fixes #${i + 1}`).join("\n")]:
+    "#1, #2, #3, #4, #5, #6, #7, #8, #9, #10",
+};
+
+for (const [body, listed] of Object.entries(CLOSING_BODIES)) {
+  test(`fetchPrMetadataAndThreads warns when GitHub lists no linked issue for ${JSON.stringify(body)}`, async (t) => {
+    const { meta, warnings } = await fetchMetaWithClosingIssues(
+      t,
+      async () => UNREADABLE_CLOSING_ISSUES,
+      body,
+    );
+    assert.deepEqual(meta.linkedIssues, []);
+    assert.equal(warnings.length, 1);
+    assert.ok(
+      warnings[0].startsWith(`The body of #7 closes ${listed}, but GitHub`),
+      warnings[0],
+    );
+  });
+}
+
+const NON_CLOSING_BODIES = [
+  null,
+  "PR body",
+  "Refs #12",
+  "prefix #12",
+  "Fixes #12abc",
+  "Fixes other/repo#12",
+  "Fixes https://github.com/other/repo/issues/12",
+  "Fixes https://github.com/acme/demo/pull/12",
+  "Use `Fixes #12` in the body",
+  "Use ``Fixes #12`` in the body",
+  "```\nFixes #12\n```",
+  "~~~text\r\nFixes #12\r\n~~~\r\n",
+  "```\nFixes #12",
+  "<!-- Fixes #12 -->",
+  "<!--\nFixes #12",
+];
+
+for (const body of NON_CLOSING_BODIES) {
+  test(`fetchPrMetadataAndThreads does not warn for ${JSON.stringify(body)}`, async (t) => {
+    const { warnings } = await fetchMetaWithClosingIssues(
+      t,
+      async () => UNREADABLE_CLOSING_ISSUES,
+      body,
+    );
+    assert.deepEqual(warnings, []);
+  });
+}
+
+test("fetchPrMetadataAndThreads does not warn when the base is not the default branch", async (t) => {
+  const { warnings } = await fetchMetaWithClosingIssues(
+    t,
+    async () => UNREADABLE_CLOSING_ISSUES,
+    "Fixes #12",
+    "stack/one",
+  );
+  assert.deepEqual(warnings, []);
+});
+
+test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue", async (t) => {
+  for (const overrides of [{}, { authorAssociation: "NONE" }]) {
+    const { warnings } = await fetchMetaWithClosingIssues(
+      t,
+      closingIssues([trustedIssue(12, overrides)]),
+      "Fixes #12 and fixes #13",
+    );
+    assert.deepEqual(warnings, []);
+  }
+});
+
+test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear time", async (t) => {
+  const units = [
+    "`",
+    "~",
+    "~~~\r",
+    "~~~\u2028",
+    "\u2028~~~",
+    "\u2028```",
+    "<!--",
+    "fix ",
+    "```\n",
+    "fixes a/",
+    "a/",
+    " ",
+    `fix${" ".repeat(40)}`,
+    `fixes ${"a".repeat(100)}/${"a".repeat(100)} `,
+  ];
+  for (const unit of units) {
+    const started = process.hrtime.bigint();
+    await fetchMetaWithClosingIssues(
+      t,
+      async () => UNREADABLE_CLOSING_ISSUES,
+      unit.repeat(Math.ceil(65536 / unit.length)),
+    );
+    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+    assert.ok(elapsedMs < 2000, `${JSON.stringify(unit)} took ${elapsedMs} ms`);
+  }
 });
 
 test("publishPrVerdict fails the step on hold and fail, and not on pass", async () => {

@@ -14,12 +14,9 @@ const RESOLVE_MUTATION = `mutation($threadId: ID!) {
   }
 }`;
 
-const STICKY_MARKERS = [
-  "<!-- automation-pull-request-unblocking -->",
-  "<!-- factory-pr-pipeline-unblock -->",
-];
+const STICKY_MARKERS = ["<!-- automation-pull-request-unblocking -->"];
 const PUSH_FAILURE_MARKER_RE =
-  /<!--\s*(?:automation|factory)-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+  /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 export const MAX_PUSH_FAILURES_PER_HEAD = 2;

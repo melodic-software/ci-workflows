@@ -41,12 +41,12 @@ export {
   type StageStepSummaryInput,
 } from "./step-summary.ts";
 export {
-  dualReadStickyMarker,
   formatShortSha,
   formatStickyMarker,
   formatStickyMarkerMeta,
   listStickyMarkers,
   parseStickyCardMeta,
+  readStickyMarker,
   renderPrVerdictComment,
   renderStickyCard,
   renderUnblockStickyComment,

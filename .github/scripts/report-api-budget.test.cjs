@@ -27,19 +27,19 @@ const {
   watch,
 } = require(path.join(ACTION_DIR, "api-budget.cjs"));
 const WORKFLOW_TEXT = fs.readFileSync(
-  path.join(ROOT, ".github", "workflows", "factory-pr-pipeline.yml"),
+  path.join(ROOT, ".github", "workflows", "review-pull-request.yml"),
   "utf8",
 );
 
 const RUNNER = {
   GITHUB_WORKFLOW_REF:
-    "melodic-software/ci-workflows/.github/workflows/factory-pr-pipeline.yml@refs/tags/v0.65.2",
+    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@refs/tags/v0.65.2",
   GITHUB_JOB: "publish-pipeline-verdict",
   GITHUB_RUN_ID: "39931677333",
   GITHUB_RUN_ATTEMPT: "2",
 };
 const WHERE =
-  "workflow=.github/workflows/factory-pr-pipeline.yml job=publish-pipeline-verdict run=39931677333 attempt=2";
+  "workflow=.github/workflows/review-pull-request.yml job=publish-pipeline-verdict run=39931677333 attempt=2";
 const NOTICE = "::notice title=api-budget::";
 const CALLS = "::notice title=api-calls::";
 const ROUTES = "::notice title=api-routes::";

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 
@@ -94,17 +95,10 @@ export function runPrPayloadAction(kind, env = process.env) {
   if (kind === "pr-partition-payload") {
     const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
     const fast = env.ALL_AI_DISABLED === "true";
-    const outDirKey = env.PARTITIONS_OUT_DIR
-      ? "partitionsOutDir"
-      : "shardsOutDir";
-    const outDirVal = env.PARTITIONS_OUT_DIR || env.SHARDS_DIR;
     const prefixKey = env.PARTITIONS_ARTIFACT
       ? "partitionsArtifactName"
-      : env.PARTITION_PREFIX
-        ? "partitionArtifactPrefix"
-        : "shardArtifactPrefix";
-    const prefixVal =
-      env.PARTITIONS_ARTIFACT || env.PARTITION_PREFIX || env.SHARD_PREFIX;
+      : "partitionArtifactPrefix";
+    const prefixVal = env.PARTITIONS_ARTIFACT || env.PARTITION_PREFIX;
     fs.writeFileSync(
       env.PARTITION_PAYLOAD,
       JSON.stringify({
@@ -125,7 +119,10 @@ export function runPrPayloadAction(kind, env = process.env) {
         [prefixKey]: prefixVal,
         ...(fast
           ? {}
-          : { contextOutDir: env.CONTEXT_DIR, [outDirKey]: outDirVal }),
+          : {
+              contextOutDir: env.CONTEXT_DIR,
+              partitionsOutDir: env.PARTITIONS_OUT_DIR,
+            }),
         riskInputOutFile: env.RISK_FILE,
       }),
       "utf8",
@@ -262,7 +259,7 @@ export function runPrPayloadAction(kind, env = process.env) {
     const runSec = env.RUN_SEC === "true";
     const ctxOk = env.CTX_RESULT === "success";
     const blocked = Boolean(
-      sw.codexProviderDisabled || sw.automationLanesOff || sw.factoryLanesOff,
+      sw.codexProviderDisabled || sw.automationOff || sw.automationLanesOff,
     );
     const summaryRaw = env.PARTITION_SUMMARY_JSON || "";
     const summaryKey = env.PARTITION_SUMMARY_FILE_KEY || "partitionSummaryFile";
@@ -332,7 +329,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         ? overlapsRaw.matches
         : [];
     const arr = (v) => (Array.isArray(v) ? v : []);
-    const partCount = env.PARTITION_COUNT || env.SHARD_COUNT || "1";
+    const partCount = env.PARTITION_COUNT || "1";
     const outcome = String(r.pipelineOutcome || "fail");
     const heading =
       outcome === "pass"
@@ -340,9 +337,11 @@ export function runPrPayloadAction(kind, env = process.env) {
         : outcome === "hold"
           ? "Pull Request Review On Hold"
           : "Pull Request Review Failed";
+    const reviewer = (provenance) =>
+      provenance === CODEX_FALLBACK_PROVENANCE ? " (Codex)" : "";
     const summaryParts = [
-      `code=${String(r.codeVerdict || "fail")}`,
-      `security=${String(r.securityVerdict || "fail")}`,
+      `code=${String(r.codeVerdict || "fail")}${reviewer(r.codeProvenance)}`,
+      `security=${String(r.securityVerdict || "fail")}${reviewer(r.securityProvenance)}`,
       `spec=${String(r.specStatus || "hold")}`,
       `risk=${env.RISK_TIER || "unknown"}(${env.RISK_SCORE || "0"})`,
       `partitions=${partCount}(${env.COVERAGE_MODE || "full"})`,
