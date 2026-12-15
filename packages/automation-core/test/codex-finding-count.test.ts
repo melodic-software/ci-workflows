@@ -56,7 +56,7 @@ function reduceLane(
         {
           id: 1,
           user: BOT,
-          body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(state)} -->`,
+          body: `<!-- codex-review-state:v1 ${JSON.stringify(state)} -->`,
         },
         { id: 2, user: BOT, body: RECEIPT },
       ],
