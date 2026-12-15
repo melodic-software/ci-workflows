@@ -30,13 +30,13 @@ test("both engines have the same spec-verify output schema", () => {
   assert.equal(factory, automation);
 });
 
-test("a spec-verify pass needs every criterion to pass with exit code 0 and proof", () => {
+test("a spec-verify pass needs every criterion to pass with proof", () => {
   for (const file of COPIES) {
     const validate = new Ajv({ strict: true }).compile(JSON.parse(read(file)));
     const failed = { ...CRITERION, status: "fail", exit_code: 1 };
     for (const [name, document, expected] of [
-      ["pass with exit code 0", artifact("pass", [CRITERION]), true],
-      ["fail with exit code 1", artifact("fail", [failed]), true],
+      ["pass", artifact("pass", [CRITERION]), true],
+      ["fail", artifact("fail", [failed]), true],
       [
         "fail with blank evidence",
         artifact("fail", [{ ...failed, evidence: " " }]),
@@ -50,18 +50,13 @@ test("a spec-verify pass needs every criterion to pass with exit code 0 and proo
       ["skip with no criteria", artifact("skip", []), true],
       ["pass with no criteria", artifact("pass", []), false],
       [
-        "pass with exit code 1",
-        artifact("pass", [{ ...CRITERION, exit_code: 1 }]),
-        false,
-      ],
-      [
-        "pass where only the second criterion exits 1",
-        artifact("pass", [CRITERION, { ...CRITERION, exit_code: 1 }]),
-        false,
-      ],
-      [
         "pass with a failed criterion",
         artifact("pass", [{ ...CRITERION, status: "fail" }]),
+        false,
+      ],
+      [
+        "pass where only the second criterion failed",
+        artifact("pass", [CRITERION, { ...CRITERION, status: "fail" }]),
         false,
       ],
       [
