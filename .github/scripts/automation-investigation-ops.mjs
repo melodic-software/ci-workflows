@@ -285,22 +285,24 @@ export async function emitInvestigationEvents({
 
   core.setOutput("compensation-needed", "false");
   core.setOutput("emitted-events", emittedEvents.join(","));
-  fs.writeFileSync(
-    env.SUMMARY_PAYLOAD,
-    JSON.stringify({
-      stageId: `commit-investigation (#${issueNumber})`,
-      status: investigationFailedEmpty ? "fail" : "pass",
-      summary: investigationFailedEmpty
-        ? `Investigation command '${env.COMMAND_LABEL}' failed without output (${exploreFailureClass || researchFailureClass || "no events"})`
-        : `Investigation command '${env.COMMAND_LABEL}' completed (${emittedEvents.join(", ") || "no events"})`,
-      metrics: {
-        branch: env.INVESTIGATION_BRANCH || "none",
-        command: env.COMMAND_LABEL || "none",
-        eventsEmitted: emittedEvents.join(", ") || "none",
-        verifyExistingFixPivot: env.PIVOT === "true",
-        pruned: env.PRUNED === "true",
-      },
-    }),
-    "utf8",
-  );
+  if (env.SUMMARY_PAYLOAD) {
+    fs.writeFileSync(
+      env.SUMMARY_PAYLOAD,
+      JSON.stringify({
+        stageId: `commit-investigation (#${issueNumber})`,
+        status: investigationFailedEmpty ? "fail" : "pass",
+        summary: investigationFailedEmpty
+          ? `Investigation command '${env.COMMAND_LABEL}' failed without output (${exploreFailureClass || researchFailureClass || "no events"})`
+          : `Investigation command '${env.COMMAND_LABEL}' completed (${emittedEvents.join(", ") || "no events"})`,
+        metrics: {
+          branch: env.INVESTIGATION_BRANCH || "none",
+          command: env.COMMAND_LABEL || "none",
+          eventsEmitted: emittedEvents.join(", ") || "none",
+          verifyExistingFixPivot: env.PIVOT === "true",
+          pruned: env.PRUNED === "true",
+        },
+      }),
+      "utf8",
+    );
+  }
 }
