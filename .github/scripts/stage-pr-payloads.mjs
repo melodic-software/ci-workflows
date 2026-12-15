@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 
@@ -336,7 +337,7 @@ export function runPrPayloadAction(kind, env = process.env) {
           ? "Pull Request Review On Hold"
           : "Pull Request Review Failed";
     const reviewer = (provenance) =>
-      provenance === "codex-fallback" ? " (Codex)" : "";
+      provenance === CODEX_FALLBACK_PROVENANCE ? " (Codex)" : "";
     const summaryParts = [
       `code=${String(r.codeVerdict || "fail")}${reviewer(r.codeProvenance)}`,
       `security=${String(r.securityVerdict || "fail")}${reviewer(r.securityProvenance)}`,
