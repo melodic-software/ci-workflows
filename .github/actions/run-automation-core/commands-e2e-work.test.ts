@@ -154,26 +154,45 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
           comments: [...comments],
         },
       });
+    const render = async (
+      headSha: string,
+      round: number,
+      status: string,
+      marker: string,
+    ) => {
+      const rendered = await executeCommandAsync({
+        command: "render-unblock-comment",
+        workspaceDir: tmp,
+        payload: {
+          status,
+          round,
+          maxRounds: 3,
+          sha: headSha.slice(0, 12),
+          headSha: headSha.slice(0, 12),
+          summary: "Round result",
+          marker,
+          pushFailureMarker: "",
+        },
+      });
+      comments.push(rendered.outputs["comment-body"] ?? "");
+    };
     for (const [index, char] of ["a", "b", "c"].entries()) {
       const headSha = char.repeat(40);
       const evalRes = await evaluate(headSha);
       assert.equal(evalRes.outputs["unblock-status"], "eligible");
       assert.equal(evalRes.outputs["unblock-round"], String(index + 1));
-      const rendered = await executeCommandAsync({
-        command: "render-unblock-comment",
-        workspaceDir: tmp,
-        payload: {
-          status: "unblocked",
-          round: index + 1,
-          maxRounds: 3,
-          sha: headSha.slice(0, 12),
-          headSha: headSha.slice(0, 12),
-          summary: "Pushed a fix",
-          marker: evalRes.outputs["unblock-marker"],
-          pushFailureMarker: "",
-        },
-      });
-      comments.push(rendered.outputs["comment-body"] ?? "");
+      if (char === "b") {
+        await render(headSha, index + 1, "push-failed", "");
+        const retry = await evaluate(headSha);
+        assert.equal(retry.outputs["unblock-status"], "eligible");
+        assert.equal(retry.outputs["unblock-round"], String(index + 1));
+      }
+      await render(
+        headSha,
+        index + 1,
+        "unblocked",
+        evalRes.outputs["unblock-marker"] ?? "",
+      );
     }
     const sameHead = await evaluate("c".repeat(40));
     assert.equal(sameHead.outputs["unblock-status"], "already-attempted-head");

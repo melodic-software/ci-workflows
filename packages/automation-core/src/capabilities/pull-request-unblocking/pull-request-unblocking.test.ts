@@ -123,4 +123,10 @@ test("thread resolution safeguards manual threads and dual-reads unblock markers
     ]).found,
     false,
   );
+  const fellThrough = parseLatestUnblockMarker([
+    "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=abc attempt=1 -->",
+    "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 status=push-failed round=2 sha=def -->",
+  ]);
+  assert.equal(fellThrough.sha, "abc");
+  assert.equal(fellThrough.attempt, 1);
 });
