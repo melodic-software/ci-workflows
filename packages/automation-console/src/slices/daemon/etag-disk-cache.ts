@@ -67,7 +67,7 @@ export function loadEtagDiskCache(
         etag: item.etag,
         body: item.body,
         bytes: etagEntryBytes(item.url, item.etag, item.body),
-        hasNextPage: item.hasNextPage === true,
+        hasNextPage: typeof item.hasNextPage === "boolean" && item.hasNextPage,
       }),
     ]);
   }

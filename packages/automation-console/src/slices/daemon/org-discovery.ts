@@ -65,7 +65,7 @@ export async function discoverOrgRepositories(
     Math.min(MAX_CONCURRENCY, options.concurrency ?? DEFAULT_CONCURRENCY),
   );
   const maxPages = Math.max(1, options.maxPages ?? DEFAULT_MAX_PAGES);
-  const includeWithoutConfig = options.includeWithoutConfig === true;
+  const includeWithoutConfig = Boolean(options.includeWithoutConfig);
 
   const rawRepos: RawOrgRepo[] = [];
   for (let page = 1; page <= maxPages; page += 1) {
@@ -80,7 +80,12 @@ export async function discoverOrgRepositories(
 
   const activeTargets: MonitoredRepoConfig[] = [];
   for (const item of rawRepos) {
-    if (item?.archived === true || item?.disabled === true) continue;
+    if (
+      (typeof item?.archived === "boolean" && item.archived) ||
+      (typeof item?.disabled === "boolean" && item.disabled)
+    ) {
+      continue;
+    }
     const repoName = typeof item?.name === "string" ? item.name.trim() : "";
     if (!repoName) continue;
     const ownerLogin =

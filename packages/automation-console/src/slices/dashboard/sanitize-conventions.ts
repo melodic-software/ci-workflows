@@ -27,6 +27,14 @@ function toStr(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
+function isExplicitTrue(value: unknown): boolean {
+  return typeof value === "boolean" && value;
+}
+
+function isExplicitFalse(value: unknown): boolean {
+  return typeof value === "boolean" && !value;
+}
+
 function toStrArray(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   return Object.freeze(
@@ -46,15 +54,15 @@ export function sanitizeRepoConventions(
       const r = asRecord(entry);
       return Object.freeze({
         repository: toStr(r.repository, "unknown"),
-        hasAutomationConfig: r.hasAutomationConfig === true,
-        configValid: r.configValid === true,
+        hasAutomationConfig: isExplicitTrue(r.hasAutomationConfig),
+        configValid: isExplicitTrue(r.configValid),
         configError:
           typeof r.configError === "string" && r.configError.trim() !== ""
             ? r.configError
             : null,
         enabledStages: toStrArray(r.enabledStages),
         disabledStages: toStrArray(r.disabledStages),
-        conwipEnabled: r.conwipEnabled === true,
+        conwipEnabled: isExplicitTrue(r.conwipEnabled),
         conwipLowWater: toNullableFiniteNumber(r.conwipLowWater),
         conwipHighWater: toNullableFiniteNumber(r.conwipHighWater),
         defaultAdapter: toStr(r.defaultAdapter, "none") || "none",
@@ -77,7 +85,7 @@ function sanitizeCollection(raw: unknown): CollectionStatus | null {
   }
   return Object.freeze({
     state: r.state as CollectionStatus["state"],
-    enabled: r.enabled !== false,
+    enabled: !isExplicitFalse(r.enabled),
     pollIntervalMs,
     budgetReserve: toFiniteNumber(r.budgetReserve),
     source: r.source === "app" ? "app" : "config",
@@ -228,7 +236,7 @@ export function sanitizeRunnerQueueWait(
     p95Ms: toNullableFiniteNumber(rec.p95Ms),
     maxMs: toNullableFiniteNumber(rec.maxMs),
     thresholdMs: toFiniteNumber(rec.thresholdMs, 300_000),
-    sustained: rec.sustained === true,
+    sustained: isExplicitTrue(rec.sustained),
   });
 }
 
@@ -299,10 +307,10 @@ export function sanitizeWorktreeReport(
           : {}),
         branch: toStr(wt.branch),
         headSha: toStr(wt.headSha),
-        dirty: wt.dirty === true,
-        detached: wt.detached === true,
-        locked: wt.locked === true,
-        stale: wt.stale === true,
+        dirty: isExplicitTrue(wt.dirty),
+        detached: isExplicitTrue(wt.detached),
+        locked: isExplicitTrue(wt.locked),
+        stale: isExplicitTrue(wt.stale),
         reasons: Object.freeze(reasons),
       });
     }),
@@ -322,8 +330,8 @@ export function sanitizeWorktreeReport(
 
 export function sanitizeEvidence(repo: Record<string, unknown>) {
   return {
-    ...(repo.stale === true ? { stale: true } : {}),
-    ...(repo.defaultLimit === true ? { defaultLimit: true } : {}),
+    ...(isExplicitTrue(repo.stale) ? { stale: true } : {}),
+    ...(isExplicitTrue(repo.defaultLimit) ? { defaultLimit: true } : {}),
     ...(typeof repo.lastSuccessAt === "string"
       ? { lastSuccessAt: repo.lastSuccessAt }
       : {}),

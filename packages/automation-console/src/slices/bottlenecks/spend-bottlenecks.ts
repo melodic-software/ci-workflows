@@ -49,8 +49,8 @@ export function buildMainRedAndDemotionFindings(
       .join(", ");
     const extraRepos =
       mainRedByRepo.length > 3 ? `, +${mainRedByRepo.length - 3} more` : "";
-    const activeRedCount = mainRedByRepo.filter(
-      (r) => r.currentlyRed === true,
+    const activeRedCount = mainRedByRepo.filter((r) =>
+      Boolean(r.currentlyRed),
     ).length;
     const hasLiveStatus = mainRedByRepo.some(
       (r) => typeof r.currentlyRed === "boolean",

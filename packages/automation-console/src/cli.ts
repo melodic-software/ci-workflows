@@ -79,8 +79,8 @@ export async function runCli(
     return { exitCode: 2, stdout: "", stderr: HELP_TEXT };
   }
 
-  const pretty = values.pretty === true && values.json !== true;
-  const ndjson = values.ndjson === true;
+  const pretty = Boolean(values.pretty) && !values.json;
+  const ndjson = Boolean(values.ndjson);
   const observedAt = runtime.observedAt ?? new Date().toISOString();
 
   const fileConfig = loadMonitorConfig(values.config);
@@ -251,12 +251,12 @@ export async function runCli(
       ...(values.snapshot ? { snapshotPath: values.snapshot } : {}),
       ...(values.telemetry ? { telemetryPath: values.telemetry } : {}),
       ...(values.output ? { outputPath: values.output } : {}),
-      serve: values.serve === true,
+      serve: Boolean(values.serve),
       host: values.bind ?? values.host ?? "127.0.0.1",
       ...(values.port !== undefined ? { portRaw: values.port } : {}),
       collection,
       log,
-      once: values.once === true,
+      once: Boolean(values.once),
       pretty,
       ndjson,
       ...(values.title ? { title: values.title } : {}),

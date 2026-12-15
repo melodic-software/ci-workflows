@@ -259,7 +259,11 @@ export function normalizeLifecycleEventRecord(
     ...(shardId ? { shardId } : {}),
     ...(failureClass ? { failureClass } : {}),
     ...(typeof meta.handoff === "boolean" || rec.status === "handed-off"
-      ? { handoff: meta.handoff === true || rec.status === "handed-off" }
+      ? {
+          handoff:
+            (typeof meta.handoff === "boolean" && meta.handoff) ||
+            rec.status === "handed-off",
+        }
       : {}),
     ...(handoffReason ? { handoffReason } : {}),
     ...(fallbackReason ? { fallbackReason } : {}),

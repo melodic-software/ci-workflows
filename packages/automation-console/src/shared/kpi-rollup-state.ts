@@ -114,7 +114,8 @@ export function recordOutcomeRun(
   const runId = readCleanId(ev.runId);
   const repoPrefix = readRepoPrefix(ev);
   const workflowRunKey = runId !== "" ? `${repoPrefix}:${runId}` : null;
-  const isSkipped = ev.outcome === "skip" || ev.skipped === true;
+  const isSkipped =
+    ev.outcome === "skip" || (typeof ev.skipped === "boolean" && ev.skipped);
 
   if (workflowRunKey !== null) {
     state.seenRunKeys.add(workflowRunKey);
@@ -125,7 +126,7 @@ export function recordOutcomeRun(
     if (isSkipped) state.anonymousSkippedRuns += 1;
   }
 
-  if (ev.repeated === true) {
+  if (typeof ev.repeated === "boolean" && ev.repeated) {
     if (workflowRunKey !== null) state.repeatedRunKeys.add(workflowRunKey);
     else state.anonymousRepeatRuns += 1;
   }
@@ -191,11 +192,12 @@ export function recordAuxiliaryEvent(
     }
   } else if (kind === "pr-ci-hold") {
     state.totalPrs += 1;
-    state.ciHoldEvents += nonNegNum(ev.holdCount ?? (ev.held === true ? 1 : 0));
+    const heldFallback = typeof ev.held === "boolean" && ev.held ? 1 : 0;
+    state.ciHoldEvents += nonNegNum(ev.holdCount ?? heldFallback);
     state.rechecksAfterHold += nonNegNum(ev.recheckCount);
   } else if (kind === "merge-queue") {
     state.enqueuedCount += 1;
-    if (ev.evicted === true) state.evictedCount += 1;
+    if (typeof ev.evicted === "boolean" && ev.evicted) state.evictedCount += 1;
     if (typeof ev.residencyMs === "number" && ev.residencyMs >= 0) {
       state.mqResidencyMs.push(ev.residencyMs);
     }
@@ -209,9 +211,12 @@ export function recordAuxiliaryEvent(
   } else if (kind === "pr-merge") {
     state.totalMerges += 1;
     const isHumanAuthored =
-      ev.humanAuthored === true || ev.laneEligible === false;
+      (typeof ev.humanAuthored === "boolean" && ev.humanAuthored) ||
+      (typeof ev.laneEligible === "boolean" && !ev.laneEligible);
     const isAutonomous =
-      ev.autonomous === true && ev.manualIntervention !== true;
+      typeof ev.autonomous === "boolean" &&
+      ev.autonomous &&
+      (typeof ev.manualIntervention !== "boolean" || !ev.manualIntervention);
     if (isAutonomous) state.autonomousMerges += 1;
     if (isHumanAuthored) {
       state.humanAuthoredMerges += 1;
@@ -219,7 +224,8 @@ export function recordAuxiliaryEvent(
       state.laneEligibleMerges += 1;
       if (isAutonomous) state.laneEligibleAutonomousMerges += 1;
     }
-    if (ev.reverted === true) state.revertedMerges += 1;
+    if (typeof ev.reverted === "boolean" && ev.reverted)
+      state.revertedMerges += 1;
   }
 }
 

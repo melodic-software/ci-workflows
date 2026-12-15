@@ -84,7 +84,7 @@ export function createMonitorDaemon(options: MonitorDaemonOptions) {
   const configProvider =
     options.configProvider ?? createGitHubRepoConfigProvider(client);
   const enableLiveTelemetry =
-    options.enableLiveTelemetry !== false && options.fetchRepo === undefined;
+    (options.enableLiveTelemetry ?? true) && options.fetchRepo === undefined;
   const auditCycle = createWorktreeCycle(options);
   const snapshotByRepo = new Map<string, RepoSnapshotInput>();
   const conventionByRepo = new Map<string, RepoConventionSummary>();

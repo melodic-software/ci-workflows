@@ -125,7 +125,7 @@ export function resolveCollectionConfig(
   return Object.freeze({
     enabled: envEnabled
       ? ["on", "true", "1"].includes(envEnabled)
-      : file.enabled !== false,
+      : (file.enabled ?? true),
     pollIntervalMs,
     ...(budgetReserve !== undefined ? { budgetReserve } : {}),
   });

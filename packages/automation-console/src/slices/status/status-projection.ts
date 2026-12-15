@@ -30,7 +30,7 @@ function computePrAgeStats(
     return { oldestPrAgeMs: null, stalePrCount: 0 };
   }
   const draftNumbers = new Set(
-    snap.prs.filter((pr) => pr.isDraft === true).map((pr) => pr.number),
+    snap.prs.filter((pr) => Boolean(pr.isDraft)).map((pr) => pr.number),
   );
   let oldestPrAgeMs: number | null = null;
   let stalePrCount = 0;

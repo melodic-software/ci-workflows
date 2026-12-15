@@ -97,7 +97,7 @@ export async function fetchPaginatedEligibleArtifacts(
 
     let hasFreshNonExpiredOnPage = false;
     for (const art of pageArtifacts) {
-      if (art?.expired === true) continue;
+      if (typeof art?.expired === "boolean" && art.expired) continue;
       if (
         cutoffMs !== null &&
         !isIsoAtOrAfterCutoff(

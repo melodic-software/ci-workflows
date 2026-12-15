@@ -20,7 +20,7 @@ export function isCiRegression(verdict: PrVerdict): boolean {
   return (
     verdict.status === "BLOCKED" &&
     verdict.tier === "ci" &&
-    verdict.hadPreviousPassingCi === true
+    Boolean(verdict.hadPreviousPassingCi)
   );
 }
 
@@ -30,7 +30,7 @@ export function isCiRegression(verdict: PrVerdict): boolean {
 export function isOwnerGateIsolated(verdict: PrVerdict): boolean {
   return (
     verdict.status === "WAITING" &&
-    verdict.ownerGatePending === true &&
+    Boolean(verdict.ownerGatePending) &&
     verdict.pendingChecks.length === 0
   );
 }

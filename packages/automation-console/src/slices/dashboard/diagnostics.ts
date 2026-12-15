@@ -186,7 +186,9 @@ export function worktrees(vm: Model, q: Query): Listing {
         const flags = (
           ["dirty", "locked", "stale", "detached"] as const
         ).filter((k) => t[k]);
-        const fallback = t.statusChecked === false ? "Unchecked" : "clean";
+        const statusUnchecked =
+          typeof t.statusChecked === "boolean" && !t.statusChecked;
+        const fallback = statusUnchecked ? "Unchecked" : "clean";
         const path = t.path.replaceAll("\\", "/");
         return {
           id: t.path,
@@ -199,7 +201,7 @@ export function worktrees(vm: Model, q: Query): Listing {
                 ? "danger"
                 : flags.length
                   ? "warn"
-                  : t.statusChecked === false
+                  : statusUnchecked
                     ? "neutral"
                     : "ok",
             ),
@@ -212,12 +214,11 @@ export function worktrees(vm: Model, q: Query): Listing {
             Commit: t.headSha,
             State: flags.join(", ") || fallback,
             Repository: t.repository ?? "Unreported",
-            "Git status":
-              t.statusChecked === false
-                ? "Unknown"
-                : t.dirty
-                  ? "Dirty"
-                  : "Clean",
+            "Git status": statusUnchecked
+              ? "Unknown"
+              : t.dirty
+                ? "Dirty"
+                : "Clean",
             Details: t.reasons.join(" · ") || "None",
           },
         };

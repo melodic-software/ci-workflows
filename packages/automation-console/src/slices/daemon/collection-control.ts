@@ -169,7 +169,7 @@ export function formatCycleLog(input: CycleLogInput): string {
  */
 export function createCollectionControl(options: CollectionControlOptions) {
   const configured: CollectionSettings = Object.freeze({
-    enabled: options.enabled !== false,
+    enabled: options.enabled ?? true,
     pollIntervalMs: Math.max(
       1000,
       options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS,

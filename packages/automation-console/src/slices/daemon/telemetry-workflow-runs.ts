@@ -100,20 +100,15 @@ function shouldFetchStageWorkflow(
     item.stem,
     item.capability,
   ];
-  if (
-    convention?.enabledStages.some((name) => candidates.includes(name)) === true
-  ) {
+  if (convention?.enabledStages.some((name) => candidates.includes(name))) {
     return true;
   }
   if (hasCompletedStageRun(generalRuns, item.stem)) return false;
-  if (
-    convention?.disabledStages.some((name) => candidates.includes(name)) ===
-    true
-  ) {
+  if (convention?.disabledStages.some((name) => candidates.includes(name))) {
     return false;
   }
   return (
-    (snapshot?.prs.length ?? 0) > 0 || convention?.hasAutomationConfig === true
+    (snapshot?.prs.length ?? 0) > 0 || Boolean(convention?.hasAutomationConfig)
   );
 }
 

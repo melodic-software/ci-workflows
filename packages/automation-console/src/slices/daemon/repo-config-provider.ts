@@ -77,7 +77,7 @@ function deriveReviewersFromResolved(
     const toggle = resolved.stages[stage];
     if (toggle && !toggle.enabled) continue;
     const execStage = resolved.execution.stages[stage];
-    if (execStage && execStage.enabled === false) continue;
+    if (execStage && !execStage.enabled) continue;
     const provider =
       execStage?.mode === "deterministic"
         ? "deterministic"
@@ -102,8 +102,10 @@ function extractLenientSummary(
   const disabledStages: string[] = [];
   for (const [stage, val] of Object.entries(stagesObj)) {
     const rec = asRecord(val);
-    if (rec?.enabled === true) enabledStages.push(stage);
-    else if (rec?.enabled === false) disabledStages.push(stage);
+    if (typeof rec?.enabled === "boolean") {
+      if (rec.enabled) enabledStages.push(stage);
+      else disabledStages.push(stage);
+    }
   }
   const workAdmission = asRecord(raw?.workAdmission);
   const execution = asRecord(raw?.execution);
@@ -134,7 +136,8 @@ function extractLenientSummary(
     configError,
     enabledStages: Object.freeze(enabledStages),
     disabledStages: Object.freeze(disabledStages),
-    conwipEnabled: workAdmission?.enabled === true,
+    conwipEnabled:
+      typeof workAdmission?.enabled === "boolean" && workAdmission.enabled,
     conwipLowWater:
       typeof workAdmission?.lowWater === "number" &&
       Number.isFinite(workAdmission.lowWater)

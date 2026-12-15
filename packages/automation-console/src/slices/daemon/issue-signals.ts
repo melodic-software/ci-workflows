@@ -89,8 +89,9 @@ export async function fetchOpenIssueSignals(
         if (!Array.isArray(fields?.nodes))
           reasons.add("Issue fields unavailable");
         else if (
-          fields.pageInfo?.hasNextPage !== false &&
-          (fields.pageInfo?.hasNextPage || fields.nodes.length >= 10)
+          typeof fields.pageInfo?.hasNextPage === "boolean"
+            ? fields.pageInfo.hasNextPage
+            : fields.nodes.length >= 10
         )
           reasons.add("Only the first 10 issue fields were read");
         if (isGraphqlIssueAgentReady(node)) count += 1;
@@ -98,13 +99,14 @@ export async function fetchOpenIssueSignals(
         if (demotion) demotions.push(demotion);
       }
       const pageInfo = issues?.pageInfo;
-      const hasNextPage = pageInfo?.hasNextPage === true;
+      const hasNextPage =
+        typeof pageInfo?.hasNextPage === "boolean" && pageInfo.hasNextPage;
       const nextCursor =
         typeof pageInfo?.endCursor === "string" && pageInfo.endCursor !== ""
           ? pageInfo.endCursor
           : null;
       if (!hasNextPage) {
-        if (pageInfo?.hasNextPage !== false)
+        if (typeof pageInfo?.hasNextPage !== "boolean")
           reasons.add("Missing issue page information");
         break;
       }

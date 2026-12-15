@@ -141,6 +141,7 @@ test("Rule 1: shared/ never imports from slices/, and pure slices stay zero-I/O"
 });
 
 test("Rule 2: vertical slice isolation — slices/<A> may only import shared/, slices/<B>/index.mjs, or @melodic-software/automation-core", () => {
+  const violations = [];
   for (const sliceName of EXPECTED_SLICES) {
     const sliceDir = path.join(SLICES_ROOT, sliceName);
     for (const file of walkFiles(sliceDir, { includeTests: true })) {
@@ -160,22 +161,25 @@ test("Rule 2: vertical slice isolation — slices/<A> may only import shared/, s
           const targetSlice = parts[1];
           if (targetSlice !== sliceName) {
             const targetLeaf = parts.slice(2).join("/");
-            assert.ok(
-              targetLeaf === "index.mjs" ||
-                targetLeaf === "index.ts" ||
-                targetLeaf === "index.js",
-              `${path.relative(SRC_ROOT, file)} imported internal file ${rel}; cross-slice imports must target slices/${targetSlice}/index.mjs or index.ts`,
-            );
+            if (
+              targetLeaf !== "index.mjs" &&
+              targetLeaf !== "index.ts" &&
+              targetLeaf !== "index.js"
+            ) {
+              violations.push(
+                `${path.relative(SRC_ROOT, file)} imported internal file ${rel}; cross-slice imports must target slices/${targetSlice}/index.mjs or index.ts`,
+              );
+            }
           }
-        } else {
-          assert.ok(
-            rel.startsWith("shared/"),
+        } else if (!rel.startsWith("shared/")) {
+          violations.push(
             `${path.relative(SRC_ROOT, file)} may only import shared/, slice barrels, or ${AUTOMATION_CORE_PACKAGE} (got ${spec})`,
           );
         }
       }
     }
   }
+  assert.deepEqual(violations, []);
 });
 
 test("Rule 3: zero circular imports across all automation-console modules", () => {

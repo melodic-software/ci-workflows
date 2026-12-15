@@ -95,7 +95,8 @@ function readEventFlags(
   const outcome = readLowerToken(ev.outcome);
   const failureClass = readLowerToken(ev.failureClass ?? ev.class);
   const stopReason = readLowerToken(ev.stopReason ?? ev.stop_reason);
-  const isSkipped = outcome === "skip" || ev.skipped === true;
+  const isSkipped =
+    outcome === "skip" || (typeof ev.skipped === "boolean" && ev.skipped);
   const isFailed =
     outcome === "failure" || outcome === "timeout" || outcome === "error";
   const isMaxTurns =
@@ -103,8 +104,9 @@ function readEventFlags(
     stopReason === "error_max_turns" ||
     stopReason === "max_turns";
   const rawHandoffReason = sanitizeClosedTokenKey(ev.handoffReason);
+  const handoffBool = typeof ev.handoff === "boolean" ? ev.handoff : null;
   const isHandoff =
-    ev.handoff === true || (ev.handoff !== false && rawHandoffReason !== null);
+    handoffBool === null ? rawHandoffReason !== null : handoffBool;
   const hasMetrics =
     metrics.costUsd > 0 ||
     metrics.inputTokens > 0 ||

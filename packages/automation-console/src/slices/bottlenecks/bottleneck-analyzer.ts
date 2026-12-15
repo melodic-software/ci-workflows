@@ -229,7 +229,7 @@ export function analyzeBottlenecks(
   for (const snap of input.repoSnapshots ?? []) {
     const repoKey = `${snap.owner}/${snap.repo}`;
     for (const pr of snap.prs) {
-      if (pr.isDraft === true) {
+      if (pr.isDraft) {
         draftPrKeys.add(`${repoKey}#${pr.number}`);
       }
     }

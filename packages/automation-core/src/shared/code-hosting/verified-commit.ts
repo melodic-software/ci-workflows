@@ -142,7 +142,7 @@ export function validateStagedEntries(
   entries: readonly StagedDiffEntry[],
   options: StageValidationOptions = {},
 ): StageValidationResult {
-  const enforceRestricted = options.enforceRestrictedPaths !== false;
+  const enforceRestricted = options.enforceRestrictedPaths ?? true;
   if (!Array.isArray(entries) || entries.length === 0) {
     return Object.freeze({
       ok: false,

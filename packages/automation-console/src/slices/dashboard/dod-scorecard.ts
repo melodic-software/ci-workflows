@@ -191,8 +191,8 @@ function evaluateMergeQueueHealth(
   const hasLiveMainState = snapshot.mainRedByRepo.some(
     (item) => typeof item.currentlyRed === "boolean",
   );
-  const activeRedRepos = snapshot.mainRedByRepo.filter(
-    (item) => item.currentlyRed === true,
+  const activeRedRepos = snapshot.mainRedByRepo.filter((item) =>
+    Boolean(item.currentlyRed),
   ).length;
   const mainStateNote = hasLiveMainState
     ? activeRedRepos > 0

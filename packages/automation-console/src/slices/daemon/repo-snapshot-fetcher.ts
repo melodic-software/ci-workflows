@@ -57,8 +57,9 @@ function normalizeRestMergeable(
       ? prDetail.mergeable_state.toLowerCase()
       : "";
   if (mergeableState === "dirty") return "CONFLICTING";
-  if (prDetail.mergeable === true) return "MERGEABLE";
-  if (prDetail.mergeable === false) return "CONFLICTING";
+  if (typeof prDetail.mergeable === "boolean") {
+    return prDetail.mergeable ? "MERGEABLE" : "CONFLICTING";
+  }
   return "UNKNOWN";
 }
 
@@ -246,7 +247,8 @@ export async function fetchRepoSnapshot(
         | undefined;
       if (
         !Array.isArray(gqlThreads) ||
-        connection?.pageInfo?.hasNextPage !== false ||
+        connection?.pageInfo?.hasNextPage === undefined ||
+        connection.pageInfo.hasNextPage ||
         reviewThreads.some((thread) => !thread)
       )
         incomplete(

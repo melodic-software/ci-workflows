@@ -240,7 +240,11 @@ export function computeMainRedBreakdown(
 
   for (const ev of events) {
     if (!ev || typeof ev !== "object") continue;
-    if (ev.kind === "main-branch-ci-coverage" && ev.complete === false) {
+    if (
+      ev.kind === "main-branch-ci-coverage" &&
+      typeof ev.complete === "boolean" &&
+      !ev.complete
+    ) {
       return Object.freeze({
         mainRedDurationMs: null,
         mainRedByRepo: Object.freeze([]),

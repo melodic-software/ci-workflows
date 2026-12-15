@@ -86,7 +86,7 @@ export function mapClosedPrsToEvents(
     const labelNames = extractLabelNames(pr.labels);
     const hasHumanAuthoredLabel = labelNames.includes("human-authored");
     const hasManualIntervention =
-      pr.manual_intervention === true ||
+      (typeof pr.manual_intervention === "boolean" && pr.manual_intervention) ||
       labelNames.some((name) => MANUAL_INTERVENTION_LABELS.has(name));
     const isAutomationOrBotPr =
       AUTONOMOUS_BRANCH_PREFIXES.some((prefix) => headRef.startsWith(prefix)) ||
@@ -142,8 +142,7 @@ export function buildSnapshotPrCiHoldEvents(
           prNumber: pr.number,
           held,
           holdCount: held ? 1 : 0,
-          recheckCount:
-            pr.hadPreviousPassingCi === true && failingChecks > 0 ? 1 : 0,
+          recheckCount: pr.hadPreviousPassingCi && failingChecks > 0 ? 1 : 0,
           recordedAt: observedAt,
         }),
       );
