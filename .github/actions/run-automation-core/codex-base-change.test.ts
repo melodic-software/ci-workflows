@@ -415,6 +415,17 @@ test("a Codex state without a review summary is called unreadable", async (t) =>
   for (const reason of run.reasons) assert.match(reason, /could not be read$/u);
 });
 
+test("a new result counts when the events can be read after the wait", async (t) => {
+  const run = await runReview(t, {
+    comments: [],
+    answers: [codexSummary(55)],
+    eventsFail: 2,
+  });
+  assert.deepEqual(run.posted, [SECURITY_REQUEST]);
+  assert.equal(run.baseChangedAt, "");
+  assert.deepEqual([run.code, run.security], ["pass", "pass"]);
+});
+
 test("one failed read of the events is tried again", async (t) => {
   const run = await runReview(t, {
     comments: [codexSummary(20)],
