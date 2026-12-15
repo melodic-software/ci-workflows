@@ -70,6 +70,9 @@ outputs:
   stage-enabled:
     description: "`true` or `false` stage enablement from resolved configuration."
     value: ${{ steps.run.outputs.stage-enabled }}
+  stage-mode:
+    description: "Resolved stage `mode` (`advisory`, `enforcing`, ...), or empty when the stage has none. Review Pull Request keeps a spec-verify fail or hold out of the verdict only for `advisory`."
+    value: ${{ steps.run.outputs.stage-mode }}
   provider:
     description: Resolved agent provider (`claude`, `codex`, `gemini`, `opencode`, `openai-compatible-http`, `custom-command`).
     value: ${{ steps.run.outputs.provider }}

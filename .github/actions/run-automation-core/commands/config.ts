@@ -168,6 +168,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     outputs: {
       "result-json": JSON.stringify(config),
       "stage-enabled": String(Boolean(enabled)),
+      "stage-mode": String(stageExec?.mode ?? stagePolicy?.mode ?? ""),
       provider: String(rawProvider),
       harness: String(harness),
       "adapter-command": adapterCommand,

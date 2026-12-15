@@ -54,10 +54,7 @@ on:
         description: Central fallback OAuth token secret.
         required: false
       AUTO_MERGE_TOKEN:
-        description: >-
-          Optional GitHub App installation token with contents:write and
-          pull-requests:write for arming/disarming/enqueueing auto-merge so
-          merged commits trigger on:push release and post-merge workflows.
+        description: 'Optional GitHub App installation token with contents:write and pull-requests:write for arming/disarming/enqueueing auto-merge so merged commits trigger on:push release and post-merge workflows.'
         required: false
       OPENAI_API_KEY:
         description: OpenAI API key secret for `codex` adapter legs.
@@ -154,6 +151,7 @@ jobs:
       stage-order: ${{ steps.dag.outputs.pipeline-stage-order || '["code-review","security-review","spec-verify","bugbot-triage"]' }}
       pre-review-simplify: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['simplify-trigger'] == 'pre-review' && 'true' || 'false' }}
       spec-verify-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-enabled'] }}
+      spec-verify-mode: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-mode'] }}
       spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk-and-trace.outputs.spec-verify-skip }}
       security-review-skip: ${{ steps.plan.outputs.security-review-skip || 'false' }}
       security-review-skip-reason: ${{ steps.plan.outputs.security-review-skip-reason || '' }}
@@ -913,6 +911,7 @@ jobs:
           RUN_SPEC: ${{ needs.resolve-pr-context.outputs.run-spec-verify }}
           SPEC_ENABLED: ${{ needs.resolve-pr-context.outputs.spec-verify-enabled }}
           SPEC_SKIP: ${{ needs.resolve-pr-context.outputs.spec-verify-skip }}
+          SPEC_MODE: ${{ needs.resolve-pr-context.outputs.spec-verify-mode }}
           SEC_SKIP_REASON: ${{ needs.resolve-pr-context.outputs.security-review-skip-reason }}
           CODE_DISABLED: ${{ needs.resolve-pr-context.outputs.code-claude-disabled }}
           SEC_DISABLED: ${{ needs.resolve-pr-context.outputs.sec-claude-disabled }}
