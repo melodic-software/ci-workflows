@@ -349,9 +349,10 @@ export async function publishPrVerdict({
     }
   }
 
-  if (outcome === "fail" || outcome === "escalate") {
+  if (reduced.shouldSetFailed === true || outcome !== "pass") {
+    const stopReasons = reasons.length > 0 ? reasons : holdReasons;
     core.setFailed(
-      `Review Pull Request stopped (${outcome}): ${reasons.join("; ") || "fail-closed policy gate"}`,
+      `Review Pull Request stopped (${outcome}): ${stopReasons.join("; ") || "fail-closed policy gate"}`,
     );
   }
 }
