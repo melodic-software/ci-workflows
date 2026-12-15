@@ -72,9 +72,11 @@ for saved in '' "${second:0:20}"; do
   new_job "saved-${#saved}"
   mkdir -p "$RUNNER_TEMP/ci-workflows-standards"
   printf '%s' "$saved" >"$RUNNER_TEMP/ci-workflows-standards/ref-main"
+  ln "$RUNNER_TEMP/ci-workflows-standards/ref-main" "$RUNNER_TEMP/open-copy"
   STANDARDS_REF=main run resolve.sh
   [[ $rc -eq 0 && $out == "$second" ]] || fail "saved commit '$saved' was used: got '$out' (exit $rc, $err)"
   [[ "$(<"$RUNNER_TEMP/ci-workflows-standards/ref-main")" == "$second" ]] || fail "saved commit '$saved' was not replaced"
+  [[ "$(<"$RUNNER_TEMP/open-copy")" == "$saved" ]] || fail "saved commit '$saved' was written in place"
 done
 
 new_job 4
