@@ -76,6 +76,25 @@ test("the run-claude-cli port of runner-root behaves like the engines' copy", as
     [...engine.READ_BLOCKED_ROOTS],
   );
   assert.deepEqual(
+    [...lanePort.READ_BLOCK_MIN_CLI],
+    [...engine.READ_BLOCK_MIN_CLI],
+  );
+  for (const version of [
+    "2.1.257",
+    "2.1.300",
+    "3.0.0",
+    "2.1.256",
+    "1.9.999",
+    "latest",
+    "2.1",
+  ]) {
+    assert.equal(
+      lanePort.cliSupportsReadBlock(version),
+      engine.cliSupportsReadBlock(version),
+      version,
+    );
+  }
+  assert.deepEqual(
     lanePort.readDenyRules(lanePort.runnerRootDenyRead("/opt/runner")),
     engine.readDenyRules(engine.runnerRootDenyRead("/opt/runner")),
   );

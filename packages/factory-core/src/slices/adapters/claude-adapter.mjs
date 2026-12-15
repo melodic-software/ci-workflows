@@ -51,8 +51,9 @@ export function resolveClaudeCredentialEnvVar(envVar) {
 /**
  * Claude Code settings for an adapter leg: the sandbox, the read block (as `_agent-leg.yml` gives
  * run-claude-cli legs), and denies keeping sandboxed commands and the Read tool out of the
- * runner install root's registration files.
- * @param {{ env?: Readonly<Record<string, string | undefined>>, findRunnerRoot?: () => string | undefined }} [runtime]
+ * runner install root's registration files. The RUNNER_TEMP and runner-root checks assume a Linux
+ * job running directly on the runner host: container jobs and Windows runners are unsupported.
+ * @param {{ env?: Readonly<Record<string, string | undefined>>, findRunnerRoot?: () => string | undefined, warn?: (message: string) => void, platform?: NodeJS.Platform }} [runtime]
  * @returns {Record<string, unknown>}
  */
 export function buildClaudeSettings(runtime = {}) {
@@ -71,17 +72,24 @@ export function buildClaudeSettings(runtime = {}) {
   const runnerRoot = onActions
     ? (runtime.findRunnerRoot ?? findRunnerInstallRoot)()
     : undefined;
-  const problem = missingRunnerRootProblem(runnerRoot, env);
+  const platform = runtime.platform ?? process.platform;
+  const problem = missingRunnerRootProblem(runnerRoot, env, platform);
   if (problem !== undefined) {
     throw new SecurityGuardError(
       "claude-runner-root-not-found",
       `ClaudeAdapter ${problem}`,
     );
   }
+  if (onActions && runnerRoot === undefined && platform === "linux") {
+    (runtime.warn ?? ((message) => process.stderr.write(`${message}\n`)))(
+      "::warning::ClaudeAdapter found no Runner.Worker ancestor; Claude Code is not denied the runner install root's registration files",
+    );
+  }
   const denyRead = runnerRootDenyRead(runnerRoot);
   return {
     sandbox: {
       enabled: true,
+      failIfUnavailable: true,
       allowUnsandboxedCommands: false,
       network: {
         allowedDomains: ["github.com", "api.github.com"],

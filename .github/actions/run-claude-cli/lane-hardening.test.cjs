@@ -254,7 +254,10 @@ test("in Actions the lane denies the runner root's registration entries to sandb
     assert.deepEqual(settings.sandbox.filesystem.denyRead, expected, block);
     assert.deepEqual(
       settings.permissions.deny,
-      expected.map((file) => `Read(/${file})`),
+      [
+        ...expected.map((file) => `Read(/${file})`),
+        "Read(//opt/runner/_diag/**)",
+      ],
       block,
     );
   }

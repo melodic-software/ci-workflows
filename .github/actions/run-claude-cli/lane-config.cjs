@@ -16,7 +16,9 @@ const {
 } = require("./lane-shared.cjs");
 const { PINNED_BASE_URL, expectedBaseUrl } = require("./managed-settings.cjs");
 const {
+  READ_BLOCK_MIN_CLI,
   READ_BLOCKED_ROOTS,
+  cliSupportsReadBlock,
   findRunnerInstallRoot,
   missingRunnerRootProblem,
   runnerRootDenyRead,
@@ -39,20 +41,11 @@ function otelReceiverOn(env) {
   return optedIn(env, "LANE_OTEL_RECEIVER", "otel-receiver");
 }
 
-// Claude Code reads the block-outside-reads key from 2.1.257 on
-// (https://code.claude.com/docs/en/settings-reference).
-const READ_BLOCK_MIN_CLI = [2, 1, 257];
 function blockOutsideReadsOn(env) {
   if (!optedIn(env, "LANE_BLOCK_OUTSIDE_READS", "block-outside-reads"))
     return false;
   const version = (env.LANE_CLI_VERSION ?? "").trim();
-  const parts = version.split(".").map(Number);
-  const i = READ_BLOCK_MIN_CLI.findIndex((min, at) => parts[at] !== min);
-  if (
-    parts.length !== 3 ||
-    parts.some(Number.isNaN) ||
-    (i !== -1 && parts[i] < READ_BLOCK_MIN_CLI[i])
-  ) {
+  if (!cliSupportsReadBlock(version)) {
     throw new LaneError(
       `block-outside-reads needs Claude Code ${READ_BLOCK_MIN_CLI.join(".")} or later; cli-version is ${JSON.stringify(version)}`,
     );

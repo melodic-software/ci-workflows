@@ -194,8 +194,24 @@ export declare function buildClaudeArgs(
   runtime?: {
     readonly env?: Readonly<Record<string, string | undefined>>;
     readonly findRunnerRoot?: () => string | undefined;
+    readonly warn?: (message: string) => void;
+    readonly platform?: NodeJS.Platform;
   },
 ): readonly string[];
+export declare function claudeHostProblem(
+  binary: string,
+  spawn?: (
+    command: string,
+    args: readonly string[],
+    options: { encoding: "utf8"; stdio: ["ignore", "pipe", "ignore"] },
+  ) => {
+    error?: (Error & { code?: string }) | undefined;
+    status: number | null;
+    stdout?: string | null;
+  },
+):
+  | { code: "sandbox-unavailable" | "install-failed"; message: string }
+  | undefined;
 export declare function buildCodexArgs(
   request: AgentInvocation,
 ): readonly string[];

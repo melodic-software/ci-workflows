@@ -43,15 +43,36 @@ export function underReadBlockedRoot(dir: string, home = ""): boolean {
   );
 }
 
+// Config files: https://github.com/actions/runner/blob/main/src/Runner.Common/HostContext.cs (GetConfigFile)
 export const RUNNER_ROOT_SECRET_ENTRIES: readonly string[] = Object.freeze([
   ".credentials",
+  ".credentials_migrated",
   ".credentials_rsaparams",
+  ".credential_store",
+  ".credential_store.keychain",
+  ".certificates",
   ".runner",
+  ".runner_migrated",
   ".env",
   ".path",
   ".setup_info",
   "_diag",
 ]);
+const RUNNER_ROOT_SECRET_DIRS: readonly string[] = Object.freeze(["_diag"]);
+
+// Claude Code reads permissions.blockReadsOutsideWorkingDirectories from 2.1.257 on:
+// https://code.claude.com/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories
+export const READ_BLOCK_MIN_CLI: readonly number[] = Object.freeze([2, 1, 257]);
+
+/** Whether a `major.minor.patch` Claude Code version honors the read block. */
+export function cliSupportsReadBlock(version: string): boolean {
+  const parts = version.trim().split(".").map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isInteger(part))) {
+    return false;
+  }
+  const at = READ_BLOCK_MIN_CLI.findIndex((min, i) => parts[i] !== min);
+  return at === -1 || Number(parts[at]) > Number(READ_BLOCK_MIN_CLI[at]);
+}
 
 export const linuxProcReader: ProcReader = Object.freeze({
   parentPid(pid: number): number | undefined {
@@ -129,5 +150,9 @@ export function missingRunnerRootProblem(
 
 /** `permissions.deny` rules keeping Claude's Read tool out of the same paths (`//` marks an absolute path). */
 export function readDenyRules(paths: readonly string[]): string[] {
-  return paths.map((file) => `Read(/${file})`);
+  return paths.flatMap((file) =>
+    RUNNER_ROOT_SECRET_DIRS.includes(path.basename(file))
+      ? [`Read(/${file})`, `Read(/${file}/**)`]
+      : [`Read(/${file})`],
+  );
 }

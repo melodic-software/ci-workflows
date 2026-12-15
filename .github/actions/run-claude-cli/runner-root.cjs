@@ -29,13 +29,30 @@ function underReadBlockedRoot(dir, home = "") {
 
 const RUNNER_ROOT_SECRET_ENTRIES = Object.freeze([
   ".credentials",
+  ".credentials_migrated",
   ".credentials_rsaparams",
+  ".credential_store",
+  ".credential_store.keychain",
+  ".certificates",
   ".runner",
+  ".runner_migrated",
   ".env",
   ".path",
   ".setup_info",
   "_diag",
 ]);
+const RUNNER_ROOT_SECRET_DIRS = Object.freeze(["_diag"]);
+
+const READ_BLOCK_MIN_CLI = Object.freeze([2, 1, 257]);
+
+function cliSupportsReadBlock(version) {
+  const parts = version.trim().split(".").map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isInteger(part))) {
+    return false;
+  }
+  const at = READ_BLOCK_MIN_CLI.findIndex((min, i) => parts[i] !== min);
+  return at === -1 || parts[at] > READ_BLOCK_MIN_CLI[at];
+}
 
 const linuxProcReader = Object.freeze({
   parentPid(pid) {
@@ -99,12 +116,18 @@ function missingRunnerRootProblem(
 }
 
 function readDenyRules(paths) {
-  return paths.map((file) => `Read(/${file})`);
+  return paths.flatMap((file) =>
+    RUNNER_ROOT_SECRET_DIRS.includes(path.basename(file))
+      ? [`Read(/${file})`, `Read(/${file}/**)`]
+      : [`Read(/${file})`],
+  );
 }
 
 module.exports = {
+  READ_BLOCK_MIN_CLI,
   READ_BLOCKED_ROOTS,
   RUNNER_ROOT_SECRET_ENTRIES,
+  cliSupportsReadBlock,
   findRunnerInstallRoot,
   linuxProcReader,
   missingRunnerRootProblem,

@@ -658,10 +658,10 @@ test("claude-code driver denies its own settings, manifest and runner root entri
         ),
       ];
       assert.deepEqual(settings.sandbox.filesystem.denyRead, expected);
-      assert.deepEqual(
-        settings.permissions.deny,
-        expected.map((file) => `Read(/${file})`),
-      );
+      assert.deepEqual(settings.permissions.deny, [
+        ...expected.map((file) => `Read(/${file})`),
+        `Read(/${path.join(runnerRoot, "_diag")}/**)`,
+      ]);
     } finally {
       prepared.cleanup();
     }
