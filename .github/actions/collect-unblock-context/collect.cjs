@@ -119,7 +119,7 @@ function decodeLogPayload(data) {
 }
 
 async function listCheckRuns({ github, repo, core, headSha }) {
-  const checkRuns = [];
+  const checkRuns = new Map();
   for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
     const { data } = await github.rest.checks.listForRef({
       ...repo,
@@ -128,17 +128,19 @@ async function listCheckRuns({ github, repo, core, headSha }) {
       page,
     });
     const pageRuns = data.check_runs || [];
-    checkRuns.push(...pageRuns);
-    if (pageRuns.length < CHECKS_PER_PAGE) return checkRuns;
+    for (const run of pageRuns) checkRuns.set(run.id, run);
+    if (pageRuns.length < CHECKS_PER_PAGE) break;
+    if (page === MAX_CHECK_PAGES) {
+      core.info(`Read the first ${checkRuns.size} check runs of ${headSha}.`);
+    }
   }
-  core.info(`Read the first ${checkRuns.length} check runs of ${headSha}.`);
-  return checkRuns;
+  return [...checkRuns.values()];
 }
 
 /**
  * Failed checks of the head commit, with logs for the first few that need one.
- * Jobs that only report a review come last: the review itself reaches the
- * worker as findings and threads.
+ * Jobs that only report a review or other checks come last: the review's
+ * verdict comment is in the worker's `context.json` under `comments`.
  */
 async function collectFailingChecks({ github, repo, core, headSha }) {
   const isReviewCheck = (check) =>

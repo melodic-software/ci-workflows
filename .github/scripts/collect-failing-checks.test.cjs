@@ -127,3 +127,9 @@ test("reading stops at ten pages and says so", async () => {
   assert.equal(info.length, 1);
   assert.match(info[0], /first 1000 check runs/u);
 });
+
+test("a check that is listed on two pages counts once", async () => {
+  const runs = [...passing(99, 1), run("Lint Repo", 500)];
+  const { failing } = await collect([...runs, run("Lint Repo", 500)]);
+  assert.equal(failing.length, 1);
+});
