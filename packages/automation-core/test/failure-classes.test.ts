@@ -128,11 +128,25 @@ const CASES: readonly Case[] = [
     { stderr: "HTTP 429 Too Many Requests", outputCut: "stdout" },
   ],
   [
+    "a limit in a cut stderr",
+    [],
+    "shell-failed",
+    undefined,
+    { stderr: "HTTP 429 Too Many Requests", outputCut: "stderr" },
+  ],
+  [
     "a low credit balance in a cut output",
     [],
     "shell-failed",
     undefined,
     { stderr: "Credit balance is too low", outputCut: "stdout" },
+  ],
+  [
+    "a low credit balance in a cut stderr",
+    [],
+    "shell-failed",
+    undefined,
+    { stderr: "Credit balance is too low", outputCut: "stderr" },
   ],
   [
     "the turn cap",

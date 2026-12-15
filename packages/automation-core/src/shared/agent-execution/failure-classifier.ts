@@ -1,7 +1,7 @@
 /**
  * Deterministic failure classification mapping what the harness reported and its exit status
- * into closed `FailureClass`, closed `StopReason`, and handoff decisions. Agent and tool text
- * never names a class that hands off.
+ * into closed `FailureClass`, closed `StopReason`, and handoff decisions. For Claude, Codex and
+ * Gemini, agent and tool text never names a class that hands off.
  */
 
 import type {
