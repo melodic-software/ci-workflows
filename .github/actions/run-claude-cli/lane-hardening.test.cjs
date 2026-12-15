@@ -220,3 +220,16 @@ test("run-claude-cli passes its read-only-paths input to the lane", () => {
     "$" + "{{ inputs.read-only-paths }}",
   );
 });
+
+test("a read-only path the caller asked for must exist", () => {
+  const missing = path.join(root, "no-such-tools");
+  const config = readConfig(blockedEnv({ LANE_READ_ONLY_PATHS: missing }));
+  assert.throws(
+    () => readOnlyPaths(config, {}),
+    (error) =>
+      error instanceof LaneError &&
+      error.message.includes(
+        `read-only-paths entries do not exist: ${missing}`,
+      ),
+  );
+});

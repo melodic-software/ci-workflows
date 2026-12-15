@@ -307,12 +307,19 @@ jobs:
           write-summary: 'false'
           payload-json: '[{"id":"resolve-prompt","command":"resolve-prompt"},{"id":"trace","command":"derive-trace-context"},{"id":"resolve-adapter","command":"resolve-adapter"}]'
 
+      - name: Choose check tool directory
+        id: check-tools-dir
+        shell: bash
+        env:
+          TOOLS_DIR: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' && steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' && format('{0}/.factory-check-tools', github.workspace) || '' }}
+        run: echo "dir=$TOOLS_DIR" >>"$GITHUB_OUTPUT"
+
       - name: Ensure requested check tools
         if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
         uses: $/.github/actions/run-factory-core
         env:
           FACTORY_CHECK_TOOLS: ${{ inputs.tools-to-install }}
-          FACTORY_CHECK_TOOLS_DIR: ${{ steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' && format('{0}/.factory-check-tools', github.workspace) || '' }}
+          FACTORY_CHECK_TOOLS_DIR: ${{ steps.check-tools-dir.outputs.dir }}
         with:
           command: ensure-check-tools
           write-summary: 'false'
@@ -347,8 +354,8 @@ jobs:
           tools: ${{ inputs.tools }}
           sandbox: ${{ inputs.sandbox }}
           block-outside-reads: 'true'
-          add-dirs: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' && '.factory-check-tools' || '' }}
-          read-only-paths: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' && format('{0}/.factory-check-tools', github.workspace) || '' }}
+          add-dirs: ${{ steps.check-tools-dir.outputs.dir }}
+          read-only-paths: ${{ steps.check-tools-dir.outputs.dir }}
           otel-receiver: ${{ inputs.otel-receiver }}
           cli-version: ${{ inputs.cli-version }}
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}

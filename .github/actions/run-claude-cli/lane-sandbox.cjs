@@ -42,14 +42,23 @@ function restoreFiles(snapshots) {
 
 function readOnlyPaths(config, baseEnv, files = []) {
   const runnerWorkspace = (baseEnv.RUNNER_WORKSPACE ?? "").trim();
+  const extra = config.readOnlyExtra ?? [];
+  const missing = extra.filter((dir) => !fs.existsSync(dir));
+  if (missing.length > 0) {
+    throw new LaneError(
+      `read-only-paths entries do not exist: ${missing.join(", ")}`,
+    );
+  }
   return [
-    path.join(config.workDir, "cli"),
-    runnerWorkspace === ""
-      ? ""
-      : path.join(path.dirname(runnerWorkspace), "_actions"),
-    ...files,
-    ...(config.readOnlyExtra ?? []),
-  ].filter((dir) => dir !== "" && fs.existsSync(dir));
+    ...[
+      path.join(config.workDir, "cli"),
+      runnerWorkspace === ""
+        ? ""
+        : path.join(path.dirname(runnerWorkspace), "_actions"),
+      ...files,
+    ].filter((dir) => dir !== "" && fs.existsSync(dir)),
+    ...extra,
+  ];
 }
 
 function lockTrees(dirs, modes) {

@@ -67,28 +67,24 @@ function agentLegSteps() {
 
 test("_agent-leg.yml installs requested check tools in the checkout for a run-claude-cli leg and opens that directory to the leg read-only, only when tools are requested", () => {
   const steps = agentLegSteps();
-  const ensure = steps.find((s) => s.name === "Ensure requested check tools");
-  assert.equal(ensure.if, `\${{ ${TOOLS_REQUESTED} }}`);
+  const at = (pick) => steps.findIndex(pick);
+  const choose = steps.find((s) => s.id === "check-tools-dir");
   assert.equal(
-    ensure.env.FACTORY_CHECK_TOOLS_DIR,
+    choose.env.TOOLS_DIR,
     "$" +
-      "{{ steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' && format('{0}/.factory-check-tools', github.workspace) || '' }}",
+      `{{ ${TOOLS_REQUESTED} && steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' && format('{0}/.factory-check-tools', github.workspace) || '' }}`,
   );
-  const order = (pick) => steps.findIndex(pick);
-  assert.ok(
-    order((s) => s.id === "prepare-leg") < order((s) => s === ensure),
-    "the tool directory is chosen after the adapter is resolved",
-  );
+  assert.match(choose.run, /^echo "dir=\$TOOLS_DIR" >>"\$GITHUB_OUTPUT"$/u);
+  const ensure = steps.find((s) => s.name === "Ensure requested check tools");
   const leg = steps.find((s) => s.id === "agent-claude");
-  assert.ok(order((s) => s === ensure) < order((s) => s === leg));
-  assert.equal(
-    leg.with["add-dirs"],
-    `\${{ ${TOOLS_REQUESTED} && '.factory-check-tools' || '' }}`,
-  );
-  assert.equal(
-    leg.with["read-only-paths"],
-    `\${{ ${TOOLS_REQUESTED} && format('{0}/.factory-check-tools', github.workspace) || '' }}`,
-  );
+  assert.ok(at((s) => s.id === "prepare-leg") < at((s) => s === choose));
+  assert.ok(at((s) => s === choose) < at((s) => s === ensure));
+  assert.ok(at((s) => s === ensure) < at((s) => s === leg));
+  assert.equal(ensure.if, `\${{ ${TOOLS_REQUESTED} }}`);
+  const dir = "$" + "{{ steps.check-tools-dir.outputs.dir }}";
+  assert.equal(ensure.env.FACTORY_CHECK_TOOLS_DIR, dir);
+  assert.equal(leg.with["add-dirs"], dir);
+  assert.equal(leg.with["read-only-paths"], dir);
 });
 
 function git(cwd, ...args) {
