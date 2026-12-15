@@ -57,7 +57,7 @@ test("scope filter matches path globs and multi-keyword exclusions", () => {
   const kb = parseScopeKnowledgeBase(`# Deferred Scope
 ## Legacy Shim Directory
 Keywords: legacy, shim, deprecated
-Keep \`packages/factory-core/**\` frozen until Wave 3.
+Keep \`packages/legacy-shim/**\` frozen.
 
 ## Telemetry Backlog
 Keywords: cardinality, histograms
@@ -67,8 +67,8 @@ High-cardinality histogram buckets are intentionally deferred.
   assert.equal(kb.rules.length, 2);
   const byPath = matchOutOfScopeProposal(
     {
-      title: "Refactor factory parser",
-      paths: ["packages/factory-core/src/index.mjs"],
+      title: "Refactor legacy parser",
+      paths: ["packages/legacy-shim/src/index.mjs"],
     },
     kb,
   );

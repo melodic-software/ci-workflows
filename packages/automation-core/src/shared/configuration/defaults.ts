@@ -5,11 +5,9 @@ import {
 import type { ResolvedAutomationConfig } from "./types.ts";
 
 export const DEFAULT_CONFIG_PATH = "automation.json";
-export const LEGACY_FACTORY_CONFIG_PATH = ".factory.json";
 export const CONFIG_DISCOVERY_PATHS: readonly string[] = [
   "automation.json",
   ".github/automation.json",
-  ".factory.json",
 ];
 
 export { DEFAULT_PR_PIPELINE_STAGE_ORDER, DEFAULT_STAGE_ROUTING };

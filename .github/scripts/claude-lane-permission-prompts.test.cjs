@@ -40,10 +40,8 @@ function calls() {
   return found;
 }
 
-test("every run-claude-cli call in every workflow runs the CLI with --permission-prompts none", () => {
+test("run-claude-cli always passes --permission-prompts none across workflows and action defaults", () => {
   const found = calls();
-  const perFile = Object.groupBy(found, (c) => c.file);
-  assert.equal(perFile["_agent-leg.yml"]?.length, 1);
 
   const workspace = makeTemporaryDirectory("permission-prompts-");
   fs.mkdirSync(path.join(workspace, ".lane", "plugins", "review"), {
@@ -106,13 +104,30 @@ test("every run-claude-cli call in every workflow runs the CLI with --permission
       String(evaluate(expression, scope) ?? ""),
     );
 
-  for (const { file, job, step } of found) {
-    const label = `${file} / ${job} / ${step.name}`;
+  const runCases = [
+    ...found.map(({ file, job, step }) => ({
+      label: `${file} / ${job} / ${step.name}`,
+      withMap: step.with ?? {},
+    })),
+    {
+      label: "run-claude-cli/action.yml defaults",
+      withMap: {
+        lane: "code",
+        role: "reviews",
+        "api-key": "test-api-key",
+        "prompt-file": prompt,
+        "json-schema-file": schema,
+        model: "sonnet",
+        effort: "high",
+        "max-turns": "75",
+        "permission-mode": "dontAsk",
+      },
+    },
+  ];
+
+  for (const { label, withMap } of runCases) {
     const supplied = Object.fromEntries(
-      Object.entries(step.with ?? {}).map(([k, v]) => [
-        k,
-        resolve(v, contexts),
-      ]),
+      Object.entries(withMap).map(([k, v]) => [k, resolve(v, contexts)]),
     );
     for (const input of Object.keys(supplied)) {
       assert.ok(input in action.inputs, `${label}: unknown input ${input}`);

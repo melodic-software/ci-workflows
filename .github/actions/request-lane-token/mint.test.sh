@@ -72,12 +72,12 @@ export FAKE_ARGV_LOG="$TMP/argv.log" FAKE_STDIN_LOG="$TMP/stdin.log"
 
 : >"$OUT"
 EXISTING_TOKEN="ghs_preexisting" BROKER_URL="https://broker.example/token" BROKER_AUDIENCE="aud" \
-  LANE="factory-work" ACTIVITY="resolve-issue" GITHUB_OUTPUT="$OUT" \
+  LANE="implement-work-item" ACTIVITY="resolve-issue" GITHUB_OUTPUT="$OUT" \
   bash "$MINT_SH"
 assert_eq "" "$(cat "$OUT")" "skips when existing-token is set"
 
 : >"$OUT"
-BROKER_URL="" BROKER_AUDIENCE="" LANE="factory-work" ACTIVITY="resolve-issue" GITHUB_OUTPUT="$OUT" \
+BROKER_URL="" BROKER_AUDIENCE="" LANE="implement-work-item" ACTIVITY="resolve-issue" GITHUB_OUTPUT="$OUT" \
   bash "$MINT_SH"
 assert_eq "" "$(cat "$OUT")" "skips when broker inputs are empty"
 
@@ -86,13 +86,13 @@ assert_eq "" "$(cat "$OUT")" "skips when broker inputs are empty"
 stdout=$(
   PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" \
     BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-    LANE="factory-work" ACTIVITY="open-pr" \
+    LANE="implement-work-item" ACTIVITY="open-pr" \
     ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
     RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
     bash "$MINT_SH"
 )
 assert_eq "token=ghs_minted_xyz" "$(cat "$OUT")" "writes minted token output"
-assert_eq '{"lane":"factory-work","activity":"open-pr"}' "$(cat "$BODY_LOG")" "sends lane and activity without pr_number"
+assert_eq '{"lane":"implement-work-item","activity":"open-pr"}' "$(cat "$BODY_LOG")" "sends lane and activity without pr_number"
 assert_eq "$(printf 'Authorization: bearer req-tok\nAuthorization: Bearer oidc-jwt-123')" "$(cat "$FAKE_STDIN_LOG")" "sends each request its authorization header on stdin"
 assert_eq "2" "$(wc -l <"$FAKE_ARGV_LOG")" "makes two requests"
 assert_eq "0" "$(grep -cE 'req-tok|oidc-jwt-123' "$FAKE_ARGV_LOG" || true)" "keeps both tokens out of the curl arguments"
@@ -102,18 +102,18 @@ assert_eq "1" "$(grep -c '::add-mask::ghs_minted_xyz' <<<"$stdout")" "masks mint
 : >"$OUT"
 PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" \
   BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-  LANE="factory-pr-pipeline-unblock" ACTIVITY="unblock" PR_NUMBER="42" \
+  LANE="unblock-pull-request" ACTIVITY="unblock" PR_NUMBER="42" \
   ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
   RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
   bash "$MINT_SH" >/dev/null
-assert_eq '{"lane":"factory-pr-pipeline-unblock","activity":"unblock","pr_number":42}' "$(cat "$BODY_LOG")" "sends numeric pr_number"
+assert_eq '{"lane":"unblock-pull-request","activity":"unblock","pr_number":42}' "$(cat "$BODY_LOG")" "sends numeric pr_number"
 
 : >"$OUT"
 : >"$SUM"
 if PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_STATUS="403" \
   FAKE_BROKER_BODY='{"reason":"bot-actor"}' \
   BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-  LANE="factory-work" ACTIVITY="resolve-issue" \
+  LANE="implement-work-item" ACTIVITY="resolve-issue" \
   ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
   RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
   bash "$MINT_SH" >/dev/null 2>&1; then
@@ -131,7 +131,7 @@ PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_STATUS="403" \
   FAKE_BROKER_BODY='{"reason":"kill-switch"}' \
   ALLOW_KILL_SWITCH_SKIP="true" \
   BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-  LANE="factory-pr-pipeline-merge" ACTIVITY="merge" \
+  LANE="merge-pull-request" ACTIVITY="merge" \
   ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
   RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
   bash "$MINT_SH" >/dev/null
@@ -143,7 +143,7 @@ assert_eq "1" "$(grep -c 'HTTP 403, reason: kill-switch' "$SUM")" "logs kill-swi
 if PATH="$FAKE_BIN:$PATH" FAKE_LOG_BODY="$BODY_LOG" FAKE_BROKER_STATUS="403" \
   FAKE_BROKER_BODY='{"reason":"kill-switch"}' \
   BROKER_URL="https://broker.example/api/token" BROKER_AUDIENCE="melodic-lanes-token-broker" \
-  LANE="factory-work" ACTIVITY="resolve-issue" \
+  LANE="implement-work-item" ACTIVITY="resolve-issue" \
   ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id?x=1" ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" \
   RUNNER_TEMP="$TMP" GITHUB_OUTPUT="$OUT" GITHUB_STEP_SUMMARY="$SUM" \
   bash "$MINT_SH" >/dev/null 2>&1; then
@@ -156,7 +156,7 @@ assert_eq "" "$(cat "$OUT")" "writes no output on opt-out 403 kill-switch"
 
 for bad_case in "http://broker.example/token|42" "https://broker.example/token|abc"; do
   IFS='|' read -r bad_url bad_pr <<<"$bad_case"
-  if BROKER_URL="$bad_url" BROKER_AUDIENCE="aud" LANE="factory-work" ACTIVITY="open-pr" \
+  if BROKER_URL="$bad_url" BROKER_AUDIENCE="aud" LANE="implement-work-item" ACTIVITY="open-pr" \
     PR_NUMBER="$bad_pr" ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.example/id" \
     ACTIONS_ID_TOKEN_REQUEST_TOKEN="req-tok" GITHUB_OUTPUT="$OUT" \
     bash "$MINT_SH" >/dev/null 2>&1; then

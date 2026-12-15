@@ -3,16 +3,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
-const {
-  SWEEP_CHECKPOINT_ARTIFACT_NAME,
-  readLatestSweepCheckpoint,
-} = require("./factory-sweep-ops.cjs");
-
 const LOOKUPS = [
-  {
-    name: SWEEP_CHECKPOINT_ARTIFACT_NAME,
-    load: async () => readLatestSweepCheckpoint,
-  },
   {
     name: "automation-simplify-checkpoint",
     load: async () =>

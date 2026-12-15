@@ -229,8 +229,6 @@ export interface ConfigurationSwitchDefinition {
   readonly failClosed: boolean;
   readonly unsetState: SwitchUnsetState;
   readonly activationValue: "true";
-  readonly legacyAliases?: readonly string[] | undefined;
-  readonly invertedLegacyAliases?: readonly string[] | undefined;
 }
 
 export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
@@ -243,7 +241,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       failClosed: true,
       unsetState: "disabled",
       activationValue: "true",
-      legacyAliases: Object.freeze(["FACTORY_LANES_ENABLED"]),
     }),
     Object.freeze({
       name: "AUTOMATION_LANES_REPO_ENABLED",
@@ -253,7 +250,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       failClosed: true,
       unsetState: "disabled",
       activationValue: "true",
-      legacyAliases: Object.freeze(["FACTORY_LANES_REPO_ENABLED"]),
     }),
     Object.freeze({
       name: "METERED_API_KEYS_ENABLED",
@@ -263,7 +259,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       failClosed: true,
       unsetState: "disabled",
       activationValue: "true",
-      invertedLegacyAliases: Object.freeze(["CLAUDE_API_KEYS_DISABLED"]),
     }),
     Object.freeze({
       name: "LOCAL_CODEX_RUNNER_ENABLED",
@@ -292,7 +287,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       failClosed: false,
       unsetState: "enabled",
       activationValue: "true",
-      legacyAliases: Object.freeze(["FACTORY_REVIEW_DISABLED"]),
     }),
     Object.freeze({
       name: "SECURITY_REVIEW_DISABLED",
@@ -303,7 +297,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       failClosed: false,
       unsetState: "enabled",
       activationValue: "true",
-      legacyAliases: Object.freeze(["FACTORY_SECURITY_REVIEW_DISABLED"]),
     }),
     Object.freeze({
       name: "ANTHROPIC_PROVIDER_DISABLED",
@@ -314,7 +307,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       failClosed: false,
       unsetState: "enabled",
       activationValue: "true",
-      legacyAliases: Object.freeze(["CLAUDE_PROVIDER_DISABLED"]),
     }),
     Object.freeze({
       name: "OPENAI_PROVIDER_DISABLED",
@@ -325,7 +317,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       failClosed: false,
       unsetState: "enabled",
       activationValue: "true",
-      legacyAliases: Object.freeze(["CODEX_PROVIDER_DISABLED"]),
     }),
     Object.freeze({
       name: "GOOGLE_PROVIDER_DISABLED",
@@ -336,7 +327,6 @@ export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
       failClosed: false,
       unsetState: "enabled",
       activationValue: "true",
-      legacyAliases: Object.freeze(["GEMINI_PROVIDER_DISABLED"]),
     }),
   ]);
 

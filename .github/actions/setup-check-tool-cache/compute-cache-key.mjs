@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Deterministically compute the shared tool-cache key for `factory-checks.yml`
+ * Deterministically compute the shared tool-cache key for `run-checks.yml`
  * from runner OS, architecture, and every pinned tool version/SHA-256 manifest.
  */
 
@@ -196,7 +196,7 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
 }
 
 /**
- * Compute deterministic `factory-checks` tool cache key and restore prefix.
+ * Compute deterministic `run-checks` tool cache key and restore prefix.
  * @param {{ readonly repoRoot?: string; readonly runnerOs: string; readonly runnerArch: string }} opts
  */
 export function computeToolCacheKey(opts) {
@@ -210,7 +210,7 @@ export function computeToolCacheKey(opts) {
     .createHash("sha256")
     .update(JSON.stringify(manifest))
     .digest("hex");
-  const restorePrefix = `factory-checks-tools-${runnerOs}-${runnerArch}-${CACHE_SCHEMA_VERSION}-`;
+  const restorePrefix = `run-checks-tools-${runnerOs}-${runnerArch}-${CACHE_SCHEMA_VERSION}-`;
   const cacheKey = `${restorePrefix}${manifestHash.slice(0, 16)}`;
   return { cacheKey, restorePrefix, manifestHash, manifest };
 }

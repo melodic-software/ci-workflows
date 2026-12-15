@@ -28,10 +28,7 @@ const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
   "MEMBER",
   "COLLABORATOR",
 ]);
-const TRUSTED_VERDICT_MARKERS = [
-  "<!-- automation-review-pull-request -->",
-  "<!-- factory-pr-pipeline-verdict -->",
-];
+const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
 const TRUSTED_MARKER_BOTS = new Set([
   "github-actions",
   "melodic-automation-lanes",

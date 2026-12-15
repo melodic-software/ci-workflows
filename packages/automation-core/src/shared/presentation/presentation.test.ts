@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   containsNegatedClosingKeyword,
-  dualReadStickyMarker,
   escapeHtmlAngles,
   escapeMarkdownTableCell,
   extractClosingIssueNumbers,
@@ -19,6 +18,7 @@ import {
   parseIssueBodySections,
   parsePrTemplateSections,
   parseStickyCardMeta,
+  readStickyMarker,
   renderPrBriefing,
   renderPrVerdictComment,
   renderStageStepSummary,
@@ -124,7 +124,7 @@ test("sticky card uses automation marker, partition vocabulary, short SHA, prove
   assert.match(passCard, /`abcdef1`/);
   assert.match(passCard, /Partition/);
   assert.doesNotMatch(passCard, /\bshard\b/i);
-  assert.doesNotMatch(passCard, /<!-- factory-/);
+  assert.match(passCard, /^<!-- automation-review-pull-request -->\n/m);
   assert.match(passCard, /<details>/);
   assert.doesNotMatch(passCard, /<details open>/);
   assert.match(passCard, /\[Workflow Run\]\(https:\/\/github\.com/);
@@ -147,25 +147,26 @@ test("sticky card uses automation marker, partition vocabulary, short SHA, prove
   assert.match(issueCard, /^<!-- automation-work-triage -->/m);
   assert.match(issueCard, /<details>/);
 
-  const parsedNew = dualReadStickyMarker(passCard, "review-pull-request");
+  const parsedNew = readStickyMarker(passCard, "review-pull-request");
   assert.equal(parsedNew.found, true);
   assert.equal(parsedNew.source, "automation");
   assert.equal(parsedNew.meta.outcome, "pass");
+  assert.equal(
+    parseStickyCardMeta(passCard, "review-pull-request").sha,
+    "abcdef1234567890",
+  );
 
-  const legacyVerdict = [
-    "<!-- factory-pr-pipeline-verdict -->",
-    "<!-- factory-pr-pipeline-verdict:v1 sha=deadbeef outcome=pass code=pass -->",
+  const nonCanonical = [
+    "<!-- non-canonical-verdict -->",
+    "<!-- non-canonical-verdict:v1 sha=deadbeef outcome=pass -->",
     "### Verdict",
   ].join("\n");
-  const parsedLegacy = dualReadStickyMarker(
-    legacyVerdict,
-    "review-pull-request",
-  );
-  assert.equal(parsedLegacy.found, true);
-  assert.equal(parsedLegacy.source, "factory");
-  assert.equal(
-    parseStickyCardMeta(legacyVerdict, "review-pull-request").sha,
-    "deadbeef",
+  const parsedOther = readStickyMarker(nonCanonical, "review-pull-request");
+  assert.equal(parsedOther.found, false);
+  assert.equal(parsedOther.source, "none");
+  assert.deepEqual(
+    parseStickyCardMeta(nonCanonical, "review-pull-request"),
+    {},
   );
 });
 
@@ -274,7 +275,7 @@ test("issue body helpers format contract sections and sanitize comments cleanly"
     context: "Needed for pure slices",
     acceptanceCriteria: ["Render automation-* markers"],
     verificationPlan: ["Run presentation.test.ts"],
-    outOfScope: ["Factory deprecation"],
+    outOfScope: ["Docs migration"],
     filesLikelyAffected: ["packages/automation-core/src/shared/presentation/"],
     parentWorkItemId: "GH-100",
   });
@@ -311,7 +312,7 @@ test("renderStickyCard bounds the body under the GitHub comment limit and marks 
       detailsBody: `${pad}${"\u{1F600}".repeat(40_000)}`,
     });
     assert.equal(
-      dualReadStickyMarker(long, "review-pull-request").source,
+      readStickyMarker(long, "review-pull-request").source,
       "automation",
     );
     assert.ok(long.length <= 60_000);

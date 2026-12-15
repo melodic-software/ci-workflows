@@ -14,7 +14,7 @@ function readRepo(relativePath) {
   return fs.readFileSync(path.join(repoRoot, relativePath), "utf8");
 }
 
-const checks = parseWorkflow(readRepo(".github/workflows/factory-checks.yml"));
+const checks = parseWorkflow(readRepo(".github/workflows/run-checks.yml"));
 const markdownAction = parseWorkflow(
   readRepo(".github/actions/markdownlint/action.yml"),
 );
@@ -31,10 +31,7 @@ const DOTFILES_EXTRA = [
   ".chezmoitemplates/agent-instructions-shared",
 ].join(" ");
 
-assert.ok(
-  markdownStep !== undefined,
-  "factory-checks.yml has no markdown step",
-);
+assert.ok(markdownStep !== undefined, "run-checks.yml has no markdown step");
 
 function forwardedGlobs(extra) {
   return extra === "" ? BASE_GLOB : `${BASE_GLOB} ${extra}`;
@@ -62,7 +59,7 @@ function wordSplit(value) {
 }
 
 test("markdown-extra-globs is an optional string and defaults empty", () => {
-  assert.ok(extraGlobs, "factory-checks.yml has no markdown-extra-globs input");
+  assert.ok(extraGlobs, "run-checks.yml has no markdown-extra-globs input");
   assert.equal(extraGlobs.type, "string");
   assert.equal(extraGlobs.default, "");
   assert.notEqual(extraGlobs.required, true);

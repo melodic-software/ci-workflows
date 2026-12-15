@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import {
   buildCreateCommitOnBranchVariables,
   isExpectedHeadMismatchError,
-} from "#factory-core/verified-commit";
+} from "#automation-core/code-hosting";
 import {
   executeCreateCommitOnBranch,
   executeVerifiedRestCommit,

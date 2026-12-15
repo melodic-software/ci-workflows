@@ -2473,7 +2473,7 @@ expect_no_sleep
 echo 'case: an extra non-gate job that ran does not hide the gate job'
 reset_yield_fixtures
 status_list "[$(full_run_success 100)]"
-own_jobs "[{\"name\":\"pr-refine / fix-docs\",\"status\":\"completed\",\"conclusion\":\"success\",\"runner_name\":\"GitHub Actions 3\"},${own_gate_job}]"
+own_jobs "[{\"name\":\"docs-check / fix-docs\",\"status\":\"completed\",\"conclusion\":\"success\",\"runner_name\":\"GitHub Actions 3\"},${own_gate_job}]"
 run_case 0 'skipped skipped' pass true
 expect_log "Carried forward: ci-lanes is success on ${sha}"
 

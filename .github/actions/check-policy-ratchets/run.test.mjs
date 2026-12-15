@@ -36,13 +36,10 @@ function git(cwd, args) {
   execFileSync("git", args, { cwd, env: gitEnv(), stdio: "ignore" });
 }
 
-test("resolvePolicyConfigPath probes automation.json, .github/automation.json, and .factory.json", () => {
+test("resolvePolicyConfigPath probes automation.json and .github/automation.json", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-probe-"));
   try {
     assert.equal(resolvePolicyConfigPath(dir, ""), "automation.json");
-
-    fs.writeFileSync(path.join(dir, ".factory.json"), "{}", "utf8");
-    assert.equal(resolvePolicyConfigPath(dir, ""), ".factory.json");
 
     fs.mkdirSync(path.join(dir, ".github"), { recursive: true });
     fs.writeFileSync(

@@ -16,7 +16,7 @@ const FULL_SHA_REF = /@[0-9a-f]{40}$/u;
 const FIRST_PARTY_REUSABLE_MAIN =
   /^melodic-software\/ci-workflows\/\.github\/workflows\/[^@]+@main$/u;
 const ADVISORY_LANE_PATTERN =
-  /(?:^|[-/])(?:pr-pipeline|factory-pr-pipeline|claude|review)(?:[-/]|$)/iu;
+  /(?:^|[-/])(?:review-pull-request|claude|review)(?:[-/]|$)/iu;
 const CANONICAL_GUARD_DIRS = new Map([
   ["check-heading-cites.sh", ".github/actions/check-markdown-references"],
   ["check-exec-bit.sh", ".github/actions/check-exec-bit"],
@@ -62,7 +62,7 @@ function isPinnedUses(ref) {
   );
 }
 
-test("Claude and factory review lanes stay advisory and never gate CI Status", () => {
+test("Claude and automation review lanes stay advisory and never gate CI Status", () => {
   const ciStatusJobs = [];
   for (const wfPath of listWorkflowFiles()) {
     const rel = path.relative(REPO_ROOT, wfPath);
@@ -165,15 +165,15 @@ test("fixtures/ holds only contract test fixtures, never standards policy mirror
   }
 });
 
-test("factory-checks.yml consolidates checks into a single job of composite steps", () => {
+test("run-checks.yml consolidates checks into a single job of composite steps", () => {
   const checksDoc = parseWorkflow(
-    fs.readFileSync(path.join(WORKFLOWS_DIR, "factory-checks.yml"), "utf8"),
+    fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   );
   const jobIds = Object.keys(checksDoc.jobs ?? {});
   assert.deepEqual(
     jobIds,
     ["run-checks"],
-    "factory-checks.yml must consolidate all checks into one run-checks job",
+    "run-checks.yml must consolidate all checks into one run-checks job",
   );
 });
 

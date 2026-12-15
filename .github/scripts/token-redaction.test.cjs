@@ -1,16 +1,13 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
 const ROOT = path.resolve(__dirname, "../..");
 const COPIES = [
-  "packages/factory-core/src/shared/token-redaction.ts",
   "packages/automation-core/src/shared/runtime/token-redaction.ts",
 ];
 const SUMMARIES = [
-  "packages/factory-core/src/slices/pr-pipeline/finding-summary.ts",
   "packages/automation-core/src/capabilities/pull-request-review/finding-summary.ts",
 ];
 const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
@@ -35,13 +32,6 @@ const TOKENS = [
   ["xapp", "1", filler(11), filler(13), filler(40)].join("-"),
   `1//0${filler(40)}`,
 ];
-
-test("both engines have the same token redaction file", () => {
-  const [factory, automation] = COPIES.map((file) =>
-    fs.readFileSync(path.join(ROOT, file), "utf8"),
-  );
-  assert.equal(automation, factory);
-});
 
 test("redactSensitiveTokens replaces every token shape and leaves ordinary text", async () => {
   const { redactSensitiveTokens } = await load(COPIES[0]);
@@ -652,9 +642,6 @@ test("published findings are redacted before they are cut", async () => {
 });
 
 test("unblock prompts redact review context before it is cut", async () => {
-  const factory = await load(
-    "packages/factory-core/src/slices/unblock/unblock.ts",
-  );
   const automation = await load(
     "packages/automation-core/src/capabilities/pull-request-unblocking/index.ts",
   );
@@ -671,45 +658,39 @@ test("unblock prompts redact review context before it is cut", async () => {
   });
   for (const token of TOKENS) {
     for (const text of [token, `${"x ".repeat(102)}${token}`]) {
-      const prompts = [
-        factory.buildUnblockPrompt({
-          prNumber: 1,
-          headSha: "a".repeat(40),
-          round: 1,
-          failingChecks: [],
-          reviewFindings: [{ severity: "error", path: "a.ts", message: text }],
-          unresolvedThreads: [{ authorLogin: "r", path: "a.ts", body: text }],
-        }),
-        automation.buildUnblockPrompt({
-          snapshot,
-          targetMode: "fix-checks",
-          failingChecks: [],
-          unresolvedThreadNotes: [text],
-        }).promptText,
-      ];
-      for (const prompt of prompts) {
-        assert.ok(prompt.includes("[REDACTED]"), prompt);
-        assert.ok(!prompt.includes(token.slice(0, 8)), prompt);
-      }
+      const prompt = automation.buildUnblockPrompt({
+        snapshot,
+        targetMode: "fix-checks",
+        failingChecks: [],
+        unresolvedThreadNotes: [text],
+      }).promptText;
+      assert.ok(prompt.includes("[REDACTED]"), prompt);
+      assert.ok(!prompt.includes(token.slice(0, 8)), prompt);
     }
   }
 });
 
 test("adapter output scrubbing applies the shared rules", async () => {
   const { scrubCredentials } = await load(
-    "packages/factory-core/src/slices/adapters/adapter-security.mjs",
+    "packages/automation-core/src/shared/agent-execution/security.ts",
   );
   for (const token of TOKENS) {
-    assert.equal(scrubCredentials(`a ${token} b`), "a [REDACTED] b");
+    assert.equal(scrubCredentials(`a ${token} b`, undefined), "a [REDACTED] b");
   }
   const value = filler(24);
-  assert.equal(scrubCredentials(`Bearer ${value}`), "Bearer [REDACTED]");
   assert.equal(
-    scrubCredentials(`https://x-access-token:${value}@github.com/a/b`),
+    scrubCredentials(`Bearer ${value}`, undefined),
+    "Bearer [REDACTED]",
+  );
+  assert.equal(
+    scrubCredentials(
+      `https://x-access-token:${value}@github.com/a/b`,
+      undefined,
+    ),
     "https://x-access-token:[REDACTED]@github.com/a/b",
   );
   const line = JSON.stringify({ a: `x-access-token:${value}`, b: "c\\d" });
-  assert.deepEqual(JSON.parse(scrubCredentials(line)), {
+  assert.deepEqual(JSON.parse(scrubCredentials(line, undefined)), {
     a: "x-access-token:[REDACTED]",
     b: "c\\d",
   });
@@ -718,7 +699,7 @@ test("adapter output scrubbing applies the shared rules", async () => {
     null,
     2,
   );
-  assert.deepEqual(JSON.parse(scrubCredentials(pretty)), {
+  assert.deepEqual(JSON.parse(scrubCredentials(pretty, undefined)), {
     a: "see x-access-token:[REDACTED]\n",
   });
 });

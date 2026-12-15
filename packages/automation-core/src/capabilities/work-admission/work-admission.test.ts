@@ -31,7 +31,7 @@ test("conwip replenishment triggers at lowWater and honors highWater cap", () =>
 
 test("aggregateBufferedFindings deduplicates and filters out-of-scope matches", () => {
   const kb = parseScopeKnowledgeBase(
-    "## Legacy Shim\nIgnore `packages/factory-core/**`.",
+    "## Legacy Shim\nIgnore `packages/legacy-shim/**`.",
   );
   const result = aggregateBufferedFindings(
     [
@@ -51,9 +51,9 @@ test("aggregateBufferedFindings deduplicates and filters out-of-scope matches", 
       },
       {
         title: "Legacy module warning",
-        summary: "Inside frozen legacy package",
+        summary: "Inside deprecated shim package",
         severity: "medium",
-        path: "packages/factory-core/src/index.mjs",
+        path: "packages/legacy-shim/src/index.mjs",
         sourceCapability: "architecture-scanning",
       },
     ],
