@@ -93,6 +93,7 @@ test("URL credentials lose the password and keep the user and host", async () =>
         m: { e: "bot@example.com" },
       }),
       "https://example.com/x?next=a@b and https://example.com/x#y@z",
+      "http://localhost:8080?next=a@b and http://localhost:8080#x@y",
     ]) {
       assert.equal(redactSensitiveTokens(ordinary), ordinary);
     }

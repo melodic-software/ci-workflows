@@ -58,7 +58,7 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   ],
   [new RegExp(`${START}xox[abeoprs]-[A-Za-z0-9-]{10,}`, "gu"), "[REDACTED]"],
   [
-    /((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:(?:\\?\/){2}[^\s/?#:@"'\\<>{}[\]^|`]*:)[^\s/"\\]+(?=@(?!sha\d+:))/gu,
+    /((?<![A-Za-z0-9+.-])[A-Za-z][A-Za-z0-9+.-]{0,31}:(?:\\?\/){2}[^\s/?#:@"'\\<>{}[\]^|`]*:)(?!\d{1,5}[?#])[^\s/"\\]+(?=@(?!sha\d+:))/gu,
     "$1[REDACTED]",
   ],
 ];
