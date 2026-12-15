@@ -17,7 +17,7 @@ const SLASH = String.raw`(?:\\{0,4}\/)`;
  * `host:port` before a path, query or fragment, as opposed to `user:password`. Only
  * `localhost` and dotted names count as hosts, so `name:80/a@b` loses its port and path.
  */
-const HOST_PORT = String.raw`(?:localhost|[^\s/?#:@"'\\.]*\.[^\s/?#:@"'\\]*):\d{1,5}(?:${SLASH}|#|\?[^\s=@"\\]*=)`;
+const HOST_PORT = String.raw`(?:localhost|[^\s/?#:@"'\\.]*\.[^\s/?#:@"'\\]*):\d{1,5}(?:${SLASH}|#|\?[^\s/=@"\\]*=)`;
 
 /** The `@` before a host. A digest such as `@sha256:0123ab` is not one; a port has at most 5 digits. */
 const AT_HOST = String.raw`(?=@(?!sha\d+:[0-9A-Fa-f]{6}))`;
@@ -59,7 +59,14 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`${START}AIza[0-9A-Za-z_-]{30,}`, "gu"), "[REDACTED]"],
   [
     new RegExp(
-      String.raw`${RUN_START}(?=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.)((?:[A-Za-z0-9_-]*?[_-])?)eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*`,
+      String.raw`${RUN_START}eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*`,
+      "gu",
+    ),
+    "[REDACTED]",
+  ],
+  [
+    new RegExp(
+      String.raw`${RUN_START}(?=[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*\.)([A-Za-z0-9_-]*?[_-])eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*`,
       "gu",
     ),
     "$1[REDACTED]",
@@ -74,21 +81,18 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   ],
   [
     new RegExp(
-      String.raw`(${START}hooks\.slack(?:-gov)?\.com${SLASH}(?:services|triggers|workflows)${SLASH})(?:[A-Za-z0-9_-]|${SLASH}){8,}`,
+      String.raw`(hooks\.slack(?:-gov)?\.com${SLASH}(?:services|triggers|workflows)${SLASH})(?:[A-Za-z0-9_-]|${SLASH}){8,}`,
       "gu",
     ),
     "$1[REDACTED]",
   ],
   [
-    new RegExp(
-      String.raw`${RUN_START}(?<!\/)1${SLASH}{2}[A-Za-z0-9_-]{20,}`,
-      "gu",
-    ),
+    new RegExp(String.raw`${START}(?<!\/)1${SLASH}{2}[A-Za-z0-9_-]{20,}`, "gu"),
     "[REDACTED]",
   ],
   [
     new RegExp(
-      String.raw`([A-Za-z0-9+.-]:${SLASH}{2}(?!${HOST_PORT})[^\s/?#:@"'\\<>{}[\]^|\x60]*:)(?:[^\s/"\\]+${AT_HOST}|(?:(?!:${SLASH}{2})(?:[^\s/"\\]|${SLASH}))+${AT_HOST})`,
+      String.raw`((?:[A-Za-z0-9+.-]|\[REDACTED\]):${SLASH}{2}(?!${HOST_PORT})(?:\[REDACTED\]|[^\s/?#:@"'\\<>{}[\]^|\x60])*:)(?:[^\s/"\\]+${AT_HOST}|(?:(?!:${SLASH}{2})(?:[^\s/"\\]|${SLASH}))+${AT_HOST})`,
       "gu",
     ),
     "$1[REDACTED]",

@@ -94,6 +94,7 @@ test("URL credentials lose the password and keep the user and host", async () =>
         a: ["http://localhost:3000"],
         m: { e: "bot@example.com" },
       }),
+      "https://example.com/x?next=a@b and https://example.com/x#y@z",
       "https://example.com:8080/x?next=a@b and https://example.com:8080/x#y@z",
       "http://localhost:8080?next=a@b and http://localhost:8080#x@y",
       "http://localhost:65535?next=a@b and http://localhost:65535/x@y",
@@ -144,7 +145,9 @@ test("tokens are found in paths, after a joined prefix and next to a slash", asy
       [`name-${jwt}`, "name-[REDACTED]"],
       [`a-b_${jwt} c`, "a-b_[REDACTED] c"],
       [`key=${refresh}&a=b`, "key=[REDACTED]&a=b"],
+      [`a-${refresh}`, "a-[REDACTED]"],
       [`"${escaped(refresh)}"`, '"[REDACTED]"'],
+      [JSON.stringify(`"${escaped(refresh)}"`), '"\\"[REDACTED]\\""'],
       ...["hooks.slack.com", "hooks.slack-gov.com"].flatMap((host) =>
         ["services", "triggers", "workflows"].map((kind) => [
           `https://${host}/${kind}/${hook} up`,
@@ -169,6 +172,39 @@ test("tokens are found in paths, after a joined prefix and next to a slash", asy
   }
 });
 
+test("a token beside or inside a credential URL leaves the URL rule working", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(12);
+    const jwt = [`eyJ${filler(20)}`, filler(30), filler(20)].join(".");
+    for (const before of [
+      "https://hooks.slack.com/services/T1/B1/",
+      `1//${filler(20)}`,
+      `xapp-${filler(10)}`,
+      `x-eyJ${filler(8)}.b.`,
+      `ya29.${filler(16)}`,
+    ]) {
+      const output = redactSensitiveTokens(
+        `${before}https://user:${value}@host/x`,
+      );
+      assert.ok(output.endsWith("://user:[REDACTED]@host/x"), output);
+    }
+    for (const user of [
+      `xapp-1-${filler(12)}`,
+      `n-${jwt}`,
+      `xoxb-${filler(12)}`,
+    ]) {
+      assert.match(
+        redactSensitiveTokens(`https://${user}:${value}@host/x`),
+        /^https:\/\/(?:n-)?\[REDACTED\]:\[REDACTED\]@host\/x$/u,
+      );
+    }
+    const twice = `eyJ${filler(10)}-eyJ${filler(10)}.${filler(10)}.${filler(10)}`;
+    assert.equal(redactSensitiveTokens(twice), "[REDACTED]");
+    assert.equal(redactSensitiveTokens(`\\n${twice}`), "\\n[REDACTED]");
+  }
+});
+
 test("long runs without a match stay fast", async () => {
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
@@ -181,6 +217,8 @@ test("long runs without a match stay fast", async () => {
       "a://u:x/".repeat(50000),
       `${`-eyJ${filler(8)}`.repeat(20000)}.${filler(200000)}`,
       "1//".repeat(100000),
+      "a://.:1?".repeat(50000),
+      "a://localhost:1?".repeat(25000),
     ]) {
       const started = Date.now();
       assert.equal(redactSensitiveTokens(input), input);
