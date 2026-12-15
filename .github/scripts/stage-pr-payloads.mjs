@@ -24,6 +24,11 @@ function inlineText(value) {
 
 const MAX_REASONS = 20;
 
+/** A finding count, or null when the reduced result has no usable one. */
+function knownCount(value) {
+  return Number.isInteger(value) && value >= 0 ? value : null;
+}
+
 function reasonLines(label, reasons) {
   const lines = reasons
     .slice(0, MAX_REASONS)
@@ -378,11 +383,11 @@ export function runPrPayloadAction(kind, env = process.env) {
         summary: summaryParts.join(" | "),
         codeVerdict: String(r.codeVerdict || "fail"),
         codeProvenance: String(r.codeProvenance || ""),
-        codeFindingsCount: Number(r.codeFindingsCount ?? 0),
+        codeFindingsCount: knownCount(r.codeFindingsCount),
         securityVerdict: String(r.securityVerdict || "fail"),
         securityProvenance: String(r.securityProvenance || ""),
         securitySkipReason: String(r.securitySkipReason || ""),
-        securityFindingsCount: Number(r.securityFindingsCount ?? 0),
+        securityFindingsCount: knownCount(r.securityFindingsCount),
         specStatus: String(r.specStatus || "hold"),
         specProvenance: String(r.specProvenance || ""),
         verifyHold: Boolean(r.verifyHold),

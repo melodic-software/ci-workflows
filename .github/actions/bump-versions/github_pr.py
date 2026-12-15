@@ -178,18 +178,24 @@ def tag_cooldown(rows: list[dict[str, Any]]) -> int:
     )
 
 
-def _pipeline_verdict_lane_clean(lane: str, sha: str, body: str) -> bool:
+def _pipeline_verdict_meta(sha: str, body: str) -> dict[str, str] | None:
+    """The metadata of a pipeline verdict comment on ``sha``, else None."""
     lines = body.splitlines()
     if len(lines) < 2:
-        return False
+        return None
     meta_re = PIPELINE_VERDICT_META_PAIRS.get(lines[0])
     if meta_re is None:
-        return False
+        return None
     match = meta_re.match(lines[1])
     if not match:
-        return False
+        return None
     meta = dict(pair.split("=", 1) for pair in match.group(1).split() if "=" in pair)
-    if meta.get("sha") != sha or meta.get("outcome") != "pass":
+    return meta if meta.get("sha") == sha else None
+
+
+def _pipeline_verdict_lane_clean(lane: str, sha: str, body: str) -> bool:
+    meta = _pipeline_verdict_meta(sha, body)
+    if meta is None or meta.get("outcome") != "pass":
         return False
     prefix = "code" if lane == "claude-review" else "security"
     return (
@@ -209,6 +215,8 @@ def unreviewed_lanes(
     showing ``outcome=pass``, zero findings, and non-degraded provenance for ``sha``, or a
     legacy pr-review-cli ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` comment
     whose status line reads ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``.
+    Where verdict comments name ``sha``, every one of them must be clean and the legacy
+    comments are ignored.
     """
     if ctx is not None:
         ctx.api_calls["rest"] += 1
@@ -219,10 +227,9 @@ def unreviewed_lanes(
         ]
     )
     bodies = [json.loads(line) for line in lines.splitlines() if line]
+    verdicts = [b for b in bodies if _pipeline_verdict_meta(sha, b) is not None]
 
     def clean(lane: str, body: str) -> bool:
-        if _pipeline_verdict_lane_clean(lane, sha, body):
-            return True
         head, _, rest = body.partition("\n")
         status = re.compile(
             rf"^\*\*{re.escape(lane)}\*\* reviewed `{sha}`: [^\n]*; 0 finding\(s\), ",
@@ -231,6 +238,12 @@ def unreviewed_lanes(
         marker = f"<!-- claude-lane-reviewed-head lane={lane} sha={sha} -->"
         return head == marker and bool(status.search(rest))
 
+    if verdicts:
+        return [
+            lane
+            for lane in REVIEW_LANES
+            if not all(_pipeline_verdict_lane_clean(lane, sha, b) for b in verdicts)
+        ]
     return [lane for lane in REVIEW_LANES if not any(clean(lane, b) for b in bodies)]
 
 
@@ -305,7 +318,10 @@ def arm_auto_merge(
             bump["detail"] = "auto-merge waits for the cooldown from first sighting"
             return
     runtime.run(
-        ["gh", "pr", "merge", str(bump["pr"]), "-R", repo, "--auto", "--squash"]
+        [
+            *["gh", "pr", "merge", str(bump["pr"]), "-R", repo, "--auto", "--squash"],
+            *["--match-head-commit", tip["sha"]],
+        ]
     )
     bump["autoMerge"] = True
 
