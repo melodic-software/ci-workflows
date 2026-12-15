@@ -10,6 +10,7 @@ import {
   resolveStageWithCodexFallback,
 } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
+import { routeSpecVerifyOutcome } from "./spec-verify-mode.ts";
 import type {
   CoverageMode,
   IndexedShardContract,
@@ -176,6 +177,7 @@ export function reducePrPipelineVerdicts({
   runSpecVerify,
   specEnabled,
   specSkip,
+  specMode = "",
   securitySkipReason = "",
   shards,
   expectedCoverageMode,
@@ -191,6 +193,8 @@ export function reducePrPipelineVerdicts({
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
   const degradedReasons: string[] = [];
+  const advisoryReasons: string[] = [];
+  let specBlocking = true;
   const effectiveIsSameRepo = Boolean(degradation?.isSameRepo ?? isSameRepo);
   let codeVerdict = "skip";
   let codeProvenance = "";
@@ -270,6 +274,7 @@ export function reducePrPipelineVerdicts({
     }
 
     if ((stage === "all" || stage === "spec-verify") && specEnabled) {
+      const specReasons: string[] = [];
       const reducedSpec = reduceSpecVerifyStage({
         headSha,
         specSkip,
@@ -278,12 +283,21 @@ export function reducePrPipelineVerdicts({
         specArtifactData,
         isSameRepo: effectiveIsSameRepo,
         degradation,
-        failureReasons,
+        failureReasons: specReasons,
         degradedReasons,
       });
       specStatus = reducedSpec.specStatus;
       specProvenance = reducedSpec.specProvenance;
-      verifyHold = reducedSpec.verifyHold;
+      const routed = routeSpecVerifyOutcome({
+        specMode,
+        specStatus,
+        verifyHold: reducedSpec.verifyHold,
+        specReasons,
+        failureReasons,
+        advisoryReasons,
+      });
+      specBlocking = routed.blocking;
+      verifyHold = routed.verifyHold;
     }
   }
 
@@ -301,7 +315,7 @@ export function reducePrPipelineVerdicts({
     codeVerdict === "changes-requested" ||
     codeVerdict === "fail" ||
     securityVerdict === "fail" ||
-    specStatus === "fail";
+    (specStatus === "fail" && specBlocking);
   const hasHold =
     verifyHold || codeVerdict === "escalate" || securityVerdict === "escalate";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
@@ -320,6 +334,7 @@ export function reducePrPipelineVerdicts({
     failureReasons,
     holdReasons,
     degradedReasons,
+    advisoryReasons,
     codeFindingsCount: codeFindings.length,
     securityFindingsCount: securityFindings.length,
     findingsSummary: summarizeFindings(securityFindings, codeFindings),

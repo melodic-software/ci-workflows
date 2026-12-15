@@ -86,7 +86,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     },
     "spec-verify": {
       enabled: true,
-      mode: "advisory",
+      mode: "enforcing",
       skipPaths: ["docs/**", "**/*.md"],
     },
     "pull-request-unblocking": { enabled: true },

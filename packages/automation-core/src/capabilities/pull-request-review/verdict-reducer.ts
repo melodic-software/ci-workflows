@@ -15,6 +15,7 @@ import {
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
 import { reduceSpecVerifyStage } from "./spec-verify-degradation.ts";
+import { routeSpecVerifyOutcome } from "./spec-verify-mode.ts";
 import type {
   CoverageMode,
   IndexedPartitionContract,
@@ -76,7 +77,7 @@ function evaluateReviewStages(params: {
   readonly runSpecVerify: boolean;
   readonly specEnabled: boolean;
   readonly specSkip: boolean;
-  readonly specAdvisory: boolean;
+  readonly specMode: string;
   readonly partitions: readonly IndexedPartitionContract[];
   readonly expectedCoverageMode: CoverageMode;
   readonly codeVerdictsByPartition: Readonly<
@@ -103,6 +104,7 @@ function evaluateReviewStages(params: {
   let specStatus = "skip";
   let specProvenance = "";
   let verifyHold = false;
+  let specBlocking = true;
 
   if (params.runCodeReview) {
     const resolved = resolvePartitionedReviewStage({
@@ -163,19 +165,16 @@ function evaluateReviewStages(params: {
     });
     specStatus = reducedSpec.specStatus;
     specProvenance = reducedSpec.specProvenance;
-    if (params.specAdvisory) {
-      if (specStatus === "fail" || specStatus === "hold") {
-        params.advisoryReasons.push(
-          ...(specReasons.length > 0
-            ? specReasons
-            : [`spec-verify ended '${specStatus}'`]
-          ).map((reason) => `${reason} (advisory: does not block)`),
-        );
-      }
-    } else {
-      params.failureReasons.push(...specReasons);
-      verifyHold = reducedSpec.verifyHold;
-    }
+    const routed = routeSpecVerifyOutcome({
+      specMode: params.specMode,
+      specStatus,
+      verifyHold: reducedSpec.verifyHold,
+      specReasons,
+      failureReasons: params.failureReasons,
+      advisoryReasons: params.advisoryReasons,
+    });
+    specBlocking = routed.blocking;
+    verifyHold = routed.verifyHold;
   }
   return {
     codeVerdict,
@@ -185,6 +184,7 @@ function evaluateReviewStages(params: {
     specStatus,
     specProvenance,
     verifyHold,
+    specBlocking,
   };
 }
 
@@ -215,7 +215,6 @@ export function reducePrPipelineVerdicts({
   const holdReasons: string[] = [];
   const degradedReasons: string[] = [];
   const advisoryReasons: string[] = [];
-  const specAdvisory = specMode.trim() === "advisory";
   const codeFindings: ReviewFindingRecord[] = [];
   const securityFindings: ReviewFindingRecord[] = [];
   const effectiveIsSameRepo = Boolean(degradation?.isSameRepo ?? isSameRepo);
@@ -230,7 +229,7 @@ export function reducePrPipelineVerdicts({
           runSpecVerify,
           specEnabled,
           specSkip,
-          specAdvisory,
+          specMode,
           partitions,
           expectedCoverageMode,
           codeVerdictsByPartition,
@@ -256,6 +255,7 @@ export function reducePrPipelineVerdicts({
             specStatus: "hold",
             specProvenance: "",
             verifyHold: true,
+            specBlocking: true,
           };
         })();
 
@@ -276,7 +276,7 @@ export function reducePrPipelineVerdicts({
     stageState.codeVerdict === "changes-requested" ||
     stageState.codeVerdict === "fail" ||
     stageState.securityVerdict === "fail" ||
-    (stageState.specStatus === "fail" && !specAdvisory);
+    (stageState.specStatus === "fail" && stageState.specBlocking);
   const hasHold =
     verifyHold ||
     stageState.codeVerdict === "escalate" ||

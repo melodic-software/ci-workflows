@@ -110,6 +110,8 @@ export interface ReducePrPipelineVerdictsParams {
   readonly runSpecVerify: boolean;
   readonly specEnabled: boolean;
   readonly specSkip: boolean;
+  /** Effective `routing.stages.spec-verify.mode`; only `advisory` keeps a spec fail or hold out of the outcome. */
+  readonly specMode?: string | undefined;
   readonly securitySkipReason?: string | undefined;
   readonly shards: readonly IndexedShardContract[];
   readonly expectedCoverageMode: CoverageMode;
@@ -150,6 +152,7 @@ export interface ReducedPipelineVerdicts {
   readonly failureReasons: string[];
   readonly holdReasons: string[];
   readonly degradedReasons: string[];
+  readonly advisoryReasons: string[];
   readonly codeFindingsCount: number;
   readonly securityFindingsCount: number;
   readonly findingsSummary: ReducedFindingSummary[];

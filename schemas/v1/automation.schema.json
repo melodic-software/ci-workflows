@@ -456,7 +456,7 @@
         "enabled": { "type": "boolean" },
         "mode": {
           "enum": ["off", "advisory", "enforcing"],
-          "description": "`advisory` (the default) reports a spec-verify fail or hold in the verdict comment without failing the verdict; `enforcing` fails or holds it; `off` disables the stage."
+          "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
         },
         "skipPaths": {
           "type": "array",
