@@ -27,6 +27,7 @@ export {
   sanitizeInlineText,
   sanitizeLinkUrl,
   sanitizeMultilineText,
+  sanitizePlainTitle,
   stripBiDiControlChars,
   stripCodeFences,
   stripHtmlComments,

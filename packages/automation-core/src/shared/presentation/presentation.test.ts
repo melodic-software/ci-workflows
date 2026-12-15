@@ -391,6 +391,11 @@ for (const text of [
   "It closes **#12**",
   "close GH-12",
   "Fix https://github.com/acme/demo/issues/12",
+  "_Fixes #12_",
+  "__Fixes__ #12",
+  "Fixes _#12_",
+  `Fixes${" ".repeat(40)}#12`,
+  "Fixes <b>#12</b>",
 ]) {
   test(`renderPrBriefing closes no issue named in its text: ${text}`, () => {
     const briefing = renderPrBriefing({
@@ -401,11 +406,21 @@ for (const text of [
     });
     assert.doesNotMatch(
       briefing,
-      /\b(?:closes?|fix(?:es)?|resolved)[:*\s]+\S*\d/iu,
+      /(?:closes?|fix(?:es)?|resolved)[^a-z\u200B\n]/iu,
     );
     assert.equal(briefing.replaceAll("\u200B", "").split(text).length, 5);
   });
 }
+
+test("renderPrBriefing shows character references as written", () => {
+  const briefing = renderPrBriefing({
+    summaryLines: ["Part of &#x23;12 and &num;12, a < b --> c"],
+    fixLines: [],
+    verificationLines: [],
+  });
+  assert.doesNotMatch(briefing, /&(?:#|num)/u);
+  assert.ok(briefing.includes("a < b --&gt; c"));
+});
 
 test("renderPrBriefing keeps its own closing references and plain text", () => {
   const briefing = renderPrBriefing({

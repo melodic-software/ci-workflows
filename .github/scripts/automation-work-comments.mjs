@@ -57,7 +57,7 @@ function isUneditedOrSelfEdited(comment, author) {
 export function selectReporterContextComments(rawComments, issueAuthor) {
   const reporter = readActor(issueAuthor);
   return rawComments.filter((comment) => {
-    const author = readActor(comment.author ?? comment.user);
+    const author = readActor(comment?.author ?? comment?.user);
     const isReporter =
       author.login !== "" &&
       author.type === reporter.type &&

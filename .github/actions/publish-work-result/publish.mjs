@@ -217,11 +217,11 @@ export async function publishWork({
         if (existing.data.length > 0) {
           prNumber = String(existing.data[0].number);
         } else {
-          const { sanitizeInlineText } = await import("#automation-core");
+          const { sanitizePlainTitle } = await import("#automation-core");
           const created = await prClient.rest.pulls.create({
             ...context.repo,
             title:
-              sanitizeInlineText(String(data.pr_title || "")) ||
+              sanitizePlainTitle(String(data.pr_title || "")) ||
               `feat: resolve issue #${env.SELECTED_ISSUE}`,
             head: env.BRANCH,
             base: env.DEFAULT_BRANCH || "main",

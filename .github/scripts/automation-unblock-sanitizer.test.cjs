@@ -54,8 +54,13 @@ test("the fallback comment sanitizer leaves no comment delimiter", async () => {
 
 test("the fallback comment leaves out token-shaped text, also at the cut", async () => {
   const token = `${"gh"}p_${"x".repeat(36)}`;
-  for (const pad of ["", "word ".repeat(96)]) {
-    const body = await fallbackBody({ UNBLOCK_SUMMARY: `${pad}${token}` });
+  for (const summary of [
+    token,
+    `${"word ".repeat(96)}${token}`,
+    `Bearer\n${"x".repeat(36)}`,
+    token.replace("_", "_\u200B"),
+  ]) {
+    const body = await fallbackBody({ UNBLOCK_SUMMARY: summary });
     assert.ok(!body.includes("xxxx"));
   }
 });

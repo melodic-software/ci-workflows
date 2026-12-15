@@ -25,11 +25,12 @@ const comment = (author, body, overrides = {}) => ({
 });
 
 const LANES = [
-  ["triage", "automation-work-triage-ops.mjs", "stageWorkTriageContext"],
+  ["triage", "automation-work-triage-ops.mjs", "stageWorkTriageContext", "0"],
   [
     "explore and research",
     "automation-investigation-ops.mjs",
     "stageInvestigationContext",
+    "1",
   ],
 ];
 
@@ -161,9 +162,23 @@ for (const lane of LANES) {
       ...many,
     ]);
     assert.equal(shown.length, 30);
+    assert.equal(shown[0], lane[3]);
     assert.equal(notShown, 2);
   });
 }
+
+test("explore and research get the details of a comment", async () => {
+  const { comments } = await stage(LANES[1], [comment(REPORTER, "x")]);
+  assert.deepEqual(comments, [
+    {
+      id: 1,
+      author: "reporter",
+      author_type: "User",
+      created_at: "2026-12-10T01:00:00Z",
+      body: "x",
+    },
+  ]);
+});
 
 test("triage still checks every comment for an earlier run", async () => {
   const { dedupFile } = await stage(LANES[0], [comment(OUTSIDER, "text")]);
@@ -230,10 +245,12 @@ test("the work lane escapes the agent's pull request title", async () => {
   };
   await publish("fix: greet @someone\nand more");
   await publish("fix(core): keep plain titles");
+  await publish("fix(parser): handle --> in input");
   await publish(undefined);
   assert.deepEqual(titles, [
     "fix: greet @​someone and more",
     "fix(core): keep plain titles",
+    "fix(parser): handle --> in input",
     "feat: resolve issue #7",
   ]);
 });

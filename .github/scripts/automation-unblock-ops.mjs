@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
@@ -50,8 +51,11 @@ export function countPushFailuresForHead(comments, headSha) {
 }
 
 export function sanitizeFallback(value, maxLen) {
-  return redactSensitiveTokens(String(value || ""))
-    .replace(/[\r\n]+/gu, " ")
+  const line = stripBiDiControlChars(String(value || "")).replace(
+    /[\r\n]+/gu,
+    " ",
+  );
+  return redactSensitiveTokens(line)
     .replace(/`/gu, "'")
     .replace(/@/gu, "@\u200B")
     .replace(/</gu, "&lt;")

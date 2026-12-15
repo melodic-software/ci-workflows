@@ -2,9 +2,11 @@ import { normalizeEmDashes, sanitizeInlineText } from "./sanitizer.ts";
 
 export const MAX_PR_BRIEFING_LINES = 40;
 const CLOSING_LINE_RESERVE = 2;
-/** A GitHub closing keyword followed by an issue or pull request reference. */
 const CLOSING_KEYWORD =
-  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(?=[^\w\n]{0,20}(?:#\d|gh-\d|[\w.-]{1,100}\/[\w.-]{1,100}#\d|https?:\/\/[^\s/]{1,100}\/[^\s/]{1,100}\/[^\s/]{1,100}\/(?:issues|pull)\/\d))/giu;
+  /(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?![a-z0-9])/giu;
+const ISSUE_REFERENCE = /#\d|gh-\d|\/(?:issues|pull)\/\d/iu;
+/** A character reference such as `&#x23;`, other than the two the sanitizer writes. */
+const CHARACTER_REFERENCE = /&(?=#|(?!lt;|gt;)[a-z][a-z0-9]{1,30};)/giu;
 
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];
@@ -20,10 +22,16 @@ export interface PrBriefingInput {
 
 /** Clean one line of text. Only `closingRefs` may close an issue, so split closing keywords. */
 function cleanLine(line: string): string {
-  return sanitizeInlineText(line).replaceAll(
-    CLOSING_KEYWORD,
-    (word) => `${word[0]}\u200B${word.slice(1)}`,
+  const clean = sanitizeInlineText(line).replaceAll(
+    CHARACTER_REFERENCE,
+    "&\u200B",
   );
+  return ISSUE_REFERENCE.test(clean)
+    ? clean.replaceAll(
+        CLOSING_KEYWORD,
+        (word) => `${word[0]}\u200B${word.slice(1)}`,
+      )
+    : clean;
 }
 
 function formatClosingKeywords(
