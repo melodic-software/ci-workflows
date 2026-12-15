@@ -19,7 +19,6 @@ const MAX_COMMENT_BODY_CHARS = 4000;
 const TRUNCATION_SUFFIX = "\n...[truncated]";
 const INVESTIGATION_SUMMARY_MARKERS = [
   "<!-- automation-investigation-summary -->",
-  "<!-- factory-dossier-summary -->",
 ];
 const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 

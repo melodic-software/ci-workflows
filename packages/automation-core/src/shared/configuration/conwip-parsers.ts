@@ -6,7 +6,7 @@ import {
   readOptionalString,
 } from "./validators.ts";
 
-/** Parse CONWIP watermark overrides (`conwip` / `conveyor` section) cleanly. */
+/** Parse CONWIP watermark overrides (`conwip` section) cleanly. */
 export function parseConwipWatermarks(
   raw: unknown,
   base: ResolvedAutomationConfig["workAdmission"],

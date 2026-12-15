@@ -8,7 +8,7 @@ export interface ArchitectureBoundaryViolation {
   readonly rule:
     | "cross-slice-import"
     | "deep-parent-traversal"
-    | "legacy-factory-import"
+    | "legacy-package-import"
     | "oversized-module";
   readonly sourcePath: string;
   readonly detail: string;
@@ -57,12 +57,16 @@ function collectEdgeViolations(
       detail: `Disallowed deep relative traversal "${edge.targetSpecifier}" (use #shared/* alias)`,
     });
   }
-  if (edge.targetSpecifier.includes("factory-core")) {
+  if (
+    /(?:^|\/)packages\/(?!automation-core(?:\/|$))[^/]+/u.test(
+      edge.targetSpecifier,
+    )
+  ) {
     violations.push({
-      rule: "legacy-factory-import",
+      rule: "legacy-package-import",
       sourcePath: edge.sourcePath,
       line: edge.line,
-      detail: `automation-core must not import legacy factory-core "${edge.targetSpecifier}"`,
+      detail: `automation-core must not import external workspace package "${edge.targetSpecifier}"`,
     });
   }
   const sourceCap = extractCapabilityName(edge.sourcePath);
@@ -88,7 +92,7 @@ function collectEdgeViolations(
 
 /**
  * Purely evaluate architecture boundary rules (slice isolation, zero deep parent
- * traversals, zero legacy `factory-core` links, and `< 400 LOC` ceiling) over
+ * traversals, zero legacy workspace package links, and `< 400 LOC` ceiling) over
  * extracted edges and line counts.
  */
 export function evaluateArchitectureBoundaries(

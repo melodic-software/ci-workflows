@@ -33,7 +33,6 @@ export const BUNDLED_ROOT = path.resolve(
 export const CONFIG_PROBE_CANDIDATES = Object.freeze([
   DEFAULT_CONFIG_PATH,
   ".github/automation.json",
-  ".factory.json",
 ]);
 
 export interface StageDefaultSpec {
@@ -297,19 +296,22 @@ export function loadWorkspaceConfig(
       promotions: [],
     };
   }
-  const routing = applyVerifierRoutingPolicy(baseConfig.execution.stages, {
-    minimumTier: "balanced",
-  });
+  const verifierRouting = applyVerifierRoutingPolicy(
+    baseConfig.execution.stages,
+    {
+      minimumTier: "balanced",
+    },
+  );
   return {
     config: {
       ...baseConfig,
       execution: {
         ...baseConfig.execution,
-        stages: routing.stages,
+        stages: verifierRouting.stages,
       },
     },
     source: chosenSource,
-    promotions: routing.promotions.map((entry) => ({
+    promotions: verifierRouting.promotions.map((entry) => ({
       stage: entry.stageId,
       fromTier: entry.previousTier,
       toTier: entry.promotedTier,

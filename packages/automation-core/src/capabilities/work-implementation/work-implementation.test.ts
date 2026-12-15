@@ -67,7 +67,7 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
   assert.equal(classifyOpenPullRequestsForWip([]).occupiedSlotIds.size, 0);
 });
 
-test("work context drops untrusted comments and dual-reads failure markers", () => {
+test("work context drops untrusted comments and reads canonical failure markers", () => {
   const issue = normalizeGitHubIssueSnapshot({
     number: 77,
     title: "Implement pagination",
@@ -88,14 +88,18 @@ test("work context drops untrusted comments and dual-reads failure markers", () 
     normalizeGitHubIssueComment({
       id: 2,
       user: { login: "github-actions[bot]" },
-      body: "<!-- factory-work-failure -->\n<!-- factory-work-status:v1 sha=deadbeef -->\nPrevious attempt failed",
+      body: "<!-- automation-work-implementation -->\n<!-- automation-work-implementation:v1 sha=deadbeef attempt=1 reason=tests-failed -->\nPrevious attempt failed",
       created_at: "2026-12-13T01:00:00Z",
     }),
   ];
 
   const bundle = buildWorkContextBundle(issue, comments);
   assert.equal(bundle.trustedComments.length, 1);
-  assert.equal(parseLatestWorkFailureMarker(comments).found, true);
+  const failureMarker = parseLatestWorkFailureMarker(comments);
+  assert.equal(failureMarker.found, true);
+  assert.equal(failureMarker.source, "automation");
+  assert.equal(failureMarker.attempt, 1);
+  assert.equal(failureMarker.sha, "deadbeef");
 
   const card = renderWorkImplementationComment({
     workItemId: issue.id,

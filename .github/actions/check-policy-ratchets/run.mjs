@@ -22,7 +22,6 @@ const SKIP_PATH_PATTERN =
 const CONFIG_PROBE_ORDER = Object.freeze([
   "automation.json",
   ".github/automation.json",
-  ".factory.json",
 ]);
 
 /**
@@ -80,8 +79,8 @@ function collectGitBinaryPaths(rootDir, candidates) {
 }
 
 /**
- * Resolve config path honoring explicit input else probing `automation.json`,
- * `.github/automation.json`, and legacy `.factory.json`.
+ * Resolve config path honoring explicit input else probing `automation.json`
+ * and `.github/automation.json`.
  * @param {string} rootDir
  * @param {string | undefined} explicitPath
  * @returns {string}

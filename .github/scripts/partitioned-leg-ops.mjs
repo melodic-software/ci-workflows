@@ -116,7 +116,7 @@ export function readPartitionTelemetryRecords({
   const byPartition = new Map();
   const legRe = new RegExp(`^p(.+?)-${escapeRegExp(priorLeg)}$`, "u");
   const artifactRe = new RegExp(
-    `^(?:automation|factory)-otel-${escapeRegExp(stage)}-[ps](.+?)-${escapeRegExp(priorLeg)}-(\\d+)$`,
+    `^automation-otel-${escapeRegExp(stage)}-[ps](.+?)-${escapeRegExp(priorLeg)}-(\\d+)$`,
     "u",
   );
 
@@ -231,7 +231,7 @@ function hasCompletedStructuredOutput(
   { stage, partitionId, priorLeg, maxAttempt },
 ) {
   const re = new RegExp(
-    `^(?:automation|factory)-structured-output-${escapeRegExp(stage)}-[ps]${escapeRegExp(partitionId)}-${escapeRegExp(priorLeg)}-(\\d+)\\.json$`,
+    `^automation-structured-output-${escapeRegExp(stage)}-[ps]${escapeRegExp(partitionId)}-${escapeRegExp(priorLeg)}-(\\d+)\\.json$`,
     "u",
   );
   return files.some((fileName) => {

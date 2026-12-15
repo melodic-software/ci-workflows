@@ -1,7 +1,5 @@
 /**
  * Replace token-shaped text before it reaches a log excerpt, an artifact or a comment.
- * factory-core and automation-core must not import each other, so each has a copy of
- * this file. `.github/scripts/token-redaction.test.cjs` fails when the copies differ.
  */
 
 /** A word boundary, or the end of a JSON escape such as `\n` inside serialized text. */

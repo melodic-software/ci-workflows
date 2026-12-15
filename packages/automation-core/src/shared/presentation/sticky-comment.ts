@@ -59,7 +59,7 @@ export interface StickyCardInput {
 
 export interface StickyMarkerMatch {
   readonly found: boolean;
-  readonly source: "automation" | "factory" | "none";
+  readonly source: "automation" | "none";
   readonly markerTag?: string;
   readonly meta: Readonly<Record<string, string>>;
 }
@@ -73,15 +73,6 @@ const EXPANDED_OUTCOMES = new Set([
   "action-required",
   "changes-requested",
 ]);
-
-const LEGACY_CAPABILITY_MARKERS: Readonly<Record<string, readonly string[]>> = {
-  "review-pull-request": ["factory-pr-pipeline-verdict"],
-  "unblock-pull-request": ["factory-unblock-status"],
-  "work-triage": ["factory-intake-triage", "factory-dossier-handoff"],
-  "work-implementation": ["factory-work-status", "factory-work-failure"],
-  research: ["factory-research-status"],
-  exploration: ["factory-explore-status"],
-};
 
 /** Truncate a commit SHA or content hash to its short 7-character display prefix. */
 export function formatShortSha(sha: string): string {
@@ -150,34 +141,26 @@ function extractMatchingMarker(
   return { matched: true, meta: {} };
 }
 
-function buildProbeTags(capability?: string): readonly {
-  readonly tag: string;
-  readonly source: "automation" | "factory";
-}[] {
+function buildCanonicalTag(capability?: string): string | undefined {
   if (capability === undefined || capability.length === 0) {
-    return [];
+    return undefined;
   }
-  const legacyTags = LEGACY_CAPABILITY_MARKERS[capability] ?? [];
-  return [
-    { tag: `automation-${capability}`, source: "automation" },
-    ...legacyTags.map((tag) => ({ tag, source: "factory" as const })),
-  ];
+  return `automation-${capability}`;
 }
 
 function scanArbitraryMarker(lines: readonly string[]): StickyMarkerMatch {
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]?.trim() ?? "";
-    const match = /^<!-- ((automation|factory)-[a-z0-9-]+) -->$/.exec(line);
+    const match = /^<!-- (automation-[a-z0-9-]+) -->$/.exec(line);
     if (match?.[1] === undefined) {
       continue;
     }
     const tag = match[1];
-    const source = match[2] === "automation" ? "automation" : "factory";
     const metaRegex = new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
     const metaMatch = metaRegex.exec(lines[index + 1]?.trim() ?? "");
     return {
       found: true,
-      source,
+      source: "automation",
       markerTag: tag,
       meta: metaMatch?.[1] === undefined ? {} : parseMetaPairs(metaMatch[1]),
     };
@@ -185,54 +168,52 @@ function scanArbitraryMarker(lines: readonly string[]): StickyMarkerMatch {
   return { found: false, source: "none", meta: {} };
 }
 
-/** List every canonical or legacy sticky marker for a capability, in body order. */
+/** List every canonical sticky marker for a capability, in body order. */
 export function listStickyMarkers(
   body: string,
   capability: string,
 ): readonly StickyMarkerMatch[] {
+  const tag = buildCanonicalTag(capability);
+  if (tag === undefined) {
+    return [];
+  }
   const lines = body.split(/\r?\n/);
-  const probes = buildProbeTags(capability);
+  const markerLine = `<!-- ${tag} -->`;
+  const metaRegex = new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
   const matches: StickyMarkerMatch[] = [];
   lines.forEach((rawLine, index) => {
-    const line = rawLine.trim();
-    const probe = probes.find(({ tag }) => line === `<!-- ${tag} -->`);
-    if (probe === undefined) {
+    if (rawLine.trim() !== markerLine) {
       return;
     }
-    const metaRegex = new RegExp(`^<!-- ${probe.tag}:v1 ([^\\n]+) -->$`);
     const metaMatch = metaRegex.exec(lines[index + 1]?.trim() ?? "");
     matches.push({
       found: true,
-      source: probe.source,
-      markerTag: probe.tag,
+      source: "automation",
+      markerTag: tag,
       meta: metaMatch?.[1] === undefined ? {} : parseMetaPairs(metaMatch[1]),
     });
   });
   return matches;
 }
 
-/**
- * Dual-read sticky comment markers, checking canonical `automation-<capability>`
- * first and falling back to legacy Wave 1-2 `factory-*` markers.
- */
-export function dualReadStickyMarker(
+/** Read canonical `<!-- automation-<capability> -->` sticky comment markers. */
+export function readStickyMarker(
   body: string,
   capability?: string,
 ): StickyMarkerMatch {
   const lines = body.split(/\r?\n/);
-  if (capability === undefined || capability.length === 0) {
+  const tag = buildCanonicalTag(capability);
+  if (tag === undefined) {
     return scanArbitraryMarker(lines);
   }
-  for (const probe of buildProbeTags(capability)) {
-    const result = extractMatchingMarker(lines, probe.tag);
-    if (result.matched) {
-      return {
-        found: true,
-        source: probe.source,
-        markerTag: probe.tag,
-        meta: result.meta,
-      };
-    }
+  const result = extractMatchingMarker(lines, tag);
+  if (result.matched) {
+    return {
+      found: true,
+      source: "automation",
+      markerTag: tag,
+      meta: result.meta,
+    };
   }
   return { found: false, source: "none", meta: {} };
 }
@@ -242,7 +223,7 @@ export function parseStickyCardMeta(
   body: string,
   capability?: string,
 ): Readonly<Record<string, string>> {
-  return dualReadStickyMarker(body, capability).meta;
+  return readStickyMarker(body, capability).meta;
 }
 
 function renderLinksLine(links: readonly StickyCardLink[]): string | undefined {

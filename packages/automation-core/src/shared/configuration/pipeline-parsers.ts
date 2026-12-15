@@ -2,7 +2,6 @@ import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { parseRatchetConfig } from "./ratchet-parsers.ts";
 import type {
-  ConfigWarning,
   PipelineExecutionMode,
   Rejection,
   ResolvedAutomationConfig,
@@ -139,8 +138,6 @@ function parseStatefulVerification(
 export function parseChecksConfig(
   raw: unknown,
   rejections: Rejection[],
-  warnings: ConfigWarning[],
-  legacyMode = false,
 ): ResolvedAutomationConfig["checks"] {
   const defaults = DEFAULT_AUTOMATION_CONFIG.checks;
   if (raw === undefined) {
@@ -177,12 +174,7 @@ export function parseChecksConfig(
     rejections,
     mutation,
   );
-  const ratchets = parseRatchetConfig(
-    raw.ratchets,
-    rejections,
-    warnings,
-    legacyMode,
-  );
+  const ratchets = parseRatchetConfig(raw.ratchets, rejections);
   const customChecks = parseCustomChecks(raw.customChecks, rejections);
   const statefulVerification = parseStatefulVerification(
     raw.statefulVerification,

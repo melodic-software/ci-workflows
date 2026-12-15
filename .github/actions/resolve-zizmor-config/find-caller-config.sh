@@ -13,7 +13,7 @@ local_base=
 if [[ -n "$BASE_SHA" && "$(git rev-parse -q --verify 'HEAD^1^{commit}' || true)" == "$BASE_SHA" ]]; then
   local_base=1
 fi
-for candidate in .github/zizmor.yml .github/zizmor.yaml zizmor.yml zizmor.yaml; do
+for candidate in .github/zizmor.yaml .github/zizmor.yml zizmor.yaml zizmor.yml; do
   entry=
   if [[ -n "$local_base" ]]; then
     entry=$(git ls-tree "$BASE_SHA" -- "$candidate")

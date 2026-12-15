@@ -28,7 +28,7 @@ export interface DiffMutationSummaryReport {
 
 /**
  * Classify surviving mutants scoped strictly to changed PR diff hunks, without
- * imposing any brittle numeric kill-rate `%` gate (D5 / ADR retired `mutationMinKillRatePct`).
+ * imposing any brittle numeric kill-rate `%` gate (retired in favor of diff-scoped survivor classification).
  */
 export function buildDiffMutationSummaryReport(input: {
   readonly totalMutantsEvaluated: number;

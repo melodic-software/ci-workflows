@@ -1,6 +1,6 @@
 /**
- * Stage a JSON payload for `run-factory-core` `emit-telemetry` from environment variables.
- * Shared across `_agent-leg.yml` and `factory-pr-pipeline.yml` via `publish-stage-telemetry`.
+ * Stage a JSON payload for `run-automation-core` `emit-telemetry` from environment variables.
+ * Shared across active automation workflows via `publish-stage-telemetry`.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -34,16 +34,14 @@ function parseNonNegNumber(raw) {
   return Number.isFinite(value) && value >= 0 ? value : null;
 }
 
-function assignTelemetryContextFields(payload, env, isAutomationCore) {
+function assignTelemetryContextFields(payload, env) {
   const serverUrl =
     (env.GITHUB_SERVER_URL || "").trim().replace(/\/+$/u, "") ||
     "https://github.com";
   const repo = (env.GITHUB_REPOSITORY || "").trim();
   const repoBase = repo ? `${serverUrl}/${repo}` : serverUrl;
   const runId = encodeURIComponent((env.RUN_ID || "1").trim() || "1");
-  const defaultRunUrl = isAutomationCore
-    ? `${repoBase}/actions/runs/${runId}`
-    : "";
+  const defaultRunUrl = `${repoBase}/actions/runs/${runId}`;
   const runUrl = (env.RUN_URL || "").trim() || defaultRunUrl;
   if (runUrl) {
     payload.runUrl = runUrl;
@@ -53,7 +51,7 @@ function assignTelemetryContextFields(payload, env, isAutomationCore) {
   const entityId = (env.ENTITY_ID || "").trim();
   const entityKind = (env.ENTITY_KIND || "").trim();
   let derivedEntityUrl = explicitEntityUrl;
-  if (!derivedEntityUrl && isAutomationCore) {
+  if (!derivedEntityUrl) {
     if (entityId && entityKind === "pr") {
       derivedEntityUrl = `${repoBase}/pull/${encodeURIComponent(entityId)}`;
     } else if (entityId && entityKind === "issue") {
@@ -107,15 +105,13 @@ export function buildTelemetryPayload(env) {
       ? rawResult
       : "failure";
 
-  const isAutomationCore = env.CORE_ENGINE === "automation";
-  const stage = env.STAGE || (isAutomationCore ? "automation" : "factory");
+  const stage = env.STAGE || "automation";
   const capability = (env.CAPABILITY || env.LANE || env.STAGE || stage).trim();
   const payload = {
-    pipelineName:
-      env.PIPELINE_NAME || (isAutomationCore ? "automation" : "factory"),
+    pipelineName: env.PIPELINE_NAME || "automation",
     taskName: env.TASK_NAME || capability || "stage",
     stage,
-    ...(isAutomationCore ? { capability } : { lane: capability }),
+    capability,
     taskResult,
     parentTraceparent: env.PARENT_TRACEPARENT || "",
     runId: env.RUN_ID || "1",
@@ -139,10 +135,7 @@ export function buildTelemetryPayload(env) {
   }
   if (env.FAILURE_CLASS) {
     payload.failureClass = env.FAILURE_CLASS;
-  } else if (
-    env.PIPELINE_NAME === "agent-leg" ||
-    env.PIPELINE_NAME === "run-agent-stage"
-  ) {
+  } else if (env.PIPELINE_NAME === "run-agent-stage") {
     payload.failureClass = null;
   }
   const rawHandoff = (env.HANDOFF || "").trim();
@@ -169,7 +162,7 @@ export function buildTelemetryPayload(env) {
   if (env.ENTITY_ID) {
     payload.entityId = env.ENTITY_ID;
   }
-  assignTelemetryContextFields(payload, env, isAutomationCore);
+  assignTelemetryContextFields(payload, env);
   if (env.CREDENTIAL) {
     payload.credentialSecretName = env.CREDENTIAL;
   }

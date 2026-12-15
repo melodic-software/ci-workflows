@@ -1,6 +1,6 @@
 /**
  * Pure zero-I/O target planning and result evaluation for Loop 3 `code-tidying`.
- * Generalizes periodic codebase upkeep cleanly across arbitrary repo layouts
+ * Generalizes periodic codebase tidying cleanly across arbitrary repo layouts
  * without hardcoding repository-specific directories.
  */
 
@@ -125,7 +125,7 @@ function selectPeriodicAreas(input: PlanTidyTargetsInput): TidyTargetPlan {
     mode: "periodic-area",
     reason:
       selectedTargets.length > 0
-        ? `Selected ${selectedTargets.length} periodic upkeep area(s)`
+        ? `Selected ${selectedTargets.length} periodic tidying area(s)`
         : skippedCooldownAreas.length > 0
           ? "All candidate areas are paused by failure circuit breaker"
           : "No eligible areas available for code tidying",
