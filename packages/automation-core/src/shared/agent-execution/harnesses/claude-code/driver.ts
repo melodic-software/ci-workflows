@@ -40,13 +40,17 @@ export const READ_BLOCKED_ROOTS = Object.freeze([
   "/srv",
 ]);
 
+function resolveDir(dir: string): string {
+  return fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
+}
+
+function isInside(child: string, parent: string): boolean {
+  const c = resolveDir(child);
+  return c === parent || c.startsWith(`${parent}/`);
+}
+
 function underReadBlockedRoot(dir: string): boolean {
-  const resolved = fs.existsSync(dir)
-    ? fs.realpathSync(dir)
-    : path.resolve(dir);
-  return READ_BLOCKED_ROOTS.some(
-    (root) => resolved === root || resolved.startsWith(`${root}/`),
-  );
+  return READ_BLOCKED_ROOTS.some((root) => isInside(dir, root));
 }
 
 function assertRunnerTempReadBlocked(): void {
@@ -65,14 +69,6 @@ function assertRunnerTempReadBlocked(): void {
   );
 }
 
-function isInside(child: string, parent: string): boolean {
-  const resolve = (dir: string) =>
-    fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
-  const c = resolve(child);
-  const p = resolve(parent);
-  return c === p || c.startsWith(`${p}/`);
-}
-
 /** On a GitHub Actions runner, harness state goes under `RUNNER_TEMP` so the read block covers it. */
 function harnessTempBase(): string | undefined {
   const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
@@ -81,30 +77,24 @@ function harnessTempBase(): string | undefined {
     : undefined;
 }
 
-/**
- * Sandboxed `denyRead` entries for the runner install root (`.credentials`, `.runner`, `_diag`).
- * A root under a read-blocked root needs none. A root holding the workspace cannot be denied whole,
- * so the read block refuses it.
- */
-export function runnerRootDenyRead(params: {
-  readonly runnerRoot: string | undefined;
-  readonly workingDir: string;
-  readonly blockOutsideReads: boolean;
-}): readonly string[] {
-  const { runnerRoot } = params;
-  if (runnerRoot === undefined || underReadBlockedRoot(runnerRoot)) {
+const RUNNER_ROOT_SECRET_ENTRIES = Object.freeze([
+  ".credentials",
+  ".credentials_rsaparams",
+  ".runner",
+  ".env",
+  ".path",
+  ".setup_info",
+  "_diag",
+]);
+
+/** Sandboxed `denyRead` entries for the runner install root's existing registration and log files. */
+export function runnerRootDenyRead(runnerRoot: string | undefined): string[] {
+  if (runnerRoot === undefined) {
     return [];
   }
-  if (isInside(params.workingDir, runnerRoot)) {
-    if (params.blockOutsideReads) {
-      throw new SecurityGuardError(
-        "RUNNER_ROOT_OUTSIDE_READ_BLOCK",
-        `claude-code driver refuses blockOutsideReads with the sandbox on while the runner install root (${runnerRoot}) holds the workspace and is outside ${READ_BLOCKED_ROOTS.join(", ")}`,
-      );
-    }
-    return [];
-  }
-  return [runnerRoot];
+  return RUNNER_ROOT_SECRET_ENTRIES.map((entry) =>
+    path.join(runnerRoot, entry),
+  ).filter((entryPath) => fs.existsSync(entryPath));
 }
 
 function sanitizeClaudeOutputSchema(
@@ -194,151 +184,169 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
 
     const sandboxEnabled = invocation.sandbox.mode !== "external";
     const onActions = process.env.GITHUB_ACTIONS === "true";
-    const denyRead =
-      sandboxEnabled && onActions
-        ? runnerRootDenyRead({
-            runnerRoot: findRunnerInstallRoot(),
-            workingDir: invocation.workingDir,
-            blockOutsideReads: invocation.blockOutsideReads === true,
-          })
-        : [];
+    let runnerRoot = input.runnerInstallRoot;
+    if (runnerRoot === undefined && sandboxEnabled && onActions) {
+      runnerRoot = findRunnerInstallRoot();
+      if (runnerRoot === undefined && process.platform === "linux") {
+        process.stderr.write(
+          "::warning::claude-code driver found no Runner.Worker ancestor; sandboxed commands are not denied the runner install root's registration files\n",
+        );
+      }
+    }
     const layout = createIsolatedHomeLayout(
       input.tempRootDir ?? harnessTempBase(),
     );
-    if (
-      invocation.blockOutsideReads &&
-      sandboxEnabled &&
-      onActions &&
-      !underReadBlockedRoot(layout.rootDir)
-    ) {
-      layout.cleanup();
-      throw new SecurityGuardError(
-        "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
-        `claude-code driver refuses blockOutsideReads with the sandbox on while its harness root (${layout.rootDir}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read its MCP and settings files`,
+    try {
+      if (
+        invocation.blockOutsideReads &&
+        sandboxEnabled &&
+        onActions &&
+        !underReadBlockedRoot(layout.rootDir)
+      ) {
+        throw new SecurityGuardError(
+          "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
+          `claude-code driver refuses blockOutsideReads with the sandbox on while its harness root (${layout.rootDir}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read its MCP and settings files`,
+        );
+      }
+      const stage = invocation.stage ?? "execution";
+      const subset = buildHarnessManifestSubset({
+        harness: "claude-code",
+        stage,
+        model: invocation.model,
+        maxTurns: invocation.maxTurns,
+        allowedTools: resolveToolsForHarness(
+          invocation.allowedTools,
+          "claude-code",
+        ),
+        allowedEffects,
+        hasOutputSchema:
+          input.jsonSchema !== undefined ||
+          invocation.jsonSchemaPath !== undefined,
+        pluginDirs: invocation.pluginDirs,
+        skills: invocation.skills,
+      });
+      const manifestPath = layout.writeFile(
+        "home/.claude/manifest.json",
+        JSON.stringify(subset, null, 2),
       );
-    }
-    const stage = invocation.stage ?? "execution";
-    const subset = buildHarnessManifestSubset({
-      harness: "claude-code",
-      stage,
-      model: invocation.model,
-      maxTurns: invocation.maxTurns,
-      allowedTools: resolveToolsForHarness(
-        invocation.allowedTools,
-        "claude-code",
-      ),
-      allowedEffects,
-      hasOutputSchema:
-        input.jsonSchema !== undefined ||
-        invocation.jsonSchemaPath !== undefined,
-      pluginDirs: invocation.pluginDirs,
-      skills: invocation.skills,
-    });
-    const manifestPath = layout.writeFile(
-      "home/.claude/manifest.json",
-      JSON.stringify(subset, null, 2),
-    );
-    const allowedDomains = [
-      ...new Set([
-        "github.com",
-        "api.github.com",
-        ...invocation.sandbox.allowNetworkHosts,
-      ]),
-    ];
-    const settingsPath = layout.writeFile(
-      "home/.claude/settings.json",
-      JSON.stringify(
-        {
-          disableAllHooks: true,
-          cleanupPeriodDays: 1,
-          ...(sandboxEnabled
-            ? {
-                sandbox: {
-                  enabled: true,
-                  allowUnsandboxedCommands: false,
-                  failIfUnavailable: true,
-                  network: { allowedDomains },
-                  ...(denyRead.length > 0
-                    ? { filesystem: { denyRead: [...denyRead] } }
-                    : {}),
-                },
-              }
-            : {}),
-          permissions: {
-            defaultMode: invocation.permissionMode ?? "acceptEdits",
-            ...(invocation.blockOutsideReads
-              ? { blockReadsOutsideWorkingDirectories: true }
+      const allowedDomains = [
+        ...new Set([
+          "github.com",
+          "api.github.com",
+          ...invocation.sandbox.allowNetworkHosts,
+        ]),
+      ];
+      const mcpEntries = selectMcpServersForStage({
+        servers: input.mcpServers,
+        stage,
+        mcpSecrets: input.mcpSecrets,
+        allowInsecureLocalHttp: input.allowInsecureLocalHttp,
+      });
+      const mcpResult = writeMcpConfigForHarness({
+        harness: "claude-code",
+        layout,
+        entries: mcpEntries,
+      });
+
+      const settingsRelativePath = "home/.claude/settings.json";
+      // Sandbox filesystem paths starting with `/` are absolute:
+      // https://code.claude.com/docs/en/settings-reference#sandbox-path-prefixes
+      const harnessRoot = fs.realpathSync(layout.rootDir);
+      const denyRead = [
+        ...[manifestPath, settingsRelativePath, mcpResult.configPath]
+          .filter((file): file is string => file !== undefined)
+          .map((file) =>
+            path.join(
+              harnessRoot,
+              path.relative(layout.rootDir, path.resolve(layout.rootDir, file)),
+            ),
+          ),
+        ...runnerRootDenyRead(runnerRoot),
+      ];
+      const settingsPath = layout.writeFile(
+        settingsRelativePath,
+        JSON.stringify(
+          {
+            disableAllHooks: true,
+            cleanupPeriodDays: 1,
+            ...(sandboxEnabled
+              ? {
+                  sandbox: {
+                    enabled: true,
+                    allowUnsandboxedCommands: false,
+                    failIfUnavailable: true,
+                    network: { allowedDomains },
+                    filesystem: { denyRead },
+                  },
+                }
               : {}),
+            permissions: {
+              defaultMode: invocation.permissionMode ?? "acceptEdits",
+              ...(invocation.blockOutsideReads
+                ? { blockReadsOutsideWorkingDirectories: true }
+                : {}),
+            },
           },
+          null,
+          2,
+        ),
+      );
+
+      const args = [
+        "-p",
+        "--verbose",
+        "--output-format",
+        "stream-json",
+        "--model",
+        invocation.model,
+        "--max-turns",
+        String(Math.max(1, Math.trunc(invocation.maxTurns))),
+        "--settings",
+        settingsPath,
+        "--strict-mcp-config",
+        "--restricted",
+      ];
+      if (mcpResult.configPath !== undefined) {
+        args.push("--mcp-config", mcpResult.configPath);
+      }
+
+      const schemaJsonText =
+        input.jsonSchema !== undefined
+          ? JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema))
+          : undefined;
+      pushOptionalClaudeFlags(args, input, schemaJsonText);
+
+      const discloseLimits = Object.freeze({ maxTurns: true });
+      const stdinText =
+        input.promptText +
+        formatLimitsNotice(discloseLimits, invocation.maxTurns);
+      const env = buildIsolatedDriverEnv({
+        baseEnv: input.baseEnv,
+        layout,
+        invocation,
+        driverVars: {
+          AUTOMATION_HARNESS_MANIFEST: manifestPath,
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
         },
-        null,
-        2,
-      ),
-    );
+      });
 
-    const mcpEntries = selectMcpServersForStage({
-      servers: input.mcpServers,
-      stage,
-      mcpSecrets: input.mcpSecrets,
-      allowInsecureLocalHttp: input.allowInsecureLocalHttp,
-    });
-    const mcpResult = writeMcpConfigForHarness({
-      harness: "claude-code",
-      layout,
-      entries: mcpEntries,
-    });
-
-    const args = [
-      "-p",
-      "--verbose",
-      "--output-format",
-      "stream-json",
-      "--model",
-      invocation.model,
-      "--max-turns",
-      String(Math.max(1, Math.trunc(invocation.maxTurns))),
-      "--settings",
-      settingsPath,
-      "--strict-mcp-config",
-      "--restricted",
-    ];
-    if (mcpResult.configPath !== undefined) {
-      args.push("--mcp-config", mcpResult.configPath);
+      return Object.freeze({
+        harness: "claude-code" as const,
+        transportKind: "process" as const,
+        command: "claude",
+        args: Object.freeze(args),
+        stdinText,
+        cwd: invocation.workingDir,
+        env,
+        isolatedHomeDir: layout.homeDir,
+        settingsFiles: Object.freeze([...layout.createdFiles]),
+        supportsNativeOutputSchema: true,
+        discloseLimits,
+        cleanup: () => layout.cleanup(),
+      });
+    } catch (error) {
+      layout.cleanup();
+      throw error;
     }
-
-    const schemaJsonText =
-      input.jsonSchema !== undefined
-        ? JSON.stringify(sanitizeClaudeOutputSchema(input.jsonSchema))
-        : undefined;
-    pushOptionalClaudeFlags(args, input, schemaJsonText);
-
-    const discloseLimits = Object.freeze({ maxTurns: true });
-    const stdinText =
-      input.promptText +
-      formatLimitsNotice(discloseLimits, invocation.maxTurns);
-    const env = buildIsolatedDriverEnv({
-      baseEnv: input.baseEnv,
-      layout,
-      invocation,
-      driverVars: {
-        AUTOMATION_HARNESS_MANIFEST: manifestPath,
-        CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
-      },
-    });
-
-    return Object.freeze({
-      harness: "claude-code" as const,
-      transportKind: "process" as const,
-      command: "claude",
-      args: Object.freeze(args),
-      stdinText,
-      cwd: invocation.workingDir,
-      env,
-      isolatedHomeDir: layout.homeDir,
-      settingsFiles: Object.freeze([...layout.createdFiles]),
-      supportsNativeOutputSchema: true,
-      discloseLimits,
-      cleanup: () => layout.cleanup(),
-    });
   },
 });

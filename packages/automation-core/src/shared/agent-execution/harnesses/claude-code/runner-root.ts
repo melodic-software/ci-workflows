@@ -13,6 +13,9 @@ export interface ProcReader {
 }
 
 const MAX_ANCESTORS = 64;
+// A self-updated runner links bin to bin.<version>, and /proc/<pid>/exe resolves the link:
+// https://github.com/actions/runner/blob/main/src/Misc/layoutbin/update.sh.template
+const RUNNER_BIN_DIR = /^bin(?:\.\d+(?:\.\d+)*)?$/u;
 
 export const linuxProcReader: ProcReader = Object.freeze({
   parentPid(pid: number): number | undefined {
@@ -34,18 +37,18 @@ export const linuxProcReader: ProcReader = Object.freeze({
   },
 });
 
-/** Walks the ancestors of `pid` to the `Runner.Worker` process and returns `<root>` of its `<root>/bin/Runner.Worker`. */
+/** Walks the ancestors of `pid` to the `Runner.Worker` process and returns `<root>` of its `<root>/bin[.<version>]/Runner.Worker`. */
 export function findRunnerInstallRoot(
   pid: number = process.pid,
   reader: ProcReader = linuxProcReader,
 ): string | undefined {
   let current: number | undefined = pid;
   for (let depth = 0; current !== undefined && depth < MAX_ANCESTORS; depth++) {
-    const exe = reader.executable(current);
+    const exe = reader.executable(current)?.replace(/ \(deleted\)$/u, "");
     if (
       exe !== undefined &&
       path.posix.basename(exe) === "Runner.Worker" &&
-      path.posix.basename(path.posix.dirname(exe)) === "bin"
+      RUNNER_BIN_DIR.test(path.posix.basename(path.posix.dirname(exe)))
     ) {
       return path.posix.dirname(path.posix.dirname(exe));
     }
