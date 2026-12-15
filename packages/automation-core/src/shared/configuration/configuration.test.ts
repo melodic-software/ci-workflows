@@ -528,3 +528,36 @@ test("execution.policy.blockedCapabilityTiers and execution.stageOverrides parse
     /execution\.policy/u,
   );
 });
+
+test("checks.ratchets.bidiUnicodeExclude parses string globs and defaults to empty", () => {
+  const defaulted = loadConfigStrict({ schemaVersion: 1 });
+  assert.deepEqual(defaulted.checks.ratchets.bidiUnicodeExclude, []);
+
+  const configured = loadConfigStrict({
+    schemaVersion: 1,
+    checks: {
+      ratchets: {
+        bidiUnicode: "error",
+        bidiUnicodeExclude: ["courses/**", "sources/**"],
+      },
+    },
+  });
+  assert.equal(configured.checks.ratchets.bidiUnicode, "error");
+  assert.deepEqual(configured.checks.ratchets.bidiUnicodeExclude, [
+    "courses/**",
+    "sources/**",
+  ]);
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: {
+          ratchets: {
+            bidiUnicodeExclude: "courses/**",
+          },
+        },
+      }),
+    /checks\.ratchets\.bidiUnicodeExclude/u,
+  );
+});

@@ -22,7 +22,7 @@ Policy ratchets in `packages/automation-core/src/capabilities/repository-checks/
 - **Workflow Hygiene (`maxInlineRunLines`, `maxInlineScriptLines`)**: Bounds multi-line shell and `actions/github-script` blocks so CI logic lives in tested modules.
 - **Complexity & Structure (`maxParams`, `noDeepParentTraversal`)**: Caps parameter counts (`<= 5` per ratchet configuration) and bans `3+` level `../` parent traversals.
 - **Test Integrity (`cantFailTests`)**: Flags zero-assertion, tautological, conditional-only, mock-only oracle, and focused `.only` test patterns across TS/JS, Python, C#, Go, Bash, and PowerShell.
-- **BiDi & UTF-8 Safety (`bidiUnicode`)**: Enforces all 10 hidden/BiDi codepoint rules and fatal UTF-8 validation while skipping verified binary paths.
+- **BiDi & UTF-8 Safety (`bidiUnicode`)**: Enforces all 10 hidden/BiDi codepoint rules and fatal UTF-8 validation while skipping verified binary paths and configured `bidiUnicodeExclude` globs.
 - **Mutation Reporting (Advisory Only)**: Diff-scoped surviving mutant counts (`evaluateDiffMutationReport`) are surfaced as advisory diagnostics and NEVER enforced via numeric percentage kill-rate thresholds.
 
 ## 3. Configuration Contract (`automation.json`)

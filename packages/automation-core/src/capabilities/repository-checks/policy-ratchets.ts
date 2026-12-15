@@ -54,6 +54,7 @@ export interface PolicyRatchetConfigInput {
   readonly maxInlineScriptLines?: number;
   readonly maxParams?: number;
   readonly bidiUnicode?: "off" | "warn" | "error";
+  readonly bidiUnicodeExclude?: readonly string[];
   readonly noDeepParentTraversal?: "off" | "warn" | "error";
   readonly cantFailTests?: "off" | "warn" | "error";
   readonly contextBudgetsKb?: Readonly<Record<string, number>>;
@@ -64,6 +65,7 @@ export interface ResolvedPolicyRatchetSettings {
   readonly maxInlineScriptLines: number;
   readonly maxParams: number;
   readonly bidiUnicode: "off" | "warn" | "error";
+  readonly bidiUnicodeExclude: readonly string[];
   readonly noDeepParentTraversal: "off" | "warn" | "error";
   readonly cantFailTests: "off" | "warn" | "error";
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
@@ -105,6 +107,8 @@ export function resolvePolicyRatchetSettings(
       overrides?.maxInlineScriptLines ?? DEFAULT_RATCHETS.maxInlineScriptLines,
     maxParams: overrides?.maxParams ?? DEFAULT_RATCHETS.maxParams,
     bidiUnicode: overrides?.bidiUnicode ?? DEFAULT_RATCHETS.bidiUnicode,
+    bidiUnicodeExclude:
+      overrides?.bidiUnicodeExclude ?? DEFAULT_RATCHETS.bidiUnicodeExclude,
     noDeepParentTraversal:
       overrides?.noDeepParentTraversal ??
       DEFAULT_RATCHETS.noDeepParentTraversal,
@@ -228,6 +232,7 @@ export function evaluatePolicyRatchets(
       input.files,
       ratchets.bidiUnicode,
       input.gitBinaryPaths,
+      ratchets.bidiUnicodeExclude,
     ),
     budgetFindings: evaluateContextBudgets(
       input.files,
