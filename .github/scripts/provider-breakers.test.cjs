@@ -35,8 +35,11 @@ const configStepOf = (file) =>
     .find((step) => step.with?.command === "resolve-config");
 
 /** Runs a command of the core action; returns its outputs and its step summary. */
-function runCore(command, env, stage = "") {
+function runCore(command, env, stage = "", config = undefined) {
   const dir = makeTemporaryDirectory("provider-breakers-");
+  if (config !== undefined) {
+    fs.writeFileSync(path.join(dir, "automation.json"), JSON.stringify(config));
+  }
   const files = {
     GITHUB_OUTPUT: path.join(dir, "output"),
     GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
@@ -80,12 +83,12 @@ for (const file of LANES) {
   test(`${file} starts as before while its provider is on`, () => {
     const unset = resolve({});
     for (const value of ["", "false"]) {
-      const env = Object.fromEntries(BREAKERS.map((b) => [b, value]));
+      const off = resolve(Object.fromEntries(BREAKERS.map((b) => [b, value])));
       assert.equal(
-        resolve(env).raw.replaceAll(/ghadelimiter_\S+/gu, ""),
+        off.raw.replaceAll(/ghadelimiter_\S+/gu, ""),
         unset.raw.replaceAll(/ghadelimiter_\S+/gu, ""),
       );
-      assert.equal(resolve(env).summary, unset.summary);
+      assert.equal(off.summary, unset.summary);
     }
     const others = resolve({
       OPENAI_PROVIDER_DISABLED: "true",
@@ -130,25 +133,140 @@ test("the breaker follows the provider that the stage would use", () => {
   }
 });
 
-/** Every step of a lane's jobs that needs the stage to be enabled, and every later job. */
-test("a lane that does not start claims nothing and posts nothing", () => {
-  for (const file of LANES) {
+test("the breaker follows the provider that automation.json sets for the stage", () => {
+  const config = { stages: { "code-review": { provider: "codex" } } };
+  for (const name of BREAKERS) {
+    const { output } = runCore(
+      "resolve-config",
+      { [name]: "true" },
+      "code-review",
+      config,
+    );
+    assert.equal(
+      output("stage-enabled"),
+      String(name !== "OPENAI_PROVIDER_DISABLED"),
+      name,
+    );
+  }
+});
+
+const STAGE_ON = "steps.config.outputs.stage-enabled == 'true'";
+const ISSUE_SELECTED = "steps.allocate.outputs.selected-issue != ''";
+const ENABLED = ".outputs.enabled == 'true'";
+const SELECTED = ".outputs.selected-issue != ''";
+const SHOULD_RUN = ".outputs.should-run == 'true'";
+const HAS_PARTITIONS = ".outputs.partition-count != ''";
+/** The condition on each step after the configuration that gets a token or runs a script, and on each later job. */
+const GATES = {
+  "explore.yml": {
+    steps: Array(3).fill("steps.plan.outputs.run-explore == 'true'"),
+    jobs: {
+      "explore-issue": ".outputs.run-explore == 'true'",
+      "publish-investigation": ENABLED,
+    },
+  },
+  "implement-work-item.yml": {
+    steps: [STAGE_ON, STAGE_ON, ...Array(3).fill(ISSUE_SELECTED)],
+    jobs: {
+      "implement-issue": SELECTED,
+      "push-work": SELECTED,
+      "publish-work": SELECTED,
+    },
+  },
+  "research.yml": {
+    steps: Array(3).fill("steps.plan.outputs.run-research == 'true'"),
+    jobs: {
+      "research-issue": ".outputs.run-research == 'true'",
+      "publish-investigation": ENABLED,
+    },
+  },
+  "run-agent-stage.yml": { steps: [], jobs: { "run-stage": ENABLED } },
+  "run-mutation-tests.yml": {
+    steps: [STAGE_ON],
+    jobs: {
+      "generate-mutants": ENABLED,
+      "build-mutation-partitions": ENABLED,
+      "run-mutation-partition": HAS_PARTITIONS,
+      "resolve-survivor-triage": HAS_PARTITIONS,
+      "triage-survivors": ".outputs.diff-survivors-count != ''",
+      "publish-mutation-report": ENABLED,
+    },
+  },
+  "scan-architecture.yml": {
+    steps: [STAGE_ON],
+    jobs: { "run-scan": ENABLED, "publish-proposals": ENABLED },
+  },
+  "simplify-code.yml": {
+    steps: [STAGE_ON, STAGE_ON],
+    jobs: { "simplify-code": SHOULD_RUN, "publish-simplification": SHOULD_RUN },
+  },
+  "tidy-code.yml": {
+    steps: [STAGE_ON, STAGE_ON],
+    jobs: { "tidy-code": SHOULD_RUN, "publish-tidying": SHOULD_RUN },
+  },
+  "triage-work-item.yml": {
+    steps: [STAGE_ON],
+    jobs: { "triage-work-item": ENABLED, "apply-triage": ENABLED },
+  },
+  "unblock-pull-request.yml": {
+    steps: [STAGE_ON, "steps.evaluate.outputs.unblock-eligible == 'true'"],
+    jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
+  },
+};
+const PLANS_ONLY = "automation-investigation-plan-phases.sh";
+const isRequired = (condition, gate) =>
+  !condition.includes("||") && condition.includes(gate);
+
+test("the gates cover every lane that runs an agent", () => {
+  assert.deepEqual(Object.keys(GATES), LANES);
+});
+
+for (const [file, gates] of Object.entries(GATES)) {
+  test(`${file} gets no token and runs no later job unless it starts`, () => {
     const jobs = jobsOf(file);
     const [first] = Object.values(jobs);
-    const ids = first.steps.map(({ id }) => id);
-    const after = first.steps.slice(ids.indexOf("config") + 1);
-    for (const step of after) {
-      const changesState =
-        /request-lane-token|run-automation-script/u.test(step.uses ?? "") &&
-        !/investigation-plan/u.test(step.with?.script ?? "");
-      if (changesState) {
-        assert.match(
-          step.if ?? "",
-          /stage-enabled == 'true'|steps\.(?:plan|allocate|evaluate|precheck)\.outputs/u,
-          `${file}: ${step.name}`,
-        );
-      }
+    const at = first.steps.findIndex(({ id }) => id === "config");
+    const conditions = first.steps
+      .slice(at + 1)
+      .filter(({ uses, with: inputs }) => {
+        const acts = /request-lane-token|run-automation-script/u.test(uses);
+        return acts && inputs?.script !== PLANS_ONLY;
+      })
+      .map((step) => step.if ?? "");
+    assert.equal(conditions.length, gates.steps.length);
+    for (const [index, gate] of gates.steps.entries()) {
+      assert.ok(isRequired(conditions[index], gate), conditions[index]);
     }
+    for (const [job, gate] of Object.entries(gates.jobs)) {
+      assert.ok(isRequired(jobs[job].if, gate), `${job}: ${jobs[job].if}`);
+    }
+  });
+}
+
+test("a disabled exploration or research plans nothing", () => {
+  for (const [label, expected] of [
+    ["needs-exploration", "run-explore"],
+    ["needs-research", "run-research"],
+  ]) {
+    const plan = (enabled) => {
+      const file = path.join(makeTemporaryDirectory("plan-phases-"), "output");
+      execFileSync("bash", [path.join(__dirname, PLANS_ONLY)], {
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_OUTPUT: file,
+          ISSUE_NUMBER: "7",
+          COMMAND_LABEL: label,
+          STAGE_ENABLED: enabled,
+          INVESTIGATION_ENABLED: enabled,
+        },
+      });
+      return fs
+        .readFileSync(file, "utf8")
+        .split("\n")
+        .filter((line) => line.endsWith("=true"));
+    };
+    assert.deepEqual(plan("false"), []);
+    assert.deepEqual(plan("true"), ["enabled=true", `${expected}=true`]);
   }
 });
 
@@ -197,7 +315,16 @@ test("each review stage is switched off by its own provider and by the automatio
   assert.deepEqual(off({ ANTHROPIC_OFF: "true" }), stages);
   assert.deepEqual(off({ ORG_ON: "false" }), stages);
   assert.deepEqual(off({ REPO_ON: "false" }), stages);
-  assert.deepEqual(off({ SPEC_PROV: "codex", OPENAI_OFF: "true" }), ["spec"]);
+  for (const provider of [
+    "codex",
+    "Codex ",
+    "openai-compatible",
+    "openai-compatible-http",
+  ]) {
+    assert.deepEqual(off({ SPEC_PROV: provider, OPENAI_OFF: "true" }), [
+      "spec",
+    ]);
+  }
   assert.deepEqual(off({ SPEC_PROV: "codex", ANTHROPIC_OFF: "true" }), [
     "code",
     "sec",

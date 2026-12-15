@@ -122,9 +122,7 @@ for (const [value, counts] of SWITCH_VALUES) {
     test(`the credential checks count ${hasKey} for ${provider} only when the key is used, switch ${shown}`, () => {
       const env = { [hasKey]: "true", ...switchedTo("METERED_ON", value) };
       assert.equal(stageHasKey(provider, env), String(counts));
-      if (provider !== "openai-compatible") {
-        assert.equal(reviewHasKey(provider, env), String(counts));
-      }
+      assert.equal(reviewHasKey(provider, env), String(counts));
     });
   }
 
@@ -191,20 +189,57 @@ for (const [value, counts] of SWITCH_VALUES) {
 
 test("every step that gets a provider API key also gets the switch", () => {
   const workflows = path.join(__dirname, "../workflows");
-  const steps = fs
-    .readdirSync(workflows)
-    .filter((file) => file.endsWith(".yml"))
-    .flatMap((file) => Object.values(jobsOf(file) ?? {}))
+  const switchesOf = (file) =>
+    Object.values(jobsOf(file) ?? {})
+      .flatMap(({ steps }) => steps ?? [])
+      .filter(({ env }) =>
+        /secrets\.(?:OPENAI|GEMINI)_API_KEY/u.test(JSON.stringify(env ?? {})),
+      )
+      .map(({ name, env }) => [
+        file,
+        name,
+        Object.keys(env).filter(
+          (key) => env[key] === `\${{ vars.METERED_API_KEYS_ENABLED }}`,
+        ),
+      ]);
+  assert.deepEqual(
+    fs
+      .readdirSync(workflows)
+      .filter((file) => file.endsWith(".yml"))
+      .flatMap(switchesOf),
+    [
+      [
+        "_execute-agent.yml",
+        "Ensure provider CLI and credential",
+        ["METERED_API_KEYS_ENABLED"],
+      ],
+      [
+        "_execute-agent.yml",
+        "Invoke headless agent adapter",
+        ["METERED_API_KEYS_ENABLED"],
+      ],
+      [
+        "review-pull-request.yml",
+        "Check configured switches and credentials",
+        ["METERED_ON"],
+      ],
+      [
+        "run-agent-stage.yml",
+        "Evaluate credential and lane switches",
+        ["METERED_ON"],
+      ],
+    ],
+  );
+});
+
+test("the agent step gets a paid key only while the switch is on", () => {
+  const { env } = Object.values(jobsOf("_execute-agent.yml"))
     .flatMap(({ steps }) => steps ?? [])
-    .filter(({ env }) =>
-      /secrets\.(?:OPENAI|GEMINI)_API_KEY/u.test(JSON.stringify(env ?? {})),
-    );
-  assert.equal(steps.length, 4);
-  for (const { name, env } of steps) {
+    .find(({ id }) => id === "adapter");
+  for (const name of ["OPENAI_API_KEY", "GEMINI_API_KEY"]) {
     assert.equal(
-      env.METERED_API_KEYS_ENABLED ?? env.METERED_ON,
-      `\${{ vars.METERED_API_KEYS_ENABLED }}`,
-      name,
+      env[name],
+      `\${{ vars.METERED_API_KEYS_ENABLED == 'true' && secrets.${name} || '' }}`,
     );
   }
 });

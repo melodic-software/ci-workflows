@@ -8,23 +8,29 @@ import type { EffectiveSwitches } from "./switches.ts";
 import type { Rejection, StageExecutionConfig } from "./types.ts";
 
 /**
- * Whether the provider's circuit breaker is on. The lanes set no address for
- * `openai-compatible`, so it calls OpenAI.
+ * The variable of the provider's circuit breaker when it is on. The lanes set
+ * no address for `openai-compatible`, so it calls OpenAI.
  */
-export function isProviderDisabled(
+export function activeBreaker(
   provider: string,
   switches: EffectiveSwitches,
-): boolean {
+): string | undefined {
   switch (provider) {
     case "anthropic":
-      return switches.anthropicProviderDisabled;
+      return switches.anthropicProviderDisabled
+        ? "ANTHROPIC_PROVIDER_DISABLED"
+        : undefined;
     case "openai":
     case "openai-compatible":
-      return switches.openaiProviderDisabled;
+      return switches.openaiProviderDisabled
+        ? "OPENAI_PROVIDER_DISABLED"
+        : undefined;
     case "google":
-      return switches.googleProviderDisabled;
+      return switches.googleProviderDisabled
+        ? "GOOGLE_PROVIDER_DISABLED"
+        : undefined;
     default:
-      return false;
+      return undefined;
   }
 }
 
@@ -49,7 +55,7 @@ export function validateStageModel(
     });
     return;
   }
-  if (isProviderDisabled(catalogEntry.provider, switches)) {
+  if (activeBreaker(catalogEntry.provider, switches) !== undefined) {
     rejections.push({
       path: `stages.${stageId}.model`,
       message: `Provider "${catalogEntry.provider}" for model "${catalogEntry.id}" is disabled by environment switch`,

@@ -14,7 +14,7 @@ fi
 prov_off() {
   case "${1:-}" in
     claude | anthropic | claude-code) REPLY="${ANTHROPIC_OFF:-false}" ;;
-    codex | openai | codex-cli) REPLY="${OPENAI_OFF:-false}" ;;
+    codex | openai | codex-cli | openai-compatible | openai-compatible-http) REPLY="${OPENAI_OFF:-false}" ;;
     gemini | google | gemini-cli) REPLY="${GOOGLE_OFF:-false}" ;;
     *) REPLY="false" ;;
   esac
@@ -33,7 +33,7 @@ has_cred_for() {
     return 0
   fi
   case "${1:-}" in
-    codex | openai | codex-cli) has_paid_key "${HAS_OPENAI_KEY:-}" ;;
+    codex | openai | codex-cli | openai-compatible | openai-compatible-http) has_paid_key "${HAS_OPENAI_KEY:-}" ;;
     gemini | google | gemini-cli) has_paid_key "${HAS_GEMINI_KEY:-}" ;;
     custom-command) REPLY="${HAS_CUSTOM:-false}" ;;
     *)
@@ -46,9 +46,12 @@ has_cred_for() {
   esac
 }
 
-code_prov="${CODE_PROV:-}"
-sec_prov="${SEC_PROV:-}"
-spec_prov="${SPEC_PROV:-}"
+read -r code_prov <<<"${CODE_PROV:-}"
+read -r sec_prov <<<"${SEC_PROV:-}"
+read -r spec_prov <<<"${SPEC_PROV:-}"
+code_prov="${code_prov,,}"
+sec_prov="${sec_prov,,}"
+spec_prov="${spec_prov,,}"
 
 prov_off "$code_prov"
 code_prov_off="$REPLY"
