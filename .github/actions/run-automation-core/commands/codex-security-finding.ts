@@ -18,10 +18,10 @@ export async function recordCodexSecurityFinding(params: {
   readonly expectedBotUserId: number;
   readonly expectedBotLogin: string;
 }): Promise<string> {
-  const list = await fetchPullRequestList(
-    params.read,
-    `pulls/${params.read.prNumber}/comments`,
-  );
+  const read = () =>
+    fetchPullRequestList(params.read, `pulls/${params.read.prNumber}/comments`);
+  const first = await read();
+  const list = first.ok ? first : await read();
   const items = list.ok ? list.items : [];
   const found = items.some(
     ({ user, body, original_commit_id: commit }) =>
