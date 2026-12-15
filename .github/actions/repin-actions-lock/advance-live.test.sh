@@ -70,11 +70,10 @@ live_checkout="$(git ls-remote https://github.com/actions/checkout refs/tags/v7 
   fail "actions/checkout@v7 must have moved past $old_checkout, got '$live_checkout'"
 
 cd "$target"
-RELOCK_COMMAND=advance \
-  RELOCK_VERSION="$(yq '.inputs.version.default' "$script_dir/action.yml")" \
-  RELOCK_SHA256="$(yq '.inputs.sha256.default' "$script_dir/action.yml")" \
-  RUNNER_TEMP="$tmp" GITHUB_PATH="$tmp/path" GITHUB_OUTPUT="$tmp/output" \
-  RUNNER_OS="${RUNNER_OS:-Linux}" RUNNER_ARCH="${RUNNER_ARCH:-X64}" \
+RELOCK_VERSION="$(yq '.inputs.version.default' "$script_dir/action.yml")" \
+RELOCK_SHA256="$(yq '.inputs.sha256.default' "$script_dir/action.yml")" \
+RUNNER_TEMP="$tmp" GITHUB_PATH="$tmp/path" GITHUB_OUTPUT="$tmp/output" \
+RUNNER_OS="${RUNNER_OS:-Linux}" RUNNER_ARCH="${RUNNER_ARCH:-X64}" \
   bash "$script_dir/relock.sh"
 
 grep -q '^changed=true$' "$tmp/output" || fail "expected changed=true"

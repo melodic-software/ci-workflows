@@ -323,7 +323,6 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/repin-actions-lock
         with:
-          command: advance
           path: .target
           token: ${{ github.token }}
 

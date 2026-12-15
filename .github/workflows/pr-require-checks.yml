@@ -505,9 +505,6 @@ jobs:
           - name: Test the apply-claude-managed-settings drop-in
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/apply-claude-managed-settings/*.test.cjs
-          - name: Test the repin-actions-lock relock and publish-pr commands
-            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
-            run: bash .github/scripts/maintenance-repin-actions-lock.test.sh
           - name: Test repin-actions-lock's advance with the pinned gh-actions-lock
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' && fromJSON(needs.detect-changes.outputs.results || '{}')['repin-actions-lock'] != 'false' }}
             env:
