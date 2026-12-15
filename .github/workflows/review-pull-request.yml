@@ -796,7 +796,7 @@ jobs:
           task-result: ${{ steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure' }}
           entity-kind: pr
           entity-id: ${{ inputs.pr-number }}
-          verify-hold: ${{ steps.publish.outputs.verify-hold }}
+          verify-hold: ${{ steps.publish.outputs.verify-hold == 'true' || steps.publish.outputs.pipeline-outcome == 'hold' }}
           parent-traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
           artifact-name: automation-otel-review-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: review-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
