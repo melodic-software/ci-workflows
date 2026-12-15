@@ -83,13 +83,15 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
 }
 
 function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
-  const match = /^#{1,4}\s+acceptance\s+criteria\b[^\n]*\n([\s\S]*)/imu.exec(
+  const match = /^(#{1,4})\s+acceptance\s+criteria\b[^\n]*\n([\s\S]*)/imu.exec(
     body,
   );
   if (!match) {
     return false;
   }
-  const section = (match[1] ?? "").split(/\n#{1,4}\s/u)[0] ?? "";
+  const level = (match[1] ?? "##").length;
+  const endHeading = new RegExp(`\\n#{1,${level}}\\s`, "u");
+  const section = (match[2] ?? "").split(endHeading)[0] ?? "";
   return /^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?\S/mu.test(section);
 }
 

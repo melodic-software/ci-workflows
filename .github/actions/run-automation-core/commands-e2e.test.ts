@@ -857,6 +857,31 @@ test("partition-pr-diff forwards specVerify skipPaths, escalateOn, and hasLinked
       payloadFile: riskWithCriteria,
     });
     assert.equal(runRes.outputs["spec-verify-skip"], "false");
+
+    const riskNestedCriteria = path.join(tmp, "risk-nested-ac.json");
+    await executeCommandAsync({
+      command: "partition-pr-diff",
+      workspaceDir: tmp,
+      payload: {
+        rawFile,
+        numstatFile,
+        patchFile: "",
+        requireFullPatches: false,
+        prNumber: 14,
+        headSha: "b".repeat(40),
+        title: "feat: nested criteria",
+        body: "## Acceptance Criteria\n\n### CLI\n\n- [ ] CLI exits 0\n\n## Notes\n- extra\n",
+        riskInputOutFile: riskNestedCriteria,
+      },
+    });
+    const nestedPayload = JSON.parse(readFileSync(riskNestedCriteria, "utf8"));
+    assert.equal(nestedPayload.hasLinkedIssueCriteria, true);
+    const nestedRes = await executeCommandAsync({
+      command: "score-merge-risk",
+      workspaceDir: tmp,
+      payloadFile: riskNestedCriteria,
+    });
+    assert.equal(nestedRes.outputs["spec-verify-skip"], "false");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
