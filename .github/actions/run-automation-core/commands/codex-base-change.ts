@@ -9,19 +9,16 @@ const BASE_CHANGE_EVENTS = new Set([
   "automatic_base_change_succeeded",
 ]);
 
-/**
- * Time of a pull request's latest base change; empty when there was none.
- * Null, with the reason in `error`, when it could not be read.
- */
-export async function fetchBaseChangedAt(
+async function fetchBaseChangedAt(
   params: PullRequestReadParams,
 ): Promise<{ readonly at: string | null; readonly error: string }> {
-  const list = await fetchPullRequestList(
-    params,
-    `issues/${params.prNumber}/events`,
-  );
+  const read = () =>
+    fetchPullRequestList(params, `issues/${params.prNumber}/events`);
+  const first = await read();
+  const list = first.ok ? first : await read();
   if (!list.ok) return { at: null, error: list.error };
-  if (!list.complete) return { at: null, error: "too many events" };
+  if (!list.complete)
+    return { at: null, error: "not every event could be read" };
   let latest = "";
   for (const { event, created_at: at } of list.items) {
     if (!BASE_CHANGE_EVENTS.has(String(event))) continue;
@@ -33,10 +30,17 @@ export async function fetchBaseChangedAt(
   return { at: latest, error: "" };
 }
 
-/** Pass the base change time on to the step that reduces the verdicts. */
-export function recordBaseChangedAt(
+/**
+ * Read the time of a pull request's latest base change and pass it on to the step that
+ * reduces the verdicts. Empty when there was none, null when it could not be read.
+ */
+export async function readBaseChangedAt(
+  params: PullRequestReadParams,
   payloadFile: string | undefined,
-  baseChangedAt: string | null,
-): void {
-  addCodexFallbackFields(payloadFile, { baseChangedAt });
+  warn: (message: string) => void,
+): Promise<string | null> {
+  const { at, error } = await fetchBaseChangedAt(params);
+  if (at === null) warn(`Could not read base changes: ${error}`);
+  addCodexFallbackFields(payloadFile, { baseChangedAt: at });
+  return at;
 }

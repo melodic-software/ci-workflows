@@ -74,7 +74,7 @@ type FetchFailure = {
   readonly error: string;
 };
 
-/** Read every page of a pull request's list; `complete` is false when the page limit ended it. */
+/** Read a pull request's list; `complete` is false when not every page could be read. */
 export async function fetchPullRequestList(
   params: PullRequestReadParams,
   resource: string,
@@ -120,7 +120,10 @@ export async function fetchPullRequestList(
         );
       }
       const nextUrl = parseNextLink(response.headers?.get?.("link") ?? null);
-      url = nextUrl && isSameOrigin(apiBaseUrl, nextUrl) ? nextUrl : null;
+      if (nextUrl && !isSameOrigin(apiBaseUrl, nextUrl)) {
+        return { ok: true, items, complete: false };
+      }
+      url = nextUrl;
     } catch (error) {
       return {
         ok: false,

@@ -15,10 +15,7 @@ import {
   evaluateCodexFallbackWaitStep,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import {
-  fetchBaseChangedAt,
-  recordBaseChangedAt,
-} from "./codex-base-change.ts";
+import { readBaseChangedAt } from "./codex-base-change.ts";
 import {
   fetchPrComments,
   type NormalizedComment,
@@ -152,7 +149,8 @@ export async function handleAwaitCodexFallback(
 
   let comments: NormalizedComment[] = [];
   const localRequestBodies: string[] = [];
-  let baseChangedAt: string | null = null;
+  const canAskAgain = Boolean(payload.isSameRepo);
+  let baseChangedAt: string | null | undefined;
   let requestPostedAtMs: number | null = null;
   let polls = 0;
   let requestsPosted = 0;
@@ -194,12 +192,12 @@ export async function handleAwaitCodexFallback(
     }
 
     comments = fetched.comments;
-    if (baseChangedAt === null) {
-      const baseChange = await fetchBaseChangedAt(readParams);
-      baseChangedAt = baseChange.at;
-      if (baseChangedAt === null) {
-        warn(`Could not read base changes: ${baseChange.error}`);
-      }
+    if (baseChangedAt === undefined) {
+      baseChangedAt = await readBaseChangedAt(
+        readParams,
+        ctx.payloadFile,
+        warn,
+      );
     }
 
     if (codexProviderDisabled) {
@@ -229,11 +227,14 @@ export async function handleAwaitCodexFallback(
         ...(requestAckGraceMs !== undefined ? { requestAckGraceMs } : {}),
         expectedBotUserId,
         expectedBotLogin,
-        baseChangedAt: baseChangedAt ?? undefined,
+        baseChangedAt: canAskAgain ? (baseChangedAt ?? undefined) : undefined,
       });
 
       if (decision.action === "done") {
         waitReason = decision.reason ?? "done";
+        if (polls > 1) {
+          await readBaseChangedAt(readParams, ctx.payloadFile, warn);
+        }
         done = true;
         break;
       }
@@ -268,6 +269,5 @@ export async function handleAwaitCodexFallback(
   }
 
   writeCommentsFile(commentsFile, comments);
-  recordBaseChangedAt(ctx.payloadFile, baseChangedAt);
   return formatWaitResult(waitReason, polls, requestsPosted, comments.length);
 }

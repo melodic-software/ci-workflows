@@ -12,6 +12,11 @@ const CODEX_REVIEW_STATE_REGEX =
   /<!--\s*codex-review-state:v1\s([\s\S]*?)-->/gu;
 const CODEX_REVIEW_SUMMARY_START_REGEX =
   /^<!--\s*codex-pull-request-review-summary\s*-->\s*<!--\s*codex-review-state:v1\s[\s\S]*?-->/u;
+const CODEX_REVIEW_LANES = ["code-review", "security-review"] as const;
+const CODEX_CODE_REVIEW_ROW_REGEX =
+  /^\| \S+ \*\*Code Review\*\* \| \S+ \*\*(\w+)\*\*(?: since)? <relative-time datetime="([^"]+)">/mu;
+const CODEX_SECURITY_REVIEW_ROW_REGEX =
+  /^\| \S+ \*\*Security Review\*\* \| \S+ \*\*(\w+)\*\*(?: since)? <relative-time datetime="([^"]+)">/mu;
 const CODEX_CLEAN_SECURITY_RECEIPT_REGEX =
   /^<!--\s*codex-review-receipt:v1\s*-->\s*#+ [^\n\w]*Codex Security Review[^\S\n]*\n\s*Security review completed\. No security issues were found in this pull request\.\s+\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/u;
 const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
@@ -48,13 +53,15 @@ export interface CodexBodyParseResult {
   readonly error: string;
 }
 
+export type CodexReviewLane = "code-review" | "security-review";
+
 export interface CodexStateExtractionResult {
   readonly ok: boolean;
   readonly state: CodexReviewState | null;
   readonly reason: string;
   readonly commentId: number | string | null;
-  /** The newest result is older than the latest base change, or may be. */
-  readonly outdated?: boolean | undefined;
+  /** The reviews in this state that aren't known to be newer than the latest base change. */
+  readonly outdated?: readonly CodexReviewLane[] | undefined;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -189,6 +196,15 @@ function commentTimestampMs(comment: CodexCommentInput): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function isTimeAfterBaseChange(
+  timeMs: number | null,
+  baseChangedAt: string | null | undefined,
+): boolean {
+  if (baseChangedAt === undefined || baseChangedAt === "") return true;
+  const changedMs = baseChangedAt === null ? NaN : Date.parse(baseChangedAt);
+  return (timeMs ?? NaN) > changedMs;
+}
+
 /**
  * Whether a comment is newer than the pull request's latest base change.
  * `baseChangedAt` is empty or undefined when there is nothing to compare with, and null when
@@ -198,9 +214,30 @@ export function isAfterBaseChange(
   comment: CodexCommentInput,
   baseChangedAt: string | null | undefined,
 ): boolean {
-  if (baseChangedAt === undefined || baseChangedAt === "") return true;
-  const changedMs = baseChangedAt === null ? NaN : Date.parse(baseChangedAt);
-  return (commentTimestampMs(comment) ?? NaN) > changedMs;
+  return isTimeAfterBaseChange(commentTimestampMs(comment), baseChangedAt);
+}
+
+/**
+ * Like `isAfterBaseChange` for one review. Both reviews share the summary comment and its
+ * time, so this reads the review's own row, which must show the same status as the state.
+ */
+function isReviewAfterBaseChange(
+  body: string,
+  state: CodexReviewState | null,
+  lane: CodexReviewLane,
+  baseChangedAt: string | null | undefined,
+): boolean {
+  const [review, row] =
+    lane === "code-review"
+      ? [state?.code_review, CODEX_CODE_REVIEW_ROW_REGEX.exec(body)]
+      : [state?.security_review, CODEX_SECURITY_REVIEW_ROW_REGEX.exec(body)];
+  const isOwnRow =
+    CODEX_REVIEW_SUMMARY_START_REGEX.test(body) &&
+    row?.[1]?.toLowerCase() === review?.status;
+  return isTimeAfterBaseChange(
+    isOwnRow ? Date.parse(row?.[2] ?? "") : null,
+    baseChangedAt,
+  );
 }
 
 /**
@@ -235,6 +272,7 @@ export function extractCodexReviewStates(params: {
     return a.index - b.index;
   });
 
+  const { baseChangedAt } = params;
   const states: CodexStateExtractionResult[] = [];
   let summaryEnd = 0;
   for (const { comment } of trusted.reverse()) {
@@ -250,9 +288,10 @@ export function extractCodexReviewStates(params: {
           state,
           reason: error,
           commentId,
-          outdated:
-            states.length === 0 &&
-            !isAfterBaseChange(comment, params.baseChangedAt),
+          outdated: CODEX_REVIEW_LANES.filter(
+            (lane) =>
+              !isReviewAfterBaseChange(body, state, lane, baseChangedAt),
+          ),
         }),
       );
     }

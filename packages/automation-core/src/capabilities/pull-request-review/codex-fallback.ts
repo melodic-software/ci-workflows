@@ -328,7 +328,9 @@ function rejectReviewState(
       );
     }
   }
-  return extracted.outdated ? reject("older than the base change") : undefined;
+  return extracted.outdated?.includes(params.lane)
+    ? reject("older than the base change")
+    : undefined;
 }
 
 /**

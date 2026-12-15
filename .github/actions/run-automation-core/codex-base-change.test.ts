@@ -25,6 +25,7 @@ const LIMIT = [
 
 const reduce = new Map(PR_VERDICT_COMMANDS).get("reduce-pr-verdicts");
 
+const SUMMARY_ID = 1000;
 type Findings = boolean | null;
 const review = (unresolved: Findings, status = "completed") => ({
   commit_sha: HEAD_SHA,
@@ -39,18 +40,45 @@ const comment = (user: typeof CODEX, body: string, minute: number) => ({
   created_at: at(0),
   updated_at: at(minute),
 });
+interface Reviewed {
+  readonly unresolved?: Findings;
+  readonly status?: string;
+  readonly minute?: number;
+}
+const row = (label: string, { status = "completed", minute = 0 }: Reviewed) => {
+  const shown = {
+    completed: "✅ **Completed**",
+    running: "🔄 **Running** since",
+  }[status];
+  return `| ${label} | ${shown} <relative-time datetime="${at(minute)}">${at(minute)}</relative-time> | \`aaaaaaa\` | Manual request |`;
+};
+const stateOf = (code: Reviewed, security: Reviewed) => {
+  const [c, s] = [code, security].map(({ unresolved = false, status }) =>
+    review(unresolved, status),
+  );
+  return `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: c, security_review: s })} -->`;
+};
+/** Codex edits one summary comment in place; each review's row has its own time. */
 const codexSummary = (
   minute: number,
-  code: Findings = false,
-  security: Findings = code,
-) =>
-  comment(
+  code: Reviewed = {},
+  security: Reviewed = code,
+) => ({
+  ...comment(
     CODEX,
-    `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(
-      { code_review: review(code), security_review: review(security) },
-    )} -->`,
+    [
+      "<!-- codex-pull-request-review-summary -->",
+      stateOf(code, security),
+      "",
+      "| Review | Status | Commit | Trigger |",
+      "| --- | --- | --- | --- |",
+      row("📝 **Code Review**", { minute, ...code }),
+      row("🔒 **Security Review**", { minute, ...security }),
+    ].join("\n"),
     minute,
-  );
+  ),
+  id: SUMMARY_ID,
+});
 const receipt = (minute: number) =>
   comment(
     CODEX,
@@ -67,8 +95,11 @@ const changed = (minute: number, event = "base_ref_changed") => ({
 interface World {
   readonly comments: readonly ReturnType<typeof comment>[];
   readonly events?: readonly (readonly object[])[];
-  readonly eventsStatus?: number;
-  readonly answer?: ReturnType<typeof comment>;
+  readonly eventsFail?: number;
+  readonly nextHost?: string;
+  readonly isSameRepo?: boolean;
+  readonly answers?: readonly ReturnType<typeof comment>[];
+  readonly lateEvents?: readonly object[];
 }
 
 async function runReview(t: TestContext, world: World) {
@@ -96,33 +127,44 @@ async function runReview(t: TestContext, world: World) {
       commentsFile: path.join(dir, "comments.json"),
       codeLegOutcomes: LIMIT,
       securityLegOutcomes: LIMIT,
-      isSameRepo: true,
-      degradation: { isSameRepo: true },
+      isSameRepo: world.isSameRepo ?? true,
+      degradation: { isSameRepo: world.isSameRepo ?? true },
     }),
   );
   const posted: string[] = [];
-  const comments = [...world.comments];
+  let comments = [...world.comments];
   const pages = world.events ?? [[]];
   let clock = 0;
+  let eventReads = 0;
   const fetchImpl = async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       const { body } = JSON.parse(String(init.body)) as { body: string };
       posted.push(body);
       if (posted.length > 4) clock = Number.MAX_SAFE_INTEGER;
       comments.push(comment(OUR_BOT, body, 50));
-      if (world.answer && posted.length === 2) comments.push(world.answer);
+      const answer = world.answers?.[posted.length - 1];
+      if (answer) {
+        comments = comments.filter(({ id }) => id !== SUMMARY_ID);
+        comments.push(answer);
+      }
       return Response.json({}, { status: 201 });
     }
     const { pathname, searchParams } = new URL(url);
     if (pathname.endsWith("/comments")) return Response.json(comments);
     assert.equal(pathname, "/repos/octo/repo/issues/1/events");
+    eventReads += 1;
+    if (eventReads <= (world.eventsFail ?? 0)) {
+      return Response.json({}, { status: 500 });
+    }
+    if (world.lateEvents && eventReads > 1) {
+      return Response.json(world.lateEvents);
+    }
     const page = Number(searchParams.get("page") ?? 1);
     return Response.json(pages[page - 1] ?? [], {
-      status: world.eventsStatus ?? 200,
       headers:
         page < pages.length
           ? {
-              link: `<https://api.example.test${pathname}?page=${page + 1}>; rel="next"`,
+              link: `<${world.nextHost ?? "https://api.example.test"}${pathname}?page=${page + 1}>; rel="next"`,
             }
           : {},
     });
@@ -144,6 +186,7 @@ async function runReview(t: TestContext, world: World) {
   return {
     posted,
     comments,
+    eventReads,
     baseChangedAt: payload.codexFallback.baseChangedAt,
     code: result.codeVerdict,
     security: result.securityVerdict,
@@ -186,10 +229,94 @@ test("a new Codex answer after the base change counts", async (t) => {
   const run = await runReview(t, {
     comments: [...ourRequests(10), codexSummary(20)],
     events: [[changed(30)]],
-    answer: codexSummary(55),
+    answers: [
+      codexSummary(52, { minute: 20 }, { minute: 51, status: "running" }),
+      codexSummary(56, { minute: 56 }, { minute: 55 }),
+    ],
   });
   assert.deepEqual(run.posted, REQUESTS);
   assert.deepEqual([run.code, run.security], ["pass", "pass"]);
+});
+
+test("a result from before the base change doesn't count because the other review is new", async (t) => {
+  const codeOnly = await runReview(t, {
+    comments: [codexSummary(35, { minute: 35 }, { minute: 20 })],
+    events: [[changed(30)]],
+  });
+  assert.deepEqual(codeOnly.posted, [SECURITY_REQUEST]);
+  assert.deepEqual([codeOnly.code, codeOnly.security], ["pass", "skip"]);
+
+  const securityOnly = await runReview(t, {
+    comments: [codexSummary(20)],
+    events: [[changed(30)]],
+    answers: [codexSummary(52, { minute: 20 }, { minute: 52 })],
+  });
+  assert.deepEqual(securityOnly.posted, REQUESTS);
+  assert.deepEqual(
+    [securityOnly.code, securityOnly.security],
+    ["skip", "pass"],
+  );
+});
+
+test("a review that was already running at the base change is requested again", async (t) => {
+  const running = { minute: 20, status: "running" };
+  const run = await runReview(t, {
+    comments: [codexSummary(40, running)],
+    events: [[changed(30)]],
+  });
+  assert.deepEqual(run.posted, REQUESTS);
+  const started = await runReview(t, {
+    comments: [codexSummary(40, { ...running, minute: 35 })],
+    events: [[changed(30)]],
+  });
+  assert.deepEqual(started.posted, []);
+});
+
+for (const [name, newer] of [
+  ["quotes a clean state", stateOf({}, {})],
+  ["quotes a whole summary", `Note\n\n${codexSummary(40).body}`],
+  ["has no review rows", codexSummary(40).body.split("\n\n")[0] ?? ""],
+  [
+    "has rows with another status",
+    codexSummary(40).body.replaceAll("✅ **Completed**", "❌ **Failed**"),
+  ],
+  [
+    "has rows without a time",
+    codexSummary(40).body.replaceAll(at(40), "recently"),
+  ],
+] as const) {
+  test(`an older result doesn't count when a newer Codex comment ${name}`, async (t) => {
+    const run = await runReview(t, {
+      comments: [codexSummary(20), comment(CODEX, newer, 40)],
+      events: [[changed(30)]],
+    });
+    assert.deepEqual(run.posted, REQUESTS);
+    assert.deepEqual([run.code, run.security], ["skip", "skip"]);
+  });
+}
+
+test("a fork isn't asked for again after a base change", async (t) => {
+  for (const comments of [[codexSummary(20)], ourRequests(10)]) {
+    const run = await runReview(t, {
+      comments,
+      events: [[changed(30)]],
+      answers: [codexSummary(55), codexSummary(55)],
+      isSameRepo: false,
+    });
+    assert.deepEqual(run.posted, []);
+    assert.deepEqual([run.code, run.security], ["fail", "fail"]);
+  }
+});
+
+test("a base change during the wait counts", async (t) => {
+  const run = await runReview(t, {
+    comments: [],
+    answers: [codexSummary(52), codexSummary(52)],
+    lateEvents: [changed(53)],
+  });
+  assert.equal(run.eventReads, 2);
+  assert.equal(run.baseChangedAt, at(53));
+  assert.deepEqual([run.code, run.security], ["skip", "skip"]);
 });
 
 test("the latest of several base changes counts, on every page", async (t) => {
@@ -214,9 +341,11 @@ for (const [name, code, security, verdicts] of [
 ] as const) {
   test(`an older open finding in ${name} still fails, without a new request`, async (t) => {
     const run = await runReview(t, {
-      comments: [...ourRequests(10), codexSummary(20, code, security)],
+      comments: [
+        codexSummary(20, { unresolved: code }, { unresolved: security }),
+      ],
       events: [[changed(30)]],
-      answer: codexSummary(55),
+      answers: [codexSummary(55), codexSummary(55)],
     });
     assert.deepEqual([run.code, run.security], verdicts);
     assert.deepEqual(run.posted, []);
@@ -224,14 +353,14 @@ for (const [name, code, security, verdicts] of [
 }
 
 test("with an open finding, a request from before the base change still counts", async (t) => {
-  const open = codexSummary(20, null, true);
+  const open = codexSummary(20, { unresolved: null }, { unresolved: true });
   const run = await runReview(t, {
     comments: [
       ...ourRequests(10),
       { ...open, body: open.body.replace(HEAD_SHA, "b".repeat(40)) },
     ],
     events: [[changed(30)]],
-    answer: codexSummary(55),
+    answers: [codexSummary(55), codexSummary(55)],
   });
   assert.deepEqual([run.code, run.security], ["skip", "fail"]);
   assert.deepEqual(run.posted, []);
@@ -243,7 +372,7 @@ for (const [minute, verdict] of [
 ] as const) {
   test(`a security receipt at minute ${minute} gives ${verdict} for a base change at minute 30`, async (t) => {
     const run = await runReview(t, {
-      comments: [receipt(minute), codexSummary(40, false, null)],
+      comments: [receipt(minute), codexSummary(40, {}, { unresolved: null })],
       events: [[changed(30)]],
     });
     assert.deepEqual([run.code, run.security], ["pass", verdict]);
@@ -251,7 +380,11 @@ for (const [minute, verdict] of [
 }
 
 for (const [name, world] of [
-  ["the events can't be read", { eventsStatus: 500 }],
+  ["the events can't be read", { eventsFail: 2 }],
+  [
+    "the next page of events is on another host",
+    { events: [[], []], nextHost: "https://example.test" },
+  ],
   [
     "there are more events than are read",
     { events: Array.from({ length: 51 }, () => []) },
@@ -275,8 +408,17 @@ for (const [name, world] of [
 test("a Codex state without a review summary is called unreadable", async (t) => {
   const state = codexSummary(20);
   const run = await runReview(t, {
-    comments: [{ ...state, body: state.body.split("\n")[1] ?? "" }],
+    comments: [{ ...state, body: stateOf({}, {}) }],
   });
   assert.equal(run.reasons.length, 2);
   for (const reason of run.reasons) assert.match(reason, /could not be read$/u);
+});
+
+test("one failed read of the events is tried again", async (t) => {
+  const run = await runReview(t, {
+    comments: [codexSummary(20)],
+    eventsFail: 1,
+  });
+  assert.equal(run.baseChangedAt, "");
+  assert.deepEqual([run.code, run.security], ["pass", "pass"]);
 });
