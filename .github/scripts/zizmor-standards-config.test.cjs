@@ -138,7 +138,7 @@ test("under standards' config a planted third-party tag fails the lane", () => {
   assert.equal(result.status, 1, result.log);
   assert.match(
     result.log,
-    /zizmor config: \.github\/zizmor\.yml from melodic-software\/standards at [0-9a-f]{40}/u,
+    /zizmor config: \.github\/zizmor\.ya?ml from melodic-software\/standards at [0-9a-f]{40}/u,
   );
   assert.match(result.log, /title=zizmor unpinned-uses \(high\)/u);
 });
