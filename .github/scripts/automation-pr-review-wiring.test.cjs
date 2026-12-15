@@ -105,3 +105,19 @@ test("review-pull-request.yml and _commit-investigation.yml wire required payloa
   assert.equal(written.status, "pass");
   assert.match(written.metrics.botThreadsResolved, /invariant-protected: 2/u);
 });
+
+test("review-pull-request.yml always blocks reads outside the checkout on the code, security and spec legs", () => {
+  const reviewWf = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/review-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  for (const jobId of ["review-code", "review-security", "verify-spec"]) {
+    assert.equal(
+      reviewWf.jobs[jobId]?.with?.["block-outside-reads"],
+      true,
+      jobId,
+    );
+  }
+});

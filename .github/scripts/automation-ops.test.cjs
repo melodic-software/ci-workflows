@@ -241,6 +241,40 @@ test("stage-workflow-payload replaces inline node -e and sed standards YAML pars
   ]);
 });
 
+test("pr-plan-stages turns spec-verify off for every Dependabot review tier and leaves it on otherwise", async () => {
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const tmpDir = makeTemporaryDirectory("plan-stages-tier-");
+  const cases = [
+    ["review", "false", "true"],
+    ["review-required", "false", "true"],
+    ["manual-review", "false", "true"],
+    ["not-dependabot", "true", "false"],
+  ];
+  for (const [tier, expected, expectedSkip] of cases) {
+    const ghOut = path.join(tmpDir, `${tier}.out`);
+    fs.writeFileSync(ghOut, "", "utf8");
+    stageWorkflowPayload("pr-plan-stages", {
+      STAGE: "all",
+      CODE_EN: "true",
+      SEC_EN: "true",
+      SPEC_EN: "true",
+      MERGE_EN: "true",
+      SEC_SKIP: "false",
+      SPEC_SKIP: "false",
+      DEPENDABOT_TIER: tier,
+      DAG_PAYLOAD: path.join(tmpDir, `${tier}.json`),
+      GITHUB_OUTPUT: ghOut,
+    });
+    const outputs = fs.readFileSync(ghOut, "utf8");
+    for (const line of [
+      `run-spec-verify=${expected}`,
+      `spec-verify-skip=${expectedSkip}`,
+    ]) {
+      assert.match(outputs, new RegExp(`^${line}$`, "mu"), tier);
+    }
+  }
+});
+
 test("the unblock context holds the prompt and only shortened, redacted job logs", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const { executeCommandAsync } = await import(

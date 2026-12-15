@@ -177,7 +177,8 @@ export function runPrPayloadAction(kind, env = process.env) {
       env.DEPENDABOT_TIER === "auto-merge-candidate";
     const isReviewTier =
       env.DEPENDABOT_TIER === "review" ||
-      env.DEPENDABOT_TIER === "review-required";
+      env.DEPENDABOT_TIER === "review-required" ||
+      env.DEPENDABOT_TIER === "manual-review";
     const runCode =
       (stage === "all" || stage === "code-review") &&
       env.CODE_EN === "true" &&
