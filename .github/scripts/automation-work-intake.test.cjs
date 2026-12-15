@@ -1,7 +1,6 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { createHash } = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
@@ -27,19 +26,6 @@ const marked = (hour, __typename) => ({
   actor: { __typename },
   newValue: "agent-ready",
   issueField: WORK_STATUS,
-});
-const sha256 = (text) => createHash("sha256").update(text).digest("hex");
-const record = (title, body, overrides = {}) => ({
-  author: LANES,
-  lastEditedAt: null,
-  createdAt: at(2),
-  body: `<!-- issue-admission-record -->\n${JSON.stringify({
-    v: 1,
-    actor_id: 1,
-    title_sha256: sha256(title),
-    body_sha256: sha256(body),
-  })}`,
-  ...overrides,
 });
 const chatter = (count, author = OUTSIDER) =>
   Array.from({ length: count }, () => ({ author, body: "x" }));
@@ -165,63 +151,17 @@ const PICKERS = [
 const ROUTES = [{}, { EXPLICIT_ISSUE: "7" }];
 
 const BOT_MARKS = [
-  ["with a record of its text", true, {}],
-  ["without a record", false, { comments: [] }],
-  [
-    "with a record of another body",
-    false,
-    { comments: [record("Title", "Earlier body")] },
-  ],
-  [
-    "with a record of another title",
-    false,
-    { comments: [record("Earlier title", "Body")] },
-  ],
-  [
-    "with a record that someone else wrote",
-    false,
-    { comments: [record("Title", "Body", { author: OUTSIDER })] },
-  ],
-  [
-    "with a record by another account of the same name",
-    false,
-    {
-      comments: [
-        record("Title", "Body", { author: { ...LANES, databaseId: 1 } }),
-      ],
-    },
-  ],
-  [
-    "with an edited record",
-    false,
-    { comments: [record("Title", "Body", { lastEditedAt: at(3) })] },
-  ],
-  [
-    "with a broken record",
-    false,
-    {
-      comments: [
-        record("Title", "Body", {
-          body: "<!-- issue-admission-record -->\n{",
-        }),
-      ],
-    },
-  ],
+  ["alone", false, {}],
   [
     "that a person also marked",
     true,
-    { comments: [], events: [marked(3, "Bot"), marked(4, "User")] },
+    { events: [marked(3, "Bot"), marked(4, "User")] },
   ],
-  [
-    "by a member",
-    true,
-    { comments: [], author: MEMBER, authorAssociation: "MEMBER" },
-  ],
+  ["by a member", true, { author: MEMBER, authorAssociation: "MEMBER" }],
 ];
 const markedByBot = (overrides) =>
   readyIssue({
     events: [marked(3, "Bot")],
-    comments: [record("Title", "Body")],
     ...overrides,
   });
 
@@ -268,11 +208,6 @@ test("admission reads further comments only for an issue that is marked ready", 
 });
 
 test("the queries ask for the fields that the checks depend on", async () => {
-  const { ISSUE_CHANGES_QUERY } = await loadEsm("automation-issue-hold.mjs");
-  assert.match(
-    ISSUE_CHANGES_QUERY,
-    /comments\(last: 100\) \{ nodes \{ author \{ __typename \.\.\. on Bot \{ databaseId \} \} lastEditedAt body \} \}/u,
-  );
   const { WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY } = await loadEsm(
     "automation-work-queue.mjs",
   );

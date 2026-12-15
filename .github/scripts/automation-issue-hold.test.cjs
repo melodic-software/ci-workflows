@@ -58,7 +58,6 @@ const issueBy = (
     shown = body,
     lastEditedAt = null,
     events = [firstMarkedReady(3)],
-    moreEvents = false,
   },
 ) => ({
   number,
@@ -67,7 +66,6 @@ const issueBy = (
   bodyText: shown,
   lastEditedAt,
   timelineItems: {
-    pageInfo: { hasPreviousPage: moreEvents },
     nodes: events,
   },
   labels: { nodes: [] },
@@ -183,10 +181,6 @@ for (const [name, issue] of [
       lastEditedAt: at(4),
       events: [firstMarkedReady(3, BOT), markedReady(5, BOT)],
     }),
-  ],
-  [
-    "that only bots marked ready, with events GitHub left out",
-    issueBy(OUTSIDER, { events: [markedReady(3, BOT)], moreEvents: true }),
   ],
   [
     "with another field set to the same value",
