@@ -995,3 +995,74 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
   assert.match(String(switchStep?.run), /codex\|codex-cli\|openai/u);
   assert.match(String(switchStep?.run), /gemini\|gemini-cli\|google/u);
 });
+
+test("publishPrVerdict posts an advisory spec failure without failing the check, and still fails a blocking one", async () => {
+  const { publishPrVerdict } = await loadEsm("automation-pr-review-ops.mjs");
+  const dir = makeTemporaryDirectory("publish-verdict-advisory-");
+  const commentOut = path.join(dir, "comment.md");
+  fs.writeFileSync(commentOut, "verdict body", "utf8");
+  const run = async (reduced) => {
+    const created = [];
+    const failed = [];
+    await publishPrVerdict({
+      github: {
+        paginate: async () => [],
+        rest: {
+          issues: {
+            listComments: () => {},
+            createComment: async (args) => created.push(args),
+            updateComment: async () => {},
+          },
+        },
+      },
+      context: { repo: { owner: "o", repo: "r" }, payload: {} },
+      core: {
+        setOutput: () => {},
+        info: () => {},
+        warning: () => {},
+        setFailed: (message) => failed.push(message),
+      },
+      env: {
+        REDUCED_JSON: JSON.stringify(reduced),
+        CTX_RESULT: "failure",
+        PR_NUMBER: "7",
+        COMMENT_OUT: commentOut,
+        COMMENTS_FILE: "",
+        HEAD_SHA: "a".repeat(40),
+      },
+    });
+    return { created, failed };
+  };
+  try {
+    const advisory = await run({
+      codeVerdict: "skip",
+      securityVerdict: "skip",
+      specStatus: "fail",
+      pipelineOutcome: "pass",
+      shouldSetFailed: false,
+      failureReasons: [],
+      holdReasons: [],
+      advisoryReasons: [
+        "spec-verify failed criteria check (advisory: does not block)",
+      ],
+    });
+    assert.equal(advisory.created.length, 1);
+    assert.deepEqual(advisory.failed, []);
+
+    const blocking = await run({
+      codeVerdict: "skip",
+      securityVerdict: "skip",
+      specStatus: "fail",
+      pipelineOutcome: "fail",
+      shouldSetFailed: true,
+      failureReasons: ["spec-verify failed criteria check"],
+      holdReasons: [],
+      advisoryReasons: [],
+    });
+    assert.equal(blocking.created.length, 1);
+    assert.equal(blocking.failed.length, 1);
+    assert.match(blocking.failed[0], /spec-verify failed criteria check/u);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

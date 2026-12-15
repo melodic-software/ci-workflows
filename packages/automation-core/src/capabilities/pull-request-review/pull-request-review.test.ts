@@ -420,3 +420,77 @@ test("PR readiness, frontier, DAG planner, and pipeline runner compose cleanly",
   });
   assert.equal(res.ok, true);
 });
+
+test("advisory spec-verify mode reports a spec failure without failing the verdict; enforcing and unset modes still block", () => {
+  const unverifiableSpec = (specMode: string | undefined) =>
+    reducePrPipelineVerdicts({
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: false,
+      runSecurityReview: false,
+      runSpecVerify: true,
+      specEnabled: true,
+      specSkip: false,
+      ...(specMode === undefined ? {} : { specMode }),
+      partitions: [],
+      expectedCoverageMode: "full",
+      specResult: "success",
+      specArtifactData: {
+        head_sha: HEAD_SHA,
+        verdict: "fail",
+        criteria_checked: [
+          {
+            status: "unverifiable",
+            exit_code: -1,
+            proof_command: "bash cc-otel.test.sh",
+            evidence: "no shell",
+          },
+        ],
+      },
+    });
+
+  const advisory = unverifiableSpec("advisory");
+  assert.equal(advisory.specStatus, "fail");
+  assert.equal(advisory.pipelineOutcome, "pass");
+  assert.equal(advisory.shouldSetFailed, false);
+  assert.equal(advisory.verifyHold, false);
+  assert.deepEqual(advisory.failureReasons, []);
+  assert.deepEqual(advisory.advisoryReasons, [
+    "spec-verify failed criteria check (advisory: does not block)",
+  ]);
+
+  for (const blocking of [
+    unverifiableSpec("enforcing"),
+    unverifiableSpec(undefined),
+  ]) {
+    assert.equal(blocking.specStatus, "fail");
+    assert.equal(blocking.pipelineOutcome, "fail");
+    assert.equal(blocking.shouldSetFailed, true);
+    assert.deepEqual(blocking.failureReasons, [
+      "spec-verify failed criteria check",
+    ]);
+    assert.deepEqual(blocking.advisoryReasons, []);
+  }
+
+  const advisoryHold = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: false,
+    runSecurityReview: false,
+    runSpecVerify: true,
+    specEnabled: true,
+    specSkip: false,
+    specMode: "advisory",
+    partitions: [],
+    expectedCoverageMode: "full",
+    specResult: "failure",
+    specArtifactData: null,
+  });
+  assert.equal(advisoryHold.specStatus, "hold");
+  assert.equal(advisoryHold.pipelineOutcome, "pass");
+  assert.deepEqual(advisoryHold.advisoryReasons, [
+    "spec-verify ended 'hold' (advisory: does not block)",
+  ]);
+});

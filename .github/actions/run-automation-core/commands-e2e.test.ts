@@ -141,6 +141,34 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   }
 });
 
+test("resolve-config reports the spec-verify stage-mode a repository sets, and the advisory default", async () => {
+  for (const [specVerify, expected] of [
+    [{ enabled: true, mode: "advisory" }, "advisory"],
+    [{ enabled: true, mode: "enforcing" }, "enforcing"],
+    [undefined, "advisory"],
+  ] as const) {
+    const dir = makeTempDir("resolve-config-spec-mode-");
+    try {
+      writeFileSync(
+        path.join(dir, "automation.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          stages: specVerify === undefined ? {} : { specVerify },
+        }),
+        "utf8",
+      );
+      const resolved = await executeCommandAsync({
+        command: "resolve-config",
+        workspaceDir: dir,
+        stage: "spec-verify",
+      });
+      assert.equal(resolved.outputs["stage-mode"], expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
 test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv output", async () => {
   const tmp = makeTempDir("invoke-e2e-");
   const prevToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;

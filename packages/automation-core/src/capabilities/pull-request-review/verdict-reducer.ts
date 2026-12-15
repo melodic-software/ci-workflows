@@ -76,6 +76,7 @@ function evaluateReviewStages(params: {
   readonly runSpecVerify: boolean;
   readonly specEnabled: boolean;
   readonly specSkip: boolean;
+  readonly specAdvisory: boolean;
   readonly partitions: readonly IndexedPartitionContract[];
   readonly expectedCoverageMode: CoverageMode;
   readonly codeVerdictsByPartition: Readonly<
@@ -91,6 +92,7 @@ function evaluateReviewStages(params: {
   readonly effectiveIsSameRepo: boolean;
   readonly failureReasons: string[];
   readonly degradedReasons: string[];
+  readonly advisoryReasons: string[];
   readonly codeFindings: ReviewFindingRecord[];
   readonly securityFindings: ReviewFindingRecord[];
 }) {
@@ -147,6 +149,7 @@ function evaluateReviewStages(params: {
     (params.stage === "all" || params.stage === "spec-verify") &&
     params.specEnabled
   ) {
+    const specReasons: string[] = [];
     const reducedSpec = reduceSpecVerifyStage({
       headSha: params.headSha,
       specSkip: params.specSkip,
@@ -155,12 +158,24 @@ function evaluateReviewStages(params: {
       specArtifactData: params.specArtifactData ?? null,
       isSameRepo: params.effectiveIsSameRepo,
       degradation: params.degradation,
-      failureReasons: params.failureReasons,
+      failureReasons: specReasons,
       degradedReasons: params.degradedReasons,
     });
     specStatus = reducedSpec.specStatus;
     specProvenance = reducedSpec.specProvenance;
-    verifyHold = reducedSpec.verifyHold;
+    if (params.specAdvisory) {
+      if (specStatus === "fail" || specStatus === "hold") {
+        params.advisoryReasons.push(
+          ...(specReasons.length > 0
+            ? specReasons
+            : [`spec-verify ended '${specStatus}'`]
+          ).map((reason) => `${reason} (advisory: does not block)`),
+        );
+      }
+    } else {
+      params.failureReasons.push(...specReasons);
+      verifyHold = reducedSpec.verifyHold;
+    }
   }
   return {
     codeVerdict,
@@ -183,6 +198,7 @@ export function reducePrPipelineVerdicts({
   runSpecVerify,
   specEnabled,
   specSkip,
+  specMode = "",
   securitySkipReason = "",
   partitions,
   expectedCoverageMode,
@@ -198,6 +214,8 @@ export function reducePrPipelineVerdicts({
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
   const degradedReasons: string[] = [];
+  const advisoryReasons: string[] = [];
+  const specAdvisory = specMode.trim() === "advisory";
   const codeFindings: ReviewFindingRecord[] = [];
   const securityFindings: ReviewFindingRecord[] = [];
   const effectiveIsSameRepo = Boolean(degradation?.isSameRepo ?? isSameRepo);
@@ -212,6 +230,7 @@ export function reducePrPipelineVerdicts({
           runSpecVerify,
           specEnabled,
           specSkip,
+          specAdvisory,
           partitions,
           expectedCoverageMode,
           codeVerdictsByPartition,
@@ -223,6 +242,7 @@ export function reducePrPipelineVerdicts({
           effectiveIsSameRepo,
           failureReasons,
           degradedReasons,
+          advisoryReasons,
           codeFindings,
           securityFindings,
         })
@@ -256,7 +276,7 @@ export function reducePrPipelineVerdicts({
     stageState.codeVerdict === "changes-requested" ||
     stageState.codeVerdict === "fail" ||
     stageState.securityVerdict === "fail" ||
-    stageState.specStatus === "fail";
+    (stageState.specStatus === "fail" && !specAdvisory);
   const hasHold =
     verifyHold ||
     stageState.codeVerdict === "escalate" ||
@@ -278,6 +298,7 @@ export function reducePrPipelineVerdicts({
     failureReasons: Object.freeze(failureReasons),
     holdReasons: Object.freeze(holdReasons),
     degradedReasons: Object.freeze(degradedReasons),
+    advisoryReasons: Object.freeze(advisoryReasons),
     codeFindingsCount: codeFindings.length,
     securityFindingsCount: securityFindings.length,
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
