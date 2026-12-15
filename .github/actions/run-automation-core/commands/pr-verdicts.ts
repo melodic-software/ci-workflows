@@ -301,7 +301,9 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     specSkip: Boolean(payload.specSkip),
     specMode: String(payload.specMode ?? ""),
     securitySkipReason: String(payload.securitySkipReason ?? ""),
-    securitySensitive: payload.securitySensitive !== false,
+    securitySensitive:
+      typeof payload.securitySensitive !== "boolean" ||
+      payload.securitySensitive,
     partitions,
     expectedCoverageMode: toCoverageMode(partitionSummary.coverage_mode),
     codeVerdictsByPartition: artifacts.codeVerdictsByPartition,

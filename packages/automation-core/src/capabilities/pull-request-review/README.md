@@ -4,7 +4,7 @@ Pure-TypeScript pull request risk scoring, skip policies, overlap detection, par
 
 ## Modules
 
-- `merge-risk.ts`: Deterministic `scoreMergeRisk`, D3 `shouldSkipSpecVerify` (short-circuiting missing linked-issue criteria before `NEVER_SKIP_SPEC_PATTERNS`), fail-closed `shouldSkipSecurityReview`, and `isSecuritySensitiveChange` (the `security-path` and `ci-workflow` path rules).
+- `merge-risk.ts`: Deterministic `scoreMergeRisk`, D3 `shouldSkipSpecVerify` (short-circuiting missing linked-issue criteria before `NEVER_SKIP_SPEC_PATTERNS`), fail-closed `shouldSkipSecurityReview`, and `isSecuritySensitiveChange` (`.github/` and the `security-path` rule).
 - `overlap-detector.ts`: D6 `detectOpenPrOverlap` emitting advisory warnings on standard file intersections and escalating only when overlapping files touch restricted/contract paths.
 - `verdict-reducer.ts`, `verdict-types.ts`, `degradation.ts`, `codex-*.ts`: Fail-closed per-partition review validation (`partition`, `partitionId`), `spec-verify` reduction, Codex fallback state extraction/wait machine, same-repo `automation-off-deterministic` degradation, and the security review hold for sensitive changes.
 - `soundness-guards.ts`, `pr-readiness.ts`, `stage-dag.ts`, `stage-pipeline.ts`: `assertSoundPrVerdict`, `assertSoundStageReport`, `assertSoundSpecVerifyArtifact`, PR readiness proof builder, and stage DAG/pipeline runner.

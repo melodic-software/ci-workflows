@@ -43,7 +43,6 @@ export {
   type StageDegradationDecision,
 } from "./degradation.ts";
 export {
-  isSecuritySensitiveChange,
   NEVER_SKIP_SPEC_PATTERNS,
   type ScoreMergeRiskParams,
   type ShouldSkipSpecVerifyParams,
@@ -62,6 +61,7 @@ export {
 export { evaluatePrReadiness, evaluateStackFrontier } from "./pr-readiness.ts";
 export {
   DOCS_ONLY_LOW_RISK_REASON,
+  isSecuritySensitiveChange,
   type SecurityReviewFileInput,
   type ShouldSkipSecurityReviewParams,
   shouldSkipSecurityReview,
