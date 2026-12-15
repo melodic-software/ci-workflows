@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
-import { type TestContext, test } from "node:test";
+import { test } from "node:test";
 import { executeCommandAsync } from "./cli.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
 
@@ -110,8 +110,8 @@ async function emit(otelDir: string, stage: Stage, leg: Leg) {
   if (leg.appended) appendFileSync(telemetryFile, leg.appended);
 }
 
-async function emitAll(t: TestContext, stage: Stage, legs: readonly Leg[]) {
-  const otelDir: string = makeTemporaryDirectory("partition-telemetry-", t);
+async function emitAll(stage: Stage, legs: readonly Leg[]) {
+  const otelDir: string = makeTemporaryDirectory("partition-telemetry-");
   for (const leg of legs) await emit(otelDir, stage, leg);
   return otelDir;
 }
@@ -127,7 +127,6 @@ interface ReviewOptions {
 
 /** Stages the reduce payload and reduces it, as `review-pull-request.yml` does. */
 async function review(
-  t: TestContext,
   legs: readonly Leg[],
   {
     stage = "code-review",
@@ -138,8 +137,8 @@ async function review(
     switches = {},
   }: ReviewOptions = {},
 ) {
-  const otelDir = await emitAll(t, stage, legs);
-  const tmp: string = makeTemporaryDirectory("partition-review-", t);
+  const otelDir = await emitAll(stage, legs);
+  const tmp: string = makeTemporaryDirectory("partition-review-");
   const outputsDir = path.join(tmp, "outputs");
   mkdirSync(outputsDir);
   for (const [id, verdict] of Object.entries(verdicts)) {
@@ -207,7 +206,6 @@ async function review(
 }
 
 async function select(
-  t: TestContext,
   legs: readonly Leg[],
   ids: readonly string[],
   prior: object,
@@ -221,15 +219,14 @@ async function select(
     partitionMatrixJson: JSON.stringify({
       partition: ids.map((id) => ({ id })),
     }),
-    otelDir: await emitAll(t, "code-review", legs),
+    otelDir: await emitAll("code-review", legs),
     runAttempt: String(RUN_ATTEMPT),
     ...prior,
   });
 }
 
-test("every handed-off partition of a split review gets a fallback leg", async (t) => {
+test("every handed-off partition of a split review gets a fallback leg", async () => {
   const plan = await select(
-    t,
     [
       primary("01", "rate-limit"),
       primary("02", "shell-failed", { handoff: false }),
@@ -242,14 +239,14 @@ test("every handed-off partition of a split review gets a fallback leg", async (
   assert.equal(plan.fallbackReason, "limit-stop");
 });
 
-test("one partition gets a fallback leg when its primary job handed off", async (t) => {
+test("one partition gets a fallback leg when its primary job handed off", async () => {
   const earlier = primary("01", "shell-failed", { attempt: 1, handoff: false });
   for (const [record, priorResult, priorHandoff, reason] of [
     [earlier, "success", "true", "auth"],
     [primary("01", "rate-limit"), "failure", "true", "limit-stop"],
     [primary("01", "shell-failed", { handoff: false }), "failure", "false", ""],
   ] as const) {
-    const plan = await select(t, [record], ["01"], {
+    const plan = await select([record], ["01"], {
       priorResult,
       priorHandoff,
       priorHandoffReason: "auth",
@@ -260,13 +257,13 @@ test("one partition gets a fallback leg when its primary job handed off", async 
 });
 
 for (const stage of ["code-review", "security-review"] as const) {
-  test(`a split ${stage} whose every leg hit a limit counts as a limit stop`, async (t) => {
+  test(`a split ${stage} whose every leg hit a limit counts as a limit stop`, async () => {
     const legs = [
       primary("01", "rate-limit"),
       fallback("01", "credit-stop"),
       ...limited("02"),
     ];
-    assert.deepEqual(await review(t, legs, { stage }), {
+    assert.deepEqual(await review(legs, { stage }), {
       classes: { p01: "credit-stop", p02: "rate-limit" },
       asksCodex: true,
       outcome: "pass",
@@ -274,8 +271,8 @@ for (const stage of ["code-review", "security-review"] as const) {
   });
 }
 
-test("a split review asks Codex when only some partitions hit a limit", async (t) => {
-  const reduced = await review(t, limited("01"), {
+test("a split review asks Codex when only some partitions hit a limit", async () => {
+  const reduced = await review(limited("01"), {
     verdicts: { "02": "pass" },
     rows: "primary,failure,rate-limit,rate-limit,true;fallback,success,,,",
   });
@@ -283,15 +280,15 @@ test("a split review asks Codex when only some partitions hit a limit", async (t
   assert.equal(reduced.outcome, "pass");
 });
 
-test("a split review asks Codex when its provider is off", async (t) => {
-  const reduced = await review(t, [], {
+test("a split review asks Codex when its provider is off", async () => {
+  const reduced = await review([], {
     switches: { codeProviderDisabled: true },
   });
   assert.equal(reduced.asksCodex, true);
 });
 
-test("a split review with every verdict doesn't ask Codex", async (t) => {
-  const reduced = await review(t, limited("01"), {
+test("a split review with every verdict doesn't ask Codex", async () => {
+  const reduced = await review(limited("01"), {
     verdicts: { "01": "pass", "02": "pass" },
     rows: "primary,failure,rate-limit,rate-limit,true;fallback,skipped,,,",
   });
@@ -358,28 +355,28 @@ const BLOCKING: readonly [string, readonly Leg[], string | undefined][] = [
 ];
 
 for (const [name, legs, failureClass] of BLOCKING) {
-  test(`one partition with ${name} fails a split review`, async (t) => {
-    const reduced = await review(t, [...legs, ...limited("02")]);
+  test(`one partition with ${name} fails a split review`, async () => {
+    const reduced = await review([...legs, ...limited("02")]);
     assert.equal(reduced.classes.p01, failureClass);
     assert.equal(reduced.asksCodex, false);
     assert.equal(reduced.outcome, "fail");
   });
 }
 
-test("a split review with findings or from a fork fails beside a limit stop", async (t) => {
-  const findings = await review(t, limited("01"), {
+test("a split review with findings or from a fork fails beside a limit stop", async () => {
+  const findings = await review(limited("01"), {
     verdicts: { "02": "changes-requested" },
   });
   assert.equal(findings.outcome, "fail");
-  const fork = await review(t, [...limited("01"), ...limited("02")], {
+  const fork = await review([...limited("01"), ...limited("02")], {
     sameRepo: false,
   });
   assert.equal(fork.asksCodex, true);
   assert.equal(fork.outcome, "fail");
 });
 
-test("the latest attempt of each leg up to this run's counts", async (t) => {
-  const { classes } = await review(t, [
+test("the latest attempt of each leg up to this run's counts", async () => {
+  const { classes } = await review([
     primary("01", "shell-failed", { attempt: 1, handoff: false }),
     ...limited("01"),
     primary("01", "auth", { attempt: 3 }),
@@ -388,25 +385,50 @@ test("the latest attempt of each leg up to this run's counts", async (t) => {
   assert.equal(classes.p01, "rate-limit");
 });
 
-test("a fallback that ran because the first credential is missing counts alone", async (t) => {
-  const { classes } = await review(t, [
+test("a fallback that ran because the first credential is missing counts alone", async () => {
+  const { classes } = await review([
     fallback("01", "rate-limit", { fallbackReason: "no-key" }),
     ...limited("02"),
   ]);
   assert.equal(classes.p01, "rate-limit");
 });
 
-test("with one partition the leg outcomes decide, not the records", async (t) => {
-  for (const [legs, fallbackClass, outcome] of [
-    [limited("01"), "auth", "fail"],
-    [[primary("01", "auth", { attempt: 1 })], "rate-limit", "pass"],
-  ] as const) {
-    const reduced = await review(t, legs, {
-      ids: ["01"],
-      rows: `primary,failure,rate-limit,rate-limit,true;fallback,failure,${fallbackClass},${fallbackClass},`,
-    });
-    assert.deepEqual(reduced.classes, {});
-    assert.equal(reduced.asksCodex, outcome === "pass");
+const LIMIT_ROW = "primary,failure,rate-limit,rate-limit,true";
+const SINGLE: readonly [string, readonly Leg[], string, boolean, string][] = [
+  [
+    "a failed fallback row",
+    limited("01"),
+    `${LIMIT_ROW};fallback,failure,auth,auth,`,
+    false,
+    "fail",
+  ],
+  [
+    "an earlier failed record",
+    [primary("01", "auth", { attempt: 1 })],
+    `${LIMIT_ROW};fallback,failure,rate-limit,rate-limit,`,
+    true,
+    "pass",
+  ],
+  [
+    "only earlier records",
+    limited("01", { attempt: 1 }),
+    "primary,skipped,,,;fallback,skipped,,,",
+    false,
+    "fail",
+  ],
+  [
+    "a failed fallback that only its record shows",
+    [primary("01", "rate-limit"), fallback("01", "auth")],
+    `${LIMIT_ROW};fallback,skipped,,,`,
+    true,
+    "fail",
+  ],
+];
+
+for (const [name, legs, rows, asksCodex, outcome] of SINGLE) {
+  test(`a review with one partition and ${name} is a ${outcome}`, async () => {
+    const reduced = await review(legs, { ids: ["01"], rows });
+    assert.equal(reduced.asksCodex, asksCodex);
     assert.equal(reduced.outcome, outcome);
-  }
-});
+  });
+}

@@ -52,6 +52,12 @@ function readLegRecord(jsonlPath: string, attempt: number): LegRecord {
   };
 }
 
+function findBlockingClass(classes: readonly string[]): string | undefined {
+  return classes.find(
+    (name) => name !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(name),
+  );
+}
+
 /**
  * The class that decides for a partition: any class that isn't a quota stop wins, and a quota
  * class counts only when every leg that should have run left a record of one. A fallback leg that
@@ -67,9 +73,7 @@ function resolvePartitionFailureClass(
   const classes = [primary, fallback].flatMap((leg) =>
     leg ? [leg.failureClass] : [],
   );
-  const blocking = classes.find(
-    (name) => name !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(name),
-  );
+  const blocking = findBlockingClass(classes);
   if (blocking !== undefined) return blocking;
   const complete =
     fallback !== undefined &&
@@ -181,7 +185,6 @@ export function loadPrVerdictArtifacts(params: {
     stage: string,
     id: string,
   ): string | null => {
-    if (partitions.length < 2) return null;
     const escapedStage = stage.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const escapedId = String(id).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
     const pattern = new RegExp(
@@ -201,6 +204,12 @@ export function loadPrVerdictArtifacts(params: {
         path.join(otelDir, entry, "telemetry.jsonl"),
         attempt,
       );
+    }
+    if (partitions.length < 2) {
+      const current = Object.values(latest).filter(
+        (leg) => leg.attempt === maxAttempt,
+      );
+      return findBlockingClass(current.map((leg) => leg.failureClass)) ?? null;
     }
     return resolvePartitionFailureClass(
       latest.primary,
