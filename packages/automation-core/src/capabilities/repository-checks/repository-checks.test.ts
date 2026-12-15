@@ -374,3 +374,38 @@ test("static-analysis parsers handle ast-grep and golangci and checks-summary co
   assert.equal(summary.outcome, "failure");
   assert.deepEqual(summary.failedChecks, ["ast-grep"]);
 });
+
+test("evaluateCantFailTests reads the body after a wrapped Python signature", () => {
+  const content = [
+    "def _check_pin(",
+    "    value: int,",
+    ") -> None:",
+    "    assert value == 3",
+    "",
+    "class WrappedTests(unittest.TestCase):",
+    "    def test_wrapped_asserts(",
+    "        self,",
+    "    ) -> None:",
+    "        self.assertEqual(add(1, 2), 3)",
+    "",
+    "    def test_wrapped_default_with_brackets(",
+    '        self, sep=")", pair=(1, 2),  # ) not the end',
+    "    ) -> None:",
+    "        self.assertEqual(add(*pair), 3)",
+    "",
+    "    def test_calls_wrapped_helper(self) -> None:",
+    "        _check_pin(add(1, 2))",
+    "",
+    "    def test_wrapped_empty(",
+    "        self,",
+    "    ) -> None:",
+    "        add(1, 2)",
+  ].join("\n");
+  assert.deepEqual(
+    evaluateCantFailTests(
+      [{ path: "tests/test_wrapped.py", content }],
+      "error",
+    ).map((f) => `${f.kind}:${f.name}`),
+    ["zero-assertion:test_wrapped_empty"],
+  );
+});

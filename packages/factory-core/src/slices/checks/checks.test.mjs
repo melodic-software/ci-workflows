@@ -634,6 +634,40 @@ test("evaluateCantFailTests detects tautological and zero-assertion tests withou
   assert.equal(introduced.blockingFindings[0]?.rule, "cant-fail-test");
 });
 
+test("evaluateCantFailTests reads the body after a wrapped Python signature", () => {
+  const content = [
+    "def _check_pin(",
+    "    value: int,",
+    ") -> None:",
+    "    assert value == 3",
+    "",
+    "class WrappedTests(unittest.TestCase):",
+    "    def test_wrapped_asserts(",
+    "        self,",
+    "    ) -> None:",
+    "        self.assertEqual(add(1, 2), 3)",
+    "",
+    "    def test_wrapped_default_with_brackets(",
+    '        self, sep=")", pair=(1, 2),  # ) not the end',
+    "    ) -> None:",
+    "        self.assertEqual(add(*pair), 3)",
+    "",
+    "    def test_calls_wrapped_helper(self) -> None:",
+    "        _check_pin(add(1, 2))",
+    "",
+    "    def test_wrapped_empty(",
+    "        self,",
+    "    ) -> None:",
+    "        add(1, 2)",
+  ].join("\n");
+  assert.deepEqual(
+    evaluateCantFailTests([{ path: "tests/test_wrapped.py", content }]).map(
+      (f) => f.name,
+    ),
+    ["zero-assertions:test_wrapped_empty"],
+  );
+});
+
 test("evaluateMutationSignal evaluates diff-scoped mutation kill rates and skips cleanly when absent", () => {
   const skipped = evaluateMutationSignal({});
   assert.equal(skipped.status, "skip");

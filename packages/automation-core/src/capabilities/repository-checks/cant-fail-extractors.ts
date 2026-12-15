@@ -112,13 +112,46 @@ export function extractBraceBlock(
   return null;
 }
 
+/**
+ * Index of the line that ends a Python `def` signature starting at `startIndex`:
+ * the first line where every bracket opened since the `def` is closed. A
+ * formatter-wrapped signature ends on a later line (often `) -> None:` at the
+ * `def` indent); returns `startIndex` when no end is found within 200 lines.
+ */
+function findPythonSignatureEnd(
+  lines: readonly string[],
+  startIndex: number,
+): number {
+  let depth = 0;
+  let quote = "";
+  const last = Math.min(lines.length - 1, startIndex + 200);
+  for (let row = startIndex; row <= last; row += 1) {
+    const line = lines[row] ?? "";
+    for (let col = 0; col < line.length; col += 1) {
+      const ch = line[col] ?? "";
+      if (quote !== "") {
+        if (ch === "\\") col += 1;
+        else if (ch === quote) quote = "";
+        continue;
+      }
+      if (ch === "#") break;
+      if (ch === "'" || ch === '"') quote = ch;
+      else if (ch === "(" || ch === "[" || ch === "{") depth += 1;
+      else if (ch === ")" || ch === "]" || ch === "}") depth -= 1;
+    }
+    quote = "";
+    if (depth <= 0) return row;
+  }
+  return startIndex;
+}
+
 export function extractIndentedBlock(
   lines: readonly string[],
   startIndex: number,
   defIndent: number,
 ): { readonly lines: readonly string[]; readonly endIndex: number } {
   const bodyLines: string[] = [];
-  let row = startIndex + 1;
+  let row = findPythonSignatureEnd(lines, startIndex) + 1;
   for (; row < lines.length; row += 1) {
     const line = lines[row] ?? "";
     const trimmed = line.trim();
