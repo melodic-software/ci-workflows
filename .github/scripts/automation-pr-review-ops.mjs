@@ -16,11 +16,10 @@ const RESOLVE_REVIEW_THREAD_MUTATION = `
 `;
 
 const CLOSING_ISSUES_QUERY =
-  "query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:10){totalCount nodes{number body authorAssociation author{login} editor{login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{login}}} repository{nameWithOwner}}}}}}";
+  "query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:10){totalCount nodes{number body authorAssociation author{__typename login} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}";
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
 const MAX_CLOSING_ISSUES = 10;
-const MAX_ISSUE_EDITS = 20;
 const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
   "OWNER",
   "MEMBER",
@@ -80,18 +79,24 @@ async function fetchPaginatedReviewThreads(github, repo, pullNumber) {
   });
 }
 
+function actorKey(actor) {
+  const login = String(actor?.login || "").toLowerCase();
+  return login === "" ? "" : `${String(actor?.__typename || "")}:${login}`;
+}
+
 function isTrustedIssueBody(issue) {
-  const author = String(issue?.author?.login || "").toLowerCase();
-  const byAuthor = (actor) =>
-    String(actor?.login || "").toLowerCase() === author;
+  const author = actorKey(issue?.author);
+  const byAuthor = (actor) => actorKey(actor) === author;
+  const edited = issue?.editor != null || Boolean(issue?.lastEditedAt);
   const edits = issue?.userContentEdits;
+  const nodes = Array.isArray(edits?.nodes) ? edits.nodes : [];
   const editsReadable =
-    Number(edits?.totalCount ?? 0) <= MAX_ISSUE_EDITS &&
-    (edits?.nodes || []).every((edit) => byAuthor(edit?.editor));
-  const lastEditByAuthor =
-    issue?.editor == null && !issue?.lastEditedAt
-      ? true
-      : byAuthor(issue?.editor);
+    edits == null
+      ? !edited
+      : nodes.length === edits.totalCount &&
+        (!edited || edits.totalCount > 0) &&
+        nodes.every((edit) => byAuthor(edit?.editor));
+  const lastEditByAuthor = edited ? byAuthor(issue?.editor) : true;
   return (
     author !== "" &&
     TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS.has(
