@@ -70,7 +70,7 @@ live_checkout="$(git ls-remote https://github.com/actions/checkout refs/tags/v7 
   fail "actions/checkout@v7 must have moved past $old_checkout, got '$live_checkout'"
 
 cd "$target"
-RELOCK_COMMAND=advance \
+env \
   RELOCK_VERSION="$(yq '.inputs.version.default' "$script_dir/action.yml")" \
   RELOCK_SHA256="$(yq '.inputs.sha256.default' "$script_dir/action.yml")" \
   RUNNER_TEMP="$tmp" GITHUB_PATH="$tmp/path" GITHUB_OUTPUT="$tmp/output" \

@@ -177,7 +177,6 @@ function advance(
       ...process.env,
       GITHUB_OUTPUT: output,
       RUNNER_TEMP: dir,
-      RELOCK_COMMAND: "advance",
       RELOCK_LOCK_BIN: binary,
       RELOCK_SHOW_DETAILS: String(showDetails),
       SIMULATION: JSON.stringify({
@@ -528,7 +527,6 @@ test("the sync advances the lock between applying components and computing the p
   const block = stepBlock("Advance the target's ci-workflows lock");
   assert.match(block, /if: steps\.merge-queue\.outputs\.queued != 'true'/u);
   assert.match(block, /uses: \$\/\.github\/actions\/repin-actions-lock/u);
-  assert.match(block, /command: advance/u);
   assert.match(block, /path: \.target/u);
   assert.match(block, /token: \$\{\{ github\.token \}\}/u);
 });
