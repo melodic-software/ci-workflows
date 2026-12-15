@@ -310,6 +310,13 @@ async function handleInvokeAgentAdapter(
   });
 
   const isSuccess = report.runResult.status === "pass";
+  for (const line of zeroTurnErrorLines(
+    isSuccess,
+    report.outcome.turnsUsed,
+    report.outcome.harnessProblems ?? [],
+  )) {
+    process.stderr.write(line);
+  }
   const modelsUsed =
     report.outcome.modelsUsed && report.outcome.modelsUsed.length > 0
       ? report.outcome.modelsUsed.join(",")
@@ -362,6 +369,21 @@ async function handleInvokeAgentAdapter(
     logFile: report.outcome.logFile ?? "",
     structuredOutputFile: report.outcome.structuredOutputPath ?? "",
   });
+}
+
+/** Job-log error lines for the harness problems of a failed run that used no turns. */
+export function zeroTurnErrorLines(
+  isSuccess: boolean,
+  turnsUsed: number,
+  harnessProblems: readonly string[],
+): readonly string[] {
+  if (isSuccess || turnsUsed > 0) {
+    return [];
+  }
+  return harnessProblems.map(
+    (problem) =>
+      `::error::${problem.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}\n`,
+  );
 }
 
 export const ADAPTER_SYNC_COMMANDS: readonly [

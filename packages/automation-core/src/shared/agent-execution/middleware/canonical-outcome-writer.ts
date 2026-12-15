@@ -79,6 +79,31 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   return { status: "pass", stopReason: "completed" };
 }
 
+const ZERO_TURN_STDERR_MAX_CHARS = 500;
+
+/** Describe a non-zero harness exit before its first turn by its first stderr error line. */
+function zeroTurnExitProblems(ctx: ExecutionContext): readonly string[] {
+  const resp = ctx.transportResponse;
+  if (
+    resp === undefined ||
+    resp.exitCode === 0 ||
+    resp.timedOut ||
+    (ctx.parsedStream?.turnsUsed ?? 0) > 0
+  ) {
+    return [];
+  }
+  const lines = resp.stderr
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const line = lines.find((entry) => /error/iu.test(entry)) ?? lines[0];
+  return [
+    line === undefined
+      ? `harness exited with status ${resp.exitCode} before its first turn and wrote nothing to stderr`
+      : `harness exited with status ${resp.exitCode} before its first turn: ${line.slice(0, ZERO_TURN_STDERR_MAX_CHARS)}`,
+  ];
+}
+
 export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
   ctx,
   next,
@@ -126,6 +151,7 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     ...(ctx.parsedStream?.harnessProblems ?? []),
     ...ctx.workspaceViolations,
     ...ctx.extraProblems,
+    ...zeroTurnExitProblems(ctx),
     ...(ctx.schemaValidationError !== undefined
       ? [ctx.schemaValidationError]
       : []),

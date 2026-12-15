@@ -11,6 +11,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { parseCommandArray } from "./commands/adapter-payload.ts";
+import { zeroTurnErrorLines } from "./commands/adapters.ts";
 import {
   buildStepContext,
   finalizeBatchResult,
@@ -180,4 +181,15 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test("zeroTurnErrorLines logs harness problems only for a failed run with no turns", () => {
+  const problems = [
+    "harness exited with status 1 before its first turn: Error: 100% off\r\nx",
+  ];
+  assert.deepEqual(zeroTurnErrorLines(false, 0, problems), [
+    "::error::harness exited with status 1 before its first turn: Error: 100%25 off%0D%0Ax\n",
+  ]);
+  assert.deepEqual(zeroTurnErrorLines(false, 2, problems), []);
+  assert.deepEqual(zeroTurnErrorLines(true, 0, problems), []);
 });
