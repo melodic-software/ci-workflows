@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -105,16 +106,23 @@ for (const split of SPLITS) {
 }
 
 test("every workflow job asks for at most one lane token", () => {
-  for (const file of fs.readdirSync(WORKFLOWS_DIR)) {
-    if (!/\.ya?ml$/u.test(file)) continue;
-    const { jobs = {} } = loadWorkflow(file);
-    for (const [jobId, { steps = [] }] of Object.entries(jobs)) {
-      const mints = flattenSteps(steps).filter(
-        usesAction("request-lane-token"),
-      );
-      assert.ok(mints.length <= 1, `${file}:${jobId}`);
-    }
-  }
+  const mintingJobs = fs
+    .readdirSync(WORKFLOWS_DIR)
+    .filter((file) => /\.ya?ml$/u.test(file))
+    .flatMap((file) =>
+      Object.entries(loadWorkflow(file).jobs ?? {}).map(([jobId, job]) => ({
+        job: `${file}:${jobId}`,
+        mints: flattenSteps(job.steps ?? []).filter(
+          usesAction("request-lane-token"),
+        ).length,
+      })),
+    )
+    .filter(({ mints }) => mints > 0);
+  assert.ok(mintingJobs.length >= SPLITS.length * 2);
+  assert.deepEqual(
+    mintingJobs.filter(({ mints }) => mints > 1),
+    [],
+  );
 });
 
 test("tidy and simplify publish only after the push job succeeded or had nothing to push", () => {
@@ -223,3 +231,47 @@ test("replying posts one reply per resolved thread and keeps going after a refus
   ]);
   assert.equal(run.warnings.length, 1);
 });
+
+for (const [name, pushOutputs, status] of [
+  [
+    "was rejected",
+    { PUSHED: "false", PUSH_REJECTED_REASON: "restricted-path" },
+    "needs-human",
+  ],
+  ["failed", { PUSHED: "false", PUSH_OUTCOME: "failure" }, "push-failed"],
+  [
+    "could not get a token",
+    { PUSHED: "false", MINT_OUTCOME: "failure" },
+    "push-failed",
+  ],
+  ["stopped before it set any output", {}, "push-failed"],
+]) {
+  test(`unblock still posts its comment when the push job ${name}`, async () => {
+    const { stageUnblockPublish } = await loadUnblockOps();
+    const dir = makeTemporaryDirectory("unblock-publish-");
+    fs.writeFileSync(
+      path.join(dir, "out.json"),
+      JSON.stringify({ status: "fixed", summary: "Fixed the test" }),
+    );
+    const run = recordingRuntime(() => ({}), {
+      PR_NUMBER: "42",
+      ELIGIBLE: "true",
+      ROUND: "1",
+      MAX_ROUNDS: "3",
+      MARKER: `<!-- round sha=${"a".repeat(40)} attempt=1 -->`,
+      OLD_HEAD_SHA: "a".repeat(40),
+      ARTIFACT_NAME: "out.json",
+      PATCH_NAME: "fix.patch",
+      OUTPUT_DIR: dir,
+      COMMENT_PAYLOAD: path.join(dir, "comment.json"),
+      SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
+      ...pushOutputs,
+    });
+    run.runtime.github.rest = { issues: { listComments() {} } };
+    run.runtime.github.paginate = async () => [];
+    run.runtime.context = { repo: { owner: "acme", repo: "demo" } };
+    await stageUnblockPublish(run.runtime);
+    assert.equal(run.outputs["should-post"], "true");
+    assert.equal(run.outputs["unblock-status"], status);
+  });
+}

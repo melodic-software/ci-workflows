@@ -13,6 +13,8 @@ const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
 const MAX_ENRICHED_CHECKS = 5;
 const MAX_LOG_BYTES = 65536;
 const MIN_ANNOTATION_CHARS_TO_SKIP_LOG = 200;
+/** Starts the `commit-headline` the unblock workflows push with. */
+const UNBLOCK_HEADLINE_PREFIX = "fix(unblock): remediate PR #";
 
 const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
@@ -21,6 +23,7 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
       labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
+      commits(last: 100) { nodes { commit { messageHeadline author { user { login } } } } }
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
         nodes {
@@ -61,6 +64,15 @@ function isTrustedMarker(comment) {
     comment?.user?.type === "Bot" &&
     MARKER_BOTS.has(baseBotLogin(comment?.user?.login))
   );
+}
+
+/** Rounds that pushed a commit, for pull requests whose rounds left no comment. */
+function countPushedRounds(commitNodes) {
+  return (commitNodes || []).filter(
+    ({ commit }) =>
+      MARKER_BOTS.has(baseBotLogin(commit?.author?.user?.login)) &&
+      String(commit?.messageHeadline || "").startsWith(UNBLOCK_HEADLINE_PREFIX),
+  ).length;
 }
 
 function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
@@ -314,6 +326,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     JSON.stringify({
       unblockEnabled: env.UNBLOCK_ENABLED === "true",
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
+      pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes),
       prNumber,
       headSha,
       headRef,
@@ -346,6 +359,7 @@ module.exports = Object.freeze({
   baseBotLogin,
   collectFailingChecks,
   collectUnblockContext,
+  countPushedRounds,
   decodeLogPayload,
   filterUnresolvedThreads,
   inferPipelineOutcome,

@@ -9,6 +9,7 @@ const {
   baseBotLogin,
   collectFailingChecks,
   collectUnblockContext,
+  countPushedRounds,
   decodeLogPayload,
   filterUnresolvedThreads,
   inferPipelineOutcome,
@@ -345,6 +346,16 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
             nodes: [{ name: "bug" }],
           },
           reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+          commits: {
+            nodes: [
+              {
+                commit: {
+                  messageHeadline: "fix(unblock): remediate PR #42 failures",
+                  author: { user: { login: "melodic-automation-lanes[bot]" } },
+                },
+              },
+            ],
+          },
         },
       },
     }),
@@ -451,6 +462,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
 
   const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
   assert.equal(payload.maxRounds, 4);
+  assert.equal(payload.pushedUnblockRounds, 1);
   assert.deepEqual(payload.labels, ["bug"]);
   assert.equal(payload.comments.length, 1);
   assert.equal(payload.failingChecks.length, 3);
@@ -507,6 +519,25 @@ test("collect-unblock-context composite action stays thin, env-bound, and free o
     /\.\.\//u,
     "collect.cjs must not contain parent directory traversals",
   );
+});
+
+test("countPushedRounds counts only commits the automation bots pushed for unblock rounds", () => {
+  const commit = (login, messageHeadline) => ({
+    commit: { messageHeadline, author: { user: login ? { login } : null } },
+  });
+  const bot = "melodic-automation-lanes[bot]";
+  const headline = "fix(unblock): remediate PR #42 failures";
+  assert.equal(
+    countPushedRounds([
+      commit(bot, headline),
+      commit("github-actions", headline),
+      commit(bot, "chore: merge main"),
+      commit("someone", headline),
+      commit(null, headline),
+    ]),
+    2,
+  );
+  assert.equal(countPushedRounds(undefined), 0);
 });
 
 test("collectFailingChecks drops notice annotations and still fetches the job log", async () => {

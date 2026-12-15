@@ -204,6 +204,34 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
   }
 });
 
+test("evaluate-unblock takes the higher of the pushed rounds and the comment's round", async () => {
+  const evaluate = async (pushedUnblockRounds: number, attempt: number) => {
+    const { outputs } = await executeCommandAsync({
+      command: "evaluate-unblock",
+      payload: {
+        unblockEnabled: true,
+        prNumber: 79,
+        headSha: "d".repeat(40),
+        baseRef: "main",
+        prState: "OPEN",
+        failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
+        pushedUnblockRounds,
+        comments:
+          attempt > 0
+            ? [
+                `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${"a".repeat(40)} attempt=${attempt} -->`,
+              ]
+            : [],
+      },
+    });
+    return [outputs["unblock-status"], outputs["unblock-round"]];
+  };
+  assert.deepEqual(await evaluate(0, 0), ["eligible", "1"]);
+  assert.deepEqual(await evaluate(2, 0), ["eligible", "3"]);
+  assert.deepEqual(await evaluate(1, 2), ["eligible", "3"]);
+  assert.deepEqual(await evaluate(3, 0), ["escalate-max-rounds", "3"]);
+});
+
 test("evaluate-unblock keeps other annotations that start like log boilerplate", async () => {
   const tmp = makeTempDir("unblock-annotations-");
   try {

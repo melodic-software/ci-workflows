@@ -157,10 +157,12 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       )
     : [];
   const markerLookup = parseLatestUnblockMarker(commentBodies);
-  const priorRounds =
-    typeof payload.priorUnblockRounds === "number"
-      ? payload.priorUnblockRounds
-      : (markerLookup.attempt ?? 0);
+  const priorRounds = Math.max(
+    typeof payload.pushedUnblockRounds === "number"
+      ? payload.pushedUnblockRounds
+      : 0,
+    markerLookup.attempt ?? 0,
+  );
   const labels = toStringArray(payload.labels);
   const threads = normalizeReviewThreads(payload.unresolvedThreads);
   const snapshot: PrSnapshotIR = {
