@@ -133,3 +133,8 @@ test("a check that is listed on two pages counts once", async () => {
   const { failing } = await collect([...runs, run("Lint Repo", 500)]);
   assert.equal(failing.length, 1);
 });
+
+test("check runs without an id all count", async () => {
+  const { failing } = await collect([run("Lint Repo"), run("Test Contracts")]);
+  assert.equal(failing.length, 2);
+});

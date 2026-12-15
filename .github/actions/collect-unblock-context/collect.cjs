@@ -128,7 +128,7 @@ async function listCheckRuns({ github, repo, core, headSha }) {
       page,
     });
     const pageRuns = data.check_runs || [];
-    for (const run of pageRuns) checkRuns.set(run.id, run);
+    for (const run of pageRuns) checkRuns.set(run.id ?? run, run);
     if (pageRuns.length < CHECKS_PER_PAGE) break;
     if (page === MAX_CHECK_PAGES) {
       core.info(`Read the first ${checkRuns.size} check runs of ${headSha}.`);
