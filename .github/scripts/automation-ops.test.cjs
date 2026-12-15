@@ -266,16 +266,12 @@ test("pr-plan-stages turns spec-verify off for every Dependabot review tier and 
       GITHUB_OUTPUT: ghOut,
     });
     const outputs = fs.readFileSync(ghOut, "utf8");
-    assert.match(
-      outputs,
-      new RegExp(`^run-spec-verify=${expected}$`, "mu"),
-      tier,
-    );
-    assert.match(
-      outputs,
-      new RegExp(`^spec-verify-skip=${expectedSkip}$`, "mu"),
-      tier,
-    );
+    for (const line of [
+      `run-spec-verify=${expected}`,
+      `spec-verify-skip=${expectedSkip}`,
+    ]) {
+      assert.match(outputs, new RegExp(`^${line}$`, "mu"), tier);
+    }
   }
 });
 
