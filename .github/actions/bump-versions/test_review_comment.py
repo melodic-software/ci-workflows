@@ -14,6 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import github_pr
+import publish
 import runtime
 
 RUN_RAW = runtime.run_raw
@@ -76,7 +77,7 @@ class ReviewCommentGateTest(unittest.TestCase):
     """Auto-merge arms only on a clean review of the current commit by the trusted bot."""
 
     def arm(
-        self, body: str, login: str = "github-actions[bot]"
+        self, *bodies: str, login: str = "github-actions[bot]"
     ) -> tuple[dict[str, Any], list[list[str]]]:
         calls: list[list[str]] = []
 
@@ -84,7 +85,7 @@ class ReviewCommentGateTest(unittest.TestCase):
             calls.append(args)
             if "--paginate" not in args:
                 return ""
-            comments = [{"user": {"login": login}, "body": body}]
+            comments = [{"user": {"login": login}, "body": body} for body in bodies]
             proc = RUN_RAW(
                 ["jq", "-r", args[args.index("--jq") + 1]],
                 input_text=json.dumps(comments),
@@ -109,6 +110,7 @@ class ReviewCommentGateTest(unittest.TestCase):
             with self.subTest(changes):
                 bump, armed = self.arm(body)
                 self.assertEqual(len(armed), 1)
+                self.assertEqual(armed[0][-2:], ["--match-head-commit", SHA])
                 self.assertTrue(bump["autoMerge"])
 
     def test_waits_for_anything_else(self) -> None:
@@ -157,13 +159,84 @@ class ReviewCommentGateTest(unittest.TestCase):
                 self.assertFalse(bump["autoMerge"])
                 self.assertEqual(bump["detail"], f"waits for {waiting} on {SHA[:12]}")
 
+    def test_waits_while_any_review_of_the_current_commit_has_findings(self) -> None:
+        cases: list[tuple[dict[str, Any], str]] = [
+            ({}, SHA),
+            ({"codeFindingsCount": 1}, SHA),
+            ({"codeFindingsCount": 1}, OLD_SHA),
+        ]
+        clean, finding, old_finding = render_comments(cases)
+        for bodies in ((clean, finding), (finding, clean)):
+            bump, armed = self.arm(*bodies)
+            self.assertEqual(armed, [])
+            self.assertEqual(bump["detail"], f"waits for claude-review on {SHA[:12]}")
+        self.assertEqual(len(self.arm(clean, old_finding)[1]), 1)
+
     def test_waits_when_another_account_posted_the_comment(self) -> None:
         [body] = render_comments([({}, SHA)])
         for login in ("someone", "github-actions", "melodic-ai[bot]"):
             with self.subTest(login):
-                bump, armed = self.arm(body, login)
+                bump, armed = self.arm(body, login=login)
                 self.assertEqual(armed, [])
                 self.assertEqual(bump["detail"], f"waits for {BOTH} on {SHA[:12]}")
+
+
+class RebuiltBumpTest(unittest.TestCase):
+    """A rebuilt bump drops its old auto-merge before the branch moves."""
+
+    def test_disarms_before_the_new_commit(self) -> None:
+        disarmed = subprocess.CompletedProcess([], 0, "", "")
+        still_armed = subprocess.CompletedProcess([], 1, "", "try again")
+        edit_failed = runtime.BumpError("gh pr edit failed")
+        for disarm, steps in ((disarmed, ["disarm", "move"]), (still_armed, [])):
+            order: list[str] = []
+
+            def fake_raw(
+                _args: list[str],
+                *,
+                _proc: subprocess.CompletedProcess[str] = disarm,
+                _order: list[str] = order,
+            ) -> subprocess.CompletedProcess[str]:
+                if _proc.returncode == 0:
+                    _order.append("disarm")
+                return _proc
+
+            def fake_run(args: list[str]) -> str:
+                if "edit" in args:
+                    raise edit_failed
+                return "true"
+
+            def fake_move(*_: Any, _order: list[str] = order) -> None:
+                _order.append("move")
+
+            old = {"number": 11, "body": "", "mergeable": "MERGEABLE"}
+            hooks = publish.PublishHooks(
+                own_prs=lambda *_, _old=old: [_old],
+                branch_tip=lambda *_: {"sha": OLD_SHA, "date": ""},
+                signed_commit=lambda *_: {"sha": SHA, "date": ""},
+                update_ref=fake_move,
+            )
+            with (
+                self.subTest(steps),
+                tempfile.TemporaryDirectory() as tmp,
+                mock.patch.object(runtime, "run", side_effect=fake_run),
+                mock.patch.object(runtime, "run_raw", side_effect=fake_raw),
+                mock.patch.object(github_pr, "pr_body", return_value=""),
+            ):
+                pub = publish.PublishContext(
+                    out=Path(tmp),
+                    repo="o/r",
+                    base=OLD_SHA,
+                    app_slug="app",
+                    workflow_url="",
+                    results={"policy": "", "prNotes": []},
+                    base_branch="main",
+                    hooks=hooks,
+                )
+                bump = {"branch": "b", "name": "n", "targets": "t"}
+                with self.assertRaises(runtime.BumpError):
+                    publish.publish_bump(bump, [], pub)
+                self.assertEqual(order, steps)
 
 
 if __name__ == "__main__":

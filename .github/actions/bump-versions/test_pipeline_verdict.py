@@ -120,7 +120,12 @@ class FactoryPipelineVerdictGateTest(unittest.TestCase):
                 if waiting is None:
                     self.assertEqual(
                         armed,
-                        [["gh", "pr", "merge", "11", "-R", "o/r", "--auto", "--squash"]],
+                        [
+                            [
+                                *["gh", "pr", "merge", "11", "-R", "o/r"],
+                                *["--auto", "--squash", "--match-head-commit", sha],
+                            ]
+                        ],
                     )
                     self.assertTrue(pin["autoMerge"])
                 else:

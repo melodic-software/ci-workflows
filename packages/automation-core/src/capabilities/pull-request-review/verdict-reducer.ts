@@ -5,6 +5,10 @@
  * Zero Node builtins, zero I/O.
  */
 
+import {
+  CODEX_FALLBACK_PROVENANCE,
+  codexReviewFoundNothing,
+} from "./codex-fallback.ts";
 import { resolveStageWithCodexFallback } from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
 import {
@@ -282,6 +286,15 @@ export function reducePrPipelineVerdicts({
     stageState.codeVerdict === "escalate" ||
     stageState.securityVerdict === "escalate";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
+  const findingsCount = (
+    lane: "code-review" | "security-review",
+    provenance: string,
+    findings: readonly ReviewFindingRecord[],
+  ) =>
+    provenance === CODEX_FALLBACK_PROVENANCE &&
+    !codexReviewFoundNothing(lane, codexFallback)
+      ? null
+      : findings.length;
 
   return Object.freeze({
     codeVerdict: stageState.codeVerdict,
@@ -299,8 +312,16 @@ export function reducePrPipelineVerdicts({
     holdReasons: Object.freeze(holdReasons),
     degradedReasons: Object.freeze(degradedReasons),
     advisoryReasons: Object.freeze(advisoryReasons),
-    codeFindingsCount: codeFindings.length,
-    securityFindingsCount: securityFindings.length,
+    codeFindingsCount: findingsCount(
+      "code-review",
+      stageState.codeProvenance,
+      codeFindings,
+    ),
+    securityFindingsCount: findingsCount(
+      "security-review",
+      stageState.securityProvenance,
+      securityFindings,
+    ),
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
   });
