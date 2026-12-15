@@ -145,6 +145,61 @@ function findPythonSignatureEnd(
   return startIndex;
 }
 
+/** The Python triple quote still open after `line`, given the one before it. */
+function openTripleQuote(line: string, openBefore: string): string {
+  let triple = openBefore;
+  let quote = "";
+  for (let col = 0; col < line.length; col += 1) {
+    const ch = line[col] ?? "";
+    const three = line.slice(col, col + 3);
+    if (ch === "\\") col += 1;
+    else if (triple !== "") {
+      if (three !== triple) continue;
+      triple = "";
+      col += 2;
+    } else if (quote !== "") {
+      if (ch === quote) quote = "";
+    } else if (three === '"""' || three === "'''") {
+      triple = three;
+      col += 2;
+    } else if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === "#") break;
+  }
+  return triple;
+}
+
+/**
+ * Body lines of the Python block that starts at `bodyIndex`. Dedented text in a
+ * triple-quoted string doesn't end the block; it is returned as blank lines up
+ * to the closing quote, so string text never counts as code. Returns null when
+ * a string is still open at the end of the file.
+ */
+function readIndentedBody(
+  lines: readonly string[],
+  bodyIndex: number,
+  defIndent: number,
+  trackStrings: boolean,
+): readonly string[] | null {
+  const bodyLines: string[] = [];
+  let triple = "";
+  let blanking = false;
+  for (let row = bodyIndex; row < lines.length; row += 1) {
+    const line = lines[row] ?? "";
+    const trimmed = line.trim();
+    if (triple === "") blanking = false;
+    if (trimmed !== "" && (triple !== "" || !trimmed.startsWith("#"))) {
+      const indent = line.length - line.trimStart().length;
+      if (indent <= defIndent) {
+        if (triple === "") return bodyLines;
+        blanking = true;
+      }
+    }
+    bodyLines.push(blanking ? "" : line);
+    if (trackStrings) triple = openTripleQuote(line, triple);
+  }
+  return triple === "" ? bodyLines : null;
+}
+
 export function extractIndentedBlock(
   lines: readonly string[],
   startIndex: number,
@@ -154,22 +209,15 @@ export function extractIndentedBlock(
   readonly bodyIndex: number;
   readonly endIndex: number;
 } {
-  const bodyLines: string[] = [];
   const bodyIndex = findPythonSignatureEnd(lines, startIndex) + 1;
-  let row = bodyIndex;
-  for (; row < lines.length; row += 1) {
-    const line = lines[row] ?? "";
-    const trimmed = line.trim();
-    if (trimmed !== "" && !trimmed.startsWith("#")) {
-      const indent = line.length - line.trimStart().length;
-      if (indent <= defIndent) break;
-    }
-    bodyLines.push(line);
-  }
+  const bodyLines =
+    readIndentedBody(lines, bodyIndex, defIndent, true) ??
+    readIndentedBody(lines, bodyIndex, defIndent, false) ??
+    [];
   return {
     lines: bodyLines,
     bodyIndex,
-    endIndex: Math.max(startIndex, row - 1),
+    endIndex: Math.max(startIndex, bodyIndex + bodyLines.length - 1),
   };
 }
 

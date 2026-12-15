@@ -422,3 +422,55 @@ test("evaluateCantFailTests reads the body after a wrapped Python signature", ()
     ],
   );
 });
+
+test("evaluateCantFailTests reads past a multi-line string with dedented text", () => {
+  const scan = (lines: readonly string[]) =>
+    evaluateCantFailTests(
+      [{ path: "tests/test_strings.py", content: lines.join("\n") }],
+      "error",
+    ).map((f) => `${f.kind}:${f.name}:${f.line}`);
+  assert.deepEqual(
+    scan([
+      "class StringTests(unittest.TestCase):",
+      "    def test_asserts_after_dedented_text(self):",
+      '        text = f"""## Heading',
+      "",
+      "> don't stop here",
+      '"""',
+      "        self.assertIn(b'blockquote', run(text))",
+      "",
+      "    def test_single_quoted_block(self):",
+      "        text = '''",
+      'one """ two',
+      "'''",
+      "        self.assertTrue(run(text))",
+      "",
+      "    def test_dedented_comment_marker(self):",
+      '        text = "# not a comment"  # """ not a string',
+      "        self.assertTrue(run(text))",
+      "",
+      "    def test_assertion_only_in_the_text(self):",
+      '        run("""',
+      "def test_inner():",
+      "        assert 1 == 2",
+      '""")',
+      "",
+      "    def test_empty_after_text(self):",
+      "        run()",
+    ]),
+    [
+      "zero-assertion:test_assertion_only_in_the_text:19",
+      "zero-assertion:test_empty_after_text:25",
+    ],
+  );
+  assert.deepEqual(
+    scan([
+      "def test_unclosed():",
+      '    run("""',
+      "",
+      "def test_still_read():",
+      "    run()",
+    ]),
+    ["zero-assertion:test_unclosed:1", "zero-assertion:test_still_read:4"],
+  );
+});
