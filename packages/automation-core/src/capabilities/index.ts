@@ -4,7 +4,6 @@ export * from "./code-tidying/index.ts";
 export {
   classifyDiffFile,
   combineDiffNumstat,
-  computeDynamicMaxTurns,
   MAX_PARTITIONS,
   PARTITION_MAX_BYTES,
   PARTITION_MAX_FILES,
