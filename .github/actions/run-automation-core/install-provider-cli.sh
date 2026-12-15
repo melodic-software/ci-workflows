@@ -39,17 +39,46 @@ fi
 cli_dir="${cli_root}/${provider}-${version}"
 bin_dir="${cli_dir}/node_modules/.bin"
 
+link_claude_native_binary() {
+  if [[ "$pkg" != "@anthropic-ai/claude-code" ]]; then
+    return 0
+  fi
+  local os_name arch_name platform_key native_bin
+  os_name="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  arch_name="$(uname -m)"
+  case "$arch_name" in
+    x86_64 | amd64) arch_name="x64" ;;
+    aarch64 | arm64) arch_name="arm64" ;;
+    *) ;;
+  esac
+  platform_key="${os_name}-${arch_name}"
+  native_bin="${cli_dir}/node_modules/@anthropic-ai/claude-code-${platform_key}/claude"
+  if [[ -x "$native_bin" ]]; then
+    ln -sf "$native_bin" "${bin_dir}/${bin}"
+  fi
+}
+
 if [[ -x "${bin_dir}/${bin}" ]]; then
-  append_github_path "$bin_dir"
-  exit 0
+  link_claude_native_binary
+  if "${bin_dir}/${bin}" --version >/dev/null 2>&1; then
+    append_github_path "$bin_dir"
+    exit 0
+  fi
 fi
 
 mkdir -p "$cli_dir" "${cli_root}/.npm-cache"
 npm_config_cache="${cli_root}/.npm-cache" \
   npm install --prefix "$cli_dir" --no-audit --no-fund --ignore-scripts "${pkg}@${version}"
 
+link_claude_native_binary
+
 if [[ ! -x "${bin_dir}/${bin}" ]]; then
   echo "Expected provider CLI binary missing after install: ${bin_dir}/${bin}" >&2
+  exit 1
+fi
+
+if ! "${bin_dir}/${bin}" --version >/dev/null 2>&1; then
+  echo "Installed provider CLI failed --version check: ${bin_dir}/${bin}" >&2
   exit 1
 fi
 
