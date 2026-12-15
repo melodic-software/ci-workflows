@@ -183,13 +183,20 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
   }
 });
 
-test("zeroTurnErrorLines logs harness problems only for a failed run with no turns", () => {
-  const problems = [
+test("zeroTurnErrorLines logs harness problems only for a failed run with no turns and no handoff", () => {
+  const harnessProblems = [
     "harness exited with status 1 before its first turn: Error: 100% off\r\nx",
   ];
-  assert.deepEqual(zeroTurnErrorLines(false, 0, problems), [
+  const base = {
+    isSuccess: false,
+    handoff: false,
+    turnsUsed: 0,
+    harnessProblems,
+  };
+  assert.deepEqual(zeroTurnErrorLines(base), [
     "::error::harness exited with status 1 before its first turn: Error: 100%25 off%0D%0Ax\n",
   ]);
-  assert.deepEqual(zeroTurnErrorLines(false, 2, problems), []);
-  assert.deepEqual(zeroTurnErrorLines(true, 0, problems), []);
+  assert.deepEqual(zeroTurnErrorLines({ ...base, turnsUsed: 2 }), []);
+  assert.deepEqual(zeroTurnErrorLines({ ...base, isSuccess: true }), []);
+  assert.deepEqual(zeroTurnErrorLines({ ...base, handoff: true }), []);
 });

@@ -11,6 +11,7 @@ async function runWith(response: {
   readonly exitCode: number;
   readonly stderr: string;
   readonly stdout: string;
+  readonly timedOut?: boolean;
 }) {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-zero-turn-"));
   const outputDir = path.join(tempRoot, "out");
@@ -83,6 +84,36 @@ test("a non-zero exit before the first turn records the first stderr error line"
     /^harness exited with status 1 before its first turn: Error: sandbox could not start \(/u,
   );
   assert.equal(line.includes(SECRET), false);
+  assert.ok(line.includes("[REDACTED]"));
+});
+
+test("the recorded stderr line is bounded so the persisted problem keeps it", async () => {
+  const report = await runWith({
+    exitCode: 1,
+    stderr: `Error: ${"x".repeat(1000)}`,
+    stdout: "",
+  });
+  const line = (report.runResult.harnessProblems ?? []).find((p) =>
+    p.startsWith("harness exited"),
+  );
+  assert.ok(line);
+  assert.equal(line.length < 300, true);
+  assert.ok(line.endsWith("x"));
+});
+
+test("a timeout or a clean exit with no turns adds no zero-turn problem", async () => {
+  for (const response of [
+    { exitCode: 124, stderr: "Error: slow", stdout: "", timedOut: true },
+    { exitCode: 0, stderr: "Error: odd", stdout: "", timedOut: false },
+  ]) {
+    const report = await runWith(response);
+    assert.equal(
+      (report.outcome.harnessProblems ?? []).some((p) =>
+        p.startsWith("harness exited"),
+      ),
+      false,
+    );
+  }
 });
 
 test("a non-zero exit with empty stderr says so", async () => {

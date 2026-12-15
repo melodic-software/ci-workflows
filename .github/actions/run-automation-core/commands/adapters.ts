@@ -310,13 +310,6 @@ async function handleInvokeAgentAdapter(
   });
 
   const isSuccess = report.runResult.status === "pass";
-  for (const line of zeroTurnErrorLines(
-    isSuccess,
-    report.outcome.turnsUsed,
-    report.outcome.harnessProblems ?? [],
-  )) {
-    process.stderr.write(line);
-  }
   const modelsUsed =
     report.outcome.modelsUsed && report.outcome.modelsUsed.length > 0
       ? report.outcome.modelsUsed.join(",")
@@ -331,6 +324,15 @@ async function handleInvokeAgentAdapter(
       report.runResult.stopReason !== "policy-blocked");
   const handoffReason =
     report.outcome.handoffReason ?? report.runResult.handoffReason ?? "";
+  const handoff = Boolean(payload.fallbackReady) && handoffReason !== "";
+  for (const line of zeroTurnErrorLines({
+    isSuccess,
+    handoff,
+    turnsUsed: report.outcome.turnsUsed,
+    harnessProblems: report.runResult.harnessProblems ?? [],
+  })) {
+    process.stderr.write(line);
+  }
 
   return formatAdapterResult({
     resultJson: {
@@ -357,7 +359,7 @@ async function handleInvokeAgentAdapter(
     ...(report.runResult.failureClass
       ? { failureClass: report.runResult.failureClass }
       : {}),
-    handoff: Boolean(payload.fallbackReady) && handoffReason !== "",
+    handoff,
     handoffReason,
     resetsAt: report.outcome.resetsAt ?? "",
     turnsUsed: report.outcome.turnsUsed,
@@ -371,16 +373,17 @@ async function handleInvokeAgentAdapter(
   });
 }
 
-/** Job-log error lines for the harness problems of a failed run that used no turns. */
-export function zeroTurnErrorLines(
-  isSuccess: boolean,
-  turnsUsed: number,
-  harnessProblems: readonly string[],
-): readonly string[] {
-  if (isSuccess || turnsUsed > 0) {
+/** Job-log error lines for the harness problems of a failed run that used no turns and hands off to no fallback. */
+export function zeroTurnErrorLines(params: {
+  readonly isSuccess: boolean;
+  readonly handoff: boolean;
+  readonly turnsUsed: number;
+  readonly harnessProblems: readonly string[];
+}): readonly string[] {
+  if (params.isSuccess || params.handoff || params.turnsUsed > 0) {
     return [];
   }
-  return harnessProblems.map(
+  return params.harnessProblems.map(
     (problem) =>
       `::error::${problem.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}\n`,
   );
