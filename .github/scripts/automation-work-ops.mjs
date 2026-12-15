@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { selectWorkContextComments } from "./automation-work-comments.mjs";
 import {
   fetchCandidateQueue,
   getCandidateSkipReason,
@@ -133,7 +134,7 @@ export async function stageWorkContext({
     import("#automation-core"),
   ]);
   const issue = issueRes.data;
-  const selectedComments = corePkg.selectTrustedWorkComments(rawComments);
+  const selectedComments = selectWorkContextComments(rawComments, corePkg);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
