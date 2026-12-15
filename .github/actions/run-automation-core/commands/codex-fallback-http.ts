@@ -4,7 +4,7 @@
 
 import { parseNextLink } from "#automation-core";
 
-const MAX_COMMENT_PAGES = 50;
+const MAX_LIST_PAGES = 50;
 
 export interface NormalizedComment {
   readonly id: number | string | undefined;
@@ -59,33 +59,68 @@ function normalizeComment(raw: Record<string, unknown>): NormalizedComment {
   };
 }
 
-export async function fetchPrComments(params: {
+export interface PullRequestReadParams {
   readonly fetchImpl: typeof fetch;
   readonly apiBaseUrl: string;
   readonly owner: string;
   readonly repo: string;
   readonly prNumber: number;
   readonly token: string;
-}): Promise<
+}
+
+type FetchFailure = {
+  readonly ok: false;
+  readonly status: number;
+  readonly error: string;
+};
+
+/** Read every page of a pull request's list; `complete` is false when the page limit ended it. */
+export async function fetchPullRequestList(
+  params: PullRequestReadParams,
+  resource: string,
+): Promise<
   | {
       readonly ok: true;
-      readonly status: 200;
-      readonly comments: NormalizedComment[];
+      readonly items: readonly Record<string, unknown>[];
+      readonly complete: boolean;
     }
-  | { readonly ok: false; readonly status: number; readonly error: string }
+  | FetchFailure
 > {
-  const { fetchImpl, apiBaseUrl, owner, repo, prNumber, token } = params;
-  const items: NormalizedComment[] = [];
+  const { fetchImpl, apiBaseUrl, owner, repo, token } = params;
+  const items: Record<string, unknown>[] = [];
   let url: string | null =
-    `${apiBaseUrl}/repos/${owner}/${repo}/issues/${prNumber}/comments?per_page=100`;
+    `${apiBaseUrl}/repos/${owner}/${repo}/${resource}?per_page=100`;
 
-  for (let page = 0; page < MAX_COMMENT_PAGES && url !== null; page += 1) {
-    let response: Response;
+  for (let page = 0; page < MAX_LIST_PAGES && url !== null; page += 1) {
     try {
-      response = await fetchImpl(url, {
+      const response: Response = await fetchImpl(url, {
         method: "GET",
         headers: githubHeaders(token),
       });
+      if (!response.ok) {
+        return {
+          ok: false,
+          status: response.status,
+          error: `HTTP ${response.status}`,
+        };
+      }
+      const data = (await response.json()) as unknown;
+      if (!Array.isArray(data)) {
+        return {
+          ok: false,
+          status: response.status,
+          error: `${resource} response was not an array`,
+        };
+      }
+      for (const raw of data) {
+        items.push(
+          raw && typeof raw === "object"
+            ? (raw as Record<string, unknown>)
+            : {},
+        );
+      }
+      const nextUrl = parseNextLink(response.headers?.get?.("link") ?? null);
+      url = nextUrl && isSameOrigin(apiBaseUrl, nextUrl) ? nextUrl : null;
     } catch (error) {
       return {
         ok: false,
@@ -93,35 +128,26 @@ export async function fetchPrComments(params: {
         error: error instanceof Error ? error.message : String(error),
       };
     }
-    if (!response.ok) {
-      return {
-        ok: false,
-        status: response.status,
-        error: `HTTP ${response.status}`,
-      };
-    }
-    const data = (await response.json()) as unknown;
-    if (!Array.isArray(data)) {
-      return {
-        ok: false,
-        status: response.status,
-        error: "PR comments response was not an array",
-      };
-    }
-    for (const raw of data) {
-      items.push(
-        normalizeComment(
-          raw && typeof raw === "object"
-            ? (raw as Record<string, unknown>)
-            : {},
-        ),
-      );
-    }
-    const nextUrl = parseNextLink(response.headers?.get?.("link") ?? null);
-    url = nextUrl && isSameOrigin(apiBaseUrl, nextUrl) ? nextUrl : null;
   }
 
-  return { ok: true, status: 200, comments: items };
+  return { ok: true, items, complete: url === null };
+}
+
+export async function fetchPrComments(params: PullRequestReadParams): Promise<
+  | {
+      readonly ok: true;
+      readonly status: 200;
+      readonly comments: NormalizedComment[];
+    }
+  | FetchFailure
+> {
+  const list = await fetchPullRequestList(
+    params,
+    `issues/${params.prNumber}/comments`,
+  );
+  return list.ok
+    ? { ok: true, status: 200, comments: list.items.map(normalizeComment) }
+    : list;
 }
 
 export async function postPrComment(params: {

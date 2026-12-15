@@ -13,6 +13,7 @@ import {
   type CodexCommentInput,
   type CodexStageReviewState,
   extractCodexReviewStates,
+  isAfterBaseChange,
 } from "./codex-comment-parser.ts";
 
 export const CODEX_CODE_REQUEST_MARKER_PREFIX =
@@ -43,6 +44,7 @@ export interface EvaluateCodexFallbackWaitStepParams {
   readonly requestAckGraceMs?: number | undefined;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
+  readonly baseChangedAt?: string | undefined;
 }
 
 export type CodexFallbackWaitDecision =
@@ -100,10 +102,12 @@ function isStageAtShaWithStatus(
 function hasPostedRequest(
   comments: readonly CodexCommentInput[],
   requestBody: string,
+  baseChangedAt: string | undefined,
 ): boolean {
   return comments.some(
     (comment) =>
       comment?.user?.login === CODEX_REQUEST_AUTHOR_LOGIN &&
+      isAfterBaseChange(comment, baseChangedAt) &&
       typeof comment.body === "string" &&
       comment.body.replace(/\r\n/gu, "\n").trim() === requestBody,
   );
@@ -161,6 +165,7 @@ function decidePendingWaitAction(params: {
   readonly initialOpenGraceMs: number;
   readonly requestAckGraceMs: number;
   readonly requestPostedAtMs: number;
+  readonly baseChangedAt: string | undefined;
 }): CodexFallbackWaitDecision {
   const codeMissing =
     params.needCodeReview &&
@@ -189,7 +194,11 @@ function decidePendingWaitAction(params: {
     "running",
   );
   const secRequest = `@codex security review\n${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasSecMarker = hasPostedRequest(params.comments, secRequest);
+  const hasSecMarker = hasPostedRequest(
+    params.comments,
+    secRequest,
+    params.baseChangedAt,
+  );
   if (secMissing && !secRunning && !hasSecMarker) {
     return Object.freeze({
       action: "request",
@@ -200,7 +209,11 @@ function decidePendingWaitAction(params: {
   }
 
   const codeRequest = `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasCodeMarker = hasPostedRequest(params.comments, codeRequest);
+  const hasCodeMarker = hasPostedRequest(
+    params.comments,
+    codeRequest,
+    params.baseChangedAt,
+  );
   if (
     codeMissing &&
     !codeRunning &&
@@ -254,11 +267,20 @@ export function evaluateCodexFallbackWaitStep(
     comments,
     expectedBotUserId: params.expectedBotUserId ?? CODEX_BOT_USER_ID,
     expectedBotLogin: params.expectedBotLogin ?? CODEX_BOT_USER_LOGIN,
+    baseChangedAt: params.baseChangedAt,
   });
-  const state = states[0]?.state;
+  const hasOpenFinding = states.some(({ state }) =>
+    [state?.code_review, state?.security_review].some(
+      (review) => review?.has_unresolved_findings,
+    ),
+  );
+  const baseChangedAt = hasOpenFinding ? undefined : params.baseChangedAt;
+  const isOutdated = baseChangedAt !== undefined && states[0]?.outdated;
+  const state = isOutdated ? undefined : states[0]?.state;
   return decidePendingWaitAction({
     headSha,
     comments,
+    baseChangedAt,
     state: state?.security_review,
     codeState: state?.code_review,
     needCodeReview: params.needCodeReview,
