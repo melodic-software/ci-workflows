@@ -254,36 +254,38 @@ export async function publishPrVerdict({
         ? `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s), provenance: ${secProvenance})`
         : `${secVerdict} (${reduced.securityFindingsCount ?? 0} finding(s))`;
 
-  fs.writeFileSync(
-    env.SUMMARY_PAYLOAD,
-    JSON.stringify({
-      stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
-      status: stageStatus,
-      summary:
-        reasons.length > 0
-          ? reasons.join("; ")
-          : holdReasons.length > 0
-            ? holdReasons.join("; ")
-            : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
-      metrics: {
-        headSha: (env.HEAD_SHA || "").slice(0, 7),
-        diffCoverage: `${env.COVERAGE_MODE || "full"} (${env.PARTITION_COUNT || "1"} partition(s))`,
-        mergeRisk: `${env.RISK_TIER || "unknown"} (${env.RISK_SCORE || "0"}/100, escalated=${env.RISK_ESC || "false"})`,
-        dependabotTier:
-          env.DEPENDABOT_TIER && env.DEPENDABOT_TIER !== "not-dependabot"
-            ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
-            : "n/a",
-        codeReview: codeMetric,
-        securityReview: secMetric,
-        specVerify: specProvenance
-          ? `${specStatus} (verifyHold=${verifyHold}, provenance: ${specProvenance})`
-          : `${specStatus} (verifyHold=${verifyHold})`,
-        botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || "0"})`,
-        pipelineOutcome: outcome,
-      },
-    }),
-    "utf8",
-  );
+  if (env.SUMMARY_PAYLOAD) {
+    fs.writeFileSync(
+      env.SUMMARY_PAYLOAD,
+      JSON.stringify({
+        stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
+        status: stageStatus,
+        summary:
+          reasons.length > 0
+            ? reasons.join("; ")
+            : holdReasons.length > 0
+              ? holdReasons.join("; ")
+              : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
+        metrics: {
+          headSha: (env.HEAD_SHA || "").slice(0, 7),
+          diffCoverage: `${env.COVERAGE_MODE || "full"} (${env.PARTITION_COUNT || "1"} partition(s))`,
+          mergeRisk: `${env.RISK_TIER || "unknown"} (${env.RISK_SCORE || "0"}/100, escalated=${env.RISK_ESC || "false"})`,
+          dependabotTier:
+            env.DEPENDABOT_TIER && env.DEPENDABOT_TIER !== "not-dependabot"
+              ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
+              : "n/a",
+          codeReview: codeMetric,
+          securityReview: secMetric,
+          specVerify: specProvenance
+            ? `${specStatus} (verifyHold=${verifyHold}, provenance: ${specProvenance})`
+            : `${specStatus} (verifyHold=${verifyHold})`,
+          botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || env.INVARIANT_PROTECTED || "0"})`,
+          pipelineOutcome: outcome,
+        },
+      }),
+      "utf8",
+    );
+  }
 
   const prNum = Number(env.PR_NUMBER || "0");
   if (

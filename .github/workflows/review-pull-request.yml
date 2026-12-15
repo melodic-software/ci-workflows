@@ -155,6 +155,7 @@ jobs:
       run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
       head-sha: ${{ steps.validate.outputs.head-sha }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
+      dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
       merge-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.merge.outputs['stage-enabled'] }}
       use-metered-api-keys: ${{ steps.cred.outputs.use-metered-api-keys || 'false' }}
       code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
@@ -175,6 +176,7 @@ jobs:
       security-review-skip-reason: ${{ steps.plan.outputs.security-review-skip-reason || '' }}
       merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
       merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
+      merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated || 'false' }}
       context-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.context-artifact || '' }}
       partitions-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.partitions-artifact || '' }}
       partition-summary-json: ${{ steps.partition.outputs.partition-summary-json || '' }}
@@ -362,6 +364,7 @@ jobs:
       - name: Stage open PR overlap payload
         uses: $/.github/actions/run-automation-script
         env:
+          META_FILE: ${{ runner.temp }}/pr-meta.json
           RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
           OVERLAP_PAYLOAD: ${{ runner.temp }}/pr-overlap-payload.json
@@ -749,13 +752,32 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ needs.resolve-pr-context.outputs.head-sha }}
+          CTX_RESULT: ${{ needs.resolve-pr-context.result }}
           REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
+          COVERAGE_MODE: ${{ needs.resolve-pr-context.outputs.coverage-mode }}
+          PARTITION_COUNT: ${{ needs.resolve-pr-context.outputs.partition-count }}
+          RISK_TIER: ${{ needs.resolve-pr-context.outputs.merge-risk-tier }}
+          RISK_SCORE: ${{ needs.resolve-pr-context.outputs.merge-risk-score }}
+          RISK_ESC: ${{ needs.resolve-pr-context.outputs.merge-risk-escalated }}
           AUTO_RESOLVE_IDS: ${{ needs.resolve-pr-context.outputs.triage-auto-resolve-ids }}
-          INVARIANT_PROTECTED: ${{ needs.resolve-pr-context.outputs.triage-invariant-protected-count }}
+          INVARIANT_COUNT: ${{ needs.resolve-pr-context.outputs.triage-invariant-protected-count }}
+          DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
+          DEPENDABOT_REASONS: ${{ needs.resolve-pr-context.outputs.dependabot-reasons }}
+          COMMENTS_FILE: ${{ runner.temp }}/pr-issue-comments.json
           COMMENT_OUT: ${{ runner.temp }}/pr-verdict-comment.md
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/pr-review-summary-payload.json
           VERDICT_ENV_OUTPUT: 'true'
         with:
           script: pr-review:publish-verdict
+
+      - name: Write review step summary
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: render-summary
+          payload-file: ${{ runner.temp }}/pr-review-summary-payload.json
 
       - name: Publish review trace telemetry
         id: emit-telemetry

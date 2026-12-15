@@ -219,11 +219,23 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
+          COMMAND_LABEL: ${{ inputs.command-label }}
+          INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
+          PRUNED: ${{ inputs.run-prune }}
           EVENTS: ${{ steps.stage.outputs.events }}
           PIVOT: ${{ steps.stage.outputs.pivot }}
           ISSUE_LABELS: ''
+          SUMMARY_PAYLOAD: ${{ runner.temp }}/investigation-summary-payload.json
         with:
           script: investigation:emit-events
+
+      - name: Write investigation step summary
+        if: ${{ always() && !cancelled() && steps.emit.outcome == 'success' }}
+        continue-on-error: true
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: render-summary
+          payload-file: ${{ runner.temp }}/investigation-summary-payload.json
 
       - name: Compensate investigation branch on tracker failure
         if: ${{ failure() && !cancelled() && steps.push.outcome == 'success' && steps.emit.outcome == 'failure' }}
