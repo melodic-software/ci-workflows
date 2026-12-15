@@ -223,18 +223,18 @@ test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates on
   const escalated = detectOpenPrOverlap({
     currentPrNumber: 10,
     changedFiles: [
-      "schemas/v1/spec-verify.schema.json",
+      "schemas/v1/otel-span.schema.json",
       "packages/automation-core/src/shared/kernel/types.ts",
     ],
     openPrs: [
-      { prNumber: 15, changedFiles: ["schemas/v1/spec-verify.schema.json"] },
+      { prNumber: 15, changedFiles: ["schemas/v1/otel-span.schema.json"] },
     ],
   });
   assert.equal(escalated.hasOverlap, true);
   assert.equal(escalated.shouldEscalate, true);
   assert.equal(escalated.severity, "escalate");
   assert.deepEqual(escalated.restrictedOverlappingFiles, [
-    "schemas/v1/spec-verify.schema.json",
+    "schemas/v1/otel-span.schema.json",
   ]);
 });
 

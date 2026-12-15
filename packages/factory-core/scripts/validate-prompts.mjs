@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { Ajv } from "ajv";
 
 const ALLOWED_EFFECTS = new Set([
   "read",
@@ -27,7 +28,8 @@ const DRAFT_07_SCHEMA = "http://json-schema.org/draft-07/schema#";
 
 /**
  * Enforce Draft-07 compatibility on a lane outputSchema JSON file (Claude Code CLI
- * `--json-schema` uses Ajv without Draft 2020-12 meta-schemas registered).
+ * `--json-schema` uses Ajv without Draft 2020-12 meta-schemas registered), and that it
+ * compiles in Ajv strict mode (https://ajv.js.org/strict-mode.html).
  * @param {string} schemaPath
  * @param {string} stem
  * @param {string[]} errors
@@ -51,6 +53,15 @@ function validateOutputSchema(schemaPath, stem, errors) {
   if (schema.$schema !== undefined && schema.$schema !== DRAFT_07_SCHEMA) {
     errors.push(
       `${stem}.manifest.json: outputSchema $schema must be ${DRAFT_07_SCHEMA} or omitted (got ${JSON.stringify(schema.$schema)})`,
+    );
+    return;
+  }
+
+  try {
+    new Ajv({ strict: true }).compile(schema);
+  } catch (error) {
+    errors.push(
+      `${stem}.manifest.json: outputSchema does not compile in Ajv strict mode (${error instanceof Error ? error.message : String(error)})`,
     );
   }
 }
