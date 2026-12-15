@@ -496,6 +496,9 @@ jobs:
           - name: Test change-detection matcher
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: bash .github/actions/detect-changes/match.test.sh
+          - name: Test changed-file listing
+            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
+            run: node --test .github/actions/detect-changes/*.test.cjs
           - name: Test Claude lane outcome classifier
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/report-lane-outcome/*.test.cjs
