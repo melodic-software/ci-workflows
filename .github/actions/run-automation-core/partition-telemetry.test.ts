@@ -403,11 +403,21 @@ const SINGLE: readonly [string, readonly Leg[], string, boolean, string][] = [
     "fail",
   ],
   [
-    "an earlier failed record",
-    [primary("01", "auth", { attempt: 1 })],
+    "an earlier failed record that a later one replaced",
+    [primary("01", "auth", { attempt: 1 }), ...limited("01")],
     `${LIMIT_ROW};fallback,failure,rate-limit,rate-limit,`,
     true,
     "pass",
+  ],
+  [
+    "an earlier failed fallback with no later record",
+    [
+      primary("01", "rate-limit", { attempt: 1 }),
+      fallback("01", "auth", { attempt: 1 }),
+    ],
+    `${LIMIT_ROW};fallback,skipped,,,`,
+    true,
+    "fail",
   ],
   [
     "only earlier records",

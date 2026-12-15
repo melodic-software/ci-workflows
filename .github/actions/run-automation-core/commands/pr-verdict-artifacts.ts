@@ -206,10 +206,8 @@ export function loadPrVerdictArtifacts(params: {
       );
     }
     if (partitions.length < 2) {
-      const current = Object.values(latest).filter(
-        (leg) => leg.attempt === maxAttempt,
-      );
-      return findBlockingClass(current.map((leg) => leg.failureClass)) ?? null;
+      const classes = Object.values(latest).map((leg) => leg.failureClass);
+      return findBlockingClass(classes) ?? null;
     }
     return resolvePartitionFailureClass(
       latest.primary,
