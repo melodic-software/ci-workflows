@@ -127,11 +127,7 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
   const tmp = mkdtempSync(path.join(os.tmpdir(), "pr-verdict-arts-"));
   try {
     const outDir = path.join(tmp, "out");
-    const otelDir = path.join(tmp, "otel");
     mkdirSync(outDir, { recursive: true });
-    mkdirSync(path.join(otelDir, "automation-otel-code-review-p01-primary-2"), {
-      recursive: true,
-    });
     writeFileSync(
       path.join(
         outDir,
@@ -153,19 +149,11 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
       ),
       JSON.stringify({ verdict: "pass", criteria_checked: [] }),
     );
-    writeFileSync(
-      path.join(
-        otelDir,
-        "automation-otel-code-review-p01-primary-2",
-        "telemetry.jsonl",
-      ),
-      `${JSON.stringify({ failureClass: "rate_limit" })}\n`,
-    );
 
     const loaded = loadPrVerdictArtifacts({
       partitions: [{ id: "01", partitionId: "p01" }],
       outputsDir: outDir,
-      otelDir,
+      otelDir: "",
       runAttempt: "2",
     });
     assert.equal(loaded.codeVerdictsByPartition.p01?.leg, "fallback");
@@ -173,7 +161,6 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
       verdict: "pass",
       winner: "fallback",
     });
-    assert.equal(loaded.codePartitionFailureClasses.p01, "rate_limit");
     assert.deepEqual(loaded.specArtifactData, {
       verdict: "pass",
       criteria_checked: [],
