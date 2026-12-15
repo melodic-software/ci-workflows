@@ -391,6 +391,11 @@ jobs:
           command: validate-resolved-threads
           write-summary: 'false'
 
+      - name: Download standards
+        id: standards
+        if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' }}
+        uses: $/.github/actions/download-standards
+
       - name: Mint OIDC token for closing threads
         id: mint
         if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && inputs.broker-url != '' && inputs.broker-audience != '' }}
@@ -412,6 +417,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
           EXPECTED_HEAD_SHA: ${{ needs.push-unblock.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}
           UNBLOCK_CONTEXT_FILE: ${{ runner.temp }}/unblock-context/context.json
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: unblock:resolve-threads

@@ -13,7 +13,15 @@ const HEAD = "a".repeat(40);
 const CODEX = { __typename: "Bot", login: "chatgpt-codex-connector" };
 const CLAUDE = { __typename: "Bot", login: "claude" };
 const LANES_BOT = { __typename: "Bot", login: "melodic-automation-lanes" };
-const OWNER = { __typename: "User", login: "owner" };
+const OWNER = { __typename: "User", login: "owner", databaseId: 1 };
+const MACHINE_ID = 4;
+const TRUSTED_LIST = JSON.stringify({
+  version: 1,
+  actors: [
+    { id: OWNER.databaseId, login: OWNER.login, kind: "human" },
+    { id: MACHINE_ID, login: "machine", kind: "bot" },
+  ],
+});
 
 const comment = (overrides = {}) => ({
   author: CODEX,
@@ -46,7 +54,6 @@ const closable = (overrides = {}) => ({
     number: 7,
     headRefOid: HEAD,
     author: OWNER,
-    authorAssociation: "MEMBER",
     repository: { nameWithOwner: "acme/demo" },
   },
   comments: commentsOf(comment()),
@@ -64,14 +71,18 @@ async function resolve(
   threads,
   resolveThread = () => true,
   reviewers = ["chatgpt-codex-connector", "claude"],
+  trustedList = TRUSTED_LIST,
 ) {
   const { resolveAllowlistedThreads } = await import(
     pathToFileURL(path.join(__dirname, "automation-unblock-ops.mjs")).href
   );
-  const contextFile = path.join(
-    makeTemporaryDirectory("unblock-threads-"),
-    "context.json",
-  );
+  const dir = makeTemporaryDirectory("unblock-threads-");
+  const contextFile = path.join(dir, "context.json");
+  if (trustedList !== null) {
+    const listDir = path.join(dir, "components/trusted-actors");
+    fs.mkdirSync(listDir, { recursive: true });
+    fs.writeFileSync(path.join(listDir, "trusted-actors.json"), trustedList);
+  }
   fs.writeFileSync(
     contextFile,
     JSON.stringify({ configuredReviewerBots: reviewers }),
@@ -110,6 +121,7 @@ async function resolve(
       PR_NUMBER: "7",
       EXPECTED_HEAD_SHA: HEAD,
       UNBLOCK_CONTEXT_FILE: contextFile,
+      STANDARDS_DIR: dir,
       VALIDATED_THREADS_JSON: JSON.stringify(
         Object.keys(threads).map((id) => ({ id, reply: `Reply for ${id}` })),
       ),
@@ -278,34 +290,69 @@ for (const [name, thread] of [
   });
 }
 
-const bot = (login) => ({ __typename: "Bot", login });
-for (const [name, author, authorAssociation, closes] of [
-  ["an owner", OWNER, "OWNER", true],
-  ["a member", OWNER, "MEMBER", true],
-  ["a collaborator", OWNER, "COLLABORATOR", false],
-  ["someone who contributed before", OWNER, "CONTRIBUTOR", false],
-  ["someone new", OWNER, "NONE", false],
-  ["our lanes", LANES_BOT, "CONTRIBUTOR", false],
-  ["the sync bot", bot("melodic-release"), "CONTRIBUTOR", false],
-  ["Dependabot", bot("dependabot"), "CONTRIBUTOR", false],
-  ["a bot that is a member", LANES_BOT, "MEMBER", false],
-  ["a deleted account", null, "NONE", false],
-  ["an author GitHub does not name", undefined, undefined, false],
+const MEMBER_ID = 2;
+for (const [name, author, closes] of [
+  ["an owner on the trusted list", OWNER, true],
+  [
+    "an organization member who is not on the trusted list",
+    { ...OWNER, databaseId: MEMBER_ID },
+    false,
+  ],
+  [
+    "someone else with the login of an owner",
+    { ...OWNER, databaseId: 3 },
+    false,
+  ],
+  [
+    "a machine account that the list names as a bot",
+    { ...OWNER, databaseId: MACHINE_ID },
+    false,
+  ],
+  ["a bot with the id of an owner", { ...OWNER, __typename: "Bot" }, false],
+  ["our lanes", LANES_BOT, false],
+  ["the sync bot", { __typename: "Bot", login: "melodic-release" }, false],
+  ["Dependabot", { __typename: "Bot", login: "dependabot" }, false],
+  ["an account without an id", { ...OWNER, databaseId: null }, false],
+  ["a deleted account", null, false],
 ]) {
   test(`unblock ${closes ? "closes" : "leaves open"} threads on a pull request by ${name}`, async () => {
     const run = await resolve({
-      PRRT_1: closable({
-        pullRequest: { ...pullRequest, author, authorAssociation },
-      }),
+      PRRT_1: closable({ pullRequest: { ...pullRequest, author } }),
     });
     assert.deepEqual(run.closed, closes ? ["PRRT_1"] : []);
     assert.equal(run.failed, "0");
     assert.equal(
-      run.logged.some((line) => line.includes("not opened by an owner")),
+      run.logged.some((line) => line.includes("not opened by a trusted owner")),
       !closes,
     );
   });
 }
+
+for (const [name, list] of [
+  ["missing", null],
+  ["not JSON", "{"],
+  ["of another shape", JSON.stringify({ version: 2, actors: [] })],
+]) {
+  test(`unblock closes nothing when the trusted list is ${name}`, async () => {
+    const closed = [];
+    await assert.rejects(
+      resolve({ PRRT_1: closable() }, (id) => closed.push(id), undefined, list),
+    );
+    assert.deepEqual(closed, []);
+  });
+}
+
+test("the closing step reads who opened the pull request by account id", async () => {
+  const source = fs.readFileSync(
+    path.join(__dirname, "automation-unblock-ops.mjs"),
+    "utf8",
+  );
+  const [, fields] = /\bpullRequest \{([\s\S]*?)repository \{/u.exec(source);
+  assert.match(
+    fields,
+    /author \{ __typename \.\.\. on User \{ databaseId \} \}/u,
+  );
+});
 
 for (const body of [
   "**CRITICAL — the token is logged**",
@@ -439,13 +486,14 @@ test("threads are closed in a job of their own that has no code and runs no agen
       "actions/download-artifact",
       "actions/download-artifact",
       "validate-threads",
+      "standards",
       "mint",
       "resolve-threads",
       "$/.github/actions/delete-lane-token",
     ],
   );
   for (const { with: inputs } of job.steps) {
-    assert.ok(!JSON.stringify(inputs).includes("patch-artifact"));
+    assert.ok(!JSON.stringify(inputs ?? {}).includes("patch-artifact"));
   }
 
   const step = (id) => job.steps.find((candidate) => candidate.id === id);
@@ -455,6 +503,9 @@ test("threads are closed in a job of their own that has no code and runs no agen
     step("mint").if,
     `\${{ ${hasThreads} && inputs.broker-url != '' && inputs.broker-audience != '' }}`,
   );
+  assert.equal(step("standards").uses, "$/.github/actions/download-standards");
+  assert.equal(step("standards").with, undefined);
+  assert.equal(step("standards").if, `\${{ ${hasThreads} }}`);
   const push = jobs["push-unblock"].steps.find(({ id }) => id === "mint");
   assert.deepEqual(step("mint").with, push.with);
   assert.equal(step("resolve-threads").if, `\${{ ${hasThreads} }}`);
@@ -467,6 +518,7 @@ test("threads are closed in a job of their own that has no code and runs no agen
     `\${{ ${hasPatch} }}`,
   );
   const { env } = step("resolve-threads");
+  assert.equal(env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
   assert.equal(env.PR_NUMBER, `\${{ inputs.pr-number }}`);
   assert.equal(
     env.UNBLOCK_CONTEXT_FILE,
@@ -493,10 +545,32 @@ test("the push job only pushes, and the comment hears from the closing job", () 
   assert.ok(publish.needs.includes("close-threads"));
   const text = JSON.stringify(publish);
   assert.ok(!/push-unblock\.outputs\.resolved/u.test(text));
-  const declared = Object.keys(jobs["close-threads"].outputs);
+  const names = [
+    "failed-thread-count",
+    "resolved-thread-count",
+    "resolved-threads-json",
+  ];
+  assert.deepEqual(
+    jobs["close-threads"].outputs,
+    Object.fromEntries(
+      names.map((name) => [
+        name,
+        `\${{ steps.resolve-threads.outputs.${name} }}`,
+      ]),
+    ),
+  );
   const read = [...text.matchAll(/needs\.close-threads\.outputs\.([a-z-]+)/gu)];
-  assert.ok(read.length > 0);
-  for (const [, name] of read) assert.ok(declared.includes(name), name);
+  assert.deepEqual([...new Set(read.map(([, name]) => name))].sort(), names);
+  const envOf = (script) =>
+    publish.steps.find((step) => step.with?.script === script).env;
+  assert.equal(
+    envOf("unblock:reply-threads").RESOLVED_THREADS_JSON,
+    `\${{ needs.close-threads.outputs.resolved-threads-json }}`,
+  );
+  assert.equal(
+    envOf("unblock:stage-publish").RESOLVED_THREAD_COUNT,
+    `\${{ needs.close-threads.outputs.resolved-thread-count || '0' }}`,
+  );
   assert.equal(
     publish.steps.find(({ id }) => id === "stage-publish").env.CLOSING_FAILED,
     `\${{ needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '' }}`,

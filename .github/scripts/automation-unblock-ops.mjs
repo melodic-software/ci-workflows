@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import {
+  loadTrustedList,
+  trustedListPath,
+} from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { isTrustedBotComment } from "./automation-work-markers.mjs";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
@@ -14,8 +18,8 @@ const THREAD_QUERY = `query($threadId: ID!) {
     ... on PullRequestReviewThread {
       isResolved isOutdated resolvedBy { login }
       pullRequest {
-        number headRefOid authorAssociation
-        author { __typename login }
+        number headRefOid
+        author { __typename ... on User { databaseId } }
         repository { nameWithOwner }
       }
       comments(first: 100) {
@@ -113,15 +117,14 @@ function isEditedOnlyByAuthor({
   );
 }
 
-/** Threads are closed only on pull requests by a person who is an owner or member. */
-const mayCloseThreadsOn = ({ author, authorAssociation }) =>
-  author?.__typename === "User" &&
-  ["OWNER", "MEMBER"].includes(authorAssociation);
+/** Threads are closed only on pull requests by a person on the trusted list. */
+const mayCloseThreadsOn = ({ author }, owners) =>
+  author?.__typename === "User" && owners.has(author.databaseId);
 
 /** Why a thread stays open, judged on what GitHub returns now; empty when it may be closed. */
 function reasonToLeaveOpen(
   thread,
-  { repository, prNumber, headSha, reviewers },
+  { repository, prNumber, headSha, reviewers, owners },
 ) {
   const pr = thread?.pullRequest;
   const comments = thread?.comments?.nodes ?? [];
@@ -131,8 +134,8 @@ function reasonToLeaveOpen(
   if (!headSha || pr.headRefOid !== headSha) {
     return "the pull request has newer commits";
   }
-  if (!mayCloseThreadsOn(pr)) {
-    return "its pull request was not opened by an owner or member";
+  if (!mayCloseThreadsOn(pr, owners)) {
+    return "its pull request was not opened by a trusted owner";
   }
   if (thread.isResolved ?? true) return "it is already closed";
   if (thread.resolvedBy) return "someone closed it before";
@@ -178,6 +181,7 @@ export async function resolveAllowlistedThreads({
     prNumber: Number(env.PR_NUMBER),
     headSha: env.EXPECTED_HEAD_SHA,
     reviewers: new Set(configuredReviewerBots),
+    owners: loadTrustedList(trustedListPath(env)).humans,
   };
   const resolved = [];
   let failedCount = 0;
