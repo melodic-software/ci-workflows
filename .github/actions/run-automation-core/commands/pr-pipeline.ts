@@ -6,9 +6,11 @@ import { existsSync, readFileSync } from "node:fs";
 
 import {
   classifyDependabotPr,
+  DEPENDABOT_USER_ID,
   DEPENDABOT_USER_LOGIN,
   type DependabotClassificationResult,
   parseGitDiffRaw,
+  WEB_FLOW_USER_ID,
 } from "#automation-core";
 import { handleEvaluateAutoMerge } from "./auto-merge-eval.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -28,8 +30,8 @@ interface ReviewOnlyEntry {
 function readPolicyReviewOnly(
   payload: Record<string, unknown>,
 ): string[] | undefined {
-  const repository = String(payload.repository ?? "").toLowerCase();
   try {
+    const repository = (payload.repository as string).toLowerCase();
     const policy = JSON.parse(
       readFileSync(String(payload.policyFile ?? ""), "utf8"),
     ) as { autoMerge: { reviewOnly: readonly ReviewOnlyEntry[] } };
@@ -41,18 +43,38 @@ function readPolicyReviewOnly(
   }
 }
 
-/** The dependencies that Dependabot's commits name, or none when not all commits were read. */
-function readCommitDependencies(payload: Record<string, unknown>): string[] {
-  if (!Array.isArray(payload.commits) || payload.commitsTruncated === true) {
-    return [];
-  }
-  return payload.commits.flatMap((commit: { readonly message?: unknown }) =>
-    [
-      ...String(commit?.message ?? "").matchAll(
-        /^- dependency-name: *["']?([^"'\r\n]+)/gmu,
-      ),
-    ].map((match) => String(match[1]).trim()),
+interface DependabotCommit {
+  readonly sha: string;
+  readonly authorId?: number;
+  readonly committerId?: number;
+  readonly verified: boolean;
+  readonly verificationReason: string;
+  readonly message: string;
+}
+
+/** The dependencies the commits up to the head name, or none unless Dependabot signed and described each commit. */
+function readCommitDependencies(
+  payload: Record<string, unknown>,
+  headSha: unknown,
+): string[] {
+  const commits = (payload.commits ?? []) as readonly DependabotCommit[];
+  const names = commits.map(({ message }) =>
+    [...message.matchAll(/^- dependency-name: *["']?([^"'\s]+)/gmu)].map(
+      (match) => String(match[1]),
+    ),
   );
+  const isReadable =
+    !payload.commitsTruncated &&
+    commits.at(-1)?.sha === headSha &&
+    commits.every(
+      (commit, index) =>
+        commit.authorId === DEPENDABOT_USER_ID &&
+        commit.committerId === WEB_FLOW_USER_ID &&
+        commit.verified &&
+        commit.verificationReason === "valid" &&
+        names[index]?.length,
+    );
+  return isReadable ? names.flat() : [];
 }
 
 function handleClassifyDependabotTier(
@@ -154,13 +176,7 @@ function handleClassifyDependabotTier(
       payload.updateType ?? extractYamlFieldFromBody(body, "update-type"),
     ) || "version-update:semver-major";
 
-  const named = [
-    ...(typeof payload.dependencyName === "string"
-      ? [payload.dependencyName]
-      : []),
-    ...readCommitDependencies(payload),
-  ];
-  const decisions = [dependencyName, ...named].map((name) =>
+  const classify = (name: string): DependabotClassificationResult =>
     classifyDependabotPr(
       {
         authorLogin,
@@ -173,15 +189,19 @@ function handleClassifyDependabotTier(
         changedPaths,
       },
       mergedPolicy,
-    ),
-  );
-  const decision =
-    decisions.find(({ tier }) => tier !== "auto-merge-candidate") ??
-    (policyReviewOnly !== undefined && named.length > 0
-      ? (decisions[0] as DependabotClassificationResult)
+    );
+  const names = readCommitDependencies(payload, prRec.headSha);
+  const first = classify(dependencyName);
+  const decision: DependabotClassificationResult =
+    [first, ...names.map(classify)].find(
+      ({ tier }) => tier !== "auto-merge-candidate",
+    ) ??
+    (policyReviewOnly && names.length > 0
+      ? first
       : {
           tier: "review-required",
           reason: `Review-only dependencies can't be checked: ${String(payload.policyError ?? "the standards policy or the commits can't be read")}`,
+          touchedProtectedPaths: [],
         });
   return {
     outputs: {

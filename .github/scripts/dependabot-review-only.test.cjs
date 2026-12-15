@@ -18,7 +18,14 @@ const entry = (dependency, repository = REPOSITORY) => ({
 });
 const policyWith = (reviewOnly) =>
   JSON.stringify({ autoMerge: { ecosystems: ["npm"], reviewOnly } });
+const HEAD = "a".repeat(40);
+/** A commit as Dependabot makes it through GitHub, by account id. */
 const commitFor = (...names) => ({
+  sha: HEAD,
+  authorId: 49699333,
+  committerId: 19864447,
+  verified: true,
+  verificationReason: "valid",
   message: [
     "build: bump the npm group",
     "",
@@ -56,7 +63,12 @@ async function tierOf({
     "dependabot.json",
     JSON.stringify({
       repository: REPOSITORY,
-      pr: { authorLogin: "dependabot[bot]", title: "Bump it", body: "" },
+      pr: {
+        authorLogin: "dependabot[bot]",
+        title: "Bump it",
+        body: "",
+        headSha: HEAD,
+      },
       commits: [commitFor("left-pad")],
       commitsTruncated: false,
       ...data,
@@ -92,10 +104,29 @@ test("a patch update is automatic only when the policy and the names can be read
     ["policy without the list", { policy: '{"autoMerge":{}}' }],
     ["policy with a broken entry", { policy: policyWith([{}]) }],
     ["repository without the standards", { optIn: "false" }],
-    ["no names", { data: { ...PATCH, commits: [{ message: "Bump it" }] } }],
     ["missing commits", { data: { ...PATCH, commitsTruncated: true } }],
+    ["no commits", { data: { ...PATCH, commits: [] } }],
   ]) {
     const tier = await tierOf({ data: PATCH, ...options });
+    assert.equal(tier, "review-required", name);
+  }
+});
+
+test("the names count only when every commit can be relied on", async () => {
+  for (const [name, change] of [
+    ["no names", { message: "Bump it" }],
+    ["an empty name", { message: '- dependency-name: ""' }],
+    ["another author", { authorId: 1 }],
+    ["another committer", { committerId: 1 }],
+    ["no signature", { verified: false, verificationReason: "unsigned" }],
+    ["another reason", { verificationReason: "unknown_key" }],
+    ["another head", { sha: "b".repeat(40) }],
+  ]) {
+    const commits = [
+      commitFor("left-pad"),
+      { ...commitFor("left-pad"), ...change },
+    ];
+    const tier = await tierOf({ data: { ...PATCH, commits } });
     assert.equal(tier, "review-required", name);
   }
 });
@@ -148,7 +179,6 @@ test("an update without a known type is reviewed, whatever the lists say", async
     { optIn: "false" },
     { policy: policyWith([entry("left-pad")]) },
   ]) {
-    const tier = await tierOf(options);
-    assert.match(tier, /^(?:manual-review|review-required)$/u);
+    assert.equal(await tierOf(options), "manual-review");
   }
 });
