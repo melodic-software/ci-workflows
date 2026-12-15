@@ -37,6 +37,16 @@ test("a spec-verify pass needs every criterion to pass with exit code 0 and proo
     for (const [name, document, expected] of [
       ["pass with exit code 0", artifact("pass", [CRITERION]), true],
       ["fail with exit code 1", artifact("fail", [failed]), true],
+      [
+        "fail with blank evidence",
+        artifact("fail", [{ ...failed, evidence: " " }]),
+        false,
+      ],
+      [
+        "fail with a blank proof command",
+        artifact("fail", [{ ...failed, proof_command: " " }]),
+        false,
+      ],
       ["skip with no criteria", artifact("skip", []), true],
       ["pass with no criteria", artifact("pass", []), false],
       [

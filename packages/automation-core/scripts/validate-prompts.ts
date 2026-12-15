@@ -3,8 +3,9 @@
  * Validates co-located capability prompt `.md`, paired `.manifest.json`, and
  * referenced output schemas under `packages/automation-core/src/capabilities/`,
  * requiring output schemas that are Draft-07 (or omit `$schema`) and compile in Ajv
- * strict mode (https://ajv.js.org/strict-mode.html), progressive-disclosure byte budgets, capability `README.md` (`<5 KB`) caps, and BiDi/invisible Unicode
- * safety (MITRE ATLAS AML.CS0041).
+ * strict mode (https://ajv.js.org/strict-mode.html), progressive-disclosure byte
+ * budgets, capability `README.md` (`<5 KB`) caps, and BiDi/invisible Unicode safety
+ * (MITRE ATLAS AML.CS0041).
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
