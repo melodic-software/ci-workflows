@@ -16,9 +16,11 @@ const RESOLVE_REVIEW_THREAD_MUTATION = `
 `;
 
 const CLOSING_ISSUES_QUERY =
-  "query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:10){nodes{number body authorAssociation author{login} editor{login} repository{nameWithOwner}}}}}}";
+  "query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:10){totalCount nodes{number body authorAssociation author{login} editor{login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{login}}} repository{nameWithOwner}}}}}}";
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
+const MAX_CLOSING_ISSUES = 10;
+const MAX_ISSUE_EDITS = 20;
 const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
   "OWNER",
   "MEMBER",
@@ -80,13 +82,23 @@ async function fetchPaginatedReviewThreads(github, repo, pullNumber) {
 
 function isTrustedIssueBody(issue) {
   const author = String(issue?.author?.login || "").toLowerCase();
-  const editor = String(issue?.editor?.login || "").toLowerCase();
+  const byAuthor = (actor) =>
+    String(actor?.login || "").toLowerCase() === author;
+  const edits = issue?.userContentEdits;
+  const editsReadable =
+    Number(edits?.totalCount ?? 0) <= MAX_ISSUE_EDITS &&
+    (edits?.nodes || []).every((edit) => byAuthor(edit?.editor));
+  const lastEditByAuthor =
+    issue?.editor == null && !issue?.lastEditedAt
+      ? true
+      : byAuthor(issue?.editor);
   return (
     author !== "" &&
     TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS.has(
       String(issue?.authorAssociation || "").toUpperCase(),
     ) &&
-    (editor === "" || editor === author)
+    lastEditByAuthor &&
+    editsReadable
   );
 }
 
@@ -98,16 +110,20 @@ async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
       repo: repo.repo,
       number: pullNumber,
     });
-    const nodes = (
-      gql?.repository?.pullRequest?.closingIssuesReferences?.nodes || []
-    ).filter(
+    const references = gql?.repository?.pullRequest?.closingIssuesReferences;
+    if (Number(references?.totalCount ?? 0) > MAX_CLOSING_ISSUES) {
+      core.info(
+        `#${pullNumber} closes ${references.totalCount} issues; spec-verify reads the first ${MAX_CLOSING_ISSUES}`,
+      );
+    }
+    const nodes = (references?.nodes || []).filter(
       (n) =>
         String(n?.repository?.nameWithOwner || "").toLowerCase() === repoFull,
     );
     const trusted = nodes.filter((n) => isTrustedIssueBody(n));
     if (trusted.length < nodes.length) {
       core.info(
-        `Ignored ${nodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose body another account last edited`,
+        `Ignored ${nodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose body another account edited`,
       );
     }
     return {
@@ -115,13 +131,12 @@ async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
         number: n.number,
         body: n.body || "",
       })),
-      linkedIssuesUnavailable: false,
     };
   } catch (err) {
     core.warning(
       `Could not read closing issues for #${pullNumber}: ${err.message}; spec-verify falls back to the pull request body's acceptance criteria`,
     );
-    return { linkedIssues: [], linkedIssuesUnavailable: true };
+    return { linkedIssues: [] };
   }
 }
 
@@ -188,7 +203,6 @@ export async function fetchPrMetadataAndThreads({
       commitsCount: pr.commits || 1,
       commitsTruncated: (pr.commits || 0) > 250,
       linkedIssues: closing.linkedIssues,
-      linkedIssuesUnavailable: closing.linkedIssuesUnavailable,
     }),
     "utf8",
   );

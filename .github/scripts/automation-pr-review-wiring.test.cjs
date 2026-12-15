@@ -166,7 +166,7 @@ async function fetchMetaWithClosingIssues(t, graphql) {
   };
 }
 
-test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignores cross-repo, outside-author, and other-editor ones", async (t) => {
+test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignores cross-repo, outside-author, ghost-author, and other-editor ones", async (t) => {
   const { meta, warnings, metaFile, tmpDir } = await fetchMetaWithClosingIssues(
     t,
     async () => ({
@@ -199,6 +199,49 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignor
                 repository: { nameWithOwner: "acme/demo" },
               },
               {
+                number: 12,
+                body: "## Acceptance criteria\n- [ ] ghost author",
+                authorAssociation: "MEMBER",
+                author: null,
+                editor: null,
+                repository: { nameWithOwner: "acme/demo" },
+              },
+              {
+                number: 13,
+                body: "## Acceptance criteria\n- [ ] edited earlier by another account",
+                authorAssociation: "OWNER",
+                author: { login: "maintainer" },
+                editor: { login: "maintainer" },
+                lastEditedAt: "2026-12-01T00:00:00Z",
+                userContentEdits: {
+                  totalCount: 2,
+                  nodes: [
+                    { editor: { login: "maintainer" } },
+                    { editor: { login: "visitor" } },
+                  ],
+                },
+                repository: { nameWithOwner: "acme/demo" },
+              },
+              {
+                number: 14,
+                body: "## Acceptance criteria\n- [ ] edited by a deleted account",
+                authorAssociation: "OWNER",
+                author: { login: "maintainer" },
+                editor: null,
+                lastEditedAt: "2026-12-01T00:00:00Z",
+                repository: { nameWithOwner: "acme/demo" },
+              },
+              {
+                number: 15,
+                body: "## Acceptance criteria\n- [ ] too many edits to read",
+                authorAssociation: "OWNER",
+                author: { login: "maintainer" },
+                editor: { login: "maintainer" },
+                lastEditedAt: "2026-12-01T00:00:00Z",
+                userContentEdits: { totalCount: 21, nodes: [] },
+                repository: { nameWithOwner: "acme/demo" },
+              },
+              {
                 number: 11,
                 body: "## Acceptance criteria\n- [ ] edited by another account",
                 authorAssociation: "COLLABORATOR",
@@ -215,7 +258,6 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignor
   assert.deepEqual(meta.linkedIssues, [
     { number: 3, body: "## Acceptance criteria\n- [ ] works" },
   ]);
-  assert.equal(meta.linkedIssuesUnavailable, false);
   assert.deepEqual(warnings, []);
 
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
@@ -235,7 +277,6 @@ test("fetchPrMetadataAndThreads warns and records no linked issues when the clos
     throw new Error("HTTP 502");
   });
   assert.deepEqual(meta.linkedIssues, []);
-  assert.equal(meta.linkedIssuesUnavailable, true);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /closing issues for #7: HTTP 502/u);
 });

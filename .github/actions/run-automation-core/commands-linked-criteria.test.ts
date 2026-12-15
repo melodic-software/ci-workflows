@@ -49,7 +49,7 @@ async function partition(
   };
 }
 
-test("partition-pr-diff resolves spec-verify criteria from same-repo closing issues before the PR body", async () => {
+test("partition-pr-diff resolves spec-verify criteria from same-repo closing issues or the PR body", async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-linked-ac-"));
   try {
     const withCriteria = [
@@ -88,6 +88,7 @@ test("partition-pr-diff resolves spec-verify criteria from same-repo closing iss
 
     const malformed = await partition(tmp, "malformed", "## Summary\nNone.", [
       "not an issue",
+      null,
       { number: 0, body: "## Acceptance criteria\n- [ ] ignored" },
     ]);
     assert.equal(malformed.risk.hasLinkedIssueCriteria, false);
