@@ -10,9 +10,10 @@ export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
 const CODEX_REVIEW_STATE_REGEX =
   /<!--\s*codex-review-state:v1\s+([\s\S]*?)\s*-->/gu;
-const CODEX_REVIEW_RECEIPT_MARKER_REGEX =
-  /<!--\s*codex-review-receipt:v1\s*-->/u;
-const CODEX_SECURITY_RECEIPT_HEADING_REGEX = /Codex Security Review/u;
+const CODEX_REVIEW_SUMMARY_START_REGEX =
+  /^<!--\s*codex-pull-request-review-summary\s*-->\s*<!--\s*codex-review-state:v1\s[\s\S]*?-->/u;
+const CODEX_SECURITY_RECEIPT_START_REGEX =
+  /^<!--\s*codex-review-receipt:v1\s*-->\s*#+ [^\n]*Codex Security Review/u;
 const CODEX_SECURITY_RECEIPT_CLEAN_REGEX =
   /No security issues were found in this pull request\./u;
 const CODEX_SECURITY_RECEIPT_COMMIT_REGEX =
@@ -191,14 +192,16 @@ function commentTimestampMs(comment: CodexCommentInput): number | null {
 }
 
 /**
- * Extract the latest trusted `codex-review-state:v1` state across PR issue comments.
- * Strictly ignores comments authored by untrusted accounts and fails closed on malformed markers.
+ * Extract the trusted `codex-review-state:v1` states across PR issue comments, newest first, down
+ * to the one that opens Codex's newest review summary. A review is clean only when all of them are.
+ * Strictly ignores comments authored by untrusted accounts and fails closed on malformed markers
+ * and on a missing review summary.
  */
-export function extractLatestCodexReviewState(params: {
+export function extractCodexReviewStates(params: {
   readonly comments: readonly CodexCommentInput[];
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
-}): CodexStateExtractionResult {
+}): readonly CodexStateExtractionResult[] {
   const expectedBotLogin = params.expectedBotLogin ?? DEFAULT_CODEX_BOT_LOGIN;
   const trusted = (Array.isArray(params.comments) ? params.comments : [])
     .map((comment, index) => ({ comment, index }))
@@ -219,33 +222,29 @@ export function extractLatestCodexReviewState(params: {
     return a.index - b.index;
   });
 
-  for (let i = trusted.length - 1; i >= 0; i -= 1) {
-    const item = trusted[i];
-    if (!item) continue;
-    const parsed = parseCodexReviewStateFromBody(item.comment.body);
-    if (!parsed.found) continue;
-    if (parsed.state === null) {
-      return Object.freeze({
-        ok: false,
-        state: null,
-        reason: parsed.error || "malformed codex-review-state:v1 marker",
-        commentId: item.comment.id ?? null,
-      });
+  const states: CodexStateExtractionResult[] = [];
+  for (const { comment } of trusted.reverse()) {
+    const body = String(comment.body ?? "");
+    const commentId = comment.id ?? null;
+    for (const marker of (
+      body.match(CODEX_REVIEW_STATE_REGEX) ?? []
+    ).reverse()) {
+      const { state, error } = parseCodexReviewStateFromBody(marker);
+      states.push(
+        Object.freeze({ ok: state !== null, state, reason: error, commentId }),
+      );
     }
-    return Object.freeze({
-      ok: true,
-      state: parsed.state,
-      reason: "",
-      commentId: item.comment.id ?? null,
-    });
+    if (CODEX_REVIEW_SUMMARY_START_REGEX.test(body)) return states;
   }
-
-  return Object.freeze({
-    ok: false,
-    state: null,
-    reason: "no trusted codex-review-state:v1 comment found",
-    commentId: null,
-  });
+  states.push(
+    Object.freeze({
+      ok: false,
+      state: null,
+      reason: "no trusted Codex review summary found",
+      commentId: null,
+    }),
+  );
+  return states;
 }
 
 function hasMatchingSecurityReceiptBody(
@@ -253,8 +252,7 @@ function hasMatchingSecurityReceiptBody(
   headSha: string,
 ): boolean {
   if (typeof body !== "string" || body === "") return false;
-  if (!CODEX_REVIEW_RECEIPT_MARKER_REGEX.test(body)) return false;
-  if (!CODEX_SECURITY_RECEIPT_HEADING_REGEX.test(body)) return false;
+  if (!CODEX_SECURITY_RECEIPT_START_REGEX.test(body)) return false;
   if (!CODEX_SECURITY_RECEIPT_CLEAN_REGEX.test(body)) return false;
   const commitMatch = CODEX_SECURITY_RECEIPT_COMMIT_REGEX.exec(body);
   const prefix = commitMatch?.[1]?.toLowerCase() ?? "";
@@ -264,6 +262,7 @@ function hasMatchingSecurityReceiptBody(
 /**
  * Verify that a trusted `chatgpt-codex-connector[bot]` comment carries a clean
  * `codex-review-receipt:v1` Codex Security Review receipt matching `headSha`.
+ * The receipt must open the comment.
  */
 export function hasTrustedCleanCodexSecurityReceipt(params: {
   readonly comments: readonly CodexCommentInput[];

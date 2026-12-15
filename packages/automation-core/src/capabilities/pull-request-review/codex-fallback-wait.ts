@@ -12,7 +12,7 @@ import {
 import {
   type CodexCommentInput,
   type CodexStageReviewState,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
 } from "./codex-comment-parser.ts";
 
 export const CODEX_CODE_REQUEST_MARKER_PREFIX =
@@ -246,17 +246,26 @@ export function evaluateCodexFallbackWaitStep(
     return Object.freeze({ action: "done", reason: "invalid-head-sha" });
   }
   const comments = Array.isArray(params.comments) ? params.comments : [];
-  const extracted = extractLatestCodexReviewState({
+  const states = extractCodexReviewStates({
     comments,
     expectedBotUserId: params.expectedBotUserId ?? CODEX_BOT_USER_ID,
     expectedBotLogin: params.expectedBotLogin ?? CODEX_BOT_USER_LOGIN,
   });
-  const state = extracted.ok ? extracted.state : null;
+  const pendingReview = (stage: "code_review" | "security_review") => {
+    const reviews = states.map(({ state }) => state?.[stage]);
+    const unfinished = reviews.findIndex(
+      (review) => !isStageAtShaWithStatus(review, headSha, "completed"),
+    );
+    return (
+      reviews.find((review) => review?.has_unresolved_findings) ??
+      reviews[Math.max(unfinished, 0)]
+    );
+  };
   return decidePendingWaitAction({
     headSha,
     comments,
-    state: state?.security_review,
-    codeState: state?.code_review,
+    state: pendingReview("security_review"),
+    codeState: pendingReview("code_review"),
     needCodeReview: params.needCodeReview,
     needSecurityReview: params.needSecurityReview,
     elapsedMs: nonNegativeNumber(params.elapsedMs, 0),
