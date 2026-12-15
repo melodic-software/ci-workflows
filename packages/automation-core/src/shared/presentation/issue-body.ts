@@ -233,27 +233,20 @@ const mayHideText = (formula: string): boolean => {
     (command, name) =>
       name === undefined || FORMULA_COMMANDS.has(name) ? " " : command,
   );
-  return /[\\%]/u.test(rest);
+  return /[\\%]|&(?!(?:lt|gt|amp);)(?:#|[a-z][a-z0-9]{0,30};)/iu.test(rest);
 };
 
 /**
  * GitHub's plain text has every formula between dollar signs, whatever its
- * Markdown was. What GitHub would not read as a formula doesn't count, unless
- * `text` has markup at a dollar sign, which the plain text leaves out.
+ * Markdown was. Other text between dollar signs counts too: nothing in the
+ * plain text tells it apart for certain.
  */
-function hasHidingFormula(shown: string, text: string): boolean {
-  if (shown.split("$$").slice(1, -1).some(mayHideText)) return true;
-  const hasMarkup = /\$[`*_~<[!&]/u.test(text);
-  const parts = shown.split("$");
-  return parts.slice(1, -1).some((part, index) => {
-    const isFormula =
-      !/^[ \t\n]|[ \t\n]$/u.test(part) &&
-      !/^[A-Za-z0-9]/u.test(parts[index + 2] ?? "");
-    return (
-      (hasMarkup || isFormula) && !/\n[ \t]*\n/u.test(part) && mayHideText(part)
-    );
-  });
-}
+const hasHidingFormula = (shown: string): boolean =>
+  shown.split("$$").slice(1, -1).some(mayHideText) ||
+  shown
+    .split("$")
+    .slice(1, -1)
+    .some((part) => !/\n[ \t]*\n/u.test(part) && mayHideText(part));
 
 /**
  * Shorten what GitHub shows shortened, and replace emoji it shows otherwise.
@@ -349,7 +342,7 @@ export function replaceUnshownText(body: string, shown: string): string {
   const text = replaceHiddenText(body, visible);
   const note = [shown.replaceAll("\r\n", "\n"), visible]
     .flatMap((form) => [form, form.replaceAll("\\$", "\\#")])
-    .some((form) => hasHidingFormula(form, text))
+    .some(hasHidingFormula)
     ? `${FORMULA_NOTE}\n`
     : "";
   const putNotes = (raw: string, isKept = (_: string) => false): string =>
