@@ -110,13 +110,18 @@ export function loadPrVerdictArtifacts({
       matches.push({ entry, attempt, prio: LEG_PRIORITY[leg] ?? 0 });
     }
     matches.sort((a, b) => b.attempt - a.attempt || b.prio - a.prio);
+    /** @type {{ failureClass: string; attempt: number } | null} */
+    let winner = null;
     for (const match of matches) {
+      if (winner !== null && match.attempt !== winner.attempt) break;
       const candidate = path.join(otelDir, match.entry, "telemetry.jsonl");
       if (!existsSync(candidate)) continue;
       const failureClass = extractFailureClassFromJsonl(candidate);
-      if (failureClass !== null) return failureClass;
+      if (failureClass === null) continue;
+      if (failureClass === "other") return failureClass;
+      winner ??= { failureClass, attempt: match.attempt };
     }
-    return null;
+    return winner?.failureClass ?? null;
   };
 
   /** @type {Record<string, { leg: string; data: any } | null>} */

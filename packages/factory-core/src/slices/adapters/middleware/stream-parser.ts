@@ -20,6 +20,34 @@ import { buildAdapterLegLogRecord } from "../stream-metadata.ts";
 import { parseAgentStream } from "../stream-parser.mjs";
 import { classifyExecutionFailure } from "./error-classifier.ts";
 
+const REVIEW_LANES: ReadonlySet<string> = new Set([
+  "code-review",
+  "security-review",
+  "spec-verify",
+]);
+
+/** Whether the CLI refused at least one document the agent submitted. */
+function refusedDocument(
+  messages: ReturnType<typeof parseAgentStream>["messages"],
+): boolean {
+  const documentCallIds = new Set<unknown>();
+  for (const { message } of messages) {
+    const content = (message as { content?: unknown } | undefined)?.content;
+    for (const block of Array.isArray(content) ? content : []) {
+      if (block?.type === "tool_use" && block.name === "StructuredOutput") {
+        documentCallIds.add(block.id);
+      } else if (
+        block?.type === "tool_result" &&
+        block.is_error === true &&
+        documentCallIds.has(block.tool_use_id)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export interface StreamParserMiddlewareOptions {
   readonly outDirPrefix?: string;
   readonly providerLabel?: string;
@@ -82,12 +110,24 @@ export function withStreamParser(
             retryable: false,
           }
         : null;
-    const failure =
+    const classified =
       classifyExecutionFailure({
         providerLabel,
         rawExecution: raw,
         parsedStream: parsed,
       }) ?? missingOutput;
+    const failure =
+      classified !== null &&
+      (classified.code === "rate-limit" || classified.code === "credit-stop") &&
+      refusedDocument(parsed.messages) &&
+      parsed.structuredOutput === undefined &&
+      REVIEW_LANES.has(options.lane ?? "")
+        ? {
+            ...classified,
+            code: "other" as const,
+            message: `${providerLabel} structured output was refused before the leg stopped (${classified.code}): ${classified.message}`,
+          }
+        : classified;
 
     const failureClass = failure?.code ?? "";
     const endedAt = new Date().toISOString();
