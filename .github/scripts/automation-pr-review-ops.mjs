@@ -81,7 +81,8 @@ async function fetchPaginatedReviewThreads(github, repo, pullNumber) {
 
 function actorKey(actor) {
   const login = String(actor?.login || "").toLowerCase();
-  return login === "" ? "" : `${String(actor?.__typename || "")}:${login}`;
+  const type = String(actor?.__typename || "");
+  return login === "" || type === "" ? "" : `${type}:${login}`;
 }
 
 function isTrustedIssueBody(issue) {
@@ -128,7 +129,7 @@ async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
     const trusted = nodes.filter((n) => isTrustedIssueBody(n));
     if (trusted.length < nodes.length) {
       core.info(
-        `Ignored ${nodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose body another account edited`,
+        `Ignored ${nodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose edit history is incomplete or includes another account`,
       );
     }
     return {

@@ -190,6 +190,38 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignor
                 repository: { nameWithOwner: "Acme/Demo" },
               },
               {
+                number: 21,
+                body: "## Acceptance criteria\n- [ ] never edited",
+                authorAssociation: "OWNER",
+                author: { __typename: "User", login: "maintainer" },
+                editor: null,
+                lastEditedAt: null,
+                userContentEdits: { totalCount: 0, nodes: [] },
+                repository: { nameWithOwner: "acme/demo" },
+              },
+              {
+                number: 22,
+                body: "## Acceptance criteria\n- [ ] never edited, no history connection",
+                authorAssociation: "COLLABORATOR",
+                author: { __typename: "User", login: "maintainer" },
+                editor: null,
+                userContentEdits: null,
+                repository: { nameWithOwner: "acme/demo" },
+              },
+              {
+                number: 23,
+                body: "## Acceptance criteria\n- [ ] account types missing",
+                authorAssociation: "OWNER",
+                author: { login: "maintainer" },
+                editor: { login: "maintainer" },
+                lastEditedAt: "2026-12-01T00:00:00Z",
+                userContentEdits: {
+                  totalCount: 1,
+                  nodes: [{ editor: { login: "maintainer" } }],
+                },
+                repository: { nameWithOwner: "acme/demo" },
+              },
+              {
                 number: 19,
                 body: "## Acceptance criteria\n- [ ] edited before history was kept",
                 authorAssociation: "OWNER",
@@ -329,6 +361,11 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignor
   );
   assert.deepEqual(meta.linkedIssues, [
     { number: 3, body: "## Acceptance criteria\n- [ ] works" },
+    { number: 21, body: "## Acceptance criteria\n- [ ] never edited" },
+    {
+      number: 22,
+      body: "## Acceptance criteria\n- [ ] never edited, no history connection",
+    },
   ]);
   assert.deepEqual(warnings, []);
 
