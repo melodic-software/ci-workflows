@@ -258,7 +258,7 @@ function mergePolicyFromExecution(
   execConfig: StageExecutionConfig,
 ): StagePolicyEntry {
   const clearedOffMode =
-    execConfig.enabled === true &&
+    Boolean(execConfig.enabled) &&
     execConfig.mode === undefined &&
     prevPolicy.mode === "off";
   const nextMode = clearedOffMode

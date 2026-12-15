@@ -223,6 +223,72 @@ test("on-pull-request-review.yml uses job-level concurrency and calls canonical 
     reviewWorkflow.jobs?.["verify-trigger"]?.uses,
     "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
   );
+  assert.ok(reviewWorkflow.on?.pull_request?.types?.includes("edited"));
+  assert.ok(reviewWorkflow.on?.pull_request_target?.types?.includes("edited"));
+  assert.equal(
+    reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required,
+    false,
+  );
+  assert.ok(reviewWorkflow.jobs?.["resolve-dispatch-head"]);
+  assert.equal(
+    reviewJob.with?.["head-sha"],
+    `\${{ inputs['head-sha'] || needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}`,
+  );
+  assert.match(
+    String(reviewJob.if),
+    /\(github\.event\.action != 'edited' \|\| github\.event\.changes\.base\)/u,
+  );
+  const evalIf = String(reviewJob.if).replaceAll(
+    "github.event.pull_request.labels.*.name",
+    "github.event.pull_request.labelNames",
+  );
+  const prEditedCtx = (changes) => ({
+    github: {
+      event_name: "pull_request",
+      ref: "refs/heads/feat",
+      repository: "melodic-software/ci-workflows",
+      repository_id: 1,
+      run_id: 99,
+      event: {
+        action: "edited",
+        changes,
+        sender: { id: 101 },
+        pull_request: {
+          draft: false,
+          labelNames: [],
+          user: { login: "kyle-sexton", id: 101 },
+          head: {
+            ref: "feat",
+            repo: { full_name: "melodic-software/ci-workflows", id: 1 },
+          },
+        },
+      },
+    },
+    vars: {
+      AUTOMATION_LANES_ENABLED: "true",
+      AUTOMATION_LANES_REPO_ENABLED: "true",
+    },
+    needs: { "verify-trigger": { result: "skipped" } },
+  });
+  assert.equal(Boolean(evaluate(evalIf, prEditedCtx({}))), false);
+  assert.equal(
+    Boolean(evaluate(evalIf, prEditedCtx({ base: { ref: { from: "main" } } }))),
+    true,
+  );
+  const dispatchCtx = (resolveResult) => ({
+    github: { event_name: "workflow_dispatch", ref: "refs/heads/main" },
+    vars: {
+      AUTOMATION_LANES_ENABLED: "true",
+      AUTOMATION_LANES_REPO_ENABLED: "true",
+    },
+    needs: {
+      "verify-trigger": { result: "success", outputs: { proceed: "true" } },
+      "resolve-dispatch-head": { result: resolveResult },
+    },
+  });
+  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("success"))), true);
+  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("skipped"))), true);
+  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("failure"))), false);
 });
 
 test("every job except ci-status carries the contract-only gate", () => {

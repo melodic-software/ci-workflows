@@ -79,7 +79,7 @@ export function resolveStageEnabledAndMode(params: {
     enabled = true;
   }
   const clearedOffMode =
-    explicitEnabled === true &&
+    Boolean(explicitEnabled) &&
     explicitMode === undefined &&
     params.base.mode === "off";
   const mode = clearedOffMode ? undefined : (explicitMode ?? params.base.mode);
