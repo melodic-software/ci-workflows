@@ -25,6 +25,7 @@ import type {
   PreparedHarnessInvocation,
   PrepareHarnessInput,
 } from "../types.ts";
+import { findRunnerInstallRoot } from "./runner-root.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // https://code.claude.com/docs/en/settings-reference#sandboxed-commands-under-the-block
@@ -62,6 +63,48 @@ function assertRunnerTempReadBlocked(): void {
     "RUNNER_TEMP_OUTSIDE_READ_BLOCK",
     `claude-code driver refuses blockOutsideReads with the sandbox on while RUNNER_TEMP (${runnerTemp}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read the job's other temporary files`,
   );
+}
+
+function isInside(child: string, parent: string): boolean {
+  const resolve = (dir: string) =>
+    fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
+  const c = resolve(child);
+  const p = resolve(parent);
+  return c === p || c.startsWith(`${p}/`);
+}
+
+/** On a GitHub Actions runner, harness state goes under `RUNNER_TEMP` so the read block covers it. */
+function harnessTempBase(): string | undefined {
+  const runnerTemp = (process.env.RUNNER_TEMP ?? "").trim();
+  return process.env.GITHUB_ACTIONS === "true" && runnerTemp !== ""
+    ? runnerTemp
+    : undefined;
+}
+
+/**
+ * Sandboxed `denyRead` entries for the runner install root (`.credentials`, `.runner`, `_diag`).
+ * A root under a read-blocked root needs none. A root holding the workspace cannot be denied whole,
+ * so the read block refuses it.
+ */
+export function runnerRootDenyRead(params: {
+  readonly runnerRoot: string | undefined;
+  readonly workingDir: string;
+  readonly blockOutsideReads: boolean;
+}): readonly string[] {
+  const { runnerRoot } = params;
+  if (runnerRoot === undefined || underReadBlockedRoot(runnerRoot)) {
+    return [];
+  }
+  if (isInside(params.workingDir, runnerRoot)) {
+    if (params.blockOutsideReads) {
+      throw new SecurityGuardError(
+        "RUNNER_ROOT_OUTSIDE_READ_BLOCK",
+        `claude-code driver refuses blockOutsideReads with the sandbox on while the runner install root (${runnerRoot}) holds the workspace and is outside ${READ_BLOCKED_ROOTS.join(", ")}`,
+      );
+    }
+    return [];
+  }
+  return [runnerRoot];
 }
 
 function sanitizeClaudeOutputSchema(
@@ -149,7 +192,31 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       assertRunnerTempReadBlocked();
     }
 
-    const layout = createIsolatedHomeLayout(input.tempRootDir);
+    const sandboxEnabled = invocation.sandbox.mode !== "external";
+    const onActions = process.env.GITHUB_ACTIONS === "true";
+    const denyRead =
+      sandboxEnabled && onActions
+        ? runnerRootDenyRead({
+            runnerRoot: findRunnerInstallRoot(),
+            workingDir: invocation.workingDir,
+            blockOutsideReads: invocation.blockOutsideReads === true,
+          })
+        : [];
+    const layout = createIsolatedHomeLayout(
+      input.tempRootDir ?? harnessTempBase(),
+    );
+    if (
+      invocation.blockOutsideReads &&
+      sandboxEnabled &&
+      onActions &&
+      !underReadBlockedRoot(layout.rootDir)
+    ) {
+      layout.cleanup();
+      throw new SecurityGuardError(
+        "HARNESS_TEMP_OUTSIDE_READ_BLOCK",
+        `claude-code driver refuses blockOutsideReads with the sandbox on while its harness root (${layout.rootDir}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read its MCP and settings files`,
+      );
+    }
     const stage = invocation.stage ?? "execution";
     const subset = buildHarnessManifestSubset({
       harness: "claude-code",
@@ -171,7 +238,6 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       "home/.claude/manifest.json",
       JSON.stringify(subset, null, 2),
     );
-    const sandboxEnabled = invocation.sandbox.mode !== "external";
     const allowedDomains = [
       ...new Set([
         "github.com",
@@ -192,6 +258,9 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
                   allowUnsandboxedCommands: false,
                   failIfUnavailable: true,
                   network: { allowedDomains },
+                  ...(denyRead.length > 0
+                    ? { filesystem: { denyRead: [...denyRead] } }
+                    : {}),
                 },
               }
             : {}),
