@@ -9,6 +9,7 @@
       ".github/actions/**/*.mjs",
       ".github/actions/**/*.ts",
       "packages/automation-core/**/*.mjs",
+      "packages/automation-core/**/*.mts",
       "packages/automation-core/**/*.ts",
       "packages/automation-console/**/*.mjs",
       "packages/automation-console/**/*.ts",
