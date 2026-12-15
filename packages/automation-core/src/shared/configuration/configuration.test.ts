@@ -397,3 +397,65 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
     true,
   );
 });
+
+test("execution.policy.blockedCapabilityTiers and execution.stageOverrides parse per schema while keeping flat fallback", () => {
+  const fromPolicy = loadConfigStrict({
+    schemaVersion: 1,
+    execution: {
+      policy: {
+        blockedCapabilityTiers: ["fast"],
+      },
+      stageOverrides: {
+        "work-implementation": {
+          profile: { capabilityTier: "frontier" },
+          maxTurns: 60,
+        },
+        specVerify: { mode: "off" },
+      },
+    },
+  });
+
+  assert.deepEqual(fromPolicy.execution.blockedCapabilityTiers, ["fast"]);
+  assert.equal(
+    fromPolicy.execution.stages["work-implementation"]?.maxTurns,
+    60,
+  );
+  assert.equal(fromPolicy.stages["spec-verify"]?.mode, "off");
+
+  const merged = loadConfigStrict({
+    schemaVersion: 1,
+    execution: {
+      policy: { blockedCapabilityTiers: ["fast"] },
+      blockedCapabilityTiers: ["fast", "balanced"],
+      stageOverrides: { "code-review": { maxTurns: 30 } },
+      stages: { "code-review": { maxTurns: 25 } },
+    },
+  });
+  assert.deepEqual(merged.execution.blockedCapabilityTiers, [
+    "fast",
+    "balanced",
+  ]);
+  assert.equal(merged.execution.stages["code-review"]?.maxTurns, 25);
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        execution: {
+          policy: { blockedCapabilityTiers: ["not-a-tier"] },
+        },
+      }),
+    /execution\.policy\.blockedCapabilityTiers/u,
+  );
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        execution: {
+          policy: "invalid",
+        },
+      }),
+    /execution\.policy/u,
+  );
+});
