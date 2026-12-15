@@ -1,3 +1,5 @@
+import process from "node:process";
+
 import type { AgentCredential, AuthMode } from "#automation-core";
 import {
   getProviderMetadata,
@@ -90,8 +92,34 @@ export function resolveAdapterCredentialSelection(params: {
   };
 }
 
+function isBlank(value: unknown): boolean {
+  return String(value ?? "").trim() === "";
+}
+
+/** Claude Code alone can sign in with the subscription token. */
+function lacksOnlyItsApiKey(params: {
+  readonly providerId: string;
+  readonly harnessId: string;
+  readonly credentialKind?: unknown;
+  readonly explicitEnvVar?: unknown;
+  readonly explicitSecretName?: unknown;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): boolean {
+  return (
+    params.providerId === "anthropic" &&
+    params.harnessId === "claude-code" &&
+    mapCredentialKindToAuthMode(params.credentialKind) === "metered-api-key" &&
+    isBlank(params.explicitEnvVar) &&
+    isBlank(params.explicitSecretName) &&
+    isBlank(params.env.ANTHROPIC_API_KEY) &&
+    isBlank(params.env.AGENT_CREDENTIAL) &&
+    !isBlank(params.env.CLAUDE_CODE_OAUTH_TOKEN)
+  );
+}
+
 export async function loadAdapterCredential(params: {
   readonly providerId: string;
+  readonly harnessId: string;
   readonly defaultAuthMode: AuthMode;
   readonly credentialKind?: unknown;
   readonly explicitEnvVar?: unknown;
@@ -106,9 +134,15 @@ export async function loadAdapterCredential(params: {
     }
   | { readonly ok: false; readonly failureResult: CommandResult }
 > {
+  const usesSubscription = lacksOnlyItsApiKey(params);
+  if (usesSubscription) {
+    process.stderr.write(
+      "::notice::CLAUDE_API_KEY was not passed, so this run uses the subscription token CLAUDE_CODE_OAUTH_TOKEN\n",
+    );
+  }
   const selection = resolveAdapterCredentialSelection({
     provider: params.providerId,
-    credentialKind: params.credentialKind,
+    credentialKind: usesSubscription ? "subscription" : params.credentialKind,
     explicitEnvVar: params.explicitEnvVar,
     explicitSecretName: params.explicitSecretName,
     env: params.env,

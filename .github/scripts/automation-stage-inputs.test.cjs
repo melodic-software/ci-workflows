@@ -75,3 +75,28 @@ test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward besp
     );
   }
 });
+
+test("_execute-agent passes the Claude API key only to an api-key run, and counts the subscription token for it", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/_execute-agent.yml"),
+      "utf8",
+    ),
+  );
+  const readers = Object.values(jobs)
+    .flatMap((job) => [job, ...(job.steps || [])])
+    .flatMap((item) => Object.entries({ ...item.env, ...item.with }))
+    .filter(([, value]) => String(value).includes("secrets.CLAUDE_API_KEY"));
+  assert.deepEqual(
+    readers.map(([name]) => name),
+    ["HAS_CLAUDE_CREDENTIAL", "ANTHROPIC_API_KEY"],
+  );
+  assert.match(
+    readers[0][1],
+    /credential-kind == 'api-key' && \(secrets\.CLAUDE_API_KEY != '' \|\| secrets\.CLAUDE_CODE_OAUTH_TOKEN != ''\)/u,
+  );
+  assert.equal(
+    readers[1][1],
+    `\${{ inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}`,
+  );
+});
