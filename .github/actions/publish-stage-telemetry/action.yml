@@ -137,7 +137,7 @@ inputs:
     required: false
     default: ''
   verify-hold:
-    description: Optional PR review `verifyHold` boolean (`true` or `false`) for `pr-ci-hold` KPI rollup.
+    description: Whether the PR review is on hold (`true` or `false`), for the `pr-ci-hold` KPI rollup.
     required: false
     default: ''
   harness-problems:

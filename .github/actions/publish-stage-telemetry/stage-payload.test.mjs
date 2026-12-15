@@ -83,6 +83,47 @@ test("buildTelemetryPayload builds review-pull-request telemetry payload with ve
   ]);
 });
 
+test("review telemetry counts every review hold once", () => {
+  const root = path.resolve(import.meta.dirname, "../../..");
+  const load = createRequire(import.meta.url);
+  const { evaluate } = load(
+    path.join(root, ".github/scripts/actions-expression.cjs"),
+  );
+  const { parseWorkflow } = load(
+    path.join(root, ".github/scripts/workflow-yaml.cjs"),
+  );
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(
+      path.join(root, ".github/workflows/review-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  const { with: inputs } = jobs["publish-pipeline-verdict"].steps.find(
+    (step) => step.id === "emit-telemetry",
+  );
+  const holdCount = (outputs) =>
+    buildTelemetryPayload({
+      ENTITY_KIND: inputs["entity-kind"],
+      VERIFY_HOLD: String(
+        evaluate(inputs["verify-hold"], { steps: { publish: { outputs } } }),
+      ),
+    }).kpiEvents[0].holdCount;
+  for (const [verifyHold, outcome, expected] of [
+    ["false", "hold", 1],
+    ["true", "hold", 1],
+    ["true", "fail", 1],
+    ["false", "fail", 0],
+    ["false", "pass", 0],
+    [undefined, undefined, 0],
+  ]) {
+    assert.equal(
+      holdCount({ "verify-hold": verifyHold, "pipeline-outcome": outcome }),
+      expected,
+      `${verifyHold} ${outcome}`,
+    );
+  }
+});
+
 test("buildTelemetryPayload parses real token, cost, and duration metrics and ignores invalid values", () => {
   const payload = buildTelemetryPayload({
     PIPELINE_NAME: "run-agent-stage",
