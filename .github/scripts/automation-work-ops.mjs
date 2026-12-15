@@ -154,9 +154,7 @@ export async function stageWorkContext({
     throw new Error(`Issue #${issueNumber} is held for a person: ${reason}.`);
   }
   const { title, body } = current ?? issue;
-  const clean = isTrustedAuthor(issue.user, issue.author_association)
-    ? (text) => text
-    : corePkg.replaceHiddenText;
+  const isOutsider = !isTrustedAuthor(issue.user, issue.author_association);
   const selectedComments = selectWorkContextComments(rawComments, corePkg);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
@@ -173,8 +171,10 @@ export async function stageWorkContext({
     existing_fix_evidence: (env.EXISTING_FIX_EVIDENCE || "")
       .split(",")
       .filter(Boolean),
-    title: clean(title || ""),
-    body: clean(body || ""),
+    title: isOutsider
+      ? corePkg.stripBiDiControlChars(title || "")
+      : title || "",
+    body: isOutsider ? corePkg.replaceHiddenText(body || "") : body || "",
     labels: (issue.labels || [])
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean),
