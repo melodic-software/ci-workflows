@@ -53,6 +53,7 @@ const issueBy = (
   author,
   {
     number = 7,
+    title = "Current title",
     body = "Current body",
     lastEditedAt = null,
     events = [firstMarkedReady(3)],
@@ -60,7 +61,7 @@ const issueBy = (
   },
 ) => ({
   number,
-  title: "Current title",
+  title,
   body,
   lastEditedAt,
   timelineItems: {
@@ -243,6 +244,12 @@ for (const [name, issue] of [
     assert.equal((await stage(issue)).issue_number, 7);
   });
 }
+
+test("the work context keeps an HTML comment marker that a title shows", async () => {
+  const title = "Text after `<!--` is \u202Elost";
+  const context = await stage(issueBy(OUTSIDER, { title }));
+  assert.equal(context.title, "Text after `<!--` is lost");
+});
 
 test("the work context uses the text it checked, with notes for hidden text", async () => {
   const body = "Fix it.\n<!-- hidden -->\nThanks, @someone";
