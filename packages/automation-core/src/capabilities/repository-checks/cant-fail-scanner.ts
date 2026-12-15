@@ -132,12 +132,18 @@ function scanPythonFile(
     if (!match) continue;
     const indent = (match[1] ?? "").length;
     const block = extractIndentedBlock(lines, i, indent);
+    const parameterLines = lines.slice(i + 1, block.bodyIndex);
+    if (EXEMPTION_RE.test(parameterLines.join("\n"))) {
+      i = block.endIndex;
+      continue;
+    }
     findings.push(
       ...evaluateExtractedTestBlock({
         file,
         severity,
         block: {
           line: i + 1,
+          bodyLine: block.bodyIndex + 1,
           name: match[2] ?? "test",
           lines: block.lines,
         },

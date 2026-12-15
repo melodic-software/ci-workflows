@@ -400,12 +400,25 @@ test("evaluateCantFailTests reads the body after a wrapped Python signature", ()
     "        self,",
     "    ) -> None:",
     "        add(1, 2)",
+    "",
+    "    def test_wrapped_exempt(",
+    "        self,  # cant-fail-ok: smoke run",
+    "    ) -> None:",
+    "        add(1, 2)",
+    "",
+    "    def test_wrapped_inert(",
+    "        self,",
+    "    ) -> None:",
+    "        assert total == total",
   ].join("\n");
   assert.deepEqual(
     evaluateCantFailTests(
       [{ path: "tests/test_wrapped.py", content }],
       "error",
-    ).map((f) => `${f.kind}:${f.name}`),
-    ["zero-assertion:test_wrapped_empty"],
+    ).map((f) => `${f.kind}:${f.name}:${f.line}`),
+    [
+      "zero-assertion:test_wrapped_empty:20",
+      "inert-assertion:test_wrapped_inert:33",
+    ],
   );
 });

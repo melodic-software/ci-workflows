@@ -656,7 +656,7 @@ test("evaluateCantFailTests reads the body after a wrapped Python signature", ()
     "        _check_pin(add(1, 2))",
     "",
     "    def test_wrapped_empty(",
-    "        self,",
+    '        self, sep=")",  # ) not the end',
     "    ) -> None:",
     "        add(1, 2)",
   ].join("\n");

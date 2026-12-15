@@ -29,6 +29,8 @@ export { getLanguageProfile, type LanguagePatternProfile };
 
 export interface ExtractedTestBlock {
   readonly line: number;
+  /** Line number of `lines[0]`, when that is not `line`. */
+  readonly bodyLine?: number;
   readonly name: string;
   readonly lines: readonly string[];
 }
@@ -210,7 +212,7 @@ function inspectBodyFlow(params: {
 
   for (let idx = 0; idx < block.lines.length; idx += 1) {
     const raw = block.lines[idx] ?? "";
-    const lineNo = block.line + idx;
+    const lineNo = (block.bodyLine ?? block.line) + idx;
     const text = profile.language === "js-ts" ? maskJsLiterals(raw) : raw;
     const insideCallback = fnScope.fnDepths.length > 0;
     const masked = profile.language === "go" ? maskJsLiterals(raw) : text;

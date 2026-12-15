@@ -149,9 +149,14 @@ export function extractIndentedBlock(
   lines: readonly string[],
   startIndex: number,
   defIndent: number,
-): { readonly lines: readonly string[]; readonly endIndex: number } {
+): {
+  readonly lines: readonly string[];
+  readonly bodyIndex: number;
+  readonly endIndex: number;
+} {
   const bodyLines: string[] = [];
-  let row = findPythonSignatureEnd(lines, startIndex) + 1;
+  const bodyIndex = findPythonSignatureEnd(lines, startIndex) + 1;
+  let row = bodyIndex;
   for (; row < lines.length; row += 1) {
     const line = lines[row] ?? "";
     const trimmed = line.trim();
@@ -161,7 +166,11 @@ export function extractIndentedBlock(
     }
     bodyLines.push(line);
   }
-  return { lines: bodyLines, endIndex: Math.max(startIndex, row - 1) };
+  return {
+    lines: bodyLines,
+    bodyIndex,
+    endIndex: Math.max(startIndex, row - 1),
+  };
 }
 
 export function collectJsHelperPattern(
