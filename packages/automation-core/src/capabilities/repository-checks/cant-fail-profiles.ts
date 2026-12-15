@@ -69,7 +69,7 @@ const PROFILES: Readonly<
   csharp: {
     language: "csharp",
     assertionSignalRe:
-      /\b(?:Assert\.[A-Za-z0-9_]+|Throws(?:Async)?<|Throws\.|CollectionAssert\.[A-Za-z0-9_]+|StringAssert\.[A-Za-z0-9_]+)\b|\.Should\s*\(|(?:\.Should[A-Z][A-Za-z0-9_]*|\bShould\.(?:Not)?Throw(?:Async)?)(?:<|\s*\()/u,
+      /\b(?:Assert\.[A-Za-z0-9_]+|Throws(?:Async)?<|Throws\.|CollectionAssert\.[A-Za-z0-9_]+|StringAssert\.[A-Za-z0-9_]+)\b|\.Should\s*\(|(?:\.Should(?:Not)?(?:AllBe|Be|Contain|EndWith|Have|Match|Satisfy|StartWith|Throw)(?:[A-Z_][A-Za-z0-9_]*)?|\bShould\.(?:(?:Not)?Throw(?:Exactly)?(?:Async)?|CompleteIn|Satisfy)|\bDynamicShould\.(?:Throw|HaveProperty))(?:<|\s*\()/u,
     mockOnlyRe: /\.\s*Verify(?:All|NoOtherCalls)?\s*\(/u,
     trivialAssertRe: Object.freeze([
       /\bAssert\s*\.\s*True\s*\(\s*true\s*(?:,|\))/u,
