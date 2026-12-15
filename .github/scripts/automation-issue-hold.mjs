@@ -61,7 +61,7 @@ function reasonToHold(issue) {
   if (!issue) return "its changes could not be read";
   const mark = findReadyMark(issue.timelineItems);
   if (!mark) {
-    return "nothing records when its Work status was set to agent-ready";
+    return `nothing records when its Work status was set to agent-ready; ${RELEASE}`;
   }
   if (!isByPerson(mark) && !isRecorded(issue)) {
     return `a bot marked it ready and no admission record matches its title and body; ${RELEASE}`;

@@ -227,13 +227,15 @@ const markedByBot = (overrides) =>
 
 for (const [name, takes, overrides] of BOT_MARKS) {
   test(`the work context ${takes ? "takes" : "refuses"} an issue that a bot marked ready, ${name}`, async () => {
-    const run = runStep(
+    const result = await runStep(
       "automation-work-ops.mjs",
       "stageWorkContext",
       markedByBot(overrides),
+    ).then(
+      ({ issue_number }) => `issue ${issue_number}`,
+      ({ message }) => /held for a person/u.exec(message)?.[0] ?? message,
     );
-    if (takes) assert.equal((await run).issue_number, 7);
-    else await assert.rejects(run, /held for a person/u);
+    assert.equal(result, takes ? "issue 7" : "held for a person");
   });
 }
 
@@ -271,13 +273,12 @@ test("the queries ask for the fields that the checks depend on", async () => {
     ISSUE_CHANGES_QUERY,
     /comments\(last: 100\) \{ nodes \{ author \{ __typename \.\.\. on Bot \{ databaseId \} \} lastEditedAt body \} \}/u,
   );
-  const queue = fs.readFileSync(
-    path.join(__dirname, "automation-work-queue.mjs"),
-    "utf8",
+  const { WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY } = await loadEsm(
+    "automation-work-queue.mjs",
   );
-  const newest = queue.match(/comments\(last: 30\) \{[^}]*/gu) ?? [];
-  assert.equal(newest.length, 2);
-  for (const fields of newest) assert.match(fields, /\btotalCount\b/u);
+  for (const query of [WORK_READY_ISSUES_QUERY, WORK_EXPLICIT_ISSUE_QUERY]) {
+    assert.match(query, /comments\(last: 30\) \{[^}]*\btotalCount\b/u);
+  }
 });
 
 for (const [picker, file, step] of PICKERS) {
