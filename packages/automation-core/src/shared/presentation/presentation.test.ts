@@ -441,6 +441,11 @@ for (const [body, shown, expected] of [
     `At 0123456, not ${SHA}`,
     `At 0123456, not \`${SHA}\``,
   ],
+  [
+    "\u{1F1E9}\u{1F1EA} fails, `\u{1F1EB}\u{1F1F7}` works",
+    "\u{1F1E9}\u{1F1EA} fails, \u{1F1EB}\u{1F1F7} works",
+    "\u{1F1E9}\u{1F1EA} fails, `\u{1F1EB}\u{1F1F7}` works",
+  ],
   ["A :us: \u{1F389}", "A \u{1F1FA}\u{1F1F8} \u{1F389}", "A [emoji] \u{1F389}"],
 ] as const) {
   test(`replaceUnshownText shortens what GitHub shortens: ${body}`, () => {
@@ -491,6 +496,8 @@ for (const formula of [
   "$a\nb\\color{white}{c}$",
   "$$\na % b\n$$",
   "$a\\$ \\color{white}{b}$",
+  "$a \\\\*[-900em] b$",
+  "`$$`\n\n$$\n\\color{white}{b}\n$$",
   "$$\\text{$x$}\\color{white}{b}$$",
   `$${"a".repeat(3_000)}\\color{white}{b}$`,
 ]) {
@@ -499,6 +506,17 @@ for (const formula of [
       replaceUnshownText(`a ${formula} c`, `a ${formula} c`),
       `${FORMULA_NOTE}\na ${formula} c`,
     );
+  });
+}
+
+for (const [body, shown] of [
+  ["$` \\color{white}{b} `$", "$ \\color{white}{b} $"],
+  ["$`\\color{white}{b}`$**c**", "$\\color{white}{b}$c"],
+  ["<b title='$\\c{b}$c'>$`\\c{b}`$</b>c", "$\\c{b}$c"],
+] as const) {
+  test(`replaceUnshownText puts a note before a formula in other Markdown: ${body}`, () => {
+    const result = replaceUnshownText(body, shown);
+    assert.ok(result.startsWith(`${FORMULA_NOTE}\n`), result);
   });
 }
 

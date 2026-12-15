@@ -212,8 +212,9 @@ const SOME_EMOJI = "[emoji]";
 /** Names that stay: an agent needs these marks, and they spell no message. */
 const COMMON_EMOJI =
   /:(?:\+1|-1|x|question|tada|warning|(?:heavy|white)_check_mark|(?:green|red|yellow)_circle):/giu;
-/** These can spell words. */
-const FLAG_LETTERS = /\p{Regional_Indicator}/u;
+/** The letters that flags are made of. They can spell words. */
+const flagLettersOf = (text: string): string =>
+  (text.match(/\p{Regional_Indicator}/gu) ?? []).join("");
 /** GitHub gives these a summary of its own. */
 const UNNAMED_DETAILS =
   /<details(?:[ \t]{1,4}open)?[ \t]{0,4}>(?!\s{0,99}<summary)/giu;
@@ -228,26 +229,32 @@ const FORMULA_COMMANDS = new Set(
 /** Whether a formula may hide text with a command that is not listed, or in a comment. */
 const mayHideText = (formula: string): boolean => {
   const rest = formula.replace(
-    /\\(?:([a-z]+)|\\(?![ \t\n]*\[)|[{}_%$&#|,;: ])/giu,
+    /\\(?:([a-z]+)|\\(?!\*?[ \t\n]*\[)|[{}_%$&#|,;: ])/giu,
     (command, name) =>
       name === undefined || FORMULA_COMMANDS.has(name) ? " " : command,
   );
   return /[\\%]/u.test(rest);
 };
 
-/** GitHub's plain text has every formula between dollar signs, whatever its Markdown was. */
-function hasHidingFormula(shown: string): boolean {
+/**
+ * GitHub's plain text has every formula between dollar signs, whatever its
+ * Markdown was. Dollar signs that `text` has in the same places, but that
+ * GitHub doesn't read as a formula, don't count. Backticks in between don't
+ * matter, except right after a dollar sign, where they start a formula.
+ */
+function hasHidingFormula(shown: string, text: string): boolean {
+  if (shown.split("$$").slice(1, -1).some(mayHideText)) return true;
   const parts = shown.split("$");
-  const inLine = parts
-    .slice(1, -1)
-    .filter(
-      (part, index) =>
-        part.trim() === part &&
-        !/\n[ \t]*\n/u.test(part) &&
-        !/^[\p{L}\p{N}]/u.test(parts[index + 2] ?? ""),
+  const plain = text.replace(/(?<!\$)`/gu, "");
+  return parts.slice(1, -1).some((part, index) => {
+    const next = (parts[index + 2] ?? "").slice(0, 1);
+    const isFormula = part.trim() === part && !/[\p{L}\p{N}]/u.test(next);
+    return (
+      mayHideText(part) &&
+      !/\n[ \t]*\n/u.test(part) &&
+      (isFormula || !plain.includes(`$${part}$${next}`))
     );
-  const onLinesOfTheirOwn = shown.match(/\$\$[\s\S]+?\$\$/gu) ?? [];
-  return [...inLine, ...onLinesOfTheirOwn].some(mayHideText);
+  });
 }
 
 /**
@@ -262,6 +269,7 @@ function shortenUnshown(
 ): string {
   const references = new Set(shown.match(REFERENCE));
   const emoji = new Set(shown.match(EMOJI_OR_NAME));
+  const areFlagsShown = flagLettersOf(text) === flagLettersOf(shown);
   const shorten = (part: string, isCode: boolean): string =>
     part.replace(REFERENCE, (reference, ...rest) => {
       const found = rest.at(-1) as Record<string, string | undefined>;
@@ -290,7 +298,7 @@ function shortenUnshown(
     .join("")
     .replace(EMOJI_OR_NAME, (one) => {
       const isKept =
-        (emoji.has(one) && !FLAG_LETTERS.test(one)) ||
+        (emoji.has(one) && (areFlagsShown || flagLettersOf(one) === "")) ||
         one.replace(COMMON_EMOJI, "") === "";
       return isKept ? one : SOME_EMOJI;
     });
@@ -340,10 +348,12 @@ export function replaceUnshownText(body: string, shown: string): string {
   const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
   const lines = new Set(visible.split("\n").map((line) => line.trim()));
   const letters = lettersOf(visible);
-  const hidesInFormula = [visible, visible.replaceAll("\\$", "\\#")].some(
-    hasHidingFormula,
-  );
-  const note = hidesInFormula ? `${FORMULA_NOTE}\n` : "";
+  const withoutEscapes = (text: string) => text.replaceAll("\\$", "\\#");
+  const addFormulaNote = (text: string, result = text): string =>
+    hasHidingFormula(visible, text) ||
+    hasHidingFormula(withoutEscapes(visible), withoutEscapes(text))
+      ? `${FORMULA_NOTE}\n${result}`
+      : result;
 
   const text = replaceHiddenText(body, visible);
   const putNotes = (raw: string, isKept = (_: string) => false): string =>
@@ -374,11 +384,11 @@ export function replaceUnshownText(body: string, shown: string): string {
     for (const attempt of attempts) {
       const candidate = attempt(shortened);
       if (shownLettersOf(candidate, visible, lines) === letters) {
-        return `${note}${candidate}`;
+        return addFormulaNote(candidate);
       }
     }
   }
-  return `${note}${REMOVED_FORMATTING}\n${visible}`.trimEnd();
+  return addFormulaNote("", `${REMOVED_FORMATTING}\n${visible}`.trimEnd());
 }
 
 /**
