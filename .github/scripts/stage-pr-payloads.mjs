@@ -177,10 +177,25 @@ export function runPrPayloadAction(kind, env = process.env) {
     const content = stat?.isFile()
       ? fs.readFileSync(source)
       : "No owner threat model is defined on the base branch.\n";
-    for (const dir of [env.CONTEXT_DIR, env.PARTITIONS_OUT_DIR]) {
-      if (dir && fs.existsSync(dir)) {
-        fs.writeFileSync(path.join(dir, "owner-threat-model.md"), content);
+    if (!env.CONTEXT_DIR || !fs.existsSync(env.CONTEXT_DIR)) {
+      throw new Error(
+        `CONTEXT_DIR does not exist: ${env.CONTEXT_DIR || "(unset)"}`,
+      );
+    }
+    const dirs = [env.CONTEXT_DIR];
+    const partitionsDir = env.PARTITIONS_OUT_DIR;
+    if (partitionsDir && fs.existsSync(partitionsDir)) {
+      dirs.push(partitionsDir);
+      for (const entry of fs.readdirSync(partitionsDir, {
+        withFileTypes: true,
+      })) {
+        if (entry.isDirectory()) {
+          dirs.push(path.join(partitionsDir, entry.name));
+        }
       }
+    }
+    for (const dir of dirs) {
+      fs.writeFileSync(path.join(dir, "owner-threat-model.md"), content);
     }
     return "";
   }

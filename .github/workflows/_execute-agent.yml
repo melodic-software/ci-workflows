@@ -275,6 +275,16 @@ jobs:
           ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
 
+      - name: Clear checked-out automation context
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -L .automation-context ]] || { [[ -d .automation-context ]] && [[ -n "$(find .automation-context -type l -print -quit)" ]]; }; then
+            echo "::error::.automation-context in the checked-out tree is or contains a symlink; refusing to stage agent context." >&2
+            exit 1
+          fi
+          rm -rf .automation-context
+
       - name: Record checkout base SHA
         id: base-sha
         shell: bash
