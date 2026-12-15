@@ -760,3 +760,112 @@ test("knipConfigChange compares the working tree's knip configuration with the b
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("knipConfigChange compares the local modules and the package type a code configuration loads with", () => {
+  const { dir, gitEnv } = initFixtureRepo({
+    "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
+    "knip.ts":
+      'import { entry } from "./config/entry.js";\nexport default { entry };\n',
+    "config/entry.ts":
+      'export { entry } from "./shared";\nexport const x = 1;\n',
+    "config/shared/index.ts": 'export const entry = ["src/index.ts"];\n',
+    "config/unrelated.ts": "export {};\n",
+  });
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  const changeAfter = (rel, content) => {
+    fs.writeFileSync(path.join(dir, rel), content, "utf8");
+    const reason = knipConfigChange(dir, { resolvedBaseRef: "HEAD" });
+    git("stash", "-u", "-q");
+    git("stash", "drop", "-q");
+    return reason;
+  };
+  try {
+    assert.equal(knipConfigChange(dir, { resolvedBaseRef: "HEAD" }), undefined);
+    assert.equal(
+      changeAfter("config/unrelated.ts", "export const y = 1;\n"),
+      undefined,
+    );
+    assert.equal(
+      changeAfter("config/entry.ts", "export const entry = [];\n"),
+      "this change edits config/entry.ts, which the knip configuration imports",
+    );
+    assert.equal(
+      changeAfter("config/shared/index.ts", "export const entry = [];\n"),
+      "this change edits config/shared/index.ts, which the knip configuration imports",
+      "an import of an import",
+    );
+    assert.equal(
+      changeAfter("config/entry.js", "export const entry = [];\n"),
+      "this change edits config/entry.js, which the knip configuration imports",
+      "a new file that takes the import over",
+    );
+    assert.equal(
+      changeAfter("package.json", JSON.stringify({ name: "knip-fixture" })),
+      "this change edits the type field of package.json",
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("knip configuration names that knip itself does not read are not configuration", () => {
+  const files = {
+    ...KNIP_FIXTURE,
+    "knip.config.mjs": "export default {};\n",
+  };
+  delete files["knip.json"];
+  const { result } = knipAfter(files, (dir) =>
+    fs.writeFileSync(path.join(dir, "knip.config.mjs"), "export {};\n"),
+  );
+  assert.equal(
+    result.report.summary,
+    "No explicit knip config (a knip config file or package.json#knip) or ratchet ceiling found",
+  );
+});
+
+test("knipConfigChange refuses a knip root that is reached through a symbolic link", () => {
+  const { dir } = initFixtureRepo({
+    "packages/app/package.json": "{}",
+    "other/app/package.json": "{}",
+  });
+  const change = (rel) =>
+    knipConfigChange(path.join(dir, rel), { resolvedBaseRef: "HEAD" });
+  const reason = "the knip root is reached through a symbolic link";
+  try {
+    assert.equal(change("packages/app"), undefined);
+    fs.symlinkSync("other/app", path.join(dir, "linked"));
+    fs.symlinkSync("other", path.join(dir, "parent"));
+    fs.symlinkSync(".", path.join(dir, "self"));
+    assert.equal(change("linked"), reason);
+    assert.equal(change("parent/app"), reason);
+    assert.equal(change("self/packages/app"), reason);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("createRepoSnapshot refuses a root directory that git reads as its own bare repository", () => {
+  const { dir, gitEnv } = initFixtureRepo({ "sub/package.json": "{}" });
+  const sub = path.join(dir, "sub");
+  try {
+    assert.equal(createRepoSnapshot(sub, "HEAD").resolvedBaseRef, "HEAD");
+    execFileSync("git", ["init", "-q", "--bare", "."], {
+      cwd: sub,
+      env: gitEnv,
+    });
+    assert.throws(
+      () => createRepoSnapshot(sub, "HEAD"),
+      /the root directory is a bare git repository/u,
+    );
+    execFileSync("git", ["config", "-f", "config", "core.bare", "false"], {
+      cwd: sub,
+      env: gitEnv,
+    });
+    assert.throws(
+      () => createRepoSnapshot(sub, "HEAD"),
+      /the root directory is a bare git repository/u,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
