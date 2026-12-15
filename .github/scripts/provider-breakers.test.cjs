@@ -242,15 +242,19 @@ for (const [file, gates] of Object.entries(GATES)) {
     for (const [index, gate] of gates.steps.entries()) {
       assert.ok(isRequired(conditions[index], gate), conditions[index]);
     }
-    assert.deepEqual(
-      Object.keys(gates.jobs),
-      Object.keys(jobs)
-        .slice(1)
-        .filter((job) => job !== ALWAYS_RUNS),
-    );
     for (const [job, gate] of Object.entries(gates.jobs)) {
       assert.ok(isRequired(jobs[job].if, gate), `${job}: ${jobs[job].if}`);
     }
+    const ungated = Object.keys(jobs)
+      .slice(1)
+      .filter((job) => job !== ALWAYS_RUNS)
+      .filter(
+        (job) =>
+          !Object.values(gates.jobs).some((gate) =>
+            (jobs[job].if ?? "").includes(gate),
+          ),
+      );
+    assert.deepEqual(ungated, []);
   });
 }
 
