@@ -686,11 +686,14 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
     });
     assert.equal(mergeRes.outputs["should-enable"], "true");
 
+    const policyFile = path.join(tmp, "policy.json");
+    writeFileSync(policyFile, '{"autoMerge":{"reviewOnly":[]}}');
     const depRes = await executeCommandAsync({
       command: "classify-dependabot-tier",
       workspaceDir: process.cwd(),
       payload: {
         pr: { authorLogin: "dependabot[bot]" },
+        policyFile,
         dependencyName: "vitest",
         dependencyType: "direct:development",
         updateType: "version-update:semver-patch",

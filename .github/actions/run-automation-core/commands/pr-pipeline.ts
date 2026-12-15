@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import {
   classifyDependabotPr,
   DEPENDABOT_USER_LOGIN,
+  type DependabotClassificationResult,
   parseGitDiffRaw,
 } from "#automation-core";
 import { handleEvaluateAutoMerge } from "./auto-merge-eval.ts";
@@ -16,6 +17,42 @@ import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 function extractYamlFieldFromBody(body: string, fieldName: string): string {
   const re = new RegExp(`^\\s*${fieldName}:\\s*["']?([^\\r\\n"']+)["']?`, "mu");
   return re.exec(body)?.[1]?.trim() ?? "";
+}
+
+interface ReviewOnlyEntry {
+  readonly repository: string;
+  readonly dependency: string;
+}
+
+/** The names the standards policy keeps for review here, or undefined without a readable policy. */
+function readPolicyReviewOnly(
+  payload: Record<string, unknown>,
+): string[] | undefined {
+  const repository = String(payload.repository ?? "").toLowerCase();
+  try {
+    const policy = JSON.parse(
+      readFileSync(String(payload.policyFile ?? ""), "utf8"),
+    ) as { autoMerge: { reviewOnly: readonly ReviewOnlyEntry[] } };
+    return policy.autoMerge.reviewOnly
+      .filter((entry) => entry.repository.toLowerCase() === repository)
+      .map((entry) => entry.dependency.trim());
+  } catch {
+    return undefined;
+  }
+}
+
+/** The dependencies that Dependabot's commits name, or none when not all commits were read. */
+function readCommitDependencies(payload: Record<string, unknown>): string[] {
+  if (!Array.isArray(payload.commits) || payload.commitsTruncated === true) {
+    return [];
+  }
+  return payload.commits.flatMap((commit: { readonly message?: unknown }) =>
+    [
+      ...String(commit?.message ?? "").matchAll(
+        /^- dependency-name: *["']?([^"'\r\n]+)/gmu,
+      ),
+    ].map((match) => String(match[1]).trim()),
+  );
 }
 
 function handleClassifyDependabotTier(
@@ -34,6 +71,7 @@ function handleClassifyDependabotTier(
     !Array.isArray(payload.overrides)
       ? (payload.overrides as Record<string, unknown>)
       : {};
+  const policyReviewOnly = readPolicyReviewOnly(payload);
   const mergedPolicy = {
     autoTierEnabled:
       typeof rawOverrides.autoTierEnabled === "boolean"
@@ -41,6 +79,7 @@ function handleClassifyDependabotTier(
         : config.dependabot.autoTierEnabled,
     reviewOnlyDependencies: [
       ...config.dependabot.reviewOnlyDependencies,
+      ...(policyReviewOnly ?? []),
       ...(Array.isArray(rawOverrides.reviewOnlyDependencies)
         ? rawOverrides.reviewOnlyDependencies.filter(
             (v): v is string => typeof v === "string" && v !== "",
@@ -115,19 +154,35 @@ function handleClassifyDependabotTier(
       payload.updateType ?? extractYamlFieldFromBody(body, "update-type"),
     ) || "version-update:semver-major";
 
-  const decision = classifyDependabotPr(
-    {
-      authorLogin,
-      ...(typeof rawAuthorId === "number" || typeof rawAuthorId === "string"
-        ? { authorId: rawAuthorId }
-        : {}),
-      dependencyName,
-      dependencyType,
-      updateType,
-      changedPaths,
-    },
-    mergedPolicy,
+  const named = [
+    ...(typeof payload.dependencyName === "string"
+      ? [payload.dependencyName]
+      : []),
+    ...readCommitDependencies(payload),
+  ];
+  const decisions = [dependencyName, ...named].map((name) =>
+    classifyDependabotPr(
+      {
+        authorLogin,
+        ...(typeof rawAuthorId === "number" || typeof rawAuthorId === "string"
+          ? { authorId: rawAuthorId }
+          : {}),
+        dependencyName: name,
+        dependencyType,
+        updateType,
+        changedPaths,
+      },
+      mergedPolicy,
+    ),
   );
+  const decision =
+    decisions.find(({ tier }) => tier !== "auto-merge-candidate") ??
+    (policyReviewOnly !== undefined && named.length > 0
+      ? (decisions[0] as DependabotClassificationResult)
+      : {
+          tier: "review-required",
+          reason: `Review-only dependencies can't be checked: ${String(payload.policyError ?? "the standards policy or the commits can't be read")}`,
+        });
   return {
     outputs: {
       "result-json": JSON.stringify(decision),
