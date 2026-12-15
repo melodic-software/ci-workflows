@@ -48,9 +48,37 @@ function writeFile(file, text) {
   fs.writeFileSync(file, text);
 }
 
+function git(cwd, args, input) {
+  const run = spawnSync("git", args, { cwd, encoding: "utf8", input });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout.trim();
+}
+
+let workspace;
+function baseWorkspace() {
+  if (!workspace) {
+    const dir = makeTemporaryDirectory("owner-threat-model-workspace-");
+    git(dir, ["init", "--quiet"]);
+    const tree = git(dir, ["mktree"], "");
+    const sha = git(dir, [
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.com",
+      "commit-tree",
+      tree,
+      "-m",
+      "base",
+    ]);
+    git(dir, ["update-ref", "HEAD", sha]);
+    workspace = { dir, sha };
+  }
+  return workspace;
+}
+
 async function stageArtifacts(
   root,
-  { model, partitions = [], baseRef = "main", defaultBranch = "main" },
+  { model, partitions = [], trusted = "true", trustedSha },
 ) {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const contextDir = path.join(root, "pr-context");
@@ -59,12 +87,14 @@ async function stageArtifacts(
   for (const id of partitions) {
     writeFile(path.join(partitionsDir, id, "manifest.json"), "{}\n");
   }
+  const base = baseWorkspace();
   stageWorkflowPayload("owner-threat-model", {
     OWNER_THREAT_MODEL_FILE: model,
     CONTEXT_DIR: contextDir,
     PARTITIONS_OUT_DIR: partitionsDir,
-    BASE_REF: baseRef,
-    DEFAULT_BRANCH: defaultBranch,
+    GITHUB_WORKSPACE: base.dir,
+    TRUSTED_BASE: trusted,
+    TRUSTED_BASE_SHA: trustedSha ?? base.sha,
   });
   return { contextDir, partitionsDir };
 }
@@ -111,42 +141,31 @@ test("owner threat model staging copies the base file, or the fallback when abse
   }
 });
 
-test("owner threat model staging trusts the base copy only when the PR targets the default branch", async () => {
+test("owner threat model staging trusts the base copy only for a resolved trusted base that is checked out", async () => {
   const tmpDir = makeTemporaryDirectory("owner-threat-model-retarget-");
   const model = path.join(tmpDir, "owner-threat-model.md");
   fs.writeFileSync(model, TRUSTED);
 
-  for (const [baseRef, defaultBranch, expected] of [
-    ["main", "main", TRUSTED],
-    ["feature/unprotected", "main", FALLBACK],
-    ["", "main", FALLBACK],
-    ["main", "", FALLBACK],
+  for (const [trusted, trustedSha, expected] of [
+    ["true", undefined, TRUSTED],
+    ["false", undefined, FALLBACK],
+    ["", undefined, FALLBACK],
+    ["true", "d".repeat(40), FALLBACK],
+    ["true", "", FALLBACK],
   ]) {
     const root = makeTemporaryDirectory("owner-threat-model-retarget-case-");
     const staged = await stageArtifacts(root, {
       model,
       partitions: ["01"],
-      baseRef,
-      defaultBranch,
+      trusted,
+      trustedSha,
     });
     assert.deepEqual(
       stagedTexts(staged, ["01"]),
       [expected, expected, expected],
-      `${baseRef} vs ${defaultBranch}`,
+      `${trusted} ${trustedSha}`,
     );
   }
-
-  const stagingStep = readWorkflow("review-pull-request.yml").jobs[
-    "resolve-pr-context"
-  ].steps.find((s) => s.name === "Stage trusted base owner threat model");
-  assert.equal(
-    stagingStep.env.BASE_REF,
-    "$" + "{{ github.event.pull_request.base.ref }}",
-  );
-  assert.equal(
-    stagingStep.env.DEFAULT_BRANCH,
-    "$" + "{{ github.event.repository.default_branch }}",
-  );
 });
 
 test("owner threat model staging leaves a missing partitions dir alone and fails without a context dir", async () => {

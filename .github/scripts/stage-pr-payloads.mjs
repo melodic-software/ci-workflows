@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -11,6 +12,7 @@ import {
 } from "../actions/run-automation-core/commands/pr-verdict-artifacts.ts";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
+const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 
 /**
  * Keep untrusted text on one line, with no HTML, link, image or token. Escape
@@ -170,14 +172,43 @@ export function runPrPayloadAction(kind, env = process.env) {
     return `opted-in=${String(optedIn)}\n`;
   }
 
+  if (kind === "pr-trusted-base") {
+    const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+    const apiRef = String(meta.baseRef || "");
+    const apiSha = String(meta.baseSha || "");
+    const eventRef = env.EVENT_BASE_REF || "";
+    const eventSha = env.EVENT_BASE_SHA || "";
+    const ref = eventRef || apiRef;
+    const sha = eventSha || apiSha;
+    const trusted =
+      (!eventRef || eventRef === apiRef) &&
+      (!eventSha || eventSha === apiSha) &&
+      Boolean(env.DEFAULT_BRANCH) &&
+      ref === env.DEFAULT_BRANCH &&
+      SHA_PATTERN.test(sha) &&
+      sha !== env.HEAD_SHA;
+    const baseSha = trusted ? sha : "";
+    const recheckout = trusted && sha !== env.CHECKED_OUT_SHA;
+    return `trusted=${String(trusted)}\nbase-sha=${baseSha}\nrecheckout=${String(recheckout)}\n`;
+  }
+
   if (kind === "owner-threat-model") {
-    const source =
-      env.OWNER_THREAT_MODEL_FILE || "docs/review/owner-threat-model.md";
+    const workspace = env.GITHUB_WORKSPACE || process.cwd();
+    const source = path.resolve(
+      workspace,
+      env.OWNER_THREAT_MODEL_FILE || "docs/review/owner-threat-model.md",
+    );
     const stat = fs.lstatSync(source, { throwIfNoEntry: false });
-    const targetsDefaultBranch =
-      Boolean(env.BASE_REF) && env.BASE_REF === env.DEFAULT_BRANCH;
+    const trustedSha = env.TRUSTED_BASE_SHA || "";
+    const baseCheckedOut =
+      env.TRUSTED_BASE === "true" &&
+      SHA_PATTERN.test(trustedSha) &&
+      execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: workspace,
+        encoding: "utf8",
+      }).trim() === trustedSha;
     const content =
-      targetsDefaultBranch && stat?.isFile()
+      baseCheckedOut && stat?.isFile()
         ? fs.readFileSync(source)
         : "No owner threat model is defined on the base branch.\n";
     if (!env.CONTEXT_DIR || !fs.existsSync(env.CONTEXT_DIR)) {

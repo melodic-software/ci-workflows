@@ -111,6 +111,15 @@ outputs:
   opted-in:
     description: "`true` when source-control.yaml opts into melodic-software/standards."
     value: ${{ steps.bash.outputs.opted-in }}
+  trusted:
+    description: "`true` when the PR base is the default branch and event and API base values agree."
+    value: ${{ steps.bash.outputs.trusted }}
+  base-sha:
+    description: Trusted PR base commit SHA, empty when the base is not trusted.
+    value: ${{ steps.bash.outputs.base-sha }}
+  recheckout:
+    description: "`true` when the trusted base SHA differs from the commit already checked out."
+    value: ${{ steps.bash.outputs.recheckout }}
   run-code-review:
     description: "`true` when code-review stage should execute."
     value: ${{ steps.bash.outputs.run-code-review }}
