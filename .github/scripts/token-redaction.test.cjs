@@ -24,6 +24,9 @@ const TOKENS = [
   ["sk", "proj", filler(40)].join("-"),
   `AKIA${"A1".repeat(8)}`,
   `AIza${filler(35)}`,
+  [`eyJ${filler(20)}`, filler(30), filler(20)].join("."),
+  `ya29.${filler(30)}`,
+  ["xoxb", filler(12), filler(24)].join("-"),
 ];
 
 test("both engines have the same token redaction file", () => {
@@ -52,6 +55,24 @@ test("redactSensitiveTokens replaces every token shape and leaves ordinary text"
   assert.equal(redactSensitiveTokens(ordinary), ordinary);
 });
 
+test("URL credentials lose the password and keep the user and host", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    const value = filler(12);
+    assert.equal(
+      redactSensitiveTokens(`proxy http://user:${value}@proxy.example:8080 up`),
+      "proxy http://user:[REDACTED]@proxy.example:8080 up",
+    );
+    for (const ordinary of [
+      "https://github.com/a/b",
+      "ssh://git@github.com/a/b",
+      "http://localhost:8080/x",
+    ]) {
+      assert.equal(redactSensitiveTokens(ordinary), ordinary);
+    }
+  }
+});
+
 test("each rule holds at its length limit and stays on one line", async () => {
   const { redactSensitiveTokens } = await load(COPIES[0]);
   const cases = [
@@ -68,6 +89,13 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`Bearer\r${filler(16)}`, "Bearer\r[REDACTED]"],
     [`AIza${filler(30)}`, "[REDACTED]"],
     [`AIza${filler(29)}`, null],
+    [[`eyJ${filler(8)}`, filler(8), ""].join("."), "[REDACTED]"],
+    [[`eyJ${filler(7)}`, filler(8), ""].join("."), null],
+    [[`eyJ${filler(8)}`, filler(7), ""].join("."), null],
+    [`ya29.${filler(16)}`, "[REDACTED]"],
+    [`ya29.${filler(15)}`, null],
+    [`xoxp-${filler(10)}`, "[REDACTED]"],
+    [`xoxp-${filler(9)}`, null],
   ];
   for (const [input, expected] of cases) {
     assert.equal(redactSensitiveTokens(input), expected ?? input, input);

@@ -42,6 +42,19 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   ],
   [new RegExp(String.raw`${START}AKIA[0-9A-Z]{16}\b`, "gu"), "[REDACTED]"],
   [new RegExp(`${START}AIza[0-9A-Za-z_-]{30,}`, "gu"), "[REDACTED]"],
+  [
+    new RegExp(
+      String.raw`${START}eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*`,
+      "gu",
+    ),
+    "[REDACTED]",
+  ],
+  [
+    new RegExp(String.raw`${START}ya29\.[A-Za-z0-9_-]{16,}`, "gu"),
+    "[REDACTED]",
+  ],
+  [new RegExp(`${START}xox[abeoprs]-[A-Za-z0-9-]{10,}`, "gu"), "[REDACTED]"],
+  [/(\b[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s/:@]+:)[^\s/@]+(?=@)/gu, "$1[REDACTED]"],
 ];
 
 export function redactSensitiveTokens(text: string): string {
