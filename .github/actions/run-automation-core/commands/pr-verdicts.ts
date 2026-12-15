@@ -118,7 +118,7 @@ function handleDetectOpenPrOverlap(
   };
 }
 
-/** The hidden line that `bump-versions` reads; a missing value never reads as clean. */
+/** The hidden line that `bump-versions` reads; a missing commit, verdict or count never reads as clean. */
 function verdictCommentMeta(
   payload: Readonly<Record<string, unknown>>,
   sha: string,

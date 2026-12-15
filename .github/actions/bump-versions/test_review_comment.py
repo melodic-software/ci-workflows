@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import github_pr
 import runtime
 
+RUN_RAW = runtime.run_raw
 GITHUB_DIR = Path(__file__).resolve().parents[2]
 SHA, OLD_SHA = "c" * 40, "d" * 40
 BOTH = "claude-review and claude-security-review"
@@ -58,17 +59,16 @@ def render_comments(cases: list[tuple[dict[str, Any], str]]) -> list[str]:
     stage = GITHUB_DIR / "scripts" / "stage-workflow-payload.mjs"
     core = GITHUB_DIR / "actions" / "run-automation-core" / "cli.ts"
     with tempfile.TemporaryDirectory() as tmp:
-        proc = subprocess.run(
+        out = runtime.run(
             [
                 *["node", "--input-type=module", "--eval", RENDER_JS, "--"],
                 *[stage.as_uri(), core.as_uri(), tmp],
             ],
-            input=json.dumps([({**CLEAN, **changes}, sha) for changes, sha in cases]),
-            capture_output=True,
-            check=True,
-            text=True,
+            input_text=json.dumps(
+                [({**CLEAN, **changes}, sha) for changes, sha in cases]
+            ),
         )
-    bodies: list[str] = json.loads(proc.stdout)
+    bodies: list[str] = json.loads(out)
     return bodies
 
 
@@ -85,13 +85,12 @@ class ReviewCommentGateTest(unittest.TestCase):
             if "--paginate" not in args:
                 return ""
             comments = [{"user": {"login": login}, "body": body}]
-            return subprocess.run(
+            proc = RUN_RAW(
                 ["jq", "-r", args[args.index("--jq") + 1]],
-                input=json.dumps(comments),
-                capture_output=True,
-                check=True,
-                text=True,
-            ).stdout
+                input_text=json.dumps(comments),
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            return proc.stdout
 
         bump: dict[str, Any] = {"pr": 11}
         tip = {"sha": SHA, "date": dt.datetime.now(dt.UTC).isoformat()}
@@ -124,6 +123,18 @@ class ReviewCommentGateTest(unittest.TestCase):
             "code review skipped": ({"codeVerdict": "skip"}, SHA, code),
             "security review skipped": ({"securityVerdict": "skip"}, SHA, security),
             "one code finding": ({"codeFindingsCount": 1}, SHA, code),
+            "code finding count missing": ({"codeFindingsCount": None}, SHA, code),
+            "code finding count empty": ({"codeFindingsCount": ""}, SHA, code),
+            "security finding count missing": (
+                {"securityFindingsCount": None},
+                SHA,
+                security,
+            ),
+            "security finding count empty": (
+                {"securityFindingsCount": ""},
+                SHA,
+                security,
+            ),
             "one security finding": ({"securityFindingsCount": 1}, SHA, security),
             "agents off": (
                 {"codeProvenance": "automation-off-deterministic"},
