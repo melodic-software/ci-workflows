@@ -1,0 +1,73 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward bespoke stage inputs and evals role", () => {
+  const executeWf = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/_execute-agent.yml"),
+      "utf8",
+    ),
+  );
+  const adapterStep = Object.values(executeWf.jobs)
+    .flatMap((j) => j.steps || [])
+    .find((s) => s.id === "adapter");
+  assert.ok(adapterStep?.env, "expected adapter step env");
+  assert.equal(
+    adapterStep.env.AUTOMATION_INVOKE_PLUGIN_DIRS,
+    `\${{ inputs.plugin-dirs }}`,
+  );
+  assert.match(executeWf.on.workflow_call.inputs.role.description, /`evals`/u);
+
+  const stageWf = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/run-agent-stage.yml"),
+      "utf8",
+    ),
+  );
+  assert.match(stageWf.on.workflow_call.inputs.role.description, /`evals`/u);
+  for (const inputName of [
+    "tools",
+    "allowed-tools",
+    "disallowed-tools",
+    "permission-mode",
+    "sandbox",
+    "timeout-minutes",
+    "cli-version",
+    "trusted-prompts-only",
+  ]) {
+    assert.ok(
+      stageWf.on.workflow_call.inputs[inputName],
+      `run-agent-stage.yml missing ${inputName}`,
+    );
+    assert.equal(
+      stageWf.jobs["run-stage"].with[inputName],
+      `\${{ inputs.${inputName} }}`,
+    );
+  }
+
+  const partWf = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/_partitioned-agent-stage.yml"),
+      "utf8",
+    ),
+  );
+  assert.match(partWf.on.workflow_call.inputs.role.description, /`evals`/u);
+  for (const jobName of ["run-primary", "run-fallback"]) {
+    for (const inputName of [
+      "sandbox",
+      "timeout-minutes",
+      "trusted-prompts-only",
+    ]) {
+      assert.equal(
+        partWf.jobs[jobName].with[inputName],
+        `\${{ inputs.${inputName} }}`,
+      );
+    }
+  }
+});

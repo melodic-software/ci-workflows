@@ -99,6 +99,8 @@ jobs:
               fixtures/workflow-naming/**
             jsonschema:
               .github/**
+              automation.json
+              schemas/**
               **/action.yml
               **/action.yaml
             # Gates one step of `test-contracts`, not a lane.
@@ -146,15 +148,18 @@ jobs:
     if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
     permissions:
       contents: read
-      # A called workflow cannot elevate permissions, so factory-checks.yml's grant is repeated here:
+      # A called workflow cannot elevate permissions, so run-checks.yml's grant is repeated here:
       # https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
       pull-requests: read
-    uses: $/.github/workflows/factory-checks.yml
+    uses: $/.github/workflows/run-checks.yml
     with:
       runner: ubuntu-24.04
+      config-path: automation.json
       actionlint: false
       shellcheck: true
       biome: false
+      golangci: false
+      comment-lint: true
       check-jsonschema: true
       check-jsonschema-files: .github/dependabot.yml
       check-jsonschema-builtin-schema: vendor.dependabot
@@ -337,6 +342,12 @@ jobs:
         with:
           builtin-schema: vendor.github-actions
           files: .github/actions/*/action.yml .github/actions/*/*/action.yml
+      - name: Validate automation config
+        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['jsonschema'] != 'false' }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          schemafile: schemas/v1/automation.schema.json
+          files: automation.json
       - name: Check workflow and action naming
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         uses: $/.github/actions/check-workflow-naming
@@ -595,27 +606,6 @@ jobs:
       config: .golangci.yml
       working-directory: fixtures/go/windows-race
       go-version-file: fixtures/go/windows-race/go.mod
-
-  pr-pipeline:
-    name: PR Pipeline
-    if: ${{ github.event_name == 'pull_request' && !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) && (contains(fromJSON('["opened","synchronize","reopened","ready_for_review"]'), github.event.action) || (github.event.action == 'edited' && github.event.changes.base)) && github.event.pull_request.head.repo.full_name == github.repository && !github.event.pull_request.draft && (github.event.sender.type != 'Bot' || github.event.sender.id == 337859524) && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]' }}
-    permissions:
-      contents: read
-      pull-requests: write
-      issues: write
-    # actionlint:ignore-next-line cache-call-unrestricted -- skipped on non-PR/labeled/edited-non-base events by this job's if
-    uses: melodic-software/ci-workflows/.github/workflows/factory-pr-pipeline.yml@main
-    with:
-      runner: ubuntu-24.04
-      pr-number: ${{ format('{0}', github.event.pull_request.number) }}
-      head-sha: ${{ github.event.pull_request.head.sha }}
-      base-ref: ${{ github.event.pull_request.base.ref }}
-      role: reviews
-      lane-transcript-public-key: ${{ vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
-    secrets:
-      CLAUDE_API_KEY: ${{ secrets.REVIEWS_CLAUDE_API_KEY }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.REVIEWS_CLAUDE_CODE_OAUTH_TOKEN }}
-      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
 
   ci-status:
     name: CI Status

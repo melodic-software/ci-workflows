@@ -65,6 +65,46 @@ on:
         type: string
         required: false
         default: ""
+      permission-mode:
+        description: Permission mode (`default`, `acceptEdits`, `plan`, `auto`, or `dontAsk`).
+        type: string
+        required: false
+        default: dontAsk
+      tools:
+        description: Newline-separated base tool names forwarded via `--tools` when non-empty.
+        type: string
+        required: false
+        default: ""
+      allowed-tools:
+        description: Newline-separated allowed tool rules.
+        type: string
+        required: false
+        default: "Read\nGrep\nGlob"
+      disallowed-tools:
+        description: Newline-separated disallowed tool rules.
+        type: string
+        required: false
+        default: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
+      sandbox:
+        description: Enable bubblewrap/socat subprocess sandbox (`true` or `false`).
+        type: string
+        required: false
+        default: "true"
+      timeout-minutes:
+        description: Wall-clock cap for agent execution in whole minutes (1..75).
+        type: string
+        required: false
+        default: "45"
+      cli-version:
+        description: Claude Code CLI version (`latest` or exact semver).
+        type: string
+        required: false
+        default: latest
+      trusted-prompts-only:
+        description: When `true`, load prompt/schema strictly from trusted bundled defaults.
+        type: boolean
+        required: false
+        default: true
       block-outside-reads:
         description: Restrict file reads inside the checked-out repository.
         type: boolean
@@ -91,7 +131,7 @@ on:
         required: false
         default: "1"
       role:
-        description: Funding role (`automations`, `issue-lane`, or `reviews`).
+        description: Funding role (`automations`, `evals`, `issue-lane`, or `reviews`).
         type: string
         required: false
         default: automations
@@ -264,10 +304,18 @@ jobs:
       harness: ${{ needs.resolve-stage.outputs.harness }}
       provider: ${{ needs.resolve-stage.outputs.provider }}
       adapter-command: ${{ needs.resolve-stage.outputs.adapter-command }}
+      permission-mode: ${{ inputs.permission-mode }}
+      tools: ${{ inputs.tools }}
+      allowed-tools: ${{ inputs.allowed-tools }}
+      disallowed-tools: ${{ inputs.disallowed-tools }}
       block-outside-reads: ${{ inputs.block-outside-reads }}
       plugin-dirs: ${{ inputs.plugin-dirs }}
+      sandbox: ${{ inputs.sandbox }}
+      timeout-minutes: ${{ inputs.timeout-minutes }}
+      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
       export-patch: ${{ inputs.export-patch }}
       checkout-ref: ${{ github.sha }}
+      cli-version: ${{ inputs.cli-version }}
       config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-stage.outputs.traceparent }}
     secrets:

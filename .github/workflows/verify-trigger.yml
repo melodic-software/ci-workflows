@@ -30,7 +30,7 @@ on:
         required: false
         default: ""
       trusted-workflow-run-path:
-        description: Workflow path whose default-branch workflow_run may trigger the caller.
+        description: Workflow path(s) (comma- or space-separated) whose default-branch workflow_run may trigger the caller.
         type: string
         required: false
         default: ""
@@ -39,8 +39,28 @@ on:
         type: string
         required: false
         default: ""
+      trusted-workflow-run-conclusions:
+        description: Comma- or space-separated workflow_run conclusions admitted for trusted default-branch triggers.
+        type: string
+        required: false
+        default: "success"
+      trusted-workflow-run-events:
+        description: Optional comma- or space-separated upstream workflow_run triggering event names admitted.
+        type: string
+        required: false
+        default: ""
+      allow-schedule:
+        description: When true, permit scheduled workflow runs on the repository default branch.
+        type: boolean
+        required: false
+        default: false
       switch-name:
         description: Optional stage/provider switch variable name to verify (`true` means disabled unless opt-in).
+        type: string
+        required: false
+        default: ""
+      switch-expected-value:
+        description: Optional exact string value required for `switch-name` (for example `false` for `CLAUDE_EVALS_DISABLED`).
         type: string
         required: false
         default: ""
@@ -112,6 +132,11 @@ jobs:
           bot-sender-ids: ${{ inputs.bot-sender-ids }}
           trusted-workflow-run-path: ${{ inputs.trusted-workflow-run-path }}
           trusted-workflow-run-job: ${{ inputs.trusted-workflow-run-job }}
+          trusted-workflow-run-conclusions: ${{ inputs.trusted-workflow-run-conclusions }}
+          trusted-workflow-run-events: ${{ inputs.trusted-workflow-run-events }}
+          allow-schedule: ${{ inputs.allow-schedule && 'true' || 'false' }}
+          ref: ${{ github.ref }}
+          sha: ${{ github.sha }}
 
       - name: Evaluate automation switches
         id: switches
@@ -120,6 +145,7 @@ jobs:
           GATE_PROCEED: ${{ steps.gate.outputs.proceed }}
           GATE_REASON: ${{ steps.gate.outputs.reason }}
           SWITCH_NAME: ${{ inputs.switch-name }}
+          SWITCH_EXPECTED: ${{ inputs.switch-expected-value }}
           ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED || vars.FACTORY_LANES_ENABLED }}
           REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED }}
           METERED_ON: ${{ vars.METERED_API_KEYS_ENABLED }}
@@ -130,18 +156,23 @@ jobs:
           lanes_ok="false"
           [[ "$ORG_ON" == "true" && ( -z "$REPO_ON" || "$REPO_ON" == "true" ) ]] && lanes_ok="true"
           switch_ok="$lanes_ok"
-          if [[ "$SWITCH_NAME" == "METERED_API_KEYS_ENABLED" ]]; then
-            [[ "$lanes_ok" == "true" && ( "$METERED_ON" == "true" || ( -z "$METERED_ON" && -n "$LEGACY_API_OFF" && "$LEGACY_API_OFF" != "true" ) ) ]] && switch_ok="true" || switch_ok="false"
-          elif [[ -n "$SWITCH_NAME" && "$NAMED_VAR" == "true" ]]; then
+          if [[ -n "$SWITCH_NAME" ]]; then
             switch_ok="false"
+            if [[ ! "$SWITCH_NAME" =~ ^[A-Z][A-Z0-9_]*$ ]]; then :
+            elif [[ -n "$SWITCH_EXPECTED" ]]; then
+              [[ "$lanes_ok" == "true" && "$NAMED_VAR" == "$SWITCH_EXPECTED" ]] && switch_ok="true"
+            elif [[ "$SWITCH_NAME" == "METERED_API_KEYS_ENABLED" ]]; then
+              [[ "$lanes_ok" == "true" && ( "$METERED_ON" == "true" || ( -z "$METERED_ON" && -n "$LEGACY_API_OFF" && "$LEGACY_API_OFF" != "true" ) ) ]] && switch_ok="true"
+            elif [[ "$SWITCH_NAME" == *_ENABLED ]]; then
+              [[ "$lanes_ok" == "true" && "$NAMED_VAR" == "true" ]] && switch_ok="true"
+            elif [[ "$lanes_ok" == "true" && "$NAMED_VAR" != "true" ]]; then
+              switch_ok="true"
+            fi
           fi
           proceed="false"; reason="$GATE_REASON"
-          if [[ "$GATE_PROCEED" == "true" && "$lanes_ok" == "true" && "$switch_ok" == "true" ]]; then
-            proceed="true"
-          elif [[ "$lanes_ok" != "true" ]]; then
-            reason="automation-lanes-disabled"
-          elif [[ "$switch_ok" != "true" ]]; then
-            reason="switch-disabled"
+          if [[ "$GATE_PROCEED" == "true" && "$lanes_ok" == "true" && "$switch_ok" == "true" ]]; then proceed="true"
+          elif [[ "$lanes_ok" != "true" ]]; then reason="automation-lanes-disabled"
+          elif [[ "$switch_ok" != "true" ]]; then reason="switch-disabled"
           fi
           printf 'proceed=%s\nreason=%s\nswitch-enabled=%s\n' "$proceed" "$reason" "$switch_ok" >>"$GITHUB_OUTPUT"
 

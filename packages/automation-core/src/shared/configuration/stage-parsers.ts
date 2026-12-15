@@ -12,6 +12,11 @@ import {
   validateStageEscalation,
   validateStageModel,
 } from "./routing-policy.ts";
+import {
+  buildCanonicalExecutionStages,
+  normalizeStageKey,
+  resolveStageEnabledAndMode,
+} from "./stage-normalization.ts";
 import type { EffectiveSwitches } from "./switches.ts";
 import type {
   CapabilityTier,
@@ -112,8 +117,13 @@ export function parseSingleExecutionStage(
     });
     return base;
   }
-  const enabled =
-    readOptionalBoolean(rawStage, "enabled", path, rejections) ?? base.enabled;
+  const { enabled, mode } = resolveStageEnabledAndMode({
+    rawStage,
+    base,
+    path,
+    parseMode: parseStageMode,
+    rejections,
+  });
   const legacyTierRaw = readOptionalString(rawStage, "tier", path, rejections);
   const legacyTier =
     legacyTierRaw === undefined
@@ -171,8 +181,6 @@ export function parseSingleExecutionStage(
       });
     }
   }
-  const mode =
-    parseStageMode(rawStage.mode, `${path}.mode`, rejections) ?? base.mode;
   const skipPaths =
     readOptionalStringArray(rawStage, "skipPaths", path, rejections) ??
     base.skipPaths;
@@ -249,13 +257,16 @@ function mergePolicyFromExecution(
   prevPolicy: StagePolicyEntry,
   execConfig: StageExecutionConfig,
 ): StagePolicyEntry {
+  const clearedOffMode =
+    Boolean(execConfig.enabled) &&
+    execConfig.mode === undefined &&
+    prevPolicy.mode === "off";
+  const nextMode = clearedOffMode
+    ? undefined
+    : (execConfig.mode ?? prevPolicy.mode);
   return {
     enabled: execConfig.enabled ?? prevPolicy.enabled,
-    ...(execConfig.mode === undefined
-      ? prevPolicy.mode === undefined
-        ? {}
-        : { mode: prevPolicy.mode }
-      : { mode: execConfig.mode }),
+    ...(nextMode === undefined ? {} : { mode: nextMode }),
     ...(execConfig.escalateOn === undefined
       ? prevPolicy.escalateOn === undefined
         ? {}
@@ -268,13 +279,6 @@ function mergePolicyFromExecution(
       : { skipPaths: execConfig.skipPaths }),
     ...pickStageExtensionPolicyFields(execConfig, prevPolicy),
   };
-}
-
-export function normalizeStageKey(stageId: string): string {
-  if (stageId === "specVerify") return "spec-verify";
-  if (stageId === "mutationTesting") return "mutation-testing";
-  if (stageId === "scanArchitecture") return "architecture-scanning";
-  return stageId;
 }
 
 /** Parse both `stages` (`StagePolicyEntry`) and stage execution overrides. */
@@ -292,18 +296,20 @@ export function parseStageConfigurations(
   const policyStages: Record<string, StagePolicyEntry> = {
     ...DEFAULT_AUTOMATION_CONFIG.stages,
   };
-  const executionStages: Record<string, StageExecutionConfig> = {
-    ...DEFAULT_STAGE_ROUTING,
-    ...baseExecutionStages,
-  };
+  const executionStages = buildCanonicalExecutionStages(baseExecutionStages);
   for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
-    const prevPolicy = policyStages[stageId] ?? { enabled: true };
-    policyStages[stageId] = mergePolicyFromExecution(prevPolicy, execConfig);
+    const canonicalId = normalizeStageKey(stageId);
+    const prevPolicy = policyStages[canonicalId] ?? { enabled: true };
+    policyStages[canonicalId] = mergePolicyFromExecution(
+      prevPolicy,
+      execConfig,
+    );
   }
   if (rawStages === undefined) {
     for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
-      validateStageModel(stageId, execConfig, switches, rejections);
-      validateStageEscalation(stageId, execConfig, rejections);
+      const canonicalId = normalizeStageKey(stageId);
+      validateStageModel(canonicalId, execConfig, switches, rejections);
+      validateStageEscalation(canonicalId, execConfig, rejections);
     }
     return { policyStages, executionStages };
   }
@@ -320,7 +326,10 @@ export function parseStageConfigurations(
     const canonicalId = normalizeStageKey(stageId);
     overridden.add(canonicalId);
     const baseExec =
-      executionStages[canonicalId] ?? DEFAULT_STAGE_ROUTING[stageId] ?? {};
+      executionStages[canonicalId] ??
+      DEFAULT_STAGE_ROUTING[canonicalId] ??
+      DEFAULT_STAGE_ROUTING[stageId] ??
+      {};
     const parsedExec = parseSingleExecutionStage(
       stageId,
       rawStage,
@@ -338,9 +347,10 @@ export function parseStageConfigurations(
     );
   }
   for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
-    if (!overridden.has(stageId)) {
-      validateStageModel(stageId, execConfig, switches, rejections);
-      validateStageEscalation(stageId, execConfig, rejections);
+    const canonicalId = normalizeStageKey(stageId);
+    if (!overridden.has(canonicalId)) {
+      validateStageModel(canonicalId, execConfig, switches, rejections);
+      validateStageEscalation(canonicalId, execConfig, rejections);
     }
   }
   return { policyStages, executionStages };

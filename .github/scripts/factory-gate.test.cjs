@@ -1,10 +1,10 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const { verifyActionsLock } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -180,24 +180,27 @@ test("check-trusted-trigger action metadata documents all inputs and ensures pin
   assert.match(String(steps[1].run), /check-trusted-trigger\.mjs/u);
 });
 
-test(".factory.json configures a runnable affectedTestCommand for Factory Work", () => {
-  const raw = fs.readFileSync(path.join(REPO_ROOT, ".factory.json"), "utf8");
-  const factoryConfig = JSON.parse(raw);
-  const cmd = factoryConfig?.checks?.affectedTestCommand;
+test("automation.json configures a runnable affectedTestCommand and validates cleanly", async () => {
+  const raw = fs.readFileSync(path.join(REPO_ROOT, "automation.json"), "utf8");
+  const automationConfig = JSON.parse(raw);
+  const cmd = automationConfig?.checks?.affectedTestCommand;
   assert.equal(typeof cmd, "string");
   assert.ok(cmd.trim().length > 0);
-  const out = execFileSync(
-    "node",
-    [
-      "--input-type=module",
-      "-e",
-      `import { loadConfig } from "./packages/factory-core/src/slices/config/index.mjs";
-     const parsed = loadConfig(new Map([[".factory.json", process.argv[1]]]));
-     if (!parsed.checks.affectedTestCommand) process.exit(1);`,
-      raw,
-    ],
-    { cwd: REPO_ROOT, encoding: "utf8" },
+  const { parseAutomationConfig } = await import(
+    pathToFileURL(
+      path.join(
+        REPO_ROOT,
+        "packages/automation-core/src/shared/configuration/index.ts",
+      ),
+    ).href
   );
+  const loaded = parseAutomationConfig({
+    sourcePath: "automation.json",
+    jsonText: raw,
+    strict: true,
+  });
+  assert.equal(loaded.ok, true);
+  assert.equal(loaded.config?.checks.affectedTestCommand, cmd);
   const testPaths = cmd.match(/\.github\/scripts\/[^\s]+\.test\.cjs/gu) ?? [];
   assert.ok(testPaths.length > 0);
   for (const rel of testPaths) {
@@ -206,40 +209,48 @@ test(".factory.json configures a runnable affectedTestCommand for Factory Work",
       `affectedTestCommand script missing on disk: ${rel}`,
     );
   }
-  assert.equal(factoryConfig?.stages?.work?.enabled, true);
-  assert.equal(out, "");
+  assert.equal(
+    automationConfig?.stages?.["work-implementation"]?.enabled,
+    true,
+  );
 });
 
-test("factory-work-hosted.yml calls local $/ _factory-gate and factory-work reusables with cache-mode none and OAuth-only secrets", () => {
-  const workflow = readYaml(".github/workflows/factory-work-hosted.yml");
-  assert.equal(workflow.name, "Factory Work Hosted");
+test("on-work-implement.yml calls verify-trigger and implement-work-item reusables at @main with job-level concurrency", () => {
+  const workflow = readYaml(".github/workflows/on-work-implement.yml");
+  assert.equal(workflow.name, "On Work Implement");
   assert.deepEqual(workflow.permissions, {});
-  assert.equal(workflow.concurrency?.["cancel-in-progress"], false);
+  assert.equal(workflow.concurrency, undefined);
   assert.deepEqual(Object.keys(workflow.jobs ?? {}), [
     "verify-trigger",
-    "factory-work",
+    "implement-work-item",
   ]);
   const gate = workflow.jobs["verify-trigger"];
-  assert.equal(gate.uses, "$/.github/workflows/_factory-gate.yml");
+  assert.equal(
+    gate.uses,
+    "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
+  );
   assert.equal(gate["cache-mode"], "none");
   assert.equal(gate.with?.runner, "ubuntu-24.04");
+  assert.equal(gate.with?.["config-path"], "automation.json");
   assert.equal(
     gate.with?.["trusted-workflow-run-path"],
     ".github/workflows/pr-require-checks.yml",
   );
   assert.equal(gate.with?.["trusted-workflow-run-job"], "CI Status");
   assert.deepEqual(workflow.on?.workflow_run?.workflows, ["PR Require Checks"]);
-  assert.match(
-    String(workflow.concurrency?.group ?? ""),
-    /issue_field\.name != 'Work status'/u,
-  );
   assert.match(String(gate.if ?? ""), /issue_field\.name == 'Work status'/u);
-  const work = workflow.jobs["factory-work"];
-  assert.equal(work.uses, "$/.github/workflows/factory-work.yml");
+  const work = workflow.jobs["implement-work-item"];
+  assert.equal(
+    work.uses,
+    "melodic-software/ci-workflows/.github/workflows/implement-work-item.yml@main",
+  );
   assert.equal(work["cache-mode"], "none");
-  assert.equal(work.with?.runner, "ubuntu-24.04");
-  assert.deepEqual(Object.keys(work.secrets ?? {}).sort(), [
-    "CLAUDE_CODE_OAUTH_TOKEN",
-    "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
-  ]);
+  assert.equal(work.concurrency?.["cancel-in-progress"], false);
+  assert.equal(work.with?.["agent-runner"], "ubuntu-24.04");
+  assert.equal(work.with?.["control-runner"], "ubuntu-24.04");
+  assert.equal(work.with?.["config-path"], "automation.json");
+  assert.deepEqual(work.permissions, {
+    contents: "read",
+    "id-token": "write",
+  });
 });

@@ -1,4 +1,5 @@
 import { HARNESS_PROVIDER_MAP, PROVIDER_CREDENTIAL_ENV } from "./catalog.ts";
+import { normalizeStageKey } from "./stage-normalization.ts";
 import type { EffectiveSwitches } from "./switches.ts";
 import type {
   HarnessId,
@@ -32,20 +33,25 @@ export function resolveStageGrants(
   config: ResolvedAutomationConfig,
   switches: EffectiveSwitches,
 ): StageGrantResolution {
-  const stageExec = config.execution.stages[stageId];
+  const canonicalId = normalizeStageKey(stageId);
+  const stageExec =
+    config.execution.stages[canonicalId] ?? config.execution.stages[stageId];
   const harness = stageExec?.harness ?? config.execution.defaultHarness;
   const provider = HARNESS_PROVIDER_MAP[harness];
   const credentialEnvVar =
     config.secrets.envMapping[provider] ?? PROVIDER_CREDENTIAL_ENV[provider];
-  const configuredEffects = config.capabilities[stageId]?.allowedEffects;
+  const configuredEffects =
+    config.capabilities[canonicalId]?.allowedEffects ??
+    config.capabilities[stageId]?.allowedEffects;
   const allowedEffects =
     configuredEffects ??
-    (READ_ONLY_CAPABILITY_STAGES.has(stageId)
+    (READ_ONLY_CAPABILITY_STAGES.has(canonicalId) ||
+    READ_ONLY_CAPABILITY_STAGES.has(stageId)
       ? ["read-only"]
       : ["read-only", "comment", "pull-request-write"]);
 
   return {
-    stageId,
+    stageId: canonicalId,
     harness,
     provider,
     meteredApiKeysEnabled: switches.meteredApiKeysEnabled,

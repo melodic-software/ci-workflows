@@ -74,11 +74,31 @@ inputs:
     required: false
     default: ""
   trusted-workflow-run-path:
-    description: Exact workflow path whose successful default-branch workflow_run may trigger the lane.
+    description: Workflow path(s) (comma- or space-separated) whose default-branch workflow_run may trigger the lane.
     required: false
     default: ""
   trusted-workflow-run-job:
-    description: Optional job name (exact or prefix match) required to succeed on trusted workflow_run.
+    description: Optional job name (exact or prefix match) required on trusted workflow_run.
+    required: false
+    default: ""
+  trusted-workflow-run-conclusions:
+    description: Comma- or space-separated workflow_run conclusions admitted for trusted default-branch triggers.
+    required: false
+    default: "success"
+  trusted-workflow-run-events:
+    description: Optional comma- or space-separated upstream workflow_run triggering event names admitted.
+    required: false
+    default: ""
+  allow-schedule:
+    description: When `'true'` with require-pr `'false'`, permit scheduled workflow runs on the repository default branch.
+    required: false
+    default: "false"
+  ref:
+    description: Optional ref override (`refs/heads/<branch>`) verified for schedule triggers.
+    required: false
+    default: ""
+  sha:
+    description: Optional commit SHA verified for schedule triggers.
     required: false
     default: ""
   issue-author:
@@ -145,6 +165,11 @@ runs:
         BOT_SENDER_IDS: ${{ inputs.bot-sender-ids }}
         TRUSTED_WORKFLOW_RUN_PATH: ${{ inputs.trusted-workflow-run-path }}
         TRUSTED_WORKFLOW_RUN_JOB: ${{ inputs.trusted-workflow-run-job }}
+        TRUSTED_WORKFLOW_RUN_CONCLUSIONS: ${{ inputs.trusted-workflow-run-conclusions }}
+        TRUSTED_WORKFLOW_RUN_EVENTS: ${{ inputs.trusted-workflow-run-events }}
+        ALLOW_SCHEDULE: ${{ inputs.allow-schedule }}
+        TRIGGER_REF: ${{ inputs.ref || github.ref }}
+        TRIGGER_SHA: ${{ inputs.sha || github.sha }}
         ISSUE_AUTHOR: ${{ inputs.issue-author }}
         FAULT_REASON: ${{ inputs.fault-reason }}
         REQUIRE_PR: ${{ inputs.require-pr }}

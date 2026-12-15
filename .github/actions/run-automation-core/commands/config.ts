@@ -8,6 +8,7 @@ import { planStageExecution, renderStageStepSummary } from "#automation-core";
 import { getProviderMetadata } from "#automation-core/agent-execution";
 import {
   normalizeCapabilityTier,
+  normalizeStageKey,
   resolveCatalogModel,
   resolveTierForAdapter,
 } from "#automation-core/config";
@@ -78,8 +79,13 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     }
   }
 
-  const stagePolicy = stage ? config.stages[stage] : undefined;
-  const stageExec = stage ? config.execution.stages[stage] : undefined;
+  const canonicalStage = stage ? normalizeStageKey(stage) : "";
+  const stagePolicy = canonicalStage
+    ? config.stages[canonicalStage]
+    : undefined;
+  const stageExec = canonicalStage
+    ? config.execution.stages[canonicalStage]
+    : undefined;
   const fallbackDefaults: StageDefaultSpec = {
     tier: "balanced",
     model:
@@ -91,11 +97,12 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     schema: "",
   };
   const defaults =
-    stage && Object.hasOwn(DEFAULT_STAGE_ROUTING, stage)
-      ? (DEFAULT_STAGE_ROUTING[stage] ?? fallbackDefaults)
+    canonicalStage && Object.hasOwn(DEFAULT_STAGE_ROUTING, canonicalStage)
+      ? (DEFAULT_STAGE_ROUTING[canonicalStage] ?? fallbackDefaults)
       : fallbackDefaults;
 
-  const enabled = stageExec?.enabled ?? stagePolicy?.enabled ?? stage === "";
+  const enabled =
+    stageExec?.enabled ?? stagePolicy?.enabled ?? canonicalStage === "";
   const overrideProvider =
     typeof payload.provider === "string" && payload.provider.trim() !== ""
       ? payload.provider.trim()
@@ -149,7 +156,8 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const simplifyTrigger = config.simplification.trigger;
   const prePushSimplify =
     stageExec?.prePushSimplify ??
-    (stage === "work-implementation" && simplifyTrigger === "pre-review");
+    (canonicalStage === "work-implementation" &&
+      simplifyTrigger === "pre-review");
   const adapterCommand =
     stageExec?.command && stageExec.command.length > 0
       ? JSON.stringify(stageExec.command)
@@ -196,7 +204,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "check-tools": JSON.stringify(config.checks.tools),
     },
     summaryMarkdown: renderStageStepSummary({
-      stageId: stage || "resolve-config",
+      stageId: canonicalStage || "resolve-config",
       status: enabled ? "pass" : "skip",
       summary: `Resolved automation configuration from ${source}`,
       detailsBody: `model=${model}, effort=${effort}, maxTurns=${String(maxTurns)}`,

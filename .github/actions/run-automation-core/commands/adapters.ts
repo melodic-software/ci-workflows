@@ -16,7 +16,10 @@ import {
   getProviderMetadata,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
-import { DEFAULT_AUTOMATION_CONFIG } from "#automation-core/config";
+import {
+  DEFAULT_AUTOMATION_CONFIG,
+  normalizeStageKey,
+} from "#automation-core/config";
 import { loadAdapterCredential } from "./adapter-credential.ts";
 import {
   DEFAULT_MAX_TURNS,
@@ -26,6 +29,7 @@ import {
   parseCapabilityTier,
   parseCommandArray,
   parseEffortLevel,
+  parsePluginDirs,
   readInvokePayload,
   resolveJudgeProvenance,
   toStringArray,
@@ -82,10 +86,11 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
         ),
       }).config
     : DEFAULT_AUTOMATION_CONFIG;
-  const stageKey =
+  const rawStageKey =
     typeof payload.stage === "string" && payload.stage !== ""
       ? payload.stage
       : stage;
+  const stageKey = rawStageKey ? normalizeStageKey(rawStageKey) : "";
   const rawProvider =
     typeof payload.provider === "string" && payload.provider.trim() !== ""
       ? payload.provider.trim()
@@ -186,15 +191,17 @@ async function handleInvokeAgentAdapter(
   }
   const effectiveCredential = credResult.credential;
 
-  const stageName =
+  const stageName = normalizeStageKey(
     typeof payload.stage === "string" && payload.stage !== ""
       ? payload.stage
-      : ctx.stage || "execution";
+      : ctx.stage || "execution",
+  );
   const maxTurns = Number(payload.maxTurns ?? DEFAULT_MAX_TURNS);
   const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
   const tools = toStringArray(payload.tools);
   const allowedTools = toStringArray(payload.allowedTools);
   const disallowedTools = toStringArray(payload.disallowedTools);
+  const pluginDirs = parsePluginDirs(payload.pluginDirs);
   const permissionMode =
     typeof payload.permissionMode === "string" && payload.permissionMode !== ""
       ? payload.permissionMode
@@ -290,6 +297,7 @@ async function handleInvokeAgentAdapter(
       ...(tools.length > 0 ? { tools } : {}),
       allowedTools,
       ...(disallowedTools.length > 0 ? { disallowedTools } : {}),
+      ...(pluginDirs.length > 0 ? { pluginDirs } : {}),
       ...(permissionMode !== undefined ? { permissionMode } : {}),
       ...(blockOutsideReads ? { blockOutsideReads: true } : {}),
       sandbox: {

@@ -1,9 +1,10 @@
 import { normalizeCapabilityTier } from "./catalog.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import {
+  buildCanonicalExecutionStages,
   normalizeStageKey,
-  parseSingleExecutionStage,
-} from "./stage-parsers.ts";
+} from "./stage-normalization.ts";
+import { parseSingleExecutionStage } from "./stage-parsers.ts";
 import type {
   CapabilityTier,
   HarnessId,
@@ -241,7 +242,7 @@ export function parseExecutionSeam(
           HARNESS_SET.has(h as HarnessId),
         );
 
-  const stages: Record<string, StageExecutionConfig> = { ...defaults.stages };
+  const stages = buildCanonicalExecutionStages(defaults.stages);
   if (raw.stageOverrides !== undefined && !isPlainObject(raw.stageOverrides)) {
     rejections.push({
       path: "execution.stageOverrides",

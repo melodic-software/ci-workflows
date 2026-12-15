@@ -100,6 +100,45 @@ test("config, prompt, dag, and batch subcommands execute end-to-end", async () =
   assert.equal(codexCfg.outputs.provider, "codex");
   assert.equal(codexCfg.outputs.harness, "codex-cli");
   assert.doesNotMatch(codexCfg.outputs.model ?? "", /^claude-/u);
+
+  const aliasDir = makeTempDir("resolve-config-aliases-");
+  try {
+    writeFileSync(
+      path.join(aliasDir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        execution: {
+          stages: {
+            scanArchitecture: { mode: "off" },
+            mutationTesting: { enabled: false },
+            specVerify: { mode: "off" },
+          },
+        },
+      }),
+      "utf8",
+    );
+    for (const stage of [
+      "architecture-scanning",
+      "scanArchitecture",
+      "mutation-testing",
+      "mutationTesting",
+      "spec-verify",
+      "specVerify",
+    ]) {
+      const resolved = await executeCommandAsync({
+        command: "resolve-config",
+        workspaceDir: aliasDir,
+        stage,
+      });
+      assert.equal(
+        resolved.outputs["stage-enabled"],
+        "false",
+        `resolve-config should report stage-enabled=false for ${stage}`,
+      );
+    }
+  } finally {
+    rmSync(aliasDir, { recursive: true, force: true });
+  }
 });
 
 test("invoke-agent-adapter forwards --tools, scrubs secret, and validates Ajv output", async () => {
@@ -646,6 +685,98 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
     });
     assert.equal(checksRes.outputs.outcome, "success");
   } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --plugin-dir flags", async () => {
+  const tmp = makeTempDir("invoke-plugin-dirs-");
+  const prevEnv = {
+    CLAUDE_CODE_OAUTH_TOKEN: process.env.CLAUDE_CODE_OAUTH_TOKEN,
+    AUTOMATION_INVOKE_PROVIDER_ID: process.env.AUTOMATION_INVOKE_PROVIDER_ID,
+    AUTOMATION_INVOKE_PROMPT_PATH: process.env.AUTOMATION_INVOKE_PROMPT_PATH,
+    AUTOMATION_INVOKE_STAGE: process.env.AUTOMATION_INVOKE_STAGE,
+    AUTOMATION_INVOKE_PLUGIN_DIRS: process.env.AUTOMATION_INVOKE_PLUGIN_DIRS,
+  };
+  let capturedArgs: readonly string[] = [];
+  try {
+    const promptPath = path.join(tmp, "prompt.md");
+    const outputDir = path.join(tmp, "out");
+    writeFileSync(promptPath, "Evaluate plugin.", "utf8");
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-plugin-test-token-123";
+    process.env.AUTOMATION_INVOKE_PROVIDER_ID = "claude";
+    process.env.AUTOMATION_INVOKE_PROMPT_PATH = promptPath;
+    process.env.AUTOMATION_INVOKE_STAGE = "measure-skill-edit";
+    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS =
+      '["plugins/review", "plugins/tidy"]';
+
+    const res = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: tmp,
+      stage: "measure-skill-edit",
+      runProcess: async (_cmd, args) => {
+        capturedArgs = args;
+        return {
+          exitCode: 0,
+          stdout: `${JSON.stringify({
+            type: "result",
+            num_turns: 1,
+            result: "Done",
+            usage: { input_tokens: 10, output_tokens: 5 },
+          })}\n`,
+          stderr: "",
+          timedOut: false,
+        };
+      },
+      payload: undefined,
+    });
+    assert.equal(res.outputs.outcome, "success");
+    const pluginFlagPairs = capturedArgs.flatMap((arg, index) =>
+      arg === "--plugin-dir" ? [capturedArgs[index + 1]] : [],
+    );
+    assert.deepEqual(pluginFlagPairs, ["plugins/review", "plugins/tidy"]);
+
+    capturedArgs = [];
+    process.env.AUTOMATION_INVOKE_PLUGIN_DIRS = "plugins/alpha\nplugins/beta\n";
+    const nlRes = await executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: tmp,
+      stage: "measure-skill-edit",
+      runProcess: async (_cmd, args) => {
+        capturedArgs = args;
+        return {
+          exitCode: 0,
+          stdout: `${JSON.stringify({
+            type: "result",
+            num_turns: 1,
+            result: "Done",
+            usage: { input_tokens: 10, output_tokens: 5 },
+          })}\n`,
+          stderr: "",
+          timedOut: false,
+        };
+      },
+      payload: {
+        providerId: "claude",
+        promptPath,
+        outputDir,
+        workingDir: tmp,
+        pluginDirs: "plugins/alpha\nplugins/beta\n",
+      },
+    });
+    assert.equal(nlRes.outputs.outcome, "success");
+    const nlFlagPairs = capturedArgs.flatMap((arg, index) =>
+      arg === "--plugin-dir" ? [capturedArgs[index + 1]] : [],
+    );
+    assert.deepEqual(nlFlagPairs, ["plugins/alpha", "plugins/beta"]);
+  } finally {
+    for (const [key, val] of Object.entries(prevEnv)) {
+      if (val === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = val;
+      }
+    }
     rmSync(tmp, { recursive: true, force: true });
   }
 });
