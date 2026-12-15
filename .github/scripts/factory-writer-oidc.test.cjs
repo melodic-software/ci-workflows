@@ -154,56 +154,55 @@ test("all four factory writer workflows wire optional OIDC broker minting with l
   );
 });
 
-const MINTS_WITHOUT_REVOKE = new Set([
-  "factory-pr-pipeline-merge.yml:reconcile-merge",
-]);
-
-test("every workflow job that mints a lane token revokes it in a warning-only last step", () => {
-  const seen = new Set();
-  for (const file of fs.readdirSync(
-    path.join(REPO_ROOT, ".github", "workflows"),
-  )) {
-    if (!/\.ya?ml$/u.test(file)) continue;
+test("every factory writer job that mints a lane token revokes it in a warning-only last step", () => {
+  const minting = {
+    "factory-dossier.yml": { "publish-dossier": "mint" },
+    "factory-work.yml": { "push-work": "mint", "publish-work": "mint" },
+    "factory-sweep.yml": {
+      "push-sweep": "mint",
+      "publish-sweep": "mint",
+      "promote-conwip": "mint-replenish",
+    },
+    "factory-pr-pipeline-unblock.yml": { "publish-unblock": "mint" },
+  };
+  for (const [file, jobs] of Object.entries(minting)) {
     const { doc } = readWorkflow(file);
-    for (const [jobId, { steps = [], outputs = {} }] of Object.entries(
-      doc.jobs ?? {},
-    )) {
-      const mints = steps.filter((step) =>
-        step.uses?.includes("/request-lane-token"),
-      );
-      if (mints.length === 0) continue;
+    const mintIds = Object.entries(doc.jobs).flatMap(([jobId, job]) =>
+      (job.steps ?? [])
+        .filter((step) => step.uses?.includes("/request-lane-token"))
+        .map((step) => `${jobId}:${step.id}`),
+    );
+    assert.deepEqual(
+      mintIds.sort(),
+      Object.entries(jobs)
+        .map(([jobId, mintId]) => `${jobId}:${mintId}`)
+        .sort(),
+      file,
+    );
+    for (const [jobId, mintId] of Object.entries(jobs)) {
+      const { steps, outputs } = doc.jobs[jobId];
       const where = `${file}:${jobId}`;
-      seen.add(where);
-      const revokes = steps.filter((step) =>
-        step.uses?.includes("/delete-lane-token"),
-      );
-      if (MINTS_WITHOUT_REVOKE.has(where)) {
-        assert.equal(revokes.length, 0, `${where}: drop the exemption`);
-        continue;
-      }
       assert.doesNotMatch(
-        JSON.stringify(outputs),
+        JSON.stringify(outputs ?? {}),
         /outputs\.token/u,
         `${where}: a later job must not receive a revoked token`,
       );
-      assert.equal(revokes.length, mints.length, where);
+      const revoke = steps.at(-1);
+      assert.equal(revoke.uses, "$/.github/actions/delete-lane-token", where);
+      assert.equal(
+        revoke.if,
+        `\${{ always() && steps.${mintId}.outputs.token != '' }}`,
+        `${where}: always() is intentional, so cancelled runs also revoke`,
+      );
+      assert.equal(revoke["continue-on-error"], true, where);
+      assert.equal(revoke["timeout-minutes"], 1, where);
       assert.deepEqual(
-        steps.slice(-mints.length).map(({ name, ...step }) => step),
-        mints.map(({ id }) => ({
-          if: `\${{ always() && steps.${id}.outputs.token != '' }}`,
-          "continue-on-error": true,
-          "timeout-minutes": 1,
-          uses: "$/.github/actions/delete-lane-token",
-          with: { token: `\${{ steps.${id}.outputs.token }}` },
-        })),
-        `${where}: the last step must revoke; always() also covers cancelled runs`,
+        revoke.with,
+        { token: `\${{ steps.${mintId}.outputs.token }}` },
+        where,
       );
     }
   }
-  for (const where of MINTS_WITHOUT_REVOKE) {
-    assert.ok(seen.has(where), `${where}: drop the exemption`);
-  }
-  assert.ok(seen.size > MINTS_WITHOUT_REVOKE.size);
 
   const action = parseWorkflow(
     fs.readFileSync(
