@@ -392,3 +392,38 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads; other 
     );
   }
 });
+
+test("claude-code strips unsupported top-level if/then/else keywords from --json-schema while keeping schema body", () => {
+  const driver = HARNESS_DRIVERS["claude-code"];
+  const specSchemaPath = path.resolve(
+    import.meta.dirname,
+    "../../capabilities/pull-request-review/spec-verify.schema.json",
+  );
+  const schema = JSON.parse(fs.readFileSync(specSchemaPath, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  assert.equal("if" in schema, true, "fixture schema has top-level if");
+  const prepared = driver.prepareInvocation({
+    invocation: makeInvocation({ stage: "spec-verify" }),
+    promptText: "Verify spec.",
+    jsonSchema: schema,
+  });
+  try {
+    const args = prepared.args ?? [];
+    const idx = args.indexOf("--json-schema");
+    assert.ok(idx >= 0);
+    const serialized = JSON.parse(args[idx + 1] ?? "{}") as Record<
+      string,
+      unknown
+    >;
+    assert.equal(serialized.type, "object");
+    assert.ok(Array.isArray(serialized.required));
+    assert.equal("if" in serialized, false);
+    assert.equal("then" in serialized, false);
+    assert.equal("else" in serialized, false);
+    assert.equal("if" in schema, true, "caller schema is never mutated");
+  } finally {
+    prepared.cleanup();
+  }
+});

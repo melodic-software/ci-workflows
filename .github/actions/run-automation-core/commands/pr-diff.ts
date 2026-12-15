@@ -82,6 +82,32 @@ function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
+  const match = /^(#{1,4})\s+acceptance\s+criteria\b[^\n]*\n([\s\S]*)/imu.exec(
+    body,
+  );
+  if (!match) {
+    return false;
+  }
+  const level = (match[1] ?? "##").length;
+  const endHeading = new RegExp(`\\n#{1,${level}}\\s`, "u");
+  const section = (match[2] ?? "").split(endHeading)[0] ?? "";
+  return /^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?\S/mu.test(section);
+}
+
+function resolveHasLinkedIssueCriteria(
+  payload: Readonly<Record<string, unknown>>,
+  body: string,
+): boolean {
+  if (typeof payload.hasLinkedIssueCriteria === "boolean") {
+    return payload.hasLinkedIssueCriteria;
+  }
+  if (typeof payload.linkedIssueCriteriaCount === "number") {
+    return payload.linkedIssueCriteriaCount > 0;
+  }
+  return hasStructuredAcceptanceCriteriaInBody(body);
+}
+
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const { workspaceDir, configPath } = ctx;
   const payload = readPayload(ctx.payloadFile, ctx.payload);
@@ -194,6 +220,23 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   if (payload.riskInputOutFile) {
     const outPath = String(payload.riskInputOutFile);
     mkdirSync(path.dirname(outPath), { recursive: true });
+    const stages = (
+      config as {
+        readonly stages?: Readonly<
+          Record<
+            string,
+            {
+              readonly skipPaths?: readonly string[];
+              readonly escalateOn?: readonly string[];
+            }
+          >
+        >;
+      }
+    ).stages;
+    const specSkipPaths =
+      stages?.["spec-verify"]?.skipPaths ?? stages?.specVerify?.skipPaths;
+    const mergeRiskEscalateOn = stages?.["merge-risk"]?.escalateOn;
+    const hasLinkedIssueCriteria = resolveHasLinkedIssueCriteria(payload, body);
     writeFileSync(
       outPath,
       JSON.stringify({
@@ -201,6 +244,13 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
         commitsCount,
         filesTruncated: false,
         commitsTruncated,
+        ...(Array.isArray(specSkipPaths) && specSkipPaths.length > 0
+          ? { skipPaths: specSkipPaths }
+          : {}),
+        ...(Array.isArray(mergeRiskEscalateOn) && mergeRiskEscalateOn.length > 0
+          ? { escalateOn: mergeRiskEscalateOn }
+          : {}),
+        hasLinkedIssueCriteria,
       }),
       "utf8",
     );

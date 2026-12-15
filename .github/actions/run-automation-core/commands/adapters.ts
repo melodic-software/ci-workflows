@@ -338,7 +338,7 @@ async function handleInvokeAgentAdapter(
     isSuccess,
     handoff,
     turnsUsed: report.outcome.turnsUsed,
-    harnessProblems: report.runResult.harnessProblems ?? [],
+    harnessProblems: report.outcome.harnessProblems ?? [],
   })) {
     process.stderr.write(line);
   }
