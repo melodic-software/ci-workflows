@@ -58,6 +58,23 @@ test("bidi-unicode covers all 10 standards codepoint rules, UTF-16, invalid UTF-
   );
   assert.equal(invalidUtf8.skipped, false);
   assert.equal(invalidUtf8.findings[0]?.category, "unclassified-non-utf8");
+
+  const excludedScan = scanRepositoryEntriesForBidiUnicode(
+    [
+      { path: "sources/video/info.json", content: "hi\u200B\uFE0F" },
+      { path: "courses/mod/a.json", content: "ok\u200C" },
+      { path: "scripts/check.ts", content: "const x = '\u200B';\n" },
+    ],
+    "error",
+    undefined,
+    ["courses/**", "sources/**"],
+  );
+  assert.equal(excludedScan.scannedCount, 1);
+  assert.equal(excludedScan.skippedBinaryCount, 0);
+  assert.deepEqual(
+    excludedScan.findings.map((f) => f.file),
+    ["scripts/check.ts"],
+  );
 });
 
 test("cant-fail-scanner detects weak tests across all 6 languages and runner configs", () => {

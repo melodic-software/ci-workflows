@@ -50,6 +50,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       maxInlineScriptLines: 25,
       maxParams: 5,
       bidiUnicode: "error",
+      bidiUnicodeExclude: [],
       noDeepParentTraversal: "error",
       cantFailTests: "error",
       contextBudgetsKb: {

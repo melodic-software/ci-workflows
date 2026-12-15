@@ -5,6 +5,8 @@
  * Zero filesystem, process, or network imports.
  */
 
+import { globMatchesPath } from "#shared/runtime/index.ts";
+
 import {
   BINARY_EXTENSIONS,
   type BidiCodepointRule,
@@ -220,13 +222,21 @@ export function scanBytesForBidiUnicode(
   return Object.freeze({ skipped: false, findings: Object.freeze(findings) });
 }
 
+function isExcludedPath(
+  normalizedPath: string,
+  excludePaths: readonly string[],
+): boolean {
+  return excludePaths.some((glob) => globMatchesPath(glob, normalizedPath));
+}
+
 /**
- * Scan repository entries with optional git-attributes binary path set and ratchet severity mode.
+ * Scan repository entries with optional git-attributes binary path set, exclusions, and ratchet severity mode.
  */
 export function scanRepositoryEntriesForBidiUnicode(
   entries: readonly BidiScanEntry[],
   mode: "off" | "warn" | "error" = "error",
   gitBinaryPaths?: ReadonlySet<string>,
+  excludePaths: readonly string[] = [],
 ): BidiScanOutcome {
   if (mode === "off") {
     return Object.freeze({
@@ -242,6 +252,9 @@ export function scanRepositoryEntriesForBidiUnicode(
 
   for (const entry of entries) {
     const normalized = normalizePath(entry.path);
+    if (isExcludedPath(normalized, excludePaths)) {
+      continue;
+    }
     if (entry.bytes) {
       const result = scanBytesForBidiUnicode(
         entry.bytes,
@@ -284,7 +297,12 @@ export function evaluateBidiUnicode(
   files: readonly BidiScanEntry[],
   mode: "off" | "warn" | "error" = "error",
   gitBinaryPaths?: ReadonlySet<string>,
+  excludePaths: readonly string[] = [],
 ): readonly BidiFinding[] {
-  return scanRepositoryEntriesForBidiUnicode(files, mode, gitBinaryPaths)
-    .findings;
+  return scanRepositoryEntriesForBidiUnicode(
+    files,
+    mode,
+    gitBinaryPaths,
+    excludePaths,
+  ).findings;
 }

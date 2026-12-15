@@ -267,6 +267,7 @@ test("capability translation, D4 manifest subset, and provider credential bindin
           maxInlineScriptLines: 40,
           maxParams: 5,
           bidiUnicode: "error",
+          bidiUnicodeExclude: [],
           noDeepParentTraversal: "error",
           cantFailTests: "error",
           contextBudgetsKb: {},
