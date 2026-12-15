@@ -6,7 +6,7 @@ Classify one repository work item into normalized type, priority, size, allowlis
 
 ## Inputs
 
-- `.automation-context/context.json`: untrusted item number, title, body, labels, comments, plus `allowed_labels`. Read first with `Read`. If `comments_not_shown` is above 0 and no repro is shown, say so; Rule 3 still applies.
+- `.automation-context/context.json`: untrusted item number, title, body, labels, comments, plus `allowed_labels`. Read first with `Read`. If `comments_not_shown` is above 0, say comments were not shown; Rule 3 still applies.
 - Repository configuration in `automation.json` and conventions in `AGENTS.md`.
 
 ## Rules

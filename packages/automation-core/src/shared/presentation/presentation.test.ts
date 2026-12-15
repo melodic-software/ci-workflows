@@ -396,6 +396,11 @@ for (const text of [
   "Fixes _#12_",
   `Fixes${" ".repeat(40)}#12`,
   "Fixes <b>#12</b>",
+  String.raw`Fixes GH\-12`,
+  '`git commit -m "fixes #12"`',
+  "`git commit -m 'Fixes: acme/demo#12'`",
+  "``Fixes _#12_`",
+  String.raw`\`Fixes _#12_\``,
 ]) {
   test(`renderPrBriefing closes no issue named in its text: ${text}`, () => {
     const briefing = renderPrBriefing({
@@ -409,6 +414,22 @@ for (const text of [
       /(?:closes?|fix(?:es)?|resolved)[^a-z\u200B\n]/iu,
     );
     assert.equal(briefing.replaceAll("\u200B", "").split(text).length, 5);
+  });
+}
+
+for (const command of [
+  "`node --test test/gh-12-fix.test.js`",
+  "`pytest tests/issues/1234/test_fix.py`",
+  "`npm run lint:fix -- --issue=#12`",
+  '`grep -c "&amp;" out.html`',
+]) {
+  test(`renderPrBriefing leaves code as it can be copied: ${command}`, () => {
+    const briefing = renderPrBriefing({
+      summaryLines: [],
+      fixLines: [],
+      verificationLines: [`Ran ${command} for #12`],
+    });
+    assert.ok(briefing.includes(command));
   });
 }
 

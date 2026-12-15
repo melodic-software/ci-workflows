@@ -167,6 +167,15 @@ for (const lane of LANES) {
   });
 }
 
+test("explore and research count a comment that GitHub returns empty", async () => {
+  const { shown, notShown } = await stage(LANES[1], [
+    null,
+    comment(REPORTER, "x"),
+  ]);
+  assert.deepEqual(shown, ["x"]);
+  assert.equal(notShown, 1);
+});
+
 test("explore and research get the details of a comment", async () => {
   const { comments } = await stage(LANES[1], [comment(REPORTER, "x")]);
   assert.deepEqual(comments, [
