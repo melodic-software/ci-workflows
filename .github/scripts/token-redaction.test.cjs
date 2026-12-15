@@ -25,7 +25,12 @@ const TOKENS = [
   `AKIA${"A1".repeat(8)}`,
   `AIza${filler(35)}`,
   [`eyJ${filler(20)}`, filler(30), filler(20)].join("."),
+  [`eyJ${filler(8)}-_${filler(8)}`, `${filler(8)}_-${filler(8)}`, "-_"].join(
+    ".",
+  ),
   `ya29.${filler(30)}`,
+  `ya29.c.${filler(8)}-_${filler(8)}.${filler(8)}`,
+  [`eyJ${filler(20)}`, "", filler(16), filler(30), filler(16)].join("."),
   ["xoxb", filler(12), filler(24)].join("-"),
 ];
 
@@ -63,12 +68,44 @@ test("URL credentials lose the password and keep the user and host", async () =>
       redactSensitiveTokens(`proxy http://user:${value}@proxy.example:8080 up`),
       "proxy http://user:[REDACTED]@proxy.example:8080 up",
     );
+    for (const [input, expected] of [
+      [`redis://:${value}@cache:6379`, "redis://:[REDACTED]@cache:6379"],
+      [`http://user:${value}@${value}@host/x`, "http://user:[REDACTED]@host/x"],
+      [
+        `"https:\\/\\/user:${value}@host"`,
+        '"https:\\/\\/user:[REDACTED]@host"',
+      ],
+    ]) {
+      assert.equal(redactSensitiveTokens(input), expected, input);
+    }
     for (const ordinary of [
       "https://github.com/a/b",
       "ssh://git@github.com/a/b",
       "http://localhost:8080/x",
+      "uses: docker://alpine:3.19@sha256:0123abcd",
+      JSON.stringify({ url: "https://github.com/a", mail: "a@b.example" }),
+      JSON.stringify({
+        a: ["http://localhost:3000"],
+        m: { e: "bot@example.com" },
+      }),
+      "http://localhost:8080?next=a@b and http://localhost:8080#x@y",
     ]) {
       assert.equal(redactSensitiveTokens(ordinary), ordinary);
+    }
+  }
+});
+
+test("long runs without a match stay fast", async () => {
+  for (const file of COPIES) {
+    const { redactSensitiveTokens } = await load(file);
+    for (const input of [
+      "a.".repeat(100000),
+      "eyJ-".repeat(50000),
+      `${"a.".repeat(5000)}://u:${"x".repeat(80000)}`,
+    ]) {
+      const started = Date.now();
+      assert.equal(redactSensitiveTokens(input), input);
+      assert.ok(Date.now() - started < 1000, `${input.slice(0, 8)} too slow`);
     }
   }
 });
@@ -91,7 +128,7 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`AIza${filler(29)}`, null],
     [[`eyJ${filler(8)}`, filler(8), ""].join("."), "[REDACTED]"],
     [[`eyJ${filler(7)}`, filler(8), ""].join("."), null],
-    [[`eyJ${filler(8)}`, filler(7), ""].join("."), null],
+    [[`eyJ${filler(8)}`, "", ""].join("."), "[REDACTED]"],
     [`ya29.${filler(16)}`, "[REDACTED]"],
     [`ya29.${filler(15)}`, null],
     [`xoxp-${filler(10)}`, "[REDACTED]"],
