@@ -27,10 +27,20 @@ const LANES = {
 
 const at = (hour) => `2026-12-10T0${hour}:00:00Z`;
 const WORK_STATUS = { name: "Work status" };
-const markedReady = (hour) => ({
+const PERSON = { __typename: "User" };
+const BOT = { __typename: "Bot" };
+const markedReady = (hour, actor = PERSON) => ({
   __typename: "IssueFieldChangedEvent",
   createdAt: at(hour),
+  actor,
   newValue: "agent-ready",
+  issueField: WORK_STATUS,
+});
+const firstMarkedReady = (hour, actor = PERSON) => ({
+  __typename: "IssueFieldAddedEvent",
+  createdAt: at(hour),
+  actor,
+  value: "agent-ready",
   issueField: WORK_STATUS,
 });
 const renamed = (hour) => ({
@@ -41,25 +51,44 @@ const renamed = (hour) => ({
 /** A ready issue as GitHub returns it; `events` is its timeline. */
 const issueBy = (
   author,
-  { lastEditedAt = null, events = [markedReady(3)] },
+  {
+    number = 7,
+    body = "Current body",
+    lastEditedAt = null,
+    events = [firstMarkedReady(3)],
+    moreEvents = false,
+  },
 ) => ({
-  number: 7,
+  number,
   title: "Current title",
-  body: "Current body",
+  body,
   lastEditedAt,
-  timelineItems: { nodes: events },
+  timelineItems: {
+    pageInfo: { hasPreviousPage: moreEvents },
+    nodes: events,
+  },
   labels: { nodes: [] },
   comments: { nodes: [], pageInfo: { hasPreviousPage: false } },
   issueFieldValues: { nodes: [{ name: "agent-ready", field: WORK_STATUS }] },
   ...author,
 });
 
-const githubWith = (issue) => ({
-  graphql: async (query) => ({
-    repository: query.includes("issues(states: OPEN")
-      ? { issues: { pageInfo: { hasNextPage: false }, nodes: [issue] } }
-      : { issue },
-  }),
+const githubWith = (issue, others = []) => ({
+  graphql: async (query, { number } = {}) => {
+    const issues = [issue, ...others];
+    if (query.includes("issues(states: OPEN")) {
+      return {
+        repository: {
+          issues: { pageInfo: { hasNextPage: false }, nodes: issues },
+        },
+      };
+    }
+    const found = issues.find((one) => one.number === number);
+    if (query.includes("timelineItems") && found.unreadable) {
+      throw new Error("Something went wrong");
+    }
+    return { repository: { issue: found } };
+  },
   rest: {
     issues: {
       get: async () => ({
@@ -67,7 +96,7 @@ const githubWith = (issue) => ({
           number: 7,
           state: "open",
           title: "Earlier title",
-          body: "Earlier body",
+          body: "Earlier <!-- hidden --> body",
           labels: [],
           user: { type: issue.author?.__typename, login: issue.author?.login },
           author_association: issue.authorAssociation,
@@ -82,14 +111,19 @@ const githubWith = (issue) => ({
   },
 });
 
-async function runStep(file, name, issue, env) {
+async function runStep(file, name, issue, env, others) {
   const ops = await loadEsm(file);
   const dir = makeTemporaryDirectory("issue-hold-");
   const payload = path.join(dir, "payload.json");
+  const warnings = [];
   await ops[name]({
-    github: githubWith(issue),
+    github: githubWith(issue, others),
     context: { repo: { owner: "acme", repo: "demo" }, runId: 1 },
-    core: { info() {}, setOutput() {} },
+    core: {
+      info() {},
+      setOutput() {},
+      warning: (message) => warnings.push(message),
+    },
     env: {
       PAYLOAD_FILE: payload,
       CONTEXT_DIR: dir,
@@ -98,12 +132,13 @@ async function runStep(file, name, issue, env) {
       ...env,
     },
   });
-  return JSON.parse(
+  const result = JSON.parse(
     fs.readFileSync(
       name === "stageWorkContext" ? path.join(dir, "context.json") : payload,
       "utf8",
     ),
   );
+  return { ...result, warnings };
 }
 
 const picks = async (file, name, issue, env) =>
@@ -129,6 +164,30 @@ for (const [name, issue] of [
     issueBy(OUTSIDER, { lastEditedAt: at(3) }),
   ],
   ["with no record of being marked ready", issueBy(OUTSIDER, { events: [] })],
+  [
+    "that changed and that only a bot marked ready again",
+    issueBy(OUTSIDER, {
+      lastEditedAt: at(4),
+      events: [firstMarkedReady(3), markedReady(5, BOT)],
+    }),
+  ],
+  [
+    "that only bots marked ready, with a change in between",
+    issueBy(OUTSIDER, {
+      lastEditedAt: at(4),
+      events: [firstMarkedReady(3, BOT), markedReady(5, BOT)],
+    }),
+  ],
+  [
+    "that only bots marked ready, with events GitHub left out",
+    issueBy(OUTSIDER, { events: [markedReady(3, BOT)], moreEvents: true }),
+  ],
+  [
+    "with another field set to the same value",
+    issueBy(OUTSIDER, {
+      events: [{ ...markedReady(3), issueField: { name: "Priority" } }],
+    }),
+  ],
   [
     "by a deleted account, whose body changed",
     issueBy({ author: null }, { lastEditedAt: at(4) }),
@@ -158,6 +217,10 @@ for (const [name, issue] of [
 for (const [name, issue] of [
   ["an outsider's unchanged issue", issueBy(OUTSIDER, {})],
   [
+    "an outsider's unchanged issue that a bot marked ready",
+    issueBy(OUTSIDER, { events: [firstMarkedReady(3, BOT)] }),
+  ],
+  [
     "an outsider's issue that was marked ready again after the change",
     issueBy(OUTSIDER, {
       lastEditedAt: at(4),
@@ -181,11 +244,34 @@ for (const [name, issue] of [
   });
 }
 
-test("the work context uses the text it checked", async () => {
-  const context = await stage(issueBy(OUTSIDER, {}));
+test("the work context uses the text it checked, with notes for hidden text", async () => {
+  const body = "Fix it.\n<!-- hidden -->\nThanks, @someone";
+  const context = await stage(issueBy(OUTSIDER, { body }));
   assert.equal(context.title, "Current title");
-  assert.equal(context.body, "Current body");
+  assert.equal(
+    context.body,
+    "Fix it.\n[HTML comment removed]\nThanks, @someone",
+  );
 });
+
+for (const [picker, file, step] of PICKERS) {
+  test(`${picker} warns about a held issue and goes on to the next one`, async () => {
+    for (const held of [
+      issueBy(OUTSIDER, { lastEditedAt: at(4) }),
+      { ...issueBy(OUTSIDER, {}), unreadable: true },
+    ]) {
+      const { candidates, warnings } = await runStep(file, step, held, {}, [
+        issueBy(MEMBER, { number: 8 }),
+      ]);
+      assert.deepEqual(
+        candidates.map(({ number }) => number),
+        [8],
+      );
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /#7 is held for a person/u);
+    }
+  });
+}
 
 test("a person's manual run takes a changed issue", async () => {
   const issue = issueBy(OUTSIDER, { lastEditedAt: at(4) });
@@ -193,10 +279,18 @@ test("a person's manual run takes a changed issue", async () => {
   for (const [, file, step] of PICKERS) {
     assert.deepEqual(await picks(file, step, issue, env), [7]);
   }
-  assert.equal((await stage(issue, env)).issue_number, 7);
+  assert.equal(
+    (await stage(issue, env)).body,
+    "Earlier [HTML comment removed] body",
+  );
 });
 
-test("the workflow tells the context step when a person started the run", () => {
+test("the work context keeps a member's issue as written", async () => {
+  const { body } = await stage(issueBy(MEMBER, {}));
+  assert.equal(body, "Earlier <!-- hidden --> body");
+});
+
+test("the workflow exempts only an issue that a person named", () => {
   const { jobs } = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/implement-work-item.yml"),
@@ -207,8 +301,18 @@ test("the workflow tells the context step when a person started the run", () => 
     (script) =>
       jobs["select-work-slot"].steps.find(
         (step) => step.with?.script === script,
-      ),
+      ).env,
   );
-  assert.ok(fetch.env.IS_MANUAL_DISPATCH);
-  assert.equal(context.env.IS_MANUAL_DISPATCH, fetch.env.IS_MANUAL_DISPATCH);
+  assert.equal(
+    fetch.IS_MANUAL_DISPATCH,
+    `\${{ github.event_name == 'workflow_dispatch' }}`,
+  );
+  assert.equal(
+    fetch.EXPLICIT_ISSUE,
+    `\${{ inputs.issue-number || inputs.work-item-id }}`,
+  );
+  assert.equal(
+    context.IS_MANUAL_DISPATCH,
+    `\${{ github.event_name == 'workflow_dispatch' && (inputs.issue-number || inputs.work-item-id) != '' }}`,
+  );
 });

@@ -196,6 +196,7 @@ async function fetchExplicitAdmissionCandidate({
   }
   if (
     !isManualDispatch &&
+    workStatus === "agent-ready" &&
     (await isIssueHeld({ github, repo, core, item: issue }))
   ) {
     return [];

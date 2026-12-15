@@ -184,9 +184,13 @@ export async function isIssueHeld({ github, repo, core, item }) {
       author: item.author ?? item.user,
       association: item.authorAssociation ?? item.author_association,
     }),
-  );
+  ).catch((error) => ({
+    reason: `its changes could not be read (${error.message})`,
+  }));
   if (reason) {
-    core?.info?.(`Work item #${item.number} is held for a person: ${reason}.`);
+    core?.warning?.(
+      `Work item #${item.number} is held for a person: ${reason}.`,
+    );
   }
   return reason !== "";
 }

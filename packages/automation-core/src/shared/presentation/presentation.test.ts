@@ -306,6 +306,7 @@ for (const [name, body, expected] of [
   ["comments before any text", "<!-- x -->\n  <!-- y -->\nText", "Text"],
   ["only comments", "<!-- x -->\n<!-- y -->\n", ""],
   ["only an unclosed comment", "  <!-- x\n\nhidden", ""],
+  ["a comment after a non-breaking space", "\u00A0<!-- x -->", NOTE],
   [
     "an indented comment",
     "- one\n  <!-- x -->\n- two",
@@ -351,9 +352,9 @@ test("sanitizeBoundedWorkItemComment cuts long text between whole characters", (
   }
 });
 
-for (const unit of ["<!--", "x<!--", "<!-- -->", "x<!-- -->", "-->"]) {
+for (const unit of ["<!--", "x<!--", "<!-->", "x<!-- -->", " \n<!-->", "-->"]) {
   test(`sanitizeBoundedWorkItemComment stays fast on repeated ${unit}`, () => {
-    const body = `x${unit.repeat(65_000 / unit.length)}`;
+    const body = `\u{1F534}${unit.repeat(65_000 / unit.length)}`;
     const started = performance.now();
     sanitizeBoundedWorkItemComment(body);
     assert.ok(performance.now() - started < 2000);

@@ -2,6 +2,7 @@ export {
   type IssueFormKind,
   parseIssueBodySections,
   renderStructuredIssueBody,
+  replaceHiddenText,
   type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";

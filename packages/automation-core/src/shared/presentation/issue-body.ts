@@ -131,20 +131,23 @@ export function parseIssueBodySections(
  * Replace every HTML comment with a note, inside code too: telling code from
  * hidden text takes a full Markdown parser. Comments before any text need no note.
  */
-function replaceHtmlComments(text: string): string {
-  let result = "";
+export function replaceHiddenText(raw: string): string {
+  const text = stripBiDiControlChars(raw).replaceAll("\r\n", "\n");
+  const parts: string[] = [];
+  let hasText = false;
   let position = 0;
   for (;;) {
     const open = text.indexOf("<!--", position);
-    result += text.slice(position, open < 0 ? undefined : open);
-    if (open < 0) return result;
+    const part = text.slice(position, open < 0 ? undefined : open);
+    parts.push(part);
+    if (open < 0) break;
+    hasText ||= /[^ \n]| {4}/.test(part);
     const close = text.indexOf("-->", open + 2);
-    if (/\S| {4}|\t/.test(result)) {
-      result += close < 0 ? REMOVED_REST : REMOVED_COMMENT;
-    }
-    if (close < 0) return result;
+    if (hasText) parts.push(close < 0 ? REMOVED_REST : REMOVED_COMMENT);
+    if (close < 0) break;
     position = close + 3;
   }
+  return parts.join("");
 }
 
 /**
@@ -155,10 +158,8 @@ export function sanitizeBoundedWorkItemComment(
   body: string,
   maxChars = DEFAULT_COMMENT_CHAR_LIMIT,
 ): string {
-  const visible = replaceHtmlComments(
-    stripBiDiControlChars(body).replaceAll("\r\n", "\n"),
-  );
-  const text = redactSensitiveTokens(normalizeEmDashes(visible)).trim();
+  const visible = normalizeEmDashes(replaceHiddenText(body));
+  const text = redactSensitiveTokens(visible).trim();
   if (text.length <= maxChars) return text;
   const cut = text.slice(0, Math.max(0, maxChars - 3));
   return `${cut.replace(/[\uD800-\uDBFF]$/, "")}...`.slice(0, maxChars);
