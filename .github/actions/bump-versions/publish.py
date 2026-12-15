@@ -238,6 +238,8 @@ def publish_bump(
         policy_path=pub.results["policy"],
     )
     commit = commit_fn(bump, spec)
+    if prs:
+        github_pr.disarm_auto_merge(prs[0]["number"], pub.repo)
     ref_fn(pub.repo, branch, tip["sha"] if tip else "0" * 40, commit["sha"])
     body = pub.out / "bumps" / bump["name"] / "body.md"
     body.parent.mkdir(parents=True, exist_ok=True)
