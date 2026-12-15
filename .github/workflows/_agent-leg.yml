@@ -345,6 +345,7 @@ jobs:
           disallowed-tools: ${{ inputs.disallowed-tools }}
           tools: ${{ inputs.tools }}
           sandbox: ${{ inputs.sandbox }}
+          block-outside-reads: 'true'
           otel-receiver: ${{ inputs.otel-receiver }}
           cli-version: ${{ inputs.cli-version }}
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}

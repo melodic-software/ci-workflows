@@ -3,6 +3,8 @@
  * `--restricted --strict-mcp-config`, native `--json-schema`, and `#1456` `maxTurns` disclosure.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { SecurityGuardError } from "#shared/kernel/index.ts";
 import {
   assertAllowedEffectsMatched,
@@ -25,6 +27,39 @@ import type {
 } from "../types.ts";
 
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
+// https://code.claude.com/docs/en/settings-reference#sandboxed-commands-under-the-block
+const READ_BLOCKED_ROOTS = Object.freeze([
+  "/Users",
+  "/home",
+  "/root",
+  "/Volumes",
+  "/mnt",
+  "/media",
+  "/run/media",
+  "/srv",
+]);
+
+function underReadBlockedRoot(dir: string): boolean {
+  const resolved = fs.existsSync(dir)
+    ? fs.realpathSync(dir)
+    : path.resolve(dir);
+  return READ_BLOCKED_ROOTS.some(
+    (root) => resolved === root || resolved.startsWith(`${root}/`),
+  );
+}
+
+function assertRunnerTempReadBlocked(
+  baseEnv: Readonly<Record<string, string | undefined>> | undefined,
+): void {
+  const runnerTemp = (baseEnv?.RUNNER_TEMP ?? "").trim();
+  if (runnerTemp === "" || underReadBlockedRoot(runnerTemp)) {
+    return;
+  }
+  throw new SecurityGuardError(
+    "RUNNER_TEMP_OUTSIDE_READ_BLOCK",
+    `claude-code driver refuses blockOutsideReads with the sandbox on while RUNNER_TEMP (${runnerTemp}) is outside ${READ_BLOCKED_ROOTS.join(", ")}: sandboxed commands could read the job's other temporary files`,
+  );
+}
 
 function sanitizeClaudeOutputSchema(
   schema: Readonly<Record<string, unknown>>,
@@ -102,6 +137,13 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         "BYPASS_PERMISSIONS_FORBIDDEN",
         "claude-code driver refuses permissionMode=bypassPermissions",
       );
+    }
+
+    if (
+      invocation.blockOutsideReads === true &&
+      invocation.sandbox.mode !== "external"
+    ) {
+      assertRunnerTempReadBlocked(input.baseEnv);
     }
 
     const layout = createIsolatedHomeLayout(input.tempRootDir);

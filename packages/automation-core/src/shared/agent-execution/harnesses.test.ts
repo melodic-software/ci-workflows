@@ -428,3 +428,38 @@ test("claude-code strips unsupported top-level if/then/else keywords from --json
     prepared.cleanup();
   }
 });
+
+test("claude-code driver refuses the sandboxed read block when RUNNER_TEMP is outside the read-blocked roots", () => {
+  const claude = HARNESS_DRIVERS["claude-code"];
+  const prepare = (runnerTemp: string, mode: "bwrap" | "external" = "bwrap") =>
+    claude.prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads: true,
+        sandbox: {
+          workspaceDir: process.cwd(),
+          allowNetworkHosts: [],
+          readOnlyPaths: [],
+          mode,
+        },
+      }),
+      promptText: "Inspect workspace.",
+      baseEnv: { RUNNER_TEMP: runnerTemp },
+    });
+  for (const runnerTemp of [
+    "/home/runner/work/_temp",
+    "/mnt/runner/_temp",
+    "",
+  ]) {
+    prepare(runnerTemp).cleanup();
+  }
+  for (const runnerTemp of ["/opt/runner/_temp", "/homework/_temp"]) {
+    assert.throws(
+      () => prepare(runnerTemp),
+      (error: unknown) =>
+        error instanceof SecurityGuardError &&
+        error.message.includes(`RUNNER_TEMP (${runnerTemp})`),
+      runnerTemp,
+    );
+  }
+  prepare("/opt/runner/_temp", "external").cleanup();
+});
