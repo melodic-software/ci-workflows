@@ -238,21 +238,19 @@ const mayHideText = (formula: string): boolean => {
 
 /**
  * GitHub's plain text has every formula between dollar signs, whatever its
- * Markdown was. Dollar signs that `text` has in the same places, but that
- * GitHub doesn't read as a formula, don't count. Backticks in between don't
- * matter, except right after a dollar sign, where they start a formula.
+ * Markdown was. What GitHub would not read as a formula doesn't count, unless
+ * `text` has markup at a dollar sign, which the plain text leaves out.
  */
 function hasHidingFormula(shown: string, text: string): boolean {
   if (shown.split("$$").slice(1, -1).some(mayHideText)) return true;
+  const hasMarkup = /\$[`*_~<[!&]/u.test(text);
   const parts = shown.split("$");
-  const plain = text.replace(/(?<!\$)`/gu, "");
   return parts.slice(1, -1).some((part, index) => {
-    const next = (parts[index + 2] ?? "").slice(0, 1);
-    const isFormula = part.trim() === part && !/[\p{L}\p{N}]/u.test(next);
+    const isFormula =
+      !/^[ \t\n]|[ \t\n]$/u.test(part) &&
+      !/^[A-Za-z0-9]/u.test(parts[index + 2] ?? "");
     return (
-      mayHideText(part) &&
-      !/\n[ \t]*\n/u.test(part) &&
-      (isFormula || !plain.includes(`$${part}$${next}`))
+      (hasMarkup || isFormula) && !/\n[ \t]*\n/u.test(part) && mayHideText(part)
     );
   });
 }
@@ -348,14 +346,12 @@ export function replaceUnshownText(body: string, shown: string): string {
   const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
   const lines = new Set(visible.split("\n").map((line) => line.trim()));
   const letters = lettersOf(visible);
-  const withoutEscapes = (text: string) => text.replaceAll("\\$", "\\#");
-  const addFormulaNote = (text: string, result = text): string =>
-    hasHidingFormula(visible, text) ||
-    hasHidingFormula(withoutEscapes(visible), withoutEscapes(text))
-      ? `${FORMULA_NOTE}\n${result}`
-      : result;
-
   const text = replaceHiddenText(body, visible);
+  const note = [shown.replaceAll("\r\n", "\n"), visible]
+    .flatMap((form) => [form, form.replaceAll("\\$", "\\#")])
+    .some((form) => hasHidingFormula(form, text))
+    ? `${FORMULA_NOTE}\n`
+    : "";
   const putNotes = (raw: string, isKept = (_: string) => false): string =>
     raw.replace(HIDING_MARKUP, (part, fence, link) => {
       if (isKept(part) || part.replace(PLAIN_MARKUP, "") === "") return part;
@@ -384,11 +380,11 @@ export function replaceUnshownText(body: string, shown: string): string {
     for (const attempt of attempts) {
       const candidate = attempt(shortened);
       if (shownLettersOf(candidate, visible, lines) === letters) {
-        return addFormulaNote(candidate);
+        return `${note}${candidate}`;
       }
     }
   }
-  return addFormulaNote("", `${REMOVED_FORMATTING}\n${visible}`.trimEnd());
+  return `${note}${REMOVED_FORMATTING}\n${visible}`.trimEnd();
 }
 
 /**

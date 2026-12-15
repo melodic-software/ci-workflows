@@ -498,6 +498,8 @@ for (const formula of [
   "$a\\$ \\color{white}{b}$",
   "$a \\\\*[-900em] b$",
   "`$$`\n\n$$\n\\color{white}{b}\n$$",
+  "$\\color{white}{b}$\u504F",
+  "$\u00A0\\color{white}{b}$",
   "$$\\text{$x$}\\color{white}{b}$$",
   `$${"a".repeat(3_000)}\\color{white}{b}$`,
 ]) {
@@ -511,6 +513,7 @@ for (const formula of [
 
 for (const [body, shown] of [
   ["$` \\color{white}{b} `$", "$ \\color{white}{b} $"],
+  ["$\\color{white}{b}$\u200Bc", "$\\color{white}{b}$\u200Bc"],
   ["$`\\color{white}{b}`$**c**", "$\\color{white}{b}$c"],
   ["<b title='$\\c{b}$c'>$`\\c{b}`$</b>c", "$\\c{b}$c"],
 ] as const) {
@@ -530,6 +533,19 @@ for (const body of [
   test(`replaceUnshownText puts a note before a drawn formula: ${body}`, () => {
     const result = replaceUnshownText(body, "$$\\color{white}{b}$$");
     assert.ok(result.startsWith(`${FORMULA_NOTE}\n`));
+  });
+}
+
+for (const [body, shown] of [
+  [
+    "It costs $5, up 20% from **last year** to $6",
+    "It costs $5, up 20% from last year to $6",
+  ],
+  ["For $a$ we lose **50%** of $b$ here", "For $a$ we lose 50% of $b$ here"],
+  ["`$env:TEMP\\x`\n\nthen\n\n- `$b`", "$env:TEMP\\x\nthen\n\n$b"],
+] as const) {
+  test(`replaceUnshownText puts no note before ordinary dollar signs: ${body}`, () => {
+    assert.equal(replaceUnshownText(body, shown), body);
   });
 }
 
