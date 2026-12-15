@@ -44,6 +44,8 @@ export {
   formatShortSha,
   formatStickyMarker,
   formatStickyMarkerMeta,
+  formatUnblockRoundMarker,
+  isUnblockStickyComment,
   listStickyMarkers,
   parseStickyCardMeta,
   readStickyMarker,
