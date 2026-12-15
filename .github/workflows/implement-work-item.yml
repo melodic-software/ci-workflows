@@ -280,6 +280,14 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Revoke selection lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
   implement-issue:
     name: Implement Issue
     needs: select-work-slot
@@ -368,6 +376,14 @@ jobs:
           reset-to-base: 'true'
           patch-file: ${{ runner.temp }}/work-patch/${{ needs.implement-issue.outputs.patch-artifact }}
           enforce-restricted-paths: 'true'
+
+      - name: Revoke branch push lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   publish-work:
     name: Publish Work
@@ -483,3 +499,11 @@ jobs:
           file-stem: work-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+
+      - name: Revoke pull-request lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

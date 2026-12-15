@@ -228,6 +228,14 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Revoke tidying read lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
   tidy-code:
     name: Tidy Code
     needs: select-tidy-targets
@@ -409,3 +417,11 @@ jobs:
           artifact-name: automation-otel-tidy-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: tidy-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: '7'
+
+      - name: Revoke tidying write lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

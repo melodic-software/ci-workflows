@@ -370,3 +370,11 @@ jobs:
           artifact-name: automation-telemetry-scan-architecture-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: scan-architecture
           retention-days: '30'
+
+      - name: Revoke architecture lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
