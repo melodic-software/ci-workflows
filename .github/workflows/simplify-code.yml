@@ -225,6 +225,14 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Revoke simplification read lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
   simplify-code:
     name: Simplify Code
     needs: select-simplify-targets
@@ -408,3 +416,11 @@ jobs:
           artifact-name: automation-otel-simplify-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: simplify-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: '7'
+
+      - name: Revoke simplification write lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

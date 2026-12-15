@@ -226,6 +226,14 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Revoke unblock read lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
   unblock-pr:
     name: Unblock PR
     needs: resolve-unblock
@@ -452,3 +460,11 @@ jobs:
           file-stem: unblock-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+
+      - name: Revoke unblock write lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

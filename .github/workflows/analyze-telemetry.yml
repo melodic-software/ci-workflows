@@ -173,3 +173,11 @@ jobs:
           artifact-name: automation-otel-telemetry-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: telemetry-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: '30'
+
+      - name: Revoke telemetry lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
