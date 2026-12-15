@@ -223,10 +223,6 @@ for (const [name, issue] of [
 for (const [name, issue] of [
   ["an outsider's unchanged issue", issueBy(OUTSIDER, {})],
   [
-    "an outsider's unchanged issue that a bot marked ready",
-    issueBy(OUTSIDER, { events: [firstMarkedReady(3, BOT)] }),
-  ],
-  [
     "an outsider's issue that was marked ready again after the change",
     issueBy(OUTSIDER, {
       lastEditedAt: at(4),

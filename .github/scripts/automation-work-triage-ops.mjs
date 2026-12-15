@@ -92,7 +92,7 @@ export async function stageWorkTriageContext({
     {
       kind: "work-triage",
       issue_number: issueNumber,
-      ...readIssueText(corePkg, issue),
+      ...readIssueText(corePkg, issue, core),
       author_login: issue.user?.login || "",
       labels,
       allowed_labels: (env.ALLOWED_LABELS || "")

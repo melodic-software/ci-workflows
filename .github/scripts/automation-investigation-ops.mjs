@@ -74,7 +74,7 @@ export async function stageInvestigationContext({
     issue_number: issueNumber,
     command_label: env.COMMAND_LABEL,
     investigation_branch: env.INVESTIGATION_BRANCH,
-    ...readIssueText(corePkg, issue),
+    ...readIssueText(corePkg, issue, core),
     labels: (issue.labels || [])
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean),
