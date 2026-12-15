@@ -103,14 +103,19 @@ for (const [name, caps, code, security] of [
   });
 }
 
-test("loadWorkspaceConfig fills in the default turn cap of each review stage", () => {
-  const tmp = makeTempDir("automation-turn-caps-");
-  try {
-    writeTurnCaps(tmp, {});
-    const { stages } = loadWorkspaceConfig(tmp, undefined).config.execution;
-    assert.equal(stages["code-review"]?.maxTurns, 20);
-    assert.equal(stages["security-review"]?.maxTurns, 25);
-  } finally {
-    rmSync(tmp, { recursive: true, force: true });
-  }
-});
+for (const [name, prepare] of [
+  ["a config file that sets no caps", (dir: string) => writeTurnCaps(dir, {})],
+  ["no config file", () => {}],
+] as const) {
+  test(`loadWorkspaceConfig fills in each review stage's default turn cap with ${name}`, () => {
+    const tmp = makeTempDir("automation-turn-caps-");
+    try {
+      prepare(tmp);
+      const { stages } = loadWorkspaceConfig(tmp, undefined).config.execution;
+      assert.equal(stages["code-review"]?.maxTurns, 20);
+      assert.equal(stages["security-review"]?.maxTurns, 25);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+}

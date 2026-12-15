@@ -129,12 +129,16 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
       "utf8",
     ),
   );
-  const { outputs } = jobs["resolve-pr-context"];
-  for (const [jobId, prefix] of [
-    ["review-code", "code"],
-    ["review-security", "sec"],
-    ["verify-spec", "spec"],
+  const { outputs, steps } = jobs["resolve-pr-context"];
+  const configs = JSON.parse(
+    steps.find(({ id }) => id === "stage-configs").with["payload-json"],
+  );
+  for (const [jobId, prefix, stage] of [
+    ["review-code", "code", "code-review"],
+    ["review-security", "sec", "security-review"],
+    ["verify-spec", "spec", "spec-verify"],
   ]) {
+    assert.equal(configs.find(({ id }) => id === prefix).stage, stage);
     assert.equal(
       jobs[jobId].with["max-turns"],
       `\${{ needs.resolve-pr-context.outputs.${prefix}-max-turns }}`,
