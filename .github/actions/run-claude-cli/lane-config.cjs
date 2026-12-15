@@ -50,7 +50,40 @@ function blockOutsideReadsOn(env) {
       `block-outside-reads needs Claude Code ${READ_BLOCK_MIN_CLI.join(".")} or later; cli-version is ${JSON.stringify(version)}`,
     );
   }
+  const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
+  if (
+    sandboxEnabled(env) &&
+    (runnerTemp === ""
+      ? env.GITHUB_ACTIONS === "true"
+      : !underReadBlockedRoot(runnerTemp, env.HOME))
+  ) {
+    throw new LaneError(
+      `block-outside-reads with the sandbox on needs RUNNER_TEMP under the home directory or ${READ_BLOCKED_ROOTS.join(", ")}; it is ${JSON.stringify(runnerTemp)}, so sandboxed commands could read the job's other temporary files`,
+    );
+  }
   return true;
+}
+
+// https://code.claude.com/docs/en/settings-reference#sandboxed-commands-under-the-block
+const READ_BLOCKED_ROOTS = Object.freeze([
+  "/Users",
+  "/home",
+  "/root",
+  "/Volumes",
+  "/mnt",
+  "/media",
+  "/run/media",
+  "/srv",
+]);
+
+function underReadBlockedRoot(dir, home = "") {
+  const real = (p) => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p));
+  const resolved = real(dir);
+  const roots = [...READ_BLOCKED_ROOTS];
+  if (home.trim() !== "") roots.push(real(home.trim()));
+  return roots.some(
+    (root) => resolved === root || resolved.startsWith(`${root}/`),
+  );
 }
 
 function required(env, name, pattern, label) {
@@ -309,6 +342,7 @@ function resolveCliVersion(input, npmView) {
 }
 
 module.exports = {
+  READ_BLOCKED_ROOTS,
   readConfig,
   resolveCliVersion,
 };

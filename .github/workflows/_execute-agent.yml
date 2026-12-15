@@ -342,6 +342,15 @@ jobs:
           command: ensure-provider-cli
           write-summary: 'false'
 
+      - name: Verify bubblewrap on self-hosted runners
+        if: ${{ runner.environment == 'self-hosted' && runner.os == 'Linux' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' }}
+        shell: bash
+        run: |
+          if ! bwrap --unshare-pid --dev-bind / / true; then
+            echo "::error::bubblewrap cannot create a PID namespace on this runner, and Claude Code's subprocess environment scrub runs Bash in one (https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes). Install bubblewrap in the runner image and allow unprivileged user namespaces: in a Docker worker, set the ci-runner target's seccompProfile: userns; on an Ubuntu 24.04 host, set kernel.apparmor_restrict_unprivileged_userns=0 in runner isolation (see .github/actions/install-subprocess-isolation)."
+            exit 1
+          fi
+
       - name: Invoke headless agent adapter
         id: adapter
         continue-on-error: true

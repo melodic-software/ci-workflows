@@ -429,3 +429,74 @@ test("claude-code strips unsupported top-level if/then/else keywords from --json
     prepared.cleanup();
   }
 });
+
+function withRunnerEnv(
+  vars: { RUNNER_TEMP: string; GITHUB_ACTIONS?: string },
+  run: () => void,
+): void {
+  const saved = {
+    RUNNER_TEMP: process.env.RUNNER_TEMP,
+    GITHUB_ACTIONS: process.env.GITHUB_ACTIONS,
+  };
+  try {
+    process.env.RUNNER_TEMP = vars.RUNNER_TEMP;
+    process.env.GITHUB_ACTIONS = vars.GITHUB_ACTIONS ?? "false";
+    run();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+function prepareBlockedRead(mode: "bwrap" | "external" = "bwrap") {
+  return HARNESS_DRIVERS["claude-code"].prepareInvocation({
+    invocation: makeInvocation({
+      blockOutsideReads: true,
+      sandbox: {
+        workspaceDir: process.cwd(),
+        allowNetworkHosts: [],
+        readOnlyPaths: [],
+        mode,
+      },
+    }),
+    promptText: "Inspect workspace.",
+    baseEnv: { RUNNER_TEMP: "/srv/ignored/_temp" },
+  });
+}
+
+test("claude-code driver refuses the sandboxed read block when the runner's RUNNER_TEMP is outside the read-blocked roots", () => {
+  for (const runnerTemp of [
+    "/home/runner/work/_temp", // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
+    "/mnt/runner/_temp",
+    "",
+  ]) {
+    withRunnerEnv({ RUNNER_TEMP: runnerTemp }, () =>
+      prepareBlockedRead().cleanup(),
+    );
+  }
+  for (const runnerTemp of ["/opt/runner/_temp", "/homework/_temp"]) {
+    withRunnerEnv({ RUNNER_TEMP: runnerTemp }, () =>
+      assert.throws(
+        () => prepareBlockedRead(),
+        (error: unknown) =>
+          error instanceof SecurityGuardError &&
+          error.message.includes(`RUNNER_TEMP (${runnerTemp})`),
+        runnerTemp,
+      ),
+    );
+  }
+  withRunnerEnv({ RUNNER_TEMP: "/opt/runner/_temp" }, () =>
+    prepareBlockedRead("external").cleanup(),
+  );
+});
+
+test("claude-code driver checks the runner's own environment, not the child's, and refuses an empty RUNNER_TEMP in Actions", () => {
+  withRunnerEnv({ RUNNER_TEMP: "/opt/runner/_temp" }, () =>
+    assert.throws(() => prepareBlockedRead(), SecurityGuardError),
+  );
+  withRunnerEnv({ RUNNER_TEMP: "", GITHUB_ACTIONS: "true" }, () =>
+    assert.throws(() => prepareBlockedRead(), SecurityGuardError),
+  );
+});

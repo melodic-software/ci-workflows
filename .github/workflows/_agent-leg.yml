@@ -282,15 +282,6 @@ jobs:
           set -euo pipefail
           echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
-      - name: Ensure requested check tools
-        if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
-        uses: $/.github/actions/run-factory-core
-        env:
-          FACTORY_CHECK_TOOLS: ${{ inputs.tools-to-install }}
-        with:
-          command: ensure-check-tools
-          write-summary: 'false'
-
       - name: Stage lane context artifact
         if: ${{ inputs.context-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -315,6 +306,23 @@ jobs:
           traceparent: ${{ inputs.traceparent }}
           write-summary: 'false'
           payload-json: '[{"id":"resolve-prompt","command":"resolve-prompt"},{"id":"trace","command":"derive-trace-context"},{"id":"resolve-adapter","command":"resolve-adapter"}]'
+
+      - name: Choose check tool directory
+        id: check-tools-dir
+        shell: bash
+        env:
+          TOOLS_DIR: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' && steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' && format('{0}/.factory-check-tools', github.workspace) || '' }}
+        run: echo "dir=$TOOLS_DIR" >>"$GITHUB_OUTPUT"
+
+      - name: Ensure requested check tools
+        if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
+        uses: $/.github/actions/run-factory-core
+        env:
+          FACTORY_CHECK_TOOLS: ${{ inputs.tools-to-install }}
+          FACTORY_CHECK_TOOLS_DIR: ${{ steps.check-tools-dir.outputs.dir }}
+        with:
+          command: ensure-check-tools
+          write-summary: 'false'
 
       - name: Run headless agent leg
         id: agent-claude
@@ -345,6 +353,9 @@ jobs:
           disallowed-tools: ${{ inputs.disallowed-tools }}
           tools: ${{ inputs.tools }}
           sandbox: ${{ inputs.sandbox }}
+          block-outside-reads: 'true'
+          add-dirs: ${{ steps.check-tools-dir.outputs.dir }}
+          read-only-paths: ${{ steps.check-tools-dir.outputs.dir }}
           otel-receiver: ${{ inputs.otel-receiver }}
           cli-version: ${{ inputs.cli-version }}
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
@@ -485,7 +496,7 @@ jobs:
           BASE_SHA: ${{ steps.base-sha.outputs.sha }}
         run: |
           set -euo pipefail
-          rm -rf .factory-context
+          rm -rf .factory-context .factory-check-tools
           base_ref="${BASE_SHA:-HEAD}"
           tmp_index="$RUNNER_TEMP/factory-index-${LANE}-${LEG_ID}-${RUN_ATTEMPT}"
           cp .git/index "$tmp_index"
