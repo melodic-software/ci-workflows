@@ -15,6 +15,8 @@ const RESOLVE_REVIEW_THREAD_MUTATION = `
   }
 `;
 
+const CLOSING_ISSUES_QUERY =
+  "query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:50){nodes{number body repository{nameWithOwner}}}}}}";
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
 const TRUSTED_VERDICT_MARKERS = [
@@ -71,6 +73,34 @@ async function fetchPaginatedReviewThreads(github, repo, pullNumber) {
   });
 }
 
+async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
+  const repoFull = `${repo.owner}/${repo.repo}`.toLowerCase();
+  try {
+    const gql = await github.graphql(CLOSING_ISSUES_QUERY, {
+      owner: repo.owner,
+      repo: repo.repo,
+      number: pullNumber,
+    });
+    const nodes =
+      gql?.repository?.pullRequest?.closingIssuesReferences?.nodes || [];
+    return {
+      linkedIssues: nodes
+        .filter(
+          (n) =>
+            String(n?.repository?.nameWithOwner || "").toLowerCase() ===
+            repoFull,
+        )
+        .map((n) => ({ number: n.number, body: n.body || "" })),
+      linkedIssuesUnavailable: false,
+    };
+  } catch (err) {
+    core.warning(
+      `Could not read closing issues for #${pullNumber}: ${err.message}; spec-verify falls back to the pull request body's acceptance criteria`,
+    );
+    return { linkedIssues: [], linkedIssuesUnavailable: true };
+  }
+}
+
 async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
   const openPrs = [];
   let cursor = null;
@@ -117,6 +147,12 @@ export async function fetchPrMetadataAndThreads({
   const isDependabot =
     String(pr.user?.login || "").toLowerCase() === "dependabot[bot]";
   core.setOutput("is-dependabot", String(isDependabot));
+  const closing = await fetchSameRepoClosingIssues(
+    github,
+    context.repo,
+    pullNumber,
+    core,
+  );
   fs.writeFileSync(
     env.META_FILE,
     JSON.stringify({
@@ -127,6 +163,8 @@ export async function fetchPrMetadataAndThreads({
       body: pr.body || "",
       commitsCount: pr.commits || 1,
       commitsTruncated: (pr.commits || 0) > 250,
+      linkedIssues: closing.linkedIssues,
+      linkedIssuesUnavailable: closing.linkedIssuesUnavailable,
     }),
     "utf8",
   );

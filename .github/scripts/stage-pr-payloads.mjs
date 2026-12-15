@@ -113,6 +113,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         mergeBase: env.MERGE_BASE,
         title: meta.title,
         body: meta.body,
+        linkedIssues: Array.isArray(meta.linkedIssues) ? meta.linkedIssues : [],
         commitsCount: meta.commitsCount,
         commitsTruncated: meta.commitsTruncated,
         contextArtifactName: env.CONTEXT_ARTIFACT,

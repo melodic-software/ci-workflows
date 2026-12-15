@@ -121,3 +121,95 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
     );
   }
 });
+
+async function fetchMetaWithClosingIssues(t, graphql) {
+  const prOps = await loadEsm("automation-pr-review-ops.mjs");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "closing-issues-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const warnings = [];
+  const env = {
+    PR_NUMBER: "7",
+    HEAD_SHA: "a".repeat(40),
+    RUN_ATTEMPT: "1",
+    META_FILE: path.join(tmpDir, "meta.json"),
+    THREADS_FILE: path.join(tmpDir, "threads.json"),
+  };
+  await prOps.fetchPrMetadataAndThreads({
+    github: {
+      rest: {
+        pulls: {
+          get: async () => ({
+            data: { user: { login: "octo" }, body: "PR body", commits: 1 },
+          }),
+        },
+      },
+      graphql: async (query, vars) => {
+        if (query.includes("closingIssuesReferences")) return graphql(vars);
+        return {
+          repository: { pullRequest: { reviewThreads: { nodes: [] } } },
+        };
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { setOutput: () => {}, warning: (msg) => warnings.push(msg) },
+    env,
+  });
+  return {
+    meta: JSON.parse(fs.readFileSync(env.META_FILE, "utf8")),
+    warnings,
+    metaFile: env.META_FILE,
+    tmpDir,
+  };
+}
+
+test("fetchPrMetadataAndThreads keeps same-repo closing issues and ignores cross-repo ones", async (t) => {
+  const { meta, warnings, metaFile, tmpDir } = await fetchMetaWithClosingIssues(
+    t,
+    async () => ({
+      repository: {
+        pullRequest: {
+          closingIssuesReferences: {
+            nodes: [
+              {
+                number: 3,
+                body: "## Acceptance criteria\n- [ ] works",
+                repository: { nameWithOwner: "Acme/Demo" },
+              },
+              {
+                number: 9,
+                body: "## Acceptance criteria\n- [ ] elsewhere",
+                repository: { nameWithOwner: "other/repo" },
+              },
+            ],
+          },
+        },
+      },
+    }),
+  );
+  assert.deepEqual(meta.linkedIssues, [
+    { number: 3, body: "## Acceptance criteria\n- [ ] works" },
+  ]);
+  assert.equal(meta.linkedIssuesUnavailable, false);
+  assert.deepEqual(warnings, []);
+
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const partitionPayload = path.join(tmpDir, "partition.json");
+  stageWorkflowPayload("pr-partition-payload", {
+    META_FILE: metaFile,
+    PARTITION_PAYLOAD: partitionPayload,
+  });
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(partitionPayload, "utf8")).linkedIssues,
+    meta.linkedIssues,
+  );
+});
+
+test("fetchPrMetadataAndThreads warns and records no linked issues when the closing-issue read fails", async (t) => {
+  const { meta, warnings } = await fetchMetaWithClosingIssues(t, async () => {
+    throw new Error("HTTP 502");
+  });
+  assert.deepEqual(meta.linkedIssues, []);
+  assert.equal(meta.linkedIssuesUnavailable, true);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /closing issues for #7: HTTP 502/u);
+});

@@ -95,15 +95,44 @@ function hasStructuredAcceptanceCriteriaInBody(body: string): boolean {
   return /^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?\S/mu.test(section);
 }
 
+interface LinkedIssue {
+  readonly number: number;
+  readonly body: string;
+}
+
+function readLinkedIssues(
+  payload: Readonly<Record<string, unknown>>,
+): readonly LinkedIssue[] {
+  if (!Array.isArray(payload.linkedIssues)) {
+    return [];
+  }
+  return payload.linkedIssues
+    .filter(
+      (issue): issue is { number: unknown; body: unknown } =>
+        typeof issue === "object" && issue !== null,
+    )
+    .map((issue) => ({
+      number: Number(issue.number),
+      body: typeof issue.body === "string" ? issue.body : "",
+    }))
+    .filter((issue) => Number.isInteger(issue.number) && issue.number > 0);
+}
+
 function resolveHasLinkedIssueCriteria(
   payload: Readonly<Record<string, unknown>>,
   body: string,
+  linkedIssues: readonly LinkedIssue[],
 ): boolean {
   if (typeof payload.hasLinkedIssueCriteria === "boolean") {
     return payload.hasLinkedIssueCriteria;
   }
   if (typeof payload.linkedIssueCriteriaCount === "number") {
     return payload.linkedIssueCriteriaCount > 0;
+  }
+  if (linkedIssues.length > 0) {
+    return linkedIssues.some((issue) =>
+      hasStructuredAcceptanceCriteriaInBody(issue.body),
+    );
   }
   return hasStructuredAcceptanceCriteriaInBody(body);
 }
@@ -134,6 +163,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const mergeBase = String(payload.mergeBase ?? "");
   const title = String(payload.title ?? "");
   const body = String(payload.body ?? "");
+  const linkedIssues = readLinkedIssues(payload);
   const commitsCount = Number(payload.commitsCount ?? 1);
   const commitsTruncated = Boolean(payload.commitsTruncated);
   const contextArtifactName = String(
@@ -182,6 +212,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     merge_base: mergeBase,
     title,
     body,
+    linked_issues: linkedIssues,
     coverage_mode: plan.coverageMode,
     tier: plan.tier,
     partition_count: plan.partitions.length,
@@ -236,7 +267,11 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     const specSkipPaths =
       stages?.["spec-verify"]?.skipPaths ?? stages?.specVerify?.skipPaths;
     const mergeRiskEscalateOn = stages?.["merge-risk"]?.escalateOn;
-    const hasLinkedIssueCriteria = resolveHasLinkedIssueCriteria(payload, body);
+    const hasLinkedIssueCriteria = resolveHasLinkedIssueCriteria(
+      payload,
+      body,
+      linkedIssues,
+    );
     writeFileSync(
       outPath,
       JSON.stringify({
