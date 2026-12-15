@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { isTrustedBotComment } from "./automation-work-markers.mjs";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
@@ -20,14 +21,6 @@ const PUSH_FAILURE_MARKER_RE =
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 export const MAX_PUSH_FAILURES_PER_HEAD = 2;
-const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
-
-function isTrustedBotComment(comment) {
-  const baseLogin = String(comment?.user?.login || "")
-    .replace(/\[bot\]$/iu, "")
-    .toLowerCase();
-  return comment?.user?.type === "Bot" && TRUSTED_BOTS.has(baseLogin);
-}
 
 export function countPushFailuresForHead(comments, headSha) {
   if (!SHA_RE.test(headSha)) return 0;

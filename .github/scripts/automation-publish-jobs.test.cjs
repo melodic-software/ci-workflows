@@ -20,6 +20,13 @@ const SPLITS = [
     push: "push-unblock",
     publish: "publish-unblock",
     pushActivity: "unblock",
+    pushIf:
+      "needs.resolve-unblock.outputs.eligible == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.structured-output-artifact != '' && needs.unblock-pr.outputs.patch-artifact != ''",
+    pushOutputs: {
+      "rejected-reason": "rejected-reason",
+      "head-sha": "head-sha",
+    },
+    expectedHead: `\${{ needs.resolve-unblock.outputs.head-sha }}`,
     publishScripts: [
       "unblock:reply-threads",
       "unblock:stage-publish",
@@ -32,6 +39,10 @@ const SPLITS = [
     push: "push-tidying",
     publish: "publish-tidying",
     pushActivity: "tidy-code",
+    pushIf:
+      "needs.select-tidy-targets.outputs.should-run == 'true' && needs.tidy-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != ''",
+    pushOutputs: { branch: "branch" },
+    expectedHead: undefined,
     publishScripts: ["tidy:publish-result"],
   },
   {
@@ -40,6 +51,10 @@ const SPLITS = [
     push: "push-simplification",
     publish: "publish-simplification",
     pushActivity: "simplify-code",
+    pushIf:
+      "needs.select-simplify-targets.outputs.should-run == 'true' && needs.simplify-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != ''",
+    pushOutputs: { branch: "branch" },
+    expectedHead: `\${{ inputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}`,
     publishScripts: ["simplify:publish-result"],
   },
 ];
@@ -108,14 +123,15 @@ for (const split of SPLITS) {
   });
 }
 
-for (const { file, agent, push, publish } of SPLITS) {
+for (const split of SPLITS) {
+  const { file, agent, push, publish } = split;
   test(`${file} pushes when there is a patch and publishes either way`, () => {
     const { jobs } = loadWorkflow(file);
-    for (const job of [push, publish]) {
-      assert.match(jobs[job].if, /^\$\{\{ always\(\) && !cancelled\(\)/u, job);
-    }
-    const hasPatch = `needs.${agent}.outputs.patch-artifact != ''`;
-    assert.ok(jobs[push].if.includes(hasPatch));
+    assert.equal(
+      jobs[push].if,
+      `\${{ always() && !cancelled() && ${split.pushIf} }}`,
+    );
+    assert.match(jobs[publish].if, /^\$\{\{ always\(\) && !cancelled\(\)/u);
     assert.ok(!jobs[publish].if.includes("patch-artifact"));
     assert.ok(!jobs[publish].if.includes(push));
   });
@@ -126,6 +142,19 @@ for (const { file, agent, push, publish } of SPLITS) {
       step.uses?.startsWith("actions/checkout@"),
     );
     assert.equal(checkout.with.ref, jobs[agent].with["checkout-ref"]);
+    const { with: pushed } = jobs[push].steps.find(({ id }) => id === "push");
+    assert.equal(pushed["expected-head-oid"], split.expectedHead);
+  });
+
+  test(`${file} reports what its push step did`, () => {
+    const { outputs } = loadWorkflow(file).jobs[push];
+    assert.equal(
+      outputs.pushed,
+      `\${{ steps.push.outputs.pushed || 'false' }}`,
+    );
+    for (const [name, output] of Object.entries(split.pushOutputs)) {
+      assert.equal(outputs[name], `\${{ steps.push.outputs.${output} }}`);
+    }
   });
 }
 
