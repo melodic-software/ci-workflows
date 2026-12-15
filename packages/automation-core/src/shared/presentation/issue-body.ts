@@ -9,9 +9,8 @@ import {
 } from "./sanitizer.ts";
 
 const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
-/** A fenced block, a code span, or an HTML comment, whichever starts first. */
-const CODE_OR_HTML_COMMENT =
-  /^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))* {0,3}(?<fence>`{3,}(?=[^`\n]*$)|~{3,})[^\n]*(?:\n[\s\S]*?(?:^[ \t>]*\k<fence>[`~]*[ \t]*$|(?![\s\S]))|(?![\s\S]))|(?<!`)(?<ticks>`+)(?!`)(?:(?!\n\n)[\s\S])*?(?<!`)\k<ticks>(?!`)|(?<comment><!--[\s\S]*?-->|^ {0,3}<!--[\s\S]*)/gmu;
+const REMOVED_COMMENT = "[HTML comment removed]";
+const REMOVED_REST = "[unclosed HTML comment and all text after it removed]";
 
 export type IssueFormKind =
   | "bug"
@@ -129,19 +128,36 @@ export function parseIssueBodySections(
 }
 
 /**
- * Clean and bound work-item comment text for an agent's context file. Drops
- * what GitHub hides and keeps code as written. Not for text posted to GitHub:
- * mentions and HTML comments inside code are left unescaped.
+ * Replace every HTML comment with a note, inside code too: telling code from
+ * hidden text takes a full Markdown parser. Comments before any text need no note.
+ */
+function replaceHtmlComments(text: string): string {
+  let result = "";
+  let position = 0;
+  for (;;) {
+    const open = text.indexOf("<!--", position);
+    result += text.slice(position, open < 0 ? undefined : open);
+    if (open < 0) return result;
+    const close = text.indexOf("-->", open + 2);
+    if (/\S| {4}|\t/.test(result)) {
+      result += close < 0 ? REMOVED_REST : REMOVED_COMMENT;
+    }
+    if (close < 0) return result;
+    position = close + 3;
+  }
+}
+
+/**
+ * Clean and bound work-item comment text for an agent's context file. Not for
+ * text posted to GitHub: mentions are left unescaped.
  */
 export function sanitizeBoundedWorkItemComment(
   body: string,
   maxChars = DEFAULT_COMMENT_CHAR_LIMIT,
 ): string {
-  const visible = stripBiDiControlChars(body)
-    .replaceAll("\r\n", "\n")
-    .replaceAll(CODE_OR_HTML_COMMENT, (match, ...args) =>
-      args.at(-1).comment === undefined ? match : "",
-    );
+  const visible = replaceHtmlComments(
+    stripBiDiControlChars(body).replaceAll("\r\n", "\n"),
+  );
   const text = redactSensitiveTokens(normalizeEmDashes(visible)).trim();
   if (text.length <= maxChars) return text;
   const cut = text.slice(0, Math.max(0, maxChars - 3));

@@ -10,6 +10,7 @@ import {
 import {
   fetchExplicitIssueNode,
   fetchReadyOpenIssueNodes,
+  isIssueHeld,
   isPrivateRepoWithoutReadToken,
   listAllOpenPullRequests,
   resolveActiveRunIssueNumber,
@@ -193,6 +194,12 @@ async function fetchExplicitAdmissionCandidate({
     );
     return [];
   }
+  if (
+    !isManualDispatch &&
+    (await isIssueHeld({ github, repo, core, item: issue }))
+  ) {
+    return [];
+  }
   const rawDeps = collectIssueDependencies(
     issue.body,
     labels,
@@ -327,6 +334,12 @@ export async function fetchAdmissionState({
       );
       if (skipReason && !cooldownUntilIso) {
         core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
+        continue;
+      }
+      if (
+        workStatus === "agent-ready" &&
+        (await isIssueHeld({ github, repo: context.repo, core, item }))
+      ) {
         continue;
       }
       const deps = collectIssueDependencies(

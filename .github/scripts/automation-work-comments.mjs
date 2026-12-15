@@ -34,6 +34,11 @@ function trustKindOf(author, association) {
   return "";
 }
 
+/** An owner, a member or one of our own lanes. */
+export const isTrustedAuthor = (author, association) =>
+  trustKindOf(readActor(author), String(association ?? "").toUpperCase()) !==
+  "";
+
 /** REST comments carry no editor, so an edited one is dropped. */
 function isUneditedOrSelfEdited(comment, author) {
   const edited =

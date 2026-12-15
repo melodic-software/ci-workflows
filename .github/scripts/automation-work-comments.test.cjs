@@ -51,7 +51,13 @@ async function stage(nodes, github = {}) {
       rest: {
         issues: {
           get: async () => ({
-            data: { title: "Title", body: "Issue body", labels: ["bug"] },
+            data: {
+              title: "Title",
+              body: "Issue body",
+              labels: ["bug"],
+              user: { type: "User", login: "owner" },
+              author_association: "OWNER",
+            },
           }),
           ...github.rest?.issues,
         },
@@ -254,13 +260,22 @@ test("the work context keeps a lane comment that the lane updated", async () => 
 test("the work context keeps code and references as the owner wrote them", async () => {
   const body = [
     "Use actions/checkout@v5 and @types/node.",
-    "Never remove the `<!--` opener check. Keep the guard. Match `-->` too.",
     "```html",
-    "<!-- keep this marker -->",
+    "<details>",
     "```",
   ].join("\n");
   const { comments } = await stage([comment({ body })]);
   assert.equal(comments[0].body, body);
+});
+
+test("the work context shows where an owner's comment lost text", async () => {
+  const { comments } = await stage([
+    comment({ body: "Keep the guard.\n<!-- hidden -->\nShip it." }),
+  ]);
+  assert.equal(
+    comments[0].body,
+    "Keep the guard.\n[HTML comment removed]\nShip it.",
+  );
 });
 
 test("a member's pasted marker does not turn the comment into a bot's", async () => {
