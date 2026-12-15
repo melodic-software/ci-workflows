@@ -102,6 +102,93 @@ function parseMcpServerList(
   return result;
 }
 
+function parseBlockedTierList(
+  tokens: readonly string[] | undefined,
+  path: string,
+  seen: Set<CapabilityTier>,
+  target: CapabilityTier[],
+  rejections: Rejection[],
+): void {
+  if (tokens === undefined) {
+    return;
+  }
+  for (const token of tokens) {
+    const tier = normalizeCapabilityTier(token);
+    if (tier === undefined) {
+      rejections.push({
+        path,
+        message: `Unknown capability tier "${token}"`,
+        code: "invalid-enum",
+      });
+    } else if (!seen.has(tier)) {
+      seen.add(tier);
+      target.push(tier);
+    }
+  }
+}
+
+function parseBlockedCapabilityTiers(
+  raw: Readonly<Record<string, unknown>>,
+  rejections: Rejection[],
+): readonly CapabilityTier[] {
+  const blockedCapabilityTiers: CapabilityTier[] = [];
+  const seen = new Set<CapabilityTier>();
+  if (raw.policy !== undefined && !isPlainObject(raw.policy)) {
+    rejections.push({
+      path: "execution.policy",
+      message: "Expected execution.policy to be an object",
+      code: "invalid-object",
+    });
+  } else if (isPlainObject(raw.policy)) {
+    const policyTiers = readOptionalStringArray(
+      raw.policy,
+      "blockedCapabilityTiers",
+      "execution.policy",
+      rejections,
+    );
+    parseBlockedTierList(
+      policyTiers,
+      "execution.policy.blockedCapabilityTiers",
+      seen,
+      blockedCapabilityTiers,
+      rejections,
+    );
+  }
+  const flatTiers = readOptionalStringArray(
+    raw,
+    "blockedCapabilityTiers",
+    "execution",
+    rejections,
+  );
+  parseBlockedTierList(
+    flatTiers,
+    "execution.blockedCapabilityTiers",
+    seen,
+    blockedCapabilityTiers,
+    rejections,
+  );
+  return blockedCapabilityTiers;
+}
+
+function applyStageMap(
+  rawMap: unknown,
+  stages: Record<string, StageExecutionConfig>,
+  rejections: Rejection[],
+): void {
+  if (!isPlainObject(rawMap)) {
+    return;
+  }
+  for (const [stageId, value] of Object.entries(rawMap)) {
+    const canonicalId = normalizeStageKey(stageId);
+    stages[canonicalId] = parseSingleExecutionStage(
+      stageId,
+      value,
+      stages[canonicalId] ?? {},
+      rejections,
+    );
+  }
+}
+
 /** Parse the `execution` architectural seam section (`execution.*`). */
 export function parseExecutionSeam(
   raw: unknown,
@@ -122,26 +209,7 @@ export function parseExecutionSeam(
   const catalogRef =
     readOptionalString(raw, "catalogRef", "execution", rejections) ??
     defaults.catalogRef;
-  const blockedTiersRaw =
-    readOptionalStringArray(
-      raw,
-      "blockedCapabilityTiers",
-      "execution",
-      rejections,
-    ) ?? [];
-  const blockedCapabilityTiers: CapabilityTier[] = [];
-  for (const token of blockedTiersRaw) {
-    const tier = normalizeCapabilityTier(token);
-    if (tier === undefined) {
-      rejections.push({
-        path: "execution.blockedCapabilityTiers",
-        message: `Unknown capability tier "${token}"`,
-        code: "invalid-enum",
-      });
-    } else {
-      blockedCapabilityTiers.push(tier);
-    }
-  }
+  const blockedCapabilityTiers = parseBlockedCapabilityTiers(raw, rejections);
   const defaultHarnessRaw = readOptionalString(
     raw,
     "defaultHarness",
@@ -174,17 +242,16 @@ export function parseExecutionSeam(
         );
 
   const stages: Record<string, StageExecutionConfig> = { ...defaults.stages };
-  if (isPlainObject(raw.stages)) {
-    for (const [stageId, value] of Object.entries(raw.stages)) {
-      const canonicalId = normalizeStageKey(stageId);
-      stages[canonicalId] = parseSingleExecutionStage(
-        stageId,
-        value,
-        stages[canonicalId] ?? {},
-        rejections,
-      );
-    }
+  if (raw.stageOverrides !== undefined && !isPlainObject(raw.stageOverrides)) {
+    rejections.push({
+      path: "execution.stageOverrides",
+      message: "Expected execution.stageOverrides to be an object",
+      code: "invalid-object",
+    });
+  } else {
+    applyStageMap(raw.stageOverrides, stages, rejections);
   }
+  applyStageMap(raw.stages, stages, rejections);
   const promptOverrides: Record<string, string> = {};
   if (isPlainObject(raw.promptOverrides)) {
     for (const [k, v] of Object.entries(raw.promptOverrides)) {
