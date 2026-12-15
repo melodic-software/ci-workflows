@@ -49,12 +49,15 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   readonly classified?: ClassifiedExecutionFailure | undefined;
   readonly stopReason: StopReason;
 } {
-  if (ctx.schemaValidationError !== undefined) {
+  const resp = ctx.transportResponse;
+  const reachedTurnCap =
+    ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
+  if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
     return {
       status: "error",
       stopReason: "schema-invalid",
       classified: classifyExecutionFailure({
-        exitCode: ctx.transportResponse?.exitCode ?? 1,
+        exitCode: resp?.exitCode ?? 1,
         explicitFailureClass: "schema-invalid",
         explicitStopReason: "schema-invalid",
       }),
@@ -71,14 +74,26 @@ function resolveFailureClassification(ctx: ExecutionContext): {
       }),
     };
   }
-  const resp = ctx.transportResponse;
+  if (reachedTurnCap) {
+    return {
+      status: "error",
+      stopReason: "max-turns",
+      classified: classifyExecutionFailure({
+        exitCode: resp?.exitCode ?? 0,
+        explicitFailureClass: "max-turns",
+        explicitStopReason: "max-turns",
+      }),
+    };
+  }
   if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
     const classified = classifyExecutionFailure({
       exitCode: resp.exitCode,
-      stdout: resp.stdout,
       stderr: resp.stderr,
       timedOut: resp.timedOut,
-      explicitStopReason: ctx.parsedStream?.stopReasonHint,
+      outputCut: resp.outputCut,
+      harnessProblems: ctx.parsedStream?.harnessProblems,
+      apiErrorStatus: ctx.parsedStream?.apiErrorStatus,
+      limitRejected: ctx.parsedStream?.limitRejected,
     });
     const status =
       classified.stopReason === "cancelled" ? "cancelled" : "error";
@@ -93,17 +108,6 @@ function resolveFailureClassification(ctx: ExecutionContext): {
       };
     }
     return { status, stopReason: classified.stopReason, classified };
-  }
-  if (ctx.parsedStream?.stopReasonHint === "max-turns") {
-    return {
-      status: "error",
-      stopReason: "max-turns",
-      classified: classifyExecutionFailure({
-        exitCode: 0,
-        explicitFailureClass: "max-turns",
-        explicitStopReason: "max-turns",
-      }),
-    };
   }
   return { status: "pass", stopReason: "completed" };
 }
@@ -181,6 +185,9 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     ...ctx.workspaceViolations,
     ...ctx.extraProblems,
     ...zeroTurnExitProblems(ctx),
+    ...(ctx.transportResponse?.outputCut
+      ? ["the harness output passed the size cap and was cut"]
+      : []),
     ...(ctx.schemaValidationError !== undefined
       ? [ctx.schemaValidationError]
       : []),

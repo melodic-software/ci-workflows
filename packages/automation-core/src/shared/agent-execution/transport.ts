@@ -30,6 +30,8 @@ export interface TransportResponse {
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut: boolean;
+  /** Output past the size cap was dropped. */
+  readonly outputCut?: boolean | undefined;
   readonly httpStatus?: number | undefined;
 }
 
@@ -53,6 +55,7 @@ function defaultSpawnExecutor(
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut: boolean;
+  readonly outputCut: boolean;
 }> {
   return new Promise((resolve) => {
     const child = spawn(command, [...args], {
@@ -68,6 +71,7 @@ function defaultSpawnExecutor(
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let timedOut = false;
+    let outputCut = false;
 
     const timeoutMs = options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
     const timer = setTimeout(() => {
@@ -80,12 +84,16 @@ function defaultSpawnExecutor(
       if (stdoutBytes < DEFAULT_OUTPUT_MAX_BYTES) {
         stdoutChunks.push(chunk);
         stdoutBytes += chunk.length;
+      } else {
+        outputCut = true;
       }
     });
     child.stderr.on("data", (chunk: Buffer) => {
       if (stderrBytes < DEFAULT_OUTPUT_MAX_BYTES) {
         stderrChunks.push(chunk);
         stderrBytes += chunk.length;
+      } else {
+        outputCut = true;
       }
     });
     child.on("error", (err: Error) => {
@@ -96,6 +104,7 @@ function defaultSpawnExecutor(
         stderr:
           `${Buffer.concat(stderrChunks).toString("utf8")}\n${err.message}`.trim(),
         timedOut,
+        outputCut,
       });
     });
     child.on("close", (code: number | null) => {
@@ -105,6 +114,7 @@ function defaultSpawnExecutor(
         stdout: Buffer.concat(stdoutChunks).toString("utf8"),
         stderr: Buffer.concat(stderrChunks).toString("utf8"),
         timedOut,
+        outputCut,
       });
     });
 
@@ -148,6 +158,7 @@ export function createProcessTransport(
         stdout: raw.stdout,
         stderr: raw.stderr,
         timedOut: Boolean(raw.timedOut),
+        ...(raw.outputCut ? { outputCut: true } : {}),
       });
     },
   });

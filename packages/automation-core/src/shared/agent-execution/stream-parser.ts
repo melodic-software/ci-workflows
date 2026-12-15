@@ -65,6 +65,8 @@ export function parseAgentStream(
     problems: [],
     documentCallIds: new Set(),
     documentRefused: false,
+    limitRejected: false,
+    apiErrorStatus: undefined,
     structuredOutput: undefined,
     usage: emptyAgentUsage(),
     turnsUsed: 0,
@@ -122,7 +124,7 @@ export function parseAgentStream(
       ? (state.textChunks[state.textChunks.length - 1] ?? "").trim()
       : "";
   const structuredOutput =
-    state.structuredOutput !== undefined
+    state.structuredOutput !== undefined || state.documentRefused
       ? state.structuredOutput
       : (parseJsonFromMarkdownText(lastChunk) ??
         parseJsonFromMarkdownText(finalText));
@@ -143,5 +145,9 @@ export function parseAgentStream(
       ? { stopReasonHint: state.stopReasonHint }
       : {}),
     harnessProblems: Object.freeze(state.problems),
+    ...(state.apiErrorStatus !== undefined
+      ? { apiErrorStatus: state.apiErrorStatus }
+      : {}),
+    ...(state.limitRejected ? { limitRejected: true } : {}),
   });
 }

@@ -1,6 +1,7 @@
 /**
- * Deterministic failure classification mapping stderr/stdout/exit status into closed
- * `FailureClass`, closed `StopReason`, and handoff decisions (retiring `classify.cjs`).
+ * Deterministic failure classification mapping what the harness reported and its exit status
+ * into closed `FailureClass`, closed `StopReason`, and handoff decisions. Agent and tool text
+ * never takes part.
  */
 
 import type { FailureClass, StopReason } from "#shared/kernel/index.ts";
@@ -56,7 +57,7 @@ const FAILURE_RULES: readonly ClassificationRule[] = Object.freeze([
   },
   {
     pattern:
-      /\b(?:rate limit|429 too many requests|too many requests|usage limit reached|retry-after)\b/iu,
+      /\b(?:rate limit|429 too many requests|too many requests|usage limit reached|hit your (?:[\w-]+ ){1,3}limit|retry-after)\b/iu,
     failureClass: "rate-limit",
     stopReason: "rate-limited",
     retryable: true,
@@ -115,15 +116,56 @@ export function handoffReasonForFailureClass(
   }
 }
 
-/** Classifies CLI execution errors, timeouts, schema rejections, and stream errors cleanly. */
-export function classifyExecutionFailure(params: {
-  readonly exitCode: number;
-  readonly stdout?: string | undefined;
+const CLASS_BY_API_STATUS: ReadonlyMap<number, FailureClass> = new Map([
+  [401, "auth"],
+  [429, "rate-limit"],
+  [529, "overloaded"],
+]);
+
+interface HarnessReport {
   readonly stderr?: string | undefined;
-  readonly timedOut?: boolean | undefined;
-  readonly explicitFailureClass?: FailureClass | undefined;
-  readonly explicitStopReason?: StopReason | undefined;
-}): ClassifiedExecutionFailure {
+  readonly harnessProblems?: readonly string[] | undefined;
+  readonly apiErrorStatus?: number | undefined;
+  readonly limitRejected?: boolean | undefined;
+  readonly outputCut?: boolean | undefined;
+}
+
+function reportedClass(report: HarnessReport): FailureClass | undefined {
+  const text = [report.stderr ?? "", ...(report.harnessProblems ?? [])].join(
+    "\n",
+  );
+  const byText = FAILURE_RULES.find(({ pattern }) =>
+    pattern.test(text),
+  )?.failureClass;
+  if (byText === "credit-stop") {
+    return byText;
+  }
+  if (report.apiErrorStatus !== undefined) {
+    return CLASS_BY_API_STATUS.get(report.apiErrorStatus);
+  }
+  return report.limitRejected ? "rate-limit" : byText;
+}
+
+function reportedRule(report: HarnessReport): ClassificationRule | undefined {
+  const reported = reportedClass(report);
+  if (
+    report.outputCut &&
+    (reported === "rate-limit" || reported === "credit-stop")
+  ) {
+    return undefined;
+  }
+  return FAILURE_RULES.find(({ failureClass }) => failureClass === reported);
+}
+
+/** Classifies CLI execution errors, timeouts, schema rejections, and stream errors cleanly. */
+export function classifyExecutionFailure(
+  params: HarnessReport & {
+    readonly exitCode: number;
+    readonly timedOut?: boolean | undefined;
+    readonly explicitFailureClass?: FailureClass | undefined;
+    readonly explicitStopReason?: StopReason | undefined;
+  },
+): ClassifiedExecutionFailure {
   if (params.explicitFailureClass !== undefined) {
     const handoffReason = handoffReasonForFailureClass(
       params.explicitFailureClass,
@@ -149,18 +191,16 @@ export function classifyExecutionFailure(params: {
     });
   }
 
-  const combinedText = `${params.stderr ?? ""}\n${params.stdout ?? ""}`;
-  for (const rule of FAILURE_RULES) {
-    if (rule.pattern.test(combinedText)) {
-      const handoffReason = handoffReasonForFailureClass(rule.failureClass);
-      return Object.freeze({
-        failureClass: rule.failureClass,
-        stopReason: rule.stopReason,
-        ...(handoffReason !== undefined ? { handoffReason } : {}),
-        retryable: rule.retryable,
-        summary: rule.summary,
-      });
-    }
+  const rule = reportedRule(params);
+  if (rule !== undefined) {
+    const handoffReason = handoffReasonForFailureClass(rule.failureClass);
+    return Object.freeze({
+      failureClass: rule.failureClass,
+      stopReason: rule.stopReason,
+      ...(handoffReason !== undefined ? { handoffReason } : {}),
+      retryable: rule.retryable,
+      summary: rule.summary,
+    });
   }
 
   if (params.exitCode === 124) {

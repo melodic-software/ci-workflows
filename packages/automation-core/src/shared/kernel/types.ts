@@ -150,6 +150,7 @@ export interface RawExecutionOutput {
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut?: boolean | undefined;
+  readonly outputCut?: boolean | undefined;
 }
 
 export interface ProcessExecutionOptions {
