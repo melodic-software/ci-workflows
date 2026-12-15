@@ -115,6 +115,7 @@ async function runReview(t: TestContext, world: World) {
       apiBaseUrl: "https://api.example.test",
       needCodeReview: true,
       needSecurityReview: true,
+      securitySensitive: false,
       ctxResult: "success",
       stage: "all",
       runCodeReview: true,
