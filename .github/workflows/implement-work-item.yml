@@ -158,6 +158,10 @@ jobs:
       - name: Resolve work implementation config and PR template
         id: config
         uses: $/.github/actions/run-automation-core
+        env:
+          ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ inputs.config-path }}

@@ -7,9 +7,11 @@ import process from "node:process";
 import { planStageExecution, renderStageStepSummary } from "#automation-core";
 import { getProviderMetadata } from "#automation-core/agent-execution";
 import {
+  isProviderDisabled,
   normalizeCapabilityTier,
   normalizeStageKey,
   resolveCatalogModel,
+  resolveEffectiveSwitches,
   resolveTierForAdapter,
 } from "#automation-core/config";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -101,7 +103,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       ? (DEFAULT_STAGE_ROUTING[canonicalStage] ?? fallbackDefaults)
       : fallbackDefaults;
 
-  const enabled =
+  const configured =
     stageExec?.enabled ?? stagePolicy?.enabled ?? canonicalStage === "";
   const overrideProvider =
     typeof payload.provider === "string" && payload.provider.trim() !== ""
@@ -118,6 +120,11 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       overrideHarness || stageExec?.harness || config.execution.defaultHarness,
     ).id;
   const providerMeta = getProviderMetadata(rawProvider);
+  const providerOff = isProviderDisabled(
+    providerMeta.id,
+    resolveEffectiveSwitches(process.env),
+  );
+  const enabled = configured && !providerOff;
   const harness =
     overrideHarness !== ""
       ? getProviderMetadata(overrideHarness).defaultHarness
@@ -185,7 +192,9 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       ),
       "pipeline-execution-mode": String(config.pipeline.executionMode),
       "pipeline-stage-order": JSON.stringify(config.pipeline.stageOrder),
-      "investigation-enabled": String(Boolean(config.investigation.enabled)),
+      "investigation-enabled": String(
+        Boolean(config.investigation.enabled) && !providerOff,
+      ),
       "investigation-branch-prefix": String(config.investigation.branchPrefix),
       "simplify-trigger": String(simplifyTrigger),
       "simplify-every-merges": String(config.simplification.everyMerges),
@@ -207,9 +216,12 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     summaryMarkdown: renderStageStepSummary({
       stageId: canonicalStage || "resolve-config",
       status: enabled ? "pass" : "skip",
-      summary: `Resolved automation configuration from ${source}`,
+      summary: providerOff
+        ? `Not started: ${providerMeta.id === "openai-compatible" ? "OPENAI" : providerMeta.id.toUpperCase()}_PROVIDER_DISABLED is on`
+        : `Resolved automation configuration from ${source}`,
       detailsBody: `model=${model}, effort=${effort}, maxTurns=${String(maxTurns)}`,
     }),
+    alwaysSummarize: providerOff,
   };
 }
 

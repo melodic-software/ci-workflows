@@ -22,7 +22,8 @@
       "versionEnv": "CODEX_CLI_VERSION",
       "versionFlag": "codex-cli-version",
       "credentialEnv": "HAS_OPENAI_KEY",
-      "missingCredentialMessage": "OPENAI_API_KEY secret is unset for provider=codex; skipping CLI install so invoke-agent-adapter reports auth failure."
+      "credentialIsMetered": true,
+      "missingCredentialMessage": "OPENAI_API_KEY secret is unset, or METERED_API_KEYS_ENABLED is not true, for provider=codex; skipping CLI install so invoke-agent-adapter reports auth failure."
     },
     "gemini": {
       "installable": true,
@@ -33,7 +34,8 @@
       "versionEnv": "GEMINI_CLI_VERSION",
       "versionFlag": "gemini-cli-version",
       "credentialEnv": "HAS_GEMINI_KEY",
-      "missingCredentialMessage": "GEMINI_API_KEY secret is unset for provider=gemini; skipping CLI install so invoke-agent-adapter reports auth failure."
+      "credentialIsMetered": true,
+      "missingCredentialMessage": "GEMINI_API_KEY secret is unset, or METERED_API_KEYS_ENABLED is not true, for provider=gemini; skipping CLI install so invoke-agent-adapter reports auth failure."
     },
     "opencode": {
       "installable": false

@@ -51,6 +51,8 @@ export interface CommandExecutionContext {
 export interface CommandResult {
   readonly outputs: Readonly<Record<string, string>>;
   readonly summaryMarkdown: string;
+  /** Write the summary even where the step turned summaries off. */
+  readonly alwaysSummarize?: boolean;
 }
 
 export function readBatchSteps(

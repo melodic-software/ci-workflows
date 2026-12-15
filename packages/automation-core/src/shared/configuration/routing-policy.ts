@@ -7,7 +7,11 @@ import {
 import type { EffectiveSwitches } from "./switches.ts";
 import type { Rejection, StageExecutionConfig } from "./types.ts";
 
-function isProviderDisabled(
+/**
+ * Whether the provider's circuit breaker is on. The lanes set no address for
+ * `openai-compatible`, so it calls OpenAI.
+ */
+export function isProviderDisabled(
   provider: string,
   switches: EffectiveSwitches,
 ): boolean {
@@ -15,6 +19,7 @@ function isProviderDisabled(
     case "anthropic":
       return switches.anthropicProviderDisabled;
     case "openai":
+    case "openai-compatible":
       return switches.openaiProviderDisabled;
     case "google":
       return switches.googleProviderDisabled;
