@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 # shellcheck source=lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -19,7 +20,7 @@ else
     sha="$(<"$memo")"
   else
     export WANT="refs/heads/$ref"
-    listing="$(standards_retry "git ls-remote of standards $ref" git ls-remote "$url" "$WANT")"
+    listing="$(standards_retry "git ls-remote of standards $ref" git -C "$root" ls-remote "$url" "$WANT")"
     # ls-remote matches a pattern as a ref's tail, so only an exact name counts:
     # https://git-scm.com/docs/git-ls-remote
     sha="$(awk '$2 == ENVIRON["WANT"] { print $1 }' <<<"$listing")"
