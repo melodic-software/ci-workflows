@@ -100,6 +100,7 @@ interface World {
   readonly isSameRepo?: boolean;
   readonly answers?: readonly ReturnType<typeof comment>[];
   readonly lateEvents?: readonly object[];
+  readonly commentsStop?: boolean;
 }
 
 async function runReview(t: TestContext, world: World) {
@@ -137,6 +138,7 @@ async function runReview(t: TestContext, world: World) {
   const pages = world.events ?? [[]];
   let clock = 0;
   let eventReads = 0;
+  let commentReads = 0;
   const fetchImpl = async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       const { body } = JSON.parse(String(init.body)) as { body: string };
@@ -151,7 +153,11 @@ async function runReview(t: TestContext, world: World) {
       return Response.json({}, { status: 201 });
     }
     const { pathname, searchParams } = new URL(url);
-    if (pathname.endsWith("/comments")) return Response.json(comments);
+    if (pathname.endsWith("/comments")) {
+      commentReads += 1;
+      const stopped = world.commentsStop && commentReads > 1;
+      return Response.json(comments, { status: stopped ? 403 : 200 });
+    }
     assert.equal(pathname, "/repos/octo/repo/issues/1/events");
     eventReads += 1;
     if (eventReads <= (world.eventsFail ?? 0)) {
@@ -259,18 +265,16 @@ test("a result from before the base change doesn't count because the other revie
   );
 });
 
-test("a review that was already running at the base change is requested again", async (t) => {
-  const running = { minute: 20, status: "running" };
-  const run = await runReview(t, {
-    comments: [codexSummary(40, running)],
-    events: [[changed(30)]],
-  });
-  assert.deepEqual(run.posted, REQUESTS);
-  const started = await runReview(t, {
-    comments: [codexSummary(40, { ...running, minute: 35 })],
-    events: [[changed(30)]],
-  });
-  assert.deepEqual(started.posted, []);
+test("a review that is still running isn't requested again", async (t) => {
+  for (const minute of [20, 35]) {
+    const running = { minute, status: "running" };
+    const run = await runReview(t, {
+      comments: [codexSummary(40, running, {})],
+      events: [[changed(30)]],
+    });
+    assert.deepEqual(run.posted, []);
+    assert.deepEqual([run.code, run.security], ["skip", "pass"]);
+  }
 });
 
 for (const [name, newer] of [
@@ -318,6 +322,17 @@ test("a base change during the wait counts", async (t) => {
   assert.equal(run.eventReads, 2);
   assert.equal(run.baseChangedAt, at(53));
   assert.deepEqual([run.code, run.security], ["skip", "skip"]);
+});
+
+test("a base change counts when the wait ends early", async (t) => {
+  const world = {
+    comments: [codexSummary(20, { status: "running" }, {})],
+    commentsStop: true,
+  };
+  const before = await runReview(t, world);
+  assert.equal(before.security, "pass");
+  const after = await runReview(t, { ...world, lateEvents: [changed(30)] });
+  assert.equal(after.security, "skip");
 });
 
 test("the latest of several base changes counts, on every page", async (t) => {

@@ -275,15 +275,22 @@ export function evaluateCodexFallbackWaitStep(
     ),
   );
   const baseChangedAt = hasOpenFinding ? undefined : params.baseChangedAt;
-  const isCurrent = (lane: CodexFallbackWaitStage) =>
-    baseChangedAt === undefined || !states[0]?.outdated?.includes(lane);
   const state = states[0]?.state;
+  const unlessOutdated = (
+    lane: CodexFallbackWaitStage,
+    review: CodexStageReviewState | null | undefined,
+  ) =>
+    baseChangedAt !== undefined &&
+    review?.status !== "running" &&
+    states[0]?.outdated?.includes(lane)
+      ? undefined
+      : review;
   return decidePendingWaitAction({
     headSha,
     comments,
     baseChangedAt,
-    state: isCurrent("security-review") ? state?.security_review : undefined,
-    codeState: isCurrent("code-review") ? state?.code_review : undefined,
+    state: unlessOutdated("security-review", state?.security_review),
+    codeState: unlessOutdated("code-review", state?.code_review),
     needCodeReview: params.needCodeReview,
     needSecurityReview: params.needSecurityReview,
     elapsedMs: nonNegativeNumber(params.elapsedMs, 0),

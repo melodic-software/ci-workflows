@@ -232,9 +232,6 @@ export async function handleAwaitCodexFallback(
 
       if (decision.action === "done") {
         waitReason = decision.reason ?? "done";
-        if (polls > 1) {
-          await readBaseChangedAt(readParams, ctx.payloadFile, warn);
-        }
         done = true;
         break;
       }
@@ -268,6 +265,9 @@ export async function handleAwaitCodexFallback(
     }
   }
 
+  if (polls > 1) {
+    await readBaseChangedAt(readParams, ctx.payloadFile, warn);
+  }
   writeCommentsFile(commentsFile, comments);
   return formatWaitResult(waitReason, polls, requestsPosted, comments.length);
 }
