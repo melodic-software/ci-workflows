@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -8,7 +9,13 @@ const test = require("node:test");
 const {
   makeTemporaryDirectory,
 } = require("../../scripts/temporary-directories.cjs");
-const { LaneError, readConfig, verifyIsolation } = require("./lane.cjs");
+const {
+  LaneError,
+  legEnv,
+  readConfig,
+  verifyIsolation,
+} = require("./lane.cjs");
+const { legCommand } = require("./lane-stream.cjs");
 
 const root = makeTemporaryDirectory("run-claude-cli-hardening-");
 const cli = path.join(root, "claude");
@@ -116,4 +123,40 @@ test("verifyIsolation probes bubblewrap for the subprocess scrub even with the s
   assert.doesNotThrow(() =>
     verifyIsolation({ ...options, spawn: answer({ status: 0 }) }),
   );
+});
+
+test("a blocked leg gets the checkout's check tool directory as a working directory and runs a tool installed there", () => {
+  const workspace = path.join(root, "tool-workspace");
+  const toolBin = path.join(workspace, ".factory-check-tools", "bin");
+  fs.mkdirSync(toolBin, { recursive: true });
+  fs.writeFileSync(path.join(toolBin, "shfmt"), "#!/bin/sh\necho v3.14.1\n", {
+    mode: 0o755,
+  });
+  const stub = path.join(root, "claude-runs-shfmt");
+  fs.writeFileSync(stub, "#!/bin/sh\nexec shfmt --version\n", { mode: 0o755 });
+  const config = readConfig(
+    blockedEnv({
+      GITHUB_WORKSPACE: workspace,
+      LANE_ADD_DIRS: ".factory-check-tools",
+      LANE_CLI_PATH: stub,
+      RUNNER_TEMP: "/home/runner/work/_temp",
+    }),
+  );
+  const toolsDir = path.join(
+    fs.realpathSync(workspace),
+    ".factory-check-tools",
+  );
+  assert.deepEqual(config.addDirs, [toolsDir]);
+  const [command, args] = legCommand(config, []);
+  const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
+  assert.equal(settings.permissions.blockReadsOutsideWorkingDirectories, true);
+  assert.equal(args[args.indexOf("--add-dir") + 1], toolsDir);
+  const env = legEnv(
+    { PATH: `${toolBin}:/usr/bin:/bin` },
+    { leg: "api-key", value: "key-value-for-tests-1234", name: "primary" },
+    config,
+  );
+  const run = spawnSync(command, args, { encoding: "utf8", env });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), "v3.14.1");
 });

@@ -2,6 +2,23 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+runtime_root="${RUNNER_TEMP:-/tmp}/ci-workflows"
+if [[ -n "${FACTORY_CHECK_TOOLS_DIR:-}" ]]; then
+  install -d -m 0755 -- "$FACTORY_CHECK_TOOLS_DIR"
+  runtime_root="$(cd "$FACTORY_CHECK_TOOLS_DIR" && pwd -P)"
+  work_tree="$(cd "$(git -C "$runtime_root" rev-parse --show-toplevel)" && pwd -P)"
+  relative_dir="${runtime_root#"$work_tree"/}"
+  if [[ "$relative_dir" == "$runtime_root" ]]; then
+    echo "::error::FACTORY_CHECK_TOOLS_DIR must be a subdirectory of the checkout, got '$FACTORY_CHECK_TOOLS_DIR'." >&2
+    exit 1
+  fi
+  exclude_file="$(git -C "$work_tree" rev-parse --path-format=absolute --git-path info/exclude)"
+  install -d -m 0755 -- "$(dirname -- "$exclude_file")"
+  if [[ ! -f "$exclude_file" ]] || ! grep -Fqx -- "/$relative_dir/" "$exclude_file"; then
+    printf '/%s/\n' "$relative_dir" >>"$exclude_file"
+  fi
+fi
+
 raw_tools="${FACTORY_CHECK_TOOLS:-}"
 if [[ -z "${raw_tools//[[:space:]]/}" || "$raw_tools" == "[]" ]]; then
   exit 0
@@ -10,7 +27,6 @@ fi
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 actions_root="$(cd "$action_dir/.." && pwd)"
 installer="$actions_root/_shared/install-release.sh"
-runtime_root="${RUNNER_TEMP:-/tmp}/ci-workflows"
 bin_dir="$runtime_root/bin"
 cache_root="${RUNNER_TEMP:-/tmp}/ci-workflows-release-cache"
 pytest_version="9.2.0"
@@ -166,7 +182,7 @@ install_ruff_tool() {
   if command -v uv >/dev/null 2>&1; then
     (
       cd "$work"
-      UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "ruff==${version}"
+      UV_TOOL_DIR="$runtime_root/uv-tools" UV_PYTHON_INSTALL_DIR="$runtime_root/uv-python" UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "ruff==${version}"
     )
     append_github_path "$bin_dir"
     return 0
@@ -250,7 +266,7 @@ install_pytest_tool() {
   if command -v uv >/dev/null 2>&1; then
     (
       cd "$work"
-      UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "pytest==${pytest_version}"
+      UV_TOOL_DIR="$runtime_root/uv-tools" UV_PYTHON_INSTALL_DIR="$runtime_root/uv-python" UV_TOOL_BIN_DIR="$bin_dir" uv tool install --quiet "pytest==${pytest_version}"
     )
     append_github_path "$bin_dir"
     return 0

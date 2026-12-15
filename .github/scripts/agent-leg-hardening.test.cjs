@@ -3,8 +3,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
@@ -47,4 +49,205 @@ test("review-pull-request.yml no longer declares the ignored block-outside-reads
     Object.hasOwn(review.on.workflow_call.inputs, "block-outside-reads"),
     false,
   );
+});
+
+const TOOLS_REQUESTED =
+  "inputs.tools-to-install != '' && inputs.tools-to-install != '[]'";
+
+function agentLegSteps() {
+  return readWorkflow("_agent-leg.yml").jobs["run-agent-leg"].steps;
+}
+
+test("_agent-leg.yml installs requested check tools in the checkout and opens that directory to the leg only when tools are requested", () => {
+  const steps = agentLegSteps();
+  const ensure = steps.find((s) => s.name === "Ensure requested check tools");
+  assert.equal(ensure.if, `\${{ ${TOOLS_REQUESTED} }}`);
+  assert.match(
+    ensure.env.FACTORY_CHECK_TOOLS_DIR,
+    /^\$\{\{ github\.workspace \}\}\/\.factory-check-tools$/u,
+  );
+  const leg = steps.find((s) => s.id === "agent-claude");
+  assert.equal(
+    leg.with["add-dirs"],
+    `\${{ ${TOOLS_REQUESTED} && '.factory-check-tools' || '' }}`,
+  );
+});
+
+function git(cwd, ...args) {
+  const run = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_AUTHOR_NAME: "test",
+      GIT_AUTHOR_EMAIL: "test@example.invalid",
+      GIT_COMMITTER_NAME: "test",
+      GIT_COMMITTER_EMAIL: "test@example.invalid",
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout.trim();
+}
+
+test("check tools installed in the checkout never reach the exported workspace patch", () => {
+  const root = makeTemporaryDirectory("agent-leg-tools-");
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  git(repo, "init", "--quiet");
+  fs.writeFileSync(path.join(repo, "tracked.txt"), "before\n");
+  git(repo, "add", "tracked.txt");
+  git(repo, "commit", "--quiet", "-m", "base");
+  const baseSha = git(repo, "rev-parse", "HEAD");
+
+  const toolsDir = path.join(repo, ".factory-check-tools");
+  const script = path.join(
+    REPO_ROOT,
+    ".github",
+    "actions",
+    "run-factory-core",
+    "install-check-tools.sh",
+  );
+  for (let pass = 0; pass < 2; pass += 1) {
+    const install = spawnSync("bash", [script], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        FACTORY_CHECK_TOOLS_DIR: toolsDir,
+        FACTORY_CHECK_TOOLS: "[]",
+      },
+    });
+    assert.equal(install.status, 0, install.stderr);
+  }
+  const exclude = fs.readFileSync(
+    path.join(repo, ".git", "info", "exclude"),
+    "utf8",
+  );
+  assert.equal(
+    exclude.split("\n").filter((line) => line === "/.factory-check-tools/")
+      .length,
+    1,
+  );
+
+  fs.mkdirSync(path.join(toolsDir, "bin"), { recursive: true });
+  fs.writeFileSync(path.join(toolsDir, "bin", "shfmt"), "#!/bin/sh\n", {
+    mode: 0o755,
+  });
+  fs.writeFileSync(path.join(repo, "tracked.txt"), "after\n");
+  fs.writeFileSync(path.join(repo, "added.txt"), "new\n");
+
+  const exportStep = agentLegSteps().find((s) => s.id === "export-patch");
+  const output = path.join(root, "github-output");
+  const run = spawnSync("bash", ["-c", exportStep.run], {
+    cwd: repo,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      LANE: "work",
+      LEG_ID: "primary",
+      RUN_ATTEMPT: "1",
+      BASE_SHA: baseSha,
+      RUNNER_TEMP: root,
+      GITHUB_OUTPUT: output,
+    },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const patchPath = fs
+    .readFileSync(output, "utf8")
+    .match(/^artifact-path=(.+)$/mu)[1];
+  const patch = fs.readFileSync(patchPath, "utf8");
+  assert.match(patch, /^diff --git a\/added\.txt b\/added\.txt$/mu);
+  assert.match(patch, /^diff --git a\/tracked\.txt b\/tracked\.txt$/mu);
+  assert.doesNotMatch(patch, /factory-check-tools/u);
+});
+
+test("install-check-tools.sh refuses a tool directory outside the checkout", () => {
+  const root = makeTemporaryDirectory("agent-leg-tools-outside-");
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  git(repo, "init", "--quiet");
+  const install = spawnSync(
+    "bash",
+    [
+      path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "run-factory-core",
+        "install-check-tools.sh",
+      ),
+    ],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        FACTORY_CHECK_TOOLS_DIR: repo,
+        FACTORY_CHECK_TOOLS: "[]",
+      },
+    },
+  );
+  assert.equal(install.status, 1);
+  assert.match(install.stderr, /must be a subdirectory of the checkout/u);
+});
+
+test("install-check-tools.sh keeps uv tool environments and Python inside the checkout's tool directory", () => {
+  const root = makeTemporaryDirectory("agent-leg-tools-uv-");
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  git(repo, "init", "--quiet");
+  const fakeBin = path.join(root, "bin");
+  fs.mkdirSync(fakeBin);
+  for (const tool of [
+    "bash",
+    "awk",
+    "grep",
+    "dirname",
+    "git",
+    "install",
+    "mktemp",
+    "rm",
+    "mkdir",
+  ]) {
+    const resolved = spawnSync("bash", ["-c", `command -v ${tool}`], {
+      encoding: "utf8",
+    }).stdout.trim();
+    fs.symlinkSync(resolved, path.join(fakeBin, tool));
+  }
+  const record = path.join(root, "uv-env");
+  fs.writeFileSync(
+    path.join(fakeBin, "uv"),
+    `#!/bin/sh\nprintf '%s\\n' "$UV_TOOL_DIR" "$UV_PYTHON_INSTALL_DIR" "$UV_TOOL_BIN_DIR" >"${record}"\n`,
+    { mode: 0o755 },
+  );
+  const toolsDir = path.join(repo, ".factory-check-tools");
+  const install = spawnSync(
+    path.join(fakeBin, "bash"),
+    [
+      path.join(
+        REPO_ROOT,
+        ".github",
+        "actions",
+        "run-factory-core",
+        "install-check-tools.sh",
+      ),
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: fakeBin,
+        RUNNER_TEMP: root,
+        FACTORY_CHECK_TOOLS_DIR: toolsDir,
+        FACTORY_CHECK_TOOLS: '["ruff"]',
+      },
+    },
+  );
+  assert.equal(install.status, 0, install.stderr);
+  const realTools = fs.realpathSync(toolsDir);
+  assert.deepEqual(fs.readFileSync(record, "utf8").trim().split("\n"), [
+    path.join(realTools, "uv-tools"),
+    path.join(realTools, "uv-python"),
+    path.join(realTools, "bin"),
+  ]);
 });

@@ -287,6 +287,7 @@ jobs:
         uses: $/.github/actions/run-factory-core
         env:
           FACTORY_CHECK_TOOLS: ${{ inputs.tools-to-install }}
+          FACTORY_CHECK_TOOLS_DIR: ${{ github.workspace }}/.factory-check-tools
         with:
           command: ensure-check-tools
           write-summary: 'false'
@@ -346,6 +347,7 @@ jobs:
           tools: ${{ inputs.tools }}
           sandbox: ${{ inputs.sandbox }}
           block-outside-reads: 'true'
+          add-dirs: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' && '.factory-check-tools' || '' }}
           otel-receiver: ${{ inputs.otel-receiver }}
           cli-version: ${{ inputs.cli-version }}
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}
