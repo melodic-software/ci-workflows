@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
@@ -49,7 +50,7 @@ export function countPushFailuresForHead(comments, headSha) {
 }
 
 export function sanitizeFallback(value, maxLen) {
-  return String(value || "")
+  return redactSensitiveTokens(String(value || ""))
     .replace(/[\r\n]+/gu, " ")
     .replace(/`/gu, "'")
     .replace(/@/gu, "@\u200B")

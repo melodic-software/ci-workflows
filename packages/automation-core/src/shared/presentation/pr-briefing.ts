@@ -2,6 +2,9 @@ import { normalizeEmDashes, sanitizeInlineText } from "./sanitizer.ts";
 
 export const MAX_PR_BRIEFING_LINES = 40;
 const CLOSING_LINE_RESERVE = 2;
+/** A GitHub closing keyword followed by an issue or pull request reference. */
+const CLOSING_KEYWORD =
+  /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b(?=[^\w\n]{0,20}(?:#\d|gh-\d|[\w.-]{1,100}\/[\w.-]{1,100}#\d|https?:\/\/[^\s/]{1,100}\/[^\s/]{1,100}\/[^\s/]{1,100}\/(?:issues|pull)\/\d))/giu;
 
 export interface PrBriefingInput {
   readonly summaryLines: readonly string[];
@@ -13,6 +16,14 @@ export interface PrBriefingInput {
   readonly followUps?: readonly string[];
   readonly notVerified?: readonly string[];
   readonly maxLines?: number;
+}
+
+/** Clean one line of text. Only `closingRefs` may close an issue, so split closing keywords. */
+function cleanLine(line: string): string {
+  return sanitizeInlineText(line).replaceAll(
+    CLOSING_KEYWORD,
+    (word) => `${word[0]}\u200B${word.slice(1)}`,
+  );
 }
 
 function formatClosingKeywords(
@@ -34,10 +45,7 @@ function buildSection(
   if (bullets === undefined || bullets.length === 0) {
     return [];
   }
-  return [
-    `## ${heading}`,
-    ...bullets.map((line) => `- ${sanitizeInlineText(line)}`),
-  ];
+  return [`## ${heading}`, ...bullets.map((line) => `- ${cleanLine(line)}`)];
 }
 
 function buildRelatedSection(
@@ -50,7 +58,7 @@ function buildRelatedSection(
     items.push(closingLine);
   }
   for (const note of notes) {
-    const cleaned = sanitizeInlineText(note);
+    const cleaned = cleanLine(note);
     if (cleaned.length > 0) {
       items.push(`- ${cleaned}`);
     }

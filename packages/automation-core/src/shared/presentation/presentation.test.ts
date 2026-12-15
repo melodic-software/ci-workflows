@@ -320,3 +320,36 @@ test("renderStickyCard bounds the body under the GitHub comment limit and marks 
     assert.ok(long.isWellFormed());
   }
 });
+
+for (const text of [
+  "Fixes #12",
+  "resolved: acme/demo#34",
+  "It closes **#12**",
+  "close GH-12",
+  "Fix https://github.com/acme/demo/issues/12",
+]) {
+  test(`renderPrBriefing closes no issue named in its text: ${text}`, () => {
+    const briefing = renderPrBriefing({
+      summaryLines: [text],
+      fixLines: [text],
+      verificationLines: [text],
+      relatedNotes: [text],
+    });
+    assert.doesNotMatch(
+      briefing,
+      /\b(?:closes?|fix(?:es)?|resolved)[:*\s]+\S*\d/iu,
+    );
+    assert.equal(briefing.replaceAll("\u200B", "").split(text).length, 5);
+  });
+}
+
+test("renderPrBriefing keeps its own closing references and plain text", () => {
+  const briefing = renderPrBriefing({
+    summaryLines: ["Fixes a typo in section 12"],
+    fixLines: ["Closed the file handle"],
+    verificationLines: ["See #12"],
+    closingRefs: ["#42"],
+  });
+  assert.match(briefing, /^Closes #42$/mu);
+  assert.ok(!briefing.includes("\u200B"));
+});
