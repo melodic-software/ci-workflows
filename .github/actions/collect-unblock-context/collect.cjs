@@ -10,6 +10,10 @@ const FAILING_CONCLUSIONS = new Set([
   "action_required",
 ]);
 const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
+const REVIEW_CHECK_NAME_RE =
+  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec) \/ .+)$/u;
+const CHECKS_PER_PAGE = 100;
+const MAX_CHECK_PAGES = 10;
 const MAX_ENRICHED_CHECKS = 5;
 const MAX_LOG_BYTES = 65536;
 const MIN_ANNOTATION_CHARS_TO_SKIP_LOG = 200;
@@ -114,15 +118,34 @@ function decodeLogPayload(data) {
   return "";
 }
 
+async function listCheckRuns({ github, repo, core, headSha }) {
+  const checkRuns = [];
+  for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
+    const { data } = await github.rest.checks.listForRef({
+      ...repo,
+      ref: headSha,
+      per_page: CHECKS_PER_PAGE,
+      page,
+    });
+    const pageRuns = data.check_runs || [];
+    checkRuns.push(...pageRuns);
+    if (pageRuns.length < CHECKS_PER_PAGE) return checkRuns;
+  }
+  core.info(`Read the first ${checkRuns.length} check runs of ${headSha}.`);
+  return checkRuns;
+}
+
+/**
+ * Failed checks of the head commit, with logs for the first few that need one.
+ * Jobs that only report a review come last: the review itself reaches the
+ * worker as findings and threads.
+ */
 async function collectFailingChecks({ github, repo, core, headSha }) {
-  const checksRes = await github.rest.checks.listForRef({
-    ...repo,
-    ref: headSha,
-    per_page: 100,
-  });
-  const rawFailed = (checksRes.data.check_runs || []).filter((check) =>
-    FAILING_CONCLUSIONS.has(String(check.conclusion || "")),
-  );
+  const isReviewCheck = (check) =>
+    REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
+  const rawFailed = (await listCheckRuns({ github, repo, core, headSha }))
+    .filter((check) => FAILING_CONCLUSIONS.has(String(check.conclusion || "")))
+    .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
   let enrichedCount = 0;
   const failingChecks = [];
 
