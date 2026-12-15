@@ -291,7 +291,7 @@ test("decodeLogPayload and inferPipelineOutcome handle all payload types and fal
   assert.equal(
     inferPipelineOutcome({
       inputPipelineOutcome: " HOLD ",
-      failingChecks: [{ name: "Factory PR Pipeline" }],
+      failingChecks: [{ name: "Automation PR Pipeline" }],
       reviewFindings: [],
     }),
     "hold",
@@ -299,7 +299,7 @@ test("decodeLogPayload and inferPipelineOutcome handle all payload types and fal
   assert.equal(
     inferPipelineOutcome({
       inputPipelineOutcome: "",
-      failingChecks: [{ name: "Factory PR Pipeline" }],
+      failingChecks: [{ name: "Automation PR Pipeline" }],
       reviewFindings: [],
     }),
     "fail",
@@ -364,11 +364,11 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
         return [
           {
             user: { type: "Bot", login: "github-actions[bot]" },
-            body: "<!-- factory-unblock-round: 1 -->",
+            body: "<!-- automation-unblock-round: 1 -->",
           },
           {
             user: { type: "User", login: "attacker" },
-            body: "<!-- factory-unblock-round: 99 -->",
+            body: "<!-- automation-unblock-round: 99 -->",
           },
         ];
       }
@@ -477,7 +477,7 @@ test("collect-unblock-context composite action stays thin, env-bound, and free o
     REPO_ROOT,
     ".github",
     "workflows",
-    "factory-pr-pipeline-unblock.yml",
+    "unblock-pull-request.yml",
   );
   const actionPath = path.join(
     REPO_ROOT,
@@ -496,7 +496,7 @@ test("collect-unblock-context composite action stays thin, env-bound, and free o
 
   const wfDoc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
   const fetchStep = wfDoc.jobs["resolve-unblock"].steps.find(
-    (s) => s.id === "fetch",
+    (s) => s.id === "collect",
   );
   assert.equal(fetchStep?.uses, "$/.github/actions/collect-unblock-context");
   assert.equal(fetchStep?.with?.script, undefined);

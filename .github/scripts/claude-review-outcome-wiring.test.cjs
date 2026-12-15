@@ -27,7 +27,7 @@ test("lane discovery finds the outcome composite's consumers", () => {
     `expected at least the review lane, found: ${LANES.join(", ")}`,
   );
   assert.ok(
-    LANES.includes("_agent-leg.yml"),
+    LANES.includes("_execute-agent.yml"),
     `known consumer missing from discovery: ${LANES.join(", ")}`,
   );
 });

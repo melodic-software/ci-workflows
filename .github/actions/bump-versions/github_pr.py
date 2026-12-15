@@ -21,26 +21,19 @@ MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
 LANE_AUTHOR = "github-actions[bot]"
-PIPELINE_VERDICT_MARKER = "<!-- factory-pr-pipeline-verdict -->"
 AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->"
-PIPELINE_VERDICT_MARKERS = frozenset(
-    {AUTOMATION_VERDICT_MARKER, PIPELINE_VERDICT_MARKER}
-)
+PIPELINE_VERDICT_MARKERS = frozenset({AUTOMATION_VERDICT_MARKER})
 PIPELINE_VERDICT_META_PAIRS = {
     AUTOMATION_VERDICT_MARKER: re.compile(
         r"^<!-- automation-review-pull-request:v1 ([^\n]+) -->$"
     ),
-    PIPELINE_VERDICT_MARKER: re.compile(
-        r"^<!-- factory-pr-pipeline-verdict:v1 ([^\n]+) -->$"
-    ),
 }
 PIPELINE_VERDICT_META_RE = re.compile(
-    r"^<!-- (?:automation-review-pull-request|factory-pr-pipeline-verdict):v1 ([^\n]+) -->$"
+    r"^<!-- automation-review-pull-request:v1 ([^\n]+) -->$"
 )
 PRE_AI_PROVENANCES = frozenset(
     {
         "automation-off-deterministic",
-        "factory-off-deterministic",
         "degraded-deterministic",
     }
 )
@@ -211,8 +204,8 @@ def unreviewed_lanes(
 ) -> list[str]:
     """The AI review lanes without a clean, complete verdict on ``sha`` of the pull request.
 
-    Counts either a Factory PR Pipeline sticky verdict comment by LANE_AUTHOR opening with
-    ``<!-- factory-pr-pipeline-verdict -->`` and ``<!-- factory-pr-pipeline-verdict:v1 ... -->``
+    Counts either an automation pull-request review sticky verdict comment by LANE_AUTHOR opening with
+    ``<!-- automation-review-pull-request -->`` and ``<!-- automation-review-pull-request:v1 ... -->``
     showing ``outcome=pass``, zero findings, and non-degraded provenance for ``sha``, or a
     legacy pr-review-cli ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` comment
     whose status line reads ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``.

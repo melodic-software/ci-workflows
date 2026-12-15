@@ -168,7 +168,7 @@ async function prepareBatchSimplifyContext({
   };
 }
 
-/** Collect lifecycle-agnostic simplification targets/window without `findings-buffer`. */
+/** Collect lifecycle-agnostic simplification targets and change window. */
 export async function prepareSimplifyContext({
   github,
   context,

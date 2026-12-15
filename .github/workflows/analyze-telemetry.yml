@@ -61,9 +61,8 @@ jobs:
   analyze-telemetry:
     name: Analyze Telemetry
     if: >-
-      ${{ (vars.AUTOMATION_LANES_ENABLED == 'true' || vars.FACTORY_LANES_ENABLED == 'true')
-      && (!(vars.AUTOMATION_LANES_REPO_ENABLED || vars.FACTORY_LANES_REPO_ENABLED)
-          || (vars.AUTOMATION_LANES_REPO_ENABLED == 'true' || vars.FACTORY_LANES_REPO_ENABLED == 'true')) }}
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none

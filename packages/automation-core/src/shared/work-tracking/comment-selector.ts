@@ -1,5 +1,5 @@
 import {
-  dualReadStickyMarker,
+  readStickyMarker,
   type StickyMarkerMatch,
   sanitizeBoundedWorkItemComment,
 } from "#shared/presentation/index.ts";
@@ -88,8 +88,8 @@ export function selectWorkItemComments(
 }
 
 /**
- * Locate the newest trusted sticky status comment for a capability,
- * dual-reading both `<!-- automation-<capability> -->` and legacy `<!-- factory-* -->`.
+ * Locate the newest trusted sticky status comment for a capability using
+ * canonical `<!-- automation-<capability> -->` markers.
  */
 export function findLatestStickyWorkComment(
   comments: readonly WorkItemComment[],
@@ -110,7 +110,7 @@ export function findLatestStickyWorkComment(
     if (!isTrustedActor(actor, options)) {
       continue;
     }
-    const marker = dualReadStickyMarker(comment.body, capability);
+    const marker = readStickyMarker(comment.body, capability);
     if (marker.found) {
       return { comment, marker };
     }
@@ -118,7 +118,7 @@ export function findLatestStickyWorkComment(
   return undefined;
 }
 
-/** Find the newest trusted triage sticky comment (dual-reading `work-triage` + legacy intake/dossier). */
+/** Find the newest trusted triage sticky comment (`work-triage`). */
 export function findTrustedTriageComment(
   comments: readonly WorkItemComment[],
   options: ActorTrustOptions = {},

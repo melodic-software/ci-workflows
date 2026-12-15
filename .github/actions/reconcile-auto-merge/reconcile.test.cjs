@@ -83,6 +83,7 @@ test("fetchState writes normalized payload JSON from GraphQL PR state", async ()
     number: 42,
   });
   assert.match(calls[0].query, /pullRequest\(number:\s*\$number\)/u);
+  assert.match(calls[0].query, /\bmergeable\b/u);
   const written = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
   assert.deepEqual(written, {
     mergeEnabled: true,
@@ -286,5 +287,131 @@ test("enqueue, merge, dequeue, and disarm write failure summary and rethrow on e
     assert.equal(summaries.length, 1);
     assert.equal(summaries[0].heading.text, expectedHeading);
     assert.deepEqual(summaries[0].table[1], ["`failed`", "boom err"]);
+  }
+});
+
+test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue, and merge mutations", async () => {
+  const { executeCommand } = await import("../run-automation-core/cli.ts");
+  const repoRoot = path.resolve(__dirname, "../../..");
+  const headSha = "c".repeat(40);
+
+  for (const scenario of [
+    {
+      name: "arm when BLOCKED",
+      mergeStateStatus: "BLOCKED",
+      mergeQueue: null,
+      flag: "should-enable",
+      fn: "arm",
+      mutationPattern: /enablePullRequestAutoMerge/u,
+      expectedStatus: "armed",
+      graphqlReply: {
+        enablePullRequestAutoMerge: {
+          pullRequest: {
+            id: "PR_rt",
+            autoMergeRequest: { enabledAt: "2026-12-15T10:00:00Z" },
+          },
+        },
+      },
+    },
+    {
+      name: "enqueue when CLEAN with merge queue",
+      mergeStateStatus: "CLEAN",
+      mergeQueue: { id: "MQ_rt" },
+      flag: "should-enqueue",
+      fn: "enqueue",
+      mutationPattern: /enqueuePullRequest/u,
+      expectedStatus: "enqueued",
+      graphqlReply: {
+        enqueuePullRequest: { mergeQueueEntry: { id: "MQE_rt" } },
+      },
+    },
+    {
+      name: "merge when CLEAN without merge queue",
+      mergeStateStatus: "CLEAN",
+      mergeQueue: null,
+      flag: "should-merge",
+      fn: "merge",
+      mutationPattern: /mergePullRequest/u,
+      expectedStatus: "merged",
+      graphqlReply: {
+        mergePullRequest: { pullRequest: { id: "PR_rt", merged: true } },
+      },
+    },
+  ]) {
+    const dir = makeTemporaryDirectory("reconcile-roundtrip-");
+    const payloadFile = path.join(dir, "payload.json");
+    await reconcile.fetchState({
+      github: {
+        async graphql() {
+          return {
+            repository: {
+              pullRequest: {
+                id: "PR_rt",
+                state: "OPEN",
+                isDraft: false,
+                isCrossRepository: false,
+                headRefOid: headSha,
+                mergeable: "MERGEABLE",
+                mergeStateStatus: scenario.mergeStateStatus,
+                isInMergeQueue: false,
+                mergeQueue: scenario.mergeQueue,
+                headRepository: {
+                  nameWithOwner: "melodic-software/ci-workflows",
+                },
+                baseRepository: {
+                  nameWithOwner: "melodic-software/ci-workflows",
+                },
+                autoMergeRequest: null,
+                labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+                reviewThreads: {
+                  totalCount: 0,
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [],
+                },
+              },
+            },
+          };
+        },
+      },
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      env: {
+        PR_NUMBER: "42",
+        MERGE_ENABLED: "true",
+        PIPELINE_OUTCOME: "pass",
+        VERIFY_HOLD: "false",
+        HEAD_SHA: headSha,
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+
+    const evalRes = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: repoRoot,
+      payloadFile,
+    });
+    assert.equal(evalRes.outputs[scenario.flag], "true", scenario.name);
+
+    const seen = [];
+    const { core, outputs } = createFakeCore();
+    await reconcile[scenario.fn]({
+      github: {
+        async graphql(query, variables) {
+          seen.push({ query, variables });
+          return scenario.graphqlReply;
+        },
+      },
+      core,
+      env: {
+        PR_NUMBER: "42",
+        HEAD_SHA: headSha,
+        MUTATION_INPUT: evalRes.outputs["mutation-input-json"],
+      },
+    });
+    assert.equal(outputs["auto-merge-status"], scenario.expectedStatus);
+    assert.match(seen[0].query, scenario.mutationPattern);
+    assert.deepEqual(seen[0].variables, {
+      pullRequestId: "PR_rt",
+      expectedHeadOid: headSha,
+    });
   }
 });

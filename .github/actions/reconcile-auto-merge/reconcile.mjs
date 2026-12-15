@@ -6,7 +6,7 @@ const FETCH_STATE_QUERY = `
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
         id state isDraft isCrossRepository headRefOid
-        mergeStateStatus isInMergeQueue
+        mergeable mergeStateStatus isInMergeQueue
         mergeQueue { id }
         headRepository { nameWithOwner }
         baseRepository { nameWithOwner }

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 use_metered="false"
-if [[ "${KEY_EXHAUSTED:-false}" != "true" ]] && [[ "${METERED_ON:-}" == "true" || (-z "${METERED_ON:-}" && -n "${LEGACY_API_OFF:-}" && "${LEGACY_API_OFF}" != "true") ]]; then
+if [[ "${METERED_ON:-}" == "true" ]]; then
   use_metered="true"
 fi
 

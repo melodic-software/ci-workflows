@@ -23,7 +23,6 @@ export {
   DEFAULT_CONFIG_PATH,
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   DEFAULT_STAGE_ROUTING,
-  LEGACY_FACTORY_CONFIG_PATH,
 } from "./defaults.ts";
 export { parseExecutionSeam } from "./execution-seam-parser.ts";
 export {

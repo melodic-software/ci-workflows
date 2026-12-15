@@ -356,7 +356,7 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
           GITHUB_OUTPUT: outputPath,
           TOKENS: "github-token",
           GITHUB_WORKFLOW_REF:
-            "acme/repo/.github/workflows/_factory-gate.yml@refs/heads/main",
+            "acme/repo/.github/workflows/verify-trigger.yml@refs/heads/main",
           GITHUB_JOB: "verify-trigger",
           GITHUB_RUN_ID: RUN_ID,
           GITHUB_RUN_ATTEMPT: "1",

@@ -132,9 +132,6 @@ outputs:
   should-normalize:
     description: "`true` when push-work body normalization should run."
     value: ${{ steps.bash.outputs.should-normalize }}
-  findings-buffered:
-    description: Count of findings buffered during simplify replenishment.
-    value: ${{ steps.bash.outputs.findings-buffered }}
   pivot:
     description: "`true` when an existing-fix pivot was detected."
     value: ${{ steps.js.outputs.pivot }}

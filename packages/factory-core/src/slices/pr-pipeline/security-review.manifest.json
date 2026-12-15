@@ -1,9 +1,0 @@
-{
-  "$schema": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/prompt-manifest.v1.schema.json",
-  "schemaVersion": 1,
-  "lane": "security-review",
-  "effect": "read",
-  "outputSchema": "packages/factory-core/src/slices/pr-pipeline/security-review.schema.json",
-  "maxBytes": 2816,
-  "requireRunProvenEvidence": false
-}

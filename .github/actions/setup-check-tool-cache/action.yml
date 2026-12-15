@@ -1,7 +1,7 @@
 name: Setup Check Tool Cache
 description: >-
   Restore or save the shared verified release-asset and tool cache for
-  `factory-checks.yml`, keyed by runner OS, architecture, and pinned tool
+  `run-checks.yml`, keyed by runner OS, architecture, and pinned tool
   version/SHA-256 manifests.
 
 inputs:
