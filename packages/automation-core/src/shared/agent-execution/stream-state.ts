@@ -14,7 +14,7 @@ export interface ParsedStreamResult {
   readonly canonicalEvents: readonly CanonicalTranscriptEvent[];
   readonly finalText: string;
   readonly structuredOutput?: unknown;
-  /** The CLI refused the last document the agent submitted. */
+  /** The last result for a document the agent submitted was a refusal. */
   readonly documentRefused?: boolean | undefined;
   readonly usage: AgentUsage;
   readonly turnsUsed: number;

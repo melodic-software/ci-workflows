@@ -57,7 +57,7 @@ function recordClaudeAssistantBlock(
   }
 }
 
-/** Tracks whether the CLI refused the last document the main agent submitted. */
+/** Tracks whether the last result for a document of the main agent was a refusal. */
 function recordDocumentCalls(
   state: MutableParseState,
   obj: Record<string, unknown>,

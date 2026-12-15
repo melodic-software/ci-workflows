@@ -21,8 +21,11 @@ export function zeroTurnErrorLines(params: {
 export function refusedThenStoppedWarning(
   failureClass: string | undefined,
   handoffReason: string,
+  handoff: boolean,
 ): string {
-  return failureClass === "schema-invalid" && handoffReason !== ""
-    ? `::warning::the structured output was refused, then the leg stopped (${handoffReason}); re-run all jobs after the limit resets\n`
-    : "";
+  if (failureClass !== "schema-invalid" || handoffReason === "") return "";
+  const next = handoff
+    ? "the second credential runs next"
+    : "re-run all jobs once usage is available again";
+  return `::warning::the structured output was refused, then the leg stopped (${handoffReason}); ${next}\n`;
 }

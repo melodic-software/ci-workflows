@@ -344,7 +344,7 @@ async function handleInvokeAgentAdapter(
   }
   const { failureClass } = report.runResult;
   process.stderr.write(
-    legLog.refusedThenStoppedWarning(failureClass, handoffReason),
+    legLog.refusedThenStoppedWarning(failureClass, handoffReason, handoff),
   );
 
   return formatAdapterResult({

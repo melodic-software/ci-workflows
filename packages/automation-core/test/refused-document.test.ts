@@ -201,6 +201,12 @@ for (const [limit, stop, handoffReason] of [
   }
 }
 
+test("a document refused after an accepted one counts", async () => {
+  const events = [...ACCEPTED, ...REFUSED, RATE_LIMIT];
+  const report = await runLeg("code-review", events, 1);
+  assert.equal(report.runResult.failureClass, "schema-invalid");
+});
+
 test("a refused document changes no other outcome", async () => {
   const work = await runLeg("work-implementation", [...REFUSED, RATE_LIMIT], 1);
   assert.equal(work.runResult.failureClass, "rate-limit");

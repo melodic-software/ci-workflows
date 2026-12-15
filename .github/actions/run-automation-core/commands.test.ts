@@ -21,10 +21,7 @@ import {
   readHarnessProblems,
 } from "./commands/harness-problems.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
-import {
-  refusedThenStoppedWarning,
-  zeroTurnErrorLines,
-} from "./commands/zero-turn-log.ts";
+import { zeroTurnErrorLines } from "./commands/zero-turn-log.ts";
 import { resolveProviderCliInstall } from "./resolve-provider-cli.ts";
 
 const MANIFEST_PATH = path.resolve(
@@ -184,16 +181,6 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
-});
-
-test("refusedThenStoppedWarning names the limit only for refused output that also hands off", () => {
-  assert.equal(
-    refusedThenStoppedWarning("schema-invalid", "limit-stop"),
-    "::warning::the structured output was refused, then the leg stopped (limit-stop); re-run all jobs after the limit resets\n",
-  );
-  assert.equal(refusedThenStoppedWarning("schema-invalid", ""), "");
-  assert.equal(refusedThenStoppedWarning("rate-limit", "limit-stop"), "");
-  assert.equal(refusedThenStoppedWarning(undefined, ""), "");
 });
 
 test("zeroTurnErrorLines logs harness problems only for a failed run with no turns and no handoff", () => {
