@@ -585,6 +585,7 @@ jobs:
       effort: ${{ needs.resolve-pr-context.outputs.spec-effort }}
       max-turns: ${{ needs.resolve-pr-context.outputs.spec-max-turns }}
       permission-mode: dontAsk
+      tools: "Read\nGrep\nGlob\nBash"
       allowed-tools: "Read\nGrep\nGlob\nBash"
       disallowed-tools: "Edit\nWrite\nWebFetch\nWebSearch"
       block-outside-reads: true
