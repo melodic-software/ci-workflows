@@ -267,7 +267,7 @@ export async function handleAwaitCodexFallback(
       break;
     }
   }
-  if (needSecurityReview && (payload.securitySensitive ?? true)) {
+  if (payload.runSecurityReview && (payload.securitySensitive ?? true)) {
     const unread = await recordCodexSecurityFinding({
       read: readParams,
       payloadFile: ctx.payloadFile,

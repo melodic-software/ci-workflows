@@ -39,9 +39,10 @@ const reduce = new Map(PR_VERDICT_COMMANDS).get("reduce-pr-verdicts");
 
 interface World {
   readonly findings?: readonly (readonly object[])[];
-  readonly status?: number;
+  readonly failedReads?: number;
   readonly nextHost?: string;
   readonly payload?: object;
+  readonly ownReview?: boolean;
 }
 
 async function runReview(t: TestContext, world: World) {
@@ -68,6 +69,7 @@ async function runReview(t: TestContext, world: World) {
         partitions: [{ id: "01", partitionId: "p01" }],
       },
       commentsFile: path.join(dir, "comments.json"),
+      structuredOutputsDir: dir,
       codeLegOutcomes: LIMIT,
       securityLegOutcomes: LIMIT,
       isSameRepo: true,
@@ -75,6 +77,22 @@ async function runReview(t: TestContext, world: World) {
       ...world.payload,
     }),
   );
+  if (world.ownReview) {
+    writeFileSync(
+      path.join(
+        dir,
+        "automation-structured-output-security-review-p01-primary-1.json",
+      ),
+      JSON.stringify({
+        partition_id: "p01",
+        head_sha: HEAD_SHA,
+        coverage_mode: "full",
+        files_reviewed: [],
+        verdict: "pass",
+        findings: [],
+      }),
+    );
+  }
   const pages = world.findings ?? [[]];
   let reads = 0;
   const fetchImpl = async (url: string) => {
@@ -85,7 +103,7 @@ async function runReview(t: TestContext, world: World) {
     reads += 1;
     const page = Number(searchParams.get("page") ?? 1);
     return Response.json(pages[page - 1] ?? [], {
-      status: world.status ?? 200,
+      status: reads > (world.failedReads ?? 0) ? 200 : 500,
       headers:
         page < pages.length
           ? {
@@ -119,7 +137,7 @@ async function runReview(t: TestContext, world: World) {
 for (const [name, world] of [
   ["Codex made a security finding on this commit", { findings: [[FINDING]] }],
   ["the finding is on a later page", { findings: [[{}], [{}], [FINDING]] }],
-  ["the comments can't be read", { status: 500 }],
+  ["the comments can't be read", { failedReads: 2 }],
   [
     "the next page of comments is on another host",
     { findings: [[], []], nextHost: "https://example.test" },
@@ -172,19 +190,70 @@ for (const [name, finding] of [
   });
 }
 
-for (const [name, payload] of [
-  ["an ordinary change", { securitySensitive: false }],
-  [
-    "a change that needs no Codex security review",
-    { needSecurityReview: false },
-  ],
-] as const) {
-  test(`${name} keeps its result, and its review comments aren't read`, async (t) => {
+test("review comments aren't read when no finding could change the result", async (t) => {
+  for (const [payload, security] of [
+    [{ securitySensitive: false }, "pass"],
+    [{ runSecurityReview: false }, "skip"],
+  ] as const) {
     const run = await runReview(t, { findings: [[FINDING]], payload });
     assert.equal(run.reads, 0);
-    assert.equal(run.security, "pass");
+    assert.equal(run.security, security);
+  }
+});
+
+test("a finding counts when Codex wasn't asked in this run", async (t) => {
+  const run = await runReview(t, {
+    findings: [[FINDING]],
+    payload: {
+      needCodeReview: false,
+      needSecurityReview: false,
+      codexProviderDisabled: true,
+      openaiProviderDisabled: true,
+    },
   });
-}
+  assert.equal(run.security, "hold");
+});
+
+test("a finding counts when the fallback run's output is missing", async (t) => {
+  const payload = {
+    needSecurityReview: false,
+    securityLegOutcomes: [...LIMIT, { leg: "fallback", result: "success" }],
+  };
+  const held = await runReview(t, { findings: [[FINDING]], payload });
+  assert.equal(held.security, "hold");
+  const clean = await runReview(t, { payload });
+  assert.equal(clean.security, "pass");
+});
+
+test("our own finished security review keeps its result", async (t) => {
+  const run = await runReview(t, {
+    findings: [[FINDING]],
+    ownReview: true,
+    payload: {
+      needSecurityReview: false,
+      securityLegOutcomes: [{ leg: "primary", result: "success" }],
+    },
+  });
+  assert.equal(run.reads, 1);
+  assert.equal(run.security, "pass");
+});
+
+test("a review that is switched off isn't put on hold by a finding", async (t) => {
+  const run = await runReview(t, {
+    findings: [[FINDING]],
+    payload: {
+      securityClaudeDisabled: true,
+      degradation: { isSameRepo: true, securityReviewDisabled: true },
+    },
+  });
+  assert.equal(run.security, "pass");
+});
+
+test("one failed read of the review comments is tried again", async (t) => {
+  const run = await runReview(t, { failedReads: 1 });
+  assert.equal(run.security, "pass");
+  assert.equal(run.reads, 2);
+});
 
 test("the change counts as sensitive when the payload doesn't say", async (t) => {
   const run = await runReview(t, {
