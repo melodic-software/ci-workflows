@@ -344,12 +344,14 @@ export function renderPrVerdictComment(
 
 const UNBLOCK_CAPABILITY = "unblock-pull-request";
 
-/** Marks every comment `renderUnblockStickyComment` writes. */
-export const UNBLOCK_STICKY_MARKER = formatStickyMarker(UNBLOCK_CAPABILITY);
+/** Whether a comment carries the marker `renderUnblockStickyComment` writes. */
+export function isUnblockStickyComment(body: string): boolean {
+  return listStickyMarkers(body, UNBLOCK_CAPABILITY).length > 0;
+}
 
 /** The marker that records which head an unblock round worked on. */
 export function formatUnblockRoundMarker(sha: string, attempt: number): string {
-  return `${UNBLOCK_STICKY_MARKER}\n${formatStickyMarkerMeta(UNBLOCK_CAPABILITY, { sha, attempt })}`;
+  return `${formatStickyMarker(UNBLOCK_CAPABILITY)}\n${formatStickyMarkerMeta(UNBLOCK_CAPABILITY, { sha, attempt })}`;
 }
 
 /** Convenience sticky card renderer for pull-request unblock status comments. */

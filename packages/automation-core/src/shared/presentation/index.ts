@@ -45,6 +45,7 @@ export {
   formatStickyMarker,
   formatStickyMarkerMeta,
   formatUnblockRoundMarker,
+  isUnblockStickyComment,
   listStickyMarkers,
   parseStickyCardMeta,
   readStickyMarker,
@@ -58,5 +59,4 @@ export {
   type StickyOutcome,
   type StickyPartitionRow,
   shouldExpandStickyDetails,
-  UNBLOCK_STICKY_MARKER,
 } from "./sticky-comment.ts";

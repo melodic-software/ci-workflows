@@ -152,6 +152,12 @@ for (const split of SPLITS) {
       outputs.pushed,
       `\${{ steps.push.outputs.pushed || 'false' }}`,
     );
+    assert.equal(
+      outputs["skip-status"],
+      split.push === "push-unblock"
+        ? undefined
+        : `\${{ steps.mint.outputs.skip-status }}`,
+    );
     for (const [name, output] of Object.entries(split.pushOutputs)) {
       assert.equal(outputs[name], `\${{ steps.push.outputs.${output} }}`);
     }

@@ -16,7 +16,7 @@ const roundMarker = (sha, attempt) =>
   `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${sha} attempt=${attempt} -->`;
 
 /** One run's comment, staged, rendered and posted by the real steps. */
-async function post(comments, env) {
+async function post(comments, env, { render = true, deleted } = {}) {
   const { stageUnblockPublish, publishUnblockUpdate } = await load(
     "automation-unblock-ops.mjs",
   );
@@ -43,6 +43,9 @@ async function post(comments, env) {
             comments.push({ id: comments.length + 1, user: LANES_BOT, body });
           },
           updateComment: async ({ comment_id, body }) => {
+            if (comment_id === deleted) {
+              throw Object.assign(new Error("Not Found"), { status: 404 });
+            }
             writes.push(`update ${comment_id}`);
             comments.find(({ id }) => id === comment_id).body = body;
           },
@@ -61,11 +64,13 @@ async function post(comments, env) {
     ...runtime,
     env: { PR_NUMBER: "7", MAX_ROUNDS: "3", ...files, ...env },
   });
-  await executeCommandAsync({
-    command: "render-unblock-comment",
-    workspaceDir: dir,
-    payloadFile: files.COMMENT_PAYLOAD,
-  });
+  if (render) {
+    await executeCommandAsync({
+      command: "render-unblock-comment",
+      workspaceDir: dir,
+      payloadFile: files.COMMENT_PAYLOAD,
+    });
+  }
   await publishUnblockUpdate({
     ...runtime,
     env: {
@@ -73,6 +78,8 @@ async function post(comments, env) {
       SHOULD_POST: outputs["should-post"],
       EXISTING_COMMENT_ID: outputs["existing-comment-id"],
       COMMENT_OUT: files.COMMENT_OUT,
+      MARKER: outputs["round-marker"],
+      PUSH_FAILURE_MARKER: outputs["push-failure-marker"],
     },
   });
   return writes;
@@ -174,3 +181,42 @@ for (const [name, user] of [
     });
   });
 }
+
+test("a run that finishes late does not lower the recorded round", async () => {
+  const comments = [];
+  await post(comments, pushed(HEAD_2, 3));
+  await post(comments, pushed(HEAD_1, 2));
+  const { attempt, sha } = await recorded(comments);
+  assert.deepEqual([attempt, sha], [3, HEAD_2]);
+});
+
+test("a comment that could not be rendered leaves the recorded one alone", async () => {
+  const comments = [];
+  await post(comments, pushed(HEAD_1, 1));
+  const [{ body }] = comments;
+  assert.deepEqual(
+    await post(comments, failedPush(HEAD_2, 2), { render: false }),
+    ["create"],
+  );
+  assert.equal(comments[0].body, body);
+  assert.deepEqual(await recorded(comments), {
+    attempt: 1,
+    sha: HEAD_1,
+    failures: [0, 1],
+  });
+});
+
+test("a comment deleted during the run is written again", async () => {
+  const comments = [];
+  await post(comments, pushed(HEAD_1, 1));
+  assert.deepEqual(await post(comments, pushed(HEAD_2, 2), { deleted: 1 }), [
+    "create",
+  ]);
+});
+
+test("one of our comments that only quotes the marker is left alone", async () => {
+  const body = "Look for `<!-- automation-unblock-pull-request -->` first.";
+  const comments = [{ id: 1, user: LANES_BOT, body }];
+  assert.deepEqual(await post(comments, pushed(HEAD_1, 1)), ["create"]);
+  assert.equal(comments[0].body, body);
+});

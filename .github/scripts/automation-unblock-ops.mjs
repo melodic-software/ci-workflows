@@ -104,13 +104,17 @@ export async function replyToResolvedThreads({
   }
 }
 
-/** The round and push failures a comment records, which an update must keep. */
-function recordedMarkers(body, corePkg) {
-  const { found, sha, attempt } = corePkg.parseLatestUnblockMarker([body]);
-  return {
-    round: found ? corePkg.formatUnblockRoundMarker(sha, attempt) : "",
-    pushFailures: body.match(PUSH_FAILURE_MARKER_RE) ?? [],
-  };
+/** The new round marker, or the one `body` records when that round is higher. */
+function latestRoundMarker(
+  body,
+  roundMarker,
+  { parseLatestUnblockMarker, ...core },
+) {
+  const { sha, attempt = 0 } = parseLatestUnblockMarker([body]);
+  const { attempt: newAttempt = 0 } = parseLatestUnblockMarker([roundMarker]);
+  return attempt > newAttempt
+    ? core.formatUnblockRoundMarker(sha, attempt)
+    : roundMarker;
 }
 
 export async function stageUnblockPublish({
@@ -208,7 +212,7 @@ export async function stageUnblockPublish({
       (c) =>
         isTrustedBotComment(c) &&
         typeof c.body === "string" &&
-        c.body.includes(corePkg.UNBLOCK_STICKY_MARKER),
+        corePkg.isUnblockStickyComment(c.body),
     );
   }
 
@@ -251,9 +255,9 @@ export async function stageUnblockPublish({
     (!(pushFailed || agentLegFailed) || pushFailureCapReached || isMaxTurns)
       ? env.MARKER || ""
       : "";
-  const recorded = recordedMarkers(existing?.body ?? "", corePkg);
+  const recordedBody = existing?.body ?? "";
   const newFailureHead = MARKER_HEAD_RE.exec(pushFailureMarker)?.[1];
-  const pushFailureMarkers = recorded.pushFailures
+  const pushFailureMarkers = (recordedBody.match(PUSH_FAILURE_MARKER_RE) ?? [])
     .filter((marker) => MARKER_HEAD_RE.exec(marker)[1] !== newFailureHead)
     .concat(pushFailureMarker || [])
     .join("\n");
@@ -289,7 +293,7 @@ export async function stageUnblockPublish({
       summary,
       verificationCommand,
       escalationReason,
-      marker: roundMarker || recorded.round,
+      marker: latestRoundMarker(recordedBody, roundMarker, corePkg),
       pushFailureMarker: pushFailureMarkers,
       resolvedThreadCount,
       outputFile: env.COMMENT_OUT,
@@ -355,13 +359,21 @@ export async function publishUnblockUpdate({
         ? fs.readFileSync(env.COMMENT_OUT, "utf8")
         : `${fallbackLines.join("\n")}\n`;
       const existingId = Number.parseInt(env.EXISTING_COMMENT_ID || "", 10);
+      let updated = false;
       if (renderedExists && Number.isInteger(existingId) && existingId > 0) {
-        await github.rest.issues.updateComment({
-          ...context.repo,
-          comment_id: existingId,
-          body,
-        });
-      } else {
+        try {
+          await github.rest.issues.updateComment({
+            ...context.repo,
+            comment_id: existingId,
+            body,
+          });
+          updated = true;
+        } catch (error) {
+          const commentWasDeleted = error?.status === 404;
+          if (!commentWasDeleted) throw error;
+        }
+      }
+      if (!updated) {
         await github.rest.issues.createComment({
           ...context.repo,
           issue_number: prNumber,
