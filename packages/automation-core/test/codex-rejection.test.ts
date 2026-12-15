@@ -16,7 +16,7 @@ function degradedReasons(
   const legs = [
     { leg: "primary", result: "failure", failureClass: "rate-limit" },
   ];
-  return reducePrPipelineVerdicts({
+  const params = {
     headSha: HEAD_SHA,
     ctxResult: "success",
     stage: lane,
@@ -26,8 +26,9 @@ function degradedReasons(
     specEnabled: false,
     specSkip: true,
     partitions: [{ id: "01", partitionId: "p01" }],
-    expectedCoverageMode: "full",
+    expectedCoverageMode: "full" as const,
     isSameRepo: true,
+    securitySensitive: false,
     codeVerdictsByPartition: {},
     securityVerdictsByPartition: {},
     codexFallback: {
@@ -36,7 +37,8 @@ function degradedReasons(
       comments: body === null ? [] : [{ id: 1, user: BOT, body }],
       ...(isCode ? { codeLegOutcomes: legs } : { securityLegOutcomes: legs }),
     },
-  }).degradedReasons;
+  };
+  return reducePrPipelineVerdicts(params).degradedReasons;
 }
 
 const CLEAN = {
