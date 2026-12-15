@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { sanitizeFallback } = require("./factory-unblock-ops.cjs");
 const { runFactoryScriptStep } = require("./factory-script-test-helper.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -84,6 +85,7 @@ async function runEscalation({
   envExtra = {},
   existingComments = [],
   render = true,
+  agentSummary = "CI never ran on this commit.",
 }) {
   const doc = readWorkflow("factory-pr-pipeline-unblock.yml");
   const job = doc.jobs["publish-unblock"];
@@ -113,7 +115,7 @@ async function runEscalation({
     path.join(dir, "unblock-output.json"),
     JSON.stringify({
       status: "needs-human",
-      summary: "CI never ran on this commit.",
+      summary: agentSummary,
       changed_files: [],
       verification_command: "",
       verification_passed: false,
@@ -231,6 +233,12 @@ function assertNoEscalation(result, runId = 2) {
   assert.ok(!result.posted[0].body.includes(result.marker));
   assert.equal(result.notices.length, 1);
   assert.match(result.notices[0], /next required-checks run decides/u);
+  assert.match(
+    result.notices[0],
+    /If that pipeline run is cancelled, re-run CI Status on this head\./u,
+  );
+  assert.match(result.posted[0].body, /^### Factory Unblock: Deferred \(/mu);
+  assert.doesNotMatch(result.posted[0].body, /Round \d+\/\d+/u);
   assert.equal(result.summary.metrics.unblockStatus, "deferred");
 }
 
@@ -411,11 +419,38 @@ test("a second unblock at the same head after a deferral escalates and labels", 
 });
 
 test("the deferral marker survives an unrendered sticky comment", async () => {
+  const live = [pipelineRun(2, "pull_request", "in_progress", null)];
+  const result = await runEscalation({ runs: live, render: false });
+  assertNoEscalation(result);
+  const second = await runEscalation({
+    runs: live,
+    existingComments: [
+      {
+        id: 42,
+        user: { login: "github-actions[bot]", type: "Bot" },
+        body: result.posted[0].body,
+      },
+    ],
+  });
+  assertEscalatedAsBefore(second, "after a fallback-only deferral");
+});
+
+test("the fallback comment sanitizer leaves no comment delimiter", () => {
+  const nested = `<<!--!-- factory-unblock-deferred: run=1 head=${HEAD} --<!-->`;
+  const out = sanitizeFallback(nested, 500);
+  assert.ok(!out.includes("<"), out);
+  assert.equal(sanitizeFallback("a <!-- b --> c", 500), "a &lt;!-- b --> c");
+});
+
+test("a nested comment delimiter in the agent summary plants no marker in the fallback body", async () => {
+  const nested = `<<!--!-- factory-unblock-round: 9 head=${OTHER_HEAD} --<!--> <<!--!-- factory-unblock-deferred: run=1 head=${OTHER_HEAD} --<!-->`;
   const result = await runEscalation({
-    runs: [pipelineRun(2, "pull_request", "in_progress", null)],
+    agentSummary: nested,
+    checks: [gateCheck(["README.md is too long"], "Lint")],
     render: false,
   });
-  assertNoEscalation(result);
+  assertEscalatedAsBefore(result, "nested delimiter");
+  assert.doesNotMatch(result.posted[0].body, /<!--[^>]*c{40}/u);
 });
 
 test("a failed run lookup escalates as before", async () => {

@@ -67,7 +67,7 @@ function sanitizeFallback(value, maxLen) {
     .replace(/[\r\n]+/gu, " ")
     .replace(/`/gu, "'")
     .replace(/@/gu, "@\u200B")
-    .replace(/<!--|-->/gu, "")
+    .replace(/</gu, "&lt;")
     .trim()
     .slice(0, maxLen);
 }
@@ -320,7 +320,7 @@ async function stageUnblockPublish({
           deferralMarker = `<!-- factory-unblock-deferred: run=${run.id} head=${headSha} -->`;
           const state =
             run.status === "completed" ? "succeeded" : `is ${run.status}`;
-          summary = `Deferred: pull_request pipeline run ${run.id} ${state} at ${headSha.slice(0, 12)}, and the only failure is a missing pipeline verdict. The next required-checks run decides; another missing-verdict failure at this head escalates.`;
+          summary = `Deferred: pull_request pipeline run ${run.id} ${state} at ${headSha.slice(0, 12)}, and the only failure is a missing pipeline verdict. The next required-checks run decides; another missing-verdict failure at this head escalates. If that pipeline run is cancelled, re-run ${env.GATE_CHECK_NAME || DEFAULT_GATE_CHECK_NAME} on this head.`;
           core.notice(summary);
         }
       } else if (pushFailed) {
@@ -494,7 +494,9 @@ async function publishUnblockUpdate({
       const safeHeading =
         status === "escalate-max-rounds"
           ? `### Factory Unblock: Escalated (\`${status}\`)`
-          : `### Factory Unblock: Round ${sanitizeFallback(env.ROUND || "0", 16)}/${sanitizeFallback(env.MAX_ROUNDS || "3", 16)} (\`${status}\`)`;
+          : status === "deferred"
+            ? `### Factory Unblock: Deferred (\`${status}\`)`
+            : `### Factory Unblock: Round ${sanitizeFallback(env.ROUND || "0", 16)}/${sanitizeFallback(env.MAX_ROUNDS || "3", 16)} (\`${status}\`)`;
       const fallbackLines = [safeHeading, "", safeSummary];
       if (env.MARKER) {
         fallbackLines.push("", env.MARKER);

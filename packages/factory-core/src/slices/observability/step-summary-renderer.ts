@@ -162,9 +162,12 @@ export function renderUnblockStickyComment(
 
   const safeSummary = sanitizeInlineCommentText(input.summary);
   const roundLabel = `${input.round}/${input.maxRounds}`;
+  const deferred = input.status === "deferred";
   const heading = input.escalated
     ? `### Factory Unblock: Escalated (${formatOutcomeBadge(input.status)})`
-    : `### Factory Unblock: Round ${roundLabel} (${formatOutcomeBadge(input.status)})`;
+    : deferred
+      ? `### Factory Unblock: Deferred (${formatOutcomeBadge(input.status)})`
+      : `### Factory Unblock: Round ${roundLabel} (${formatOutcomeBadge(input.status)})`;
 
   const lines = [UNBLOCK_STICKY_COMMENT_MARKER, heading, "", safeSummary];
 
@@ -202,7 +205,9 @@ export function renderUnblockStickyComment(
 
   const entryLabel = input.escalated
     ? "**Escalated**"
-    : `**Round ${roundLabel}**`;
+    : deferred
+      ? "**Deferred**"
+      : `**Round ${roundLabel}**`;
   const currentHistoryEntry = `- ${entryLabel} (${formatOutcomeBadge(input.status)})${input.pushed && input.newHeadSha ? ` \`${String(input.newHeadSha).slice(0, 7)}\`` : ""}: ${safeSummary}`;
   const allHistory = [...prev.history, currentHistoryEntry];
 
