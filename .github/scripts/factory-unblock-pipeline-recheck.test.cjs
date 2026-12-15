@@ -12,29 +12,75 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const HEAD = "b".repeat(40);
-const MISSING_VERDICT_EXCERPT = [
-  `[failure] ${HEAD}: .github/workflows/factory-pr-pipeline.yml completed with conclusion 'skipped'; refusing merge.`,
-  `[failure] no successful ci-lanes status on ${HEAD}; if a full run on this SHA is in flight, its ci-status check supersedes this one; otherwise re-run the full workflow.`,
-].join("\n");
+const OTHER_HEAD = "c".repeat(40);
+const REPO = "acme/demo";
+const PR = 22165;
+const TRIGGER_COMPLETED_AT = "2026-12-14T23:39:40Z";
+const WF = ".github/workflows/factory-pr-pipeline.yml";
+const EXIT_LINE = "Process completed with exit code 1.";
+const SKIPPED_LINE = `${HEAD}: ${WF} completed with conclusion 'skipped' (https://github.com/${REPO}/actions/runs/1); refusing merge.`;
+const LANES_PENDING_LINE = `no successful ci-lanes status on ${HEAD}; if a full run on this SHA is in flight, its ci-status check supersedes this one; otherwise re-run the full workflow. A full run that records ci-lanes=success on ${HEAD} re-runs this run; re-run it yourself only if it stays red after that.`;
+const MISSING_VERDICT_MESSAGES = [
+  EXIT_LINE,
+  SKIPPED_LINE,
+  EXIT_LINE,
+  LANES_PENDING_LINE,
+];
 
 function readWorkflow(name) {
   const file = path.join(REPO_ROOT, ".github", "workflows", name);
   return parseWorkflow(fs.readFileSync(file, "utf8"));
 }
 
-function pipelineRun(id, event, status, conclusion) {
-  return { id, event, status, conclusion, head_sha: HEAD };
+function pipelineRun(id, event, status, conclusion, extra = {}) {
+  return {
+    id,
+    event,
+    status,
+    conclusion,
+    head_sha: HEAD,
+    head_repository: { full_name: REPO },
+    pull_requests: [{ number: PR }],
+    updated_at: "2026-12-14T23:43:44Z",
+    ...extra,
+  };
 }
 
-async function runEscalation({ runs, excerpt = MISSING_VERDICT_EXCERPT }) {
+function gateCheck(messages, name = "CI Status") {
+  return {
+    name,
+    conclusion: "failure",
+    excerpt: "",
+    annotations: messages.map((message) => ({
+      annotation_level: "failure",
+      message,
+    })),
+  };
+}
+
+async function loadFactoryCore() {
+  return import(
+    pathToFileURL(path.join(REPO_ROOT, "packages/factory-core/src/index.mjs"))
+      .href
+  );
+}
+
+async function runEscalation({
+  runs = [],
+  listRuns,
+  checks = [gateCheck(MISSING_VERDICT_MESSAGES)],
+  contextExtra = {},
+  patchName = "",
+}) {
   const doc = readWorkflow("factory-pr-pipeline-unblock.yml");
   const job = doc.jobs["publish-unblock"];
   const stageStep = job.steps.find((s) => s.id === "stage-publish");
   const publishStep = job.steps.find((s) => s.id === "publish");
-  const { formatUnblockRoundMarker, renderUnblockStickyComment } = await import(
-    pathToFileURL(path.join(REPO_ROOT, "packages/factory-core/src/index.mjs"))
-      .href
-  );
+  const {
+    formatUnblockRoundMarker,
+    normalizeFailingChecks,
+    renderUnblockStickyComment,
+  } = await loadFactoryCore();
   const marker = formatUnblockRoundMarker({ round: 1, headSha: HEAD });
   const dir = makeTemporaryDirectory("unblock-pipeline-recheck-");
   const contextFile = path.join(dir, "context.json");
@@ -44,9 +90,10 @@ async function runEscalation({ runs, excerpt = MISSING_VERDICT_EXCERPT }) {
     contextFile,
     JSON.stringify({
       headSha: HEAD,
-      failingChecks: [{ name: "CI Status", conclusion: "failure", excerpt }],
+      failingChecks: normalizeFailingChecks(checks),
       reviewFindings: [],
       unresolvedThreads: [],
+      ...contextExtra,
     }),
   );
   fs.writeFileSync(
@@ -69,10 +116,12 @@ async function runEscalation({ runs, excerpt = MISSING_VERDICT_EXCERPT }) {
     paginate: async () => [],
     rest: {
       actions: {
-        listWorkflowRuns: async (req) => {
-          runQueries.push(req);
-          return { data: { workflow_runs: runs } };
-        },
+        listWorkflowRuns:
+          listRuns ??
+          (async (req) => {
+            runQueries.push(req);
+            return { data: { workflow_runs: runs } };
+          }),
       },
       issues: {
         listComments: () => {},
@@ -95,7 +144,7 @@ async function runEscalation({ runs, excerpt = MISSING_VERDICT_EXCERPT }) {
       notice: (message) => notices.push(message),
     },
     env: {
-      PR_NUMBER: "22165",
+      PR_NUMBER: String(PR),
       ELIGIBLE: "true",
       EVAL_STATUS: "eligible",
       SHOULD_ESCALATE: "false",
@@ -104,14 +153,17 @@ async function runEscalation({ runs, excerpt = MISSING_VERDICT_EXCERPT }) {
       REASON: "admitted for unblock round 1 of 3",
       MARKER: marker,
       ARTIFACT_NAME: "unblock-output.json",
-      PATCH_NAME: "",
+      PATCH_NAME: patchName,
       AGENT_OUTCOME: "success",
       OUTPUT_DIR: dir,
       MINT_OUTCOME: "skipped",
-      PUSH_OUTCOME: "skipped",
+      PUSHED: patchName ? "true" : "",
+      PUSH_OUTCOME: patchName ? "success" : "skipped",
       OLD_HEAD_SHA: HEAD,
       CONTEXT_FILE: contextFile,
       PIPELINE_WORKFLOW: "factory-pr-pipeline.yml",
+      GATE_CHECK_NAME: "CI Status",
+      TRIGGER_COMPLETED_AT,
       RESOLVED_THREAD_COUNT: "0",
       COMMENT_PAYLOAD: commentPayload,
       COMMENT_OUT: commentOut,
@@ -131,7 +183,7 @@ async function runEscalation({ runs, excerpt = MISSING_VERDICT_EXCERPT }) {
     context,
     core: { setOutput: () => {} },
     env: {
-      PR_NUMBER: "22165",
+      PR_NUMBER: String(PR),
       UNBLOCK_STATUS: stage["unblock-status"],
       UNBLOCK_SUMMARY: stage["unblock-summary"],
       ROUND: "1",
@@ -162,28 +214,40 @@ function assertNoEscalation(result) {
   assert.equal(result.summary.metrics.unblockStatus, "deferred");
 }
 
+function assertEscalatedAsBefore(result, label) {
+  assert.equal(result.stage["unblock-status"], "needs-human", label);
+  assert.equal(result.stage["needs-human-label"], "true", label);
+  assert.equal(result.stage["round-marker"], result.marker, label);
+  assert.deepEqual(result.labels[0]?.labels, ["needs-human"], label);
+  assert.equal(result.posted.length, 1, label);
+  assert.ok(result.posted[0].body.includes(result.marker), label);
+  assert.deepEqual(result.notices, [], label);
+}
+
 test("publish-unblock can read the pipeline runs and the unblock context", () => {
   const job = readWorkflow("factory-pr-pipeline-unblock.yml").jobs[
     "publish-unblock"
   ];
   assert.equal(job.permissions.actions, "read");
-  const stageStep = job.steps.find((s) => s.id === "stage-publish");
+  const env = job.steps.find((s) => s.id === "stage-publish").env;
   assert.equal(
-    stageStep.env.CONTEXT_FILE,
+    env.CONTEXT_FILE,
     `\${{ runner.temp }}/factory-unblock-context/context.json`,
   );
+  assert.equal(env.PIPELINE_WORKFLOW, `\${{ inputs.pipeline-workflow }}`);
+  assert.equal(env.GATE_CHECK_NAME, `\${{ inputs.gate-check-name }}`);
   assert.equal(
-    stageStep.env.PIPELINE_WORKFLOW,
-    `\${{ inputs.pipeline-workflow }}`,
+    env.TRIGGER_COMPLETED_AT,
+    `\${{ github.event.workflow_run.updated_at }}`,
   );
 });
 
-test("a queued or running pull_request pipeline run at the head withholds the escalation", async () => {
-  for (const status of ["queued", "in_progress"]) {
+test("a live pull_request pipeline run at the head withholds the escalation", async () => {
+  for (const status of ["queued", "in_progress", "requested", "pending"]) {
     const result = await runEscalation({
       runs: [
-        pipelineRun(1, "pull_request_target", "completed", "skipped"),
         pipelineRun(2, "pull_request", status, null),
+        pipelineRun(1, "pull_request_target", "completed", "skipped"),
       ],
     });
     assertNoEscalation(result);
@@ -193,52 +257,132 @@ test("a queued or running pull_request pipeline run at the head withholds the es
         repo: "demo",
         workflow_id: "factory-pr-pipeline.yml",
         head_sha: HEAD,
-        event: "pull_request",
-        per_page: 30,
+        per_page: 50,
       },
     ]);
   }
 });
 
-test("a successful pull_request pipeline run at the head withholds the escalation", async () => {
+test("a pull_request pipeline success after the triggering gate run withholds the escalation", async () => {
   const result = await runEscalation({
-    runs: [pipelineRun(3, "pull_request", "completed", "success")],
+    runs: [
+      pipelineRun(1, "pull_request_target", "completed", "skipped"),
+      pipelineRun(3, "pull_request", "completed", "success"),
+    ],
   });
   assertNoEscalation(result);
   assert.match(result.notices[0], /run 3 for bbbbbbbbbbbb succeeded/u);
 });
 
-test("only a skipped or failed pipeline run at the head escalates as before", async () => {
-  for (const runs of [
-    [pipelineRun(1, "pull_request_target", "completed", "skipped")],
-    [pipelineRun(4, "pull_request", "completed", "failure")],
-    [pipelineRun(5, "pull_request_target", "completed", "success")],
-    [
-      {
-        ...pipelineRun(6, "pull_request", "in_progress", null),
-        head_sha: "c".repeat(40),
-      },
+test("a head whose pipeline runs give no pending or unseen verdict escalates as before", async () => {
+  const cases = {
+    "only a skipped run": [
+      pipelineRun(1, "pull_request_target", "completed", "skipped"),
     ],
-    [],
-  ]) {
-    const result = await runEscalation({ runs });
-    assert.equal(result.stage["unblock-status"], "needs-human");
-    assert.equal(result.stage["needs-human-label"], "true");
-    assert.equal(result.stage["round-marker"], result.marker);
-    assert.deepEqual(result.labels[0].labels, ["needs-human"]);
-    assert.equal(result.posted.length, 1);
-    assert.ok(result.posted[0].body.includes(result.marker));
-    assert.deepEqual(result.notices, []);
+    "a newer failed run over an older success": [
+      pipelineRun(3, "pull_request", "completed", "success"),
+      pipelineRun(4, "pull_request", "completed", "failure"),
+    ],
+    "a success the gate already saw": [
+      pipelineRun(3, "pull_request", "completed", "success", {
+        updated_at: "2026-12-14T23:30:00Z",
+      }),
+    ],
+    "a run waiting on an approval": [
+      pipelineRun(2, "pull_request", "waiting", null),
+    ],
+    "a live run from another repository": [
+      pipelineRun(2, "pull_request", "in_progress", null, {
+        head_repository: { full_name: "fork/demo" },
+      }),
+    ],
+    "a live run for another pull request": [
+      pipelineRun(2, "pull_request", "in_progress", null, {
+        pull_requests: [{ number: PR + 1 }],
+      }),
+    ],
+    "a live run at another head": [
+      pipelineRun(2, "pull_request", "in_progress", null, {
+        head_sha: OTHER_HEAD,
+      }),
+    ],
+    "a newest live pull_request_target run": [
+      pipelineRun(2, "pull_request_target", "in_progress", null),
+    ],
+    "no run": [],
+  };
+  for (const [label, runs] of Object.entries(cases)) {
+    assertEscalatedAsBefore(await runEscalation({ runs }), label);
   }
 });
 
-test("a failure other than a missing pipeline verdict escalates without reading pipeline runs", async () => {
+test("a failed run lookup escalates as before", async () => {
   const result = await runEscalation({
-    runs: [pipelineRun(2, "pull_request", "in_progress", null)],
-    excerpt: "README.md:3 [failure] Lint: Line too long",
+    listRuns: async () => {
+      throw new Error("HTTP 503");
+    },
   });
-  assert.equal(result.stage["unblock-status"], "needs-human");
-  assert.equal(result.stage["needs-human-label"], "true");
-  assert.deepEqual(result.labels[0].labels, ["needs-human"]);
-  assert.deepEqual(result.runQueries, []);
+  assertEscalatedAsBefore(result, "lookup error");
+});
+
+test("a failure other than a missing pipeline verdict escalates without reading pipeline runs", async () => {
+  const live = [pipelineRun(2, "pull_request", "in_progress", null)];
+  const cases = {
+    "a contract failure in the gate check": {
+      checks: [
+        gateCheck([
+          ...MISSING_VERDICT_MESSAGES,
+          "ci-status: the pull-request contract or the draft policy failed; see the step above.",
+        ]),
+      ],
+    },
+    "a lanes verdict that failed": {
+      checks: [
+        gateCheck([
+          SKIPPED_LINE,
+          `no successful ci-lanes status on ${HEAD}; the lanes verdict is failure (https://github.com/${REPO}/actions/runs/9); fix the failing lane.`,
+        ]),
+      ],
+    },
+    "a missing lanes status with no pipeline verdict line": {
+      checks: [gateCheck([EXIT_LINE, LANES_PENDING_LINE])],
+    },
+    "a verdict line for another head": {
+      checks: [gateCheck([SKIPPED_LINE.replace(HEAD, OTHER_HEAD)])],
+    },
+    "a verdict line for another workflow": {
+      checks: [
+        gateCheck([SKIPPED_LINE.replace(WF, ".github/workflows/x.yml")]),
+      ],
+    },
+    "the same lines in another failing check": {
+      checks: [
+        gateCheck(MISSING_VERDICT_MESSAGES),
+        gateCheck(MISSING_VERDICT_MESSAGES, "Lint"),
+      ],
+    },
+    "a job log line beside the gate lines": {
+      checks: [
+        {
+          ...gateCheck(MISSING_VERDICT_MESSAGES),
+          rawLog: "##[error]npm test failed",
+        },
+      ],
+    },
+    "a context for another head": { contextExtra: { headSha: OTHER_HEAD } },
+    "a review finding": {
+      contextExtra: { reviewFindings: [{ message: "fix this" }] },
+    },
+    "an unresolved thread": {
+      contextExtra: { unresolvedThreads: [{ id: "PRRT_1" }] },
+    },
+    "an exported patch": { patchName: "unblock.patch" },
+  };
+  for (const [label, options] of Object.entries(cases)) {
+    const result = await runEscalation({ runs: live, ...options });
+    assert.equal(result.stage["unblock-status"], "needs-human", label);
+    assert.equal(result.stage["needs-human-label"], "true", label);
+    assert.deepEqual(result.labels[0]?.labels, ["needs-human"], label);
+    assert.deepEqual(result.runQueries, [], label);
+  }
 });

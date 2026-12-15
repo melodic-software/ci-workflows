@@ -60,7 +60,45 @@ function sanitizeFallback(value, maxLen) {
     .slice(0, maxLen);
 }
 
-function isMissingPipelineVerdict(unblockContext, headSha) {
+const DEFAULT_GATE_CHECK_NAME = "CI Status";
+const LIVE_RUN_STATUSES = new Set([
+  "queued",
+  "in_progress",
+  "requested",
+  "pending",
+]);
+
+function escapeRegExp(text) {
+  return String(text).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+function missingVerdictLines(headSha, workflowPath) {
+  const head = escapeRegExp(headSha);
+  const wf = escapeRegExp(workflowPath);
+  return {
+    verdict: [
+      new RegExp(`^${head}: ${wf} completed with conclusion 'skipped' `, "u"),
+      new RegExp(
+        `^${head}: ${wf} is (?:queued|in_progress|requested|pending|waiting) \\(`,
+        "u",
+      ),
+      new RegExp(`^${head}: no ${wf} run started on this head `, "u"),
+      new RegExp(
+        `^${head}: ${wf} did not complete with success; refusing merge\\.$`,
+        "u",
+      ),
+    ],
+    other: [
+      /^Process completed with exit code \d+\.$/u,
+      new RegExp(
+        `^no successful [\\w.-]+ status on ${head}; (?!the lanes verdict is )`,
+        "u",
+      ),
+    ],
+  };
+}
+
+function isMissingPipelineVerdict(unblockContext, headSha, env) {
   const checks = unblockContext?.failingChecks;
   if (!Array.isArray(checks) || checks.length === 0) return false;
   if (String(unblockContext.headSha || "").toLowerCase() !== headSha) {
@@ -68,19 +106,57 @@ function isMissingPipelineVerdict(unblockContext, headSha) {
   }
   if ((unblockContext.reviewFindings || []).length > 0) return false;
   if ((unblockContext.unresolvedThreads || []).length > 0) return false;
-  const missingVerdict = new RegExp(
-    String.raw`\bno successful [\w.-]+ status on ${headSha}\b`,
-    "u",
-  );
-  return checks.every((check) =>
-    missingVerdict.test(String(check?.excerpt || "")),
-  );
+  const gateName = env.GATE_CHECK_NAME || DEFAULT_GATE_CHECK_NAME;
+  const workflowPath = `.github/workflows/${env.PIPELINE_WORKFLOW || DEFAULT_PIPELINE_WORKFLOW}`;
+  const lines = missingVerdictLines(headSha, workflowPath);
+  let sawVerdictLine = false;
+  for (const check of checks) {
+    if (check?.name !== gateName) return false;
+    for (const raw of String(check.excerpt || "").split("\n")) {
+      const line = raw.trim();
+      if (line === "" || /^\[(?:warning|notice)\]/u.test(line)) continue;
+      const failure = /^\[failure\]: (.+)$/u.exec(line);
+      if (!failure) return false;
+      if (lines.verdict.some((re) => re.test(failure[1]))) {
+        sawVerdictLine = true;
+      } else if (!lines.other.some((re) => re.test(failure[1]))) {
+        return false;
+      }
+    }
+  }
+  return sawVerdictLine;
+}
+
+function supersedingRun(runs, { headSha, repo, prNumber, triggerCompletedAt }) {
+  const candidates = runs
+    .filter(
+      (run) =>
+        (run?.event === "pull_request" ||
+          run?.event === "pull_request_target") &&
+        String(run.head_sha || "").toLowerCase() === headSha &&
+        run.head_repository?.full_name === repo &&
+        ((run.pull_requests || []).length === 0 ||
+          run.pull_requests.some((pr) => pr?.number === prNumber)),
+    )
+    .sort((a, b) => b.id - a.id);
+  const newest =
+    candidates.find((run) => run.conclusion !== "skipped") || candidates[0];
+  if (newest?.event !== "pull_request") return null;
+  if (LIVE_RUN_STATUSES.has(newest.status)) return newest;
+  const finished = Date.parse(newest.updated_at || "");
+  const triggered = Date.parse(triggerCompletedAt || "");
+  return newest.status === "completed" &&
+    newest.conclusion === "success" &&
+    finished > triggered
+    ? newest
+    : null;
 }
 
 async function findSupersedingPipelineRun({ github, context, core, env }) {
   const headSha = String(env.OLD_HEAD_SHA || "")
     .trim()
     .toLowerCase();
+  const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
   if (!SHA_RE.test(headSha) || !env.CONTEXT_FILE) return null;
   let unblockContext;
   try {
@@ -88,23 +164,20 @@ async function findSupersedingPipelineRun({ github, context, core, env }) {
   } catch {
     return null;
   }
-  if (!isMissingPipelineVerdict(unblockContext, headSha)) return null;
+  if (!isMissingPipelineVerdict(unblockContext, headSha, env)) return null;
   try {
     const { data } = await github.rest.actions.listWorkflowRuns({
       ...context.repo,
       workflow_id: env.PIPELINE_WORKFLOW || DEFAULT_PIPELINE_WORKFLOW,
       head_sha: headSha,
-      event: "pull_request",
-      per_page: 30,
+      per_page: 50,
     });
-    return (
-      (data?.workflow_runs || []).find(
-        (run) =>
-          run?.event === "pull_request" &&
-          String(run.head_sha || "").toLowerCase() === headSha &&
-          (run.status !== "completed" || run.conclusion === "success"),
-      ) || null
-    );
+    return supersedingRun(data?.workflow_runs || [], {
+      headSha,
+      repo: `${context.repo.owner}/${context.repo.repo}`,
+      prNumber,
+      triggerCompletedAt: env.TRIGGER_COMPLETED_AT,
+    });
   } catch (err) {
     core.info(
       `Pipeline run lookup for ${headSha} failed; keeping the escalation: ${err.message || err}`,

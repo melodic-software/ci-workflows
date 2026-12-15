@@ -31,6 +31,12 @@ on:
           before escalating a missing pipeline verdict.
         type: string
         default: factory-pr-pipeline.yml
+      gate-check-name:
+        description: >-
+          Name of the required-checks gate check whose missing-pipeline-verdict
+          failure the unblock re-checks before escalating.
+        type: string
+        default: CI Status
       config-path:
         description: Path to the repository's `.factory.json` configuration file.
         type: string
@@ -405,6 +411,8 @@ jobs:
           OLD_HEAD_SHA: ${{ needs.resolve-unblock.outputs.head-sha }}
           CONTEXT_FILE: ${{ runner.temp }}/factory-unblock-context/context.json
           PIPELINE_WORKFLOW: ${{ inputs.pipeline-workflow }}
+          GATE_CHECK_NAME: ${{ inputs.gate-check-name }}
+          TRIGGER_COMPLETED_AT: ${{ github.event.workflow_run.updated_at }}
           RESOLVED_THREAD_COUNT: ${{ steps.resolve-threads.outputs.resolved-thread-count || '0' }}
           COMMENT_PAYLOAD: ${{ runner.temp }}/factory-unblock-comment-payload.json
           COMMENT_OUT: ${{ runner.temp }}/factory-unblock-comment.md
