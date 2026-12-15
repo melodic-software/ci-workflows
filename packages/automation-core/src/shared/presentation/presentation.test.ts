@@ -390,6 +390,11 @@ for (const [body, shown] of [
   ["1. Open it\n\nStep 1. Open it fails", "Open it\n\nStep 1. Open it fails"],
   ["- [x] done\n\nUse `- [x] done`", "done\n\nUse - [x] done"],
   ["1. \n\nSince 1.2", "Since 1.2"],
+  ["- :x: one\n- :+1: two", "\u274C one\n\u{1F44D} two"],
+  [
+    "Version (0123456) or build.0123456789 on",
+    "Version (0123456) or build.0123456789 on",
+  ],
   ["> ```\n> 12. x\n> ```", "12. x"],
   [
     '```powershell\n$a = "$env:B\\Tiny"\nRemove C:\\c\nWrite $a\n```',
@@ -410,8 +415,8 @@ for (const [body, shown] of [
 
 for (const [body, shown, expected] of [
   [
-    `In ${SHA} of a/b@${SHA} and acme/demo#5 :tada: &amp; so`,
-    "In 0123456 of a/b@0123456 and #5 \u{1F389} & so",
+    `In ${SHA} of a/b@${SHA} and acme/demo#5 :ship: &amp; so`,
+    "In 0123456 of a/b@0123456 and #5 \u{1F6A2} & so",
     "In 0123456 of a/b@0123456 and #5 [emoji] &amp; so",
   ],
   [`At ${PULL} it fails`, "At #5 it fails", "At #5 it fails"],
@@ -419,12 +424,12 @@ for (const [body, shown, expected] of [
   [
     `See ${PULL}#issuecomment-12 now`,
     "See #5 (comment) now",
-    "See #5 (comment) now",
+    "See #5 (comment 12) now",
   ],
   [
     `See ${PULL}#pullrequestreview-12 now`,
     "See #5 (review) now",
-    "See #5 (review) now",
+    "See #5 (review 12) now",
   ],
   [
     `At https://github.com/me/demo/commit/${SHA} now`,
@@ -435,6 +440,11 @@ for (const [body, shown, expected] of [
     `At ${SHA}, not \`${SHA}\``,
     `At 0123456, not ${SHA}`,
     `At 0123456, not \`${SHA}\``,
+  ],
+  [
+    "\u{1F1E9}\u{1F1EA} fails, `\u{1F1EB}\u{1F1F7}` works",
+    "\u{1F1E9}\u{1F1EA} fails, \u{1F1EB}\u{1F1F7} works",
+    "\u{1F1E9}\u{1F1EA} fails, `\u{1F1EB}\u{1F1F7}` works",
   ],
   ["A :us: \u{1F389}", "A \u{1F1FA}\u{1F1F8} \u{1F389}", "A [emoji] \u{1F389}"],
 ] as const) {
@@ -451,6 +461,7 @@ for (const [visible, shown] of [
   [">     12. x", "12. x"],
   ["<pre>12. <b>x</b></pre>", "12. x"],
   ["1. a\n2. b", "a\nb"],
+  ["\u{1F1EE} \u{1F1F0} \u{1F1F8}", "\u{1F1EE} \u{1F1F0} \u{1F1F8}"],
 ] as const) {
   for (const hidden of [
     "one.two/six.ten#1 two.six/ten.one#2",
@@ -458,44 +469,85 @@ for (const [visible, shown] of [
     ":one::two:",
     ":one: :two:",
     "\u{1F1F8}\u{1F1F0}\u{1F1EE}",
+    "\u{1F1F8} \u{1F1F0} \u{1F1EE}",
   ]) {
     test(`replaceUnshownText drops hidden words beside ${visible}: ${hidden}`, () => {
       const result = replaceUnshownText(
         `${visible}\n\n[//]: # (${hidden})`,
         shown,
       );
-      assert.doesNotMatch(result, /one|two|six|ten|\p{Regional_Indicator}/u);
+      assert.doesNotMatch(result, /one|two|six|ten/u);
+      assert.doesNotMatch(
+        result.split("[//]: #")[1] ?? "",
+        /\p{Regional_Indicator}/u,
+      );
     });
   }
 }
 
-const FORMULA_NOTE = "[parts of the next formula may be hidden from readers]";
+const FORMULA_NOTE =
+  "[formulas below may hide text from readers; nothing was removed]";
 for (const formula of [
   "$\\color{white}{b}$",
   "$\\colorbox{black}{b}$",
   "$\\mathrlap{b}$",
   "$a\\kern-900em$",
   "$a \\\\[-900em] b$",
+  "$a\nb\\color{white}{c}$",
   "$$\na % b\n$$",
+  "$a\\$ \\color{white}{b}$",
+  "$a \\\\*[-900em] b$",
+  "`$$`\n\n$$\n\\color{white}{b}\n$$",
+  "$\\color{white}{b}$\u504F",
+  "$\u00A0\\color{white}{b}$",
+  "$$\\text{$x$}\\color{white}{b}$$",
   `$${"a".repeat(3_000)}\\color{white}{b}$`,
 ]) {
-  test(`replaceUnshownText puts a note before a formula that may hide text: ${formula.slice(-30)}`, () => {
+  test(`replaceUnshownText puts a note before text with a formula like ${formula.slice(-30)}`, () => {
     assert.equal(
       replaceUnshownText(`a ${formula} c`, `a ${formula} c`),
-      `a ${FORMULA_NOTE} ${formula} c`,
+      `${FORMULA_NOTE}\na ${formula} c`,
     );
   });
 }
 
-test("replaceUnshownText puts a note before a formula in plain text", () => {
-  assert.equal(
-    replaceUnshownText(
-      "```math\n\\color{white}{b}\n```\n\n[x]: y",
-      "$$\\color{white}{b}$$",
-    ),
-    `[formatting and any hidden text removed]\n${FORMULA_NOTE} $$\\color{white}{b}$$`,
-  );
-});
+for (const [body, shown] of [
+  ["$` \\color{white}{b} `$", "$ \\color{white}{b} $"],
+  ["$\\color{white}{b}$\u200Bc", "$\\color{white}{b}$\u200Bc"],
+  ["$`\\color{white}{b}`$**c**", "$\\color{white}{b}$c"],
+  ["<b title='$\\c{b}$c'>$`\\c{b}`$</b>c", "$\\c{b}$c"],
+] as const) {
+  test(`replaceUnshownText puts a note before a formula in other Markdown: ${body}`, () => {
+    const result = replaceUnshownText(body, shown);
+    assert.ok(result.startsWith(`${FORMULA_NOTE}\n`), result);
+  });
+}
+
+for (const body of [
+  "```math\n\\color{white}{b}\n```",
+  "~~~math\n\\color{white}{b}\n~~~",
+  "- ```math\n  \\color{white}{b}\n  ```",
+  "```math\n\\color{white}{b}",
+  "```math\n\\color{white}{b}\n```\n\n[x]: y",
+]) {
+  test(`replaceUnshownText puts a note before a drawn formula: ${body}`, () => {
+    const result = replaceUnshownText(body, "$$\\color{white}{b}$$");
+    assert.ok(result.startsWith(`${FORMULA_NOTE}\n`));
+  });
+}
+
+for (const [body, shown] of [
+  [
+    "It costs $5, up 20% from **last year** to $6",
+    "It costs $5, up 20% from last year to $6",
+  ],
+  ["For $a$ we lose **50%** of $b$ here", "For $a$ we lose 50% of $b$ here"],
+  ["`$env:TEMP\\x`\n\nthen\n\n- `$b`", "$env:TEMP\\x\nthen\n\n$b"],
+] as const) {
+  test(`replaceUnshownText puts no note before ordinary dollar signs: ${body}`, () => {
+    assert.equal(replaceUnshownText(body, shown), body);
+  });
+}
 
 test("replaceUnshownText keeps a long log and the text after it", () => {
   for (const line of [

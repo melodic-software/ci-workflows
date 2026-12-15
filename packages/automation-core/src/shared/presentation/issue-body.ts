@@ -12,7 +12,8 @@ const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
 const REMOVED_COMMENT = "[HTML comment removed]";
 const REMOVED_REST = "[unclosed HTML comment and all text after it removed]";
 const REMOVED_PART = "[hidden text removed]";
-const FORMULA_NOTE = "[parts of the next formula may be hidden from readers]";
+const FORMULA_NOTE =
+  "[formulas below may hide text from readers; nothing was removed]";
 const REMOVED_FORMATTING = "[formatting and any hidden text removed]";
 const REMOVED_END = "\n[text after this point removed]";
 
@@ -194,10 +195,10 @@ const UPLOADS = new RegExp(UPLOAD, "iu");
 const REFERENCE = new RegExp(
   [
     `(?<address>${LABELED_LINK_ADDRESS}|${LABELED_LINK_TAG}|${UPLOAD})`,
-    String.raw`(?:https:\/\/github\.com\/(?<urlRepo>[\w.-]{1,40}\/[\w.-]{1,100})\/(?:issues|pull|discussions)\/(?<urlNumber>\d{1,9})(?:#(?<part>issuecomment-|discussion_r|pullrequestreview-)\d{1,12})?)`,
+    String.raw`(?:https:\/\/github\.com\/(?<urlRepo>[\w.-]{1,40}\/[\w.-]{1,100})\/(?:issues|pull|discussions)\/(?<urlNumber>\d{1,9})(?:#(?<part>issuecomment-|discussion_r|pullrequestreview-)(?<partNumber>\d{1,12}))?)`,
     String.raw`(?:https:\/\/github\.com\/(?<commitRepo>[\w.-]{1,40}\/[\w.-]{1,100})\/commit\/(?<commit>[0-9a-f]{7})[0-9a-f]{0,33}\b)`,
     String.raw`(?:(?:\b(?<numberRepo>[\w.-]{1,40}\/[\w.-]{1,100}))?#(?<number>\d{1,9}))`,
-    String.raw`(?:(?:\b(?<idRepo>[\w.-]{1,40}(?:\/[\w.-]{1,100})?)@)?\b(?<id>[0-9a-f]{7})[0-9a-f]{0,33}\b)`,
+    String.raw`(?:(?:\b(?<idRepo>[\w.-]{1,40}(?:\/[\w.-]{1,100})?)@)?(?<!\.)\b(?<id>[0-9a-f]{7})[0-9a-f]{0,33}\b)`,
   ].join("|"),
   "giu",
 );
@@ -208,34 +209,51 @@ const EMOJI_OR_NAME = new RegExp(
   "giu",
 );
 const SOME_EMOJI = "[emoji]";
+/** Names that stay: an agent needs these marks, and they spell no message. */
+const COMMON_EMOJI =
+  /:(?:\+1|-1|x|question|tada|warning|(?:heavy|white)_check_mark|(?:green|red|yellow)_circle):/giu;
+/** The letters that flags are made of. They can spell words. */
+const flagLettersOf = (text: string): string =>
+  (text.match(/\p{Regional_Indicator}/gu) ?? []).join("");
 /** GitHub gives these a summary of its own. */
 const UNNAMED_DETAILS =
   /<details(?:[ \t]{1,4}open)?[ \t]{0,4}>(?!\s{0,99}<summary)/giu;
 const CODE = /(```[\s\S]*?```|`[^`\n]*`)/u;
 
-/** A drawn block, a block between double dollar signs, or one inside a line. */
-const FORMULA =
-  /(?<=^[ \t>]{0,40})(`{3,})[ \t]{0,4}math[ \t]{0,9}\n[\s\S]*?\1|(?<![\\$])\$\$(?:\\[\s\S]|[^$\\])+\$\$|(?<![\\$])\$(?![\s$])(?:\\.|[^$\\\n])+(?<!\s)\$(?![\p{L}\p{N}$])/gimu;
 const FORMULA_COMMANDS = new Set(
-  "alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega frac dfrac tfrac sqrt sum prod int lim log ln exp sin cos tan min max arg det gcd mod bmod pmod cdot times div pm mp le leq ge geq lt gt ne neq approx equiv sim propto to mapsto rightarrow leftarrow Rightarrow Leftarrow iff implies infty partial nabla in notin subset subseteq cup cap emptyset forall exists neg land lor text mathrm mathbf mathbb mathcal mathit operatorname left right lfloor rfloor lceil rceil langle rangle mid hat bar vec tilde overline underline ldots cdots dots quad begin end".split(
+  "alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Phi Psi Omega frac dfrac tfrac sqrt sum prod int lim log ln exp sin cos tan min max arg det gcd mod bmod pmod cdot times div pm mp le leq ge geq lt gt ne neq approx equiv sim propto to mapsto rightarrow leftarrow Rightarrow Leftarrow iff implies infty partial nabla binom over LaTeX TeX in notin subset subseteq cup cap emptyset forall exists neg land lor text mathrm mathbf mathbb mathcal mathit operatorname left right lfloor rfloor lceil rceil langle rangle mid hat bar vec tilde overline underline ldots cdots dots quad begin end".split(
     " ",
   ),
 );
 
-/** Whether a reader sees every word of a formula: it may hide text with other commands or in a comment. */
-const isPlainFormula = (formula: string): boolean => {
+/** Whether a formula may hide text with a command that is not listed, or in a comment. */
+const mayHideText = (formula: string): boolean => {
   const rest = formula.replace(
-    /\\(?:([a-z]+)|\\(?![ \t\n]*\[)|[{}_%$&#|,;: ])/giu,
+    /\\(?:([a-z]+)|\\(?!\*?[ \t\n]*\[)|[{}_%$&#|,;: ])/giu,
     (command, name) =>
       name === undefined || FORMULA_COMMANDS.has(name) ? " " : command,
   );
-  return !/[\\%]/u.test(rest);
+  return /[\\%]/u.test(rest);
 };
 
-const noteFormulas = (text: string): string =>
-  text.replace(FORMULA, (formula) =>
-    isPlainFormula(formula) ? formula : `${FORMULA_NOTE} ${formula}`,
-  );
+/**
+ * GitHub's plain text has every formula between dollar signs, whatever its
+ * Markdown was. What GitHub would not read as a formula doesn't count, unless
+ * `text` has markup at a dollar sign, which the plain text leaves out.
+ */
+function hasHidingFormula(shown: string, text: string): boolean {
+  if (shown.split("$$").slice(1, -1).some(mayHideText)) return true;
+  const hasMarkup = /\$[`*_~<[!&]/u.test(text);
+  const parts = shown.split("$");
+  return parts.slice(1, -1).some((part, index) => {
+    const isFormula =
+      !/^[ \t\n]|[ \t\n]$/u.test(part) &&
+      !/^[A-Za-z0-9]/u.test(parts[index + 2] ?? "");
+    return (
+      (hasMarkup || isFormula) && !/\n[ \t]*\n/u.test(part) && mayHideText(part)
+    );
+  });
+}
 
 /**
  * Shorten what GitHub shows shortened, and replace emoji it shows otherwise.
@@ -249,6 +267,7 @@ function shortenUnshown(
 ): string {
   const references = new Set(shown.match(REFERENCE));
   const emoji = new Set(shown.match(EMOJI_OR_NAME));
+  const areFlagsShown = flagLettersOf(text) === flagLettersOf(shown);
   const shorten = (part: string, isCode: boolean): string =>
     part.replace(REFERENCE, (reference, ...rest) => {
       const found = rest.at(-1) as Record<string, string | undefined>;
@@ -268,18 +287,26 @@ function shortenUnshown(
       if (isKept) return reference;
       const shortened = form ?? short.replace("@", "");
       if (found.part === undefined) return shortened;
-      return `${shortened} (${found.part.startsWith("pull") ? "review" : "comment"})`;
+      const kind = found.part.startsWith("pull") ? "review" : "comment";
+      return `${shortened} (${kind} ${found.partNumber})`;
     });
   const parts = isShortInText ? text.split(CODE) : [text];
   return parts
     .map((part, index) => shorten(part, !isShortInText || index % 2 === 1))
     .join("")
-    .replace(EMOJI_OR_NAME, (one) => (emoji.has(one) ? one : SOME_EMOJI));
+    .replace(EMOJI_OR_NAME, (one) => {
+      const isKept =
+        (emoji.has(one) && (areFlagsShown || flagLettersOf(one) === "")) ||
+        one.replace(COMMON_EMOJI, "") === "";
+      return isKept ? one : SOME_EMOJI;
+    });
 }
 
 const lettersOf = (text: string): string =>
   text
     .replaceAll(SOME_EMOJI, " ")
+    .replace(COMMON_EMOJI, " ")
+    .replace(/\((comment|review) \d{1,12}\)/gu, " $1 ")
     .replace(EMOJI, " ")
     .toLowerCase()
     .replace(/[\s\p{P}$+<=>^`|~]+/gu, "");
@@ -319,8 +346,12 @@ export function replaceUnshownText(body: string, shown: string): string {
   const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
   const lines = new Set(visible.split("\n").map((line) => line.trim()));
   const letters = lettersOf(visible);
-
   const text = replaceHiddenText(body, visible);
+  const note = [shown.replaceAll("\r\n", "\n"), visible]
+    .flatMap((form) => [form, form.replaceAll("\\$", "\\#")])
+    .some((form) => hasHidingFormula(form, text))
+    ? `${FORMULA_NOTE}\n`
+    : "";
   const putNotes = (raw: string, isKept = (_: string) => false): string =>
     raw.replace(HIDING_MARKUP, (part, fence, link) => {
       if (isKept(part) || part.replace(PLAIN_MARKUP, "") === "") return part;
@@ -349,11 +380,11 @@ export function replaceUnshownText(body: string, shown: string): string {
     for (const attempt of attempts) {
       const candidate = attempt(shortened);
       if (shownLettersOf(candidate, visible, lines) === letters) {
-        return noteFormulas(candidate);
+        return `${note}${candidate}`;
       }
     }
   }
-  return `${REMOVED_FORMATTING}\n${noteFormulas(visible)}`.trimEnd();
+  return `${note}${REMOVED_FORMATTING}\n${visible}`.trimEnd();
 }
 
 /**
