@@ -54,10 +54,7 @@ on:
         description: Central fallback OAuth token secret.
         required: false
       AUTO_MERGE_TOKEN:
-        description: >-
-          Optional GitHub App installation token with contents:write and
-          pull-requests:write for arming/disarming/enqueueing auto-merge so
-          merged commits trigger on:push release and post-merge workflows.
+        description: 'Optional GitHub App installation token with contents:write and pull-requests:write for arming/disarming/enqueueing auto-merge so merged commits trigger on:push release and post-merge workflows.'
         required: false
       OPENAI_API_KEY:
         description: OpenAI API key secret for `codex` adapter legs.

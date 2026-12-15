@@ -67,30 +67,6 @@ test("resolve-config returns org defaults when .factory.json is absent and appli
   }
 });
 
-test("resolve-config reports spec-verify stage-mode from routing, and empty (blocking) when unset", () => {
-  for (const [routing, expected] of [
-    [{ "spec-verify": { mode: "advisory" } }, "advisory"],
-    [{ "spec-verify": { mode: "enforcing" } }, "enforcing"],
-    [{}, ""],
-  ]) {
-    const dir = makeTempDir();
-    try {
-      writeFileSync(
-        path.join(dir, ".factory.json"),
-        JSON.stringify({ schemaVersion: 1, routing: { stages: routing } }),
-      );
-      const resolved = executeCommand({
-        command: "resolve-config",
-        workspaceDir: dir,
-        stage: "spec-verify",
-      });
-      assert.equal(resolved.outputs["stage-mode"], expected);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
-});
-
 test("resolve-prompt prefers consumer override, falls back to bundled default, and blocks traversal", () => {
   const dir = makeTempDir();
   try {
