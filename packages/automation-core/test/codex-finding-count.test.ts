@@ -43,6 +43,7 @@ function reduceLane(
     runSpecVerify: false,
     specEnabled: false,
     specSkip: true,
+    securitySensitive: false,
     partitions: [{ id: "01", partitionId: "p01" }],
     expectedCoverageMode: "full",
     isSameRepo: true,

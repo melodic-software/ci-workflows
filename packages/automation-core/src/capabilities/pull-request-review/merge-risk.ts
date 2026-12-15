@@ -13,6 +13,9 @@ import type {
   SpecVerifySkipDecision,
 } from "#shared/kernel/index.ts";
 
+export const SECURITY_PATH_PATTERN =
+  /(?:^|\/)(?:\.github\/workflows\/|.*(?:security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks))/iu;
+
 const PATH_RISK_RULES: readonly {
   readonly id: string;
   readonly weight: number;
@@ -23,8 +26,7 @@ const PATH_RISK_RULES: readonly {
     id: "security-path",
     weight: 35,
     reason: "touches security, auth, permission, secret, or sandbox paths",
-    pattern:
-      /(?:^|\/)(?:\.github\/workflows\/|.*(?:security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks))/iu,
+    pattern: SECURITY_PATH_PATTERN,
   }),
   Object.freeze({
     id: "billing",

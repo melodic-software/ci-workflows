@@ -7,7 +7,10 @@
  * Zero Node builtins, zero I/O.
  */
 
-import { evaluateCodexFallbackForStage } from "./codex-fallback.ts";
+import {
+  codexReviewFoundNothing,
+  evaluateCodexFallbackForStage,
+} from "./codex-fallback.ts";
 import type {
   CodexFallbackInput,
   DegradationContextInput,
@@ -19,6 +22,14 @@ export const AUTOMATION_OFF_DETERMINISTIC_PROVENANCE =
 export const DEGRADED_DETERMINISTIC_PROVENANCE = "degraded-deterministic";
 
 const QUOTA_FAILURE_CLASSES = new Set(["rate-limit", "credit-stop"]);
+
+/** How a review stage ended once Codex and the degradation rules were applied. */
+export interface ResolvedReviewStage {
+  readonly verdict: string;
+  readonly provenance: string;
+  /** The review stopped at a limit, and Codex didn't report this commit free of findings. */
+  readonly stoppedAtLimit?: boolean | undefined;
+}
 
 export interface StageDegradationDecision {
   readonly degraded: boolean;
@@ -180,17 +191,19 @@ function evaluateFallbackTier3Degradation(params: {
   readonly laneFailureReasons: readonly string[];
   readonly failureReasons: string[];
   readonly degradedReasons?: string[] | undefined;
-}): { readonly verdict: string; readonly provenance: string } {
+}): ResolvedReviewStage {
   const hardFailure =
     (!params.emptyFastPath && params.hasNonMissingFailure) ||
     !params.decisionEligible;
+  const quotaExhausted =
+    params.decisionEligible && !params.flags.disabledByFlag;
   const tier3 = resolveStageDegradation({
     lane: params.lane,
     isSameRepo: params.isSameRepo,
     automationDisabled: params.flags.automationDisabled,
     stageReviewDisabled: params.flags.stageReviewDisabled,
     providerDisabled: params.flags.providerDisabled,
-    quotaExhausted: params.decisionEligible && !params.flags.disabledByFlag,
+    quotaExhausted,
     codexHasUnresolvedFindings: params.decisionHasUnresolvedFindings,
     hasNonMissingFailure: hardFailure,
   });
@@ -198,7 +211,11 @@ function evaluateFallbackTier3Degradation(params: {
     if (params.degradedReasons && tier3.reason) {
       params.degradedReasons.push(tier3.reason);
     }
-    return { verdict: "skip", provenance: tier3.provenance };
+    return {
+      verdict: "skip",
+      provenance: tier3.provenance,
+      stoppedAtLimit: quotaExhausted,
+    };
   }
   params.failureReasons.push(...params.laneFailureReasons);
   if (params.decisionEligible && params.decisionReason) {
@@ -224,7 +241,7 @@ function applyFallbackHierarchy(params: {
   readonly degradation?: DegradationContextInput | undefined;
   readonly isSameRepo: boolean;
   readonly flags: ReturnType<typeof resolveDisabledFlags>;
-}): { readonly verdict: string; readonly provenance: string } {
+}): ResolvedReviewStage {
   const { flags } = params;
   const decision = evaluateCodexFallbackForStage({
     lane: params.lane,
@@ -245,7 +262,13 @@ function applyFallbackHierarchy(params: {
     totalPartitionCount: params.emptyFastPath ? 1 : params.totalPartitionCount,
   });
   if (decision.satisfied) {
-    return { verdict: "pass", provenance: decision.provenance };
+    return {
+      verdict: "pass",
+      provenance: decision.provenance,
+      stoppedAtLimit:
+        !flags.disabledByFlag &&
+        !codexReviewFoundNothing(params.lane, params.codexFallback),
+    };
   }
   return evaluateFallbackTier3Degradation({
     lane: params.lane,
@@ -282,7 +305,7 @@ export function resolveStageWithCodexFallback(params: {
   readonly codexFallback?: CodexFallbackInput | undefined;
   readonly degradation?: DegradationContextInput | undefined;
   readonly isSameRepo?: boolean | undefined;
-}): { readonly verdict: string; readonly provenance: string } {
+}): ResolvedReviewStage {
   const flags = resolveDisabledFlags(
     params.lane,
     params.codexFallback,

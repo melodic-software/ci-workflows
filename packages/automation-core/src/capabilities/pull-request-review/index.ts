@@ -60,6 +60,7 @@ export {
 export { evaluatePrReadiness, evaluateStackFrontier } from "./pr-readiness.ts";
 export {
   DOCS_ONLY_LOW_RISK_REASON,
+  isSecuritySensitiveChange,
   type SecurityReviewFileInput,
   type ShouldSkipSecurityReviewParams,
   shouldSkipSecurityReview,

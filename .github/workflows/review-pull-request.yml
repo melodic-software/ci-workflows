@@ -163,6 +163,7 @@ jobs:
       switch-flags: ${{ steps.cred.outputs.switch-flags || '{}' }}
       is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
       high-risk-files: ${{ steps.risk.outputs.high-risk-files || '[]' }}
+      security-sensitive: ${{ steps.risk.outputs.security-sensitive }}
       overlap-detected: ${{ steps.overlap.outputs.overlap-detected || 'false' }}
       overlap-findings-json: ${{ steps.overlap.outputs.result-json || '{}' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
@@ -681,6 +682,7 @@ jobs:
           SPEC_MODE: ${{ needs.resolve-pr-context.outputs.spec-verify-mode }}
           SPEC_RESULTS: ${{ needs.verify-spec.result }}
           SEC_SKIP_REASON: ${{ needs.resolve-pr-context.outputs.security-review-skip-reason }}
+          SEC_SENSITIVE: ${{ needs.resolve-pr-context.outputs.security-sensitive }}
           DEPENDABOT_TIER: ${{ needs.resolve-pr-context.outputs.dependabot-tier }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           SUMMARY_FILE: ${{ runner.temp }}/pr-context/partition-summary.json
