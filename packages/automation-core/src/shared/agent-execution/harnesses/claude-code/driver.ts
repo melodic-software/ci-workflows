@@ -40,6 +40,42 @@ export const READ_BLOCKED_ROOTS = Object.freeze([
   "/srv",
 ]);
 
+// `--restricted` removes these built-in tools unless `--tools` names them
+// (https://code.claude.com/docs/en/cli-reference), so `--allowedTools` alone grants nothing.
+const RESTRICTED_REMOVED_TOOLS = Object.freeze([
+  "Bash",
+  "PowerShell",
+  "WebFetch",
+]);
+
+function toolBaseName(rule: string): string {
+  const paren = rule.indexOf("(");
+  return (paren === -1 ? rule : rule.slice(0, paren)).trim();
+}
+
+function assertRestrictedToolsLoaded(input: PrepareHarnessInput): void {
+  const { invocation } = input;
+  const loaded = new Set(
+    resolveToolsForHarness(invocation.tools ?? [], "claude-code"),
+  );
+  const missing = [
+    ...new Set(
+      resolveToolsForHarness(invocation.allowedTools, "claude-code")
+        .map(toolBaseName)
+        .filter(
+          (tool) =>
+            RESTRICTED_REMOVED_TOOLS.includes(tool) && !loaded.has(tool),
+        ),
+    ),
+  ];
+  if (missing.length > 0) {
+    throw new SecurityGuardError(
+      "RESTRICTED_TOOL_NOT_LOADED",
+      `claude-code driver refuses allowedTools ${missing.join(", ")} without naming them in tools: --restricted removes them unless --tools lists them, so the agent would run without them`,
+    );
+  }
+}
+
 function resolveDir(dir: string): string {
   return fs.existsSync(dir) ? fs.realpathSync(dir) : path.resolve(dir);
 }
@@ -167,6 +203,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     const { invocation } = input;
     const allowedEffects = input.allowedEffects ?? ["read-only"];
     assertAllowedEffectsMatched(invocation, allowedEffects);
+    assertRestrictedToolsLoaded(input);
 
     if (invocation.permissionMode === "bypassPermissions") {
       throw new SecurityGuardError(
