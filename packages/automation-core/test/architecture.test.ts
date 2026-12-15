@@ -61,8 +61,9 @@ function walkFiles(
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       out.push(...walkFiles(full, { includeTests }));
-    } else if (/\.(?:mjs|ts)$/u.test(entry.name)) {
-      if (!includeTests && /\.test\.(?:mjs|ts)$/u.test(entry.name)) continue;
+    } else if (/\.(?:mjs|mts|ts)$/u.test(entry.name)) {
+      if (!includeTests && /\.test\.(?:mjs|mts|ts)$/u.test(entry.name))
+        continue;
       out.push(full);
     }
   }
@@ -324,7 +325,7 @@ function auditCapabilities(capsRoot: string): string[] {
 function auditReadonlyInterfaces(srcRoot: string): string[] {
   const violations: string[] = [];
   for (const file of walkFiles(srcRoot, { includeTests: false })) {
-    if (!file.endsWith(".ts")) continue;
+    if (!file.endsWith(".ts") && !file.endsWith(".mts")) continue;
     const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
     if (rel.startsWith("shared/agent-execution/")) continue;
     const lines = readFileSync(file, "utf8").split("\n");
