@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 fail() {
   echo "::error::check-comment-lint: $*" >&2
@@ -106,7 +107,7 @@ if [[ $lint_ref =~ ^[0-9a-f]{40}$ ]]; then
 else
   git check-ref-format "refs/heads/$lint_ref" || fail "lint ref '$lint_ref' is neither a full commit SHA nor a branch name"
   export WANT="refs/heads/$lint_ref"
-  listing="$(retry "git ls-remote of the comment lint's $lint_ref" git -c credential.helper= ls-remote "$lint_url" "$WANT")"
+  listing="$(retry "git ls-remote of the comment lint's $lint_ref" git --git-dir=/dev/null -c credential.helper= ls-remote "$lint_url" "$WANT")"
   lint_sha="$(awk '$2 == ENVIRON["WANT"] { print $1 }' <<<"$listing")"
   [[ $lint_sha =~ ^[0-9a-f]{40}$ ]] || fail "$lint_url has no branch $lint_ref"
 fi

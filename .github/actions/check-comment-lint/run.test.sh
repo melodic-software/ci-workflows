@@ -156,6 +156,18 @@ HEAD_SHA=abc BASE_REF=main run
 [[ $rc -eq 1 ]] || fail "a short head SHA: exit $rc, want 1"
 grep -qF "head-sha 'abc' is not a full commit SHA" "$tmp/out" || fail "a short head SHA: not named"
 
+export HEAD_SHA="$head_sha" BASE_REF=main RUNNER_TEMP="$tmp/job-configured"
+export GITHUB_OUTPUT="$RUNNER_TEMP/prepare.out" GITHUB_STEP_SUMMARY="$tmp/summary-configured"
+mkdir -p "$RUNNER_TEMP"
+rm -rf -- "$tmp/workspace"
+git clone -q --branch main "file://$origin" "$tmp/workspace"
+git -C "$tmp/workspace" fetch -q origin "$HEAD_SHA"
+git -C "$tmp/workspace" config "url.file://$tmp/absent.insteadOf" "$COMMENT_LINT_URL"
+rc=0
+(cd "$tmp/workspace" && STUB_LEVEL=report bash "$action_directory/run.sh" prepare) >"$tmp/out" 2>&1 || rc=$?
+[[ $rc -eq 0 && "$(<"$GITHUB_OUTPUT")" == "lint-sha=$lint_sha" ]] ||
+  fail "the working folder's git configuration was used: exit $rc ($(<"$tmp/out"))"
+
 if ((failures > 0)); then
   printf '%d check(s) failed\n' "$failures"
   exit 1
