@@ -51,7 +51,8 @@ inputs:
   key-off:
     description: >-
       Key leg: `true` holds the key off and the subscription job runs, reason
-      no-key. A manual switch the credit history cannot replace.
+      no-key (pass `vars.METERED_API_KEYS_ENABLED != 'true'`). A fail-closed
+      manual switch the credit history cannot replace.
     required: false
     default: ""
   selected:

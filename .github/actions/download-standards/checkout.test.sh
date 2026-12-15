@@ -131,6 +131,21 @@ wait "$pid2" || rc2=$?
 [[ "$(<"$temporary_directory/par1")" == "$RUNNER_TEMP/ci-workflows-standards/$second" && "$(<"$temporary_directory/par2")" == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
   fail "concurrent checkout returned mismatched paths"
 
+new_job 8
+leftover="$temporary_directory/leftover"
+git init -q "$leftover"
+git -C "$leftover" config "url.file://$temporary_directory/absent.insteadOf" "$STANDARDS_URL"
+cd "$leftover"
+STANDARDS_REF=main run checkout.sh
+cd "$action_directory"
+[[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
+  fail "working folder's git configuration was used: got '$out' (exit $rc, $err)"
+
+export RUNNER_TEMP="$leftover/temp"
+STANDARDS_REF=main run checkout.sh
+[[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
+  fail "a parent folder's git configuration was used: got '$out' (exit $rc, $err)"
+
 if ((failures > 0)); then
   printf '%d download-standards test(s) failed\n' "$failures"
   exit 1

@@ -306,9 +306,9 @@ test("capability translation, D4 manifest subset, and provider credential bindin
       secrets: { provider: "env", credentialModes: {}, envMapping: {} },
       workTracking: { provider: "github-issues", statusField: "status" },
       compute: {
-        agentRunner: "ubuntu-latest",
-        controlRunner: "ubuntu-latest",
-        tokenBrokerRunner: "ubuntu-latest",
+        agentRunner: "ubuntu-24.04",
+        controlRunner: "ubuntu-slim",
+        tokenBrokerRunner: "ubuntu-slim",
         harnessRunners: {},
       },
       checks: {

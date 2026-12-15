@@ -35,9 +35,9 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     statusField: "Status",
   },
   compute: {
-    agentRunner: "ubuntu-latest",
-    controlRunner: "ubuntu-latest",
-    tokenBrokerRunner: "ubuntu-latest",
+    agentRunner: "ubuntu-24.04",
+    controlRunner: "ubuntu-slim",
+    tokenBrokerRunner: "ubuntu-slim",
     harnessRunners: {},
   },
   checks: {
