@@ -245,12 +245,12 @@ test("pr-plan-stages turns spec-verify off for every Dependabot review tier and 
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const tmpDir = makeTemporaryDirectory("plan-stages-tier-");
   const cases = [
-    ["review", "false"],
-    ["review-required", "false"],
-    ["manual-review", "false"],
-    ["not-dependabot", "true"],
+    ["review", "false", "true"],
+    ["review-required", "false", "true"],
+    ["manual-review", "false", "true"],
+    ["not-dependabot", "true", "false"],
   ];
-  for (const [tier, expected] of cases) {
+  for (const [tier, expected, expectedSkip] of cases) {
     const ghOut = path.join(tmpDir, `${tier}.out`);
     fs.writeFileSync(ghOut, "", "utf8");
     stageWorkflowPayload("pr-plan-stages", {
@@ -265,9 +265,15 @@ test("pr-plan-stages turns spec-verify off for every Dependabot review tier and 
       DAG_PAYLOAD: path.join(tmpDir, `${tier}.json`),
       GITHUB_OUTPUT: ghOut,
     });
+    const outputs = fs.readFileSync(ghOut, "utf8");
     assert.match(
-      fs.readFileSync(ghOut, "utf8"),
+      outputs,
       new RegExp(`^run-spec-verify=${expected}$`, "mu"),
+      tier,
+    );
+    assert.match(
+      outputs,
+      new RegExp(`^spec-verify-skip=${expectedSkip}$`, "mu"),
       tier,
     );
   }

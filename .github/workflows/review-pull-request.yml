@@ -60,7 +60,7 @@ on:
         type: string
         default: ''
       block-outside-reads:
-        description: Ignored. The code-review, security-review and spec-verify legs always block reads outside the checked-out repository; the input stays so existing callers remain valid.
+        description: Ignored. The code-review, security-review and spec-verify legs always block reads outside the checked-out repository, so a leg routed to a harness that cannot enforce the block (any harness other than claude-code) fails. The input stays so existing callers remain valid.
         type: boolean
         default: true
       config-path:
