@@ -148,6 +148,10 @@ test("tokens are found in paths, after a joined prefix and next to a slash", asy
       [`a-${refresh}`, "a-[REDACTED]"],
       [`"${escaped(refresh)}"`, '"[REDACTED]"'],
       [JSON.stringify(`"${escaped(refresh)}"`), '"\\"[REDACTED]\\""'],
+      [
+        JSON.stringify(JSON.stringify(escaped(refresh))),
+        JSON.stringify(JSON.stringify("[REDACTED]")),
+      ],
       ...["hooks.slack.com", "hooks.slack-gov.com"].flatMap((host) =>
         ["services", "triggers", "workflows"].map((kind) => [
           `https://${host}/${kind}/${hook} up`,
@@ -252,6 +256,8 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`xoxp-${filler(9)}`, null],
     [`xapp-${filler(10)}`, "[REDACTED]"],
     [`xapp-${filler(9)}`, null],
+    [`n-eyJ${filler(8)}.b.`, "n-[REDACTED]"],
+    [`n-eyJ${filler(7)}.b.`, null],
     [`1//${filler(20)}`, "[REDACTED]"],
     [`1//${filler(19)}`, null],
     [
