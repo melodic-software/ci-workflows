@@ -526,18 +526,34 @@ test("countPushedRounds counts only commits the automation bots pushed for unblo
     commit: { messageHeadline, author: { user: login ? { login } : null } },
   });
   const bot = "melodic-automation-lanes[bot]";
-  const headline = "fix(unblock): remediate PR #42 failures";
+  const pushStep = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github/workflows/unblock-pull-request.yml"),
+      "utf8",
+    ),
+  ).jobs["push-unblock"].steps.find(({ id }) => id === "push");
+  const headlineFor = (number) =>
+    pushStep.with["commit-headline"].replace(
+      `\${{ inputs.pr-number }}`,
+      String(number),
+    );
+  const headline = headlineFor(42);
   assert.equal(
-    countPushedRounds([
-      commit(bot, headline),
-      commit("github-actions", headline),
-      commit(bot, "chore: merge main"),
-      commit("someone", headline),
-      commit(null, headline),
-    ]),
+    countPushedRounds(
+      [
+        commit(bot, headline),
+        commit("github-actions", headline),
+        commit(bot, headlineFor(4)),
+        commit(bot, headlineFor(421)),
+        commit(bot, "chore: merge main"),
+        commit("someone", headline),
+        commit(null, headline),
+      ],
+      42,
+    ),
     2,
   );
-  assert.equal(countPushedRounds(undefined), 0);
+  assert.equal(countPushedRounds(undefined, 42), 0);
 });
 
 test("collectFailingChecks drops notice annotations and still fetches the job log", async () => {

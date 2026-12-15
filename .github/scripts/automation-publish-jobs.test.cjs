@@ -16,6 +16,7 @@ const MINT_TOKEN = `\${{ steps.mint.outputs.token || github.token }}`;
 const SPLITS = [
   {
     file: "unblock-pull-request.yml",
+    agent: "unblock-pr",
     push: "push-unblock",
     publish: "publish-unblock",
     pushActivity: "unblock",
@@ -27,6 +28,7 @@ const SPLITS = [
   },
   {
     file: "tidy-code.yml",
+    agent: "tidy-code",
     push: "push-tidying",
     publish: "publish-tidying",
     pushActivity: "tidy-code",
@@ -34,6 +36,7 @@ const SPLITS = [
   },
   {
     file: "simplify-code.yml",
+    agent: "simplify-code",
     push: "push-simplification",
     publish: "publish-simplification",
     pushActivity: "simplify-code",
@@ -102,6 +105,124 @@ for (const split of SPLITS) {
     ].map((match) => match[1]);
     assert.ok(read.includes("pushed"));
     for (const name of read) assert.ok(declared.has(name), name);
+  });
+}
+
+for (const { file, agent, push, publish } of SPLITS) {
+  test(`${file} pushes when there is a patch and publishes either way`, () => {
+    const { jobs } = loadWorkflow(file);
+    for (const job of [push, publish]) {
+      assert.match(jobs[job].if, /^\$\{\{ always\(\) && !cancelled\(\)/u, job);
+    }
+    const hasPatch = `needs.${agent}.outputs.patch-artifact != ''`;
+    assert.ok(jobs[push].if.includes(hasPatch));
+    assert.ok(!jobs[publish].if.includes("patch-artifact"));
+    assert.ok(!jobs[publish].if.includes(push));
+  });
+
+  test(`${file} applies the patch to the revision the agent worked from`, () => {
+    const { jobs } = loadWorkflow(file);
+    const checkout = jobs[push].steps.find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    assert.equal(checkout.with.ref, jobs[agent].with["checkout-ref"]);
+  });
+}
+
+test("unblock hands each push result to the comment under its own name", () => {
+  const { jobs } = loadWorkflow("unblock-pull-request.yml");
+  const { env } = jobs["publish-unblock"].steps.find(
+    ({ id }) => id === "stage-publish",
+  );
+  for (const [name, output] of [
+    ["MINT_OUTCOME", "mint-outcome"],
+    ["PUSHED", "pushed"],
+    ["PUSH_REJECTED_REASON", "rejected-reason"],
+    ["PUSH_OUTCOME", "push-outcome"],
+    ["NEW_HEAD_SHA", "head-sha"],
+  ]) {
+    assert.equal(env[name], `\${{ needs.push-unblock.outputs.${output} }}`);
+  }
+  const { outputs } = jobs["push-unblock"];
+  assert.equal(outputs["mint-outcome"], `\${{ steps.mint.outcome }}`);
+  assert.equal(outputs["push-outcome"], `\${{ steps.push.outcome }}`);
+});
+
+test("unblock resolves threads with the push token and passes them on", () => {
+  const { jobs } = loadWorkflow("unblock-pull-request.yml");
+  const step = jobs["push-unblock"].steps.find(
+    ({ id }) => id === "resolve-threads",
+  );
+  assert.equal(step.with.script, "unblock:resolve-threads");
+  assert.equal(step.with["github-token"], MINT_TOKEN);
+  const action = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../actions/run-automation-script/action.yml"),
+      "utf8",
+    ),
+  );
+  for (const name of ["resolved-thread-count", "resolved-threads-json"]) {
+    assert.equal(
+      action.outputs[name].value,
+      `\${{ steps.js.outputs.${name} }}`,
+    );
+  }
+});
+
+for (const { file, publishName, marker, env } of [
+  {
+    file: "automation-tidy-ops.mjs",
+    publishName: "publishTidyResult",
+    marker: "<!-- automation-tidy-code -->",
+    env: { PUSHED: "true", TARGET_BRANCH: "chore/tidy-code" },
+  },
+  {
+    file: "automation-simplify-run.mjs",
+    publishName: "publishSimplifyResult",
+    marker: "<!-- automation-simplify-code -->",
+    env: { PR_NUMBER: "7" },
+  },
+]) {
+  test(`${publishName} updates only a comment one of our bots wrote`, async () => {
+    const ops = await import(pathToFileURL(path.join(__dirname, file)).href);
+    const dir = makeTemporaryDirectory("sticky-author-");
+    const sticky = path.join(dir, "sticky.md");
+    fs.writeFileSync(sticky, `${marker}\nReport`);
+    const publishOver = async (comments) => {
+      const writes = [];
+      await ops[publishName]({
+        github: {
+          paginate: async () => comments,
+          rest: {
+            issues: {
+              listComments() {},
+              updateComment: async ({ comment_id }) => {
+                writes.push(`update ${comment_id}`);
+              },
+              createComment: async () => {
+                writes.push("create");
+                return { data: { id: 99 } };
+              },
+            },
+            pulls: { list: async () => ({ data: [{ number: 7 }] }) },
+          },
+        },
+        context: { repo: { owner: "acme", repo: "demo" } },
+        core: { info() {}, setOutput() {} },
+        env: { STICKY_COMMENT_FILE: sticky, ...env },
+      });
+      return writes;
+    };
+    const comment = (id, type, login) => ({
+      id,
+      body: marker,
+      user: { type, login },
+    });
+    const ours = comment(1, "Bot", "melodic-automation-lanes[bot]");
+    const person = comment(2, "User", "someone");
+    const otherBot = comment(3, "Bot", "other[bot]");
+    assert.deepEqual(await publishOver([ours, person, otherBot]), ["update 1"]);
+    assert.deepEqual(await publishOver([person, otherBot]), ["create"]);
   });
 }
 
@@ -246,7 +367,7 @@ for (const [name, pushOutputs, status] of [
   ],
   ["stopped before it set any output", {}, "push-failed"],
 ]) {
-  test(`unblock still posts its comment when the push job ${name}`, async () => {
+  test(`the unblock comment reports a push job that ${name}`, async () => {
     const { stageUnblockPublish } = await loadUnblockOps();
     const dir = makeTemporaryDirectory("unblock-publish-");
     fs.writeFileSync(

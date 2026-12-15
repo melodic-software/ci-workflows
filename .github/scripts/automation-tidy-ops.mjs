@@ -5,6 +5,7 @@ import {
   readLatestTrustedArtifactJson,
   sanitizeRecordedAt,
 } from "./automation-simplify-checkpoint.mjs";
+import { isTrustedBotComment } from "./automation-work-markers.mjs";
 import {
   isPrivateRepoWithoutReadToken,
   withBoundedRetry,
@@ -279,7 +280,9 @@ export async function publishTidyResult({
       const existing = comments
         .filter(
           (c) =>
-            typeof c?.body === "string" && c.body.includes(TIDY_STICKY_MARKER),
+            isTrustedBotComment(c) &&
+            typeof c?.body === "string" &&
+            c.body.includes(TIDY_STICKY_MARKER),
         )
         .at(-1);
       if (existing?.id) {

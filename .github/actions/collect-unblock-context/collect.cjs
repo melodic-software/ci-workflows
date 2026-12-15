@@ -13,8 +13,6 @@ const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
 const MAX_ENRICHED_CHECKS = 5;
 const MAX_LOG_BYTES = 65536;
 const MIN_ANNOTATION_CHARS_TO_SKIP_LOG = 200;
-/** Starts the `commit-headline` the unblock workflows push with. */
-const UNBLOCK_HEADLINE_PREFIX = "fix(unblock): remediate PR #";
 
 const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
@@ -66,12 +64,17 @@ function isTrustedMarker(comment) {
   );
 }
 
-/** Rounds that pushed a commit, for pull requests whose rounds left no comment. */
-function countPushedRounds(commitNodes) {
+/**
+ * Rounds that pushed a commit, for pull requests whose rounds left no comment.
+ * The headline is the workflow's `commit-headline`; its number leaves out the
+ * rounds of a pull request this one is stacked on.
+ */
+function countPushedRounds(commitNodes, prNumber) {
+  const headline = `fix(unblock): remediate PR #${prNumber} failures`;
   return (commitNodes || []).filter(
     ({ commit }) =>
       MARKER_BOTS.has(baseBotLogin(commit?.author?.user?.login)) &&
-      String(commit?.messageHeadline || "").startsWith(UNBLOCK_HEADLINE_PREFIX),
+      commit.messageHeadline === headline,
   ).length;
 }
 
@@ -326,7 +329,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     JSON.stringify({
       unblockEnabled: env.UNBLOCK_ENABLED === "true",
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
-      pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes),
+      pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
       headSha,
       headRef,

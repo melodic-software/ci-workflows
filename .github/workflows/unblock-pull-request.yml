@@ -294,9 +294,10 @@ jobs:
       resolved-thread-count: ${{ steps.resolve-threads.outputs.resolved-thread-count || '0' }}
       resolved-threads-json: ${{ steps.resolve-threads.outputs.resolved-threads-json }}
     steps:
-      - name: Check out repository
+      - name: Check out PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.resolve-unblock.outputs.head-sha }}
           persist-credentials: false
 
       - name: Set up Node
