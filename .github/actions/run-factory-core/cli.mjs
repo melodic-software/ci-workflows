@@ -116,6 +116,7 @@ export function executeCommand(params) {
  * `await-codex-fallback`, or `batch`) or delegate to `executeCommand`.
  * @param {Parameters<typeof executeCommand>[0] & {
  *   readonly runProcess?: import("#factory-core/types").ProcessRunner;
+ *   readonly claudePreflight?: (binary: string) => { code: string; message: string } | undefined;
  *   readonly fetchImpl?: typeof fetch;
  *   readonly sleep?: (ms: number) => Promise<void>;
  *   readonly now?: () => number;

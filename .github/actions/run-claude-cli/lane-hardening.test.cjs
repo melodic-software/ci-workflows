@@ -17,7 +17,8 @@ const {
   readOnlyPaths,
   verifyIsolation,
 } = require("./lane.cjs");
-const { legCommand } = require("./lane-stream.cjs");
+const { cliArgs, legCommand } = require("./lane-stream.cjs");
+const { RUNNER_ROOT_SECRET_ENTRIES } = require("./runner-root.cjs");
 const { READ_BLOCKED_ROOTS } = require("./lane-config.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
@@ -231,5 +232,39 @@ test("a read-only path the caller asked for must exist", () => {
       error.message.includes(
         `read-only-paths entries do not exist: ${missing}`,
       ),
+  );
+});
+
+test("in Actions the lane denies the runner root's registration entries to sandboxed commands and the Read tool", () => {
+  const settingsOf = (config) =>
+    JSON.parse(cliArgs(config)[cliArgs(config).indexOf("--settings") + 1]);
+  const expected = RUNNER_ROOT_SECRET_ENTRIES.map((entry) =>
+    path.join("/opt/runner", entry),
+  );
+  for (const block of ["true", "false"]) {
+    const config = readConfig(
+      blockedEnv({
+        GITHUB_ACTIONS: "true",
+        RUNNER_TEMP: HOSTED_RUNNER_TEMP,
+        LANE_BLOCK_OUTSIDE_READS: block,
+      }),
+      { findRunnerRoot: () => "/opt/runner" },
+    );
+    const settings = settingsOf(config);
+    assert.deepEqual(settings.sandbox.filesystem.denyRead, expected, block);
+    assert.deepEqual(
+      settings.permissions.deny,
+      [
+        ...expected.map((file) => `Read(/${file})`),
+        "Read(//opt/runner/_diag/**)",
+      ],
+      block,
+    );
+  }
+  assert.deepEqual(
+    readConfig(blockedEnv({ RUNNER_TEMP: HOSTED_RUNNER_TEMP }), {
+      findRunnerRoot: () => "/opt/runner",
+    }).denyRead,
+    [],
   );
 });
