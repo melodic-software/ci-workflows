@@ -33,6 +33,8 @@ test("automation-admission-ops and automation-telemetry-ops collect bounded data
             nodes: [
               {
                 number: 77,
+                author: { __typename: "User", login: "member" },
+                authorAssociation: "MEMBER",
                 labels: { nodes: [{ name: "priority:high" }] },
                 issueFieldValues: {
                   nodes: [
@@ -334,6 +336,8 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
               },
               {
                 number: 2,
+                author: { __typename: "User", login: "member" },
+                authorAssociation: "MEMBER",
                 body: "Depends on #1",
                 labels: { nodes: [] },
                 issueFieldValues: {
@@ -345,6 +349,8 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
               },
               {
                 number: 3,
+                author: { __typename: "User", login: "member" },
+                authorAssociation: "MEMBER",
                 body: "Wait for #99 after #99 closed.",
                 blockedBy: { nodes: [{ number: 99, state: "CLOSED" }] },
                 labels: { nodes: [] },

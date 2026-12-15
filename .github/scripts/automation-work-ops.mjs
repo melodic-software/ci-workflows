@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { readIssueHold } from "./automation-issue-hold.mjs";
+import {
+  isTrustedAuthor,
+  selectWorkContextComments,
+} from "./automation-work-comments.mjs";
 import {
   fetchCandidateQueue,
   getCandidateSkipReason,
@@ -133,7 +138,26 @@ export async function stageWorkContext({
     import("#automation-core"),
   ]);
   const issue = issueRes.data;
-  const selectedComments = corePkg.selectTrustedWorkComments(rawComments);
+  const { reason, current } =
+    env.IS_MANUAL_DISPATCH === "true"
+      ? { reason: "" }
+      : await withBoundedRetry(() =>
+          readIssueHold({
+            github,
+            repo: context.repo,
+            number: issueNumber,
+            author: issue.user,
+            association: issue.author_association,
+          }),
+        );
+  if (reason) {
+    throw new Error(`Issue #${issueNumber} is held for a person: ${reason}.`);
+  }
+  const { title, body } = current ?? issue;
+  const clean = isTrustedAuthor(issue.user, issue.author_association)
+    ? (text) => text
+    : corePkg.replaceHiddenText;
+  const selectedComments = selectWorkContextComments(rawComments, corePkg);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
@@ -149,8 +173,8 @@ export async function stageWorkContext({
     existing_fix_evidence: (env.EXISTING_FIX_EVIDENCE || "")
       .split(",")
       .filter(Boolean),
-    title: issue.title || "",
-    body: issue.body || "",
+    title: clean(title || ""),
+    body: clean(body || ""),
     labels: (issue.labels || [])
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean),

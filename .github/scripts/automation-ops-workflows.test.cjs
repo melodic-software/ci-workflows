@@ -122,6 +122,8 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
           nodes: [
             {
               number: 101,
+              author: { __typename: "User", login: "member" },
+              authorAssociation: "MEMBER",
               labels: { nodes: [] },
               issueFieldValues: {
                 nodes: [
@@ -132,6 +134,8 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
             },
             {
               number: 102,
+              author: { __typename: "User", login: "member" },
+              authorAssociation: "MEMBER",
               labels: { nodes: [] },
               issueFieldValues: {
                 nodes: [
@@ -142,6 +146,8 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
             },
             {
               number: 103,
+              author: { __typename: "User", login: "member" },
+              authorAssociation: "MEMBER",
               labels: { nodes: [{ name: "priority: high" }] },
               issueFieldValues: {
                 nodes: [
