@@ -14,10 +14,12 @@ const {
   LaneError,
   legEnv,
   readConfig,
+  readOnlyPaths,
   verifyIsolation,
 } = require("./lane.cjs");
 const { legCommand } = require("./lane-stream.cjs");
 const { READ_BLOCKED_ROOTS } = require("./lane-config.cjs");
+const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const HOSTED_HOME = "/home/runner"; // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
 const HOSTED_RUNNER_TEMP = `${HOSTED_HOME}/work/_temp`;
@@ -78,6 +80,16 @@ test("block-outside-reads with the sandbox on needs RUNNER_TEMP under a read-blo
     LaneError,
     "a sibling path that only shares the prefix is not under /home",
   );
+  assert.throws(
+    () => readConfig(blockedEnv({ RUNNER_TEMP: "", GITHUB_ACTIONS: "true" })),
+    LaneError,
+    "an empty RUNNER_TEMP in Actions is refused",
+  );
+  assert.equal(
+    readConfig(blockedEnv({ RUNNER_TEMP: "" })).blockOutsideReads,
+    true,
+    "outside Actions an empty RUNNER_TEMP is not checked",
+  );
   assert.equal(
     readConfig(
       blockedEnv({ RUNNER_TEMP: "/opt/runner/_temp", LANE_SANDBOX: "false" }),
@@ -129,7 +141,7 @@ test("verifyIsolation probes bubblewrap for the subprocess scrub even with the s
   );
 });
 
-test("a blocked leg gets the check tool directory as an --add-dir working directory and keeps the PATH that reaches its tools", () => {
+test("a blocked leg gets the check tool directory as an --add-dir working directory bound read-only, and keeps the PATH that reaches its tools", () => {
   const workspace = path.join(root, "tool-workspace");
   const toolBin = path.join(workspace, ".factory-check-tools", "bin");
   fs.mkdirSync(toolBin, { recursive: true });
@@ -142,6 +154,7 @@ test("a blocked leg gets the check tool directory as an --add-dir working direct
     blockedEnv({
       GITHUB_WORKSPACE: workspace,
       LANE_ADD_DIRS: ".factory-check-tools",
+      LANE_READ_ONLY_PATHS: path.join(workspace, ".factory-check-tools"),
       LANE_CLI_PATH: stub,
       RUNNER_TEMP: HOSTED_RUNNER_TEMP,
     }),
@@ -151,6 +164,13 @@ test("a blocked leg gets the check tool directory as an --add-dir working direct
     ".factory-check-tools",
   );
   assert.deepEqual(config.addDirs, [toolsDir]);
+  const [, boundArgs] = legCommand(config, readOnlyPaths(config, {}));
+  const bound = boundArgs.indexOf("--ro-bind");
+  assert.deepEqual(boundArgs.slice(bound, bound + 3), [
+    "--ro-bind",
+    path.join(workspace, ".factory-check-tools"),
+    path.join(workspace, ".factory-check-tools"),
+  ]);
   const [command, args] = legCommand(config, []);
   const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
   assert.equal(settings.permissions.blockReadsOutsideWorkingDirectories, true);
@@ -185,4 +205,18 @@ test("run-claude-cli and the claude-code driver check RUNNER_TEMP against the sa
     ).href
   );
   assert.deepEqual([...driver.READ_BLOCKED_ROOTS], [...READ_BLOCKED_ROOTS]);
+});
+
+test("run-claude-cli passes its read-only-paths input to the lane", () => {
+  const action = parseWorkflow(
+    fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
+  );
+  assert.equal(action.inputs["read-only-paths"].default, "");
+  const lane = action.runs.steps.find((s) =>
+    String(s.run ?? "").includes('lane.cjs" run'),
+  );
+  assert.equal(
+    lane.env.LANE_READ_ONLY_PATHS,
+    "$" + "{{ inputs.read-only-paths }}",
+  );
 });

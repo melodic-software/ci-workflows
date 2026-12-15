@@ -51,8 +51,13 @@ function underReadBlockedRoot(dir: string): boolean {
 function assertRunnerTempReadBlocked(
   baseEnv: Readonly<Record<string, string | undefined>> | undefined,
 ): void {
-  const runnerTemp = (baseEnv?.RUNNER_TEMP ?? "").trim();
-  if (runnerTemp === "" || underReadBlockedRoot(runnerTemp)) {
+  const env = baseEnv ?? process.env;
+  const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
+  if (
+    runnerTemp === ""
+      ? env.GITHUB_ACTIONS !== "true"
+      : underReadBlockedRoot(runnerTemp)
+  ) {
     return;
   }
   throw new SecurityGuardError(

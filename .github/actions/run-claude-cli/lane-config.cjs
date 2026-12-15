@@ -53,8 +53,9 @@ function blockOutsideReadsOn(env) {
   const runnerTemp = (env.RUNNER_TEMP ?? "").trim();
   if (
     sandboxEnabled(env) &&
-    runnerTemp !== "" &&
-    !underReadBlockedRoot(runnerTemp, env.HOME)
+    (runnerTemp === ""
+      ? env.GITHUB_ACTIONS === "true"
+      : !underReadBlockedRoot(runnerTemp, env.HOME))
   ) {
     throw new LaneError(
       `block-outside-reads with the sandbox on needs RUNNER_TEMP under the home directory or ${READ_BLOCKED_ROOTS.join(", ")}; it is ${JSON.stringify(runnerTemp)}, so sandboxed commands could read the job's other temporary files`,

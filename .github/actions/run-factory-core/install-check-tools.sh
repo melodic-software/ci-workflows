@@ -10,22 +10,24 @@ if [[ -n "${FACTORY_CHECK_TOOLS_DIR:-}" ]]; then
     exit 1
   fi
   work_tree="$(cd "$work_tree" && pwd -P)"
-  install -d -m 0755 -- "$FACTORY_CHECK_TOOLS_DIR"
-  runtime_root="$(cd "$FACTORY_CHECK_TOOLS_DIR" && pwd -P)"
-  relative_dir="${runtime_root#"$work_tree"/}"
-  if [[ "$relative_dir" == "$runtime_root" ]]; then
+  if [[ -n "${GITHUB_WORKSPACE:-}" && "$work_tree" != "$(cd "$GITHUB_WORKSPACE" && pwd -P)" ]]; then
     echo "::error::FACTORY_CHECK_TOOLS_DIR must be a subdirectory of the checkout, got '$FACTORY_CHECK_TOOLS_DIR'." >&2
     exit 1
   fi
+  if [[ -e "$FACTORY_CHECK_TOOLS_DIR" || -L "$FACTORY_CHECK_TOOLS_DIR" ]]; then
+    echo "::error::FACTORY_CHECK_TOOLS_DIR '$FACTORY_CHECK_TOOLS_DIR' already exists; the check tool directory must be created fresh." >&2
+    exit 1
+  fi
+  install -d -m 0755 -- "$FACTORY_CHECK_TOOLS_DIR"
+  runtime_root="$(cd "$FACTORY_CHECK_TOOLS_DIR" && pwd -P)"
+  relative_dir="${runtime_root#"$work_tree"/}"
   printf '*\n' >"$runtime_root/.gitignore"
   exclude_file="$(git -C "$work_tree" rev-parse --path-format=absolute --git-path info/exclude)"
   install -d -m 0755 -- "$(dirname -- "$exclude_file")"
-  if [[ ! -f "$exclude_file" ]] || ! grep -Fqx -- "/$relative_dir/" "$exclude_file"; then
-    if [[ -s "$exclude_file" && -n "$(tail -c 1 -- "$exclude_file")" ]]; then
-      printf '\n' >>"$exclude_file"
-    fi
-    printf '/%s/\n' "$relative_dir" >>"$exclude_file"
+  if [[ -s "$exclude_file" && -n "$(tail -c 1 -- "$exclude_file")" ]]; then
+    printf '\n' >>"$exclude_file"
   fi
+  printf '/%s/\n' "$relative_dir" >>"$exclude_file"
 fi
 
 raw_tools="${FACTORY_CHECK_TOOLS:-}"

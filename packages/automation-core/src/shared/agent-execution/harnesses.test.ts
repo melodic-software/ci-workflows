@@ -463,3 +463,39 @@ test("claude-code driver refuses the sandboxed read block when RUNNER_TEMP is ou
   }
   prepare("/opt/runner/_temp", "external").cleanup();
 });
+
+test("claude-code driver reads RUNNER_TEMP from the process when no base environment is passed, and refuses an empty one in Actions", () => {
+  const claude = HARNESS_DRIVERS["claude-code"];
+  const prepare = (baseEnv?: Record<string, string>) =>
+    claude.prepareInvocation({
+      invocation: makeInvocation({
+        blockOutsideReads: true,
+        sandbox: {
+          workspaceDir: process.cwd(),
+          allowNetworkHosts: [],
+          readOnlyPaths: [],
+          mode: "bwrap",
+        },
+      }),
+      promptText: "Inspect workspace.",
+      ...(baseEnv === undefined ? {} : { baseEnv }),
+    });
+  const saved = process.env.RUNNER_TEMP;
+  try {
+    process.env.RUNNER_TEMP = "/opt/runner/_temp";
+    assert.throws(
+      () => prepare(),
+      (error: unknown) =>
+        error instanceof SecurityGuardError &&
+        error.message.includes("RUNNER_TEMP (/opt/runner/_temp)"),
+    );
+  } finally {
+    if (saved === undefined) delete process.env.RUNNER_TEMP;
+    else process.env.RUNNER_TEMP = saved;
+  }
+  assert.throws(
+    () => prepare({ RUNNER_TEMP: "", GITHUB_ACTIONS: "true" }),
+    (error: unknown) => error instanceof SecurityGuardError,
+  );
+  prepare({ RUNNER_TEMP: "", GITHUB_ACTIONS: "false" }).cleanup();
+});

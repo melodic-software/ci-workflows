@@ -282,16 +282,6 @@ jobs:
           set -euo pipefail
           echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
-      - name: Ensure requested check tools
-        if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
-        uses: $/.github/actions/run-factory-core
-        env:
-          FACTORY_CHECK_TOOLS: ${{ inputs.tools-to-install }}
-          FACTORY_CHECK_TOOLS_DIR: ${{ github.workspace }}/.factory-check-tools
-        with:
-          command: ensure-check-tools
-          write-summary: 'false'
-
       - name: Stage lane context artifact
         if: ${{ inputs.context-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -316,6 +306,16 @@ jobs:
           traceparent: ${{ inputs.traceparent }}
           write-summary: 'false'
           payload-json: '[{"id":"resolve-prompt","command":"resolve-prompt"},{"id":"trace","command":"derive-trace-context"},{"id":"resolve-adapter","command":"resolve-adapter"}]'
+
+      - name: Ensure requested check tools
+        if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
+        uses: $/.github/actions/run-factory-core
+        env:
+          FACTORY_CHECK_TOOLS: ${{ inputs.tools-to-install }}
+          FACTORY_CHECK_TOOLS_DIR: ${{ steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' && format('{0}/.factory-check-tools', github.workspace) || '' }}
+        with:
+          command: ensure-check-tools
+          write-summary: 'false'
 
       - name: Run headless agent leg
         id: agent-claude
@@ -348,6 +348,7 @@ jobs:
           sandbox: ${{ inputs.sandbox }}
           block-outside-reads: 'true'
           add-dirs: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' && '.factory-check-tools' || '' }}
+          read-only-paths: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' && format('{0}/.factory-check-tools', github.workspace) || '' }}
           otel-receiver: ${{ inputs.otel-receiver }}
           cli-version: ${{ inputs.cli-version }}
           leg-timeout-minutes: ${{ inputs.leg-timeout-minutes }}

@@ -237,6 +237,12 @@ inputs:
       the same way as plugin-dirs. Empty passes none.
     required: false
     default: ""
+  read-only-paths:
+    description: >-
+      Extra absolute paths, one per line, bound read-only for the whole leg so
+      the agent cannot change them. Empty passes none.
+    required: false
+    default: ""
   json-schema-file:
     description: >-
       Path to a JSON Schema the final result must match (`--json-schema`); the
@@ -458,6 +464,7 @@ runs:
         LANE_OTEL_RECEIVER: ${{ inputs.otel-receiver }}
         LANE_PLUGIN_DIRS: ${{ inputs.plugin-dirs }}
         LANE_ADD_DIRS: ${{ inputs.add-dirs }}
+        LANE_READ_ONLY_PATHS: ${{ inputs.read-only-paths }}
         LANE_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
         LANE_WATCHDOG_MAX_WAIT_MS: ${{ inputs.watchdog-max-wait-ms }}
         LANE_LEG_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}

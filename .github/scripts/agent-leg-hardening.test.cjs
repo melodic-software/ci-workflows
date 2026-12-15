@@ -65,18 +65,29 @@ function agentLegSteps() {
   return readWorkflow("_agent-leg.yml").jobs["run-agent-leg"].steps;
 }
 
-test("_agent-leg.yml installs requested check tools in the checkout and opens that directory to the leg only when tools are requested", () => {
+test("_agent-leg.yml installs requested check tools in the checkout for a run-claude-cli leg and opens that directory to the leg read-only, only when tools are requested", () => {
   const steps = agentLegSteps();
   const ensure = steps.find((s) => s.name === "Ensure requested check tools");
   assert.equal(ensure.if, `\${{ ${TOOLS_REQUESTED} }}`);
-  assert.match(
+  assert.equal(
     ensure.env.FACTORY_CHECK_TOOLS_DIR,
-    /^\$\{\{ github\.workspace \}\}\/\.factory-check-tools$/u,
+    "$" +
+      "{{ steps.prepare-leg.outputs.adapter == 'claude' && inputs.claude-runner == 'legacy' && format('{0}/.factory-check-tools', github.workspace) || '' }}",
+  );
+  const order = (pick) => steps.findIndex(pick);
+  assert.ok(
+    order((s) => s.id === "prepare-leg") < order((s) => s === ensure),
+    "the tool directory is chosen after the adapter is resolved",
   );
   const leg = steps.find((s) => s.id === "agent-claude");
+  assert.ok(order((s) => s === ensure) < order((s) => s === leg));
   assert.equal(
     leg.with["add-dirs"],
     `\${{ ${TOOLS_REQUESTED} && '.factory-check-tools' || '' }}`,
+  );
+  assert.equal(
+    leg.with["read-only-paths"],
+    `\${{ ${TOOLS_REQUESTED} && format('{0}/.factory-check-tools', github.workspace) || '' }}`,
   );
 });
 
@@ -112,8 +123,8 @@ test("check tools installed in the checkout never reach the exported workspace p
   const excludeFile = path.join(repo, ".git", "info", "exclude");
   fs.mkdirSync(path.dirname(excludeFile), { recursive: true });
   fs.writeFileSync(excludeFile, "*.swp");
-  for (let pass = 0; pass < 2; pass += 1) {
-    const install = spawnSync("bash", [INSTALL_SCRIPT], {
+  const installInto = () =>
+    spawnSync("bash", [INSTALL_SCRIPT], {
       encoding: "utf8",
       env: {
         PATH: process.env.PATH,
@@ -121,8 +132,14 @@ test("check tools installed in the checkout never reach the exported workspace p
         FACTORY_CHECK_TOOLS: "[]",
       },
     });
-    assert.equal(install.status, 0, install.stderr);
-  }
+  const install = installInto();
+  assert.equal(install.status, 0, install.stderr);
+  const again = installInto();
+  assert.equal(again.status, 1, "an existing tool directory is refused");
+  assert.match(
+    again.stderr,
+    /already exists; the check tool directory must be created fresh/u,
+  );
   const exclude = fs.readFileSync(excludeFile, "utf8");
   assert.deepEqual(exclude.split("\n"), [
     "*.swp",
@@ -165,7 +182,7 @@ test("check tools installed in the checkout never reach the exported workspace p
   assert.doesNotMatch(patch, /factory-check-tools/u);
 });
 
-test("install-check-tools.sh refuses the checkout root, a link out of the checkout, and a directory outside any checkout", () => {
+test("install-check-tools.sh refuses the checkout root, an existing directory or link, a link into another checkout, and a directory outside any checkout", () => {
   const root = makeTemporaryDirectory("agent-leg-tools-outside-");
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
@@ -184,12 +201,36 @@ test("install-check-tools.sh refuses the checkout root, a link out of the checko
 
   const elsewhere = path.join(root, "elsewhere");
   fs.mkdirSync(elsewhere);
+  git(elsewhere, "init", "--quiet");
   fs.symlinkSync(elsewhere, path.join(repo, "tools-link"));
-  const linkInstall = spawnSync("bash", [INSTALL_SCRIPT], {
+  const committed = path.join(repo, "committed-tools");
+  fs.mkdirSync(committed);
+  const committedInstall = spawnSync("bash", [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      FACTORY_CHECK_TOOLS_DIR: committed,
+      FACTORY_CHECK_TOOLS: "[]",
+    },
+  });
+  assert.equal(committedInstall.status, 1);
+  assert.match(committedInstall.stderr, /already exists/u);
+  const linkedInstall = spawnSync("bash", [INSTALL_SCRIPT], {
     encoding: "utf8",
     env: {
       PATH: process.env.PATH,
       FACTORY_CHECK_TOOLS_DIR: path.join(repo, "tools-link"),
+      FACTORY_CHECK_TOOLS: "[]",
+    },
+  });
+  assert.equal(linkedInstall.status, 1);
+  assert.match(linkedInstall.stderr, /already exists/u);
+  const linkInstall = spawnSync("bash", [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_WORKSPACE: repo,
+      FACTORY_CHECK_TOOLS_DIR: path.join(repo, "tools-link", "tools"),
       FACTORY_CHECK_TOOLS: "[]",
     },
   });
