@@ -151,7 +151,11 @@ async function fetchMetaWithClosingIssues(t, graphql) {
       },
     },
     context: { repo: { owner: "acme", repo: "demo" } },
-    core: { setOutput: () => {}, warning: (msg) => warnings.push(msg) },
+    core: {
+      setOutput: () => {},
+      info: () => {},
+      warning: (msg) => warnings.push(msg),
+    },
     env,
   });
   return {
@@ -162,7 +166,7 @@ async function fetchMetaWithClosingIssues(t, graphql) {
   };
 }
 
-test("fetchPrMetadataAndThreads keeps same-repo closing issues and ignores cross-repo ones", async (t) => {
+test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and ignores cross-repo, outside-author, and other-editor ones", async (t) => {
   const { meta, warnings, metaFile, tmpDir } = await fetchMetaWithClosingIssues(
     t,
     async () => ({
@@ -173,12 +177,34 @@ test("fetchPrMetadataAndThreads keeps same-repo closing issues and ignores cross
               {
                 number: 3,
                 body: "## Acceptance criteria\n- [ ] works",
+                authorAssociation: "MEMBER",
+                author: { login: "Maintainer" },
+                editor: { login: "maintainer" },
                 repository: { nameWithOwner: "Acme/Demo" },
               },
               {
                 number: 9,
                 body: "## Acceptance criteria\n- [ ] elsewhere",
+                authorAssociation: "OWNER",
+                author: { login: "maintainer" },
+                editor: null,
                 repository: { nameWithOwner: "other/repo" },
+              },
+              {
+                number: 10,
+                body: "## Acceptance criteria\n- [ ] outside author",
+                authorAssociation: "NONE",
+                author: { login: "visitor" },
+                editor: null,
+                repository: { nameWithOwner: "acme/demo" },
+              },
+              {
+                number: 11,
+                body: "## Acceptance criteria\n- [ ] edited by another account",
+                authorAssociation: "COLLABORATOR",
+                author: { login: "maintainer" },
+                editor: { login: "visitor" },
+                repository: { nameWithOwner: "acme/demo" },
               },
             ],
           },

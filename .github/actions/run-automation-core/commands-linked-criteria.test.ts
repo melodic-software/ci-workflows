@@ -64,13 +64,18 @@ test("partition-pr-diff resolves spec-verify criteria from same-repo closing iss
     assert.equal(linked.risk.hasLinkedIssueCriteria, true);
     assert.deepEqual(linked.context.linked_issues, withCriteria);
 
-    const without = await partition(
-      tmp,
-      "without",
-      "## Acceptance criteria\n- [ ] only in the PR body\n",
-      [{ number: 4, body: "## Summary\nNo criteria here." }],
-    );
+    const without = await partition(tmp, "without", "## Summary\nNone.", [
+      { number: 4, body: "## Summary\nNo criteria here." },
+    ]);
     assert.equal(without.risk.hasLinkedIssueCriteria, false);
+
+    const bodyStillCounts = await partition(
+      tmp,
+      "body-still-counts",
+      "## Acceptance criteria\n- [ ] in the PR body\n",
+      [{ number: 5, body: "## Summary\nNo criteria here." }],
+    );
+    assert.equal(bodyStillCounts.risk.hasLinkedIssueCriteria, true);
 
     const fallback = await partition(
       tmp,

@@ -16,9 +16,14 @@ const RESOLVE_REVIEW_THREAD_MUTATION = `
 `;
 
 const CLOSING_ISSUES_QUERY =
-  "query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:50){nodes{number body repository{nameWithOwner}}}}}}";
+  "query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:10){nodes{number body authorAssociation author{login} editor{login} repository{nameWithOwner}}}}}}";
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
+const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
+  "OWNER",
+  "MEMBER",
+  "COLLABORATOR",
+]);
 const TRUSTED_VERDICT_MARKERS = [
   "<!-- automation-review-pull-request -->",
   "<!-- factory-pr-pipeline-verdict -->",
@@ -73,6 +78,18 @@ async function fetchPaginatedReviewThreads(github, repo, pullNumber) {
   });
 }
 
+function isTrustedIssueBody(issue) {
+  const author = String(issue?.author?.login || "").toLowerCase();
+  const editor = String(issue?.editor?.login || "").toLowerCase();
+  return (
+    author !== "" &&
+    TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS.has(
+      String(issue?.authorAssociation || "").toUpperCase(),
+    ) &&
+    (editor === "" || editor === author)
+  );
+}
+
 async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
   const repoFull = `${repo.owner}/${repo.repo}`.toLowerCase();
   try {
@@ -81,16 +98,23 @@ async function fetchSameRepoClosingIssues(github, repo, pullNumber, core) {
       repo: repo.repo,
       number: pullNumber,
     });
-    const nodes =
-      gql?.repository?.pullRequest?.closingIssuesReferences?.nodes || [];
+    const nodes = (
+      gql?.repository?.pullRequest?.closingIssuesReferences?.nodes || []
+    ).filter(
+      (n) =>
+        String(n?.repository?.nameWithOwner || "").toLowerCase() === repoFull,
+    );
+    const trusted = nodes.filter((n) => isTrustedIssueBody(n));
+    if (trusted.length < nodes.length) {
+      core.info(
+        `Ignored ${nodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose body another account last edited`,
+      );
+    }
     return {
-      linkedIssues: nodes
-        .filter(
-          (n) =>
-            String(n?.repository?.nameWithOwner || "").toLowerCase() ===
-            repoFull,
-        )
-        .map((n) => ({ number: n.number, body: n.body || "" })),
+      linkedIssues: trusted.map((n) => ({
+        number: n.number,
+        body: n.body || "",
+      })),
       linkedIssuesUnavailable: false,
     };
   } catch (err) {

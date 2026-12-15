@@ -129,12 +129,11 @@ function resolveHasLinkedIssueCriteria(
   if (typeof payload.linkedIssueCriteriaCount === "number") {
     return payload.linkedIssueCriteriaCount > 0;
   }
-  if (linkedIssues.length > 0) {
-    return linkedIssues.some((issue) =>
+  return (
+    linkedIssues.some((issue) =>
       hasStructuredAcceptanceCriteriaInBody(issue.body),
-    );
-  }
-  return hasStructuredAcceptanceCriteriaInBody(body);
+    ) || hasStructuredAcceptanceCriteriaInBody(body)
+  );
 }
 
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
@@ -212,7 +211,6 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     merge_base: mergeBase,
     title,
     body,
-    linked_issues: linkedIssues,
     coverage_mode: plan.coverageMode,
     tier: plan.tier,
     partition_count: plan.partitions.length,
@@ -220,6 +218,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     deduped_summary: plan.dedupedSummary,
     files_truncated: false,
     commits_truncated: commitsTruncated,
+    linked_issues: linkedIssues,
   };
 
   const matrixPartitions = plan.partitions.map((p) => ({
