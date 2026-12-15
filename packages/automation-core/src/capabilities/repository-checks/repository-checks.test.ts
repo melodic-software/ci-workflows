@@ -164,6 +164,148 @@ test("cant-fail-scanner detects weak tests across all 6 languages and runner con
   );
 });
 
+function scanCsharpTests(
+  tests: Readonly<Record<string, string>>,
+): readonly string[] {
+  const methods = Object.entries(tests).map(
+    ([name, body]) => `    [Fact]
+    public async Task ${name}()
+    {
+${body}
+    }
+`,
+  );
+  const content = `public sealed class FlowTests\n{\n${methods.join("\n")}}\n`;
+  return evaluateCantFailTests(
+    [{ path: "tests/FlowTests.cs", content }],
+    "error",
+  ).map((f) => `${f.kind}:${f.name}`);
+}
+
+test("evaluateCantFailTests follows C# lambdas and if statements to their end", () => {
+  assert.deepEqual(
+    scanCsharpTests({
+      ReturnsInsideALambda: `        reader.OnGet = () =>
+        {
+            calls++;
+            return stops();
+        };
+        Assert.Equal(1, Read());`,
+      ReturnsInsideALambdaOnOneBrace: `        Run(async token => {
+            return await Read(token);
+        });
+        Assert.Equal(1, calls);`,
+      ReturnsInsideADelegate: `        Handle(delegate (int n)
+        {
+            return n;
+        });
+        Assert.Equal(1, calls);`,
+      AssertsAfterABraceOnItsOwnLine: `        if (Directory.Exists(path))
+        {
+            Directory.Delete(path);
+        }
+        Assert.Equal(1, Read());`,
+      AssertsAfterIfWithoutBraces: `        if (cached) Warm();
+        if (cached)
+            Warm(() => { calls++; });
+        else
+            Cool();
+        Assert.Equal(1, Read());`,
+      AssertsAfterAWrappedCondition: `        if (cached
+            && Ready("{"))
+        {
+            Warm('{');
+        }
+        Assert.Equal(1, Read());`,
+      AssertsAfterAPreprocessorElse: `#if DEBUG
+        Warm();
+#else
+        Assert.Equal(1, Read());
+#endif`,
+      AssertsAfterElseInAComment: `        /* Warm it,
+           or else it fails. */
+        Assert.Equal(1, Read());`,
+      AssertsAfterARawString: `        if (cached) Warm("""
+            it's {
+            """);
+        Assert.Equal(1, Read());`,
+      ReturnsInsideAOneLineLambda: `        Run(n => { if (n > 1) return; calls++; });
+        Assert.Equal(1, calls);`,
+    }),
+    [],
+  );
+});
+
+test("evaluateCantFailTests still reports C# assertions that may not run", () => {
+  const tests = {
+    OnlyInsideAnIf: `        if (cached)
+        {
+            Assert.Equal(1, Read());
+        }`,
+    OnlyInsideAnIfWithoutBraces: `        if (cached)
+            Assert.Equal(1, Read());`,
+    OnlyInsideAnElseOnTheSameLine: `        if (cached) Warm(); else
+            Assert.Equal(1, Read());`,
+    OnlyInsideAPatternMatch: `        if (item is { Ready: true })
+        {
+            Assert.Equal(1, Read());
+        }`,
+    OnlyAfterABraceInAString: `        if (cached)
+        {
+            Warm("}");
+            Assert.Equal(1, Read());
+        }`,
+    OnlyAfterSemicolonsInComments: `        if (cached) /* one; */ // two;
+        {
+            Assert.Equal(1, Read());
+        }`,
+    OnlyInsideAnElse: `        if (cached)
+        {
+            Warm();
+        }
+        else
+        {
+            Assert.Equal(1, Read());
+        }`,
+    OnlyInsideANestedIf: `        if (cached)
+        {
+            if (warm)
+            {
+                Warm();
+            }
+            Assert.Equal(1, Read());
+        }`,
+    ReturnsOnOneLine: `        if (!Ready()) return;
+        Assert.Equal(1, Read());`,
+    ReturnsAfterAWrappedCondition: `        if (!Ready()
+            || cached) return;
+        Assert.Equal(1, Read());`,
+    ReturnsInsideAnElseIf: `        if (cached) Warm();
+        else if (!Ready()) return;
+        Assert.Equal(1, Read());`,
+    ReturnsInsideAnIf: `        if (!Ready())
+        {
+            return;
+        }
+        Assert.Equal(1, Read());`,
+    ReturnsInsideALoop: `        foreach (int n in items)
+        {
+            return;
+        }
+        Assert.Equal(1, Read());`,
+    ReturnsAfterALambda: `        Run(() =>
+        {
+            calls++;
+        });
+        return;
+        Assert.Equal(1, Read());`,
+  };
+  assert.deepEqual(
+    scanCsharpTests(tests),
+    Object.keys(tests).map((name) => `conditional-assertion:${name}`),
+  );
+});
+
 test("Go failure guards check the result even when the failure call is skipped", () => {
   const checks = {
     Compare: 'if got != want { t.Errorf("got %v", got) }',

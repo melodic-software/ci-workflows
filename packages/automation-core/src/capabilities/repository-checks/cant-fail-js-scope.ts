@@ -9,6 +9,13 @@ const REGEX_PRECEDER_RE =
 const JS_FN_HEADER_RE =
   /(?:\bfunction\b[^{;]*|=>\s*|(?:^|[;{},\s])(?!(?:if|for|while|switch|catch|else|try|finally|return|throw|new)\b)(?:async\s+)?[A-Za-z_$][A-Za-z0-9_$]*\s*\([^)]*\)\s*(?::\s*[^{;]+)?)$/u;
 
+/** A C# lambda may open its brace on the line after the arrow. */
+const FN_KEYWORD_RES = Object.freeze({
+  csharp: /\bdelegate\b|=>\s*$/u,
+  go: /\bfunc\s*\(/u,
+  "js-ts": /\bfunction\b/u,
+});
+
 export interface FnScopeState {
   readonly braceDepth: number;
   readonly fnDepths: readonly number[];
@@ -95,11 +102,11 @@ export function advanceFnScope(
   masked: string,
   isHeaderLine: boolean,
   state: FnScopeState,
-  language: "go" | "js-ts",
+  language: "csharp" | "go" | "js-ts",
 ): FnScopeState {
   let braceDepth = state.braceDepth;
   const fnDepths = [...state.fnDepths];
-  const keyword = language === "go" ? /\bfunc\s*\(/u : /\bfunction\b/u;
+  const keyword = FN_KEYWORD_RES[language];
   let sawFnKeyword =
     state.sawFnKeyword || (!isHeaderLine && keyword.test(masked));
   for (let col = 0; col < masked.length; col += 1) {
@@ -111,8 +118,10 @@ export function advanceFnScope(
     if (ch === "{") {
       braceDepth += 1;
       const prefix = masked.slice(Math.max(0, col - 120), col);
-      const jsHeader = language === "js-ts" && JS_FN_HEADER_RE.test(prefix);
-      if (!isHeaderLine && (sawFnKeyword || jsHeader)) {
+      const header =
+        (language === "js-ts" && JS_FN_HEADER_RE.test(prefix)) ||
+        (language === "csharp" && /=>\s*$/u.test(prefix));
+      if (!isHeaderLine && (sawFnKeyword || header)) {
         fnDepths.push(braceDepth);
       }
       sawFnKeyword = false;

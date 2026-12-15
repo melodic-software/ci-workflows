@@ -8,6 +8,10 @@ import type {
   CantFailTestFinding,
 } from "./cant-fail-configs.ts";
 import {
+  maskCsharpLiterals,
+  trackCsharpConditional,
+} from "./cant-fail-csharp.ts";
+import {
   advanceFnScope,
   type FnScopeState,
   maskJsLiterals,
@@ -213,8 +217,14 @@ function inspectBodyFlow(params: {
     const lineNo = block.line + idx;
     const text = profile.language === "js-ts" ? maskJsLiterals(raw) : raw;
     const insideCallback = fnScope.fnDepths.length > 0;
-    const masked = profile.language === "go" ? maskJsLiterals(raw) : text;
-    if (profile.language === "js-ts" || profile.language === "go") {
+    let masked = text;
+    if (profile.language === "go") masked = maskJsLiterals(raw);
+    else if (profile.language === "csharp") masked = maskCsharpLiterals(raw);
+    if (
+      profile.language === "js-ts" ||
+      profile.language === "go" ||
+      profile.language === "csharp"
+    ) {
       fnScope = advanceFnScope(masked, idx === 0, fnScope, profile.language);
     }
     if (exemptPattern.test(raw)) continue;
@@ -228,28 +238,31 @@ function inspectBodyFlow(params: {
       findings,
     });
     if (
-      !insideCallback &&
-      assertionSeenCount === 0 &&
-      earlyReturnLine === null &&
-      profile.earlyReturnRe.test(text)
-    ) {
-      earlyReturnLine = lineNo;
-    }
-    if (
       profile.language === "go" &&
       !condState.insideConditional &&
       isGoFailureGuard(masked, block.lines[idx + 1] ?? "")
     ) {
       allAssertionsConditional = false;
     }
-    condState = trackConditionalState({
-      raw,
-      masked: text,
-      language: profile.language,
-      startRe: profile.conditionalStartRe,
-      currentDepth: condState.depth,
-      startIndent: condState.startIndent,
-    });
+    condState =
+      profile.language === "csharp"
+        ? trackCsharpConditional(masked, profile.conditionalStartRe, condState)
+        : trackConditionalState({
+            raw,
+            masked: text,
+            language: profile.language,
+            startRe: profile.conditionalStartRe,
+            currentDepth: condState.depth,
+            startIndent: condState.startIndent,
+          });
+    if (
+      !insideCallback &&
+      assertionSeenCount === 0 &&
+      earlyReturnLine === null &&
+      (profile.earlyReturnRe.test(text) || condState.returns)
+    ) {
+      earlyReturnLine = lineNo;
+    }
     if (isAssertionLine(text, profile, helperRe)) {
       assertionSeenCount += 1;
       const gated =
