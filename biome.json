@@ -10,10 +10,8 @@
       ".github/actions/**/*.ts",
       "packages/automation-core/**/*.mjs",
       "packages/automation-core/**/*.ts",
-      "packages/factory-core/**/*.mjs",
-      "packages/factory-core/**/*.ts",
-      "packages/factory-monitor/**/*.mjs",
-      "packages/factory-monitor/**/*.ts",
+      "packages/automation-console/**/*.mjs",
+      "packages/automation-console/**/*.ts",
       "!**/node_modules"
     ]
   },

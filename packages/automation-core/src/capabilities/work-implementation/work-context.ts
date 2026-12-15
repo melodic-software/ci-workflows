@@ -1,6 +1,6 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
 import {
-  dualReadStickyMarker,
+  readStickyMarker,
   renderStickyCard,
   type StickyCardLink,
   sanitizeBoundedWorkItemComment,
@@ -16,7 +16,7 @@ import {
 
 export interface WorkFailureMarkerInfo {
   readonly found: boolean;
-  readonly source: "automation" | "factory" | "none";
+  readonly source: "automation" | "none";
   readonly commentId?: string;
   readonly attempt?: number;
   readonly reason?: string;
@@ -37,9 +37,8 @@ export interface WorkContextBundle {
 }
 
 /**
- * Locate and parse the latest trusted work-implementation failure/status marker,
- * dual-reading `<!-- automation-work-implementation -->` and legacy
- * `<!-- factory-work-failure -->` / `<!-- factory-work-status -->`.
+ * Locate and parse the latest trusted work-implementation failure/status marker
+ * using canonical `<!-- automation-work-implementation -->` markers.
  */
 export function parseLatestWorkFailureMarker(
   comments: readonly WorkItemComment[],
@@ -67,7 +66,7 @@ export function parseLatestWorkFailureMarker(
     if (comment === undefined) {
       continue;
     }
-    const parsed = dualReadStickyMarker(comment.body, "work-implementation");
+    const parsed = readStickyMarker(comment.body, "work-implementation");
     if (parsed.found) {
       return {
         found: true,

@@ -30,10 +30,6 @@
       "maxLines": 4073,
       "reason": "Legacy Claude CLI test suite pending split"
     },
-    ".github/actions/run-factory-core/cli.test.mjs": {
-      "maxLines": 1370,
-      "reason": "Factory-core CLI test suite pending per-domain split"
-    },
     ".github/scripts/check-managed-files-sync.test.cjs": {
       "maxLines": 1025,
       "reason": "Legacy managed-files-sync test suite pending split"
@@ -41,10 +37,6 @@
     ".github/scripts/pr-automerge-dependabot.test.cjs": {
       "maxLines": 1273,
       "reason": "Legacy Dependabot automerge test suite pending split"
-    },
-    ".github/workflows/factory-pr-pipeline.yml": {
-      "maxLines": 1063,
-      "reason": "Multi-stage PR pipeline workflow pending further context-job extraction"
     }
   }
 }

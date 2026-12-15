@@ -394,7 +394,6 @@ fs.writeFileSync(binPath, "#!/usr/bin/env bash\\nprintf '{\\"diagnostics\\":[]}\
       PATH: `${fakeBinDir}:${nodeDir}:/usr/bin:/bin`,
     };
     delete isolatedEnv.AUTOMATION_SA_TOOLS_CACHE_DIR;
-    delete isolatedEnv.FACTORY_SA_TOOLS_CACHE_DIR;
     const res = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: dir,
@@ -540,7 +539,6 @@ fs.writeFileSync(payloadPath, "ok\\n", "utf8");
       PATH: `${fakeBinDir}:${nodeDir}:/usr/bin:/bin`,
     };
     delete workerEnv.AUTOMATION_SA_TOOLS_CACHE_DIR;
-    delete workerEnv.FACTORY_SA_TOOLS_CACHE_DIR;
     const workerScript = `
       import { execFileSync } from "node:child_process";
       import { resolveTrustedNpmBinary } from ${JSON.stringify(provisionerUrl)};

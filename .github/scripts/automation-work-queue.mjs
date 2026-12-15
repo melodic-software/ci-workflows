@@ -19,7 +19,7 @@ export const WORK_EXPLICIT_ISSUE_QUERY =
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
 const CONTEXT_ARTIFACT_PATTERN =
-  /^(?:automation|factory)-work-context-([1-9][0-9]*)-([1-9][0-9]*)$/u;
+  /^automation-work-context-([1-9][0-9]*)-([1-9][0-9]*)$/u;
 
 export async function withBoundedRetry(fn) {
   for (let attempt = 1; attempt <= 4; attempt += 1) {

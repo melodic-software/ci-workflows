@@ -61,14 +61,14 @@ for repository in $repositories; do
   checkout="$work/${repository//\//_}"
   echo "::group::zizmor fleet check: $repository (paths: $paths, fail-on-severity: $threshold)"
   git clone --quiet --depth 1 --no-tags -- "https://github.com/$repository.git" "$checkout"
-  config="$standards/.github/zizmor.yml"
+  config="$standards/.github/zizmor.yaml"
   for std_candidate in .github/zizmor.yaml .github/zizmor.yml; do
     if [[ -f "$standards/$std_candidate" ]]; then
       config="$standards/$std_candidate"
       break
     fi
   done
-  for candidate in .github/zizmor.yml .github/zizmor.yaml zizmor.yml zizmor.yaml; do
+  for candidate in .github/zizmor.yaml .github/zizmor.yml zizmor.yaml zizmor.yml; do
     if [[ -f "$checkout/$candidate" ]]; then
       config="$checkout/$candidate"
       break

@@ -48,9 +48,6 @@ export function stageWorkflowPayload(kind, env = process.env) {
       ...(env.POLICY_RATCHETS !== undefined
         ? { "policy-ratchets": env.POLICY_RATCHETS }
         : {}),
-      ...(env.FACTORY_RATCHETS !== undefined
-        ? { "factory-ratchets": env.FACTORY_RATCHETS }
-        : {}),
       "osv-scanner": env.OSV_SCANNER,
       biome: env.BIOME,
       ruff: env.RUFF,
@@ -121,9 +118,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
   }
 
   if (kind === "investigation-push-payload") {
-    const branchKey = env.INVESTIGATION_BRANCH
-      ? env.INVESTIGATION_BRANCH
-      : env.DOSSIER_BRANCH || "";
+    const branchKey = env.INVESTIGATION_BRANCH || "";
     fs.writeFileSync(
       env.COMMENT_PAYLOAD,
       JSON.stringify({
@@ -154,18 +149,18 @@ export function stageWorkflowPayload(kind, env = process.env) {
 
   if (kind === "simplify-open-pr-payload") {
     const batch = env.TARGET_BATCH || "0";
-    const buffered = env.BUFFERED_COUNT || "0";
+    const candidates = env.PROPOSAL_CANDIDATES || "0";
     const opened = env.PROPOSALS_OPENED || "0";
-    writeGithubOutput(env.GITHUB_OUTPUT, `findings-buffered=${buffered}\n`);
+    writeGithubOutput(env.GITHUB_OUTPUT, `proposals-queued=${candidates}\n`);
     fs.writeFileSync(
       env.SUMMARY_PAYLOAD,
       JSON.stringify({
         stageId: `${env.STAGE_LABEL || "simplify"} (conwip-replenishment)`,
         status: "pass",
-        summary: `Target replenishment batch ${batch} with ${buffered} buffered finding(s), ${opened} proposal(s) opened`,
+        summary: `Target replenishment batch ${batch} with ${candidates} proposal candidate(s), ${opened} proposal(s) opened`,
         metrics: {
           targetReplenishmentBatch: Number(batch),
-          bufferedFindingsCandidates: Number(buffered),
+          proposalCandidates: Number(candidates),
           rootCauseProposalsOpened: Number(opened),
         },
       }),
