@@ -15,7 +15,6 @@ const RESOLVE_MUTATION = `mutation($threadId: ID!) {
   }
 }`;
 
-const STICKY_MARKERS = ["<!-- automation-pull-request-unblocking -->"];
 const PUSH_FAILURE_MARKER_RE =
   /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
@@ -105,6 +104,15 @@ export async function replyToResolvedThreads({
   }
 }
 
+/** The round and push failures a comment records, which an update must keep. */
+function recordedMarkers(body, corePkg) {
+  const { found, sha, attempt } = corePkg.parseLatestUnblockMarker([body]);
+  return {
+    round: found ? corePkg.formatUnblockRoundMarker(sha, attempt) : "",
+    pushFailures: body.match(PUSH_FAILURE_MARKER_RE) ?? [],
+  };
+}
+
 export async function stageUnblockPublish({
   github,
   context,
@@ -187,23 +195,21 @@ export async function stageUnblockPublish({
     prNumber > 0 &&
     (isRoundPost || isEscalatePost);
 
+  const corePkg = await import("#automation-core");
   let comments = [];
-  let existingId = "";
+  let existing;
   if (shouldPost) {
     comments = await github.paginate(github.rest.issues.listComments, {
       ...context.repo,
       issue_number: prNumber,
       per_page: 100,
     });
-    const existing = comments.find(
+    existing = comments.findLast(
       (c) =>
         isTrustedBotComment(c) &&
         typeof c.body === "string" &&
-        STICKY_MARKERS.some((marker) => c.body.includes(marker)),
+        c.body.includes(corePkg.UNBLOCK_STICKY_MARKER),
     );
-    if (existing) {
-      existingId = String(existing.id);
-    }
   }
 
   let pushFailureMarker = "";
@@ -245,6 +251,12 @@ export async function stageUnblockPublish({
     (!(pushFailed || agentLegFailed) || pushFailureCapReached || isMaxTurns)
       ? env.MARKER || ""
       : "";
+  const recorded = recordedMarkers(existing?.body ?? "", corePkg);
+  const newFailureHead = MARKER_HEAD_RE.exec(pushFailureMarker)?.[1];
+  const pushFailureMarkers = recorded.pushFailures
+    .filter((marker) => MARKER_HEAD_RE.exec(marker)[1] !== newFailureHead)
+    .concat(pushFailureMarker || [])
+    .join("\n");
   const stageStatus =
     status === "unblocked"
       ? "pass"
@@ -277,8 +289,8 @@ export async function stageUnblockPublish({
       summary,
       verificationCommand,
       escalationReason,
-      marker: roundMarker,
-      pushFailureMarker,
+      marker: roundMarker || recorded.round,
+      pushFailureMarker: pushFailureMarkers,
       resolvedThreadCount,
       outputFile: env.COMMENT_OUT,
     }),
@@ -307,7 +319,7 @@ export async function stageUnblockPublish({
   core.setOutput("should-post", String(shouldPost));
   core.setOutput("round-marker", roundMarker);
   core.setOutput("push-failure-marker", pushFailureMarker);
-  core.setOutput("existing-comment-id", existingId);
+  core.setOutput("existing-comment-id", String(existing?.id ?? ""));
   core.setOutput("needs-human-label", String(needsHumanLabel));
 }
 
