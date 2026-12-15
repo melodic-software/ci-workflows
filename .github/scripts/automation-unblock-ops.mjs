@@ -41,6 +41,11 @@ const PUSH_FAILURE_MARKER_RE =
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 export const MAX_PUSH_FAILURES_PER_HEAD = 2;
+const FAILED_STATUSES = new Set([
+  "push-failed",
+  "closing-failed",
+  "agent-failed",
+]);
 
 export function countPushFailuresForHead(comments, headSha) {
   if (!SHA_RE.test(headSha)) return 0;
@@ -72,7 +77,11 @@ export function sanitizeFallback(value, maxLen) {
 }
 
 /** Matches the words anywhere, so "not critical" also leaves a thread to a person. */
-const CRITICAL_FINDING_RE = /\b(?:critical|block(?:ing|er)|P0)\b|\u{1F534}/iu;
+const CRITICAL_FINDING_RE =
+  /(?<![a-z0-9])(?:critical|block(?:ing|ers?)|P0)(?![a-z0-9])|[\u{1F534}\u{1F7E5}\u{1F6D1}\u{1F6A8}]/iu;
+/** A rating below critical, as the reviewer bots write it. */
+const LOWER_RATING_RE =
+  /!\[P[1-3] Badge\]|\bseverity\b[*_`:\s]{1,10}(?:important|suggestion)\b|^\s{0,10}\*\*(?:important|suggestion)(?::|\s\()/iu;
 
 const botLogin = (actor) =>
   actor?.__typename === "Bot"
@@ -128,6 +137,9 @@ function reasonToLeaveOpen(
     if (CRITICAL_FINDING_RE.test(comment.body)) {
       return "it may be rated critical";
     }
+  }
+  if (!LOWER_RATING_RE.test(comments[0].body)) {
+    return "it has no rating below critical";
   }
   return thread.isOutdated ? "" : "GitHub does not mark it outdated";
 }
@@ -232,8 +244,8 @@ export async function stageUnblockPublish({
   const resolvedThreadCount =
     Number.parseInt(env.RESOLVED_THREAD_COUNT || "0", 10) || 0;
   const hasPatch = Boolean(env.PATCH_NAME);
-  const closingFailed = env.CLOSING_FAILED === "true";
-  const pushFailed = (hasPatch && env.PUSHED !== "true") || closingFailed;
+  const pushFailed = hasPatch && env.PUSHED !== "true";
+  let closingFailed = false;
   const failureClass = String(env.FAILURE_CLASS || "")
     .trim()
     .toLowerCase();
@@ -257,6 +269,10 @@ export async function stageUnblockPublish({
       summary = String(data.summary || summary);
       verificationCommand = String(data.verification_command || "");
       escalationReason = String(data.escalation_reason || "");
+      closingFailed =
+        !hasPatch &&
+        env.CLOSING_FAILED === "true" &&
+        data.resolved_threads?.length > 0;
       if (env.PUSH_REJECTED_REASON) {
         status = "needs-human";
         escalationReason = escalationReason
@@ -270,6 +286,9 @@ export async function stageUnblockPublish({
         status = "needs-human";
       } else if (pushFailed) {
         status = "push-failed";
+      } else if (closingFailed) {
+        status = "closing-failed";
+        summary = `The run could not close the review threads. ${summary}`;
       } else if (env.PUSHED === "true" || resolvedThreadCount > 0) {
         status = "unblocked";
       } else {
@@ -321,7 +340,7 @@ export async function stageUnblockPublish({
 
   let pushFailureMarker = "";
   let pushFailureCapReached = false;
-  if (status === "push-failed" || status === "agent-failed") {
+  if (FAILED_STATUSES.has(status)) {
     const pushNote = agentLegFailed
       ? `unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)})`
       : env.MINT_OUTCOME === "failure"
@@ -357,7 +376,9 @@ export async function stageUnblockPublish({
     status === "needs-human" || status === "escalate-max-rounds";
   const roundMarker =
     isRoundPost &&
-    (!(pushFailed || agentLegFailed) || pushFailureCapReached || isMaxTurns)
+    (!(pushFailed || closingFailed || agentLegFailed) ||
+      pushFailureCapReached ||
+      isMaxTurns)
       ? env.MARKER || ""
       : "";
   const recordedBody = existing?.body ?? "";
@@ -369,7 +390,7 @@ export async function stageUnblockPublish({
   const stageStatus =
     status === "unblocked"
       ? "pass"
-      : status === "push-failed" || status === "agent-failed"
+      : FAILED_STATUSES.has(status)
         ? "fail"
         : status === "needs-human" || status === "escalate-max-rounds"
           ? "hold"

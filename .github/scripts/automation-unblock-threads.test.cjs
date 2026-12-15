@@ -51,6 +51,12 @@ const closable = (overrides = {}) => ({
   ...overrides,
 });
 
+const READ_FIELDS = new Set(
+  [...JSON.stringify(closable()).matchAll(/"(\w+)":/gu)].map(
+    ([, name]) => name,
+  ),
+);
+
 /** Runs the real step over `threads`, keyed by id as GitHub would return them. */
 async function resolve(
   threads,
@@ -75,6 +81,9 @@ async function resolve(
     github: {
       graphql: async (query, { threadId }) => {
         if (!query.startsWith("mutation")) {
+          for (const name of READ_FIELDS) {
+            assert.match(query, new RegExp(`\\b${name}\\b`, "u"));
+          }
           if (threads[threadId] instanceof Error) throw threads[threadId];
           return { node: threads[threadId] };
         }
@@ -272,6 +281,9 @@ for (const body of [
   "**Blocking: the token is logged**",
   "This is a blocker.",
   "[CRITICAL] the token is logged",
+  "_Critical_: the token is logged",
+  "Two blockers remain",
+  "🛑 The token is logged",
   "P0: the token is logged",
   "🔴 The token is logged",
   "Severity: not critical",
@@ -285,6 +297,33 @@ for (const body of [
     });
     assert.deepEqual(run.closed, []);
     assert.equal(run.failed, "0");
+  });
+}
+
+for (const [name, body, closes] of [
+  ["P1", "![P1 Badge](https://example.test/P1) Check the null case", true],
+  ["P3", "![P3 Badge](https://example.test/P3) Check the null case", true],
+  ["important", "Check the null case\n\nSeverity: IMPORTANT", true],
+  ["a suggestion", "**Severity**: suggestion\n\nCheck the null case", true],
+  [
+    "important up front",
+    "**Important: the reason is not true.** It says",
+    true,
+  ],
+  [
+    "a suggestion up front",
+    "**Suggestion (wrong reference).** It points",
+    true,
+  ],
+  ["important only in a sentence", "It is **important: read** this", false],
+  ["nothing", "Trust-control widening: pinning is turned off", false],
+  ["P1 only in a sentence", "This is not a P1 to me", false],
+]) {
+  test(`unblock ${closes ? "closes" : "leaves open"} a thread rated ${name}`, async () => {
+    const run = await resolve({
+      PRRT_1: closable({ comments: commentsOf(comment({ body })) }),
+    });
+    assert.deepEqual(run.closed, closes ? ["PRRT_1"] : []);
   });
 }
 
@@ -364,17 +403,16 @@ test("push-unblock closes threads with or without a patch, on one token", () => 
     step("resolve-threads").env.UNBLOCK_CONTEXT_FILE,
     step("validate-threads").env.AUTOMATION_UNBLOCK_CONTEXT_FILE,
   );
-  const noPatch = "needs.unblock-pr.outputs.patch-artifact == ''";
   assert.equal(
     job.outputs["closing-failed"],
-    `\${{ ${hasThreads} && ${noPatch} && (steps.resolve-threads.outcome != 'success' || steps.resolve-threads.outputs.failed-thread-count != '0') }}`,
+    `\${{ steps.validate-threads.outcome == 'failure' || (steps.resolve-threads.outputs.failed-thread-count || '0') != '0' }}`,
   );
   const stage = jobs["publish-unblock"].steps.find(
     ({ id }) => id === "stage-publish",
   );
   assert.equal(
     stage.env.CLOSING_FAILED,
-    `\${{ needs.push-unblock.outputs.closing-failed }}`,
+    `\${{ needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled' || needs.push-unblock.outputs.closing-failed == 'true' }}`,
   );
   assert.equal(
     step("validate-threads").env.AUTOMATION_UNBLOCK_HAS_PATCH,

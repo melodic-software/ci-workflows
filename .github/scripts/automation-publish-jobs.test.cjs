@@ -173,14 +173,12 @@ test("unblock hands each push result to the comment under its own name", () => {
     ["MINT_OUTCOME", "mint-outcome"],
     ["PUSHED", "pushed"],
     ["PUSH_REJECTED_REASON", "rejected-reason"],
-    ["PUSH_OUTCOME", "push-outcome"],
     ["NEW_HEAD_SHA", "head-sha"],
   ]) {
     assert.equal(env[name], `\${{ needs.push-unblock.outputs.${output} }}`);
   }
   const { outputs } = jobs["push-unblock"];
   assert.equal(outputs["mint-outcome"], `\${{ steps.mint.outcome }}`);
-  assert.equal(outputs["push-outcome"], `\${{ steps.push.outcome }}`);
 });
 
 test("unblock resolves threads with the push token and passes them on", () => {
@@ -196,7 +194,11 @@ test("unblock resolves threads with the push token and passes them on", () => {
       "utf8",
     ),
   );
-  for (const name of ["resolved-thread-count", "resolved-threads-json"]) {
+  for (const name of [
+    "failed-thread-count",
+    "resolved-thread-count",
+    "resolved-threads-json",
+  ]) {
     assert.equal(
       action.outputs[name].value,
       `\${{ steps.js.outputs.${name} }}`,
@@ -361,13 +363,18 @@ test("replying posts one reply per resolved thread and keeps going after a refus
   assert.equal(run.warnings.length, 1);
 });
 
-for (const [name, pushOutputs, status] of [
+for (const [
+  name,
+  pushOutputs,
+  status,
+  requested = [{ id: "PRRT_1", reply: "Fixed" }],
+] of [
   [
     "was rejected",
     { PUSHED: "false", PUSH_REJECTED_REASON: "restricted-path" },
     "needs-human",
   ],
-  ["failed", { PUSHED: "false", PUSH_OUTCOME: "failure" }, "push-failed"],
+  ["failed", { PUSHED: "false" }, "push-failed"],
   [
     "could not get a token",
     { PUSHED: "false", MINT_OUTCOME: "failure" },
@@ -375,14 +382,30 @@ for (const [name, pushOutputs, status] of [
   ],
   ["stopped before it set any output", {}, "push-failed"],
   [
-    "had no patch and no token",
-    { PATCH_NAME: "", PUSHED: "false", MINT_OUTCOME: "failure" },
-    "no-changes",
+    "had no patch and failed",
+    { PATCH_NAME: "", PUSHED: "false", CLOSING_FAILED: "true" },
+    "closing-failed",
+  ],
+  [
+    "failed with a patch",
+    { PUSHED: "false", CLOSING_FAILED: "true" },
+    "push-failed",
+  ],
+  [
+    "pushed its patch and then failed to close a thread",
+    { PUSHED: "true", CLOSING_FAILED: "true" },
+    "unblocked",
   ],
   [
     "had no patch and closed a thread",
     { PATCH_NAME: "", PUSHED: "false", RESOLVED_THREAD_COUNT: "1" },
     "unblocked",
+  ],
+  [
+    "had nothing to push or close and failed",
+    { PATCH_NAME: "", PUSHED: "false", CLOSING_FAILED: "true" },
+    "no-changes",
+    [],
   ],
 ]) {
   test(`the unblock comment reports a push job that ${name}`, async () => {
@@ -390,7 +413,11 @@ for (const [name, pushOutputs, status] of [
     const dir = makeTemporaryDirectory("unblock-publish-");
     fs.writeFileSync(
       path.join(dir, "out.json"),
-      JSON.stringify({ status: "fixed", summary: "Fixed the test" }),
+      JSON.stringify({
+        status: "fixed",
+        summary: "Fixed the test",
+        resolved_threads: requested,
+      }),
     );
     const run = recordingRuntime(() => ({}), {
       PR_NUMBER: "42",

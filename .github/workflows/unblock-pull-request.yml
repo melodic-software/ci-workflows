@@ -79,7 +79,7 @@ on:
         required: false
     outputs:
       unblock-status:
-        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
+        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
         value: ${{ jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.
@@ -286,13 +286,12 @@ jobs:
       id-token: write
     outputs:
       mint-outcome: ${{ steps.mint.outcome }}
-      push-outcome: ${{ steps.push.outcome }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       rejected-reason: ${{ steps.push.outputs.rejected-reason }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       resolved-thread-count: ${{ steps.resolve-threads.outputs.resolved-thread-count || '0' }}
       resolved-threads-json: ${{ steps.resolve-threads.outputs.resolved-threads-json }}
-      closing-failed: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && needs.unblock-pr.outputs.patch-artifact == '' && (steps.resolve-threads.outcome != 'success' || steps.resolve-threads.outputs.failed-thread-count != '0') }}
+      closing-failed: ${{ steps.validate-threads.outcome == 'failure' || (steps.resolve-threads.outputs.failed-thread-count || '0') != '0' }}
     steps:
       - name: Check out PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -462,8 +461,7 @@ jobs:
           MINT_OUTCOME: ${{ needs.push-unblock.outputs.mint-outcome }}
           PUSHED: ${{ needs.push-unblock.outputs.pushed }}
           PUSH_REJECTED_REASON: ${{ needs.push-unblock.outputs.rejected-reason }}
-          PUSH_OUTCOME: ${{ needs.push-unblock.outputs.push-outcome }}
-          CLOSING_FAILED: ${{ needs.push-unblock.outputs.closing-failed }}
+          CLOSING_FAILED: ${{ needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled' || needs.push-unblock.outputs.closing-failed == 'true' }}
           NEW_HEAD_SHA: ${{ needs.push-unblock.outputs.head-sha }}
           OLD_HEAD_SHA: ${{ needs.resolve-unblock.outputs.head-sha }}
           RESOLVED_THREAD_COUNT: ${{ needs.push-unblock.outputs.resolved-thread-count || '0' }}

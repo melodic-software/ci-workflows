@@ -102,7 +102,7 @@ const round = (sha, attempt, env) => ({
 });
 const pushed = (sha, attempt) => round(sha, attempt, { PUSHED: "true" });
 const failedPush = (sha, attempt) =>
-  round(sha, attempt, { PATCH_NAME: "fix.patch", PUSH_OUTCOME: "failure" });
+  round(sha, attempt, { PATCH_NAME: "fix.patch" });
 const escalation = (sha) => ({
   ELIGIBLE: "false",
   EVAL_STATUS: "escalate-max-rounds",
@@ -230,7 +230,10 @@ test("one of our comments that only quotes the marker is left alone", async () =
 
 test("a round that could not close its threads is tried once more", async () => {
   const comments = [];
-  const { file, folder } = agentResult({ status: "no-changes" });
+  const { file, folder } = agentResult({
+    status: "no-changes",
+    resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
+  });
   const run = {
     ...round(HEAD_1, 1, { CLOSING_FAILED: "true" }),
     ARTIFACT_NAME: file,
@@ -238,8 +241,10 @@ test("a round that could not close its threads is tried once more", async () => 
   };
   await post(comments, run);
   assert.equal((await recorded(comments)).attempt, undefined);
+  assert.match(comments[0].body, /closing-failed/u);
+  assert.match(comments[0].body, /could not close the review threads/iu);
   await post(comments, run);
   const { attempt, failures } = await recorded(comments);
   assert.deepEqual([attempt, failures], [1, [2, 0]]);
-  assert.match(comments[0].body, /review threads could not be closed/u);
+  assert.match(comments[0].body, /needs-human/u);
 });
