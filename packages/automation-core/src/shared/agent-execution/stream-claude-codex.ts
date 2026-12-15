@@ -43,9 +43,6 @@ function recordClaudeAssistantBlock(
     return;
   }
   if (blockType === "tool_use") {
-    if (block.name === STRUCTURED_OUTPUT_TOOL && typeof block.id === "string") {
-      state.documentCallIds.add(block.id);
-    }
     state.events.push(
       buildCanonicalEvent({
         sequence: state.events.length,
@@ -60,20 +57,22 @@ function recordClaudeAssistantBlock(
   }
 }
 
-function recordClaudeToolResults(
+/** Tracks whether the CLI refused the last document the main agent submitted. */
+function recordDocumentCalls(
   state: MutableParseState,
   obj: Record<string, unknown>,
 ): void {
+  if (typeof obj.parent_tool_use_id === "string") return;
   const content = asRecord(obj.message)?.content;
   for (const entry of Array.isArray(content) ? content : []) {
     const block = asRecord(entry);
-    if (
+    if (block?.type === "tool_use" && block.name === STRUCTURED_OUTPUT_TOOL) {
+      state.documentCallIds.add(block.id);
+    } else if (
       block?.type === "tool_result" &&
-      block.is_error === true &&
-      typeof block.tool_use_id === "string" &&
       state.documentCallIds.has(block.tool_use_id)
     ) {
-      state.documentRefused = true;
+      state.documentRefused = Boolean(block.is_error);
     }
   }
 }
@@ -138,7 +137,7 @@ function handleClaudeResult(
       costUsd: state.costUsd,
       durationMs: state.durationMs,
       ...(typeof obj.result === "string" ? { text: obj.result } : {}),
-      ...(obj.is_error === true ? { isError: true } : {}),
+      ...(obj.is_error ? { isError: true } : {}),
       ...(state.stopReasonHint !== undefined
         ? { stopReason: state.stopReasonHint }
         : {}),
@@ -169,6 +168,7 @@ export function handleClaudeEvent(
     return;
   }
   if (eventType === "assistant") {
+    recordDocumentCalls(state, obj);
     state.turnsUsed += 1;
     const msg = asRecord(obj.message);
     const model = typeof msg?.model === "string" ? msg.model : undefined;
@@ -185,7 +185,7 @@ export function handleClaudeEvent(
     return;
   }
   if (eventType === "user") {
-    recordClaudeToolResults(state, obj);
+    recordDocumentCalls(state, obj);
     return;
   }
   if (eventType === "rate_limit_event") {

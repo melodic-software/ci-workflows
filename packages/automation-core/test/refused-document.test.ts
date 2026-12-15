@@ -9,16 +9,23 @@ import { createExecutionPipeline } from "../src/shared/agent-execution/index.ts"
 const HEAD_SHA = "a".repeat(40);
 const ZERO_SHA = "0".repeat(40);
 
-function toolCall(id: string, name: string) {
+function toolCall(id: string, name: string, parent: string | null = null) {
   return {
     type: "assistant",
+    parent_tool_use_id: parent,
     message: { content: [{ type: "tool_use", id, name, input: {} }] },
   };
 }
 
-function toolResult(id: string, content: string, isError: boolean) {
+function toolResult(
+  id: string,
+  content: string,
+  isError: boolean,
+  parent: string | null = null,
+) {
   return {
     type: "user",
+    parent_tool_use_id: parent,
     message: {
       content: [
         {
@@ -51,6 +58,10 @@ const FAILED_READ = [
 const ACCEPTED = [
   toolCall("doc-2", "StructuredOutput"),
   toolResult("doc-2", "Structured output provided successfully", false),
+];
+const SUBAGENT_REFUSED = [
+  toolCall("doc-3", "StructuredOutput", "agent-1"),
+  toolResult("doc-3", "Output does not match", true, "agent-1"),
 ];
 const RATE_LIMIT = stopped("API Error: 429 Too Many Requests");
 const CREDIT_STOP = stopped("Credit balance is too low");
@@ -173,6 +184,8 @@ for (const [limit, stop, handoffReason] of [
     test(`${stage}: ${limit} with no refused document keeps its class`, async () => {
       for (const events of [
         [stop],
+        [...REFUSED, ...ACCEPTED, stop],
+        [...SUBAGENT_REFUSED, stop],
         [...FAILED_READ, stop],
         [...ACCEPTED, stop],
       ]) {
@@ -229,3 +242,48 @@ test("spec-verify holds after a refused document and still degrades on a plain l
   assert.equal(advisory.specStatus, "hold");
   assert.equal(advisory.pipelineOutcome, "pass");
 });
+
+function reduceReview(
+  lane: "code-review" | "security-review",
+  legClasses: readonly (string | undefined)[],
+) {
+  const isCode = lane === "code-review";
+  const legs = legClasses.map((failureClass, index) => ({
+    leg: index === 0 ? "primary" : "fallback",
+    result: "failure",
+    handoff: index === 0,
+    ...(failureClass !== undefined ? { failureClass } : {}),
+  }));
+  return reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: lane,
+    runCodeReview: isCode,
+    runSecurityReview: !isCode,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: [{ id: "01", partitionId: "p01" }],
+    expectedCoverageMode: "full",
+    isSameRepo: true,
+    codexFallback: isCode
+      ? { codeLegOutcomes: legs }
+      : { securityLegOutcomes: legs },
+    degradation: { isSameRepo: true },
+  });
+}
+
+for (const lane of ["code-review", "security-review"] as const) {
+  test(`${lane}: the verdict uses the first leg's recorded class`, async () => {
+    const refused = await runLeg(lane, [...REFUSED, RATE_LIMIT], 1);
+    const blocked = reduceReview(lane, [
+      refused.runResult.failureClass,
+      "rate-limit",
+    ]);
+    assert.equal(blocked.pipelineOutcome, "fail");
+    assert.equal(
+      reduceReview(lane, ["rate-limit", "rate-limit"]).pipelineOutcome,
+      "pass",
+    );
+  });
+}

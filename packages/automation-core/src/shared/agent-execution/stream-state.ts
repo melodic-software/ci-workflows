@@ -14,7 +14,7 @@ export interface ParsedStreamResult {
   readonly canonicalEvents: readonly CanonicalTranscriptEvent[];
   readonly finalText: string;
   readonly structuredOutput?: unknown;
-  /** The CLI refused at least one document the agent submitted. */
+  /** The CLI refused the last document the agent submitted. */
   readonly documentRefused?: boolean | undefined;
   readonly usage: AgentUsage;
   readonly turnsUsed: number;
@@ -32,7 +32,7 @@ export interface MutableParseState {
   readonly textChunks: string[];
   readonly modelsUsed: Set<string>;
   readonly problems: string[];
-  readonly documentCallIds: Set<string>;
+  readonly documentCallIds: Set<unknown>;
   documentRefused: boolean;
   structuredOutput: unknown;
   usage: AgentUsage;

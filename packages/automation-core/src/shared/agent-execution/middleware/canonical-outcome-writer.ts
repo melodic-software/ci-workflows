@@ -38,7 +38,7 @@ function stoppedAtLimitAfterRefusedDocument(
   return (
     (classified.failureClass === "rate-limit" ||
       classified.failureClass === "credit-stop") &&
-    ctx.parsedStream?.documentRefused === true &&
+    Boolean(ctx.parsedStream?.documentRefused) &&
     ctx.validatedStructuredOutput === undefined &&
     REVIEW_STAGES.has(ctx.stage)
   );
