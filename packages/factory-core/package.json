@@ -20,6 +20,9 @@
   "imports": {
     "#shared/*": "./src/shared/*"
   },
+  "devDependencies": {
+    "ajv": "8.20.0"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs test/*.test.ts src/shared/*.test.mjs src/slices/*/*.test.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",

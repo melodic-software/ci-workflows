@@ -76,7 +76,7 @@ on:
         required: false
         default: ""
       allowed-tools:
-        description: Newline-separated allowed tool rules.
+        description: Newline-separated allowed tool rules. Bash, PowerShell and WebFetch also need `tools` to name them, since claude-code runs with `--restricted`.
         type: string
         required: false
         default: "Read\nGrep\nGlob"

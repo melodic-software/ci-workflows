@@ -454,7 +454,10 @@
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
-        "mode": { "enum": ["off", "advisory", "enforcing"] },
+        "mode": {
+          "enum": ["off", "advisory", "enforcing"],
+          "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
+        },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,

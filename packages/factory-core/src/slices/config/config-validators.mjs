@@ -44,7 +44,13 @@ const ALLOWED_ADAPTERS = new Set([
   "custom-command",
 ]);
 const ALLOWED_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
-const ALLOWED_MODES = new Set(["deterministic", "tiered", "llm"]);
+const ALLOWED_MODES = new Set([
+  "deterministic",
+  "tiered",
+  "llm",
+  "advisory",
+  "enforcing",
+]);
 const RUNNER_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
 const PROMPT_PATH_PATTERN =
   /^(?:\.github\/prompts|packages\/factory-core\/src\/slices\/[a-z0-9-]+)\/[a-z0-9][a-z0-9-]*\.md$/u;

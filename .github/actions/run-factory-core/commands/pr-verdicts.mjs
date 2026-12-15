@@ -267,6 +267,7 @@ function handleReducePrVerdicts(ctx) {
     runSpecVerify: Boolean(payload.runSpecVerify),
     specEnabled: Boolean(payload.specEnabled),
     specSkip: Boolean(payload.specSkip),
+    specMode: String(payload.specMode ?? ""),
     securitySkipReason: String(payload.securitySkipReason ?? ""),
     shards,
     expectedCoverageMode: partitionSummary.coverage_mode || "full",
