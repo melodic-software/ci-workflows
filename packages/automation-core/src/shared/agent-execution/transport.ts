@@ -30,8 +30,8 @@ export interface TransportResponse {
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut: boolean;
-  /** Output past the size cap was dropped. */
-  readonly outputCut?: boolean | undefined;
+  /** The stream that lost output past the size cap; `stdout` when both did. */
+  readonly outputCut?: "stdout" | "stderr" | undefined;
   readonly httpStatus?: number | undefined;
 }
 
@@ -55,7 +55,7 @@ function defaultSpawnExecutor(
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut: boolean;
-  readonly outputCut: boolean;
+  readonly outputCut: "stdout" | "stderr" | undefined;
 }> {
   return new Promise((resolve) => {
     const child = spawn(command, [...args], {
@@ -71,7 +71,7 @@ function defaultSpawnExecutor(
     let stdoutBytes = 0;
     let stderrBytes = 0;
     let timedOut = false;
-    let outputCut = false;
+    let outputCut: "stdout" | "stderr" | undefined;
 
     const timeoutMs = options.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
     const timer = setTimeout(() => {
@@ -85,7 +85,7 @@ function defaultSpawnExecutor(
         stdoutChunks.push(chunk);
         stdoutBytes += chunk.length;
       } else {
-        outputCut = true;
+        outputCut = "stdout";
       }
     });
     child.stderr.on("data", (chunk: Buffer) => {
@@ -93,7 +93,7 @@ function defaultSpawnExecutor(
         stderrChunks.push(chunk);
         stderrBytes += chunk.length;
       } else {
-        outputCut = true;
+        outputCut ??= "stderr";
       }
     });
     child.on("error", (err: Error) => {
@@ -158,7 +158,7 @@ export function createProcessTransport(
         stdout: raw.stdout,
         stderr: raw.stderr,
         timedOut: Boolean(raw.timedOut),
-        ...(raw.outputCut ? { outputCut: true } : {}),
+        ...(raw.outputCut ? { outputCut: raw.outputCut } : {}),
       });
     },
   });

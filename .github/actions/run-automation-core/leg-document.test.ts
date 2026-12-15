@@ -65,7 +65,7 @@ interface Leg {
   readonly result: object;
 }
 
-/** Runs a leg and stores its document as `_execute-agent.yml` does, and returns the job result. */
+/** Runs a leg and stores its document as `_execute-agent.yml` does, and returns its outcome row. */
 async function runLeg(tmp: string, stage: string, leg: Leg) {
   const stdout = [
     {
@@ -125,12 +125,20 @@ async function runLeg(tmp: string, stage: string, leg: Leg) {
     const name = `automation-structured-output-${stage}-${leg.leg}-1.json`;
     copyFileSync(file, path.join(tmp, "documents", name));
   }
-  return outputs.outcome === "success" || outputs.handoff === "true"
-    ? "success"
-    : "failure";
+  return {
+    leg: leg.leg,
+    result: outputs.outcome,
+    failureClass: outputs["failure-class"],
+    handoff: outputs.handoff === "true",
+  };
 }
 
-async function verdictOf(t: TestContext, stage: string, legs: readonly Leg[]) {
+async function verdictOf(
+  t: TestContext,
+  stage: string,
+  legs: readonly Leg[],
+  isSameRepo = true,
+) {
   const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   t.after(() => {
     if (token === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
@@ -139,8 +147,8 @@ async function verdictOf(t: TestContext, stage: string, legs: readonly Leg[]) {
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "made-up-value";
   const tmp = makeTemporaryDirectory("leg-document-", t);
   mkdirSync(path.join(tmp, "documents"));
-  let jobResult = "skipped";
-  for (const leg of legs) jobResult = await runLeg(tmp, stage, leg);
+  const rows = [];
+  for (const leg of legs) rows.push(await runLeg(tmp, stage, leg));
   const { outputs } = await executeCommandAsync({
     command: "reduce-pr-verdicts",
     workspaceDir: tmp,
@@ -153,7 +161,11 @@ async function verdictOf(t: TestContext, stage: string, legs: readonly Leg[]) {
       runSpecVerify: stage === "spec-verify",
       specEnabled: stage === "spec-verify",
       specSkip: stage !== "spec-verify",
-      specResult: jobResult,
+      specResult: rows[0]?.result,
+      codeLegOutcomes: rows,
+      securityLegOutcomes: rows,
+      comments: [],
+      degradation: { isSameRepo, specLegOutcomes: rows },
       structuredOutputsDir: path.join(tmp, "documents"),
       partitionSummary: {
         coverage_mode: "full",
@@ -167,27 +179,49 @@ async function verdictOf(t: TestContext, stage: string, legs: readonly Leg[]) {
 }
 
 const LANES = [
-  ["code-review", "p01-primary", REVIEWED, "codeVerdict", "fail"],
-  ["security-review", "p01-primary", REVIEWED, "securityVerdict", "fail"],
-  ["spec-verify", "spec-verify-primary", SPEC, "specStatus", "hold"],
+  ["code-review", "p01-primary", REVIEWED, "codeVerdict", "fail", "skip"],
+  [
+    "security-review",
+    "p01-primary",
+    REVIEWED,
+    "securityVerdict",
+    "fail",
+    "skip",
+  ],
+  ["spec-verify", "spec-verify-primary", SPEC, "specStatus", "hold", "hold"],
 ] as const;
 
-for (const [stage, leg, document, field, unfinished] of LANES) {
+for (const [stage, leg, document, field, failed, limited] of LANES) {
   for (const [name, result, outcome] of [
     ["finished", DONE, "pass"],
-    ["reached its turn cap", TURN_CAP, unfinished],
-    ["hit a limit", LIMIT, unfinished],
-    ["crashed", CRASH, unfinished],
+    ["reached its turn cap", TURN_CAP, failed],
+    ["hit a limit", LIMIT, limited],
+    ["crashed", CRASH, failed],
   ] as const) {
     test(`${stage} is ${outcome} after a leg that ${name}`, async (t) => {
       const reduced = await verdictOf(t, stage, [
         { leg, document: { ...document, verdict: "pass" }, result },
       ]);
-      assert.equal(reduced.pipelineOutcome, outcome);
       assert.equal(reduced[field], outcome);
+      assert.equal(
+        reduced.pipelineOutcome,
+        outcome === "skip" ? "pass" : outcome,
+      );
     });
   }
 }
+
+test("a fork's review fails after a leg that hit a limit", async (t) => {
+  const document = { ...REVIEWED, verdict: "pass" };
+  const reduced = await verdictOf(
+    t,
+    "code-review",
+    [{ leg: "p01-primary", document, result: LIMIT }],
+    false,
+  );
+  assert.equal(reduced.codeVerdict, "fail");
+  assert.equal(reduced.pipelineOutcome, "fail");
+});
 
 const REQUESTED = {
   ...REVIEWED,
@@ -195,13 +229,15 @@ const REQUESTED = {
   findings: [FINDING],
 };
 
-test("findings of a leg that did not finish still count", async (t) => {
-  const reduced = await verdictOf(t, "code-review", [
-    { leg: "p01-primary", document: REQUESTED, result: TURN_CAP },
-  ]);
-  assert.equal(reduced.codeVerdict, "changes-requested");
-  assert.equal(reduced.codeFindingsCount, 1);
-  assert.equal(reduced.pipelineOutcome, "fail");
+test("findings of a leg that did not succeed still count", async (t) => {
+  for (const result of [TURN_CAP, LIMIT]) {
+    const reduced = await verdictOf(t, "code-review", [
+      { leg: "p01-primary", document: REQUESTED, result },
+    ]);
+    assert.equal(reduced.codeVerdict, "changes-requested");
+    assert.equal(reduced.codeFindingsCount, 1);
+    assert.equal(reduced.pipelineOutcome, "fail");
+  }
 });
 
 test("a fallback leg that finished counts after a primary that did not", async (t) => {

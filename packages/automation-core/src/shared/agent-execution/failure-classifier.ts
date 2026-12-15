@@ -1,7 +1,7 @@
 /**
  * Deterministic failure classification mapping what the harness reported and its exit status
  * into closed `FailureClass`, closed `StopReason`, and handoff decisions. Agent and tool text
- * never takes part.
+ * never names a class that hands off.
  */
 
 import type {
@@ -132,31 +132,24 @@ interface HarnessReport {
   readonly harnessProblems?: readonly string[] | undefined;
   readonly apiErrorStatus?: number | undefined;
   readonly limitRejected?: boolean | undefined;
-  readonly outputCut?: boolean | undefined;
+  readonly outputCut?: "stdout" | "stderr" | undefined;
 }
-
-const ACCOUNT_CLASSES: ReadonlySet<FailureClass> = new Set([
-  "credit-stop",
-  "auth",
-  "rate-limit",
-  "overloaded",
-]);
 
 /**
  * The text that can name a class. Codex and Gemini log tool errors to stderr, and Claude Code's
- * error list can repeat them, so those never name a class about the provider account. Claude Code
- * reports a failed sign-in as a status.
+ * error list can repeat them, so those never name a class that hands off. Claude Code reports a
+ * failed sign-in and its turn cap in fields of their own.
  */
 function textNaming(failureClass: FailureClass, report: HarnessReport): string {
   const stderr = report.stderr ?? "";
   const problems = (report.harnessProblems ?? []).join("\n");
-  if (ACCOUNT_CLASSES.has(failureClass)) {
+  if (handoffReasonForFailureClass(failureClass) !== undefined) {
     switch (report.harness) {
       case "codex-cli":
       case "gemini-cli":
         return problems;
       case "claude-code":
-        if (failureClass === "auth") return "";
+        if (failureClass === "auth" || failureClass === "max-turns") return "";
         return report.apiErrorStatus === undefined ? stderr : problems;
     }
   }

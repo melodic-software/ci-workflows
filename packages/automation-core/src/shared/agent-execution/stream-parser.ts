@@ -50,13 +50,13 @@ function dispatchParsedObject(
 
 /**
  * Parses scrubbed stdout from any of the 5 Zone 2 harnesses into canonical transcript
- * events, token/cost telemetry, and candidate structured output. A cut output gives a document
+ * events, token/cost telemetry, and candidate structured output. A cut stdout gives a document
  * only when the harness submitted one.
  */
 export function parseAgentStream(
   stdout: string,
   harnessOrProvider = "claude-code",
-  outputCut = false,
+  stdoutCut = false,
 ): ParsedStreamResult {
   const harness = normalizeHarnessAlias(harnessOrProvider);
   const state: MutableParseState = {
@@ -126,7 +126,7 @@ export function parseAgentStream(
       ? (state.textChunks[state.textChunks.length - 1] ?? "").trim()
       : "";
   const structuredOutput =
-    state.structuredOutput !== undefined || state.documentRefused || outputCut
+    state.structuredOutput !== undefined || state.documentRefused || stdoutCut
       ? state.structuredOutput
       : (parseJsonFromMarkdownText(lastChunk) ??
         parseJsonFromMarkdownText(finalText));

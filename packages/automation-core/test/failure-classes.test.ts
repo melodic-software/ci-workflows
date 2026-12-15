@@ -125,14 +125,14 @@ const CASES: readonly Case[] = [
     [],
     "shell-failed",
     undefined,
-    { stderr: "HTTP 429 Too Many Requests", outputCut: true },
+    { stderr: "HTTP 429 Too Many Requests", outputCut: "stdout" },
   ],
   [
     "a low credit balance in a cut output",
     [],
     "shell-failed",
     undefined,
-    { stderr: "Credit balance is too low", outputCut: true },
+    { stderr: "Credit balance is too low", outputCut: "stdout" },
   ],
   [
     "the turn cap",
@@ -170,7 +170,7 @@ const CASES: readonly Case[] = [
   [
     "a limit after JSON in prose that fails the schema",
     [PROSE("maybe"), SESSION_LIMIT],
-    "rate-limit",
+    "schema-invalid",
     "limit-stop",
   ],
   [
@@ -205,7 +205,7 @@ const CASES: readonly Case[] = [
     "limit-stop",
     { exitCode: 143 },
   ],
-  ...["rate limit", "401 unauthorized", "529 overloaded"].map(
+  ...["rate limit", "401 unauthorized", "529 overloaded", "max_turns"].map(
     (text): Case => [
       `"${text}" in the error list`,
       [{ ...CRASHED, errors: [text] }],
@@ -213,13 +213,15 @@ const CASES: readonly Case[] = [
       undefined,
     ],
   ),
-  [
-    "a sign-in message in stderr",
-    [],
-    "shell-failed",
-    undefined,
-    { stderr: "401 unauthorized" },
-  ],
+  ...["401 unauthorized", "max_turns"].map(
+    (stderr): Case => [
+      `"${stderr}" in stderr`,
+      [],
+      "shell-failed",
+      undefined,
+      { stderr },
+    ],
+  ),
   ...(["codex-cli", "gemini-cli"] as const).map(
     (harness): Case => [
       `a tool error in the stderr of ${harness}`,
@@ -276,12 +278,25 @@ for (const [name, events, failureClass, handoffReason, raw] of CASES) {
   });
 }
 
+test("a review that changed the workspace gives no passing document", async () => {
+  const { runResult, outcome } = await runLeg(
+    "code-review",
+    [PROSE("pass")],
+    0,
+    {
+      changesWorkspace: true,
+    },
+  );
+  assert.equal(runResult.failureClass, "policy-denied");
+  assert.equal(outcome.structuredOutput, undefined);
+});
+
 test("only the last result's problems are recorded", async () => {
   const report = await runLeg("code-review", [SESSION_LIMIT, CRASHED], 1);
   assert.deepEqual(report.outcome.harnessProblems, ["boom"]);
 });
 
-test("a document of a review that did not finish is kept only for spec-verify or findings", async () => {
+test("a document of a review that did not succeed is kept only for spec-verify or findings", async () => {
   for (const [stage, verdict, kept] of [
     ["code-review", "pass", false],
     ["code-review", "fail", true],
@@ -292,7 +307,7 @@ test("a document of a review that did not finish is kept only for spec-verify or
     assert.equal(outcome.structuredOutputPath !== undefined, kept);
     const [first] = outcome.harnessProblems ?? [];
     assert.equal(
-      first === "the leg did not finish, so its review document is not used",
+      first === "the leg did not succeed, so its passing review is not used",
       !kept,
     );
   }
@@ -343,9 +358,9 @@ for (const verdict of ["pass", "maybe"]) {
   });
 }
 
-test("a cut output gives a document only when the harness submitted one", async () => {
+test("a cut stdout gives a document only when the harness submitted one", async () => {
   const prose = await runLeg("work-implementation", [PROSE("pass")], 0, {
-    outputCut: true,
+    outputCut: "stdout",
   });
   assert.equal(prose.runResult.failureClass, "schema-invalid");
   assert.equal(prose.outcome.structuredOutput, undefined);
@@ -356,15 +371,24 @@ test("a cut output gives a document only when the harness submitted one", async 
     num_turns: 2,
     structured_output: { verdict: "pass" },
   };
-  const kept = await runLeg("code-review", [submitted], 0, { outputCut: true });
+  const kept = await runLeg("code-review", [submitted], 0, {
+    outputCut: "stdout",
+  });
   assert.equal(kept.runResult.status, "pass");
   assert.deepEqual(kept.outcome.structuredOutput, { verdict: "pass" });
+
+  const intact = await runLeg("code-review", [PROSE("pass")], 0, {
+    outputCut: "stderr",
+  });
+  assert.equal(intact.runResult.status, "pass");
+  assert.deepEqual(intact.outcome.structuredOutput, { verdict: "pass" });
 });
 
 test("a cut output is recorded on the outcome", async () => {
   for (const [outputCut, recorded] of [
-    [true, true],
-    [false, false],
+    ["stdout", true],
+    ["stderr", true],
+    [undefined, false],
   ] as const) {
     const report = await runLeg("code-review", [CRASHED], 1, { outputCut });
     const [first] = report.outcome.harnessProblems ?? [];
@@ -377,8 +401,8 @@ test("a cut output is recorded on the outcome", async () => {
 
 test("the process transport reports output past the size cap", async () => {
   for (const [stream, bytes, cut] of [
-    ["stdout", DEFAULT_OUTPUT_MAX_BYTES + 1024 * 1024, true],
-    ["stderr", DEFAULT_OUTPUT_MAX_BYTES + 1024 * 1024, true],
+    ["stdout", DEFAULT_OUTPUT_MAX_BYTES + 1024 * 1024, "stdout"],
+    ["stderr", DEFAULT_OUTPUT_MAX_BYTES + 1024 * 1024, "stderr"],
     ["stdout", 1024, undefined],
   ] as const) {
     const response = await createProcessTransport().execute({

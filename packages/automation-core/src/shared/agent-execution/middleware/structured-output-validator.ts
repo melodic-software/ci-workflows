@@ -133,7 +133,7 @@ export const withStructuredOutputValidator: ExecutionMiddleware = async (
   const parsed = parseAgentStream(
     stdout,
     ctx.prepared.harness,
-    ctx.transportResponse?.outputCut,
+    ctx.transportResponse?.outputCut === "stdout",
   );
   ctx.parsedStream = parsed;
 

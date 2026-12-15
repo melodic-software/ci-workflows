@@ -150,7 +150,8 @@ export interface RawExecutionOutput {
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut?: boolean | undefined;
-  readonly outputCut?: boolean | undefined;
+  /** The stream that lost output past the size cap; `stdout` when both did. */
+  readonly outputCut?: "stdout" | "stderr" | undefined;
 }
 
 export interface ProcessExecutionOptions {

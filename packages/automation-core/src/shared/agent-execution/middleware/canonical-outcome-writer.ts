@@ -41,6 +41,7 @@ function holdsReviewPass(ctx: ExecutionContext): boolean {
   );
 }
 
+/** The harness refused the document, or it fails the stage schema. */
 function stoppedAtLimitAfterRefusedDocument(
   ctx: ExecutionContext,
   classified: ClassifiedExecutionFailure,
@@ -48,7 +49,8 @@ function stoppedAtLimitAfterRefusedDocument(
   return (
     (classified.failureClass === "rate-limit" ||
       classified.failureClass === "credit-stop") &&
-    Boolean(ctx.parsedStream?.documentRefused) &&
+    (Boolean(ctx.parsedStream?.documentRefused) ||
+      ctx.parsedStream?.structuredOutput !== undefined) &&
     ctx.validatedStructuredOutput === undefined &&
     REVIEW_STAGES.has(ctx.stage)
   );
@@ -197,7 +199,7 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
       ? ["the harness output passed the size cap and was cut"]
       : []),
     ...(passDropped
-      ? ["the leg did not finish, so its review document is not used"]
+      ? ["the leg did not succeed, so its passing review is not used"]
       : []),
     ...(ctx.parsedStream?.harnessProblems ?? []),
     ...ctx.workspaceViolations,
