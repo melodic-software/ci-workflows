@@ -191,7 +191,10 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
       baseEnv: input.baseEnv,
       layout,
       invocation,
-      driverVars: { AUTOMATION_HARNESS_MANIFEST: manifestPath },
+      driverVars: {
+        AUTOMATION_HARNESS_MANIFEST: manifestPath,
+        CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+      },
     });
 
     return Object.freeze({

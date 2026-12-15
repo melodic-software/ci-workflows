@@ -160,6 +160,7 @@ test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-confi
     assert.ok(args.includes("--json-schema"));
     assert.equal(prepared.discloseLimits?.maxTurns, true);
     assert.match(prepared.stdinText, /max_turns=12/u);
+    assert.equal(prepared.env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, "1");
   } finally {
     prepared.cleanup();
   }

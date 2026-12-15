@@ -60,9 +60,9 @@ on:
         type: string
         default: ''
       block-outside-reads:
-        description: Restrict file reads strictly inside the checked-out repository.
+        description: Ignored. The code-review, security-review and spec-verify legs always block reads outside the checked-out repository; the input stays so existing callers remain valid.
         type: boolean
-        default: false
+        default: true
       config-path:
         description: Repository-relative path to `automation.json`.
         type: string
@@ -514,7 +514,7 @@ jobs:
       harness: ${{ needs.resolve-pr-context.outputs.code-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.code-provider }}
       adapter-command: ${{ needs.resolve-pr-context.outputs.code-adapter-command }}
-      block-outside-reads: ${{ inputs.block-outside-reads }}
+      block-outside-reads: true
       plugin-dirs: ${{ inputs.plugin-dirs }}
       checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
       config-path: ${{ inputs.config-path }}
@@ -552,7 +552,7 @@ jobs:
       harness: ${{ needs.resolve-pr-context.outputs.sec-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.sec-provider }}
       adapter-command: ${{ needs.resolve-pr-context.outputs.sec-adapter-command }}
-      block-outside-reads: ${{ inputs.block-outside-reads }}
+      block-outside-reads: true
       plugin-dirs: ${{ inputs.plugin-dirs }}
       checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
       config-path: ${{ inputs.config-path }}
@@ -589,7 +589,7 @@ jobs:
       permission-mode: dontAsk
       allowed-tools: "Read\nGrep\nGlob\nBash"
       disallowed-tools: "Edit\nWrite\nWebFetch\nWebSearch"
-      block-outside-reads: ${{ inputs.block-outside-reads }}
+      block-outside-reads: true
       plugin-dirs: ${{ inputs.plugin-dirs }}
       checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
       provider: ${{ needs.resolve-pr-context.outputs.spec-provider }}
