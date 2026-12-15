@@ -93,6 +93,8 @@ export interface CodexFallbackInput {
   readonly securityPartitionFailureClasses?:
     | Readonly<Record<string, string | null>>
     | undefined;
+  /** Codex made, or may have made, a security finding on this commit, resolved or not. */
+  readonly securityFindingOnHead?: boolean | undefined;
 }
 
 export interface DegradationContextInput {
