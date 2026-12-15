@@ -118,6 +118,24 @@ function handleDetectOpenPrOverlap(
   };
 }
 
+/** The hidden line that `bump-versions` reads; a missing value never reads as clean. */
+function verdictCommentMeta(
+  payload: Readonly<Record<string, unknown>>,
+  sha: string,
+  outcome: string,
+): Readonly<Record<string, string>> {
+  return {
+    sha: sha || "unknown",
+    outcome,
+    code: String(payload.codeVerdict || "unknown"),
+    code_findings: String(payload.codeFindingsCount ?? "unknown"),
+    code_provenance: String(payload.codeProvenance || "none"),
+    security: String(payload.securityVerdict || "unknown"),
+    security_findings: String(payload.securityFindingsCount ?? "unknown"),
+    security_provenance: String(payload.securityProvenance || "none"),
+  };
+}
+
 function handleRenderVerdictComment(
   ctx: CommandExecutionContext,
 ): CommandResult {
@@ -147,6 +165,7 @@ function handleRenderVerdictComment(
   const body = renderPrVerdictComment({
     heading,
     outcome,
+    meta: verdictCommentMeta(payload, sha ?? "", outcome),
     ...(sha !== undefined ? { sha } : {}),
     ...(typeof payload.summary === "string"
       ? { summary: payload.summary }
