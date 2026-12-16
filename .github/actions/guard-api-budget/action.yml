@@ -1,0 +1,63 @@
+name: Guard API Budget
+description: >-
+  Expose api-budget.bash and rate-guard.mjs without a repository checkout
+  (mode: setup) or emit per-token api-stop, api-calls, api-routes, and
+  api-budget notices and step-summary outputs at job end (mode: report).
+
+inputs:
+  mode:
+    description: Operation mode (`setup` exports script paths and API_BUDGET_SCRIPT; `report` emits end-of-job notices).
+    required: false
+    default: setup
+  tokens:
+    description: Token names (space or newline separated, lower-case kebab case) for `report` mode.
+    required: false
+    default: ""
+  outside:
+    description: Steps calling GitHub outside counted clients (space or newline separated) for `report` mode.
+    required: false
+    default: ""
+
+outputs:
+  script-path:
+    description: Absolute path to api-budget.bash (set in `setup` mode).
+    value: ${{ steps.setup.outputs.script-path }}
+  rate-guard-path:
+    description: Absolute path to rate-guard.mjs (set in `setup` mode).
+    value: ${{ steps.setup.outputs.rate-guard-path }}
+  rate-limits-path:
+    description: Absolute path to rate-limits.json (set in `setup` mode).
+    value: ${{ steps.setup.outputs.rate-limits-path }}
+  costs:
+    description: "`<name>-cost=N` per named token with a reading (set in `report` mode)."
+    value: ${{ steps.report.outputs.costs }}
+  calls:
+    description: "`<name>-calls=N` per named token (set in `report` mode)."
+    value: ${{ steps.report.outputs.calls }}
+
+runs:
+  using: composite
+  steps:
+    - name: Export API budget guard paths
+      id: setup
+      if: ${{ inputs.mode == 'setup' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/setup.sh"
+
+    - name: Report API budget
+      id: report
+      if: ${{ inputs.mode == 'report' }}
+      shell: bash
+      env:
+        TOKENS: ${{ inputs.tokens }}
+        OUTSIDE: ${{ inputs.outside }}
+      run: bash "$GITHUB_ACTION_PATH/log-api-budget.sh"
+
+    - name: Reject unknown mode
+      if: ${{ inputs.mode != 'setup' && inputs.mode != 'report' }}
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        echo "::error::guard-api-budget: unsupported mode '$MODE' (expected 'setup' or 'report')"
+        exit 2

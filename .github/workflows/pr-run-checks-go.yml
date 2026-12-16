@@ -43,31 +43,11 @@ jobs:
           persist-credentials: false
 
       - name: Validate caller paths
-        shell: bash
-        env:
-          CONFIG: ${{ inputs.config }}
-          GO_VERSION_FILE: ${{ inputs.go-version-file }}
-          WORKING_DIRECTORY: ${{ inputs.working-directory }}
-        run: |
-          set -euo pipefail
-          validate_relative() {
-            local name="$1" value="$2"
-            if [[ -z "$value" || "$value" == /* || "$value" == *\\* ||
-              "$value" =~ (^|/)\.\.(/|$) ]]; then
-              echo "::error::$name must be a non-empty repository-relative path using forward slashes."
-              exit 2
-            fi
-          }
-          validate_relative working-directory "$WORKING_DIRECTORY"
-          validate_relative go-version-file "$GO_VERSION_FILE"
-          validate_relative config "$CONFIG"
-          [[ -d "$WORKING_DIRECTORY" ]] || { echo '::error::working-directory is missing.'; exit 2; }
-          [[ -f "$GO_VERSION_FILE" && ! -L "$GO_VERSION_FILE" ]] ||
-            { echo '::error::go-version-file must be a regular reviewed file.'; exit 2; }
-          [[ -f "$WORKING_DIRECTORY/$CONFIG" && ! -L "$WORKING_DIRECTORY/$CONFIG" ]] ||
-            { echo '::error::config must be a regular Standards-managed file.'; exit 2; }
-          [[ -f "$WORKING_DIRECTORY/go.mod" && ! -L "$WORKING_DIRECTORY/go.mod" ]] ||
-            { echo '::error::working-directory must contain a regular go.mod.'; exit 2; }
+        uses: $/.github/actions/validate-go-paths
+        with:
+          config: ${{ inputs.config }}
+          go-version-file: ${{ inputs.go-version-file }}
+          working-directory: ${{ inputs.working-directory }}
 
       - name: Lint the comments the change adds
         id: comment_lint
@@ -85,92 +65,30 @@ jobs:
 
       - name: Install verified golangci-lint
         id: install-golangci
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="$GOLANGCI_LINT_VERSION"
-          archive_name="golangci-lint-${version}-linux-amd64.tar.gz"
-          member="golangci-lint-${version}-linux-amd64/golangci-lint"
-          url="https://github.com/golangci/golangci-lint/releases/download/v${version}/${archive_name}"
-          runtime_root="${RUNNER_TEMP:?}/ci-workflows/golangci-lint"
-          destination="$runtime_root/golangci-lint"
-          work="$(mktemp -d "$RUNNER_TEMP/golangci-lint.XXXXXXXX")"
-          trap 'rm -rf -- "$work"' EXIT
-          mkdir -p -- "$runtime_root"
-          curl -q --fail --silent --show-error --location \
-            --proto '=https' --proto-redir '=https' \
-            --connect-timeout 10 --max-time 120 \
-            --retry 8 --retry-all-errors --retry-max-time 300 \
-            --output "$work/$archive_name" -- "$url"
-          printf '%s  %s\n' "$GOLANGCI_LINT_SHA256" "$work/$archive_name" |
-            sha256sum --check --strict -
-          tar -xzf "$work/$archive_name" -C "$work" -- "$member"
-          install -m 0755 -- "$work/$member" "$destination"
-          actual="$("$destination" version --short)"
-          [[ "$actual" == "$version" ]] ||
-            { echo "::error::Expected golangci-lint $version, got $actual."; exit 2; }
-          echo "binary=$destination" >>"$GITHUB_OUTPUT"
+        uses: $/.github/actions/install-golangci-lint
+        with:
+          version: ${{ env.GOLANGCI_LINT_VERSION }}
+          sha256: ${{ env.GOLANGCI_LINT_SHA256 }}
 
       - name: Verify config and run golangci-lint
-        shell: bash
-        working-directory: ${{ inputs.working-directory }}
-        env:
-          CONFIG: ${{ inputs.config }}
-          GOLANGCI_LINT: ${{ steps.install-golangci.outputs.binary }}
-        run: |
-          set -euo pipefail
-          "$GOLANGCI_LINT" config verify --config "$CONFIG"
-          set +e
-          "$GOLANGCI_LINT" run --config "$CONFIG" --timeout=10m \
-            --issues-exit-code=42 --max-issues-per-linter=0 \
-            --max-same-issues=0 ./...
-          status=$?
-          set -e
-          case "$status" in
-            0) ;;
-            42) echo '::error::golangci-lint reported product findings.'; exit 1 ;;
-            *) echo "::error::golangci-lint execution failed with status $status; rerun after resolving infrastructure/configuration."; exit 2 ;;
-          esac
+        uses: $/.github/actions/run-go-checks
+        with:
+          mode: golangci-lint
+          working-directory: ${{ inputs.working-directory }}
+          config: ${{ inputs.config }}
+          golangci-lint-bin: ${{ steps.install-golangci.outputs.binary }}
 
       - name: Check Go formatting
-        shell: bash
-        working-directory: ${{ inputs.working-directory }}
-        run: |
-          set -euo pipefail
-          mapfile -d '' -t files < <(git ls-files -z -- '*.go')
-          ((${#files[@]} > 0)) || { echo '::error::Go module contains no tracked .go files.'; exit 2; }
-          unformatted="$(gofmt -l "${files[@]}")"
-          [[ -z "$unformatted" ]] ||
-            { printf '::error::gofmt required for:\n%s\n' "$unformatted"; exit 1; }
+        uses: $/.github/actions/run-go-checks
+        with:
+          mode: gofmt
+          working-directory: ${{ inputs.working-directory }}
 
       - name: Check module tidiness
-        shell: bash
-        working-directory: ${{ inputs.working-directory }}
-        run: |
-          set -euo pipefail
-
-          fail() {
-            printf '::error::%s\n' "$*" >&2
-            exit 2
-          }
-
-          if [[ -e go.sum || -L go.sum ]]; then
-            [[ -f go.sum && ! -L go.sum ]] || fail "go.sum must be a regular reviewed file when present"
-          fi
-
-          set +e
-          diff_output="$(GOWORK=off go mod tidy -diff)"
-          status=$?
-          set -e
-
-          if ((status == 0)); then
-            printf 'Go module metadata is tidy.\n'
-          elif [[ -n "$diff_output" ]]; then
-            printf '::error::go.mod or go.sum requires go mod tidy:\n%s\n' "$diff_output" >&2
-            exit 1
-          else
-            fail "go mod tidy -diff execution failed with status $status; rerun after resolving infrastructure, module, or Go toolchain (>=1.23, for the -diff flag) errors"
-          fi
+        uses: $/.github/actions/run-go-checks
+        with:
+          mode: mod-tidy
+          working-directory: ${{ inputs.working-directory }}
 
       - name: Verify module cache
         run: go mod verify
@@ -226,35 +144,17 @@ jobs:
           sha256: ${{ env.GOLANGCI_LINT_SHA256 }}
 
       - name: Verify config and run golangci-lint
-        shell: pwsh
-        working-directory: ${{ inputs.working-directory }}
-        env:
-          CONFIG: ${{ inputs.config }}
-          GOLANGCI_LINT: ${{ steps.install-golangci.outputs.binary }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          & $env:GOLANGCI_LINT config verify --config $env:CONFIG
-          if ($LASTEXITCODE -ne 0) { throw 'golangci-lint config verification failed.' }
-          & $env:GOLANGCI_LINT run --config $env:CONFIG --timeout=10m `
-            --issues-exit-code=42 --max-issues-per-linter=0 `
-            --max-same-issues=0 ./...
-          $status = $LASTEXITCODE
-          if ($status -eq 42) { throw 'golangci-lint reported product findings.' }
-          if ($status -ne 0) {
-            throw "golangci-lint execution failed with status $status; rerun after resolving infrastructure/configuration."
-          }
+        uses: $/.github/actions/run-go-checks
+        with:
+          mode: golangci-lint
+          working-directory: ${{ inputs.working-directory }}
+          config: ${{ inputs.config }}
+          golangci-lint-bin: ${{ steps.install-golangci.outputs.binary }}
 
       - name: Verify Windows race detector toolchain
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $compiler = (Get-Command gcc.exe -ErrorAction Stop).Source
-          $runtimeLibrary = (& $compiler --print-file-name libsynchronization.a).Trim()
-          if ($LASTEXITCODE -ne 0 -or
-              $runtimeLibrary -eq 'libsynchronization.a' -or
-              -not (Test-Path -LiteralPath $runtimeLibrary -PathType Leaf)) {
-            throw 'The Windows race detector requires GCC with mingw-w64 runtime libraries version 8 or later.'
-          }
+        uses: $/.github/actions/run-go-checks
+        with:
+          mode: windows-race-toolchain
 
       - name: Run Windows race-enabled tests
         run: go test -race -count=1 -timeout=10m ./...
@@ -286,50 +186,13 @@ jobs:
           cache: true
           cache-dependency-path: ${{ inputs.working-directory }}/go.sum
 
-      - name: Install authenticated govulncheck
-        id: install-govulncheck
-        shell: bash
-        env:
-          GONOSUMDB: ''
-          GOPRIVATE: ''
-          GOPROXY: https://proxy.golang.org
-          GOSUMDB: sum.golang.org
-        run: |
-          set -euo pipefail
-          module="golang.org/x/vuln"
-          version="v${GOVULNCHECK_VERSION}"
-          tool_root="${RUNNER_TEMP:?}/ci-workflows/govulncheck"
-          mkdir -p -- "$tool_root"
-          metadata="$tool_root/module.json"
-          go mod download -json "${module}@${version}" >"$metadata"
-          jq -e --arg version "$version" --arg sum "$GOVULNCHECK_MODULE_SUM" \
-            '.Version == $version and .Sum == $sum and (.Error? == null)' \
-            "$metadata" >/dev/null ||
-            { echo '::error::govulncheck module identity/checksum verification failed.'; exit 2; }
-          GOBIN="$tool_root" go install "${module}/cmd/govulncheck@${version}"
-          binary="$tool_root/govulncheck"
-          go version -m "$binary" >"$tool_root/build-info.txt"
-          grep -F $'mod\tgolang.org/x/vuln\t'"$version"$'\t'"$GOVULNCHECK_MODULE_SUM" \
-            "$tool_root/build-info.txt" >/dev/null ||
-            { echo '::error::installed govulncheck binary does not match the authenticated module.'; exit 2; }
-          echo "binary=$binary" >>"$GITHUB_OUTPUT"
-
-      - name: Run govulncheck to SARIF
+      - name: Install and run govulncheck
         id: govulncheck
-        shell: bash
-        working-directory: ${{ inputs.working-directory }}
-        env:
-          GOVULNCHECK: ${{ steps.install-govulncheck.outputs.binary }}
-        run: |
-          set -euo pipefail
-          sarif="${RUNNER_TEMP:?}/govulncheck.sarif"
-          set +e
-          timeout --signal=TERM --kill-after=30s 10m \
-            "$GOVULNCHECK" -db=https://vuln.go.dev -format=sarif ./... >"$sarif"
-          status=$?
-          set -e
-          echo "exit-code=$status" >>"$GITHUB_OUTPUT"
-          echo "sarif=$sarif" >>"$GITHUB_OUTPUT"
+        uses: $/.github/actions/run-govulncheck
+        with:
+          version: ${{ env.GOVULNCHECK_VERSION }}
+          module-sum: ${{ env.GOVULNCHECK_MODULE_SUM }}
+          working-directory: ${{ inputs.working-directory }}
 
       - name: Classify govulncheck result
         uses: $/.github/actions/govulncheck
