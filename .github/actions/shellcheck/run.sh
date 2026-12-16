@@ -183,7 +183,7 @@ run_shellcheck() {
     index=$((index + batch_size))
     batch=$((batch + 1))
   done
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
   printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
     list="${!#}"
     set -- "${@:1:$#-1}"
@@ -203,16 +203,17 @@ run_shellcheck() {
     ((rc <= status)) || status=$rc
   done
   rm -rf -- "$capture"
-  return "$status"
+  RUN_SHELLCHECK_RC="$status"
 }
 
 status=0
+RUN_SHELLCHECK_RC=0
 if [[ ${#normal_files[@]} -gt 0 ]]; then
   printf 'Checking %d standard shell file(s) in batches of %d across %d process(es):\n' \
     "${#normal_files[@]}" "$batch_size" "$jobs"
   printf '  %s\n' "${normal_files[@]}"
-  # shellcheck disable=SC2310
-  run_shellcheck "${args[@]}" -- "${normal_files[@]}" || status=$?
+  run_shellcheck "${args[@]}" -- "${normal_files[@]}"
+  status="$RUN_SHELLCHECK_RC"
 fi
 
 if [[ ${#extra_files[@]} -gt 0 ]]; then
@@ -222,10 +223,8 @@ if [[ ${#extra_files[@]} -gt 0 ]]; then
   if [[ -n "${extra_exclude_codes//[[:space:]]/}" ]]; then
     extra_args+=(--exclude="$extra_exclude_codes")
   fi
-  extra_status=0
-  # Same intended capture as the standard lane above.
-  # shellcheck disable=SC2310
-  run_shellcheck "${extra_args[@]}" -- "${extra_files[@]}" || extra_status=$?
+  run_shellcheck "${extra_args[@]}" -- "${extra_files[@]}"
+  extra_status="$RUN_SHELLCHECK_RC"
   ((extra_status <= status)) || status=$extra_status
 fi
 

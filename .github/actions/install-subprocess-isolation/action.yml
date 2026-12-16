@@ -17,6 +17,12 @@ inputs:
     description: Seconds every apt-get call shares.
     required: false
     default: "540"
+  install-bwrap:
+    description: >-
+      `true` (default) installs bubblewrap and socat and enforces their presence.
+      Set `false` when only sudo/docker revocation is requested.
+    required: false
+    default: "true"
   remove-sudo:
     description: >-
       `true` to remove sudo and docker access after the install. This edits the
@@ -33,6 +39,7 @@ runs:
       shell: bash
       env:
         BUDGET_SECONDS: ${{ inputs.budget-seconds }}
+        INSTALL_BWRAP: ${{ inputs.install-bwrap }}
         REMOVE_SUDO: ${{ inputs.remove-sudo }}
         RUNNER_HOSTING: ${{ runner.environment }}
       run: bash "$GITHUB_ACTION_PATH/install.sh"

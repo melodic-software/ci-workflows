@@ -118,8 +118,7 @@ test("comment-lint: false skips the comment lint, which runs before the change's
   const last = linux.at(-1);
   assert.equal(
     last.if,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ !cancelled() && steps.comment_lint.outcome == 'failure' }}",
+    `\${{ !cancelled() && steps.comment_lint.outcome == 'failure' }}`,
     "the last check-linux step must fail the job on a comment-lint failure",
   );
   assert.match(last.run, /^ *exit 1$/mu);
@@ -195,10 +194,8 @@ test("Windows validation, golangci-lint install, and govulncheck guard delegate 
     (step) => step.id === "install-golangci",
   );
   assert.equal(installStep?.uses, "$/.github/actions/install-golangci-lint");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(installStep?.with?.version, "${{ env.GOLANGCI_LINT_VERSION }}");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(installStep?.with?.sha256, "${{ env.GOLANGCI_LINT_SHA256 }}");
+  assert.equal(installStep?.with?.version, `\${{ env.GOLANGCI_LINT_VERSION }}`);
+  assert.equal(installStep?.with?.sha256, `\${{ env.GOLANGCI_LINT_SHA256 }}`);
 
   const govulnSteps = parsed.jobs.govulncheck.steps;
   const classifyStep = govulnSteps.find(
@@ -207,18 +204,12 @@ test("Windows validation, golangci-lint install, and govulncheck guard delegate 
   assert.equal(classifyStep?.uses, "$/.github/actions/govulncheck");
   assert.equal(
     classifyStep?.with?.["exit-code"],
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ steps.govulncheck.outputs.exit-code }}",
+    `\${{ steps.govulncheck.outputs.exit-code }}`,
   );
   assert.equal(
     classifyStep?.with?.sarif,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ steps.govulncheck.outputs.sarif }}",
+    `\${{ steps.govulncheck.outputs.sarif }}`,
   );
-  assert.equal(
-    classifyStep?.with?.version,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ env.GOVULNCHECK_VERSION }}",
-  );
+  assert.equal(classifyStep?.with?.version, `\${{ env.GOVULNCHECK_VERSION }}`);
   assert.match(guard, /^#!\/usr\/bin\/env bash$/mu);
 });
