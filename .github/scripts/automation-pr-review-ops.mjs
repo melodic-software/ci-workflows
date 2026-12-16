@@ -34,7 +34,7 @@ const TRUSTED_MARKER_BOTS = new Set([
   "melodic-automation-lanes",
 ]);
 
-function checkSameRepoOrigin(pr, repoFull, env) {
+function checkSameRepoOrigin(pr, repoFull, env, context) {
   const apiSameRepo = Boolean(
     pr.head?.repo?.full_name === repoFull &&
       pr.base?.repo?.full_name === repoFull &&
@@ -42,11 +42,11 @@ function checkSameRepoOrigin(pr, repoFull, env) {
         String(env.GITHUB_REPOSITORY_ID ?? "") &&
       pr.head?.repo?.id === pr.base?.repo?.id,
   );
+  const eventHead = context.payload?.pull_request?.head?.repo;
   const eventSameRepo =
-    env.EVENT_HAS_PR !== "true" ||
-    (env.EVENT_HEAD_REPO_FULL_NAME === repoFull &&
-      String(env.EVENT_HEAD_REPO_ID ?? "") ===
-        String(env.GITHUB_REPOSITORY_ID ?? ""));
+    !context.payload?.pull_request ||
+    (eventHead?.full_name === repoFull &&
+      String(eventHead?.id ?? "") === String(env.GITHUB_REPOSITORY_ID ?? ""));
   return apiSameRepo && eventSameRepo;
 }
 
@@ -226,7 +226,7 @@ export async function fetchPrMetadataAndThreads({
   const repoFull = `${context.repo.owner}/${context.repo.repo}`;
   core.setOutput(
     "is-same-repo",
-    String(checkSameRepoOrigin(pr, repoFull, env)),
+    String(checkSameRepoOrigin(pr, repoFull, env, context)),
   );
   const isDependabot =
     String(pr.user?.login || "").toLowerCase() === "dependabot[bot]";
@@ -344,6 +344,7 @@ export async function publishPrVerdict({
     }
   }
   core.setOutput("base-ref", checkedBase);
+  core.exportVariable("TELEMETRY_BASE_REF", checkedBase);
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   let resolvedCount = 0;
 

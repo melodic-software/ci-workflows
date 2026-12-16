@@ -273,9 +273,6 @@ jobs:
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
-          EVENT_HAS_PR: ${{ github.event.pull_request != null }}
-          EVENT_HEAD_REPO_FULL_NAME: ${{ github.event.pull_request.head.repo.full_name }}
-          EVENT_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
           META_FILE: ${{ runner.temp }}/pr-meta.json
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
@@ -792,8 +789,6 @@ jobs:
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
-        env:
-          TELEMETRY_BASE_REF: ${{ steps.publish.outputs.base-ref }}
         with:
           core-engine: automation
           pipeline-name: review-pull-request

@@ -83,6 +83,7 @@ test("review-pull-request.yml and _commit-investigation.yml wire required payloa
       setOutput: (k, v) => {
         outputs[k] = v;
       },
+      exportVariable: () => {},
       setFailed: () => {},
     },
     env: {
@@ -504,7 +505,11 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
     await prOps.publishPrVerdict({
       github: {},
       context: { repo: { owner: "acme", repo: "demo" } },
-      core: { setOutput: () => {}, setFailed: (msg) => failed.push(msg) },
+      core: {
+        setOutput: () => {},
+        exportVariable: () => {},
+        setFailed: (msg) => failed.push(msg),
+      },
       env: {
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
@@ -563,10 +568,20 @@ test("the review run records the base branch it checked and passes it to the mer
     steps.find((s) => s.id === "publish").env.REVIEWED_BASE_REF,
     `\${{ needs.resolve-pr-context.outputs.base-ref }}`,
   );
-  assert.equal(
-    steps.find((s) => s.id === "emit-telemetry").env.TELEMETRY_BASE_REF,
-    `\${{ steps.publish.outputs.base-ref }}`,
-  );
+  const publishIndex = steps.findIndex((s) => s.id === "publish");
+  const telemetryIndex = steps.findIndex((s) => s.id === "emit-telemetry");
+  assert.ok(publishIndex >= 0 && telemetryIndex > publishIndex);
+  assert.equal(steps[telemetryIndex].env?.TELEMETRY_BASE_REF, undefined);
+  const fetchEnv = jobs["resolve-pr-context"].steps.find(
+    (s) => s.id === "fetch",
+  ).env;
+  for (const key of [
+    "EVENT_HAS_PR",
+    "EVENT_HEAD_REPO_FULL_NAME",
+    "EVENT_HEAD_REPO_ID",
+  ]) {
+    assert.equal(fetchEnv[key], undefined, key);
+  }
   assert.equal(
     jobs["merge-pull-request"].with["base-ref"],
     `\${{ needs.resolve-pr-context.outputs.base-ref }}`,
@@ -581,6 +596,7 @@ async function publishForBase(t, eventBase, liveBase, extraEnv = {}) {
   fs.writeFileSync(commentOut, "verdict");
   const writes = [];
   const outputs = {};
+  const exported = {};
   const failed = [];
   await prOps.publishPrVerdict({
     github: {
@@ -610,6 +626,9 @@ async function publishForBase(t, eventBase, liveBase, extraEnv = {}) {
       setOutput: (key, value) => {
         outputs[key] = value;
       },
+      exportVariable: (key, value) => {
+        exported[key] = value;
+      },
       setFailed: (msg) => failed.push(msg),
       info: () => {},
       warning: () => {},
@@ -628,7 +647,7 @@ async function publishForBase(t, eventBase, liveBase, extraEnv = {}) {
       ...extraEnv,
     },
   });
-  return { writes, outputs, failed };
+  return { writes, outputs, exported, failed };
 }
 
 test("publishPrVerdict fails without writing when the event names another base branch", async (t) => {
@@ -651,10 +670,15 @@ test("publishPrVerdict fails without writing when the event names another base b
 });
 
 test("publishPrVerdict publishes when the event's base branch is still current", async (t) => {
-  const { writes, outputs, failed } = await publishForBase(t, "main", "main");
+  const { writes, outputs, exported, failed } = await publishForBase(
+    t,
+    "main",
+    "main",
+  );
   assert.deepEqual(writes, ["thread", "comment"]);
   assert.equal(outputs["pipeline-outcome"], "pass");
   assert.equal(outputs["base-ref"], "main");
+  assert.deepEqual(exported, { TELEMETRY_BASE_REF: "main" });
   assert.deepEqual(failed, []);
 });
 
@@ -673,9 +697,11 @@ test("publishPrVerdict checks a dispatched run against the base branch its revie
   assert.equal(moved.outputs["pipeline-outcome"], "fail");
   assert.equal(moved.outputs["base-ref"], undefined);
   assert.match(moved.failed[0], /base branch of #7 changed/u);
+  assert.deepEqual(moved.exported, {});
   const current = await dispatched("main", "main");
   assert.equal(current.outputs["pipeline-outcome"], "pass");
   assert.equal(current.outputs["base-ref"], "main");
+  assert.deepEqual(current.exported, { TELEMETRY_BASE_REF: "main" });
   const unknown = await dispatched("", "main");
   assert.equal(unknown.outputs["base-ref"], "");
   assert.equal(unknown.outputs["pipeline-outcome"], "pass");
