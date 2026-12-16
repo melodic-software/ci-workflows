@@ -13,11 +13,8 @@ import process from "node:process";
 import test from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
-import {
-  assertTrustedCustomCommandBinary,
-  liesInside,
-  safeResolveWithin,
-} from "./commands/shared.ts";
+import { liesInside, safeResolveWithin } from "./commands/shared.ts";
+import { assertTrustedCustomCommandBinary } from "./commands/trusted-inputs.ts";
 
 interface Layout {
   readonly checkout: string;
@@ -268,7 +265,7 @@ test("the custom-command and repository-path guards accept paths outside or unde
           [path.join(layout.checkout, "plugins", "review")],
           layout.checkout,
         ),
-      /must lie outside workspace/u,
+      /must not overlap the checkout or working directory/u,
     );
     assert.throws(
       () => safeResolveWithin(layout.checkout, "../trusted"),
@@ -277,6 +274,71 @@ test("the custom-command and repository-path guards accept paths outside or unde
     assert.throws(
       () => safeResolveWithin(layout.checkout, "plugins/out-of-tree"),
       /symlink path escapes root directory/u,
+    );
+  });
+});
+
+test("the custom-command guard refuses a binary that overlaps the checkout or working directory, however either is named", async () => {
+  await withLayout(async (layout) => {
+    const root = path.dirname(layout.checkout);
+    const linkedCheckout = path.join(root, "linked");
+    symlinkSync(layout.checkout, linkedCheckout);
+    const workingDir = path.join(root, "work");
+    mkdirSync(workingDir);
+    writeFileSync(path.join(workingDir, "agent"), "", "utf8");
+    const cases: readonly [string, string, string][] = [
+      [path.join(workingDir, "agent"), layout.checkout, workingDir],
+      [
+        path.join(linkedCheckout, "bin", "agent"),
+        linkedCheckout,
+        linkedCheckout,
+      ],
+      [root, layout.checkout, layout.checkout],
+    ];
+    for (const [binary, workspaceDir, runDir] of cases) {
+      assert.throws(
+        () => assertTrustedCustomCommandBinary([binary], workspaceDir, runDir),
+        /must not overlap the checkout or working directory/u,
+        binary,
+      );
+    }
+    assert.doesNotThrow(() =>
+      assertTrustedCustomCommandBinary(
+        [process.execPath],
+        layout.checkout,
+        workingDir,
+      ),
+    );
+  });
+});
+
+test("a trusted-only custom-command run refuses a binary inside its working directory", async () => {
+  await withLayout(async (layout) => {
+    const workingDir = path.join(path.dirname(layout.checkout), "work");
+    mkdirSync(workingDir);
+    writeFileSync(path.join(workingDir, "agent"), "", "utf8");
+    const res = executeCommandAsync({
+      command: "invoke-agent-adapter",
+      workspaceDir: layout.checkout,
+      stage: "measure-skill-edit",
+      allowWorkspaceOverride: false,
+      runProcess: async () => ({
+        exitCode: 0,
+        stdout: RESULT_LINE,
+        stderr: "",
+        timedOut: false,
+      }),
+      payload: {
+        providerId: "custom-command",
+        command: [path.join(workingDir, "agent")],
+        promptPath: layout.promptPath,
+        outputDir: layout.outputDir,
+        workingDir,
+      },
+    });
+    await assert.rejects(
+      res,
+      /custom-command argv\[0\] must not overlap the checkout or working directory/u,
     );
   });
 });

@@ -34,12 +34,12 @@ import {
   toStringArray,
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import {
   assertTrustedCustomCommandBinary,
-  loadWorkspaceConfig,
-  readOptionalPayload,
-} from "./shared.ts";
-import { pluginDirsForRun, runsTrustedOnly } from "./trusted-inputs.ts";
+  pluginDirsForRun,
+  runsTrustedOnly,
+} from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
@@ -162,6 +162,7 @@ async function handleInvokeAgentAdapter(
       : meta.id;
   const driver = getHarnessDriver(harnessInput);
   const command = parseCommandArray(payload.command);
+  const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
 
   if (
     meta.id === "custom-command" &&
@@ -169,7 +170,7 @@ async function handleInvokeAgentAdapter(
     command.length > 0 &&
     runsTrustedOnly(ctx, payload)
   ) {
-    assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
+    assertTrustedCustomCommandBinary(command, ctx.workspaceDir, workingDir);
   }
 
   const model =
@@ -197,7 +198,6 @@ async function handleInvokeAgentAdapter(
       : ctx.stage || "execution",
   );
   const maxTurns = Number(payload.maxTurns ?? DEFAULT_MAX_TURNS);
-  const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
   const tools = toStringArray(payload.tools);
   const allowedTools = toStringArray(payload.allowedTools);
   const disallowedTools = toStringArray(payload.disallowedTools);

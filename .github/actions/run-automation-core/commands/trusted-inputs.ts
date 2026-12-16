@@ -2,7 +2,7 @@
  * Input checks for `invoke-agent-adapter` runs limited to trusted inputs: `trustedPromptsOnly`, or workspace overrides disallowed.
  */
 
-import { realpathSync, statSync } from "node:fs";
+import { existsSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { parsePluginDirs } from "./adapter-payload.ts";
@@ -39,14 +39,7 @@ export function pluginDirsForRun(
   if (requested.length === 0 || !runsTrustedOnly(ctx, payload)) {
     return requested;
   }
-  const agentRoots = [ctx.workspaceDir, workingDir].flatMap((dir) => [
-    path.resolve(dir),
-    resolveOrRefuse(
-      dir,
-      "trusted-only run's checkout or working directory",
-      dir,
-    ),
-  ]);
+  const roots = agentRoots(ctx.workspaceDir, workingDir);
   return requested.map((dir) => {
     const named = path.resolve(workingDir, dir);
     const resolved = resolveOrRefuse(
@@ -59,20 +52,69 @@ export function pluginDirsForRun(
         `trusted-only plugin-dirs entry must be a folder: ${dir}`,
       );
     }
-    if (
-      agentRoots.some((root) =>
-        [named, resolved].some(
-          (candidate) =>
-            liesInside(root, candidate) || liesInside(candidate, root),
-        ),
-      )
-    ) {
+    if (overlapsAny(roots, [named, resolved])) {
       throw new Error(
         `trusted-only plugin-dirs entry must not overlap the checkout or working directory: ${dir}`,
       );
     }
     return resolved;
   });
+}
+
+/**
+ * Refuses a trusted-only custom command whose binary is not an absolute path, or that names or
+ * resolves to a place inside or above the checkout or the working directory.
+ */
+export function assertTrustedCustomCommandBinary(
+  command: readonly string[],
+  workspaceDir: string,
+  workingDir: string = workspaceDir,
+): void {
+  const binary = command[0];
+  if (
+    typeof binary !== "string" ||
+    binary.trim() === "" ||
+    binary.includes("\0") ||
+    !path.isAbsolute(binary)
+  ) {
+    throw new Error(
+      `trusted-only custom-command argv[0] must be an absolute path outside workspace (got "${String(binary)}")`,
+    );
+  }
+  if (binary.replaceAll("\\", "/").split("/").includes("..")) {
+    throw new Error(
+      `trusted-only custom-command argv[0] must not contain '..' segments: ${binary}`,
+    );
+  }
+  const named = path.resolve(binary);
+  const resolved = existsSync(named) ? realpathSync.native(named) : named;
+  if (overlapsAny(agentRoots(workspaceDir, workingDir), [named, resolved])) {
+    throw new Error(
+      `trusted-only custom-command argv[0] must not overlap the checkout or working directory: ${binary}`,
+    );
+  }
+}
+
+function agentRoots(workspaceDir: string, workingDir: string): string[] {
+  return [workspaceDir, workingDir].flatMap((dir) => [
+    path.resolve(dir),
+    resolveOrRefuse(
+      dir,
+      "trusted-only run's checkout or working directory",
+      dir,
+    ),
+  ]);
+}
+
+function overlapsAny(
+  roots: readonly string[],
+  candidates: readonly string[],
+): boolean {
+  return roots.some((root) =>
+    candidates.some(
+      (candidate) => liesInside(root, candidate) || liesInside(candidate, root),
+    ),
+  );
 }
 
 function resolveOrRefuse(
