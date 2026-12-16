@@ -23,7 +23,7 @@ import {
   removeDependencyLinks,
 } from "./package-deps.mjs";
 
-const PINNED_BIOME_VERSION = "2.6.9";
+const PINNED_BIOME_VERSION = "2.6.11";
 
 /**
  * Resolve `biome` trusted command, base config, and optional complexity preset path.

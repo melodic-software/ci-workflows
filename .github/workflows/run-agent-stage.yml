@@ -61,7 +61,7 @@ on:
         required: false
         default: ""
       plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories.
+        description: Optional JSON array or newline-separated plugin directories. With `trusted-prompts-only` (the default), each must already exist on the runner outside the checked-out repository and not contain it.
         type: string
         required: false
         default: ""
@@ -101,7 +101,7 @@ on:
         required: false
         default: latest
       trusted-prompts-only:
-        description: When `true`, load prompt/schema strictly from trusted bundled defaults.
+        description: When `true`, load prompts, schemas and the adapter command only from trusted sources, not from the checked-out repository. Stage enablement, provider, harness, model, effort, turn cap and prompt path still come from the repository's automation config; the prompt path resolves only inside the bundled prompts.
         type: boolean
         required: false
         default: true
@@ -212,7 +212,7 @@ jobs:
       enabled: ${{ steps.config.outputs.stage-enabled }}
       provider: ${{ inputs.provider || steps.config.outputs.provider || 'claude' }}
       harness: ${{ inputs.harness || steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
+      adapter-command: ${{ !inputs.trusted-prompts-only && steps.config.outputs.adapter-command || '' }}
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ inputs.effort || steps.config.outputs.effort }}
       max-turns: ${{ inputs.max-turns || steps.config.outputs.max-turns }}

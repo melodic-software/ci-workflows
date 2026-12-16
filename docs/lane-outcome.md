@@ -13,8 +13,14 @@ adds one: the attempt that handed off writes its record with
 written only when its credential is named; otherwise that attempt writes its
 sentence and a warning. Which leg hands off to which, and on what stop, is
 owned by the `run-claude-cli` and `select-model-credential` actions
-([`run-claude-cli`](../.github/actions/run-claude-cli/action.yml) and [`select-model-credential`](../.github/actions/select-model-credential/action.yml)). The emitter is
-[`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml).
+([`run-claude-cli`](../.github/actions/run-claude-cli/action.yml) and [`select-model-credential`](../.github/actions/select-model-credential/action.yml)). There are two
+emitters, and a job uses one per attempt:
+[`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml),
+and [`publish-stage-telemetry`](../.github/actions/publish-stage-telemetry/action.yml),
+which writes the record from its own inputs with the same writer (see
+[Emitter rule](#emitter-rule)). `_execute-agent.yml` runs both, and its normalize
+step sets the job's `LANE_RECORD` to `false`, which turns
+`publish-stage-telemetry`'s record off, so its legs keep one record.
 
 ## Public safety
 
@@ -54,7 +60,9 @@ error, except that a failure record with `handoff: true` is a notice. A
 handoff stays a notice when the caller sets `lane-id` but no record can be
 written. The `incomplete`, `review-unposted` and `skipped-validation` records keep their levels, and a
 `shellFailed` success record is a warning,
-whatever `handoff` says.
+whatever `handoff` says. `publish-stage-telemetry` writes a `success` or
+`skip` record, or one with `handoff: true`, as a notice and any other record as
+a warning.
 
 A record is at most 1,024 characters. The runner cuts a workflow-command
 annotation message at 4,096 characters
@@ -114,7 +122,7 @@ their closed values and where `report-lane-outcome` takes them from.
 | Field | Required | Type and values | Source in `report-lane-outcome` |
 |---|---|---|---|
 | `v` | yes | integer; `1` | constant |
-| `lane` | yes | string, stable per lane workflow | `lane-id` input |
+| `lane` | yes | string, stable per lane workflow or agent stage | `lane-id` input |
 | `outcome` | yes | `success`, `failure`, `timeout`, `skip`, `cancellation` or `error`, the OpenTelemetry CICD `cicd.pipeline.task.run.result` values | see [Outcome](#outcome) |
 | `class` | when `outcome` is not `success` | one value from [Failure classes](#failure-classes) | the classifier, or `known-failure-class`; a caller class outside the enum is `other` |
 | `credential.secret` | yes | string, the secret name the caller mapped, never a slot name or a value; a Claude credential's name only (see [Public safety](#public-safety)) | `credential` input |
@@ -128,8 +136,10 @@ their closed values and where `report-lane-outcome` takes them from.
 | `turns`, `maxTurns` | no | integers | the execution file; `max-turns` input |
 | `durationMs` | no | integer, at least 0; the leg's run time in milliseconds | the execution file's result message `duration_ms`, the CLI's own measure |
 | `runId`, `runAttempt` | no | integers, at least 1 | `github.run_id`, `github.run_attempt` |
-| `traceId` | no | 32 lower-case hex digits, the W3C trace-context `trace-id` shape | see [Run context](#run-context); needs `runId` and `runAttempt` |
+| `traceId` | no | 32 lower-case hex digits, the W3C trace-context `trace-id` shape | see [Run context](#run-context); needs `runId` and `runAttempt`, unless `parent-traceparent` is valid |
 | `spanId` | no | 16 lower-case hex digits, the W3C trace-context `parent-id` shape | see [Run context](#run-context); needs `traceId` and `github.job` |
+| `parentSpanId` | no | 16 lower-case hex digits, the W3C trace-context `parent-id` shape | the parent id of a valid `parent-traceparent` input; absent without one |
+| `jobId` | no | string, a job key: a letter or `_`, then up to 99 letters, digits, `_` or `-` | the job's `LANE_LEG_JOB_ID`, the job-id the leg's sealed transcript is uploaded under (`_execute-agent.yml` sets `<stage>-<leg-id>`), so a reader joins each leg's record to its transcript; absent when empty or out of shape |
 | `githubCalls.githubToken`, `githubCalls.lanesApp` | no | object per token: `requests`, `graphql`, `notModified`, integers at least 0 | the job's api-budget readings for `github-token` and `lanes-app`; see [Run context](#run-context) |
 | `costUsd` | no | number, at least 0; US dollars at list price, never what was billed | the execution file's result message `total_cost_usd`, the CLI's own estimate, on every outcome |
 | `models` | no | array of strings, at most 8 | the execution file's `modelUsage` keys |
@@ -186,15 +196,21 @@ is the emitter's copy; a test holds the two equal.
 
 ## Run context
 
-`runId` and `runAttempt` are the workflow run's. `traceId` is the first 32 hex
-digits of SHA-256 over `lane-outcome:<runId>:<runAttempt>`, so every record
-of one run attempt shares it and a reader can compute it from the run alone.
+`runId` and `runAttempt` are the workflow run's. When the caller passes a valid
+`parent-traceparent`, `traceId` is its trace id and `parentSpanId` its parent
+id, so the record continues its pipeline's trace; `_execute-agent.yml` passes
+one for every leg. Otherwise `traceId` is the first 32 hex digits of SHA-256
+over `lane-outcome:<runId>:<runAttempt>`, so every record of one run attempt
+shares it. A reader matches a record to its run attempt by `runId` and
+`runAttempt`, not by `traceId`.
 `spanId` is the first 16 hex digits of SHA-256 over
 `<traceId>:<github.job>:<lane>:<credential.secret>`; two matrix legs of one
 job with the same lane and credential share it. Each is left out when an
 input it needs is absent or out of shape.
 
-run-claude-cli passes the CLI `TRACEPARENT=00-<traceId>-<parent id>-01`, so any
+run-claude-cli passes the CLI `TRACEPARENT=00-<traceId>-<parent id>-01`, where
+`<traceId>` is always the run attempt's hash, even when the record continues a
+pipeline's trace, so any
 span or event the CLI exports for the leg joins the run attempt's trace. The
 parent id is the leg's own, the first 16 hex digits of SHA-256 over
 `run-claude-cli:<traceId>:<github.job>:<lane>:<credential.secret>` with
@@ -243,7 +259,23 @@ writes the sentence alone. When `lane-id` is set, it also writes a
 warning naming what is missing; with `lane-id` empty it writes no warning,
 whether or not `credential` is set.
 
-The action also sets its `record` output to the same JSON object it wrote
+`publish-stage-telemetry` writes the record when the job's `LANE_RECORD` is
+not `false` and `credential` names a Claude secret; otherwise it
+writes nothing, and no warning. It takes `lane` from `capability`, else
+`lane`, else `stage`; the record `outcome` from `task-result` by the
+[Outcome](#outcome) table; `class` from `failure-class`, or `other` for a
+non-success with none; `handoff`, `fallback.reason`, `turns`, `maxTurns`,
+`durationMs`, `costUsd` and `models` from the inputs of those names; `usage`
+from its token inputs; and the [run context](#run-context) from the job and
+`parent-traceparent`. It writes no `resets`, `error` or `windows`.
+
+`report-lane-outcome` reads the CLI's messages from `execution-file`, a JSON
+array, or from the job's `LANE_MESSAGES_FILE`, the CLI's stream-json stdout,
+when that holds any. `_execute-agent.yml` sets a Claude leg's `transcript.jsonl`
+as `LANE_MESSAGES_FILE`, because its `execution-file` is the adapter's run
+result, which holds no messages.
+
+`report-lane-outcome` also sets its `record` output to the same JSON object it wrote
 after the marker, without the marker, and leaves it empty when it wrote no
 record. A caller passes it on to a reader that cannot read annotations, such
 as a check run the caller posts itself.
@@ -260,8 +292,11 @@ as a check run the caller posts itself.
   `resets-window=`, `error-type=`, `error-code=`, `request-id=`); a reader
   reads the record.
 
-The run-context fields, `durationMs` and the closed `class` enum are additive
-under these rules, so the record stays `v: 1`. Records written before them
+The run-context fields, `durationMs`, `parentSpanId`, `jobId` and the closed `class`
+enum are additive under these rules, so the record stays `v: 1`. A `traceId`
+taken from `parent-traceparent` is the one change of meaning kept within `v: 1`:
+a new `v` would make every reader drop these records, and a reader joins a
+record to its run attempt by `runId` and `runAttempt`. Records written before them
 still validate: the classifier and every `known-failure-class` its callers
 pass produce only enum values, and the emitter wrote a record only for a
 secret name that maps to a kind, which is what `credential.secret` now

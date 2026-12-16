@@ -17,13 +17,9 @@ import type {
 export type PipelineExecutionMode = "parallel" | "sync";
 export type RatchetMode = "off" | "warn" | "error";
 export type SimplifyTrigger =
-  | "pre-review"
-  | "post-merge-count"
-  | "post-merge-interval";
+  "pre-review" | "post-merge-count" | "post-merge-interval";
 export type SimplifyCadenceKind =
-  | "commit-count"
-  | "merge-count"
-  | "interval-hours";
+  "commit-count" | "merge-count" | "interval-hours";
 export type TelemetrySink = "step-summary" | "jsonl-artifact" | "otlp-http";
 
 export interface McpServerConfig {
@@ -96,9 +92,25 @@ export interface ArchitectureScanningConfig {
   readonly sealPublicKey?: string | undefined;
 }
 
+export type StaticAnalysisMode = "auto" | "enforcing" | "advisory";
+
+export interface StaticAnalysisToolConfig {
+  readonly enabled?: boolean | undefined;
+  readonly mode?: StaticAnalysisMode | undefined;
+  readonly includePlugins?: boolean | undefined;
+}
+
+export interface StaticAnalysisChecksConfig {
+  readonly mode?: StaticAnalysisMode | undefined;
+  readonly tools?:
+    | Readonly<Record<string, StaticAnalysisToolConfig>>
+    | undefined;
+}
+
 export interface ChecksConfig {
   readonly languages: readonly string[];
   readonly tools: readonly string[];
+  readonly staticAnalysis?: StaticAnalysisChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly mutation?: MutationTestingConfig | undefined;
   readonly mutationTesting?: MutationTestingConfig | undefined;

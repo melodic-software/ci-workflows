@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 action_yml="${1:-.github/actions/actionlint/action.yml}"
 attestation_json="${2:-$(dirname -- "$action_yml")/attestation.json}"
