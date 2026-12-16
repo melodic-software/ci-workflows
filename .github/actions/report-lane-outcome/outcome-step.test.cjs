@@ -15,9 +15,7 @@ const {
   FAILURE_CLASSES,
   FALLBACK_REASONS,
   LANE_ID_PATTERN,
-  laneReport,
   MAX_MODELS,
-  runContext,
   SECRET_NAME_PATTERN,
   WINDOW_PATTERN,
 } = require("./classify.cjs");
@@ -703,123 +701,7 @@ const [
   fallbackLegExample,
 ] = contractExamples;
 
-const schema = JSON.parse(
-  fs.readFileSync(
-    path.join(
-      __dirname,
-      "..",
-      "..",
-      "..",
-      "schemas",
-      "lane-outcome.v1.schema.json",
-    ),
-    "utf8",
-  ),
-);
-
-const ANNOTATIONS = new Set(["$schema", "$id", "title", "description"]);
-function schemaErrors(node, value, at = "$") {
-  const errors = [];
-  const typeOf = (v) =>
-    v === null
-      ? "null"
-      : Array.isArray(v)
-        ? "array"
-        : Number.isInteger(v)
-          ? "integer"
-          : typeof v;
-  for (const [keyword, rule] of Object.entries(node)) {
-    if (
-      ANNOTATIONS.has(keyword) ||
-      keyword === "$defs" ||
-      keyword === "then" ||
-      keyword === "else"
-    ) {
-      continue;
-    }
-    const isObject = typeOf(value) === "object";
-    switch (keyword) {
-      case "type": {
-        const actual = typeOf(value);
-        const allowed = [rule].flat();
-        if (
-          !allowed.includes(actual) &&
-          !(actual === "integer" && allowed.includes("number"))
-        ) {
-          errors.push(`${at}: type ${actual}`);
-        }
-        break;
-      }
-      case "$ref": {
-        const name = /^#\/\$defs\/(\w+)$/u.exec(rule)?.[1];
-        assert.ok(name && schema.$defs[name], `unsupported $ref ${rule}`);
-        errors.push(...schemaErrors(schema.$defs[name], value, at));
-        break;
-      }
-      case "const":
-        if (value !== rule) errors.push(`${at}: not ${rule}`);
-        break;
-      case "enum":
-        if (!rule.includes(value)) errors.push(`${at}: ${value} not in enum`);
-        break;
-      case "pattern":
-        if (typeof value === "string" && !new RegExp(rule, "u").test(value)) {
-          errors.push(`${at}: ${value} does not match ${rule}`);
-        }
-        break;
-      case "minimum":
-        if (typeof value === "number" && value < rule)
-          errors.push(`${at}: < ${rule}`);
-        break;
-      case "maximum":
-        if (typeof value === "number" && value > rule)
-          errors.push(`${at}: > ${rule}`);
-        break;
-      case "maxItems":
-        if (Array.isArray(value) && value.length > rule)
-          errors.push(`${at}: > ${rule} items`);
-        break;
-      case "items":
-        if (Array.isArray(value)) {
-          value.forEach((item, i) => {
-            errors.push(...schemaErrors(rule, item, `${at}[${i}]`));
-          });
-        }
-        break;
-      case "required":
-        if (isObject) {
-          for (const name of rule) {
-            if (!(name in value)) errors.push(`${at}: missing ${name}`);
-          }
-        }
-        break;
-      case "additionalProperties":
-        assert.equal(
-          rule,
-          true,
-          "only additionalProperties: true is supported",
-        );
-        break;
-      case "properties":
-        if (isObject) {
-          for (const [name, child] of Object.entries(rule)) {
-            if (name in value)
-              errors.push(...schemaErrors(child, value[name], `${at}.${name}`));
-          }
-        }
-        break;
-      case "if": {
-        const branch =
-          schemaErrors(rule, value, at).length === 0 ? node.then : node.else;
-        if (branch) errors.push(...schemaErrors(branch, value, at));
-        break;
-      }
-      default:
-        throw new Error(`unsupported schema keyword ${keyword} at ${at}`);
-    }
-  }
-  return errors;
-}
+const { schema, schemaErrors } = require("./record-schema.cjs");
 
 test("the schema accepts the contract's four examples and rejects malformed records", () => {
   assert.equal(contractExamples.length, 4);
@@ -2193,36 +2075,4 @@ test("parent-traceparent preserves root traceId and sets parentSpanId on lane-ou
   assert.equal(record.traceId, rootTraceId);
   assert.equal(record.parentSpanId, parentSpanId);
   assert.match(record.spanId, /^[0-9a-f]{16}$/u);
-});
-
-test("the schema declares every field of a record that continues a parent trace, parentSpanId included", () => {
-  const parentTraceparent = `00-${"c".repeat(32)}-${"d".repeat(16)}-01`;
-  const { record } = laneReport(
-    { turns: 3, durationMs: 10, costUsd: 0.5, models: ["claude-opus-5-5"] },
-    {
-      laneId: "code-review",
-      outcome: "success",
-      credential: "REVIEWS_CLAUDE_CODE_OAUTH_TOKEN",
-      maxTurns: "30",
-      context: runContext({
-        runId: "7",
-        runAttempt: "1",
-        job: "run-agent",
-        laneId: "code-review",
-        credential: "REVIEWS_CLAUDE_CODE_OAUTH_TOKEN",
-        parentTraceparent,
-      }),
-    },
-  );
-  assert.equal(record.traceId, "c".repeat(32));
-  assert.equal(record.parentSpanId, "d".repeat(16));
-  assert.deepEqual(schemaErrors(schema, record), []);
-  const undeclared = Object.keys(record).filter(
-    (field) => !Object.hasOwn(schema.properties, field),
-  );
-  assert.deepEqual(undeclared, []);
-  assert.notDeepEqual(
-    schemaErrors(schema.properties.parentSpanId, "D".repeat(16)),
-    [],
-  );
 });

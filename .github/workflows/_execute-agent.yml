@@ -506,6 +506,7 @@ jobs:
         with:
           outcome: ${{ steps.normalize.outputs.outcome }}
           execution-file: ${{ steps.normalize.outputs.execution-file }}
+          messages-file: ${{ steps.adapter.outputs.result-json != '' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' && fromJSON(steps.adapter.outputs.result-json).transcriptPath || '' }}
           log-file: ${{ steps.normalize.outputs.log-file }}
           lane: ${{ inputs.stage }}
           lane-id: ${{ inputs.stage }}

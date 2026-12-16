@@ -27,6 +27,23 @@ test("_execute-agent.yml writes one lane-outcome record per leg: the outcome ste
   assert.equal(telemetry.with["lane-record"], "false");
 });
 
+test("_execute-agent.yml hands the outcome step a Claude leg's stream-json transcript as its messages, apart from the upload step's key and clean gates", () => {
+  const report = steps.find(
+    (s) => s.uses === "$/.github/actions/report-lane-outcome",
+  );
+  assert.equal(
+    report.with["messages-file"],
+    expr(
+      "steps.adapter.outputs.result-json != '' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' && fromJSON(steps.adapter.outputs.result-json).transcriptPath || ''",
+    ),
+  );
+  assert.equal(
+    report.with["execution-file"],
+    expr("steps.normalize.outputs.execution-file"),
+  );
+  assert.equal(report.if, expr("!cancelled()"));
+});
+
 test("_execute-agent.yml uploads each Claude leg's stream-json transcript sealed, after a failed leg too, only with the caller's key and a clean execution file", () => {
   const upload = stepNamed("Upload sealed transcript");
   assert.ok(upload, "the upload step exists");

@@ -267,6 +267,12 @@ non-success with none; `handoff`, `fallback.reason`, `turns`, `maxTurns`,
 from its token inputs; and the [run context](#run-context) from the job and
 `parent-traceparent`. It writes no `resets`, `error` or `windows`.
 
+`report-lane-outcome` reads the CLI's messages from `execution-file`, a JSON
+array, or from `messages-file`, the CLI's stream-json stdout, when that holds
+any. `_execute-agent.yml` passes a Claude leg's `transcript.jsonl` as
+`messages-file`, because its `execution-file` is the adapter's run result,
+which holds no messages.
+
 `report-lane-outcome` also sets its `record` output to the same JSON object it wrote
 after the marker, without the marker, and leaves it empty when it wrote no
 record. A caller passes it on to a reader that cannot read annotations, such
