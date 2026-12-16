@@ -105,7 +105,6 @@ jobs:
               .github/actions/download-standards/**
             selector-contract:
               .github/**
-              docs/conventions/ecosystems/bash.yaml
               .node-version
               package.json
               package-lock.json
