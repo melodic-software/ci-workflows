@@ -195,7 +195,7 @@ test("run-checks.yml downloads standards before every check that reads it", () =
       "run-checks": ["max_file_lines", "osv_scanner"],
       "run-repo-code-checks": ["static_analysis"],
     },
-    "checks that start their own download are found",
+    "steps whose action can start its own standards download are found",
   );
   const preWarmed = Object.values(found).reduce(
     (count, { needPreWarm }) => count + needPreWarm.length,
