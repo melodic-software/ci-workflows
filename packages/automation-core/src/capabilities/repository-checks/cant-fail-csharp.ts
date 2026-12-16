@@ -257,6 +257,17 @@ function forwardGotoLabel(reader: Reader, text: string): string | undefined {
   return label === undefined || reader.labels.has(label) ? undefined : label;
 }
 
+/**
+ * The scope a forward `goto` skips the rest of: its loop or function, or a
+ * `finally` around it, which a `goto` can't leave, so the label lies inside.
+ */
+function gotoTarget(scope: Scope): Scope | null {
+  for (let s: Scope | null = scope; s !== null; s = s.parent) {
+    if (s.kind === "finally" || s === s.loop || s === s.fn) return s;
+  }
+  return null;
+}
+
 /** The scope that a jump statement leaves, or null for any other statement. */
 function jumpTarget(
   scope: Scope,
@@ -264,7 +275,7 @@ function jumpTarget(
   isForwardGoto: boolean,
 ): Scope | null {
   if (/^return\b/u.test(text)) return scope.fn;
-  if (isForwardGoto) return scope.loop ?? scope.fn;
+  if (isForwardGoto) return gotoTarget(scope);
   if (text === "continue") return scope.loop;
   return text === "break" ? scope.breaks : null;
 }

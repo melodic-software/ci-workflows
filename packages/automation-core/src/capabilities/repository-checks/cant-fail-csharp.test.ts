@@ -621,6 +621,18 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
         if (warm) { ${CSHARP_ASSERT} }
     }
     ${CSHARP_ASSERT}`,
+  ReturnsPastAFinallyThatJumpsOverItsAssertion: `try
+    {
+        if (cached) return;
+    }
+    finally
+    {
+        if (warm) goto skip;
+        ${CSHARP_ASSERT}
+        skip:
+        Cool();
+    }
+    ${CSHARP_ASSERT}`,
 };
 
 test("evaluateCantFailTests accepts C# assertions that always run", () => {
