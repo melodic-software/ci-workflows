@@ -253,7 +253,7 @@ jobs:
           mode: restore
 
       - name: Pre-warm standards checkout for linters
-        if: ${{ inputs.typos || inputs.gitleaks || inputs.editorconfig || inputs.markdown || inputs.shellcheck || inputs.actionlint || inputs.lychee-offline || inputs.max-file-lines || inputs.biome || inputs.ruff || inputs.golangci || inputs.ast-grep }}
+        if: ${{ contains(fromJSON(format('[{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11}]', inputs.typos, inputs.gitleaks, inputs.editorconfig, inputs.markdown, inputs.shellcheck, inputs.actionlint, inputs.lychee-offline, inputs.max-file-lines, inputs.biome, inputs.ruff, inputs.golangci, inputs.ast-grep)), true) }}
         uses: $/.github/actions/download-standards
 
       - parallel:

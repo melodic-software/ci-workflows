@@ -204,10 +204,48 @@ test("run-checks.yml downloads standards before every check that reads it", () =
     const [, input] = match;
     assert.match(
       steps[downloadAt].if,
-      new RegExp(`\\binputs\\.${input}(?= )`, "u"),
+      new RegExp(`\\binputs\\.${input}(?![\\w-])`, "u"),
       name,
     );
   }
+});
+
+test("run-checks.yml pre-warms standards exactly when a check that reads it is on", () => {
+  const { steps } = parseWorkflow(
+    fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
+  ).jobs["run-checks"];
+  const condition = String(
+    steps.find((s) => s.uses === "$/.github/actions/download-standards").if,
+  ).replace(/^\$\{\{|\}\}$/gu, "");
+  const inputs = [...condition.matchAll(/\binputs\.([a-z-]+)/gu)].map(
+    ([, name]) => name,
+  );
+  assert.ok(inputs.length >= 7, condition);
+  assert.doesNotMatch(
+    condition,
+    /&&|\|\|/u,
+    "the condition uses no logical operators",
+  );
+  const format = (template, ...args) =>
+    template.replace(/\{(\d+)\}/gu, (_, index) => String(args[Number(index)]));
+  const contains = (list, item) => list.includes(item);
+  const evaluate = (on) => {
+    const expression = condition
+      .replace(/\binputs\.([a-z-]+)/gu, (_, name) => String(on.has(name)))
+      .replaceAll("'", '"');
+    assert.match(expression, /^[\s"a-zA-Z0-9{}[\],()]+$/u, expression);
+    return Function(
+      "format",
+      "fromJSON",
+      "contains",
+      `return Boolean(${expression});`,
+    )(format, JSON.parse, contains);
+  };
+  assert.equal(evaluate(new Set()), false);
+  for (const name of inputs) {
+    assert.equal(evaluate(new Set([name])), true, name);
+  }
+  assert.equal(evaluate(new Set(inputs)), true);
 });
 
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
