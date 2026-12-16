@@ -280,9 +280,12 @@ test("codex-cli passes its sandbox and loads the config it writes in its own COD
           transport: "stdio",
           command: "npx",
           args: ["docs-mcp"],
+          envSecretRefs: ["DOCS_TOKEN", 'X\n[projects."/"]'],
           allowedStages: ["code-review"],
         },
       ],
+      mcpSecrets: { DOCS_TOKEN: "docs-secret", 'X\n[projects."/"]': "v" },
+      baseEnv: { PATH: "/usr/bin", CODEX_HOME: "/host/.codex" },
     });
 
   for (const [allowedEffects, sandbox] of [
@@ -294,6 +297,7 @@ test("codex-cli passes its sandbox and loads the config it writes in its own COD
       const args = prepared.args ?? [];
       assert.equal(args.includes("--ignore-user-config"), false);
       assert.equal(args[args.indexOf("--sandbox") + 1], sandbox);
+      assert.notEqual(prepared.env.CODEX_HOME, "/host/.codex");
       const configPath = path.join(
         prepared.env.CODEX_HOME ?? "",
         "config.toml",
@@ -303,6 +307,8 @@ test("codex-cli passes its sandbox and loads the config it writes in its own COD
       assert.match(config, /^approval_policy = "never"$/mu);
       assert.match(config, new RegExp(`^sandbox_mode = "${sandbox}"$`, "mu"));
       assert.match(config, /^\[mcp_servers\."docs"\]$/mu);
+      assert.match(config, /^"DOCS_TOKEN" = "docs-secret"$/mu);
+      assert.doesNotMatch(config, /^\[projects/mu);
     } finally {
       prepared.cleanup();
     }
