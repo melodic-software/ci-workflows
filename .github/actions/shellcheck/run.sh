@@ -3,6 +3,7 @@
 set -euo pipefail
 
 files="${FILES:-}"
+files_from="${FILES_FROM:-}"
 paths="${PATHS:-}"
 extra_globs="${EXTRA_GLOBS:-}"
 extra_exclude_codes="${EXTRA_EXCLUDE_CODES:-}"
@@ -37,14 +38,32 @@ if [[ ! "$batch_size" =~ ^[1-9][0-9]*$ || ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 
-explicit_files=()
-while IFS= read -r line || [[ -n "$line" ]]; do
-  line="${line%$'\r'}"
-  if [[ -n "${line//[[:space:]]/}" ]]; then
-    read -r -a line_words <<<"$line"
-    explicit_files+=("${line_words[@]}")
+if [[ -n "${files//[[:space:]]/}" && -n "${files_from//[[:space:]]/}" ]]; then
+  echo '::error::shellcheck: files and files-from cannot both be set.'
+  exit 2
+fi
+if [[ -n "${files_from//[[:space:]]/}" ]]; then
+  if [[ ! -f "$files_from" || ! -r "$files_from" ]]; then
+    echo "::error::shellcheck: files-from file not found or not readable: $files_from"
+    exit 2
   fi
-done <<<"$files"
+fi
+
+explicit_files=()
+if [[ -n "${files_from//[[:space:]]/}" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line//[[:space:]]/}" ]] || explicit_files+=("$line")
+  done <"$files_from"
+else
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    if [[ -n "${line//[[:space:]]/}" ]]; then
+      read -r -a line_words <<<"$line"
+      explicit_files+=("${line_words[@]}")
+    fi
+  done <<<"$files"
+fi
 
 extra_pathspecs=()
 while IFS= read -r pathspec || [[ -n "$pathspec" ]]; do
