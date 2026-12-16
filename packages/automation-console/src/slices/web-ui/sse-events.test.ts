@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -273,6 +279,58 @@ test("SSE hub enforces Last-Event-ID replay from bounded 200-event ring buffer a
     for (const ac of controllers) ac.abort();
     await srv.close();
     assert.equal(hub.getSubscriberCount(), 0);
+  }
+});
+
+test("SSE tailer resets offset and partial line when file is replaced with an equal-sized file", () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "sse-rotate-"));
+  const eventsPath = path.join(dir, "lifecycle-event.v1.jsonl");
+  const rotatedPath = path.join(dir, "lifecycle-event.v1.jsonl.1");
+  const nextPath = path.join(dir, "lifecycle-event.v1.jsonl.next");
+  try {
+    const firstEvent = `${JSON.stringify({
+      schemaVersion: 1,
+      eventId: "rot-1",
+      eventType: "stage.started",
+      timestamp: "2026-12-16T00:00:00Z",
+      repository: "acme/web",
+      stage: "work",
+      status: "running",
+    })}\n`;
+    const secondEvent = `${JSON.stringify({
+      schemaVersion: 1,
+      eventId: "rot-2",
+      eventType: "stage.started",
+      timestamp: "2026-12-16T00:00:01Z",
+      repository: "acme/web",
+      stage: "work",
+      status: "running",
+    })}\n`;
+    assert.equal(Buffer.byteLength(firstEvent), Buffer.byteLength(secondEvent));
+    writeFileSync(eventsPath, `${firstEvent}{"partial":`);
+    const hub = createSseEventHub({
+      lifecycleEventsPath: eventsPath,
+      heartbeatIntervalMs: 0,
+      tailPollIntervalMs: 0,
+    });
+    try {
+      assert.deepEqual(
+        hub.getBufferedEvents().map((e) => e.id),
+        ["rot-1"],
+      );
+      renameSync(eventsPath, rotatedPath);
+      writeFileSync(nextPath, secondEvent);
+      renameSync(nextPath, eventsPath);
+      hub.pollNow();
+      assert.deepEqual(
+        hub.getBufferedEvents().map((e) => e.id),
+        ["rot-1", "rot-2"],
+      );
+    } finally {
+      hub.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

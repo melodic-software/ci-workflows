@@ -23,6 +23,7 @@ export function createJsonlFileTailer(
   onRecord: (record: Record<string, unknown>, broadcast: boolean) => void,
 ): JsonlFileTailer {
   let fileOffset = 0;
+  let fileIdentity: string | null = null;
   let partialLine = "";
 
   const ingestLines = (text: string, broadcast: boolean): void => {
@@ -76,15 +77,22 @@ export function createJsonlFileTailer(
   const poll = (broadcast: boolean): void => {
     if (!filePath || !existsSync(filePath)) return;
     let size = 0;
+    let nextIdentity = "";
     try {
-      size = statSync(filePath).size;
+      const st = statSync(filePath, { bigint: true });
+      size = Number(st.size);
+      nextIdentity = `${st.dev}:${st.ino}`;
     } catch {
       return;
     }
-    if (size < fileOffset) {
+    if (
+      (fileIdentity !== null && fileIdentity !== nextIdentity) ||
+      size < fileOffset
+    ) {
       fileOffset = 0;
       partialLine = "";
     }
+    fileIdentity = nextIdentity;
     if (size > fileOffset) {
       readRange(filePath, fileOffset, size, broadcast);
     }

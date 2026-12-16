@@ -328,3 +328,39 @@ test("GET /api/runs, /transcript, and /result preserve canonical fields, bound t
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("GET /api/runs lists many lifecycle runs linearly without rereading the lifecycle file per run", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "run-artifacts-scale-"));
+  const eventsPath = path.join(root, "lifecycle-event.v1.jsonl");
+  const lines: string[] = [];
+  for (let i = 1; i <= 250; i += 1) {
+    lines.push(
+      JSON.stringify({
+        schemaVersion: 1,
+        eventId: `scale-${i}`,
+        eventType: "stage.completed",
+        timestamp: `2026-12-16T01:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z`,
+        repository: "acme/web",
+        stage: "work",
+        status: "completed",
+        runRef: { id: `run-${i}`, runner: "github-actions", attempt: 1 },
+      }),
+    );
+  }
+  writeFileSync(eventsPath, `${lines.join("\n")}\n`);
+  const srv = await startArtifactsServer({ lifecycleEventsPath: eventsPath });
+  try {
+    const startMs = performance.now();
+    const res = await fetch(`${srv.url}/api/runs`);
+    const elapsedMs = performance.now() - startMs;
+    assert.equal(res.status, 200);
+    const payload = (await res.json()) as {
+      readonly runs: readonly { readonly runId: string }[];
+    };
+    assert.equal(payload.runs.length, 200);
+    assert.ok(elapsedMs < 2000, `expected fast listing, took ${elapsedMs}ms`);
+  } finally {
+    await srv.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

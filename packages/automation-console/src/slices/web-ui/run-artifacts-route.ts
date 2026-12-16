@@ -78,7 +78,12 @@ function listAllRuns(options: RunArtifactsOptions): RouteJsonResponse {
   const summaries: RunSummary[] = [];
   for (const runId of discoveredIds) {
     const runDir = dirMap.get(runId) ?? null;
-    const events = collectLifecycleEventsForRun(runId, runDir, options);
+    const events = collectLifecycleEventsForRun(
+      runId,
+      runDir,
+      options,
+      eventsByRun.get(runId) ?? [],
+    );
     const summary = buildRunSummary(runId, runDir, events);
     if (summary) summaries.push(summary);
   }

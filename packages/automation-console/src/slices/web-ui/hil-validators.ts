@@ -206,10 +206,10 @@ export function buildHilCapabilities(hil: HilRouteOptions | undefined) {
   const allowedRepos = (hil?.allowedRepositories ?? []).filter(
     isValidRepositoryName,
   );
-  const enabled = hil?.enabled !== false && allowedRepos.length > 0;
+  const enabled = (hil?.enabled ?? true) && allowedRepos.length > 0;
   return {
-    dispatch: enabled && hil?.allowDispatch !== false,
-    signal: enabled && hil?.allowSignal !== false,
+    dispatch: enabled && (hil?.allowDispatch ?? true),
+    signal: enabled && (hil?.allowSignal ?? true),
     allowedRepos,
     allowedWorkflows: [
       ...resolveAllowedSet(ALLOWED_HIL_WORKFLOWS, hil?.allowedWorkflows),

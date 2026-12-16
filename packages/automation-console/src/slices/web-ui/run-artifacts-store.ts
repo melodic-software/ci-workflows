@@ -221,6 +221,7 @@ export function collectLifecycleEventsForRun(
   runId: string,
   runDir: string | null,
   options: RunArtifactsOptions,
+  pregroupedEvents?: readonly Record<string, unknown>[],
 ): Record<string, unknown>[] {
   const collected: Record<string, unknown>[] = [];
   const seenEventIds = new Set<string>();
@@ -246,6 +247,12 @@ export function collectLifecycleEventsForRun(
         appendIfMatching(ev, false);
       }
     }
+  }
+  if (pregroupedEvents !== undefined) {
+    for (const ev of pregroupedEvents) {
+      appendIfMatching(ev, false);
+    }
+    return collected;
   }
   for (const ev of readLifecycleEventsFromFile(options.lifecycleEventsPath)) {
     appendIfMatching(ev, true);

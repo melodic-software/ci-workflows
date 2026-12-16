@@ -51,6 +51,14 @@ interface DaemonErrorEvent {
   readonly observedAt: string;
 }
 
+function toRouteSafeRepoSlug(repository: string): string {
+  const slug = repository
+    .replace(/[^A-Za-z0-9._-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 64);
+  return slug || "repo";
+}
+
 function eventTypeForPrStatus(status: string): {
   readonly eventType: string;
   readonly lifecycleStatus: string;
@@ -82,6 +90,7 @@ export function bridgeDaemonEventsToSse(
     const cycleCount = state.collector?.cycleCount ?? 0;
     const activeKeys = new Set<string>();
     for (const repoStatus of state.status.repositories) {
+      const repoSlug = toRouteSafeRepoSlug(repoStatus.repository);
       for (const verdict of repoStatus.verdicts) {
         const key = `${repoStatus.repository}#${verdict.number}`;
         activeKeys.add(key);
@@ -105,7 +114,7 @@ export function bridgeDaemonEventsToSse(
               headSha: verdict.headSha,
             },
             runRef: {
-              id: `cycle-${cycleCount}-pr-${verdict.number}`,
+              id: `cycle-${cycleCount}-${repoSlug}-pr-${verdict.number}`,
               runner: "github-actions",
               attempt: 1,
             },

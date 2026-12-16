@@ -87,14 +87,20 @@ test("CLI --events-file, --artifacts-dir, and --hil-repo wire live SSE, run arti
   }
 });
 
-test("bridgeDaemonEventsToSse emits deduplicated SSE events on PR status changes and cycle errors", () => {
+test("bridgeDaemonEventsToSse emits deduplicated SSE events with distinct repo-scoped run IDs and cycle errors", () => {
   const daemonEvents = new EventEmitter();
   const emitted: Array<{
     readonly eventName?: string | undefined;
     readonly status: unknown;
+    readonly runId: unknown;
   }> = [];
   const unbridge = bridgeDaemonEventsToSse(daemonEvents, (ev, opts) => {
-    emitted.push({ eventName: opts?.eventName, status: ev.status });
+    const runRef = ev.runRef as { readonly id?: unknown } | undefined;
+    emitted.push({
+      eventName: opts?.eventName,
+      status: ev.status,
+      runId: runRef?.id,
+    });
     return null;
   });
 
@@ -103,9 +109,14 @@ test("bridgeDaemonEventsToSse emits deduplicated SSE events on PR status changes
     status: {
       repositories: [
         {
-          repository: "acme/app",
+          repository: "acme/one",
           observedAt: "2026-12-16T05:01:00Z",
           verdicts: [{ number: 12, status: "READY", headSha: "a".repeat(40) }],
+        },
+        {
+          repository: "acme/two",
+          observedAt: "2026-12-16T05:01:00Z",
+          verdicts: [{ number: 12, status: "READY", headSha: "b".repeat(40) }],
         },
       ],
     },
@@ -117,8 +128,21 @@ test("bridgeDaemonEventsToSse emits deduplicated SSE events on PR status changes
     observedAt: "2026-12-16T05:02:00Z",
   });
   assert.deepEqual(emitted, [
-    { eventName: "stage.completed", status: "completed" },
-    { eventName: "stage.failed", status: "failed" },
+    {
+      eventName: "stage.completed",
+      status: "completed",
+      runId: "cycle-1-acme-one-pr-12",
+    },
+    {
+      eventName: "stage.completed",
+      status: "completed",
+      runId: "cycle-1-acme-two-pr-12",
+    },
+    {
+      eventName: "stage.failed",
+      status: "failed",
+      runId: "cycle-error-3",
+    },
   ]);
 
   unbridge();
@@ -126,5 +150,5 @@ test("bridgeDaemonEventsToSse emits deduplicated SSE events on PR status changes
     message: "ignored after unbridge",
     observedAt: "2026-12-16T05:03:00Z",
   });
-  assert.equal(emitted.length, 2);
+  assert.equal(emitted.length, 3);
 });
