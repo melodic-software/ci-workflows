@@ -197,3 +197,24 @@ jobs:
     ["max-if-operators", "ban-if-fromjson"],
   );
 });
+
+test("ban-if-fromjson exempts the canonical contract-only predicate while still flagging other fromJSON calls", () => {
+  const canonical =
+    "!(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('[\"labeled\",\"unlabeled\"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base)))";
+  const yaml = [
+    "jobs:",
+    "  run-checks:",
+    `    if: \${{ ${canonical} }}`,
+    "    runs-on: ubuntu-24.04",
+    "  custom:",
+    `    if: \${{ ${canonical} && contains(fromJSON('["foo"]'), github.ref_name) }}`,
+    "    runs-on: ubuntu-24.04",
+  ].join("\n");
+  const findings = evaluateWorkflowIfComplexity(
+    [{ path: ".github/workflows/pr-require-checks.yml", content: yaml }],
+    4,
+  );
+  const fromJsonFindings = findings.filter((f) => f.rule === "ban-if-fromjson");
+  assert.equal(fromJsonFindings.length, 1);
+  assert.equal(fromJsonFindings[0]?.line, 6);
+});
