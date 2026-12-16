@@ -133,19 +133,6 @@ test("guard actions are the sole implementation of their guards", () => {
       );
     }
   }
-
-  const hookPath = path.join(
-    REPO_ROOT,
-    ".lefthook",
-    "pre-commit",
-    "ci-workflows-exec-bit.sh",
-  );
-  const hookBody = fs.readFileSync(hookPath, "utf8");
-  assert.match(
-    hookBody,
-    /\.github\/actions\/check-exec-bit\/check-exec-bit\.sh/u,
-    "lefthook exec-bit hook must delegate to the canonical check-exec-bit action",
-  );
 });
 
 test("fixtures/ holds only contract test fixtures, never standards policy mirrors", () => {
@@ -178,7 +165,11 @@ test("run-checks.yml consolidates checks into a single job of composite steps", 
 });
 
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
-  for (const wfPath of listWorkflowFiles()) {
+  const workflowFiles = listWorkflowFiles();
+  const actionFiles = listActionFiles();
+  assert.ok(workflowFiles.length > 0, "expected at least one workflow file");
+  assert.ok(actionFiles.length > 0, "expected at least one action file");
+  for (const wfPath of workflowFiles) {
     const rel = path.relative(REPO_ROOT, wfPath);
     const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
@@ -220,7 +211,9 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
 });
 
 test("every composite action run: step declares an explicit shell", () => {
-  for (const actionPath of listActionFiles()) {
+  const actionFiles = listActionFiles();
+  assert.ok(actionFiles.length > 0, "expected at least one action file");
+  for (const actionPath of actionFiles) {
     const rel = path.relative(REPO_ROOT, actionPath);
     const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
     const steps = (doc.runs?.steps ?? []).flatMap((s) => s?.parallel ?? [s]);

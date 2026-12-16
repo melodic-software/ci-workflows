@@ -82,7 +82,7 @@ const codexSummary = (
 const receipt = (minute: number) =>
   comment(
     CODEX,
-    `<!-- codex-review-receipt:v1 -->\n\n### 🛡️ Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${HEAD_SHA}\``,
+    `<!-- codex-review-receipt:v1 -->\n\n### \u{1F6E1}\u{FE0F} Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${HEAD_SHA}\``,
     minute,
   );
 const ourRequests = (minute: number) =>

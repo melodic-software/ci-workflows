@@ -84,7 +84,8 @@ test("thread resolution safeguards manual threads and reads canonical unblock ma
       id: "t-bot",
       resolved: false,
       outdated: true,
-      authorLogin: "chatgpt-codex-connector[bot]",
+      authorLogin: "chatgpt-codex-connector",
+      autoResolvable: true,
     },
     { id: "t-human", resolved: false, outdated: false, authorLogin: "alice" },
   ];

@@ -1,10 +1,5 @@
 name: PR Scan Dependencies
 
-# Reusable dependency-vulnerability lane. The caller supplies its governed
-# runner selection; the workload itself needs only a Linux X64 worker and no
-# Docker socket. Google's exact native release is checksum- and SLSA-verified
-# before it runs. Findings are advisory by default, while download, provenance,
-# scanner, and result-validation failures always fail closed.
 on:
   workflow_call:
     inputs:

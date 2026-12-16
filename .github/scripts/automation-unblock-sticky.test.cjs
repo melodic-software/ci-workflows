@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
@@ -85,6 +86,12 @@ async function post(comments, env, { render = true, deleted } = {}) {
   return writes;
 }
 
+function agentResult(result) {
+  const folder = makeTemporaryDirectory("unblock-result-");
+  fs.writeFileSync(path.join(folder, "result.json"), JSON.stringify(result));
+  return { file: "result.json", folder };
+}
+
 const round = (sha, attempt, env) => ({
   ELIGIBLE: "true",
   EVAL_STATUS: "eligible",
@@ -95,7 +102,7 @@ const round = (sha, attempt, env) => ({
 });
 const pushed = (sha, attempt) => round(sha, attempt, { PUSHED: "true" });
 const failedPush = (sha, attempt) =>
-  round(sha, attempt, { PATCH_NAME: "fix.patch", PUSH_OUTCOME: "failure" });
+  round(sha, attempt, { PATCH_NAME: "fix.patch" });
 const escalation = (sha) => ({
   ELIGIBLE: "false",
   EVAL_STATUS: "escalate-max-rounds",
@@ -219,4 +226,42 @@ test("one of our comments that only quotes the marker is left alone", async () =
   const comments = [{ id: 1, user: LANES_BOT, body }];
   assert.deepEqual(await post(comments, pushed(HEAD_1, 1)), ["create"]);
   assert.equal(comments[0].body, body);
+});
+
+test("a round that needs a person is recorded even when its job failed", async () => {
+  const comments = [];
+  const { file, folder } = agentResult({
+    status: "needs-human",
+    resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
+  });
+  await post(
+    comments,
+    round(HEAD_1, 1, {
+      ARTIFACT_NAME: file,
+      OUTPUT_DIR: folder,
+      CLOSING_FAILED: "true",
+    }),
+  );
+  assert.equal((await recorded(comments)).attempt, 1);
+});
+
+test("a round that could not close its threads is tried once more", async () => {
+  const comments = [];
+  const { file, folder } = agentResult({
+    status: "no-changes",
+    resolved_threads: [{ id: "PRRT_1", reply: "Fixed" }],
+  });
+  const run = {
+    ...round(HEAD_1, 1, { CLOSING_FAILED: "true" }),
+    ARTIFACT_NAME: file,
+    OUTPUT_DIR: folder,
+  };
+  await post(comments, run);
+  assert.equal((await recorded(comments)).attempt, undefined);
+  assert.match(comments[0].body, /closing-failed/u);
+  assert.match(comments[0].body, /could not close all of the review threads/iu);
+  await post(comments, run);
+  const { attempt, failures } = await recorded(comments);
+  assert.deepEqual([attempt, failures], [1, [2, 0]]);
+  assert.match(comments[0].body, /needs-human/u);
 });

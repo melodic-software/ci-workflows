@@ -28,8 +28,10 @@ inputs:
     default: "true"
   require-lockfile:
     description: >-
-      When `'true'`, fail if the lockfile does not exist. Default `'false'`
-      skips verification cleanly when absent.
+      When `'true'`, fail if the lockfile does not exist. When
+      `'when-eligible'`, fail if the lockfile is absent and at least one
+      workflow invokes step-level external actions. Default `'false'` skips
+      verification cleanly when absent.
     required: false
     default: "false"
 

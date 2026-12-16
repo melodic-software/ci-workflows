@@ -8,6 +8,7 @@ import {
   maskJsLiterals,
   skipJsRegexLiteral,
 } from "./cant-fail-patterns.ts";
+import { blockAssertionReader, type PythonLayout } from "./cant-fail-python.ts";
 
 function escapeRegexLiteral(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -112,25 +113,6 @@ export function extractBraceBlock(
   return null;
 }
 
-export function extractIndentedBlock(
-  lines: readonly string[],
-  startIndex: number,
-  defIndent: number,
-): { readonly lines: readonly string[]; readonly endIndex: number } {
-  const bodyLines: string[] = [];
-  let row = startIndex + 1;
-  for (; row < lines.length; row += 1) {
-    const line = lines[row] ?? "";
-    const trimmed = line.trim();
-    if (trimmed !== "" && !trimmed.startsWith("#")) {
-      const indent = line.length - line.trimStart().length;
-      if (indent <= defIndent) break;
-    }
-    bodyLines.push(line);
-  }
-  return { lines: bodyLines, endIndex: Math.max(startIndex, row - 1) };
-}
-
 export function collectJsHelperPattern(
   lines: readonly string[],
   assertionRe: RegExp,
@@ -153,19 +135,19 @@ export function collectJsHelperPattern(
 }
 
 export function collectPythonHelperPattern(
-  lines: readonly string[],
+  layout: PythonLayout,
   assertionRe: RegExp,
 ): RegExp | null {
   const names: string[] = [];
-  for (let i = 0; i < lines.length; i += 1) {
+  const blockAsserts = blockAssertionReader(layout, assertionRe);
+  for (let i = 0; i < layout.lines.length; i += 1) {
     const match =
       /^(\s*)(?:async\s+)?def\s+(?!test_)([A-Za-z_][A-Za-z0-9_]*)\s*\(/u.exec(
-        lines[i] ?? "",
+        layout.lines[i] ?? "",
       );
     if (!match) continue;
     const indent = (match[1] ?? "").length;
-    const block = extractIndentedBlock(lines, i, indent);
-    if (assertionRe.test(block.lines.join("\n"))) {
+    if (blockAsserts(i, indent)) {
       names.push(escapeRegexLiteral(match[2] ?? ""));
     }
   }
