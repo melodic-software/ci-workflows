@@ -511,6 +511,21 @@ cant-fail-ok: smoke run
   assert.deepEqual(scanPythonTest(source), ["zero-assertion:test_smoke:1"]);
 });
 
+test("evaluateCantFailTests reads a field past a dedent as code", () => {
+  const source = `def test_field(self):
+    run(f"""
+text {self.assertTrue(ok)}
+""")
+
+def test_marked():
+    run(f"""
+text {x  # cant-fail-ok: smoke run
+}
+""")
+`;
+  assert.deepEqual(scanPythonTest(source), []);
+});
+
 test("evaluateCantFailTests reads an f-string format spec as text", () => {
   const source = `def test_spec():
     assert f"{n:#x}" == "0x1"
