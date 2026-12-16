@@ -7,6 +7,7 @@ import type {
   CantFailLanguage,
   CantFailTestFinding,
 } from "./cant-fail-configs.ts";
+import { readCsharpFlow } from "./cant-fail-csharp.ts";
 import {
   advanceFnScope,
   type FnScopeState,
@@ -227,6 +228,7 @@ function inspectBodyFlow(params: {
       profile,
       findings,
     });
+    if (profile.language === "csharp") continue;
     if (
       !insideCallback &&
       assertionSeenCount === 0 &&
@@ -256,6 +258,17 @@ function inspectBodyFlow(params: {
         condState.insideConditional ||
         isInlineConditionalAssertion(text, profile, helperRe);
       if (!gated) allAssertionsConditional = false;
+    }
+  }
+  if (profile.language === "csharp") {
+    const flow = readCsharpFlow(block.lines, [
+      profile.assertionSignalRe,
+      profile.mockOnlyRe,
+    ]);
+    assertionSeenCount = flow.assertions;
+    allAssertionsConditional = !flow.alwaysAsserts;
+    if (flow.returnLine !== null) {
+      earlyReturnLine = block.line + flow.returnLine;
     }
   }
 
