@@ -11,19 +11,21 @@ import {
   normalizeFindingPath,
   parseAstGrepJsonFindings,
   parseBiomeJsonFindings,
-  parseGolangciJsonFindings,
-  parseHadolintJsonFindings,
   parseKnipJsonFindings,
   parseOsvJsonFindings,
   parseRuffJsonFindings,
-  parseTombiGithubFindings,
-  parseTyConciseFindings,
   parseVultureTextFindings,
-  parseYamllintParsableFindings,
   STATIC_ANALYSIS_TOOLS,
   type StaticAnalysisFinding,
   type StaticAnalysisTool,
 } from "./static-analysis-parsers.ts";
+import {
+  parseGolangciJsonFindings,
+  parseHadolintJsonFindings,
+  parseTombiGithubFindings,
+  parseTyConciseFindings,
+  parseYamllintParsableFindings,
+} from "./static-analysis-parsers-extra.ts";
 
 export {
   normalizeFindingPath,
