@@ -6,6 +6,11 @@
  */
 
 import {
+  type StickyJudgeProvenance,
+  sanitizeJudgeProvenance,
+} from "#shared/presentation/index.ts";
+
+import {
   CODEX_FALLBACK_PROVENANCE,
   codexReviewFoundNothing,
 } from "./codex-fallback.ts";
@@ -23,6 +28,7 @@ import { routeSpecVerifyOutcome } from "./spec-verify-mode.ts";
 import type {
   CoverageMode,
   IndexedPartitionContract,
+  JudgedStageKey,
   PartitionVerdictEntry,
   ReducedPipelineVerdicts,
   ReducePrPipelineVerdictsParams,
@@ -192,6 +198,49 @@ function evaluateReviewStages(params: {
   };
 }
 
+function selectReducedJudgeProvenance(params: {
+  readonly codeVerdict: string;
+  readonly codeProvenance: string;
+  readonly securityVerdict: string;
+  readonly securityProvenance: string;
+  readonly specStatus: string;
+  readonly specProvenance: string;
+  readonly judgeProvenanceByStage?:
+    | Readonly<Partial<Record<JudgedStageKey, StickyJudgeProvenance>>>
+    | undefined;
+}): StickyJudgeProvenance | undefined {
+  if (!params.judgeProvenanceByStage) return undefined;
+  const candidates: readonly {
+    readonly key: JudgedStageKey;
+    readonly active: boolean;
+    readonly provenance: string;
+  }[] = [
+    {
+      key: "code-review",
+      active: params.codeVerdict !== "skip",
+      provenance: params.codeProvenance,
+    },
+    {
+      key: "security-review",
+      active: params.securityVerdict !== "skip",
+      provenance: params.securityProvenance,
+    },
+    {
+      key: "spec-verify",
+      active: params.specStatus !== "skip",
+      provenance: params.specProvenance,
+    },
+  ];
+  for (const candidate of candidates) {
+    if (!candidate.active || candidate.provenance !== "") continue;
+    const sanitized = sanitizeJudgeProvenance(
+      params.judgeProvenanceByStage[candidate.key],
+    );
+    if (sanitized !== undefined) return sanitized;
+  }
+  return undefined;
+}
+
 /** Reduce all partition and stage outputs into a fail-closed pipeline verdict. */
 export function reducePrPipelineVerdicts({
   headSha,
@@ -214,6 +263,7 @@ export function reducePrPipelineVerdicts({
   codexFallback,
   isSameRepo = false,
   degradation,
+  judgeProvenanceByStage,
 }: ReducePrPipelineVerdictsParams): ReducedPipelineVerdicts {
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
@@ -296,6 +346,16 @@ export function reducePrPipelineVerdicts({
       ? null
       : findings.length;
 
+  const judgeProvenance = selectReducedJudgeProvenance({
+    codeVerdict: stageState.codeVerdict,
+    codeProvenance: stageState.codeProvenance,
+    securityVerdict: stageState.securityVerdict,
+    securityProvenance: stageState.securityProvenance,
+    specStatus: stageState.specStatus,
+    specProvenance: stageState.specProvenance,
+    judgeProvenanceByStage,
+  });
+
   return Object.freeze({
     codeVerdict: stageState.codeVerdict,
     codeProvenance: stageState.codeProvenance,
@@ -324,5 +384,6 @@ export function reducePrPipelineVerdicts({
     ),
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
+    ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
   });
 }

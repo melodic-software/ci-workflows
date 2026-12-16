@@ -563,3 +563,127 @@ test("advisory spec-verify mode never relaxes a code-review failure, a failed co
   assert.equal(riskHold.pipelineOutcome, "hold");
   assert.equal(riskHold.shouldSetFailed, true);
 });
+
+test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stages and omits on fallback/deterministic skips", () => {
+  const codeJp = {
+    catalogSha: "a".repeat(40),
+    resolvedModelId: "claude-opus-5-5",
+    rubricHash: "1".repeat(64),
+  };
+  const secJp = {
+    catalogSha: "b".repeat(40),
+    resolvedModelId: "claude-sonnet-5-5",
+    rubricHash: "2".repeat(64),
+  };
+  const basePartitions = [
+    {
+      id: "01",
+      partitionId: "partition-01",
+      requiredFilesReviewed: ["src/a.ts"],
+    },
+  ];
+  const passData = {
+    head_sha: HEAD_SHA,
+    coverage_mode: "full" as const,
+    files_reviewed: ["src/a.ts"],
+    verdict: "pass",
+    findings: [],
+  };
+
+  const judged = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: basePartitions,
+    expectedCoverageMode: "full",
+    codeVerdictsByPartition: {
+      "partition-01": { leg: "primary", data: passData },
+    },
+    securityVerdictsByPartition: {
+      "partition-01": { leg: "primary", data: passData },
+    },
+    judgeProvenanceByStage: {
+      "code-review": codeJp,
+      "security-review": secJp,
+    },
+  });
+  assert.deepEqual(judged.judgeProvenance, codeJp);
+
+  const secFallback = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: basePartitions,
+    expectedCoverageMode: "full",
+    codeVerdictsByPartition: {},
+    securityVerdictsByPartition: {
+      "partition-01": { leg: "primary", data: passData },
+    },
+    isSameRepo: true,
+    codexFallback: {
+      codeClaudeDisabled: true,
+      expectedBotUserId: 199175422,
+      expectedBotLogin: "chatgpt-codex-connector[bot]",
+      comments: [
+        {
+          id: 1,
+          body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(
+            {
+              code_review: {
+                commit_sha: HEAD_SHA,
+                has_any_findings: false,
+                has_unresolved_findings: false,
+                status: "completed",
+              },
+              security_review: null,
+            },
+          )} -->`,
+          created_at: "2026-12-16T00:00:00Z",
+          user: {
+            id: 199175422,
+            login: "chatgpt-codex-connector[bot]",
+            type: "Bot",
+          },
+        },
+      ],
+    },
+    judgeProvenanceByStage: {
+      "code-review": codeJp,
+      "security-review": secJp,
+    },
+  });
+  assert.equal(secFallback.codeProvenance, "codex-fallback");
+  assert.deepEqual(secFallback.judgeProvenance, secJp);
+
+  const deterministic = reducePrPipelineVerdicts({
+    headSha: HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: true,
+    runSecurityReview: true,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: basePartitions,
+    expectedCoverageMode: "full",
+    isSameRepo: true,
+    degradation: {
+      isSameRepo: true,
+      automationDisabled: true,
+    },
+    judgeProvenanceByStage: {
+      "code-review": codeJp,
+    },
+  });
+  assert.equal(deterministic.judgeProvenance, undefined);
+});

@@ -28,6 +28,7 @@ import {
   STOP_REASONS,
   type StopReason,
   sanitizeClosedToken,
+  sanitizeJudgeProvenance,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload } from "./shared.ts";
@@ -234,6 +235,8 @@ async function handleEmitTelemetry(
     explicitEntityUrl: stringField(payload.entityUrl),
   });
 
+  const judgeProvenance = sanitizeJudgeProvenance(payload.judgeProvenance);
+
   const outcomeEvent = buildLifecycleEvent({
     eventType:
       stageOutcome === "success" || stageOutcome === "skip"
@@ -271,6 +274,7 @@ async function handleEmitTelemetry(
         : {}),
       ...(entityKind ? { entityKind } : {}),
       ...(entityId ? { entityId } : {}),
+      ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
       runId,
       runAttempt,
     },

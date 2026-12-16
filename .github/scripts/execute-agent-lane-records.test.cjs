@@ -87,6 +87,19 @@ test("a value with a line break stays one value in the exported environment", ()
   assert.equal(Object.hasOwn(exported, "NODE_OPTIONS"), false);
 });
 
+test("the normalize step exports AUTOMATION_RUN_RESULT_FILE when ADAPTER_EXEC_FILE is provided", () => {
+  const exported = exportedEnv({
+    LANE_MESSAGES_FILE: "/runner/_temp/out/transcript.jsonl",
+    LANE_LEG_JOB_ID: "code-review-p01-primary",
+    ADAPTER_EXEC_FILE: "/runner/_temp/out/run-result.v1.json\nBAD=1",
+  });
+  assert.equal(
+    exported.AUTOMATION_RUN_RESULT_FILE,
+    "/runner/_temp/out/run-result.v1.json\nBAD=1",
+  );
+  assert.equal(Object.hasOwn(exported, "BAD"), false);
+});
+
 test("_execute-agent.yml hands the normalize step a Claude leg's stream-json transcript as its messages, and its job-id as <stage>-<leg-id>", () => {
   const normalize = steps.find((s) => s.id === "normalize");
   assert.equal(

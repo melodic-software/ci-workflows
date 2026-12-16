@@ -9,7 +9,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-
+import { sanitizeJudgeProvenance } from "#automation-core";
 import { parseCommandArray } from "./commands/adapter-payload.ts";
 import {
   buildStepContext,
@@ -222,4 +222,115 @@ test("handleAwaitCodexFallback emits openai-provider-disabled when provider disa
     canonicalPayload.outputs["wait-reason"],
     "openai-provider-disabled",
   );
+});
+
+test("loadPrVerdictArtifacts extracts winning leg judgeProvenance from lifecycle-event.v1.jsonl and sanitizes tainted fields", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "pr-verdict-jp-"));
+  try {
+    const outDir = path.join(tmp, "out");
+    const otelDir = path.join(tmp, "otel");
+    mkdirSync(outDir, { recursive: true });
+    mkdirSync(path.join(otelDir, "automation-otel-code-review-p01-primary-1"), {
+      recursive: true,
+    });
+    mkdirSync(
+      path.join(otelDir, "automation-otel-code-review-p01-fallback-1"),
+      { recursive: true },
+    );
+    mkdirSync(
+      path.join(otelDir, "automation-otel-spec-verify-spec-verify-primary-1"),
+      { recursive: true },
+    );
+
+    writeFileSync(
+      path.join(
+        outDir,
+        "automation-structured-output-code-review-p01-fallback-1.json",
+      ),
+      JSON.stringify({ verdict: "pass", findings: [] }),
+    );
+    writeFileSync(
+      path.join(
+        outDir,
+        "automation-structured-output-spec-verify-spec-verify-primary-1.json",
+      ),
+      JSON.stringify({ verdict: "pass", criteria_checked: [] }),
+    );
+    writeFileSync(
+      path.join(
+        otelDir,
+        "automation-otel-code-review-p01-primary-1",
+        "lifecycle-event.v1.jsonl",
+      ),
+      JSON.stringify({
+        dispatchMetadata: {
+          judgeProvenance: {
+            catalogSha: "1111111",
+            resolvedModelId: "primary-model",
+            rubricHash: "2222222",
+          },
+        },
+      }),
+    );
+    const leaked = ["ghp", "abcdefghijklmnopqrstuvwxyz0123"].join("_");
+    writeFileSync(
+      path.join(
+        otelDir,
+        "automation-otel-code-review-p01-fallback-1",
+        "lifecycle-event.v1.jsonl",
+      ),
+      JSON.stringify({
+        dispatchMetadata: {
+          judgeProvenance: {
+            catalogSha: "A".repeat(40),
+            resolvedModelId: `claude-opus-5-5 ${leaked}`,
+            rubricHash: "F".repeat(64),
+          },
+        },
+      }),
+    );
+    writeFileSync(
+      path.join(
+        otelDir,
+        "automation-otel-spec-verify-spec-verify-primary-1",
+        "telemetry.jsonl",
+      ),
+      JSON.stringify({
+        dispatchMetadata: {
+          judgeProvenance: {
+            catalogSha: "c".repeat(40),
+            resolvedModelId: "claude-sonnet-5-5",
+            rubricHash: "d".repeat(64),
+          },
+        },
+      }),
+    );
+
+    const loaded = loadPrVerdictArtifacts({
+      partitions: [{ id: "01", partitionId: "partition-01" }],
+      outputsDir: outDir,
+      otelDir,
+      runAttempt: "1",
+    });
+    assert.deepEqual(loaded.judgeProvenanceByStage?.["code-review"], {
+      catalogSha: "a".repeat(40),
+      resolvedModelId: "claude-opus-5-5 [REDACTED]",
+      rubricHash: "f".repeat(64),
+    });
+    assert.deepEqual(loaded.judgeProvenanceByStage?.["spec-verify"], {
+      catalogSha: "c".repeat(40),
+      resolvedModelId: "claude-sonnet-5-5",
+      rubricHash: "d".repeat(64),
+    });
+    assert.equal(
+      sanitizeJudgeProvenance({
+        catalogSha: "not-hex!",
+        resolvedModelId: "claude-opus-5-5",
+        rubricHash: "f".repeat(64),
+      }),
+      undefined,
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

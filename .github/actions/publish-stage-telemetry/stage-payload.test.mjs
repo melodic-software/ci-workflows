@@ -461,3 +461,73 @@ test("stage-payload.mjs prints the lane-outcome annotation after staging the pay
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("buildTelemetryPayload forwards sanitized judgeProvenance from AUTOMATION_RUN_RESULT_FILE into emit-telemetry", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-payload-jp-"));
+  try {
+    const taintedSecret = ["ghp", "abcdefghijklmnopqrstuvwxyz0123"].join("_");
+    const runResultFile = path.join(dir, "run-result.v1.json");
+    const lifecycleFile = path.join(dir, "lifecycle-event.v1.jsonl");
+    const payloadFile = path.join(dir, "telemetry-payload.json");
+    fs.writeFileSync(
+      runResultFile,
+      JSON.stringify({
+        judgeProvenance: {
+          catalogSha: "A".repeat(40),
+          resolvedModelId: `claude-sonnet-5-5 ${taintedSecret}`,
+          rubricHash: "B".repeat(64),
+        },
+      }),
+    );
+
+    const payload = buildTelemetryPayload({
+      PIPELINE_NAME: "run-agent-stage",
+      TASK_NAME: "code-review",
+      STAGE: "code-review",
+      CAPABILITY: "code-review",
+      LEG_ID: "p01-primary",
+      PARTITION_ID: "partition-01",
+      TASK_RESULT: "success",
+      PARENT_TRACEPARENT: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
+      RUN_ID: "99",
+      RUN_ATTEMPT: "1",
+      JOB_ID: "run-agent",
+      OTEL_FILE: path.join(dir, "telemetry.jsonl"),
+      LIFECYCLE_FILE: lifecycleFile,
+      AUTOMATION_RUN_RESULT_FILE: runResultFile,
+    });
+    assert.deepEqual(payload.judgeProvenance, {
+      catalogSha: "a".repeat(40),
+      resolvedModelId: "claude-sonnet-5-5 [REDACTED]",
+      rubricHash: "b".repeat(64),
+    });
+    fs.writeFileSync(payloadFile, JSON.stringify(payload));
+    const res = await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: dir,
+      payloadFile,
+    });
+    const event = JSON.parse(
+      fs.readFileSync(lifecycleFile, "utf8").trim().split("\n").at(-1),
+    );
+    assert.deepEqual(event.dispatchMetadata.judgeProvenance, {
+      catalogSha: "a".repeat(40),
+      resolvedModelId: "claude-sonnet-5-5 [REDACTED]",
+      rubricHash: "b".repeat(64),
+    });
+    assert.doesNotMatch(JSON.stringify(res), new RegExp(taintedSecret));
+
+    const fallbackPayload = buildTelemetryPayload({
+      PIPELINE_NAME: "run-agent-stage",
+      TASK_NAME: "code-review",
+      STAGE: "code-review",
+      TASK_RESULT: "success",
+      RUN_ID: "100",
+      RUN_ATTEMPT: "1",
+      AUTOMATION_RUN_RESULT_FILE: path.join(dir, "missing.json"),
+    });
+    assert.equal(Object.hasOwn(fallbackPayload, "judgeProvenance"), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -135,7 +135,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageDefaultSpec>> =
       effort: "high",
       escalationEffort: "xhigh",
       escalateOn: Object.freeze(["deterministic-failure"]),
-      maxTurns: 40,
+      maxTurns: 60,
       prompt:
         "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.md",
       schema:

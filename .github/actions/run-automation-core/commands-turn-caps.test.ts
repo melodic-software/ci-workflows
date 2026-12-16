@@ -233,3 +233,28 @@ test("resolve-adapter says why a repository custom command is ignored when works
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("resolve-config sizes default pull-request-unblocking cap at 60 while keeping telemetry-verified caps (#1477)", async (t) => {
+  clearProviderEnv(t);
+  const tmp = makeTempDir("automation-unblock-cap-");
+  try {
+    writeStages(tmp, {});
+    const resolveCap = async (stage: string, allowWorkspaceOverride: boolean) =>
+      (
+        await executeCommandAsync({
+          command: "resolve-config",
+          workspaceDir: tmp,
+          stage,
+          allowWorkspaceOverride,
+        })
+      ).outputs["max-turns"];
+
+    assert.equal(await resolveCap("pull-request-unblocking", true), "60");
+    assert.equal(await resolveCap("pull-request-unblocking", false), "60");
+    assert.equal(await resolveCap("work-implementation", false), "50");
+    assert.equal(await resolveCap("code-review", false), "20");
+    assert.equal(await resolveCap("security-review", false), "25");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -88,6 +88,7 @@ export type {
   CoverageMode,
   DegradationContextInput,
   IndexedPartitionContract,
+  JudgedStageKey,
   PartitionContract,
   PartitionReviewData,
   PartitionValidationResult,
