@@ -19,7 +19,7 @@ Review one pull request diff (or assigned diff partition) strictly for correctne
 4. Anchor every finding to an exact `path` and `line` visible in the diff, and omit speculative or style-only nits.
 5. Bind `head_sha` to the exact 40-hex commit SHA reviewed, copy `coverage_mode` (`full`, `partitioned`, or `risk-prioritized`) and `partition_id` from `manifest.json`, and include every reviewed path from `required_files_reviewed` in `files_reviewed`.
 6. Set `verdict: "changes-requested"` only when at least one `error` finding (a confirmed bug, broken contract, or deleted test for surviving behavior) exists; record non-blocking `warning` or `info` suggestions in `findings` while emitting `verdict: "pass"`.
-7. When `AGENTS.md`, `CLAUDE.md`, or a rules file in the checkout grants the agent ownership of the code base, compare `body` in `pr-context.json` with its `files`: report each changed file the body does not state as a `maintainability` `warning` at that file's first changed line.
+7. When `AGENTS.md`, `CLAUDE.md`, or a rules file in the checkout grants the agent ownership of the code base, report each `required_files_reviewed` path that `body` in `pr-context.json` does not state as a `maintainability` `warning` at its first changed line (line 1 if none).
 8. If the task or environment is broken (a missing or unreadable context file, a tool failing silently, a blocked command), list each problem in `harness_problems`; omit the field otherwise.
 9. Return valid JSON that matches the output schema supplied with this run.
 
