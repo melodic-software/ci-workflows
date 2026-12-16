@@ -2,8 +2,34 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { collectPythonHelperPattern } from "./cant-fail-extractors.ts";
-import { extractIndentedBlock, readPythonLayout } from "./cant-fail-python.ts";
+import { getLanguageProfile } from "./cant-fail-patterns.ts";
+import {
+  blockAssertionReader,
+  extractIndentedBlock,
+  readPythonLayout,
+} from "./cant-fail-python.ts";
 import { evaluateCantFailTests } from "./index.ts";
+
+/** Checks that both block readers agree on every `def` in each file, then scans. */
+function scanFixtures(
+  files: readonly { readonly path: string; readonly content: string }[],
+  severity: Parameters<typeof evaluateCantFailTests>[1],
+): ReturnType<typeof evaluateCantFailTests> {
+  const assertionRe = getLanguageProfile("python").assertionSignalRe;
+  for (const { content } of files) {
+    const layout = readPythonLayout(content.split(/\r?\n/u));
+    const asserts = blockAssertionReader(layout, assertionRe);
+    layout.lines.forEach((line, row) => {
+      const match = /^(\s*)(?:async\s+)?def /u.exec(line);
+      if (match === null) return;
+      const indent = (match[1] ?? "").length;
+      const block = extractIndentedBlock(layout, row, indent);
+      const joined = block.lines.some((text) => assertionRe.test(text));
+      assert.equal(asserts(row, indent), joined, `${String(row + 1)}: ${line}`);
+    });
+  }
+  return evaluateCantFailTests(files, severity);
+}
 
 test("evaluateCantFailTests reads the body after a wrapped Python signature", () => {
   const content = [
@@ -47,10 +73,9 @@ test("evaluateCantFailTests reads the body after a wrapped Python signature", ()
     "        assert total == total",
   ].join("\n");
   assert.deepEqual(
-    evaluateCantFailTests(
-      [{ path: "tests/test_wrapped.py", content }],
-      "error",
-    ).map((f) => `${f.kind}:${f.name}:${f.line}`),
+    scanFixtures([{ path: "tests/test_wrapped.py", content }], "error").map(
+      (f) => `${f.kind}:${f.name}:${f.line}`,
+    ),
     [
       "zero-assertion:test_wrapped_empty:20",
       "inert-assertion:test_wrapped_inert:38",
@@ -60,7 +85,7 @@ test("evaluateCantFailTests reads the body after a wrapped Python signature", ()
 
 test("evaluateCantFailTests reads past a multi-line string with dedented text", () => {
   const scan = (lines: readonly string[]) =>
-    evaluateCantFailTests(
+    scanFixtures(
       [{ path: "tests/test_strings.py", content: lines.join("\n") }],
       "error",
     ).map((f) => `${f.kind}:${f.name}:${f.line}`);
@@ -111,7 +136,7 @@ test("evaluateCantFailTests reads past a multi-line string with dedented text", 
 });
 
 function scanPythonTest(source: string): readonly string[] {
-  return evaluateCantFailTests(
+  return scanFixtures(
     [{ path: "tests/test_layout.py", content: source }],
     "error",
   ).map((f) => `${f.kind}:${f.name}:${f.line}`);
@@ -340,6 +365,181 @@ x
   ]);
 });
 
+test("evaluateCantFailTests keeps a string a reader can't close from hiding a later test", () => {
+  const source = `def test_a():
+    x = f"{"'''"}"
+    assert x
+
+def test_b():
+    run()
+
+# '''
+`;
+  assert.deepEqual(scanPythonTest(source), ["zero-assertion:test_b:5"]);
+});
+
+test("evaluateCantFailTests tracks an if on a line inside brackets", () => {
+  const source = `def test_c():
+    s = f"{"("}"
+    if flag:
+        assert s
+    t = f"{")"}"
+`;
+  assert.deepEqual(scanPythonTest(source), ["conditional-assertion:test_c:1"]);
+});
+
+test("evaluateCantFailTests ignores strings on the line that closes dedented text", () => {
+  const source = `def test_e():
+    run("""
+x
+""", "assert")
+
+def test_f():
+    assert run() == 1
+
+def test_g():
+    run("""
+x
+""", y)  # assert
+`;
+  assert.deepEqual(scanPythonTest(source), [
+    "zero-assertion:test_e:1",
+    "zero-assertion:test_g:9",
+  ]);
+});
+
+test("evaluateCantFailTests reads f-string braces and fields that span lines", () => {
+  const source = `def test_braces():
+    assert f"{{" == "{"
+
+def test_field_spans_lines():
+    text = f"{(
+        1)}"
+    assert text
+
+def test_backslash_before_braces():
+    assert re.match(
+        rf'\\{{"{key}"', text
+    )
+    assert f"\\{x}" == "\\\\1"
+
+def test_dict_in_a_field():
+    text = f"{ {1: 2}[1] + len("(") }"
+    assert text
+
+def test_wrapped(
+    x,
+):
+    assert x
+`;
+  assert.deepEqual(scanPythonTest(source), []);
+  for (const prefix of ["rf", "Fr", "t", "rt"]) {
+    const reused = `def test_reused_quotes():
+    x = ${prefix}"{"'''"}"
+    assert x
+
+def test_wrapped(
+    x,
+):
+    run(x)
+
+# '''
+`;
+    assert.deepEqual(
+      scanPythonTest(reused),
+      ["zero-assertion:test_wrapped:5"],
+      prefix,
+    );
+  }
+});
+
+test("evaluateCantFailTests keeps an if open past a filter inside brackets", () => {
+  const source = `def test_h():
+    if flag:
+        rows = [r for r in rs
+                if r[1:]]
+        assert rows
+`;
+  assert.deepEqual(scanPythonTest(source), ["conditional-assertion:test_h:1"]);
+});
+
+test("evaluateCantFailTests keeps a # in a format spec out of the code", () => {
+  const source = `def test_a(n):
+    v = f"""{n:#x}""" + str(
+    )
+    d = {}
+    assert v
+def test_hidden():
+    pass
+def test_hidden2(x):
+    if x:
+        assert x
+# """
+`;
+  assert.deepEqual(scanPythonTest(source), [
+    "zero-assertion:test_hidden:6",
+    "conditional-assertion:test_hidden2:8",
+  ]);
+});
+
+test("evaluateCantFailTests keeps an exemption on a line past a dedent", () => {
+  const source = `def test_smoke():
+    run("""
+text
+""")  # cant-fail-ok: smoke run
+`;
+  assert.deepEqual(scanPythonTest(source), []);
+});
+
+test("evaluateCantFailTests opens a field at a double brace in a format spec", () => {
+  const source = `def test_a(x):
+    assert f"{x:{{'x" """'}}}"
+
+def test_hidden():
+    pass
+# """
+`;
+  assert.deepEqual(scanPythonTest(source), ["zero-assertion:test_hidden:4"]);
+});
+
+test("evaluateCantFailTests takes no exemption from text past a dedent", () => {
+  const source = `def test_smoke():
+    run("""
+cant-fail-ok: smoke run
+""")
+`;
+  assert.deepEqual(scanPythonTest(source), ["zero-assertion:test_smoke:1"]);
+});
+
+test("evaluateCantFailTests reads a field past a dedent as code", () => {
+  const source = `def test_field(self):
+    run(f"""
+text {self.assertTrue(ok)}
+""")
+
+def test_marked():
+    run(f"""
+text {x  # cant-fail-ok: smoke run
+}
+""")
+`;
+  assert.deepEqual(scanPythonTest(source), []);
+});
+
+test("evaluateCantFailTests reads an f-string format spec as text", () => {
+  const source = `def test_spec():
+    assert f"{n:#x}" == "0x1"
+    assert f"{n!r:>{width}}" and f"{n:{'#'}^9}"
+    assert f"{n:%H:%M}" != f"{n:)}" != f"{n:'>9}"
+
+def test_wrapped(
+    x,
+):
+    assert x
+`;
+  assert.deepEqual(scanPythonTest(source), []);
+});
+
 test("collectPythonHelperPattern reads helper bodies as test bodies are read", () => {
   const source = `def wrapped_default(
     x="assert",
@@ -406,6 +606,20 @@ test("evaluateCantFailTests reads nested helpers with a string that runs to the 
   evaluateCantFailTests([{ path: "tests/test_big.py", content }], "error");
   const { user, system } = process.threadCpuUsage(before);
   const cpuMs = (user + system) / 1000;
+  assert.ok(cpuMs < 1_000, `took ${cpuMs} ms of CPU time`);
+});
+
+test("evaluateCantFailTests reads f-string fields across many lines in linear time", () => {
+  const field = `x{ {1: "("}[1] + f"{"'''"}" } # (\n`;
+  const content = `def test_fields():\n    run(f"""\n${field.repeat(20_000)}""")\n    assert run\n`;
+  const before = process.threadCpuUsage();
+  const findings = evaluateCantFailTests(
+    [{ path: "tests/test_fields.py", content }],
+    "error",
+  );
+  const { user, system } = process.threadCpuUsage(before);
+  const cpuMs = (user + system) / 1000;
+  assert.deepEqual(findings, []);
   assert.ok(cpuMs < 1_000, `took ${cpuMs} ms of CPU time`);
 });
 
