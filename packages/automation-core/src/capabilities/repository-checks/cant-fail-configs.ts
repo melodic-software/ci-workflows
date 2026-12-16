@@ -14,13 +14,7 @@ export type CantFailFindingKind =
   | "only-not-forbidden";
 
 export type CantFailLanguage =
-  | "js-ts"
-  | "python"
-  | "csharp"
-  | "go"
-  | "bash"
-  | "powershell"
-  | "config";
+  "js-ts" | "python" | "csharp" | "go" | "bash" | "powershell" | "config";
 
 export interface CantFailTestFinding {
   readonly rule: "cant-fail-test";

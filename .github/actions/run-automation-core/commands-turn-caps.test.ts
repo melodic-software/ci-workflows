@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 import { loadWorkspaceConfig } from "./commands/shared.ts";
@@ -11,17 +11,38 @@ function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function writeTurnCaps(
+function writeStages(
   dir: string,
-  caps: Readonly<Record<string, number>>,
+  stages: Readonly<Record<string, object>>,
 ): void {
-  const stages = Object.fromEntries(
-    Object.entries(caps).map(([stage, maxTurns]) => [stage, { maxTurns }]),
-  );
   writeFileSync(
     path.join(dir, "automation.json"),
     JSON.stringify({ schemaVersion: 1, execution: { stages } }),
     "utf8",
+  );
+}
+
+function clearProviderEnv(t: TestContext): void {
+  for (const name of ["AUTOMATION_PROVIDER", "AUTOMATION_ADAPTER_COMMAND"]) {
+    const saved = process.env[name];
+    delete process.env[name];
+    t.after(() => {
+      if (saved !== undefined) {
+        process.env[name] = saved;
+      }
+    });
+  }
+}
+
+function writeTurnCaps(
+  dir: string,
+  caps: Readonly<Record<string, number>>,
+): void {
+  writeStages(
+    dir,
+    Object.fromEntries(
+      Object.entries(caps).map(([stage, maxTurns]) => [stage, { maxTurns }]),
+    ),
   );
 }
 
@@ -111,7 +132,11 @@ for (const [name, prepare] of [
     const tmp = makeTempDir("automation-turn-caps-");
     try {
       prepare(tmp);
-      const { stages } = loadWorkspaceConfig(tmp, undefined).config.execution;
+      const { stages } = loadWorkspaceConfig({
+        workspaceDir: tmp,
+        configPath: "",
+        allowWorkspaceOverride: true,
+      }).config.execution;
       assert.equal(stages["code-review"]?.maxTurns, 20);
       assert.equal(stages["security-review"]?.maxTurns, 25);
     } finally {
@@ -119,3 +144,92 @@ for (const [name, prepare] of [
     }
   });
 }
+
+test("loadWorkspaceConfig reads the workspace config only when workspace overrides are allowed", () => {
+  const tmp = makeTempDir("automation-turn-caps-");
+  try {
+    writeTurnCaps(tmp, { "code-review": 40 });
+    const capWith = (allowWorkspaceOverride: boolean) => {
+      const { config, source } = loadWorkspaceConfig({
+        workspaceDir: tmp,
+        configPath: "automation.json",
+        allowWorkspaceOverride,
+      });
+      return [source, config.execution.stages["code-review"]?.maxTurns];
+    };
+    assert.deepEqual(capWith(true), ["automation.json", 40]);
+    assert.deepEqual(capWith(false), ["defaults", 20]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("commands ignore the workspace config when workspace overrides are off, and a batch step can turn them off but not on", async (t) => {
+  clearProviderEnv(t);
+  const tmp = makeTempDir("automation-turn-caps-");
+  try {
+    writeStages(tmp, { "code-review": { maxTurns: 40, provider: "codex" } });
+    const run = async (command: string, allowWorkspaceOverride: boolean) =>
+      (
+        await executeCommandAsync({
+          command,
+          workspaceDir: tmp,
+          stage: "code-review",
+          allowWorkspaceOverride,
+        })
+      ).outputs;
+    const batchCap = async (batchAllows: boolean, stepAllows: boolean) =>
+      (
+        await executeCommandAsync({
+          command: "batch",
+          workspaceDir: tmp,
+          allowWorkspaceOverride: batchAllows,
+          payload: [
+            {
+              id: "cfg",
+              command: "resolve-config",
+              stage: "code-review",
+              allowWorkspaceOverride: stepAllows,
+            },
+          ],
+        })
+      ).outputs["max-turns"];
+    assert.equal((await run("resolve-config", true))["max-turns"], "40");
+    assert.equal((await run("resolve-config", false))["max-turns"], "20");
+    assert.equal((await run("resolve-adapter", true)).provider, "openai");
+    assert.equal((await run("resolve-adapter", false)).provider, "anthropic");
+    assert.equal(await batchCap(true, true), "40");
+    assert.equal(await batchCap(true, false), "20");
+    assert.equal(await batchCap(false, true), "20");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("resolve-adapter says why a repository custom command is ignored when workspace overrides are off", async (t) => {
+  clearProviderEnv(t);
+  const tmp = makeTempDir("automation-turn-caps-");
+  try {
+    writeStages(tmp, {
+      "code-review": {
+        provider: "custom-command",
+        command: [process.execPath],
+      },
+    });
+    const resolve = (allowWorkspaceOverride: boolean) =>
+      executeCommandAsync({
+        command: "resolve-adapter",
+        workspaceDir: tmp,
+        stage: "code-review",
+        allowWorkspaceOverride,
+        payload: { provider: "custom-command" },
+      });
+    assert.equal((await resolve(true)).outputs.provider, "custom-command");
+    await assert.rejects(
+      resolve(false),
+      /ignored when allow-workspace-override is false/u,
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

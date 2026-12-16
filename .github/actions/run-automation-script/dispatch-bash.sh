@@ -5,7 +5,8 @@ set -euo pipefail
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 case "$AUTOMATION_SCRIPT" in
-  agent-stage-normalize-outputs.sh | \
+  agent-stage-export-patch.sh | \
+    agent-stage-normalize-outputs.sh | \
     automation-investigation-plan-phases.sh | \
     automation-pr-diff-stage.sh | \
     automation-pr-switch-matrix.sh)
@@ -23,6 +24,7 @@ case "$AUTOMATION_SCRIPT" in
     stage-workflow-payload:pr-partition-payload | \
     stage-workflow-payload:pr-overlap-payload | \
     stage-workflow-payload:standards-opt-in | \
+    stage-workflow-payload:owner-threat-model | \
     stage-workflow-payload:dependabot-tier-payload | \
     stage-workflow-payload:pr-plan-stages | \
     stage-workflow-payload:pr-reduce-payload | \
