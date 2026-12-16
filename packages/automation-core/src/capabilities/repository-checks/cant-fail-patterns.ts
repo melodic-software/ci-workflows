@@ -33,6 +33,8 @@ export interface ExtractedTestBlock {
   readonly bodyLine?: number;
   readonly name: string;
   readonly lines: readonly string[];
+  /** Lines that continue a statement, so they can't end an `if`. */
+  readonly carried?: readonly boolean[];
 }
 
 function makeTestFinding(params: {
@@ -244,14 +246,16 @@ function inspectBodyFlow(params: {
     ) {
       allAssertionsConditional = false;
     }
-    condState = trackConditionalState({
-      raw,
-      masked: text,
-      language: profile.language,
-      startRe: profile.conditionalStartRe,
-      currentDepth: condState.depth,
-      startIndent: condState.startIndent,
-    });
+    if (!block.carried?.[idx]) {
+      condState = trackConditionalState({
+        raw,
+        masked: text,
+        language: profile.language,
+        startRe: profile.conditionalStartRe,
+        currentDepth: condState.depth,
+        startIndent: condState.startIndent,
+      });
+    }
     if (isAssertionLine(text, profile, helperRe)) {
       assertionSeenCount += 1;
       const gated =

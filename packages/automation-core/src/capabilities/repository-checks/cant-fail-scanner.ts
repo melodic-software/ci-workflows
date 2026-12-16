@@ -150,6 +150,7 @@ function scanPythonFile(
           bodyLine: block.bodyIndex + 1,
           name: match[2] ?? "test",
           lines: block.lines,
+          carried: block.carried,
         },
         profile,
         helperRe,

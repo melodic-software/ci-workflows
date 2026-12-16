@@ -3,8 +3,8 @@
  * Zero filesystem, process, or network imports.
  */
 
-/** Keeps a huge indent from being repeated on every line that follows it. */
-const MAX_INDENT = 200;
+/** Python keywords, so never the start of a line inside an open bracket. */
+const DEFINITION_RE = /^\s*(?:async\s+def|def|class)\s/u;
 
 export interface PythonLayout {
   readonly lines: readonly string[];
@@ -25,6 +25,9 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
   let depth = 0;
   let quote = "";
   for (const line of lines) {
+    if (quote === "" && depth > 0 && DEFINITION_RE.test(line)) {
+      return unbalanced;
+    }
     let inCarriedText = quote !== "";
     let end = inCarriedText ? line.length : 0;
     let joinsNextLine = false;
@@ -59,9 +62,9 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
  * The indented block under the `def` at `startIndex`. The signature runs to the
  * first line that isn't continued, and only such a line can end the block by its
  * indent. After the first dedented continued line, multi-line string text is
- * left out, so an `assert` in it can't pass for a real one, and continued lines
- * are indented, so they can't end an `if`. Earlier text is kept, because tests
- * already pass on it. A `def` that is itself string text is read by indent alone.
+ * left out, so an `assert` in it can't pass for a real one. Earlier text is
+ * kept, because tests already pass on it. A `def` that is itself string text is
+ * read by indent alone.
  */
 export function extractIndentedBlock(
   layout: PythonLayout,
@@ -69,6 +72,8 @@ export function extractIndentedBlock(
   defIndent: number,
 ): {
   readonly lines: readonly string[];
+  /** Lines that continue a statement, so their indent means nothing. */
+  readonly carried: readonly boolean[];
   readonly bodyIndex: number;
   readonly endIndex: number;
 } {
@@ -78,29 +83,28 @@ export function extractIndentedBlock(
   let bodyIndex = startIndex + 1;
   while (isContinued(bodyIndex)) bodyIndex += 1;
   const bodyLines: string[] = [];
+  const carried: boolean[] = [];
   let pastDedent = false;
-  let statementIndent = 0;
   for (let row = bodyIndex; row < layout.lines.length; row += 1) {
     const line = layout.lines[row] ?? "";
     const trimmed = line.trim();
-    const carried = isContinued(row);
+    const isCarried = isContinued(row);
     if (trimmed !== "" && !trimmed.startsWith("#")) {
       const indent = line.length - line.trimStart().length;
       if (indent <= defIndent) {
-        if (!carried) break;
+        if (!isCarried) break;
         pastDedent = true;
       }
-      if (!carried) statementIndent = Math.min(indent, MAX_INDENT);
     }
+    carried.push(isCarried);
     bodyLines.push(
-      pastDedent && carried
-        ? " ".repeat(statementIndent + 1) + line.slice(layout.textEnd[row])
-        : line,
+      pastDedent && isCarried ? line.slice(layout.textEnd[row]) : line,
     );
   }
   return {
     lines: bodyLines,
+    carried,
     bodyIndex,
-    endIndex: Math.max(startIndex, bodyIndex + bodyLines.length - 1),
+    endIndex: bodyIndex + bodyLines.length - 1,
   };
 }

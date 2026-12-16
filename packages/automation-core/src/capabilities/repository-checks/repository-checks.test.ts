@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { collectPythonHelperPattern } from "./cant-fail-extractors.ts";
-import { extractIndentedBlock, readPythonLayout } from "./cant-fail-python.ts";
+import { readPythonLayout } from "./cant-fail-python.ts";
 import {
   CODEPOINT_RULES,
   DEFAULT_PARALLEL_CHECK_IDS,
@@ -408,6 +408,11 @@ test("evaluateCantFailTests reads the body after a wrapped Python signature", ()
     "    ) -> None:",
     "        add(1, 2)",
     "",
+    "    def test_wrapped_exempt_on_the_closing_line(",
+    "        self,",
+    "    ) -> None:  # cant-fail-ok: smoke run",
+    "        add(1, 2)",
+    "",
     "    def test_wrapped_inert(",
     "        self,",
     "    ) -> None:",
@@ -420,7 +425,7 @@ test("evaluateCantFailTests reads the body after a wrapped Python signature", ()
     ).map((f) => `${f.kind}:${f.name}:${f.line}`),
     [
       "zero-assertion:test_wrapped_empty:20",
-      "inert-assertion:test_wrapped_inert:33",
+      "inert-assertion:test_wrapped_inert:38",
     ],
   );
 });
@@ -590,6 +595,29 @@ def test_asserts():
 `;
   assert.deepEqual(scanPythonTest(openBracket), ["zero-assertion:test_open:1"]);
 
+  const hiddenBrackets = `def test_open():
+    run(f"{"("}")
+
+def test_asserts():
+    assert run() == 1
+
+def test_close():
+    run(f"{")"}")
+`;
+  assert.deepEqual(scanPythonTest(hiddenBrackets), [
+    "zero-assertion:test_open:1",
+    "zero-assertion:test_close:7",
+  ]);
+
+  const openToTheEnd = `def test_open():
+    run(f"{"("}")
+
+assert VERSION == 1
+`;
+  assert.deepEqual(scanPythonTest(openToTheEnd), [
+    "zero-assertion:test_open:1",
+  ]);
+
   const reusedQuotes = `def test_first():
     run(f"{"it's ("}")
 
@@ -640,10 +668,18 @@ def test_dedented_list():
 1,
 ]
         assert run(y)
+
+def test_text_at_the_same_indent():
+    if ready():
+        text = run("""
+    x
+    """)
+        assert text == 1
 `;
   assert.deepEqual(scanPythonTest(onlyInsideAnIf), [
     "conditional-assertion:test_dedented_text:1",
     "conditional-assertion:test_dedented_list:8",
+    "conditional-assertion:test_text_at_the_same_indent:15",
   ]);
 
   const assertionsInText = `def check(value):
@@ -691,16 +727,4 @@ test("collectPythonHelperPattern reads a file of reopened strings in linear time
   });
   collectPythonHelperPattern(readPythonLayout(counted), /\bassert\b/u);
   assert.ok(reads <= 6 * lines.length, `${String(reads)} line reads`);
-});
-
-test("extractIndentedBlock doesn't repeat a huge indent on every line", () => {
-  const lines = [
-    "def test_a():",
-    `${" ".repeat(10_000)}run([`,
-    ...Array.from({ length: 1_000 }, () => "1,"),
-    "])",
-  ];
-  const block = extractIndentedBlock(readPythonLayout(lines), 0, 0);
-  assert.equal(block.lines.length, lines.length - 1);
-  assert.ok(block.lines.join("").length < 300_000);
 });
