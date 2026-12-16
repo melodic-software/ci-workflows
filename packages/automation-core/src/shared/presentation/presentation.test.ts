@@ -353,7 +353,10 @@ test("sanitizeBoundedWorkItemComment cuts long text between whole characters", (
   }
 });
 
-/** CPU time instead of elapsed time, which grows when the machine is busy. */
+/**
+ * CPU time of this thread, which a busy machine doesn't inflate as it does elapsed
+ * time. Work on other threads or time spent waiting doesn't count.
+ */
 function cpuMsOf(run: () => void): number {
   const before = process.threadCpuUsage();
   run();
