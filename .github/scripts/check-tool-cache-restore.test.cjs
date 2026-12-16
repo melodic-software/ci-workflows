@@ -1,0 +1,82 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const action = parseWorkflow(
+  fs.readFileSync(
+    path.join(
+      __dirname,
+      "..",
+      "actions",
+      "setup-check-tool-cache",
+      "action.yml",
+    ),
+    "utf8",
+  ),
+);
+
+function runs(stepName, context) {
+  const step = action.runs.steps.find((s) => s.name === stepName);
+  const expression = String(step.if)
+    .replace(/^\$\{\{|\}\}$/gu, "")
+    .replace(
+      "format('refs/heads/{0}', github.event.repository.default_branch)",
+      JSON.stringify(`refs/heads/${context.defaultBranch}`),
+    )
+    .replace(/inputs\.mode/gu, JSON.stringify(context.mode))
+    .replace(/inputs\.cache-key/gu, JSON.stringify("key"))
+    .replace(/inputs\.cache-hit/gu, JSON.stringify("false"))
+    .replace(/github\.event_name/gu, JSON.stringify(context.event))
+    .replace(/github\.ref\b/gu, JSON.stringify(context.ref))
+    .replaceAll("==", "===")
+    .replaceAll("!===", "!==")
+    .replaceAll("'", '"');
+  assert.match(expression, /^[\s"a-z0-9/_=!&|()-]+$/u, expression);
+  return Function(`return Boolean(${expression});`)();
+}
+
+const RESTORE = "Restore shared check tool cache";
+const SAVE = "Save shared check tool cache";
+const restore = (event, ref) =>
+  runs(RESTORE, { mode: "restore", event, ref, defaultBranch: "main" });
+const save = (event, ref) =>
+  runs(SAVE, { mode: "save", event, ref, defaultBranch: "main" });
+
+test("the shared tool cache is restored only on the default branch or a schedule", () => {
+  assert.equal(restore("push", "refs/heads/main"), true);
+  assert.equal(restore("schedule", "refs/heads/main"), true);
+  assert.equal(restore("workflow_dispatch", "refs/heads/main"), true);
+  assert.equal(restore("pull_request", "refs/pull/7/merge"), false);
+  assert.equal(restore("pull_request_target", "refs/heads/main"), false);
+  assert.equal(
+    restore("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"),
+    false,
+  );
+  assert.equal(restore("push", "refs/heads/feature"), false);
+  assert.equal(restore("workflow_dispatch", "refs/heads/feature"), false);
+});
+
+test("the shared tool cache is saved only on the default branch or a schedule", () => {
+  assert.equal(save("push", "refs/heads/main"), true);
+  assert.equal(save("schedule", "refs/heads/main"), true);
+  assert.equal(save("pull_request", "refs/pull/7/merge"), false);
+  assert.equal(save("pull_request_target", "refs/heads/main"), false);
+  assert.equal(save("push", "refs/heads/feature"), false);
+});
+
+test("save mode never restores", () => {
+  assert.equal(
+    runs(RESTORE, {
+      mode: "save",
+      event: "push",
+      ref: "refs/heads/main",
+      defaultBranch: "main",
+    }),
+    false,
+  );
+});
