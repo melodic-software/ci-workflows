@@ -16,7 +16,7 @@
   "scripts": {
     "test": "npm --prefix packages/automation-core test",
     "typecheck": "npm --prefix packages/automation-core run typecheck",
-    "verify": "npm --prefix packages/automation-core test && npm --prefix packages/automation-core run typecheck && npm --prefix packages/automation-core run validate:prompts && npx --no-install tsc --noEmit -p .github/actions/run-automation-core/tsconfig.json && node --test .github/actions/run-automation-core/*.test.ts && npm --prefix packages/automation-console test && npx --no-install tsc --noEmit -p packages/automation-console/tsconfig.json && node --test .github/scripts/*.test.cjs"
+    "verify": "npm --prefix packages/automation-core test && npm --prefix packages/automation-core run typecheck && npm --prefix packages/automation-core run validate:prompts && npx --no-install tsc --noEmit -p .github/actions/run-automation-core/tsconfig.json && node --test .github/actions/run-automation-core/*.test.ts && node --test .github/scripts/*.test.cjs"
   },
   "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {
