@@ -4,252 +4,47 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
-function classFromStatus(status) {
-  if (status === 401 || status === 402 || status === 403) return "auth";
-  if (status === 429) return "rate-limit";
-  if (status >= 500 && status < 600) return "overloaded";
-  return "other";
-}
-
-const ERROR_TYPE_ALLOWLIST = [
-  ["authentication_error", "auth"],
-  ["billing_error", "auth"],
-  ["permission_error", "auth"],
-  ["rate_limit_error", "rate-limit"],
-  ["overloaded_error", "overloaded"],
-  ["timeout_error", "overloaded"],
-  ["api_error", "overloaded"],
-];
-
-function matchErrorType(text) {
-  for (const [errorType, failureClass] of ERROR_TYPE_ALLOWLIST) {
-    if (text.includes(`"type":"${errorType}"`)) {
-      return { errorType, failureClass };
-    }
-  }
-  return { errorType: null, failureClass: "other" };
-}
-
-function toStringLikeJq(value) {
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-const resultOf = (messages) =>
-  messages.findLast((message) => message?.type === "result");
-
-const isoSeconds = (date) =>
-  Number.isNaN(date.getTime())
-    ? null
-    : date.toISOString().replace(/\.000Z$/u, "Z");
-
-function present(entries) {
-  const kept = entries.filter(([, value]) => value !== null);
-  return kept.length > 0 ? Object.fromEntries(kept) : null;
-}
-
-function readMessages(executionFilePath) {
-  if (!executionFilePath || !fs.existsSync(executionFilePath)) return null;
+function loadExecutionClassifier() {
   try {
-    const parsed = JSON.parse(fs.readFileSync(executionFilePath, "utf8"));
-    return Array.isArray(parsed) ? parsed : null;
-  } catch {
-    return null;
+    return require("#automation-core/execution-classifier");
+  } catch (error) {
+    if (
+      error?.code !== "ERR_PACKAGE_IMPORT_NOT_DEFINED" &&
+      error?.code !== "MODULE_NOT_FOUND"
+    ) {
+      throw error;
+    }
+    let current = __dirname;
+    for (let depth = 0; depth < 6; depth += 1) {
+      const candidate = path.join(
+        current,
+        "packages",
+        "automation-core",
+        "src",
+        "shared",
+        "agent-execution",
+        "execution-classifier.mts",
+      );
+      if (fs.existsSync(candidate)) return require(candidate);
+      const parent = path.dirname(current);
+      if (parent === current) break;
+      current = parent;
+    }
+    throw error;
   }
 }
 
-const CREDIT_STOP_STATUSES = new Set([400, 402, 429]);
-const CREDIT_STOP_ERRORS = new Set([
-  "billing_error",
-  "rate_limit",
-  "invalid_request",
-]);
-const CREDIT_STOP_PHRASES = [
-  /credit balance is too low/iu,
-  /you have reached your specified (?:workspace )?api usage limits/iu,
-  /you have reached your api usage limits/iu,
-  /enforced_spend_limit_reached/u,
-];
-const REGAIN_ACCESS =
-  /regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}):(\d{2}) UTC/u;
-
-function cliOnlyRun(messages) {
-  const result = resultOf(messages);
-  if (result?.is_error !== true) return null;
-  const assistants = messages.filter((m) => m?.type === "assistant");
-  const content = assistants.flatMap((m) =>
-    Array.isArray(m.message?.content) ? m.message.content : [],
-  );
-  if (content.some((block) => block?.type === "tool_use")) return null;
-  if (assistants.some((m) => typeof m.error !== "string")) return null;
-  const outputTokens = result.usage?.output_tokens;
-  if (outputTokens !== undefined && outputTokens !== 0) return null;
-  return { result, assistants, content };
-}
-
-function cliOnlyText({ result, content }) {
-  return [
-    typeof result.result === "string" ? result.result : "",
-    ...(Array.isArray(result.errors) ? result.errors : []).map(toStringLikeJq),
-    ...content
-      .filter((block) => block?.type === "text")
-      .map((block) => String(block.text ?? "")),
-  ].join("\n");
-}
-
-function creditStopText(messages) {
-  const run = cliOnlyRun(messages);
-  if (run === null) return null;
-  const { result, assistants } = run;
-  const status = result.api_error_status;
-  if (status === 403 || assistants.some((m) => m.api_error_status === 403)) {
-    return null;
-  }
-  const statusMatches =
-    typeof status === "number" && CREDIT_STOP_STATUSES.has(status);
-  const errorMatches = assistants.some((m) => CREDIT_STOP_ERRORS.has(m.error));
-  if (!statusMatches && !errorMatches) return null;
-  const text = cliOnlyText(run);
-  return CREDIT_STOP_PHRASES.some((phrase) => phrase.test(text)) ? text : null;
-}
-
-function isCreditStop(messages, { exitCode = null } = {}) {
-  if (!Array.isArray(messages) || exitCode === 0) return false;
-  return creditStopText(messages) !== null;
-}
-
-function creditStopResetsAt(messages) {
-  const text = Array.isArray(messages) ? creditStopText(messages) : null;
-  const match = text?.match(REGAIN_ACCESS);
-  return match
-    ? isoSeconds(new Date(`${match[1]}T${match[2]}:${match[3]}:00Z`))
-    : null;
-}
-
-function apiErrorFacts(messages) {
-  const run = Array.isArray(messages) ? cliOnlyRun(messages) : null;
-  const none = { errorType: null, errorCode: null, requestId: null };
-  if (run === null) return none;
-  const text = cliOnlyText(run);
-  const match = (pattern) => text.match(pattern)?.[1] ?? null;
-  return {
-    errorType: match(/"error":\{"type":"([a-z_]{1,40})"/u),
-    errorCode: match(/"error_code":"([a-z0-9_]{1,64})"/u),
-    requestId: match(/\b(req_[A-Za-z0-9]{8,64})\b/u),
-  };
-}
-
-const DENIAL_TEXTS = [
-  /^This command requires approval$/u,
-  /^Permission to use Bash (?:with command [\s\S]* )?has been denied\b/u,
-];
-const FAILED_SHELL_MIN_CALLS = 3;
-function resultText(block) {
-  if (typeof block.content === "string") return block.content;
-  return (Array.isArray(block.content) ? block.content : [])
-    .map((part) => (part?.type === "text" ? String(part.text ?? "") : ""))
-    .join("\n");
-}
-function failedShellCalls(messages, minCalls = FAILED_SHELL_MIN_CALLS) {
-  if (!Array.isArray(messages)) return 0;
-  const blocks = (type) =>
-    messages
-      .flatMap((m) =>
-        Array.isArray(m?.message?.content) ? m.message.content : [],
-      )
-      .filter((block) => block?.type === type);
-  const result = resultOf(messages);
-  const denied = new Set(
-    (Array.isArray(result?.permission_denials)
-      ? result.permission_denials
-      : []
-    ).map((denial) => denial?.tool_use_id),
-  );
-  const shellIds = new Set(
-    blocks("tool_use")
-      .filter((block) => block.name === "Bash" && !denied.has(block.id))
-      .map((block) => block.id),
-  );
-  const results = blocks("tool_result").filter(
-    (block) =>
-      shellIds.has(block.tool_use_id) &&
-      !DENIAL_TEXTS.some((pattern) => pattern.test(resultText(block))),
-  );
-  return results.length >= Math.max(1, minCalls) &&
-    results.every((block) => block.is_error === true)
-    ? results.length
-    : 0;
-}
-
-function classifyExecutionFile(
-  executionFilePath,
-  {
-    timedOut = false,
-    maxTurns = "",
-    installFailed = false,
-    detectCreditStop = false,
-    exitCode = null,
-  } = {},
-) {
-  const fallbackClass = timedOut ? "timeout" : "other";
-  if (!executionFilePath || !fs.existsSync(executionFilePath)) {
-    return {
-      reviewDetail: "(no execution file was produced)",
-      failureClass: timedOut
-        ? "timeout"
-        : installFailed
-          ? "install-failed"
-          : "no-execution",
-    };
-  }
-
-  const messages = readMessages(executionFilePath);
-  const last = messages?.at(-1);
-  if (last === undefined || last === null) {
-    return {
-      reviewDetail: "(execution file present but unparsable)",
-      failureClass: fallbackClass,
-    };
-  }
-
-  const status = last.api_error_status;
-  let failureClass;
-  let errorType = null;
-  if (timedOut) {
-    failureClass = "timeout";
-  } else if (detectCreditStop && isCreditStop(messages, { exitCode })) {
-    failureClass = "credit-stop";
-  } else if (typeof status === "number") {
-    failureClass = classFromStatus(status);
-  } else if (
-    last.subtype === "error_max_turns" ||
-    (last.subtype === "success" &&
-      /^\d{1,6}$/u.test(maxTurns) &&
-      Number.isInteger(last.num_turns) &&
-      last.num_turns > Number(maxTurns))
-  ) {
-    failureClass = "max-turns";
-  } else {
-    const text = (Array.isArray(last.errors) ? last.errors : [])
-      .map(toStringLikeJq)
-      .join("\n");
-    const matched = matchErrorType(text);
-    failureClass = matched.failureClass;
-    errorType = matched.errorType;
-  }
-
-  const projection = {
-    subtype: last.subtype ?? null,
-    is_error: last.is_error ?? null,
-    num_turns: last.num_turns ?? null,
-    duration_ms: last.duration_ms ?? null,
-    total_cost_usd: last.total_cost_usd ?? null,
-    api_error_status: status ?? null,
-    error_type: errorType,
-    class: failureClass,
-  };
-
-  return { reviewDetail: JSON.stringify(projection), failureClass };
-}
+const {
+  apiErrorFacts,
+  classifyExecutionFile,
+  creditStopResetsAt,
+  failedShellCalls,
+  isCreditStop,
+  isoSeconds,
+  present,
+  readMessages,
+  resultOf,
+} = loadExecutionClassifier();
 
 const CREDENTIAL_PATTERN = /^[A-Z][A-Z0-9_]{0,99}$/u;
 const MODEL_PATTERN = /^[\w.:@[\]-]{1,100}$/u;

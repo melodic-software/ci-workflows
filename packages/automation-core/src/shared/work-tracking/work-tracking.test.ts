@@ -76,7 +76,7 @@ test("actor trust filters untrusted comments and reads canonical triage sticky m
   const selected = selectWorkItemComments(comments);
   assert.equal(selected.length, 2);
   assert.equal(selected[0]?.authorLogin, "github-actions[bot]");
-  assert.match(selected[1]?.sanitizedBody ?? "", /@\u200Breviewer/);
+  assert.match(selected[1]?.sanitizedBody ?? "", /ping @reviewer/);
   assert.ok(!(selected[1]?.sanitizedBody ?? "").includes("\u202E"));
 
   const triage = findTrustedTriageComment(comments);

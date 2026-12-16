@@ -103,6 +103,11 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: pull-request-unblocking-${{ inputs.pr-number }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   resolve-unblock:
     name: Resolve Unblock

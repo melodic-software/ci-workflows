@@ -122,6 +122,36 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
   }
 });
 
+test("review-pull-request.yml gives each review stage its own turn cap", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/review-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  const { outputs, steps } = jobs["resolve-pr-context"];
+  const configs = JSON.parse(
+    steps.find(({ id }) => id === "stage-configs").with["payload-json"],
+  );
+  for (const [jobId, prefix, stage] of [
+    ["review-code", "code", "code-review"],
+    ["review-security", "sec", "security-review"],
+    ["verify-spec", "spec", "spec-verify"],
+  ]) {
+    assert.equal(configs.find(({ id }) => id === prefix).stage, stage);
+    assert.equal(
+      jobs[jobId].with["max-turns"],
+      `\${{ needs.resolve-pr-context.outputs.${prefix}-max-turns }}`,
+    );
+    assert.ok(
+      outputs[`${prefix}-max-turns`].includes(
+        `.results.${prefix}.outputs['max-turns']`,
+      ),
+      prefix,
+    );
+  }
+});
+
 async function fetchMetaWithClosingIssues(
   t,
   graphql,

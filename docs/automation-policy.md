@@ -46,7 +46,7 @@ All lane execution obeys single-source switch precedence in `standards/component
 - **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip).
 - **Split Runners & $0 Extra Spend**: Private-repo self-hosted `agent-runner` pools remain mandatory for agent execution (`check-hosted-runners`), paired with hosted or caller-selected `control-runner` jobs for coordination and publishing.
 - **Zero-LLM Strictness**: `admit-work-items.yml` and `analyze-telemetry.yml` accept zero model credentials (`allowedSecrets: {}`) and perform zero reasoning calls.
-- **Subscription First**: Agent stages consume subscription OAuth credentials (`CLAUDE_CODE_OAUTH_TOKEN`) or BYO `AGENT_CREDENTIAL` first; metered API keys activate only when `METERED_API_KEYS_ENABLED` is `true`.
+- **Subscription First**: Agent stages consume subscription OAuth credentials (`CLAUDE_CODE_OAUTH_TOKEN`) or BYO `AGENT_CREDENTIAL` first; metered API keys activate only when `METERED_API_KEYS_ENABLED` is `true`. A metered Claude run whose caller passed no API key uses the subscription token it was passed.
 
 ## 5. Artifact Retention & Presentation
 
