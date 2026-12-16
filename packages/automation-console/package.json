@@ -7,26 +7,24 @@
   "engines": {
     "node": ">=24.0.0"
   },
-  "dependencies": {
-    "@melodic-software/automation-core": "0.1.0"
-  },
+  "dependencies": {},
   "bin": {
     "automation-console": "./bin/automation-console.mjs"
   },
   "exports": {
     ".": "./src/cli.ts",
-    "./watch-pr": "./src/slices/watch-pr/index.mjs",
-    "./status": "./src/slices/status/index.mjs",
-    "./bottlenecks": "./src/slices/bottlenecks/index.mjs",
-    "./dashboard": "./src/slices/dashboard/index.mjs",
-    "./trace": "./src/slices/trace/index.mjs",
-    "./worktree-audit": "./src/slices/worktree-audit/index.mjs",
-    "./daemon": "./src/slices/daemon/index.mjs",
-    "./web-ui": "./src/slices/web-ui/index.mjs"
+    "./watch-pr": "./src/slices/watch-pr/index.ts",
+    "./status": "./src/slices/status/index.ts",
+    "./bottlenecks": "./src/slices/bottlenecks/index.ts",
+    "./dashboard": "./src/slices/dashboard/index.ts",
+    "./trace": "./src/slices/trace/index.ts",
+    "./worktree-audit": "./src/slices/worktree-audit/index.ts",
+    "./daemon": "./src/slices/daemon/index.ts",
+    "./web-ui": "./src/slices/web-ui/index.ts"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs test/*.test.ts src/*.test.mjs src/slices/*/*.test.mjs",
+    "test": "node --test 'test/*.test.ts' 'src/*.test.ts' 'src/shared/*/*.test.ts' 'src/slices/*/*.test.ts'",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "verify": "node scripts/verify-live.mjs"
+    "verify": "node scripts/verify-live.ts"
   }
 }

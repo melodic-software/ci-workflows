@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/telemetry-summary.schema.json",
+  "title": "Telemetry Summary v1 (telemetry-summary.v1.json)",
+  "description": "Immutable zero-LLM deterministic DORA, Rework, per-stage KPI, and remediation summary emitted by analyze-telemetry.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generatedAt",
+    "repository",
+    "window",
+    "totals",
+    "dora",
+    "rework",
+    "stages",
+    "remediations"
+  ],
+  "properties": {
+    "$schema": { "type": "string", "format": "uri" },
+    "schemaVersion": { "const": 1 },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "repository": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "traceparent": {
+      "type": "string",
+      "pattern": "^(?:|00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2})$"
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startIso", "endIso", "lookbackDays", "runsAnalyzed"],
+      "properties": {
+        "startIso": { "type": "string", "format": "date-time" },
+        "endIso": { "type": "string", "format": "date-time" },
+        "lookbackDays": { "type": "integer", "minimum": 1 },
+        "runsAnalyzed": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "runsTotal",
+        "passCount",
+        "failCount",
+        "skipCount",
+        "holdCount",
+        "p95DurationMs",
+        "totalCostUsd",
+        "totalInputTokens",
+        "totalOutputTokens",
+        "totalCacheReadTokens",
+        "cacheHitRatio",
+        "quotaEventsTotal",
+        "rateLimitStopsTotal"
+      ],
+      "properties": {
+        "runsTotal": { "type": "integer", "minimum": 0 },
+        "passCount": { "type": "integer", "minimum": 0 },
+        "failCount": { "type": "integer", "minimum": 0 },
+        "skipCount": { "type": "integer", "minimum": 0 },
+        "holdCount": { "type": "integer", "minimum": 0 },
+        "p95DurationMs": { "type": "number", "minimum": 0 },
+        "totalCostUsd": { "type": "number", "minimum": 0 },
+        "totalInputTokens": { "type": "integer", "minimum": 0 },
+        "totalOutputTokens": { "type": "integer", "minimum": 0 },
+        "totalCacheReadTokens": { "type": "integer", "minimum": 0 },
+        "cacheHitRatio": { "type": "number", "minimum": 0, "maximum": 1 },
+        "quotaEventsTotal": { "type": "integer", "minimum": 0 },
+        "rateLimitStopsTotal": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "dora": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mergedDeployments",
+        "deploymentFrequencyPerDay",
+        "leadTimeMedianMs",
+        "changeFailureRate",
+        "mttrMedianMs"
+      ],
+      "properties": {
+        "mergedDeployments": { "type": "integer", "minimum": 0 },
+        "deploymentFrequencyPerDay": { "type": "number", "minimum": 0 },
+        "leadTimeMedianMs": { "type": "number", "minimum": 0 },
+        "changeFailureRate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "mttrMedianMs": { "type": "number", "minimum": 0 }
+      }
+    },
+    "rework": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reworkRate", "unblockAttemptsTotal", "fixupCommitsTotal"],
+      "properties": {
+        "reworkRate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "unblockAttemptsTotal": { "type": "integer", "minimum": 0 },
+        "fixupCommitsTotal": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "stages": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/stageKpi" }
+    },
+    "remediations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/remediationRecommendation" }
+    }
+  },
+  "$defs": {
+    "remediationKind": {
+      "type": "string",
+      "enum": [
+        "deterministic-check",
+        "regression-test",
+        "harness-fix",
+        "skill-edit",
+        "human-policy"
+      ]
+    },
+    "stageKpi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stageId",
+        "runsTotal",
+        "passCount",
+        "failCount",
+        "skipCount",
+        "holdCount",
+        "failureRate",
+        "p95DurationMs",
+        "totalCostUsd",
+        "totalInputTokens",
+        "totalOutputTokens",
+        "totalCacheReadTokens",
+        "quotaStops",
+        "authStops",
+        "maxTurnsStops",
+        "timeoutStops"
+      ],
+      "properties": {
+        "stageId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "runsTotal": { "type": "integer", "minimum": 0 },
+        "passCount": { "type": "integer", "minimum": 0 },
+        "failCount": { "type": "integer", "minimum": 0 },
+        "skipCount": { "type": "integer", "minimum": 0 },
+        "holdCount": { "type": "integer", "minimum": 0 },
+        "failureRate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "p95DurationMs": { "type": "number", "minimum": 0 },
+        "totalCostUsd": { "type": "number", "minimum": 0 },
+        "totalInputTokens": { "type": "integer", "minimum": 0 },
+        "totalOutputTokens": { "type": "integer", "minimum": 0 },
+        "totalCacheReadTokens": { "type": "integer", "minimum": 0 },
+        "quotaStops": { "type": "integer", "minimum": 0 },
+        "authStops": { "type": "integer", "minimum": 0 },
+        "maxTurnsStops": { "type": "integer", "minimum": 0 },
+        "timeoutStops": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "remediationRecommendation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "stageId",
+        "remediationKind",
+        "severity",
+        "triggerMetric",
+        "observedValue",
+        "thresholdValue",
+        "summary"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "stageId": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "remediationKind": { "$ref": "#/$defs/remediationKind" },
+        "severity": { "enum": ["critical", "high", "medium", "low"] },
+        "triggerMetric": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "observedValue": { "type": "number" },
+        "thresholdValue": { "type": "number" },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    }
+  }
+}

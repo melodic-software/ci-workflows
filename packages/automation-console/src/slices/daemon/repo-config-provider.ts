@@ -8,7 +8,7 @@ import {
   DEFAULT_CONFIG_PATH,
   loadConfig,
   type ResolvedAutomationConfig,
-} from "@melodic-software/automation-core/config";
+} from "../../shared/contracts/index.ts";
 import type {
   MonitoredRepoConfig,
   RepoConventionSummary,
