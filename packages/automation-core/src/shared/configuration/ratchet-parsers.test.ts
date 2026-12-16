@@ -30,6 +30,16 @@ test("checks.ratchets.maxWorkflowInputsByFile rejects a non-integer limit", () =
       loadConfigStrict({
         schemaVersion: 1,
         checks: {
+          ratchets: { maxWorkflowInputsByFile: { [MERGE_WORKFLOW]: 0 } },
+        },
+      }),
+    /checks\.ratchets\.maxWorkflowInputsByFile/u,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: {
           ratchets: {
             maxWorkflowInputsByFile: { [MERGE_WORKFLOW]: 13.5 },
           },
@@ -47,4 +57,25 @@ test("checks.ratchets.maxWorkflowInputsByFile rejects a non-integer limit", () =
       }),
     /checks\.ratchets\.maxWorkflowInputsByFile/u,
   );
+});
+
+test("checks.ratchets.maxWorkflowInputsByFile rejects keys that are not repo-relative workflow paths", () => {
+  for (const key of [
+    `./${MERGE_WORKFLOW}`,
+    ".github\\workflows\\merge-pull-request.yml",
+    ".github/actions/reconcile-auto-merge/action.yml",
+    ".github/workflows/nested/merge.yml",
+  ]) {
+    assert.throws(
+      () =>
+        loadConfigStrict({
+          schemaVersion: 1,
+          checks: {
+            ratchets: { maxWorkflowInputsByFile: { [key]: 13 } },
+          },
+        }),
+      /checks\.ratchets\.maxWorkflowInputsByFile/u,
+      key,
+    );
+  }
 });

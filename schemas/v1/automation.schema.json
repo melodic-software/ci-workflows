@@ -176,6 +176,7 @@
             "maxWorkflowInputs": { "type": "integer", "minimum": 0, "maximum": 50 },
             "maxWorkflowInputsByFile": {
               "type": "object",
+              "propertyNames": { "pattern": "^\\.github/workflows/[^/]+\\.ya?ml$" },
               "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 50 }
             },
             "maxActionInputs": { "type": "integer", "minimum": 0, "maximum": 50 },

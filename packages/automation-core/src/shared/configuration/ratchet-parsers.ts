@@ -11,6 +11,7 @@ import {
 } from "./validators.ts";
 
 const RATCHET_MODES = new Set<RatchetMode>(["off", "warn", "error"]);
+const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 
 function parseRatchetMode(
   raw: Readonly<Record<string, unknown>>,
@@ -84,6 +85,15 @@ function parseMaxWorkflowInputsByFile(
   }
   const limits: Record<string, number> = {};
   for (const [file, value] of Object.entries(raw)) {
+    if (!WORKFLOW_PATH_RE.test(file)) {
+      rejections.push({
+        path: `checks.ratchets.maxWorkflowInputsByFile.${file}`,
+        message:
+          "Expected a repo-relative workflow path such as .github/workflows/name.yml",
+        code: "invalid-path",
+      });
+      continue;
+    }
     if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
       rejections.push({
         path: `checks.ratchets.maxWorkflowInputsByFile.${file}`,

@@ -38,6 +38,21 @@ test("a workflow one input over its own limit is flagged against that limit", ()
   assert.equal(findings[0]?.limit, 13);
 });
 
+test("a workflow's own input limit applies when the global limit is off", () => {
+  const findings = evaluateWorkflowAndActionInputs(
+    [
+      { path: OVERRIDDEN, content: workflowWithInputs(14) },
+      { path: OTHER, content: workflowWithInputs(14) },
+    ],
+    0,
+    0,
+    { [OVERRIDDEN]: 13 },
+  );
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.file, OVERRIDDEN);
+  assert.equal(findings[0]?.limit, 13);
+});
+
 test("workflows without their own limit keep the global input limit", () => {
   const findings = evaluateWorkflowAndActionInputs(
     [
