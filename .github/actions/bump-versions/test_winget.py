@@ -1,4 +1,4 @@
-"""Unit tests for the winget-pkgs source: releases, rate limits, deferred outcomes and changed manifests."""
+"""Unit tests for the winget-pkgs source: manifests, rate limits, deferred outcomes and manifest changes."""
 
 from __future__ import annotations
 
@@ -21,20 +21,19 @@ from unittest import mock
 import pins
 import runtime
 import sources
-from sources import (
-    winget_pkgs,
-)
-from test_bump import (
-    DISARMED,
-    EACH_YAML,
-    NOW,
-    POLICY,
-    WINGET,
-    Response,
-    bump,
-    init_temp_git_repo,
-)
+from sources import winget_pkgs
+from test_bump import DISARMED, NOW, POLICY, SCRIPT, bump, init_temp_git_repo
 
+WINGET = SCRIPT.parent / "fixtures" / "winget"
+EACH_YAML: dict[str, Any] = {
+    "file": str(WINGET / "records.yaml"),
+    "each": ".packages.windows.winget",
+    "key": "id",
+    "version": "version",
+    "source": {"type": "winget-pkgs"},
+    "group": "winget-user",
+}
+"""The winget records fixture as an each: entry (test_each.EachTest)."""
 JQ = {"type": "winget-pkgs", "package": "jqlang.jq"}
 JQ_182_DATE = dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC)
 JQ_182_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.2/16cd"
@@ -99,6 +98,7 @@ def winget_api(path: str, **_kwargs: Any) -> tuple[int, dict[str, str], str]:
 
 
 REAL_RUN_RAW = runtime.run_raw
+Response = tuple[int, dict[str, str], str]
 
 
 def gh_include(respond: Any) -> Any:

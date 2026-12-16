@@ -133,7 +133,6 @@ jobs:
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -271,7 +270,6 @@ jobs:
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
       harness: ${{ needs.resolve-config.outputs.harness }}
       provider: ${{ needs.resolve-config.outputs.provider }}
-      adapter-command: ${{ needs.resolve-config.outputs.adapter-command }}
       block-outside-reads: ${{ inputs.block-outside-reads }}
       plugin-dirs: ${{ inputs.plugin-dirs }}
       checkout-ref: ${{ github.sha }}

@@ -764,3 +764,80 @@ test("biome resolves a new test file's imports from the dependencies of the pack
     fs.rmSync(workDir, { recursive: true, force: true });
   }
 });
+
+test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and detectResults skips", () => {
+  const { dir } = createGitFixture({
+    "README.md": "# fixture\n",
+    Dockerfile: "FROM alpine:3.20\n",
+    "app.py": "x = 1\n",
+    "cfg.yaml": "a: 1\n",
+    "cfg.toml": "a = 1\n",
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      checks: {
+        staticAnalysis: {
+          mode: "advisory",
+          tools: {
+            ty: { enabled: false },
+            tombi: { mode: "enforcing" },
+          },
+        },
+      },
+    }),
+  });
+  try {
+    const batch = runStaticAnalysisBatch({
+      tools: ["ty", "hadolint", "yamllint", "tombi"],
+      rootDir: dir,
+      configPath: "automation.json",
+      detectResults: JSON.stringify({ hadolint: "false" }),
+    });
+    assert.equal(batch.ok, true);
+    assert.deepEqual(batch.orderedTools, ["yamllint", "tombi"]);
+    assert.equal(batch.resultsByTool.ty, undefined);
+    assert.equal(batch.resultsByTool.hadolint, undefined);
+    assert.equal(batch.resultsByTool.yamllint.mode, "advisory");
+    assert.equal(batch.resultsByTool.tombi.mode, "enforcing");
+
+    const allSkipped = runStaticAnalysisBatch({
+      tools: ["ty", "hadolint"],
+      rootDir: dir,
+      configPath: "automation.json",
+      detectResults: JSON.stringify({ hadolint: "false" }),
+    });
+    assert.equal(allSkipped.ok, true);
+    assert.deepEqual(allSkipped.orderedTools, []);
+
+    const probeOut = path.join(dir, "probe-output");
+    fs.writeFileSync(probeOut, "", "utf8");
+    const probeScript = path.join(
+      path.dirname(new URL(import.meta.url).pathname),
+      "probe-tools.sh",
+    );
+    execFileSync("bash", [probeScript], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        RUNNER_OS: "Linux",
+        RUNNER_ARCH: "X64",
+        GITHUB_OUTPUT: probeOut,
+        TOOLS_LIST: "biome,ruff,ty,hadolint,yamllint,tombi",
+        CONFIG_PATH: "automation.json",
+        DETECT_RESULTS: JSON.stringify({
+          biome: "false",
+          ruff: "false",
+          hadolint: "false",
+          yamllint: "false",
+          tombi: "false",
+        }),
+      },
+    });
+    const probeText = fs.readFileSync(probeOut, "utf8");
+    assert.match(probeText, /^needs-standards=false$/mu);
+    assert.match(probeText, /^needs-uv=false$/mu);
+    assert.match(probeText, /^needs-golangci=false$/mu);
+    assert.match(probeText, /^needs-hadolint=false$/mu);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

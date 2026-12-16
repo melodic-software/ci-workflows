@@ -56,21 +56,6 @@ def init_temp_git_repo(root: Path, files: dict[str, bytes] | None = None) -> str
     return runtime.run([*git, "rev-parse", "HEAD"]).strip()
 
 
-WINGET = SCRIPT.parent / "fixtures" / "winget"
-EACH_YAML: dict[str, Any] = {
-    "file": str(WINGET / "records.yaml"),
-    "each": ".packages.windows.winget",
-    "key": "id",
-    "version": "version",
-    "source": {"type": "winget-pkgs"},
-    "group": "winget-user",
-}
-"""The winget records fixture as an each: entry (test_each.EachTest)."""
-
-
-Response = tuple[int, dict[str, str], str]
-
-
 class VersionClassTest(unittest.TestCase):
     def test_parse_rejects_prereleases(self) -> None:
         self.assertEqual(bump.parse_version("2.15.1"), (2, 15, 1))
