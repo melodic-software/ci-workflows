@@ -113,7 +113,7 @@ tools:
 
   shfmt:
     class: third-party
-    line: major
+    line: minor
     file: .github/actions/shfmt/action.yml
     version: .inputs.version.default
     source: {type: github-release, repo: mvdan/sh, tagPrefix: v}
