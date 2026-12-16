@@ -9,6 +9,7 @@ import {
   buildUnblockPrompt,
   type CheckRunIR,
   evaluateUnblockEligibility,
+  formatUnblockRoundMarker,
   hasHumanHoldLabel,
   type MergeableState,
   normalizeFailingChecks,
@@ -157,10 +158,12 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       )
     : [];
   const markerLookup = parseLatestUnblockMarker(commentBodies);
-  const priorRounds =
-    typeof payload.priorUnblockRounds === "number"
-      ? payload.priorUnblockRounds
-      : (markerLookup.attempt ?? 0);
+  const priorRounds = Math.max(
+    typeof payload.pushedUnblockRounds === "number"
+      ? payload.pushedUnblockRounds
+      : 0,
+    markerLookup.attempt ?? 0,
+  );
   const labels = toStringArray(payload.labels);
   const threads = normalizeReviewThreads(payload.unresolvedThreads);
   const snapshot: PrSnapshotIR = {
@@ -218,9 +221,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   }
 
   const nextRound = eligible ? priorRounds + 1 : priorRounds;
-  const marker = headSha
-    ? `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=${nextRound} -->`
-    : "";
+  const marker = headSha ? formatUnblockRoundMarker(headSha, nextRound) : "";
 
   const threadNotes = Array.isArray(payload.unresolvedThreads)
     ? payload.unresolvedThreads.map((t) => {

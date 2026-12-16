@@ -2,6 +2,14 @@
 set -euo pipefail
 
 : "${GITHUB_OUTPUT:?}"
+if [[ -n "${GITHUB_ENV:-}" ]]; then
+  delimiter="LANE_ENV_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  {
+    printf 'LANE_MESSAGES_FILE<<%s\n%s\n%s\n' "$delimiter" "${LANE_MESSAGES_FILE:-}" "$delimiter"
+    printf 'LANE_LEG_JOB_ID<<%s\n%s\n%s\n' "$delimiter" "${LANE_LEG_JOB_ID:-}" "$delimiter"
+    echo "LANE_RECORD=false"
+  } >>"$GITHUB_ENV"
+fi
 claude_outcome="${CLAUDE_OUTCOME:-}"
 if [[ -n "$claude_outcome" && "$claude_outcome" != "skipped" ]]; then
   effective_outcome="${claude_outcome:-failure}"

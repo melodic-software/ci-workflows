@@ -55,8 +55,10 @@ filter_machine_path_hits() {
           continue
         fi
         if [[ "$macos" -eq 1 ]]; then
-          # shellcheck disable=SC2001
-          trimmed="$(printf '%s\n' "$child" | LC_ALL=C sed 's/[^A-Za-z0-9._-]*$//')"
+          trimmed="$child"
+          while [[ "$trimmed" =~ [^A-Za-z0-9._-]$ ]]; do
+            trimmed="${trimmed%?}"
+          done
           trimmed="${trimmed%.}"
           if [[ "$trimmed" == "Shared" ]]; then
             continue
@@ -84,7 +86,10 @@ run_check() {
     exit 1
   fi
   if [[ -n "$matches" ]]; then
-    filtered="$(filter_machine_path_hits "$pattern" <<<"$matches")"
+    filtered="$(
+      set -e
+      filter_machine_path_hits "$pattern" <<<"$matches"
+    )"
     if [[ -n "$filtered" ]]; then
       echo "Machine-specific path detected (${label}):" >&2
       printf '%s\n' "$filtered" | head -20 >&2 || true

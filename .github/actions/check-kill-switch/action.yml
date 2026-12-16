@@ -1,0 +1,62 @@
+name: Check Kill Switch
+description: >-
+  Evaluate fail-closed organization and repository automation switches together
+  with an optional named stage or feature switch and trusted-trigger verdict.
+
+inputs:
+  gate-proceed:
+    description: Upstream trusted-trigger proceed boolean string (`true` or `false`).
+    required: false
+    default: 'true'
+  gate-reason:
+    description: Upstream trusted-trigger verdict reason (`ok`, `untrusted-actor`, etc.).
+    required: false
+    default: ok
+  org-enabled:
+    description: Value of `vars.AUTOMATION_LANES_ENABLED` (fail-closed; must equal `true`).
+    required: true
+  repo-enabled:
+    description: Value of `vars.AUTOMATION_LANES_REPO_ENABLED` (fail-closed; must equal `true`).
+    required: true
+  switch-name:
+    description: Optional uppercase switch variable name to evaluate (`*_ENABLED` opt-in, otherwise opt-out).
+    required: false
+    default: ''
+  switch-value:
+    description: Value of `vars[switch-name]` for the optional named switch.
+    required: false
+    default: ''
+  switch-expected-value:
+    description: Optional exact string value required for `switch-value`.
+    required: false
+    default: ''
+
+outputs:
+  proceed:
+    description: "`true` when trigger is trusted and all required switches permit execution."
+    value: ${{ steps.evaluate.outputs.proceed }}
+  reason:
+    description: Machine-readable gate verdict reason (`ok`, `automation-lanes-disabled`, `switch-disabled`, or upstream reason).
+    value: ${{ steps.evaluate.outputs.reason }}
+  switch-enabled:
+    description: "`true` when organization, repository, and named switches permit execution."
+    value: ${{ steps.evaluate.outputs.switch-enabled }}
+  trigger-trusted:
+    description: "`true` when upstream trigger verification succeeded, independent of kill switches."
+    value: ${{ steps.evaluate.outputs.trigger-trusted }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate automation switches
+      id: evaluate
+      shell: bash
+      env:
+        GATE_PROCEED: ${{ inputs.gate-proceed }}
+        GATE_REASON: ${{ inputs.gate-reason }}
+        ORG_ON: ${{ inputs.org-enabled }}
+        REPO_ON: ${{ inputs.repo-enabled }}
+        SWITCH_NAME: ${{ inputs.switch-name }}
+        NAMED_VAR: ${{ inputs.switch-value }}
+        SWITCH_EXPECTED: ${{ inputs.switch-expected-value }}
+      run: bash "$GITHUB_ACTION_PATH/evaluate.sh"

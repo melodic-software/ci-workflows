@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 BASE_SHA="${BASE_SHA:-}"
 CONFIG="${CONFIG:-}"

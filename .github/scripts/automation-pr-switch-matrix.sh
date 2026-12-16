@@ -7,7 +7,7 @@ if [[ "${METERED_ON:-}" == "true" ]]; then
 fi
 
 automation_off="true"
-if [[ "${ORG_ON:-}" == "true" && (-z "${REPO_ON:-}" || "${REPO_ON:-}" == "true") ]]; then
+if [[ "${ORG_ON:-}" == "true" && "${REPO_ON:-}" == "true" ]]; then
   automation_off="false"
 fi
 

@@ -113,6 +113,7 @@ runs:
         VERIFY_HOLD: ${{ inputs.verify-hold }}
         MERGE_ENABLED: ${{ inputs.merge-enabled }}
         IS_DRAFT: ${{ inputs.is-draft }}
+        BASE_REF: ${{ inputs.base-ref }}
         PAYLOAD_FILE: ${{ runner.temp }}/auto-merge-payload.json
       with:
         github-token: ${{ inputs.token }}

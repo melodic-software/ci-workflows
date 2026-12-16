@@ -1,0 +1,443 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { flattenSteps } = require("./verify-actions-lock.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
+const MINT_TOKEN = `\${{ steps.mint.outputs.token || github.token }}`;
+
+const SPLITS = [
+  {
+    file: "unblock-pull-request.yml",
+    agent: "unblock-pr",
+    push: "push-unblock",
+    publish: "publish-unblock",
+    pushActivity: "unblock",
+    pushIf:
+      "needs.resolve-unblock.outputs.eligible == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.structured-output-artifact != '' && needs.unblock-pr.outputs.patch-artifact != ''",
+    pushOutputs: {
+      "rejected-reason": "rejected-reason",
+      "head-sha": "head-sha",
+    },
+    expectedHead: `\${{ needs.resolve-unblock.outputs.head-sha }}`,
+    publishScripts: [
+      "unblock:reply-threads",
+      "unblock:stage-publish",
+      "unblock:publish-update",
+    ],
+  },
+  {
+    file: "tidy-code.yml",
+    agent: "tidy-code",
+    push: "push-tidying",
+    publish: "publish-tidying",
+    pushActivity: "tidy-code",
+    pushIf:
+      "needs.select-tidy-targets.outputs.should-run == 'true' && needs.tidy-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != ''",
+    pushOutputs: { branch: "branch" },
+    expectedHead: undefined,
+    publishScripts: ["tidy:publish-result"],
+  },
+  {
+    file: "simplify-code.yml",
+    agent: "simplify-code",
+    push: "push-simplification",
+    publish: "publish-simplification",
+    pushActivity: "simplify-code",
+    pushIf:
+      "needs.select-simplify-targets.outputs.should-run == 'true' && needs.simplify-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != ''",
+    pushOutputs: { branch: "branch" },
+    expectedHead: `\${{ inputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}`,
+    publishScripts: ["simplify:publish-result"],
+  },
+];
+
+function loadWorkflow(file) {
+  return parseWorkflow(fs.readFileSync(path.join(WORKFLOWS_DIR, file), "utf8"));
+}
+
+const usesAction = (name) => (step) => step.uses?.includes(`/actions/${name}`);
+
+for (const split of SPLITS) {
+  test(`${split.file} pushes in one job and writes comments and pull requests in the next`, () => {
+    const { jobs } = loadWorkflow(split.file);
+    const push = jobs[split.push];
+    const publish = jobs[split.publish];
+    assert.ok(push, split.push);
+    assert.ok(publish.needs.includes(split.push));
+
+    const activity = (job) =>
+      job.steps.filter(usesAction("request-lane-token")).map((s) => s.with);
+    assert.deepEqual(
+      activity(push).map((w) => w.activity),
+      [split.pushActivity],
+    );
+    assert.deepEqual(
+      activity(publish).map((w) => w.activity),
+      ["open-pr"],
+    );
+    assert.equal(activity(push)[0].lane, activity(publish)[0].lane);
+    assert.equal(
+      activity(push)[0]["pr-number"],
+      activity(publish)[0]["pr-number"],
+    );
+
+    assert.equal(
+      push.steps.filter(usesAction("publish-verified-commit")).length,
+      1,
+    );
+    assert.ok(!publish.steps.some(usesAction("publish-verified-commit")));
+
+    const scripts = publish.steps
+      .filter((step) => step.with?.["github-token"])
+      .map((step) => {
+        assert.equal(step.with["github-token"], MINT_TOKEN, step.name);
+        return step.with.script;
+      });
+    assert.deepEqual(scripts, split.publishScripts);
+    assert.deepEqual(publish.permissions, {
+      contents: "read",
+      "id-token": "write",
+    });
+    assert.deepEqual(push.permissions, publish.permissions);
+  });
+
+  test(`${split.file} reads only outputs the push job declares`, () => {
+    const { jobs } = loadWorkflow(split.file);
+    const declared = new Set(Object.keys(jobs[split.push].outputs));
+    const text = JSON.stringify(jobs[split.publish]);
+    const read = [
+      ...text.matchAll(
+        new RegExp(`needs\\.${split.push}\\.outputs\\.([a-z-]+)`, "gu"),
+      ),
+    ].map((match) => match[1]);
+    assert.ok(read.includes("pushed"));
+    for (const name of read) assert.ok(declared.has(name), name);
+  });
+}
+
+for (const split of SPLITS) {
+  const { file, agent, push, publish } = split;
+  test(`${file} pushes when there is a patch and publishes either way`, () => {
+    const { jobs } = loadWorkflow(file);
+    assert.equal(
+      jobs[push].if,
+      `\${{ always() && !cancelled() && ${split.pushIf} }}`,
+    );
+    assert.match(jobs[publish].if, /^\$\{\{ always\(\) && !cancelled\(\)/u);
+    assert.ok(!jobs[publish].if.includes("patch-artifact"));
+    assert.ok(!jobs[publish].if.includes(push));
+  });
+
+  test(`${file} applies the patch to the revision the agent worked from`, () => {
+    const { jobs } = loadWorkflow(file);
+    const checkout = jobs[push].steps.find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    assert.equal(checkout.with.ref, jobs[agent].with["checkout-ref"]);
+    const { with: pushed } = jobs[push].steps.find(({ id }) => id === "push");
+    assert.equal(pushed["expected-head-oid"], split.expectedHead);
+  });
+
+  test(`${file} reports what its push step did`, () => {
+    const { outputs } = loadWorkflow(file).jobs[push];
+    assert.equal(
+      outputs.pushed,
+      `\${{ steps.push.outputs.pushed || 'false' }}`,
+    );
+    assert.equal(
+      outputs["skip-status"],
+      split.push === "push-unblock"
+        ? undefined
+        : `\${{ steps.mint.outputs.skip-status }}`,
+    );
+    for (const [name, output] of Object.entries(split.pushOutputs)) {
+      assert.equal(outputs[name], `\${{ steps.push.outputs.${output} }}`);
+    }
+  });
+}
+
+test("unblock hands each push result to the comment under its own name", () => {
+  const { jobs } = loadWorkflow("unblock-pull-request.yml");
+  const { env } = jobs["publish-unblock"].steps.find(
+    ({ id }) => id === "stage-publish",
+  );
+  for (const [name, output] of [
+    ["MINT_OUTCOME", "mint-outcome"],
+    ["PUSHED", "pushed"],
+    ["PUSH_REJECTED_REASON", "rejected-reason"],
+    ["NEW_HEAD_SHA", "head-sha"],
+  ]) {
+    assert.equal(env[name], `\${{ needs.push-unblock.outputs.${output} }}`);
+  }
+  const { outputs } = jobs["push-unblock"];
+  assert.equal(outputs["mint-outcome"], `\${{ steps.mint.outcome }}`);
+});
+
+test("unblock resolves threads with the closing job's token and passes them on", () => {
+  const { jobs } = loadWorkflow("unblock-pull-request.yml");
+  const step = jobs["close-threads"].steps.find(
+    ({ id }) => id === "resolve-threads",
+  );
+  assert.equal(step.with.script, "unblock:resolve-threads");
+  assert.equal(step.with["github-token"], MINT_TOKEN);
+  const action = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../actions/run-automation-script/action.yml"),
+      "utf8",
+    ),
+  );
+  for (const name of [
+    "failed-thread-count",
+    "resolved-thread-count",
+    "resolved-threads-json",
+  ]) {
+    assert.equal(
+      action.outputs[name].value,
+      `\${{ steps.js.outputs.${name} }}`,
+    );
+  }
+});
+
+for (const { file, publishName, marker, env } of [
+  {
+    file: "automation-tidy-ops.mjs",
+    publishName: "publishTidyResult",
+    marker: "<!-- automation-tidy-code -->",
+    env: { PUSHED: "true", TARGET_BRANCH: "chore/tidy-code" },
+  },
+  {
+    file: "automation-simplify-run.mjs",
+    publishName: "publishSimplifyResult",
+    marker: "<!-- automation-simplify-code -->",
+    env: { PR_NUMBER: "7" },
+  },
+]) {
+  test(`${publishName} updates only a comment one of our bots wrote`, async () => {
+    const ops = await import(pathToFileURL(path.join(__dirname, file)).href);
+    const dir = makeTemporaryDirectory("sticky-author-");
+    const sticky = path.join(dir, "sticky.md");
+    fs.writeFileSync(sticky, `${marker}\nReport`);
+    const publishOver = async (comments) => {
+      const writes = [];
+      await ops[publishName]({
+        github: {
+          paginate: async () => comments,
+          rest: {
+            issues: {
+              listComments() {},
+              updateComment: async ({ comment_id }) => {
+                writes.push(`update ${comment_id}`);
+              },
+              createComment: async () => {
+                writes.push("create");
+                return { data: { id: 99 } };
+              },
+            },
+            pulls: { list: async () => ({ data: [{ number: 7 }] }) },
+          },
+        },
+        context: { repo: { owner: "acme", repo: "demo" } },
+        core: { info() {}, setOutput() {} },
+        env: { STICKY_COMMENT_FILE: sticky, ...env },
+      });
+      return writes;
+    };
+    const comment = (id, type, login) => ({
+      id,
+      body: marker,
+      user: { type, login },
+    });
+    const ours = comment(1, "Bot", "melodic-automation-lanes[bot]");
+    const person = comment(2, "User", "someone");
+    const otherBot = comment(3, "Bot", "other[bot]");
+    assert.deepEqual(await publishOver([ours, person, otherBot]), ["update 1"]);
+    assert.deepEqual(await publishOver([person, otherBot]), ["create"]);
+  });
+}
+
+test("every workflow job asks for at most one lane token", () => {
+  const mintingJobs = fs
+    .readdirSync(WORKFLOWS_DIR)
+    .filter((file) => /\.ya?ml$/u.test(file))
+    .flatMap((file) =>
+      Object.entries(loadWorkflow(file).jobs ?? {}).map(([jobId, job]) => ({
+        job: `${file}:${jobId}`,
+        mints: flattenSteps(job.steps ?? []).filter(
+          usesAction("request-lane-token"),
+        ).length,
+      })),
+    )
+    .filter(({ mints }) => mints > 0);
+  assert.ok(mintingJobs.length >= SPLITS.length * 2);
+  assert.deepEqual(
+    mintingJobs.filter(({ mints }) => mints > 1),
+    [],
+  );
+});
+
+test("tidy and simplify publish only after the push job succeeded or had nothing to push", () => {
+  for (const { file, push, publish } of SPLITS.slice(1)) {
+    const step = loadWorkflow(file).jobs[publish].steps.find(
+      ({ id }) => id === "publish",
+    );
+    assert.ok(
+      step.if.includes(
+        `(needs.${push}.result == 'success' || needs.${push}.result == 'skipped')`,
+      ),
+      file,
+    );
+  }
+});
+
+async function loadUnblockOps() {
+  return await import(
+    pathToFileURL(path.join(__dirname, "automation-unblock-ops.mjs")).href
+  );
+}
+
+function recordingRuntime(graphql, env) {
+  const outputs = {};
+  const calls = [];
+  const warnings = [];
+  return {
+    outputs,
+    calls,
+    warnings,
+    runtime: {
+      github: {
+        graphql: async (query, variables) => {
+          calls.push({
+            mutation: /\{\s*(\w+)\(input/u.exec(query)?.[1],
+            ...variables,
+          });
+          return await graphql(variables);
+        },
+      },
+      core: {
+        info() {},
+        warning: (message) => warnings.push(message),
+        setOutput: (name, value) => {
+          outputs[name] = value;
+        },
+      },
+      env,
+    },
+  };
+}
+
+test("replying posts one reply per resolved thread and keeps going after a refusal", async () => {
+  const { replyToResolvedThreads } = await loadUnblockOps();
+  const run = recordingRuntime(
+    ({ threadId }) => {
+      if (threadId === "PRRT_1") throw new Error("not accessible");
+      return {};
+    },
+    {
+      RESOLVED_THREADS_JSON: JSON.stringify([
+        { id: "PRRT_1", reply: "one" },
+        { id: "PRRT_2", reply: "two" },
+      ]),
+    },
+  );
+  await replyToResolvedThreads(run.runtime);
+  assert.deepEqual(run.calls, [
+    {
+      mutation: "addPullRequestReviewThreadReply",
+      threadId: "PRRT_1",
+      body: "one",
+    },
+    {
+      mutation: "addPullRequestReviewThreadReply",
+      threadId: "PRRT_2",
+      body: "two",
+    },
+  ]);
+  assert.equal(run.warnings.length, 1);
+});
+
+for (const [
+  name,
+  pushOutputs,
+  status,
+  requested = [{ id: "PRRT_1", reply: "Fixed" }],
+] of [
+  [
+    "was rejected",
+    { PUSHED: "false", PUSH_REJECTED_REASON: "restricted-path" },
+    "needs-human",
+  ],
+  ["failed", { PUSHED: "false" }, "push-failed"],
+  [
+    "could not get a token",
+    { PUSHED: "false", MINT_OUTCOME: "failure" },
+    "push-failed",
+  ],
+  ["stopped before it set any output", {}, "push-failed"],
+  [
+    "had no patch and failed",
+    { PATCH_NAME: "", PUSHED: "false", CLOSING_FAILED: "true" },
+    "closing-failed",
+  ],
+  [
+    "failed with a patch",
+    { PUSHED: "false", CLOSING_FAILED: "true" },
+    "push-failed",
+  ],
+  [
+    "pushed its patch and then failed to close a thread",
+    { PUSHED: "true", CLOSING_FAILED: "true" },
+    "unblocked",
+  ],
+  [
+    "had no patch and closed a thread",
+    { PATCH_NAME: "", PUSHED: "false", RESOLVED_THREAD_COUNT: "1" },
+    "unblocked",
+  ],
+  [
+    "had nothing to push or close and failed",
+    { PATCH_NAME: "", PUSHED: "false", CLOSING_FAILED: "true" },
+    "no-changes",
+    [],
+  ],
+]) {
+  test(`the unblock comment reports a push job that ${name}`, async () => {
+    const { stageUnblockPublish } = await loadUnblockOps();
+    const dir = makeTemporaryDirectory("unblock-publish-");
+    fs.writeFileSync(
+      path.join(dir, "out.json"),
+      JSON.stringify({
+        status: "fixed",
+        summary: "Fixed the test",
+        resolved_threads: requested,
+      }),
+    );
+    const run = recordingRuntime(() => ({}), {
+      PR_NUMBER: "42",
+      ELIGIBLE: "true",
+      ROUND: "1",
+      MAX_ROUNDS: "3",
+      MARKER: `<!-- round sha=${"a".repeat(40)} attempt=1 -->`,
+      OLD_HEAD_SHA: "a".repeat(40),
+      ARTIFACT_NAME: "out.json",
+      PATCH_NAME: "fix.patch",
+      OUTPUT_DIR: dir,
+      COMMENT_PAYLOAD: path.join(dir, "comment.json"),
+      SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
+      ...pushOutputs,
+    });
+    run.runtime.github.rest = { issues: { listComments() {} } };
+    run.runtime.github.paginate = async () => [];
+    run.runtime.context = { repo: { owner: "acme", repo: "demo" } };
+    await stageUnblockPublish(run.runtime);
+    assert.equal(run.outputs["should-post"], "true");
+    assert.equal(run.outputs["unblock-status"], status);
+  });
+}

@@ -159,9 +159,64 @@ function main(env = process.env) {
   fs.appendFileSync(env.GITHUB_OUTPUT, `file=${sealed}\n`);
 }
 
-module.exports = { main, sealTelemetry };
+const TRANSCRIPT_FORMATS = ["json", "jsonl"];
 
-if (require.main === module && process.argv[2] === "telemetry") {
+function isJsonObject(line) {
+  try {
+    const value = JSON.parse(line);
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The file the scan reads and the seal seals: the execution file as given, or,
+ * for `jsonl`, its JSON object lines joined unchanged into one JSON array (the
+ * execution_file shape the transcript puller reads), written under RUNNER_TEMP.
+ */
+function stageTranscript(env = process.env) {
+  const format = env.TRANSCRIPT_FORMAT || "json";
+  if (!TRANSCRIPT_FORMATS.includes(format)) {
+    throw new SealError("the transcript-format input is not json or jsonl");
+  }
+  const file = env.EXECUTION_FILE ?? "";
+  if (format === "json" || !hasContent(file)) {
+    fs.appendFileSync(
+      env.GITHUB_OUTPUT,
+      `file=${format === "json" ? file : ""}\n`,
+    );
+    return;
+  }
+  const jobId = env.JOB_ID ?? "";
+  if (!JOB_ID.test(jobId)) {
+    throw new SealError("the job-id input is not a job key");
+  }
+  const lines = fs
+    .readFileSync(file, "utf8")
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(isJsonObject);
+  const directory = path.join(env.RUNNER_TEMP, "lane-transcript-staged", jobId);
+  fs.rmSync(directory, { recursive: true, force: true });
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const staged = path.join(directory, "transcript.json");
+  fs.writeFileSync(staged, `[${lines.join(",")}]`, { flag: "wx", mode: 0o600 });
+  fs.appendFileSync(env.GITHUB_OUTPUT, `file=${staged}\n`);
+}
+
+module.exports = { main, sealTelemetry, stageTranscript };
+
+if (require.main === module && process.argv[2] === "stage") {
+  try {
+    stageTranscript();
+  } catch (error) {
+    process.stdout.write(
+      `::error::upload-lane-transcript: ${error instanceof SealError ? error.message : `the transcript could not be staged (${error.name})`}\n`,
+    );
+    process.exitCode = 1;
+  }
+} else if (require.main === module && process.argv[2] === "telemetry") {
   try {
     sealTelemetry();
   } catch (error) {

@@ -21,7 +21,11 @@ import {
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { handleAwaitCodexFallback } from "./codex-fallback-wait.ts";
-import { loadPrVerdictArtifacts } from "./pr-verdict-artifacts.ts";
+import {
+  listPartitions,
+  loadPrVerdictArtifacts,
+  readPartitionSummary,
+} from "./pr-verdict-artifacts.ts";
 import {
   buildDegradationInput,
   normalizeCodexComments,
@@ -198,30 +202,8 @@ function handleRenderVerdictComment(
 
 function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const partitionSummary =
-    payload.partitionSummaryFile &&
-    existsSync(String(payload.partitionSummaryFile))
-      ? (JSON.parse(
-          readFileSync(String(payload.partitionSummaryFile), "utf8"),
-        ) as Record<string, unknown>)
-      : payload.partitionSummary &&
-          typeof payload.partitionSummary === "object" &&
-          !Array.isArray(payload.partitionSummary)
-        ? (payload.partitionSummary as Record<string, unknown>)
-        : { partitions: [], coverage_mode: "full" };
-  const rawPartitions = Array.isArray(partitionSummary.partitions)
-    ? partitionSummary.partitions
-    : [];
-  const partitions = rawPartitions.map((entry) => {
-    const rec = (entry ?? {}) as Record<string, unknown>;
-    return {
-      id: String(rec.id ?? ""),
-      partitionId: String(rec.partitionId ?? `p${String(rec.id ?? "")}`),
-      ...(Array.isArray(rec.requiredFilesReviewed)
-        ? { requiredFilesReviewed: toStringArray(rec.requiredFilesReviewed) }
-        : {}),
-    };
-  });
+  const partitionSummary = readPartitionSummary(payload);
+  const partitions = listPartitions(partitionSummary);
 
   const artifacts = loadPrVerdictArtifacts({
     partitions,
@@ -277,6 +259,11 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
                 payload.expectedCodexBotLogin !== ""
               ? payload.expectedCodexBotLogin
               : CODEX_BOT_USER_LOGIN,
+        baseChangedAt:
+          typeof rawCodex.baseChangedAt === "string" ||
+          rawCodex.baseChangedAt === null
+            ? rawCodex.baseChangedAt
+            : undefined,
         codeClaudeDisabled: Boolean(
           rawCodex.codeClaudeDisabled ?? payload.codeClaudeDisabled,
         ),

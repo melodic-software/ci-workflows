@@ -30,6 +30,12 @@ export const DEFAULT_RATCHETS = Object.freeze({
   bidiUnicodeExclude: Object.freeze([] as readonly string[]),
   noDeepParentTraversal: "error" as const,
   cantFailTests: "error" as const,
+  banEnvScripts: "error" as const,
+  maxIfOperators: 0,
+  maxWorkflowInputs: 0,
+  maxActionInputs: 0,
+  zeroWorkflowComments: "off" as const,
+  maxWorkflowLines: 0,
   contextBudgetsKb: Object.freeze({
     "AGENTS.md": 8,
     prompts: 3,

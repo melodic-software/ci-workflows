@@ -1,0 +1,47 @@
+name: Run Govulncheck
+description: >-
+  Install the checksum-authenticated govulncheck binary and run a bounded
+  SARIF scan against the Go vulnerability database.
+
+inputs:
+  version:
+    description: Pinned govulncheck version without leading `v`.
+    required: true
+  module-sum:
+    description: Expected Go module checksum (`h1:...`) for golang.org/x/vuln.
+    required: true
+  working-directory:
+    description: Repository-relative Go module directory.
+    required: false
+    default: "."
+
+outputs:
+  exit-code:
+    description: Exit code returned by govulncheck.
+    value: ${{ steps.scan.outputs.exit-code }}
+  sarif:
+    description: Filesystem path to the generated govulncheck SARIF output.
+    value: ${{ steps.scan.outputs.sarif }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install authenticated govulncheck
+      id: install
+      shell: bash
+      env:
+        GOVULNCHECK_VERSION: ${{ inputs.version }}
+        GOVULNCHECK_MODULE_SUM: ${{ inputs.module-sum }}
+        GONOSUMDB: ""
+        GOPRIVATE: ""
+        GOPROXY: https://proxy.golang.org
+        GOSUMDB: sum.golang.org
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
+
+    - name: Run govulncheck to SARIF
+      id: scan
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GOVULNCHECK: ${{ steps.install.outputs.binary }}
+      run: bash "$GITHUB_ACTION_PATH/scan.sh"

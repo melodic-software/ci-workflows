@@ -236,6 +236,7 @@ function applyFallbackHierarchy(params: {
     comments: params.codexFallback?.comments ?? [],
     expectedBotUserId: params.codexFallback?.expectedBotUserId,
     expectedBotLogin: params.codexFallback?.expectedBotLogin,
+    baseChangedAt: params.codexFallback?.baseChangedAt,
     claudeDisabledByFlag: flags.disabledByFlag,
     legOutcomes: flags.isCode
       ? params.codexFallback?.codeLegOutcomes
