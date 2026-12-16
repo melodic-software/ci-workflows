@@ -2,6 +2,7 @@ export {
   type IssueFormKind,
   parseIssueBodySections,
   renderStructuredIssueBody,
+  replaceUnshownText,
   type StructuredIssueFormInput,
   sanitizeBoundedWorkItemComment,
 } from "./issue-body.ts";
@@ -26,6 +27,7 @@ export {
   sanitizeInlineText,
   sanitizeLinkUrl,
   sanitizeMultilineText,
+  sanitizePlainTitle,
   stripBiDiControlChars,
   stripCodeFences,
   stripHtmlComments,

@@ -144,7 +144,7 @@ test("verifyIsolation probes bubblewrap for the subprocess scrub even with the s
 
 test("a blocked leg gets the check tool directory as an --add-dir working directory bound read-only, and keeps the PATH that reaches its tools", () => {
   const workspace = path.join(root, "tool-workspace");
-  const toolBin = path.join(workspace, ".factory-check-tools", "bin");
+  const toolBin = path.join(workspace, ".automation-check-tools", "bin");
   fs.mkdirSync(toolBin, { recursive: true });
   fs.writeFileSync(path.join(toolBin, "shfmt"), "#!/bin/sh\necho v3.14.1\n", {
     mode: 0o755,
@@ -154,23 +154,23 @@ test("a blocked leg gets the check tool directory as an --add-dir working direct
   const config = readConfig(
     blockedEnv({
       GITHUB_WORKSPACE: workspace,
-      LANE_ADD_DIRS: ".factory-check-tools",
-      LANE_READ_ONLY_PATHS: path.join(workspace, ".factory-check-tools"),
+      LANE_ADD_DIRS: ".automation-check-tools",
+      LANE_READ_ONLY_PATHS: path.join(workspace, ".automation-check-tools"),
       LANE_CLI_PATH: stub,
       RUNNER_TEMP: HOSTED_RUNNER_TEMP,
     }),
   );
   const toolsDir = path.join(
     fs.realpathSync(workspace),
-    ".factory-check-tools",
+    ".automation-check-tools",
   );
   assert.deepEqual(config.addDirs, [toolsDir]);
   const [, boundArgs] = legCommand(config, readOnlyPaths(config, {}));
   const bound = boundArgs.indexOf("--ro-bind");
   assert.deepEqual(boundArgs.slice(bound, bound + 3), [
     "--ro-bind",
-    path.join(workspace, ".factory-check-tools"),
-    path.join(workspace, ".factory-check-tools"),
+    path.join(workspace, ".automation-check-tools"),
+    path.join(workspace, ".automation-check-tools"),
   ]);
   const [command, args] = legCommand(config, []);
   const settings = JSON.parse(args[args.indexOf("--settings") + 1]);

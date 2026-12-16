@@ -75,12 +75,6 @@ const TIER_C_PATTERNS = [
   /(?:^|\/)test_[^/]+\.py$/u,
 ];
 
-/** Clamp partition `maxTurns` to `[20, 35]` via `15 + ceil(files / 4)`. */
-export function computeDynamicMaxTurns(fileCount: number): number {
-  const n = Math.max(0, Number.isFinite(fileCount) ? fileCount : 0);
-  return Math.min(35, Math.max(20, 15 + Math.ceil(n / 4)));
-}
-
 function directoryGroupFor(filename: string): string {
   const parts = filename.split("/").filter(Boolean);
   if (parts.length <= 1) return ".";
