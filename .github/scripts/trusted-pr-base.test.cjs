@@ -102,7 +102,7 @@ test("review context job stages the owner threat model right after partitioning,
 
   const partition = steps[at("Partition PR diff")];
   assert.equal(partition.id, "partition");
-  assert.equal(partition.uses, "$/.github/actions/partition-pr-diff");
+  assert.equal(partition.uses, "$/.github/actions/collect-pr-review-context");
   for (const [key, expr] of [
     ["config-path", "inputs.config-path"],
     ["head-sha", "steps.validate.outputs.head-sha"],
@@ -128,8 +128,8 @@ test("review context job stages the owner threat model right after partitioning,
   );
 });
 
-test("partition action stages the owner threat model after partitioning from trusted event and metadata values", () => {
-  const action = readAction("partition-pr-diff");
+test("PR review context action stages the owner threat model after partitioning from trusted event and metadata values", () => {
+  const action = readAction("collect-pr-review-context");
   const steps = action.runs.steps;
   assert.deepEqual(
     steps.map((s) => s.name),

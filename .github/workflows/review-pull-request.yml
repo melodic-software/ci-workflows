@@ -372,7 +372,7 @@ jobs:
 
       - name: Partition PR diff
         id: partition
-        uses: $/.github/actions/partition-pr-diff
+        uses: $/.github/actions/collect-pr-review-context
         with:
           config-path: ${{ inputs.config-path }}
           head-sha: ${{ steps.validate.outputs.head-sha }}

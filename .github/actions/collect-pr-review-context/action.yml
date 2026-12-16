@@ -1,4 +1,4 @@
-name: Partition PR Diff
+name: Collect PR Review Context
 description: >-
   Partition the PR diff into review shards with `partition-pr-diff`, then stage
   the owner threat model into the PR context directory and every partition
