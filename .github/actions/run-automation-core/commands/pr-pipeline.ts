@@ -75,9 +75,8 @@ function readCommitDependencies(
 function handleClassifyDependabotTier(
   ctx: CommandExecutionContext,
 ): CommandResult {
-  const { workspaceDir, configPath } = ctx;
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+  const { config } = loadWorkspaceConfig(ctx, {
     promoteStaleVerifiers: Boolean(
       ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
     ),
