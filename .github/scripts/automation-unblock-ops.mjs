@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import { isTrustedBotComment } from "./automation-work-markers.mjs";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
@@ -16,20 +17,11 @@ const RESOLVE_MUTATION = `mutation($threadId: ID!) {
   }
 }`;
 
-const STICKY_MARKERS = ["<!-- automation-pull-request-unblocking -->"];
 const PUSH_FAILURE_MARKER_RE =
   /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 export const MAX_PUSH_FAILURES_PER_HEAD = 2;
-const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
-
-function isTrustedBotComment(comment) {
-  const baseLogin = String(comment?.user?.login || "")
-    .replace(/\[bot\]$/iu, "")
-    .toLowerCase();
-  return comment?.user?.type === "Bot" && TRUSTED_BOTS.has(baseLogin);
-}
 
 export function countPushFailuresForHead(comments, headSha) {
   if (!SHA_RE.test(headSha)) return 0;
@@ -76,20 +68,58 @@ export async function resolveAllowlistedThreads({
       `Rejected ${rejectedCount} untrusted, human, or invalid review thread resolution request(s).`,
     );
   }
-  let resolvedCount = 0;
+  const resolved = [];
   for (const item of accepted) {
+    try {
+      const res = await github.graphql(RESOLVE_MUTATION, {
+        threadId: item.id,
+      });
+      if (res?.resolveReviewThread?.thread?.isResolved) {
+        resolved.push(item);
+      } else {
+        core.warning(`GitHub left review thread ${item.id} unresolved`);
+      }
+    } catch (err) {
+      core.warning(
+        `Failed to resolve thread ${item.id}: ${err.message || err}`,
+      );
+    }
+  }
+  core.setOutput("resolved-thread-count", String(resolved.length));
+  core.setOutput("resolved-threads-json", JSON.stringify(resolved));
+}
+
+/** The token that resolves threads cannot write comments, so replies run in the next job. */
+export async function replyToResolvedThreads({
+  github,
+  core,
+  env = process.env,
+}) {
+  for (const item of JSON.parse(env.RESOLVED_THREADS_JSON || "[]")) {
     try {
       await github.graphql(REPLY_MUTATION, {
         threadId: item.id,
         body: item.reply,
       });
-      await github.graphql(RESOLVE_MUTATION, { threadId: item.id });
-      resolvedCount += 1;
     } catch (err) {
-      core.info(`Failed to resolve thread ${item.id}: ${err.message || err}`);
+      core.warning(
+        `Failed to reply to thread ${item.id}: ${err.message || err}`,
+      );
     }
   }
-  core.setOutput("resolved-thread-count", String(resolvedCount));
+}
+
+/** The new round marker, or the one `body` records when that round is higher. */
+function latestRoundMarker(
+  body,
+  roundMarker,
+  { parseLatestUnblockMarker, ...core },
+) {
+  const { sha, attempt = 0 } = parseLatestUnblockMarker([body]);
+  const { attempt: newAttempt = 0 } = parseLatestUnblockMarker([roundMarker]);
+  return attempt > newAttempt
+    ? core.formatUnblockRoundMarker(sha, attempt)
+    : roundMarker;
 }
 
 export async function stageUnblockPublish({
@@ -174,23 +204,21 @@ export async function stageUnblockPublish({
     prNumber > 0 &&
     (isRoundPost || isEscalatePost);
 
+  const corePkg = await import("#automation-core");
   let comments = [];
-  let existingId = "";
+  let existing;
   if (shouldPost) {
     comments = await github.paginate(github.rest.issues.listComments, {
       ...context.repo,
       issue_number: prNumber,
       per_page: 100,
     });
-    const existing = comments.find(
+    existing = comments.findLast(
       (c) =>
         isTrustedBotComment(c) &&
         typeof c.body === "string" &&
-        STICKY_MARKERS.some((marker) => c.body.includes(marker)),
+        corePkg.isUnblockStickyComment(c.body),
     );
-    if (existing) {
-      existingId = String(existing.id);
-    }
   }
 
   let pushFailureMarker = "";
@@ -232,6 +260,12 @@ export async function stageUnblockPublish({
     (!(pushFailed || agentLegFailed) || pushFailureCapReached || isMaxTurns)
       ? env.MARKER || ""
       : "";
+  const recordedBody = existing?.body ?? "";
+  const newFailureHead = MARKER_HEAD_RE.exec(pushFailureMarker)?.[1];
+  const pushFailureMarkers = (recordedBody.match(PUSH_FAILURE_MARKER_RE) ?? [])
+    .filter((marker) => MARKER_HEAD_RE.exec(marker)[1] !== newFailureHead)
+    .concat(pushFailureMarker || [])
+    .join("\n");
   const stageStatus =
     status === "unblocked"
       ? "pass"
@@ -264,8 +298,8 @@ export async function stageUnblockPublish({
       summary,
       verificationCommand,
       escalationReason,
-      marker: roundMarker,
-      pushFailureMarker,
+      marker: latestRoundMarker(recordedBody, roundMarker, corePkg),
+      pushFailureMarker: pushFailureMarkers,
       resolvedThreadCount,
       outputFile: env.COMMENT_OUT,
     }),
@@ -294,7 +328,7 @@ export async function stageUnblockPublish({
   core.setOutput("should-post", String(shouldPost));
   core.setOutput("round-marker", roundMarker);
   core.setOutput("push-failure-marker", pushFailureMarker);
-  core.setOutput("existing-comment-id", existingId);
+  core.setOutput("existing-comment-id", String(existing?.id ?? ""));
   core.setOutput("needs-human-label", String(needsHumanLabel));
 }
 
@@ -330,13 +364,21 @@ export async function publishUnblockUpdate({
         ? fs.readFileSync(env.COMMENT_OUT, "utf8")
         : `${fallbackLines.join("\n")}\n`;
       const existingId = Number.parseInt(env.EXISTING_COMMENT_ID || "", 10);
+      let updated = false;
       if (renderedExists && Number.isInteger(existingId) && existingId > 0) {
-        await github.rest.issues.updateComment({
-          ...context.repo,
-          comment_id: existingId,
-          body,
-        });
-      } else {
+        try {
+          await github.rest.issues.updateComment({
+            ...context.repo,
+            comment_id: existingId,
+            body,
+          });
+          updated = true;
+        } catch (error) {
+          const commentWasDeleted = error?.status === 404;
+          if (!commentWasDeleted) throw error;
+        }
+      }
+      if (!updated) {
         await github.rest.issues.createComment({
           ...context.repo,
           issue_number: prNumber,

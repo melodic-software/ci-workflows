@@ -21,6 +21,7 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
       labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
+      commits(last: 100) { nodes { commit { messageHeadline author { user { login } } } } }
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
         nodes {
@@ -61,6 +62,20 @@ function isTrustedMarker(comment) {
     comment?.user?.type === "Bot" &&
     MARKER_BOTS.has(baseBotLogin(comment?.user?.login))
   );
+}
+
+/**
+ * Rounds that pushed a commit, for pull requests whose rounds left no comment.
+ * The headline is the workflow's `commit-headline`; its number leaves out the
+ * rounds of a pull request this one is stacked on.
+ */
+function countPushedRounds(commitNodes, prNumber) {
+  const headline = `fix(unblock): remediate PR #${prNumber} failures`;
+  return (commitNodes || []).filter(
+    ({ commit }) =>
+      MARKER_BOTS.has(baseBotLogin(commit?.author?.user?.login)) &&
+      commit.messageHeadline === headline,
+  ).length;
 }
 
 function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
@@ -314,6 +329,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     JSON.stringify({
       unblockEnabled: env.UNBLOCK_ENABLED === "true",
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
+      pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
       headSha,
       headRef,
@@ -346,6 +362,7 @@ module.exports = Object.freeze({
   baseBotLogin,
   collectFailingChecks,
   collectUnblockContext,
+  countPushedRounds,
   decodeLogPayload,
   filterUnresolvedThreads,
   inferPipelineOutcome,

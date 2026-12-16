@@ -103,7 +103,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
       JSON.stringify({
         verification_passed: true,
         resolved_threads: [
-          { id: "bot-1", reply: "fixed" },
+          { id: "bot-1", reply: "fixed <!-- x --> for @someone" },
           { id: "human-1", reply: "should reject" },
         ],
       }),
@@ -127,7 +127,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
     assert.equal(valRes.outputs["rejected-thread-count"], "1");
     assert.deepEqual(
       JSON.parse(valRes.outputs["validated-threads-json"] ?? "[]"),
-      [{ id: "bot-1", reply: "fixed" }],
+      [{ id: "bot-1", reply: "fixed &lt;!-- x --&gt; for @\u200Bsomeone" }],
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -199,6 +199,40 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
     const nextHead = await evaluate("d".repeat(40));
     assert.equal(nextHead.outputs["unblock-status"], "escalate-max-rounds");
     assert.equal(nextHead.outputs["unblock-should-escalate"], "true");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("evaluate-unblock takes the higher of the pushed rounds and the comment's round", async () => {
+  const tmp = makeTempDir("unblock-rounds-");
+  const evaluate = async (pushedUnblockRounds: number, attempt: number) => {
+    const { outputs } = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 79,
+        headSha: "d".repeat(40),
+        baseRef: "main",
+        prState: "OPEN",
+        failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
+        pushedUnblockRounds,
+        comments:
+          attempt > 0
+            ? [
+                `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${"a".repeat(40)} attempt=${attempt} -->`,
+              ]
+            : [],
+      },
+    });
+    return [outputs["unblock-status"], outputs["unblock-round"]];
+  };
+  try {
+    assert.deepEqual(await evaluate(0, 0), ["eligible", "1"]);
+    assert.deepEqual(await evaluate(2, 0), ["eligible", "3"]);
+    assert.deepEqual(await evaluate(1, 2), ["eligible", "3"]);
+    assert.deepEqual(await evaluate(3, 0), ["escalate-max-rounds", "3"]);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

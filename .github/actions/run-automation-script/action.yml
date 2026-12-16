@@ -204,6 +204,9 @@ outputs:
   resolved-thread-count:
     description: Count of allowlisted review threads resolved by unblock.
     value: ${{ steps.js.outputs.resolved-thread-count }}
+  resolved-threads-json:
+    description: JSON array of the review threads GitHub reported resolved, each with its reply.
+    value: ${{ steps.js.outputs.resolved-threads-json }}
   unblock-status:
     description: Effective unblock publish status.
     value: ${{ steps.js.outputs.unblock-status }}
