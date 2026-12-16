@@ -235,8 +235,15 @@ test("liesInside treats only the directory and paths under it as inside", () => 
   }
 });
 
-test("the custom-command and repository-path guards still refuse paths in the checkout", async () => {
+test("the custom-command and repository-path guards accept paths outside or under the checkout and refuse escapes", async () => {
   await withLayout(async (layout) => {
+    assert.doesNotThrow(() =>
+      assertTrustedCustomCommandBinary([process.execPath], layout.checkout),
+    );
+    assert.equal(
+      safeResolveWithin(layout.checkout, "plugins/review"),
+      path.join(layout.checkout, "plugins", "review"),
+    );
     assert.throws(
       () =>
         assertTrustedCustomCommandBinary(

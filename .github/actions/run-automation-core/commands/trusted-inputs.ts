@@ -36,7 +36,7 @@ export function pluginDirsForRun(
   workingDir: string,
 ): readonly string[] {
   const requested = parsePluginDirs(payload.pluginDirs);
-  if (!runsTrustedOnly(ctx, payload)) {
+  if (requested.length === 0 || !runsTrustedOnly(ctx, payload)) {
     return requested;
   }
   const agentRoots = [ctx.workspaceDir, workingDir].flatMap((dir) => [
@@ -49,8 +49,12 @@ export function pluginDirsForRun(
     try {
       resolved = realpathSync.native(named);
     } catch (error) {
+      const code =
+        error instanceof Error && "code" in error
+          ? String(error.code)
+          : "unknown";
       throw new Error(
-        `trusted-only plugin-dirs entry must exist (${(error as NodeJS.ErrnoException).code}): ${dir}`,
+        `trusted-only plugin-dirs entry must exist (${code}): ${dir}`,
       );
     }
     if (!statSync(resolved).isDirectory()) {
