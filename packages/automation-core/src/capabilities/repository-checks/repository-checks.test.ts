@@ -388,6 +388,15 @@ const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
     }
     done:
     ${CSHARP_ASSERT}`,
+  JumpsOutOfALoopInsideAnIfToTheAssertion: `if (warm)
+    {
+        foreach (var item in items)
+        {
+            if (item.Stop) { goto done; }
+        }
+    }
+    done:
+    ${CSHARP_ASSERT}`,
 };
 
 const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
@@ -573,7 +582,7 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
     ${CSHARP_ASSERT}
     end:
     Cool();`,
-  AssertsOnlyAfterAnEmptyIf: `if (ready);
+  AssertsOnlyInTheElseOfAnEmptyIf: `if (ready);
     else
     {
         ${CSHARP_ASSERT}
@@ -610,6 +619,30 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
         {
             if (item.Stop) { goto done; }
         }
+    }
+    ${CSHARP_ASSERT}
+    done:
+    Cool();`,
+  JumpsOutOfALoopInsideAnIfPastTheAssertion: `if (warm)
+    {
+        foreach (var item in items)
+        {
+            if (item.Stop) { goto done; }
+        }
+    }
+    ${CSHARP_ASSERT}
+    done:
+    Cool();`,
+  JumpsOutOfALoopInsideATryPastTheAssertion: `try
+    {
+        foreach (var item in items)
+        {
+            if (item.Stop) { goto done; }
+        }
+    }
+    finally
+    {
+        Cool();
     }
     ${CSHARP_ASSERT}
     done:
