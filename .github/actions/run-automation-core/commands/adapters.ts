@@ -37,8 +37,8 @@ import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import {
   assertTrustedCustomCommandBinary,
+  assertTrustedRunBinaries,
   pluginDirsForRun,
-  runsTrustedOnly,
 } from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
 
@@ -127,7 +127,11 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
     meta.id === "custom-command" &&
     effectiveCommand
   ) {
-    assertTrustedCustomCommandBinary(effectiveCommand, workspaceDir);
+    assertTrustedCustomCommandBinary(
+      effectiveCommand,
+      workspaceDir,
+      workspaceDir,
+    );
   }
 
   const resolved = {
@@ -163,15 +167,12 @@ async function handleInvokeAgentAdapter(
   const driver = getHarnessDriver(harnessInput);
   const command = parseCommandArray(payload.command);
   const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
-
-  if (
-    meta.id === "custom-command" &&
-    command &&
-    command.length > 0 &&
-    runsTrustedOnly(ctx, payload)
-  ) {
-    assertTrustedCustomCommandBinary(command, ctx.workspaceDir, workingDir);
-  }
+  assertTrustedRunBinaries(
+    ctx,
+    payload,
+    meta.id === "custom-command" ? command : undefined,
+    workingDir,
+  );
 
   const model =
     typeof payload.model === "string" && payload.model.trim() !== ""

@@ -253,7 +253,11 @@ test("liesInside treats only the directory and paths under it as inside", () => 
 test("the custom-command and repository-path guards accept paths outside or under the checkout and refuse escapes", async () => {
   await withLayout(async (layout) => {
     assert.doesNotThrow(() =>
-      assertTrustedCustomCommandBinary([process.execPath], layout.checkout),
+      assertTrustedCustomCommandBinary(
+        [process.execPath],
+        layout.checkout,
+        layout.checkout,
+      ),
     );
     assert.equal(
       safeResolveWithin(layout.checkout, "plugins/review"),
@@ -263,6 +267,7 @@ test("the custom-command and repository-path guards accept paths outside or unde
       () =>
         assertTrustedCustomCommandBinary(
           [path.join(layout.checkout, "plugins", "review")],
+          layout.checkout,
           layout.checkout,
         ),
       /must not overlap the checkout or working directory/u,
@@ -286,12 +291,19 @@ test("the custom-command guard refuses a binary that overlaps the checkout or wo
     const workingDir = path.join(root, "work");
     mkdirSync(workingDir);
     writeFileSync(path.join(workingDir, "agent"), "", "utf8");
+    const outsideBinary = path.join(
+      path.dirname(layout.trustedPlugin),
+      "agent",
+    );
+    writeFileSync(outsideBinary, "", "utf8");
+    symlinkSync(outsideBinary, path.join(layout.checkout, "agent-link"));
     const cases: readonly [string, string, string][] = [
       [path.join(workingDir, "agent"), layout.checkout, workingDir],
+      [path.join(linkedCheckout, "agent-link"), linkedCheckout, linkedCheckout],
       [
-        path.join(linkedCheckout, "bin", "agent"),
-        linkedCheckout,
-        linkedCheckout,
+        path.join(linkedCheckout, "agent-link"),
+        layout.checkout,
+        layout.checkout,
       ],
       [root, layout.checkout, layout.checkout],
     ];
@@ -302,13 +314,20 @@ test("the custom-command guard refuses a binary that overlaps the checkout or wo
         binary,
       );
     }
-    assert.doesNotThrow(() =>
-      assertTrustedCustomCommandBinary(
-        [process.execPath],
-        layout.checkout,
-        workingDir,
-      ),
+    assert.throws(
+      () =>
+        assertTrustedCustomCommandBinary(
+          [path.join(root, "missing-agent")],
+          layout.checkout,
+          workingDir,
+        ),
+      /custom-command argv\[0\] must exist/u,
     );
+    for (const binary of [process.execPath, outsideBinary]) {
+      assert.doesNotThrow(() =>
+        assertTrustedCustomCommandBinary([binary], layout.checkout, workingDir),
+      );
+    }
   });
 });
 
@@ -339,6 +358,51 @@ test("a trusted-only custom-command run refuses a binary inside its working dire
     await assert.rejects(
       res,
       /custom-command argv\[0\] must not overlap the checkout or working directory/u,
+    );
+  });
+});
+
+test("a trusted-only run refuses a plugin folder reached through a link to the checkout", async () => {
+  await withLayout(async (layout) => {
+    const alias = path.join(path.dirname(layout.checkout), "alias");
+    symlinkSync(layout.checkout, alias);
+    await assert.rejects(
+      invokeWithPluginDirs(
+        layout,
+        [path.join(alias, "plugins", "out-of-tree")],
+        TRUSTED_ONLY,
+      ),
+      /plugin-dirs entry must not overlap the checkout/u,
+    );
+  });
+});
+
+test("a trusted-only run refuses a binary override inside its working directory", async () => {
+  await withLayout(async (layout) => {
+    const workingDir = path.join(path.dirname(layout.checkout), "work");
+    mkdirSync(workingDir);
+    writeFileSync(path.join(workingDir, "claude"), "", "utf8");
+    await assert.rejects(
+      executeCommandAsync({
+        command: "invoke-agent-adapter",
+        workspaceDir: layout.checkout,
+        stage: "measure-skill-edit",
+        allowWorkspaceOverride: false,
+        runProcess: async () => ({
+          exitCode: 0,
+          stdout: RESULT_LINE,
+          stderr: "",
+          timedOut: false,
+        }),
+        payload: {
+          providerId: "claude",
+          binary: path.join(workingDir, "claude"),
+          promptPath: layout.promptPath,
+          outputDir: layout.outputDir,
+          workingDir,
+        },
+      }),
+      /must not overlap the checkout or working directory/u,
     );
   });
 });

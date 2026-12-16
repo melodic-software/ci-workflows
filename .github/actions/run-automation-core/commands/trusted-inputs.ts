@@ -2,7 +2,7 @@
  * Input checks for `invoke-agent-adapter` runs limited to trusted inputs: `trustedPromptsOnly`, or workspace overrides disallowed.
  */
 
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { parsePluginDirs } from "./adapter-payload.ts";
@@ -52,7 +52,7 @@ export function pluginDirsForRun(
         `trusted-only plugin-dirs entry must be a folder: ${dir}`,
       );
     }
-    if (overlapsAny(roots, [named, resolved])) {
+    if (overlapsRoots(roots, named, resolved)) {
       throw new Error(
         `trusted-only plugin-dirs entry must not overlap the checkout or working directory: ${dir}`,
       );
@@ -62,13 +62,35 @@ export function pluginDirsForRun(
 }
 
 /**
+ * In a trusted-only run, refuses a custom-command binary or a binary override that is not an
+ * absolute path outside the checkout and the working directory.
+ */
+export function assertTrustedRunBinaries(
+  ctx: TrustContext,
+  payload: Readonly<Record<string, unknown>>,
+  command: readonly string[] | undefined,
+  workingDir: string,
+): void {
+  if (!runsTrustedOnly(ctx, payload)) {
+    return;
+  }
+  const binary =
+    typeof payload.binary === "string" ? payload.binary.trim() : "";
+  for (const argv of [command ?? [], binary === "" ? [] : [binary]]) {
+    if (argv.length > 0) {
+      assertTrustedCustomCommandBinary(argv, ctx.workspaceDir, workingDir);
+    }
+  }
+}
+
+/**
  * Refuses a trusted-only custom command whose binary is not an absolute path, or that names or
  * resolves to a place inside or above the checkout or the working directory.
  */
 export function assertTrustedCustomCommandBinary(
   command: readonly string[],
   workspaceDir: string,
-  workingDir: string = workspaceDir,
+  workingDir: string,
 ): void {
   const binary = command[0];
   if (
@@ -78,7 +100,7 @@ export function assertTrustedCustomCommandBinary(
     !path.isAbsolute(binary)
   ) {
     throw new Error(
-      `trusted-only custom-command argv[0] must be an absolute path outside workspace (got "${String(binary)}")`,
+      `trusted-only custom-command argv[0] must be an absolute path outside the checkout and working directory (got "${String(binary)}")`,
     );
   }
   if (binary.replaceAll("\\", "/").split("/").includes("..")) {
@@ -87,8 +109,12 @@ export function assertTrustedCustomCommandBinary(
     );
   }
   const named = path.resolve(binary);
-  const resolved = existsSync(named) ? realpathSync.native(named) : named;
-  if (overlapsAny(agentRoots(workspaceDir, workingDir), [named, resolved])) {
+  const resolved = resolveOrRefuse(
+    named,
+    "trusted-only custom-command argv[0]",
+    binary,
+  );
+  if (overlapsRoots(agentRoots(workspaceDir, workingDir), named, resolved)) {
     throw new Error(
       `trusted-only custom-command argv[0] must not overlap the checkout or working directory: ${binary}`,
     );
@@ -106,15 +132,29 @@ function agentRoots(workspaceDir: string, workingDir: string): string[] {
   ]);
 }
 
-function overlapsAny(
+function overlapsRoots(
   roots: readonly string[],
-  candidates: readonly string[],
+  named: string,
+  resolved: string,
 ): boolean {
-  return roots.some((root) =>
-    candidates.some(
-      (candidate) => liesInside(root, candidate) || liesInside(candidate, root),
-    ),
+  const ancestors = realAncestors(named);
+  return roots.some(
+    (root) =>
+      [named, resolved].some(
+        (candidate) =>
+          liesInside(root, candidate) || liesInside(candidate, root),
+      ) || ancestors.some((ancestor) => liesInside(root, ancestor)),
   );
+}
+
+function realAncestors(named: string): string[] {
+  const ancestors: string[] = [];
+  for (let dir = path.dirname(named); ; dir = path.dirname(dir)) {
+    ancestors.push(realpathSync.native(dir));
+    if (path.dirname(dir) === dir) {
+      return ancestors;
+    }
+  }
 }
 
 function resolveOrRefuse(
