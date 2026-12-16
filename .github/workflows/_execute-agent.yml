@@ -116,7 +116,7 @@ on:
         type: string
         default: ''
       trusted-prompts-only:
-        description: When `true`, load prompts, schemas and agent adapter settings only from trusted bundled defaults, not from the checked-out repository.
+        description: When `true`, load prompts, schemas and the stage's adapter entry in `automation.json` only from trusted bundled defaults, not from the checked-out repository.
         type: boolean
         default: true
       export-patch:

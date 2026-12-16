@@ -70,7 +70,7 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
       Object.values(wf.jobs ?? {})
         .flatMap((job) => job.steps ?? [])
         .filter((step) =>
-          String(step.uses ?? "").endsWith("/run-automation-core"),
+          /\/run-automation-core(?:@[^/]+)?$/u.test(String(step.uses ?? "")),
         )
         .map((step) => [`${name}:${step.id ?? step.name}`, step.with ?? {}]),
     );
