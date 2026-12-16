@@ -253,3 +253,58 @@ test("install-check-tools.sh warns on unallowlisted tools while succeeding", () 
   assert.equal(install.status, 0, install.stderr);
   assert.match(install.stdout + install.stderr, /unknown-tool/u);
 });
+
+function runShfmtFloor(hostVersion) {
+  const root = makeTemporaryDirectory("automation-tools-shfmt-");
+  const fakeBin = path.join(root, "bin");
+  fs.mkdirSync(fakeBin);
+  for (const tool of ["bash", "awk", "dirname"]) {
+    const resolved = spawnSync("bash", ["-c", `command -v ${tool}`], {
+      encoding: "utf8",
+    }).stdout.trim();
+    fs.symlinkSync(resolved, path.join(fakeBin, tool));
+  }
+  fs.writeFileSync(
+    path.join(fakeBin, "shfmt"),
+    `#!/bin/sh\nprintf '%s\\n' 'v${hostVersion}'\n`,
+    { mode: 0o755 },
+  );
+  return spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: fakeBin,
+      RUNNER_TEMP: root,
+      AUTOMATION_CHECK_TOOLS: '["shfmt"]',
+    },
+  });
+}
+
+test("install-check-tools.sh keeps a host shfmt only when it is the shfmt action's pinned version", () => {
+  const pinned = String(
+    parseWorkflow(
+      fs.readFileSync(
+        path.join(REPO_ROOT, ".github", "actions", "shfmt", "action.yml"),
+        "utf8",
+      ),
+    ).inputs.version.default,
+  );
+  const [major, minor] = pinned.split(".").map(Number);
+  const attempted = /failed to install optional check tool 'shfmt'/u;
+
+  const atPin = runShfmtFloor(pinned);
+  assert.equal(atPin.status, 0, atPin.stderr);
+  assert.doesNotMatch(
+    atPin.stderr,
+    attempted,
+    `a host shfmt at the pin ${pinned} is kept without an install`,
+  );
+
+  const newer = `${major}.${minor + 1}.0`;
+  const aboveTheHold = runShfmtFloor(newer);
+  assert.equal(aboveTheHold.status, 0, aboveTheHold.stderr);
+  assert.match(
+    aboveTheHold.stderr,
+    attempted,
+    `a host shfmt ${newer} above the pin ${pinned} is replaced by the pinned install`,
+  );
+});
