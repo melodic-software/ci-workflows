@@ -131,6 +131,14 @@ jobs:
           activity: merge
           allow-kill-switch-skip: 'true'
 
+      - name: Report a missing base branch
+        if: ${{ steps.gate.outputs.enabled == 'true' && !(inputs.base-ref || github.event.pull_request.base.ref) }}
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+        run: |
+          printf '::notice::No base branch was given for #%s, so the merge step treats the pipeline outcome as failed.\n' "$PR_NUMBER"
+          printf -- '- Base ref: none given; pipeline outcome treated as failed\n' >>"$GITHUB_STEP_SUMMARY"
+
       - name: Reconcile auto-merge state
         id: reconcile
         if: ${{ steps.gate.outputs.enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
