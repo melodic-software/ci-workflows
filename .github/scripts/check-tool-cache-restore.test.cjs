@@ -31,6 +31,10 @@ function runs(stepName, context) {
     .replace(/inputs\.mode/gu, JSON.stringify(context.mode))
     .replace(/inputs\.cache-key/gu, JSON.stringify("key"))
     .replace(/inputs\.cache-hit/gu, JSON.stringify("false"))
+    .replace(
+      "startsWith(github.event_name, 'pull_request')",
+      String(context.event.startsWith("pull_request")),
+    )
     .replace(/github\.event_name/gu, JSON.stringify(context.event))
     .replace(/github\.ref\b/gu, JSON.stringify(context.ref))
     .replaceAll("==", "===")
@@ -53,6 +57,7 @@ test("the shared tool cache is restored only on the default branch or a schedule
   assert.equal(restore("workflow_dispatch", "refs/heads/main"), true);
   assert.equal(restore("pull_request", "refs/pull/7/merge"), false);
   assert.equal(restore("pull_request_target", "refs/heads/main"), false);
+  assert.equal(restore("pull_request_review", "refs/heads/main"), false);
   assert.equal(
     restore("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"),
     false,
