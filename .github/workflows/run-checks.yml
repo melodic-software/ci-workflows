@@ -187,7 +187,7 @@ on:
         value: ${{ jobs.run-checks.outputs.results }}
       outcome:
         description: '`success` when no enabled check failed, `failure` otherwise.'
-        value: ${{ jobs.run-checks.outputs.outcome }}
+        value: ${{ jobs.run-checks.outputs.outcome == 'success' && (jobs.run-repo-code-checks.result == 'skipped' || jobs.run-repo-code-checks.outputs.outcome == 'success') && 'success' || 'failure' }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream workflows.
         value: ${{ jobs.run-checks.outputs.traceparent }}
@@ -253,7 +253,7 @@ jobs:
           mode: restore
 
       - name: Pre-warm standards checkout for linters
-        if: ${{ inputs.typos || inputs.gitleaks || inputs.editorconfig || inputs.markdown || inputs.shellcheck || inputs.actionlint || inputs.lychee-offline || inputs.max-file-lines || inputs.biome || inputs.ruff || inputs.golangci || inputs.ast-grep }}
+        if: ${{ inputs.typos || inputs.gitleaks || inputs.editorconfig || inputs.shellcheck || inputs.actionlint || inputs.max-file-lines }}
         uses: $/.github/actions/download-standards
 
       - parallel:
@@ -357,6 +357,117 @@ jobs:
           config-path: ${{ inputs.config-path }}
           mode: ${{ inputs.policy-ratchets-mode }}
 
+      - name: Stage check outcomes payload
+        id: stage-outcome
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          CONFIG_PATH: ${{ inputs.config-path }}
+          DETECT: ${{ steps.detect.outcome }}
+          CONFIGURATION: ${{ steps.configuration.outcome }}
+          COMMENT_LINT: ${{ steps.comment_lint.outcome }}
+          TYPOS: ${{ steps.typos.outcome }}
+          GITLEAKS: ${{ steps.gitleaks.outcome }}
+          EDITORCONFIG: ${{ steps.editorconfig.outcome }}
+          SHELLCHECK: ${{ steps.shellcheck.outcome }}
+          ACTIONLINT: ${{ steps.actionlint.outcome }}
+          EXEC_BIT: ${{ steps.exec_bit.outcome }}
+          MACHINE_SPECIFIC_PATHS: ${{ steps.machine_specific_paths.outcome }}
+          EOL_RENORMALIZE: ${{ steps.eol_renormalize.outcome }}
+          COMMENT_HYGIENE: ${{ steps.comment_hygiene.outcome }}
+          CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
+          MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
+          POLICY_RATCHETS: ${{ steps.policy_ratchets.outcome }}
+          OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:checks-outcome-payload
+
+      - name: Evaluate check outcomes and write summary
+        id: outcome
+        if: ${{ !cancelled() }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: evaluate-checks
+          payload-file: ${{ runner.temp }}/automation-checks-outcome.json
+
+      - name: Enforce checks outcome
+        if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
+        shell: bash
+        run: |
+          echo "Checks failed; inspect the step summary table." >&2
+          exit 1
+
+      - name: Save shared check tool cache
+        if: >-
+          always() && !cancelled()
+          && steps.tool_cache.outputs.cache-key != ''
+          && steps.tool_cache.outputs.cache-hit != 'true'
+          && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        uses: $/.github/actions/setup-check-tool-cache
+        with:
+          mode: save
+          cache-key: ${{ steps.tool_cache.outputs.cache-key }}
+          cache-hit: ${{ steps.tool_cache.outputs.cache-hit }}
+
+      - name: Publish checks trace telemetry
+        id: emit-telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          core-engine: automation
+          pipeline-name: run-checks
+          task-name: run-checks
+          stage: checks
+          capability: run-checks
+          task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
+          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
+          entity-id: ${{ github.event.pull_request.number || github.run_id }}
+          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
+          artifact-name: automation-otel-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          file-stem: checks-${{ github.run_id }}-${{ github.run_attempt }}
+          include-rollup: 'true'
+          write-summary: 'true'
+          retention-days: '7'
+
+  run-repo-code-checks:
+    name: Run Repository Code Checks
+    if: ${{ inputs.markdown || inputs.lychee-offline || inputs.osv-scanner || inputs.biome || inputs.ruff || inputs.golangci || inputs.knip || inputs.vulture || inputs.ast-grep }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      outcome: ${{ steps.outcome.outputs.outcome }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Detect relevant checks
+        id: detect
+        uses: $/.github/actions/detect-changes
+        with:
+          filters: ${{ inputs.filters }}
+
+      - name: Restore shared check tool cache
+        uses: $/.github/actions/setup-check-tool-cache
+        with:
+          mode: restore
+
+      - name: Pre-warm standards checkout for linters
+        if: ${{ inputs.markdown || inputs.lychee-offline || inputs.biome || inputs.ruff || inputs.golangci || inputs.ast-grep }}
+        uses: $/.github/actions/download-standards
+
       - name: Lint markdown
         id: markdown
         if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
@@ -415,22 +526,8 @@ jobs:
         env:
           CONFIG_PATH: ${{ inputs.config-path }}
           DETECT: ${{ steps.detect.outcome }}
-          CONFIGURATION: ${{ steps.configuration.outcome }}
-          COMMENT_LINT: ${{ steps.comment_lint.outcome }}
-          TYPOS: ${{ steps.typos.outcome }}
-          GITLEAKS: ${{ steps.gitleaks.outcome }}
-          EDITORCONFIG: ${{ steps.editorconfig.outcome }}
           MARKDOWN: ${{ steps.markdown.outcome }}
-          SHELLCHECK: ${{ steps.shellcheck.outcome }}
-          ACTIONLINT: ${{ steps.actionlint.outcome }}
-          EXEC_BIT: ${{ steps.exec_bit.outcome }}
-          MACHINE_SPECIFIC_PATHS: ${{ steps.machine_specific_paths.outcome }}
-          EOL_RENORMALIZE: ${{ steps.eol_renormalize.outcome }}
-          COMMENT_HYGIENE: ${{ steps.comment_hygiene.outcome }}
           LYCHEE_OFFLINE: ${{ steps.lychee_offline.outcome }}
-          CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
-          MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
-          POLICY_RATCHETS: ${{ steps.policy_ratchets.outcome }}
           OSV_SCANNER: ${{ steps.static_analysis.outputs.osv-scanner-outcome || steps.static_analysis.outcome }}
           BIOME: ${{ steps.static_analysis.outputs.biome-outcome || steps.static_analysis.outcome }}
           RUFF: ${{ steps.static_analysis.outputs.ruff-outcome || steps.static_analysis.outcome }}
@@ -457,36 +554,3 @@ jobs:
         run: |
           echo "Checks failed; inspect the step summary table." >&2
           exit 1
-
-      - name: Save shared check tool cache
-        if: >-
-          always() && !cancelled()
-          && steps.tool_cache.outputs.cache-key != ''
-          && steps.tool_cache.outputs.cache-hit != 'true'
-          && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-        uses: $/.github/actions/setup-check-tool-cache
-        with:
-          mode: save
-          cache-key: ${{ steps.tool_cache.outputs.cache-key }}
-          cache-hit: ${{ steps.tool_cache.outputs.cache-hit }}
-
-      - name: Publish checks trace telemetry
-        id: emit-telemetry
-        if: ${{ always() && !cancelled() }}
-        continue-on-error: true
-        uses: $/.github/actions/publish-stage-telemetry
-        with:
-          core-engine: automation
-          pipeline-name: run-checks
-          task-name: run-checks
-          stage: checks
-          capability: run-checks
-          task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
-          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
-          entity-id: ${{ github.event.pull_request.number || github.run_id }}
-          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
-          artifact-name: automation-otel-checks-${{ github.run_id }}-${{ github.run_attempt }}
-          file-stem: checks-${{ github.run_id }}-${{ github.run_attempt }}
-          include-rollup: 'true'
-          write-summary: 'true'
-          retention-days: '7'

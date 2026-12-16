@@ -19,7 +19,7 @@ const markdownAction = parseWorkflow(
   readRepo(".github/actions/markdownlint/action.yml"),
 );
 const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
-const markdownStep = checks.jobs["run-checks"].steps
+const markdownStep = checks.jobs["run-repo-code-checks"].steps
   .flatMap((step) => step?.parallel ?? [step])
   .find((step) => step?.id === "markdown");
 const extraGlobs = checks.on.workflow_call.inputs["markdown-extra-globs"];
@@ -66,30 +66,53 @@ test("markdown-extra-globs is an optional string and defaults empty", () => {
   assert.match(extraGlobs.description, /space-separated/iu);
 });
 
-test("the markdown, link and static-analysis checks run after the parallel group and the policy checks", () => {
-  const { steps } = checks.jobs["run-checks"];
-  const checkSteps = steps
-    .slice(steps.findIndex((step) => step.parallel))
-    .filter(
-      (step) =>
-        step.parallel ||
-        (step["continue-on-error"] && step.id !== "emit-telemetry"),
-    );
+const REPO_CODE_CHECKS = ["markdown", "lychee_offline", "static_analysis"];
+const ids = (job) =>
+  checks.jobs[job].steps
+    .flatMap((step) => step.parallel ?? [step])
+    .map((step) => step.id);
+
+test("checks that run repository code have their own job", () => {
   assert.deepEqual(
-    checkSteps.map((step) => step.id ?? "parallel"),
-    [
-      "parallel",
-      "max_file_lines",
-      "policy_ratchets",
-      "markdown",
-      "lychee_offline",
-      "static_analysis",
-    ],
+    ids("run-repo-code-checks").filter(
+      (id) => id && !["detect", "stage-outcome", "outcome"].includes(id),
+    ),
+    REPO_CODE_CHECKS,
   );
-  const parallelIds = checkSteps[0].parallel.map((step) => step.id);
-  for (const id of ["markdown", "lychee_offline", "static_analysis"]) {
-    assert.equal(parallelIds.includes(id), false, id);
+  for (const id of REPO_CODE_CHECKS) {
+    assert.equal(ids("run-checks").includes(id), false, id);
   }
+  assert.equal(
+    checks.jobs["run-repo-code-checks"].needs,
+    undefined,
+    "the job doesn't wait for the other checks",
+  );
+  assert.deepEqual(
+    checks.jobs["run-repo-code-checks"].steps
+      .filter((step) => step.with?.mode === "save")
+      .map((step) => step.name),
+    [],
+    "the job saves no cache that the other job restores",
+  );
+});
+
+test("the workflow outcome needs both jobs to pass", () => {
+  assert.equal(
+    checks.on.workflow_call.outputs.outcome.value,
+    `\${{ jobs.run-checks.outputs.outcome == 'success' && (jobs.run-repo-code-checks.result == 'skipped' || jobs.run-repo-code-checks.outputs.outcome == 'success') && 'success' || 'failure' }}`,
+  );
+  const stage = (job) =>
+    checks.jobs[job].steps.find((step) => step.id === "stage-outcome").env;
+  assert.equal(stage("run-checks").MARKDOWN, undefined);
+  assert.equal(stage("run-checks").BIOME, undefined);
+  assert.equal(
+    stage("run-repo-code-checks").MARKDOWN,
+    `\${{ steps.markdown.outcome }}`,
+  );
+  assert.equal(
+    stage("run-repo-code-checks").LYCHEE_OFFLINE,
+    `\${{ steps.lychee_offline.outcome }}`,
+  );
 });
 
 test("the markdown step forwards globs and repeats the composite default", () => {

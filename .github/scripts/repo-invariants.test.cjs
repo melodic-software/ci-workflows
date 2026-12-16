@@ -165,26 +165,33 @@ test("fixtures/ holds only contract test fixtures, never standards policy mirror
   }
 });
 
-test("run-checks.yml consolidates checks into a single job of composite steps", () => {
+test("run-checks.yml runs its checks in two jobs of composite steps", () => {
   const checksDoc = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   );
   const jobIds = Object.keys(checksDoc.jobs ?? {});
   assert.deepEqual(
     jobIds,
-    ["run-checks"],
-    "run-checks.yml must consolidate all checks into one run-checks job",
+    ["run-checks", "run-repo-code-checks"],
+    "run-checks.yml keeps checks that run repository code in their own job",
   );
 });
 
 test("run-checks.yml downloads standards before every check that reads it", () => {
-  const { steps } = parseWorkflow(
+  const { jobs } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
-  ).jobs["run-checks"];
+  );
+  const readerCount = Object.values(jobs).reduce(
+    (count, { steps }) => count + standardsReaders(steps).length,
+    0,
+  );
+  assert.ok(readerCount >= 7, "the checks that read standards are found");
+});
+
+function standardsReaders(steps) {
   const downloadAt = steps.findIndex(
     (s) => s.uses === "$/.github/actions/download-standards",
   );
-  assert.notEqual(downloadAt, -1);
   const readsStandards = (step) =>
     String(step.uses ?? "").startsWith("$/") &&
     walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
@@ -193,9 +200,12 @@ test("run-checks.yml downloads standards before every check that reads it", () =
         fs.readFileSync(file, "utf8").includes("/download-standards/"),
       );
   const flat = (list) => list.flatMap((s) => (s.parallel ? s.parallel : [s]));
+  if (downloadAt === -1) {
+    assert.deepEqual(flat(steps).filter(readsStandards), []);
+    return [];
+  }
   assert.deepEqual(flat(steps.slice(0, downloadAt)).filter(readsStandards), []);
   const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
-  assert.ok(readers.length >= 7, "the checks that read standards are found");
   for (const { name, if: condition } of readers) {
     const match = /\binputs\.([a-z-]+) &&/u.exec(condition ?? "");
     assert.ok(match, `${name} names no input in its condition`);
@@ -206,7 +216,8 @@ test("run-checks.yml downloads standards before every check that reads it", () =
       name,
     );
   }
-});
+  return readers;
+}
 
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
   for (const wfPath of listWorkflowFiles()) {
