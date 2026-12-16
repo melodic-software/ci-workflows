@@ -107,7 +107,7 @@ function parseOverlayDangerousTriggers(overlayText) {
         continue;
       }
 
-      if (inIgnoreList && indent >= 6 && trimmed.startsWith("- ")) {
+      if (inIgnoreList && indent >= 4 && trimmed.startsWith("- ")) {
         const entry = unquote(trimmed.slice(2));
         if (entry.length === 0) {
           throw new Error(
