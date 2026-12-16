@@ -510,3 +510,109 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
     }
   }
 });
+
+test("the metadata step reads the base branch that the settings checkout used", () => {
+  const job = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/review-pull-request.yml"),
+      "utf8",
+    ),
+  ).jobs["resolve-pr-context"];
+  const checkout = job.steps.find(
+    (s) => s.name === "Check out trusted base branch",
+  );
+  const fetch = job.steps.find((s) => s.id === "fetch");
+  assert.equal(
+    checkout.with.ref,
+    `\${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}`,
+  );
+  assert.equal(
+    fetch.env.EVENT_HAS_PR,
+    `\${{ github.event.pull_request != null }}`,
+  );
+  assert.equal(
+    fetch.env.EVENT_BASE_REF,
+    `\${{ github.event.pull_request.base.ref }}`,
+  );
+});
+
+async function fetchMetaForBase(t, eventHasPr, eventBaseRef, liveBaseRef) {
+  const prOps = await loadEsm("automation-pr-review-ops.mjs");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "event-base-"));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const metaFile = path.join(tmpDir, "meta.json");
+  const run = prOps.fetchPrMetadataAndThreads({
+    github: {
+      rest: {
+        pulls: {
+          get: async () => ({
+            data: {
+              user: { login: "octo" },
+              body: "PR body",
+              commits: 1,
+              base: { ref: liveBaseRef, repo: { default_branch: "main" } },
+            },
+          }),
+        },
+      },
+      graphql: async () => ({
+        repository: { pullRequest: { reviewThreads: { nodes: [] } } },
+      }),
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { setOutput: () => {}, info: () => {}, warning: () => {} },
+    env: {
+      PR_NUMBER: "7",
+      HEAD_SHA: "a".repeat(40),
+      RUN_ATTEMPT: "1",
+      EVENT_HAS_PR: eventHasPr,
+      EVENT_BASE_REF: eventBaseRef,
+      META_FILE: metaFile,
+      THREADS_FILE: path.join(tmpDir, "threads.json"),
+    },
+  });
+  return { run, metaFile };
+}
+
+test("fetchPrMetadataAndThreads stops a review whose event names another base branch", async (t) => {
+  for (const [eventBase, liveBase] of [
+    ["feat/parent", "main"],
+    ["main", "feat/parent"],
+    ["main", undefined],
+    ["", "main"],
+    ["Main", "main"],
+  ]) {
+    const { run, metaFile } = await fetchMetaForBase(
+      t,
+      "true",
+      eventBase,
+      liveBase,
+    );
+    await assert.rejects(
+      run,
+      /base branch of #7 changed/u,
+      `${eventBase} -> ${liveBase}`,
+    );
+    assert.equal(fs.existsSync(metaFile), false, `${eventBase} -> ${liveBase}`);
+  }
+});
+
+test("fetchPrMetadataAndThreads reviews when the event's base branch is still current or the run has no pull request event", async (t) => {
+  for (const [eventHasPr, eventBase, liveBase] of [
+    ["true", "main", "main"],
+    ["true", "feat/parent", "feat/parent"],
+    ["false", "", "feat/parent"],
+  ]) {
+    const { run, metaFile } = await fetchMetaForBase(
+      t,
+      eventHasPr,
+      eventBase,
+      liveBase,
+    );
+    await run;
+    assert.equal(
+      JSON.parse(fs.readFileSync(metaFile, "utf8")).baseRef,
+      liveBase,
+    );
+  }
+});

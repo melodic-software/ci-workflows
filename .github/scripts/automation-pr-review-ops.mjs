@@ -208,6 +208,11 @@ export async function fetchPrMetadataAndThreads({
   const pr = (
     await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })
   ).data;
+  if (env.EVENT_HAS_PR === "true" && env.EVENT_BASE_REF !== pr.base?.ref) {
+    throw new Error(
+      `The base branch of #${pullNumber} changed from '${env.EVENT_BASE_REF}' to '${pr.base?.ref ?? ""}' after this run's event; a run for the current base branch reviews it.`,
+    );
+  }
   const repoFull = `${context.repo.owner}/${context.repo.repo}`;
   core.setOutput(
     "is-same-repo",

@@ -276,6 +276,7 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
           GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
           EVENT_HAS_PR: ${{ github.event.pull_request != null }}
+          EVENT_BASE_REF: ${{ github.event.pull_request.base.ref }}
           EVENT_HEAD_REPO_FULL_NAME: ${{ github.event.pull_request.head.repo.full_name }}
           EVENT_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
           META_FILE: ${{ runner.temp }}/pr-meta.json
