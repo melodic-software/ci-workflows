@@ -22,6 +22,8 @@ exceptions:
     reason: The bump-versions installer takes the Ubuntu 24.04 archive package, which changes only with the runner image's release; there is no upstream release to track.
 
 tools:
+  # Consumers pin their local ShellCheck to this line (line: major), so a move off 0.11 updates their pins in the same change:
+  # https://github.com/koalaman/shellcheck/blob/master/CHANGELOG.md
   shellcheck:
     class: third-party
     group: shellcheck
