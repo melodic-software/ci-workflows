@@ -354,6 +354,34 @@ const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
             finally { Cool(); }
             break;
     }`,
+  JumpsForwardInsideTheLoop: `foreach (var item in items)
+    {
+        if (item.Skip) { goto next; }
+        Warm(item);
+        next:
+        ${CSHARP_ASSERT}
+    }`,
+  JumpsForwardAfterAnAssertion: `if (cached)
+    {
+        ${CSHARP_ASSERT}
+        goto end;
+    }
+    ${CSHARP_ASSERT}
+    end:
+    Cool();`,
+  JumpsForwardAfterTheFirstAssertion: `${CSHARP_ASSERT}
+    if (cached) { goto end; }
+    Warm();
+    end:
+    Cool();`,
+  JumpsForwardPastNoAssertionAfterAConditionalOne: `if (warm)
+    {
+        ${CSHARP_ASSERT}
+    }
+    if (cached) { goto end; }
+    Warm();
+    end:
+    ${CSHARP_ASSERT}`,
 };
 
 const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
@@ -536,6 +564,31 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
         ${CSHARP_ASSERT}
     } while (true);`,
   JumpsOverTheAssertion: `if (cached) goto end;
+    ${CSHARP_ASSERT}
+    end:
+    Cool();`,
+  AssertsOnlyAfterAnEmptyIf: `if (ready);
+    else
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  AssertsOnlyAfterAnEmptyIfOnOneLine: `if (ready); else { ${CSHARP_ASSERT} }`,
+  JumpsOverTheAssertionFromABlock: `if (cached) { goto end; }
+    ${CSHARP_ASSERT}
+    end:
+    Cool();`,
+  JumpsForwardOverTheAssertionInTheLoop: `foreach (var item in items)
+    {
+        if (item.Skip) { goto next; }
+        ${CSHARP_ASSERT}
+        next:
+        Cool(item);
+    }`,
+  JumpsOverTheOnlyAssertionThatAlwaysRuns: `if (warm)
+    {
+        ${CSHARP_ASSERT}
+    }
+    if (cached) { goto end; }
     ${CSHARP_ASSERT}
     end:
     Cool();`,
@@ -959,4 +1012,32 @@ test("static-analysis parsers handle ty, hadolint, yamllint, and tombi outputs",
     code: "syntax/expected-bracket-end",
     message: "/repo/pyproject.toml:3:5: expected ']'",
   });
+});
+
+test("evaluateCantFailTests reports a C# goto to the next item like a continue", () => {
+  const [finding] = evaluateCantFailTests(
+    [
+      {
+        path: "tests/FlowTests.cs",
+        content: `public class FlowTests
+{
+    [Fact]
+    public void Skips()
+    {
+        foreach (var item in items)
+        {
+            if (item.Skip) { goto next; }
+            ${CSHARP_ASSERT}
+            next:
+            Cool(item);
+        }
+    }
+}
+`,
+      },
+    ],
+    "error",
+  );
+  assert.equal(finding?.line, 4);
+  assert.doesNotMatch(finding?.message ?? "", /can return early/u);
 });
