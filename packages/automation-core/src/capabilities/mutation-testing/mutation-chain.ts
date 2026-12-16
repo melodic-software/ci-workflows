@@ -2,11 +2,7 @@ import { sha256Hex } from "#shared/runtime/index.ts";
 import type { MutantCandidate } from "./mutant-planner.ts";
 
 export type MutantExecutionStatus =
-  | "killed"
-  | "survived"
-  | "error"
-  | "timeout"
-  | "equivalent-skip";
+  "killed" | "survived" | "error" | "timeout" | "equivalent-skip";
 
 export interface MutantOutcomeRecord {
   readonly mutantId: string;
