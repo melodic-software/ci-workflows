@@ -78,6 +78,9 @@ outputs:
   artifact-name:
     description: Staged context artifact name.
     value: ${{ steps.js.outputs.artifact-name || steps.bash.outputs.artifact-name }}
+  artifact-path:
+    description: Local path to the artifact file a shell helper staged, or empty.
+    value: ${{ steps.bash.outputs.artifact-path }}
   use-metered-api-keys:
     description: "`true` when metered API keys are permitted."
     value: ${{ steps.bash.outputs.use-metered-api-keys }}

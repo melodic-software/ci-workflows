@@ -5,11 +5,7 @@
 
 export type CheckKind = "check" | "code-review-gate";
 export type CheckState =
-  | "SUCCESS"
-  | "SKIPPED"
-  | "NEUTRAL"
-  | "PENDING"
-  | "FAILURE";
+  "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
 
 export interface CheckRunIR {
   readonly name: string;
@@ -20,10 +16,7 @@ export interface CheckRunIR {
 
 export type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
 export type ReviewDecision =
-  | "APPROVED"
-  | "REVIEW_REQUIRED"
-  | "CHANGES_REQUESTED"
-  | null;
+  "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
 
 export interface ReviewThreadIR {
   readonly id: string;
