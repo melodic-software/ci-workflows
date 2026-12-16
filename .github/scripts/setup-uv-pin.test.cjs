@@ -8,9 +8,11 @@ const { test } = require("node:test");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTIONS_DIR = path.join(__dirname, "..", "actions");
-const POLICY = fs.readFileSync(
-  path.join(__dirname, "..", "version-bump", "policy.yaml"),
-  "utf8",
+const { tools } = parseWorkflow(
+  fs.readFileSync(
+    path.join(__dirname, "..", "version-bump", "policy.yaml"),
+    "utf8",
+  ),
 );
 
 const users = fs
@@ -22,7 +24,7 @@ const users = fs
       fs.readFileSync(file, "utf8").includes("uses: astral-sh/setup-uv@"),
   );
 
-test("every action that sets up uv pins its version and checksum", () => {
+test("every composite action that sets up uv pins its version and checksum", () => {
   assert.deepEqual(
     users.map((file) => path.basename(path.dirname(file))).sort(),
     ["check-jsonschema", "check-static-analysis", "pyright", "ruff"],
@@ -37,17 +39,16 @@ test("every action that sets up uv pins its version and checksum", () => {
     assert.equal(steps.length, 1, name);
     const [{ with: settings }] = steps;
     assert.match(String(settings.version), /^\d+\.\d+\.\d+$/u, name);
-    assert.match(String(settings.checksum), /^[0-9a-f]{64}$/u, name);
-    pins.add(`${settings.version} ${settings.checksum}`);
-    const entry = POLICY.slice(POLICY.indexOf(`\n  uv-${name}:\n`));
-    assert.match(
-      entry,
-      new RegExp(
-        `^\\n  uv-${name}:\\n(?: {4}.*\\n)*? {4}file: \\.github/actions/${name}/action\\.yml\\n`,
-        "u",
-      ),
-      `${name} uv pin is in the version-bump policy`,
-    );
+    const checksum =
+      /^\$\{\{ runner\.os == 'Linux' && runner\.arch == 'X64' && '([0-9a-f]{64})' \|\| '' \}\}$/u.exec(
+        String(settings.checksum),
+      );
+    assert.ok(checksum, `${name} pins the linux x64 checksum`);
+    assert.equal(settings["require-checksums"], "true", name);
+    pins.add(`${settings.version} ${checksum[1]}`);
+    const entry = tools[`uv-${name}`];
+    assert.equal(entry?.file, `.github/actions/${name}/action.yml`, name);
+    assert.equal(entry.group, "uv", name);
   }
   assert.equal(pins.size, 1, "every action pins the same uv release");
 });

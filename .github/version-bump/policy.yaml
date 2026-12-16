@@ -274,7 +274,7 @@ tools:
     verify:
       checksums: {asset: sha256.sum, algo: sha256}
     fields:
-      - path: {regex: '^ {8}checksum: ([0-9a-f]{64})$'}
+      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
         digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
 
   uv-check-static-analysis:
@@ -287,7 +287,7 @@ tools:
     verify:
       checksums: {asset: sha256.sum, algo: sha256}
     fields:
-      - path: {regex: '^ {8}checksum: ([0-9a-f]{64})$'}
+      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
         digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
 
   uv-pyright:
@@ -300,7 +300,7 @@ tools:
     verify:
       checksums: {asset: sha256.sum, algo: sha256}
     fields:
-      - path: {regex: '^ {8}checksum: ([0-9a-f]{64})$'}
+      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
         digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
 
   uv-ruff:
@@ -313,5 +313,5 @@ tools:
     verify:
       checksums: {asset: sha256.sum, algo: sha256}
     fields:
-      - path: {regex: '^ {8}checksum: ([0-9a-f]{64})$'}
+      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
         digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
