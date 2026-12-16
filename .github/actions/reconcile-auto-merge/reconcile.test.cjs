@@ -168,6 +168,21 @@ test("the merge step passes the caller's checked base branch, else the event's",
   assert.match(input, /^ {8}default: ''$/mu);
 });
 
+test("the merge step fails when it has no base branch to check against", () => {
+  const workflow = fs.readFileSync(
+    path.join(__dirname, "../../workflows/merge-pull-request.yml"),
+    "utf8",
+  );
+  const reconcileStep = workflow.slice(
+    workflow.indexOf("- name: Reconcile auto-merge state"),
+    workflow.indexOf("- name: Publish merge trace telemetry"),
+  );
+  assert.match(
+    reconcileStep,
+    /^ {10}pipeline-outcome: \$\{\{ \(inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) && inputs\.pipeline-outcome \|\| 'fail' \}\}$/mu,
+  );
+});
+
 test("arm enables auto-merge and records enabledAt in summary", async () => {
   const { core, outputs, summaries } = createFakeCore();
   const seen = [];
