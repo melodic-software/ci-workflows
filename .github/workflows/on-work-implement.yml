@@ -3,8 +3,7 @@ name: On Work Implement
 on:
   issues:
     types: [field_added, labeled]
-  # workflow_run runs this file from the default branch; no PR code is checked out.
-  workflow_run: # zizmor: ignore[dangerous-triggers] trusted default-branch workflow_run with no fork checkout
+  workflow_run:
     workflows: [PR Require Checks]
     types: [completed]
     branches: [main]
@@ -77,7 +76,6 @@ jobs:
       broker-audience: ${{ vars.LANES_BROKER_AUDIENCE }}
       traceparent: ${{ needs.verify-trigger.outputs.traceparent }}
     secrets:
-      CLAUDE_API_KEY: ${{ secrets.AUTOMATIONS_CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}

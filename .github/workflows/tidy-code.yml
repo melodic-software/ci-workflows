@@ -44,7 +44,7 @@ on:
         type: string
         default: ''
       plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories.
+        description: Optional JSON array or newline-separated plugin directories. Each must already exist on the runner outside the checked-out repository and not contain it.
         type: string
         default: ''
       block-outside-reads:
@@ -122,7 +122,7 @@ jobs:
     name: Select Tidy Targets
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -140,7 +140,6 @@ jobs:
       advisory-clones-count: ${{ steps.plan.outputs.advisory-clones-count }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -261,7 +260,6 @@ jobs:
       max-turns: ${{ needs.select-tidy-targets.outputs.max-turns }}
       harness: ${{ needs.select-tidy-targets.outputs.harness }}
       provider: ${{ needs.select-tidy-targets.outputs.provider }}
-      adapter-command: ${{ needs.select-tidy-targets.outputs.adapter-command }}
       permission-mode: acceptEdits
       tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
       allowed-tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
@@ -280,10 +278,10 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
-  publish-tidying:
-    name: Publish Tidying
+  push-tidying:
+    name: Push Tidying
     needs: [select-tidy-targets, tidy-code]
-    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.should-run == 'true' }}
+    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.should-run == 'true' && needs.tidy-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -291,11 +289,9 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      status: ${{ steps.evaluate.outputs.outcome || 'failed' }}
-      pr-number: ${{ steps.publish.outputs.pr-number }}
-      branch: ${{ steps.push.outputs.pushed == 'true' && steps.push.outputs.branch || '' }}
-      files-tidied-count: ${{ steps.evaluate.outputs.files-tidied-count || '0' }}
-      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.select-tidy-targets.outputs.traceparent }}
+      pushed: ${{ steps.push.outputs.pushed || 'false' }}
+      branch: ${{ steps.push.outputs.branch }}
+      skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
       - name: Check out target revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -317,7 +313,6 @@ jobs:
           path: ${{ runner.temp }}/tidy-out
 
       - name: Download exported tidying patch
-        if: ${{ needs.tidy-code.outputs.patch-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.tidy-code.outputs.patch-artifact }}
@@ -346,10 +341,11 @@ jobs:
           command: tidy-code
           config-path: ${{ inputs.config-path }}
           payload-file: ${{ runner.temp }}/tidy-eval-input.json
+          write-summary: 'false'
 
-      - name: Mint OIDC tidying write token
+      - name: Mint OIDC branch push token
         id: mint
-        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ steps.evaluate.outputs.tidy-should-publish == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ inputs.broker-url }}
@@ -360,7 +356,7 @@ jobs:
 
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ steps.evaluate.outputs.tidy-should-publish == 'true' && needs.tidy-code.outputs.patch-artifact != '' && steps.mint.outputs.token != '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.mint.outputs.token != '' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.select-tidy-targets.outputs.target-branch }}
@@ -372,12 +368,91 @@ jobs:
           patch-file: ${{ runner.temp }}/tidy-patch/${{ needs.tidy-code.outputs.patch-artifact }}
           enforce-restricted-paths: 'true'
 
-      - name: Publish tidying PR and sticky comment
-        id: publish
-        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+      - name: Revoke branch push lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
+  publish-tidying:
+    name: Publish Tidying
+    needs: [select-tidy-targets, tidy-code, push-tidying]
+    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.should-run == 'true' }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      status: ${{ steps.evaluate.outputs.outcome || 'failed' }}
+      pr-number: ${{ steps.publish.outputs.pr-number }}
+      branch: ${{ needs.push-tidying.outputs.pushed == 'true' && needs.push-tidying.outputs.branch || '' }}
+      files-tidied-count: ${{ steps.evaluate.outputs.files-tidied-count || '0' }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.select-tidy-targets.outputs.traceparent }}
+    steps:
+      - name: Check out target revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select-tidy-targets.outputs.head-sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Download tidying structured output
+        if: ${{ needs.tidy-code.outputs.structured-output-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.tidy-code.outputs.structured-output-artifact }}
+          path: ${{ runner.temp }}/tidy-out
+
+      - name: Stage tidying evaluation payload
         uses: $/.github/actions/run-automation-script
         env:
-          PUSHED: ${{ steps.push.outputs.pushed || 'false' }}
+          OUT_DIR: ${{ runner.temp }}/tidy-out
+          OUT_ARTIFACT: ${{ needs.tidy-code.outputs.structured-output-artifact }}
+          PATCH_ARTIFACT: ${{ needs.tidy-code.outputs.patch-artifact }}
+          HEAD_SHA: ${{ needs.select-tidy-targets.outputs.head-sha }}
+          BASE_BRANCH: ${{ needs.select-tidy-targets.outputs.base-branch }}
+          ADVISORY_CLONES_COUNT: ${{ needs.select-tidy-targets.outputs.advisory-clones-count }}
+          PR_BODY_FILE: ${{ runner.temp }}/tidy-pr-body.md
+          STICKY_COMMENT_FILE: ${{ runner.temp }}/tidy-sticky.md
+          EVAL_PAYLOAD: ${{ runner.temp }}/tidy-eval-input.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:tidy-eval-payload
+
+      - name: Evaluate tidying output and render briefing
+        id: evaluate
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: tidy-code
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/tidy-eval-input.json
+
+      - name: Mint OIDC pull-request token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: tidy-code
+          activity: open-pr
+          allow-kill-switch-skip: 'true'
+
+      - name: Publish tidying PR and sticky comment
+        id: publish
+        if: ${{ (needs.push-tidying.result == 'success' || needs.push-tidying.result == 'skipped') && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          PUSHED: ${{ needs.push-tidying.outputs.pushed || 'false' }}
           HAS_WRITE_TOKEN: ${{ steps.mint.outputs.token != '' }}
           TARGET_BRANCH: ${{ needs.select-tidy-targets.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.select-tidy-targets.outputs.base-branch }}
@@ -404,7 +479,7 @@ jobs:
 
       - name: Publish tidying stage trace telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
@@ -421,7 +496,7 @@ jobs:
           file-stem: tidy-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: '7'
 
-      - name: Revoke tidying write lane token
+      - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
         timeout-minutes: 1

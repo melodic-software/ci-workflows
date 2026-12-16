@@ -96,17 +96,6 @@ tools:
     verify:
       note: lychee-action installs this release; the offline lane's pin in the same pull request carries its sha256
 
-  lychee-online-legacy:
-    class: third-party
-    group: lychee
-    line: major
-    file: .github/workflows/maintenance-check-links-online.yml
-    version: .on.workflow_call.inputs["lychee-version"].default
-    format: 'v{version}'
-    source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
-    verify:
-      note: lychee-action installs this release; the offline lane's pin in the same pull request carries its sha256
-
   zizmor:
     class: third-party
     line: major
@@ -124,7 +113,7 @@ tools:
 
   shfmt:
     class: third-party
-    line: major
+    line: minor
     file: .github/actions/shfmt/action.yml
     version: .inputs.version.default
     source: {type: github-release, repo: mvdan/sh, tagPrefix: v}
@@ -274,3 +263,15 @@ tools:
     file: .github/actions/ruff/action.yml
     version: .inputs["python-version"].default
     source: {type: python-org}
+
+  uv:
+    class: third-party
+    line: minor
+    file: .github/actions/setup-uv/action.yml
+    version: {regex: '^ {8}version: ([0-9]+\.[0-9]+\.[0-9]+)$'}
+    source: {type: github-release, repo: astral-sh/uv}
+    verify:
+      checksums: {asset: sha256.sum, algo: sha256}
+    fields:
+      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
+        digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}

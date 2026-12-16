@@ -1,0 +1,5 @@
+{
+  "name": "delete-stale-branches",
+  "private": true,
+  "type": "module"
+}

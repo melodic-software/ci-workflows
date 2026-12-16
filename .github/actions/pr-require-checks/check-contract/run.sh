@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 : "${REPOSITORY:?REPOSITORY is required}"
 : "${TYPES:?TYPES is required}"
@@ -375,11 +376,12 @@ BEGIN {
 '
 }
 
+# shellcheck disable=SC2310 # extract_template_sections is one awk run; `|| return 1` passes its failure on.
 resolve_required_sections() {
   local extracted="" candidate template_body=""
   if [[ -n "$PR_TEMPLATE_PATH" ]]; then
     if [[ -f "$PR_TEMPLATE_PATH" && -r "$PR_TEMPLATE_PATH" ]]; then
-      extracted="$(extract_template_sections <"$PR_TEMPLATE_PATH")"
+      extracted="$(extract_template_sections <"$PR_TEMPLATE_PATH")" || return 1
     fi
   else
     for candidate in \
@@ -390,7 +392,7 @@ resolve_required_sections() {
       docs/PULL_REQUEST_TEMPLATE.md \
       docs/pull_request_template.md; do
       if [[ -f "$candidate" && -r "$candidate" ]]; then
-        extracted="$(extract_template_sections <"$candidate")"
+        extracted="$(extract_template_sections <"$candidate")" || return 1
         if [[ -n "$extracted" ]]; then
           break
         fi
@@ -404,7 +406,7 @@ resolve_required_sections() {
         | .body // empty
       ' <"$pr_response" 2>/dev/null || true)"
       if [[ -n "$template_body" ]]; then
-        extracted="$(printf '%s\n' "$template_body" | extract_template_sections)"
+        extracted="$(printf '%s\n' "$template_body" | extract_template_sections)" || return 1
       fi
     fi
   fi
@@ -606,7 +608,7 @@ BEGIN {
   custom = (ENVIRON["ISSUE_REF_PATTERN"] != ENVIRON["DEFAULT_ISSUE_REF_PATTERN"])
   non_closing_regex = "^(refs|relates[ \t]+to):[ \t]*" ref "[ \t]*$"
   # A custom id can start with letters, so the keyword needs a real separator,
-  # or "fixture-1" would read as "fix" + "ture-1". `#N` cannot continue a word,
+  # or "fixture-1" would read as the keyword "fix" followed by an id. `#N` cannot continue a word,
   # so the default keeps the original optional separator exactly.
   separator = custom ? "([ \t]+|[ \t]*:[ \t]*)" : "[ \t]*:?[ \t]*"
   closing_regex = "(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)" separator ref
@@ -766,7 +768,11 @@ if [[ "$is_exempt_author" == true ]]; then
   linkage_result=exempt
   echo "::notice::check-contract: PR author \"$(escape_annotation "$pr_author")\" matches an exempt-authors entry; skipping the issue-linkage check."
 else
-  REQUIRED_SECTIONS="$(resolve_required_sections)"
+  # shellcheck disable=SC2310 # each template read in resolve_required_sections returns its own failure.
+  if ! REQUIRED_SECTIONS="$(resolve_required_sections)"; then
+    echo '::error::check-contract: cannot read the required sections from the pull request template.'
+    exit 1
+  fi
   export REQUIRED_SECTIONS
   analysis="$scratch/analysis.txt"
   analyze_body <"$scratch/body.txt" >"$analysis"

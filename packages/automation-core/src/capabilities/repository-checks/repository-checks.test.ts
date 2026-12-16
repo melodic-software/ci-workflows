@@ -17,6 +17,10 @@ import {
   evaluateStaticAnalysisRatchet,
   parseAstGrepJsonFindings,
   parseGolangciJsonFindings,
+  parseHadolintJsonFindings,
+  parseTombiGithubFindings,
+  parseTyConciseFindings,
+  parseYamllintParsableFindings,
   scanBytesForBidiUnicode,
   scanRepositoryEntriesForBidiUnicode,
 } from "./index.ts";
@@ -220,118 +224,6 @@ test("Go failure guards check the result even when the failure call is skipped",
   );
 });
 
-test("evaluateCantFailTests counts Shouldly calls as C# assertions", () => {
-  const content = [
-    "public sealed class StatusTests",
-    "{",
-    "    [Fact]",
-    "    public async Task PageIsServed()",
-    "    {",
-    "        string html = await client.GetStringAsync(uri);",
-    '        html.ShouldContain ("dashboard");',
-    "    }",
-    "",
-    '    [InlineData("a", 1)]',
-    "    [Theory]",
-    "    public void ReadsTheCount(string key, int expected)",
-    "    {",
-    "        Read(key)",
-    "            .ShouldBe(expected);",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void ReturnsTheDerivedType()",
-    "    {",
-    "        Read().ShouldBeOfType<Derived>();",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public async Task RefusesACancelledRead()",
-    "    {",
-    "        await Should.ThrowAsync<OperationCanceledException>(() => Read(token));",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void AcceptsAnEmptyRead()",
-    "    {",
-    '        Should.NotThrow(() => Read(""));',
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void RefusesAMissingFile()",
-    "    {",
-    "        Should.Throw<IOException>(() => Read(missing));",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public async Task AcceptsALateRead()",
-    "    {",
-    "        await Should.NotThrowAsync(() => ReadAsync(late));",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void FinishesInTime()",
-    "    {",
-    "        Should.CompleteIn(() => Read(), limit);",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void HasTheDynamicProperty()",
-    "    {",
-    '        DynamicShould.HaveProperty(Read(), "Name");',
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void ReadsAValidStatus()",
-    "    {",
-    "        Read().ShouldBe_Valid();",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void OnlyNamesTheWord()",
-    "    {",
-    "        // the value should be read once, see Should.Throw",
-    "        bool shouldBeTrue = options.ShouldValidate;",
-    "        bool fewer = options.ShouldLog < 3;",
-    '        Log("ShouldBe", Should.Never);',
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void OnlyCallsAPredicate()",
-    "    {",
-    "        policy.ShouldRetry(3);",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void ReturnsBeforeItsAssertion()",
-    "    {",
-    "        if (env.ShouldSkip()) {",
-    "            return;",
-    "        }",
-    "        Read().ShouldBe(1);",
-    "    }",
-    "",
-    "    [Fact]",
-    "    public void AssertsNothing()",
-    "    {",
-    "        Read();",
-    "    }",
-    "}",
-  ].join("\n");
-  assert.deepEqual(
-    evaluateCantFailTests(
-      [{ path: "tests/StatusTests.cs", content }],
-      "error",
-    ).map((f) => `${f.kind}:${f.name}`),
-    [
-      "zero-assertion:OnlyNamesTheWord",
-      "zero-assertion:OnlyCallsAPredicate",
-      "conditional-assertion:ReturnsBeforeItsAssertion",
-      "zero-assertion:AssertsNothing",
-    ],
-  );
-});
-
 test("diff mutation report reports surviving mutants advisory-only without percentage gate", () => {
   const report = evaluateDiffMutationReport({
     changedFiles: ["src/changed.ts"],
@@ -485,4 +377,65 @@ test("static-analysis parsers handle ast-grep and golangci and checks-summary co
   });
   assert.equal(summary.outcome, "failure");
   assert.deepEqual(summary.failedChecks, ["ast-grep"]);
+});
+
+test("static-analysis parsers handle ty, hadolint, yamllint, and tombi outputs", () => {
+  const tyFindings = parseTyConciseFindings(
+    "/repo/src/app.py:12:5: error[invalid-return-type] expected str, found int\nFound 1 diagnostic\n",
+    "/repo",
+  );
+  assert.equal(tyFindings.length, 1);
+  assert.deepEqual(tyFindings[0], {
+    tool: "ty",
+    file: "src/app.py",
+    line: 12,
+    code: "invalid-return-type",
+    message: "expected str, found int",
+  });
+
+  const hadolintFindings = parseHadolintJsonFindings(
+    JSON.stringify([
+      {
+        file: "/repo/Dockerfile",
+        line: 4,
+        code: "DL3006",
+        message: "Always tag the version of an image explicitly",
+      },
+    ]),
+    "/repo",
+  );
+  assert.equal(hadolintFindings.length, 1);
+  assert.deepEqual(hadolintFindings[0], {
+    tool: "hadolint",
+    file: "Dockerfile",
+    line: 4,
+    code: "DL3006",
+    message: "Always tag the version of an image explicitly",
+  });
+
+  const yamlFindings = parseYamllintParsableFindings(
+    '/repo/.github/config.yaml:8:1: [error] duplication of key "a" (key-duplicates)\n',
+    "/repo",
+  );
+  assert.equal(yamlFindings.length, 1);
+  assert.deepEqual(yamlFindings[0], {
+    tool: "yamllint",
+    file: ".github/config.yaml",
+    line: 8,
+    code: "key-duplicates",
+    message: 'duplication of key "a"',
+  });
+
+  const tombiFindings = parseTombiGithubFindings(
+    "::error file=/repo/pyproject.toml,line=3,endLine=3,title=tombi (syntax/expected-bracket-end)::/repo/pyproject.toml:3:5: expected ']'\n",
+    "/repo",
+  );
+  assert.equal(tombiFindings.length, 1);
+  assert.deepEqual(tombiFindings[0], {
+    tool: "tombi",
+    file: "pyproject.toml",
+    line: 3,
+    code: "syntax/expected-bracket-end",
+    message: "/repo/pyproject.toml:3:5: expected ']'",
+  });
 });

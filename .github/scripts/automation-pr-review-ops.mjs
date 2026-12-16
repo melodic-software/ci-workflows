@@ -198,10 +198,9 @@ async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
   return openPrs;
 }
 
-function checkedBaseRef(env) {
-  return env.EVENT_HAS_PR === "true"
-    ? env.EVENT_BASE_REF || ""
-    : env.REVIEWED_BASE_REF || "";
+function checkedBaseRef(context, env) {
+  const eventPr = context.payload?.pull_request;
+  return eventPr ? (eventPr.base?.ref ?? "") : env.REVIEWED_BASE_REF || "";
 }
 
 function baseChange(pr, checkedBase, prNumber) {
@@ -219,8 +218,8 @@ export async function fetchPrMetadataAndThreads({
   const pr = (
     await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })
   ).data;
-  if (env.EVENT_HAS_PR === "true") {
-    const changed = baseChange(pr, env.EVENT_BASE_REF || "", env.PR_NUMBER);
+  if (context.payload?.pull_request) {
+    const changed = baseChange(pr, checkedBaseRef(context, env), env.PR_NUMBER);
     if (changed) throw new Error(changed);
   }
   core.setOutput("base-ref", pr.base?.ref || "");
@@ -324,8 +323,8 @@ export async function publishPrVerdict({
   core,
   env = process.env,
 }) {
-  const checkedBase = checkedBaseRef(env);
-  if (env.EVENT_HAS_PR === "true" || checkedBase) {
+  const checkedBase = checkedBaseRef(context, env);
+  if (context.payload?.pull_request || checkedBase) {
     const pr = (
       await github.rest.pulls.get({
         ...context.repo,

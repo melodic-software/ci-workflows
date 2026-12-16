@@ -6,6 +6,6 @@
   "workType": "security",
   "allowedEffects": ["read-only"],
   "outputSchema": "packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json",
-  "maxBytes": 2816,
+  "maxBytes": 3072,
   "requireRunProvenEvidence": false
 }

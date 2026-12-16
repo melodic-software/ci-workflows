@@ -68,12 +68,22 @@ for repository in $repositories; do
       break
     fi
   done
+  caller_config=""
   for candidate in .github/zizmor.yaml .github/zizmor.yml zizmor.yaml zizmor.yml; do
     if [[ -f "$checkout/$candidate" ]]; then
-      config="$checkout/$candidate"
+      caller_config="$checkout/$candidate"
       break
     fi
   done
+  if [[ -n "$caller_config" ]]; then
+    if grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$caller_config"; then
+      config="$caller_config"
+    else
+      merged="$work/${repository//\//_}-merged-zizmor.yml"
+      node "$here/../resolve-zizmor-config/merge-config.mjs" --base "$config" --overlay "$caller_config" --output "$merged"
+      config="$merged"
+    fi
+  fi
   echo "zizmor config: ${config#"$work"/}"
   status=0
   (cd "$checkout" && ZIZMOR="$ZIZMOR" VERSION="$VERSION" PATHS="$paths" FAIL_ON_SEVERITY="$threshold" \

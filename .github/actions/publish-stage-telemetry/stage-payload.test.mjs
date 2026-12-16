@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -6,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 
 import { executeCommandAsync } from "../run-automation-core/cli.ts";
-import { buildTelemetryPayload } from "./stage-payload.mjs";
+import { buildTelemetryPayload, laneRecordLine } from "./stage-payload.mjs";
 
 test("buildTelemetryPayload builds run-agent-stage telemetry payload cleanly", () => {
   const payload = buildTelemetryPayload({
@@ -325,5 +326,224 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
     );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+const RECORD_MARKER = "lane-outcome ";
+const recordOf = (line) =>
+  JSON.parse(line.slice(line.indexOf(RECORD_MARKER) + RECORD_MARKER.length));
+
+const SKIPPED_KEY_LEG = Object.freeze({
+  PIPELINE_NAME: "upstream-apply-changelog",
+  TASK_NAME: "upstream-apply-changelog",
+  STAGE: "upstream-apply-changelog",
+  LANE: "upstream-apply-changelog",
+  CAPABILITY: "upstream-apply-changelog",
+  LEG_ID: "key",
+  TASK_RESULT: "skipped",
+  FAILURE_CLASS: "credit-stop",
+  HANDOFF: "true",
+  CREDENTIAL: "ISSUE_LANE_CLAUDE_API_KEY",
+  RUN_ID: "1234",
+  RUN_ATTEMPT: "2",
+  JOB_ID: "apply",
+});
+
+test("laneRecordLine writes a skipped key leg's lane-outcome record as a notice, as report-lane-outcome did for it", () => {
+  const line = laneRecordLine(SKIPPED_KEY_LEG);
+  assert.match(
+    line,
+    /^::notice::upstream-apply-changelog leg recorded\. lane-outcome \{/u,
+  );
+  assert.deepEqual(recordOf(line), {
+    v: 1,
+    lane: "upstream-apply-changelog",
+    outcome: "skip",
+    class: "credit-stop",
+    credential: {
+      secret: "ISSUE_LANE_CLAUDE_API_KEY",
+      kind: "api-key",
+      role: "ISSUE_LANE",
+    },
+    handoff: true,
+    runId: 1234,
+    runAttempt: 2,
+    traceId: "53cffdbf9f7aa9e7814e89d72690c3e5",
+    spanId: "a3af111f329fbbba",
+  });
+});
+
+test("laneRecordLine records a model leg's turns, cost and tokens, and continues a parent trace with its parent span", () => {
+  const record = recordOf(
+    laneRecordLine({
+      ...SKIPPED_KEY_LEG,
+      TASK_RESULT: "success",
+      FAILURE_CLASS: "",
+      HANDOFF: "false",
+      CREDENTIAL: "EVALS_CLAUDE_CODE_OAUTH_TOKEN",
+      FALLBACK_REASON: "credit-stop",
+      TURNS: "7",
+      MAX_TURNS: "30",
+      DURATION_MS: "61000",
+      COST_USD: "0.25",
+      INPUT_TOKENS: "120",
+      OUTPUT_TOKENS: "45",
+      MODELS: "claude-opus-5-5, not a model",
+      PARENT_TRACEPARENT: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
+    }),
+  );
+  assert.equal(record.outcome, "success");
+  assert.equal(record.class, undefined);
+  assert.deepEqual(record.credential, {
+    secret: "EVALS_CLAUDE_CODE_OAUTH_TOKEN",
+    kind: "oauth-token",
+    role: "EVALS",
+  });
+  assert.deepEqual(record.fallback, { reason: "credit-stop" });
+  assert.equal(record.handoff, undefined);
+  assert.deepEqual(
+    {
+      turns: record.turns,
+      maxTurns: record.maxTurns,
+      durationMs: record.durationMs,
+      costUsd: record.costUsd,
+    },
+    { turns: 7, maxTurns: 30, durationMs: 61000, costUsd: 0.25 },
+  );
+  assert.deepEqual(record.usage, { input: 120, output: 45 });
+  assert.deepEqual(record.models, ["claude-opus-5-5"]);
+  assert.equal(record.traceId, "a".repeat(32));
+  assert.equal(record.parentSpanId, "b".repeat(16));
+});
+
+test("laneRecordLine gives a failed leg with no class the class other, since a reader drops a failure without one", () => {
+  const line = laneRecordLine({
+    ...SKIPPED_KEY_LEG,
+    TASK_RESULT: "failure",
+    FAILURE_CLASS: "",
+    HANDOFF: "false",
+  });
+  assert.match(line, /^::warning::/u);
+  assert.deepEqual(
+    { outcome: recordOf(line).outcome, class: recordOf(line).class },
+    { outcome: "failure", class: "other" },
+  );
+  assert.equal(
+    recordOf(
+      laneRecordLine({ ...SKIPPED_KEY_LEG, FAILURE_CLASS: "no-such-class" }),
+    ).class,
+    "other",
+  );
+});
+
+test("laneRecordLine writes nothing when the caller opts out or the leg names no Claude credential", () => {
+  assert.notEqual(laneRecordLine(SKIPPED_KEY_LEG), "");
+  assert.equal(
+    laneRecordLine({ ...SKIPPED_KEY_LEG, LANE_RECORD: "false" }),
+    "",
+  );
+  assert.equal(laneRecordLine({ ...SKIPPED_KEY_LEG, CREDENTIAL: "" }), "");
+  assert.equal(
+    laneRecordLine({ ...SKIPPED_KEY_LEG, CREDENTIAL: "OPENAI_API_KEY" }),
+    "",
+  );
+});
+
+test("stage-payload.mjs prints the lane-outcome annotation after staging the payload", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-payload-record-"));
+  try {
+    const payloadFile = path.join(dir, "payload.json");
+    const run = spawnSync(
+      process.execPath,
+      [path.join(import.meta.dirname, "stage-payload.mjs")],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          ...SKIPPED_KEY_LEG,
+          PAYLOAD_FILE: payloadFile,
+        },
+      },
+    );
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(
+      JSON.parse(fs.readFileSync(payloadFile, "utf8")).taskResult,
+      "skipped",
+    );
+    const lines = run.stdout.split("\n").filter((l) => l.startsWith("::"));
+    assert.equal(lines.length, 1, run.stdout);
+    assert.equal(recordOf(lines[0]).class, "credit-stop");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("buildTelemetryPayload forwards sanitized judgeProvenance from AUTOMATION_RUN_RESULT_FILE into emit-telemetry", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-payload-jp-"));
+  try {
+    const taintedSecret = ["ghp", "abcdefghijklmnopqrstuvwxyz0123"].join("_");
+    const runResultFile = path.join(dir, "run-result.v1.json");
+    const lifecycleFile = path.join(dir, "lifecycle-event.v1.jsonl");
+    const payloadFile = path.join(dir, "telemetry-payload.json");
+    fs.writeFileSync(
+      runResultFile,
+      JSON.stringify({
+        judgeProvenance: {
+          catalogSha: "A".repeat(40),
+          resolvedModelId: `claude-sonnet-5-5 ${taintedSecret}`,
+          rubricHash: "B".repeat(64),
+        },
+      }),
+    );
+
+    const payload = buildTelemetryPayload({
+      PIPELINE_NAME: "run-agent-stage",
+      TASK_NAME: "code-review",
+      STAGE: "code-review",
+      CAPABILITY: "code-review",
+      LEG_ID: "p01-primary",
+      PARTITION_ID: "partition-01",
+      TASK_RESULT: "success",
+      PARENT_TRACEPARENT: `00-${"a".repeat(32)}-${"b".repeat(16)}-01`,
+      RUN_ID: "99",
+      RUN_ATTEMPT: "1",
+      JOB_ID: "run-agent",
+      OTEL_FILE: path.join(dir, "telemetry.jsonl"),
+      LIFECYCLE_FILE: lifecycleFile,
+      AUTOMATION_RUN_RESULT_FILE: runResultFile,
+    });
+    assert.deepEqual(payload.judgeProvenance, {
+      catalogSha: "a".repeat(40),
+      resolvedModelId: "claude-sonnet-5-5 [REDACTED]",
+      rubricHash: "b".repeat(64),
+    });
+    fs.writeFileSync(payloadFile, JSON.stringify(payload));
+    const res = await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: dir,
+      payloadFile,
+    });
+    const event = JSON.parse(
+      fs.readFileSync(lifecycleFile, "utf8").trim().split("\n").at(-1),
+    );
+    assert.deepEqual(event.dispatchMetadata.judgeProvenance, {
+      catalogSha: "a".repeat(40),
+      resolvedModelId: "claude-sonnet-5-5 [REDACTED]",
+      rubricHash: "b".repeat(64),
+    });
+    assert.doesNotMatch(JSON.stringify(res), new RegExp(taintedSecret));
+
+    const fallbackPayload = buildTelemetryPayload({
+      PIPELINE_NAME: "run-agent-stage",
+      TASK_NAME: "code-review",
+      STAGE: "code-review",
+      TASK_RESULT: "success",
+      RUN_ID: "100",
+      RUN_ATTEMPT: "1",
+      AUTOMATION_RUN_RESULT_FILE: path.join(dir, "missing.json"),
+    });
+    assert.equal(Object.hasOwn(fallbackPayload, "judgeProvenance"), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

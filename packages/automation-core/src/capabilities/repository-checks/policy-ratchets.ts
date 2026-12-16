@@ -35,6 +35,14 @@ import {
   evaluateInlineRunLines,
   type FileContentInput,
 } from "./ratchet-scanners.ts";
+import {
+  evaluateEnvScripts,
+  evaluateWorkflowComments,
+  evaluateWorkflowIfComplexity,
+  evaluateWorkflowLineCount,
+  type WorkflowStructuralFinding,
+} from "./workflow-ast-scanner.ts";
+import { evaluateWorkflowAndActionInputs } from "./workflow-input-scanner.ts";
 
 export {
   DEFAULT_RATCHETS,
@@ -43,10 +51,16 @@ export {
   evaluateContextBudgets,
   evaluateDeepParentTraversals,
   evaluateDiffMutationReport,
+  evaluateEnvScripts,
   evaluateFunctionParams,
   evaluateInlineRunLines,
   evaluateInlineScriptLines,
+  evaluateWorkflowAndActionInputs,
+  evaluateWorkflowComments,
+  evaluateWorkflowIfComplexity,
+  evaluateWorkflowLineCount,
   type RatchetViolationFinding,
+  type WorkflowStructuralFinding,
 };
 
 export interface PolicyRatchetConfigInput {
@@ -57,6 +71,13 @@ export interface PolicyRatchetConfigInput {
   readonly bidiUnicodeExclude?: readonly string[];
   readonly noDeepParentTraversal?: "off" | "warn" | "error";
   readonly cantFailTests?: "off" | "warn" | "error";
+  readonly banEnvScripts?: "off" | "warn" | "error";
+  readonly maxIfOperators?: number;
+  readonly maxWorkflowInputs?: number;
+  readonly maxWorkflowInputsByFile?: Readonly<Record<string, number>>;
+  readonly maxActionInputs?: number;
+  readonly zeroWorkflowComments?: "off" | "warn" | "error";
+  readonly maxWorkflowLines?: number;
   readonly contextBudgetsKb?: Readonly<Record<string, number>>;
 }
 
@@ -68,6 +89,13 @@ export interface ResolvedPolicyRatchetSettings {
   readonly bidiUnicodeExclude: readonly string[];
   readonly noDeepParentTraversal: "off" | "warn" | "error";
   readonly cantFailTests: "off" | "warn" | "error";
+  readonly banEnvScripts: "off" | "warn" | "error";
+  readonly maxIfOperators: number;
+  readonly maxWorkflowInputs: number;
+  readonly maxWorkflowInputsByFile: Readonly<Record<string, number>>;
+  readonly maxActionInputs: number;
+  readonly zeroWorkflowComments: "off" | "warn" | "error";
+  readonly maxWorkflowLines: number;
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
 
@@ -113,6 +141,20 @@ export function resolvePolicyRatchetSettings(
       overrides?.noDeepParentTraversal ??
       DEFAULT_RATCHETS.noDeepParentTraversal,
     cantFailTests: overrides?.cantFailTests ?? DEFAULT_RATCHETS.cantFailTests,
+    banEnvScripts: overrides?.banEnvScripts ?? DEFAULT_RATCHETS.banEnvScripts,
+    maxIfOperators:
+      overrides?.maxIfOperators ?? DEFAULT_RATCHETS.maxIfOperators,
+    maxWorkflowInputs:
+      overrides?.maxWorkflowInputs ?? DEFAULT_RATCHETS.maxWorkflowInputs,
+    maxWorkflowInputsByFile:
+      overrides?.maxWorkflowInputsByFile ??
+      DEFAULT_RATCHETS.maxWorkflowInputsByFile,
+    maxActionInputs:
+      overrides?.maxActionInputs ?? DEFAULT_RATCHETS.maxActionInputs,
+    zeroWorkflowComments:
+      overrides?.zeroWorkflowComments ?? DEFAULT_RATCHETS.zeroWorkflowComments,
+    maxWorkflowLines:
+      overrides?.maxWorkflowLines ?? DEFAULT_RATCHETS.maxWorkflowLines,
     contextBudgetsKb:
       overrides?.contextBudgetsKb ?? DEFAULT_RATCHETS.contextBudgetsKb,
   };
@@ -153,6 +195,44 @@ function collectMonotonicEvaluationPairs(
       evaluateCantFailTests(files, ratchets.cantFailTests),
       baseFiles
         ? evaluateCantFailTests(baseFiles, ratchets.cantFailTests)
+        : null,
+    ],
+    [
+      evaluateEnvScripts(files, ratchets.banEnvScripts),
+      baseFiles ? evaluateEnvScripts(baseFiles, ratchets.banEnvScripts) : null,
+    ],
+    [
+      evaluateWorkflowIfComplexity(files, ratchets.maxIfOperators),
+      baseFiles
+        ? evaluateWorkflowIfComplexity(baseFiles, ratchets.maxIfOperators)
+        : null,
+    ],
+    [
+      evaluateWorkflowAndActionInputs(
+        files,
+        ratchets.maxWorkflowInputs,
+        ratchets.maxActionInputs,
+        ratchets.maxWorkflowInputsByFile,
+      ),
+      baseFiles
+        ? evaluateWorkflowAndActionInputs(
+            baseFiles,
+            ratchets.maxWorkflowInputs,
+            ratchets.maxActionInputs,
+            ratchets.maxWorkflowInputsByFile,
+          )
+        : null,
+    ],
+    [
+      evaluateWorkflowComments(files, ratchets.zeroWorkflowComments),
+      baseFiles
+        ? evaluateWorkflowComments(baseFiles, ratchets.zeroWorkflowComments)
+        : null,
+    ],
+    [
+      evaluateWorkflowLineCount(files, ratchets.maxWorkflowLines),
+      baseFiles
+        ? evaluateWorkflowLineCount(baseFiles, ratchets.maxWorkflowLines)
         : null,
     ],
   ] as const;

@@ -1,0 +1,67 @@
+name: Check Yaml Format
+description: Check YAML formatting with google/yamlfmt, falling back to melodic-software/standards .yamlfmt.yaml.
+
+inputs:
+  paths:
+    description: Space-separated YAML files or directories to check. Empty checks `.github/workflows` and `.github/actions`.
+    default: ''
+  config-file:
+    description: Optional path to a `.yamlfmt.yaml` config file. Empty auto-discovers repo config or falls back to standards.
+    default: ''
+  standards-ref:
+    description: Branch or 40-hex commit SHA of melodic-software/standards for fallback config.
+    default: main
+  version:
+    description: Exact google/yamlfmt release version to install.
+    default: 0.21.0
+  sha256:
+    description: Lowercase SHA-256 of the Linux_x86_64 `.tar.gz` release archive for `version`.
+    default: 1f300d9257b232bb3b541d7fb1b0e6b3c121bcbab381c86cd38cb8722be8a566
+
+runs:
+  using: composite
+  steps:
+    - name: Check local yamlfmt release asset
+      id: yamlfmt-local
+      shell: bash
+      env:
+        BIN: yamlfmt
+        SHA256: ${{ inputs.sha256 }}
+        CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
+      run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
+
+    - name: Restore yamlfmt release asset
+      id: yamlfmt-cache
+      if: ${{ steps.yamlfmt-local.outputs.hit != 'true' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
+        key: yamlfmt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ inputs.sha256 }}
+
+    - name: Install yamlfmt
+      shell: bash
+      env:
+        URL: https://github.com/google/yamlfmt/releases/download/v${{ inputs.version }}/yamlfmt_${{ inputs.version }}_Linux_x86_64.tar.gz
+        SHA256: ${{ inputs.sha256 }}
+        BIN: yamlfmt
+        ARCHIVE_MEMBER: yamlfmt
+        ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
+      run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
+
+    - name: Save yamlfmt release asset
+      if: >-
+        (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.yamlfmt-local.outputs.hit != 'true'
+        && steps.yamlfmt-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
+        key: ${{ steps.yamlfmt-cache.outputs.cache-primary-key }}
+
+    - name: Check YAML formatting
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        CONFIG_FILE: ${{ inputs.config-file }}
+        STANDARDS_REF: ${{ inputs.standards-ref }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

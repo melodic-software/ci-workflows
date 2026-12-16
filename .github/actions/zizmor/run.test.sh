@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fixtures="$action_directory/fixtures"
@@ -48,7 +49,7 @@ stage() {
   if [[ -n "${4:-}" ]]; then cp -- "$4" "$scenario/$1.err"; else : >"$scenario/$1.err"; fi
 }
 reset() {
-  rm -f -- "$scenario"/*
+  rm -f -- "${scenario:?}"/*
   : >"$scenario/calls"
   stage online 0
   stage offline 0

@@ -71,6 +71,7 @@ const stageHasKey = (provider, env) => {
   return outputsOf(["-c", run], {
     ...unset,
     ORG_ON: "true",
+    REPO_ON: "true",
     PROVIDER: provider,
     ...env,
   })["has-primary-credential"];

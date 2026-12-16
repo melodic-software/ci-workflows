@@ -16,10 +16,7 @@ import {
   getProviderMetadata,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
-import {
-  DEFAULT_AUTOMATION_CONFIG,
-  normalizeStageKey,
-} from "#automation-core/config";
+import { normalizeStageKey } from "#automation-core/config";
 import { loadAdapterCredential } from "./adapter-credential.ts";
 import {
   DEFAULT_MAX_TURNS,
@@ -29,17 +26,18 @@ import {
   parseCapabilityTier,
   parseCommandArray,
   parseEffortLevel,
-  parsePluginDirs,
   readInvokePayload,
   resolveJudgeProvenance,
   toStringArray,
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import {
   assertTrustedCustomCommandBinary,
-  loadWorkspaceConfig,
-  readOptionalPayload,
-} from "./shared.ts";
+  assertTrustedRunBinaries,
+  pluginDirsForRun,
+  runsTrustedOnly,
+} from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
@@ -77,15 +75,13 @@ function resolveTransportOverride(
 }
 
 function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
-  const { workspaceDir, configPath, stage, allowWorkspaceOverride } = ctx;
+  const { workspaceDir, stage, allowWorkspaceOverride } = ctx;
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const config = allowWorkspaceOverride
-    ? loadWorkspaceConfig(workspaceDir, configPath, {
-        promoteStaleVerifiers: Boolean(
-          ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-        ),
-      }).config
-    : DEFAULT_AUTOMATION_CONFIG;
+  const { config } = loadWorkspaceConfig(ctx, {
+    promoteStaleVerifiers: Boolean(
+      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+    ),
+  });
   const rawStageKey =
     typeof payload.stage === "string" && payload.stage !== ""
       ? payload.stage
@@ -119,7 +115,11 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
     (!effectiveCommand || effectiveCommand.length === 0)
   ) {
     throw new Error(
-      `${meta.id} adapter requires a non-empty "adapter-command" JSON array`,
+      `${meta.id} adapter requires a non-empty "adapter-command" JSON array${
+        allowWorkspaceOverride
+          ? ""
+          : "; workspace config commands are ignored when allow-workspace-override is false, so set trusted-prompts-only to false or pass an adapter-command input where the calling workflow accepts one"
+      }`,
     );
   }
   if (
@@ -127,7 +127,11 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
     meta.id === "custom-command" &&
     effectiveCommand
   ) {
-    assertTrustedCustomCommandBinary(effectiveCommand, workspaceDir);
+    assertTrustedCustomCommandBinary(
+      effectiveCommand,
+      workspaceDir,
+      workspaceDir,
+    );
   }
 
   const resolved = {
@@ -162,16 +166,10 @@ async function handleInvokeAgentAdapter(
       : meta.id;
   const driver = getHarnessDriver(harnessInput);
   const command = parseCommandArray(payload.command);
-
-  if (
-    meta.id === "custom-command" &&
-    command &&
-    command.length > 0 &&
-    (payload.trustedPromptsOnly === true ||
-      ctx.allowWorkspaceOverride === false)
-  ) {
-    assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
-  }
+  const trustedInputsOnly = runsTrustedOnly(ctx, payload);
+  const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
+  const customCommand = meta.id === "custom-command" ? command : undefined;
+  assertTrustedRunBinaries(ctx, payload, customCommand, workingDir);
 
   const model =
     typeof payload.model === "string" && payload.model.trim() !== ""
@@ -198,11 +196,10 @@ async function handleInvokeAgentAdapter(
       : ctx.stage || "execution",
   );
   const maxTurns = Number(payload.maxTurns ?? DEFAULT_MAX_TURNS);
-  const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
   const tools = toStringArray(payload.tools);
   const allowedTools = toStringArray(payload.allowedTools);
   const disallowedTools = toStringArray(payload.disallowedTools);
-  const pluginDirs = parsePluginDirs(payload.pluginDirs);
+  const pluginDirs = pluginDirsForRun(ctx, payload, workingDir);
   const permissionMode =
     typeof payload.permissionMode === "string" && payload.permissionMode !== ""
       ? payload.permissionMode
@@ -301,6 +298,7 @@ async function handleInvokeAgentAdapter(
       ...(pluginDirs.length > 0 ? { pluginDirs } : {}),
       ...(permissionMode !== undefined ? { permissionMode } : {}),
       ...(blockOutsideReads ? { blockOutsideReads: true } : {}),
+      ...(trustedInputsOnly ? { trustedInputsOnly } : {}),
       sandbox: {
         workspaceDir: workingDir,
         allowNetworkHosts,
