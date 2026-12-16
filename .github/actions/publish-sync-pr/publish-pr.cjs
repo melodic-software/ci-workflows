@@ -1,5 +1,6 @@
 "use strict";
 
+const { isUtf8 } = require("node:buffer");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -109,6 +110,7 @@ function rateLimitWait(error, retry, now) {
 // Waits and pacing follow GitHub's REST guidance on rate limits:
 // https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api#handle-rate-limit-errors-appropriately
 function apiCallers({ core, sleep, now }) {
+  let waited = 0;
   const limit = async (operation, fn) => {
     for (let retry = 0; ; retry += 1) {
       try {
@@ -120,14 +122,15 @@ function apiCallers({ core, sleep, now }) {
         }
         const wait = rateLimitWait(error, retry, now);
         const seconds = Math.ceil(wait / 1000);
-        if (wait > RATE_LIMIT_MAX_WAIT_MS) {
+        if (waited + wait > RATE_LIMIT_MAX_WAIT_MS) {
           throw new PublishFailure(
-            `${operation} hit a rate limit (HTTP ${error.status}) that needs a ${seconds} s wait, over the ${RATE_LIMIT_MAX_WAIT_MS / 1000} s limit`,
+            `${operation} hit a rate limit (HTTP ${error.status}) that needs a ${seconds} s wait, bringing this step's waits to ${Math.ceil((waited + wait) / 1000)} s, over the ${RATE_LIMIT_MAX_WAIT_MS / 1000} s limit`,
           );
         }
         core.info(
           `${operation} hit a rate limit (HTTP ${error.status}); waiting ${seconds} s before retry ${retry + 1} of ${RATE_LIMIT_RETRIES}.`,
         );
+        waited += wait;
         await sleep(wait);
       }
     }
@@ -171,25 +174,31 @@ async function createSyncCommit({ github, core, owner, repo, env, api }) {
       });
       continue;
     }
-    let sha = null;
-    if (!change.deleted) {
-      const content = capturedGit(
-        cwd,
-        ["cat-file", "blob", change.dstSha],
-        "buffer",
-      );
-      ({
-        data: { sha },
-      } = await api.write("create blob", () =>
-        github.rest.git.createBlob({
-          owner,
-          repo,
-          content: content.toString("base64"),
-          encoding: "base64",
-        }),
-      ));
+    const entry = { path: change.path, mode: change.mode, type: "blob" };
+    if (change.deleted) {
+      entries.push({ ...entry, sha: null });
+      continue;
     }
-    entries.push({ path: change.path, mode: change.mode, type: "blob", sha });
+    const content = capturedGit(
+      cwd,
+      ["cat-file", "blob", change.dstSha],
+      "buffer",
+    );
+    if (isUtf8(content) && !content.includes(0)) {
+      entries.push({ ...entry, content: content.toString("utf8") });
+      continue;
+    }
+    const {
+      data: { sha },
+    } = await api.write("create blob", () =>
+      github.rest.git.createBlob({
+        owner,
+        repo,
+        content: content.toString("base64"),
+        encoding: "base64",
+      }),
+    );
+    entries.push({ ...entry, sha });
   }
 
   const treeEntries = withoutReplacedSubtrees(entries);

@@ -1,12 +1,5 @@
-name: Maintenance Check Links Online
+name: Check Links Online
 
-# GITHUB_TOKEN only: it lifts the github.com rate limit, and it cannot read
-# another private repository, so lychee never reports a link into one as OK.
-# A broader token would. This workflow declares no secrets.
-#
-# The caller owns the trigger: `schedule` with a cron minute and day no other
-# opted-in repository uses, plus `workflow_dispatch`. Informational: keep it
-# out of `ci-status`.
 on:
   workflow_call:
     inputs:
