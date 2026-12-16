@@ -117,7 +117,7 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
       `${meta.id} adapter requires a non-empty "adapter-command" JSON array${
         allowWorkspaceOverride
           ? ""
-          : "; repository config commands are ignored when trusted-prompts-only is true, so pass adapter-command or set trusted-prompts-only to false"
+          : "; workspace config commands are ignored when allow-workspace-override is false, so set trusted-prompts-only to false or pass adapter-command to _execute-agent.yml"
       }`,
     );
   }

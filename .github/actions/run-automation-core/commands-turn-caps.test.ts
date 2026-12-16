@@ -229,7 +229,10 @@ test("resolve-adapter says why a repository custom command is ignored when works
         payload: { provider: "custom-command" },
       });
     assert.equal((await resolve(true)).outputs.provider, "custom-command");
-    await assert.rejects(resolve(false), /ignored when trusted-prompts-only/u);
+    await assert.rejects(
+      resolve(false),
+      /ignored when allow-workspace-override is false/u,
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
