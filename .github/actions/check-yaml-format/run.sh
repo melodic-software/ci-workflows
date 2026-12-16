@@ -19,7 +19,7 @@ fi
 if [[ -z "${CONFIG_FILE// /}" ]]; then
   # shellcheck source=../download-standards/lib.sh
   source "$here/../download-standards/lib.sh"
-  CONFIG_FILE="$(standards_config .yamlfmt.yaml components/yamlfmt/.yamlfmt.yaml .yamlfmt.yaml)"
+  CONFIG_FILE="$(standards_config .yamlfmt.yaml .yamlfmt.yaml components/yamlfmt/.yamlfmt.yaml)"
 fi
 
 targets=()
