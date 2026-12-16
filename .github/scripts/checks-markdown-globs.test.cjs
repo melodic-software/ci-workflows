@@ -92,27 +92,69 @@ test("checks that run repository code have their own job", () => {
       .filter((step) => step.with?.mode === "save")
       .map((step) => step.name),
     [],
-    "the job saves no cache that the other job restores",
+    "the job has no step that saves the shared tool cache",
   );
 });
 
-test("the workflow outcome needs both jobs to pass", () => {
-  assert.equal(
-    checks.on.workflow_call.outputs.outcome.value,
-    `\${{ jobs.run-checks.outputs.outcome == 'success' && (jobs.run-repo-code-checks.result == 'skipped' || jobs.run-repo-code-checks.outputs.outcome == 'success') && 'success' || 'failure' }}`,
-  );
+function outcomeFor(jobs) {
+  const expression = checks.on.workflow_call.outputs.outcome.value
+    .replace(/^\$\{\{|\}\}$/gu, "")
+    .replace(/jobs\.([a-z-]+)\.(result|outputs\.outcome)/gu, (_, job, key) =>
+      JSON.stringify(jobs[job][key === "result" ? 0 : 1]),
+    )
+    .replaceAll("==", "===")
+    .replaceAll("'", '"');
+  assert.match(expression, /^[\s"a-z=&|()-]+$/u);
+  return Function(`return (${expression});`)();
+}
+
+test("the workflow outcome is success only when both jobs pass", () => {
+  const pass = ["success", "success"];
+  const cases = [
+    [pass, pass, "success"],
+    [pass, ["skipped", ""], "success"],
+    [pass, ["failure", "success"], "failure"],
+    [pass, ["failure", "failure"], "failure"],
+    [pass, ["failure", ""], "failure"],
+    [pass, ["cancelled", ""], "failure"],
+    [pass, ["success", ""], "failure"],
+    [["failure", "success"], pass, "failure"],
+    [["success", "failure"], pass, "failure"],
+    [["cancelled", ""], ["skipped", ""], "failure"],
+  ];
+  for (const [main, repoCode, expected] of cases) {
+    assert.equal(
+      outcomeFor({ "run-checks": main, "run-repo-code-checks": repoCode }),
+      expected,
+      JSON.stringify([main, repoCode]),
+    );
+  }
+});
+
+test("each job stages the outcome of every check step it runs", () => {
+  for (const job of ["run-checks", "run-repo-code-checks"]) {
+    const steps = checks.jobs[job].steps.flatMap((s) => s.parallel ?? [s]);
+    const staged = Object.values(
+      steps.find((step) => step.id === "stage-outcome").env,
+    ).join(" ");
+    const checkIds = steps
+      .filter((s) => s["continue-on-error"] && s.id !== "emit-telemetry")
+      .map((s) => s.id);
+    assert.ok(checkIds.length > 0, job);
+    for (const id of checkIds) {
+      assert.match(
+        staged,
+        new RegExp(`steps\\.${id}\\.outcome`, "u"),
+        `${job}: ${id}`,
+      );
+    }
+  }
   const stage = (job) =>
     checks.jobs[job].steps.find((step) => step.id === "stage-outcome").env;
-  assert.equal(stage("run-checks").MARKDOWN, undefined);
-  assert.equal(stage("run-checks").BIOME, undefined);
-  assert.equal(
-    stage("run-repo-code-checks").MARKDOWN,
-    `\${{ steps.markdown.outcome }}`,
-  );
-  assert.equal(
-    stage("run-repo-code-checks").LYCHEE_OFFLINE,
-    `\${{ steps.lychee_offline.outcome }}`,
-  );
+  for (const key of ["MARKDOWN", "LYCHEE_OFFLINE", "BIOME", "OSV_SCANNER"]) {
+    assert.equal(stage("run-checks")[key], undefined, key);
+    assert.notEqual(stage("run-repo-code-checks")[key], undefined, key);
+  }
 });
 
 test("the markdown step forwards globs and repeats the composite default", () => {

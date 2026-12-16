@@ -187,7 +187,7 @@ on:
         value: ${{ jobs.run-checks.outputs.results }}
       outcome:
         description: '`success` when no enabled check failed, `failure` otherwise.'
-        value: ${{ jobs.run-checks.outputs.outcome == 'success' && (jobs.run-repo-code-checks.result == 'skipped' || jobs.run-repo-code-checks.outputs.outcome == 'success') && 'success' || 'failure' }}
+        value: ${{ jobs.run-checks.result == 'success' && jobs.run-checks.outputs.outcome == 'success' && (jobs.run-repo-code-checks.result == 'skipped' || (jobs.run-repo-code-checks.result == 'success' && jobs.run-repo-code-checks.outputs.outcome == 'success')) && 'success' || 'failure' }}
       traceparent:
         description: Propagated W3C `traceparent` for downstream workflows.
         value: ${{ jobs.run-checks.outputs.traceparent }}
