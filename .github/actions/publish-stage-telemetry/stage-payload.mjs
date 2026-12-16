@@ -4,6 +4,7 @@
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -222,6 +223,70 @@ export function buildTelemetryPayload(env) {
   return payload;
 }
 
+const escapeCommandData = (text) =>
+  text.replace(/%/gu, "%25").replace(/\r/gu, "%0D").replace(/\n/gu, "%0A");
+
+/**
+ * The lane-outcome annotation (docs/lane-outcome.md) for this leg, built by
+ * report-lane-outcome's record writer from the same inputs as the payload.
+ * Empty when `LANE_RECORD` is `false` or the leg names no Claude credential.
+ * @param {Readonly<Record<string, string | undefined>>} env
+ * @returns {string}
+ */
+export function laneRecordLine(env) {
+  if ((env.LANE_RECORD || "").trim() === "false") return "";
+  const { laneReport, MODEL_PATTERN, recordText, runContext } = createRequire(
+    import.meta.url,
+  )("../report-lane-outcome/classify.cjs");
+  const laneId = (env.CAPABILITY || env.LANE || env.STAGE || "").trim();
+  const credential = (env.CREDENTIAL || "").trim();
+  const outcome = (env.TASK_RESULT || "").trim() || "failure";
+  const failureClass = (env.FAILURE_CLASS || "").trim();
+  const usage = Object.fromEntries(
+    [
+      ["input", parseNonNegInt(env.INPUT_TOKENS)],
+      ["output", parseNonNegInt(env.OUTPUT_TOKENS)],
+      ["cacheRead", parseNonNegInt(env.CACHE_READ_TOKENS)],
+      ["cacheCreation", parseNonNegInt(env.CACHE_CREATION_TOKENS)],
+    ].filter(([, value]) => value !== null),
+  );
+  const run = {
+    turns: parseNonNegInt(env.TURNS),
+    durationMs: parseNonNegInt(env.DURATION_MS),
+    costUsd: parseNonNegNumber(env.COST_USD),
+    models: (env.MODELS || "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter((model) => MODEL_PATTERN.test(model)),
+    usage: Object.keys(usage).length > 0 ? usage : null,
+  };
+  const { record } = laneReport(run, {
+    laneId,
+    outcome,
+    failureClass,
+    recordClass: failureClass || (outcome === "success" ? "" : "other"),
+    maxTurns: (env.MAX_TURNS || "").trim(),
+    credential,
+    fallbackReason: (env.FALLBACK_REASON || "").trim(),
+    handoff: (env.HANDOFF || "").trim(),
+    context: runContext({
+      runId: env.RUN_ID || "",
+      runAttempt: env.RUN_ATTEMPT || "",
+      job: env.JOB_ID || "",
+      laneId,
+      credential,
+      budgetDir: env.API_BUDGET_DIR || "",
+      parentTraceparent: env.PARENT_TRACEPARENT || "",
+    }),
+  });
+  if (record === null) return "";
+  const level =
+    record.outcome === "success" || record.outcome === "skip" || record.handoff
+      ? "notice"
+      : "warning";
+  return `::${level}::${escapeCommandData(`${laneId} leg recorded. ${recordText(record)}`)}`;
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
@@ -244,4 +309,11 @@ if (
     JSON.stringify(buildTelemetryPayload(process.env)),
     "utf8",
   );
+  let recordLine = "";
+  try {
+    recordLine = laneRecordLine(process.env);
+  } catch (error) {
+    recordLine = `::warning::${escapeCommandData(`publish-stage-telemetry wrote no lane record: ${error.name}: ${error.message}`)}`;
+  }
+  if (recordLine !== "") process.stdout.write(`${recordLine}\n`);
 }
