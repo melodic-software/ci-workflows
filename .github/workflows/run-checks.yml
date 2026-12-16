@@ -357,6 +357,16 @@ jobs:
           config-path: ${{ inputs.config-path }}
           mode: ${{ inputs.policy-ratchets-mode }}
 
+      - name: Scan dependencies for known vulnerabilities
+        id: osv_scanner
+        if: ${{ inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/check-static-analysis
+        with:
+          tools: osv-scanner
+          osv-scanner-mode: ${{ inputs.osv-scanner-mode }}
+
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
@@ -378,6 +388,7 @@ jobs:
           CHECK_JSONSCHEMA: ${{ steps.check_jsonschema.outcome }}
           MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
           POLICY_RATCHETS: ${{ steps.policy_ratchets.outcome }}
+          OSV_SCANNER: ${{ steps.osv_scanner.outputs.osv-scanner-outcome || steps.osv_scanner.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
           runner: bash
@@ -433,7 +444,7 @@ jobs:
 
   run-repo-code-checks:
     name: Run Repository Code Checks
-    if: ${{ inputs.markdown || inputs.lychee-offline || inputs.osv-scanner || inputs.biome || inputs.ruff || inputs.golangci || inputs.knip || inputs.vulture || inputs.ast-grep }}
+    if: ${{ inputs.markdown || inputs.lychee-offline || inputs.biome || inputs.ruff || inputs.golangci || inputs.knip || inputs.vulture || inputs.ast-grep }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
@@ -490,7 +501,6 @@ jobs:
         id: static_analysis
         if: >-
           ${{
-            (inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false') ||
             (inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false') ||
             (inputs.ruff && fromJSON(steps.detect.outputs.results || '{}')['ruff'] != 'false') ||
             (inputs.golangci && fromJSON(steps.detect.outputs.results || '{}')['golangci'] != 'false') ||
@@ -502,9 +512,7 @@ jobs:
         timeout-minutes: 10
         uses: $/.github/actions/check-static-analysis
         with:
-          tools: osv-scanner,biome,ruff,golangci,knip,vulture,ast-grep
-          osv-scanner-enabled: ${{ inputs.osv-scanner && fromJSON(steps.detect.outputs.results || '{}')['osv-scanner'] != 'false' && 'true' || 'false' }}
-          osv-scanner-mode: ${{ inputs.osv-scanner-mode }}
+          tools: biome,ruff,golangci,knip,vulture,ast-grep
           biome-enabled: ${{ inputs.biome && fromJSON(steps.detect.outputs.results || '{}')['biome'] != 'false' && 'true' || 'false' }}
           biome-mode: ${{ inputs.biome-mode }}
           include-plugins: ${{ inputs.biome-include-plugins && 'true' || 'false' }}
@@ -528,7 +536,6 @@ jobs:
           DETECT: ${{ steps.detect.outcome }}
           MARKDOWN: ${{ steps.markdown.outcome }}
           LYCHEE_OFFLINE: ${{ steps.lychee_offline.outcome }}
-          OSV_SCANNER: ${{ steps.static_analysis.outputs.osv-scanner-outcome || steps.static_analysis.outcome }}
           BIOME: ${{ steps.static_analysis.outputs.biome-outcome || steps.static_analysis.outcome }}
           RUFF: ${{ steps.static_analysis.outputs.ruff-outcome || steps.static_analysis.outcome }}
           GOLANGCI: ${{ steps.static_analysis.outputs.golangci-outcome || steps.static_analysis.outcome }}

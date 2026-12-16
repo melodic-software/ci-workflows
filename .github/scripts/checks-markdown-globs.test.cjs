@@ -151,10 +151,15 @@ test("each job stages the outcome of every check step it runs", () => {
   }
   const stage = (job) =>
     checks.jobs[job].steps.find((step) => step.id === "stage-outcome").env;
-  for (const key of ["MARKDOWN", "LYCHEE_OFFLINE", "BIOME", "OSV_SCANNER"]) {
+  for (const key of ["MARKDOWN", "LYCHEE_OFFLINE", "BIOME"]) {
     assert.equal(stage("run-checks")[key], undefined, key);
     assert.notEqual(stage("run-repo-code-checks")[key], undefined, key);
   }
+  assert.equal(stage("run-repo-code-checks").OSV_SCANNER, undefined);
+  assert.match(
+    stage("run-checks").OSV_SCANNER,
+    /steps\.osv_scanner\.outputs\.osv-scanner-outcome/u,
+  );
   const staticAnalysis = checks.jobs["run-repo-code-checks"].steps.find(
     (step) => step.id === "static_analysis",
   );
@@ -165,6 +170,25 @@ test("each job stages the outcome of every check step it runs", () => {
       tool,
     );
   }
+});
+
+test("the dependency scan runs in run-checks, not with repository code", () => {
+  const osv = checks.jobs["run-checks"].steps.find(
+    (step) => step.id === "osv_scanner",
+  );
+  assert.equal(osv.with.tools, "osv-scanner");
+  const staticAnalysis = checks.jobs["run-repo-code-checks"].steps.find(
+    (step) => step.id === "static_analysis",
+  );
+  assert.equal(
+    staticAnalysis.with.tools.split(",").includes("osv-scanner"),
+    false,
+  );
+  assert.doesNotMatch(staticAnalysis.if, /inputs\.osv-scanner/u);
+  assert.doesNotMatch(
+    checks.jobs["run-repo-code-checks"].if,
+    /inputs\.osv-scanner/u,
+  );
 });
 
 test("the markdown step forwards globs and repeats the composite default", () => {
