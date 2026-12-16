@@ -4,7 +4,7 @@ const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const FAILURE_MAX_ATTEMPTS = 2;
 /** Stands in for the failure records of an issue whose comments were not all read. */
 export const UNREAD_COMMENTS = { failureClass: "unread-comments", attempt: 0 };
-const TRUSTED_FAILURE_MARKER_BOTS = new Set([
+const TRUSTED_COMMENT_BOTS = new Set([
   "github-actions",
   "melodic-automation-lanes",
 ]);
@@ -44,7 +44,7 @@ export function readIssueSize(item, labels) {
   return labelVal || "";
 }
 
-function isTrustedFailureMarkerComment(node) {
+export function isTrustedBotComment(node) {
   if (!node || typeof node !== "object") return false;
   const actor =
     node.author && typeof node.author === "object"
@@ -57,13 +57,13 @@ function isTrustedFailureMarkerComment(node) {
     .trim()
     .replace(/\[bot\]$/iu, "")
     .toLowerCase();
-  return TRUSTED_FAILURE_MARKER_BOTS.has(baseLogin);
+  return TRUSTED_COMMENT_BOTS.has(baseLogin);
 }
 
 export function parseLatestFailureMarker(commentNodes) {
   const markers = [];
   for (const node of commentNodes || []) {
-    if (!isTrustedFailureMarkerComment(node)) continue;
+    if (!isTrustedBotComment(node)) continue;
     const body = String(node.body || "");
     FAILURE_MARKER_PATTERN.lastIndex = 0;
     for (const match of body.matchAll(FAILURE_MARKER_PATTERN)) {

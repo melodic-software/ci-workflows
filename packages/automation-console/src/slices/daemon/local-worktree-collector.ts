@@ -12,7 +12,7 @@ import type {
   WorktreeAuditEntry,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
-import { parseWorktreeListPorcelain } from "../worktree-audit/index.mjs";
+import { parseWorktreeListPorcelain } from "../worktree-audit/index.ts";
 
 const DEFAULT_STALE_DAYS = 7;
 const DEFAULT_AUDIT_INTERVAL_CYCLES = 5;

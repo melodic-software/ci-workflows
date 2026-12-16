@@ -37,7 +37,10 @@ export {
 
 export const CODEX_FALLBACK_PROVENANCE = "codex-fallback";
 
-const CODEX_ELIGIBLE_FAILURE_CLASSES = new Set(["rate-limit", "credit-stop"]);
+export const CODEX_ELIGIBLE_FAILURE_CLASSES: ReadonlySet<string> = new Set([
+  "rate-limit",
+  "credit-stop",
+]);
 const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexFallbackEligibilityResult {
@@ -52,6 +55,7 @@ export interface EvaluateCodexFallbackParams {
   readonly comments: readonly CodexCommentInput[];
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
+  readonly baseChangedAt?: string | null | undefined;
   readonly claudeDisabledByFlag?: boolean | undefined;
   readonly legOutcomes?: readonly StageLegOutcomeInput[] | undefined;
   readonly missingPartitionIds: readonly string[];
@@ -280,65 +284,56 @@ function rejectReviewState(
   trigger: string,
   extracted: CodexStateExtractionResult,
 ): CodexFallbackStageDecision | undefined {
-  if (!extracted.ok || extracted.state === null) {
-    return rejectFallback(
+  const reject = (cause: string, hasUnresolvedFindings = false) =>
+    rejectFallback(
       true,
       trigger,
       extracted.commentId,
-      `${params.lane} codex-fallback rejected: ${extracted.reason}`,
+      `${params.lane} codex-fallback rejected: ${cause}`,
+      hasUnresolvedFindings,
     );
+  if (!extracted.ok || extracted.state === null) {
+    return reject(extracted.reason);
   }
 
   const stageState =
     params.lane === "code-review"
       ? extracted.state.code_review
       : extracted.state.security_review;
-  if (stageState === null) {
-    return rejectFallback(
-      true,
-      trigger,
-      extracted.commentId,
-      `${params.lane} codex-fallback rejected: stage state is null`,
-    );
-  }
+  if (stageState === null) return reject("stage state is null");
   if (stageState.commit_sha !== headSha) {
-    return rejectFallback(
-      true,
-      trigger,
-      extracted.commentId,
-      `${params.lane} codex-fallback rejected: commit_sha mismatch (${String(stageState.commit_sha)} != ${headSha})`,
+    return reject(
+      `commit_sha mismatch (${String(stageState.commit_sha)} != ${headSha})`,
     );
   }
+  const unresolved = stageState.has_unresolved_findings;
   if (stageState.status !== "completed") {
-    return rejectFallback(
-      true,
-      trigger,
-      extracted.commentId,
-      `${params.lane} codex-fallback rejected: status '${String(stageState.status)}' is not completed`,
-      isStrictTrue(stageState.has_unresolved_findings),
+    return reject(
+      `status '${String(stageState.status)}' is not completed`,
+      isStrictTrue(unresolved),
     );
   }
-  if (!isStrictFalse(stageState.has_unresolved_findings)) {
+  if (!isStrictFalse(unresolved)) {
     const cleanSecurityReceipt =
       params.lane === "security-review" &&
-      stageState.has_unresolved_findings === null &&
+      unresolved === null &&
       hasTrustedCleanCodexSecurityReceipt({
         comments: params.comments,
         headSha,
         expectedBotUserId: params.expectedBotUserId,
         expectedBotLogin: params.expectedBotLogin,
+        baseChangedAt: params.baseChangedAt,
       });
     if (!cleanSecurityReceipt) {
-      return rejectFallback(
-        true,
-        trigger,
-        extracted.commentId,
-        `${params.lane} codex-fallback rejected: has_unresolved_findings is ${String(stageState.has_unresolved_findings)}`,
-        isStrictTrue(stageState.has_unresolved_findings),
+      return reject(
+        `has_unresolved_findings is ${String(unresolved)}`,
+        isStrictTrue(unresolved),
       );
     }
   }
-  return undefined;
+  return extracted.outdated?.includes(params.lane)
+    ? reject("older than the base change")
+    : undefined;
 }
 
 /**
@@ -375,6 +370,7 @@ export function evaluateCodexFallbackForStage(
     comments: params.comments,
     expectedBotUserId: params.expectedBotUserId,
     expectedBotLogin: params.expectedBotLogin,
+    baseChangedAt: params.baseChangedAt,
   });
   const rejections = states.flatMap(
     (extracted) =>

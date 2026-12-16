@@ -66,7 +66,7 @@ run_shfmt() {
     index=$((index + batch_size))
     batch=$((batch + 1))
   done
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
   printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
     list="${!#}"
     mapfile -d "" -t batch <"$list"
@@ -88,6 +88,5 @@ run_shfmt() {
   return "$status"
 }
 
-# shellcheck disable=SC2310
-run_shfmt "${files[@]}" || exit $?
+run_shfmt "${files[@]}"
 exit 0

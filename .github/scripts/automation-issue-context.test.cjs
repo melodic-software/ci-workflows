@@ -302,7 +302,7 @@ test("the work lane escapes the agent's pull request title", async () => {
   await publish("fix(parser): handle --> in input");
   await publish(undefined);
   assert.deepEqual(titles, [
-    "fix: greet @​someone and more",
+    "fix: greet @\u200Bsomeone and more",
     "fix(core): keep plain titles",
     "fix(parser): handle --> in input",
     "feat: resolve issue #7",

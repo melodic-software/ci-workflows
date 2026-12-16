@@ -176,6 +176,7 @@ jobs:
           enforce-restricted-paths: 'true'
 
       - name: Stage sticky investigation comment payload
+        id: stage-comment
         if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
         continue-on-error: true
         uses: $/.github/actions/run-automation-script
@@ -194,7 +195,8 @@ jobs:
           script: stage-workflow-payload:investigation-push-payload
 
       - name: Render sticky investigation comment
-        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        id: render-comment
+        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.stage-comment.outcome == 'success' }}
         continue-on-error: true
         uses: $/.github/actions/run-automation-core
         with:
@@ -204,7 +206,7 @@ jobs:
 
       - name: Post sticky investigation comment
         id: comment
-        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
         continue-on-error: true
         uses: $/.github/actions/run-automation-script
         env:

@@ -15,9 +15,22 @@ inputs:
       non-blank list that keeps nothing after filtering prints a notice and
       exits 0. Blank (the default) reads as unset and changes nothing. Because
       the list is whitespace-separated, a path containing a space cannot be
-      expressed here; use `paths` or `extra-globs` for those. This exists so a
+      expressed here; use `files-from`, `paths`, or `extra-globs` for those.
+      For large file lists that could approach the Linux 128 KiB per-variable
+      environment limit, use `files-from` instead. This exists so a
       caller can diff-scope the scan on pull requests; see the README for the
       caller pattern and its fail-closed caveat.
+    default: ''
+  files-from:
+    description: >-
+      Path to a file listing explicit files to check, one per line, each
+      relative to the workspace (blank lines and CR endings are ignored; spaces
+      inside a path are preserved). Use this instead of `files` whenever the
+      list may exceed the Linux 128 KiB environment variable limit (`Argument
+      list too long`). Mutually exclusive with `files`: setting both fails
+      closed (exit 2). A missing or unreadable path fails closed (exit 2). An
+      existing file with no non-blank lines reads as unset and falls back to
+      `paths` or git-tracked discovery, matching a blank `files` input.
     default: ''
   paths:
     description: >-
@@ -27,8 +40,8 @@ inputs:
       post-build tree are never gated (mirrors the editorconfig action's
       git-aware default). Pass explicit roots to opt into a raw filesystem walk
       that does NOT consult .gitignore — checking exactly what is found under
-      those roots, including untracked files. Ignored entirely when `files` is
-      set and non-blank.
+      those roots, including untracked files. Ignored entirely when `files` or
+      `files-from` provides at least one path.
     default: ''
   extra-globs:
     description: >-
@@ -37,9 +50,10 @@ inputs:
       see (for example, `dot_bash*`). Blank by default. Matches are always read
       from Git's index, even when `paths` opts the primary discovery into a raw
       filesystem walk, so ignored or generated files are not pulled in silently.
-      When `files` is set, matches are additionally narrowed to paths that
-      appear in that list, so "exactly the listed files" holds for this lane
-      too rather than the extra lane quietly staying repository-wide.
+      When `files` or `files-from` provides explicit paths, matches are
+      additionally narrowed to paths that appear in that list, so "exactly the
+      listed files" holds for this lane too rather than the extra lane quietly
+      staying repository-wide.
     default: ''
   extra-exclude-codes:
     description: >-
@@ -127,6 +141,7 @@ runs:
       shell: bash
       env:
         FILES: ${{ inputs.files }}
+        FILES_FROM: ${{ inputs.files-from }}
         PATHS: ${{ inputs.paths }}
         EXTRA_GLOBS: ${{ inputs.extra-globs }}
         EXTRA_EXCLUDE_CODES: ${{ inputs.extra-exclude-codes }}

@@ -8,7 +8,7 @@ import {
   buildOtlpSpanRecord,
   deriveTraceContext,
   inferWorkTypeForStage,
-} from "@melodic-software/automation-core";
+} from "../../shared/contracts/index.ts";
 import {
   extractExecutionDurationMs,
   extractQueueWaitMs,

@@ -19,11 +19,7 @@ const REMOVED_FORMATTING = "[formatting and any hidden text removed]";
 const REMOVED_END = "\n[text after this point removed]";
 
 export type IssueFormKind =
-  | "bug"
-  | "feature"
-  | "task"
-  | "agent-ready"
-  | "decomposed";
+  "bug" | "feature" | "task" | "agent-ready" | "decomposed";
 
 export interface StructuredIssueFormInput {
   readonly kind?: IssueFormKind;

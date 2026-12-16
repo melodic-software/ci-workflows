@@ -58,6 +58,23 @@ export function readPayload(
   return parsed as Record<string, unknown>;
 }
 
+/** Add fields to the payload's `codexFallback` section, for the steps that read the file next. */
+export function addCodexFallbackFields(
+  payloadFile: string | undefined,
+  fields: Readonly<Record<string, unknown>>,
+): void {
+  if (!payloadFile) return;
+  const payload = readPayload(payloadFile);
+  const section = payload.codexFallback;
+  writePrettyJsonFile(payloadFile, {
+    ...payload,
+    codexFallback: {
+      ...(section !== null && typeof section === "object" ? section : {}),
+      ...fields,
+    },
+  });
+}
+
 export function readOptionalPayload(
   payloadFile: string | undefined,
   inlinePayload: unknown = undefined,

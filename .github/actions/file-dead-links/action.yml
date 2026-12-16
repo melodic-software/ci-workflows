@@ -1,0 +1,68 @@
+name: File Dead Links
+description: >-
+  Parse a sanitized dead-links.json artifact or update/close the repository
+  dead-link rollup issue without checking out untrusted code.
+
+inputs:
+  mode:
+    description: Operation mode (`parse` or `update`).
+    required: true
+  dead-links-file:
+    description: Path to downloaded dead-links.json (mode=parse).
+    required: false
+    default: ''
+  download-outcome:
+    description: Outcome of actions/download-artifact (mode=parse).
+    required: false
+    default: ''
+  run-conclusion:
+    description: Upstream workflow_run conclusion (mode=parse).
+    required: false
+    default: ''
+  links-json:
+    description: Sanitized JSON array of dead link entries (mode=update).
+    required: false
+    default: '[]'
+  more-count:
+    description: Count of dead links omitted above the cap (mode=update).
+    required: false
+    default: '0'
+  demotion-doc-url:
+    description: Optional URL to link-demotion guidance cited in the rollup issue body.
+    required: false
+    default: ''
+
+outputs:
+  found:
+    description: "`true` when a valid dead-links artifact was parsed."
+    value: ${{ steps.parse.outputs.found }}
+  links:
+    description: Sanitized JSON array of dead link entries.
+    value: ${{ steps.parse.outputs.links }}
+  more:
+    description: Count of dead links omitted above the cap.
+    value: ${{ steps.parse.outputs.more }}
+
+runs:
+  using: composite
+  steps:
+    - name: Parse dead links artifact
+      id: parse
+      if: ${{ inputs.mode == 'parse' }}
+      shell: bash
+      env:
+        DOWNLOAD: ${{ inputs.download-outcome }}
+        DEAD_LINKS: ${{ inputs.dead-links-file }}
+        RUN_CONCLUSION: ${{ inputs.run-conclusion }}
+        MAX_LINKS: '50'
+      run: bash "$GITHUB_ACTION_PATH/parse-links.sh"
+
+    - name: Update dead-link rollup issue
+      id: update
+      if: ${{ inputs.mode == 'update' }}
+      shell: bash
+      env:
+        LINKS: ${{ inputs.links-json }}
+        MORE: ${{ inputs.more-count }}
+        DEMOTION_PATH: ${{ inputs.demotion-doc-url }}
+      run: bash "$GITHUB_ACTION_PATH/update-rollup.sh"

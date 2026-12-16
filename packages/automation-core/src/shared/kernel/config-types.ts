@@ -17,13 +17,9 @@ import type {
 export type PipelineExecutionMode = "parallel" | "sync";
 export type RatchetMode = "off" | "warn" | "error";
 export type SimplifyTrigger =
-  | "pre-review"
-  | "post-merge-count"
-  | "post-merge-interval";
+  "pre-review" | "post-merge-count" | "post-merge-interval";
 export type SimplifyCadenceKind =
-  | "commit-count"
-  | "merge-count"
-  | "interval-hours";
+  "commit-count" | "merge-count" | "interval-hours";
 export type TelemetrySink = "step-summary" | "jsonl-artifact" | "otlp-http";
 
 export interface McpServerConfig {
@@ -57,6 +53,12 @@ export interface ChecksRatchetsConfig {
   readonly bidiUnicodeExclude: readonly string[];
   readonly noDeepParentTraversal: RatchetMode;
   readonly cantFailTests: RatchetMode;
+  readonly banEnvScripts?: RatchetMode;
+  readonly maxIfOperators?: number;
+  readonly maxWorkflowInputs?: number;
+  readonly maxActionInputs?: number;
+  readonly zeroWorkflowComments?: RatchetMode;
+  readonly maxWorkflowLines?: number;
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
 
