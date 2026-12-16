@@ -2,6 +2,8 @@ const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
 const FAILURE_MARKER_PATTERN = /<!--\s*automation-work-failure\b([^>]*?)-->/giu;
 const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const FAILURE_MAX_ATTEMPTS = 2;
+/** Stands in for the failure records of an issue whose comments were not all read. */
+export const UNREAD_COMMENTS = { failureClass: "unread-comments", attempt: 0 };
 const TRUSTED_FAILURE_MARKER_BOTS = new Set([
   "github-actions",
   "melodic-automation-lanes",
@@ -123,6 +125,9 @@ export function getCandidateSkipReason({ size, latestFailure, nowMs }) {
     return "Size is 'large' (excluded from automatic slot allocation; split into smaller work items)";
   }
   if (!latestFailure) return "";
+  if (latestFailure === UNREAD_COMMENTS) {
+    return "not all of its comments could be read";
+  }
   if (latestFailure.failureClass === "max-turns") {
     return "latest work-failure marker has class=max-turns (exceeded maxTurns cap)";
   }
