@@ -37,7 +37,10 @@ export {
 
 export const CODEX_FALLBACK_PROVENANCE = "codex-fallback";
 
-const CODEX_ELIGIBLE_FAILURE_CLASSES = new Set(["rate-limit", "credit-stop"]);
+export const CODEX_ELIGIBLE_FAILURE_CLASSES: ReadonlySet<string> = new Set([
+  "rate-limit",
+  "credit-stop",
+]);
 const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexFallbackEligibilityResult {
