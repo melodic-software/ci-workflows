@@ -130,6 +130,44 @@ test("all 5 harness drivers create 0700 isolated $HOME and strip ambient credent
   }
 });
 
+test("opencode driver turns off the checkout's config, instructions and skills only in trusted-input runs", () => {
+  const projectSwitches = [
+    "OPENCODE_DISABLE_PROJECT_CONFIG",
+    "OPENCODE_DISABLE_CLAUDE_CODE",
+    "OPENCODE_DISABLE_EXTERNAL_SKILLS",
+  ];
+  const driver = getHarnessDriver("opencode");
+  const envFor = (trustedInputsOnly: boolean | undefined) => {
+    const prepared = driver.prepareInvocation({
+      invocation: makeInvocation({
+        ...(trustedInputsOnly === undefined ? {} : { trustedInputsOnly }),
+        credential: {
+          provider: "env",
+          authMode: "metered-api-key",
+          envVar: "OPENAI_API_KEY",
+          secretName: "OPENAI_API_KEY",
+          value: "opencode-secret",
+        },
+      }),
+      promptText: "Review.",
+      baseEnv: { PATH: "/usr/bin:/bin" },
+    });
+    prepared.cleanup();
+    return Object.fromEntries(
+      projectSwitches.flatMap((key) =>
+        prepared.env[key] === undefined ? [] : [[key, prepared.env[key]]],
+      ),
+    );
+  };
+
+  assert.deepEqual(
+    envFor(true),
+    Object.fromEntries(projectSwitches.map((key) => [key, "1"])),
+  );
+  assert.deepEqual(envFor(false), {});
+  assert.deepEqual(envFor(undefined), {});
+});
+
 test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-config, maxTurns notice, and blocks bypassPermissions", () => {
   const driver = HARNESS_DRIVERS["claude-code"];
   assert.throws(

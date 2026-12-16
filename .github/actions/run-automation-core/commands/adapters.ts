@@ -162,14 +162,10 @@ async function handleInvokeAgentAdapter(
       : meta.id;
   const driver = getHarnessDriver(harnessInput);
   const command = parseCommandArray(payload.command);
+  const trustedInputsOnly =
+    payload.trustedPromptsOnly === true || !ctx.allowWorkspaceOverride;
 
-  if (
-    meta.id === "custom-command" &&
-    command &&
-    command.length > 0 &&
-    (payload.trustedPromptsOnly === true ||
-      ctx.allowWorkspaceOverride === false)
-  ) {
+  if (meta.id === "custom-command" && command?.length && trustedInputsOnly) {
     assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
   }
 
@@ -301,6 +297,7 @@ async function handleInvokeAgentAdapter(
       ...(pluginDirs.length > 0 ? { pluginDirs } : {}),
       ...(permissionMode !== undefined ? { permissionMode } : {}),
       ...(blockOutsideReads ? { blockOutsideReads: true } : {}),
+      ...(trustedInputsOnly ? { trustedInputsOnly } : {}),
       sandbox: {
         workspaceDir: workingDir,
         allowNetworkHosts,
