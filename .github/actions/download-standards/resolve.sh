@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 # shellcheck source=lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 
@@ -15,16 +16,17 @@ else
   git check-ref-format "refs/heads/$ref" ||
     standards_fail "standards ref '$ref' is neither a full commit SHA nor a branch name"
   memo="$root/ref-${ref//\//%}"
-  if [[ -f $memo ]]; then
-    sha="$(<"$memo")"
-  else
+  sha=""
+  [[ ! -f $memo ]] || sha="$(<"$memo")"
+  if [[ ! $sha =~ ^[0-9a-f]{40}$ ]]; then
     export WANT="refs/heads/$ref"
-    listing="$(standards_retry "git ls-remote of standards $ref" git ls-remote "$url" "$WANT")"
+    listing="$(standards_retry "git ls-remote of standards $ref" git --git-dir=/dev/null ls-remote "$url" "$WANT")"
     # ls-remote matches a pattern as a ref's tail, so only an exact name counts:
     # https://git-scm.com/docs/git-ls-remote
     sha="$(awk '$2 == ENVIRON["WANT"] { print $1 }' <<<"$listing")"
     [[ $sha =~ ^[0-9a-f]{40}$ ]] || standards_fail "melodic-software/standards has no branch $ref"
-    printf '%s\n' "$sha" >"$memo"
+    printf '%s\n' "$sha" >"$memo.$$"
+    mv -f -- "$memo.$$" "$memo"
   fi
 fi
 

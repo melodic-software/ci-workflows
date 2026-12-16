@@ -259,6 +259,11 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
                 payload.expectedCodexBotLogin !== ""
               ? payload.expectedCodexBotLogin
               : CODEX_BOT_USER_LOGIN,
+        baseChangedAt:
+          typeof rawCodex.baseChangedAt === "string" ||
+          rawCodex.baseChangedAt === null
+            ? rawCodex.baseChangedAt
+            : undefined,
         codeClaudeDisabled: Boolean(
           rawCodex.codeClaudeDisabled ?? payload.codeClaudeDisabled,
         ),

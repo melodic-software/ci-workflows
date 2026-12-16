@@ -136,6 +136,7 @@ test("install-provider-cli.sh honors PROVIDER_NAME from _execute-agent.yml", () 
         ...baseEnv,
         PROVIDER_NAME: "codex",
         HAS_OPENAI_KEY: "true",
+        METERED_API_KEYS_ENABLED: "true",
       },
     });
     assert.equal(codexRes.status, 0, codexRes.stderr);

@@ -1,32 +1,36 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { readIssueHold } from "./automation-issue-hold.mjs";
+import {
+  readIssueText,
+  selectWorkContextComments,
+} from "./automation-work-comments.mjs";
 import {
   fetchCandidateQueue,
+  fetchIssueComments,
   getCandidateSkipReason,
   listAllOpenPullRequests,
   parseLatestFailureMarker,
   resolveActiveRunIssueNumber,
   WORK_EXPLICIT_ISSUE_QUERY,
+  WORK_ISSUE_COMMENTS_QUERY,
   WORK_READY_ISSUES_QUERY,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
 
 export {
   fetchCandidateQueue,
+  fetchIssueComments,
   getCandidateSkipReason,
   listAllOpenPullRequests,
   parseLatestFailureMarker,
   resolveActiveRunIssueNumber,
   WORK_EXPLICIT_ISSUE_QUERY,
+  WORK_ISSUE_COMMENTS_QUERY,
   WORK_READY_ISSUES_QUERY,
   withBoundedRetry,
 };
-
-export const WORK_ISSUE_COMMENTS_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login } authorAssociation editor { __typename login } lastEditedAt createdAt body } } } } }";
-
-const MAX_ISSUE_COMMENT_PAGES = 10;
 
 export async function fetchOrgPrTemplate({
   github,
@@ -68,56 +72,6 @@ export async function fetchOrgPrTemplate({
   );
 }
 
-async function fetchIssueComments(github, repo, issueNumber) {
-  if (typeof github?.graphql === "function") {
-    const pages = [];
-    let cursor = null;
-    for (let page = 0; page < MAX_ISSUE_COMMENT_PAGES; page += 1) {
-      const data = await withBoundedRetry(() =>
-        github.graphql(WORK_ISSUE_COMMENTS_QUERY, {
-          owner: repo.owner,
-          repo: repo.repo,
-          number: issueNumber,
-          cursor,
-        }),
-      );
-      const conn = data?.repository?.issue?.comments;
-      pages.push(conn?.nodes || []);
-      if (!conn?.pageInfo?.hasPreviousPage || !conn?.pageInfo?.startCursor) {
-        break;
-      }
-      cursor = conn.pageInfo.startCursor;
-    }
-    const ordered = [];
-    for (let idx = pages.length - 1; idx >= 0; idx -= 1) {
-      ordered.push(...pages[idx]);
-    }
-    return ordered;
-  }
-  if (typeof github?.rest?.issues?.listComments !== "function") {
-    return [];
-  }
-  if (typeof github.paginate === "function") {
-    return (
-      (await withBoundedRetry(() =>
-        github.paginate(github.rest.issues.listComments, {
-          ...repo,
-          issue_number: issueNumber,
-          per_page: 100,
-        }),
-      )) || []
-    );
-  }
-  const res = await withBoundedRetry(() =>
-    github.rest.issues.listComments({
-      ...repo,
-      issue_number: issueNumber,
-      per_page: 100,
-    }),
-  );
-  return Array.isArray(res) ? res : res?.data || [];
-}
-
 export async function stageWorkContext({
   github,
   context,
@@ -127,13 +81,33 @@ export async function stageWorkContext({
   const issueNumber = Number(env.SELECTED_ISSUE);
   const [issueRes, rawComments, corePkg] = await Promise.all([
     withBoundedRetry(() =>
-      github.rest.issues.get({ ...context.repo, issue_number: issueNumber }),
+      github.rest.issues.get({
+        ...context.repo,
+        issue_number: issueNumber,
+        mediaType: { format: "full" },
+      }),
     ),
     fetchIssueComments(github, context.repo, issueNumber),
     import("#automation-core"),
   ]);
   const issue = issueRes.data;
-  const selectedComments = corePkg.selectTrustedWorkComments(rawComments);
+  const { reason, current } =
+    env.IS_MANUAL_DISPATCH === "true"
+      ? { reason: "" }
+      : await withBoundedRetry(() =>
+          readIssueHold({
+            github,
+            repo: context.repo,
+            number: issueNumber,
+            author: issue.user,
+            association: issue.author_association,
+          }),
+        );
+  if (reason) {
+    throw new Error(`Issue #${issueNumber} is held for a person: ${reason}.`);
+  }
+  const { title, body } = readIssueText(corePkg, issue, core, current);
+  const selectedComments = selectWorkContextComments(rawComments, corePkg);
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");
@@ -149,8 +123,8 @@ export async function stageWorkContext({
     existing_fix_evidence: (env.EXISTING_FIX_EVIDENCE || "")
       .split(",")
       .filter(Boolean),
-    title: issue.title || "",
-    body: issue.body || "",
+    title,
+    body,
     labels: (issue.labels || [])
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean),

@@ -27,7 +27,7 @@ const reportActionDir = path.join(
 const reportScript = path.join(reportActionDir, "write-report.sh");
 
 const source = fs.readFileSync(
-  path.join(__dirname, "..", "workflows", "maintenance-check-links-online.yml"),
+  path.join(__dirname, "..", "workflows", "check-links-online.yml"),
   "utf8",
 );
 const workflow = parseWorkflow(source);

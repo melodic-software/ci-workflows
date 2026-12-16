@@ -89,7 +89,7 @@ tools:
     class: third-party
     group: lychee
     line: major
-    file: .github/workflows/maintenance-check-links-online.yml
+    file: .github/workflows/check-links-online.yml
     version: .on.workflow_call.inputs["lychee-version"].default
     format: 'v{version}'
     source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}

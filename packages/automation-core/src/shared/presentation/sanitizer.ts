@@ -71,10 +71,17 @@ export function stripCodeFences(text: string): string {
  * collapses newlines, and escapes `@` mentions.
  */
 export function sanitizeInlineText(text: string): string {
+  return neutralizeMentions(neutralizeHtmlComments(toSafeLine(text)));
+}
+
+/** Sanitize an untrusted title. GitHub shows titles as plain text, so HTML stays as written. */
+export function sanitizePlainTitle(text: string): string {
+  return neutralizeMentions(toSafeLine(text));
+}
+
+function toSafeLine(text: string): string {
   const clean = stripBiDiControlChars(text).replaceAll(/\r?\n+/g, " ");
-  const normalized = redactSensitiveTokens(normalizeEmDashes(clean)).trim();
-  const safeComments = neutralizeHtmlComments(normalized);
-  return neutralizeMentions(safeComments);
+  return redactSensitiveTokens(normalizeEmDashes(clean)).trim();
 }
 
 /**
