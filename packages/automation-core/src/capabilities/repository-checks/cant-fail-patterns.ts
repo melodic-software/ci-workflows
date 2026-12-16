@@ -212,12 +212,18 @@ function inspectBodyFlow(params: {
   };
   let allAssertionsConditional = true;
   let assertionSeenCount = 0;
+  let nestedDefIndent: number | null = null;
 
   for (let idx = 0; idx < block.lines.length; idx += 1) {
     const raw = block.lines[idx] ?? "";
     const lineNo = (block.bodyLine ?? block.line) + idx;
     const text = profile.language === "js-ts" ? maskJsLiterals(raw) : raw;
-    const insideCallback = fnScope.fnDepths.length > 0;
+    if (profile.language === "python" && !block.carried?.[idx]) {
+      nestedDefIndent = nextNestedDefIndent(raw, nestedDefIndent);
+    }
+    const insideNestedDef =
+      nestedDefIndent !== null && indentOf(raw) > nestedDefIndent;
+    const insideCallback = fnScope.fnDepths.length > 0 || insideNestedDef;
     const masked = profile.language === "go" ? maskJsLiterals(raw) : text;
     if (profile.language === "js-ts" || profile.language === "go") {
       fnScope = advanceFnScope(masked, idx === 0, fnScope, profile.language);
@@ -289,6 +295,25 @@ function inspectBodyFlow(params: {
     findings,
   });
   return Object.freeze(findings);
+}
+
+function indentOf(line: string): number {
+  return line.length - line.trimStart().length;
+}
+
+/**
+ * The indent of the innermost `def` a Python test body is inside after `line`,
+ * or null outside one: a `return` there leaves that def, not the test.
+ */
+function nextNestedDefIndent(
+  line: string,
+  current: number | null,
+): number | null {
+  if (line.trim() === "" || line.trimStart().startsWith("#")) return current;
+  const indent = indentOf(line);
+  const inside = current !== null && indent > current ? current : null;
+  if (inside === null && /^\s*(?:async\s+)?def\s/u.test(line)) return indent;
+  return inside;
 }
 
 /**

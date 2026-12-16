@@ -425,3 +425,25 @@ test("collectPythonHelperPattern reads a file of reopened strings in linear time
   collectPythonHelperPattern(readPythonLayout(counted), /\bassert\b/u);
   assert.ok(reads <= 6 * lines.length, `${String(reads)} line reads`);
 });
+
+test("evaluateCantFailTests reads a return in a nested def as the def's own", () => {
+  const source = `def test_reads():
+    def pr(state):
+        return {"state": state}
+
+    async def fetch():
+        return 1
+
+    assert pr("x")
+
+def test_returns():
+    def pr(state):
+        return state
+    if not ready():
+        return
+    assert pr("x")
+`;
+  assert.deepEqual(scanPythonTest(source), [
+    "conditional-assertion:test_returns:14",
+  ]);
+});
