@@ -1,0 +1,52 @@
+name: Delete Stale Branches
+description: Plan or delete merged/closed stale branches using SHA-pinned GraphQL updateRefs with a JSONL ledger.
+
+inputs:
+  stage:
+    description: Execution stage (`plan` or `delete`).
+    required: true
+  dry-run:
+    description: When `true`, report candidates without deleting any branch.
+    required: false
+    default: 'true'
+  call-budget:
+    description: Maximum GitHub REST/GraphQL calls permitted in plan stage.
+    required: false
+    default: '600'
+  candidates-path:
+    description: Path to the candidate JSON file written by `plan` or read by `delete`.
+    required: true
+  ledger-path:
+    description: Path to the JSONL deletion ledger file (stage=delete).
+    required: false
+    default: ''
+  max-deletes-per-run:
+    description: Optional cap on branches deleted per run (0..100, default 25).
+    required: false
+    default: ''
+  token:
+    description: GitHub token with contents:read (plan) or contents:write (delete).
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  planned:
+    description: Count of branches planned for deletion in `plan` stage.
+    value: ${{ steps.run.outputs.planned }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run branch cleanup stage
+      id: run
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        CALL_BUDGET: ${{ inputs.call-budget }}
+        CANDIDATES_PATH: ${{ inputs.candidates-path }}
+        LEDGER_PATH: ${{ inputs.ledger-path }}
+        MAX_DELETES_PER_RUN: ${{ inputs.max-deletes-per-run }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

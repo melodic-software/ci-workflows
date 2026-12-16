@@ -1,0 +1,66 @@
+name: Maintenance File Recurring Issues
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for the recurring issues job. Required with no default.
+        type: string
+        required: true
+      schedule-path:
+        description: Repository-relative path to the recurring-schedule JSON file.
+        type: string
+        required: false
+        default: .github/recurring-schedule.json
+      call-budget:
+        description: Maximum GitHub API calls permitted per run.
+        type: string
+        required: false
+        default: '50'
+      checkout-ref:
+        description: Git ref or SHA to check out from the caller repository.
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+jobs:
+  file-recurring-issues:
+    name: File Recurring Issues
+    if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    env:
+      API_BUDGET_TOKEN: github-token
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: File due recurring issues
+        uses: $/.github/actions/file-recurring-issues
+        with:
+          schedule-path: ${{ inputs.schedule-path }}
+          call-budget: ${{ inputs.call-budget }}
+          repository: ${{ github.repository }}
+          token: ${{ github.token }}
+
+      - name: Report API budget
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/report-api-budget
+        with:
+          tokens: github-token
