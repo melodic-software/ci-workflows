@@ -228,6 +228,34 @@ function executeBatchTool(tool, shared) {
 }
 
 /**
+ * Resolve the effective enabled static-analysis tools after applying env flags,
+ * `detectResults`, and `automation.json` (`checks.staticAnalysis` / `checks.tools`).
+ * @param {readonly string[]} requestedTools
+ * @param {{ rootDir?: string; configPath?: string; detectResults?: string | Readonly<Record<string, unknown>>; env?: NodeJS.ProcessEnv }} [opts]
+ * @returns {string[]}
+ */
+export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
+  const rootDir = path.resolve(opts.rootDir || process.cwd());
+  const env = opts.env || process.env;
+  const automationCfg = loadAutomationStaticAnalysisConfig(
+    rootDir,
+    opts.configPath,
+  );
+  const detectResults = parseDetectResults(opts.detectResults);
+  return requestedTools.filter((tool) => {
+    if (env[`STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`] === "false") {
+      return false;
+    }
+    if (String(detectResults[tool]) === "false") return false;
+    const configured = automationCfg.tools[tool];
+    if (configured && "enabled" in configured && !configured.enabled) {
+      return false;
+    }
+    return true;
+  });
+}
+
+/**
  * Run one or more static-analysis tools in a single pass sharing one git snapshot.
  * @param {Record<string, any>} opts
  */
@@ -242,15 +270,11 @@ export function runStaticAnalysisBatch(opts) {
     rootDir,
     opts.configPath,
   );
-  const detectResults = parseDetectResults(opts.detectResults);
-  const enabledTools = opts.tools.filter((tool) => {
-    const detected = detectResults[tool];
-    if (String(detected) === "false") return false;
-    const configured = automationCfg.tools[tool];
-    if (configured && "enabled" in configured && !configured.enabled) {
-      return false;
-    }
-    return true;
+  const enabledTools = resolveActiveStaticAnalysisTools(opts.tools, {
+    rootDir,
+    configPath: opts.configPath,
+    detectResults: opts.detectResults,
+    env,
   });
   const snapshot =
     enabledTools.length > 0
@@ -343,21 +367,34 @@ function writeBatchSummaries(batch) {
 }
 
 function main() {
+  const argv = process.argv.slice(2);
+  const resolveOnly = argv.includes("--resolve-active");
+  const parseArgv = argv.filter((arg) => arg !== "--resolve-active");
   /** @type {string[]} */
   let requestedTools;
   try {
-    requestedTools = parseRequestedTools(process.argv.slice(2), process.env);
+    requestedTools = parseRequestedTools(parseArgv, process.env);
   } catch (error) {
+    if (resolveOnly) {
+      process.stdout.write("\n");
+      return;
+    }
     process.stderr.write(
       `check-static-analysis: ${error instanceof Error ? error.message : String(error)}\n`,
     );
     process.exit(2);
   }
 
-  const activeTools = requestedTools.filter(
-    (tool) =>
-      process.env[`STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`] !== "false",
-  );
+  const activeTools = resolveActiveStaticAnalysisTools(requestedTools, {
+    rootDir: process.env.ROOT_DIR || process.cwd(),
+    configPath: process.env.CONFIG_PATH || "",
+    detectResults: process.env.DETECT_RESULTS || "",
+    env: process.env,
+  });
+  if (resolveOnly) {
+    process.stdout.write(`${activeTools.join(",")}\n`);
+    return;
+  }
   const defaultMode = normalizeExplicitMode(process.env.STATIC_ANALYSIS_MODE);
   /** @type {Record<string, "enforcing" | "advisory">} */
   const modesByTool = {};
