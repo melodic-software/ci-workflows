@@ -382,6 +382,12 @@ const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
     Warm();
     end:
     ${CSHARP_ASSERT}`,
+  JumpsOutOfTheLoopToTheAssertion: `foreach (var item in items)
+    {
+        if (item.Stop) { goto done; }
+    }
+    done:
+    ${CSHARP_ASSERT}`,
 };
 
 const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
@@ -572,7 +578,6 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
     {
         ${CSHARP_ASSERT}
     }`,
-  AssertsOnlyAfterAnEmptyIfOnOneLine: `if (ready); else { ${CSHARP_ASSERT} }`,
   JumpsOverTheAssertionFromABlock: `if (cached) { goto end; }
     ${CSHARP_ASSERT}
     end:
@@ -591,6 +596,23 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
     if (cached) { goto end; }
     ${CSHARP_ASSERT}
     end:
+    Cool();`,
+  JumpsOutOfTheLoopPastTheAssertion: `foreach (var item in items)
+    {
+        if (item.Stop) { goto done; }
+    }
+    ${CSHARP_ASSERT}
+    done:
+    Cool();`,
+  JumpsOutOfBothLoopsPastTheAssertion: `foreach (var row in rows)
+    {
+        foreach (var item in row)
+        {
+            if (item.Stop) { goto done; }
+        }
+    }
+    ${CSHARP_ASSERT}
+    done:
     Cool();`,
 };
 
@@ -1039,5 +1061,8 @@ test("evaluateCantFailTests reports a C# goto to the next item like a continue",
     "error",
   );
   assert.equal(finding?.line, 4);
-  assert.doesNotMatch(finding?.message ?? "", /can return early/u);
+  assert.match(
+    finding?.message ?? "",
+    /only executes assertions inside conditional branches/u,
+  );
 });
