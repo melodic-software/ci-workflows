@@ -232,6 +232,18 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Mint OIDC review verdict token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: review-pull-request
+          activity: review-pull-request
+          pr-number: ${{ inputs.pr-number }}
+          allow-kill-switch-skip: 'true'
+
       - name: Resolve stage configs in batch
         id: stage-configs
         uses: $/.github/actions/run-automation-core
@@ -616,6 +628,7 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
+      id-token: write
       issues: write
       pull-requests: write
     outputs:
@@ -638,6 +651,18 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+
+      - name: Mint OIDC review verdict token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: review-pull-request
+          activity: review-pull-request
+          pr-number: ${{ inputs.pr-number }}
+          allow-kill-switch-skip: 'true'
 
       - name: Download PR context artifact
         if: ${{ needs.resolve-pr-context.outputs.context-artifact != '' }}
@@ -706,7 +731,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/run-automation-core
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token || github.token }}
         with:
           command: await-codex-fallback
           payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
@@ -771,6 +796,7 @@ jobs:
           SUMMARY_PAYLOAD: ${{ runner.temp }}/pr-review-summary-payload.json
           VERDICT_ENV_OUTPUT: 'true'
         with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
           script: pr-review:publish-verdict
 
       - name: Write review step summary
@@ -801,6 +827,14 @@ jobs:
           file-stem: review-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+
+      - name: Revoke review verdict lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   merge-pull-request:
     name: Merge Pull Request

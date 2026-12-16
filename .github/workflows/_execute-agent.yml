@@ -512,7 +512,7 @@ jobs:
 
       - name: Publish stage trace telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() && inputs.otel-receiver == 'true' }}
+        if: ${{ always() && !cancelled() && inputs.otel-receiver == 'true' }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:

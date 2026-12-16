@@ -126,7 +126,7 @@ jobs:
     name: Resolve Config
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -166,6 +166,17 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+
+      - name: Mint OIDC triage write token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: triage-work-item
+          activity: triage-work-item
+          allow-kill-switch-skip: 'true'
 
       - name: Resolve triage configuration
         id: config
@@ -291,6 +302,7 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
+      id-token: write
       issues: write
     outputs:
       triage-applied: ${{ steps.apply.outputs.triage-applied }}
@@ -310,6 +322,17 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+
+      - name: Mint OIDC triage write token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: triage-work-item
+          activity: triage-work-item
+          allow-kill-switch-skip: 'true'
 
       - name: Download triage structured output
         if: ${{ needs.triage-work-item.outputs.structured-output-artifact != '' }}
@@ -343,6 +366,7 @@ jobs:
           HANDOFF_INPUT: ${{ runner.temp }}/triage-handoff-input.json
           HANDOFF_OUT: ${{ runner.temp }}/automation-triage-handoff/triage-handoff.json
         with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
           script: work-triage:apply
 
       - name: Render triage comment
@@ -361,6 +385,7 @@ jobs:
           EXISTING_COMMENT_ID: ${{ needs.resolve-config.outputs.existing-comment-id }}
           COMMENT_OUT: ${{ runner.temp }}/triage-comment.md
         with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
           script: work-triage:post-comment
 
       - name: Build triage investigation handoff artifact
@@ -409,3 +434,11 @@ jobs:
           file-stem: triage-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+
+      - name: Revoke triage write lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

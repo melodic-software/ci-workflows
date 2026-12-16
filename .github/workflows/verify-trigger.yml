@@ -84,6 +84,9 @@ on:
       switch-enabled:
         description: "`true` when organization/repository automation switches and named switch permit execution."
         value: ${{ jobs.verify-trigger.outputs.switch-enabled }}
+      trigger-trusted:
+        description: "`true` when the event actor and trigger context pass trusted-trigger verification, independent of kill switches."
+        value: ${{ jobs.verify-trigger.outputs.trigger-trusted }}
       traceparent:
         description: Propagated or derived W3C `traceparent`.
         value: ${{ jobs.verify-trigger.outputs.traceparent }}
@@ -106,6 +109,7 @@ jobs:
       proceed: ${{ steps.switches.outputs.proceed }}
       reason: ${{ steps.switches.outputs.reason }}
       switch-enabled: ${{ steps.switches.outputs.switch-enabled }}
+      trigger-trusted: ${{ steps.switches.outputs.trigger-trusted }}
       traceparent: ${{ inputs.traceparent }}
     steps:
       - name: Set up pinned Node
@@ -153,7 +157,7 @@ jobs:
         run: |
           set -euo pipefail
           lanes_ok="false"
-          [[ "$ORG_ON" == "true" && ( -z "$REPO_ON" || "$REPO_ON" == "true" ) ]] && lanes_ok="true"
+          [[ "$ORG_ON" == "true" && "$REPO_ON" == "true" ]] && lanes_ok="true"
           switch_ok="$lanes_ok"
           if [[ -n "$SWITCH_NAME" ]]; then
             switch_ok="false"
@@ -168,12 +172,15 @@ jobs:
               switch_ok="true"
             fi
           fi
+          trigger_trusted="false"
+          [[ "$GATE_PROCEED" == "true" ]] && trigger_trusted="true"
           proceed="false"; reason="$GATE_REASON"
-          if [[ "$GATE_PROCEED" == "true" && "$lanes_ok" == "true" && "$switch_ok" == "true" ]]; then proceed="true"
+          if [[ "$trigger_trusted" != "true" ]]; then :
           elif [[ "$lanes_ok" != "true" ]]; then reason="automation-lanes-disabled"
           elif [[ "$switch_ok" != "true" ]]; then reason="switch-disabled"
+          else proceed="true"
           fi
-          printf 'proceed=%s\nreason=%s\nswitch-enabled=%s\n' "$proceed" "$reason" "$switch_ok" >>"$GITHUB_OUTPUT"
+          printf 'proceed=%s\nreason=%s\nswitch-enabled=%s\ntrigger-trusted=%s\n' "$proceed" "$reason" "$switch_ok" "$trigger_trusted" >>"$GITHUB_OUTPUT"
 
       - name: Report API budget
         if: ${{ always() }}

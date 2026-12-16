@@ -827,7 +827,7 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
         GATE_PROCEED: "true",
         GATE_REASON: "ok",
         ORG_ON: "true",
-        REPO_ON: "",
+        REPO_ON: "true",
         SWITCH_NAME: "",
         SWITCH_EXPECTED: "",
         NAMED_VAR: "",
@@ -850,7 +850,12 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
       SWITCH_EXPECTED: "false",
       NAMED_VAR: "false",
     }),
-    { proceed: "true", reason: "ok", "switch-enabled": "true" },
+    {
+      proceed: "true",
+      reason: "ok",
+      "switch-enabled": "true",
+      "trigger-trusted": "true",
+    },
   );
   assert.deepEqual(
     evalSwitches({
@@ -858,27 +863,72 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
       SWITCH_EXPECTED: "false",
       NAMED_VAR: "true",
     }),
-    { proceed: "false", reason: "switch-disabled", "switch-enabled": "false" },
+    {
+      proceed: "false",
+      reason: "switch-disabled",
+      "switch-enabled": "false",
+      "trigger-trusted": "true",
+    },
   );
   assert.deepEqual(
     evalSwitches({
       SWITCH_NAME: "METERED_API_KEYS_ENABLED",
       METERED_ON: "true",
     }),
-    { proceed: "true", reason: "ok", "switch-enabled": "true" },
+    {
+      proceed: "true",
+      reason: "ok",
+      "switch-enabled": "true",
+      "trigger-trusted": "true",
+    },
   );
   assert.deepEqual(
     evalSwitches({
       SWITCH_NAME: "METERED_API_KEYS_ENABLED",
     }),
-    { proceed: "false", reason: "switch-disabled", "switch-enabled": "false" },
+    {
+      proceed: "false",
+      reason: "switch-disabled",
+      "switch-enabled": "false",
+      "trigger-trusted": "true",
+    },
   );
   assert.deepEqual(
     evalSwitches({
       SWITCH_NAME: "FEATURE_X_ENABLED",
       NAMED_VAR: "true",
     }),
-    { proceed: "true", reason: "ok", "switch-enabled": "true" },
+    {
+      proceed: "true",
+      reason: "ok",
+      "switch-enabled": "true",
+      "trigger-trusted": "true",
+    },
+  );
+  assert.deepEqual(
+    evalSwitches({
+      REPO_ON: "",
+    }),
+    {
+      proceed: "false",
+      reason: "automation-lanes-disabled",
+      "switch-enabled": "false",
+      "trigger-trusted": "true",
+    },
+  );
+  assert.deepEqual(
+    evalSwitches({
+      GATE_PROCEED: "false",
+      GATE_REASON: "untrusted-actor",
+      ORG_ON: "false",
+      REPO_ON: "false",
+    }),
+    {
+      proceed: "false",
+      reason: "untrusted-actor",
+      "switch-enabled": "false",
+      "trigger-trusted": "false",
+    },
   );
   assert.deepEqual(
     evalSwitches({
@@ -888,6 +938,11 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
       SWITCH_EXPECTED: "false",
       NAMED_VAR: "false",
     }),
-    { proceed: "false", reason: "untrusted-actor", "switch-enabled": "true" },
+    {
+      proceed: "false",
+      reason: "untrusted-actor",
+      "switch-enabled": "true",
+      "trigger-trusted": "false",
+    },
   );
 });

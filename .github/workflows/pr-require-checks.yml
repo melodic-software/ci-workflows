@@ -224,7 +224,7 @@ jobs:
       - name: Guard managed files
         uses: $/.github/actions/check-managed-files
         with:
-          standards-ref: e84996a0f36e90e3323cdf3d6724bcf0b5d092f1
+          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
 
   test-contracts:
     name: Test Contracts
@@ -351,7 +351,7 @@ jobs:
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         uses: $/.github/actions/check-workflow-naming
         with:
-          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
+          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
       - name: Run a misnamed workflow fixture in enforcing mode
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         id: bad-enforcing
@@ -359,7 +359,7 @@ jobs:
         uses: $/.github/actions/check-workflow-naming
         with:
           root: fixtures/workflow-naming/bad
-          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
+          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
       - name: Prove the misnamed workflow fixture failed
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
@@ -374,7 +374,7 @@ jobs:
         id: standards
         uses: $/.github/actions/download-standards
         with:
-          ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
+          ref: 92f05d583144b14026affea049e47f4d12c0b649
       - name: Test the runner against the real analyzer
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:

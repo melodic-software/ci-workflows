@@ -25,6 +25,13 @@ const resolveConfigScriptPath = path.join(
   "resolve-zizmor-config",
   "find-caller-config.sh",
 );
+const resolveEffectiveScriptPath = path.join(
+  repositoryRoot,
+  ".github",
+  "actions",
+  "resolve-zizmor-config",
+  "resolve-effective-config.sh",
+);
 const resolveConfigScript = read(
   ".github",
   "actions",
@@ -129,9 +136,9 @@ function runStep(entry, env, cwd) {
   }
 }
 
-test("the caller's config found, else standards', becomes the action's config", () => {
-  const resolve = step("resolve");
-  const own = runStep(resolve, {
+test("the caller's config found, else standards', becomes the action's config, and overlays merge cleanly", () => {
+  const resolveEntry = { run: `bash "${resolveEffectiveScriptPath}"` };
+  const own = runStep(resolveEntry, {
     CALLER_CONFIG: "/base/zizmor.yml",
     STANDARDS_CHECKOUT: "",
   });
@@ -143,9 +150,9 @@ test("the caller's config found, else standards', becomes the action's config", 
     fs.mkdirSync(path.join(checkout, ".github"));
     fs.writeFileSync(
       path.join(checkout, ".github", "zizmor.yml"),
-      "rules: {}\n",
+      'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "*": hash-pin\n',
     );
-    const fallback = runStep(resolve, {
+    const fallback = runStep(resolveEntry, {
       CALLER_CONFIG: "",
       STANDARDS_CHECKOUT: checkout,
     });
@@ -155,8 +162,31 @@ test("the caller's config found, else standards', becomes the action's config", 
       path.join(checkout, ".github", "zizmor.yml"),
     );
 
+    const overlayFile = path.join(checkout, "caller-overlay.yaml");
+    fs.writeFileSync(
+      overlayFile,
+      "rules:\n  dangerous-triggers:\n    ignore:\n      - on-pull-request-review.yml\n",
+    );
+    const merged = runStep(resolveEntry, {
+      CALLER_CONFIG: overlayFile,
+      STANDARDS_CHECKOUT: checkout,
+    });
+    assert.equal(merged.status, 0, merged.log);
+    assert.match(merged.log, /merged overlay onto \.github\/zizmor\.yml/u);
+
+    const badOverlay = path.join(checkout, "bad-overlay.yaml");
+    fs.writeFileSync(
+      badOverlay,
+      "rules:\n  dangerous-triggers:\n    disable: true\n",
+    );
+    const rejected = runStep(resolveEntry, {
+      CALLER_CONFIG: badOverlay,
+      STANDARDS_CHECKOUT: checkout,
+    });
+    assert.notEqual(rejected.status, 0);
+
     fs.rmSync(path.join(checkout, ".github", "zizmor.yml"));
-    const missing = runStep(resolve, {
+    const missing = runStep(resolveEntry, {
       CALLER_CONFIG: "",
       STANDARDS_CHECKOUT: checkout,
     });
@@ -167,7 +197,7 @@ test("the caller's config found, else standards', becomes the action's config", 
   }
 });
 
-test("standards is checked out only when the caller's checkout has no zizmor config", () => {
+test("resolve-zizmor-config resolves caller config and merges overlays onto standards", () => {
   const find = step("config");
   assert.equal(find.uses, "$/.github/actions/resolve-zizmor-config");
   for (const candidate of [
@@ -180,15 +210,18 @@ test("standards is checked out only when the caller's checkout has no zizmor con
   }
   const standards = step("standards");
   assert.equal(standards.uses, "$/.github/actions/download-standards");
-  assert.equal(standards.if, `\${{ steps.config.outputs.file == '' }}`);
   assert.equal(
     find.with["base-sha"],
     `\${{ github.event.pull_request.base.sha }}`,
   );
   const resolve = step("resolve");
-  assert.equal(resolve.env.CALLER_CONFIG, `\${{ steps.config.outputs.file }}`);
+  assert.equal(resolve.uses, "$/.github/actions/resolve-zizmor-config");
   assert.equal(
-    resolve.env.STANDARDS_CHECKOUT,
+    resolve.with["caller-config"],
+    `\${{ steps.config.outputs.file }}`,
+  );
+  assert.equal(
+    resolve.with["standards-checkout"],
     `\${{ steps.standards.outputs.path }}`,
   );
   assert.ok(steps.indexOf(find) < steps.indexOf(standards));
