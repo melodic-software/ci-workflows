@@ -482,6 +482,26 @@ def test_hidden2(x):
   ]);
 });
 
+test("evaluateCantFailTests keeps an exemption on a line past a dedent", () => {
+  const source = `def test_smoke():
+    run("""
+text
+""")  # cant-fail-ok: smoke run
+`;
+  assert.deepEqual(scanPythonTest(source), []);
+});
+
+test("evaluateCantFailTests opens a field at a double brace in a format spec", () => {
+  const source = `def test_a(x):
+    assert f"{x:{{'x" """'}}}"
+
+def test_hidden():
+    pass
+# """
+`;
+  assert.deepEqual(scanPythonTest(source), ["zero-assertion:test_hidden:4"]);
+});
+
 test("evaluateCantFailTests reads an f-string format spec as text", () => {
   const source = `def test_spec():
     assert f"{n:#x}" == "0x1"

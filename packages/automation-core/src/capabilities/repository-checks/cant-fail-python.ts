@@ -65,7 +65,7 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
         col += 1;
       } else if (quote !== "") {
         if (formatted && ch === "{") {
-          if (line[col + 1] === "{") col += 1;
+          if (line[col + 1] === "{" && !fields.at(-1)?.spec) col += 1;
           else {
             fields.push({ quote, depth, spec: false });
             quote = "";
