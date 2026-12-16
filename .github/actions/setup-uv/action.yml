@@ -1,0 +1,19 @@
+name: Setup Uv
+description: Install the pinned uv release (checksum required on Linux X64) without setup-uv's cache.
+
+inputs:
+  python-version:
+    description: Exact Python patch version uv provisions.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: 0.13.12
+        checksum: ${{ runner.os == 'Linux' && runner.arch == 'X64' && '0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee' || '' }}
+        require-checksums: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
+        enable-cache: false
+        python-version: ${{ inputs.python-version }}
