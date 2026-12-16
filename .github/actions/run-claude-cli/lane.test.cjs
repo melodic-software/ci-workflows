@@ -9,7 +9,7 @@ const { PassThrough } = require("node:stream");
 const test = require("node:test");
 
 const {
-  makeTemporaryDirectory,
+  makeTemporaryDirectory: mkTemp,
 } = require("../../scripts/temporary-directories.cjs");
 const {
   CREDENTIAL_VARIABLES,
@@ -45,7 +45,7 @@ const TOKEN_NAME = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
 const FALLBACK_TOKEN = "fallback-value-for-tests-9012";
 const FALLBACK_NAME = "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
 
-const root = makeTemporaryDirectory("run-claude-cli-");
+const root = mkTemp("run-claude-cli-");
 const fakeCli = path.join(root, "claude");
 fs.writeFileSync(
   fakeCli,
@@ -1877,7 +1877,7 @@ test("a leg's files go to LANE_RESULTS_DIR, and LANE_READ_ONLY_PATHS are bound r
   const base = readConfig(configEnv());
   assert.equal(base.resultsDir, base.workDir);
   assert.deepEqual(base.readOnlyExtra, []);
-  const dir = makeTemporaryDirectory("lane-extra-");
+  const dir = mkTemp("lane-extra-");
   const extra = path.join(dir, "output");
   fs.writeFileSync(extra, "");
   const config = readConfig(
