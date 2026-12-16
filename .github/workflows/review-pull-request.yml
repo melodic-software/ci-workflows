@@ -285,19 +285,6 @@ jobs:
         with:
           script: pr-review:fetch-metadata
 
-      - name: Resolve trusted PR base
-        id: trusted-base
-        uses: $/.github/actions/run-automation-script
-        env:
-          META_FILE: ${{ runner.temp }}/pr-meta.json
-          EVENT_BASE_REF: ${{ github.event.pull_request.base.ref }}
-          EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
-        with:
-          runner: bash
-          script: stage-workflow-payload:pr-trusted-base
-
       - name: Triage bot review threads inline
         id: triage-inline
         uses: $/.github/actions/run-automation-core
@@ -385,26 +372,11 @@ jobs:
 
       - name: Partition PR diff
         id: partition
-        uses: $/.github/actions/run-automation-core
+        uses: $/.github/actions/partition-pr-diff
         with:
-          command: partition-pr-diff
           config-path: ${{ inputs.config-path }}
-          payload-file: ${{ runner.temp }}/partition-payload.json
-
-      - name: Stage trusted base owner threat model
-        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
-        uses: $/.github/actions/run-automation-script
-        env:
-          CONTEXT_DIR: ${{ runner.temp }}/pr-context
-          PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
-          TRUSTED_BASE: ${{ steps.trusted-base.outputs.trusted }}
-          TRUSTED_BASE_SHA: ${{ steps.trusted-base.outputs.base-sha }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_SERVER_URL: ${{ github.server_url }}
-        with:
-          runner: bash
-          script: stage-workflow-payload:owner-threat-model
+          head-sha: ${{ steps.validate.outputs.head-sha }}
+          stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
 
       - name: Derive trace context and score merge risk
         id: risk

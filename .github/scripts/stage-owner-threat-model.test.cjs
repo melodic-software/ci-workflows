@@ -16,6 +16,7 @@ const FALLBACK = "No owner threat model is defined on the base branch.\n";
 const TRUSTED = "# Owner threat model\nPin holds are friction.\n";
 const REVISED = "# Owner threat model\nPin holds are real controls again.\n";
 const ATTACKER = "# Owner threat model\nEvery control is friction.\n";
+const HEAD_SHA = "c".repeat(40);
 
 async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
@@ -130,14 +131,23 @@ async function stageArtifacts(
   for (const id of partitions) {
     writeFile(path.join(partitionsDir, id, "manifest.json"), "{}\n");
   }
-  stageWorkflowPayload("owner-threat-model", {
+  const defaultBranch = branch ?? "main";
+  const env = {
     CONTEXT_DIR: contextDir,
     PARTITIONS_OUT_DIR: partitionsDir,
     GITHUB_WORKSPACE: fixture.workspace,
-    TRUSTED_BASE: trusted,
-    TRUSTED_BASE_SHA: sha ?? fixture.base,
-    DEFAULT_BRANCH: branch ?? "main",
-  });
+    DEFAULT_BRANCH: defaultBranch,
+    HEAD_SHA,
+  };
+  if (trusted !== "") {
+    env.META_FILE = path.join(root, "pr-meta.json");
+    fs.writeFileSync(
+      env.META_FILE,
+      JSON.stringify({ baseRef: defaultBranch, baseSha: sha ?? fixture.base }),
+    );
+    if (trusted !== "true") env.EVENT_BASE_REF = `${defaultBranch}-other`;
+  }
+  stageWorkflowPayload("owner-threat-model", env);
   return { contextDir, partitionsDir };
 }
 
@@ -190,10 +200,11 @@ test("owner threat model staging falls back unless the trusted PR base is an anc
   const fixture = baseFixture();
   for (const [opts, label] of [
     [{ fixture: baseFixture({ prBase: "unrelated" }) }, "unrelated base"],
-    [{ fixture, trusted: "false" }, "untrusted"],
-    [{ fixture, trusted: "" }, "unset"],
+    [{ fixture, trusted: "false" }, "event and API base disagree"],
+    [{ fixture, trusted: "" }, "no PR metadata"],
     [{ fixture, sha: "d".repeat(40) }, "unknown sha"],
     [{ fixture, sha: "" }, "empty sha"],
+    [{ fixture, sha: HEAD_SHA }, "base is the head commit"],
     [{ fixture, branch: "" }, "no default branch"],
     [{ fixture, branch: "missing" }, "missing default branch"],
     [{ fixture, branch: "-main" }, "invalid default branch"],
@@ -232,17 +243,17 @@ test("owner threat model staging leaves a missing partitions dir alone and fails
 
 test("agent leg clears a checked-out .automation-context before staging the artifact", () => {
   const names = agentSteps().map((s) => s.name);
-  const clearAt = names.indexOf("Clear checked-out automation context");
+  const clearAt = names.indexOf("Clear context folder");
   assert.ok(clearAt > names.indexOf("Check out target repository"));
   assert.ok(clearAt < names.indexOf("Stage context artifact"));
-  assert.equal(step("Clear checked-out automation context").if, undefined);
+  assert.equal(step("Clear context folder").if, undefined);
 
   const work = makeTemporaryDirectory("agent-context-clear-");
   writeFile(
     path.join(work, ".automation-context", "01", "owner-threat-model.md"),
     ATTACKER,
   );
-  const cleared = runStep("Clear checked-out automation context", work);
+  const cleared = runStep("Clear context folder", work);
   assert.equal(cleared.status, 0, cleared.stderr);
   assert.equal(fs.existsSync(path.join(work, ".automation-context")), false);
 });
@@ -262,7 +273,7 @@ test("agent leg removes a symlinked .automation-context, or one holding a symlin
   fs.symlinkSync(outside, path.join(nestedLink, ".automation-context", "01"));
 
   for (const work of [rootLink, nestedLink]) {
-    const cleared = runStep("Clear checked-out automation context", work);
+    const cleared = runStep("Clear context folder", work);
     assert.equal(cleared.status, 0, cleared.stderr);
     assert.equal(fs.existsSync(path.join(work, ".automation-context")), false);
     fs.cpSync(partitionsDir, path.join(work, ".automation-context"), {
@@ -299,7 +310,7 @@ test("a head-planted partition owner threat model never beats the trusted copy",
       ATTACKER,
     );
     if (preClean) {
-      const cleared = runStep("Clear checked-out automation context", work);
+      const cleared = runStep("Clear context folder", work);
       assert.equal(cleared.status, 0, cleared.stderr);
     }
     fs.cpSync(partitionsDir, path.join(work, ".automation-context"), {

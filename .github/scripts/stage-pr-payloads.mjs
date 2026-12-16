@@ -18,14 +18,38 @@ const OWNER_THREAT_MODEL_FALLBACK =
   "No owner threat model is defined on the base branch.\n";
 
 /**
+ * Resolve the PR base SHA from `META_FILE` API metadata and the event values,
+ * returning it only when both agree, the base is the default branch, and the
+ * SHA is well formed and not the head commit. Empty string otherwise.
+ */
+export function resolveTrustedPrBaseSha(env) {
+  if (!env.META_FILE) return "";
+  const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+  const apiRef = String(meta.baseRef || "");
+  const apiSha = String(meta.baseSha || "");
+  const eventRef = env.EVENT_BASE_REF || "";
+  const eventSha = env.EVENT_BASE_SHA || "";
+  const ref = eventRef || apiRef;
+  const sha = eventSha || apiSha;
+  const trusted =
+    (!eventRef || eventRef === apiRef) &&
+    (!eventSha || eventSha === apiSha) &&
+    Boolean(env.DEFAULT_BRANCH) &&
+    ref === env.DEFAULT_BRANCH &&
+    SHA_PATTERN.test(sha) &&
+    sha !== env.HEAD_SHA;
+  return trusted ? sha : "";
+}
+
+/**
  * Read the owner threat model from the default branch's current tip, only when
  * the resolved PR base is trusted and an ancestor of that tip, and only when the
  * tip's entry is a regular (non-executable, non-symlink) file. Null otherwise.
  */
 function readDefaultBranchOwnerThreatModel(env) {
-  const baseSha = env.TRUSTED_BASE_SHA || "";
+  const baseSha = resolveTrustedPrBaseSha(env);
   const branch = env.DEFAULT_BRANCH || "";
-  if (env.TRUSTED_BASE !== "true" || !SHA_PATTERN.test(baseSha) || !branch) {
+  if (!SHA_PATTERN.test(baseSha) || !branch) {
     return null;
   }
   const gitEnv = { ...process.env };
@@ -240,24 +264,6 @@ export function runPrPayloadAction(kind, env = process.env) {
       }
     }
     return `opted-in=${String(optedIn)}\n`;
-  }
-
-  if (kind === "pr-trusted-base") {
-    const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
-    const apiRef = String(meta.baseRef || "");
-    const apiSha = String(meta.baseSha || "");
-    const eventRef = env.EVENT_BASE_REF || "";
-    const eventSha = env.EVENT_BASE_SHA || "";
-    const ref = eventRef || apiRef;
-    const sha = eventSha || apiSha;
-    const trusted =
-      (!eventRef || eventRef === apiRef) &&
-      (!eventSha || eventSha === apiSha) &&
-      Boolean(env.DEFAULT_BRANCH) &&
-      ref === env.DEFAULT_BRANCH &&
-      SHA_PATTERN.test(sha) &&
-      sha !== env.HEAD_SHA;
-    return `trusted=${String(trusted)}\nbase-sha=${trusted ? sha : ""}\n`;
   }
 
   if (kind === "owner-threat-model") {

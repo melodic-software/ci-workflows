@@ -25,7 +25,6 @@ case "$AUTOMATION_SCRIPT" in
     stage-workflow-payload:pr-overlap-payload | \
     stage-workflow-payload:standards-opt-in | \
     stage-workflow-payload:owner-threat-model | \
-    stage-workflow-payload:pr-trusted-base | \
     stage-workflow-payload:dependabot-tier-payload | \
     stage-workflow-payload:pr-plan-stages | \
     stage-workflow-payload:pr-reduce-payload | \

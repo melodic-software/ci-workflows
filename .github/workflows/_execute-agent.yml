@@ -275,12 +275,6 @@ jobs:
           ref: ${{ inputs.checkout-ref }}
           persist-credentials: false
 
-      - name: Clear checked-out automation context
-        shell: bash
-        run: |
-          set -euo pipefail
-          rm -rf .automation-context
-
       - name: Record checkout base SHA
         id: base-sha
         shell: bash

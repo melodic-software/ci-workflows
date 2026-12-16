@@ -15,26 +15,16 @@ const HEAD_SHA = "c".repeat(40);
 const OTHER_SHA = "d".repeat(40);
 
 async function resolveBase(meta, env) {
-  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const { resolveTrustedPrBaseSha } = await loadEsm("stage-pr-payloads.mjs");
   const tmpDir = makeTemporaryDirectory("trusted-pr-base-");
   const metaFile = path.join(tmpDir, "pr-meta.json");
   fs.writeFileSync(metaFile, JSON.stringify(meta));
-  const output = path.join(tmpDir, "github-output");
-  fs.writeFileSync(output, "");
-  stageWorkflowPayload("pr-trusted-base", {
+  return resolveTrustedPrBaseSha({
     META_FILE: metaFile,
     DEFAULT_BRANCH: "main",
     HEAD_SHA,
-    GITHUB_OUTPUT: output,
     ...env,
   });
-  return Object.fromEntries(
-    fs
-      .readFileSync(output, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => line.split("=")),
-  );
 }
 
 async function loadEsm(relPath) {
@@ -47,10 +37,19 @@ function readWorkflow(name) {
   );
 }
 
+function readAction(name) {
+  return parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github", "actions", name, "action.yml"),
+      "utf8",
+    ),
+  );
+}
+
 test("trusted PR base resolves a workflow_dispatch from the API metadata", async () => {
   assert.deepEqual(
     await resolveBase({ baseRef: "main", baseSha: API_SHA }, {}),
-    { trusted: "true", "base-sha": API_SHA },
+    API_SHA,
   );
 });
 
@@ -60,7 +59,7 @@ test("trusted PR base keeps pull_request event values when they agree with the A
       { baseRef: "main", baseSha: API_SHA },
       { EVENT_BASE_REF: "main", EVENT_BASE_SHA: API_SHA },
     ),
-    { trusted: "true", "base-sha": API_SHA },
+    API_SHA,
   );
 });
 
@@ -76,31 +75,43 @@ test("trusted PR base refuses disagreement, a non-default base, a bad SHA, or th
   ]) {
     assert.deepEqual(
       await resolveBase(meta, env),
-      { trusted: "false", "base-sha": "" },
+      "",
       JSON.stringify({ meta, env }),
     );
   }
 });
 
-test("review context job resolves the trusted base after the metadata fetch without a second checkout", () => {
+test("trusted PR base needs PR metadata", async () => {
+  const { resolveTrustedPrBaseSha } = await loadEsm("stage-pr-payloads.mjs");
+  assert.equal(
+    resolveTrustedPrBaseSha({ DEFAULT_BRANCH: "main", HEAD_SHA }),
+    "",
+  );
+});
+
+test("review context job stages the owner threat model right after partitioning, without a second checkout", () => {
   const steps = readWorkflow("review-pull-request.yml").jobs[
     "resolve-pr-context"
   ].steps;
   const at = (name) => steps.findIndex((s) => s.name === name);
-  const fetchAt = at("Fetch PR metadata, review threads, and open PR files");
-  const resolveAt = at("Resolve trusted PR base");
-  assert.ok(fetchAt >= 0 && resolveAt === fetchAt + 1);
+  assert.equal(at("Resolve trusted PR base"), -1);
+  assert.ok(
+    at("Fetch PR metadata, review threads, and open PR files") <
+      at("Partition PR diff"),
+  );
 
-  const resolve = steps[resolveAt];
-  assert.equal(resolve.id, "trusted-base");
-  assert.equal(resolve.with.script, "stage-workflow-payload:pr-trusted-base");
+  const partition = steps[at("Partition PR diff")];
+  assert.equal(partition.id, "partition");
+  assert.equal(partition.uses, "$/.github/actions/partition-pr-diff");
   for (const [key, expr] of [
-    ["EVENT_BASE_REF", "github.event.pull_request.base.ref"],
-    ["EVENT_BASE_SHA", "github.event.pull_request.base.sha"],
-    ["DEFAULT_BRANCH", "github.event.repository.default_branch"],
-    ["HEAD_SHA", "steps.validate.outputs.head-sha"],
+    ["config-path", "inputs.config-path"],
+    ["head-sha", "steps.validate.outputs.head-sha"],
+    [
+      "stage-owner-threat-model",
+      "steps.cred.outputs.all-ai-disabled != 'true'",
+    ],
   ]) {
-    assert.equal(resolve.env[key], `\${{ ${expr} }}`, key);
+    assert.equal(partition.with[key], `\${{ ${expr} }}`, key);
   }
 
   const checkouts = steps.filter((s) =>
@@ -115,15 +126,50 @@ test("review context job resolves the trusted base after the metadata fetch with
       .CHECKED_OUT_SHA,
     "$" + "{{ steps.validate.outputs.base-sha }}",
   );
+});
 
-  const staging = steps[at("Stage trusted base owner threat model")];
-  for (const [key, expr] of [
-    ["TRUSTED_BASE", "steps.trusted-base.outputs.trusted"],
-    ["TRUSTED_BASE_SHA", "steps.trusted-base.outputs.base-sha"],
-    ["DEFAULT_BRANCH", "github.event.repository.default_branch"],
-    ["GH_TOKEN", "github.token"],
-    ["GITHUB_SERVER_URL", "github.server_url"],
+test("partition action stages the owner threat model after partitioning from trusted event and metadata values", () => {
+  const action = readAction("partition-pr-diff");
+  const steps = action.runs.steps;
+  assert.deepEqual(
+    steps.map((s) => s.name),
+    ["Partition PR diff", "Stage trusted base owner threat model"],
+  );
+  const [partition, staging] = steps;
+  assert.equal(partition.id, "partition");
+  assert.equal(partition.with.command, "partition-pr-diff");
+  for (const output of [
+    "partition-count",
+    "coverage-mode",
+    "partition-matrix",
+    "partition-summary-json",
   ]) {
-    assert.equal(staging.env[key], `\${{ ${expr} }}`, key);
+    assert.equal(
+      action.outputs[output].value,
+      `\${{ steps.partition.outputs.${output} }}`,
+      output,
+    );
+  }
+
+  assert.equal(
+    staging.if,
+    "$" + "{{ inputs.stage-owner-threat-model == 'true' }}",
+  );
+  assert.equal(
+    staging.with.script,
+    "stage-workflow-payload:owner-threat-model",
+  );
+  for (const [key, expr] of [
+    ["META_FILE", "runner.temp }}/pr-meta.json"],
+    ["EVENT_BASE_REF", "github.event.pull_request.base.ref }}"],
+    ["EVENT_BASE_SHA", "github.event.pull_request.base.sha }}"],
+    ["HEAD_SHA", "inputs.head-sha }}"],
+    ["DEFAULT_BRANCH", "github.event.repository.default_branch }}"],
+    ["CONTEXT_DIR", "runner.temp }}/pr-context"],
+    ["PARTITIONS_OUT_DIR", "runner.temp }}/pr-partitions"],
+    ["GH_TOKEN", "github.token }}"],
+    ["GITHUB_SERVER_URL", "github.server_url }}"],
+  ]) {
+    assert.equal(staging.env[key], `\${{ ${expr}`, key);
   }
 });

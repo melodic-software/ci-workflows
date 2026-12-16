@@ -1,0 +1,60 @@
+name: Partition PR Diff
+description: >-
+  Partition the PR diff into review shards with `partition-pr-diff`, then stage
+  the owner threat model into the PR context directory and every partition
+  directory. The model is read from the default branch tip only when the PR
+  base resolved from `pr-meta.json` and the event is trusted; otherwise the
+  fallback line is staged.
+
+inputs:
+  config-path:
+    description: Automation config path passed to `partition-pr-diff`.
+    required: true
+  head-sha:
+    description: PR head commit SHA; a base equal to it is never trusted.
+    required: true
+  stage-owner-threat-model:
+    description: "`true` to stage the owner threat model after partitioning."
+    default: 'true'
+
+outputs:
+  partition-count:
+    description: Number of diff partitions produced by `partition-pr-diff`.
+    value: ${{ steps.partition.outputs.partition-count }}
+  coverage-mode:
+    description: Diff coverage mode (`full`, `partitioned`, or `risk-prioritized`).
+    value: ${{ steps.partition.outputs.coverage-mode }}
+  partition-matrix:
+    description: JSON matrix object (`{"partition":[...]}`) for PR review jobs.
+    value: ${{ steps.partition.outputs.partition-matrix }}
+  partition-summary-json:
+    description: Compact JSON partition summary for verdict reduction.
+    value: ${{ steps.partition.outputs.partition-summary-json }}
+
+runs:
+  using: composite
+  steps:
+    - name: Partition PR diff
+      id: partition
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: partition-pr-diff
+        config-path: ${{ inputs.config-path }}
+        payload-file: ${{ runner.temp }}/partition-payload.json
+
+    - name: Stage trusted base owner threat model
+      if: ${{ inputs.stage-owner-threat-model == 'true' }}
+      uses: $/.github/actions/run-automation-script
+      env:
+        META_FILE: ${{ runner.temp }}/pr-meta.json
+        EVENT_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        CONTEXT_DIR: ${{ runner.temp }}/pr-context
+        PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
+        GH_TOKEN: ${{ github.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+      with:
+        runner: bash
+        script: stage-workflow-payload:owner-threat-model
