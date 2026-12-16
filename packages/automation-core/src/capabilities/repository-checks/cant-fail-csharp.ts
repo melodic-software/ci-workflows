@@ -3,6 +3,8 @@
  * Zero filesystem, process, or network imports.
  */
 
+import { maskCsharpLines } from "./cant-fail-csharp-mask.ts";
+
 type ScopeKind = "block" | "catch" | "else" | "fn" | "if" | "loop" | "switch";
 
 /** A block, or the body of an `if` or `else` that has no braces. */
@@ -68,11 +70,6 @@ export interface CsharpFlow {
 /** Longest statement header worth reading; keeps each check on it cheap. */
 const MAX_TEXT = 400;
 
-const LITERAL_START_RE = /\/\/|\/\*|(?:@\$?|\$@)"|"{3,}|["']/gu;
-const VERBATIM_REST_RE = /(?:[^"]+|"")*("?)/uy;
-const STRING_REST_RE = /(?:[^"\\]+|\\.)*"?/uy;
-const CHARACTER_REST_RE = /(?:[^'\\]+|\\.)*'?/uy;
-
 const HEADERS: readonly (readonly [RegExp, ScopeKind])[] = [
   [/^if ?\(\)$/u, "if"],
   [/^(?:await )?(?:for|foreach|while) ?\(\)$/u, "loop"],
@@ -85,55 +82,6 @@ const LOCAL_FUNCTION_RE =
   /^(?!(?:new|return|throw|await|yield|else|case|catch|using|lock|fixed)\b)[^=;]*\S \w+(?:<[^()]*>)? ?\(\)(?: where [^=]*)?$/u;
 const LABEL_RE = /^(?:case\b.*|\w+) ?$/u;
 const WORD_RE = /(?<!\w)(?:else|delegate)\b/uy;
-
-/**
- * Blanks literals, comments and preprocessor lines, keeping every column. A
- * comment or string that spans lines is carried to the line where it ends.
- */
-function maskCsharpLines(lines: readonly string[]): readonly string[] {
-  let open = "";
-  return lines.map((line) => {
-    if (open === "" && /^\s*#/u.test(line)) return "";
-    let out = "";
-    let col = 0;
-    while (col < line.length) {
-      let end = line.length;
-      if (open === '"') {
-        VERBATIM_REST_RE.lastIndex = col;
-        if (VERBATIM_REST_RE.exec(line)?.[1]) {
-          end = VERBATIM_REST_RE.lastIndex;
-          open = "";
-        }
-      } else if (open !== "") {
-        const close = line.indexOf(open, col);
-        if (close !== -1) {
-          end = close + open.length;
-          open = "";
-        }
-      } else {
-        LITERAL_START_RE.lastIndex = col;
-        const start = LITERAL_START_RE.exec(line);
-        if (start === null) return out + line.slice(col);
-        out += line.slice(col, start.index);
-        col = start.index;
-        const token = start[0];
-        if (token === '"' || token === "'") {
-          const restRe = token === '"' ? STRING_REST_RE : CHARACTER_REST_RE;
-          restRe.lastIndex = col + 1;
-          restRe.exec(line);
-          end = restRe.lastIndex;
-        } else if (token !== "//") {
-          end = col + token.length;
-          if (token === "/*") open = "*/";
-          else open = token.startsWith('"') ? token : '"';
-        }
-      }
-      out += " ".repeat(end - col);
-      col = end;
-    }
-    return out;
-  });
-}
 
 function createScope(
   kind: ScopeKind,
