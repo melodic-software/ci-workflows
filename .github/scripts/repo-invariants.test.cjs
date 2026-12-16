@@ -366,3 +366,31 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
     `deep parent traversals found; use package.json imports, marker lookup, or canonical URIs:\n${violations.join("\n")}`,
   );
 });
+
+test("run-checks.yml wires all 11 static-analysis tools with automation.json absorption under 500 lines", () => {
+  const raw = fs.readFileSync(
+    path.join(WORKFLOWS_DIR, "run-checks.yml"),
+    "utf8",
+  );
+  assert.ok(
+    raw.split(/\r?\n/u).length <= 500,
+    "run-checks.yml must stay within maxWorkflowLines (500)",
+  );
+  const doc = parseWorkflow(raw);
+  const steps = doc.jobs["run-checks"].steps;
+  const sa = steps.find((step) => step.id === "static_analysis");
+  assert.ok(sa, "static_analysis step must exist");
+  assert.equal(
+    sa.with.tools,
+    "osv-scanner,biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi",
+  );
+  assert.equal(sa.env.CONFIG_PATH, `\${{ inputs.config-path }}`);
+  assert.equal(
+    sa.env.DETECT_RESULTS,
+    `\${{ steps.detect.outputs.results || '{}' }}`,
+  );
+  const stage = steps.find((step) => step.id === "stage-outcome");
+  for (const key of ["TY", "HADOLINT", "YAMLLINT", "TOMBI"]) {
+    assert.ok(stage.env[key], `stage-outcome env must forward ${key}`);
+  }
+});

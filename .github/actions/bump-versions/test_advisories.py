@@ -15,7 +15,8 @@ import runtime
 import sources
 from advisories import Package
 from runtime import BumpError
-from test_bump import NOW, POLICY, THIRD, Response, bump, release
+from test_bump import NOW, POLICY, THIRD, bump, release
+from test_winget import Response
 
 GH = Package("go", "github.com/cli/cli/v2")
 GH_TOOL = {

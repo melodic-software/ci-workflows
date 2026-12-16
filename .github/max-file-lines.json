@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "ratchets": {
     ".github/actions/bump-versions/test_bump.py": {
-      "maxLines": 3011,
+      "maxLines": 2382,
       "reason": "Legacy test suite for bump-versions pending split"
     },
     ".github/actions/pr-require-checks/aggregate-results/run.test.sh": {
