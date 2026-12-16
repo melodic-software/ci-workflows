@@ -401,6 +401,14 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads; other 
       "api.github.com",
     ]);
     assert.equal(parsed.permissions?.blockReadsOutsideWorkingDirectories, true);
+    assert.match(
+      sandboxed.stdinText,
+      /\[execution-limits\]\n[^\n]*\nNetwork: sandboxed commands can reach only github\.com, api\.github\.com\./u,
+    );
+    assert.equal(
+      sandboxed.discloseLimits?.notice,
+      "Network: sandboxed commands can reach only github.com, api.github.com. Installing a missing tool from another host fails.",
+    );
   } finally {
     sandboxed.cleanup();
   }
@@ -423,6 +431,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads; other 
       parsed.permissions?.blockReadsOutsideWorkingDirectories,
       undefined,
     );
+    assert.doesNotMatch(external.stdinText, /Network:/u);
   } finally {
     external.cleanup();
   }

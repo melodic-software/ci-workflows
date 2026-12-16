@@ -325,7 +325,14 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           : undefined;
       pushOptionalClaudeFlags(args, input, schemaJsonText);
 
-      const discloseLimits = Object.freeze({ maxTurns: true });
+      const discloseLimits = Object.freeze({
+        maxTurns: true,
+        ...(sandboxEnabled
+          ? {
+              notice: `Network: sandboxed commands can reach only ${allowedDomains.join(", ")}. Installing a missing tool from another host fails.`,
+            }
+          : {}),
+      });
       const stdinText =
         input.promptText +
         formatLimitsNotice(discloseLimits, invocation.maxTurns);
