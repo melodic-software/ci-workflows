@@ -494,7 +494,7 @@ test("lock-changes fails closed on a lock it cannot read", (t) => {
 
 const workflowLines = fs
   .readFileSync(
-    path.join(__dirname, "..", "workflows", "maintenance-sync-standards.yml"),
+    path.join(__dirname, "..", "workflows", "sync-standards.yml"),
     "utf8",
   )
   .split(/\r?\n/u);

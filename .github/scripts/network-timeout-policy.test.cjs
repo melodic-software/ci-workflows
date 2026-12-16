@@ -20,11 +20,7 @@ function occurrences(content, pattern) {
 test("immutable release assets have a bounded exponential retry budget", () => {
   for (const [name, content, expected] of [
     ["zizmor", read(".github/workflows/pr-audit-workflows.yml"), 0],
-    [
-      "standards sync",
-      read(".github/workflows/maintenance-sync-standards.yml"),
-      0,
-    ],
+    ["standards sync", read(".github/workflows/sync-standards.yml"), 0],
     ["go quality linux", read(".github/workflows/pr-run-checks-go.yml"), 1],
     [
       "go quality windows",
@@ -55,11 +51,7 @@ test("immutable release assets have a bounded exponential retry budget", () => {
   }
 
   for (const [name, content, expected] of [
-    [
-      "standards sync npm",
-      read(".github/workflows/maintenance-sync-standards.yml"),
-      2,
-    ],
+    ["standards sync npm", read(".github/workflows/sync-standards.yml"), 2],
     [
       "managed-files-guard npm",
       read(".github/actions/check-managed-files/action.yml"),
@@ -217,7 +209,7 @@ test("Pulumi stack export has an explicit freshness boundary", () => {
 });
 
 test("Standards App attestation uses bounded fresh API reads", () => {
-  const workflow = read(".github/workflows/maintenance-sync-standards.yml");
+  const workflow = read(".github/workflows/sync-standards.yml");
   const attest = read(".github/actions/attest-standards-sync-app/attest.cjs");
 
   assert.match(

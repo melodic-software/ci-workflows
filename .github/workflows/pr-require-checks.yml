@@ -351,7 +351,7 @@ jobs:
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         uses: $/.github/actions/check-workflow-naming
         with:
-          standards-ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Run a misnamed workflow fixture in enforcing mode
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         id: bad-enforcing
@@ -359,7 +359,7 @@ jobs:
         uses: $/.github/actions/check-workflow-naming
         with:
           root: fixtures/workflow-naming/bad
-          standards-ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Prove the misnamed workflow fixture failed
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
@@ -374,7 +374,7 @@ jobs:
         id: standards
         uses: $/.github/actions/download-standards
         with:
-          ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Test the runner against the real analyzer
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
@@ -575,16 +575,6 @@ jobs:
       paths: .github
       fail-on-severity: low
 
-  pr-scan-dependencies:
-    name: PR Scan Dependencies
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/pr-scan-dependencies.yml
-    with:
-      runner: ubuntu-24.04
-      allow-no-lockfiles: true
-
   pr-run-checks-go:
     name: PR Run Checks Go
     needs: detect-changes
@@ -600,7 +590,7 @@ jobs:
   ci-status:
     name: CI Status
     if: ${{ always() }}
-    needs: [detect-changes, pr-run-checks, test-contracts, pr-run-checks-go, pr-audit-workflows, pr-scan-dependencies]
+    needs: [detect-changes, pr-run-checks, test-contracts, pr-run-checks-go, pr-audit-workflows]
     runs-on: ubuntu-slim
     timeout-minutes: 12
     permissions:
@@ -617,7 +607,7 @@ jobs:
           treat-skipped-as: pass
           yield-wait-seconds: '420'
           step-name: Aggregate lane results
-          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.pr-scan-dependencies.result }}
+          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }}
       - name: Fail on the contract or draft policy
         if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
         run: |

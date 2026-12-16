@@ -9,14 +9,16 @@ import { CODEX_BOT_USER_LOGIN } from "#shared/kernel/index.ts";
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
 const CODEX_REVIEW_STATE_REGEX =
-  /<!--\s*codex-review-state:v1\s+([\s\S]*?)\s*-->/gu;
-const CODEX_REVIEW_RECEIPT_MARKER_REGEX =
-  /<!--\s*codex-review-receipt:v1\s*-->/u;
-const CODEX_SECURITY_RECEIPT_HEADING_REGEX = /Codex Security Review/u;
-const CODEX_SECURITY_RECEIPT_CLEAN_REGEX =
-  /No security issues were found in this pull request\./u;
-const CODEX_SECURITY_RECEIPT_COMMIT_REGEX =
-  /\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/iu;
+  /<!--\s*codex-review-state:v1\s([\s\S]*?)-->/gu;
+const CODEX_REVIEW_SUMMARY_START_REGEX =
+  /^<!--\s*codex-pull-request-review-summary\s*-->\s*<!--\s*codex-review-state:v1\s[\s\S]*?-->/u;
+const CODEX_REVIEW_LANES = ["code-review", "security-review"] as const;
+const CODEX_CODE_REVIEW_ROW_REGEX =
+  /^\| \S+ \*\*Code Review\*\* \| \S+ \*\*(\w+)\*\*(?: since)? <relative-time datetime="([^"]+)">/mu;
+const CODEX_SECURITY_REVIEW_ROW_REGEX =
+  /^\| \S+ \*\*Security Review\*\* \| \S+ \*\*(\w+)\*\*(?: since)? <relative-time datetime="([^"]+)">/mu;
+const CODEX_CLEAN_SECURITY_RECEIPT_REGEX =
+  /^<!--\s*codex-review-receipt:v1\s*-->\s*#+ [^\n\w]*Codex Security Review[^\S\n]*\n\s*Security review completed\. No security issues were found in this pull request\.\s+\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/u;
 const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexCommentAuthor {
@@ -51,11 +53,15 @@ export interface CodexBodyParseResult {
   readonly error: string;
 }
 
+export type CodexReviewLane = "code-review" | "security-review";
+
 export interface CodexStateExtractionResult {
   readonly ok: boolean;
   readonly state: CodexReviewState | null;
   readonly reason: string;
   readonly commentId: number | string | null;
+  /** The reviews in this state that aren't known to be newer than the latest base change. */
+  readonly outdated?: readonly CodexReviewLane[] | undefined;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -190,15 +196,62 @@ function commentTimestampMs(comment: CodexCommentInput): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+function isTimeAfterBaseChange(
+  timeMs: number | null,
+  baseChangedAt: string | null | undefined,
+): boolean {
+  if (baseChangedAt === undefined || baseChangedAt === "") return true;
+  const changedMs = baseChangedAt === null ? NaN : Date.parse(baseChangedAt);
+  return (timeMs ?? NaN) > changedMs;
+}
+
 /**
- * Extract the latest trusted `codex-review-state:v1` state across PR issue comments.
- * Strictly ignores comments authored by untrusted accounts and fails closed on malformed markers.
+ * Whether a comment is newer than the pull request's latest base change.
+ * `baseChangedAt` is empty or undefined when there is nothing to compare with, and null when
+ * the latest change could not be read, so no comment counts as newer.
  */
-export function extractLatestCodexReviewState(params: {
+export function isAfterBaseChange(
+  comment: CodexCommentInput,
+  baseChangedAt: string | null | undefined,
+): boolean {
+  return isTimeAfterBaseChange(commentTimestampMs(comment), baseChangedAt);
+}
+
+/**
+ * Like `isAfterBaseChange` for one review. Both reviews share the summary comment and its
+ * time, so this reads the review's own row, which must show the same status as the state.
+ */
+function isReviewAfterBaseChange(
+  body: string,
+  state: CodexReviewState | null,
+  lane: CodexReviewLane,
+  baseChangedAt: string | null | undefined,
+): boolean {
+  const [review, row] =
+    lane === "code-review"
+      ? [state?.code_review, CODEX_CODE_REVIEW_ROW_REGEX.exec(body)]
+      : [state?.security_review, CODEX_SECURITY_REVIEW_ROW_REGEX.exec(body)];
+  const isOwnRow =
+    CODEX_REVIEW_SUMMARY_START_REGEX.test(body) &&
+    row?.[1]?.toLowerCase() === review?.status;
+  return isTimeAfterBaseChange(
+    isOwnRow ? Date.parse(row?.[2] ?? "") : null,
+    baseChangedAt,
+  );
+}
+
+/**
+ * Extract the trusted `codex-review-state:v1` states across PR issue comments, newest first, down
+ * to the one that opens Codex's first review summary. A review is clean only when all of them are.
+ * Strictly ignores comments authored by untrusted accounts and fails closed on malformed markers
+ * and on a missing review summary.
+ */
+export function extractCodexReviewStates(params: {
   readonly comments: readonly CodexCommentInput[];
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
-}): CodexStateExtractionResult {
+  readonly baseChangedAt?: string | null | undefined;
+}): readonly CodexStateExtractionResult[] {
   const expectedBotLogin = params.expectedBotLogin ?? DEFAULT_CODEX_BOT_LOGIN;
   const trusted = (Array.isArray(params.comments) ? params.comments : [])
     .map((comment, index) => ({ comment, index }))
@@ -219,33 +272,41 @@ export function extractLatestCodexReviewState(params: {
     return a.index - b.index;
   });
 
-  for (let i = trusted.length - 1; i >= 0; i -= 1) {
-    const item = trusted[i];
-    if (!item) continue;
-    const parsed = parseCodexReviewStateFromBody(item.comment.body);
-    if (!parsed.found) continue;
-    if (parsed.state === null) {
-      return Object.freeze({
-        ok: false,
-        state: null,
-        reason: parsed.error || "malformed codex-review-state:v1 marker",
-        commentId: item.comment.id ?? null,
-      });
+  const { baseChangedAt } = params;
+  const states: CodexStateExtractionResult[] = [];
+  let summaryEnd = 0;
+  for (const { comment } of trusted.reverse()) {
+    const body = String(comment.body ?? "");
+    const commentId = comment.id ?? null;
+    for (const marker of (
+      body.match(CODEX_REVIEW_STATE_REGEX) ?? []
+    ).reverse()) {
+      const { state, error } = parseCodexReviewStateFromBody(marker);
+      states.push(
+        Object.freeze({
+          ok: state !== null,
+          state,
+          reason: error,
+          commentId,
+          outdated: CODEX_REVIEW_LANES.filter(
+            (lane) =>
+              !isReviewAfterBaseChange(body, state, lane, baseChangedAt),
+          ),
+        }),
+      );
     }
-    return Object.freeze({
-      ok: true,
-      state: parsed.state,
-      reason: "",
-      commentId: item.comment.id ?? null,
-    });
+    if (CODEX_REVIEW_SUMMARY_START_REGEX.test(body)) summaryEnd = states.length;
   }
-
-  return Object.freeze({
-    ok: false,
-    state: null,
-    reason: "no trusted codex-review-state:v1 comment found",
-    commentId: null,
-  });
+  if (summaryEnd > 0) return states.slice(0, summaryEnd);
+  states.push(
+    Object.freeze({
+      ok: false,
+      state: null,
+      reason: "no trusted Codex review summary found",
+      commentId: states[0]?.commentId ?? null,
+    }),
+  );
+  return states;
 }
 
 function hasMatchingSecurityReceiptBody(
@@ -253,10 +314,7 @@ function hasMatchingSecurityReceiptBody(
   headSha: string,
 ): boolean {
   if (typeof body !== "string" || body === "") return false;
-  if (!CODEX_REVIEW_RECEIPT_MARKER_REGEX.test(body)) return false;
-  if (!CODEX_SECURITY_RECEIPT_HEADING_REGEX.test(body)) return false;
-  if (!CODEX_SECURITY_RECEIPT_CLEAN_REGEX.test(body)) return false;
-  const commitMatch = CODEX_SECURITY_RECEIPT_COMMIT_REGEX.exec(body);
+  const commitMatch = CODEX_CLEAN_SECURITY_RECEIPT_REGEX.exec(body);
   const prefix = commitMatch?.[1]?.toLowerCase() ?? "";
   return prefix.length >= 7 && headSha.startsWith(prefix);
 }
@@ -264,12 +322,14 @@ function hasMatchingSecurityReceiptBody(
 /**
  * Verify that a trusted `chatgpt-codex-connector[bot]` comment carries a clean
  * `codex-review-receipt:v1` Codex Security Review receipt matching `headSha`.
+ * The comment must open with the whole receipt.
  */
 export function hasTrustedCleanCodexSecurityReceipt(params: {
   readonly comments: readonly CodexCommentInput[];
   readonly headSha: string;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
+  readonly baseChangedAt?: string | null | undefined;
 }): boolean {
   const headSha = String(params.headSha ?? "")
     .trim()
@@ -284,6 +344,8 @@ export function hasTrustedCleanCodexSecurityReceipt(params: {
         comment?.user,
         params.expectedBotUserId,
         expectedBotLogin,
-      ) && hasMatchingSecurityReceiptBody(comment?.body, headSha),
+      ) &&
+      isAfterBaseChange(comment, params.baseChangedAt) &&
+      hasMatchingSecurityReceiptBody(comment?.body, headSha),
   );
 }

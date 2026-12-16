@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import {
@@ -38,6 +40,27 @@ test("canonical defaults use automation.json and never default any stage to fast
   }
   assert.equal(loadConfig().schemaVersion, 1);
   assert.equal(loadConfig().pipeline.executionMode, "parallel");
+  let repoRoot = import.meta.dirname;
+  while (
+    repoRoot !== path.dirname(repoRoot) &&
+    !existsSync(path.join(repoRoot, "automation.json"))
+  ) {
+    repoRoot = path.dirname(repoRoot);
+  }
+  const repoAutomationJson = readFileSync(
+    path.join(repoRoot, "automation.json"),
+    "utf8",
+  );
+  assert.deepEqual(
+    loadConfigStrict(repoAutomationJson).execution.blockedCapabilityTiers,
+    ["fast"],
+  );
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.agentRunner, "ubuntu-24.04");
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.compute.controlRunner, "ubuntu-slim");
+  assert.equal(
+    DEFAULT_AUTOMATION_CONFIG.compute.tokenBrokerRunner,
+    "ubuntu-slim",
+  );
 });
 
 test("switches honor canonical exact true matching and fail-closed defaults", () => {
