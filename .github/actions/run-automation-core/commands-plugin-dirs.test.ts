@@ -44,6 +44,7 @@ async function withLayout(run: (layout: Layout) => Promise<void>) {
       path.join(root, "trusted", "into-checkout"),
     );
     symlinkSync(trustedPlugin, path.join(checkout, "plugins", "out-of-tree"));
+    symlinkSync(trustedPlugin, path.join(root, "trusted", "alias"));
     const promptPath = path.join(root, "prompt.md");
     writeFileSync(promptPath, "Evaluate plugin.", "utf8");
     await run({
@@ -95,7 +96,7 @@ async function invokeWithPluginDirs(
   );
 }
 
-test("a trusted-only run refuses a plugin folder inside the checkout, however it is named", async () => {
+test("a trusted-only run refuses a plugin folder inside or above the checkout, however it is named", async () => {
   await withLayout(async (layout) => {
     const insideNames = [
       "plugins/review",
@@ -104,6 +105,8 @@ test("a trusted-only run refuses a plugin folder inside the checkout, however it
       ".",
       path.join(path.dirname(layout.trustedPlugin), "..", "into-checkout"),
       "plugins/out-of-tree",
+      "..",
+      path.parse(layout.checkout).root,
     ];
     for (const trust of [
       { allowWorkspaceOverride: false, trustedPromptsOnly: false },
@@ -112,7 +115,7 @@ test("a trusted-only run refuses a plugin folder inside the checkout, however it
       for (const dir of insideNames) {
         await assert.rejects(
           invokeWithPluginDirs(layout, [layout.trustedPlugin, dir], trust),
-          /plugin-dirs entry must lie outside the checkout/u,
+          /plugin-dirs entry must not overlap the checkout/u,
           `${dir} with ${JSON.stringify(trust)}`,
         );
       }
@@ -137,10 +140,14 @@ test("a trusted-only run passes a plugin folder outside the checkout by its reso
   await withLayout(async (layout) => {
     const flags = await invokeWithPluginDirs(
       layout,
-      ["../trusted/plugins/review", layout.trustedPlugin],
+      ["../trusted/plugins/review", layout.trustedPlugin, "../trusted/alias"],
       { allowWorkspaceOverride: false, trustedPromptsOnly: true },
     );
-    assert.deepEqual(flags, [layout.trustedPlugin, layout.trustedPlugin]);
+    assert.deepEqual(flags, [
+      layout.trustedPlugin,
+      layout.trustedPlugin,
+      layout.trustedPlugin,
+    ]);
   });
 });
 

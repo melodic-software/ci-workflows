@@ -88,7 +88,7 @@ on:
         type: boolean
         default: false
       plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories.
+        description: Optional JSON array or newline-separated plugin directories. With `trusted-prompts-only` (the default), each must already exist on the runner outside the checked-out repository and not contain it.
         type: string
         default: ''
       sandbox:

@@ -28,7 +28,7 @@ export function runsTrustedOnly(
 /**
  * Returns the run's plugin folders. A trusted-only run gets each folder as the agent's CLI would
  * resolve it, from `workingDir` and through links, and refuses one that is missing or that names
- * or resolves to a place inside the checkout.
+ * or resolves to a place inside the checkout or above it.
  */
 export function pluginDirsForRun(
   ctx: TrustContext,
@@ -41,23 +41,26 @@ export function pluginDirsForRun(
   }
   const checkout = [
     path.resolve(ctx.workspaceDir),
-    realpathSync(ctx.workspaceDir),
+    realpathSync.native(ctx.workspaceDir),
   ];
   return requested.map((dir) => {
     const named = path.resolve(workingDir, dir);
     let resolved: string;
     try {
-      resolved = realpathSync(named);
+      resolved = realpathSync.native(named);
     } catch {
       throw new Error(`trusted-only plugin-dirs entry must exist: ${dir}`);
     }
     if (
-      checkout.some(
-        (root) => liesInside(root, named) || liesInside(root, resolved),
+      checkout.some((root) =>
+        [named, resolved].some(
+          (candidate) =>
+            liesInside(root, candidate) || liesInside(candidate, root),
+        ),
       )
     ) {
       throw new Error(
-        `trusted-only plugin-dirs entry must lie outside the checkout: ${dir}`,
+        `trusted-only plugin-dirs entry must not overlap the checkout: ${dir}`,
       );
     }
     return resolved;

@@ -32,7 +32,7 @@ on:
         type: string
         default: ''
       plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories.
+        description: Optional JSON array or newline-separated plugin directories. Each must already exist on the runner outside the checked-out repository and not contain it.
         type: string
         default: ''
       block-outside-reads:
