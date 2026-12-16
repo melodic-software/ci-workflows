@@ -78,10 +78,10 @@ for file in "${files[@]}"; do
   printf 'visit %s\n' "$file"
 
   dump="$(yq -r '
-    ((.runs.steps // []) | if tag == "!!seq" then [.[] | (.parallel // [.])[]] else . end) as $steps | (
+    (.runs.steps |= (if tag == "!!seq" then [.[] | (.parallel // [.])[]] else . end)) | (
       "USING " + (.runs.using // ""),
-      "EXPECTED " + ($steps | [.[] | select(has("run")) | select((.shell // "") | test("^([^ ]*/)?(bash|sh)( |$)"))] | length | tostring),
-      ($steps | to_entries[] | select(.value | has("run")) | "STEP " + (.key | tostring) + " " + ((.value.shell // "") | @base64) + " " + ((.value.run // "") | @base64))
+      "EXPECTED " + ((.runs.steps // []) | [.[] | select(has("run")) | select((.shell // "") | test("^([^ ]*/)?(bash|sh)( |$)"))] | length | tostring),
+      ((.runs.steps // []) | to_entries[] | select(.value | has("run")) | "STEP " + (.key | tostring) + " " + ((.value.shell // "") | @base64) + " " + ((.value.run // "") | @base64))
     )
   ' "$file")"
   using=""
