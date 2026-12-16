@@ -36,7 +36,7 @@ const ACTION_FILE_RE = /^\.github\/actions\/.+\/action\.ya?ml$/u;
 const SHA_PIN_COMMENT_RE =
   /@[0-9a-f]{40}\s+#\s*v?[0-9]+(?:\.[0-9]+)*(?:[.-][A-Za-z0-9._-]+)?\s*$/u;
 const ENV_KEY_BLOCK_RE = /^(\s+)([A-Z0-9_]+)\s*:\s*([|>][-+]?)\s*(?:#.*)?$/u;
-const IF_LINE_RE = /^(\s+)(?:-\s+)?if\s*:\s*(.*)$/u;
+const IF_LINE_RE = /^(\s+(?:-\s+)?)if\s*:\s*(.*)$/u;
 const SHELL_SCRIPT_INDICATOR_RE =
   /(?:^#!\/|^\s*set\s+-[a-zA-Z]*[euo]|^\s*(?:function\s+[a-zA-Z_]|[a-zA-Z_][a-zA-Z0-9_]*\s*\(\)\s*\{)|^\s*(?:if|for|while|case)\s+.+;\s*(?:then|do|in)\b|\b(?:eval|bash\s+-c|source\s+<\())/mu;
 const KEY_VALUE_DATA_LINE_RE = /^[a-z0-9_.-]+=\S/u;
@@ -180,6 +180,12 @@ export function evaluateWorkflowIfComplexity(
         const collected = collectBlockScalar(lines, i + 1, keyIndent);
         expression = collected.blockLines.join(" ");
         nextIndex = collected.nextIndex;
+      } else {
+        const collected = collectBlockScalar(lines, i + 1, keyIndent);
+        if (collected.blockLines.length > 0) {
+          expression = `${tail} ${collected.blockLines.join(" ")}`.trim();
+          nextIndex = collected.nextIndex;
+        }
       }
 
       const opCount = expression.match(LOGICAL_OP_RE)?.length ?? 0;

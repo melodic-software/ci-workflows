@@ -164,3 +164,36 @@ test("evaluateWorkflowLineCount and evaluatePolicyRatchets enforce monotonic wor
     result.blockingFindings.some((f) => f.rule === "zero-workflow-comments"),
   );
 });
+
+test("evaluateWorkflowIfComplexity handles sequence-item - if: blocks and plain multiline scalars", () => {
+  const seqIf = {
+    path: ".github/workflows/seq-if.yml",
+    content: `name: Seq
+jobs:
+  build:
+    steps:
+      - if: >-
+          github.ref == 'refs/heads/main'
+        run: echo a && echo b && echo c && fromJSON('[]')
+`,
+  };
+  assert.deepEqual(evaluateWorkflowIfComplexity([seqIf], 1), []);
+
+  const multilinePlain = {
+    path: ".github/workflows/plain-if.yml",
+    content: `name: Plain
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+      && github.event_name == 'push'
+      && contains(fromJSON('["a"]'), 'a')
+    steps:
+      - run: echo ok
+`,
+  };
+  const findings = evaluateWorkflowIfComplexity([multilinePlain], 1);
+  assert.deepEqual(
+    findings.map((f) => f.rule),
+    ["max-if-operators", "ban-if-fromjson"],
+  );
+});
