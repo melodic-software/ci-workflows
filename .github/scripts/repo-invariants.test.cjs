@@ -384,10 +384,10 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
     sa.with.tools,
     "osv-scanner,biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi",
   );
-  assert.equal(sa.env.CONFIG_PATH, "${{ inputs.config-path }}");
+  assert.equal(sa.env.CONFIG_PATH, `\${{ inputs.config-path }}`);
   assert.equal(
     sa.env.DETECT_RESULTS,
-    "${{ steps.detect.outputs.results || '{}' }}",
+    `\${{ steps.detect.outputs.results || '{}' }}`,
   );
   const stage = steps.find((step) => step.id === "stage-outcome");
   for (const key of ["TY", "HADOLINT", "YAMLLINT", "TOMBI"]) {
