@@ -27,10 +27,15 @@ def parse_releases(assets: list[dict[str, Any]]) -> list[Release]:
 
 
 def list_releases(
-    _source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, _ctx: RunContext
+    _source: dict[str, Any],
+    _policy: dict[str, Any],
+    _now: dt.datetime,
+    _ctx: RunContext,
 ) -> list[Release]:
     """GA releases of every Temurin LTS line: a pin moves to the next LTS, never to a non-LTS."""
-    lts = runtime.http_json(f"{ADOPTIUM_API}/info/available_releases")["available_lts_releases"]
+    lts = runtime.http_json(f"{ADOPTIUM_API}/info/available_releases")[
+        "available_lts_releases"
+    ]
     query = urlencode(
         {
             "image_type": "jdk",

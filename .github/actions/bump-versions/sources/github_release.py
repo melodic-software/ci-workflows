@@ -17,7 +17,9 @@ def list_releases(
     prefix = source.get("tagPrefix", "")
     per_page = source.get("perPage", 100)
     out: list[Release] = []
-    for rel in runtime.gh_json(f"repos/{source['repo']}/releases?per_page={per_page}", ctx=ctx):
+    for rel in runtime.gh_json(
+        f"repos/{source['repo']}/releases?per_page={per_page}", ctx=ctx
+    ):
         tag = rel["tag_name"]
         if rel["draft"] or rel["prerelease"] or not tag.startswith(prefix):
             continue
