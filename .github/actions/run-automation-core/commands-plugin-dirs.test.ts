@@ -402,7 +402,23 @@ test("a trusted-only run refuses a binary override inside its working directory"
           workingDir,
         },
       }),
-      /must not overlap the checkout or working directory/u,
+      /trusted-only binary override must not overlap the checkout or working directory/u,
+    );
+  });
+});
+
+test("a trusted-only run refuses a plugin folder that holds a link it was given as the checkout", async () => {
+  await withLayout(async (layout) => {
+    const holder = path.join(path.dirname(layout.checkout), "holder");
+    mkdirSync(holder);
+    const linkedCheckout = path.join(holder, "checkout");
+    symlinkSync(layout.checkout, linkedCheckout);
+    await assert.rejects(
+      invokeWithPluginDirs(layout, [holder], TRUSTED_ONLY, {
+        workspaceDir: linkedCheckout,
+        workingDir: linkedCheckout,
+      }),
+      /plugin-dirs entry must not overlap the checkout or working directory/u,
     );
   });
 });

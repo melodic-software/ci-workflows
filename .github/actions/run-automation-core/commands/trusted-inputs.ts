@@ -14,7 +14,7 @@ type TrustContext = Pick<
   "allowWorkspaceOverride" | "workspaceDir"
 >;
 
-export function runsTrustedOnly(
+function runsTrustedOnly(
   ctx: TrustContext,
   payload: Readonly<Record<string, unknown>>,
 ): boolean {
@@ -62,8 +62,9 @@ export function pluginDirsForRun(
 }
 
 /**
- * In a trusted-only run, refuses a custom-command binary or a binary override that is not an
- * absolute path outside the checkout and the working directory.
+ * In a trusted-only run, refuses the binary the run would start: the custom command's argv[0], or
+ * else a `binary` override, unless it is an existing absolute path outside the checkout and the
+ * working directory.
  */
 export function assertTrustedRunBinaries(
   ctx: TrustContext,
@@ -74,25 +75,46 @@ export function assertTrustedRunBinaries(
   if (!runsTrustedOnly(ctx, payload)) {
     return;
   }
+  if (command && command.length > 0) {
+    assertTrustedCustomCommandBinary(command, ctx.workspaceDir, workingDir);
+    return;
+  }
   const binary =
     typeof payload.binary === "string" ? payload.binary.trim() : "";
-  for (const argv of [command ?? [], binary === "" ? [] : [binary]]) {
-    if (argv.length > 0) {
-      assertTrustedCustomCommandBinary(argv, ctx.workspaceDir, workingDir);
-    }
+  if (binary !== "") {
+    assertTrustedBinary(
+      binary,
+      "binary override",
+      ctx.workspaceDir,
+      workingDir,
+    );
   }
 }
 
-/**
- * Refuses a trusted-only custom command whose binary is not an absolute path, or that names or
- * resolves to a place inside or above the checkout or the working directory.
- */
 export function assertTrustedCustomCommandBinary(
   command: readonly string[],
   workspaceDir: string,
   workingDir: string,
 ): void {
-  const binary = command[0];
+  assertTrustedBinary(
+    command[0],
+    "custom-command argv[0]",
+    workspaceDir,
+    workingDir,
+  );
+}
+
+/**
+ * Refuses a binary that is not an existing absolute path, or that names or resolves to a place
+ * inside or above the checkout or the working directory.
+ */
+function assertTrustedBinary(
+  binary: string | undefined,
+  label: string,
+  workspaceDir: string,
+  workingDir: string,
+): void {
+  const subject = `trusted-only ${label}`;
   if (
     typeof binary !== "string" ||
     binary.trim() === "" ||
@@ -100,23 +122,17 @@ export function assertTrustedCustomCommandBinary(
     !path.isAbsolute(binary)
   ) {
     throw new Error(
-      `trusted-only custom-command argv[0] must be an absolute path outside the checkout and working directory (got "${String(binary)}")`,
+      `${subject} must be an absolute path outside the checkout and working directory (got "${String(binary)}")`,
     );
   }
   if (binary.replaceAll("\\", "/").split("/").includes("..")) {
-    throw new Error(
-      `trusted-only custom-command argv[0] must not contain '..' segments: ${binary}`,
-    );
+    throw new Error(`${subject} must not contain '..' segments: ${binary}`);
   }
   const named = path.resolve(binary);
-  const resolved = resolveOrRefuse(
-    named,
-    "trusted-only custom-command argv[0]",
-    binary,
-  );
+  const resolved = resolveOrRefuse(named, subject, binary);
   if (overlapsRoots(agentRoots(workspaceDir, workingDir), named, resolved)) {
     throw new Error(
-      `trusted-only custom-command argv[0] must not overlap the checkout or working directory: ${binary}`,
+      `${subject} must not overlap the checkout or working directory: ${binary}`,
     );
   }
 }
@@ -150,7 +166,9 @@ function overlapsRoots(
 function realAncestors(named: string): string[] {
   const ancestors: string[] = [];
   for (let dir = path.dirname(named); ; dir = path.dirname(dir)) {
-    ancestors.push(realpathSync.native(dir));
+    ancestors.push(
+      resolveOrRefuse(dir, "trusted-only path's parent folder", dir),
+    );
     if (path.dirname(dir) === dir) {
       return ancestors;
     }
