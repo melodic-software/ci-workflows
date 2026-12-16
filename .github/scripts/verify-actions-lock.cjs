@@ -204,14 +204,21 @@ function listWorkflowFiles(repoRoot) {
 }
 
 /** Return `.github/workflows/*.{yml,yaml}` paths that invoke at least one external step action. */
-function listEligibleWorkflows(repoRoot, { allowLocalActions = true } = {}) {
+function listEligibleWorkflows(
+  repoRoot,
+  { allowLocalActions = true, findings = [] } = {},
+) {
   const resolvedRoot = path.resolve(repoRoot);
   const eligible = [];
   for (const workflowPath of listWorkflowFiles(resolvedRoot)) {
     let workflow;
     try {
       workflow = parseYamlFile(path.join(resolvedRoot, workflowPath));
-    } catch {
+    } catch (error) {
+      findings.push({
+        file: workflowPath,
+        message: `workflow could not be parsed while checking actions.lock eligibility: ${error.message} (${YAML_SUBSET_HINT})`,
+      });
       continue;
     }
     const refs = new Set();
@@ -275,8 +282,9 @@ function verifyActionsLock({
     if (requireLockfile === "when-eligible") {
       const eligible = listEligibleWorkflows(resolvedRoot, {
         allowLocalActions,
+        findings,
       });
-      if (eligible.length === 0) {
+      if (eligible.length === 0 && findings.length === 0) {
         return {
           status: "skipped",
           lockfilePath,
@@ -286,10 +294,12 @@ function verifyActionsLock({
           lockfile: null,
         };
       }
-      findings.push({
-        file: lockfilePath,
-        message: `${lockfilePath} is missing despite ${eligible.length} eligible workflow(s) (${eligible.join(", ")}); run 'gh actions-lock --no-narrow --no-interactive' to generate it.`,
-      });
+      if (eligible.length > 0) {
+        findings.push({
+          file: lockfilePath,
+          message: `${lockfilePath} is missing despite ${eligible.length} eligible workflow(s) (${eligible.join(", ")}); run 'gh actions-lock --no-narrow --no-interactive' to generate it.`,
+        });
+      }
       return {
         status: "failed",
         lockfilePath,

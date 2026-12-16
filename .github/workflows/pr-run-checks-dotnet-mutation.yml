@@ -96,7 +96,8 @@ jobs:
           fi
           if [[ -n "$STRYKER_SOLUTION" ]]; then
             args+=(--solution "$STRYKER_SOLUTION")
-          elif [[ -n "$STRYKER_PROJECT" ]]; then
+          fi
+          if [[ -n "$STRYKER_PROJECT" ]]; then
             args+=(--project "$STRYKER_PROJECT")
           fi
           set +e

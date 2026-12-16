@@ -889,3 +889,35 @@ test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", (
   );
   assert.match(whenEligibleMissing.stdout, /despite 1 eligible workflow/u);
 });
+
+test("when-eligible fails closed if a workflow cannot be parsed when actions.lock is absent", () => {
+  const root = makeFixture({
+    ".github/workflows/anchored.yml": `name: Anchored
+on: [pull_request]
+env: &shared
+  FOO: bar
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env: *shared
+    steps:
+      - uses: actions/checkout@v7
+`,
+  });
+
+  const result = verifyActionsLock({
+    repoRoot: root,
+    requireLockfile: "when-eligible",
+  });
+  assert.equal(result.status, "failed");
+  assert.ok(
+    result.findings.some(
+      (f) =>
+        f.file === ".github/workflows/anchored.yml" &&
+        f.message.includes(
+          "workflow could not be parsed while checking actions.lock eligibility",
+        ),
+    ),
+    JSON.stringify(result.findings),
+  );
+});
