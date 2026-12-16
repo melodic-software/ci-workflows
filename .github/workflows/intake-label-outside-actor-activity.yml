@@ -1,4 +1,4 @@
-name: Label Outside Actor Activity
+name: Intake Label Outside Actor Activity
 
 on:
   workflow_call:

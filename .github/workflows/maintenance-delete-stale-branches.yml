@@ -1,4 +1,4 @@
-name: Delete Stale Branches
+name: Maintenance Delete Stale Branches
 
 on:
   workflow_call:

@@ -1,4 +1,4 @@
-name: File Dead Links
+name: Maintenance File Dead Links
 
 on:
   workflow_call:

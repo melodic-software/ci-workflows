@@ -1,4 +1,4 @@
-name: File Recurring Issues
+name: Maintenance File Recurring Issues
 
 on:
   workflow_call:

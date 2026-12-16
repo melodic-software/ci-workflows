@@ -1,4 +1,4 @@
-name: Detect Silent Revert
+name: Post Merge Detect Silent Revert
 
 on:
   workflow_call:

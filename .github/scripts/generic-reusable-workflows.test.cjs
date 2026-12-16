@@ -15,11 +15,11 @@ const loadEsm = (relPath) =>
   import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
 
 const GENERIC_WORKFLOWS = [
-  "file-dead-links.yml",
-  "delete-stale-branches.yml",
-  "label-outside-actor-activity.yml",
-  "file-recurring-issues.yml",
-  "detect-silent-revert.yml",
+  "maintenance-file-dead-links.yml",
+  "maintenance-delete-stale-branches.yml",
+  "intake-label-outside-actor-activity.yml",
+  "maintenance-file-recurring-issues.yml",
+  "post-merge-detect-silent-revert.yml",
 ];
 
 test("all 5 promoted generic reusable workflows enforce <= 7 inputs, explicit runner, zero comments, and zero fromJSON", () => {
