@@ -137,6 +137,39 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   assert.doesNotMatch(patch, /\.automation-context/u);
 });
 
+test("_execute-agent.yml clears the context folder right before it stages the context", () => {
+  const steps = executeAgentSteps();
+  const clearAt = steps.findIndex((s) => s.name === "Clear context folder");
+  assert.notEqual(clearAt, -1, "the clearing step exists");
+  assert.equal(steps[clearAt + 1].name, "Stage context artifact");
+  const { run: script, ...step } = steps[clearAt];
+  assert.deepEqual(step, { name: "Clear context folder", shell: "bash" });
+
+  const root = makeTemporaryDirectory("execute-agent-context-");
+  const outside = path.join(root, "outside");
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, "kept.txt"), "kept\n");
+  const layouts = {
+    folder: (context) => {
+      fs.mkdirSync(path.join(context, "nested"), { recursive: true });
+      fs.writeFileSync(path.join(context, "nested", "note.md"), "note\n");
+    },
+    link: (context) => fs.symlinkSync(outside, context),
+    file: (context) => fs.writeFileSync(context, "note\n"),
+    absent: () => {},
+  };
+  for (const [layout, create] of Object.entries(layouts)) {
+    const cwd = path.join(root, layout);
+    fs.mkdirSync(cwd);
+    fs.writeFileSync(path.join(cwd, "tracked.txt"), "kept\n");
+    create(path.join(cwd, ".automation-context"));
+    const run = spawnSync("bash", ["-c", script], { cwd, encoding: "utf8" });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(fs.readdirSync(cwd), ["tracked.txt"], layout);
+  }
+  assert.deepEqual(fs.readdirSync(outside), ["kept.txt"]);
+});
+
 test("install-check-tools.sh exits cleanly when AUTOMATION_CHECK_TOOLS is empty or []", () => {
   const root = makeTemporaryDirectory("automation-tools-empty-");
   for (const val of ["", "[]", "   "]) {
