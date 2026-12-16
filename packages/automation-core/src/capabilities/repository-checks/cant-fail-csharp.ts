@@ -138,7 +138,10 @@ function markAsserts(from: Scope): void {
   }
 }
 
-/** Ends the current statement of `scope`; `inner` is the block that ended it. */
+/**
+ * Ends the current statement of `scope`; `inner` is the block that ended it.
+ * A block that hasn't asserted hands its unreached `goto` labels outward; a function never does.
+ */
 function endStatement(scope: Scope, inner: Scope | null): void {
   if (inner !== null && inner.kind !== "fn" && !inner.asserts) {
     for (const label of inner.pendingLabels) scope.pendingLabels.add(label);
