@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 : "${REPOSITORY:?REPOSITORY is required}"
 : "${TYPES:?TYPES is required}"
@@ -606,7 +607,7 @@ BEGIN {
   custom = (ENVIRON["ISSUE_REF_PATTERN"] != ENVIRON["DEFAULT_ISSUE_REF_PATTERN"])
   non_closing_regex = "^(refs|relates[ \t]+to):[ \t]*" ref "[ \t]*$"
   # A custom id can start with letters, so the keyword needs a real separator,
-  # or "fixture-1" would read as "fix" + "ture-1". `#N` cannot continue a word,
+  # or "fixture-1" would read as the keyword "fix" followed by an id. `#N` cannot continue a word,
   # so the default keeps the original optional separator exactly.
   separator = custom ? "([ \t]+|[ \t]*:[ \t]*)" : "[ \t]*:?[ \t]*"
   closing_regex = "(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)" separator ref

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # POSIX ERE only: BSD grep lacks -P. https://man.freebsd.org/cgi/man.cgi?query=grep
 set -euo pipefail
+shopt -s inherit_errexit
 
 # shellcheck source=machine-path-patterns.sh
 source "${BASH_SOURCE[0]%/*}/machine-path-patterns.sh"
