@@ -58,6 +58,26 @@ test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED 
   const outMetered = fs.readFileSync(meteredOut, "utf8");
   assert.match(outMetered, /use-metered-api-keys=true/);
   assert.match(outMetered, /code-has-primary-key=true/);
+
+  const repoUnsetOut = path.join(tmpDir, "out-repo-unset.txt");
+  execFileSync(
+    "bash",
+    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
+    {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: repoUnsetOut,
+        ORG_ON: "true",
+        REPO_ON: "",
+        CODE_PROV: "claude",
+        SEC_PROV: "claude",
+        SPEC_PROV: "claude",
+      },
+    },
+  );
+  const outRepoUnset = fs.readFileSync(repoUnsetOut, "utf8");
+  assert.match(outRepoUnset, /all-ai-disabled=true/);
+  assert.match(outRepoUnset, /"automationOff":true/);
 });
 
 test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+: "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+CALLER_CONFIG="${CALLER_CONFIG:-}"
+STANDARDS_CHECKOUT="${STANDARDS_CHECKOUT:-}"
+here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+STANDARDS_CONFIG=""
+STANDARDS_CONFIG_NAME=""
+if [[ -n "$STANDARDS_CHECKOUT" ]]; then
+  for candidate in .github/zizmor.yaml .github/zizmor.yml; do
+    if [[ -f "$STANDARDS_CHECKOUT/$candidate" ]]; then
+      STANDARDS_CONFIG="$STANDARDS_CHECKOUT/$candidate"
+      STANDARDS_CONFIG_NAME="$candidate"
+      break
+    fi
+  done
+fi
+
+if [[ -z "$CALLER_CONFIG" ]]; then
+  if [[ -z "$STANDARDS_CONFIG" ]]; then
+    echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yaml or .github/zizmor.yml."
+    exit 2
+  fi
+  echo "zizmor config: ${STANDARDS_CONFIG_NAME} from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
+  echo "config=$STANDARDS_CONFIG" >>"$GITHUB_OUTPUT"
+  exit 0
+fi
+
+if [[ -z "$STANDARDS_CHECKOUT" ]] || grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$CALLER_CONFIG"; then
+  echo "config=$CALLER_CONFIG" >>"$GITHUB_OUTPUT"
+  exit 0
+fi
+
+if [[ -z "$STANDARDS_CONFIG" ]]; then
+  echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yaml or .github/zizmor.yml."
+  exit 2
+fi
+
+: "${RUNNER_TEMP:?RUNNER_TEMP is required}"
+merged="$RUNNER_TEMP/zizmor-merged-config.yml"
+node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --overlay "$CALLER_CONFIG" --output "$merged"
+echo "zizmor config: merged overlay onto ${STANDARDS_CONFIG_NAME} from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
+echo "config=$merged" >>"$GITHUB_OUTPUT"

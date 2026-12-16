@@ -209,7 +209,7 @@ jobs:
       - name: Check out trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Validate PR inputs
@@ -373,11 +373,11 @@ jobs:
 
       - name: Partition PR diff
         id: partition
-        uses: $/.github/actions/run-automation-core
+        uses: $/.github/actions/collect-pr-review-context
         with:
-          command: partition-pr-diff
           config-path: ${{ inputs.config-path }}
-          payload-file: ${{ runner.temp }}/partition-payload.json
+          head-sha: ${{ steps.validate.outputs.head-sha }}
+          stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
 
       - name: Derive trace context and score merge risk
         id: risk
@@ -513,7 +513,6 @@ jobs:
       harness: ${{ needs.resolve-pr-context.outputs.code-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.code-provider }}
       adapter-command: ${{ needs.resolve-pr-context.outputs.code-adapter-command }}
-      # Read confinement layers: --restricted file tools, this read block (file tools, and sandboxed Bash under /home, /root, /mnt and similar roots), the CLI's process-file refusal; Bash also runs in its own PID namespace without credentials (https://code.claude.com/docs/en/settings-reference#permissions-blockreadsoutsideworkingdirectories, https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes).
       block-outside-reads: true
       plugin-dirs: ${{ inputs.plugin-dirs }}
       checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
@@ -617,6 +616,7 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
+      id-token: write
       issues: write
       pull-requests: write
     outputs:
@@ -639,6 +639,18 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+
+      - name: Mint OIDC review verdict token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: review-pull-request
+          activity: review-pull-request
+          pr-number: ${{ inputs.pr-number }}
+          allow-kill-switch-skip: 'true'
 
       - name: Download PR context artifact
         if: ${{ needs.resolve-pr-context.outputs.context-artifact != '' }}
@@ -707,7 +719,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/run-automation-core
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token || github.token }}
         with:
           command: await-codex-fallback
           payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
@@ -751,7 +763,7 @@ jobs:
 
       - name: Publish PR verdict comment and auto-resolve bot threads
         id: publish
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.mint.outputs.skip-status == '' }}
         uses: $/.github/actions/run-automation-script
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -774,6 +786,7 @@ jobs:
           SUMMARY_PAYLOAD: ${{ runner.temp }}/pr-review-summary-payload.json
           VERDICT_ENV_OUTPUT: 'true'
         with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
           script: pr-review:publish-verdict
 
       - name: Write review step summary
@@ -804,6 +817,14 @@ jobs:
           file-stem: review-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+
+      - name: Revoke review verdict lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   merge-pull-request:
     name: Merge Pull Request

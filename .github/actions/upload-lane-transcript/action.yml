@@ -48,6 +48,14 @@ inputs:
       Empty (the default) fetches claude-code-plugins' default-branch tip.
     required: false
     default: ""
+  transcript-format:
+    description: >-
+      `json` (the default) when execution-file is already a JSON array of the
+      CLI's messages; `jsonl` when it holds one message per line (the
+      `--output-format stream-json` stdout), which is joined into that array
+      before the scan, so the scan reads the bytes that are sealed.
+    required: false
+    default: json
   hide-trace-ids:
     description: >-
       `true` passes scan-upload's `hide-trace-ids` to the telemetry's scan, so
@@ -59,12 +67,22 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Stage the transcript
+      id: stage
+      if: inputs.public-key != ''
+      shell: bash
+      env:
+        EXECUTION_FILE: ${{ inputs.execution-file }}
+        TRANSCRIPT_FORMAT: ${{ inputs.transcript-format }}
+        JOB_ID: ${{ inputs.job-id }}
+      run: node "$GITHUB_ACTION_PATH/seal-transcript.cjs" stage
+
     - name: Scan the transcript for credentials
       id: scan
       if: inputs.public-key != ''
       shell: bash
       env:
-        SCAN_PATHS: ${{ inputs.execution-file }}
+        SCAN_PATHS: ${{ steps.stage.outputs.file }}
         SCAN_GATE: ${{ inputs.gate-path }}
       run: node "$GITHUB_ACTION_PATH/../scan-upload/scan.cjs"
 
@@ -73,7 +91,7 @@ runs:
       if: inputs.public-key == '' || steps.scan.outputs.clean == 'true'
       shell: bash
       env:
-        EXECUTION_FILE: ${{ inputs.execution-file }}
+        EXECUTION_FILE: ${{ steps.stage.outputs.file }}
         PUBLIC_KEY: ${{ inputs.public-key }}
         JOB_ID: ${{ inputs.job-id }}
       run: node "$GITHUB_ACTION_PATH/seal-transcript.cjs"

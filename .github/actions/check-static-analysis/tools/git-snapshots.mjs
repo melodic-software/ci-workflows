@@ -19,6 +19,10 @@ export const AST_GREP_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 export const PY_PATTERN = /\.py$/u;
 export const GO_PATTERN = /\.go$/u;
 export const GO_MODULE_PATTERN = /(?:^|\/)go\.(?:mod|sum)$/u;
+export const DOCKERFILE_PATTERN =
+  /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.[Dd]ockerfile)$/u;
+export const YAML_PATTERN = /\.ya?ml$/u;
+export const TOML_PATTERN = /\.toml$/u;
 
 /**
  * List tracked repository files via `git ls-files -z`, falling back to a recursive walk.
@@ -257,12 +261,31 @@ export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, scan) {
 }
 
 /**
+ * Throw when git would read `rootDir` as a bare repository of its own, which a directory
+ * with a committed `HEAD`, `objects` and `refs` looks like, instead of as part of the
+ * checkout, because its refs and files would stand in for the checkout's.
+ * @param {string} rootDir
+ */
+function assertNotBareRepository(rootDir) {
+  /** @param {string[]} config */
+  const finds = (...config) =>
+    spawnSync("git", [...config, "rev-parse", "--git-dir"], {
+      cwd: rootDir,
+      stdio: "ignore",
+    }).status === 0;
+  if (finds() && !finds("-c", "safe.bareRepository=explicit")) {
+    throw new Error("the root directory is a bare git repository");
+  }
+}
+
+/**
  * Build a shared repository snapshot computing `resolveGitBaseRef`, `git ls-files`,
  * `git diff --name-only`, and lazy `git ls-tree` at most once per invocation.
  * @param {string} rootDir
  * @param {string} rawBaseRef
  */
 export function createRepoSnapshot(rootDir, rawBaseRef) {
+  assertNotBareRepository(rootDir);
   const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
   const repoFiles = listRepoFiles(rootDir).filter(
     (p) => !SKIP_DIRS_PATTERN.test(p),

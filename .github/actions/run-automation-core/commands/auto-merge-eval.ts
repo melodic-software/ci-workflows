@@ -20,7 +20,7 @@ export function handleEvaluateAutoMerge(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx.workspaceDir, ctx.configPath);
+  const { config } = loadWorkspaceConfig(ctx);
   const parsed = buildPrEvaluationContext(payload);
 
   const mergeEnabled = isExplicitTrue(payload.mergeEnabled);

@@ -51,22 +51,14 @@ function resolveEffectiveEffort(
 }
 
 function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
-  const {
-    workspaceDir,
-    configPath,
-    stage,
-    payloadFile,
-    payload: inlinePayload,
-  } = ctx;
+  const { stage, payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
   const promoteStaleVerifiers = Boolean(
     ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
   );
-  const { config, source, promotions } = loadWorkspaceConfig(
-    workspaceDir,
-    configPath,
-    { promoteStaleVerifiers },
-  );
+  const { config, source, promotions } = loadWorkspaceConfig(ctx, {
+    promoteStaleVerifiers,
+  });
   const warn =
     typeof ctx.warn === "function"
       ? ctx.warn
@@ -227,26 +219,13 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
 }
 
 function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
-  const {
-    workspaceDir,
-    bundledRoot,
-    promptFile,
-    jsonSchemaFile,
-    allowWorkspaceOverride,
-  } = ctx;
+  const { promptFile, jsonSchemaFile } = ctx;
   if (!promptFile) {
     throw new Error("resolve-prompt requires prompt-file");
   }
-  const resolvedPrompt = resolvePromptOrSchemaFile(
-    workspaceDir,
-    bundledRoot,
-    promptFile,
-    { allowWorkspaceOverride },
-  );
+  const resolvedPrompt = resolvePromptOrSchemaFile(ctx, promptFile);
   const resolvedSchema = jsonSchemaFile
-    ? resolvePromptOrSchemaFile(workspaceDir, bundledRoot, jsonSchemaFile, {
-        allowWorkspaceOverride,
-      })
+    ? resolvePromptOrSchemaFile(ctx, jsonSchemaFile)
     : "";
   return {
     outputs: {
@@ -262,9 +241,9 @@ function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
 }
 
 function handlePlanStageDag(ctx: CommandExecutionContext): CommandResult {
-  const { workspaceDir, configPath, payloadFile, payload: inlinePayload } = ctx;
+  const { payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+  const { config } = loadWorkspaceConfig(ctx, {
     promoteStaleVerifiers: Boolean(
       ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
     ),

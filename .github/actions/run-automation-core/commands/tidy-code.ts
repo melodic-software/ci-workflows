@@ -135,7 +135,7 @@ function planTidyExecution(
   ctx: CommandExecutionContext,
   payload: Readonly<Record<string, unknown>>,
 ): CommandResult {
-  const { config } = loadWorkspaceConfig(ctx.workspaceDir, ctx.configPath, {
+  const { config } = loadWorkspaceConfig(ctx, {
     promoteStaleVerifiers: Boolean(
       ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
     ),

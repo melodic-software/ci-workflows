@@ -18,11 +18,7 @@ const TRUSTED_AUTHOR_ASSOCIATIONS = new Set([
 ]);
 
 export type ActorTrustClassification =
-  | "owner"
-  | "collaborator"
-  | "trusted-bot"
-  | "allowlisted-user"
-  | "untrusted";
+  "owner" | "collaborator" | "trusted-bot" | "allowlisted-user" | "untrusted";
 
 export interface ActorIdentity {
   readonly login: string;

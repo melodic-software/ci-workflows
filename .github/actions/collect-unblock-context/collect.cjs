@@ -10,6 +10,10 @@ const FAILING_CONCLUSIONS = new Set([
   "action_required",
 ]);
 const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
+const REVIEW_CHECK_NAME_RE =
+  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec) \/ .+)$/u;
+const CHECKS_PER_PAGE = 100;
+const MAX_CHECK_PAGES = 10;
 const MAX_ENRICHED_CHECKS = 5;
 const MAX_LOG_BYTES = 65536;
 const MIN_ANNOTATION_CHARS_TO_SKIP_LOG = 200;
@@ -21,6 +25,7 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
       labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
+      commits(last: 100) { nodes { commit { messageHeadline author { user { login } } } } }
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
         nodes {
@@ -63,6 +68,20 @@ function isTrustedMarker(comment) {
   );
 }
 
+/**
+ * Rounds that pushed a commit, for pull requests whose rounds left no comment.
+ * The headline is the workflow's `commit-headline`; its number leaves out the
+ * rounds of a pull request this one is stacked on.
+ */
+function countPushedRounds(commitNodes, prNumber) {
+  const headline = `fix(unblock): remediate PR #${prNumber} failures`;
+  return (commitNodes || []).filter(
+    ({ commit }) =>
+      MARKER_BOTS.has(baseBotLogin(commit?.author?.user?.login)) &&
+      commit.messageHeadline === headline,
+  ).length;
+}
+
 function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
   return (rawThreads || [])
     .filter((thread) => {
@@ -78,6 +97,7 @@ function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
     .map((thread) => {
       const first = thread.comments?.nodes?.[0];
       const authorLogin = first?.author?.login || "";
+      const botLogin = baseBotLogin(authorLogin);
       const authorIsBot = first?.author?.__typename === "Bot";
       return {
         id: thread.id,
@@ -86,7 +106,9 @@ function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
         authorLogin,
         authorIsBot,
         autoResolvable:
-          authorIsBot && configuredBots.has(baseBotLogin(authorLogin)),
+          authorIsBot &&
+          configuredBots.has(botLogin) &&
+          !MARKER_BOTS.has(botLogin),
         body: first?.body || "",
       };
     });
@@ -99,15 +121,36 @@ function decodeLogPayload(data) {
   return "";
 }
 
+async function listCheckRuns({ github, repo, core, headSha }) {
+  const checkRuns = new Map();
+  for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
+    const { data } = await github.rest.checks.listForRef({
+      ...repo,
+      ref: headSha,
+      per_page: CHECKS_PER_PAGE,
+      page,
+    });
+    const pageRuns = data.check_runs || [];
+    for (const run of pageRuns) checkRuns.set(run.id ?? run, run);
+    if (pageRuns.length < CHECKS_PER_PAGE) break;
+    if (page === MAX_CHECK_PAGES) {
+      core.info(`Read the first ${checkRuns.size} check runs of ${headSha}.`);
+    }
+  }
+  return [...checkRuns.values()];
+}
+
+/**
+ * Failed checks of the head commit, with logs for the first few that need one.
+ * Jobs that only report a review or other checks come last: the review's
+ * verdict comment is in the worker's `context.json` under `comments`.
+ */
 async function collectFailingChecks({ github, repo, core, headSha }) {
-  const checksRes = await github.rest.checks.listForRef({
-    ...repo,
-    ref: headSha,
-    per_page: 100,
-  });
-  const rawFailed = (checksRes.data.check_runs || []).filter((check) =>
-    FAILING_CONCLUSIONS.has(String(check.conclusion || "")),
-  );
+  const isReviewCheck = (check) =>
+    REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
+  const rawFailed = (await listCheckRuns({ github, repo, core, headSha }))
+    .filter((check) => FAILING_CONCLUSIONS.has(String(check.conclusion || "")))
+    .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
   let enrichedCount = 0;
   const failingChecks = [];
 
@@ -314,6 +357,7 @@ async function collectUnblockContext({ github, context, core, env }) {
     JSON.stringify({
       unblockEnabled: env.UNBLOCK_ENABLED === "true",
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
+      pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
       headSha,
       headRef,
@@ -346,6 +390,7 @@ module.exports = Object.freeze({
   baseBotLogin,
   collectFailingChecks,
   collectUnblockContext,
+  countPushedRounds,
   decodeLogPayload,
   filterUnresolvedThreads,
   inferPipelineOutcome,

@@ -5,7 +5,6 @@
  */
 
 import process from "node:process";
-import { readJsonlRecords } from "@melodic-software/automation-core";
 import {
   HELP_TEXT,
   loadSnapshotFile,
@@ -15,30 +14,35 @@ import {
   VERSION,
 } from "./cli-args.ts";
 import { runDashboardCommand } from "./cli-dashboard.ts";
+import {
+  bridgeDaemonEventsToSse,
+  buildLiveServerExtensions,
+} from "./cli-live-events.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type { RepoSnapshotInput } from "./shared/types.ts";
 import {
   analyzeBottlenecks,
   renderBottlenecksOutput,
-} from "./slices/bottlenecks/index.mjs";
+} from "./slices/bottlenecks/index.ts";
 import {
   computeMainRedBreakdown,
   createMonitorDaemon,
   filterRecordsSince,
   loadMonitorConfig,
   parseSinceCutoff,
+  readJsonlRecords,
   resolveDefaultArtifactCachePath,
-} from "./slices/daemon/index.mjs";
+} from "./slices/daemon/index.ts";
 import {
   computeFleetStatus,
   renderStatusOutput,
-} from "./slices/status/index.mjs";
-import { queryTraces, renderTraceOutput } from "./slices/trace/index.mjs";
-import { startDashboardServer } from "./slices/web-ui/index.mjs";
+} from "./slices/status/index.ts";
+import { queryTraces, renderTraceOutput } from "./slices/trace/index.ts";
+import { startDashboardServer } from "./slices/web-ui/index.ts";
 import {
   auditWorktrees,
   renderWorktreeAuditOutput,
-} from "./slices/worktree-audit/index.mjs";
+} from "./slices/worktree-audit/index.ts";
 
 export interface RunCliRuntime {
   readonly cwd?: string;
@@ -226,14 +230,9 @@ export async function runCli(
 
   if (command === "worktree-audit") {
     const repoDir = values["repo-dir"] ?? runtime.cwd ?? process.cwd();
-    const staleDays = values["stale-days"]
-      ? Number(values["stale-days"])
-      : undefined;
     const report = auditWorktrees({
       repoDir,
-      ...(staleDays !== undefined && Number.isFinite(staleDays)
-        ? { staleDays }
-        : {}),
+      ...(staleDays !== undefined ? { staleDays } : {}),
       ...(runtime.runGit ? { runGit: runtime.runGit } : {}),
       observedAt,
     });
@@ -278,6 +277,13 @@ export async function runCli(
       ...(runtime.cacheFilePath !== undefined
         ? { cacheFilePath: runtime.cacheFilePath }
         : {}),
+      ...(values["events-file"]
+        ? { lifecycleEventsPath: values["events-file"] }
+        : {}),
+      ...(values["artifacts-dir"]
+        ? { runArtifactsDir: values["artifacts-dir"] }
+        : {}),
+      ...(values["hil-repo"] ? { hilRepos: values["hil-repo"] } : {}),
     });
   }
 
@@ -335,8 +341,17 @@ export async function runCli(
       updateCollection: (change) => {
         daemon.updateSettings(change);
       },
+      ...buildLiveServerExtensions({
+        lifecycleEventsPath: values["events-file"],
+        runArtifactsDir: values["artifacts-dir"],
+        hilRepos: values["hil-repo"],
+      }),
     });
 
+    const unbridgeEvents = bridgeDaemonEventsToSse(
+      daemon.events,
+      server.publishEvent,
+    );
     const payload = {
       kind: "serve",
       url: server.url,
@@ -355,6 +370,7 @@ export async function runCli(
     const close = async (): Promise<void> => {
       if (closed) return;
       closed = true;
+      unbridgeEvents();
       await server.close();
       daemon.stop();
     };

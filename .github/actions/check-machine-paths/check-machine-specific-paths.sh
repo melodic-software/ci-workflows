@@ -55,8 +55,10 @@ filter_machine_path_hits() {
           continue
         fi
         if [[ "$macos" -eq 1 ]]; then
-          # shellcheck disable=SC2001
-          trimmed="$(printf '%s\n' "$child" | LC_ALL=C sed 's/[^A-Za-z0-9._-]*$//')"
+          trimmed="$child"
+          while [[ "$trimmed" =~ [^A-Za-z0-9._-]$ ]]; do
+            trimmed="${trimmed%?}"
+          done
           trimmed="${trimmed%.}"
           if [[ "$trimmed" == "Shared" ]]; then
             continue

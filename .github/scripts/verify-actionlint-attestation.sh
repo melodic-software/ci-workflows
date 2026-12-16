@@ -2,6 +2,7 @@
 set -euo pipefail
 
 action_yml="${1:-.github/actions/actionlint/action.yml}"
+attestation_json="${2:-$(dirname -- "$action_yml")/attestation.json}"
 
 input_default() {
   awk -v key="  $1:" '
@@ -13,11 +14,11 @@ input_default() {
 
 version="$(input_default version)"
 sha256="$(input_default sha256)"
-signer_workflow="$(input_default attestation-signer-workflow)"
-source_digest="$(input_default attestation-source-digest)"
+signer_workflow="$(jq -r '.signerWorkflow // ""' "$attestation_json")"
+source_digest="$(jq -r '.sourceDigest // ""' "$attestation_json")"
 for name in version sha256 signer_workflow source_digest; do
   if [[ -z "${!name}" ]]; then
-    echo "::error::No default for $name in $action_yml."
+    echo "::error::No default for $name in $action_yml / $attestation_json."
     exit 1
   fi
 done

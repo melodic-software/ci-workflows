@@ -1,82 +1,79 @@
 /**
- * Loopback-only (`127.0.0.1`) HTTP dashboard server for `automation-console`.
- * Enforces strict Content-Security-Policy, XSS escaping, and GET/HEAD-only routes apart from
- * the opt-in same-origin `POST /settings` collection control.
- * Serves native HTML on `/` and `/trends.html`, decoupled JSON view model on `/api/state`,
- * and health status on `/healthz` and `/api/health`.
+ * Loopback-only (`127.0.0.1` or `::1`) HTTP dashboard server for `automation-console`.
+ * Enforces strict Content-Security-Policy, Host DNS-rebinding guards, same-origin + CSRF checks,
+ * recursive secret scrubbing, real-time SSE `/api/events`, run-artifact inspection, and HIL routes.
  */
 
 import http from "node:http";
-import type { KpiRollup } from "../../shared/kpi-types.ts";
-import type {
-  AutomationDashboardOptions,
-  BottlenecksReport,
-  CollectorMetadata,
-  FleetStatusReport,
-  RateLimitBudgetState,
-  RepoConventionSummary,
-  RepoMainRedBreakdown,
-  TraceQueryReport,
-  WorktreeAuditReport,
-} from "../../shared/types.ts";
+import type { AutomationDashboardOptions } from "../../shared/types.ts";
+import { CONSOLE_CLIENT_SCRIPT } from "./console-client.ts";
+import {
+  type HilRouteOptions,
+  handleHilDispatchPost,
+  handleHilSignalPost,
+  handleSessionGet,
+} from "./hil-routes.ts";
 import {
   buildDashboardViewModel,
   renderDashboardHtml,
 } from "./html-renderer.ts";
 import {
+  assertLoopbackHost,
+  formatLoopbackUrl,
+  generateBootCsrfToken,
+  isExpectedLoopbackHost,
+} from "./loopback-security.ts";
+import {
+  createSnapshotRenderCache,
+  type DashboardSnapshot,
+} from "./render-cache.ts";
+import { handleRunArtifactsRoute } from "./run-artifacts-route.ts";
+import { scrubSecrets } from "./secret-scrub.ts";
+import {
   type CollectionSettingsChange,
   handleSettingsPost,
 } from "./settings-route.ts";
+import { createSseEventHub, type SseEventHub } from "./sse-events.ts";
+
+export { assertLoopbackHost, type DashboardSnapshot };
 
 const LOOPBACK_HOST = "127.0.0.1";
 const CSP_HEADER =
-  "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 const HTML_ROUTES = new Set(["/", "/index.html", "/trends.html"]);
 const JSON_TYPE = "application/json; charset=utf-8";
-
-/**
- * Validate that the bind host is strictly IPv4 loopback `127.0.0.1`.
- */
-export function assertLoopbackHost(host: string): void {
-  if (host !== LOOPBACK_HOST) {
-    throw new RangeError(
-      `Web UI must bind strictly to ${LOOPBACK_HOST} (refused host "${host}")`,
-    );
-  }
-}
-
-export interface DashboardSnapshot {
-  readonly status: FleetStatusReport;
-  readonly bottlenecks: BottlenecksReport;
-  readonly traces: TraceQueryReport;
-  readonly worktrees?: WorktreeAuditReport | null;
-  readonly budget?: RateLimitBudgetState | null;
-  readonly history?: readonly KpiRollup[];
-  readonly repoConventions?: readonly RepoConventionSummary[];
-  readonly collector?: CollectorMetadata | null;
-  readonly mainRedDurationMs?: number | null;
-  readonly mainRedByRepo?: readonly RepoMainRedBreakdown[];
-}
+const JS_TYPE = "application/javascript; charset=utf-8";
 
 export interface StartDashboardServerOptions {
   readonly getSnapshot: () => DashboardSnapshot;
-  readonly host?: string;
-  readonly port?: number;
-  readonly createServer?: typeof http.createServer;
-  readonly renderOptions?: AutomationDashboardOptions;
+  readonly host?: string | undefined;
+  readonly port?: number | undefined;
+  readonly createServer?: typeof http.createServer | undefined;
+  readonly renderOptions?: AutomationDashboardOptions | undefined;
   /** Enables `POST /settings`; throws `RangeError` to reject a change. */
-  readonly updateCollection?: (change: CollectionSettingsChange) => void;
+  readonly updateCollection?:
+    | ((change: CollectionSettingsChange) => void)
+    | undefined;
+  readonly lifecycleEventsPath?: string | undefined;
+  readonly runArtifactsDir?: string | undefined;
+  readonly heartbeatIntervalMs?: number | undefined;
+  readonly tailPollIntervalMs?: number | undefined;
+  readonly maxSseSubscribers?: number | undefined;
+  readonly maxEventRingBuffer?: number | undefined;
+  readonly hil?: HilRouteOptions | undefined;
 }
 
 export interface DashboardServerHandle {
   readonly url: string;
   readonly host: string;
   readonly port: number;
+  readonly csrfToken: string;
+  readonly publishEvent: SseEventHub["publishEvent"];
   readonly close: () => Promise<void>;
 }
 
 /**
- * Start the read-only loopback HTTP dashboard server.
+ * Start the loopback HTTP dashboard server with SSE streaming, artifact inspection, and HIL routes.
  */
 export function startDashboardServer(
   options: StartDashboardServerOptions,
@@ -85,6 +82,17 @@ export function startDashboardServer(
   assertLoopbackHost(host);
   const port = options.port ?? 0;
   const createServer = options.createServer ?? http.createServer;
+  const csrfToken = generateBootCsrfToken();
+  const ensureRenderCache = createSnapshotRenderCache();
+
+  const sseHub = createSseEventHub({
+    lifecycleEventsPath: options.lifecycleEventsPath,
+    heartbeatIntervalMs: options.heartbeatIntervalMs,
+    tailPollIntervalMs: options.tailPollIntervalMs,
+    maxSubscribers: options.maxSseSubscribers,
+    maxRingBuffer: options.maxEventRingBuffer,
+    cspHeader: CSP_HEADER,
+  });
 
   const sendResponse = (
     res: http.ServerResponse,
@@ -104,128 +112,134 @@ export function startDashboardServer(
     res.end(headOnly ? "" : body);
   };
 
-  const isSameBudget = (
-    a: RateLimitBudgetState | null | undefined,
-    b: RateLimitBudgetState | null | undefined,
-  ): boolean => {
-    if (a === b) return true;
-    if (!a || !b) return false;
-    return (
-      a.requestsSent === b.requestsSent &&
-      a.notModifiedHits === b.notModifiedHits &&
-      a.remaining === b.remaining &&
-      a.limit === b.limit &&
-      a.resetAtIso === b.resetAtIso &&
-      a.peakUtilizationRatio === b.peakUtilizationRatio
+  const sendScrubbedJson = (
+    res: http.ServerResponse,
+    statusCode: number,
+    payload: unknown,
+    headOnly = false,
+  ): void => {
+    sendResponse(
+      res,
+      statusCode,
+      JSON_TYPE,
+      JSON.stringify(scrubSecrets(payload)),
+      headOnly,
     );
-  };
-
-  interface CachedRenderState {
-    readonly status: FleetStatusReport;
-    readonly bottlenecks: BottlenecksReport;
-    readonly traces: TraceQueryReport;
-    readonly worktrees: WorktreeAuditReport | null | undefined;
-    readonly budget: RateLimitBudgetState | null | undefined;
-    readonly repoConventions: readonly RepoConventionSummary[] | undefined;
-    readonly collectorKey: string | undefined;
-    readonly history: DashboardSnapshot["history"];
-    readonly mainRedDurationMs: number | null | undefined;
-    readonly mainRedByRepo: readonly RepoMainRedBreakdown[] | undefined;
-    readonly html?: string;
-    readonly stateJson?: string;
-    readonly bottlenecksJson?: string;
-  }
-  let renderCache: CachedRenderState | null = null;
-
-  const ensureRenderCache = (snap: DashboardSnapshot): CachedRenderState => {
-    const collectorKey = JSON.stringify(snap.collector);
-    const history: DashboardSnapshot["history"] =
-      Object.getOwnPropertyDescriptor(snap, "history")?.value;
-    if (
-      renderCache &&
-      renderCache.status === snap.status &&
-      renderCache.bottlenecks === snap.bottlenecks &&
-      renderCache.traces === snap.traces &&
-      renderCache.worktrees === snap.worktrees &&
-      isSameBudget(renderCache.budget, snap.budget) &&
-      renderCache.repoConventions === snap.repoConventions &&
-      renderCache.history === history &&
-      renderCache.collectorKey === collectorKey &&
-      renderCache.mainRedDurationMs === snap.mainRedDurationMs &&
-      renderCache.mainRedByRepo === snap.mainRedByRepo
-    ) {
-      return renderCache;
-    }
-    renderCache = {
-      status: snap.status,
-      bottlenecks: snap.bottlenecks,
-      traces: snap.traces,
-      worktrees: snap.worktrees,
-      budget: snap.budget,
-      repoConventions: snap.repoConventions,
-      collectorKey,
-      history,
-      mainRedDurationMs: snap.mainRedDurationMs,
-      mainRedByRepo: snap.mainRedByRepo,
-    };
-    return renderCache;
   };
 
   const server = createServer((req, res) => {
     const method = (req.method ?? "GET").toUpperCase();
+    const pathname = (req.url ?? "/").split("?")[0] ?? "/";
     const updateCollection = options.updateCollection;
-    const settingsPost =
+    const isAllowedPost =
       method === "POST" &&
-      updateCollection !== undefined &&
-      (req.url ?? "").split("?")[0] === "/settings";
-    if (method !== "GET" && method !== "HEAD" && !settingsPost) {
-      sendResponse(
-        res,
-        405,
-        "application/json; charset=utf-8",
-        JSON.stringify({ error: "Method Not Allowed (read-only dashboard)" }),
-        false,
-      );
+      ((updateCollection !== undefined && pathname === "/settings") ||
+        pathname === "/api/hil/dispatch" ||
+        pathname === "/api/hil/signal");
+
+    if (method !== "GET" && method !== "HEAD" && !isAllowedPost) {
+      sendScrubbedJson(res, 405, {
+        error: "Method Not Allowed (read-only dashboard)",
+      });
       return;
     }
 
     const addr = server.address();
     const listeningPort = typeof addr === "object" && addr ? addr.port : null;
-    const rawHost =
-      typeof req.headers.host === "string"
-        ? req.headers.host.trim().toLowerCase()
-        : "";
-    const isExpectedLoopbackHost =
-      listeningPort !== null &&
-      (rawHost === `${LOOPBACK_HOST}:${listeningPort}` ||
-        rawHost === `localhost:${listeningPort}`);
-    if (!isExpectedLoopbackHost) {
-      sendResponse(
-        res,
-        421,
-        "application/json; charset=utf-8",
-        JSON.stringify({ error: "Misdirected Request (invalid Host header)" }),
-        false,
-      );
-      return;
-    }
-    if (settingsPost) {
-      handleSettingsPost(req, {
-        port: listeningPort,
-        apply: updateCollection,
-        sendJson: (code, error) =>
-          sendResponse(res, code, JSON_TYPE, JSON.stringify({ error }), false),
-        redirect: (location) => {
-          res.writeHead(303, { location, "cache-control": "no-store" });
-          res.end();
-        },
+    if (
+      listeningPort === null ||
+      !isExpectedLoopbackHost(req.headers.host, listeningPort)
+    ) {
+      sendScrubbedJson(res, 421, {
+        error: "Misdirected Request (invalid Host header)",
       });
       return;
     }
 
-    const url = new URL(req.url ?? "/", `http://${LOOPBACK_HOST}`);
-    const snap = options.getSnapshot();
+    if (method === "POST") {
+      if (pathname === "/settings" && updateCollection) {
+        handleSettingsPost(req, {
+          port: listeningPort,
+          csrfToken,
+          apply: updateCollection,
+          sendJson: (code, error) => sendScrubbedJson(res, code, { error }),
+          redirect: (location) => {
+            res.writeHead(303, { location, "cache-control": "no-store" });
+            res.end();
+          },
+        });
+        return;
+      }
+      const hilCtx = {
+        port: listeningPort,
+        csrfToken,
+        sseHub,
+        hil: options.hil,
+        sendJson: (code: number, payload: Record<string, unknown>) =>
+          sendScrubbedJson(res, code, payload),
+      };
+      if (pathname === "/api/hil/dispatch") {
+        void handleHilDispatchPost(req, hilCtx);
+        return;
+      }
+      if (pathname === "/api/hil/signal") {
+        void handleHilSignalPost(req, hilCtx);
+        return;
+      }
+    }
+
+    const url = new URL(req.url ?? "/", formatLoopbackUrl(host, listeningPort));
     const headOnly = method === "HEAD";
+
+    if (url.pathname === "/app.js") {
+      sendResponse(res, 200, JS_TYPE, CONSOLE_CLIENT_SCRIPT, headOnly);
+      return;
+    }
+    if (url.pathname === "/api/events") {
+      if (headOnly) {
+        res.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+          "x-content-type-options": "nosniff",
+          "x-accel-buffering": "no",
+          "content-security-policy": CSP_HEADER,
+        });
+        res.end();
+        return;
+      }
+      sseHub.handleRequest(req, res);
+      return;
+    }
+    if (url.pathname === "/api/session") {
+      handleSessionGet(req, {
+        port: listeningPort,
+        csrfToken,
+        sseHub,
+        hil: options.hil,
+        sendJson: (code, payload) =>
+          sendResponse(res, code, JSON_TYPE, JSON.stringify(payload), headOnly),
+      });
+      return;
+    }
+
+    const artifactsResp = handleRunArtifactsRoute(pathname, {
+      runArtifactsDir: options.runArtifactsDir,
+      lifecycleEventsPath: options.lifecycleEventsPath,
+      getBufferedEvents: sseHub.getBufferedEvents,
+    });
+    if (artifactsResp) {
+      sendResponse(
+        res,
+        artifactsResp.status,
+        JSON_TYPE,
+        JSON.stringify(artifactsResp.body),
+        headOnly,
+      );
+      return;
+    }
+
+    const snap = options.getSnapshot();
     const liveIntervalMs = snap.collector?.collection?.pollIntervalMs;
     const effectiveRenderOptions: AutomationDashboardOptions = {
       apiStateUrl: "/api/state",
@@ -238,12 +252,22 @@ export function startDashboardServer(
     if (HTML_ROUTES.has(url.pathname)) {
       const cache = ensureRenderCache(snap);
       const renderStart = performance.now();
+      const extras = { liveConsole: true, csrfToken };
       const html = url.search
-        ? renderDashboardHtml(snap, effectiveRenderOptions, url.searchParams)
-        : (cache.html ?? renderDashboardHtml(snap, effectiveRenderOptions));
-      if (!url.search && cache.html === undefined) {
-        renderCache = { ...cache, html };
-      }
+        ? renderDashboardHtml(
+            scrubSecrets(snap) as DashboardSnapshot,
+            effectiveRenderOptions,
+            url.searchParams,
+            extras,
+          )
+        : (cache.html ??
+          renderDashboardHtml(
+            scrubSecrets(snap) as DashboardSnapshot,
+            effectiveRenderOptions,
+            new URLSearchParams(),
+            extras,
+          ));
+      if (!url.search) cache.html = html;
       res.setHeader(
         "Server-Timing",
         `render;dur=${(performance.now() - renderStart).toFixed(2)}`,
@@ -253,38 +277,23 @@ export function startDashboardServer(
     }
     if (url.pathname === "/api/state") {
       const cache = ensureRenderCache(snap);
-      let stateJson = cache.stateJson;
-      if (stateJson === undefined) {
+      if (cache.stateJson === undefined) {
         const viewModel = buildDashboardViewModel(snap, {
           title: "Repository automation",
           ...effectiveRenderOptions,
         });
-        stateJson = JSON.stringify(viewModel);
-        renderCache = { ...cache, stateJson };
+        cache.stateJson = JSON.stringify(scrubSecrets(viewModel));
       }
-      sendResponse(
-        res,
-        200,
-        "application/json; charset=utf-8",
-        stateJson,
-        headOnly,
-      );
+      sendResponse(res, 200, JSON_TYPE, cache.stateJson, headOnly);
       return;
     }
     if (url.pathname === "/api/status") {
-      sendResponse(
-        res,
-        200,
-        "application/json; charset=utf-8",
-        JSON.stringify(snap.status),
-        headOnly,
-      );
+      sendScrubbedJson(res, 200, snap.status, headOnly);
       return;
     }
     if (url.pathname === "/api/bottlenecks") {
       const cache = ensureRenderCache(snap);
-      let bottlenecksJson = cache.bottlenecksJson;
-      if (bottlenecksJson === undefined) {
+      if (cache.bottlenecksJson === undefined) {
         const viewModel = buildDashboardViewModel(snap, effectiveRenderOptions);
         const sanitizedBottlenecks = viewModel.snapshot.bottlenecks;
         const payload = {
@@ -301,36 +310,17 @@ export function startDashboardServer(
           spendBreakdown: viewModel.spendBreakdown,
           wasteSummary: viewModel.wasteSummary,
         };
-        bottlenecksJson = JSON.stringify(payload);
-        renderCache = { ...cache, bottlenecksJson };
+        cache.bottlenecksJson = JSON.stringify(scrubSecrets(payload));
       }
-      sendResponse(
-        res,
-        200,
-        "application/json; charset=utf-8",
-        bottlenecksJson,
-        headOnly,
-      );
+      sendResponse(res, 200, JSON_TYPE, cache.bottlenecksJson, headOnly);
       return;
     }
     if (url.pathname === "/api/traces") {
-      sendResponse(
-        res,
-        200,
-        "application/json; charset=utf-8",
-        JSON.stringify(snap.traces),
-        headOnly,
-      );
+      sendScrubbedJson(res, 200, snap.traces, headOnly);
       return;
     }
     if (url.pathname === "/api/worktrees") {
-      sendResponse(
-        res,
-        200,
-        "application/json; charset=utf-8",
-        JSON.stringify(snap.worktrees ?? null),
-        headOnly,
-      );
+      sendScrubbedJson(res, 200, snap.worktrees ?? null, headOnly);
       return;
     }
     if (url.pathname === "/healthz" || url.pathname === "/api/health") {
@@ -340,11 +330,10 @@ export function startDashboardServer(
         snap.collector !== undefined &&
         snap.collector.discoveryMode !== "offline" &&
         cycleCount === 0;
-      sendResponse(
+      sendScrubbedJson(
         res,
         200,
-        "application/json; charset=utf-8",
-        JSON.stringify({
+        {
           schemaVersion: 1,
           ok: true,
           initializing,
@@ -356,37 +345,39 @@ export function startDashboardServer(
           budget: snap.budget ?? null,
           collection: snap.collector?.collection ?? null,
           collector: snap.collector ?? null,
-        }),
+        },
         headOnly,
       );
       return;
     }
 
-    sendResponse(
-      res,
-      404,
-      "application/json; charset=utf-8",
-      JSON.stringify({ error: "Not Found" }),
-      headOnly,
-    );
+    sendScrubbedJson(res, 404, { error: "Not Found" }, headOnly);
   });
 
   return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, LOOPBACK_HOST, () => {
-      server.removeListener("error", reject);
+    const onListenError = (err: Error): void => {
+      sseHub.close();
+      reject(err);
+    };
+    server.once("error", onListenError);
+    server.listen(port, host, () => {
+      server.removeListener("error", onListenError);
       const addr = server.address();
-      if (!addr || typeof addr === "string" || addr.address !== LOOPBACK_HOST) {
+      if (!addr || typeof addr === "string" || addr.address !== host) {
+        sseHub.close();
         server.close();
-        reject(new Error(`Server did not bind to ${LOOPBACK_HOST}`));
+        reject(new Error(`Server did not bind to ${host}`));
         return;
       }
       resolve({
-        url: `http://${LOOPBACK_HOST}:${addr.port}`,
+        url: formatLoopbackUrl(addr.address, addr.port),
         host: addr.address,
         port: addr.port,
+        csrfToken,
+        publishEvent: sseHub.publishEvent,
         close: () =>
           new Promise<void>((done) => {
+            sseHub.close();
             server.close(() => done());
             server.closeAllConnections();
           }),

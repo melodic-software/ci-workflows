@@ -13,6 +13,10 @@ export const STATIC_ANALYSIS_TOOLS = Object.freeze([
   "vulture",
   "ast-grep",
   "golangci",
+  "ty",
+  "hadolint",
+  "yamllint",
+  "tombi",
 ] as const);
 
 export type StaticAnalysisTool = (typeof STATIC_ANALYSIS_TOOLS)[number];
@@ -350,47 +354,6 @@ export function parseAstGrepJsonFindings(
         message: String(row.message || row.ruleId || "ast-grep diagnostic"),
       }),
     );
-  }
-  return Object.freeze(findings);
-}
-
-function toGolangciFinding(
-  issue: unknown,
-  rootDir: string,
-): StaticAnalysisFinding | null {
-  if (!issue || typeof issue !== "object") return null;
-  const row = issue as {
-    FromLinter?: string;
-    Text?: string;
-    Pos?: { Filename?: string; Line?: number };
-  };
-  const rawLine = row.Pos?.Line;
-  const line = typeof rawLine === "number" && rawLine > 0 ? rawLine : undefined;
-  return Object.freeze({
-    tool: "golangci" as const,
-    file: normalizeFindingPath(String(row.Pos?.Filename || "unknown"), rootDir),
-    ...(line === undefined ? {} : { line }),
-    code: String(row.FromLinter || "golangci"),
-    message: String(row.Text || row.FromLinter || "golangci diagnostic"),
-  });
-}
-
-/**
- * Parse `golangci-lint run --show-stats=false --output.json.path stdout` JSON output.
- */
-export function parseGolangciJsonFindings(
-  jsonText: string,
-  rootDir = "",
-): readonly StaticAnalysisFinding[] {
-  const parsed = safeJsonParse(jsonText);
-  if (!parsed || typeof parsed !== "object") return Object.freeze([]);
-  const obj = parsed as { Issues?: unknown; issues?: unknown };
-  const issues = obj.Issues ?? obj.issues;
-  if (!Array.isArray(issues)) return Object.freeze([]);
-  const findings: StaticAnalysisFinding[] = [];
-  for (const issue of issues) {
-    const finding = toGolangciFinding(issue, rootDir);
-    if (finding) findings.push(finding);
   }
   return Object.freeze(findings);
 }

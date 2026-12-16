@@ -20,9 +20,12 @@ import {
   escapeHtml,
   renderAutomationDashboardHtml,
   renderMonitor,
-} from "../dashboard/index.mjs";
+} from "../dashboard/index.ts";
 
 export { buildDashboardViewModel, escapeHtml, renderAutomationDashboardHtml };
+export type RenderMonitorExtras = NonNullable<
+  Parameters<typeof renderMonitor>[2]
+>;
 
 export interface DashboardRenderData {
   readonly status: FleetStatusReport;
@@ -44,6 +47,7 @@ export function renderDashboardHtml(
   data: DashboardRenderData,
   options: AutomationDashboardOptions = {},
   params = new URLSearchParams(),
+  extras: RenderMonitorExtras = {},
 ): string {
   return renderMonitor(
     buildDashboardViewModel(data, {
@@ -51,5 +55,6 @@ export function renderDashboardHtml(
       ...options,
     }),
     params,
+    extras,
   );
 }

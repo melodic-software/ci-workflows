@@ -159,7 +159,9 @@ class FastTrackTest(unittest.TestCase):
         self.assertNotIn("overrides", gh)
         self.assertNotIn("cooldownDays", jq)
         sel = bump.select([release("2.98.0", 0)], "2.97.0", POLICY, gh, NOW)
-        self.assertEqual(sel.chosen.version, "2.98.0")  # type: ignore[union-attr]
+        if sel.chosen is None:
+            self.fail("expected chosen release")
+        self.assertEqual(sel.chosen.version, "2.98.0")
         self.assertIsNone(bump.select([release("1.8.2", 0)], "1.8.1", POLICY, jq, NOW).chosen)
         row = {
             "sourceType": "github-tag",

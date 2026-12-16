@@ -31,16 +31,6 @@ inputs:
       SHA-256 of the linux_amd64 .tar.gz release asset for `version`. Change
       together with `version`.
     default: 620abd485a12b6ab1125b844a876414e1d5bd2af8a3125b27f82b01d0d9d6e5a
-  attestation-signer-workflow:
-    description: >-
-      Workflow expected to have signed the `sha256` asset's build attestation.
-      Read only by this repository's CI; the action itself ignores it.
-    default: kjanat/actionlint/.github/workflows/release.yml
-  attestation-source-digest:
-    description: >-
-      Source commit the `sha256` asset's build attestation must name. Read only
-      by this repository's CI; the action itself ignores it.
-    default: 08bb2c4f0d039744455b87aef1c647fb8b66d37b
   shellcheck-version:
     description: >-
       Exact ShellCheck version used by actionlint for embedded bash/sh `run:`
@@ -82,8 +72,6 @@ runs:
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/actionlint
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
-    # Every ref restores the default branch's entries; one a PR ref saves serves that ref alone:
-    # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache
     - name: Save actionlint release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
@@ -121,8 +109,6 @@ runs:
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
-    # Every ref restores the default branch's entries; one a PR ref saves serves that ref alone:
-    # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache
     - name: Save ShellCheck release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
@@ -140,19 +126,4 @@ runs:
         CONFIG_FILE: ${{ inputs.config-file }}
         STANDARDS_REF: ${{ inputs.standards-ref }}
         COLOR: ${{ inputs.color }}
-      run: |
-        set -euo pipefail
-        if [[ -z "${CONFIG_FILE// }" && ! -e .github/actionlint.yaml && ! -e .github/actionlint.yml ]]; then
-          source "$GITHUB_ACTION_PATH/../download-standards/lib.sh"
-          CONFIG_FILE="$(standards_config .github/actionlint.yaml .github/actionlint.yaml .github/actionlint.yaml)"
-        fi
-        # ShellCheck comes from the pinned install above, not the runner image.
-        # Pyflakes stays PATH-based; neither supported runner contract preinstalls it.
-        args=()
-        if [[ "$COLOR" == "true" ]]; then args+=(-color); fi
-        if [[ -n "${CONFIG_FILE// }" ]]; then args+=(-config-file "$CONFIG_FILE"); fi
-        # -d '' takes the whole value so a multi-line input still splits; read hits
-        # EOF without finding that delimiter, hence the `|| true`.
-        paths=()
-        read -r -d '' -a paths <<<"$PATHS" || true
-        actionlint "${args[@]}" "${paths[@]}"
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

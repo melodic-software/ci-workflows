@@ -215,8 +215,6 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # Each target makes up to 8 content writes, and GitHub allows 80 a minute:
-      # https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits
       max-parallel: 2
       matrix: ${{ fromJson(needs.build-sync-matrix.outputs.matrix) }}
     steps:

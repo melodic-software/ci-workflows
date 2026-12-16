@@ -50,11 +50,13 @@ function dispatchParsedObject(
 
 /**
  * Parses scrubbed stdout from any of the 5 Zone 2 harnesses into canonical transcript
- * events, token/cost telemetry, and candidate structured output.
+ * events, token/cost telemetry, and candidate structured output. A cut stdout gives a document
+ * only when the harness submitted one.
  */
 export function parseAgentStream(
   stdout: string,
   harnessOrProvider = "claude-code",
+  stdoutCut = false,
 ): ParsedStreamResult {
   const harness = normalizeHarnessAlias(harnessOrProvider);
   const state: MutableParseState = {
@@ -65,6 +67,8 @@ export function parseAgentStream(
     problems: [],
     documentCallIds: new Set(),
     documentRefused: false,
+    limitRejected: false,
+    apiErrorStatus: undefined,
     structuredOutput: undefined,
     usage: emptyAgentUsage(),
     turnsUsed: 0,
@@ -122,7 +126,7 @@ export function parseAgentStream(
       ? (state.textChunks[state.textChunks.length - 1] ?? "").trim()
       : "";
   const structuredOutput =
-    state.structuredOutput !== undefined
+    state.structuredOutput !== undefined || state.documentRefused || stdoutCut
       ? state.structuredOutput
       : (parseJsonFromMarkdownText(lastChunk) ??
         parseJsonFromMarkdownText(finalText));
@@ -143,5 +147,9 @@ export function parseAgentStream(
       ? { stopReasonHint: state.stopReasonHint }
       : {}),
     harnessProblems: Object.freeze(state.problems),
+    ...(state.apiErrorStatus !== undefined
+      ? { apiErrorStatus: state.apiErrorStatus }
+      : {}),
+    ...(state.limitRejected ? { limitRejected: true } : {}),
   });
 }

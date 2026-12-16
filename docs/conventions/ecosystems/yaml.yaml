@@ -18,7 +18,7 @@ requires:
   check-cmd:
     - name: actionlint (the kjanat/actionlint build CI pins)
       probe: >-
-        sha=$(awk '/^  attestation-source-digest:/{f=1} f && /^    default:/{print $2; exit}' "$REPO_ROOT/.github/actions/actionlint/action.yml") &&
+        sha=$(jq -r '.sourceDigest // empty' "$REPO_ROOT/.github/actions/actionlint/attestation.json") &&
         [ -n "$sha" ] && bin=$(command -v actionlint) &&
         grep -qaF "vcs.revision=$sha" "$bin" && grep -qaF "vcs.modified=false" "$bin"
       hint: "install the kjanat/actionlint release named by the version and sha256 defaults of .github/actions/actionlint/action.yml (https://github.com/kjanat/actionlint/releases)"
