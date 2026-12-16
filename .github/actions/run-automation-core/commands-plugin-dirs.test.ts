@@ -26,6 +26,11 @@ interface Layout {
   readonly outputDir: string;
 }
 
+const TRUSTED_ONLY = {
+  allowWorkspaceOverride: false,
+  trustedPromptsOnly: true,
+};
+
 const RESULT_LINE = `${JSON.stringify({
   type: "result",
   num_turns: 1,
@@ -132,15 +137,21 @@ test("a trusted-only run refuses a plugin folder inside or above the checkout, h
   });
 });
 
-test("a trusted-only run refuses a plugin folder that does not exist", async () => {
+test("a trusted-only run refuses a plugin folder that does not exist or cannot be resolved", async () => {
   await withLayout(async (layout) => {
     await assert.rejects(
       invokeWithPluginDirs(
         layout,
         [path.join(path.dirname(layout.trustedPlugin), "missing")],
-        { allowWorkspaceOverride: false, trustedPromptsOnly: true },
+        TRUSTED_ONLY,
       ),
-      /plugin-dirs entry must exist/u,
+      /plugin-dirs entry must exist: /u,
+    );
+    const loop = path.join(path.dirname(layout.trustedPlugin), "loop");
+    symlinkSync(loop, loop);
+    await assert.rejects(
+      invokeWithPluginDirs(layout, [loop], TRUSTED_ONLY),
+      /plugin-dirs entry could not be resolved \(ELOOP\)/u,
     );
   });
 });
@@ -150,7 +161,7 @@ test("a trusted-only run passes a plugin folder outside the checkout by its reso
     const flags = await invokeWithPluginDirs(
       layout,
       ["../trusted/plugins/review", layout.trustedPlugin, "../trusted/alias"],
-      { allowWorkspaceOverride: false, trustedPromptsOnly: true },
+      TRUSTED_ONLY,
     );
     assert.deepEqual(flags, [
       layout.trustedPlugin,
@@ -169,11 +180,6 @@ test("a run that allows workspace overrides keeps its plugin folders as given", 
     assert.deepEqual(flags, ["plugins/review"]);
   });
 });
-
-const TRUSTED_ONLY = {
-  allowWorkspaceOverride: false,
-  trustedPromptsOnly: true,
-};
 
 test("a trusted-only run refuses a plugin folder inside a separate working directory", async () => {
   await withLayout(async (layout) => {
