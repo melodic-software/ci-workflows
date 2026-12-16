@@ -151,10 +151,12 @@ test("every shared-installer consumer caches its verified release asset", () => 
       );
       const localId = restore.id.replace(/-cache$/u, "-local");
       const baseSaveIf =
+        "!startsWith(github.event_name, 'pull_request') && " +
         "(github.event_name == 'schedule' || " +
         "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
         `steps.${restore.id}.outputs.cache-hit != 'true'`;
       const localSaveIf =
+        "!startsWith(github.event_name, 'pull_request') && " +
         "(github.event_name == 'schedule' || " +
         "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
         `steps.${localId}.outputs.hit != 'true' && ` +
