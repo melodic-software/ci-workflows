@@ -285,16 +285,15 @@ main() {
     root="${root:-$PWD}"
   fi
 
-  local tmpdir
-  tmpdir="$(mktemp -d)"
-  # shellcheck disable=SC2064  # expand $tmpdir now, not at EXIT time; it never changes after this point
-  trap "rm -rf '$tmpdir'" EXIT
+  _CHECK_HEADING_CITES_TMPDIR="$(mktemp -d)"
+  trap 'rm -rf -- "${_CHECK_HEADING_CITES_TMPDIR:-}"' EXIT
 
-  local corpus="${corpus_file:-$tmpdir/corpus.txt}"
+  local corpus="${corpus_file:-$_CHECK_HEADING_CITES_TMPDIR/corpus.txt}"
   if [[ -z "$corpus_file" ]]; then
+    local -a glob_args=()
     set -f
-    # shellcheck disable=SC2086  # GLOBS intentionally word-splits into pathspecs
-    git -C "$root" ls-files -- $GLOBS | tr -d '\r' |
+    read -r -a glob_args <<<"$GLOBS"
+    git -C "$root" ls-files -- "${glob_args[@]}" | tr -d '\r' |
       { if [[ -n "$EXCLUDE" ]]; then grep -vE "$EXCLUDE" || true; else cat; fi; } |
       LC_ALL=C sort -u >"$corpus"
     set +f
