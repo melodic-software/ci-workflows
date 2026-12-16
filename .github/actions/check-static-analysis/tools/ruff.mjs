@@ -76,13 +76,118 @@ function advanceMultilineState(line, openQuote) {
 }
 
 /**
- * Extract non-comment lines belonging to `targetSection` (`""` for top-level, `"project"`, `"tool.ruff"`, etc.).
- * @param {string} content
- * @param {string} targetSection
- * @returns {string[]}
+ * Unescape a TOML basic string (`"..."`) payload.
+ * @param {string} raw
  */
-function extractTomlSectionLines(content, targetSection) {
-  const lines = [];
+function unescapeTomlBasicString(raw) {
+  return raw.replace(/\\(["\\])/gu, "$1");
+}
+
+/**
+ * Parse a TOML bare/quoted/dotted key expression into a normalized dotted path, or `null` if invalid.
+ * @param {string} rawKey
+ * @returns {string | null}
+ */
+function parseTomlKeyPath(rawKey) {
+  const segments = [];
+  let i = 0;
+  while (i < rawKey.length) {
+    while (i < rawKey.length && /\s/u.test(rawKey[i])) i += 1;
+    if (i >= rawKey.length) return null;
+    const ch = rawKey[i];
+    if (ch === '"' || ch === "'") {
+      let end = i + 1;
+      while (end < rawKey.length && rawKey[end] !== ch) {
+        if (ch === '"' && rawKey[end] === "\\") end += 1;
+        end += 1;
+      }
+      if (end >= rawKey.length) return null;
+      const body = rawKey.slice(i + 1, end);
+      segments.push(ch === '"' ? unescapeTomlBasicString(body) : body);
+      i = end + 1;
+    } else {
+      const bare = /^[A-Za-z0-9_-]+/u.exec(rawKey.slice(i));
+      if (!bare) return null;
+      segments.push(bare[0]);
+      i += bare[0].length;
+    }
+    while (i < rawKey.length && /\s/u.test(rawKey[i])) i += 1;
+    if (i >= rawKey.length) break;
+    if (rawKey[i] !== ".") return null;
+    i += 1;
+  }
+  return segments.length > 0 ? segments.join(".") : null;
+}
+
+/**
+ * Parse a single-line TOML string literal (`"..."`, `'...'`, `"""..."""`, or `'''...'''`), or `null`.
+ * @param {string} rawValue
+ * @returns {string | null}
+ */
+function parseTomlStringValue(rawValue) {
+  const tripleBasic = /^"""((?:[^"\\]|\\.|"(?!""))*)"""\s*(?:#.*)?$/u.exec(
+    rawValue,
+  );
+  if (tripleBasic) return unescapeTomlBasicString(tripleBasic[1]);
+  const tripleLiteral = /^'''((?:[^']|'(?!''))*)'''\s*(?:#.*)?$/u.exec(
+    rawValue,
+  );
+  if (tripleLiteral) return tripleLiteral[1];
+  const basic = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/u.exec(rawValue);
+  if (basic) return unescapeTomlBasicString(basic[1]);
+  const literal = /^'([^']*)'\s*(?:#.*)?$/u.exec(rawValue);
+  if (literal) return literal[1];
+  return null;
+}
+
+/**
+ * Split a TOML key-value line on its first unquoted `=`, returning `[lhs, rhs]` or `null`.
+ * @param {string} line
+ * @returns {[string, string] | null}
+ */
+function splitTomlAssignment(line) {
+  let quote = "";
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === "#") return null;
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "=") {
+      return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+    }
+  }
+  return null;
+}
+
+/**
+ * Parse a TOML table header (`[...]` or `[[...]]`) into its normalized dotted section name, or `null`.
+ * @param {string} line
+ * @returns {string | null}
+ */
+function parseTomlTableHeader(line) {
+  const match = /^(\[\[?)([\s\S]+?)(\]\]?)\s*(?:#.*)?$/u.exec(line);
+  if (!match || match[1].length !== match[3].length) return null;
+  return parseTomlKeyPath(match[2].trim());
+}
+
+/**
+ * Collect single-line string key-value pairs from TOML `content`, keyed by full normalized dotted path
+ * (e.g. `"project.requires-python"`, `"target-version"`, `"tool.ruff.target-version"`).
+ * @param {string} content
+ * @returns {Map<string, string>}
+ */
+function parseTomlStringEntries(content) {
+  const entries = new Map();
   let section = "";
   let openQuote = "";
   for (const rawLine of content.split(/\r?\n/u)) {
@@ -92,37 +197,23 @@ function extractTomlSectionLines(content, targetSection) {
     }
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith("#")) continue;
-    const headerMatch =
-      /^(\[\[?)\s*([A-Za-z0-9_-][^\],#]*?)\s*(\]\]?)\s*(?:#.*)?$/u.exec(
-        trimmed,
-      );
-    if (headerMatch && headerMatch[1].length === headerMatch[3].length) {
-      section = headerMatch[2].trim();
+    const header = parseTomlTableHeader(trimmed);
+    if (header !== null) {
+      section = header;
       continue;
     }
-    if (section === targetSection) lines.push(trimmed);
+    const assignment = splitTomlAssignment(trimmed);
+    if (assignment) {
+      const keyPath = parseTomlKeyPath(assignment[0]);
+      const value = parseTomlStringValue(assignment[1]);
+      if (keyPath !== null && value !== null) {
+        const fullKey = section ? `${section}.${keyPath}` : keyPath;
+        if (!entries.has(fullKey)) entries.set(fullKey, value);
+      }
+    }
     openQuote = advanceMultilineState(trimmed, "");
   }
-  return lines;
-}
-
-/**
- * Read a single-line string key from extracted TOML section lines.
- * @param {readonly string[]} lines
- * @param {string} key
- * @returns {string}
- */
-function readTomlStringKey(lines, key) {
-  for (const line of lines) {
-    const match =
-      /^([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)')\s*(?:#.*)?$/u.exec(
-        line,
-      );
-    if (match && match[1] === key) {
-      return match[2] ?? match[3] ?? "";
-    }
-  }
-  return "";
+  return entries;
 }
 
 /**
@@ -132,8 +223,9 @@ function readTomlStringKey(lines, key) {
  * @returns {string}
  */
 export function parseRequiresPythonTargetVersion(pyprojectContent) {
-  const projectLines = extractTomlSectionLines(pyprojectContent, "project");
-  const spec = readTomlStringKey(projectLines, "requires-python");
+  const spec =
+    parseTomlStringEntries(pyprojectContent).get("project.requires-python") ??
+    "";
   if (!spec) return "";
 
   let lowerMinor = null;
@@ -182,11 +274,11 @@ function configDeclaresTargetVersion(configPath, visited = new Set()) {
   if (content === null) return false;
   visited.add(resolved);
 
-  const section =
-    path.basename(resolved) === "pyproject.toml" ? "tool.ruff" : "";
-  const lines = extractTomlSectionLines(content, section);
-  if (readTomlStringKey(lines, "target-version")) return true;
-  const extendRel = readTomlStringKey(lines, "extend");
+  const prefix =
+    path.basename(resolved) === "pyproject.toml" ? "tool.ruff." : "";
+  const entries = parseTomlStringEntries(content);
+  if (entries.get(`${prefix}target-version`)) return true;
+  const extendRel = entries.get(`${prefix}extend`) ?? "";
   if (!extendRel) return false;
   return configDeclaresTargetVersion(
     path.resolve(path.dirname(resolved), extendRel),
