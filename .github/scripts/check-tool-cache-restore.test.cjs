@@ -29,7 +29,6 @@ function runs(stepName, context) {
       JSON.stringify(`refs/heads/${context.defaultBranch}`),
     )
     .replace(/inputs\.mode/gu, JSON.stringify(context.mode))
-    .replace(/inputs\.cache-key/gu, JSON.stringify("key"))
     .replace(/inputs\.cache-hit/gu, JSON.stringify("false"))
     .replace(
       "startsWith(github.event_name, 'pull_request')",
@@ -46,14 +45,15 @@ function runs(stepName, context) {
 
 const RESTORE = "Restore shared check tool cache";
 const SAVE = "Save shared check tool cache";
-const restore = (event, ref) =>
-  runs(RESTORE, { mode: "restore", event, ref, defaultBranch: "main" });
-const save = (event, ref) =>
-  runs(SAVE, { mode: "save", event, ref, defaultBranch: "main" });
+const restore = (event, ref, defaultBranch = "main") =>
+  runs(RESTORE, { mode: "restore", event, ref, defaultBranch });
+const save = (event, ref, defaultBranch = "main") =>
+  runs(SAVE, { mode: "save", event, ref, defaultBranch });
 
 test("the shared tool cache is restored only on the default branch or a schedule", () => {
   assert.equal(restore("push", "refs/heads/main"), true);
   assert.equal(restore("schedule", "refs/heads/main"), true);
+  assert.equal(restore("schedule", "refs/heads/main", ""), true);
   assert.equal(restore("workflow_dispatch", "refs/heads/main"), true);
   assert.equal(restore("pull_request", "refs/pull/7/merge"), false);
   assert.equal(restore("pull_request_target", "refs/heads/main"), false);
@@ -69,6 +69,7 @@ test("the shared tool cache is restored only on the default branch or a schedule
 test("the shared tool cache is saved only on the default branch or a schedule", () => {
   assert.equal(save("push", "refs/heads/main"), true);
   assert.equal(save("schedule", "refs/heads/main"), true);
+  assert.equal(save("schedule", "refs/heads/main", ""), true);
   assert.equal(save("pull_request", "refs/pull/7/merge"), false);
   assert.equal(save("pull_request_target", "refs/heads/main"), false);
   assert.equal(save("push", "refs/heads/feature"), false);
