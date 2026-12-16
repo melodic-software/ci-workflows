@@ -101,7 +101,7 @@ on:
         required: false
         default: latest
       trusted-prompts-only:
-        description: When `true`, load prompt/schema strictly from trusted bundled defaults.
+        description: When `true`, load prompts, schemas and the adapter command only from trusted sources, not from the checked-out repository. Stage routing still comes from the repository's automation config.
         type: boolean
         required: false
         default: true
