@@ -155,6 +155,16 @@ test("each job stages the outcome of every check step it runs", () => {
     assert.equal(stage("run-checks")[key], undefined, key);
     assert.notEqual(stage("run-repo-code-checks")[key], undefined, key);
   }
+  const staticAnalysis = checks.jobs["run-repo-code-checks"].steps.find(
+    (step) => step.id === "static_analysis",
+  );
+  const staged = Object.values(stage("run-repo-code-checks")).join(" ");
+  for (const tool of staticAnalysis.with.tools.split(",")) {
+    assert.ok(
+      staged.includes(`steps.static_analysis.outputs.${tool}-outcome`),
+      tool,
+    );
+  }
 });
 
 test("the markdown step forwards globs and repeats the composite default", () => {
