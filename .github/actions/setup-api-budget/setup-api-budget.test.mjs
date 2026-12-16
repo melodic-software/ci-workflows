@@ -14,7 +14,7 @@ const VECTORS = JSON.parse(
 );
 
 function withTempDir(fn) {
-  const dir = mkdtempSync(join(tmpdir(), "guard-api-budget-"));
+  const dir = mkdtempSync(join(tmpdir(), "setup-api-budget-"));
   try {
     return fn(dir);
   } finally {
