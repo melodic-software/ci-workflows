@@ -3,7 +3,7 @@
  * Shared across active automation workflows via `publish-stage-telemetry`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
@@ -14,6 +14,48 @@ import { pathToFileURL } from "node:url";
  * @param {string | undefined} raw
  * @returns {number | null}
  */
+const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
+const SENSITIVE_MODEL_TOKEN_RE =
+  /\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{8,})\b/gu;
+
+/**
+ * Read validated `judgeProvenance` from `run-result.v1.json` when present.
+ * Missing/malformed files degrade silently to `undefined`.
+ */
+function readJudgeProvenanceFromRunResult(env) {
+  const filePath = String(
+    env.AUTOMATION_RUN_RESULT_FILE || env.LANE_RUN_RESULT_FILE || "",
+  ).trim();
+  if (filePath === "") return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8"));
+    const jp = parsed?.judgeProvenance;
+    if (!jp || typeof jp !== "object" || Array.isArray(jp)) return undefined;
+    const catalogSha =
+      typeof jp.catalogSha === "string" ? jp.catalogSha.trim() : "";
+    const rubricHash =
+      typeof jp.rubricHash === "string" ? jp.rubricHash.trim() : "";
+    const rawModel =
+      typeof jp.resolvedModelId === "string" ? jp.resolvedModelId : "";
+    if (!HEX_SHA_RE.test(catalogSha) || !HEX_SHA_RE.test(rubricHash)) {
+      return undefined;
+    }
+    const resolvedModelId = rawModel
+      .replace(/[\r\n\t]+/gu, " ")
+      .replace(SENSITIVE_MODEL_TOKEN_RE, "[REDACTED]")
+      .trim()
+      .slice(0, 120);
+    if (resolvedModelId === "") return undefined;
+    return {
+      catalogSha: catalogSha.toLowerCase(),
+      resolvedModelId,
+      rubricHash: rubricHash.toLowerCase(),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 function parseNonNegInt(raw) {
   const trimmed = (raw || "").trim();
   if (!/^\d+$/u.test(trimmed)) return null;
@@ -218,6 +260,10 @@ export function buildTelemetryPayload(env) {
   }
   if (env.ROLLUP_FILE) {
     payload.rollupOutputFile = env.ROLLUP_FILE;
+  }
+  const judgeProvenance = readJudgeProvenanceFromRunResult(env);
+  if (judgeProvenance !== undefined) {
+    payload.judgeProvenance = judgeProvenance;
   }
 
   return payload;

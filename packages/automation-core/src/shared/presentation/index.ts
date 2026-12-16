@@ -60,5 +60,6 @@ export {
   type StickyMarkerMatch,
   type StickyOutcome,
   type StickyPartitionRow,
+  sanitizeJudgeProvenance,
   shouldExpandStickyDetails,
 } from "./sticky-comment.ts";

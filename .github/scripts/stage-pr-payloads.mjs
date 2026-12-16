@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
+import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 import {
   listPartitions,
@@ -528,6 +529,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
         : []),
     ];
+    const judgeProvenance = sanitizeJudgeProvenance(r.judgeProvenance);
     fs.writeFileSync(
       env.COMMENT_PAYLOAD,
       JSON.stringify({
@@ -558,6 +560,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         highRiskFiles: arr(hr),
         overlapFindings: overlaps,
         findings: findingsSummary,
+        ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
         ...(detailLines.length > 0
           ? { detailsSummary: "Details", detailsBody: detailLines.join("\n") }
           : {}),
