@@ -87,6 +87,7 @@ export function evaluateReviewTrigger(options) {
       reason: "dispatch",
       prNumber: String(inputPrNumber),
       headSha: String(inputHeadSha),
+      needsHeadLookup: !SHA_RE.test(String(inputHeadSha)),
       needsPullRequestCheck: true,
     };
   }
@@ -147,6 +148,7 @@ export function evaluateReviewTrigger(options) {
     reason: "ok",
     prNumber: String(pr.number),
     headSha,
+    needsHeadLookup: false,
     needsPullRequestCheck: false,
   };
 }
