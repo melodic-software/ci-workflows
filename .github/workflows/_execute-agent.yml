@@ -118,7 +118,7 @@ on:
       trusted-prompts-only:
         description: When `true`, load prompt/schema strictly from trusted bundled defaults.
         type: boolean
-        default: false
+        default: true
       export-patch:
         description: When `true`, export non-empty working-tree diffs as a git patch artifact.
         type: boolean

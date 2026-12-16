@@ -7,6 +7,26 @@ const { test } = require("node:test");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+test("every reusable workflow defaults trusted-prompts-only to true", () => {
+  const workflowsDir = path.join(__dirname, "../workflows");
+  const defaults = Object.fromEntries(
+    fs
+      .readdirSync(workflowsDir)
+      .filter((name) => name.endsWith(".yml"))
+      .flatMap((name) => {
+        const input = parseWorkflow(
+          fs.readFileSync(path.join(workflowsDir, name), "utf8"),
+        ).on?.workflow_call?.inputs?.["trusted-prompts-only"];
+        return input === undefined ? [] : [[name, input.default]];
+      }),
+  );
+  assert.ok("_execute-agent.yml" in defaults);
+  assert.deepEqual(
+    Object.entries(defaults).filter(([, value]) => value !== true),
+    [],
+  );
+});
+
 test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward bespoke stage inputs and evals role", () => {
   const executeWf = parseWorkflow(
     fs.readFileSync(
